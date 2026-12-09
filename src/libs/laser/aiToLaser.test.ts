@@ -3388,5 +3388,160 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       if (d > maxTcErr) maxTcErr = d;
     }
     expect(maxTcErr).toBeLessThanOrEqual(0.005);
+
+    // 74. Sol R21 P1-1 + Neon R21 P1-1: BFS non-loop bridge guard protects offset near-closed squares & dual stems,
+    // while 2-tier exact-first clustering joins narrow V-tipped slots with selfGap <= tolMm into 1 clean CUT!
+    const offsetNearDoc = createBlankDocument('OffsetNearClosedSquares', 'mm');
+    offsetNearDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }, { x: 0, y: 40 }, { x: 0, y: 0.3 }],
+      },
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 0.08, y: 0 }, { x: 40.08, y: 0 }, { x: 40.08, y: 40 }, { x: 0.08, y: 40 }, { x: 0.08, y: 0.3 }],
+      },
+    ];
+    const onRes = prepareAiForLaser(offsetNearDoc, getAiLaserPreset('auto'));
+    expect(onRes.ready).toBe(true);
+    expect(onRes.stats.microGapsClosed).toBe(2);
+    expect(onRes.stats.widthMm).toBeGreaterThan(40);
+    expect(onRes.stats.heightMm).toBeGreaterThan(39.5);
+
+    const dualStemDoc = createBlankDocument('NearClosedDualStems', 'mm');
+    dualStemDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }, { x: 0, y: 0.4 }],
+      },
+      mkLine(0, 0, -5, 0),
+      mkLine(0, 0.4, 5, 0.4),
+    ];
+    const dsRes = prepareAiForLaser(dualStemDoc, getAiLaserPreset('auto'));
+    expect(dsRes.ready).toBe(true);
+    expect(dsRes.cutEntities.length).toBe(1);
+    expect(dsRes.scoreEntities.length).toBe(2);
+    expect(dsRes.stats.microGapsClosed).toBe(1);
+
+    const vTipSlotDoc = createBlankDocument('NarrowSlotVTip', 'mm');
+    vTipSlotDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 0.12 }, { x: 0, y: 0.12 }],
+      },
+      mkLine(0, 0, -5, 0.06),
+      mkLine(-5, 0.06, 0, 0.12),
+    ];
+    const vtRes = prepareAiForLaser(vTipSlotDoc, getAiLaserPreset('auto'));
+    expect(vtRes.ready).toBe(true);
+    expect(vtRes.cutEntities.length).toBe(1);
+    expect(vtRes.scoreEntities.length).toBe(0);
+    expect(vtRes.stats.microGapsClosed).toBe(0);
+    expect(vtRes.stats.widthMm).toBeCloseTo(35, 1);
+
+    // 75. Sol R21 P2-1: Split end cap (two quarter-arcs R=0.1 under tolMm=0.15) consumes all 3 entities into 1 closed CUT!
+    const splitCapDoc = createBlankDocument('SplitQuarterArcCap', 'mm');
+    splitCapDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 0.2 }, { x: 0, y: 0.2 }],
+      },
+      {
+        id: createId(), type: 'arc', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0.1 }, radius: 0.1, startAngle: Math.PI * 0.5, endAngle: Math.PI, clockwise: false,
+      },
+      {
+        id: createId(), type: 'arc', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0.1 }, radius: 0.1, startAngle: Math.PI, endAngle: Math.PI * 1.5, clockwise: false,
+      },
+    ];
+    const scRes = prepareAiForLaser(splitCapDoc, {
+      ...getAiLaserPreset('auto'),
+      curveToleranceMm: 0.005,
+      minFeatureMm: 0,
+      minWebMm: 0,
+    });
+    expect(scRes.ready).toBe(true);
+    expect(scRes.stats.joinedSegments).toBe(3);
+    expect(scRes.cutEntities.length).toBe(1);
+    expect(scRes.scoreEntities.length).toBe(0);
+    expect(distToFittedPolyline({ x: -0.1, y: 0.1 }, scRes.cutEntities[0])).toBeLessThan(0.005);
+
+    // 76. Neon R21 P2-1: closeMicroGaps samples curves at curveSampleTol & registers curvedSourceIds -> 0.005 mm & smooth arcs!
+    const nearArcMergeDoc = createBlankDocument('NearClosedArcMerge005', 'mm');
+    nearArcMergeDoc.entities = [
+      {
+        id: createId(), type: 'arc', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0 }, radius: 50, startAngle: 0, endAngle: Math.PI * 2 - 0.3 / 50, clockwise: false,
+      },
+      {
+        id: createId(), type: 'circle', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 70, y: 0 }, radius: 50,
+      },
+    ];
+    const namRes = prepareAiForLaser(nearArcMergeDoc, { ...getAiLaserPreset('auto'), curveToleranceMm: 0.005 });
+    expect(namRes.ready).toBe(true);
+    expect(namRes.stats.arcsFitted).toBeGreaterThanOrEqual(4);
+    expect(namRes.cutEntities[0].type === 'polyline' && namRes.cutEntities[0].vertices.length).toBeLessThan(32);
+
+    const nearEllDoc = createBlankDocument('NearClosedEllipse005', 'mm');
+    nearEllDoc.entities = [
+      {
+        id: createId(), type: 'ellipse', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0 }, rx: 80, ry: 20, rotation: 0, startAngle: 0, endAngle: Math.PI * 2 - 0.05 / 80,
+      },
+    ];
+    const nelRes = prepareAiForLaser(nearEllDoc, { ...getAiLaserPreset('auto'), curveToleranceMm: 0.005 });
+    expect(nelRes.ready).toBe(true);
+    expect(nelRes.stats.microSegmentsRemoved).toBe(0);
+    let nelMaxErr = 0;
+    for (let i = 1; i < 63; i++) {
+      const a = (Math.PI * 2 * i) / 64;
+      const d = distToFittedPolyline({ x: 80 * Math.cos(a), y: 20 * Math.sin(a) }, nelRes.cutEntities[0]);
+      if (d > nelMaxErr) nelMaxErr = d;
+    }
+    expect(nelMaxErr).toBeLessThanOrEqual(0.005);
+
+    // 77. Neon R21 P2-2: Per-segment host segKinds preserves distinct 0.08 mm native Arc next to exact Arc side of
+    // a mixed Arc+Bezier loop AND next to a 200-sided straight-edged closed polyline!
+    const mixedHostDoc = createBlankDocument('MixedArcBezHostPlusOffsetArc', 'mm');
+    mixedHostDoc.entities = [
+      mkArcEnt(0, 0, 250, 0, 270),
+      {
+        id: createId(), type: 'spline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        mode: 'cv', degree: 3, closed: false, knots: [0,0,0,0,1,1,1,1],
+        points: [{ x: 0, y: -250 }, { x: k250, y: -250 }, { x: 250, y: -k250 }, { x: 250, y: 0 }],
+      },
+      {
+        id: createId(), type: 'arc', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0 }, radius: 249.92, startAngle: 0.1, endAngle: 1.4, clockwise: false,
+      },
+    ];
+    const mhRes = prepareAiForLaser(mixedHostDoc, getAiLaserPreset('auto'));
+    expect(mhRes.ready).toBe(true);
+    expect(mhRes.cutEntities.length).toBe(1);
+    expect(mhRes.scoreEntities.length).toBe(1);
+    expect(mhRes.stats.duplicatesRemoved).toBe(0);
+
+    const poly200Verts = Array.from({ length: 200 }, (_, i) => {
+      const a = (Math.PI * 2 * i) / 200;
+      return { x: 250 * Math.cos(a), y: 250 * Math.sin(a) };
+    });
+    const poly200HostDoc = createBlankDocument('Poly200HostPlusOffsetArc', 'mm');
+    poly200HostDoc.entities = [
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: true,
+        vertices: poly200Verts,
+      },
+      {
+        id: createId(), type: 'arc', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true,
+        center: { x: 0, y: 0 }, radius: 249.92, startAngle: 0.1, endAngle: 1.4, clockwise: false,
+      },
+    ];
+    const p200Res = prepareAiForLaser(poly200HostDoc, getAiLaserPreset('auto'));
+    expect(p200Res.ready).toBe(true);
+    expect(p200Res.cutEntities.length).toBe(1);
+    expect(p200Res.scoreEntities.length).toBe(1);
+    expect(p200Res.stats.duplicatesRemoved).toBe(0);
   });
 });

@@ -2103,14 +2103,12 @@ function joinOpenEntities(
   joined: Array<{ entity: CadEntity; sourceLayer: string }>;
   joinedCount: number;
   curvedSourceIds: Set<string>;
-  splineSourceIds: Set<string>;
   joinedSegKinds: Map<string, JoinSegKind[]>;
 } {
   const curvedSourceIds = new Set<string>();
-  const splineSourceIds = new Set<string>();
   const joinedSegKinds = new Map<string, JoinSegKind[]>();
   if (items.length < 2 || tolMm <= 0) {
-    return { joined: items, joinedCount: 0, curvedSourceIds, splineSourceIds, joinedSegKinds };
+    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds };
   }
 
   const used = new Uint8Array(items.length);
@@ -2366,7 +2364,72 @@ function joinOpenEntities(
   };
 
   // Protect standalone near-closed single-entity loops (e.g. a square polyline with a 0.1 mm gap) from being
-  // stolen into an open lollipop by a touching external stem during Phase 1 or Phase 2!
+  // stolen into an open lollipop by a touching external stem during Phase 1 or Phase 2, UNLESS a genuine
+  // connected path of non-standalone-loop open edges on the same layer bridges its start and end!
+  const isStandaloneNearClosed = new Uint8Array(items.length);
+  for (let i = 0; i < items.length; i++) {
+    const ep = endpoints[i];
+    if (!ep) continue;
+    const selfGap = dist(ep.start, ep.end);
+    const reserveGap = closeMicroGapMm > 0 ? closeMicroGapMm : 1e-6;
+    if (selfGap <= reserveGap) {
+      const s = sampleEntityPoints(items[i].entity, curveTolMm);
+      const perim = polylinePerimeter(s.pts, false);
+      const area = s.pts.length >= 3 ? Math.abs(polygonSignedArea(s.pts)) : 0;
+      const isSelfX = s.pts.length >= 4 && hasSelfIntersection(s.pts, true);
+      if (s.pts.length >= 3 && perim > Math.max(selfGap * 3, 1.0) && (area > 1e-3 || isSelfX)) {
+        isStandaloneNearClosed[i] = 1;
+      }
+    }
+  }
+  const isBridgedByNonLoopPath = (selfIdx: number): boolean => {
+    const epSelf = endpoints[selfIdx]!;
+    const selfGap = dist(epSelf.start, epSelf.end);
+    if (selfGap <= 1e-6) return false;
+    const slSelf = items[selfIdx].sourceLayer;
+    const cands: number[] = [];
+    for (let j = 0; j < items.length; j++) {
+      if (j === selfIdx || isStandaloneNearClosed[j] || items[j].sourceLayer !== slSelf || !endpoints[j]) continue;
+      cands.push(j);
+    }
+    if (cands.length === 0) return false;
+    const visitedEdge = new Uint8Array(items.length);
+    const queue: Point2D[] = [];
+    for (const j of cands) {
+      const epJ = endpoints[j]!;
+      const dSS = dist(epSelf.start, epJ.start);
+      const dSE = dist(epSelf.start, epJ.end);
+      const dES = dist(epSelf.end, epJ.start);
+      const dEE = dist(epSelf.end, epJ.end);
+      // 1-edge direct bridge connecting start <-> end
+      if ((dSS <= tolMm && dEE <= tolMm) || (dSE <= tolMm && dES <= tolMm)) return true;
+      // Multi-edge bridge seed: anchor strictly at an endpoint closer to `start` than to `end`
+      if (dSS <= tolMm && dSS < dES) {
+        visitedEdge[j] = 1;
+        queue.push(epJ.end);
+      } else if (dSE <= tolMm && dSE < dEE) {
+        visitedEdge[j] = 1;
+        queue.push(epJ.start);
+      }
+    }
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const j of cands) {
+        if (visitedEdge[j]) continue;
+        const epJ = endpoints[j]!;
+        const dS = dist(cur, epJ.start);
+        const dE = dist(cur, epJ.end);
+        if (dS <= tolMm || dE <= tolMm) {
+          const farPt = dS <= dE ? epJ.end : epJ.start;
+          if (dist(farPt, epSelf.end) <= tolMm) return true;
+          visitedEdge[j] = 1;
+          queue.push(farPt);
+        }
+      }
+    }
+    return false;
+  };
+
   const byLayer = new Map<string, number[]>();
   for (let i = 0; i < items.length; i++) {
     const ep = endpoints[i];
@@ -2375,59 +2438,19 @@ function joinOpenEntities(
       out.push(items[i]);
       continue;
     }
-    const selfGap = dist(ep.start, ep.end);
-    const reserveGap = closeMicroGapMm > 0 ? closeMicroGapMm : 1e-6;
-    if (selfGap <= reserveGap) {
-      // Do NOT reserve a near-closed contour when another open entity (e.g. a narrow-slot end cap arc or
-      // explicit closing line on a tight U-turn Bezier) bridges its start and end on the same layer!
-      let bridgedByOther = false;
-      if (selfGap > 1e-6) {
-        const slSelf = items[i].sourceLayer;
-        let startNeighbor = -1;
-        let endNeighbor = -1;
-        for (let j = 0; j < items.length; j++) {
-          if (j === i || items[j].sourceLayer !== slSelf) continue;
-          const epJ = endpoints[j];
-          if (!epJ) continue;
-          const sMatch = dist(ep.start, epJ.start) <= tolMm || dist(ep.start, epJ.end) <= tolMm;
-          const eMatch = dist(ep.end, epJ.start) <= tolMm || dist(ep.end, epJ.end) <= tolMm;
-          if (
-            (dist(ep.start, epJ.start) <= tolMm && dist(ep.end, epJ.end) <= tolMm) ||
-            (dist(ep.start, epJ.end) <= tolMm && dist(ep.end, epJ.start) <= tolMm)
-          ) {
-            bridgedByOther = true;
-            break;
-          }
-          if (selfGap > tolMm) {
-            if (sMatch && startNeighbor < 0) startNeighbor = j;
-            else if (eMatch && endNeighbor < 0) endNeighbor = j;
-            else if (sMatch && endNeighbor >= 0 && startNeighbor < 0) startNeighbor = j;
-            else if (eMatch && startNeighbor >= 0 && endNeighbor < 0) endNeighbor = j;
-          }
-        }
-        if (!bridgedByOther && startNeighbor >= 0 && endNeighbor >= 0 && startNeighbor !== endNeighbor) {
-          bridgedByOther = true;
-        }
+    if (isStandaloneNearClosed[i] && !isBridgedByNonLoopPath(i)) {
+      const selfGap = dist(ep.start, ep.end);
+      used[i] = 1;
+      const ent = items[i].entity;
+      if (closeMicroGapMm <= 0 && selfGap <= 1e-6 && ent.type === 'polyline') {
+        const verts = ent.vertices.slice();
+        if (verts.length > 3 && dist(verts[0], verts[verts.length - 1]) <= 1e-5) verts.pop();
+        out.push({ entity: { ...ent, vertices: verts, closed: true }, sourceLayer: items[i].sourceLayer });
+      } else {
+        // Defer untouched to closeMicroGaps so microGapsClosed is counted identically to standalone contours
+        out.push(items[i]);
       }
-      if (!bridgedByOther) {
-        const s = sampleEntityPoints(items[i].entity, curveTolMm);
-        const perim = polylinePerimeter(s.pts, false);
-        const area = s.pts.length >= 3 ? Math.abs(polygonSignedArea(s.pts)) : 0;
-        const isSelfX = s.pts.length >= 4 && hasSelfIntersection(s.pts, true);
-        if (s.pts.length >= 3 && perim > Math.max(selfGap * 3, 1.0) && (area > 1e-3 || isSelfX)) {
-          used[i] = 1;
-          const ent = items[i].entity;
-          if (closeMicroGapMm <= 0 && selfGap <= 1e-6 && ent.type === 'polyline') {
-            const verts = ent.vertices.slice();
-            if (verts.length > 3 && dist(verts[0], verts[verts.length - 1]) <= 1e-5) verts.pop();
-            out.push({ entity: { ...ent, vertices: verts, closed: true }, sourceLayer: items[i].sourceLayer });
-          } else {
-            // Defer untouched to closeMicroGaps so microGapsClosed is counted identically to standalone contours
-            out.push(items[i]);
-          }
-          continue;
-        }
-      }
+      continue;
     }
     const sl = items[i].sourceLayer;
     const arr = byLayer.get(sl);
@@ -2451,26 +2474,90 @@ function joinOpenEntities(
     const active = layerIdxs.filter((idx) => !used[idx]);
     if (active.length < 2) continue;
 
-    // 1a. Build snapped vertex clusters within `tolMm`
+    // 1a. Build 2-tier exact-first vertex clusters:
+    // Tier 1 merges exact CAD junctions (<= 1e-4 mm) first so fine features smaller than `tolMm`
+    // (e.g. R=0.1 mm split quarter-arc end caps or 0.12 mm narrow slots under tolMm=0.15 mm) NEVER
+    // falsely collapse into self-loops; Tier 2 then bridges genuinely open degree-1 gaps within `tolMm`.
+    const exactTol = Math.min(tolMm, 1e-4);
     const clusterPts: Point2D[] = [];
     const edgeU = new Map<number, number>();
     const edgeV = new Map<number, number>();
-    const findOrAdd = (p: Point2D): number => {
+    const findOrAddExact = (p: Point2D): number => {
       for (let c = 0; c < clusterPts.length; c++) {
-        if (dist(clusterPts[c], p) <= tolMm) return c;
+        if (dist(clusterPts[c], p) <= exactTol) return c;
       }
       const id = clusterPts.length;
       clusterPts.push(p);
       return id;
     };
-    const nonSelfEdges: number[] = [];
     for (const idx of active) {
       const ep = endpoints[idx]!;
-      const u = findOrAdd(ep.start);
-      const v = findOrAdd(ep.end);
-      edgeU.set(idx, u);
-      edgeV.set(idx, v);
-      if (u !== v) nonSelfEdges.push(idx);
+      edgeU.set(idx, findOrAddExact(ep.start));
+      edgeV.set(idx, findOrAddExact(ep.end));
+    }
+    if (tolMm > exactTol) {
+      const parent = Array.from({ length: clusterPts.length }, (_, i) => i);
+      const findRoot = (x: number): number => {
+        while (parent[x] !== x) {
+          parent[x] = parent[parent[x]];
+          x = parent[x];
+        }
+        return x;
+      };
+      const deg = new Int32Array(clusterPts.length);
+      for (const idx of active) {
+        const u = edgeU.get(idx)!;
+        const v = edgeV.get(idx)!;
+        if (u !== v) {
+          deg[u]++;
+          deg[v]++;
+        }
+      }
+      // Build edge-pair set so fuzzy merging never collapses an active edge's own endpoints into a self-loop
+      const activePairs = new Set<string>();
+      const pairKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+      for (const idx of active) {
+        const u = edgeU.get(idx)!;
+        const v = edgeV.get(idx)!;
+        if (u !== v) activePairs.add(pairKey(u, v));
+      }
+      // Merge only degree-1 open endpoints to their closest compatible cluster within `tolMm` (shortest-first)
+      const merges: Array<{ a: number; b: number; d: number }> = [];
+      for (let a = 0; a < clusterPts.length; a++) {
+        if (deg[a] !== 1) continue;
+        for (let b = 0; b < clusterPts.length; b++) {
+          if (a === b) continue;
+          if (deg[b] === 1 && b < a) continue;
+          const d = dist(clusterPts[a], clusterPts[b]);
+          if (d <= tolMm) merges.push({ a, b, d });
+        }
+      }
+      merges.sort((x, y) => x.d - y.d);
+      for (const m of merges) {
+        const ra = findRoot(m.a);
+        const rb = findRoot(m.b);
+        if (ra === rb) continue;
+        if (deg[ra] !== 1 && deg[rb] !== 1) continue;
+        if (activePairs.has(pairKey(ra, rb))) continue;
+        // Merge `ra` into `rb`
+        parent[ra] = rb;
+        deg[rb] += deg[ra];
+        deg[ra] = 0;
+        // Update activePairs for any edge touching `ra`
+        for (const idx of active) {
+          const ru = findRoot(edgeU.get(idx)!);
+          const rv = findRoot(edgeV.get(idx)!);
+          if (ru !== rv) activePairs.add(pairKey(ru, rv));
+        }
+      }
+      for (const idx of active) {
+        edgeU.set(idx, findRoot(edgeU.get(idx)!));
+        edgeV.set(idx, findRoot(edgeV.get(idx)!));
+      }
+    }
+    const nonSelfEdges: number[] = [];
+    for (const idx of active) {
+      if (edgeU.get(idx)! !== edgeV.get(idx)!) nonSelfEdges.push(idx);
     }
     if (nonSelfEdges.length < 2) continue;
 
@@ -2642,6 +2729,7 @@ function joinOpenEntities(
         from: number;
         to: number;
         verts: PolylineVertex[];
+        segKinds: JoinSegKind[];
         outAng: number;
         outCurv: number;
       }
@@ -2652,15 +2740,17 @@ function joinOpenEntities(
         const raw = getOpenVerts(eIdx);
         if (raw.length < 2) continue;
         const rev = reversePolylineVertices(raw);
+        const rawKinds = getOpenSegKinds(eIdx);
+        const revKinds = rawKinds.slice().reverse();
         const dirFwd = chainStartDir(raw);
         const dirRev = chainStartDir(rev);
         if (!dirFwd || !dirRev) continue;
         const u = edgeU.get(eIdx)!;
         const v = edgeV.get(eIdx)!;
         const hFwd = halfEdges.length;
-        halfEdges.push({ hId: hFwd, edgeIdx: eIdx, from: u, to: v, verts: raw, outAng: dirFwd.ang, outCurv: dirFwd.curv });
+        halfEdges.push({ hId: hFwd, edgeIdx: eIdx, from: u, to: v, verts: raw, segKinds: rawKinds, outAng: dirFwd.ang, outCurv: dirFwd.curv });
         const hRev = halfEdges.length;
-        halfEdges.push({ hId: hRev, edgeIdx: eIdx, from: v, to: u, verts: rev, outAng: dirRev.ang, outCurv: dirRev.curv });
+        halfEdges.push({ hId: hRev, edgeIdx: eIdx, from: v, to: u, verts: rev, segKinds: revKinds, outAng: dirRev.ang, outCurv: dirRev.curv });
         if (!outgoing.has(u)) outgoing.set(u, []);
         if (!outgoing.has(v)) outgoing.set(v, []);
         outgoing.get(u)!.push(hFwd);
@@ -2697,6 +2787,7 @@ function joinOpenEntities(
         const seenEdges = new Set<number>();
         const cycEdges: number[] = [];
         let cycVerts: PolylineVertex[] = [];
+        const cycSegKinds: JoinSegKind[] = [];
         for (let k = 0; k < subHalfs.length; k++) {
           const he = halfEdges[subHalfs[k]];
           if (seenEdges.has(he.edgeIdx)) return; // reject pinched slit reusing same undirected edge twice
@@ -2710,6 +2801,7 @@ function joinOpenEntities(
             if (isCollinearBacktrack(prevA, prevB, he.verts[0], he.verts[1])) return;
             cycVerts = [...cycVerts.slice(0, -1), ...he.verts];
           }
+          cycSegKinds.push(...he.segKinds);
         }
         // Also guard closing corner against collinear backtrack
         if (
@@ -2737,7 +2829,11 @@ function joinOpenEntities(
         const base = items[cycEdges[0]].entity;
         const newId = createId();
         if (cycEdges.some((eIdx) => isNativeCurved(items[eIdx].entity))) curvedSourceIds.add(newId);
-        if (cycEdges.some((eIdx) => items[eIdx].entity.type === 'spline')) splineSourceIds.add(newId);
+        const closeGap = dist(cycVerts[0], cycVerts[cycVerts.length - 1]);
+        const lastSegBulged = Boolean(cycVerts.length >= 2 && cycVerts[cycVerts.length - 2].bulge && Math.abs(cycVerts[cycVerts.length - 2].bulge!) > 1e-6);
+        const finalVerts = closeGap > 1e-4 && lastSegBulged ? cycVerts : cycVerts.slice(0, -1);
+        if (finalVerts.length === cycSegKinds.length + 1) cycSegKinds.push('straight');
+        joinedSegKinds.set(newId, cycSegKinds);
         out.push({
           entity: {
             id: newId,
@@ -2749,7 +2845,7 @@ function joinOpenEntities(
             lineweight: base.lineweight,
             ltscale: base.ltscale,
             visible: true,
-            vertices: cycVerts.slice(0, -1),
+            vertices: finalVerts,
             closed: true,
           },
           sourceLayer,
@@ -2830,7 +2926,6 @@ function joinOpenEntities(
     let chainVerts: PolylineVertex[] | null = null;
     let chainSegKinds: JoinSegKind[] | null = null;
     let chainHasCurved = isNativeCurved(items[i].entity);
-    let chainHasSpline = items[i].entity.type === 'spline';
     let head = ep.start;
     let tail = ep.end;
     let members = 1;
@@ -2891,7 +2986,6 @@ function joinOpenEntities(
         used[bestIdx] = 1;
         if (dupGroupId[bestIdx] >= 0) chainDupGroups.add(dupGroupId[bestIdx]);
         if (isNativeCurved(items[bestIdx].entity)) chainHasCurved = true;
-        if (items[bestIdx].entity.type === 'spline') chainHasSpline = true;
         members++;
         progress = true;
         if (!chainVerts) {
@@ -2915,10 +3009,34 @@ function joinOpenEntities(
         }
         head = chainVerts[0];
         tail = chainVerts[chainVerts.length - 1];
-        if (dist(head, tail) <= tolMm) {
-          const check = loopSignedAreaAndPts(chainVerts);
-          if (Math.abs(check.signedArea) > 1e-3 || (check.pts.length >= 4 && hasSelfIntersection(check.pts, true))) {
-            break;
+        const loopGap = dist(head, tail);
+        if (loopGap <= tolMm) {
+          // Only stop early on fuzzy closure (loopGap > 1e-4) if no unused continuation on the same layer
+          // matches head or tail strictly more closely than `loopGap` (prevents cutting off split end caps!).
+          let hasCloserExactCont = false;
+          if (loopGap > 1e-4) {
+            const exactCut = Math.min(loopGap * 0.5, 1e-3);
+            for (let j = 0; j < items.length; j++) {
+              if (used[j] || items[j].sourceLayer !== sourceLayer) continue;
+              if (dupGroupId[j] >= 0 && chainDupGroups.has(dupGroupId[j])) continue;
+              const epj = endpoints[j];
+              if (!epj) continue;
+              if (
+                dist(tail, epj.start) <= exactCut ||
+                dist(tail, epj.end) <= exactCut ||
+                dist(head, epj.start) <= exactCut ||
+                dist(head, epj.end) <= exactCut
+              ) {
+                hasCloserExactCont = true;
+                break;
+              }
+            }
+          }
+          if (!hasCloserExactCont) {
+            const check = loopSignedAreaAndPts(chainVerts);
+            if (Math.abs(check.signedArea) > 1e-3 || (check.pts.length >= 4 && hasSelfIntersection(check.pts, true))) {
+              break;
+            }
           }
         }
       }
@@ -2927,15 +3045,26 @@ function joinOpenEntities(
     if (members > 1 && chainVerts) {
       joinedCount += members;
       let closed = false;
-      if (dist(chainVerts[0], chainVerts[chainVerts.length - 1]) <= tolMm) {
+      const finalGap = dist(chainVerts[0], chainVerts[chainVerts.length - 1]);
+      if (finalGap <= tolMm) {
         const check = loopSignedAreaAndPts(chainVerts);
         closed = Math.abs(check.signedArea) > 1e-3 || (check.pts.length >= 4 && hasSelfIntersection(check.pts, true));
       }
-      if (closed) chainVerts = chainVerts.slice(0, -1);
+      if (closed) {
+        const lastSegBulged = Boolean(
+          chainVerts.length >= 2 &&
+            chainVerts[chainVerts.length - 2].bulge &&
+            Math.abs(chainVerts[chainVerts.length - 2].bulge!) > 1e-6,
+        );
+        if (finalGap <= 1e-4 || !lastSegBulged) {
+          chainVerts = chainVerts.slice(0, -1);
+        } else if (chainSegKinds) {
+          chainSegKinds = [...chainSegKinds, 'straight'];
+        }
+      }
       const newId = createId();
       if (chainHasCurved) curvedSourceIds.add(newId);
-      if (chainHasSpline) splineSourceIds.add(newId);
-      if (!closed && chainSegKinds) joinedSegKinds.set(newId, chainSegKinds);
+      if (chainSegKinds) joinedSegKinds.set(newId, chainSegKinds);
       out.push({
         entity: {
           id: newId,
@@ -2957,7 +3086,7 @@ function joinOpenEntities(
     }
   }
 
-  return { joined: out, joinedCount, curvedSourceIds, splineSourceIds, joinedSegKinds };
+  return { joined: out, joinedCount, curvedSourceIds, joinedSegKinds };
 }
 
 /** Expand an open stroke into a closed laser-cut slot of width `slotWidthMm` with rounded caps. */
@@ -4225,13 +4354,11 @@ export function prepareAiForLaser(
 
   let joinedSegments = 0;
   const curvedSourceIds = new Set<string>();
-  const splineSourceIds = new Set<string>();
   let joinedSegKinds = new Map<string, JoinSegKind[]>();
   if (cutOpen.length > 1 && options.joinToleranceMm > 0) {
     const jRes = joinOpenEntities(cutOpen, options.joinToleranceMm, curveSampleTol, options.closeMicroGapMm);
     joinedSegments = jRes.joinedCount;
     for (const id of jRes.curvedSourceIds) curvedSourceIds.add(id);
-    for (const id of jRes.splineSourceIds) splineSourceIds.add(id);
     joinedSegKinds = jRes.joinedSegKinds;
     const stillOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
     for (const item of jRes.joined) {
@@ -4248,48 +4375,20 @@ export function prepareAiForLaser(
     // Sample curves at <= 0.01 mm chordal sagitta so arc/circle discretizations stay strictly within the 0.05 mm
     // coverage tolerance across practical radii (up to R = 2000+ mm) regardless of `curveToleranceMm`!
     const covSampleTol = Math.min(0.01, sampleTol);
-    const boundaryPaths: Array<{
-      pts: Point2D[];
-      closed: boolean;
-      bbox: BBox | null;
-      bbDiag: number;
-      ownerOpenIdx: number;
-      len: number;
-      isCurved: boolean;
-      isBezierHost: boolean;
-    }> = [];
-    for (const c of cutClosed) {
-      const s = sampleEntityPoints(c.entity, covSampleTol);
-      const hasBulge = c.entity.type === 'polyline' && c.entity.vertices.some((v) => Boolean(v.bulge && Math.abs(v.bulge) > 1e-6));
-      const isBezierHost =
-        c.entity.type === 'spline' ||
-        splineSourceIds.has(c.entity.id) ||
-        (c.entity.type === 'polyline' && !hasBulge && s.pts.length >= 12);
-      const isCurved =
-        isBezierHost ||
-        curvedSourceIds.has(c.entity.id) ||
-        c.entity.type === 'circle' ||
-        c.entity.type === 'arc' ||
-        c.entity.type === 'ellipse' ||
-        hasBulge;
-      const bb = bboxOfPts(s.pts);
-      const bbDiag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
-      boundaryPaths.push({ pts: s.pts, closed: true, bbox: bb, bbDiag, ownerOpenIdx: -1, len: Infinity, isCurved, isBezierHost });
-    }
-    const openSampled = cutOpen.map((o, idx) => {
-      let pts: Point2D[];
-      let segKinds: JoinSegKind[];
-      let hasBulge = false;
-      if (o.entity.type === 'polyline') {
-        const v = o.entity.vertices;
-        const rawKinds = joinedSegKinds.get(o.entity.id);
-        pts = [];
-        segKinds = [];
-        for (let i = 0; i < v.length - 1; i++) {
+    const sampleWithSegKinds = (
+      entity: CadEntity,
+      isClosed: boolean,
+    ): { pts: Point2D[]; segKinds: JoinSegKind[] } => {
+      if (entity.type === 'polyline') {
+        const v = entity.vertices;
+        const rawKinds = joinedSegKinds.get(entity.id);
+        const pts: Point2D[] = [];
+        const segKinds: JoinSegKind[] = [];
+        const edgeCount = isClosed ? v.length : Math.max(0, v.length - 1);
+        for (let i = 0; i < edgeCount; i++) {
           const a = v[i];
-          const b = v[i + 1];
+          const b = v[(i + 1) % v.length];
           if (a.bulge && Math.abs(a.bulge) > 1e-6) {
-            hasBulge = true;
             const arcPts = bulgeArcPoints(a, b, a.bulge, covSampleTol);
             for (let k = 0; k < arcPts.length - 1; k++) {
               pts.push(arcPts[k]);
@@ -4300,32 +4399,40 @@ export function prepareAiForLaser(
             segKinds.push(rawKinds?.[i] ?? 'straight');
           }
         }
-        if (v.length > 0) pts.push({ x: v[v.length - 1].x, y: v[v.length - 1].y });
-      } else {
-        const s = sampleEntityPoints(o.entity, covSampleTol);
-        pts = s.pts;
-        const kind: JoinSegKind =
-          o.entity.type === 'spline'
-            ? 'spline'
-            : o.entity.type === 'arc' || o.entity.type === 'ellipse'
-              ? 'exact-curve'
-              : 'straight';
-        segKinds = new Array(Math.max(0, pts.length - 1)).fill(kind);
+        if (!isClosed && v.length > 0) pts.push({ x: v[v.length - 1].x, y: v[v.length - 1].y });
+        return { pts, segKinds };
       }
+      const s = sampleEntityPoints(entity, covSampleTol);
+      const kind: JoinSegKind =
+        entity.type === 'spline'
+          ? 'spline'
+          : entity.type === 'circle' || entity.type === 'arc' || entity.type === 'ellipse'
+            ? 'exact-curve'
+            : 'straight';
+      const segCount = isClosed ? s.pts.length : Math.max(0, s.pts.length - 1);
+      return { pts: s.pts, segKinds: new Array(segCount).fill(kind) };
+    };
+    const boundaryPaths: Array<{
+      pts: Point2D[];
+      segKinds: JoinSegKind[];
+      closed: boolean;
+      bbox: BBox | null;
+      bbDiag: number;
+      ownerOpenIdx: number;
+      len: number;
+    }> = [];
+    for (const c of cutClosed) {
+      const { pts, segKinds } = sampleWithSegKinds(c.entity, true);
+      const bb = bboxOfPts(pts);
+      const bbDiag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
+      boundaryPaths.push({ pts, segKinds, closed: true, bbox: bb, bbDiag, ownerOpenIdx: -1, len: Infinity });
+    }
+    const openSampled = cutOpen.map((o, idx) => {
+      const { pts, segKinds } = sampleWithSegKinds(o.entity, false);
       const len = polylinePerimeter(pts, false);
       const bb = bboxOfPts(pts);
       const bbDiag = bb ? Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) : 0;
-      const isBezierHost =
-        o.entity.type === 'spline' ||
-        splineSourceIds.has(o.entity.id) ||
-        (o.entity.type === 'polyline' && !hasBulge && pts.length >= 12);
-      const isCurved =
-        isBezierHost ||
-        curvedSourceIds.has(o.entity.id) ||
-        o.entity.type === 'arc' ||
-        o.entity.type === 'ellipse' ||
-        hasBulge;
-      boundaryPaths.push({ pts, closed: false, bbox: bb, bbDiag, ownerOpenIdx: idx, len, isCurved, isBezierHost });
+      boundaryPaths.push({ pts, segKinds, closed: false, bbox: bb, bbDiag, ownerOpenIdx: idx, len });
       return { pts, segKinds, len, bbox: bb, bbDiag };
     });
     const droppedOpen = new Uint8Array(cutOpen.length);
@@ -4334,7 +4441,7 @@ export function prepareAiForLaser(
       q: Point2D,
       selfOpenIdx: number,
       selfLen: number,
-      segKind: 'straight' | 'exact-curve' | 'spline',
+      segKind: JoinSegKind,
       selfBbDiag: number,
     ): boolean => {
       const segLen = Math.hypot(q.x - p.x, q.y - p.y);
@@ -4343,13 +4450,13 @@ export function prepareAiForLaser(
       const maxX = Math.max(p.x, q.x) + maxTol;
       const minY = Math.min(p.y, q.y) - maxTol;
       const maxY = Math.max(p.y, q.y) + maxTol;
-      // Apply the Bezier circle-approximation allowance (up to 0.10 mm) ONLY when at least one side
-      // is a Bezier/spline representation and the other is curved — keeping exact native Circle/Arc/Ellipse
-      // comparisons strictly at 0.05 mm so distinct 0.08 mm offset native arcs are NEVER deleted!
-      const tolForHost = (bp: typeof boundaryPaths[number]): number => {
+      // Exact per-segment Bezier circle-approximation allowance (up to 0.10 mm) ONLY when one side
+      // is a true spline segment and the other is curved — keeping exact native Arc/Circle/Ellipse
+      // segments and straight-edged polygon segments strictly at 0.05 mm!
+      const tolForHostSeg = (bp: typeof boundaryPaths[number], hostKind: JoinSegKind): number => {
         const allowBez =
-          (segKind === 'spline' && bp.isCurved) ||
-          (segKind === 'exact-curve' && bp.isBezierHost);
+          (segKind === 'spline' && hostKind !== 'straight') ||
+          (segKind === 'exact-curve' && hostKind === 'spline');
         return allowBez
           ? Math.max(0.05, Math.min(0.1, Math.max(selfBbDiag, bp.bbDiag) * 0.00025))
           : 0.05;
@@ -4369,10 +4476,10 @@ export function prepareAiForLaser(
       if (segLen <= 1e-5) {
         for (const bp of boundaryPaths) {
           if (!eligible(bp)) continue;
-          const tol = tolForHost(bp);
           const n = bp.pts.length;
           const segCount = bp.closed ? n : n - 1;
           for (let k = 0; k < segCount; k++) {
+            const tol = tolForHostSeg(bp, bp.segKinds[k] ?? 'straight');
             if (pointToSegDist(p, bp.pts[k], bp.pts[(k + 1) % n]).d <= tol) return true;
           }
         }
@@ -4383,10 +4490,10 @@ export function prepareAiForLaser(
       const intervals: Array<[number, number]> = [];
       for (const bp of boundaryPaths) {
         if (!eligible(bp)) continue;
-        const tol = tolForHost(bp);
         const n = bp.pts.length;
         const segCount = bp.closed ? n : n - 1;
         for (let k = 0; k < segCount; k++) {
+          const tol = tolForHostSeg(bp, bp.segKinds[k] ?? 'straight');
           const e1 = bp.pts[k];
           const e2 = bp.pts[(k + 1) % n];
           const d1x = e1.x - p.x;
@@ -4460,7 +4567,7 @@ export function prepareAiForLaser(
     for (const item of cutOpen) {
       const ep = entityEndpoints(item.entity);
       const gap = ep ? dist(ep.start, ep.end) : Infinity;
-      const sampled = sampleEntityPoints(item.entity, sampleTol);
+      const sampled = sampleEntityPoints(item.entity, curveSampleTol);
       const perim = polylinePerimeter(sampled.pts, false);
       const enclosedArea = sampled.pts.length >= 3 ? Math.abs(polygonSignedArea(sampled.pts)) : 0;
       const isSelfX = sampled.pts.length >= 4 && hasSelfIntersection(sampled.pts, true);
@@ -4504,6 +4611,7 @@ export function prepareAiForLaser(
                 vertices: sampled.pts.map((p) => ({ x: p.x, y: p.y })),
                 closed: true,
               };
+              curvedSourceIds.add(pl.id);
               cutClosed.push({ entity: pl, sourceLayer: item.sourceLayer });
             }
           } else {
@@ -4523,6 +4631,7 @@ export function prepareAiForLaser(
             vertices: sampled.pts.map((p) => ({ x: p.x, y: p.y })),
             closed: true,
           };
+          if (e.type === 'arc' || e.type === 'ellipse') curvedSourceIds.add(pl.id);
           cutClosed.push({ entity: pl, sourceLayer: item.sourceLayer });
         }
       } else {
