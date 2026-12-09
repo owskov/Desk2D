@@ -121,16 +121,18 @@
 
         const vw = document.documentElement.clientWidth || window.innerWidth;
         const vh = document.documentElement.clientHeight || window.innerHeight;
-        const tbRect = topbar.getBoundingClientRect();
-        const innerRect = inner.getBoundingClientRect();
-        const padLeft = parseFloat(getComputedStyle(inner).paddingLeft) || 24;
-        const contentLeft = innerRect.left + padLeft;
-        const topbarH = Math.round(tbRect.height) || 68;
+        const topbarH = Math.round(topbar.getBoundingClientRect().height) || 68;
         lastTopbarH = topbarH;
         document.documentElement.style.setProperty('--topbar-h', `${topbarH}px`);
         const flowMenu = vw <= 1080 && (vh - topbarH < 180 || vh <= 460);
         topbar.classList.toggle('is-flow-menu', flowMenu);
         document.documentElement.classList.toggle('nav-flow-menu', flowMenu);
+
+        // Read header, inner, and item rects from the same settled layout (after flowMenu position change)
+        const tbRect = topbar.getBoundingClientRect();
+        const innerRect = inner.getBoundingClientRect();
+        const padLeft = parseFloat(getComputedStyle(inner).paddingLeft) || 24;
+        const contentLeft = innerRect.left + padLeft;
 
         const rects = items.map((el) => {
           const r = el.getBoundingClientRect();
@@ -157,8 +159,8 @@
             const name = brand.querySelector('.brand-lockup__name');
             const nameRight = name ? name.getBoundingClientRect().right : (mark ? mark.getBoundingClientRect().right : r.x + 110);
             const brandLeft = brand.getBoundingClientRect().left;
-            brandDockW = Math.ceil(Math.max(80, nameRight - brandLeft + 8));
             brandFullW = Math.ceil(r.w);
+            brandDockW = Math.min(brandFullW, Math.ceil(Math.max(80, nameRight - brandLeft + 8)));
             brandH = Math.ceil(Math.max(40, r.h));
             if (brandDockW > maxRailW) maxRailW = brandDockW;
           } else {
@@ -437,10 +439,9 @@
       let lastInnerW = Math.round(inner.getBoundingClientRect().width);
       let lastFont = getComputedStyle(document.documentElement).fontSize;
       let lastLine = getComputedStyle(inner).lineHeight;
-      const ro = new ResizeObserver((entries) => {
+      const ro = new ResizeObserver(() => {
         if (isMeasuring) return;
-        const entry = entries[0];
-        const w = entry ? Math.round(entry.contentRect.width) : lastInnerW;
+        const w = Math.round(inner.getBoundingClientRect().width);
         const font = getComputedStyle(document.documentElement).fontSize;
         const line = getComputedStyle(inner).lineHeight;
         if (w !== lastInnerW || font !== lastFont || line !== lastLine) {

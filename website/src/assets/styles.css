@@ -1491,7 +1491,7 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
     border-color: CanvasText;
   }
   .studio-tab[aria-selected="true"] .studio-tab__code { color: HighlightText; border-color: HighlightText; background-color: Highlight; }
-  .btn--primary:focus-visible, .studio-tab:focus-visible, .filter-chip:focus-visible, .topbar__nav a[aria-current="location"]:focus-visible, .topbar__download[aria-current="location"]:focus-visible { outline: 2px solid CanvasText; outline-offset: 3px; }
+  .btn--primary:focus-visible, .studio-tab:focus-visible, .filter-chip:focus-visible, .topbar__nav a[aria-current="location"]:focus-visible, .topbar__download[aria-current="location"]:focus-visible, .topbar__menu-panel a[aria-current="location"]:focus-visible { outline: 2px solid CanvasText; outline-offset: 3px; }
   .vidctl.is-paused span::before { left: 1px; width: 9px; height: 10px; border: 0; background-color: CanvasText; clip-path: polygon(0 0, 100% 50%, 0 100%); }
   .hero-copy__dot { background-color: CanvasText; border: 2px solid CanvasText; }
   .hero-copy__accent, .site-footer__word-accent { color: CanvasText; }
