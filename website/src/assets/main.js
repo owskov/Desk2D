@@ -124,7 +124,7 @@
         const topbarH = Math.round(topbar.getBoundingClientRect().height) || 68;
         lastTopbarH = topbarH;
         document.documentElement.style.setProperty('--topbar-h', `${topbarH}px`);
-        const flowMenu = vw <= 1080 && (vh - topbarH < 180 || vh <= 460);
+        const flowMenu = vw <= 1180 && (vh - topbarH < 180 || vh <= 460);
         topbar.classList.toggle('is-flow-menu', flowMenu);
         document.documentElement.classList.toggle('nav-flow-menu', flowMenu);
 
@@ -185,7 +185,7 @@
           : 0;
         const availH = vh - (bannerH > 0 ? bannerH + 16 : 24);
 
-        const fitsWidth = vw > 1080 && contentLeft >= maxRailW + 38;
+        const fitsWidth = vw > 1180 && contentLeft >= maxRailW + 38;
         const fitsHeight = availH >= totalRailH + 36;
         canRope = !reduceMotion.matches && fitsWidth && fitsHeight && Boolean(ropeSvg);
 
@@ -713,10 +713,12 @@
 
     const applyFilter = (immediate) => {
       const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+      const terms = q ? q.split(/\s+/).filter(Boolean) : [];
       let shown = 0;
       cards.forEach((card) => {
         const catOk = activeCat === 'all' || card.dataset.cat === activeCat;
-        const textOk = !q || (card.dataset.search || '').includes(q);
+        const hay = card.dataset.search || '';
+        const textOk = terms.length === 0 || terms.every((term) => hay.includes(term));
         const visible = catOk && textOk;
         card.hidden = !visible;
         if (visible) shown++;
@@ -730,6 +732,9 @@
         };
         if (immediate) update();
         else announceTimer = setTimeout(update, 220);
+      }
+      if (typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+        window.dispatchEvent(new Event('desk2d:layout-change'));
       }
     };
 
@@ -1000,35 +1005,190 @@
   const continueBand = document.querySelector('[data-continue-home]');
   if (continueBand) {
     const targetHref = continueBand.getAttribute('href');
+    const WHEEL_THRESHOLD = 720;
+    const SETTLE_MS = 450;
+    const DECAY_MS = 750;
+    const COOLDOWN_MS = 600;
     let overscroll = 0;
     let decayTimer = 0;
+    let armTimer = 0;
+    let navTimer = 0;
     let navigating = false;
-    const THRESHOLD = 360;
+    let bottomArmed = false;
+    let cooldownUntil = Date.now() + COOLDOWN_MS;
+    let touchStartY = null;
+
+    let edgeProgress = null;
+    if (document.body && typeof document.createElement === 'function') {
+      edgeProgress = document.createElement('div');
+      edgeProgress.className = 'continue-edge-progress';
+      edgeProgress.setAttribute('aria-hidden', 'true');
+      const edgeFill = document.createElement('span');
+      edgeProgress.appendChild(edgeFill);
+      document.body.appendChild(edgeProgress);
+    }
 
     const setProgress = (ratio) => {
       const clamped = Math.max(0, Math.min(1, ratio));
-      continueBand.style.setProperty('--continue-p', clamped.toFixed(3));
-      continueBand.classList.toggle('is-pulling', clamped > 0.02);
+      const val = clamped.toFixed(3);
+      const pulling = clamped > 0.02;
+      continueBand.style.setProperty('--continue-p', val);
+      continueBand.classList.toggle('is-pulling', pulling);
+      if (edgeProgress) {
+        edgeProgress.style.setProperty('--continue-p', val);
+        edgeProgress.classList.toggle('is-pulling', pulling);
+      }
+    };
+
+    const getScrollMetrics = () => {
+      const sy = window.scrollY || document.documentElement.scrollTop || 0;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      const sh = document.documentElement.scrollHeight || 0;
+      return { sy, vh, sh, maxScroll: Math.max(0, sh - vh) };
+    };
+
+    const atBottom = () => {
+      const { sy, vh, sh, maxScroll } = getScrollMetrics();
+      return maxScroll > 40 && sy + vh >= sh - 8;
+    };
+
+    const isBlocked = () => {
+      if (navigating || reduceMotion.matches) return true;
+      if (document.querySelector('dialog[open]')) return true;
+      if (document.querySelector('.topbar__menu[open]')) return true;
+      return false;
+    };
+
+    const isControlOrScrollable = (target, deltaY, rejectInteractive) => {
+      let el = target && target.nodeType === 1 ? target : (target && target.parentElement ? target.parentElement : null);
+      while (el && el !== document.body && el !== document.documentElement) {
+        const tag = el.tagName;
+        if (tag === 'DIALOG' && el.hasAttribute && el.hasAttribute('open')) return true;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;
+        if (rejectInteractive && (tag === 'A' || tag === 'BUTTON' || tag === 'SUMMARY')) {
+          if (!continueBand.contains(el)) return true;
+        }
+        if (typeof el.scrollHeight === 'number' && typeof el.clientHeight === 'number' && el.scrollHeight > el.clientHeight + 2) {
+          const oy = typeof getComputedStyle === 'function' ? getComputedStyle(el).overflowY : '';
+          if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') {
+            if (deltaY > 0 && (el.scrollTop || 0) + el.clientHeight < el.scrollHeight - 2) return true;
+            if (deltaY < 0 && (el.scrollTop || 0) > 2) return true;
+            if (typeof el.closest === 'function' && el.closest('dialog, .topbar__menu-panel, .cmp-wrap')) return true;
+          }
+        }
+        el = el.parentElement;
+      }
+      return false;
+    };
+
+    const normalizeWheelDelta = (e) => {
+      const dy = Number(e.deltaY) || 0;
+      if (e.deltaMode === 1) return dy * 32;
+      if (e.deltaMode === 2) return dy * (window.innerHeight || document.documentElement.clientHeight || 800);
+      return dy;
+    };
+
+    const resetOverscroll = () => {
+      clearTimeout(decayTimer);
+      decayTimer = 0;
+      overscroll = 0;
+      setProgress(0);
+    };
+
+    const scheduleArm = () => {
+      clearTimeout(armTimer);
+      armTimer = 0;
+      bottomArmed = false;
+      if (!atBottom() || isBlocked()) return;
+      const wait = Math.max(SETTLE_MS, cooldownUntil - Date.now());
+      armTimer = setTimeout(() => {
+        armTimer = 0;
+        if (atBottom() && !isBlocked() && Date.now() >= cooldownUntil) {
+          bottomArmed = true;
+        }
+      }, wait);
+    };
+
+    const syncContinueReady = () => {
+      const { maxScroll } = getScrollMetrics();
+      const ready = !reduceMotion.matches && maxScroll > 40;
+      if (ready) {
+        continueBand.setAttribute('data-continue-scroll', 'ready');
+        continueBand.setAttribute('aria-describedby', 'continue-band-hint');
+        if (atBottom() && !bottomArmed && !armTimer) scheduleArm();
+      } else {
+        continueBand.removeAttribute('data-continue-scroll');
+        continueBand.removeAttribute('aria-describedby');
+        clearTimeout(armTimer);
+        armTimer = 0;
+        bottomArmed = false;
+        resetOverscroll();
+      }
     };
 
     const navigateSmooth = () => {
       if (navigating || !targetHref) return;
       navigating = true;
+      clearTimeout(decayTimer);
+      clearTimeout(armTimer);
+      decayTimer = 0;
+      armTimer = 0;
       setProgress(1);
-      if (reduceMotion.matches) {
+      const supportsCrossDocVT = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('view-transition-name: none');
+      if (reduceMotion.matches || supportsCrossDocVT) {
         window.location.assign(targetHref);
         return;
       }
       document.documentElement.classList.add('is-page-transitioning');
-      setTimeout(() => { window.location.assign(targetHref); }, 200);
+      clearTimeout(navTimer);
+      navTimer = setTimeout(() => {
+        navTimer = 0;
+        if (!navigating) return;
+        window.location.assign(targetHref);
+      }, 160);
     };
 
-    window.addEventListener('pageshow', () => {
+    const cancelPendingNav = () => {
+      clearTimeout(navTimer);
+      clearTimeout(decayTimer);
+      clearTimeout(armTimer);
+      navTimer = 0;
+      decayTimer = 0;
+      armTimer = 0;
       navigating = false;
+      bottomArmed = false;
       overscroll = 0;
+      touchStartY = null;
       setProgress(0);
       document.documentElement.classList.remove('is-page-transitioning');
+    };
+
+    window.addEventListener('pagehide', cancelPendingNav);
+    window.addEventListener('pageshow', () => {
+      cancelPendingNav();
+      cooldownUntil = Date.now() + COOLDOWN_MS;
+      syncContinueReady();
     });
+
+    window.addEventListener('scroll', () => {
+      if (navigating) return;
+      if (atBottom()) {
+        if (!bottomArmed) scheduleArm();
+      } else {
+        clearTimeout(armTimer);
+        armTimer = 0;
+        bottomArmed = false;
+        if (overscroll > 0) resetOverscroll();
+      }
+    }, { passive: true });
+
+    window.addEventListener('resize', syncContinueReady, { passive: true });
+    window.addEventListener('load', syncContinueReady);
+    window.addEventListener('desk2d:layout-change', syncContinueReady);
+    if (typeof reduceMotion.addEventListener === 'function') {
+      reduceMotion.addEventListener('change', syncContinueReady);
+    }
+    syncContinueReady();
 
     continueBand.addEventListener('click', (e) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -1037,66 +1197,92 @@
       navigateSmooth();
     });
 
-    const atBottom = () => {
-      const sy = window.scrollY || document.documentElement.scrollTop || 0;
-      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-      return sy > 120 && sy + vh >= document.documentElement.scrollHeight - 8;
-    };
-
     const scheduleDecay = () => {
       clearTimeout(decayTimer);
       decayTimer = setTimeout(() => {
+        decayTimer = 0;
         if (navigating) return;
         overscroll = 0;
         setProgress(0);
-      }, 700);
+      }, DECAY_MS);
     };
 
     window.addEventListener('wheel', (e) => {
-      if (navigating || reduceMotion.matches) return;
-      if (e.deltaY <= 0) {
-        if (overscroll > 0) {
-          overscroll = 0;
-          setProgress(0);
-        }
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isBlocked()) {
+        bottomArmed = false;
+        if (!navigating && overscroll > 0) resetOverscroll();
+        return;
+      }
+      const dy = normalizeWheelDelta(e);
+      if (isControlOrScrollable(e.target, dy, false)) return;
+      if (dy <= 0) {
+        if (overscroll > 0) resetOverscroll();
         return;
       }
       if (!atBottom()) {
-        if (overscroll > 0) {
-          overscroll = 0;
-          setProgress(0);
-        }
+        bottomArmed = false;
+        if (overscroll > 0) resetOverscroll();
         return;
       }
-      overscroll += Math.min(140, e.deltaY);
-      setProgress(overscroll / THRESHOLD);
-      if (overscroll >= THRESHOLD) {
+      if (!bottomArmed || Date.now() < cooldownUntil) {
+        // Still settling from the scroll that reached the bottom — wait for an intentional pause
+        scheduleArm();
+        return;
+      }
+      overscroll += Math.min(140, dy);
+      setProgress(overscroll / WHEEL_THRESHOLD);
+      if (overscroll >= WHEEL_THRESHOLD) {
         clearTimeout(decayTimer);
+        decayTimer = 0;
         navigateSmooth();
       } else {
         scheduleDecay();
       }
     }, { passive: true });
 
-    let touchStartY = null;
     window.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 1 && atBottom()) touchStartY = e.touches[0].clientY;
-      else touchStartY = null;
+      if (e.defaultPrevented || isBlocked() || !e.touches || e.touches.length !== 1) {
+        touchStartY = null;
+        return;
+      }
+      if (!atBottom() || !bottomArmed || Date.now() < cooldownUntil) {
+        touchStartY = null;
+        return;
+      }
+      if (isControlOrScrollable(e.target, 1, true)) {
+        touchStartY = null;
+        return;
+      }
+      touchStartY = e.touches[0].clientY;
     }, { passive: true });
+
     window.addEventListener('touchmove', (e) => {
-      if (navigating || reduceMotion.matches || touchStartY === null || e.touches.length !== 1) return;
+      if (touchStartY === null) return;
+      if (e.defaultPrevented || isBlocked() || !e.touches || e.touches.length !== 1) {
+        touchStartY = null;
+        if (!navigating) resetOverscroll();
+        return;
+      }
+      const { vh } = getScrollMetrics();
+      const touchThreshold = Math.min(280, Math.max(180, Math.round((vh || 700) * 0.32)));
       const pull = touchStartY - e.touches[0].clientY;
       if (pull > 12 && atBottom()) {
-        setProgress(pull / 160);
-        if (pull >= 160) {
+        setProgress(pull / touchThreshold);
+        if (pull >= touchThreshold) {
           touchStartY = null;
           navigateSmooth();
         }
+      } else {
+        setProgress(0);
       }
     }, { passive: true });
-    window.addEventListener('touchend', () => {
+
+    const endTouch = () => {
       touchStartY = null;
-      if (!navigating) { overscroll = 0; setProgress(0); }
-    }, { passive: true });
+      if (!navigating) resetOverscroll();
+    };
+    window.addEventListener('touchend', endTouch, { passive: true });
+    window.addEventListener('touchcancel', endTouch, { passive: true });
   }
 })();

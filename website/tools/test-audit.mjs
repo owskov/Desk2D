@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const orig = fs.readFileSync(path.join(SITE, '_headers'), 'utf8');
@@ -446,9 +447,38 @@ try {
       assert(homeYtCount === 3, `homepage should show 3 curated YouTube guides (got ${homeYtCount})`);
       const videosHref = lang === 'da' ? '/da/videos/' : '/videos/';
       const tradesHref = lang === 'da' ? '/da/trades/' : '/trades/';
+      const featuresHref = lang === 'da' ? '/da/features/' : '/features/';
+      const changelogHref = lang === 'da' ? '/da/changelog/' : '/changelog/';
+      const homeHref = lang === 'da' ? '/da/' : '/';
       assert(h.includes(`href="${videosHref}"`), `homepage missing link to ${videosHref}`);
       assert(h.includes(`href="${tradesHref}"`), `homepage missing link to ${tradesHref}`);
-      assert(tr.includes('id="trade-cnc"') && tr.includes('id="trade-wood"') && tr.includes('data-continue-home'), '/trades/ page missing trade showcases or continue band');
+      // Verify 9-item nav order & self-linking aria-current="page" on subpages + footer /trades/ link
+      const extractNavHrefs = (html) => {
+        const m = html.match(/<nav class="topbar__nav"[^>]*>([\s\S]*?)<\/nav>/);
+        return m ? Array.from(m[1].matchAll(/href="([^"]+)"/g), (x) => x[1]) : [];
+      };
+      const expectedHomeNav = ['#familiar', '#videos', '#trades', '#wishes', '#compare', '#changelog', '#download', '#faq', '#feedback'];
+      assert(JSON.stringify(extractNavHrefs(h)) === JSON.stringify(expectedHomeNav), `homepage nav mismatch: ${JSON.stringify(extractNavHrefs(h))}`);
+      const expectedVideosNav = [`${homeHref}#familiar`, videosHref, `${homeHref}#trades`, `${homeHref}#wishes`, `${homeHref}#compare`, `${homeHref}#changelog`, `${homeHref}#download`, `${homeHref}#faq`, `${homeHref}#feedback`];
+      assert(JSON.stringify(extractNavHrefs(v)) === JSON.stringify(expectedVideosNav), `/videos/ nav mismatch: ${JSON.stringify(extractNavHrefs(v))}`);
+      assert(v.includes(`href="${videosHref}" aria-current="page"`), '/videos/ active nav item should self-link with aria-current="page"');
+      assert(tr.includes(`href="${tradesHref}" aria-current="page"`), '/trades/ active nav item should self-link with aria-current="page"');
+      assert(f.includes(`href="${featuresHref}" aria-current="page"`), '/features/ active nav item should self-link with aria-current="page"');
+      assert(ch.includes(`href="${changelogHref}" aria-current="page"`), '/changelog/ active nav item should self-link with aria-current="page"');
+      const mobileNavMatch = h.match(/<nav class="topbar__menu-panel"[^>]*>([\s\S]*?)<\/nav>/);
+      const mobileDlCount = mobileNavMatch ? (mobileNavMatch[1].match(/href="#download"/g) || []).length : 0;
+      assert(mobileDlCount === 1, `mobile menu must have exactly one #download link (got ${mobileDlCount})`);
+      const footerMatch = h.match(/<footer class="site-footer">([\s\S]*?)<\/footer>/);
+      assert(footerMatch && footerMatch[1].includes(`href="${tradesHref}"`), `footer missing link to ${tradesHref}`);
+      // Verify all 4 subpage continuation bands point to the exact next homepage section
+      assert(v.includes(`href="${homeHref}#trades" data-continue-home`), `/videos/ continue band must target ${homeHref}#trades`);
+      assert(tr.includes('id="trade-cnc"') && tr.includes('id="trade-wood"') && tr.includes(`href="${homeHref}#wishes" data-continue-home`), `/trades/ missing trade showcases or continue band to ${homeHref}#wishes`);
+      assert(f.includes('id="forum-videos"') && f.includes(`href="${homeHref}#compare" data-continue-home`), `/features/ missing #forum-videos or continue band to ${homeHref}#compare`);
+      const featureVidCount = (f.match(/class="showcase-card showcase-card--video"/g) || []).length;
+      assert(featureVidCount === videosData.videos.length, `/features/ should render all ${videosData.videos.length} real-time feature videos (got ${featureVidCount})`);
+      assert(ch.includes(`href="${homeHref}#download" data-continue-home`), `/changelog/ continue band must target ${homeHref}#download`);
+      assert(vJson.includes('"CollectionPage"') && vJson.includes('"BreadcrumbList"'), '/videos/ JSON-LD missing CollectionPage or BreadcrumbList');
+      assert(trJson.includes('"CollectionPage"') && trJson.includes('"BreadcrumbList"'), '/trades/ JSON-LD missing CollectionPage or BreadcrumbList');
       assert(v.includes('data-yt-filter') && v.includes('data-yt-grid'), '/videos/ page missing filter/grid hooks');
       const catalogYtCount = (v.match(/data-track-event="youtube_click" data-track-label="(?!channel")/g) || []).length;
       assert(catalogYtCount === youtubeData.videos.length, `/videos/ page should render all ${youtubeData.videos.length} guides (got ${catalogYtCount})`);
@@ -497,7 +527,7 @@ try {
       for (const lang of ['en', 'da']) {
         const t = locales[lang];
         const hJson = makeJsonLd({ lang, slug: '', t, config: modeCfg, vars, featuresData });
-        const h = renderHomePage({ t, lang, config: modeCfg, vars, featuresData, videosData, youtubeData, compareData, jsonLdTag: hJson });
+        const h = renderHomePage({ t, lang, config: modeCfg, vars, featuresData, releasesData, videosData, youtubeData, compareData, jsonLdTag: hJson });
         for (const pathLink of ['/dl/win-setup', '/dl/win-msi', '/dl/win-portable', '/dl/macos-dmg', '/dl/linux-appimage', '/dl/linux-deb', '/dl/sha256sums', '/dl/source']) {
           if (!h.includes(`href="${pathLink}"`)) {
             console.log(`✖ live cross-platform links (store=${storeMode}/${lang}): missing href="${pathLink}"`);
@@ -545,9 +575,335 @@ try {
       if (!verOk) {
         console.log((r.stdout || '') + (r.stderr || ''));
         ok = false;
+      } else {
+        // Verify sitemap.xml contains all 14 bilingual routes and every internal #fragment resolves in dist/
+        const distDir = path.join(work, 'dist');
+        const sitemap = fs.readFileSync(path.join(distDir, 'sitemap.xml'), 'utf8');
+        const expectedRoutes = [
+          '/', '/videos/', '/trades/', '/features/', '/changelog/', '/feedback/', '/cookies/',
+          '/da/', '/da/videos/', '/da/trades/', '/da/features/', '/da/changelog/', '/da/feedback/', '/da/cookies/',
+        ];
+        const missingSitemap = expectedRoutes.filter((p) => !sitemap.includes(`<loc>${storeOnCfg.siteUrl}${p}</loc>`));
+        if (missingSitemap.length) {
+          console.log(`✖ sitemap.xml missing routes: ${missingSitemap.join(', ')}`);
+          ok = false;
+        } else {
+          console.log(`✔ verified sitemap.xml covers all ${expectedRoutes.length} EN/DA routes`);
+        }
+
+        const routeIds = new Map();
+        const routeHtml = new Map();
+        for (const route of expectedRoutes) {
+          const relFile = route === '/' ? 'index.html' : path.join(route.slice(1), 'index.html');
+          const html = fs.readFileSync(path.join(distDir, relFile), 'utf8');
+          routeHtml.set(route, html);
+          routeIds.set(route, new Set(Array.from(html.matchAll(/\sid="([^"]+)"/g), (m) => m[1])));
+        }
+        const brokenFragments = [];
+        for (const [route, html] of routeHtml.entries()) {
+          for (const m of html.matchAll(/href="([^"]*#[^"]+)"/g)) {
+            const raw = m[1];
+            if (/^https?:/i.test(raw)) continue;
+            const [rawPath, frag] = raw.split('#');
+            const targetRoute = rawPath === '' ? route : (rawPath.endsWith('/') ? rawPath : `${rawPath}/`);
+            const ids = routeIds.get(targetRoute);
+            if (!ids || !ids.has(frag)) {
+              brokenFragments.push(`${route} -> ${raw}`);
+            }
+          }
+        }
+        if (brokenFragments.length) {
+          console.log(`✖ broken internal #fragment links in dist/: ${brokenFragments.join(', ')}`);
+          ok = false;
+        } else {
+          console.log(`✔ verified all internal #fragment links resolve across all ${expectedRoutes.length} built pages`);
+        }
       }
     }
     fs.writeFileSync(cfgPath, origCfg);
+  }
+
+  // Behavioral unit tests for main.js (continuation safety guards + multi-word catalog search)
+  {
+    const mainSrc = fs.readFileSync(path.join(SITE, 'src', 'assets', 'main.js'), 'utf8');
+    const runMainHarness = ({ cssSupportsVT = false, maxScroll = 1200, initScrollY = 0 } = {}) => {
+      let now = 1000;
+      let nextTimerId = 1;
+      const timers = new Map();
+      const setTimeoutFake = (fn, ms = 0) => {
+        const id = nextTimerId++;
+        timers.set(id, { fn, at: now + Math.max(0, Number(ms) || 0) });
+        return id;
+      };
+      const clearTimeoutFake = (id) => { timers.delete(id); };
+      const advance = (ms) => {
+        const target = now + ms;
+        while (true) {
+          let earliest = null;
+          for (const [id, t] of timers.entries()) {
+            if (t.at <= target && (!earliest || t.at < earliest.t.at)) earliest = { id, t };
+          }
+          if (!earliest) break;
+          now = earliest.t.at;
+          timers.delete(earliest.id);
+          earliest.t.fn();
+        }
+        now = target;
+      };
+      const makeClassList = () => {
+        const set = new Set();
+        return {
+          add: (...xs) => xs.forEach((x) => set.add(x)),
+          remove: (...xs) => xs.forEach((x) => set.delete(x)),
+          toggle: (x, force) => {
+            const on = force === undefined ? !set.has(x) : Boolean(force);
+            if (on) set.add(x); else set.delete(x);
+            return on;
+          },
+          contains: (x) => set.has(x),
+        };
+      };
+      const makeEl = (tagName = 'DIV', attrs = {}) => {
+        const listeners = new Map();
+        const styleProps = new Map();
+        const attrMap = new Map(Object.entries(attrs));
+        const el = {
+          nodeType: 1,
+          tagName: tagName.toUpperCase(),
+          className: '',
+          hidden: false,
+          dataset: {},
+          value: '',
+          textContent: '',
+          parentElement: null,
+          children: [],
+          classList: makeClassList(),
+          style: {
+            setProperty: (k, v) => styleProps.set(k, String(v)),
+            removeProperty: (k) => styleProps.delete(k),
+            getPropertyValue: (k) => styleProps.get(k) || '',
+          },
+          getAttribute: (k) => (attrMap.has(k) ? attrMap.get(k) : null),
+          setAttribute: (k, v) => attrMap.set(k, String(v)),
+          removeAttribute: (k) => attrMap.delete(k),
+          hasAttribute: (k) => attrMap.has(k),
+          appendChild: (child) => { child.parentElement = el; el.children.push(child); return child; },
+          contains: (node) => {
+            let cur = node;
+            while (cur) { if (cur === el) return true; cur = cur.parentElement; }
+            return false;
+          },
+          closest: () => null,
+          addEventListener: (type, fn) => {
+            if (!listeners.has(type)) listeners.set(type, []);
+            listeners.get(type).push(fn);
+          },
+          dispatch: (type, ev = {}) => {
+            for (const fn of listeners.get(type) || []) fn(ev);
+          },
+          querySelector: () => null,
+          querySelectorAll: () => [],
+        };
+        return el;
+      };
+
+      const winListeners = new Map();
+      const navigatedTo = [];
+      let dialogOpen = false;
+      let menuOpen = false;
+      const vh = 800;
+      const state = { scrollY: initScrollY, vh, scrollHeight: vh + maxScroll };
+
+      const continueBand = makeEl('A', { href: '/#trades' });
+      const searchInput = makeEl('INPUT');
+      const card1 = makeEl('ARTICLE');
+      card1.dataset = { cat: 'laser', search: 'dxf export for laser cutting' };
+      const card2 = makeEl('ARTICLE');
+      card2.dataset = { cat: 'drafting', search: 'layers and blocks basics' };
+      const statusEl = makeEl('P');
+      statusEl.dataset = { msgZero: '0', msgOne: '1', msgMany: '{{count}}' };
+      const resetBtn = makeEl('BUTTON');
+      const ytFilter = makeEl('DIV');
+      ytFilter.querySelector = (sel) => (sel === '[data-yt-search]' ? searchInput : null);
+      ytFilter.querySelectorAll = () => [];
+      const ytGrid = makeEl('DIV');
+      ytGrid.querySelectorAll = () => [card1, card2];
+
+      const body = makeEl('BODY');
+      const docEl = makeEl('HTML');
+      Object.defineProperties(docEl, {
+        scrollTop: { get: () => state.scrollY },
+        clientHeight: { get: () => state.vh },
+        scrollHeight: { get: () => state.scrollHeight },
+      });
+
+      const doc = {
+        documentElement: docEl,
+        body,
+        createElement: (tag) => makeEl(tag),
+        querySelector: (sel) => {
+          if (sel === '[data-continue-home]') return continueBand;
+          if (sel === 'dialog[open]') return dialogOpen ? makeEl('DIALOG', { open: '' }) : null;
+          if (sel === '.topbar__menu[open]') return menuOpen ? makeEl('DETAILS', { open: '' }) : null;
+          if (sel === '[data-yt-filter]') return ytFilter;
+          if (sel === '[data-yt-grid]') return ytGrid;
+          if (sel === '[data-yt-status]') return statusEl;
+          if (sel === '[data-yt-reset]') return resetBtn;
+          return null;
+        },
+        querySelectorAll: () => [],
+        addEventListener: () => {},
+      };
+
+      const win = {
+        document: doc,
+        get scrollY() { return state.scrollY; },
+        get innerHeight() { return state.vh; },
+        innerWidth: 1440,
+        location: { pathname: '/videos/', assign: (href) => navigatedTo.push(href) },
+        matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+        addEventListener: (type, fn) => {
+          if (!winListeners.has(type)) winListeners.set(type, []);
+          winListeners.get(type).push(fn);
+        },
+        dispatchEvent: (ev) => {
+          for (const fn of winListeners.get(ev.type) || []) fn(ev);
+        },
+        setTimeout: setTimeoutFake,
+        clearTimeout: clearTimeoutFake,
+        getComputedStyle: (el) => ({ overflowY: el._overflowY || 'visible' }),
+      };
+
+      const ctx = {
+        window: win,
+        document: doc,
+        navigator: { userAgent: '', connection: null },
+        Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
+        Date: { now: () => now },
+        Math,
+        Number,
+        String,
+        Array,
+        Set,
+        Map,
+        Boolean,
+        Event: class FakeEvent { constructor(type) { this.type = type; } },
+        setTimeout: setTimeoutFake,
+        clearTimeout: clearTimeoutFake,
+        getComputedStyle: win.getComputedStyle,
+        CSS: cssSupportsVT ? { supports: () => true } : undefined,
+      };
+      vm.runInNewContext(mainSrc, ctx);
+
+      return {
+        state,
+        navigatedTo,
+        continueBand,
+        searchInput,
+        card1,
+        card2,
+        setDialogOpen: (v) => { dialogOpen = v; },
+        setMenuOpen: (v) => { menuOpen = v; },
+        makeEl,
+        advance,
+        emitWin: (type, ev = {}) => {
+          for (const fn of winListeners.get(type) || []) fn(ev);
+        },
+      };
+    };
+
+    const behAssert = (cond, msg) => {
+      if (!cond) { console.log(`✖ main.js behavioral test: ${msg}`); ok = false; }
+    };
+
+    // 1) Momentum scroll hitting bottom must NOT navigate until user pauses >= 450ms; settled second gesture DOES navigate
+    {
+      const h = runMainHarness({ cssSupportsVT: true, maxScroll: 1200, initScrollY: 0 });
+      h.advance(700); // clear initial load cooldown
+      h.state.scrollY = 1200; // hit bottom
+      h.emitWin('scroll');
+      // Continuous momentum events arriving every 50ms must NOT trigger navigation
+      for (let i = 0; i < 10; i++) {
+        h.emitWin('wheel', { deltaY: 120, deltaMode: 0, target: h.makeEl('DIV') });
+        h.advance(50);
+      }
+      behAssert(h.navigatedTo.length === 0, 'continuous momentum scroll at bottom must not navigate');
+      behAssert(Number(h.continueBand.style.getPropertyValue('--continue-p') || 0) === 0 && !h.continueBand.classList.contains('is-pulling'), 'progress should remain 0 during momentum settle');
+
+      // Pause 500ms at bottom so arming completes
+      h.advance(500);
+
+      // Excluded inputs must NOT navigate even after armed
+      for (let i = 0; i < 8; i++) h.emitWin('wheel', { deltaY: 120, deltaMode: 0, ctrlKey: true, target: h.makeEl('DIV') });
+      behAssert(h.navigatedTo.length === 0, 'ctrlKey zoom wheel must not navigate');
+
+      for (let i = 0; i < 8; i++) h.emitWin('wheel', { deltaY: 120, deltaMode: 0, defaultPrevented: true, target: h.makeEl('DIV') });
+      behAssert(h.navigatedTo.length === 0, 'defaultPrevented wheel must not navigate');
+
+      const scroller = h.makeEl('DIV');
+      scroller._overflowY = 'auto';
+      scroller.scrollHeight = 600;
+      scroller.clientHeight = 200;
+      scroller.scrollTop = 10;
+      for (let i = 0; i < 8; i++) h.emitWin('wheel', { deltaY: 120, deltaMode: 0, target: scroller });
+      behAssert(h.navigatedTo.length === 0, 'wheel inside nested scrollable container must not navigate');
+
+      h.setDialogOpen(true);
+      for (let i = 0; i < 8; i++) h.emitWin('wheel', { deltaY: 120, deltaMode: 0, target: h.makeEl('DIV') });
+      behAssert(h.navigatedTo.length === 0, 'wheel while <dialog open> must not navigate');
+      h.setDialogOpen(false);
+
+      // Re-settle after dialog interaction, then send deliberate downward wheel
+      h.emitWin('scroll');
+      h.advance(500);
+      for (let i = 0; i < 6; i++) h.emitWin('wheel', { deltaY: 120, deltaMode: 0, target: h.makeEl('DIV') });
+      behAssert(h.navigatedTo.length === 1 && h.navigatedTo[0] === '/#trades', 'settled deliberate downward wheel should navigate to /#trades');
+    }
+
+    // 2) Line-mode wheel (deltaMode === 1) normalization
+    {
+      const h = runMainHarness({ cssSupportsVT: true, maxScroll: 1200, initScrollY: 1200 });
+      h.emitWin('load');
+      h.advance(700);
+      for (let i = 0; i < 8; i++) h.emitWin('wheel', { deltaY: 3, deltaMode: 1, target: h.makeEl('DIV') });
+      behAssert(h.navigatedTo.length === 1 && h.navigatedTo[0] === '/#trades', 'deltaMode=1 line wheel should normalize and navigate after deliberate scroll');
+    }
+
+    // 3) Touch pullback resets progress & touchcancel aborts cleanly
+    {
+      const h = runMainHarness({ cssSupportsVT: true, maxScroll: 1200, initScrollY: 1200 });
+      h.emitWin('load');
+      h.advance(700);
+      const tTarget = h.makeEl('DIV');
+      h.emitWin('touchstart', { touches: [{ clientY: 500 }], target: tTarget });
+      h.emitWin('touchmove', { touches: [{ clientY: 400 }], target: tTarget }); // pull = 100
+      behAssert(Number(h.continueBand.style.getPropertyValue('--continue-p')) > 0.3, 'touchmove pull should raise progress');
+      h.emitWin('touchmove', { touches: [{ clientY: 495 }], target: tTarget }); // pull = 5 <= 12
+      behAssert(h.continueBand.style.getPropertyValue('--continue-p') === '0.000', 'touchmove pull-back <= 12 should reset progress to 0');
+      h.emitWin('touchmove', { touches: [{ clientY: 380 }], target: tTarget });
+      h.emitWin('touchcancel', {});
+      behAssert(h.continueBand.style.getPropertyValue('--continue-p') === '0.000' && h.navigatedTo.length === 0, 'touchcancel must reset progress without navigating');
+    }
+
+    // 4) pageshow cancels pending fallback navigation timeout
+    {
+      const h = runMainHarness({ cssSupportsVT: false, maxScroll: 1200, initScrollY: 0 });
+      h.continueBand.dispatch('click', { button: 0, preventDefault: () => {} });
+      h.advance(50);
+      h.emitWin('pageshow');
+      h.advance(500);
+      behAssert(h.navigatedTo.length === 0, 'pageshow must cancel pending fallback navigation timer');
+    }
+
+    // 5) Multi-word catalog search matches non-adjacent tokens
+    {
+      const h = runMainHarness({ cssSupportsVT: true, maxScroll: 1200, initScrollY: 0 });
+      h.searchInput.value = 'laser dxf';
+      h.searchInput.dispatch('input');
+      behAssert(!h.card1.hidden && h.card2.hidden, 'multi-word search "laser dxf" should match non-adjacent tokens');
+    }
+
+    if (ok) console.log('✔ verified main.js continuation safety guards (momentum, ctrlKey, dialog, nested scroll, deltaMode, touch, pageshow) & multi-word search');
   }
 
   if (hasAppDemo) {

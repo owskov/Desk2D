@@ -294,7 +294,7 @@
     "lede": "Desk2D was shaped around recurring pain points collected across 2D CAD, CNC and woodworking forums. Here are four selected highlights — one for each audience — with the complete searchable catalog and real-time recordings one click away.",
     "latestHeading": "Selected highlights across all four audiences",
     "capturesHeading": "Six core captures of real command output",
-    "videosHeading": "Twelve real-time feature videos built from forum requests",
+    "videosHeading": "{{count}} real-time feature videos built from forum requests",
     "videosLede": "Every clip is an unretouched 1:1 real-time capture (10–29 s) recorded directly from Desk2D, with English and Danish captions, step-by-step descriptions and verified commands.",
     "videosAll": "All videos",
     "videosFilterAria": "Filter feature videos by category",
@@ -711,15 +711,11 @@
   },
   "continueBand": {
     "kicker": "Continue on overview",
-    "scrollHint": "Click — or keep scrolling past the bottom to glide straight there",
-    "videosTitle": "03 Built for your trade",
+    "scrollHint": "Click — or pause at the bottom and scroll down again to continue",
     "videosCta": "Continue to Trades →",
-    "tradesTitle": "04 Built from real CAD pain",
     "tradesCta": "Continue to Features →",
-    "featuresTitle": "06 Compare",
     "featuresCta": "Continue to Compare →",
-    "changelogTitle": "09 Get Desk2D",
-    "changelogCta": "Continue to Download →"
+    "changelogCta": "Continue to Get Desk2D →"
   },
   "tradesPage": {
     "tag": "Trades & workflows",

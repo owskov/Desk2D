@@ -308,11 +308,12 @@ for (const c of youtubeData.categories || []) {
     if (!String(c[l]?.label || '').trim()) fail(`content/youtube.json: category "${c.id}" missing required ${l} label`);
   }
 }
+if (ytCatIds.size === 0) fail('content/youtube.json: must define at least one category');
 const ytIds = new Set();
 for (const v of youtubeData.videos || []) {
   if (!v.id || ytIds.has(v.id)) fail(`content/youtube.json: missing or duplicate id "${v.id}"`);
   ytIds.add(v.id);
-  if (ytCatIds.size > 0 && !ytCatIds.has(v.category)) {
+  if (!ytCatIds.has(v.category)) {
     fail(`content/youtube.json: "${v.id}" references unknown category "${v.category}"`);
   }
   if (!VALID_YT_STATUS.has(v.status)) fail(`content/youtube.json: "${v.id}" must have status in [live, coming_soon]`);
@@ -464,7 +465,7 @@ if (!/^https:\/\/[^/]+$/.test(config.siteUrl)) fail('site.config.json: siteUrl m
 if (!isValidCalendarDate(config.release.date)) fail(`site.config.json: release.date must be a valid calendar date YYYY-MM-DD (got "${config.release.date}")`);
 const demoUrl = get(config, 'demo.url') || '';
 if (demoUrl && !/^\/[\w-]+\/$/.test(demoUrl)) fail('site.config.json: "demo.url" must be a root-relative folder like /app/ (or empty)');
-if (['/assets/', '/media/', '/fonts/', '/da/', '/videos/', '/trades/', '/features/', '/changelog/'].includes(demoUrl)) {
+if (['/assets/', '/media/', '/fonts/', '/da/', '/videos/', '/trades/', '/features/', '/changelog/', '/feedback/', '/cookies/'].includes(demoUrl)) {
   fail(`site.config.json: "demo.url" ${demoUrl} is reserved for the site's own routes`);
 }
 if (demoUrl) config.demo.displayUrl = `${new URL(config.siteUrl).host}${demoUrl.replace(/\/$/, '')}`;

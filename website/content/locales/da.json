@@ -294,7 +294,7 @@
     "lede": "Desk2D er formet efter tilbagevendende brugerønsker fra 2D CAD-, CNC- og snedkerifora. Her er fire udvalgte højdepunkter — ét til hver målgruppe — med det komplette funktionskatalog og realtidsoptagelser ét klik væk.",
     "latestHeading": "Udvalgte højdepunkter for alle fire målgrupper",
     "capturesHeading": "Seks kerneoptagelser af faktiske kommandoer",
-    "videosHeading": "Tolv funktionsvideoer i realtid bygget ud fra forumønsker",
+    "videosHeading": "{{count}} funktionsvideoer i realtid bygget ud fra forumønsker",
     "videosLede": "Hvert klip er en uretoucheret 1:1 realtidsoptagelse (10–29 sek.) direkte fra Desk2D med danske og engelske undertekster, trin-for-trin beskrivelser og verificerede kommandoer.",
     "videosAll": "Alle videoer",
     "videosFilterAria": "Filtrér funktionsvideoer efter kategori",
@@ -711,15 +711,11 @@
   },
   "continueBand": {
     "kicker": "Fortsæt på forsiden",
-    "scrollHint": "Klik — eller scroll videre forbi bunden for at glide direkte tilbage",
-    "videosTitle": "03 Fagområder",
+    "scrollHint": "Klik — eller hold en kort pause i bunden og scroll ned igen for at fortsætte",
     "videosCta": "Fortsæt til Fagområder →",
-    "tradesTitle": "04 Funktioner",
     "tradesCta": "Fortsæt til Funktioner →",
-    "featuresTitle": "06 Sammenlign",
     "featuresCta": "Fortsæt til Sammenlign →",
-    "changelogTitle": "09 Kom i gang",
-    "changelogCta": "Fortsæt til Download →"
+    "changelogCta": "Fortsæt til Kom i gang →"
   },
   "tradesPage": {
     "tag": "Fagområder & arbejdsgange",

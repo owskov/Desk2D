@@ -252,19 +252,13 @@ function renderHeader({ t, lang, slug, config }) {
 
   let ctaHtml = '';
   let mobileCtaLink = '';
-  if (hasDemo && hasDl) {
-    ctaHtml = `<a class="btn btn--sm btn--quiet topbar__download" href="${esc(anc('download'))}">${esc(t.nav.download)}</a>
-      <a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
-    mobileCtaLink = `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a><a href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
-  } else if (hasDemo) {
+  if (hasDemo) {
     ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
     mobileCtaLink = `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
   } else if (hasDl) {
     ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
-    mobileCtaLink = `<a href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
   } else {
     ctaHtml = `<a class="btn btn--sm btn--quiet topbar__launch" href="${esc(anc('download'))}">${esc(t.nav.preReleaseCta)}</a>`;
-    mobileCtaLink = `<a href="${esc(anc('download'))}">${esc(t.nav.preReleaseCta)}</a>`;
   }
 
   return `  <a class="skip-link" href="#main">${esc(t.skip)}</a>
@@ -278,14 +272,14 @@ function renderHeader({ t, lang, slug, config }) {
       </a>
       <nav class="topbar__nav" aria-label="${esc(t.nav.primaryAria)}">
         <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
-        <a href="${esc(anc('videos'))}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
-        <a href="${esc(anc('trades'))}"${slug === 'trades' ? ' aria-current="page"' : ''}>${esc(t.nav.trades)}</a>
-        <a href="${esc(anc('wishes'))}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
+        <a href="${esc(slug === 'videos' ? videosHref : anc('videos'))}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
+        <a href="${esc(slug === 'trades' ? tradesHref : anc('trades'))}"${slug === 'trades' ? ' aria-current="page"' : ''}>${esc(t.nav.trades)}</a>
+        <a href="${esc(slug === 'features' ? featuresHref : anc('wishes'))}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
         <a href="${esc(anc('compare'))}">${esc(t.nav.compare)}</a>
-        <a href="${esc(anc('changelog'))}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
+        <a href="${esc(slug === 'changelog' ? changelogHref : anc('changelog'))}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
         <a href="${esc(anc('download'))}">${esc(t.nav.getStarted)}</a>
         <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
-        <a href="${esc(anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
+        <a href="${esc(slug === 'feedback' ? feedbackHref : anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
       </nav>
       <div class="topbar__actions">
         <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.nav.langText)}</a>
@@ -296,14 +290,14 @@ function renderHeader({ t, lang, slug, config }) {
         <nav class="topbar__menu-panel" aria-label="${esc(t.nav.sectionsAria)}">
           ${mobileCtaLink}
           <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
-          <a href="${esc(anc('videos'))}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
-          <a href="${esc(anc('trades'))}"${slug === 'trades' ? ' aria-current="page"' : ''}>${esc(t.nav.trades)}</a>
-          <a href="${esc(anc('wishes'))}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
+          <a href="${esc(slug === 'videos' ? videosHref : anc('videos'))}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
+          <a href="${esc(slug === 'trades' ? tradesHref : anc('trades'))}"${slug === 'trades' ? ' aria-current="page"' : ''}>${esc(t.nav.trades)}</a>
+          <a href="${esc(slug === 'features' ? featuresHref : anc('wishes'))}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
           <a href="${esc(anc('compare'))}">${esc(t.nav.compare)}</a>
-          <a href="${esc(anc('changelog'))}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
+          <a href="${esc(slug === 'changelog' ? changelogHref : anc('changelog'))}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
           <a href="${esc(anc('download'))}">${esc(t.nav.getStarted)}</a>
           <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
-          <a href="${esc(anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
+          <a href="${esc(slug === 'feedback' ? feedbackHref : anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
           <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>
         </nav>
       </details>
@@ -428,7 +422,7 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
             ${startLinks}
             <li><a href="${esc(home)}#familiar">${esc(t.nav.workflow)}</a></li>
             <li><a href="${esc(videosHref)}">${esc(t.footer.videos)}</a></li>
-            <li><a href="${esc(home)}#trades">${esc(t.nav.trades)}</a></li>
+            <li><a href="${esc(tradesHref)}">${esc(t.nav.trades)}</a></li>
             <li><a href="${esc(home)}#compare">${esc(t.nav.compare)}</a></li>
           </ul>
         </nav>
@@ -522,13 +516,13 @@ function renderSubpageCta({ t, lang, config, vars }) {
 function renderContinueBand({ href, title, cta, t }) {
   const cb = t.continueBand;
   return `
-        <a class="continue-band" href="${esc(href)}" data-continue-home>
+        <a class="continue-band" href="${esc(href)}" data-continue-home aria-labelledby="continue-band-title">
           <div class="continue-band__copy">
             <p class="continue-band__kicker mono">${esc(cb.kicker)}</p>
-            <p class="continue-band__title">${esc(title)}</p>
-            <p class="continue-band__hint mono">${esc(cb.scrollHint)}</p>
+            <p class="continue-band__title" id="continue-band-title">${esc(title)}</p>
+            <p class="continue-band__hint mono" id="continue-band-hint">${esc(cb.scrollHint)}</p>
           </div>
-          <span class="btn btn--primary continue-band__btn">${esc(cta)}</span>
+          <span class="btn btn--primary continue-band__btn" aria-hidden="true">${esc(cta)}</span>
           <span class="continue-band__progress" aria-hidden="true"><span></span></span>
         </a>`;
 }
@@ -555,7 +549,7 @@ function renderYtCard(v, { lang, t, isFeatured = false, compact = false, heading
     : '';
   const posterSizes = isFeatured
     ? '(min-width: 900px) 520px, 100vw'
-    : (compact ? '(min-width: 1081px) 380px, (min-width: 721px) 46vw, 100vw' : '(min-width: 900px) 360px, 100vw');
+    : (compact ? '(min-width: 1081px) 380px, (min-width: 901px) 46vw, 100vw' : '(min-width: 900px) 360px, 100vw');
   const posterSrcset = v.posterSm && v.posterSm !== v.poster
     ? ` srcset="${esc(v.posterSm)} 640w, ${esc(v.poster)} ${v.posterW}w" sizes="${posterSizes}"`
     : '';
@@ -1159,6 +1153,18 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
         </div>
       </div>
     </section>`;
+  } else {
+    homeChangelogHtml = `
+    <section class="band band--subtle" id="changelog" aria-labelledby="changelog-title">
+      <div class="container band__layout">
+        ${bandIndex(t.homeChangelog.num, t.homeChangelog.tag, 'changelog-title', I(t.homeChangelog.title), I(t.homeChangelog.lede))}
+        <div class="band__content">
+          <div class="section-more-bar">
+            <a class="btn btn--primary" href="${esc(changelogHref)}">${esc(t.s3.changelogLink)}</a>
+          </div>
+        </div>
+      </div>
+    </section>`;
   }
 
   const homeFeedbackActions = [
@@ -1549,7 +1555,7 @@ ${renderHeader({ t, lang, slug: 'videos', config })}
         <p class="crumbs mono"><a href="${esc(home)}">${esc(vp.backHome)}</a> · <a href="${esc(featuresHref)}">${esc(vp.viewFeatures)}</a> · <a href="${esc(changelogHref)}">${esc(vp.viewChangelog)}</a></p>
         <div class="page-hero__grid">
           <div>
-            <p class="band__kicker mono"><span class="band__num">${esc(String(ytVideos.length))}</span> ${esc(vp.tag)}</p>
+            <p class="band__kicker mono"><span class="band__num">${esc(t.yt.num)}</span> ${esc(vp.tag)}</p>
             <h1>${esc(vp.title)}</h1>
           </div>
           <p class="page-hero__lede">${I(vp.lede)}</p>
@@ -1573,7 +1579,7 @@ ${renderHeader({ t, lang, slug: 'videos', config })}
         </div>
         ${ytChannelBarHtml}
         ${renderSubpageCta({ t, lang, config, vars })}
-        ${renderContinueBand({ href: `${home}#trades`, title: t.continueBand.videosTitle, cta: t.continueBand.videosCta, t })}
+        ${renderContinueBand({ href: `${home}#trades`, title: `${t.s2.num} ${t.nav.trades}`, cta: t.continueBand.videosCta, t })}
       </div>
     </section>
   </main>
@@ -1650,7 +1656,7 @@ ${renderHeader({ t, lang, slug: 'trades', config })}
         <p class="crumbs mono"><a href="${esc(home)}">${esc(t.tradesPage.backHome)}</a> · <a href="${esc(videosHref)}">${esc(t.tradesPage.viewVideos)}</a> · <a href="${esc(featuresHref)}">${esc(t.tradesPage.viewFeatures)}</a></p>
         <div class="page-hero__grid">
           <div>
-            <p class="band__kicker mono"><span class="band__num">03</span> ${esc(t.tradesPage.tag)}</p>
+            <p class="band__kicker mono"><span class="band__num">${esc(t.s2.num)}</span> ${esc(t.tradesPage.tag)}</p>
             <h1>${esc(t.tradesPage.title)}</h1>
           </div>
           <p class="page-hero__lede">${I(t.tradesPage.lede)}</p>
@@ -1684,7 +1690,7 @@ ${renderHeader({ t, lang, slug: 'trades', config })}
           </article>
         </div>
         ${renderSubpageCta({ t, lang, config, vars })}
-        ${renderContinueBand({ href: `${home}#wishes`, title: t.continueBand.tradesTitle, cta: t.continueBand.tradesCta, t })}
+        ${renderContinueBand({ href: `${home}#wishes`, title: `${t.s3.num} ${t.nav.features}`, cta: t.continueBand.tradesCta, t })}
       </div>
     </section>
   </main>
@@ -1772,7 +1778,7 @@ export function renderFeaturesPage({ t, lang, config, vars, featuresData, videos
     ? `
         <div class="showcase-block" id="forum-videos">
           <div class="showcase-block__head">
-            <h2 class="label mono">${esc(t.s3.videosHeading)}</h2>
+            <h2 class="label mono">${esc(String(t.s3.videosHeading || '').replace('{{count}}', String(videoList.length)))}</h2>
             <p class="showcase-block__lede">${esc(t.s3.videosLede)}</p>
           </div>
           <div class="videos-filter" data-video-filter>
@@ -1856,7 +1862,7 @@ ${renderHeader({ t, lang, slug: 'features', config })}
         </div>
         ${forumVideosSection}
         ${renderSubpageCta({ t, lang, config, vars })}
-        ${renderContinueBand({ href: `${home}#compare`, title: t.continueBand.featuresTitle, cta: t.continueBand.featuresCta, t })}
+        ${renderContinueBand({ href: `${home}#compare`, title: `${t.s5.num} ${t.nav.compare}`, cta: t.continueBand.featuresCta, t })}
       </div>
     </section>
   </main>
@@ -1932,7 +1938,7 @@ ${renderHeader({ t, lang, slug: 'changelog', config })}
           ${releasesHtml}
         </div>
         ${renderSubpageCta({ t, lang, config, vars })}
-        ${renderContinueBand({ href: `${home}#download`, title: t.continueBand.changelogTitle, cta: t.continueBand.changelogCta, t })}
+        ${renderContinueBand({ href: `${home}#download`, title: `${t.s7.num} ${t.nav.getStarted}`, cta: t.continueBand.changelogCta, t })}
       </div>
     </section>
   </main>
