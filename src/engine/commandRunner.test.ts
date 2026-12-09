@@ -261,11 +261,15 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
       expect(createdMline.width).toBe(250);
       expect(createdMline.justification).toBe('top');
     }
-    // Also verify S -> canvas click exits WAIT_W cleanly with valid justification
+    // Also verify S -> canvas click exits WAIT_W cleanly with valid justification, and U updates prompt cleanly
     let mlWaitClick = startCommand('MLINE', doc, new Set()).nextState!;
     mlWaitClick = handleCommandInput(mlWaitClick, 'S', doc, null, 5).nextState!;
     mlWaitClick = handleCommandPoint(mlWaitClick, { x: 0, y: 0 }, doc, 5).nextState!;
     expect(mlWaitClick.mode).toBe('top');
+    const mlAfterUndo = handleCommandInput(mlWaitClick, 'U', doc, null, 5).nextState!;
+    expect(mlAfterUndo.points).toHaveLength(0);
+    expect(mlAfterUndo.prompt).toContain('Specify start point');
+    expect(mlAfterUndo.options?.some((o) => o.keyword === 'W')).toBe(true);
     mlWaitClick = handleCommandPoint(mlWaitClick, { x: 100, y: 0 }, doc, 5).nextState!;
     const mlWaitDone = handleCommandInput(mlWaitClick, 'DONE', doc, null, 5);
     const mlWaitEnt = mlWaitDone.docPatch!(doc).entities.filter((e) => e.type === 'mline').at(-1);

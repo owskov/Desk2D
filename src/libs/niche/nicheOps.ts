@@ -17,7 +17,6 @@ import {
   samplePolyline,
 } from '@geom/index';
 import {
-  breakEntityAtPoints,
   CadDocument,
   CadEntity,
   computeBlockLocalBounds,
@@ -689,6 +688,149 @@ interface StraightSeg {
   b: Point2D;
 }
 
+function copyEntityStyle(entity: CadEntity) {
+  return {
+    layer: entity.layer,
+    color: entity.color,
+    linetype: entity.linetype,
+    lineweight: entity.lineweight,
+    ltscale: entity.ltscale,
+    visible: entity.visible,
+    ...(entity.transparency !== undefined ? { transparency: entity.transparency } : {}),
+    ...(entity.groupId !== undefined ? { groupId: entity.groupId } : {}),
+    ...(entity.url !== undefined ? { url: entity.url } : {}),
+    ...(entity.annotative !== undefined ? { annotative: entity.annotative } : {}),
+  };
+}
+
+/** Merge normalized [u0, u1] cut intervals inside [0, 1] and return the complementary kept spans. */
+function keptUnitSpans(cuts: Array<{ u0: number; u1: number }>, segLen: number): Array<[number, number]> {
+  const clamped = cuts
+    .map(({ u0, u1 }) => [Math.max(0, Math.min(1, Math.min(u0, u1))), Math.max(0, Math.min(1, Math.max(u0, u1)))] as [number, number])
+    .filter(([a, b]) => b - a > 1e-9)
+    .sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const [a, b] of clamped) {
+    if (merged.length > 0 && a <= merged[merged.length - 1][1] + 1e-7) {
+      if (b > merged[merged.length - 1][1]) merged[merged.length - 1][1] = b;
+    } else {
+      merged.push([a, b]);
+    }
+  }
+  const kept: Array<[number, number]> = [];
+  let cur = 0;
+  for (const [a, b] of merged) {
+    if (a - cur > 1e-6 && (a - cur) * segLen > 1e-4) kept.push([cur, a]);
+    cur = Math.max(cur, b);
+  }
+  if (1 - cur > 1e-6 && (1 - cur) * segLen > 1e-4) kept.push([cur, 1]);
+  return kept;
+}
+
+/** Remove one or more normalized [u0, u1] spans from a LineEntity without coordinate-projection ambiguity. */
+function removeLineSpans(line: LineEntity, cuts: Array<{ u0: number; u1: number }>): LineEntity[] {
+  const segLen = dist(line.p1, line.p2);
+  const style = copyEntityStyle(line);
+  const pAt = (u: number) => ({
+    x: line.p1.x + (line.p2.x - line.p1.x) * u,
+    y: line.p1.y + (line.p2.y - line.p1.y) * u,
+  });
+  return keptUnitSpans(cuts, segLen).map(([a, b]) => ({
+    ...style,
+    id: createId(),
+    type: 'line',
+    p1: a <= 1e-6 ? { ...line.p1 } : pAt(a),
+    p2: b >= 1 - 1e-6 ? { ...line.p2 } : pAt(b),
+  }));
+}
+
+/**
+ * Remove normalized [u0, u1] spans from specific straight segments of a PolylineEntity by exact segment
+ * index, preserving untouched segments/arcs and non-collinear excursions even if the polyline revisits a vertex.
+ */
+function removePolylineSegmentSpans(
+  pl: PolylineEntity,
+  cuts: Array<{ segIndex: number; u0: number; u1: number }>,
+): PolylineEntity[] {
+  type PV = PolylineEntity['vertices'][number];
+  const verts = pl.vertices;
+  const n = verts.length;
+  const segCount = pl.closed ? n : n - 1;
+  if (n < 2 || segCount < 1) return [pl];
+  const cutsBySeg = new Map<number, Array<{ u0: number; u1: number }>>();
+  for (const c of cuts) {
+    const list = cutsBySeg.get(c.segIndex);
+    if (list) list.push({ u0: c.u0, u1: c.u1 });
+    else cutsBySeg.set(c.segIndex, [{ u0: c.u0, u1: c.u1 }]);
+  }
+  const chains: Array<{ verts: PV[]; startsAtV0: boolean; endsAtV0: boolean }> = [];
+  let cur: PV[] | null = null;
+  let curStartsAtV0 = false;
+  const flush = (endsAtV0: boolean) => {
+    if (cur && cur.length >= 2) chains.push({ verts: cur, startsAtV0: curStartsAtV0, endsAtV0 });
+    cur = null;
+  };
+  for (let i = 0; i < segCount; i++) {
+    const vA = verts[i];
+    const vB = verts[(i + 1) % n];
+    const segCuts = cutsBySeg.get(i);
+    if (!segCuts || segCuts.length === 0) {
+      if (!cur) {
+        cur = [{ ...vA }, { x: vB.x, y: vB.y }];
+        curStartsAtV0 = i === 0;
+      } else {
+        cur[cur.length - 1] = { ...vA };
+        cur.push({ x: vB.x, y: vB.y });
+      }
+      continue;
+    }
+    const segLen = Math.hypot(vB.x - vA.x, vB.y - vA.y);
+    const kept = keptUnitSpans(segCuts, segLen);
+    if (kept.length === 0) {
+      flush(false);
+      continue;
+    }
+    for (const [a, b] of kept) {
+      const pStart: PV = a <= 1e-6 ? { x: vA.x, y: vA.y } : { x: vA.x + (vB.x - vA.x) * a, y: vA.y + (vB.y - vA.y) * a };
+      const pEnd: PV = b >= 1 - 1e-6 ? { x: vB.x, y: vB.y } : { x: vA.x + (vB.x - vA.x) * b, y: vA.y + (vB.y - vA.y) * b };
+      if (a <= 1e-6) {
+        if (cur) {
+          cur[cur.length - 1] = { x: vA.x, y: vA.y };
+          cur.push(pEnd);
+        } else {
+          cur = [pStart, pEnd];
+          curStartsAtV0 = i === 0;
+        }
+      } else {
+        flush(false);
+        cur = [pStart, pEnd];
+        curStartsAtV0 = false;
+      }
+      if (b < 1 - 1e-6) flush(false);
+    }
+  }
+  flush(Boolean(pl.closed && cur !== null));
+  if (pl.closed && chains.length >= 2 && chains[chains.length - 1].endsAtV0 && chains[0].startsAtV0) {
+    const last = chains.pop()!;
+    const first = chains[0];
+    chains[0] = {
+      verts: [...last.verts.slice(0, -1), ...first.verts],
+      startsAtV0: last.startsAtV0,
+      endsAtV0: first.endsAtV0,
+    };
+  }
+  const style = copyEntityStyle(pl);
+  const widthProp = pl.width !== undefined ? { width: pl.width } : {};
+  return chains.map((c) => ({
+    ...style,
+    ...widthProp,
+    id: createId(),
+    type: 'polyline',
+    vertices: c.verts,
+    closed: false,
+  }));
+}
+
 function straightSegmentsOf(e: CadEntity): StraightSeg[] {
   if (e.type === 'line') return [{ entityId: e.id, index: -1, a: e.p1, b: e.p2 }];
   if (e.type !== 'polyline' || e.vertices.length < 2) return [];
@@ -1044,17 +1186,36 @@ export function cutOpeningInLineWall(
   }
   const onFace = (s: number, off: number) => pt(face.a.x + ux * s + nx * off, face.a.y + uy * s + ny * off);
 
-  // Collect intermediate parallel wall/cavity lines strictly between the two outer faces that span the opening
-  // as connected collinear runs (handling polylines with collinear vertices or closed-polyline seams inside the
-  // opening, as well as adjoining collinear LINEs, while leaving isolated short sill/threshold lines untouched).
-  const cavityCuts: Array<{ entityId: string; p1: Point2D; p2: Point2D }> = [];
+  // Collect exact segment-index & parameter [u0, u1] cuts per entity (for face, partner, and any
+  // intermediate collinear wall/cavity runs strictly between the two outer faces that span the opening).
+  // Using segment index + normalized parameter avoids coordinate-projection ambiguity when a polyline
+  // revisits a vertex or makes an excursion outside the wall.
+  type SegCut = { segIndex: number; u0: number; u1: number };
+  const cutsByEntity = new Map<string, SegCut[]>();
+  const addSegCut = (seg: StraightSeg, t0: number, t1: number, c1: number, c2: number) => {
+    const dt = t1 - t0;
+    if (Math.abs(dt) < 1e-12) return;
+    const ra = (c1 - t0) / dt;
+    const rb = (c2 - t0) / dt;
+    const u0 = Math.max(0, Math.min(1, Math.min(ra, rb)));
+    const u1 = Math.max(0, Math.min(1, Math.max(ra, rb)));
+    if (u1 - u0 <= 1e-9) return;
+    const list = cutsByEntity.get(seg.entityId);
+    if (list) list.push({ segIndex: seg.index, u0, u1 });
+    else cutsByEntity.set(seg.entityId, [{ segIndex: seg.index, u0, u1 }]);
+  };
+
+  addSegCut(face, 0, len, s1, s2);
   let cavityRunCount = 0;
   if (partner) {
+    addSegCut(partner, partnerT0, partnerT1, s1, s2);
     const p1Off = partnerOffAt(s1);
     const p2Off = partnerOffAt(s2);
     const sign1 = Math.sign(p1Off);
     const sign2 = Math.sign(p2Off);
     const epsOff = Math.max(1e-6, Math.abs(partnerOff) * 1e-4);
+    const pLo = Math.min(partnerT0, partnerT1);
+    const pHi = Math.max(partnerT0, partnerT1);
     if (sign1 !== 0 && sign1 === sign2) {
       interface CavitySeg {
         seg: StraightSeg;
@@ -1069,7 +1230,8 @@ export function cutOpeningInLineWall(
         offAt: (sv: number) => number;
       }
       const isStrictlyBetween = (sv: number, mv: number): boolean => {
-        const pv = partnerOffAt(sv);
+        const clampedS = Math.max(pLo, Math.min(pHi, sv));
+        const pv = partnerOffAt(clampedS);
         const sg = Math.sign(pv);
         return sg === sign1 && mv * sg > epsOff && mv * sg < Math.abs(pv) - epsOff;
       };
@@ -1093,29 +1255,30 @@ export function cutOpeningInLineWall(
           const o0 = (s.a.x - face.a.x) * nx + (s.a.y - face.a.y) * ny;
           const o1 = (s.b.x - face.a.x) * nx + (s.b.y - face.a.y) * ny;
           const offAt = (sv: number) => (Math.abs(t1 - t0) > 1e-12 ? o0 + ((o1 - o0) * (sv - t0)) / (t1 - t0) : o0);
-          // Check strict interior containment at segment midpoint (and across its opening overlap if it crosses [s1, s2])
-          const tMid = (t0 + t1) / 2;
-          if (!isStrictlyBetween(tMid, offAt(tMid))) continue;
+          // For segments overlapping [s1, s2], check containment directly across the opening overlap (avoiding
+          // far-off extrapolation on slightly angled walls); for outer extension segments, check at the end nearest [s1, s2].
           if (tMax > s1 + eps && tMin < s2 - eps) {
             const ov1 = Math.max(tMin, s1);
             const ov2 = Math.min(tMax, s2);
             if (!isStrictlyBetween(ov1, offAt(ov1)) || !isStrictlyBetween(ov2, offAt(ov2))) continue;
+          } else {
+            const nearS = tMax <= s1 + eps ? tMax : tMin;
+            if (!isStrictlyBetween(nearS, offAt(nearS))) continue;
           }
           cavitySegs.push({ seg: s, vx, vy, t0, t1, tMin, tMax, o0, o1, offAt });
         }
       }
 
-      // Group interior parallel segments into connected collinear runs (joining shared endpoints within joinTol)
+      // Group interior parallel segments into connected collinear runs (joining touching OR overlapping
+      // collinear segments on the same supporting line within joinTol).
       const joinTol = Math.max(1e-4, len * 1e-6);
       const visited = new Uint8Array(cavitySegs.length);
       const segsJoin = (a: CavitySeg, b: CavitySeg): boolean => {
         if (Math.abs(a.vx * b.vy - a.vy * b.vx) > 0.01) return false;
-        return (
-          dist(a.seg.a, b.seg.a) <= joinTol ||
-          dist(a.seg.a, b.seg.b) <= joinTol ||
-          dist(a.seg.b, b.seg.a) <= joinTol ||
-          dist(a.seg.b, b.seg.b) <= joinTol
-        );
+        const ovA = Math.max(a.tMin, b.tMin);
+        const ovB = Math.min(a.tMax, b.tMax);
+        if (ovA > ovB + joinTol) return false;
+        return Math.abs(a.offAt(ovA) - b.offAt(ovA)) <= joinTol && Math.abs(a.offAt(ovB) - b.offAt(ovB)) <= joinTol;
       };
       for (let i = 0; i < cavitySegs.length; i++) {
         if (visited[i]) continue;
@@ -1139,100 +1302,49 @@ export function cutOpeningInLineWall(
         // Only cut connected collinear runs that span the full opening (never isolated short sills inside [s1, s2])
         if (runMin > s1 + eps || runMax < s2 - eps) continue;
 
-        const byEntity = new Map<string, CavitySeg[]>();
+        let runAdded = false;
         for (const r of run) {
           if (r.tMax <= s1 + eps || r.tMin >= s2 - eps) continue;
-          const list = byEntity.get(r.seg.entityId);
-          if (list) list.push(r);
-          else byEntity.set(r.seg.entityId, [r]);
-        }
-        let runAdded = false;
-        for (const [entityId, eSegs] of byEntity) {
-          // Group same-entity segments into contiguous collinear sub-runs (so a U-turn polyline bridged by
-          // another entity trims each leg individually instead of deleting the loop between them).
-          const eVisited = new Uint8Array(eSegs.length);
-          for (let ei = 0; ei < eSegs.length; ei++) {
-            if (eVisited[ei]) continue;
-            eVisited[ei] = 1;
-            const sub: CavitySeg[] = [eSegs[ei]];
-            for (let sq = 0; sq < sub.length; sq++) {
-              for (let ej = 0; ej < eSegs.length; ej++) {
-                if (eVisited[ej]) continue;
-                if (segsJoin(sub[sq], eSegs[ej])) {
-                  eVisited[ej] = 1;
-                  sub.push(eSegs[ej]);
-                }
-              }
-            }
-            let eMin = Infinity;
-            let eMax = -Infinity;
-            for (const r of sub) {
-              if (r.tMin < eMin) eMin = r.tMin;
-              if (r.tMax > eMax) eMax = r.tMax;
-            }
-            const c1 = Math.max(eMin, s1);
-            const c2 = Math.min(eMax, s2);
-            if (c2 - c1 <= eps) continue;
-            const segFor = (sv: number) => sub.find((r) => sv >= r.tMin - eps && sv <= r.tMax + eps) ?? sub[0];
-            const m1 = segFor(c1).offAt(c1);
-            const m2 = segFor(c2).offAt(c2);
-            cavityCuts.push({ entityId, p1: onFace(c1, m1), p2: onFace(c2, m2) });
-            runAdded = true;
-          }
+          const c1 = Math.max(r.tMin, s1);
+          const c2 = Math.min(r.tMax, s2);
+          if (c2 - c1 <= eps) continue;
+          addSegCut(r.seg, r.t0, r.t1, c1, c2);
+          runAdded = true;
         }
         if (runAdded) cavityRunCount++;
       }
     }
   }
 
-  let entities = doc.entities.map((e) => (e.id === ins.id ? alignedIns : e));
-  const breakNear = (list: CadEntity[], entityId: string, p1: Point2D, p2: Point2D): CadEntity[] => {
-    const mid = pt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2);
-    // After a first break the same polyline may have been split: pick the piece from that entity closest to this cut.
-    let targetIdx = list.findIndex((e) => e.id === entityId);
-    if (targetIdx < 0) {
-      let bestD = Infinity;
-      list.forEach((e, idx) => {
-        if (!(e.type === 'line' || e.type === 'polyline') || (e as { _wallCutFrom?: string })._wallCutFrom !== entityId) return;
-        const s = nearestStraightSeg(e, mid);
-        if (!s) return;
-        const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
-        const l2 = dx * dx + dy * dy;
-        const t = l2 > 0 ? Math.max(0, Math.min(1, ((mid.x - s.a.x) * dx + (mid.y - s.a.y) * dy) / l2)) : 0;
-        const d = Math.hypot(s.a.x + t * dx - mid.x, s.a.y + t * dy - mid.y);
-        if (d < bestD) {
-          bestD = d;
-          targetIdx = idx;
-        }
-      });
+  let entities: CadEntity[] = [];
+  for (const e of doc.entities) {
+    if (e.id === ins.id) {
+      entities.push(alignedIns);
+      continue;
     }
-    if (targetIdx < 0) return list;
-    const pieces = breakEntityAtPoints(list[targetIdx], p1, p2);
-    if (!pieces) return list;
-    const tagged = pieces.map((p) => Object.assign(p, { _wallCutFrom: entityId }));
-    return [...list.slice(0, targetIdx), ...tagged, ...list.slice(targetIdx + 1)];
-  };
-  entities = breakNear(entities, face.entityId, onFace(s1, 0), onFace(s2, 0));
+    const segCuts = cutsByEntity.get(e.id);
+    if (!segCuts) {
+      entities.push(e);
+      continue;
+    }
+    if (e.type === 'line') {
+      entities.push(...removeLineSpans(e, segCuts));
+    } else if (e.type === 'polyline') {
+      entities.push(...removePolylineSegmentSpans(e, segCuts));
+    } else {
+      entities.push(e);
+    }
+  }
   if (partner) {
     // Jambs run square to the picked face and end exactly on the partner line (even if it is slightly angled)
     const q1 = onFace(s1, partnerOffAt(s1));
     const q2 = onFace(s2, partnerOffAt(s2));
-    entities = breakNear(entities, partner.entityId, q1, q2);
-    for (const c of cavityCuts) {
-      entities = breakNear(entities, c.entityId, c.p1, c.p2);
-    }
     const style = { layer: wallEnt.layer, color: wallEnt.color, linetype: wallEnt.linetype, lineweight: wallEnt.lineweight, ltscale: wallEnt.ltscale, visible: true };
     const wallJamb = createId();
     const jamb1: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s1, 0), p2: q1, wallJamb };
     const jamb2: LineEntity = { ...style, id: createId(), type: 'line', p1: onFace(s2, 0), p2: q2, wallJamb };
-    entities = [...entities, jamb1, jamb2];
+    entities.push(jamb1, jamb2);
   }
-  // Strip the internal marker
-  entities = entities.map((e) => {
-    if (!(e as { _wallCutFrom?: string })._wallCutFrom) return e;
-    const { _wallCutFrom: _drop, ...rest } = e as CadEntity & { _wallCutFrom?: string };
-    return rest as CadEntity;
-  });
   return { doc: { ...doc, entities }, aligned: true, partnerFound: Boolean(partner), cavityCutCount: cavityRunCount };
 }
 

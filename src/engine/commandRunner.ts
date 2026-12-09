@@ -6410,12 +6410,17 @@ function handleCommandInputInner(
     if (upper === 'U' && state.points.length > 0) {
       const pts = state.points.slice(0, -1);
       const just = mlineJustification(state.mode, doc);
+      const w = state.numbers?.[0] ?? doc.settings.mlineWidth ?? 20;
       return {
         nextState: {
           ...state,
           mode: just,
           points: pts,
           basePoint: pts[pts.length - 1] ?? null,
+          prompt:
+            pts.length === 0
+              ? `MLINE (Width=${w}, Justify=${just}) Specify start point or [Width/Scale/Justify]:`
+              : `MLINE (W=${w}, ${just}) Specify next point or [Close/Undo] (Enter to finish):`,
           options: pts.length === 0 ? mlineStartOpts : mlineDrawOptions(pts.length),
         },
       };

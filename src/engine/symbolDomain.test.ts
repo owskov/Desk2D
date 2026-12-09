@@ -2074,7 +2074,60 @@ describe('Symbol library & smart domain tools', () => {
     expect(remaining150.every((p) => Math.max(p.p1.x, p.p2.x) <= 1760.1 || Math.min(p.p1.x, p.p2.x) >= 2739.9)).toBe(true);
     expect(rSplit.doc.entities.find((e) => e.id === shortSill.id)).toEqual(shortSill);
 
-    // 4) Non-mm units ('m'): 0.20 m wall with 0.60 m distant worktop cuts in 1 click, 0.30 m cavity wall cuts middle line
+    // 4) Self-touching polyline with excursion outside wall (y=900) must preserve the loop intact
+    const docLoop = createBlankDocument('SelfTouchLoop', 'mm');
+    const lf1 = lineAt(docLoop, 0, 0, 4500, 0);
+    const lf2 = lineAt(docLoop, 0, 300, 4500, 300);
+    const loopPl: CadEntity = {
+      ...makeBaseProps(docLoop),
+      id: createId(),
+      type: 'polyline',
+      closed: false,
+      vertices: [
+        { x: 0, y: 150 },
+        { x: 2250, y: 150 },
+        { x: 2250, y: 900 },
+        { x: 2500, y: 900 },
+        { x: 2500, y: 150 },
+        { x: 2250, y: 150 },
+        { x: 4500, y: 150 },
+      ],
+    };
+    docLoop.entities.push(loopPl);
+    const dLoop = addInsert(docLoop, 'DOOR-SINGLE-90', 1800, 150, 10);
+    const rLoop = cutOpeningInLineWall(docLoop, lf1.id, dLoop.id, { x: 500, y: 0 }, { point: { x: 500, y: 300 }, entityId: lf2.id });
+    expect(rLoop.aligned).toBe(true);
+    expect(rLoop.cavityCutCount).toBe(1);
+    const loopPieces = rLoop.doc.entities.filter((e): e is PolylineEntity => e.type === 'polyline');
+    expect(loopPieces).toHaveLength(3);
+    // Excursion at y=900 must survive intact
+    expect(loopPieces.some((p) => p.vertices.some((v) => Math.abs(v.y - 900) < 1e-6))).toBe(true);
+    // No segment at y=150 crosses inside the opening (1760..2740)
+    for (const p of loopPieces) {
+      for (let i = 0; i < p.vertices.length - 1; i++) {
+        const a = p.vertices[i], b = p.vertices[i + 1];
+        if (Math.abs(a.y - 150) < 1e-6 && Math.abs(b.y - 150) < 1e-6) {
+          expect(Math.max(a.x, b.x) <= 1760.1 || Math.min(a.x, b.x) >= 2739.9).toBe(true);
+        }
+      }
+    }
+
+    // 5) Overlapping collinear LINEs (0..2250 and 2000..4500) join as one continuous cavity run and trim cleanly
+    const docOverlap = createBlankDocument('OverlapLines', 'mm');
+    const of1 = lineAt(docOverlap, 0, 0, 4500, 0);
+    const of2 = lineAt(docOverlap, 0, 300, 4500, 300);
+    const ov1 = lineAt(docOverlap, 0, 150, 2250, 150);
+    const ov2 = lineAt(docOverlap, 2000, 150, 4500, 150);
+    const dOv = addInsert(docOverlap, 'DOOR-SINGLE-90', 1800, 150, 10);
+    const rOv = cutOpeningInLineWall(docOverlap, of1.id, dOv.id, { x: 500, y: 0 }, { point: { x: 500, y: 300 }, entityId: of2.id });
+    expect(rOv.aligned).toBe(true);
+    expect(rOv.cavityCutCount).toBe(1);
+    expect(rOv.doc.entities.some((e) => e.id === ov1.id || e.id === ov2.id)).toBe(false);
+    const ovRem = rOv.doc.entities.filter((e): e is LineEntity => e.type === 'line' && !e.wallJamb && Math.abs(e.p1.y - 150) < 1e-6 && Math.abs(e.p2.y - 150) < 1e-6);
+    expect(ovRem).toHaveLength(2);
+    expect(ovRem.every((p) => Math.max(p.p1.x, p.p2.x) <= 1760.1 || Math.min(p.p1.x, p.p2.x) >= 2739.9)).toBe(true);
+
+    // 6) Non-mm units ('m'): 0.20 m wall with 0.60 m distant worktop cuts in 1 click, AND 0.30 m cavity wall cuts middle line
     const docM = createBlankDocument('Metres', 'm');
     const mf1 = lineAt(docM, 0, 0, 5, 0);
     const mf2 = lineAt(docM, 0, 0.2, 5, 0.2);
@@ -2085,6 +2138,20 @@ describe('Symbol library & smart domain tools', () => {
     const mAfter = mRes.docPatch!(docM);
     expect(mAfter.entities.some((e) => e.id === mf1.id || e.id === mf2.id)).toBe(false);
     expect(mAfter.entities.find((e) => e.id === mWorktop.id)).toEqual(mWorktop);
+
+    const docMCav = createBlankDocument('MetresCavity', 'm');
+    const mcf1 = lineAt(docMCav, 0, 0, 5, 0);
+    const mcm1 = lineAt(docMCav, 0, 0.15, 2.25, 0.15);
+    const mcm2 = lineAt(docMCav, 2.0, 0.15, 5, 0.15);
+    const mcf2 = lineAt(docMCav, 0, 0.3, 5, 0.3);
+    const mcDoor = addInsert(docMCav, 'DOOR-SINGLE-90', 1.8, 0.15, 0.01);
+    const mcRes = cutOpeningInLineWall(docMCav, mcf1.id, mcDoor.id, { x: 0.5, y: 0 }, { point: { x: 0.5, y: 0.3 }, entityId: mcf2.id });
+    expect(mcRes.aligned).toBe(true);
+    expect(mcRes.cavityCutCount).toBe(1);
+    expect(mcRes.doc.entities.some((e) => e.id === mcm1.id || e.id === mcm2.id)).toBe(false);
+    const mcRem = mcRes.doc.entities.filter((e): e is LineEntity => e.type === 'line' && !e.wallJamb && Math.abs(e.p1.y - 0.15) < 1e-6 && Math.abs(e.p2.y - 0.15) < 1e-6);
+    expect(mcRem).toHaveLength(2);
+    expect(mcRem.every((p) => Math.max(p.p1.x, p.p2.x) <= 1.761 || Math.min(p.p1.x, p.p2.x) >= 2.739)).toBe(true);
   });
 
   it('WALLOPENING cuts a tight straddling double-line wall in 1 click despite a parallel worktop/furniture line 600 mm away', () => {
