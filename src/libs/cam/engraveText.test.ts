@@ -1586,7 +1586,10 @@ describe('flexible filename extraction rules, batch extra text, and placement ru
     for (const ignoreCase of [false, true]) {
       const flags = ignoreCase ? 'i' : '';
       const matchedSets = atoms.map((atom) => {
-        const re = new RegExp(`^(?:${atom})$`, flags);
+        // Node 22 (V8 12.4) predates ES2025 inline RegExp modifiers `(?s:.)`, which is equivalent to dotAll `/s` on `.`.
+        const re = atom === '(?s:.)'
+          ? new RegExp('^(?:.)$', `${flags}s`)
+          : new RegExp(`^(?:${atom})$`, flags);
         return new Set(sampleChars.filter((ch) => re.test(ch)));
       });
       for (let i = 0; i < atoms.length; i++) {

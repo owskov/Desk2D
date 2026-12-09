@@ -709,7 +709,7 @@ describe('council round 6: grouping order and speed', () => {
     const holes = countSelectedHoles(ents, areas);
     expect(areas).toHaveLength(1);
     expect(holes).toBe(900);
-    expect(performance.now() - t).toBeLessThan(600); // ~150 ms; the count alone took ~84 s before
+    expect(performance.now() - t).toBeLessThan(2000); // ~150 ms locally (~650 ms on busy 2-core CI runners); count alone took ~84 s before
   });
 });
 
