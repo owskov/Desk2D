@@ -1602,7 +1602,43 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   <div className="bfs-layer bfs-layer-after" data-testid="bfs-after" style={{ clipPath: `inset(0 0 0 ${sliderPct}%)` }}>
                     {operation.renderPreview(selected, 'after', itemApi(selected.id))}
                   </div>
-                  <div className="bfs-slider-line" style={{ left: `${sliderPct}%` }} aria-hidden="true" />
+                  <div
+                    className="bfs-slider-line"
+                    style={{ left: `${sliderPct}%` }}
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Drag to adjust Before / After split"
+                    title="Drag to adjust Before / After split"
+                    data-testid="bfs-slider-divider"
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return;
+                      e.stopPropagation();
+                      e.preventDefault();
+                      const stack = e.currentTarget.parentElement;
+                      if (!stack) return;
+                      const update = (clientX: number) => {
+                        const r = stack.getBoundingClientRect();
+                        if (r.width <= 0) return;
+                        setSliderPct(Math.round(Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100))));
+                      };
+                      e.currentTarget.setPointerCapture?.(e.pointerId);
+                      update(e.clientX);
+                    }}
+                    onPointerMove={(e) => {
+                      if (e.buttons !== 1 || !e.currentTarget.hasPointerCapture?.(e.pointerId)) return;
+                      e.stopPropagation();
+                      const stack = e.currentTarget.parentElement;
+                      if (!stack) return;
+                      const r = stack.getBoundingClientRect();
+                      if (r.width <= 0) return;
+                      setSliderPct(Math.round(Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100))));
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                    }}
+                  >
+                    <span className="bfs-slider-knob" aria-hidden="true" />
+                  </div>
                   <span className="bfs-slider-tag bfs-slider-tag-l">Before</span>
                   <span className="bfs-slider-tag bfs-slider-tag-r">After</span>
                 </div>
@@ -1769,9 +1805,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 title={
                   canApplySelected
                     ? 'Apply to the open drawing (one Undo step)'
-                    : selected && applied.has(selected.id)
+                    : selected && applyAction.oneShot !== false && applied.has(selected.id)
                       ? 'Already applied to the drawing — reopen the tool to clean the drawing again'
-                      : 'Wait until the drawing is processed — or nothing to change'
+                      : selected && blockedReason(selected)
+                        ? `Cannot apply: ${blockedReason(selected)}`
+                        : 'Wait until the drawing is processed — or nothing to change'
                 }
                 onClick={applySelected}
               >

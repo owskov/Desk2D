@@ -1358,7 +1358,14 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           ) : (
             <div className="bfs-dim">
               {FIT_LABEL[p.status]} · height {(p.height * toMm).toFixed(1)} mm · rotation {Number(p.rotationDeg.toFixed(1))}° · clearance{' '}
-              {p.clearance === Infinity ? '—' : p.clearance < 0 ? 'overlaps an edge/hole' : `${(p.clearance * toMm).toFixed(1)} mm`} · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
+              {p.outsidePart
+                ? 'outside part / in hole'
+                : p.clearance === Infinity
+                  ? '—'
+                  : p.clearance < 0
+                    ? 'overlaps an edge/hole'
+                    : `${(p.clearance * toMm).toFixed(1)} mm`}{' '}
+              · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
               {p.holeCount > 0 ? ` · ${p.holeCount} hole(s) avoided` : ''}
             </div>
           )}

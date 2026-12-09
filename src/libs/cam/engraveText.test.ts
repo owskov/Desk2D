@@ -221,7 +221,14 @@ describe('engrave placement inside the contour', () => {
     expect(good.center).toEqual({ x: 20, y: 20 });
     const bad = planEngraving(doc, { fileName: 'M.dxf', index: 1, manual: { center: { x: 50, y: 20 }, rotationDeg: 0 } }, P({ textHeightMm: 3 }));
     expect(bad.status).toBe('no-fit');
+    expect(bad.outsidePart).toBe(true);
+    expect(bad.clearance).toBeLessThan(0);
     expect(bad.warnings.join(' ')).toMatch(/hole|margin/);
+    // Clicking completely outside the outer contour must never report a positive clearance.
+    const outside = planEngraving(doc, { fileName: 'M.dxf', index: 1, manual: { center: { x: -20, y: 60 }, rotationDeg: 0 } }, P({ textHeightMm: 3 }));
+    expect(outside.status).toBe('no-fit');
+    expect(outside.outsidePart).toBe(true);
+    expect(outside.clearance).toBeLessThan(0);
   });
 
   it('a 0 mm margin still rejects text that crosses an edge or hole', () => {

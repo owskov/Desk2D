@@ -912,8 +912,10 @@ export interface EngravePlan {
   box: Point2D[];
   /** Single-line strokes in world coordinates (preview / polyline output). */
   strokes: Point2D[][];
-  /** Smallest clearance from the block to any edge/hole (drawing units); negative = overlaps. */
+  /** Smallest clearance from the block to any edge/hole (drawing units); negative = overlaps or outside part. */
   clearance: number;
+  /** True when a manual spot lies outside the outer contour or inside a hole. */
+  outsidePart?: boolean;
   /** Outer contour used for placement (world), if any. */
   outer: Point2D[] | null;
   holeCount: number;
@@ -2125,7 +2127,10 @@ export function planEngraving(
         frameLayer: inFrame.layer, frameIds: inFrame.ids, framePolygon: inFrame.ring, frameSignature: inFrame.signature,
       };
     }
-    return finish(ok ? 'manual' : 'no-fit', center.x, center.y, rotDeg, h, layout, clr);
+    return {
+      ...finish(ok ? 'manual' : 'no-fit', center.x, center.y, rotDeg, h, layout, inside ? clr : -1),
+      ...(inside ? {} : { outsidePart: true }),
+    };
   }
 
   let { h, layout } = widthLimited(prefH);

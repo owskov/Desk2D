@@ -6495,7 +6495,9 @@ html, body, #root {
 .bfs-slider-stack { height: clamp(190px, 44vh, 560px); }
 .bfs-layer { position: absolute; inset: 0; }
 .bfs-layer-after { background: var(--bg-canvas); }
-.bfs-slider-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; }
+.bfs-slider-line { position: absolute; top: 0; bottom: 0; width: 14px; margin-left: -7px; cursor: ew-resize; touch-action: none; z-index: 2; display: flex; align-items: center; justify-content: center; }
+.bfs-slider-line::before { content: ''; position: absolute; top: 0; bottom: 0; left: 6px; width: 2px; background: var(--accent); }
+.bfs-slider-knob { position: relative; width: 8px; height: 22px; border-radius: 4px; background: var(--accent); border: 1px solid var(--bg-panel); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
 .bfs-slider-tag { position: absolute; top: 4px; font-size: 10.5px; padding: 1px 5px; border-radius: 3px; background: var(--bg-banner); color: var(--text-dim); pointer-events: none; }
 .bfs-slider-tag-l { left: 4px; }
 .bfs-slider-tag-r { right: 4px; }
@@ -6514,7 +6516,7 @@ html, body, #root {
 .bfs-drop-overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: rgba(var(--accent-rgb), 0.12); border: 2px dashed var(--accent); pointer-events: none; }
 .bfs-drop-card { padding: 18px 26px; background: var(--bg-panel); border-radius: 6px; font-weight: 600; }
 /* ENGRAVETEXT operation (settings panel + details) on top of BatchFileStudio */
-.bfs-modal[data-operation="engrave"] .bfs-settings { padding: 6px 12px; max-height: 36vh; overflow-y: auto; }
+.bfs-modal[data-operation="engrave"] .bfs-settings { padding: 6px 12px; max-height: clamp(148px, 26vh, 260px); overflow-y: auto; }
 .bfs-modal[data-operation="engrave"] .bfs-preview-pane { scrollbar-gutter: stable; scrollbar-color: var(--text-muted) var(--bg-panel-alt); }
 .eng-settings { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
 .eng-row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
@@ -6562,7 +6564,8 @@ html, body, #root {
 .bfs-modal[data-operation="engrave"] .bfs-edit-cell[data-col="sub"] .bfs-edit { min-width: 105px; }
 .bfs-modal[data-operation="engrave"] .bfs-file { max-width: 160px; }
 .bfs-modal[data-operation="engrave"] .bfs-note { min-width: 56px; }
-.bfs-modal[data-operation="engrave"] .bfs-compare-side .bfs-canvas { height: clamp(114px, 17vh, 280px); }
+.bfs-modal[data-operation="engrave"] .bfs-compare-side .bfs-canvas { height: clamp(108px, 16vh, 280px); }
+.bfs-modal[data-operation="engrave"] .bfs-slider-stack { height: clamp(120px, 19vh, 340px); }
 .bfs-table td[data-col="height"], .bfs-table td[data-col="fit"] { white-space: nowrap; }
 @media (max-width: 900px) {
   .bfs-body, .bfs-modal[data-operation="engrave"] .bfs-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
