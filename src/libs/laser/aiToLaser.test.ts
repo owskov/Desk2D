@@ -3543,5 +3543,75 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     expect(p200Res.cutEntities.length).toBe(1);
     expect(p200Res.scoreEntities.length).toBe(1);
     expect(p200Res.stats.duplicatesRemoved).toBe(0);
+
+    // 78. Neon R22 P1-1: Immutable Tier-1 exactClosed[] preserves fuzzy 4-way 2x2 window grid AND fuzzy T-junctions!
+    const fuzzyGridDoc = createBlankDocument('Fuzzy2x2Grid', 'mm');
+    fuzzyGridDoc.entities = [
+      mkLine(0, 0, 10, 0), mkLine(10, 0, 20, 0),
+      mkLine(20, 0, 20, 10), mkLine(20, 10, 20, 20),
+      mkLine(20, 20, 10, 20), mkLine(10, 20, 0, 20),
+      mkLine(0, 20, 0, 10), mkLine(0, 10, 0, 0),
+      mkLine(0, 10, 9.98, 10.02),
+      mkLine(10, 20, 10.02, 10.02),
+      mkLine(10, 0, 9.98, 9.96),
+      mkLine(20, 10, 10.02, 9.96),
+    ];
+    const fgRes = prepareAiForLaser(fuzzyGridDoc, getAiLaserPreset('auto'));
+    expect(fgRes.ready).toBe(true);
+    expect(fgRes.cutEntities.length).toBe(4);
+    expect(fgRes.stats.mergedOverlapGroups).toBe(0);
+
+    const fuzzyTDoc = createBlankDocument('TwoRibsFuzzyT', 'mm');
+    fuzzyTDoc.entities = [
+      mkLine(0, 0, 20, 0), mkLine(20, 0, 20, 10),
+      mkLine(20, 10, 10, 10), mkLine(10, 10, 0, 10), mkLine(0, 10, 0, 0),
+      mkLine(0, 0, 10, 9.95),
+      mkLine(20, 0, 10.02, 9.94),
+    ];
+    const ftRes = prepareAiForLaser(fuzzyTDoc, getAiLaserPreset('auto'));
+    expect(ftRes.ready).toBe(true);
+    expect(ftRes.cutEntities.length).toBe(3);
+
+    // 79. Neon R22 P1-2: Exact-tier 2-core (deduped + stem-peeled) bridges duplicated shared-wall gaps & stemmed fuzzy squares!
+    const dupWallGapDoc = createBlankDocument('DupSharedWallFuzzyGap', 'mm');
+    dupWallGapDoc.entities = [
+      mkLine(0, 0, 10, 0), mkLine(10, 0, 10, 9.92), mkLine(10, 10, 0, 10), mkLine(0, 10, 0, 0),
+      mkLine(10, 0, 20, 0), mkLine(20, 0, 20, 10), mkLine(20, 10, 10, 10), mkLine(10, 9.92, 10, 0),
+    ];
+    const dwgRes = prepareAiForLaser(dupWallGapDoc, getAiLaserPreset('auto'));
+    expect(dwgRes.ready).toBe(true);
+    expect(dwgRes.cutEntities.length).toBe(2);
+    expect(dwgRes.scoreEntities.length).toBe(0);
+
+    const stemmedFuzzyDoc = createBlankDocument('FuzzySquarePlus2Stems', 'mm');
+    stemmedFuzzyDoc.entities = [
+      mkLine(0, 0, 20, 0), mkLine(20, 0, 20, 20), mkLine(20, 20, 0, 20), mkLine(0, 20, 0, 0.08),
+      mkLine(0, 0, -5, 0), mkLine(0, 0.08, 5, 0.08),
+    ];
+    const sfRes = prepareAiForLaser(stemmedFuzzyDoc, getAiLaserPreset('auto'));
+    expect(sfRes.ready).toBe(true);
+    expect(sfRes.cutEntities.length).toBe(1);
+    expect(sfRes.scoreEntities.length).toBeGreaterThanOrEqual(1);
+    expect(sfRes.stats.widthMm).toBeGreaterThanOrEqual(20);
+
+    // 80. Neon R22 P2-1: Orientation-independent short-edge seed in `isBridgedByNonLoopPath`!
+    for (const revFirst of [false, true]) {
+      const orientDoc = createBlankDocument('BridgeSeedOrient', 'mm');
+      orientDoc.entities = [
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+          vertices: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 0.3 }, { x: 0, y: 0.3 }],
+        },
+        revFirst ? mkLine(-0.14, 0, 0, 0) : mkLine(0, 0, -0.14, 0),
+        mkLine(-0.16, 0, -5, 0.15),
+        mkLine(-5, 0.15, 0, 0.3),
+      ];
+      const oRes = prepareAiForLaser(orientDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+      expect(oRes.ready).toBe(true);
+      expect(oRes.cutEntities.length).toBe(1);
+      expect(oRes.stats.joinedSegments).toBe(4);
+      expect(oRes.stats.microGapsClosed).toBe(0);
+      expect(oRes.stats.widthMm).toBeCloseTo(25, 1);
+    }
   });
 });
