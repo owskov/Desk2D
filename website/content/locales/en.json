@@ -288,7 +288,7 @@
     "num": "04",
     "tag": "Built from real CAD pain",
     "title": "Asked for by 2D drafters. Free in Desk2D.",
-    "lede": "Desk2D was shaped around recurring pain points collected across 2D CAD, CNC and woodworking forums. Below are four selected highlights — one for each core audience — followed by six core command captures and twelve 1:1 real-time feature videos.",
+    "lede": "Desk2D was shaped around recurring pain points collected across 2D CAD, CNC and woodworking forums. Here are four selected highlights — one for each audience — with the complete searchable catalog and real-time recordings one click away.",
     "latestHeading": "Selected highlights across all four audiences",
     "capturesHeading": "Six core captures of real command output",
     "videosHeading": "Twelve real-time feature videos built from forum requests",
@@ -705,6 +705,16 @@
     "cardBody": "Attach a sample DWG, DXF, diagnostic ZIP or screenshot in seconds, or open the public GitHub issue tracker.",
     "cta": "Open feedback form →",
     "issuesCta": "GitHub issues ↗"
+  },
+  "continueBand": {
+    "kicker": "Continue on overview",
+    "scrollHint": "Click — or keep scrolling past the bottom to glide straight there",
+    "videosTitle": "03 Built for your trade",
+    "videosCta": "Continue to Trades →",
+    "featuresTitle": "04 Built from real CAD pain",
+    "featuresCta": "Continue to Features →",
+    "changelogTitle": "09 Get Desk2D",
+    "changelogCta": "Continue to Download →"
   },
   "videosPage": {
     "tag": "Video guides",

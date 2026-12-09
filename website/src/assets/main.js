@@ -995,4 +995,108 @@
       if (details && details.tagName === 'DETAILS') details.open = true;
     });
   });
+
+  // ---- Smooth subpage bottom continuation back to next homepage section ----
+  const continueBand = document.querySelector('[data-continue-home]');
+  if (continueBand) {
+    const targetHref = continueBand.getAttribute('href');
+    let overscroll = 0;
+    let decayTimer = 0;
+    let navigating = false;
+    const THRESHOLD = 360;
+
+    const setProgress = (ratio) => {
+      const clamped = Math.max(0, Math.min(1, ratio));
+      continueBand.style.setProperty('--continue-p', clamped.toFixed(3));
+      continueBand.classList.toggle('is-pulling', clamped > 0.02);
+    };
+
+    const navigateSmooth = () => {
+      if (navigating || !targetHref) return;
+      navigating = true;
+      setProgress(1);
+      if (reduceMotion.matches) {
+        window.location.assign(targetHref);
+        return;
+      }
+      document.documentElement.classList.add('is-page-transitioning');
+      setTimeout(() => { window.location.assign(targetHref); }, 200);
+    };
+
+    window.addEventListener('pageshow', () => {
+      navigating = false;
+      overscroll = 0;
+      setProgress(0);
+      document.documentElement.classList.remove('is-page-transitioning');
+    });
+
+    continueBand.addEventListener('click', (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (reduceMotion.matches) return;
+      e.preventDefault();
+      navigateSmooth();
+    });
+
+    const atBottom = () => {
+      const sy = window.scrollY || document.documentElement.scrollTop || 0;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      return sy > 120 && sy + vh >= document.documentElement.scrollHeight - 8;
+    };
+
+    const scheduleDecay = () => {
+      clearTimeout(decayTimer);
+      decayTimer = setTimeout(() => {
+        if (navigating) return;
+        overscroll = 0;
+        setProgress(0);
+      }, 700);
+    };
+
+    window.addEventListener('wheel', (e) => {
+      if (navigating || reduceMotion.matches) return;
+      if (e.deltaY <= 0) {
+        if (overscroll > 0) {
+          overscroll = 0;
+          setProgress(0);
+        }
+        return;
+      }
+      if (!atBottom()) {
+        if (overscroll > 0) {
+          overscroll = 0;
+          setProgress(0);
+        }
+        return;
+      }
+      overscroll += Math.min(140, e.deltaY);
+      setProgress(overscroll / THRESHOLD);
+      if (overscroll >= THRESHOLD) {
+        clearTimeout(decayTimer);
+        navigateSmooth();
+      } else {
+        scheduleDecay();
+      }
+    }, { passive: true });
+
+    let touchStartY = null;
+    window.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1 && atBottom()) touchStartY = e.touches[0].clientY;
+      else touchStartY = null;
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (navigating || reduceMotion.matches || touchStartY === null || e.touches.length !== 1) return;
+      const pull = touchStartY - e.touches[0].clientY;
+      if (pull > 12 && atBottom()) {
+        setProgress(pull / 160);
+        if (pull >= 160) {
+          touchStartY = null;
+          navigateSmooth();
+        }
+      }
+    }, { passive: true });
+    window.addEventListener('touchend', () => {
+      touchStartY = null;
+      if (!navigating) { overscroll = 0; setProgress(0); }
+    }, { passive: true });
+  }
 })();

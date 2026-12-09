@@ -509,6 +509,20 @@ function renderSubpageCta({ t, lang, config, vars }) {
         </aside>`;
 }
 
+function renderContinueBand({ href, title, cta, t }) {
+  const cb = t.continueBand;
+  return `
+        <a class="continue-band" href="${esc(href)}" data-continue-home>
+          <div class="continue-band__copy">
+            <p class="continue-band__kicker mono">${esc(cb.kicker)}</p>
+            <p class="continue-band__title">${esc(title)}</p>
+            <p class="continue-band__hint mono">${esc(cb.scrollHint)}</p>
+          </div>
+          <span class="btn btn--primary continue-band__btn">${esc(cta)}</span>
+          <span class="continue-band__progress" aria-hidden="true"><span></span></span>
+        </a>`;
+}
+
 function bandIndex(num, tag, titleId, title, lede, extra = '') {
   return `<div class="band__index">
           <p class="band__kicker mono"><span class="band__num">${esc(num)}</span> ${esc(tag)}</p>
@@ -689,91 +703,6 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             <h3><a class="feature-card__link" href="${esc(featuresHref)}#feat-${esc(item.id)}">${esc(loc.title)}</a></h3>
             <p>${esc(loc.summary)}</p>
             <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${item.commands.map((c) => `<li${previewSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
-          </article>`;
-  }).join('');
-
-  const wishesHtml = t.s3.wishes.map((w) => {
-    const wishPrevSet = new Set(w._previewCommands || []);
-    const wishBadge = renderMaturityPill(w._maturity);
-    const media = w.kind === 'video'
-      ? renderVideoFigure({
-          src: w.src, poster: w.poster, posterSm: w.posterSm, w: w.w, h: w.h,
-          label: w.label, aria: w.aria, figCap: w.figCap, transcript: w.videoTranscript,
-          t, extraClass: 'showcase-card__media',
-        })
-      : `<figure class="media-frame showcase-card__media">
-              <div class="media-frame__body">
-                <button class="studio-zoom" type="button" aria-label="${esc(t.a11y.openLargerPrefix)} ${esc(w.imgAlt)}" data-full="${esc(w.imgFull)}" data-caption="${esc(w.zoomCap)}">
-                  <picture><source media="(max-width: 560px)" srcset="${esc(w.imgPhone)}" sizes="100vw"><img src="${esc(w.imgSrc)}" srcset="${esc(w.imgSrcset)}" sizes="(min-width: 1080px) 560px, 100vw" width="${w.imgW}" height="${w.imgH}" loading="lazy" decoding="async" alt="${esc(w.imgAlt)}"></picture>
-                </button>
-              </div>
-              <figcaption class="media-frame__caption mono">${esc(w.figCap)}</figcaption>
-            </figure>`;
-    return `
-          <article class="showcase-card">
-            ${media}
-            <div class="showcase-card__body">
-              <div class="showcase-card__meta mono">${wishBadge}</div>
-              <p class="showcase-card__ask"><span class="mono">${esc(t.s3.requestLabel)}</span> ${esc(w.ask)}</p>
-              <h3>${esc(w.title)}</h3>
-              <p>${I(w.body)}</p>
-              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${w.cmds.map((c) => `<li${wishPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
-            </div>
-          </article>`;
-  }).join('');
-
-  const issueBanner = config.links?.issues
-    ? `<p class="band-note"><a href="${esc(config.links.issues)}" rel="noopener">${esc(t.s3.requestCta)}</a></p>`
-    : `<p class="band-note">${esc(t.s3.requestCtaFallback)} <a href="${esc(changelogHref)}">${esc(t.s3.changelogLink)}</a></p>`;
-
-  const videoList = videosData?.videos || [];
-  const videoCats = videosData?.categories || [];
-  const videoCatCounts = new Map();
-  for (const v of videoList) videoCatCounts.set(v.category, (videoCatCounts.get(v.category) || 0) + 1);
-  const videoFilterChips = [
-    `<button class="filter-chip is-active" type="button" data-vcat="all" aria-pressed="true">${esc(t.s3.videosAll)} (${videoList.length})</button>`,
-    ...videoCats.map((c) => `<button class="filter-chip" type="button" data-vcat="${esc(c.id)}" aria-pressed="false">${esc(c[lang].label)} (${videoCatCounts.get(c.id) || 0})</button>`),
-  ].join('\n            ');
-  const forumVideosHtml = videoList.map((v) => {
-    const loc = v[lang];
-    const vidPrevSet = new Set(v._previewCommands || []);
-    const vidBadge = renderMaturityPill(v._maturity);
-    const tracks = lang === 'da'
-      ? [
-          { src: v.vttDa, srclang: 'da', label: 'Dansk', isDefault: true },
-          { src: v.vttEn, srclang: 'en', label: 'English', isDefault: false },
-        ]
-      : [
-          { src: v.vttEn, srclang: 'en', label: 'English', isDefault: true },
-          { src: v.vttDa, srclang: 'da', label: 'Dansk', isDefault: false },
-        ];
-    const videoMedia = renderVideoFigure({
-      src: v.mp4,
-      poster: v.poster,
-      posterSm: v.posterSm,
-      w: v.w,
-      h: v.h,
-      label: loc.title,
-      aria: loc.aria,
-      figCap: loc.figCap,
-      steps: loc.steps,
-      stepsLabel: t.s3.videosStepsLabel,
-      tracks,
-      t,
-      extraClass: 'showcase-card__media',
-    });
-    return `
-          <article class="showcase-card showcase-card--video" id="video-${esc(v.slug)}" data-vcat="${esc(v.category)}">
-            <div class="showcase-card__top mono">
-              <span class="showcase-card__pills"><span class="tag">${esc(loc.categoryLabel)}</span>${vidBadge}</span>
-              <span class="showcase-card__dur">${esc(String(v.durationSec))}${esc(t.s3.videosDurationSuffix)}</span>
-            </div>
-            ${videoMedia}
-            <div class="showcase-card__body">
-              <h3>${esc(loc.title)}</h3>
-              <p>${esc(loc.summary)}</p>
-              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${v.commands.map((c) => `<li${vidPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
-            </div>
           </article>`;
   }).join('');
 
@@ -1381,10 +1310,6 @@ ${renderHeader({ t, lang, slug: '', config })}
         <div class="showcase-block">
           <div class="showcase-block__head">
             <h3 class="label mono">${esc(t.s3.latestHeading)}</h3>
-            <div class="showcase-block__links mono">
-              <a href="${esc(featuresHref)}">${esc(t.s3.allFeaturesLink)}</a>
-              <a href="${esc(changelogHref)}">${esc(t.s3.changelogLink)}</a>
-            </div>
           </div>
           <div class="editorial-cards editorial-cards--2">
             ${featuredCards}
@@ -1393,30 +1318,6 @@ ${renderHeader({ t, lang, slug: '', config })}
             <a class="btn btn--primary" href="${esc(featuresHref)}">${esc(t.s3.allFeaturesLink)}</a>
           </div>
         </div>
-        <div class="showcase-block">
-          <div class="showcase-block__head">
-            <h3 class="label mono">${esc(t.s3.capturesHeading)}</h3>
-          </div>
-          <div class="bento-grid">
-            ${wishesHtml}
-          </div>
-        </div>
-        <div class="showcase-block" id="forum-videos">
-          <div class="showcase-block__head">
-            <h3 class="label mono">${esc(t.s3.videosHeading)}</h3>
-            <p class="showcase-block__lede">${esc(t.s3.videosLede)}</p>
-          </div>
-          <div class="videos-filter" data-video-filter>
-            <div class="filter-chips" role="group" aria-label="${esc(t.s3.videosFilterAria)}">
-              ${videoFilterChips}
-            </div>
-            <p class="filter-status mono" role="status" aria-live="polite" data-video-status data-msg-many="${esc(t.s3.videosStatusMany)}"></p>
-          </div>
-          <div class="bento-grid" data-video-grid>
-            ${forumVideosHtml}
-          </div>
-        </div>
-        ${issueBanner}
         </div>
       </div>
     </section>
@@ -1661,13 +1562,14 @@ ${renderHeader({ t, lang, slug: 'videos', config })}
         </div>
         ${ytChannelBarHtml}
         ${renderSubpageCta({ t, lang, config, vars })}
+        ${renderContinueBand({ href: `${home}#trades`, title: t.continueBand.videosTitle, cta: t.continueBand.videosCta, t })}
       </div>
     </section>
   </main>
 ${renderFooter({ t, lang, slug: 'videos', config, vars, includeLightbox: false })}`;
 }
 
-export function renderFeaturesPage({ t, lang, config, vars, featuresData, jsonLdTag }) {
+export function renderFeaturesPage({ t, lang, config, vars, featuresData, videosData = { categories: [], videos: [] }, jsonLdTag }) {
   const I = (s) => esc(interpolate(s, vars));
   const home = pageUrl(lang, '');
   const changelogHref = pageUrl(lang, 'changelog');
@@ -1685,6 +1587,84 @@ export function renderFeaturesPage({ t, lang, config, vars, featuresData, jsonLd
     ...featuresData.categories.map((c) => `<button class="filter-chip" type="button" data-cat="${esc(c.id)}" aria-pressed="false">${esc(c[lang].short)} (${catCounts.get(c.id) || 0})</button>`),
   ].join('\n          ');
 
+  const renderMaturityPill = (maturity) => (
+    maturity === 'preview'
+      ? `<span class="tag tag--preview">${esc(t.featuresPage.statusPreview)}</span>`
+      : (maturity === 'mixed'
+          ? `<span class="tag tag--preview">${esc(t.featuresPage.statusMixed)}</span>`
+          : '')
+  );
+
+  const videoList = videosData?.videos || [];
+  const videoCats = videosData?.categories || [];
+  const videoCatCounts = new Map();
+  for (const v of videoList) videoCatCounts.set(v.category, (videoCatCounts.get(v.category) || 0) + 1);
+  const videoFilterChips = [
+    `<button class="filter-chip is-active" type="button" data-vcat="all" aria-pressed="true">${esc(t.s3.videosAll)} (${videoList.length})</button>`,
+    ...videoCats.map((c) => `<button class="filter-chip" type="button" data-vcat="${esc(c.id)}" aria-pressed="false">${esc(c[lang].label)} (${videoCatCounts.get(c.id) || 0})</button>`),
+  ].join('\n            ');
+  const forumVideosHtml = videoList.map((v) => {
+    const loc = v[lang];
+    const vidPrevSet = new Set(v._previewCommands || []);
+    const vidBadge = renderMaturityPill(v._maturity);
+    const tracks = lang === 'da'
+      ? [
+          { src: v.vttDa, srclang: 'da', label: 'Dansk', isDefault: true },
+          { src: v.vttEn, srclang: 'en', label: 'English', isDefault: false },
+        ]
+      : [
+          { src: v.vttEn, srclang: 'en', label: 'English', isDefault: true },
+          { src: v.vttDa, srclang: 'da', label: 'Dansk', isDefault: false },
+        ];
+    const videoMedia = renderVideoFigure({
+      src: v.mp4,
+      poster: v.poster,
+      posterSm: v.posterSm,
+      w: v.w,
+      h: v.h,
+      label: loc.title,
+      aria: loc.aria,
+      figCap: loc.figCap,
+      steps: loc.steps,
+      stepsLabel: t.s3.videosStepsLabel,
+      tracks,
+      t,
+      extraClass: 'showcase-card__media',
+    });
+    return `
+          <article class="showcase-card showcase-card--video" id="video-${esc(v.slug)}" data-vcat="${esc(v.category)}">
+            <div class="showcase-card__top mono">
+              <span class="showcase-card__pills"><span class="tag">${esc(loc.categoryLabel)}</span>${vidBadge}</span>
+              <span class="showcase-card__dur">${esc(String(v.durationSec))}${esc(t.s3.videosDurationSuffix)}</span>
+            </div>
+            ${videoMedia}
+            <div class="showcase-card__body">
+              <h3>${esc(loc.title)}</h3>
+              <p>${esc(loc.summary)}</p>
+              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${v.commands.map((c) => `<li${vidPrevSet.has(c) ? ' class="is-preview-cmd"' : ''}>${esc(c)}</li>`).join('')}</ul>
+            </div>
+          </article>`;
+  }).join('');
+
+  const forumVideosSection = videoList.length
+    ? `
+        <div class="showcase-block" id="forum-videos">
+          <div class="showcase-block__head">
+            <h2 class="label mono">${esc(t.s3.videosHeading)}</h2>
+            <p class="showcase-block__lede">${esc(t.s3.videosLede)}</p>
+          </div>
+          <div class="videos-filter" data-video-filter>
+            <div class="filter-chips" role="group" aria-label="${esc(t.s3.videosFilterAria)}">
+              ${videoFilterChips}
+            </div>
+            <p class="filter-status mono" role="status" aria-live="polite" data-video-status data-msg-many="${esc(t.s3.videosStatusMany)}"></p>
+          </div>
+          <div class="bento-grid" data-video-grid>
+            ${forumVideosHtml}
+          </div>
+        </div>`
+    : '';
+
   const cards = sortedItems.map((item) => {
     const loc = item[lang];
     const cat = catMap.get(item.category);
@@ -1700,7 +1680,7 @@ export function renderFeaturesPage({ t, lang, config, vars, featuresData, jsonLd
           ? `<span class="tag tag--preview">${esc(t.featuresPage.statusMixed)}</span>`
           : '');
     const videoLink = item.videoSlug
-      ? `<p class="feature-card__video mono"><a href="${esc(home)}#video-${esc(item.videoSlug)}">${esc(t.featuresPage.watchVideo)}</a></p>`
+      ? `<p class="feature-card__video mono"><a href="#video-${esc(item.videoSlug)}">${esc(t.featuresPage.watchVideo)}</a></p>`
       : '';
     return `
         <article class="feature-card" id="feat-${esc(item.id)}" data-cat="${esc(item.category)}" data-search="${esc(searchBlob)}">
@@ -1727,7 +1707,7 @@ ${renderHeader({ t, lang, slug: 'features', config })}
   <main id="main">
     <section class="page-hero">
       <div class="container">
-        <p class="crumbs mono"><a href="${esc(home)}">${esc(t.featuresPage.backHome)}</a> · <a href="${esc(home)}#forum-videos">${esc(t.featuresPage.jumpVideos)}</a> · <a href="${esc(changelogHref)}">${esc(t.featuresPage.viewChangelog)}</a></p>
+        <p class="crumbs mono"><a href="${esc(home)}">${esc(t.featuresPage.backHome)}</a>${videoList.length ? ` · <a href="#forum-videos">${esc(t.featuresPage.jumpVideos)}</a>` : ''} · <a href="${esc(changelogHref)}">${esc(t.featuresPage.viewChangelog)}</a></p>
         <div class="page-hero__grid">
           <div>
             <p class="band__kicker mono"><span class="band__num">${esc(vars.stats.commands)}</span> ${esc(t.featuresPage.tag)}</p>
@@ -1752,7 +1732,9 @@ ${renderHeader({ t, lang, slug: 'features', config })}
         <div class="editorial-cards editorial-cards--2 feature-grid" data-feature-grid>
           ${cards}
         </div>
+        ${forumVideosSection}
         ${renderSubpageCta({ t, lang, config, vars })}
+        ${renderContinueBand({ href: `${home}#wishes`, title: t.continueBand.featuresTitle, cta: t.continueBand.featuresCta, t })}
       </div>
     </section>
   </main>
@@ -1828,6 +1810,7 @@ ${renderHeader({ t, lang, slug: 'changelog', config })}
           ${releasesHtml}
         </div>
         ${renderSubpageCta({ t, lang, config, vars })}
+        ${renderContinueBand({ href: `${home}#download`, title: t.continueBand.changelogTitle, cta: t.continueBand.changelogCta, t })}
       </div>
     </section>
   </main>

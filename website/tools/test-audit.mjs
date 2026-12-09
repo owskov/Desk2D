@@ -431,7 +431,7 @@ try {
       const ckJson = makeJsonLd({ lang, slug: 'cookies', t, config: c, vars, featuresData });
       const h = renderHomePage({ t, lang, config: c, vars, featuresData, releasesData: rels, videosData, youtubeData, compareData, jsonLdTag: hJson });
       const v = renderVideosPage({ t, lang, config: c, vars, youtubeData, jsonLdTag: vJson });
-      const f = renderFeaturesPage({ t, lang, config: c, vars, featuresData, jsonLdTag: fJson });
+      const f = renderFeaturesPage({ t, lang, config: c, vars, featuresData, videosData, jsonLdTag: fJson });
       const ch = renderChangelogPage({ t, lang, config: c, vars, releasesData: rels, jsonLdTag: chJson });
       const ck = renderCookiesPage({ t, lang, config: c, vars, jsonLdTag: ckJson });
       const assert = (cond, msg) => { if (!cond) { console.log(`✖ render matrix (${stateName}/${lang}): ${msg}`); ok = false; } };

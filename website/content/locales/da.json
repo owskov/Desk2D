@@ -288,7 +288,7 @@
     "num": "04",
     "tag": "Bygget ud fra rigtige brugerønsker",
     "title": "Efterspurgt af 2D-tegnere. Gratis i Desk2D.",
-    "lede": "Desk2D er formet efter tilbagevendende brugerønsker fra 2D CAD-, CNC- og snedkerifora. Her er fire udvalgte højdepunkter — ét til hver målgruppe — efterfulgt af seks kerneoptagelser og tolv 1:1 funktionsvideoer i realtid.",
+    "lede": "Desk2D er formet efter tilbagevendende brugerønsker fra 2D CAD-, CNC- og snedkerifora. Her er fire udvalgte højdepunkter — ét til hver målgruppe — med det komplette funktionskatalog og realtidsoptagelser ét klik væk.",
     "latestHeading": "Udvalgte højdepunkter for alle fire målgrupper",
     "capturesHeading": "Seks kerneoptagelser af faktiske kommandoer",
     "videosHeading": "Tolv funktionsvideoer i realtid bygget ud fra forumønsker",
@@ -705,6 +705,16 @@
     "cardBody": "Vedhæft evt. en DWG, DXF, diagnose-ZIP eller et skærmbillede på få sekunder, eller brug GitHub Issues.",
     "cta": "Åbn feedback-formular →",
     "issuesCta": "GitHub Issues ↗"
+  },
+  "continueBand": {
+    "kicker": "Fortsæt på forsiden",
+    "scrollHint": "Klik — eller scroll videre forbi bunden for at glide direkte tilbage",
+    "videosTitle": "03 Fagområder",
+    "videosCta": "Fortsæt til Fagområder →",
+    "featuresTitle": "04 Funktioner",
+    "featuresCta": "Fortsæt til Funktioner →",
+    "changelogTitle": "09 Kom i gang",
+    "changelogCta": "Fortsæt til Download →"
   },
   "videosPage": {
     "tag": "Videoguides",
