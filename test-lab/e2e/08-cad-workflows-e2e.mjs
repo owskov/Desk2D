@@ -382,17 +382,17 @@ export async function runCadWorkflowsSuite({
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SUBTRACT"]').count() >= 1, 'Graduated Subtract missing on Insert in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="INTERSECT"]').count() >= 1, 'Graduated Intersect missing on Insert in Core mode');
         assert(
-          (await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^AI Import$/i }).count()) === 0,
-          'Preview-gated AI Import should be hidden in default Core mode',
+          (await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AIIMPORT"]').count()) >= 1,
+          'Graduated AI Import missing on Insert in Core mode',
         );
         await clickRibbonTab(page, 'Tools');
         assert(
-          (await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^AI → Laser$/i }).count()) === 0,
-          'Preview-gated AI → Laser should be hidden in default Core mode',
+          (await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').count()) >= 1,
+          'Graduated AI → Laser missing on Tools in Core mode',
         );
         await clickRibbonTab(page, 'Home');
         assert(await page.locator('[data-testid="ribbon-draw-more"]').count() >= 1, 'Graduated Draw · More curves slide-out missing on Home in Core mode');
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active & Preview-only groups (CAM, Split Parts, Scripting, AI Import/AI → Laser) gated off`;
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / AI → Laser) & Preview-only groups (CAM, Split Parts, Scripting, Laser Cleanup, GD&T) gated off`;
       });
 
       await ensurePreviewFeaturesEnabled(page);

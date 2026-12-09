@@ -34,6 +34,25 @@
   ],
   "items": [
     {
+      "id": "ai-laser-studio",
+      "category": "cnc",
+      "persona": "maker",
+      "featured": false,
+      "since": "1.0.0-beta.9",
+      "status": "shipped",
+      "commands": ["AIIMPORT", "AILASER", "DXFOUT", "SVGOUT"],
+      "en": {
+        "title": "Adobe Illustrator (.ai) import & AI → Laser Studio",
+        "summary": "Included by default under Insert → AI Import (AIIMPORT) and Tools → AI → Laser (AILASER): convert Adobe Illustrator (.ai), SVG or PDF artwork into laser-ready CUT / SCORE / ENGRAVE layers with micro-gap closing, overlap union, automatic stencil bridges on floating islands, smooth tangent arc fitting, full-browser before/after zoom preview, and single or batch DXF/SVG export.",
+        "audience": "Laser cutters, makers & sign shops"
+      },
+      "da": {
+        "title": "Adobe Illustrator (.ai)-import & AI → Laser Studio",
+        "summary": "Indbygget som standard under Indsæt → AI Import (AIIMPORT) og Værktøjer → AI → Laser (AILASER): konvertér Adobe Illustrator (.ai)-, SVG- eller PDF-grafik til laserklare CUT / SCORE / ENGRAVE-lag med lukning af mikro-gab, samling af overlap, automatiske stensil-broer på løse øer, glat bue-tilpasning, fuldskærms før/efter-zoom og enkelt- eller batch-eksport til DXF/SVG.",
+        "audience": "Laserskæring, makers & skilte"
+      }
+    },
+    {
       "id": "nesting-studio-2d",
       "category": "cnc",
       "persona": "maker",

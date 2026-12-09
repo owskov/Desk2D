@@ -71,13 +71,14 @@ describe('Feature Maturity & Graduation Registry', () => {
       'LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'TRIM', 'OFFSET', 'FILLET', 'DIMLINEAR', 'TEXT', 'LAYER', 'BLOCK', 'INSERT', 'PLOT', 'NEST',
       'GEOMCONSTRAINT', 'DIMCONSTRAINT', 'TOOLPALETTES', 'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'XREF', 'BEDIT', 'ENGRAVETEXT', 'MVIEW', 'REVERSE', 'ISOPLANE',
       'REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'GRADIENT', 'SUPERHATCH', 'SPIRAL', 'SKETCH', 'SPLINECV', 'ELLIPSEARC', 'BLEND',
+      'AIIMPORT', 'AILASER',
     ]) {
       expect(isCommandVisibleInUi(cmd, false), `${cmd} should be visible in Core mode`).toBe(true);
       expect(isCommandInPreview(cmd), `${cmd} should not be Preview`).toBe(false);
     }
 
     // Remaining Preview-only commands are hidden by default and visible when Preview mode is enabled
-    for (const cmd of ['GCODEOUT', 'KERFCOMP', 'SPLITPARTS', 'APPLOAD', 'SCRIPT', 'JSRUN', 'TABLE', 'TOLERANCE', 'LASERCLEAN', 'AIIMPORT', 'AILASER']) {
+    for (const cmd of ['GCODEOUT', 'KERFCOMP', 'SPLITPARTS', 'APPLOAD', 'SCRIPT', 'JSRUN', 'TABLE', 'TOLERANCE', 'LASERCLEAN']) {
       expect(isCommandVisibleInUi(cmd, false), `${cmd} should be gated off by default`).toBe(false);
       expect(isCommandVisibleInUi(cmd, true), `${cmd} should be visible when Preview is ON`).toBe(true);
       expect(isCommandInPreview(cmd), `${cmd} should be marked Preview`).toBe(true);
@@ -110,14 +111,16 @@ describe('Feature Maturity & Graduation Registry', () => {
   it('reports accurate feature graduation summary and command group lookup', () => {
     const summary = getFeatureGraduationSummary();
     expect(summary.coreGroups).toBe(2);
-    expect(summary.graduatedPreviewGroups).toBe(9);
+    expect(summary.graduatedPreviewGroups).toBe(10);
     expect(summary.totalGroups).toBe(FEATURE_REGISTRY.length);
-    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 11);
+    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 12);
     expect(getFeatureForCommand('GEOMCONSTRAINT').id).toBe('parametric_constraints');
     expect(getFeatureForCommand('NEST').id).toBe('nesting_2d');
     expect(getFeatureForCommand('GCODEOUT').id).toBe('cam_nesting');
     expect(getFeatureForCommand('SPLITPARTS').id).toBe('split_parts');
     expect(getFeatureForCommand('TOOLPALETTES').id).toBe('symbol_library');
+    expect(getFeatureForCommand('AIIMPORT').id).toBe('ai_laser_studio');
+    expect(getFeatureForCommand('AILASER').id).toBe('ai_laser_studio');
     expect(isFeatureEnabled('core_drafting', false)).toBe(true);
     expect(isFeatureEnabled('nesting_2d', false)).toBe(true);
     expect(isFeatureEnabled('parametric_constraints', false)).toBe(true);
@@ -129,6 +132,7 @@ describe('Feature Maturity & Graduation Registry', () => {
     expect(isFeatureEnabled('compare_data_qa', false)).toBe(true);
     expect(isFeatureEnabled('symbol_library', false)).toBe(true);
     expect(isFeatureEnabled('regions_boolean_curves', false)).toBe(true);
+    expect(isFeatureEnabled('ai_laser_studio', false)).toBe(true);
     expect(isFeatureEnabled('cam_nesting', false)).toBe(false);
     expect(isFeatureEnabled('split_parts', false)).toBe(false);
     expect(isFeatureEnabled('split_parts', true)).toBe(true);

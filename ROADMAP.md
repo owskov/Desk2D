@@ -16,10 +16,11 @@ Desk2D follows a quality-first engineering rollout: ship a rock-solid core 2D CA
   - **Compare, BOM Extraction & Client Review** (`compare_data_qa` — graduated 2026-12-08): `DWGCOMPARE`, `COUNT`, `DATAEXTRACTION`, `PREEXPORTAUDIT`, `AUDIT`, `TRACE`, `SHAREVIEWER`, `IMPORTREDLINES`.
   - **Symbol Library & Smart Domain Tools** (`symbol_library` — graduated 2026-12-08): `TOOLPALETTES`, `WALLOPENING`, `ROOMTAG`, `WIRECONNECT`, `AUTOWIRENUM`, `WIREREPORT`.
   - **Regions, 2D Booleans & Specialty Curves** (`regions_boolean_curves` — graduated 2026-12-09): `REGION`, `UNION`, `SUBTRACT`, `INTERSECT`, `GRADIENT`, `SUPERHATCH`, `SPIRAL`, `SKETCH`, `SPLINECV`, `ELLIPSEARC`, `BLEND`.
+  - **Adobe Illustrator (.ai) & AI → Laser Studio** (`ai_laser_studio` — graduated 2026-12-09): `AIIMPORT`, `AILASER` (direct `.ai` import plus automatic CUT/SCORE/ENGRAVE repair, stencil bridges, tangent arc fitting, and full-browser before/after preview).
 - **Local-first distribution:**
   - Zero-install local browser edition at [desk2d.com/app/](https://desk2d.com/app/) (+ `/app/source/` GPL-3.0 corresponding source).
   - Windows x64 installer (`.exe` / `.msi`) and Click-and-Run portable ZIP on GitHub Releases.
-- **Format & engine reliability:** Local DWG (R9–R2018 read), ASCII/Binary DXF, editable vector `PDFIMPORT`, `SVGIMPORT`, `PLOT` vector PDF, and automated Test Lab Release-Candidate gates.
+- **Format & engine reliability:** Local DWG (R9–R2018 read), ASCII/Binary DXF, Adobe Illustrator (`.ai`) vector import, editable vector `PDFIMPORT`, `SVGIMPORT`, `PLOT` vector PDF, and automated Test Lab Release-Candidate gates.
 
 ## Gradual Feature Graduation (Opt-In Preview)
 Remaining preview feature groups in [`src/libs/core/featureRegistry.ts`](./src/libs/core/featureRegistry.ts) stay opt-in under **Settings (`OPTIONS`) → Show Preview / Experimental Features** until final owner sign-off (`l3TestLabVerified: true`, `ownerApproved: true`):
