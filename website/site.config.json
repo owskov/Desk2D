@@ -26,7 +26,7 @@
   },
   "downloads": {
     "microsoftStore": {
-      "enabled": false,
+      "enabled": true,
       "storeId": "9PDX50LBDZB5",
       "url": "https://apps.microsoft.com/detail/9PDX50LBDZB5",
       "redirectPath": "/dl/win-store"
