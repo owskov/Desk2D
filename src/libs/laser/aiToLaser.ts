@@ -2394,24 +2394,34 @@ function joinOpenEntities(
     }
     if (cands.length === 0) return false;
     const visitedEdge = new Uint8Array(items.length);
-    const queue: Point2D[] = [];
+    const queue: Array<{ pt: Point2D; prevA: PolylineVertex; prevB: PolylineVertex }> = [];
     for (const j of cands) {
       const epJ = endpoints[j]!;
       const dSS = dist(epSelf.start, epJ.start);
       const dSE = dist(epSelf.start, epJ.end);
       const dES = dist(epSelf.end, epJ.start);
       const dEE = dist(epSelf.end, epJ.end);
-      // 1-edge direct bridge connecting start <-> end
-      if ((dSS <= tolMm && dEE <= tolMm) || (dSE <= tolMm && dES <= tolMm)) return true;
-      // Multi-edge bridge seed: pick the closer endpoint of `epJ` to `start` first (orientation-independent!)
-      if (dSS <= dSE) {
-        if (dSS <= tolMm && dSS < dES) {
-          visitedEdge[j] = 1;
-          queue.push(epJ.end);
-        }
-      } else if (dSE <= tolMm && dSE < dEE) {
+      // 1-edge direct bridge connecting start <-> end (strictly closer to each respective endpoint)
+      if (
+        (dSS <= tolMm && dEE <= tolMm && dSS < dES && dEE < dSE) ||
+        (dSE <= tolMm && dES <= tolMm && dSE < dEE && dES < dSS)
+      ) {
+        return true;
+      }
+      // Multi-edge bridge seed (fully orientation-independent, including distance ties & short seed edges)
+      const seedS = dSS <= tolMm && dSS < dES;
+      const seedE = dSE <= tolMm && dSE < dEE;
+      if (seedS || seedE) {
+        const rawJ = getOpenVerts(j);
+        if (rawJ.length < 2) continue;
         visitedEdge[j] = 1;
-        queue.push(epJ.start);
+        if (seedS) {
+          queue.push({ pt: rawJ[rawJ.length - 1], prevA: rawJ[rawJ.length - 2], prevB: rawJ[rawJ.length - 1] });
+        }
+        if (seedE) {
+          const revJ = reversePolylineVertices(rawJ);
+          queue.push({ pt: revJ[revJ.length - 1], prevA: revJ[revJ.length - 2], prevB: revJ[revJ.length - 1] });
+        }
       }
     }
     while (queue.length > 0) {
@@ -2419,14 +2429,24 @@ function joinOpenEntities(
       for (const j of cands) {
         if (visitedEdge[j]) continue;
         const epJ = endpoints[j]!;
-        const dS = dist(cur, epJ.start);
-        const dE = dist(cur, epJ.end);
-        if (dS <= tolMm || dE <= tolMm) {
-          const farPt = dS <= dE ? epJ.end : epJ.start;
-          if (dist(farPt, epSelf.end) <= tolMm) return true;
+        const dS = dist(cur.pt, epJ.start);
+        const dE = dist(cur.pt, epJ.end);
+        if (dS > tolMm && dE > tolMm) continue;
+        const rawJ = getOpenVerts(j);
+        if (rawJ.length < 2) continue;
+        const tryStep = (useStart: boolean): boolean => {
+          const walkJ = useStart ? rawJ : reversePolylineVertices(rawJ);
+          if (isCollinearBacktrack(cur.prevA, cur.prevB, walkJ[0], walkJ[1])) return false;
+          const farPt = walkJ[walkJ.length - 1];
+          if (dist(farPt, epSelf.end) <= tolMm && dist(farPt, epSelf.end) < dist(farPt, epSelf.start)) {
+            return true;
+          }
           visitedEdge[j] = 1;
-          queue.push(farPt);
-        }
+          queue.push({ pt: farPt, prevA: walkJ[walkJ.length - 2], prevB: farPt });
+          return false;
+        };
+        if (dS <= tolMm && tryStep(true)) return true;
+        if (dE <= tolMm && tryStep(false)) return true;
       }
     }
     return false;
@@ -2542,6 +2562,18 @@ function joinOpenEntities(
         exactAdj.get(u)!.add(idx);
         exactAdj.get(v)!.add(idx);
       }
+      // Peel ONLY true unbridgeable dead-end stems (degree-1 tips with NO other active Tier-1 cluster within
+      // `tolMm`), stopping immediately at fuzzy gap endpoints so interior exact corners (e.g. narrow relief
+      // notches or split-arc caps on a contour with a micro-gap elsewhere) stay `exactClosed = 1`, while
+      // isolated dangling stems are stripped before Tier-2 clustering so they cannot poison cluster diameters.
+      const hasFuzzyNeighbor = (node: number, excludeOther: number): boolean => {
+        const pt = clusterPts[node];
+        for (const [c, incC] of exactAdj.entries()) {
+          if (c === node || c === excludeOther || incC.size === 0) continue;
+          if (dist(pt, clusterPts[c]) <= tolMm) return true;
+        }
+        return false;
+      };
       let peeledExact = true;
       while (peeledExact) {
         peeledExact = false;
@@ -2551,6 +2583,7 @@ function joinOpenEntities(
             const u = edgeU.get(eIdx)!;
             const v = edgeV.get(eIdx)!;
             const other = u === node ? v : u;
+            if (hasFuzzyNeighbor(node, other)) continue;
             inc.delete(eIdx);
             exactAdj.get(other)?.delete(eIdx);
             exactCoreEdges.delete(eIdx);
@@ -2558,9 +2591,11 @@ function joinOpenEntities(
           }
         }
       }
+      const coreNodes = new Uint8Array(clusterPts.length);
       const exactClosed = new Uint8Array(clusterPts.length);
       const exactAnchor: Array<Point2D | null> = new Array(clusterPts.length).fill(null);
       for (const [node, inc] of exactAdj.entries()) {
+        if (inc.size >= 1) coreNodes[node] = 1;
         if (inc.size >= 2) {
           exactClosed[node] = 1;
           exactAnchor[node] = clusterPts[node];
@@ -2576,25 +2611,34 @@ function joinOpenEntities(
         }
         return x;
       };
-      // Build edge-pair set so fuzzy merging never collapses an active edge's own endpoints into a self-loop
+      // Build edge-pair set from remaining core edges so fuzzy merging never collapses a core edge into a self-loop
       const activePairs = new Set<string>();
       const pairKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
-      for (const idx of active) {
+      for (const idx of exactCoreEdges) {
         const u = edgeU.get(idx)!;
         const v = edgeV.get(idx)!;
         if (u !== v) activePairs.add(pairKey(u, v));
       }
-      // Consider all Tier-1 cluster pairs within `tolMm` (shortest-first), merging whenever at least one side
-      // is NOT already exact-closed, no active edge collapses into a self-loop, and merged diameter <= `tolMm`!
+      // Consider only remaining core Tier-1 cluster pairs within `tolMm` (shortest-first), merging whenever at
+      // least one side is NOT already exact-closed, no core edge collapses into a self-loop, and diameter <= `tolMm`!
       const merges: Array<{ a: number; b: number; d: number }> = [];
       for (let a = 0; a < clusterPts.length; a++) {
+        if (!coreNodes[a]) continue;
         for (let b = a + 1; b < clusterPts.length; b++) {
+          if (!coreNodes[b]) continue;
           if (exactClosed[a] && exactClosed[b]) continue;
           const d = dist(clusterPts[a], clusterPts[b]);
           if (d <= tolMm) merges.push({ a, b, d });
         }
       }
-      merges.sort((x, y) => x.d - y.d);
+      // Prioritize open-to-open gap merges before open-to-exactClosed merges so a nearby unrelated exact box corner
+      // cannot steal one half of another contour's fuzzy gap and poison its diameter guard!
+      merges.sort((x, y) => {
+        const ox = !exactClosed[x.a] && !exactClosed[x.b] ? 0 : 1;
+        const oy = !exactClosed[y.a] && !exactClosed[y.b] ? 0 : 1;
+        if (ox !== oy) return ox - oy;
+        return x.d - y.d;
+      });
       for (const m of merges) {
         const ra = findRoot(m.a);
         const rb = findRoot(m.b);
@@ -2619,7 +2663,7 @@ function joinOpenEntities(
         if (!exactAnchor[rb] && exactAnchor[ra]) exactAnchor[rb] = exactAnchor[ra];
         clusterMembers[rb].push(...clusterMembers[ra]);
         clusterMembers[ra] = [];
-        for (const idx of active) {
+        for (const idx of exactCoreEdges) {
           const ru = findRoot(edgeU.get(idx)!);
           const rv = findRoot(edgeV.get(idx)!);
           if (ru !== rv) activePairs.add(pairKey(ru, rv));
@@ -3003,7 +3047,69 @@ function joinOpenEntities(
           if (k < consume) {
             joinedCount++;
           } else {
-            out.push(items[dIdx]);
+            // Snap unconsumed parallel duplicates to the same Tier-2 `clusterSnapPt` used by the canonical DCEL
+            // boundary edge so post-join `isSegCovered` matches at 0.00 mm even when snap shift > 0.05 mm!
+            const du = edgeU.get(dIdx)!;
+            const dv = edgeV.get(dIdx)!;
+            const dSnapU = clusterSnapPt[du];
+            const dSnapV = clusterSnapPt[dv];
+            if (dSnapU || dSnapV) {
+              const dupEnt = items[dIdx].entity;
+              if (dupEnt.type === 'line') {
+                out.push({
+                  entity: {
+                    ...dupEnt,
+                    p1: dSnapU ? { x: dSnapU.x, y: dSnapU.y } : dupEnt.p1,
+                    p2: dSnapV ? { x: dSnapV.x, y: dSnapV.y } : dupEnt.p2,
+                  },
+                  sourceLayer: items[dIdx].sourceLayer,
+                });
+              } else if (dupEnt.type === 'polyline' && dupEnt.vertices.length >= 2) {
+                const verts = dupEnt.vertices.map((pt, vi) => {
+                  if (vi === 0 && dSnapU) {
+                    return pt.bulge ? { x: dSnapU.x, y: dSnapU.y, bulge: pt.bulge } : { x: dSnapU.x, y: dSnapU.y };
+                  }
+                  if (vi === dupEnt.vertices.length - 1 && dSnapV) return { x: dSnapV.x, y: dSnapV.y };
+                  return pt;
+                });
+                out.push({
+                  entity: { ...dupEnt, vertices: verts },
+                  sourceLayer: items[dIdx].sourceLayer,
+                });
+              } else {
+                const rawOrig = getOpenVerts(dIdx);
+                if (rawOrig.length >= 2) {
+                  const verts = rawOrig.map((pt, vi) => {
+                    if (vi === 0 && dSnapU) {
+                      return pt.bulge ? { x: dSnapU.x, y: dSnapU.y, bulge: pt.bulge } : { x: dSnapU.x, y: dSnapU.y };
+                    }
+                    if (vi === rawOrig.length - 1 && dSnapV) return { x: dSnapV.x, y: dSnapV.y };
+                    return pt;
+                  });
+                  const snappedEnt: PolylineEntity = {
+                    id: dupEnt.id,
+                    type: 'polyline',
+                    layer: dupEnt.layer,
+                    color: dupEnt.color,
+                    linetype: dupEnt.linetype,
+                    lineweight: dupEnt.lineweight,
+                    ltscale: dupEnt.ltscale,
+                    visible: true,
+                    vertices: verts,
+                    closed: false,
+                  };
+                  if (isNativeCurved(dupEnt)) {
+                    curvedSourceIds.add(snappedEnt.id);
+                    joinedSegKinds.set(snappedEnt.id, getOpenSegKinds(dIdx));
+                  }
+                  out.push({ entity: snappedEnt, sourceLayer: items[dIdx].sourceLayer });
+                } else {
+                  out.push(items[dIdx]);
+                }
+              }
+            } else {
+              out.push(items[dIdx]);
+            }
           }
         }
       }
@@ -3126,51 +3232,68 @@ function joinOpenEntities(
             }
             const canReachOpposite = (startPt: Point2D, goalPt: Point2D, attachAtTail: boolean): boolean => {
               const vis = new Uint8Array(items.length);
-              const q: Point2D[] = [];
+              const q: Array<{ pt: Point2D; prevA: PolylineVertex; prevB: PolylineVertex }> = [];
               const refPrev = attachAtTail ? chainVerts![chainVerts!.length - 2] : null;
               const refEnd = attachAtTail ? chainVerts![chainVerts!.length - 1] : chainVerts![0];
               const refNext = !attachAtTail ? chainVerts![1] : null;
-              for (const j of cands) {
-                const epj = endpoints[j]!;
-                const dS = dist(startPt, epj.start);
-                const dE = dist(startPt, epj.end);
-                if (dS > exactCut && dE > exactCut) continue;
-                const useStart = dS <= dE;
-                const rawNext = getOpenVerts(j);
-                if (rawNext.length < 2) continue;
-                const oriented = attachAtTail
-                  ? useStart
-                    ? rawNext
-                    : reversePolylineVertices(rawNext)
-                  : useStart
-                    ? reversePolylineVertices(rawNext)
-                    : rawNext;
-                if (attachAtTail && refPrev && isCollinearBacktrack(refPrev, refEnd, oriented[0], oriented[1])) continue;
+              const trySeedDir = (j: number, rawNext: PolylineVertex[], useStart: boolean): boolean => {
+                const walkVerts = useStart ? rawNext : reversePolylineVertices(rawNext);
+                const oriented = attachAtTail ? walkVerts : reversePolylineVertices(walkVerts);
+                if (attachAtTail && refPrev && isCollinearBacktrack(refPrev, refEnd, oriented[0], oriented[1])) {
+                  return false;
+                }
                 if (
                   !attachAtTail &&
                   refNext &&
                   isCollinearBacktrack(oriented[oriented.length - 2], oriented[oriented.length - 1], refEnd, refNext)
                 ) {
-                  continue;
+                  return false;
                 }
-                const farPt = useStart ? epj.end : epj.start;
-                if (dist(farPt, goalPt) <= tolMm) return true;
+                const farPt = walkVerts[walkVerts.length - 1];
+                if (dist(farPt, goalPt) <= tolMm && dist(farPt, goalPt) < dist(farPt, startPt)) return true;
                 vis[j] = 1;
-                q.push(farPt);
+                q.push({
+                  pt: farPt,
+                  prevA: walkVerts[walkVerts.length - 2],
+                  prevB: farPt,
+                });
+                return false;
+              };
+              for (const j of cands) {
+                const epj = endpoints[j]!;
+                const dS = dist(startPt, epj.start);
+                const dE = dist(startPt, epj.end);
+                if (dS > exactCut && dE > exactCut) continue;
+                const rawNext = getOpenVerts(j);
+                if (rawNext.length < 2) continue;
+                if (dS <= exactCut && trySeedDir(j, rawNext, true)) return true;
+                if (dE <= exactCut && trySeedDir(j, rawNext, false)) return true;
               }
               while (q.length > 0) {
                 const cur = q.shift()!;
                 for (const j of cands) {
                   if (vis[j]) continue;
                   const epj = endpoints[j]!;
-                  const dS = dist(cur, epj.start);
-                  const dE = dist(cur, epj.end);
-                  if (dS <= tolMm || dE <= tolMm) {
-                    const farPt = dS <= dE ? epj.end : epj.start;
-                    if (dist(farPt, goalPt) <= tolMm) return true;
+                  const dS = dist(cur.pt, epj.start);
+                  const dE = dist(cur.pt, epj.end);
+                  if (dS > tolMm && dE > tolMm) continue;
+                  const rawNext = getOpenVerts(j);
+                  if (rawNext.length < 2) continue;
+                  const tryStepDir = (useStart: boolean): boolean => {
+                    const walkVerts = useStart ? rawNext : reversePolylineVertices(rawNext);
+                    if (isCollinearBacktrack(cur.prevA, cur.prevB, walkVerts[0], walkVerts[1])) return false;
+                    const farPt = walkVerts[walkVerts.length - 1];
+                    if (dist(farPt, goalPt) <= tolMm && dist(farPt, goalPt) < dist(farPt, startPt)) return true;
                     vis[j] = 1;
-                    q.push(farPt);
-                  }
+                    q.push({
+                      pt: farPt,
+                      prevA: walkVerts[walkVerts.length - 2],
+                      prevB: farPt,
+                    });
+                    return false;
+                  };
+                  if (dS <= tolMm && tryStepDir(true)) return true;
+                  if (dE <= tolMm && tryStepDir(false)) return true;
                 }
               }
               return false;

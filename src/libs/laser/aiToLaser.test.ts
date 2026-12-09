@@ -3613,5 +3613,160 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       expect(oRes.stats.microGapsClosed).toBe(0);
       expect(oRes.stats.widthMm).toBeCloseTo(25, 1);
     }
+
+    // 81. Sol R23 P2-1: Equidistant short bridge seed (`dSS === dSE`) is orientation-independent in `isBridgedByNonLoopPath`!
+    for (const revShort of [false, true]) {
+      const tieDoc = createBlankDocument('BridgeSeedTie', 'mm');
+      tieDoc.entities = [
+        {
+          id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+          vertices: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 0.3 }, { x: 0, y: 0.3 }],
+        },
+        revShort ? mkLine(-0.07, 0, 0.07, 0) : mkLine(0.07, 0, -0.07, 0),
+        mkLine(-0.2, 0, -5, 0.15),
+        mkLine(-5, 0.15, 0, 0.3),
+      ];
+      for (const mergeMode of ['off', 'same-layer'] as const) {
+        const tRes = prepareAiForLaser(tieDoc, {
+          ...getAiLaserPreset('auto'),
+          mergeOverlappingCuts: mergeMode,
+          minFeatureMm: 0,
+          minWebMm: 0,
+        });
+        expect(tRes.ready).toBe(true);
+        expect(tRes.cutEntities.length).toBe(1);
+        expect(tRes.stats.joinedSegments).toBe(4);
+        expect(tRes.stats.microGapsClosed).toBe(0);
+        expect(tRes.stats.crossingsAfter).toBe(0);
+      }
+    }
+
+    // 82. Neon R23 P1-1: Conditional dead-end-only Tier-1 peeling protects exact narrow relief notches (<= tolMm)
+    // even when the same contour has a micro-gap elsewhere (and with stems attached)!
+    const notchGapDoc = createBlankDocument('ReliefNotchPlusGap', 'mm');
+    notchGapDoc.entities = [
+      mkLine(0, 30, 14.93, 30),
+      mkLine(14.93, 30, 14.93, 25),
+      mkLine(14.93, 25, 15.07, 25),
+      mkLine(15.07, 25, 15.07, 30),
+      mkLine(15.07, 30, 30, 30),
+      mkLine(30, 30, 30, 0),
+      mkLine(30, 0, 0, 0),
+      mkLine(0, 0.08, 0, 30),
+    ];
+    const ngRes = prepareAiForLaser(notchGapDoc, getAiLaserPreset('auto'));
+    expect(ngRes.ready).toBe(true);
+    expect(ngRes.cutEntities.length).toBe(1);
+    expect(ngRes.scoreEntities.length).toBe(0);
+    expect(ngRes.cutEntities[0].type).toBe('polyline');
+    if (ngRes.cutEntities[0].type === 'polyline') {
+      expect(ngRes.cutEntities[0].vertices.length).toBe(8);
+    }
+
+    const vNotchStemDoc = createBlankDocument('VNotchGapAndStems', 'mm');
+    vNotchStemDoc.entities = [
+      mkLine(0, 30, 14.94, 30),
+      mkLine(14.94, 30, 15.0, 26),
+      mkLine(15.0, 26, 15.06, 30),
+      mkLine(15.06, 30, 30, 30),
+      mkLine(30, 30, 30, 0),
+      mkLine(30, 0, 0, 0),
+      mkLine(0, 0.08, 0, 30),
+      mkLine(0, 0, -5, 0),
+      mkLine(0, 0.08, 5, 0.08),
+    ];
+    const vnsRes = prepareAiForLaser(vNotchStemDoc, getAiLaserPreset('auto'));
+    expect(vnsRes.ready).toBe(true);
+    expect(vnsRes.cutEntities.length).toBe(1);
+    expect(vnsRes.cutEntities[0].type).toBe('polyline');
+    if (vnsRes.cutEntities[0].type === 'polyline') {
+      expect(vnsRes.cutEntities[0].vertices.length).toBe(7);
+    }
+    expect(vnsRes.scoreEntities.length).toBeGreaterThanOrEqual(1);
+
+    // 83. Neon R23 P1-2: Unconsumed parallelDups snap to `clusterSnapPt` so `removeDuplicates` catches overshoots > 0.05 mm!
+    const dupOuterOvershootDoc = createBlankDocument('DupOuterOvershoot012', 'mm');
+    dupOuterOvershootDoc.entities = [
+      mkLine(0, 0, 20, 0),
+      mkLine(20, 0, 20, 20),
+      mkLine(20, 20, 0, 20),
+      mkLine(0, 20, 0, -0.12),
+      mkLine(0, 20, 0, -0.12),
+    ];
+    const dooRes = prepareAiForLaser(dupOuterOvershootDoc, getAiLaserPreset('auto'));
+    expect(dooRes.ready).toBe(true);
+    expect(dooRes.cutEntities.length).toBe(1);
+    expect(dooRes.scoreEntities.length).toBe(0);
+    expect(dooRes.stats.duplicatesRemoved).toBe(1);
+
+    const dup3SharedOvershootDoc = createBlankDocument('Dup3SharedWallOvershoot014', 'mm');
+    dup3SharedOvershootDoc.entities = [
+      mkLine(0, 0, 10, 0), mkLine(10, 0, 10, 10.14), mkLine(10, 10, 0, 10), mkLine(0, 10, 0, 0),
+      mkLine(10, 0, 20, 0), mkLine(20, 0, 20, 10), mkLine(20, 10, 10, 10), mkLine(10, 10.14, 10, 0),
+      mkLine(10, 0, 10, 10.14),
+    ];
+    const d3Res = prepareAiForLaser(dup3SharedOvershootDoc, getAiLaserPreset('auto'));
+    expect(d3Res.ready).toBe(true);
+    expect(d3Res.cutEntities.length).toBe(2);
+    expect(d3Res.scoreEntities.length).toBe(0);
+    expect(d3Res.stats.duplicatesRemoved).toBe(1);
+
+    // 84. Neon R23 P1-3: Detached dead-end stem excluded from Tier-2 clustering cannot poison fuzzy square cluster diameter!
+    for (const stemFirst of [true, false]) {
+      const poisonDoc = createBlankDocument('StemDiameterPoison', 'mm');
+      const sq = [
+        mkLine(0.12, 0, 20, 0),
+        mkLine(20, 0, 20, 20),
+        mkLine(20, 20, 0, 20),
+        mkLine(0, 20, 0, 0),
+      ];
+      const stem = mkLine(-5, 0, -0.08, 0);
+      poisonDoc.entities = stemFirst ? [stem, ...sq] : [...sq, stem];
+      const pRes = prepareAiForLaser(poisonDoc, getAiLaserPreset('auto'));
+      expect(pRes.ready).toBe(true);
+      expect(pRes.cutEntities.length).toBe(1);
+      expect(pRes.scoreEntities.length).toBe(1);
+    }
+
+    // Exact adjacent box corner 0.08 mm away from a 0.12 mm fuzzy gap on a neighboring box must not steal the gap!
+    const exactNeighborGapDoc = createBlankDocument('ExactNeighborNearFuzzyGap', 'mm');
+    exactNeighborGapDoc.entities = [
+      mkLine(-10.08, -5, -0.08, -5), mkLine(-0.08, -5, -0.08, 0),
+      mkLine(-0.08, 0, -0.08, 5), mkLine(-0.08, 5, -10.08, 5), mkLine(-10.08, 5, -10.08, -5),
+      mkLine(0.12, 0, 20, 0), mkLine(20, 0, 20, 20), mkLine(20, 20, 0, 20), mkLine(0, 20, 0, 0),
+    ];
+    const engRes = prepareAiForLaser(exactNeighborGapDoc, { ...getAiLaserPreset('auto'), minWebMm: 0 });
+    expect(engRes.ready).toBe(true);
+    expect(engRes.cutEntities.length).toBe(2);
+    expect(engRes.scoreEntities.length).toBe(0);
+
+    // 85. Neon R23 P1-4: Phase-2 `canReachOpposite` rejects short dead-end stubs & jittered duplicate-stem backtracks!
+    const p2DupStemDoc = createBlankDocument('Phase2DupStemNoBacktrack', 'mm');
+    p2DupStemDoc.entities = [
+      mkLine(0, 0, 10, 0), mkLine(10, 0, 10, 10), mkLine(10, 10, 0, 10), mkLine(0, 10, 0, 0),
+      mkLine(0, -10.12, 10, -10.12), mkLine(10, -10.12, 10, -0.12), mkLine(10, -0.12, 0, -0.12), mkLine(0, -0.12, 0, -10.12),
+      mkLine(0, 0, -20, 0),
+      mkLine(-20, 0, -20, -20),
+      mkLine(-20, -20, 0, -0.12),
+      mkLine(0, -0.12, -5, -0.12),
+      mkLine(-0.005, -0.12, -5, -0.12),
+    ];
+    const p2dRes = prepareAiForLaser(p2DupStemDoc, getAiLaserPreset('auto'));
+    expect(p2dRes.ready).toBe(true);
+    expect(p2dRes.cutEntities.length).toBe(3);
+
+    const p2ShortStubDoc = createBlankDocument('Phase2ShortStubNoFalseGoal', 'mm');
+    p2ShortStubDoc.entities = [
+      mkLine(0, 0, 10, 0), mkLine(10, 0, 10, 10), mkLine(10, 10, 0, 10), mkLine(0, 10, 0, 0),
+      mkLine(0, -10.12, 10, -10.12), mkLine(10, -10.12, 10, -0.12), mkLine(10, -0.12, 0, -0.12), mkLine(0, -0.12, 0, -10.12),
+      mkLine(0, 0, -20, 0),
+      mkLine(-20, 0, -20, -20),
+      mkLine(-20, -20, 0, -0.12),
+      mkLine(0, -0.12, -0.05, -0.12),
+      mkLine(-0.05, -0.12, -5, -0.12),
+    ];
+    const p2sRes = prepareAiForLaser(p2ShortStubDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+    expect(p2sRes.ready).toBe(true);
+    expect(p2sRes.cutEntities.length).toBe(3);
   });
 });
