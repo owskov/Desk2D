@@ -1134,6 +1134,10 @@ a.yt-card:hover .yt-thumb__badge--play {
   color: var(--nds-text-muted);
   background: var(--nds-bg-subtle);
 }
+.cookies-table .tag {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 
 /* ---- Cookie Consent Banner & Settings Dialog ---- */
 .cookie-banner {

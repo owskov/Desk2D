@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AppLanguage,
   AppUpdateMode,
@@ -174,10 +174,29 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   const [selectedChoice, setSelectedChoice] = useState<UpdateChoice>(() =>
     resolveInitialChoice(updateState, updateTelemetryConsent),
   );
+  const [justSavedChoice, setJustSavedChoice] = useState<UpdateChoice | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [backupTriggered, setBackupTriggered] = useState(false);
+  const radioRefs = useRef<Record<UpdateChoice, HTMLButtonElement | null>>({
+    auto: null,
+    oneclick: null,
+    manual: null,
+  });
 
   const savedChoice = resolveSavedChoice(updateState.mode, updateTelemetryConsent);
+
+  const selectChoice = (choice: UpdateChoice) => {
+    setSelectedChoice(choice);
+    if (justSavedChoice && justSavedChoice !== choice) {
+      setJustSavedChoice(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!justSavedChoice) return;
+    const t = window.setTimeout(() => setJustSavedChoice(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [justSavedChoice]);
 
   // Sync default tile when an update switches to manifest-download (e.g. MSI / Portable fallback)
   useEffect(() => {
@@ -271,11 +290,13 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     if (choice === 'auto') {
       onChangeTelemetryConsent?.(true);
       onChangeMode('auto');
+      setJustSavedChoice('auto');
       return;
     }
     if (choice === 'oneclick') {
       onChangeTelemetryConsent?.(true);
       onChangeMode('notify');
+      setJustSavedChoice('oneclick');
       return;
     }
     // Manual (***): turn off update statistics; keep quiet notifications so user still sees when a release exists.
@@ -283,6 +304,21 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     if (updateState.mode === 'auto') {
       onChangeMode('notify');
     }
+    setJustSavedChoice('manual');
+  };
+
+  const handleRadioKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    const enabledChoices: UpdateChoice[] = isManifestOnly || installing || downloading
+      ? (installing || downloading ? [] : ['manual'])
+      : ['auto', 'oneclick', 'manual'];
+    if (enabledChoices.length <= 1) return;
+    e.preventDefault();
+    const curIdx = Math.max(0, enabledChoices.indexOf(selectedChoice));
+    const nextChoice = enabledChoices[(curIdx + step + enabledChoices.length) % enabledChoices.length];
+    selectChoice(nextChoice);
+    radioRefs.current[nextChoice]?.focus();
   };
 
   const handlePrimaryUpdateClick = () => {
@@ -470,15 +506,17 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           role="radiogroup"
           aria-label={tUi('settings.updates.modeLabel', uiLang)}
           data-testid="update-mode-grid"
+          onKeyDown={handleRadioKeyDown}
         >
           <button
+            ref={(el) => { radioRefs.current.auto = el; }}
             type="button"
             role="radio"
             aria-checked={selectedChoice === 'auto'}
             data-testid="update-mode-auto"
             className={`update-mode-tile ${selectedChoice === 'auto' ? 'is-selected' : ''}`}
             disabled={installing || downloading || isManifestOnly}
-            onClick={() => setSelectedChoice('auto')}
+            onClick={() => selectChoice('auto')}
           >
             <div className="update-mode-top">
               <span className="update-mode-icon"><IconRefresh /></span>
@@ -493,13 +531,14 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           </button>
 
           <button
+            ref={(el) => { radioRefs.current.oneclick = el; }}
             type="button"
             role="radio"
             aria-checked={selectedChoice === 'oneclick'}
             data-testid="update-mode-oneclick"
             className={`update-mode-tile ${selectedChoice === 'oneclick' ? 'is-selected' : ''}`}
             disabled={installing || downloading || isManifestOnly}
-            onClick={() => setSelectedChoice('oneclick')}
+            onClick={() => selectChoice('oneclick')}
           >
             <div className="update-mode-top">
               <span className="update-mode-icon"><IconBolt /></span>
@@ -514,13 +553,14 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           </button>
 
           <button
+            ref={(el) => { radioRefs.current.manual = el; }}
             type="button"
             role="radio"
             aria-checked={selectedChoice === 'manual'}
             data-testid="update-mode-manual"
             className={`update-mode-tile ${selectedChoice === 'manual' ? 'is-selected' : ''}`}
             disabled={installing || downloading}
-            onClick={() => setSelectedChoice('manual')}
+            onClick={() => selectChoice('manual')}
           >
             <div className="update-mode-top">
               <span className="update-mode-icon"><IconDownload /></span>
@@ -626,7 +666,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           <div className="update-action-controls">
             {selectedChoice === 'manual' || isManifestOnly ? (
               <>
-                {!actionable && savedChoice !== 'manual' && (
+                {!actionable && savedChoice !== 'manual' ? (
                   <button
                     type="button"
                     className="btn-secondary"
@@ -635,7 +675,11 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                   >
                     {tUi('update.dialog.savePrefBtn', uiLang)}
                   </button>
-                )}
+                ) : !actionable && justSavedChoice === 'manual' ? (
+                  <span className="update-active-pill" role="status" aria-live="polite" data-testid="update-active-pref-badge">
+                    ✓ {tUi('update.dialog.prefSavedCue', uiLang)}
+                  </span>
+                ) : null}
                 <a
                   href={downloadSectionUrl}
                   className="update-download-section-link"
@@ -660,8 +704,10 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                 <span>{primaryBtnLabel}</span>
               </button>
             ) : selectedChoice === savedChoice ? (
-              <span className="update-active-pill" data-testid="update-active-pref-badge">
-                ✓ {tUi('update.dialog.prefActiveBadge', uiLang)}
+              <span className="update-active-pill" role="status" aria-live="polite" data-testid="update-active-pref-badge">
+                ✓ {justSavedChoice === selectedChoice
+                  ? tUi('update.dialog.prefSavedCue', uiLang)
+                  : tUi('update.dialog.prefActiveBadge', uiLang)}
               </span>
             ) : (
               <button

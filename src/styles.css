@@ -340,6 +340,31 @@ html, body, #root {
   .cad-topbar:has([data-ribbon-tab='poweredit']) .qat-btn {
     padding: 0 5px;
   }
+  /* When the top-bar update badge is shown on 1280px displays (including wider Danish labels),
+     tighten chrome spacing slightly so Settings, Help & Feedback never clip past the right edge. */
+  .cad-topbar:has(.qat-update-btn) {
+    gap: 3px;
+    padding: 0 6px;
+  }
+  .cad-topbar:has(.qat-update-btn) .cad-qat {
+    margin-left: 2px;
+    gap: 1px;
+  }
+  .cad-topbar:has(.qat-update-btn) .cad-topbar-right {
+    gap: 2px;
+  }
+  .cad-topbar:has(.qat-update-btn) .ribbon-tab-btn {
+    padding: 0 3px;
+    font-size: 11px;
+  }
+  .cad-topbar:has(.qat-update-btn) .sample-select {
+    max-width: 78px;
+    padding: 0 4px;
+  }
+  .cad-topbar:has(.qat-update-btn) .qat-btn {
+    padding: 0 4px;
+    gap: 2px;
+  }
 }
 .ribbon-tabs-customize-btn {
   display: inline-flex;
