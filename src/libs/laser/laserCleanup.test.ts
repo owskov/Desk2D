@@ -6,6 +6,7 @@ import {
   applyLaserCleanupToDocument,
   classifyCadName,
   cleanDocumentForLaser,
+  collectLaserSourceLayers,
   getDefaultLaserProfile,
   matchesLayerPatterns,
   parseDxfForLaser,
@@ -24,6 +25,47 @@ const circlesOf = (ents: CadEntity[]) => ents.filter((e): e is CircleEntity => e
 const polysOf = (ents: CadEntity[]) => ents.filter((e): e is PolylineEntity => e.type === 'polyline');
 
 describe('layer / block name classification', () => {
+  it('only removes effective layer 0 geometry, not explicit layers inside neutral block references', () => {
+    const { doc } = parseDxfForLaser(buildDxf({
+      layers: [{ name: 'CUT' }, { name: 'SHOP_A' }],
+      blocks: [
+        { name: 'INNER', entities: [{ t: 'CIRCLE', layer: '0', c: [5, 5], r: 1 }] },
+        { name: 'OUTER', entities: [{ t: 'INSERT', name: 'INNER', layer: '0', p: [0, 0] }] },
+        { name: 'CUT_PART', entities: [{ t: 'CIRCLE', layer: 'CUT', c: [20, 20], r: 4 }] },
+      ],
+      entities: [
+        { t: 'INSERT', name: 'OUTER', layer: 'SHOP_A', p: [0, 0] },
+        { t: 'INSERT', name: 'CUT_PART', layer: '0', p: [0, 0] },
+        { t: 'CIRCLE', layer: '0', c: [35, 35], r: 6 },
+      ],
+    }), 'neutral.dxf');
+    expect([...collectLaserSourceLayers(doc, new Set(doc.entities.slice(0, 2).map((e) => e.id))).keys()].sort()).toEqual(['cut', 'shop_a']);
+    const profile = { ...getDefaultLaserProfile(), useGeometry: false };
+    const result = cleanDocumentForLaser(doc, profile, { removedLayerKeys: new Set(['0']) });
+    expect(circlesOf(result.kept).map((circle) => circle.radius)).toEqual([1, 4]);
+    expect(result.preview.layers.get('0')?.path).toContain('41');
+    expect(result.preview.layers.get('0')?.path).not.toContain('24');
+    expect(result.counts.custom).toBe(1);
+  });
+  it('indexes used layers and removes the exact selected batch layer, even inside blocks', () => {
+    const { doc } = parseDxfForLaser(buildDxf({
+      layers: ['CUT', 'SHOP_A', 'SHOP_AB', 'UNUSED'].map((name) => ({ name })),
+      blocks: [{ name: 'PART_MARKS', entities: [{ t: 'CIRCLE', layer: '0', c: [5, 5], r: 1 }] }],
+      entities: [
+        { t: 'INSERT', name: 'PART_MARKS', layer: 'SHOP_A', p: [0, 0] },
+        { t: 'CIRCLE', layer: 'SHOP_AB', c: [20, 20], r: 4 },
+        { t: 'CIRCLE', layer: 'CUT', c: [35, 35], r: 6 },
+      ],
+    }), 'batch.dxf');
+    const profile = { ...getDefaultLaserProfile(), keepLayers: 'SHOP*', useGeometry: false };
+    const original = cleanDocumentForLaser(doc, profile);
+    const cleaned = cleanDocumentForLaser(doc, profile, { removedLayerKeys: new Set(['shop_a']) });
+    expect([...cleaned.preview.layers.keys()].sort()).toEqual(['cut', 'shop_a', 'shop_ab']);
+    expect(cleaned.preview.layers.get('shop_a')?.path).toBeTruthy();
+    expect(circlesOf(original.kept).map((circle) => circle.radius)).toEqual([1, 4, 6]);
+    expect(circlesOf(cleaned.kept).map((circle) => circle.radius)).toEqual([4, 6]);
+    expect(cleaned.counts.custom).toBe(1);
+  });
   it('recognises EN/DA/DE names and ignores cut layers', () => {
     expect(classifyCadName('TITLEBLOCK')).toBe('titleblock');
     expect(classifyCadName('A3_RAMME')).toBe('titleblock');

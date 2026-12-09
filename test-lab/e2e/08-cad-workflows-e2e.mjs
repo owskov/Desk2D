@@ -49,8 +49,8 @@ export const SUITE08_VERIFIED_COMMANDS = [
 ];
 
 async function ensurePreviewFeaturesEnabled(page) {
-  const hasParametric = (await page.locator('.ribbon-tab-btn', { hasText: /^Parametric$/i }).count()) > 0;
-  if (hasParametric) return;
+  const previewAlreadyOn = await page.evaluate(() => window.localStorage.getItem('desk2d_show_preview_features_v1') === '1');
+  if (previewAlreadyOn) return;
   await page.locator('[data-testid="ribbon-settings"]').click();
   await page.waitForSelector('[data-testid="settings-preview-features-toggle"]', { timeout: 4000 });
   await page.locator('[data-testid="settings-preview-features-toggle"]').check();
@@ -346,24 +346,41 @@ export async function runCadWorkflowsSuite({
       // Every graduated feature must be discoverable & clickable directly from the default top Ribbon without enabling Preview!
       await recordStep('Default Core Top-Menu Discoverability', 'Preview=OFF Ribbon Tabs', 'Graduated Features', async () => {
         const coreTabs = (await page.locator('.ribbon-tab-btn').allInnerTexts()).map((t) => t.trim());
-        assert(coreTabs.includes('Tools') && coreTabs.includes('Output'), `Graduated 2D Nesting must expose Tools + Output tabs in default Core mode; got [${coreTabs.join(', ')}]`);
+        for (const requiredTab of ['Home', 'Insert', 'Annotate', 'Parametric', 'View', 'Tools', 'Power Edit', 'Output']) {
+          assert(coreTabs.includes(requiredTab), `Graduated features must expose ${requiredTab} tab in default Core mode; got [${coreTabs.join(', ')}]`);
+        }
         await clickRibbonTab(page, 'Tools');
         await clickRibbonTool(page, /^2D Nesting$/i);
         await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="DWGCOMPARE"]').count() >= 1, 'Graduated DWG Compare missing on Tools in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SPLITPARTS"]').count() === 0, 'Preview-gated Split Parts must stay hidden in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="APPLOAD"]').count() === 0, 'Preview-gated LISP must stay hidden in Core mode');
 
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^2D Nesting$/i);
         await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="ENGRAVETEXT"]').count() >= 1, 'Graduated Engrave Name missing on Output in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="MVIEW"]').count() >= 1, 'Graduated MVIEW missing on Output in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="GCODEOUT"]').count() === 0, 'Preview-gated CNC/CAM must stay hidden in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SPLITPARTS"]').count() === 0, 'Preview-gated Split Parts must stay hidden on Output in Core mode');
 
         await clickRibbonTab(page, 'Insert');
         for (const lbl of [/^Spur Gear$/i, /^SVG Import$/i, /^Img Clip$/i]) {
           const count = await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: lbl }).count();
           assert(count >= 1, `Core Insert button ${lbl} missing in default Core mode`);
         }
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="TOOLPALETTES"]').count() >= 1, 'Graduated Symbol Library missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="BEDIT"]').count() >= 1, 'Graduated Block Editor missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="REGION"]').count() >= 1, 'Graduated Region missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SUPERHATCH"]').count() >= 1, 'Graduated SuperHatch missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="GRADIENT"]').count() >= 1, 'Graduated Gradient missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="UNION"]').count() >= 1, 'Graduated Union missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SUBTRACT"]').count() >= 1, 'Graduated Subtract missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="INTERSECT"]').count() >= 1, 'Graduated Intersect missing on Insert in Core mode');
         assert(
           (await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^AI Import$/i }).count()) === 0,
           'Preview-gated AI Import should be hidden in default Core mode',
@@ -373,7 +390,9 @@ export async function runCadWorkflowsSuite({
           (await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^AI → Laser$/i }).count()) === 0,
           'Preview-gated AI → Laser should be hidden in default Core mode',
         );
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: 2D Nesting on Tools+Output, Spur Gear/SVG Import/Img Clip on Insert, and Preview-gated AI Import/AI → Laser hidden`;
+        await clickRibbonTab(page, 'Home');
+        assert(await page.locator('[data-testid="ribbon-draw-more"]').count() >= 1, 'Graduated Draw · More curves slide-out missing on Home in Core mode');
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active & Preview-only groups (CAM, Split Parts, Scripting, AI Import/AI → Laser) gated off`;
       });
 
       await ensurePreviewFeaturesEnabled(page);

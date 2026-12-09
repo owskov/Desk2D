@@ -153,19 +153,22 @@ describe('English Help Center & Search', () => {
         }
       }
       const overview = articles.find((a) => a.id === 'getting-started-overview');
-      expect(overview?.steps.join(' ')).toContain('(Home, Insert, Annotate, View, Tools, Output)');
+      expect(overview?.steps.join(' ')).toContain('(Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output)');
     });
 
     it('drops preview-only guides and shortcuts but keeps the core essentials and all core videos', () => {
       const ids = articles.map((a) => a.id);
-      expect(ids).not.toContain('dynamic-parametric-constraints');
+      expect(ids).toContain('dynamic-parametric-constraints');
+      expect(ids).toContain('power-edit-tools');
+      expect(ids).toContain('regions-fills-curves');
       expect(ids).not.toContain('scripting-automation');
+      expect(ids).not.toContain('split-parts-to-files');
       expect(ids).toContain('drawing-geometry');
       expect(ids).toContain('layouts-plotting-pdf');
       expect(videos.length).toBe(HELP_VIDEO_TUTORIALS.length);
       const drawing = articles.find((a) => a.id === 'drawing-geometry');
       expect(drawing?.steps.some((s) => s.startsWith('HATCH (H)'))).toBe(true);
-      expect(shortcuts.some((s) => s.keys === 'F6')).toBe(false);
+      expect(shortcuts.some((s) => s.keys === 'F6')).toBe(true);
       expect(shortcuts.some((s) => s.keys === 'F3')).toBe(true);
     });
 
@@ -173,9 +176,15 @@ describe('English Help Center & Search', () => {
       const res = searchHelpContent('', COMMAND_CATALOG, false);
       expect(res.commands.every((c) => isCommandVisibleInUi(c.name, false))).toBe(true);
       expect(res.commands.some((c) => c.name === 'NEST')).toBe(true);
+      expect(res.commands.some((c) => c.name === 'GEOMCONSTRAINT')).toBe(true);
+      expect(res.commands.some((c) => c.name === 'ENGRAVETEXT')).toBe(true);
+      expect(res.commands.some((c) => c.name === 'REGION')).toBe(true);
+      expect(res.commands.some((c) => c.name === 'SUPERHATCH')).toBe(true);
+      expect(res.commands.some((c) => c.name === 'GRADIENT')).toBe(true);
       expect(res.commands.some((c) => c.name === 'GCODEOUT')).toBe(false);
-      expect(searchHelpContent('constraint', COMMAND_CATALOG, false).articles.map((a) => a.id)).not.toContain(
-        'dynamic-parametric-constraints',
+      expect(res.commands.some((c) => c.name === 'SPLITPARTS')).toBe(false);
+      expect(searchHelpContent('lisp', COMMAND_CATALOG, false).articles.map((a) => a.id)).not.toContain(
+        'scripting-automation',
       );
     });
 

@@ -229,6 +229,10 @@ jobs:
             Remove-Item -LiteralPath $msiStage -Recurse -Force -ErrorAction SilentlyContinue
           }
 
+          # Preserve the verified Store-clean desk2d.exe (built without external auto-updater plugin)
+          # before the NSIS build overwrites src-tauri/target/release/desk2d.exe.
+          Copy-Item -LiteralPath $tauriExe.FullName -Destination (Join-Path $env:RUNNER_TEMP 'desk2d-store.exe') -Force
+
           # 2b. Build NSIS setup .exe with full SemVer version (public updater key embedded if configured; private signing runs in isolated publish step)
           $nsisCfgPath = Join-Path $env:RUNNER_TEMP 'tauri-nsis-override.json'
           $nsisCfgObj = @{ build = @{ beforeBuildCommand = '' } }
@@ -269,6 +273,33 @@ jobs:
             Remove-Item -LiteralPath $nsisStage -Recurse -Force -ErrorAction SilentlyContinue
           }
           Write-Host "Verified dist/ == dist-v1 parity, MSI & NSIS desk2d.exe parity, and clean WebView2 startup smoke!"
+
+      - name: Smoke-test MSIX manifest & optionally package Microsoft Store .msix
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+          MSIX_VERSION: ${{ vars.MSIX_VERSION }}
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-msix.ps1 -SmokeTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $hasId = -not [string]::IsNullOrWhiteSpace($env:MSIX_IDENTITY_NAME)
+          $hasPub = -not [string]::IsNullOrWhiteSpace($env:MSIX_PUBLISHER)
+          if ($hasId -xor $hasPub) {
+            throw 'Both MSIX_IDENTITY_NAME and MSIX_PUBLISHER repository variables must be set together to build a Microsoft Store .msix package.'
+          }
+          if ($hasId -and $hasPub) {
+            $storeExe = Join-Path $env:RUNNER_TEMP 'desk2d-store.exe'
+            if (-not (Test-Path -LiteralPath $storeExe -PathType Leaf)) {
+              throw "Verified Store-clean desk2d.exe missing at $storeExe"
+            }
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-msix.ps1 -ExePath $storeExe -OutDir (Join-Path $PWD 'release\msix')
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host 'Microsoft Store MSIX variables not configured (set MSIX_IDENTITY_NAME & MSIX_PUBLISHER repo variables from Partner Center to emit Desk2D-v<ver>-win-x64.msix).'
+          }
 
       - name: Collect release artifacts and generate SHA256SUMS.txt
         shell: pwsh
@@ -316,6 +347,15 @@ jobs:
           $msiHash = (Get-FileHash -LiteralPath $msiOut -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content -LiteralPath "$msiOut.sha256" -Value "$msiHash  Desk2D-v$ver-win-x64.msi" -Encoding ASCII
 
+          # 3b. Optional Microsoft Store MSIX (+ individual .sha256, unsigned for Store ingestion)
+          $msixFile = Join-Path $PWD "release\msix\Desk2D-v$ver-win-x64.msix"
+          if (Test-Path -LiteralPath $msixFile -PathType Leaf) {
+            $msixOut = Join-Path $outDir "Desk2D-v$ver-win-x64.msix"
+            Copy-Item -LiteralPath $msixFile -Destination $msixOut -Force
+            $msixHash = (Get-FileHash -LiteralPath $msixOut -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -LiteralPath "$msixOut.sha256" -Value "$msixHash  Desk2D-v$ver-win-x64.msix" -Encoding ASCII
+          }
+
           # 4. Compute SHA256SUMS.txt
           $lines = @()
           foreach ($f in (Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -ne '.sha256' } | Sort-Object Name)) {
@@ -325,6 +365,84 @@ jobs:
           Set-Content -LiteralPath (Join-Path $outDir 'SHA256SUMS.txt') -Value ($lines -join "`n") -Encoding ASCII
           Get-Content -LiteralPath (Join-Path $outDir 'SHA256SUMS.txt')
 
+      - name: Stage unsigned Windows installers for SignPath Foundation (optional)
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != ''
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN)) {
+            throw 'SignPath variables are configured, but SIGNPATH_API_TOKEN secret is missing!'
+          }
+          $ver = [string](Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          $stage = Join-Path $PWD 'signpath-unsigned'
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $PWD "release-artifacts\Desk2D-v$ver-win-x64-setup.exe") -Destination $stage -Force
+          Copy-Item -LiteralPath (Join-Path $PWD "release-artifacts\Desk2D-v$ver-win-x64.msi") -Destination $stage -Force
+
+      - name: Upload unsigned Windows installers for SignPath Trusted Build System (optional)
+        id: upload-unsigned-win-installers
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: desk2d-windows-unsigned-installers
+          path: signpath-unsigned/*
+          retention-days: 1
+
+      - name: Sign Windows installers via SignPath Foundation (optional)
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'windows-installers' }}
+          github-artifact-id: ${{ steps.upload-unsigned-win-installers.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signpath-signed
+
+      - name: Verify SignPath Authenticode signatures & refresh SHA-256 checksums (optional)
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != ''
+        shell: pwsh
+        run: |
+          $ver = [string](Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          $outDir = Join-Path $PWD 'release-artifacts'
+          $signedRoot = Join-Path $PWD 'signpath-signed'
+          $expectedNames = @(
+            "Desk2D-v$ver-win-x64-setup.exe",
+            "Desk2D-v$ver-win-x64.msi"
+          )
+          # Unpack signed zip if SignPath returned a zip archive
+          $signedZip = Get-ChildItem -Path $signedRoot -Filter '*.zip' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($signedZip) {
+            Expand-Archive -LiteralPath $signedZip.FullName -DestinationPath (Join-Path $signedRoot 'unpacked') -Force
+          }
+          foreach ($name in $expectedNames) {
+            $found = Get-ChildItem -Path $signedRoot -Recurse -Filter $name -File | Select-Object -First 1
+            if (-not $found) {
+              throw "SignPath signed output is missing expected installer '$name'!"
+            }
+            $sig = Get-AuthenticodeSignature -LiteralPath $found.FullName
+            if ($sig.Status -ne 'Valid') {
+              throw "Authenticode signature check FAILED for '$name': Status=$($sig.Status) ($($sig.StatusMessage))"
+            }
+            $dest = Join-Path $outDir $name
+            Copy-Item -LiteralPath $found.FullName -Destination $dest -Force
+            $hash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -LiteralPath "$dest.sha256" -Value "$hash  $name" -Encoding ASCII
+            Write-Host "    Verified Valid Authenticode signature on $name (Signer: $($sig.SignerCertificate.Subject))"
+          }
+          # Recompute SHA256SUMS.txt after replacing installers with signed binaries
+          $lines = @()
+          foreach ($f in (Get-ChildItem -Path $outDir -File | Where-Object { $_.Extension -ne '.sha256' -and $_.Name -ne 'SHA256SUMS.txt' } | Sort-Object Name)) {
+            $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $lines += "$hash  $($f.Name)"
+          }
+          Set-Content -LiteralPath (Join-Path $outDir 'SHA256SUMS.txt') -Value ($lines -join "`n") -Encoding ASCII
+          Get-Content -LiteralPath (Join-Path $outDir 'SHA256SUMS.txt')
+          Remove-Item -LiteralPath (Join-Path $PWD 'signpath-unsigned'), $signedRoot -Recurse -Force -ErrorAction SilentlyContinue
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -333,7 +451,7 @@ jobs:
           retention-days: 14
 
   build-macos-release:
-    name: Build macOS (.dmg)
+    name: Build macOS Universal (.dmg — Apple Silicon + Intel)
     runs-on: macos-latest
     env:
       VITE_ENABLE_AI: 'false'
@@ -352,9 +470,15 @@ jobs:
         run: npm run build
       - name: Smoke-test POSIX macOS/Linux launcher
         run: bash ./desktop/launch-desk2d.sh --smoke-test
-      - name: Setup Rust stable toolchain
+      - name: Setup Rust stable toolchain (Apple Silicon + Intel Universal targets)
         uses: dtolnay/rust-toolchain@stable
-      - name: Build Tauri 2 macOS .dmg and .app bundles (public updater key only; signing runs in isolated publish step)
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Cache Rust build artifacts (macOS)
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+      - name: Build Tauri 2 macOS Universal .dmg and .app bundles (public updater key only; signing runs in isolated publish step)
         env:
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
@@ -373,22 +497,59 @@ jobs:
           REPO="${GITHUB_REPOSITORY:-owskov/Desk2D}"
           PK="$PUBKEY" RP="$REPO" node -e "const cfg={build:{beforeBuildCommand:''}}; if((process.env.PK||'').length>=20){cfg.plugins={updater:{pubkey:process.env.PK,requireSignedVersion:true,endpoints:['https://github.com/'+process.env.RP+'/releases/download/updater-latest/latest.json']}};} require('fs').writeFileSync(process.argv[1], JSON.stringify(cfg,null,2));" "$CFG_FILE"
           if [ -f src-tauri/Cargo.lock ]; then
-            npx --yes @tauri-apps/cli@2.13.0 build --bundles dmg,app --config "$CFG_FILE" -- --locked
+            npx --yes @tauri-apps/cli@2.13.0 build --target universal-apple-darwin --bundles dmg,app --config "$CFG_FILE" -- --locked
           else
-            npx --yes @tauri-apps/cli@2.13.0 build --bundles dmg,app --config "$CFG_FILE"
+            npx --yes @tauri-apps/cli@2.13.0 build --target universal-apple-darwin --bundles dmg,app --config "$CFG_FILE"
           fi
+      - name: Verify macOS Universal .dmg mount, lipo slices & Desk2D.app startup smoke
+        run: |
+          set -euo pipefail
+          DMG="$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -n 1)"
+          MOUNT_DIR="$(mktemp -d)"
+          STAGE_DIR="$(mktemp -d)"
+          cleanup_mac_smoke() {
+            hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true
+            rm -rf "$MOUNT_DIR" "$STAGE_DIR"
+          }
+          trap cleanup_mac_smoke EXIT
+          hdiutil attach "$DMG" -mountpoint "$MOUNT_DIR" -nobrowse -readonly -quiet
+          MOUNTED_APP="$(find "$MOUNT_DIR" -maxdepth 2 -name '*.app' -print | head -n 1)"
+          if [ -z "$MOUNTED_APP" ]; then
+            echo "::error::Mounted macOS .dmg is missing Desk2D.app bundle!"
+            exit 1
+          fi
+          cp -R "$MOUNTED_APP" "$STAGE_DIR/Desk2D.app"
+          BIN="$STAGE_DIR/Desk2D.app/Contents/MacOS/desk2d"
+          test -x "$BIN"
+          ARCHS="$(lipo -archs "$BIN")"
+          echo "Verified macOS Universal binary architectures: $ARCHS"
+          echo "$ARCHS" | grep -qw "arm64"
+          echo "$ARCHS" | grep -qw "x86_64"
+          SMOKE_LOG="$STAGE_DIR/smoke.log"
+          "$BIN" >"$SMOKE_LOG" 2>&1 &
+          APP_PID=$!
+          for _ in 1 2 3 4 5 6 7 8; do
+            sleep 1
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              cat "$SMOKE_LOG" || true
+              echo "::error::macOS Desk2D.app binary exited prematurely during startup smoke test!"
+              exit 1
+            fi
+          done
+          kill -TERM "$APP_PID" 2>/dev/null || true
+          sleep 1
+          kill -KILL "$APP_PID" 2>/dev/null || true
+          wait "$APP_PID" 2>/dev/null || true
+          echo "Verified macOS Universal .dmg mount, arm64+x86_64 slices, and clean startup smoke!"
       - name: Stage macOS release artifacts + SHA-256 + GPL source
         run: |
           set -euo pipefail
           VER="$(node -p "require('./package.json').version")"
-          ARCH_RAW="$(uname -m)"
-          MAC_ARCH="x86_64"
-          if [ "$ARCH_RAW" = "arm64" ] || [ "$ARCH_RAW" = "aarch64" ]; then MAC_ARCH="aarch64"; fi
           mkdir -p release-artifacts-macos
-          DMG="$(ls src-tauri/target/release/bundle/dmg/*.dmg | head -n 1)"
+          DMG="$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -n 1)"
           cp "$DMG" "release-artifacts-macos/Desk2D-v${VER}-macos.dmg"
-          APP_BUNDLE="$(ls -d src-tauri/target/release/bundle/macos/*.app | head -n 1)"
-          COPYFILE_DISABLE=1 tar -czf "release-artifacts-macos/Desk2D-v${VER}-macos-${MAC_ARCH}.app.tar.gz" -C "$(dirname "$APP_BUNDLE")" "$(basename "$APP_BUNDLE")"
+          APP_BUNDLE="$(ls -d src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app | head -n 1)"
+          COPYFILE_DISABLE=1 tar -czf "release-artifacts-macos/Desk2D-v${VER}-macos-universal.app.tar.gz" -C "$(dirname "$APP_BUNDLE")" "$(basename "$APP_BUNDLE")"
           git archive --format=zip --prefix="Desk2D-v${VER}/" -o "release-artifacts-macos/Desk2D-v${VER}-source-macos.zip" HEAD
           git rev-parse HEAD > release-artifacts-macos/SOURCE_COMMIT-macos.txt
           (cd release-artifacts-macos && shasum -a 256 * > SHA256SUMS-macos.txt)
@@ -401,18 +562,18 @@ jobs:
           retention-days: 14
 
   build-linux-release:
-    name: Build Linux (.AppImage & .deb)
-    runs-on: ubuntu-latest
+    name: Build Linux (.AppImage & .deb — Ubuntu 22.04 glibc baseline)
+    runs-on: ubuntu-22.04
     env:
       VITE_ENABLE_AI: 'false'
       VITE_TEST_HOOKS: 'false'
     steps:
       - name: Checkout Desk2D
         uses: actions/checkout@v4
-      - name: Install Linux Tauri WebKitGTK dependencies
+      - name: Install Linux Tauri WebKitGTK & Xvfb dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
@@ -426,6 +587,10 @@ jobs:
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build artifacts (Linux)
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
       - name: Build Tauri 2 Linux .deb and .AppImage bundles (public updater key only; signing runs in isolated publish step)
         env:
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
@@ -449,6 +614,42 @@ jobs:
           else
             npx --yes @tauri-apps/cli@2.13.0 build --bundles deb,appimage --config "$CFG_FILE"
           fi
+      - name: Verify Linux .deb install, Xvfb startup smoke & .AppImage launch
+        run: |
+          set -euo pipefail
+          DEB="$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1)"
+          APPIMG="$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1)"
+          dpkg-deb --info "$DEB"
+          sudo apt-get install -y "./$DEB"
+          which desk2d
+
+          DEB_LOG="$(mktemp)"
+          set +e
+          timeout -k 3s 8s xvfb-run -a env WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 desk2d >"$DEB_LOG" 2>&1
+          DEB_RC=$?
+          set -e
+          if [ "$DEB_RC" -ne 124 ]; then
+            cat "$DEB_LOG" || true
+            rm -f "$DEB_LOG"
+            echo "::error::Installed Linux .deb desk2d exited early (exit=$DEB_RC) during Xvfb startup smoke!"
+            exit 1
+          fi
+          rm -f "$DEB_LOG"
+
+          chmod +x "$APPIMG"
+          IMG_LOG="$(mktemp)"
+          set +e
+          timeout -k 3s 8s xvfb-run -a env WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 "$APPIMG" --appimage-extract-and-run >"$IMG_LOG" 2>&1
+          IMG_RC=$?
+          set -e
+          if [ "$IMG_RC" -ne 124 ]; then
+            cat "$IMG_LOG" || true
+            rm -f "$IMG_LOG"
+            echo "::error::Linux .AppImage exited early (exit=$IMG_RC) during Xvfb startup smoke!"
+            exit 1
+          fi
+          rm -f "$IMG_LOG"
+          echo "Verified Linux .deb dependency install, installed desk2d Xvfb boot, and .AppImage Xvfb boot!"
       - name: Stage Linux release artifacts + SHA-256 + GPL source
         run: |
           set -euo pipefail
@@ -561,7 +762,10 @@ jobs:
               "publish-stage/Desk2D-v${VER}-linux-x86_64.AppImage"
             )
             REQ_PLATFORMS="windows-x86_64-nsis,windows-x86_64,linux-x86_64"
-            if [ -f "publish-stage/Desk2D-v${VER}-macos-aarch64.app.tar.gz" ]; then
+            if [ -f "publish-stage/Desk2D-v${VER}-macos-universal.app.tar.gz" ]; then
+              SIGN_TARGETS+=("publish-stage/Desk2D-v${VER}-macos-universal.app.tar.gz")
+              REQ_PLATFORMS="${REQ_PLATFORMS},darwin-aarch64,darwin-x86_64"
+            elif [ -f "publish-stage/Desk2D-v${VER}-macos-aarch64.app.tar.gz" ]; then
               SIGN_TARGETS+=("publish-stage/Desk2D-v${VER}-macos-aarch64.app.tar.gz")
               REQ_PLATFORMS="${REQ_PLATFORMS},darwin-aarch64"
             elif [ -f "publish-stage/Desk2D-v${VER}-macos-x86_64.app.tar.gz" ]; then

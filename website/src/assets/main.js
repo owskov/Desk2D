@@ -21,6 +21,455 @@
     document.addEventListener('click', (e) => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
   }
 
+  // ---- Responsive topbar: rope-transpose into left margin on wide screens, sticky bar on narrower viewports + scroll-spy ----
+  const topbar = document.querySelector('.topbar');
+  if (topbar) {
+    const inner = topbar.querySelector('.topbar__inner');
+    const brand = topbar.querySelector('.brand-lockup');
+    const navLinks = Array.from(topbar.querySelectorAll('.topbar__nav > a'));
+    const actionLinks = Array.from(topbar.querySelectorAll('.topbar__actions > a'));
+    const mobileLinks = Array.from(topbar.querySelectorAll('.topbar__menu-panel > a'));
+    const ropeSvg = topbar.querySelector('.topbar__rope');
+    const ropePath = topbar.querySelector('.topbar__rope-path');
+    const railLine = topbar.querySelector('.topbar__rail-line');
+    const railDot = topbar.querySelector('.topbar__rail-dot');
+    const items = [brand, ...navLinks, ...actionLinks].filter(Boolean);
+    items.forEach((el) => el.classList.add('topbar__item'));
+
+    const getScrollY = () => Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
+
+    // Smooth scroll to top when clicking the brand logo on the same page while scrolled (unmodified primary click only)
+    if (brand) {
+      brand.addEventListener('click', (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (getScrollY() > 36 && brand.pathname === window.location.pathname) {
+          e.preventDefault();
+          window.scrollTo({ top: 0, behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+        }
+      });
+    }
+
+    // Collect in-page anchor targets for scroll-spy in DOM document order
+    const anchorLinks = [...navLinks, ...actionLinks, ...mobileLinks].filter((a) => {
+      const href = a.getAttribute('href') || '';
+      return href.startsWith('#') && href.length > 1;
+    });
+    const sectionMap = new Map();
+    anchorLinks.forEach((a) => {
+      const id = a.getAttribute('href').slice(1);
+      const sec = document.getElementById(id);
+      if (!sec) return;
+      if (!sectionMap.has(id)) sectionMap.set(id, { id, el: sec, links: [] });
+      sectionMap.get(id).links.push(a);
+    });
+    const spySections = Array.from(sectionMap.values()).sort((a, b) => (
+      a.el === b.el ? 0 : (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
+    ));
+
+    let canRope = false;
+    let baseRects = [];
+    let railTargets = [];
+    let railAxisX = 14;
+    let railLineY1 = 0;
+    let railLineY2 = 0;
+    let lastTopbarH = 68;
+    let curT = 0;
+    let targetT = 0;
+    let lastRenderedT = -1;
+    let lastRenderedActive = null;
+    let rafId = 0;
+    let activeSectionId = '';
+    let isMeasuring = false;
+    const SCROLL_SPAN = 280;
+    const navLinkSet = new Set(navLinks);
+    const lastNavLink = navLinks.length ? navLinks[navLinks.length - 1] : null;
+    const consentBanner = document.querySelector('aside[data-track-endpoint]');
+
+    const resetRopeTransforms = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      items.forEach((el) => {
+        el.style.transform = '';
+        el.classList.remove('is-rope-flying');
+      });
+      topbar.style.removeProperty('--topbar-bg-alpha');
+      topbar.style.removeProperty('--topbar-ver-alpha');
+      topbar.style.removeProperty('--rope-path-alpha');
+      topbar.style.removeProperty('--rail-line-alpha');
+      topbar.style.removeProperty('--rail-dot-alpha');
+      topbar.style.removeProperty('--brand-dock-w');
+      topbar.style.removeProperty('--brand-full-w');
+      topbar.classList.remove('is-rope-docked');
+      document.documentElement.classList.remove('nav-rope-docked');
+    };
+
+    const measure = () => {
+      if (!inner || isMeasuring) return;
+      isMeasuring = true;
+      try {
+        // Temporarily restore resting horizontal layout for accurate measurements
+        const wasRope = topbar.classList.contains('is-rope-mode');
+        const wasStuck = topbar.classList.contains('is-stuck');
+        topbar.classList.remove('is-rope-mode', 'is-rope-docked', 'is-stuck');
+        document.documentElement.classList.remove('nav-rope-docked');
+        items.forEach((el) => {
+          el.style.transform = '';
+          el.classList.remove('is-rope-flying');
+        });
+
+        const vw = document.documentElement.clientWidth || window.innerWidth;
+        const vh = document.documentElement.clientHeight || window.innerHeight;
+        const topbarH = Math.round(topbar.getBoundingClientRect().height) || 68;
+        lastTopbarH = topbarH;
+        document.documentElement.style.setProperty('--topbar-h', `${topbarH}px`);
+        const flowMenu = vw <= 1080 && (vh - topbarH < 180 || vh <= 460);
+        topbar.classList.toggle('is-flow-menu', flowMenu);
+        document.documentElement.classList.toggle('nav-flow-menu', flowMenu);
+
+        // Read header, inner, and item rects from the same settled layout (after flowMenu position change)
+        const tbRect = topbar.getBoundingClientRect();
+        const innerRect = inner.getBoundingClientRect();
+        const padLeft = parseFloat(getComputedStyle(inner).paddingLeft) || 24;
+        const contentLeft = innerRect.left + padLeft;
+
+        const rects = items.map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            el,
+            x: r.left - tbRect.left,
+            y: r.top - tbRect.top,
+            w: r.width,
+            h: r.height,
+          };
+        });
+
+        // Measure effective max item width and real item heights (handles 44px touch targets & 200% text zoom)
+        let maxRailW = 0;
+        let brandDockW = 124;
+        let brandFullW = 124;
+        let brandH = 40;
+        let maxNavH = 36;
+        let maxActH = 36;
+
+        rects.forEach((r) => {
+          if (r.el === brand) {
+            const mark = brand.querySelector('.brand-lockup__mark');
+            const name = brand.querySelector('.brand-lockup__name');
+            const nameRight = name ? name.getBoundingClientRect().right : (mark ? mark.getBoundingClientRect().right : r.x + 110);
+            const brandLeft = brand.getBoundingClientRect().left;
+            brandFullW = Math.ceil(r.w);
+            brandDockW = Math.min(brandFullW, Math.ceil(Math.max(80, nameRight - brandLeft + 8)));
+            brandH = Math.ceil(Math.max(40, r.h));
+            if (brandDockW > maxRailW) maxRailW = brandDockW;
+          } else {
+            if (r.w > maxRailW) maxRailW = r.w;
+            if (navLinkSet.has(r.el)) {
+              if (r.h > maxNavH) maxNavH = r.h;
+            } else if (r.h > maxActH) {
+              maxActH = r.h;
+            }
+          }
+        });
+        maxRailW = Math.ceil(maxRailW);
+
+        const navStep = Math.max(34, Math.ceil(maxNavH) + 2);
+        const actStep = Math.max(40, Math.ceil(maxActH) + 6);
+        const navGapBefore = 10;
+        const actGapBefore = 14;
+        const totalRailH = brandH + navGapBefore + navLinks.length * navStep + actGapBefore + actionLinks.length * actStep;
+
+        const bannerH = (consentBanner && !consentBanner.hidden)
+          ? Math.ceil(consentBanner.getBoundingClientRect().height)
+          : 0;
+        const availH = vh - (bannerH > 0 ? bannerH + 16 : 24);
+
+        const fitsWidth = vw > 1080 && contentLeft >= maxRailW + 38;
+        const fitsHeight = availH >= totalRailH + 36;
+        canRope = !reduceMotion.matches && fitsWidth && fitsHeight && Boolean(ropeSvg);
+
+        if (canRope) {
+          baseRects = rects;
+          topbar.style.setProperty('--brand-dock-w', `${brandDockW}px`);
+          topbar.style.setProperty('--brand-full-w', `${brandFullW}px`);
+          const idealOffset = Math.max(maxRailW + 44, 184);
+          const railX = Math.max(18, Math.round(contentLeft - idealOffset));
+          const railTop = Math.max(20, Math.min(72, Math.round((availH - totalRailH) * 0.22)));
+          railAxisX = Math.max(8, railX - 10);
+
+          let curY = railTop;
+          let firstNavY = 0;
+          let lastNavY = 0;
+          railTargets = rects.map((r) => {
+            const y = curY;
+            if (r.el === brand) {
+              curY += brandH + navGapBefore;
+            } else if (navLinkSet.has(r.el)) {
+              if (!firstNavY) firstNavY = y + r.h * 0.5;
+              lastNavY = y + r.h * 0.5;
+              curY += navStep;
+              if (r.el === lastNavLink) curY += actGapBefore;
+            } else {
+              curY += actStep;
+            }
+            return { x: railX, y };
+          });
+          railLineY1 = firstNavY || railTop + 48;
+          railLineY2 = lastNavY || railTop + 260;
+          topbar.classList.add('is-rope-mode');
+          if (ropeSvg) ropeSvg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
+        } else {
+          baseRects = [];
+          railTargets = [];
+          resetRopeTransforms();
+          if (wasStuck) topbar.classList.add('is-stuck');
+        }
+
+        lastRenderedT = -1;
+        lastRenderedActive = null;
+        if (wasRope && !canRope) curT = 0;
+        targetT = Math.max(0, Math.min(1, getScrollY() / SCROLL_SPAN));
+        if (canRope) {
+          curT = targetT;
+          renderRope(curT);
+        } else {
+          updateStickyState();
+        }
+      } finally {
+        isMeasuring = false;
+      }
+    };
+
+    const updateStickyState = () => {
+      if (canRope || topbar.classList.contains('is-flow-menu')) {
+        topbar.classList.remove('is-stuck');
+        return;
+      }
+      const vh = document.documentElement.clientHeight || window.innerHeight;
+      const stuck = getScrollY() > 24 && vh > 460;
+      topbar.classList.toggle('is-stuck', stuck);
+    };
+
+    const updateScrollSpy = () => {
+      if (!spySections.length) return '';
+      const vh = document.documentElement.clientHeight || window.innerHeight || 800;
+      const sy = getScrollY();
+      const atBottom = sy + vh >= document.documentElement.scrollHeight - 24;
+      let nextActive = '';
+      if (atBottom) {
+        nextActive = spySections[spySections.length - 1].id;
+      } else if (sy > 80) {
+        const threshold = canRope ? Math.min(220, vh * 0.3) : Math.max(130, lastTopbarH + 40);
+        for (let i = 0; i < spySections.length; i++) {
+          const top = spySections[i].el.getBoundingClientRect().top;
+          if (top <= threshold) nextActive = spySections[i].id;
+        }
+      }
+      if (nextActive !== activeSectionId) {
+        activeSectionId = nextActive;
+        spySections.forEach((s) => {
+          const on = s.id === activeSectionId;
+          s.links.forEach((a) => {
+            if (on) a.setAttribute('aria-current', 'location');
+            else if (a.getAttribute('aria-current') === 'location') a.removeAttribute('aria-current');
+          });
+        });
+      }
+      return activeSectionId;
+    };
+
+    const renderRope = (t) => {
+      if (!canRope || !baseRects.length) return;
+      const clamped = Math.max(0, Math.min(1, t));
+      lastRenderedT = clamped;
+      lastRenderedActive = activeSectionId;
+      const bgAlpha = Math.max(0, 1 - clamped * 1.55);
+      const verAlpha = Math.max(0, 1 - clamped * 2.2);
+      const docked = clamped > 0.55;
+
+      topbar.style.setProperty('--topbar-bg-alpha', bgAlpha.toFixed(3));
+      topbar.style.setProperty('--topbar-ver-alpha', verAlpha.toFixed(3));
+      topbar.classList.toggle('is-rope-docked', docked);
+      document.documentElement.classList.toggle('nav-rope-docked', docked);
+
+      const n = baseRects.length;
+      const pts = [];
+      let activeDotY = null;
+
+      for (let i = 0; i < n; i++) {
+        const s = baseRects[i];
+        const e = railTargets[i];
+        const delay = i * (0.36 / Math.max(1, n - 1));
+        const span = 0.64;
+        const local = Math.max(0, Math.min(1, (clamped - delay) / span));
+        const p = local <= 0 ? 0 : (local >= 1 ? 1 : 1 - Math.pow(1 - local, 3));
+        const sag = Math.sin(p * Math.PI);
+
+        // Quadratic Bezier draping curve from topbar down into left margin
+        const ctrlX = s.x * 0.2 + e.x * 0.8 - 18 * sag;
+        const ctrlY = Math.max(s.y, e.y) + 42 * (1 + i * 0.085);
+        const inv = 1 - p;
+        const cx = inv * inv * s.x + 2 * inv * p * ctrlX + p * p * e.x;
+        const cy = inv * inv * s.y + 2 * inv * p * ctrlY + p * p * e.y;
+        const dx = cx - s.x;
+        const dy = cy - s.y;
+        const tilt = -5.5 * sag * (i === 0 ? 0.35 : 1);
+
+        if (local <= 0.001) {
+          s.el.style.transform = '';
+          s.el.classList.remove('is-rope-flying');
+        } else {
+          s.el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) rotate(${tilt.toFixed(2)}deg)`;
+          s.el.classList.toggle('is-rope-flying', local > 0.04 && local < 0.92);
+        }
+
+        pts.push({ x: cx + 6, y: cy + s.h * 0.5 });
+        if (navLinkSet.has(s.el)) {
+          if (activeSectionId && s.el.getAttribute('href') === `#${activeSectionId}`) {
+            activeDotY = cy + s.h * 0.5;
+          } else if (!activeSectionId && s.el.getAttribute('aria-current') === 'page') {
+            activeDotY = cy + s.h * 0.5;
+          }
+        }
+      }
+
+      if (ropePath && railLine && railDot) {
+        const motionAlpha = Math.sin(clamped * Math.PI) * 0.42;
+        if (clamped > 0.015 && clamped < 0.985 && pts.length > 1) {
+          let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+          for (let i = 1; i < pts.length; i++) {
+            const prev = pts[i - 1];
+            const curr = pts[i];
+            const mx = ((prev.x + curr.x) * 0.5).toFixed(1);
+            const my = ((prev.y + curr.y) * 0.5).toFixed(1);
+            d += ` Q ${prev.x.toFixed(1)} ${prev.y.toFixed(1)}, ${mx} ${my}`;
+          }
+          const last = pts[pts.length - 1];
+          d += ` T ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
+          ropePath.setAttribute('d', d);
+          topbar.style.setProperty('--rope-path-alpha', motionAlpha.toFixed(3));
+        } else {
+          topbar.style.setProperty('--rope-path-alpha', '0');
+        }
+
+        const railAlpha = Math.max(0, (clamped - 0.6) / 0.4);
+        railLine.setAttribute('x1', String(railAxisX));
+        railLine.setAttribute('x2', String(railAxisX));
+        railLine.setAttribute('y1', String(Math.round(railLineY1)));
+        railLine.setAttribute('y2', String(Math.round(railLineY2)));
+        topbar.style.setProperty('--rail-line-alpha', (railAlpha * 0.9).toFixed(3));
+
+        if (railAlpha > 0.05 && activeDotY !== null) {
+          railDot.setAttribute('cx', String(railAxisX));
+          railDot.setAttribute('cy', activeDotY.toFixed(1));
+          topbar.style.setProperty('--rail-dot-alpha', railAlpha.toFixed(3));
+        } else {
+          topbar.style.setProperty('--rail-dot-alpha', '0');
+        }
+      }
+    };
+
+    const tick = () => {
+      rafId = 0;
+      updateScrollSpy();
+      if (!canRope) {
+        updateStickyState();
+        return;
+      }
+      const diff = targetT - curT;
+      if (Math.abs(diff) < 0.0015) {
+        curT = targetT;
+        if (curT !== lastRenderedT || activeSectionId !== lastRenderedActive) {
+          renderRope(curT);
+        }
+        return;
+      }
+      curT += diff * 0.22;
+      renderRope(curT);
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const scheduleTick = () => {
+      targetT = Math.max(0, Math.min(1, getScrollY() / SCROLL_SPAN));
+      if (!rafId) rafId = requestAnimationFrame(tick);
+    };
+
+    let resizeTimer = 0;
+    const onResize = () => {
+      if (isMeasuring) return;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        measure();
+        updateScrollSpy();
+        if (canRope) renderRope(curT);
+      }, 90);
+    };
+
+    // WCAG 2.2 §2.4.11 (Focus Not Obscured): ensure keyboard focus never lands behind the sticky topbar (notably WebKit/Safari Shift+Tab)
+    let keyboardFocus = false;
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') keyboardFocus = true;
+    }, true);
+    document.addEventListener('pointerdown', () => { keyboardFocus = false; }, true);
+    document.addEventListener('focusin', (e) => {
+      if (!keyboardFocus || canRope || !topbar || topbar.contains(e.target)) return;
+      const target = e.target;
+      if (!(target instanceof Element) || target.closest('dialog')) return;
+      requestAnimationFrame(() => {
+        if (canRope || document.activeElement !== target) return;
+        if (getComputedStyle(topbar).position !== 'sticky') return;
+        const tbRect = topbar.getBoundingClientRect();
+        if (tbRect.height <= 0 || tbRect.bottom <= 0) return;
+        const r = target.getBoundingClientRect();
+        const minTop = tbRect.bottom + 12;
+        if (r.height > 0 && r.top < minTop) {
+          const delta = Math.round(r.top - minTop);
+          try { window.scrollBy({ top: delta, behavior: 'instant' }); } catch { window.scrollBy(0, delta); }
+        }
+      });
+    });
+
+    window.addEventListener('scroll', scheduleTick, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', onResize, { passive: true });
+    }
+    if ('ResizeObserver' in window && inner) {
+      let lastInnerW = Math.round(inner.getBoundingClientRect().width);
+      let lastFont = getComputedStyle(document.documentElement).fontSize;
+      let lastLine = getComputedStyle(inner).lineHeight;
+      const ro = new ResizeObserver(() => {
+        if (isMeasuring) return;
+        const w = Math.round(inner.getBoundingClientRect().width);
+        const font = getComputedStyle(document.documentElement).fontSize;
+        const line = getComputedStyle(inner).lineHeight;
+        if (w !== lastInnerW || font !== lastFont || line !== lastLine) {
+          lastInnerW = w;
+          lastFont = font;
+          lastLine = line;
+          onResize();
+        }
+      });
+      ro.observe(inner);
+    }
+    if ('MutationObserver' in window && consentBanner) {
+      const mo = new MutationObserver(onResize);
+      mo.observe(consentBanner, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    reduceMotion.addEventListener('change', measure);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        measure();
+        updateScrollSpy();
+        if (canRope) renderRope(curT);
+      });
+    }
+    measure();
+    updateScrollSpy();
+    if (canRope) renderRope(curT);
+  }
+
   // ---- Trade tabs (WAI-ARIA tabs pattern; without JS all panels stay visible) ----
   const tablist = document.querySelector('.studio-tabs[role="tablist"]');
   if (tablist) {
@@ -468,4 +917,66 @@
     if (searchInput) searchInput.addEventListener('input', () => applySearch(false));
     applySearch(true);
   }
+
+  // ---- OS-adapted Hero CTA & Recommended Download card (pure client-side, zero cookies/storage/network) ----
+  const detectDesktopOs = () => {
+    const uad = navigator.userAgentData && navigator.userAgentData.platform ? String(navigator.userAgentData.platform) : '';
+    const plat = uad || String(navigator.platform || '');
+    const ua = String(navigator.userAgent || '');
+    const combined = `${plat} ${ua}`;
+    if (/android|iphone|ipad|ipod|mobile/i.test(combined)) return 'mobile';
+    if (/mac/i.test(plat) && navigator.maxTouchPoints > 1) return 'mobile';
+    if (/win/i.test(plat) || /windows/i.test(ua)) return 'windows';
+    if (/mac/i.test(plat) || /macintosh|mac os x/i.test(ua)) return 'macos';
+    if (/linux|x11|cros/i.test(plat) || /linux/i.test(ua)) return 'linux';
+    return 'unknown';
+  };
+
+  const detectedOs = detectDesktopOs();
+
+  const heroOsCta = document.querySelector('[data-os-hero-cta]');
+  if (heroOsCta) {
+    const key = detectedOs === 'windows' ? 'win' : (detectedOs === 'macos' ? 'mac' : (detectedOs === 'linux' ? 'linux' : 'fallback'));
+    const nextHref = heroOsCta.dataset[`${key}Href`];
+    const nextLabel = heroOsCta.dataset[`${key}Label`];
+    const nextTrack = heroOsCta.dataset[`${key}Track`];
+    const nextDownload = heroOsCta.dataset[`${key}Download`] === 'true';
+    const nextExternal = heroOsCta.dataset[`${key}External`] === 'true';
+    const nextIcon = heroOsCta.dataset[`${key}Icon`] || 'dl';
+    if (nextHref && nextLabel) {
+      heroOsCta.setAttribute('href', nextHref);
+      const labelEl = heroOsCta.querySelector('[data-os-cta-label]');
+      if (labelEl) labelEl.textContent = nextLabel;
+      if (nextTrack) heroOsCta.dataset.trackLabel = nextTrack;
+      if (nextDownload) heroOsCta.setAttribute('download', '');
+      else heroOsCta.removeAttribute('download');
+      if (nextExternal) {
+        heroOsCta.setAttribute('target', '_blank');
+        heroOsCta.setAttribute('rel', 'noopener');
+      } else {
+        heroOsCta.removeAttribute('target');
+        heroOsCta.removeAttribute('rel');
+      }
+      heroOsCta.querySelectorAll('[data-os-icon]').forEach((ico) => {
+        ico.hidden = ico.dataset.osIcon !== nextIcon;
+      });
+    }
+  }
+
+  const osRec = document.querySelector('[data-os-rec]');
+  if (osRec) {
+    const panels = Array.from(osRec.querySelectorAll('[data-os-panel]'));
+    const targetOs = (detectedOs === 'macos' || detectedOs === 'linux') ? detectedOs : 'windows';
+    if (panels.some((p) => p.dataset.osPanel === targetOs)) {
+      panels.forEach((p) => { p.hidden = p.dataset.osPanel !== targetOs; });
+    }
+  }
+
+  // Open the collapsible "Other downloads" section when triggered from the 3-point guide
+  document.querySelectorAll('[data-open-other-downloads]').forEach((trigger) => {
+    trigger.addEventListener('click', () => {
+      const details = document.getElementById('other-downloads');
+      if (details && details.tagName === 'DETAILS') details.open = true;
+    });
+  });
 })();

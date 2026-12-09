@@ -9,7 +9,6 @@
  * fading set by the caller keep working.
  */
 import {
-  angleBetweenPoints,
   arcSweepCCW,
   BBox,
   bboxCenter,
@@ -18,7 +17,6 @@ import {
   DEG2RAD,
   dist,
   generateRevCloudVertices,
-  isAngleOnArc,
   isBBoxValid,
   bboxUnion,
   emptyBBox,
@@ -765,13 +763,6 @@ export function drawSplineControlPolygon(
 
 // ---------- 7. DIMENSION EXTRAS ----------
 
-interface CurveHit {
-  point: Point2D;
-  /** Unit direction along the dimension curve at `point` */
-  dir: Point2D;
-  dist: number;
-}
-
 function unitOf(a: Point2D, b: Point2D): Point2D {
   const d = dist(a, b);
   return d > 1e-12 ? { x: (b.x - a.x) / d, y: (b.y - a.y) / d } : { x: 1, y: 0 };
@@ -844,7 +835,7 @@ export function drawDimensionExtras(
 ): void {
   const breaks = entity.breaks ?? [];
   const wantsJog = entity.dimType === 'jogged' || !!entity.jogPoint;
-  if (breaks.length === 0 && !wantsJog && !entity.inspection) return;
+  if (!wantsJog && !entity.inspection) return;
 
   const g = computeDimensionGeometry(entity, doc);
   const sc = entity.dimScale ?? doc.dimStyle.scale;
@@ -857,48 +848,10 @@ export function drawDimensionExtras(
   ctx.lineWidth = 1.25;
   ctx.lineJoin = 'round';
 
-  // --- DIMBREAK: erase only the dimension's own line, leaving crossing geometry legible ---
-  if (breaks.length > 0) {
-    const segs: [Point2D, Point2D][] = [];
-    if (!g.arc) segs.push([g.dimLineStart, g.dimLineEnd]);
-    if (g.ext1Start && g.ext1End) segs.push([g.ext1Start, g.ext1End]);
-    if (g.ext2Start && g.ext2End) segs.push([g.ext2Start, g.ext2End]);
-    const gapPx = Math.max(5, doc.dimStyle.arrowSize * sc * 0.75 * zoom);
-    ctx.save();
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = background;
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'butt';
-    for (const b of breaks) {
-      let best: CurveHit | null = null;
-      for (const [s, e] of segs) {
-        const hit = closestPointOnSegment(b, s, e);
-        if (!best || hit.dist < best.dist) best = { point: hit.point, dir: unitOf(s, e), dist: hit.dist };
-      }
-      if (g.arc) {
-        const a = angleBetweenPoints(g.arc.center, b);
-        const d = Math.abs(dist(g.arc.center, b) - g.arc.radius);
-        if (isAngleOnArc(a, g.arc.startAngle, g.arc.endAngle) && (!best || d < best.dist)) {
-          best = { point: polarPoint(g.arc.center, g.arc.radius, a), dir: { x: -Math.sin(a), y: Math.cos(a) }, dist: d };
-        }
-      }
-      if (!best) continue;
-      const c = toScreen(best.point);
-      const n = toScreen({ x: best.point.x + best.dir.x, y: best.point.y + best.dir.y });
-      const su = unitOf(c, n);
-      if (!isFinitePoint(c) || !isFinitePoint(su)) continue;
-      strokeSegment(
-        ctx,
-        { x: c.x - (su.x * gapPx) / 2, y: c.y - (su.y * gapPx) / 2 },
-        { x: c.x + (su.x * gapPx) / 2, y: c.y + (su.y * gapPx) / 2 },
-      );
-    }
-    ctx.restore();
-  }
-
   // --- DIMJOGGED with an override center: radial leg + 45° transverse jog + offset parallel leg ---
   if (entity.dimType === 'jogged' && entity.jogPoint) {
-    drawJoggedRadius(ctx, entity, entity.jogPoint, toScreen, doc.dimStyle.arrowSize * sc);
+    // Broken paths and their arrowhead were drawn by the base renderer from shared geometry.
+    if (breaks.length === 0) drawJoggedRadius(ctx, entity, entity.jogPoint, toScreen, doc.dimStyle.arrowSize * sc);
   } else if (wantsJog && !g.arc) {
     // --- DIMJOGLINE zig-zag on the (straight) dimension line ---
     const a = toScreen(g.dimLineStart);

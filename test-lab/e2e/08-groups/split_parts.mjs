@@ -319,13 +319,13 @@ function customerSheetDxf(frameLayer, {
 
 export default {
   id: 'split_parts',
-  title: 'Split Parts Studio: Core Ribbon, Verb/Noun-First, Exact ZIP/DXF/BOM Disk Verification, Open Tabs, DWG Safeguard, Cleanup & Undo',
+  title: 'Split Parts Studio: Preview Ribbon, Verb/Noun-First, Exact ZIP/DXF/BOM Disk Verification, Open Tabs, DWG Safeguard, Cleanup & Undo',
   commands: ['SPLITPARTS'],
   async run(ctx) {
-    // Open in default Core mode (enablePreview: false) to prove Split Parts is graduated and directly reachable in Core Ribbon!
+    // Open with Preview enabled (enablePreview: true) since Split Parts is a Preview feature gated behind Settings -> Show Preview Features.
     const width = Number(process.env.SPLIT_PARTS_VIEWPORT) || 1280;
     const height = width >= 1920 ? 1080 : 720;
-    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false, viewport: { width, height } });
+    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: true, viewport: { width, height } });
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
     const capture = async (label) => {
       const directory = process.env.SPLIT_PARTS_EVIDENCE_DIR;

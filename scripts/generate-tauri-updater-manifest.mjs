@@ -40,6 +40,11 @@ export function resolvePlatformCandidates(version) {
       sigFileName: `Desk2D-v${version}-win-x64-setup.exe.sig`,
     },
     {
+      platforms: ['darwin-aarch64', 'darwin-x86_64'],
+      fileName: `Desk2D-v${version}-macos-universal.app.tar.gz`,
+      sigFileName: `Desk2D-v${version}-macos-universal.app.tar.gz.sig`,
+    },
+    {
       platforms: ['darwin-aarch64'],
       fileName: `Desk2D-v${version}-macos-aarch64.app.tar.gz`,
       sigFileName: `Desk2D-v${version}-macos-aarch64.app.tar.gz.sig`,

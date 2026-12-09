@@ -11,7 +11,7 @@
  * - Otherwise exposes `updateAvailable: true` so the UI renders the compact top-bar
  *   update button and opens the save-gated Update dialog.
  */
-import type { AppUpdateMode } from './appPreferences';
+import { resolveEffectiveAppUpdateMode, type AppUpdateMode } from './appPreferences';
 
 export const SW_SKIP_WAITING_MESSAGE = { type: 'DESK2D_SKIP_WAITING' } as const;
 const AUTO_RELOAD_GUARD_KEY = 'desk2d_sw_auto_reloaded_at';
@@ -38,10 +38,27 @@ type Listener = (state: SwUpdateState) => void;
 
 let hasUnsavedWork = false;
 let hasUserDrawingOpen = false;
-let updateMode: AppUpdateMode = 'auto';
+let telemetryConsent = false;
+let updateMode: AppUpdateMode = 'notify';
 let activeRegistration: ServiceWorkerRegistration | null = null;
 let waitingWorker: ServiceWorker | null = null;
 let controllerChangedAwaitingReload = false;
+let suppressAutoReloadDepth = 0;
+
+/**
+ * Suppress background SW auto-reload across `updatefound`, `statechange`, `handleWaitingWorker`,
+ * and `controllerchange` while a manual update flow owns check + autosave flush + reload handoff.
+ * Returns an idempotent release callback.
+ */
+export function beginSwManualUpdateHandoff(): () => void {
+  suppressAutoReloadDepth += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    suppressAutoReloadDepth = Math.max(0, suppressAutoReloadDepth - 1);
+  };
+}
 let updateAvailable = false;
 let dismissed = false;
 let reloadRequested = false;
@@ -50,6 +67,8 @@ let userReloadAllowedDiscard = false;
 let reloading = false;
 let reloadAbortTimer: ReturnType<typeof setTimeout> | null = null;
 let onReloadAbortedCb: (() => void) | null = null;
+let onBeforeAutoReloadCb: (() => void) | null = null;
+let autoReloadNotified = false;
 let initialized = false;
 let lastUpdateCheckAt = 0;
 let reloadFn: () => void = () => {
@@ -93,7 +112,7 @@ function markAutoReloaded(): void {
 }
 
 function isSafeForAutoReload(): boolean {
-  return updateMode === 'auto' && !hasUnsavedWork && !hasUserDrawingOpen;
+  return updateMode === 'auto' && telemetryConsent && !hasUnsavedWork && !hasUserDrawingOpen;
 }
 
 function scheduleReloadAbortRecovery(delayMs = RELOAD_ABORT_RECOVERY_MS): void {
@@ -126,20 +145,22 @@ function triggerReloadOnce(): void {
   reloadFn();
 }
 
-function handleWaitingWorker(worker: ServiceWorker | null): void {
+function handleWaitingWorker(worker: ServiceWorker | null, suppressAutoReload = false): void {
   if (!worker) return;
   waitingWorker = worker;
 
-  // Auto-apply immediately ONLY when auto mode is active and the workspace is clean & empty,
-  // guarded against reload loops via sessionStorage.
-  if (isSafeForAutoReload() && canAutoReloadNow()) {
+  // Auto-apply immediately ONLY when auto mode is active, no manual update handoff is active,
+  // and the workspace is clean & empty, guarded against reload loops via sessionStorage.
+  if (!suppressAutoReload && suppressAutoReloadDepth === 0 && isSafeForAutoReload() && canAutoReloadNow()) {
     markAutoReloaded();
     reloadRequested = true;
+    notifyBeforeAutoReloadOnce();
     try {
       worker.postMessage(SW_SKIP_WAITING_MESSAGE);
       return;
     } catch {
       reloadRequested = false;
+      autoReloadNotified = false;
       // Fall back to showing the manual update button
     }
   }
@@ -162,15 +183,42 @@ export function setSwUpdateSafetyContext(ctx: {
 }
 
 export function setSwUpdateMode(mode: AppUpdateMode): void {
-  updateMode = mode;
+  updateMode = resolveEffectiveAppUpdateMode(mode, telemetryConsent);
 }
 
 export function getSwUpdateMode(): AppUpdateMode {
   return updateMode;
 }
 
+export function setSwUpdateTelemetryConsent(enabled: boolean): void {
+  telemetryConsent = Boolean(enabled);
+  if (!telemetryConsent && updateMode === 'auto') {
+    updateMode = 'notify';
+  }
+}
+
+export function getSwUpdateTelemetryConsent(): boolean {
+  return telemetryConsent;
+}
+
+function notifyBeforeAutoReloadOnce(): void {
+  if (autoReloadNotified) return;
+  autoReloadNotified = true;
+  if (onBeforeAutoReloadCb) {
+    try {
+      onBeforeAutoReloadCb();
+    } catch {
+      // Ignore telemetry/callback errors so auto-reload is never disrupted
+    }
+  }
+}
+
 export function setSwReloadAbortedHandler(cb: (() => void) | null): void {
   onReloadAbortedCb = cb;
+}
+
+export function setSwBeforeAutoReloadHandler(cb: (() => void) | null): void {
+  onBeforeAutoReloadCb = cb;
 }
 
 export function hasWaitingSwWorker(): boolean {
@@ -196,7 +244,7 @@ function waitForInstallingWorker(installing: ServiceWorker): Promise<boolean> {
   });
 }
 
-export async function checkSwUpdateNow(): Promise<SwCheckResult> {
+export async function checkSwUpdateNow(options?: { suppressAutoReload?: boolean }): Promise<SwCheckResult> {
   if (!activeRegistration) {
     return {
       supported: false,
@@ -206,17 +254,19 @@ export async function checkSwUpdateNow(): Promise<SwCheckResult> {
       failed: false,
     };
   }
+  const suppressAutoReload = Boolean(options?.suppressAutoReload);
+  const releaseSuppression = suppressAutoReload ? beginSwManualUpdateHandoff() : null;
   lastUpdateCheckAt = Date.now();
   try {
     await activeRegistration.update();
     if (activeRegistration.waiting) {
-      handleWaitingWorker(activeRegistration.waiting);
+      handleWaitingWorker(activeRegistration.waiting, suppressAutoReload);
       return { supported: true, checked: true, waiting: true, installing: false, failed: false };
     }
     if (activeRegistration.installing) {
       const becameInstalled = await waitForInstallingWorker(activeRegistration.installing);
       if (becameInstalled && activeRegistration.waiting) {
-        handleWaitingWorker(activeRegistration.waiting);
+        handleWaitingWorker(activeRegistration.waiting, suppressAutoReload);
         return { supported: true, checked: true, waiting: true, installing: false, failed: false };
       }
       return {
@@ -242,6 +292,8 @@ export async function checkSwUpdateNow(): Promise<SwCheckResult> {
       installing: false,
       failed: true,
     };
+  } finally {
+    releaseSuppression?.();
   }
 }
 
@@ -266,6 +318,10 @@ export function applyPendingSwUpdate(options?: {
   allowReloadWithoutWaiting?: boolean;
   allowDiscardUnsaved?: boolean;
 }): boolean {
+  // 1-click in-app SW reload requires explicit anonymous update statistics opt-in.
+  if (!telemetryConsent) {
+    return false;
+  }
   const allowDiscard = Boolean(options?.allowDiscardUnsaved);
   // Enforce CAD Save Gate right before activation/reload.
   if (hasUnsavedWork && !allowDiscard) {
@@ -371,13 +427,15 @@ export function initServiceWorkerUpdates(options?: InitSwUpdateOptions): void {
       triggerReloadOnce();
       return;
     }
-    // Re-check CAD safety & mode at handoff time (drawing may have become dirty or mode switched to Off
-    // between posting SKIP_WAITING and controllerchange firing!).
-    if (isSafeForAutoReload() && (reloadRequested || canAutoReloadNow())) {
+    // Re-check CAD safety, manual-handoff suppression & mode at handoff time (drawing may have become
+    // dirty, a manual flush may still be running, or mode switched to Off before controllerchange fired).
+    if (suppressAutoReloadDepth === 0 && isSafeForAutoReload() && (reloadRequested || canAutoReloadNow())) {
       if (!reloadRequested) markAutoReloaded();
+      notifyBeforeAutoReloadOnce();
       triggerReloadOnce();
     } else {
       reloadRequested = false;
+      autoReloadNotified = false;
       updateAvailable = true;
       dismissed = false;
       emit();
@@ -441,10 +499,12 @@ export function _resetSwUpdateForTest(): void {
   }
   hasUnsavedWork = false;
   hasUserDrawingOpen = false;
-  updateMode = 'auto';
+  telemetryConsent = false;
+  updateMode = 'notify';
   activeRegistration = null;
   waitingWorker = null;
   controllerChangedAwaitingReload = false;
+  suppressAutoReloadDepth = 0;
   updateAvailable = false;
   dismissed = false;
   reloadRequested = false;
@@ -452,6 +512,8 @@ export function _resetSwUpdateForTest(): void {
   userReloadAllowedDiscard = false;
   reloading = false;
   onReloadAbortedCb = null;
+  onBeforeAutoReloadCb = null;
+  autoReloadNotified = false;
   initialized = false;
   lastUpdateCheckAt = 0;
   reloadFn = () => {

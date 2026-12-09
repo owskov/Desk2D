@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Point2D } from '@geom/index';
+import { closestPointOnSegment, type Point2D } from '@geom/index';
 import {
   ArcTextEntity,
   CadDocument,
   CadEntity,
   createBlankDocument,
+  computeDimensionGeometry,
+  computeDimensionTicks,
+  dimensionStrokeSegments,
   DimensionEntity,
   GdtSymbol,
   GradientEntity,
@@ -535,45 +538,60 @@ describe('drawDimensionExtras', () => {
   });
   const draw = (e: DimensionEntity, theme: 'dark' | 'light' = 'dark', doc?: CadDocument) =>
     run(() => drawDimensionExtras(ctx, e, toScreen, ZOOM, '#0ff', theme, doc));
-  const segmentBefore = (strokeIndex: number) => {
-    const i = rec.calls.indexOf(rec.named('stroke')[strokeIndex]);
-    return [rec.calls[i - 2].args, rec.calls[i - 1].args];
-  };
 
   it('is a no-op on plain dimensions', () => {
     draw(make());
     expect(rec.calls).toHaveLength(0);
   });
 
-  it('DIMBREAK masks the nearest dimension/extension line in the theme background', () => {
-    draw(make({ breaks: [{ x: 20, y: 31 }, { x: 1, y: 15 }] }));
-    expect(rec.named('stroke')).toHaveLength(2);
-    expect(rec.named('stroke')[0].state).toMatchObject({ strokeStyle: '#141820', lineCap: 'butt' });
-    const [a, b] = segmentBefore(0); // horizontal gap projected onto the dimension line
-    expect(a[1]).toBeCloseTo(240);
-    expect(b[1]).toBeCloseTo(240);
-    expect((a[0] + b[0]) / 2).toBeCloseTo(440);
-    const [c, d] = segmentBefore(1); // vertical gap on extension line 1
-    expect(c[0]).toBeCloseTo(400);
-    expect(d[0]).toBeCloseTo(400);
-    draw(make({ breaks: [{ x: 20, y: 31 }] }), 'light');
-    expect(rec.named('stroke')[2].state.strokeStyle).toBe('#f8fafc');
+  it('DIMBREAK leaves actual gaps without painting over crossing geometry in either theme', () => {
+    const doc = createBlankDocument();
+    const plain = make();
+    const entity = make({ breaks: [{ x: 20, y: 31 }, { x: 1, y: 15 }] });
+    const g = computeDimensionGeometry(entity, doc);
+    const segments = dimensionStrokeSegments(entity, g, doc);
+    for (const point of [{ x: 20, y: 30 }, { x: 0, y: 15 }]) {
+      expect(Math.min(...segments.map(([a, b]) => closestPointOnSegment(point, a, b).dist))).toBeGreaterThan(0.1);
+    }
+    // Breaks change only strokes: the measurement and both arrowheads stay intact.
+    const unbroken = computeDimensionGeometry(plain, doc);
+    expect(g.label).toBe(unbroken.label);
+    expect(computeDimensionTicks(entity, g, doc)).toEqual(computeDimensionTicks(plain, unbroken, doc));
+    draw(entity, 'dark', doc);
+    draw(entity, 'light', doc);
+    expect(rec.calls).toHaveLength(0);
   });
 
   it('DIMBREAK follows the arc of angular dimensions', () => {
-    draw(
-      make({
-        dimType: 'angular',
-        p1: { x: 0, y: 0 },
-        p2: { x: 100, y: 0 },
-        p3: { x: 0, y: 100 },
-        textPos: { x: 50, y: 0 },
-        breaks: [{ x: 35, y: 35 }],
-      }),
-    );
-    const [a, b] = segmentBefore(0);
-    const mid = { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 };
-    expect(Math.hypot(mid.x - 400, mid.y - 300)).toBeCloseTo(100); // radius 50 × zoom
+    const doc = createBlankDocument();
+    const entity = make({
+      dimType: 'angular',
+      p1: { x: 0, y: 0 },
+      p2: { x: 100, y: 0 },
+      p3: { x: 0, y: 100 },
+      textPos: { x: 50, y: 0 },
+      breaks: [{ x: 35, y: 35 }],
+    });
+    const g = computeDimensionGeometry(entity, doc);
+    const segments = dimensionStrokeSegments(entity, g, doc);
+    const onArc = { x: 50 / Math.sqrt(2), y: 50 / Math.sqrt(2) };
+    expect(Math.min(...segments.map(([a, b]) => closestPointOnSegment(onArc, a, b).dist))).toBeGreaterThan(0.1);
+    expect(segments.some(([a]) => Math.abs(Math.hypot(a.x, a.y) - 50) < 1e-6)).toBe(true);
+    draw(entity, 'dark', doc);
+    expect(rec.calls).toHaveLength(0);
+  });
+
+  it('does not redraw the complete jogged radius over a break', () => {
+    const doc = createBlankDocument();
+    const entity = make({ dimType: 'jogged', jogPoint: { x: 20, y: 30 }, textPos: { x: 60, y: 10 }, breaks: [{ x: 90, y: 0 }] });
+    const g = computeDimensionGeometry(entity, doc);
+    expect(g.jogPath).toBeDefined();
+    const segments = dimensionStrokeSegments(entity, g, doc);
+    expect(Math.min(...segments.map(([a, b]) => closestPointOnSegment({ x: 90, y: 0 }, a, b).dist))).toBeGreaterThan(0.1);
+    expect(computeDimensionTicks(entity, g, doc)).toHaveLength(1);
+    draw(entity, 'dark', doc);
+    expect(rec.named('stroke')).toHaveLength(0);
+    expect(rec.named('fill')).toHaveLength(0);
   });
 
   it('DIMJOGGED / DIMJOGLINE draws mask + 4-point zig-zag centered on the projected jog point', () => {

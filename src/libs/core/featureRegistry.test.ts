@@ -58,20 +58,26 @@ describe('Feature Maturity & Graduation Registry', () => {
 
   it('defaults to Core 2D Drafting UI and automatically derives visible Ribbon tabs from graduated groups', () => {
     expect(FEATURE_GRADUATION_POLICY).toBe('testlab_and_owner');
-    // `nesting_2d` is graduated and sits on `tools` + `output`, so Tools tab is visible by default while Parametric stays hidden
-    expect(getVisibleRibbonTabs(false)).toEqual(['home', 'insert', 'annotate', 'view', 'tools', 'output']);
+    // Graduated groups expose all 8 top-menu tabs by default (`parametric` via parametric_constraints, `poweredit` via power_edit_tools, `tools`/`output` via nesting_2d/compare_data_qa/sheets_publish_packaging/dxf_engrave_filename)
+    expect(getVisibleRibbonTabs(false)).toEqual([
+      'home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'poweredit', 'output',
+    ]);
     expect(getVisibleRibbonTabs(true)).toEqual([
       'home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'poweredit', 'output',
     ]);
 
-    // Core drawing & graduated Nesting commands stay visible by default
-    for (const cmd of ['LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'TRIM', 'OFFSET', 'FILLET', 'DIMLINEAR', 'TEXT', 'LAYER', 'BLOCK', 'INSERT', 'PLOT', 'NEST']) {
+    // Core drawing & graduated feature commands stay visible by default
+    for (const cmd of [
+      'LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'TRIM', 'OFFSET', 'FILLET', 'DIMLINEAR', 'TEXT', 'LAYER', 'BLOCK', 'INSERT', 'PLOT', 'NEST',
+      'GEOMCONSTRAINT', 'DIMCONSTRAINT', 'TOOLPALETTES', 'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'XREF', 'BEDIT', 'ENGRAVETEXT', 'MVIEW', 'REVERSE', 'ISOPLANE',
+      'REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'GRADIENT', 'SUPERHATCH', 'SPIRAL', 'SKETCH', 'SPLINECV', 'ELLIPSEARC', 'BLEND',
+    ]) {
       expect(isCommandVisibleInUi(cmd, false), `${cmd} should be visible in Core mode`).toBe(true);
       expect(isCommandInPreview(cmd), `${cmd} should not be Preview`).toBe(false);
     }
 
-    // Non-core / pending-flow commands are hidden by default and visible when Preview mode is enabled
-    for (const cmd of ['GEOMCONSTRAINT', 'DIMCONSTRAINT', 'GCODEOUT', 'KERFCOMP', 'TOOLPALETTES', 'APPLOAD', 'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'XREF', 'TABLE', 'TOLERANCE', 'AIIMPORT', 'AILASER']) {
+    // Remaining Preview-only commands are hidden by default and visible when Preview mode is enabled
+    for (const cmd of ['GCODEOUT', 'KERFCOMP', 'SPLITPARTS', 'APPLOAD', 'SCRIPT', 'JSRUN', 'TABLE', 'TOLERANCE', 'LASERCLEAN', 'AIIMPORT', 'AILASER']) {
       expect(isCommandVisibleInUi(cmd, false), `${cmd} should be gated off by default`).toBe(false);
       expect(isCommandVisibleInUi(cmd, true), `${cmd} should be visible when Preview is ON`).toBe(true);
       expect(isCommandInPreview(cmd), `${cmd} should be marked Preview`).toBe(true);
@@ -104,17 +110,31 @@ describe('Feature Maturity & Graduation Registry', () => {
   it('reports accurate feature graduation summary and command group lookup', () => {
     const summary = getFeatureGraduationSummary();
     expect(summary.coreGroups).toBe(2);
+    expect(summary.graduatedPreviewGroups).toBe(9);
     expect(summary.totalGroups).toBe(FEATURE_REGISTRY.length);
-    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 2);
+    expect(summary.pendingPreviewGroups).toBe(FEATURE_REGISTRY.length - 11);
     expect(getFeatureForCommand('GEOMCONSTRAINT').id).toBe('parametric_constraints');
     expect(getFeatureForCommand('NEST').id).toBe('nesting_2d');
     expect(getFeatureForCommand('GCODEOUT').id).toBe('cam_nesting');
+    expect(getFeatureForCommand('SPLITPARTS').id).toBe('split_parts');
     expect(getFeatureForCommand('TOOLPALETTES').id).toBe('symbol_library');
     expect(isFeatureEnabled('core_drafting', false)).toBe(true);
     expect(isFeatureEnabled('nesting_2d', false)).toBe(true);
+    expect(isFeatureEnabled('parametric_constraints', false)).toBe(true);
+    expect(isFeatureEnabled('power_edit_tools', false)).toBe(true);
+    expect(isFeatureEnabled('advanced_blocks_xref', false)).toBe(true);
+    expect(isFeatureEnabled('dxf_engrave_filename', false)).toBe(true);
+    expect(isFeatureEnabled('sheets_publish_packaging', false)).toBe(true);
+    expect(isFeatureEnabled('view_drafting_aids', false)).toBe(true);
+    expect(isFeatureEnabled('compare_data_qa', false)).toBe(true);
+    expect(isFeatureEnabled('symbol_library', false)).toBe(true);
+    expect(isFeatureEnabled('regions_boolean_curves', false)).toBe(true);
     expect(isFeatureEnabled('cam_nesting', false)).toBe(false);
-    expect(isFeatureEnabled('parametric_constraints', false)).toBe(false);
-    expect(isFeatureEnabled('parametric_constraints', true)).toBe(true);
+    expect(isFeatureEnabled('split_parts', false)).toBe(false);
+    expect(isFeatureEnabled('split_parts', true)).toBe(true);
+    expect(isFeatureEnabled('automation_scripting', false)).toBe(false);
+    expect(isFeatureEnabled('dxf_laser_cleanup', false)).toBe(false);
+    expect(isFeatureEnabled('advanced_annotate_gdt', false)).toBe(false);
   });
 
   it('persists Preview Features preference safely and defaults to false', () => {
@@ -207,7 +227,7 @@ describe('Feature Maturity & Graduation Registry', () => {
   it('filters hidden top-menu tabs cleanly while guaranteeing at least one visible tab and localized labels', () => {
     const core = getVisibleRibbonTabs(false);
     expect(filterVisibleRibbonTabs(core, [])).toEqual(core);
-    expect(filterVisibleRibbonTabs(core, ['insert', 'annotate', 'view', 'output'])).toEqual(['home', 'tools']);
+    expect(filterVisibleRibbonTabs(core, ['insert', 'annotate', 'view', 'output'])).toEqual(['home', 'parametric', 'tools', 'poweredit']);
     // Fallback to 'home' if every available tab is marked hidden
     expect(filterVisibleRibbonTabs(core, core)).toEqual(['home']);
     // Newly revealed preview tabs remain visible unless explicitly hidden

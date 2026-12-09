@@ -178,6 +178,42 @@ try {
   assert.notEqual(cliRes.status, 0, '--verify-env-pubkey without TAURI_UPDATER_PUBKEY MUST exit non-zero');
   assert.match(`${cliRes.stdout}${cliRes.stderr}`, /TAURI_UPDATER_PUBKEY is missing or empty/i);
 
+  // 3d) Universal macOS tarball maps cleanly to BOTH darwin-aarch64 and darwin-x86_64
+  const uniTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-upd-universal-'));
+  try {
+    const uniMacBytes = Buffer.from('stub-universal-tar');
+    fs.writeFileSync(path.join(uniTmp, `Desk2D-v${ver}-win-x64-setup.exe`), winBytes);
+    fs.writeFileSync(path.join(uniTmp, `Desk2D-v${ver}-win-x64-setup.exe.sig`), kp.sign(winBytes, { version: ver }));
+    fs.writeFileSync(path.join(uniTmp, `Desk2D-v${ver}-macos-universal.app.tar.gz`), uniMacBytes);
+    fs.writeFileSync(path.join(uniTmp, `Desk2D-v${ver}-macos-universal.app.tar.gz.sig`), kp.sign(uniMacBytes, { version: ver }));
+    fs.writeFileSync(path.join(uniTmp, `Desk2D-v${ver}-linux-x86_64.AppImage`), linBytes);
+    fs.writeFileSync(path.join(uniTmp, `Desk2D-v${ver}-linux-x86_64.AppImage.sig`), kp.sign(linBytes, { version: ver }));
+
+    const uniManifest = buildTauriUpdaterManifest({
+      stageDir: uniTmp,
+      version: ver,
+      repo: 'owskov/Desk2D',
+      pubkey: kp.pubkeyB64,
+      requiredPlatforms: ['windows-x86_64-nsis', 'windows-x86_64', 'darwin-aarch64', 'darwin-x86_64', 'linux-x86_64'],
+    });
+    assert.ok(uniManifest);
+    assert.deepEqual(Object.keys(uniManifest.platforms).sort(), [
+      'darwin-aarch64',
+      'darwin-x86_64',
+      'linux-x86_64',
+      'windows-x86_64',
+      'windows-x86_64-nsis',
+    ]);
+    assert.equal(
+      uniManifest.platforms['darwin-aarch64'].url,
+      `https://github.com/owskov/Desk2D/releases/download/v${ver}/Desk2D-v${ver}-macos-universal.app.tar.gz`,
+    );
+    assert.equal(uniManifest.platforms['darwin-x86_64'].url, uniManifest.platforms['darwin-aarch64'].url);
+    assert.equal(uniManifest.platforms['darwin-x86_64'].signature, uniManifest.platforms['darwin-aarch64'].signature);
+  } finally {
+    fs.rmSync(uniTmp, { recursive: true, force: true });
+  }
+
   // 4) Missing required platform fails closed
   assert.throws(
     () =>

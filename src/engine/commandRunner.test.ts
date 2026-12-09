@@ -214,14 +214,66 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     doc = boRes.docPatch!(doc);
     expect(doc.entities.some((e) => e.type === 'polyline' && e.closed)).toBe(true);
 
-    // MLINE double-line wall
+    // MLINE double-line wall (including S/Scale alias for Width, J/Justify shortcuts, mid-drawing chip restoration, and WAIT_W safety)
     let mlSt = startCommand('MLINE', doc, new Set()).nextState!;
+    mlSt = handleCommandInput(mlSt, 'S', doc, null, 5).nextState!;
+    expect(mlSt.mode).toBe('WAIT_W');
+    for (const invalid of ['-10', '0']) {
+      const badW = handleCommandInput(mlSt, invalid, doc, null, 5);
+      expect(badW.nextState?.mode).toBe('WAIT_W');
+      expect(badW.logs?.[0]).toContain('positive');
+    }
+    const mlWidthRes = handleCommandInput(mlSt, '250', doc, null, 5);
+    doc = mlWidthRes.docPatch!(doc);
+    mlSt = mlWidthRes.nextState!;
+    expect(mlSt.numbers?.[0]).toBe(250);
+    expect(mlSt.options?.some((o) => o.keyword === 'W')).toBe(true);
+    mlSt = handleCommandInput(mlSt, 'J', doc, null, 5).nextState!;
+    const mlJustRes = handleCommandInput(mlSt, 'T', doc, null, 5);
+    doc = mlJustRes.docPatch!(doc);
+    mlSt = mlJustRes.nextState!;
+    expect(mlSt.mode).toBe('top');
     mlSt = handleCommandPoint(mlSt, { x: 200, y: 0 }, doc, 5).nextState!;
     mlSt = handleCommandPoint(mlSt, { x: 350, y: 0 }, doc, 5).nextState!;
+    // Mid-drawing J -> B after 2 points restores Finish/Undo (no Close yet)
+    mlSt = handleCommandInput(mlSt, 'J', doc, null, 5).nextState!;
+    const mlJust2 = handleCommandInput(mlSt, 'B', doc, null, 5);
+    doc = mlJust2.docPatch!(doc);
+    mlSt = mlJust2.nextState!;
+    expect(mlSt.mode).toBe('bottom');
+    expect(mlSt.options?.map((o) => o.keyword)).toEqual(['DONE', 'U']);
+    // Mid-drawing J -> T after 3 points restores Close/Finish/Undo
     mlSt = handleCommandPoint(mlSt, { x: 350, y: 120 }, doc, 5).nextState!;
+    mlSt = handleCommandInput(mlSt, 'J', doc, null, 5).nextState!;
+    const mlJust3 = handleCommandInput(mlSt, 'T', doc, null, 5);
+    doc = mlJust3.docPatch!(doc);
+    mlSt = mlJust3.nextState!;
+    expect(mlSt.mode).toBe('top');
+    expect(mlSt.options?.map((o) => o.keyword)).toEqual(['C', 'DONE', 'U']);
+    // Entering WAIT_W via S then clicking/finishing must never leak 'WAIT_W' into justification
+    mlSt = handleCommandInput(mlSt, 'S', doc, null, 5).nextState!;
+    expect(mlSt.mode).toBe('WAIT_W');
     const mlDone = handleCommandInput(mlSt, '', doc, null, 5);
     doc = mlDone.docPatch!(doc);
-    expect(doc.entities.some((e) => e.type === 'mline')).toBe(true);
+    const createdMline = doc.entities.find((e) => e.type === 'mline');
+    expect(createdMline).toBeDefined();
+    if (createdMline?.type === 'mline') {
+      expect(createdMline.width).toBe(250);
+      expect(createdMline.justification).toBe('top');
+    }
+    // Also verify S -> canvas click exits WAIT_W cleanly with valid justification, and U updates prompt cleanly
+    let mlWaitClick = startCommand('MLINE', doc, new Set()).nextState!;
+    mlWaitClick = handleCommandInput(mlWaitClick, 'S', doc, null, 5).nextState!;
+    mlWaitClick = handleCommandPoint(mlWaitClick, { x: 0, y: 0 }, doc, 5).nextState!;
+    expect(mlWaitClick.mode).toBe('top');
+    const mlAfterUndo = handleCommandInput(mlWaitClick, 'U', doc, null, 5).nextState!;
+    expect(mlAfterUndo.points).toHaveLength(0);
+    expect(mlAfterUndo.prompt).toContain('Specify start point');
+    expect(mlAfterUndo.options?.some((o) => o.keyword === 'W')).toBe(true);
+    mlWaitClick = handleCommandPoint(mlWaitClick, { x: 100, y: 0 }, doc, 5).nextState!;
+    const mlWaitDone = handleCommandInput(mlWaitClick, 'DONE', doc, null, 5);
+    const mlWaitEnt = mlWaitDone.docPatch!(doc).entities.filter((e) => e.type === 'mline').at(-1);
+    expect(mlWaitEnt?.type === 'mline' && mlWaitEnt.justification).toBe('top');
 
     // WIPEOUT polygon mask
     let wiSt = startCommand('WIPEOUT', doc, new Set()).nextState!;

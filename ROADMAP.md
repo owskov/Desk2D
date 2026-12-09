@@ -5,22 +5,30 @@ Desk2D follows a quality-first engineering rollout: ship a rock-solid core 2D CA
 ---
 
 ## Stable Core 2D Foundation *(Current)*
-- **Core 2D Drafting UI & 2D Sheet Nesting by default:** Clean, distraction-free Ribbon and command line controlled by [`src/libs/core/featureRegistry.ts`](./src/libs/core/featureRegistry.ts) (`core_drafting` + graduated `nesting_2d`), while remaining specialized modules stay safely opt-in under **Settings (`OPTIONS`) → Show Preview / Experimental Features** (`docs/FEATURE_GRADUATION.md`).
-- **2D Sheet Nesting Studio (`nesting_2d` — graduated 2026-12-06):** Built-in true-shape multi-sheet 2D nesting (`NEST`) with multi-file DXF/DWG/SVG batch import, Excel-style parts spreadsheet, grain/rotation controls, and per-sheet DXF export directly in the default **Output** tab.
+- **Core 2D Drafting UI & Graduated Toolsets by default:** Clean, customizable Ribbon (`Options` / right-click tabs to hide or show any top-menu tab) and command line controlled by [`src/libs/core/featureRegistry.ts`](./src/libs/core/featureRegistry.ts), while remaining specialized modules stay safely opt-in under **Settings (`OPTIONS`) → Show Preview / Experimental Features** (`docs/FEATURE_GRADUATION.md`).
+- **Graduated Active Feature Groups:**
+  - **2D Sheet Nesting Studio** (`nesting_2d` — graduated 2026-12-06): true-shape multi-sheet 2D nesting (`NEST`) with multi-file batch import and per-sheet DXF export.
+  - **Power Edit & CAD Utilities** (`power_edit_tools` — graduated 2026-12-08): 30 one-click selection, modify, draw, text/block, and cleanup tools (`CALIBRATE`, `REVERSE`, `SLOT`, `SIMPLIFYCURVES`, `LASSO`, `SELECTSIMILAR`, `NCOPY`, etc.).
+  - **Block Editor, Attributes & XREFs** (`advanced_blocks_xref` — graduated 2026-12-08): `BEDIT`, `DYNBLOCKEDITOR`, `ATTDEF`/`ATTEDIT`/`ATTSYNC`, `WBLOCK`, `XREF`/`XATTACH`/`XCLIP`/`XBIND`, `RENAMEANONBLOCKS`.
+  - **Engrave File Name (DXF batch)** (`dxf_engrave_filename` — graduated 2026-12-08): single-line stroke text engraving on dedicated layer/pen for open drawings or 100+ DXF batches (`ENGRAVETEXT`).
+  - **Sheet Sets, Publish, Packaging & Drafting Views** (`sheets_publish_packaging` + `view_drafting_aids` — graduated 2026-12-08): `LAYOUT`, `MVIEW`, `VPLAYER`, `PAGESETUP`, `PUBLISH`, `SHEETSET`, `PLOTSTYLE`, `ETRANSMIT`, `LAYERSTATE`, `ISOPLANE`, `VPORTS`.
+  - **Parametric & 2D Constraints** (`parametric_constraints` — graduated 2026-12-08): `GEOMCONSTRAINT`, `DIMCONSTRAINT`, `PARAMETERS`, `AUTOCONSTRAINT`, `DOFCHECK`, `CONSTRAINTINFER`.
+  - **Compare, BOM Extraction & Client Review** (`compare_data_qa` — graduated 2026-12-08): `DWGCOMPARE`, `COUNT`, `DATAEXTRACTION`, `PREEXPORTAUDIT`, `AUDIT`, `TRACE`, `SHAREVIEWER`, `IMPORTREDLINES`.
+  - **Symbol Library & Smart Domain Tools** (`symbol_library` — graduated 2026-12-08): `TOOLPALETTES`, `WALLOPENING`, `ROOMTAG`, `WIRECONNECT`, `AUTOWIRENUM`, `WIREREPORT`.
+  - **Regions, 2D Booleans & Specialty Curves** (`regions_boolean_curves` — graduated 2026-12-09): `REGION`, `UNION`, `SUBTRACT`, `INTERSECT`, `GRADIENT`, `SUPERHATCH`, `SPIRAL`, `SKETCH`, `SPLINECV`, `ELLIPSEARC`, `BLEND`.
 - **Local-first distribution:**
   - Zero-install local browser edition at [desk2d.com/app/](https://desk2d.com/app/) (+ `/app/source/` GPL-3.0 corresponding source).
   - Windows x64 installer (`.exe` / `.msi`) and Click-and-Run portable ZIP on GitHub Releases.
 - **Format & engine reliability:** Local DWG (R9–R2018 read), ASCII/Binary DXF, editable vector `PDFIMPORT`, `SVGIMPORT`, `PLOT` vector PDF, and automated Test Lab Release-Candidate gates.
 
-## Gradual Feature Graduation
-Preview feature groups in [`src/libs/core/featureRegistry.ts`](./src/libs/core/featureRegistry.ts) graduate into the default UI **one group at a time** once they pass interactive UI polish and automated Test Lab L3 workflow verification (`l3TestLabVerified: true`, `ownerApproved: true`):
+## Gradual Feature Graduation (Opt-In Preview)
+Remaining preview feature groups in [`src/libs/core/featureRegistry.ts`](./src/libs/core/featureRegistry.ts) stay opt-in under **Settings (`OPTIONS`) → Show Preview / Experimental Features** until final owner sign-off (`l3TestLabVerified: true`, `ownerApproved: true`):
 
 - **CAM & CNC Fabrication** (`cam_nesting`: `GEOMDOCTOR`, `DOGBONE`, `KERFCOMP`, `GCODEOUT`, `CUTLIST`)
-- **Parametric & 2D Constraints** (`parametric_constraints`: `GEOMCONSTRAINT`, `DIMCONSTRAINT`, `PARAMETERS`, `DOFCHECK`)
-- **Symbol Library & Smart Domain Tools** (`symbol_library`: `TOOLPALETTES`, `WALLOPENING`, `ROOMTAG`, `WIRECONNECT`)
-- **Block Editor, Attributes & XREFs** (`advanced_blocks_xref`: `BEDIT`, `DYNBLOCKEDITOR`, `ATTDEF`, `XREF`)
-- **Compare, BOM Extraction & Client Review** (`compare_data_qa`: `DWGCOMPARE`, `COUNT`, `SHAREVIEWER`, `IMPORTREDLINES`)
-- **Power Edit, Tables/GD&T, Sheet Sets & Scripting** (`power_edit_tools`, `advanced_annotate_gdt`, `sheets_publish_packaging`, `automation_scripting`)
+- **Split Parts (Multi-Part Sheets)** (`split_parts`: `SPLITPARTS`)
+- **Scripts & Macros** (`automation_scripting`: `SCRIPT`, `APPLOAD`, `JSRUN`, `ALIASEDIT`)
+- **Tables, GD&T, Fields & Styles** (`advanced_annotate_gdt`: `TABLE`, `DATALINK`, `TOLERANCE`, `FIELD`, `STYLE`, `DIMSTYLE`, `QDIM`, etc.)
+- **DXF Laser Cleanup (Batch)** (`dxf_laser_cleanup`: `LASERCLEAN`)
 
 ---
 

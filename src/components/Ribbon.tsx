@@ -1368,7 +1368,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
         {activeTab === 'tools' && (
           <>
-            {(feat('automation_scripting') || feat('compare_data_qa') || feat('nesting_2d')) && (
+            {(feat('automation_scripting') || feat('compare_data_qa') || feat('nesting_2d') || feat('split_parts') || feat('ai_laser_studio')) && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
                   {aiEnabled && feat('automation_scripting') && (
@@ -1399,14 +1399,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('nesting_2d') && (
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
                   )}
-                  <ToolBtn
-                    cmd="SPLITPARTS"
-                    label={props.uiLang === 'da' ? 'Opdel emner' : 'Split Parts'}
-                    icon="SPLITPARTS"
-                    large
-                    onClick={() => props.onOpenDialog('splitParts')}
-                    title="Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)"
-                  />
+                  {feat('split_parts') && (
+                    <ToolBtn
+                      cmd="SPLITPARTS"
+                      label={props.uiLang === 'da' ? 'Opdel emner' : 'Split Parts'}
+                      icon="SPLITPARTS"
+                      large
+                      onClick={() => props.onOpenDialog('splitParts')}
+                      title="Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)"
+                    />
+                  )}
                   {feat('ai_laser_studio') && (
                     <ToolBtn
                       cmd="AILASER"
@@ -1526,13 +1528,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <div className="ribbon-col">
-                  <ToolBtn
-                    cmd="SPLITPARTS"
-                    label={da ? 'Opdel emner' : 'Split Parts'}
-                    icon="SPLITPARTS"
-                    onClick={() => props.onOpenDialog('splitParts')}
-                    title={da ? 'Opdel tegningen i en CAD-fil pr. emne med materialer, antal og egenskaber (SPLITPARTS)' : 'Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)'}
-                  />
+                  {feat('split_parts') && (
+                    <ToolBtn
+                      cmd="SPLITPARTS"
+                      label={da ? 'Opdel emner' : 'Split Parts'}
+                      icon="SPLITPARTS"
+                      onClick={() => props.onOpenDialog('splitParts')}
+                      title={da ? 'Opdel tegningen i en CAD-fil pr. emne med materialer, antal og egenskaber (SPLITPARTS)' : 'Split multi-part drawing into individual CAD files with material/qty text cleanup & custom properties (SPLITPARTS)'}
+                    />
+                  )}
                   {feat('nesting_2d') && (
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" onClick={() => props.onOpenDialog('nesting')} title={da ? 'Placér emner på plader (NEST)' : '2D True-Shape Sheet Nesting Studio (NEST)'} />
                   )}
@@ -1603,7 +1607,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onOpenPlot={() => props.onOpenDialog('plot')}
         onOpenBatchPdf={props.onOpenBatchPdf}
         onOpenBatchExport={props.onOpenBatchExport}
-        onOpenSplitParts={() => props.onOpenDialog('splitParts')}
+        onOpenSplitParts={feat('split_parts') ? () => props.onOpenDialog('splitParts') : undefined}
         onExportDwg={props.onExportDwg}
         onExportDxf={props.onExportDxf}
         onExportSvg={props.onExportSvg}

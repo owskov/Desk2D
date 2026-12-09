@@ -27,6 +27,7 @@ import {
   CompiledInsert,
   computeDimensionArrowheads,
   computeDimensionGeometry,
+  dimensionStrokeSegments,
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
@@ -2209,11 +2210,12 @@ function drawEntity(
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = ds.textHeight * sc;
       const arr = ds.arrowSize * sc;
+      const hasBreaks = !!entity.breaks?.length;
 
       if (!dc.selected) ctx.setLineDash([]);
       ctx.lineWidth = Math.max(1, strokeWidth * 0.9);
 
-      if (g.ext1Start && g.ext1End) {
+      if (!hasBreaks && g.ext1Start && g.ext1End) {
         const a = toScreen(g.ext1Start);
         const b = toScreen(g.ext1End);
         ctx.beginPath();
@@ -2221,7 +2223,7 @@ function drawEntity(
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
       }
-      if (g.ext2Start && g.ext2End) {
+      if (!hasBreaks && g.ext2Start && g.ext2End) {
         const a = toScreen(g.ext2Start);
         const b = toScreen(g.ext2End);
         ctx.beginPath();
@@ -2266,7 +2268,19 @@ function drawEntity(
         }
       };
 
-      if (g.arc) {
+      if (hasBreaks) {
+        // Draw only surviving stroke pieces. Background overpainting would also erase
+        // the geometry crossing the dimension and make exports disagree with canvas.
+        ctx.beginPath();
+        for (const [start, end] of dimensionStrokeSegments(entity, g, doc)) {
+          const a = toScreen(start);
+          const b = toScreen(end);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+        }
+        ctx.stroke();
+        drawResolvedTicks();
+      } else if (g.arc) {
         const c = toScreen(g.arc.center);
         ctx.beginPath();
         ctx.arc(c.x, c.y, g.arc.radius * zoom, -g.arc.startAngle, -g.arc.endAngle, true);

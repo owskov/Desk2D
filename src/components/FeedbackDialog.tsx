@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BUG_CATEGORIES,
   CadDocument,
@@ -6,6 +6,7 @@ import {
   collectDiagnosticSnapshot,
   DefaultDrawingFormat,
   deriveReportTitle,
+  extractClipboardImageFiles,
   FEATURE_CATEGORIES,
   FeedbackCategory,
   FeedbackKind,
@@ -13,10 +14,19 @@ import {
   formatBytes,
   formatFeedbackSummaryMarkdown,
   getDiagnosticErrors,
+  guessPreviewImageMime,
+  MAX_FEEDBACK_EXTRA_FILES,
   MAX_FEEDBACK_UPLOAD_BYTES,
+  readClipboardImagesViaAsyncApi,
   submitFeedbackMultipart,
 } from '@core/index';
 import { buildFeedbackZipBundle, dataUrlToPngBytes, FeedbackBundleExtraFile } from '@export/index';
+
+interface AttachedExtraFile extends FeedbackBundleExtraFile {
+  id: string;
+  mimeType?: string;
+  previewUrl?: string;
+}
 
 export interface FeedbackDialogProps {
   initialMode?: FeedbackKind;
@@ -73,7 +83,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   const [includeScreenshot, setIncludeScreenshot] = useState<boolean>(false);
   const [screenshotDataUrl, setScreenshotDataUrl] = useState<string | null>(null);
   const [screenshotBytes, setScreenshotBytes] = useState<Uint8Array | null>(null);
-  const [extraFiles, setExtraFiles] = useState<FeedbackBundleExtraFile[]>([]);
+  const [extraFiles, setExtraFiles] = useState<AttachedExtraFile[]>([]);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [submittedResult, setSubmittedResult] = useState<{
@@ -92,6 +104,59 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   const [copiedSummary, setCopiedSummary] = useState(false);
 
   const extraInputRef = useRef<HTMLInputElement>(null);
+  const extraFilesRef = useRef<AttachedExtraFile[]>([]);
+  const previewUrlsRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+  const dragDepthRef = useRef(0);
+  const nextExtraIdRef = useRef(1);
+  const pasteNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    extraFilesRef.current = extraFiles;
+  }, [extraFiles]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const urls = previewUrlsRef.current;
+    return () => {
+      mountedRef.current = false;
+      if (pasteNoticeTimerRef.current) {
+        clearTimeout(pasteNoticeTimerRef.current);
+        pasteNoticeTimerRef.current = null;
+      }
+      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        for (const url of urls) {
+          URL.revokeObjectURL(url);
+        }
+      }
+      urls.clear();
+    };
+  }, []);
+
+  const createImagePreviewUrl = useCallback((bytes: Uint8Array, name: string, explicitMime?: string): string | undefined => {
+    const mime = guessPreviewImageMime(name, explicitMime);
+    if (!mime || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return undefined;
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const url = URL.createObjectURL(new Blob([ab], { type: mime }));
+    previewUrlsRef.current.add(url);
+    return url;
+  }, []);
+
+  const revokeImagePreviewUrl = useCallback((url?: string) => {
+    if (!url) return;
+    if (previewUrlsRef.current.delete(url) && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(url);
+    }
+  }, []);
+
+  const showTransientPasteNotice = useCallback((msg: string) => {
+    setPasteNotice(msg);
+    if (pasteNoticeTimerRef.current) clearTimeout(pasteNoticeTimerRef.current);
+    pasteNoticeTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) setPasteNotice(null);
+      pasteNoticeTimerRef.current = null;
+    }, 4000);
+  }, []);
 
   const diagnostics = useMemo(
     () =>
@@ -169,23 +234,167 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     return { meta, bundle };
   };
 
-  const handleAddExtraFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+  const handleAddExtraFiles = useCallback(
+    async (files: FileList | File[] | null, opts?: { fromPaste?: boolean }) => {
+      if (!files || files.length === 0) return;
+      setErrorMsg(null);
+      const list = Array.from(files);
+      const added: AttachedExtraFile[] = [];
+      let currentCount = extraFilesRef.current.length;
+      let currentBytes = extraFilesRef.current.reduce((sum, f) => sum + f.bytes.length, 0);
+      let firstErr: string | null = null;
+
+      for (const file of list) {
+        if (currentCount + added.length >= MAX_FEEDBACK_EXTRA_FILES) {
+          firstErr ??= `You can attach up to ${MAX_FEEDBACK_EXTRA_FILES} extra files.`;
+          break;
+        }
+        if (file.size <= 0) {
+          firstErr ??= `"${file.name}" is empty (0 B) and cannot be attached.`;
+          continue;
+        }
+        if (file.size > MAX_FEEDBACK_UPLOAD_BYTES) {
+          firstErr ??= `"${file.name}" exceeds the ${formatBytes(MAX_FEEDBACK_UPLOAD_BYTES)} upload limit.`;
+          continue;
+        }
+        if (currentBytes + file.size > MAX_FEEDBACK_UPLOAD_BYTES) {
+          firstErr ??= `Attachments exceed the ${formatBytes(MAX_FEEDBACK_UPLOAD_BYTES)} upload limit.`;
+          continue;
+        }
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!mountedRef.current) return;
+        const previewUrl = createImagePreviewUrl(bytes, file.name, file.type);
+        currentBytes += bytes.length;
+        added.push({
+          id: `extra-${nextExtraIdRef.current++}`,
+          name: file.name,
+          bytes,
+          mimeType: file.type || undefined,
+          previewUrl,
+        });
+      }
+
+      if (!mountedRef.current) {
+        for (const item of added) revokeImagePreviewUrl(item.previewUrl);
+        return;
+      }
+
+      if (added.length > 0) {
+        const prev = extraFilesRef.current;
+        const next = [...prev];
+        const accepted: AttachedExtraFile[] = [];
+        let totalBytes = prev.reduce((sum, f) => sum + f.bytes.length, 0);
+        for (const item of added) {
+          if (next.length >= MAX_FEEDBACK_EXTRA_FILES) {
+            firstErr ??= `You can attach up to ${MAX_FEEDBACK_EXTRA_FILES} extra files.`;
+            revokeImagePreviewUrl(item.previewUrl);
+            continue;
+          }
+          if (totalBytes + item.bytes.length > MAX_FEEDBACK_UPLOAD_BYTES) {
+            firstErr ??= `Attachments exceed the ${formatBytes(MAX_FEEDBACK_UPLOAD_BYTES)} upload limit.`;
+            revokeImagePreviewUrl(item.previewUrl);
+            continue;
+          }
+          next.push(item);
+          accepted.push(item);
+          totalBytes += item.bytes.length;
+        }
+        extraFilesRef.current = next;
+        setExtraFiles(next);
+        if (opts?.fromPaste && accepted.length > 0) {
+          showTransientPasteNotice(
+            accepted.length === 1
+              ? `Pasted ${accepted[0].name}`
+              : `Pasted ${accepted.length} screenshots`,
+          );
+        }
+      }
+      if (firstErr) setErrorMsg(firstErr);
+    },
+    [createImagePreviewUrl, revokeImagePreviewUrl, showTransientPasteNotice],
+  );
+
+  const handleRemoveExtraFile = useCallback(
+    (id: string) => {
+      const prev = extraFilesRef.current;
+      const target = prev.find((f) => f.id === id);
+      if (target?.previewUrl) revokeImagePreviewUrl(target.previewUrl);
+      const next = prev.filter((f) => f.id !== id);
+      extraFilesRef.current = next;
+      setExtraFiles(next);
+    },
+    [revokeImagePreviewUrl],
+  );
+
+  const handlePasteButtonClick = useCallback(async () => {
     setErrorMsg(null);
-    const added: FeedbackBundleExtraFile[] = [];
-    for (const file of Array.from(files)) {
-      if (extraFiles.length + added.length >= 4) {
-        setErrorMsg('You can attach up to 4 extra files.');
-        break;
-      }
-      if (file.size > MAX_FEEDBACK_UPLOAD_BYTES) {
-        setErrorMsg(`"${file.name}" exceeds the ${formatBytes(MAX_FEEDBACK_UPLOAD_BYTES)} upload limit.`);
-        continue;
-      }
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      added.push({ name: file.name, bytes });
+    const clip = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+    const res = await readClipboardImagesViaAsyncApi(
+      clip,
+      extraFilesRef.current.map((f) => f.name),
+    );
+    if (!mountedRef.current) return;
+    if (res.error) {
+      setErrorMsg(res.error);
+      return;
     }
-    if (added.length > 0) setExtraFiles((prev) => [...prev, ...added]);
+    if (res.files.length > 0) {
+      await handleAddExtraFiles(res.files, { fromPaste: true });
+    }
+  }, [handleAddExtraFiles]);
+
+  // Direct Ctrl+V clipboard screenshot paste while the dialog form is open.
+  // Never intercepts plain text pasting into the description textarea or email input.
+  useEffect(() => {
+    if (submittedResult) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const images = extractClipboardImageFiles(
+        e.clipboardData,
+        extraFilesRef.current.map((f) => f.name),
+      );
+      if (images.length === 0) return;
+      e.preventDefault();
+      void handleAddExtraFiles(images, { fromPaste: true });
+    };
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('paste', onPaste);
+    };
+  }, [submittedResult, handleAddExtraFiles]);
+
+  const hasDraggedFiles = (dt: DataTransfer | null): boolean =>
+    Boolean(dt && Array.from(dt.types || []).includes('Files'));
+
+  const handleAttachDragEnter = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current += 1;
+    setIsDragOver(true);
+  };
+
+  const handleAttachDragOver = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleAttachDragLeave = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e.dataTransfer)) return;
+    e.stopPropagation();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setIsDragOver(false);
+  };
+
+  const handleAttachDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setIsDragOver(false);
+    if (e.dataTransfer?.files?.length) {
+      void handleAddExtraFiles(e.dataTransfer.files);
+    }
   };
 
   const handleDownloadZipOnly = () => {
@@ -382,7 +591,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             </label>
 
             {/* Attachments & Diagnostics */}
-            <div className="feedback-attach-box">
+            <div
+              className={`feedback-attach-box${isDragOver ? ' is-drag-over' : ''}`}
+              onDragEnter={handleAttachDragEnter}
+              onDragOver={handleAttachDragOver}
+              onDragLeave={handleAttachDragLeave}
+              onDrop={handleAttachDrop}
+            >
               <div className="feedback-attach-head">
                 <span className="feedback-label">Attachments &amp; Diagnostics</span>
                 <span className="feedback-size-pill">~{formatBytes(estimatedSizeBytes)}</span>
@@ -450,38 +665,74 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 </div>
               )}
 
-              {/* Extra files */}
-              <div className="feedback-extra-row">
-                <input
-                  ref={extraInputRef}
-                  type="file"
-                  multiple
-                  style={{ display: 'none' }}
-                  accept=".dwg,.dxf,.f2d,.dwt,.svg,.pdf,.png,.jpg,.jpeg,.webp,.zip,.txt,.log"
-                  onChange={(e) => {
-                    void handleAddExtraFiles(e.target.files);
-                    e.target.value = '';
-                  }}
-                />
-                <button
-                  type="button"
-                  className="mini-btn"
-                  onClick={() => extraInputRef.current?.click()}
-                >
-                  + Attach extra file (DWG, DXF, image…)
-                </button>
-                {extraFiles.map((f, idx) => (
-                  <span key={`${f.name}-${idx}`} className="feedback-file-tag">
-                    {f.name} ({formatBytes(f.bytes.length)})
-                    <button
-                      type="button"
-                      aria-label={`Remove ${f.name}`}
-                      onClick={() => setExtraFiles((prev) => prev.filter((_, i) => i !== idx))}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
+              {/* Extra files & direct clipboard paste */}
+              <div
+                className={`feedback-extra-dropzone${isDragOver ? ' is-drag-over' : ''}`}
+                data-testid="feedback-extra-dropzone"
+              >
+                <div className="feedback-extra-row">
+                  <input
+                    ref={extraInputRef}
+                    type="file"
+                    multiple
+                    style={{ display: 'none' }}
+                    accept=".dwg,.dxf,.f2d,.dwt,.svg,.pdf,.png,.jpg,.jpeg,.webp,.zip,.txt,.log"
+                    onChange={(e) => {
+                      void handleAddExtraFiles(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    data-testid="feedback-attach-file"
+                    onClick={() => extraInputRef.current?.click()}
+                  >
+                    + Attach extra file (DWG, DXF, image…)
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    data-testid="feedback-paste-screenshot"
+                    onClick={() => void handlePasteButtonClick()}
+                    title="Read an image from your clipboard, or press Ctrl+V anywhere in this dialog"
+                  >
+                    + Paste screenshot (Ctrl+V)
+                  </button>
+                </div>
+                <div className="feedback-paste-hint">
+                  Tip: Press <kbd>Ctrl+V</kbd> anywhere in this dialog to paste a screenshot directly, or drag &amp; drop files here (max {MAX_FEEDBACK_EXTRA_FILES} extra files).
+                </div>
+                {pasteNotice && (
+                  <div className="feedback-paste-notice" role="status" aria-live="polite" data-testid="feedback-paste-notice">
+                    {pasteNotice}
+                  </div>
+                )}
+                {extraFiles.length > 0 && (
+                  <div className="feedback-extra-list" data-testid="feedback-extra-list">
+                    {extraFiles.map((f) => (
+                      <span key={f.id} className="feedback-file-tag" data-testid="feedback-file-tag">
+                        {f.previewUrl && (
+                          <img
+                            className="feedback-file-thumb"
+                            src={f.previewUrl}
+                            alt={`Preview of ${f.name}`}
+                          />
+                        )}
+                        <span className="feedback-file-label">
+                          {f.name} ({formatBytes(f.bytes.length)})
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${f.name}`}
+                          onClick={() => handleRemoveExtraFile(f.id)}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {includeDiagnostics && (

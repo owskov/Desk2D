@@ -13,8 +13,13 @@ import {
   sanitizeDiagnosticText,
   submitFeedbackMultipart,
 } from './libs/core/diagnostics';
-import { initServiceWorkerUpdates, setSwUpdateMode } from './libs/core/swUpdate';
-import { getDefaultAppUpdateMode, readAppUpdateMode } from './libs/core/appPreferences';
+import { initServiceWorkerUpdates, setSwUpdateMode, setSwUpdateTelemetryConsent } from './libs/core/swUpdate';
+import {
+  getDefaultAppUpdateMode,
+  readAppUpdateMode,
+  readUpdateTelemetryConsent,
+  resolveEffectiveAppUpdateMode,
+} from './libs/core/appPreferences';
 import './styles.css';
 
 installGlobalDiagnosticHandlers();
@@ -296,7 +301,14 @@ if (
 ) {
   window.addEventListener('load', () => {
     const runtime = detectRuntimeMode();
-    setSwUpdateMode(readAppUpdateMode(getDefaultAppUpdateMode(runtime)));
+    const consent = readUpdateTelemetryConsent();
+    setSwUpdateTelemetryConsent(consent);
+    setSwUpdateMode(
+      resolveEffectiveAppUpdateMode(
+        readAppUpdateMode(getDefaultAppUpdateMode(runtime, consent)),
+        consent,
+      ),
+    );
     initServiceWorkerUpdates();
   });
 }
