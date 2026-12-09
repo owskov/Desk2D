@@ -20,9 +20,18 @@ const APP_UPDATE_EVENTS = new Set([
   'app_update_failed',
 ]);
 
+const APP_USAGE_EVENTS = new Set([
+  'app_active_ping',
+]);
+
+const APP_ALLOWED_EVENTS = new Set([
+  ...APP_UPDATE_EVENTS,
+  ...APP_USAGE_EVENTS,
+]);
+
 const ALLOWED_EVENTS = new Set([
   ...WEBSITE_EVENTS,
-  ...APP_UPDATE_EVENTS,
+  ...APP_ALLOWED_EVENTS,
 ]);
 
 const WEBSITE_ORIGINS = new Set([
@@ -51,7 +60,7 @@ const ALLOWED_BUNDLE_KINDS = new Set([
   'pwa',
   'unknown',
 ]);
-const ALLOWED_OS = new Set(['windows', 'macos', 'linux', 'unknown']);
+const ALLOWED_OS = new Set(['windows', 'macos', 'linux', 'ios', 'android', 'chromeos', 'unknown']);
 const ALLOWED_ARCH = new Set(['x64', 'arm64', 'unknown']);
 const ALLOWED_ERROR_CODES = new Set([
   'offline',
@@ -242,8 +251,8 @@ export async function onRequestPost({ request, env }) {
     });
   }
 
-  // Enforce strict origin boundary: packaged Tauri / app-only origins may ONLY emit `app_update_*` events.
-  if (originKind === 'app' && !APP_UPDATE_EVENTS.has(event)) {
+  // Enforce strict origin boundary: packaged Tauri / app-only origins may ONLY emit app telemetry events.
+  if (originKind === 'app' && !APP_ALLOWED_EVENTS.has(event)) {
     return new Response(JSON.stringify({ ok: false, error: 'origin_not_allowed' }), {
       status: 403,
       headers: headers(null),
@@ -256,49 +265,90 @@ export async function onRequestPost({ request, env }) {
   const hour = iso.slice(11, 13);
   const country = cleanCountry(request.cf?.country || request.headers.get('CF-IPCountry'));
 
-  const record = APP_UPDATE_EVENTS.has(event)
+  if (APP_USAGE_EVENTS.has(event)) {
+    const newDay = body.newDay === true;
+    const newWeek = body.newWeek === true;
+    const newMonth = body.newMonth === true;
+    if (!newDay && !newWeek && !newMonth) {
+      return new Response(JSON.stringify({ ok: false, error: 'invalid_usage_ping' }), {
+        status: 400,
+        headers: headers(validOrigin),
+      });
+    }
+  }
+
+  const isAppUsageEvent = APP_USAGE_EVENTS.has(event);
+  const record = isAppUsageEvent
     ? {
         ts: iso,
         event,
-        trigger: cleanEnum(body.trigger, ALLOWED_TRIGGERS, 'unknown'),
+        newDay: body.newDay === true,
+        newWeek: body.newWeek === true,
+        newMonth: body.newMonth === true,
         runtime: cleanEnum(body.runtime, ALLOWED_RUNTIMES, 'unknown'),
         bundleKind: cleanEnum(body.bundleKind, ALLOWED_BUNDLE_KINDS, 'unknown'),
         os: cleanEnum(body.os, ALLOWED_OS, 'unknown'),
         arch: cleanEnum(body.arch, ALLOWED_ARCH, 'unknown'),
-        fromVersion: cleanSemver(body.fromVersion),
-        toVersion: cleanSemver(body.toVersion),
+        version: cleanSemver(body.version),
         lang: cleanLang(body.lang),
-        vp: cleanViewportBucket(body.vw),
         country,
-        region: cleanRegion(request.cf?.regionCode || request.cf?.region),
-        timezone: cleanTimezone(request.cf?.timezone),
-        ...(event === 'app_update_failed'
-          ? { errorCode: cleanEnum(body.errorCode, ALLOWED_ERROR_CODES, 'generic') }
-          : {}),
       }
-    : {
-        ts: iso,
-        event,
-        path: cleanPath(body.path),
-        lang: cleanLang(body.lang),
-        label: cleanLabel(body.label),
-        refHost: cleanReferrerHost(body.referrer),
-        sid: cleanSessionId(body.sid),
-        vp: cleanViewportBucket(body.vw),
-        country,
-      };
+    : APP_UPDATE_EVENTS.has(event)
+      ? {
+          ts: iso,
+          event,
+          trigger: cleanEnum(body.trigger, ALLOWED_TRIGGERS, 'unknown'),
+          runtime: cleanEnum(body.runtime, ALLOWED_RUNTIMES, 'unknown'),
+          bundleKind: cleanEnum(body.bundleKind, ALLOWED_BUNDLE_KINDS, 'unknown'),
+          os: cleanEnum(body.os, ALLOWED_OS, 'unknown'),
+          arch: cleanEnum(body.arch, ALLOWED_ARCH, 'unknown'),
+          fromVersion: cleanSemver(body.fromVersion),
+          toVersion: cleanSemver(body.toVersion),
+          lang: cleanLang(body.lang),
+          vp: cleanViewportBucket(body.vw),
+          country,
+          region: cleanRegion(request.cf?.regionCode || request.cf?.region),
+          timezone: cleanTimezone(request.cf?.timezone),
+          ...(event === 'app_update_failed'
+            ? { errorCode: cleanEnum(body.errorCode, ALLOWED_ERROR_CODES, 'generic') }
+            : {}),
+        }
+      : {
+          ts: iso,
+          event,
+          path: cleanPath(body.path),
+          lang: cleanLang(body.lang),
+          label: cleanLabel(body.label),
+          refHost: cleanReferrerHost(body.referrer),
+          sid: cleanSessionId(body.sid),
+          vp: cleanViewportBucket(body.vw),
+          country,
+        };
 
   const bucket = env?.ANALYTICS_BUCKET || env?.FEEDBACK_BUCKET;
   if (bucket && typeof bucket.put === 'function') {
     const rand = (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`).replace(/[^a-z0-9-]/gi, '');
-    const key = `analytics/${day}/${hour}/${Date.now()}-${rand.slice(0, 12)}.json`;
+    const keyPrefix = isAppUsageEvent ? 'ping-' : '';
+    const key = `analytics/${day}/${hour}/${keyPrefix}${Date.now()}-${rand.slice(0, 12)}.json`;
     try {
       await bucket.put(key, JSON.stringify(record), {
         httpMetadata: { contentType: 'application/json; charset=utf-8' },
       });
     } catch {
-      // Never block or break UX if R2 write fails transiently
+      if (isAppUsageEvent) {
+        // Return a retryable 503 so clients do not permanently consume day/week/month period markers
+        return new Response(JSON.stringify({ ok: false, error: 'storage_write_failed' }), {
+          status: 503,
+          headers: headers(validOrigin),
+        });
+      }
+      // Never block or break website UX if R2 write fails transiently
     }
+  } else if (isAppUsageEvent) {
+    return new Response(JSON.stringify({ ok: false, error: 'storage_unavailable' }), {
+      status: 503,
+      headers: headers(validOrigin),
+    });
   }
 
   return new Response(JSON.stringify({ ok: true }), {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AppLanguage,
   AppUpdateMode,
@@ -6,10 +6,9 @@ import {
   ApplyAppUpdateOptions,
   DESK2D_CHANGELOG_URL_DA,
   DESK2D_CHANGELOG_URL_EN,
-  DESK2D_RELEASES_URL,
+  getManualDownloadSectionUrl,
   hasActionableAppUpdate,
   openAllowedUpdateUrl,
-  openManualAppUpdateDownload,
   refreshAppUpdateSafetyStatus,
   tUi,
 } from '@core/index';
@@ -22,7 +21,6 @@ export interface UpdateDialogProps {
   onClose: () => void;
   onCheckNow: () => void;
   onApplyUpdate: (options?: ApplyAppUpdateOptions) => void;
-  onManualDownloadNoStats?: () => void;
   onSkipVersion: () => void;
   onChangeMode: (mode: AppUpdateMode) => void;
   updateTelemetryConsent?: boolean;
@@ -30,12 +28,126 @@ export interface UpdateDialogProps {
   onSaveAllDrawings?: () => boolean | Promise<boolean>;
 }
 
+type UpdateChoice = 'auto' | 'oneclick' | 'manual';
+
 function formatByteSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   if (bytes < 1024) return `${Math.round(bytes)} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+function resolveSavedChoice(
+  mode: AppUpdateMode,
+  telemetryConsent: boolean,
+): UpdateChoice {
+  if (telemetryConsent && mode === 'auto') return 'auto';
+  if (telemetryConsent) return 'oneclick';
+  return 'manual';
+}
+
+function resolveInitialChoice(
+  updateState: AppUpdateState,
+  telemetryConsent: boolean,
+): UpdateChoice {
+  if (updateState.updateSource === 'manifest-download') return 'manual';
+  if (telemetryConsent && updateState.mode === 'auto') return 'auto';
+  if (telemetryConsent) return 'oneclick';
+  if (updateState.mode === 'off') return 'manual';
+  // First-time user seeing an available update (or opening dialog): highlight Automatic (*) by default
+  // so 1-click and automatic updates are immediately clear and inviting without auto-enabling anything.
+  return hasActionableAppUpdate(updateState) ? 'auto' : 'manual';
+}
+
+const IconRefresh: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    className={className}
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+    <polyline points="21 3 21 9 15 9" />
+  </svg>
+);
+
+const IconBolt: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    className={className}
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+  </svg>
+);
+
+const IconDownload: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    className={className}
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="7 10 12 15 17 10" />
+    <line x1="12" y1="15" x2="12" y2="3" />
+  </svg>
+);
+
+const IconShield: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    className={className}
+    width="14"
+    height="14"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+  </svg>
+);
+
+const IconSparkles: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    className={className}
+    width="15"
+    height="15"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+    <path d="M19 3v4" />
+    <path d="M21 5h-4" />
+  </svg>
+);
 
 export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   updateState,
@@ -45,7 +157,6 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   onClose,
   onCheckNow,
   onApplyUpdate,
-  onManualDownloadNoStats,
   onSkipVersion,
   onChangeMode,
   updateTelemetryConsent = false,
@@ -56,13 +167,52 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   const notes = updateState.releaseNotes;
   const actionable = hasActionableAppUpdate(updateState);
   const installing = updateState.status === 'installing';
-  const busy =
-    updateState.status === 'checking' ||
-    updateState.status === 'downloading' ||
-    installing;
+  const downloading = updateState.status === 'downloading';
+  const busy = updateState.status === 'checking' || downloading || installing;
 
+  const [selectedChoice, setSelectedChoice] = useState<UpdateChoice>(() =>
+    resolveInitialChoice(updateState, updateTelemetryConsent),
+  );
+  const [justSavedChoice, setJustSavedChoice] = useState<UpdateChoice | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [backupTriggered, setBackupTriggered] = useState(false);
+  const userTouchedChoiceRef = useRef(false);
+  const prevActionableRef = useRef(actionable);
+  const radioRefs = useRef<Record<UpdateChoice, HTMLButtonElement | null>>({
+    auto: null,
+    oneclick: null,
+    manual: null,
+  });
+
+  const savedChoice = resolveSavedChoice(updateState.mode, updateTelemetryConsent);
+
+  const selectChoice = (choice: UpdateChoice) => {
+    userTouchedChoiceRef.current = true;
+    setSelectedChoice(choice);
+    if (justSavedChoice && justSavedChoice !== choice) {
+      setJustSavedChoice(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!justSavedChoice) return;
+    const t = window.setTimeout(() => setJustSavedChoice(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [justSavedChoice]);
+
+  // Sync default tile when an update switches to manifest-download (e.g. MSI / Portable fallback)
+  // OR when opening during checking/idle and an actionable update arrives before the user clicks a card.
+  useEffect(() => {
+    const becameActionable = actionable && !prevActionableRef.current;
+    prevActionableRef.current = actionable;
+    if (updateState.updateSource === 'manifest-download') {
+      setSelectedChoice('manual');
+      return;
+    }
+    if (becameActionable && !userTouchedChoiceRef.current) {
+      setSelectedChoice(resolveInitialChoice(updateState, updateTelemetryConsent));
+    }
+  }, [actionable, updateState, updateTelemetryConsent]);
 
   // Reset explicit confirmations whenever unsaved state or target version changes.
   useEffect(() => {
@@ -71,6 +221,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
       setBackupTriggered(false);
     }
   }, [hasUnsavedWork]);
+
   useEffect(() => {
     setConfirmDiscard(false);
     setBackupTriggered(false);
@@ -88,59 +239,31 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     return () => window.removeEventListener('focus', onFocus);
   }, [updateState.runtime]);
 
+  const isWebUpdate = updateState.runtime === 'web' || updateState.updateSource === 'sw';
+  const isManifestOnly = updateState.updateSource === 'manifest-download';
+  const inAppChoiceSelected = selectedChoice === 'auto' || selectedChoice === 'oneclick';
   const requiresRestartOrReload =
-    updateState.runtime === 'web' ||
-    updateState.updateSource === 'sw' ||
-    updateState.updateSource === 'tauri-native';
-  const needsTelemetryConsent = actionable && requiresRestartOrReload && !updateTelemetryConsent;
+    inAppChoiceSelected && (isWebUpdate || updateState.updateSource === 'tauri-native');
+
   const needsDiscardConfirmation = actionable && requiresRestartOrReload && hasUnsavedWork;
   const blockedByMultiInstance =
     actionable &&
+    inAppChoiceSelected &&
     updateState.updateSource === 'tauri-native' &&
     (updateState.otherInstancesRunning ||
       updateState.otherSessionInstanceCount > 0 ||
       updateState.instanceProbeFailed);
+
   const primaryBlocked =
     busy ||
-    needsTelemetryConsent ||
     (needsDiscardConfirmation && !confirmDiscard) ||
     blockedByMultiInstance;
-
-  const channelLabel =
-    updateState.updateSource === 'tauri-native' ||
-    (updateState.runtime === 'tauri' && updateState.nativeUpdaterConfigured && updateState.nativeInstallSupported)
-      ? tUi('update.dialog.channelNative', uiLang)
-      : updateState.runtime === 'web'
-        ? tUi('update.dialog.channelWeb', uiLang)
-        : tUi('update.dialog.channelDownload', uiLang);
 
   const changelogUrl = isDa
     ? notes?.changelogUrlDa || DESK2D_CHANGELOG_URL_DA
     : notes?.changelogUrl || DESK2D_CHANGELOG_URL_EN;
-
-  const primaryLabel = (() => {
-    if (updateState.status === 'downloading') {
-      return updateState.downloadProgress !== null
-        ? `${tUi('update.btn.downloading', uiLang)} (${updateState.downloadProgress}%)`
-        : tUi('update.btn.downloading', uiLang);
-    }
-    if (updateState.status === 'installing') {
-      return tUi('update.btn.installing', uiLang);
-    }
-    if (updateState.runtime === 'web' || updateState.updateSource === 'sw') {
-      return tUi('update.dialog.actionReload', uiLang);
-    }
-    if (updateState.updateSource === 'tauri-native') {
-      if (updateState.status === 'ready-to-restart') {
-        return tUi('update.dialog.actionRestart', uiLang);
-      }
-      return tUi('update.dialog.actionInstall', uiLang);
-    }
-    if (notes) {
-      return isDa ? notes.downloadLabelDa : notes.downloadLabelEn;
-    }
-    return tUi('update.dialog.actionDownloadFallback', uiLang);
-  })();
+  const downloadSectionUrl = getManualDownloadSectionUrl(uiLang);
+  const downloadSectionDisplay = isDa ? 'desk2d.com/da/#download' : 'desk2d.com/#download';
 
   const errorHeading =
     updateState.errorPhase === 'install'
@@ -167,23 +290,153 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     updateState.errorCode !== 'instance-probe-failed' &&
     updateState.errorCode !== 'telemetry-consent-required';
 
-  const handleManualNoStats = () => {
-    if (onManualDownloadNoStats) {
-      onManualDownloadNoStats();
-      return;
-    }
-    void openManualAppUpdateDownload();
-  };
-
   const handleOpenExternal = (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
     e.preventDefault();
     void openAllowedUpdateUrl(url);
   };
 
+  const handleSavePreferenceOnly = (choice: UpdateChoice) => {
+    if (choice === 'auto') {
+      onChangeTelemetryConsent?.(true);
+      onChangeMode('auto');
+      setJustSavedChoice('auto');
+      return;
+    }
+    if (choice === 'oneclick') {
+      onChangeTelemetryConsent?.(true);
+      onChangeMode('notify');
+      setJustSavedChoice('oneclick');
+      return;
+    }
+    // Manual (***): turn off update statistics; keep quiet notifications so user still sees when a release exists.
+    onChangeTelemetryConsent?.(false);
+    if (updateState.mode === 'auto') {
+      onChangeMode('notify');
+    }
+    setJustSavedChoice('manual');
+  };
+
+  const handleRadioKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    focusedChoice: UpdateChoice,
+  ) => {
+    const step =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown'
+        ? 1
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+          ? -1
+          : 0;
+    if (!step) return;
+    const enabledChoices: UpdateChoice[] =
+      isManifestOnly || installing || downloading
+        ? installing || downloading
+          ? []
+          : ['manual']
+        : ['auto', 'oneclick', 'manual'];
+    if (enabledChoices.length <= 1) return;
+    e.preventDefault();
+    const curIdx = enabledChoices.indexOf(focusedChoice);
+    const baseIdx = curIdx >= 0 ? curIdx : Math.max(0, enabledChoices.indexOf(selectedChoice));
+    const nextChoice = enabledChoices[(baseIdx + step + enabledChoices.length) % enabledChoices.length];
+    selectChoice(nextChoice);
+    radioRefs.current[nextChoice]?.focus();
+  };
+
+  const handlePrimaryUpdateClick = () => {
+    if (!actionable || selectedChoice === 'manual' || isManifestOnly) return;
+    const nextMode: AppUpdateMode = selectedChoice === 'auto' ? 'auto' : 'notify';
+    onApplyUpdate({
+      allowDiscardUnsaved: confirmDiscard,
+      enableTelemetryConsent: true,
+      nextMode,
+    });
+  };
+
+  const primaryBtnLabel = (() => {
+    if (downloading) {
+      return updateState.downloadProgress !== null
+        ? `${tUi('update.btn.downloading', uiLang)} (${updateState.downloadProgress}%)`
+        : tUi('update.btn.downloading', uiLang);
+    }
+    if (installing) {
+      return tUi('update.btn.installing', uiLang);
+    }
+    if (updateState.status === 'ready-to-restart' && !isWebUpdate) {
+      return tUi('update.dialog.actionRestart', uiLang);
+    }
+    if (selectedChoice === 'auto') {
+      return isWebUpdate
+        ? tUi('update.dialog.actionAutoEnableAndReload', uiLang)
+        : tUi('update.dialog.actionAutoEnableAndUpdate', uiLang);
+    }
+    if (isWebUpdate) {
+      return tUi('update.dialog.actionReload', uiLang);
+    }
+    return updateState.availableVersion
+      ? `${tUi('update.dialog.actionInstall', uiLang)} (v${updateState.availableVersion})`
+      : tUi('update.dialog.actionInstall', uiLang);
+  })();
+
+  const actionBarSummary = (() => {
+    if (actionable && !isManifestOnly) {
+      if (selectedChoice === 'auto') {
+        return {
+          title: updateState.availableVersion
+            ? `${tUi('update.dialog.actionAutoSummary', uiLang)} (v${updateState.availableVersion})`
+            : tUi('update.dialog.actionAutoSummary', uiLang),
+          sub: tUi('update.dialog.actionAutoSummarySub', uiLang),
+        };
+      }
+      if (selectedChoice === 'oneclick') {
+        return {
+          title: tUi('update.dialog.actionOneClickSummary', uiLang),
+          sub: isWebUpdate
+            ? tUi('update.dialog.actionOneClickWebSummarySub', uiLang)
+            : tUi('update.dialog.actionOneClickSummarySub', uiLang),
+        };
+      }
+    }
+    if (selectedChoice === 'manual' || isManifestOnly) {
+      return {
+        title: tUi('update.dialog.actionManualSummary', uiLang),
+        sub: isManifestOnly
+          ? tUi('update.dialog.actionUnsupportedInAppSub', uiLang)
+          : savedChoice !== 'manual'
+            ? tUi('update.dialog.actionManualUnsavedSub', uiLang)
+            : actionable
+              ? tUi('update.dialog.actionManualSummarySub', uiLang)
+              : tUi('update.dialog.prefSavedManual', uiLang),
+      };
+    }
+    if (selectedChoice === 'auto') {
+      return {
+        title: `${tUi('update.dialog.modeAutoTitle', uiLang)} (*)`,
+        sub: tUi('update.dialog.prefSavedAuto', uiLang),
+      };
+    }
+    return {
+      title: `${tUi('update.dialog.modeOneClickTitle', uiLang)} (**)`,
+      sub: tUi('update.dialog.prefSavedOneClick', uiLang),
+    };
+  })();
+
+  const cuePrefix = tUi('update.dialog.modeCuePrefix', uiLang);
+
   return (
     <>
-      <div className="modal-header">
-        <h3 id="desk2d-modal-title">{tUi('update.dialog.title', uiLang)}</h3>
+      <div className="modal-header update-modal-header">
+        <div className="update-header-left">
+          <h3 id="desk2d-modal-title">{tUi('update.dialog.title', uiLang)}</h3>
+          <span className="update-ver-pill">
+            <span>v{updateState.currentVersion}</span>
+            {actionable && updateState.availableVersion && (
+              <>
+                <span aria-hidden="true">→</span>
+                <strong data-testid="update-available-version">v{updateState.availableVersion}</strong>
+              </>
+            )}
+          </span>
+        </div>
         <button
           type="button"
           onClick={onClose}
@@ -196,27 +449,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
       </div>
 
       <div className="modal-body update-dialog-body" data-testid="update-dialog">
-        {/* Version comparison header */}
-        <div className="update-version-row">
-          <div className="update-version-cell">
-            <span className="update-version-label">{tUi('update.dialog.currentVersion', uiLang)}</span>
-            <strong className="update-version-value">v{updateState.currentVersion}</strong>
-          </div>
-          {actionable && updateState.availableVersion && (
-            <>
-              <span className="update-version-arrow" aria-hidden="true">→</span>
-              <div className="update-version-cell update-version-cell--new">
-                <span className="update-version-label">{tUi('update.dialog.latestVersion', uiLang)}</span>
-                <strong className="update-version-value" data-testid="update-available-version">
-                  v{updateState.availableVersion}
-                </strong>
-              </div>
-            </>
-          )}
-          <span className="update-channel-pill">{channelLabel}</span>
-        </div>
-
-        {/* Status banner */}
+        {/* Compact Status / Progress Banners */}
         {updateState.status === 'checking' && (
           <div className="update-status-card" role="status" aria-live="polite">
             {tUi('update.dialog.checking', uiLang)}
@@ -235,12 +468,6 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           </div>
         )}
 
-        {updateState.status === 'available' && (
-          <div className="update-status-card update-status-card--accent" role="status" aria-live="polite">
-            <strong>{tUi('update.dialog.availableTitle', uiLang)}</strong>
-          </div>
-        )}
-
         {showErrorCard && (
           <div className="update-status-card update-status-card--warn" role="alert" data-testid="update-error-card">
             <strong>{errorHeading}</strong>
@@ -248,8 +475,8 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           </div>
         )}
 
-        {updateState.status === 'downloading' && (
-          <div className="update-status-card" role="status" aria-live="polite">
+        {downloading && (
+          <div className="update-status-card update-status-card--accent" role="status" aria-live="polite">
             <div className="update-progress-head">
               <span>{tUi('update.dialog.downloading', uiLang)}</span>
               <strong>
@@ -275,7 +502,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           </div>
         )}
 
-        {updateState.status === 'installing' && (
+        {installing && (
           <div className="update-status-card update-status-card--accent" role="status" aria-live="polite">
             {tUi('update.dialog.installing', uiLang)}
           </div>
@@ -298,7 +525,87 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           </div>
         )}
 
-        {/* Shared CAD Save Gate */}
+        {/* 3 Visual Mode Selector Cards (Proposal C with * / ** / ***) */}
+        <div
+          className="update-mode-grid"
+          role="radiogroup"
+          aria-label={tUi('settings.updates.modeLabel', uiLang)}
+          data-testid="update-mode-grid"
+        >
+          <button
+            ref={(el) => { radioRefs.current.auto = el; }}
+            type="button"
+            role="radio"
+            aria-checked={selectedChoice === 'auto'}
+            tabIndex={selectedChoice === 'auto' ? 0 : -1}
+            data-testid="update-mode-auto"
+            className={`update-mode-tile ${selectedChoice === 'auto' ? 'is-selected' : ''}`}
+            disabled={installing || downloading || isManifestOnly}
+            onClick={() => selectChoice('auto')}
+            onKeyDown={(e) => handleRadioKeyDown(e, 'auto')}
+          >
+            <div className="update-mode-top">
+              <span className="update-mode-icon"><IconRefresh /></span>
+              <span className="update-radio-dot" aria-hidden="true" />
+            </div>
+            <div className="update-mode-name-row">
+              <span className="update-mode-name">{tUi('update.dialog.modeAutoTitle', uiLang)}</span>
+              <span className="update-star-badge" aria-hidden="true">*</span>
+            </div>
+            <span className="update-mode-desc">{tUi('update.dialog.modeAutoDesc', uiLang)}</span>
+            <span className="update-mode-cue">{cuePrefix} *</span>
+          </button>
+
+          <button
+            ref={(el) => { radioRefs.current.oneclick = el; }}
+            type="button"
+            role="radio"
+            aria-checked={selectedChoice === 'oneclick'}
+            tabIndex={selectedChoice === 'oneclick' ? 0 : -1}
+            data-testid="update-mode-oneclick"
+            className={`update-mode-tile ${selectedChoice === 'oneclick' ? 'is-selected' : ''}`}
+            disabled={installing || downloading || isManifestOnly}
+            onClick={() => selectChoice('oneclick')}
+            onKeyDown={(e) => handleRadioKeyDown(e, 'oneclick')}
+          >
+            <div className="update-mode-top">
+              <span className="update-mode-icon"><IconBolt /></span>
+              <span className="update-radio-dot" aria-hidden="true" />
+            </div>
+            <div className="update-mode-name-row">
+              <span className="update-mode-name">{tUi('update.dialog.modeOneClickTitle', uiLang)}</span>
+              <span className="update-star-badge" aria-hidden="true">**</span>
+            </div>
+            <span className="update-mode-desc">{tUi('update.dialog.modeOneClickDesc', uiLang)}</span>
+            <span className="update-mode-cue">{cuePrefix} **</span>
+          </button>
+
+          <button
+            ref={(el) => { radioRefs.current.manual = el; }}
+            type="button"
+            role="radio"
+            aria-checked={selectedChoice === 'manual'}
+            tabIndex={selectedChoice === 'manual' ? 0 : -1}
+            data-testid="update-mode-manual"
+            className={`update-mode-tile ${selectedChoice === 'manual' ? 'is-selected' : ''}`}
+            disabled={installing || downloading}
+            onClick={() => selectChoice('manual')}
+            onKeyDown={(e) => handleRadioKeyDown(e, 'manual')}
+          >
+            <div className="update-mode-top">
+              <span className="update-mode-icon"><IconDownload /></span>
+              <span className="update-radio-dot" aria-hidden="true" />
+            </div>
+            <div className="update-mode-name-row">
+              <span className="update-mode-name">{tUi('update.dialog.modeManualTitle', uiLang)}</span>
+              <span className="update-star-badge" aria-hidden="true">***</span>
+            </div>
+            <span className="update-mode-desc">{tUi('update.dialog.modeManualDesc', uiLang)}</span>
+            <span className="update-mode-cue">{cuePrefix} ***</span>
+          </button>
+        </div>
+
+        {/* Shared CAD Save Gate (shown only when in-app restart/reload would discard unsaved edits) */}
         {needsDiscardConfirmation && (
           <div className="update-unsaved-box" role="alert" data-testid="update-unsaved-warning">
             <div className="update-unsaved-head">
@@ -342,7 +649,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           </div>
         )}
 
-        {/* Multi-Instance Windows / RDS Safety Guard (hard-blocked: never kills another window or RDS session!) */}
+        {/* Multi-Instance Windows / RDS Safety Guard */}
         {blockedByMultiInstance && (
           <div className="update-unsaved-box" role="alert" data-testid="update-multi-instance-warning">
             <div className="update-unsaved-head">
@@ -366,111 +673,183 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             </div>
             {(updateState.instanceProbeFailed || updateState.otherSessionInstanceCount > 0) && (
               <a
-                href={notes?.downloadUrl || DESK2D_RELEASES_URL}
+                href={downloadSectionUrl}
                 className="update-changelog-link"
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="update-manual-download-fallback"
-                onClick={(e) => handleOpenExternal(e, notes?.downloadUrl || DESK2D_RELEASES_URL)}
+                onClick={(e) => handleOpenExternal(e, downloadSectionUrl)}
               >
-                {tUi('update.dialog.actionDownloadFallback', uiLang)} ↗
+                {downloadSectionDisplay} ↗
               </a>
             )}
           </div>
         )}
 
-        {/* Release Notes */}
-        {notes && (actionable || updateState.status === 'up-to-date') && (
-          <div className="update-notes-card">
-            <div className="update-notes-head">
-              <strong>
-                v{notes.version}
-                {notes.date ? ` · ${notes.date}` : ''}
-              </strong>
-              <a
-                href={changelogUrl}
-                className="update-changelog-link"
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => handleOpenExternal(e, changelogUrl)}
+        {/* Dynamic Action Bar — adapts cleanly to Automatic (*), 1-Click (**), or Manual (***) */}
+        <div className="update-action-bar" data-testid="update-action-bar">
+          <div className="update-action-copy">
+            <strong className="update-action-title">{actionBarSummary.title}</strong>
+            <span className="update-action-sub">{actionBarSummary.sub}</span>
+          </div>
+
+          <div className="update-action-controls">
+            {selectedChoice === 'manual' || isManifestOnly ? (
+              <>
+                {savedChoice !== 'manual' ? (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    data-testid="update-save-pref-btn"
+                    disabled={busy}
+                    onClick={() => handleSavePreferenceOnly('manual')}
+                  >
+                    {tUi('update.dialog.savePrefBtn', uiLang)}
+                  </button>
+                ) : justSavedChoice === 'manual' ? (
+                  <span className="update-active-pill" role="status" aria-live="polite" data-testid="update-active-pref-badge">
+                    ✓ {tUi('update.dialog.prefSavedCue', uiLang)}
+                  </span>
+                ) : null}
+                <a
+                  href={downloadSectionUrl}
+                  className="update-download-section-link"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="update-manual-download-link"
+                  onClick={(e) => handleOpenExternal(e, downloadSectionUrl)}
+                >
+                  <IconDownload />
+                  <span>{downloadSectionDisplay} ↗</span>
+                </a>
+              </>
+            ) : actionable ? (
+              <button
+                type="button"
+                className="btn-primary update-primary-cta"
+                data-testid="update-apply-btn"
+                disabled={primaryBlocked}
+                onClick={handlePrimaryUpdateClick}
               >
-                {tUi('update.dialog.fullChangelog', uiLang)}
-              </a>
-            </div>
-            {(isDa ? notes.headlineDa : notes.headlineEn) && (
-              <p className="update-notes-headline">{isDa ? notes.headlineDa : notes.headlineEn}</p>
-            )}
-            {(isDa ? notes.summaryDa : notes.summaryEn) && (
-              <p className="update-notes-summary">{isDa ? notes.summaryDa : notes.summaryEn}</p>
-            )}
-            {notes.highlights.length > 0 && (
-              <ul className="update-notes-list">
-                {notes.highlights.map((h, idx) => (
-                  <li key={`${h.tagEn}-${idx}`}>
-                    {(isDa ? h.tagDa : h.tagEn) && (
-                      <span className="update-highlight-tag">{isDa ? h.tagDa : h.tagEn}</span>
-                    )}{' '}
-                    {isDa ? h.da : h.en}
-                  </li>
-                ))}
-              </ul>
+                {selectedChoice === 'auto' ? <IconRefresh /> : <IconBolt />}
+                <span>{primaryBtnLabel}</span>
+              </button>
+            ) : selectedChoice === savedChoice ? (
+              <span className="update-active-pill" role="status" aria-live="polite" data-testid="update-active-pref-badge">
+                ✓ {justSavedChoice === selectedChoice
+                  ? tUi('update.dialog.prefSavedCue', uiLang)
+                  : tUi('update.dialog.prefActiveBadge', uiLang)}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="btn-primary update-primary-cta"
+                data-testid="update-save-pref-btn"
+                disabled={busy}
+                onClick={() => handleSavePreferenceOnly(selectedChoice)}
+              >
+                {selectedChoice === 'auto' ? <IconRefresh /> : <IconBolt />}
+                <span>{tUi('update.dialog.savePrefBtn', uiLang)}</span>
+              </button>
             )}
           </div>
-        )}
-
-        {/* Auto-update & opt-in update statistics preferences right inside the dialog */}
-        <div className="update-pref-box">
-          {needsTelemetryConsent && (
-            <div className="update-status-card" role="status" data-testid="update-telemetry-consent-gate" style={{ marginBottom: 8 }}>
-              <p className="update-status-sub" style={{ margin: 0 }}>
-                {updateState.runtime === 'web'
-                  ? tUi('update.dialog.consentRequiredHintWeb', uiLang)
-                  : tUi('update.dialog.consentRequiredHint', uiLang)}
-              </p>
-            </div>
-          )}
-          {onChangeTelemetryConsent && (
-            <>
-              <label className="check-inline">
-                <input
-                  type="checkbox"
-                  data-testid="update-dialog-telemetry-toggle"
-                  checked={updateTelemetryConsent}
-                  onChange={(e) => onChangeTelemetryConsent(e.target.checked)}
-                />
-                <span>{tUi('settings.updates.telemetryToggle', uiLang)}</span>
-              </label>
-              <p className="prop-hint" style={{ margin: '4px 0 8px' }}>
-                {tUi('settings.updates.telemetryDesc', uiLang)}
-              </p>
-            </>
-          )}
-          <label className="check-inline" style={{ opacity: updateTelemetryConsent ? 1 : 0.65 }}>
-            <input
-              type="checkbox"
-              data-testid="update-dialog-auto-toggle"
-              checked={updateTelemetryConsent && updateState.mode === 'auto'}
-              disabled={!updateTelemetryConsent}
-              onChange={(e) => onChangeMode(e.target.checked ? 'auto' : 'notify')}
-            />
-            <span>{tUi('update.dialog.autoToggle', uiLang)}</span>
-          </label>
-          {!updateTelemetryConsent && (
-            <p className="prop-hint" data-testid="update-dialog-auto-consent-hint" style={{ margin: '4px 0 0' }}>
-              {tUi('settings.updates.autoConsentHint', uiLang)}
-            </p>
-          )}
-          <p className="prop-hint" style={{ margin: '6px 0 0' }}>
-            {tUi('settings.updates.privacyHint', uiLang)}
-          </p>
         </div>
+
+        {/* Statistik-spor Legend Box (* / ** / ***) */}
+        <div className="update-trace-box" data-testid="update-trace-box">
+          <div className="update-trace-head">
+            <span className="update-trace-head-left">
+              <IconShield />
+              <span>{tUi('update.dialog.traceHeading', uiLang)}</span>
+            </span>
+            <span className="update-trace-stars-legend" aria-hidden="true">* &nbsp; ** &nbsp; ***</span>
+          </div>
+          <div className="update-trace-list">
+            <div
+              className={`update-trace-row ${selectedChoice === 'auto' ? 'is-active' : ''}`}
+              data-testid="update-trace-auto"
+            >
+              <span className="update-trace-stars">*</span>
+              <span>
+                <strong>{tUi('update.dialog.modeAutoTitle', uiLang)}:</strong>{' '}
+                {tUi('update.dialog.traceAuto', uiLang)}
+              </span>
+            </div>
+            <div
+              className={`update-trace-row ${selectedChoice === 'oneclick' ? 'is-active' : ''}`}
+              data-testid="update-trace-oneclick"
+            >
+              <span className="update-trace-stars">**</span>
+              <span>
+                <strong>{tUi('update.dialog.modeOneClickTitle', uiLang)}:</strong>{' '}
+                {tUi('update.dialog.traceOneClick', uiLang)}
+              </span>
+            </div>
+            <div
+              className={`update-trace-row ${selectedChoice === 'manual' ? 'is-active' : ''}`}
+              data-testid="update-trace-manual"
+            >
+              <span className="update-trace-stars">***</span>
+              <span>
+                <strong>{tUi('update.dialog.modeManualTitle', uiLang)}:</strong>{' '}
+                {tUi('update.dialog.traceManual', uiLang)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Collapsible Release Notes Drawer (keeps actions above the fold with zero scrolling!) */}
+        {notes && (actionable || updateState.status === 'up-to-date') && (
+          <details className="update-notes-drawer" data-testid="update-notes-drawer">
+            <summary className="update-notes-summary-bar">
+              <span className="update-notes-summary-left">
+                <IconSparkles className="update-accent-ico" />
+                <span>
+                  {tUi('update.dialog.whatsNew', uiLang)} v{notes.version}
+                  {notes.date ? ` · ${notes.date}` : ''}
+                </span>
+              </span>
+              <span className="update-notes-chips">
+                {notes.highlights.slice(0, 2).map((h, idx) => {
+                  const tag = isDa ? h.tagDa : h.tagEn;
+                  return tag ? (
+                    <span key={`${tag}-${idx}`} className="update-note-chip">
+                      {tag}
+                    </span>
+                  ) : null;
+                })}
+                <span className="update-note-chip" aria-hidden="true">▾</span>
+              </span>
+            </summary>
+            <div className="update-notes-drawer-body">
+              {(isDa ? notes.headlineDa : notes.headlineEn) && (
+                <p className="update-notes-headline">{isDa ? notes.headlineDa : notes.headlineEn}</p>
+              )}
+              {(isDa ? notes.summaryDa : notes.summaryEn) && (
+                <p className="update-notes-summary">{isDa ? notes.summaryDa : notes.summaryEn}</p>
+              )}
+              {notes.highlights.length > 0 && (
+                <ul className="update-notes-list">
+                  {notes.highlights.map((h, idx) => (
+                    <li key={`${h.tagEn}-${idx}`}>
+                      {(isDa ? h.tagDa : h.tagEn) && (
+                        <span className="update-highlight-tag">{isDa ? h.tagDa : h.tagEn}</span>
+                      )}{' '}
+                      {isDa ? h.da : h.en}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </details>
+        )}
       </div>
 
       <div className="modal-footer update-dialog-footer">
         <div className="update-footer-left">
           <button
             type="button"
-            className="btn-secondary"
+            className="update-ghost-btn"
             data-testid="update-check-again-btn"
             disabled={busy}
             onClick={onCheckNow}
@@ -480,7 +859,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           {updateState.status === 'available' && updateState.availableVersion && (
             <button
               type="button"
-              className="btn-secondary"
+              className="update-ghost-btn"
               data-testid="update-skip-version-btn"
               onClick={() => {
                 onSkipVersion();
@@ -492,37 +871,23 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           )}
         </div>
         <div className="update-footer-right">
-          <button type="button" className="btn-secondary" disabled={installing} onClick={onClose}>
+          <a
+            href={changelogUrl}
+            className="update-ghost-btn update-ghost-link"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => handleOpenExternal(e, changelogUrl)}
+          >
+            {tUi('update.dialog.fullChangelog', uiLang)}
+          </a>
+          <button
+            type="button"
+            className="update-ghost-btn"
+            disabled={installing}
+            onClick={onClose}
+          >
             {tUi('dialog.close', uiLang)}
           </button>
-          {needsTelemetryConsent && (
-            <button
-              type="button"
-              className="btn-secondary"
-              data-testid="update-manual-download-no-stats-btn"
-              disabled={installing}
-              onClick={handleManualNoStats}
-            >
-              {updateState.runtime === 'web'
-                ? tUi('update.dialog.actionManualWebNoStats', uiLang)
-                : tUi('update.dialog.actionManualDownloadNoStats', uiLang)}
-            </button>
-          )}
-          {actionable && (
-            <button
-              type="button"
-              className="btn-primary"
-              data-testid="update-apply-btn"
-              disabled={primaryBlocked}
-              onClick={() =>
-                onApplyUpdate({
-                  allowDiscardUnsaved: confirmDiscard,
-                })
-              }
-            >
-              {primaryLabel}
-            </button>
-          )}
         </div>
       </div>
     </>

@@ -56,12 +56,13 @@ import {
   getAppUpdateState,
   initAppUpdater,
   notifyLoopbackLauncherAvailable,
-  openManualAppUpdateDownload,
   setAppUpdateMode,
   setAppUpdateSafetyContext,
   setAppUpdateTelemetryConsent,
+  setAppUsageCounterEnabled,
   skipAvailableAppUpdate,
   subscribeAppUpdate,
+  syncAppUsageCounterEnabledFromStorage,
   syncSwUpdateToAppUpdater,
   detachOwnAutosaveForRecovery,
   detachOwnLargeAutosaveIdb,
@@ -122,7 +123,9 @@ import {
   readSuppressDefaultAppPrompt,
   RibbonTabId,
   readUpdateTelemetryConsent,
+  readUsageCounterEnabled,
   UPDATE_TELEMETRY_CONSENT_STORAGE_KEY,
+  USAGE_COUNTER_ENABLED_STORAGE_KEY,
   reconcileLiveInstancesWithLocks,
   recordDiagnosticCommand,
   recordDiagnosticError,
@@ -802,6 +805,7 @@ export const App: React.FC = () => {
   const [hiddenRibbonTabs, setHiddenRibbonTabs] = useState<RibbonTabId[]>(() => readHiddenRibbonTabs());
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
   const [updateTelemetryConsent, setUpdateTelemetryConsent] = useState<boolean>(() => readUpdateTelemetryConsent());
+  const [usageCounterEnabled, setUsageCounterEnabled] = useState<boolean>(() => readUsageCounterEnabled());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
   const [fileAssocStatus, setFileAssocStatus] = useState<FileAssociationStatusResponse | null>(null);
   const [fileAssocLoading, setFileAssocLoading] = useState<boolean>(false);
@@ -827,6 +831,8 @@ export const App: React.FC = () => {
         const nextConsent = readUpdateTelemetryConsent();
         setUpdateTelemetryConsent(nextConsent);
         setAppUpdateTelemetryConsent(nextConsent);
+      } else if (e.key === USAGE_COUNTER_ENABLED_STORAGE_KEY) {
+        setUsageCounterEnabled(syncAppUsageCounterEnabledFromStorage());
       } else if (e.key === DEFAULT_APP_PROMPT_SUPPRESSED_KEY) {
         setSuppressDefaultAppPrompt(readSuppressDefaultAppPrompt());
       }
@@ -1366,16 +1372,19 @@ export const App: React.FC = () => {
     setUpdateTelemetryConsent(saved);
   }, []);
 
+  const handleUpdateUsageCounterEnabled = useCallback((enabled: boolean) => {
+    const saved = setAppUsageCounterEnabled(enabled);
+    setUsageCounterEnabled(saved);
+  }, []);
+
   const handleCheckAppUpdates = useCallback(() => {
     void checkForAppUpdates({ manual: true });
   }, []);
 
   const handleApplyAppUpdate = useCallback((options?: ApplyAppUpdateOptions) => {
-    void applyAppUpdate(options);
-  }, []);
-
-  const handleManualDownloadAppUpdate = useCallback(() => {
-    void openManualAppUpdateDownload();
+    void applyAppUpdate(options).finally(() => {
+      setUpdateTelemetryConsent(getAppUpdateState().telemetryConsent);
+    });
   }, []);
 
   const handleSkipAppUpdate = useCallback(() => {
@@ -8223,13 +8232,14 @@ export const App: React.FC = () => {
         onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
         appUpdate={appUpdate}
         updateTelemetryConsent={updateTelemetryConsent}
+        usageCounterEnabled={usageCounterEnabled}
         hasUnsavedWork={tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty))}
         hasActiveBedit={tabs.some((t) => Boolean(t.beditSession?.dirty))}
         onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
         onUpdateTelemetryConsent={handleUpdateTelemetryConsent}
+        onUpdateUsageCounterEnabled={handleUpdateUsageCounterEnabled}
         onCheckAppUpdates={handleCheckAppUpdates}
         onApplyAppUpdate={handleApplyAppUpdate}
-        onManualDownloadAppUpdate={handleManualDownloadAppUpdate}
         onSkipAppUpdate={handleSkipAppUpdate}
         onOpenUpdateDialog={() => {
           openModal('update');

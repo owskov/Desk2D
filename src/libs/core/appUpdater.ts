@@ -14,6 +14,7 @@
  *   Portable ZIP launcher endpoint is confirmed active or the user explicitly triggers a check.
  */
 import {
+  _resetUsageCounterPreferenceMemoryForTest,
   AppUpdateMode,
   getDefaultAppUpdateMode,
   getTauriInvoke,
@@ -22,15 +23,19 @@ import {
   readAppUpdateMode,
   readSkippedUpdateVersion,
   readUpdateTelemetryConsent,
+  readUsageCounterEnabled,
   resolveEffectiveAppUpdateMode,
   TauriInvokeFn,
   writeAppUpdateMode,
   writeSkippedUpdateVersion,
   writeUpdateTelemetryConsent,
+  writeUsageCounterEnabled,
 } from './appPreferences';
+import { AppLanguage, readAppLanguage } from './i18n';
 import { detectRuntimeMode } from './diagnostics';
 import {
   applyPendingSwUpdate,
+  beginSwManualUpdateHandoff,
   checkSwUpdateNow,
   hasWaitingSwWorker,
   setSwBeforeAutoReloadHandler,
@@ -49,11 +54,14 @@ import {
   readTelemetryLastSeenVersion,
   recordPendingUpdateTransition,
   reportBootUpdateCompletionIfNeeded,
+  reportDailyActiveUsageIfNeeded,
   sendUpdateTelemetryEvent,
   syncUpdateTelemetryConsentState,
+  syncUsageCounterState,
   UpdateTelemetryArch,
   UpdateTelemetryEnvironmentOptions,
   UpdateTelemetryErrorCode,
+  UpdateTelemetryOs,
   UpdateTelemetryTrigger,
 } from './updateTelemetry';
 
@@ -213,6 +221,10 @@ export interface AppUpdateState {
 
 export interface ApplyAppUpdateOptions {
   allowDiscardUnsaved?: boolean;
+  /** Explicitly opt into anonymous update statistics as part of confirming a 1-click/auto update choice. */
+  enableTelemetryConsent?: boolean;
+  /** Atomically save the user's chosen update mode (`auto` or `notify`) without triggering a competing background download. */
+  nextMode?: AppUpdateMode;
 }
 
 export interface ApplyAppUpdateResult {
@@ -232,7 +244,14 @@ export interface ApplyAppUpdateResult {
 export const DESK2D_VERSION_MANIFEST_URL = 'https://desk2d.com/version.json';
 export const DESK2D_CHANGELOG_URL_EN = 'https://desk2d.com/changelog/';
 export const DESK2D_CHANGELOG_URL_DA = 'https://desk2d.com/da/changelog/';
+export const DESK2D_DOWNLOAD_SECTION_URL_EN = 'https://desk2d.com/#download';
+export const DESK2D_DOWNLOAD_SECTION_URL_DA = 'https://desk2d.com/da/#download';
 export const DESK2D_RELEASES_URL = 'https://desk2d.com/changelog/';
+
+export function getManualDownloadSectionUrl(lang?: AppLanguage): string {
+  const effectiveLang = lang ?? readAppLanguage(storageRef);
+  return effectiveLang === 'da' ? DESK2D_DOWNLOAD_SECTION_URL_DA : DESK2D_DOWNLOAD_SECTION_URL_EN;
+}
 
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const AUTO_CHECK_STARTUP_DELAY_MS = 4_000;
@@ -662,6 +681,22 @@ let onBeforeInstallFlushCb: (() => void | Promise<void>) | null = null;
 let detectedArch: UpdateTelemetryArch = 'unknown';
 let allowTelemetryInTests = false;
 let telemetryEndpointOverride: string | undefined = undefined;
+let usageCounterEnabledRuntime: boolean | null = null;
+
+/**
+ * Only pass `state.platform` (desktop-only classifier) for native Tauri desktop builds.
+ * On Web (`/app/`), omit the override so `detectTelemetryOs(navigator)` accurately
+ * distinguishes iOS, Android, ChromeOS, macOS, Windows, and Linux.
+ */
+function resolveTelemetryOsOverride(
+  runtime: AppUpdateRuntime = state.runtime,
+  platform: DesktopPlatform = state.platform,
+): UpdateTelemetryOs | undefined {
+  if (runtime === 'tauri' && platform !== 'unknown') {
+    return platform;
+  }
+  return undefined;
+}
 
 function getTelemetryOptions(): UpdateTelemetryEnvironmentOptions {
   return {
@@ -674,6 +709,7 @@ function getTelemetryOptions(): UpdateTelemetryEnvironmentOptions {
 
 function emitUpdateStartedTelemetry(trigger: UpdateTelemetryTrigger, toVersion: string | null): void {
   if (!readUpdateTelemetryConsent(storageRef)) return;
+  const telemetryOs = resolveTelemetryOsOverride();
   recordPendingUpdateTransition(
     {
       fromVersion: state.currentVersion,
@@ -681,7 +717,7 @@ function emitUpdateStartedTelemetry(trigger: UpdateTelemetryTrigger, toVersion: 
       trigger,
       runtime: state.runtime,
       bundleKind: state.bundleKind,
-      os: state.platform,
+      os: telemetryOs,
       arch: detectedArch,
     },
     storageRef,
@@ -692,7 +728,7 @@ function emitUpdateStartedTelemetry(trigger: UpdateTelemetryTrigger, toVersion: 
       trigger,
       runtime: state.runtime,
       bundleKind: state.bundleKind,
-      os: state.platform,
+      os: telemetryOs,
       arch: detectedArch,
       fromVersion: state.currentVersion,
       toVersion: toVersion ?? '',
@@ -715,7 +751,7 @@ function emitUpdateFailedTelemetry(
       trigger,
       runtime: state.runtime,
       bundleKind: state.bundleKind,
-      os: state.platform,
+      os: resolveTelemetryOsOverride(),
       arch: detectedArch,
       fromVersion: state.currentVersion,
       toVersion: toVersion ?? '',
@@ -1702,18 +1738,7 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
   const requiresRestartOrReload =
     state.runtime === 'web' || state.updateSource === 'sw' || state.updateSource === 'tauri-native';
 
-  // Opt-in anonymous update statistics gate for 1-click in-app updates (manual downloads remain zero-telemetry)
-  if (requiresRestartOrReload && !readUpdateTelemetryConsent(storageRef)) {
-    patchState({
-      telemetryConsent: false,
-      error: null,
-      errorPhase: null,
-      errorCode: 'telemetry-consent-required',
-    });
-    return { ok: false, action: 'blocked-telemetry-consent' };
-  }
-
-  // Shared CAD Save Gate (pre-check)
+  // Shared CAD Save Gate (pre-check BEFORE mutating consent/mode when blocked)
   if (requiresRestartOrReload && hasUnsavedWork && !allowDiscard) {
     patchState({
       autoUpdateDeferredReason: 'unsaved-work',
@@ -1724,73 +1749,73 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
     return { ok: false, action: 'blocked-unsaved' };
   }
 
+  // Atomic opt-in + mode persistence when confirmed via the Update Dialog mode selector
+  if (options?.enableTelemetryConsent) {
+    const savedConsent = writeUpdateTelemetryConsent(true, storageRef);
+    syncUpdateTelemetryConsentState(savedConsent, state.currentVersion, storageRef);
+    setSwUpdateTelemetryConsent(savedConsent);
+    patchState({
+      telemetryConsent: savedConsent,
+      ...(state.errorCode === 'telemetry-consent-required'
+        ? { error: null, errorPhase: null, errorCode: null }
+        : {}),
+    });
+  }
+
+  let deferredWebSwMode: AppUpdateMode | null = null;
+  if (options?.nextMode) {
+    const consentNow = readUpdateTelemetryConsent(storageRef);
+    const requested = normalizeAppUpdateMode(options.nextMode, getDefaultAppUpdateMode(state.runtime, consentNow));
+    const effective = resolveEffectiveAppUpdateMode(requested, consentNow);
+    const savedMode = writeAppUpdateMode(effective, storageRef);
+    if (state.runtime === 'web' || state.updateSource === 'sw') {
+      // Defer updating SW auto-reload mode until after checkSwUpdateNow() so applyAppUpdate
+      // owns the flush + single 'manual' reload handoff without triggering a premature auto-reload.
+      deferredWebSwMode = savedMode;
+    } else {
+      setSwUpdateMode(savedMode);
+    }
+    patchState({ mode: savedMode, telemetryConsent: consentNow });
+  }
+
+  // Opt-in anonymous update statistics gate for 1-click in-app updates (manual downloads remain zero update stats)
+  if (requiresRestartOrReload && !readUpdateTelemetryConsent(storageRef)) {
+    if (deferredWebSwMode) setSwUpdateMode(deferredWebSwMode);
+    patchState({
+      telemetryConsent: false,
+      error: null,
+      errorPhase: null,
+      errorCode: 'telemetry-consent-required',
+    });
+    return { ok: false, action: 'blocked-telemetry-consent' };
+  }
+
   applyInFlight = true;
   try {
     // 1) Web PWA or Portable ZIP Service Worker reload
     if (state.runtime === 'web' || state.updateSource === 'sw') {
-      // Ensure a waiting SW is genuinely ready before reloading so we don't reload into the stale cache-first shell!
-      if (!hasWaitingSwWorker()) {
-        const swRes = await checkSwUpdateNow();
-        if (!swRes.waiting && !hasWaitingSwWorker()) {
-          patchState({
-            status: 'available',
-            error: 'New browser version is still preparing in the background. Please try again shortly.',
-            errorPhase: 'download',
-            errorCode: 'sw-not-ready',
-          });
-          return { ok: false, action: 'sw-not-ready' };
+      // Keep SW auto-reload suppressed across checkSwUpdateNow (including updatefound/statechange
+      // and controllerchange listeners), runBeforeInstallFlush, and the single manual handoff.
+      const releaseManualSwHandoff = beginSwManualUpdateHandoff();
+      try {
+        // Ensure a waiting SW is genuinely ready before reloading so we don't reload into the stale cache-first shell!
+        if (!hasWaitingSwWorker()) {
+          const swRes = await checkSwUpdateNow({ suppressAutoReload: true });
+          if (!swRes.waiting && !hasWaitingSwWorker()) {
+            if (deferredWebSwMode) setSwUpdateMode(deferredWebSwMode);
+            patchState({
+              status: 'available',
+              error: 'New browser version is still preparing in the background. Please try again shortly.',
+              errorPhase: 'download',
+              errorCode: 'sw-not-ready',
+            });
+            return { ok: false, action: 'sw-not-ready' };
+          }
         }
-      }
+        if (deferredWebSwMode) setSwUpdateMode(deferredWebSwMode);
 
-      // Re-check CAD Save Gate after SW check
-      if (hasUnsavedWork && !allowDiscard) {
-        patchState({
-          status: 'ready-to-restart',
-          autoUpdateDeferredReason: 'unsaved-work',
-          error: null,
-          errorPhase: null,
-          errorCode: 'unsaved-work',
-        });
-        return { ok: false, action: 'blocked-unsaved' };
-      }
-
-      await runBeforeInstallFlush();
-
-      // CRITICAL: Re-check CAD Save Gate AFTER async autosave flush completes (last line before handoff!)
-      if (hasUnsavedWork && !allowDiscard) {
-        patchState({
-          status: 'ready-to-restart',
-          autoUpdateDeferredReason: 'unsaved-work',
-          error: null,
-          errorPhase: null,
-          errorCode: 'unsaved-work',
-        });
-        return { ok: false, action: 'blocked-unsaved' };
-      }
-
-      setSwReloadAbortedHandler(() => {
-        clearPendingUpdateTransition(storageRef);
-        if (state.status === 'installing') {
-          patchState({
-            status: 'ready-to-restart',
-            autoUpdateDeferredReason: computeDeferredReason(
-              { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false },
-              state.mode,
-            ),
-            ...(hasUnsavedWork ? { errorCode: 'unsaved-work' as AppUpdateErrorCode } : {}),
-          });
-        }
-      });
-
-      patchState({ status: 'installing', error: null, errorPhase: null, errorCode: null });
-      emitUpdateStartedTelemetry('manual', state.availableVersion);
-      const applied = applyPendingSwUpdate({
-        allowReloadWithoutWaiting: false,
-        allowDiscardUnsaved: allowDiscard,
-      });
-      if (!applied) {
+        // Re-check CAD Save Gate after SW check
         if (hasUnsavedWork && !allowDiscard) {
-          clearPendingUpdateTransition(storageRef);
           patchState({
             status: 'ready-to-restart',
             autoUpdateDeferredReason: 'unsaved-work',
@@ -1800,16 +1825,66 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
           });
           return { ok: false, action: 'blocked-unsaved' };
         }
-        emitUpdateFailedTelemetry('manual', state.availableVersion, 'sw-not-ready');
-        patchState({
-          status: 'available',
-          error: 'New browser version is not yet ready to activate.',
-          errorPhase: 'download',
-          errorCode: 'sw-not-ready',
+
+        await runBeforeInstallFlush();
+
+        // CRITICAL: Re-check CAD Save Gate AFTER async autosave flush completes (last line before handoff!)
+        if (hasUnsavedWork && !allowDiscard) {
+          patchState({
+            status: 'ready-to-restart',
+            autoUpdateDeferredReason: 'unsaved-work',
+            error: null,
+            errorPhase: null,
+            errorCode: 'unsaved-work',
+          });
+          return { ok: false, action: 'blocked-unsaved' };
+        }
+
+        setSwReloadAbortedHandler(() => {
+          clearPendingUpdateTransition(storageRef);
+          if (state.status === 'installing') {
+            patchState({
+              status: 'ready-to-restart',
+              autoUpdateDeferredReason: computeDeferredReason(
+                { totalCount: 1, sameSessionCount: 1, otherSessionCount: 0, probeFailed: false },
+                state.mode,
+              ),
+              ...(hasUnsavedWork ? { errorCode: 'unsaved-work' as AppUpdateErrorCode } : {}),
+            });
+          }
         });
-        return { ok: false, action: 'sw-not-ready' };
+
+        patchState({ status: 'installing', error: null, errorPhase: null, errorCode: null });
+        emitUpdateStartedTelemetry('manual', state.availableVersion);
+        const applied = applyPendingSwUpdate({
+          allowReloadWithoutWaiting: false,
+          allowDiscardUnsaved: allowDiscard,
+        });
+        if (!applied) {
+          if (hasUnsavedWork && !allowDiscard) {
+            clearPendingUpdateTransition(storageRef);
+            patchState({
+              status: 'ready-to-restart',
+              autoUpdateDeferredReason: 'unsaved-work',
+              error: null,
+              errorPhase: null,
+              errorCode: 'unsaved-work',
+            });
+            return { ok: false, action: 'blocked-unsaved' };
+          }
+          emitUpdateFailedTelemetry('manual', state.availableVersion, 'sw-not-ready');
+          patchState({
+            status: 'available',
+            error: 'New browser version is not yet ready to activate.',
+            errorPhase: 'download',
+            errorCode: 'sw-not-ready',
+          });
+          return { ok: false, action: 'sw-not-ready' };
+        }
+        return { ok: true, action: 'reloaded' };
+      } finally {
+        releaseManualSwHandoff();
       }
-      return { ok: true, action: 'reloaded' };
     }
 
     // 2) Native Tauri in-app updater
@@ -2019,33 +2094,123 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
 }
 
 /**
- * Always-available zero-telemetry manual update action:
- * - On desktop (Tauri / Portable ZIP): opens the direct download link (`desk2d.com/dl/...` or changelog).
- * - On web (`/app/`): opens a fresh `/app/` tab (or changelog fallback) so users can update manually
- *   without opting into anonymous update statistics.
- * Never sends telemetry and never blocks on telemetry consent.
+ * Always-available manual download action (zero update statistics):
+ * - Opens the website download section (`https://desk2d.com/#download` / `/da/#download`)
+ *   so the user chooses and downloads the installer from desk2d.com themselves.
+ * - On web (`/app/`), opens `/app/` when no explicit website link is requested.
+ * Never sends update statistics and never blocks on update telemetry consent.
  */
-export async function openManualAppUpdateDownload(win?: Window | null): Promise<ApplyAppUpdateResult> {
+export async function openManualAppUpdateDownload(
+  win?: Window | null,
+  lang?: AppLanguage,
+): Promise<ApplyAppUpdateResult> {
   if (state.runtime === 'web') {
     const targetWin = win !== undefined ? win : typeof window !== 'undefined' ? window : null;
     if (targetWin && typeof targetWin.open === 'function') {
       targetWin.open('/app/', '_blank', 'noopener,noreferrer');
       return { ok: true, action: 'opened-download' };
     }
-    const openedFallback = await openAllowedUpdateUrl(DESK2D_RELEASES_URL, win);
+    const openedFallback = await openAllowedUpdateUrl(getManualDownloadSectionUrl(lang), win);
     return openedFallback
       ? { ok: true, action: 'opened-download' }
       : { ok: false, action: 'noop', error: 'Could not open the manual update link in your browser.' };
   }
 
-  const dlUrl = state.releaseNotes?.downloadUrl ?? DESK2D_RELEASES_URL;
-  const opened = await openAllowedUpdateUrl(dlUrl, win);
+  const dlPageUrl = getManualDownloadSectionUrl(lang);
+  const opened = await openAllowedUpdateUrl(dlPageUrl, win);
   if (opened) {
     return { ok: true, action: 'opened-download' };
   }
   const msg = 'Could not open the download link in your browser.';
   patchState({ error: msg, errorPhase: 'download', errorCode: 'generic' });
   return { ok: false, action: 'noop', error: msg };
+}
+
+function isUsageCounterEnabledNow(): boolean {
+  if (usageCounterEnabledRuntime === false) return false;
+  return readUsageCounterEnabled(storageRef);
+}
+
+function triggerDailyUsagePingIfEnabled(): void {
+  if (!isUsageCounterEnabledNow()) return;
+  if (state.runtime !== 'tauri' && state.runtime !== 'web') return;
+
+  const opts = getTelemetryOptions();
+  const invoke = getActiveTauriInvoke();
+  if (state.runtime === 'tauri' && state.bundleKind === 'unknown' && invoke) {
+    void invoke('get_updater_capabilities')
+      .then((raw) => {
+        if (!isUsageCounterEnabledNow()) return;
+        const parsed = normalizeCapabilities(raw, state.currentVersion);
+        if (parsed) {
+          const capArch = normalizeTelemetryArch(parsed.arch);
+          if (capArch !== 'unknown') detectedArch = capArch;
+          return reportDailyActiveUsageIfNeeded(
+            {
+              currentVersion: parsed.currentVersion,
+              runtime: state.runtime,
+              bundleKind: parsed.bundleKind,
+              os: parsed.platform !== 'unknown' ? parsed.platform : resolveTelemetryOsOverride(),
+              arch: capArch !== 'unknown' ? capArch : detectedArch,
+            },
+            opts,
+          );
+        }
+        return reportDailyActiveUsageIfNeeded(
+          {
+            currentVersion: state.currentVersion,
+            runtime: state.runtime,
+            bundleKind: state.bundleKind,
+            os: resolveTelemetryOsOverride(),
+            arch: detectedArch,
+          },
+          opts,
+        );
+      })
+      .catch(() => {
+        if (!isUsageCounterEnabledNow()) return;
+        return reportDailyActiveUsageIfNeeded(
+          {
+            currentVersion: state.currentVersion,
+            runtime: state.runtime,
+            bundleKind: state.bundleKind,
+            os: resolveTelemetryOsOverride(),
+            arch: detectedArch,
+          },
+          opts,
+        );
+      });
+    return;
+  }
+
+  void reportDailyActiveUsageIfNeeded(
+    {
+      currentVersion: state.currentVersion,
+      runtime: state.runtime,
+      bundleKind: state.bundleKind,
+      os: resolveTelemetryOsOverride(),
+      arch: detectedArch,
+    },
+    opts,
+  );
+}
+
+export function setAppUsageCounterEnabled(enabled: boolean): boolean {
+  const next = Boolean(enabled);
+  usageCounterEnabledRuntime = next;
+  const saved = writeUsageCounterEnabled(next, storageRef);
+  syncUsageCounterState(saved, storageRef);
+  if (saved && initialized && Number.isFinite(startupDelayMsSetting)) {
+    triggerDailyUsagePingIfEnabled();
+  }
+  return saved;
+}
+
+/** Sync in-memory runtime usage-counter override when another tab updates localStorage. */
+export function syncAppUsageCounterEnabledFromStorage(): boolean {
+  const current = readUsageCounterEnabled(storageRef);
+  usageCounterEnabledRuntime = current;
+  return current;
 }
 
 export function initAppUpdater(options: InitAppUpdaterOptions): void {
@@ -2106,7 +2271,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
                 currentVersion: parsed.currentVersion,
                 runtime,
                 bundleKind: parsed.bundleKind,
-                os: parsed.platform !== 'unknown' ? parsed.platform : platform,
+                os: parsed.platform !== 'unknown' ? parsed.platform : resolveTelemetryOsOverride(runtime, platform),
                 arch: capArch !== 'unknown' ? capArch : detectedArch,
               },
               bootOptions,
@@ -2117,7 +2282,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
               currentVersion: state.currentVersion,
               runtime,
               bundleKind: state.bundleKind,
-              os: platform,
+              os: resolveTelemetryOsOverride(runtime, platform),
               arch: detectedArch,
             },
             bootOptions,
@@ -2129,7 +2294,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
               currentVersion: state.currentVersion,
               runtime,
               bundleKind: state.bundleKind,
-              os: platform,
+              os: resolveTelemetryOsOverride(runtime, platform),
               arch: detectedArch,
             },
             bootOptions,
@@ -2141,7 +2306,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
           currentVersion: state.currentVersion,
           runtime,
           bundleKind: state.bundleKind,
-          os: platform,
+          os: resolveTelemetryOsOverride(runtime, platform),
           arch: detectedArch,
         },
         bootOptions,
@@ -2149,9 +2314,10 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
     }
   }
 
-  if (mode !== 'off' && Number.isFinite(startupDelayMsSetting) && (runtime === 'tauri' || runtime === 'web')) {
+  if (Number.isFinite(startupDelayMsSetting) && (runtime === 'tauri' || runtime === 'web')) {
     startupTimer = setTimeout(() => {
       startupTimer = null;
+      triggerDailyUsagePingIfEnabled();
       if (state.mode !== 'off') {
         void checkForAppUpdates({ manual: false });
       }
@@ -2160,6 +2326,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
 
   if (Number.isFinite(startupDelayMsSetting) && (runtime === 'tauri' || runtime === 'web' || runtime === 'desktop-loopback')) {
     periodicTimer = setInterval(() => {
+      triggerDailyUsagePingIfEnabled();
       if (state.mode !== 'off') {
         void checkForAppUpdates({ manual: false });
       }
@@ -2167,7 +2334,9 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
 
     if (typeof document !== 'undefined') {
       visibilityHandler = () => {
-        if (document.visibilityState !== 'visible' || state.mode === 'off') return;
+        if (document.visibilityState !== 'visible') return;
+        triggerDailyUsagePingIfEnabled();
+        if (state.mode === 'off') return;
         const last = state.lastCheckedAt ?? 0;
         if (Date.now() - last >= AUTO_CHECK_INTERVAL_MS) {
           void checkForAppUpdates({ manual: false });
@@ -2204,6 +2373,7 @@ export function _resetAppUpdaterForTest(): void {
   setSwReloadAbortedHandler(null);
   setSwBeforeAutoReloadHandler(null);
   _resetUpdateTelemetryForTest();
+  _resetUsageCounterPreferenceMemoryForTest();
   initialized = false;
   storageRef = undefined;
   fetchImpl = null;
@@ -2212,6 +2382,7 @@ export function _resetAppUpdaterForTest(): void {
   detectedArch = 'unknown';
   allowTelemetryInTests = false;
   telemetryEndpointOverride = undefined;
+  usageCounterEnabledRuntime = null;
   startupDelayMsSetting = AUTO_CHECK_STARTUP_DELAY_MS;
   hasUnsavedWork = false;
   hasUserDrawingOpen = false;
