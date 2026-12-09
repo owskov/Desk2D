@@ -1,5 +1,5 @@
 // Zero-dependency HTML page renderer for desk2d.com (EN at /, DA at /da/).
-// Completely new Scandinavian editorial architecture (NDS v2.0): non-sticky topbar,
+// Scandinavian editorial architecture (NDS v2.0): responsive sticky/rope topbar,
 // 12-column editorial hero, sticky side-index bands, bento captures, multi-column footer.
 
 const esc = (s) =>
@@ -255,6 +255,7 @@ function renderHeader({ t, lang, slug, config }) {
 
   return `  <a class="skip-link" href="#main">${esc(t.skip)}</a>
   <header class="topbar" id="top">
+    <svg class="topbar__rope" aria-hidden="true" focusable="false"><line class="topbar__rail-line" x1="0" y1="0" x2="0" y2="0"/><path class="topbar__rope-path" d=""/><circle class="topbar__rail-dot" cx="0" cy="0" r="4"/></svg>
     <div class="container topbar__inner">
       <a class="brand-lockup" href="${esc(home)}" aria-label="${esc(t.nav.homeAria)}">
         ${BRAND_SVG}
