@@ -429,7 +429,7 @@ try {
       const fJson = makeJsonLd({ lang, slug: 'features', t, config: c, vars, featuresData });
       const chJson = makeJsonLd({ lang, slug: 'changelog', t, config: c, vars, featuresData });
       const ckJson = makeJsonLd({ lang, slug: 'cookies', t, config: c, vars, featuresData });
-      const h = renderHomePage({ t, lang, config: c, vars, featuresData, videosData, youtubeData, compareData, jsonLdTag: hJson });
+      const h = renderHomePage({ t, lang, config: c, vars, featuresData, releasesData: rels, videosData, youtubeData, compareData, jsonLdTag: hJson });
       const v = renderVideosPage({ t, lang, config: c, vars, youtubeData, jsonLdTag: vJson });
       const f = renderFeaturesPage({ t, lang, config: c, vars, featuresData, jsonLdTag: fJson });
       const ch = renderChangelogPage({ t, lang, config: c, vars, releasesData: rels, jsonLdTag: chJson });
@@ -439,8 +439,9 @@ try {
       assert(!unreplaced(h) && !unreplaced(v) && !unreplaced(f) && !unreplaced(ch) && !unreplaced(ck), 'unreplaced template token');
       assert(h.includes(`<html lang="${lang}">`), 'missing html lang attribute');
       assert(h.includes('id="videos"'), 'missing YouTube video guides section');
+      assert(h.includes('id="changelog"') && h.includes('id="feedback"'), 'missing compact changelog or feedback band on homepage');
       const homeYtCount = (h.match(/data-track-event="youtube_click" data-track-label="(?!channel")/g) || []).length;
-      assert(homeYtCount === 5, `homepage should show 5 curated YouTube guides (got ${homeYtCount})`);
+      assert(homeYtCount === 3, `homepage should show 3 curated YouTube guides (got ${homeYtCount})`);
       const videosHref = lang === 'da' ? '/da/videos/' : '/videos/';
       assert(h.includes(`href="${videosHref}"`), `homepage missing link to ${videosHref}`);
       assert(v.includes('data-yt-filter') && v.includes('data-yt-grid'), '/videos/ page missing filter/grid hooks');

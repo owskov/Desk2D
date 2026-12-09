@@ -35,7 +35,6 @@
     "sectionsAria": "Sektioner",
     "langText": "English",
     "workflow": "Arbejdsgang",
-    "railSectionsLabel": "På forsiden",
     "videos": "Videoer",
     "trades": "Fagområder",
     "features": "Funktioner",
@@ -514,8 +513,15 @@
     "privacyPolicyLink": "Læs cookie- & privatlivspolitik →",
     "privacySettingsBtn": "Cookie-indstillinger"
   },
-  "s7": {
+  "homeChangelog": {
     "num": "08",
+    "tag": "Ændringslog",
+    "title": "Seneste udgivelse.",
+    "lede": "Desk2D udvikles hurtigt og åbent — her er højdepunkterne fra den nyeste version, med hele udgivelseshistorikken ét klik væk.",
+    "cta": "Se hele ændringsloggen ({{count}} versioner) →"
+  },
+  "s7": {
+    "num": "09",
     "tag": "Kom i gang",
     "titleLiveBoth": "Klar på få sekunder — i browseren eller som desktop-app.",
     "ledeLiveBoth": "Åbn Desk2D direkte i browseren uden installation, eller hent den anbefalede desktop-app til dit system herunder.",
@@ -654,7 +660,7 @@
     ]
   },
   "s8": {
-    "num": "09",
+    "num": "10",
     "tag": "FAQ",
     "title": "Spørgsmål en skeptisk CAD-bruger stiller.",
     "items": [
@@ -690,6 +696,16 @@
     "contactFaqQ": "Hvordan rapporterer jeg fejl eller foreslår funktioner?",
     "contactFaqPre": "En direkte feedback- og fejlrapportvej linkes her ved lancering.",
     "contactFaqLive": "Brug Feedback-siden eller issue-trackeren i menuen og sidefoden til at rapportere fejl, dele eksempelfiler eller foreslå nye kommandoer."
+  },
+  "homeFeedback": {
+    "num": "11",
+    "tag": "Feedback",
+    "title": "Rapportér en fejl eller foreslå en funktion.",
+    "lede": "Fandt du en særhed i en DWG/DXF-fil eller savner du en CAD-kommando? Send det direkte herfra — helt uden konto.",
+    "cardTitle": "Direkte fejlrapporter & funktionsønsker",
+    "cardBody": "Vedhæft evt. en DWG, DXF, diagnose-ZIP eller et skærmbillede på få sekunder, eller brug GitHub Issues.",
+    "cta": "Åbn feedback-formular →",
+    "issuesCta": "GitHub Issues ↗"
   },
   "videosPage": {
     "tag": "Videoguides",

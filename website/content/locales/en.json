@@ -35,7 +35,6 @@
     "sectionsAria": "Sections",
     "langText": "Dansk",
     "workflow": "Workflow",
-    "railSectionsLabel": "On this page",
     "videos": "Videos",
     "trades": "Trades",
     "features": "Features",
@@ -514,8 +513,15 @@
     "privacyPolicyLink": "Read Cookie & Privacy Policy →",
     "privacySettingsBtn": "Cookie settings"
   },
-  "s7": {
+  "homeChangelog": {
     "num": "08",
+    "tag": "Changelog",
+    "title": "Latest release.",
+    "lede": "Desk2D ships fast and transparently — here is what landed in the latest release, with the complete version history one click away.",
+    "cta": "See full changelog ({{count}} releases) →"
+  },
+  "s7": {
+    "num": "09",
     "tag": "Get Desk2D",
     "titleLiveBoth": "Start in seconds — browser or desktop app.",
     "ledeLiveBoth": "Open Desk2D straight in your browser with zero install, or grab the recommended desktop app for your system below.",
@@ -654,7 +660,7 @@
     ]
   },
   "s8": {
-    "num": "09",
+    "num": "10",
     "tag": "FAQ",
     "title": "Questions a skeptical CAD user asks.",
     "items": [
@@ -690,6 +696,16 @@
     "contactFaqQ": "How do I report a bug or request a feature?",
     "contactFaqPre": "A direct feedback and issue path will be linked right here at release.",
     "contactFaqLive": "Use the Feedback page or the issue tracker linked in the navigation and footer to report bugs, share sample files or suggest commands."
+  },
+  "homeFeedback": {
+    "num": "11",
+    "tag": "Feedback",
+    "title": "Report a bug or request a feature.",
+    "lede": "Found an edge case in a DWG/DXF file or missing a CAD command? Send it straight from here — no account needed.",
+    "cardTitle": "Direct bug reports & feature requests",
+    "cardBody": "Attach a sample DWG, DXF, diagnostic ZIP or screenshot in seconds, or open the public GitHub issue tracker.",
+    "cta": "Open feedback form →",
+    "issuesCta": "GitHub issues ↗"
   },
   "videosPage": {
     "tag": "Video guides",

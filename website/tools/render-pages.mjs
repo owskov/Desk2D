@@ -261,8 +261,8 @@ function renderHeader({ t, lang, slug, config }) {
   }
 
   return `  <a class="skip-link" href="#main">${esc(t.skip)}</a>
-  <header class="topbar" id="top"${isHome ? '' : ' data-rail-pinned="true"'}>
-    <svg class="topbar__rope" aria-hidden="true" focusable="false"><line class="topbar__rail-line" x1="0" y1="0" x2="0" y2="0"/><path class="topbar__rope-path" d=""/><circle class="topbar__rail-dot" cx="0" cy="0" r="4"/><text class="topbar__rail-label mono" x="0" y="0">${esc(t.nav.railSectionsLabel)}</text></svg>
+  <header class="topbar" id="top">
+    <svg class="topbar__rope" aria-hidden="true" focusable="false"><line class="topbar__rail-line" x1="0" y1="0" x2="0" y2="0"/><path class="topbar__rope-path" d=""/><circle class="topbar__rail-dot" cx="0" cy="0" r="4"/></svg>
     <div class="container topbar__inner">
       <a class="brand-lockup" href="${esc(home)}" aria-label="${esc(t.nav.homeAria)}">
         ${BRAND_SVG}
@@ -270,15 +270,14 @@ function renderHeader({ t, lang, slug, config }) {
         <span class="brand-lockup__ver mono">v${esc(config.release.version)}</span>
       </a>
       <nav class="topbar__nav" aria-label="${esc(t.nav.primaryAria)}">
-        <a href="${esc(videosHref)}" data-nav-group="pages"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
-        <a href="${esc(featuresHref)}" data-nav-group="pages"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
-        <a href="${esc(changelogHref)}" data-nav-group="pages"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
-        <a href="${esc(feedbackHref)}" data-nav-group="pages"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
-        <span class="topbar__nav-sep" aria-hidden="true"></span>
-        <a href="${esc(anc('familiar'))}" data-nav-group="sections">${esc(t.nav.workflow)}</a>
-        <a href="${esc(anc('trades'))}" data-nav-group="sections">${esc(t.nav.trades)}</a>
-        <a href="${esc(anc('compare'))}" data-nav-group="sections">${esc(t.nav.compare)}</a>
-        <a href="${esc(anc('faq'))}" data-nav-group="sections">${esc(t.nav.faq)}</a>
+        <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
+        <a href="${esc(anc('videos'))}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
+        <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
+        <a href="${esc(anc('wishes'))}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
+        <a href="${esc(anc('compare'))}">${esc(t.nav.compare)}</a>
+        <a href="${esc(anc('changelog'))}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
+        <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
+        <a href="${esc(anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
       </nav>
       <div class="topbar__actions">
         <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.nav.langText)}</a>
@@ -288,15 +287,14 @@ function renderHeader({ t, lang, slug, config }) {
         <summary class="topbar__menu-btn" aria-label="${esc(t.nav.sectionsAria)}">${MENU_ICON}</summary>
         <nav class="topbar__menu-panel" aria-label="${esc(t.nav.sectionsAria)}">
           ${mobileCtaLink}
-          <a href="${esc(videosHref)}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
-          <a href="${esc(featuresHref)}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
-          <a href="${esc(changelogHref)}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
-          <a href="${esc(feedbackHref)}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
-          <span class="topbar__menu-sep" aria-hidden="true"></span>
           <a href="${esc(anc('familiar'))}">${esc(t.nav.workflow)}</a>
+          <a href="${esc(anc('videos'))}"${slug === 'videos' ? ' aria-current="page"' : ''}>${esc(t.nav.videos)}</a>
           <a href="${esc(anc('trades'))}">${esc(t.nav.trades)}</a>
+          <a href="${esc(anc('wishes'))}"${slug === 'features' ? ' aria-current="page"' : ''}>${esc(t.nav.features)}</a>
           <a href="${esc(anc('compare'))}">${esc(t.nav.compare)}</a>
+          <a href="${esc(anc('changelog'))}"${slug === 'changelog' ? ' aria-current="page"' : ''}>${esc(t.nav.changelog)}</a>
           <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
+          <a href="${esc(anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
           <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>
         </nav>
       </details>
@@ -573,7 +571,7 @@ function renderYtCard(v, { lang, t, isFeatured = false, compact = false, heading
           </article>`;
 }
 
-export function renderHomePage({ t, lang, config, vars, featuresData, videosData, youtubeData = { channel: { url: '' }, videos: [] }, compareData, jsonLdTag }) {
+export function renderHomePage({ t, lang, config, vars, featuresData, releasesData = { releases: [] }, videosData, youtubeData = { channel: { url: '' }, videos: [] }, compareData, jsonLdTag }) {
   const I = (s) => esc(interpolate(s, vars));
   const hasDl = Boolean(config.downloads?.primary?.url);
   const hasDemo = Boolean(config.demo?.url);
@@ -586,6 +584,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
   const videosHref = pageUrl(lang, 'videos');
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
+  const feedbackHref = pageUrl(lang, 'feedback');
   const cookiesHref = pageUrl(lang, 'cookies');
 
   const featuredCandidates = featuresData.items
@@ -846,11 +845,11 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
     ? `<nav class="solo-links mono" aria-label="${esc(t.s6.linksHeading)}">${soloLinks.join(' <span aria-hidden="true">·</span> ')}</nav>`
     : '';
 
-  // Curated YouTube video guides showcase on homepage (1 featured + 4 highlights; full searchable catalog at /videos/)
+  // Curated YouTube video guides showcase on homepage (1 featured + 2 highlights = 3 videos; full searchable catalog at /videos/)
   const ytVideos = youtubeData?.videos || [];
   const ytFeatured = ytVideos.find((v) => v.featured) || ytVideos[0] || null;
   const ytHomePicks = ytVideos.filter((v) => v !== ytFeatured && v.homePick);
-  const ytGridItems = (ytHomePicks.length ? ytHomePicks : ytVideos.filter((v) => v !== ytFeatured)).slice(0, 4);
+  const ytGridItems = (ytHomePicks.length ? ytHomePicks : ytVideos.filter((v) => v !== ytFeatured)).slice(0, 2);
 
   const ytAllVideosCta = String(t.yt.allVideosCta || '').replace('{{count}}', String(ytVideos.length));
   const ytChannelActions = [
@@ -1183,6 +1182,69 @@ export function renderHomePage({ t, lang, config, vars, featuresData, videosData
     },
   ];
 
+  const latestRel = releasesData?.releases?.[0] || null;
+  const relCount = releasesData?.releases?.length || 0;
+  let homeChangelogHtml = '';
+  if (latestRel) {
+    const relStatus = latestRel.status || (isLive ? 'released' : 'pre-release');
+    const isPreRel = relStatus !== 'released';
+    const relStatusLabel = isPreRel ? t.changelogPage.releasedLabelPre : t.changelogPage.releasedLabelLive;
+    const relHeadline = isPreRel
+      ? (lang === 'da' ? (latestRel.headlinePreDa || latestRel.headlineDa) : (latestRel.headlinePreEn || latestRel.headlineEn))
+      : (lang === 'da' ? latestRel.headlineDa : latestRel.headlineEn);
+    const relSummary = lang === 'da' ? latestRel.summaryDa : latestRel.summaryEn;
+    const relItems = (latestRel.highlights || []).slice(0, 3).map((h) => `
+          <li class="release-item">
+            <div class="release-item__head">
+              <span class="tag mono">${esc(lang === 'da' ? h.tagDa : h.tagEn)}</span>
+              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}">${(h.commands || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+            </div>
+            <p>${I(lang === 'da' ? h.da : h.en)}</p>
+          </li>`).join('');
+    const changelogCta = String(t.homeChangelog.cta || '').replace('{{count}}', String(relCount));
+    homeChangelogHtml = `
+    <section class="band band--subtle" id="changelog" aria-labelledby="changelog-title">
+      <div class="container band__layout">
+        ${bandIndex(t.homeChangelog.num, t.homeChangelog.tag, 'changelog-title', I(t.homeChangelog.title), I(t.homeChangelog.lede))}
+        <div class="band__content">
+          <article class="release-entry">
+            <div class="release-entry__meta mono"><span class="release-entry__ver">v${esc(latestRel.version)}</span><span>${esc(relStatusLabel)} · ${esc(latestRel.date)}</span></div>
+            <h3>${esc(relHeadline)}</h3>
+            <p class="release-entry__summary">${esc(relSummary)}</p>
+            <ul class="release-entry__list">${relItems}</ul>
+          </article>
+          <div class="section-more-bar">
+            <a class="btn btn--primary" href="${esc(changelogHref)}">${esc(changelogCta)}</a>
+          </div>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  const homeFeedbackActions = [
+    `<a class="btn btn--primary" href="${esc(feedbackHref)}">${esc(t.homeFeedback.cta)}</a>`,
+    config.links?.issues
+      ? `<a class="btn btn--quiet" href="${esc(config.links.issues)}" rel="noopener">${esc(t.homeFeedback.issuesCta)}</a>`
+      : '',
+  ].filter(Boolean).join('\n            ');
+  const homeFeedbackHtml = `
+    <section class="band band--canvas" id="feedback" aria-labelledby="feedback-title">
+      <div class="container band__layout">
+        ${bandIndex(t.homeFeedback.num, t.homeFeedback.tag, 'feedback-title', I(t.homeFeedback.title), I(t.homeFeedback.lede))}
+        <div class="band__content">
+          <div class="home-feedback-card">
+            <div class="home-feedback-card__copy">
+              <h3>${esc(t.homeFeedback.cardTitle)}</h3>
+              <p>${esc(t.homeFeedback.cardBody)}</p>
+            </div>
+            <div class="home-feedback-card__actions">
+              ${homeFeedbackActions}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>`;
+
   return `${renderHead({
     t,
     lang,
@@ -1323,6 +1385,9 @@ ${renderHeader({ t, lang, slug: '', config })}
           </div>
           <div class="editorial-cards editorial-cards--2">
             ${featuredCards}
+          </div>
+          <div class="section-more-bar">
+            <a class="btn btn--primary" href="${esc(featuresHref)}">${esc(t.s3.allFeaturesLink)}</a>
           </div>
         </div>
         <div class="showcase-block">
@@ -1474,8 +1539,9 @@ ${renderHeader({ t, lang, slug: '', config })}
         </div>
       </div>
     </section>
+    ${homeChangelogHtml}
 
-    <section class="band band--subtle" id="download" aria-labelledby="download-title">
+    <section class="band band--canvas" id="download" aria-labelledby="download-title">
       <div class="container band__layout">
         ${bandIndex(t.s7.num, t.s7.tag, 'download-title', I(s7Title), I(s7Lede))}
         <div class="band__content">
@@ -1484,7 +1550,7 @@ ${renderHeader({ t, lang, slug: '', config })}
       </div>
     </section>
 
-    <section class="band band--canvas" id="faq" aria-labelledby="faq-title">
+    <section class="band band--subtle" id="faq" aria-labelledby="faq-title">
       <div class="container band__layout band__layout--faq">
         ${bandIndex(t.s8.num, t.s8.tag, 'faq-title', I(t.s8.title), '')}
         <div class="band__content">
@@ -1494,6 +1560,7 @@ ${renderHeader({ t, lang, slug: '', config })}
         </div>
       </div>
     </section>
+    ${homeFeedbackHtml}
   </main>
 ${renderFooter({ t, lang, slug: '', config, vars, includeLightbox: true })}`;
 }

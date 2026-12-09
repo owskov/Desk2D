@@ -864,7 +864,7 @@ function writePage(outRel, rawHtml) {
 for (const lang of ['en', 'da']) {
   const prefix = lang === 'da' ? 'da/' : '';
   const t = locales[lang];
-  writePage(`${prefix}index.html`, renderHomePage({ t, lang, config, vars, featuresData, videosData, youtubeData, compareData, jsonLdTag: makeJsonLd({ lang, slug: '', t, config, vars, featuresData }) }));
+  writePage(`${prefix}index.html`, renderHomePage({ t, lang, config, vars, featuresData, releasesData, videosData, youtubeData, compareData, jsonLdTag: makeJsonLd({ lang, slug: '', t, config, vars, featuresData }) }));
   writePage(`${prefix}videos/index.html`, renderVideosPage({ t, lang, config, vars, youtubeData, jsonLdTag: makeJsonLd({ lang, slug: 'videos', t, config, vars, featuresData }) }));
   writePage(`${prefix}features/index.html`, renderFeaturesPage({ t, lang, config, vars, featuresData, videosData, jsonLdTag: makeJsonLd({ lang, slug: 'features', t, config, vars, featuresData }) }));
   writePage(`${prefix}changelog/index.html`, renderChangelogPage({ t, lang, config, vars, releasesData, jsonLdTag: makeJsonLd({ lang, slug: 'changelog', t, config, vars, featuresData }) }));

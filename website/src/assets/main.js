@@ -33,7 +33,6 @@
     const ropePath = topbar.querySelector('.topbar__rope-path');
     const railLine = topbar.querySelector('.topbar__rail-line');
     const railDot = topbar.querySelector('.topbar__rail-dot');
-    const railLabel = topbar.querySelector('.topbar__rail-label');
     const items = [brand, ...navLinks, ...actionLinks].filter(Boolean);
     items.forEach((el) => el.classList.add('topbar__item'));
 
@@ -73,8 +72,6 @@
     let railAxisX = 14;
     let railLineY1 = 0;
     let railLineY2 = 0;
-    let railLabelX = 24;
-    let railLabelY = 0;
     let lastTopbarH = 68;
     let curT = 0;
     let targetT = 0;
@@ -84,8 +81,6 @@
     let activeSectionId = '';
     let isMeasuring = false;
     const SCROLL_SPAN = 280;
-    const railPinned = topbar.dataset.railPinned === 'true';
-    const desiredT = () => (railPinned ? 1 : Math.max(0, Math.min(1, getScrollY() / SCROLL_SPAN)));
     const navLinkSet = new Set(navLinks);
     const lastNavLink = navLinks.length ? navLinks[navLinks.length - 1] : null;
     const consentBanner = document.querySelector('aside[data-track-endpoint]');
@@ -182,10 +177,8 @@
         const navStep = Math.max(34, Math.ceil(maxNavH) + 2);
         const actStep = Math.max(40, Math.ceil(maxActH) + 6);
         const navGapBefore = 10;
-        const navGroupGap = 28;
         const actGapBefore = 14;
-        const hasGroupSplit = navLinks.some((a) => a.dataset.navGroup === 'sections') && navLinks.some((a) => a.dataset.navGroup === 'pages');
-        const totalRailH = brandH + navGapBefore + navLinks.length * navStep + (hasGroupSplit ? navGroupGap : 0) + actGapBefore + actionLinks.length * actStep;
+        const totalRailH = brandH + navGapBefore + navLinks.length * navStep + actGapBefore + actionLinks.length * actStep;
 
         const bannerH = (consentBanner && !consentBanner.hidden)
           ? Math.ceil(consentBanner.getBoundingClientRect().height)
@@ -204,36 +197,17 @@
           const railX = Math.max(18, Math.round(contentLeft - idealOffset));
           const railTop = Math.max(20, Math.min(72, Math.round((availH - totalRailH) * 0.22)));
           railAxisX = Math.max(8, railX - 10);
-          railLabelX = railX + 6;
-          railLabelY = 0;
 
-          const activeRailGroup = railPinned ? 'pages' : 'sections';
           let curY = railTop;
-          let prevNavGroup = '';
-          let firstRailY = 0;
-          let lastRailY = 0;
-          let firstAnyNavY = 0;
-          let lastAnyNavY = 0;
+          let firstNavY = 0;
+          let lastNavY = 0;
           railTargets = rects.map((r) => {
-            if (navLinkSet.has(r.el)) {
-              const grp = r.el.dataset.navGroup || '';
-              if (prevNavGroup && grp && grp !== prevNavGroup) {
-                curY += navGroupGap;
-                if (grp === 'sections') railLabelY = curY - 8;
-              }
-              prevNavGroup = grp;
-            }
             const y = curY;
             if (r.el === brand) {
               curY += brandH + navGapBefore;
             } else if (navLinkSet.has(r.el)) {
-              const midY = y + r.h * 0.5;
-              if (!firstAnyNavY) firstAnyNavY = midY;
-              lastAnyNavY = midY;
-              if (r.el.dataset.navGroup === activeRailGroup) {
-                if (!firstRailY) firstRailY = midY;
-                lastRailY = midY;
-              }
+              if (!firstNavY) firstNavY = y + r.h * 0.5;
+              lastNavY = y + r.h * 0.5;
               curY += navStep;
               if (r.el === lastNavLink) curY += actGapBefore;
             } else {
@@ -241,8 +215,8 @@
             }
             return { x: railX, y };
           });
-          railLineY1 = firstRailY || firstAnyNavY || railTop + 48;
-          railLineY2 = lastRailY || lastAnyNavY || railTop + 260;
+          railLineY1 = firstNavY || railTop + 48;
+          railLineY2 = lastNavY || railTop + 260;
           topbar.classList.add('is-rope-mode');
           if (ropeSvg) ropeSvg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
         } else {
@@ -255,7 +229,7 @@
         lastRenderedT = -1;
         lastRenderedActive = null;
         if (wasRope && !canRope) curT = 0;
-        targetT = desiredT();
+        targetT = Math.max(0, Math.min(1, getScrollY() / SCROLL_SPAN));
         if (canRope) {
           curT = targetT;
           renderRope(curT);
@@ -385,10 +359,6 @@
         railLine.setAttribute('y1', String(Math.round(railLineY1)));
         railLine.setAttribute('y2', String(Math.round(railLineY2)));
         topbar.style.setProperty('--rail-line-alpha', (railAlpha * 0.9).toFixed(3));
-        if (railLabel && railLabelY > 0) {
-          railLabel.setAttribute('x', String(Math.round(railLabelX)));
-          railLabel.setAttribute('y', String(Math.round(railLabelY)));
-        }
 
         if (railAlpha > 0.05 && activeDotY !== null) {
           railDot.setAttribute('cx', String(railAxisX));
@@ -421,7 +391,7 @@
     };
 
     const scheduleTick = () => {
-      targetT = desiredT();
+      targetT = Math.max(0, Math.min(1, getScrollY() / SCROLL_SPAN));
       if (!rafId) rafId = requestAnimationFrame(tick);
     };
 
