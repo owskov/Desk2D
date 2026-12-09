@@ -2111,6 +2111,116 @@ function joinOpenEntities(
     return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds };
   }
 
+  // Pre-normalize partially overlapping collinear straight segments (`line` or 2-vertex straight open `polyline`)
+  // on the same layer by splitting each longer segment at strictly interior endpoints of collinear overlapping
+  // segments. Guarantees exact planar topology before Phase-1 DCEL extraction and eliminates order-dependent ties!
+  const splitTol = Math.min(tolMm, 1e-4);
+  const getStraightSeg = (e: CadEntity): { p1: Point2D; p2: Point2D } | null => {
+    if (e.type === 'line') return { p1: e.p1, p2: e.p2 };
+    if (e.type === 'polyline' && !e.closed && e.vertices.length === 2 && Math.abs(e.vertices[0].bulge ?? 0) < 1e-6) {
+      return { p1: e.vertices[0], p2: e.vertices[1] };
+    }
+    return null;
+  };
+  const lineIdxsByLayer = new Map<string, number[]>();
+  for (let i = 0; i < items.length; i++) {
+    if (getStraightSeg(items[i].entity)) {
+      const arr = lineIdxsByLayer.get(items[i].sourceLayer);
+      if (arr) arr.push(i);
+      else lineIdxsByLayer.set(items[i].sourceLayer, [i]);
+    }
+  }
+  const splitParams = new Map<number, number[]>();
+  for (const lIdxs of lineIdxsByLayer.values()) {
+    if (lIdxs.length < 2) continue;
+    const bboxes = lIdxs.map((idx) => {
+      const l = getStraightSeg(items[idx].entity)!;
+      return {
+        idx,
+        l,
+        minX: Math.min(l.p1.x, l.p2.x) - splitTol,
+        maxX: Math.max(l.p1.x, l.p2.x) + splitTol,
+        minY: Math.min(l.p1.y, l.p2.y) - splitTol,
+        maxY: Math.max(l.p1.y, l.p2.y) + splitTol,
+        dx: l.p2.x - l.p1.x,
+        dy: l.p2.y - l.p1.y,
+        len: Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y),
+      };
+    });
+    bboxes.sort((x, y) => x.minX - y.minX);
+    const addSplit = (idx: number, t: number) => {
+      let arr = splitParams.get(idx);
+      if (!arr) {
+        arr = [];
+        splitParams.set(idx, arr);
+      }
+      arr.push(t);
+    };
+    const checkCollinearSplit = (host: (typeof bboxes)[number], other: (typeof bboxes)[number]) => {
+      if (host.len <= splitTol * 2 || other.len <= splitTol) return;
+      const d1 = Math.abs(host.dx * (other.l.p1.y - host.l.p1.y) - host.dy * (other.l.p1.x - host.l.p1.x)) / host.len;
+      if (d1 > splitTol) return;
+      const d2 = Math.abs(host.dx * (other.l.p2.y - host.l.p1.y) - host.dy * (other.l.p2.x - host.l.p1.x)) / host.len;
+      if (d2 > splitTol) return;
+      const lenSq = host.len * host.len;
+      const tMin = splitTol / host.len;
+      const tMax = 1 - tMin;
+      const t1 = ((other.l.p1.x - host.l.p1.x) * host.dx + (other.l.p1.y - host.l.p1.y) * host.dy) / lenSq;
+      const t2 = ((other.l.p2.x - host.l.p1.x) * host.dx + (other.l.p2.y - host.l.p1.y) * host.dy) / lenSq;
+      const ovLo = Math.max(0, Math.min(t1, t2));
+      const ovHi = Math.min(1, Math.max(t1, t2));
+      if (ovHi - ovLo <= tMin) return;
+      if (t1 > tMin && t1 < tMax) addSplit(host.idx, t1);
+      if (t2 > tMin && t2 < tMax) addSplit(host.idx, t2);
+    };
+    for (let a = 0; a < bboxes.length; a++) {
+      const ba = bboxes[a];
+      for (let b = a + 1; b < bboxes.length; b++) {
+        const bb = bboxes[b];
+        if (bb.minX > ba.maxX) break;
+        if (bb.maxY < ba.minY || bb.minY > ba.maxY) continue;
+        checkCollinearSplit(ba, bb);
+        checkCollinearSplit(bb, ba);
+      }
+    }
+  }
+  if (splitParams.size > 0) {
+    const normalized: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+    for (let i = 0; i < items.length; i++) {
+      const ts = splitParams.get(i);
+      const seg = ts ? getStraightSeg(items[i].entity) : null;
+      if (!ts || !seg) {
+        normalized.push(items[i]);
+        continue;
+      }
+      const orig = items[i].entity;
+      const len = Math.hypot(seg.p2.x - seg.p1.x, seg.p2.y - seg.p1.y);
+      const tEps = splitTol / Math.max(len, 1e-6);
+      ts.sort((x, y) => x - y);
+      const uniqT: number[] = [];
+      for (const t of ts) {
+        if (uniqT.length === 0 || t - uniqT[uniqT.length - 1] > tEps) uniqT.push(t);
+      }
+      const pts: Point2D[] = [seg.p1];
+      for (const t of uniqT) {
+        pts.push({ x: seg.p1.x + (seg.p2.x - seg.p1.x) * t, y: seg.p1.y + (seg.p2.y - seg.p1.y) * t });
+      }
+      pts.push(seg.p2);
+      for (let k = 0; k < pts.length - 1; k++) {
+        const subEnt: CadEntity =
+          orig.type === 'line'
+            ? { ...orig, id: k === 0 ? orig.id : createId(), p1: pts[k], p2: pts[k + 1] }
+            : {
+                ...(orig as PolylineEntity),
+                id: k === 0 ? orig.id : createId(),
+                vertices: [{ x: pts[k].x, y: pts[k].y }, { x: pts[k + 1].x, y: pts[k + 1].y }],
+              };
+        normalized.push({ entity: subEnt, sourceLayer: items[i].sourceLayer });
+      }
+    }
+    items = normalized;
+  }
+
   const used = new Uint8Array(items.length);
   const out: Array<{ entity: CadEntity; sourceLayer: string }> = [];
   let joinedCount = 0;
@@ -2700,21 +2810,64 @@ function joinOpenEntities(
         }
       }
 
-      // Compute exact connected components & per-component distinct physical open-tip group counts on `exactCoreEdges`
+      // Classify whether each open tip is branch-rooted (walking along `deg === 2` reaches a `deg >= 3` branch
+      // vertex rather than another open tip, e.g. an attached dangling stem or internal rib)
+      const isBranchRootedTip = new Uint8Array(clusterPts.length);
+      for (let c = 0; c < clusterPts.length; c++) {
+        if (!coreNodes[c] || exactClosed[c]) continue;
+        let prev = -1;
+        let cur = c;
+        const limit = exactAdj.size + 1;
+        for (let step = 0; step < limit; step++) {
+          if (cur !== c) {
+            if (nodeExactDeg[cur] >= 3) {
+              isBranchRootedTip[c] = 1;
+              break;
+            }
+            if (nodeExactDeg[cur] !== 2) break;
+          }
+          let nextNode = -1;
+          for (const eIdx of exactAdj.get(cur) ?? []) {
+            const u = edgeU.get(eIdx)!;
+            const v = edgeV.get(eIdx)!;
+            const nb = u === cur ? v : u;
+            if (nb !== prev) {
+              nextNode = nb;
+              break;
+            }
+          }
+          if (nextNode < 0) break;
+          prev = cur;
+          cur = nextNode;
+        }
+      }
+
+      // Compute exact connected components & per-component distinct physical open-tip end counts on `exactCoreEdges`.
+      // Two open tips in a component belong to the same physical tip class ONLY if they share the same `physDupGroup`,
+      // lie within `tolMm` of each other, and are NOT opposite endpoints of the same edge — so an isolated single-edge
+      // segment gets `compOpenCount = 2` while jittered duplicate tips of an attached stem get `compOpenCount = 1`!
       const compId = new Int32Array(clusterPts.length).fill(-1);
       const compOpenCount: number[] = [];
+      const openTipClassId = new Int32Array(clusterPts.length).fill(-1);
+      let nextTipClass = 0;
       let nextComp = 0;
+      const nodesShareEdge = (a: number, b: number): boolean => {
+        for (const eIdx of exactAdj.get(a) ?? []) {
+          const u = edgeU.get(eIdx)!;
+          const v = edgeV.get(eIdx)!;
+          if ((u === a && v === b) || (u === b && v === a)) return true;
+        }
+        return false;
+      };
       for (let c = 0; c < clusterPts.length; c++) {
         if (!coreNodes[c] || compId[c] >= 0) continue;
         const cid = nextComp++;
-        const openGroups = new Set<number>();
+        const compOpenNodes: number[] = [];
         const cq: number[] = [c];
         compId[c] = cid;
         while (cq.length > 0) {
           const cur = cq.shift()!;
-          if (!exactClosed[cur]) {
-            for (const eIdx of exactAdj.get(cur) ?? []) openGroups.add(physDupGroup.get(eIdx)!);
-          }
+          if (!exactClosed[cur]) compOpenNodes.push(cur);
           for (const eIdx of exactAdj.get(cur) ?? []) {
             const u = edgeU.get(eIdx)!;
             const v = edgeV.get(eIdx)!;
@@ -2725,8 +2878,28 @@ function joinOpenEntities(
             }
           }
         }
-        compOpenCount.push(openGroups.size);
+        const classReps: Array<{ node: number; group: number; classId: number }> = [];
+        for (const u of compOpenNodes) {
+          const gU = nodeDistinctGroupInfo(u).singleGroup;
+          let matched = -1;
+          for (const rep of classReps) {
+            if (rep.group === gU && dist(clusterPts[u], clusterPts[rep.node]) <= tolMm && !nodesShareEdge(u, rep.node)) {
+              matched = rep.classId;
+              break;
+            }
+          }
+          if (matched >= 0) {
+            openTipClassId[u] = matched;
+          } else {
+            const tc = nextTipClass++;
+            openTipClassId[u] = tc;
+            classReps.push({ node: u, group: gU, classId: tc });
+          }
+        }
+        compOpenCount.push(classReps.length);
       }
+      const compRemainingOpen = compOpenCount.slice();
+      const openTipClassClosed = new Uint8Array(nextTipClass);
 
       // Check whether walking from an open tip along unbranched `deg === 2` vertices in `exactCoreEdges`
       // directly reaches `targetExact` (protecting adjacent micro-notches & split-arc fillets from pinch-off!).
@@ -2771,6 +2944,54 @@ function joinOpenEntities(
           }
         }
         return false;
+      };
+
+      // Geometric multi-rib T-junction check: allow an already-closed fuzzy cluster to snap onto an `exactClosed`
+      // vertex without chord crossing ONLY when `exNode` is a collinear 180-deg wall split vertex AND every open tip
+      // in the fuzzy cluster is a branch-rooted rib approaching non-parallel INTO the wall toward `exNode`!
+      const isCollinearSplitWithInboundRibs = (exNode: number, fzOpenTips: number[]): boolean => {
+        if (nodeExactDeg[exNode] !== 2 || fzOpenTips.length < 2) return false;
+        const exDirs: Array<{ x: number; y: number }> = [];
+        const seenG = new Set<number>();
+        const exPt = clusterPts[exNode];
+        for (const eIdx of exactAdj.get(exNode) ?? []) {
+          const g = physDupGroup.get(eIdx)!;
+          if (seenG.has(g)) continue;
+          seenG.add(g);
+          const raw = getOpenVerts(eIdx);
+          if (raw.length < 2) return false;
+          const u = edgeU.get(eIdx)!;
+          const oriented = u === exNode ? raw : reversePolylineVertices(raw);
+          const t = segTangent(oriented[0], oriented[1], false);
+          if (!t) return false;
+          exDirs.push(t);
+        }
+        if (exDirs.length !== 2) return false;
+        if (exDirs[0].x * exDirs[1].x + exDirs[0].y * exDirs[1].y > -0.995) return false;
+        const wallDir = exDirs[0];
+        for (const tip of fzOpenTips) {
+          if (!isBranchRootedTip[tip]) return false;
+          const tipPt = clusterPts[tip];
+          const toX = exPt.x - tipPt.x;
+          const toY = exPt.y - tipPt.y;
+          const toLen = Math.hypot(toX, toY);
+          if (toLen < 1e-9) continue;
+          const ux = toX / toLen;
+          const uy = toY / toLen;
+          const inc = exactAdj.get(tip);
+          if (!inc || inc.size === 0) return false;
+          const eIdx = inc.values().next().value!;
+          const raw = getOpenVerts(eIdx);
+          if (raw.length < 2) return false;
+          const v = edgeV.get(eIdx)!;
+          const arriving = v === tip ? raw : reversePolylineVertices(raw);
+          const ribIn = segTangent(arriving[arriving.length - 2], arriving[arriving.length - 1], true);
+          if (!ribIn) return false;
+          const crossWall = Math.abs(wallDir.x * ribIn.y - wallDir.y * ribIn.x);
+          const towardEx = ribIn.x * ux + ribIn.y * uy;
+          if (crossWall <= 0.25 || towardEx <= 0.25) return false;
+        }
+        return true;
       };
 
       const parent = Array.from({ length: clusterPts.length }, (_, i) => i);
@@ -2818,31 +3039,42 @@ function joinOpenEntities(
           if (!exactClosed[a] && !exactClosed[b]) {
             if (compId[a] === compId[b]) {
               prio = 0; // Same-component open+open gap (highest priority!)
-            } else if (compOpenCount[compId[a]] >= 2 && compOpenCount[compId[b]] >= 2) {
-              prio = 1; // Multi-gap cross-component open+open
+            } else if (
+              compOpenCount[compId[a]] >= 2 &&
+              compOpenCount[compId[b]] >= 2 &&
+              !isBranchRootedTip[a] &&
+              !isBranchRootedTip[b]
+            ) {
+              prio = 1; // Multi-gap non-branch-rooted cross-component open+open (exploded grids & multi-gap contours!)
             } else {
-              prio = 2; // Solo-tip cross-component open+open (attached dangling stem)
+              prio = 2; // Branch-rooted or solo-tip cross-component open+open (attached dangling stems)
             }
           }
           merges.push({ a, b, d, prio });
         }
       }
       merges.sort((x, y) => x.prio - y.prio || x.d - y.d);
+      const isDynamicSoloStem = (r: number): boolean => {
+        if (exactClosed[r] || clusterPhysGroups[r].size !== 1 || clusterOpenTips[r].length === 0) return false;
+        const tip = clusterOpenTips[r][0];
+        if (!isBranchRootedTip[tip]) return false;
+        return compRemainingOpen[compId[tip]] <= 1;
+      };
       for (const m of merges) {
         const ra = findRoot(m.a);
         const rb = findRoot(m.b);
         if (ra === rb) continue;
         if (exactClosed[ra] && exactClosed[rb]) continue;
         if (activePairs.has(pairKey(ra, rb))) continue;
-        // Block a solo-tip node (or merged jittered copy of one) from a different exact component from
-        // merging into an already-closed cluster (clusterPhysGroups.size >= 2) on another contour!
-        const aSolo = !exactClosed[ra] && clusterPhysGroups[ra].size === 1 && clusterOpenTips[ra].length >= 1 && compOpenCount[compId[clusterOpenTips[ra][0]]] === 1;
-        const bSolo = !exactClosed[rb] && clusterPhysGroups[rb].size === 1 && clusterOpenTips[rb].length >= 1 && compOpenCount[compId[clusterOpenTips[rb][0]]] === 1;
+        // Block a branch-rooted solo remaining stem tip from a different exact component (e.g. an attached dangling
+        // stem on an exact or fuzzy Box 1) from merging into an already-closed cluster on Box 2!
+        const aSolo = isDynamicSoloStem(ra);
+        const bSolo = isDynamicSoloStem(rb);
         if (aSolo && clusterPhysGroups[rb].size >= 2 && !clusterCompIds[rb].has(compId[clusterOpenTips[ra][0]])) continue;
         if (bSolo && clusterPhysGroups[ra].size >= 2 && !clusterCompIds[ra].has(compId[clusterOpenTips[rb][0]])) continue;
         // Block an already-closed fuzzy cluster (clusterPhysGroups.size >= 2) from being swallowed into a nearby
-        // `exactClosed` vertex UNLESS they share a component with a branching junction (not on the same unbranched
-        // deg-2 chain, protecting adjacent micro-notches/fillets & separate contours) OR a fuzzy chord crosses it!
+        // `exactClosed` vertex UNLESS a fuzzy chord crosses the exact node OR `exNode` is a 180-deg straight wall
+        // split vertex with branch-rooted inbound ribs (never swallowing corners across narrow flexure slits)!
         if (exactClosed[ra] !== exactClosed[rb]) {
           const exR = exactClosed[ra] ? ra : rb;
           const fzR = exactClosed[ra] ? rb : ra;
@@ -2858,23 +3090,17 @@ function joinOpenEntities(
               if (blockedByDeg2Chain) break;
             }
             if (blockedByDeg2Chain) continue;
-            let sameComp = false;
+            let allowedJunction = false;
             for (const exNode of clusterExactNodes[exR]) {
-              if (clusterCompIds[fzR].has(compId[exNode])) {
-                sameComp = true;
+              if (
+                chordCrossesExactNode(clusterMembers[fzR], exNode) ||
+                isCollinearSplitWithInboundRibs(exNode, clusterOpenTips[fzR])
+              ) {
+                allowedJunction = true;
                 break;
               }
             }
-            if (!sameComp) {
-              let crosses = false;
-              for (const exNode of clusterExactNodes[exR]) {
-                if (chordCrossesExactNode(clusterMembers[fzR], exNode)) {
-                  crosses = true;
-                  break;
-                }
-              }
-              if (!crosses) continue;
-            }
+            if (!allowedJunction) continue;
           }
         }
         // Strict cluster-diameter guard: every point in `ra` must stay within `tolMm` of every point in `rb`
@@ -2901,6 +3127,15 @@ function joinOpenEntities(
         if (!exactAnchor[rb] && exactAnchor[ra]) exactAnchor[rb] = exactAnchor[ra];
         clusterMembers[rb].push(...clusterMembers[ra]);
         clusterMembers[ra] = [];
+        if (clusterPhysGroups[rb].size >= 2) {
+          for (const tip of clusterOpenTips[rb]) {
+            const tc = openTipClassId[tip];
+            if (tc >= 0 && !openTipClassClosed[tc]) {
+              openTipClassClosed[tc] = 1;
+              compRemainingOpen[compId[tip]]--;
+            }
+          }
+        }
         for (const idx of exactCoreEdges) {
           const ru = findRoot(edgeU.get(idx)!);
           const rv = findRoot(edgeV.get(idx)!);
@@ -3140,7 +3375,7 @@ function joinOpenEntities(
       }
       if (halfEdges.length < 4) continue;
 
-      // Sort outgoing half-edges at every vertex in exact CCW order: `(outAng ASC, outCurv ASC)`
+      // Sort outgoing half-edges at every vertex in exact CCW order: `(outAng ASC, outCurv ASC, geometric tie-break)`
       const posInOutgoing = new Int32Array(halfEdges.length);
       for (const list of outgoing.values()) {
         list.sort((a, b) => {
@@ -3150,6 +3385,13 @@ function joinOpenEntities(
           if (Math.abs(dAng) > 1e-6) return dAng;
           const dCurv = ha.outCurv - hb.outCurv;
           if (Math.abs(dCurv) > 1e-7) return dCurv;
+          const ea = ha.verts[ha.verts.length - 1];
+          const eb = hb.verts[hb.verts.length - 1];
+          const la = dist(ha.verts[0], ea);
+          const lb = dist(hb.verts[0], eb);
+          if (Math.abs(la - lb) > 1e-6) return la - lb;
+          if (Math.abs(ea.x - eb.x) > 1e-6) return ea.x - eb.x;
+          if (Math.abs(ea.y - eb.y) > 1e-6) return ea.y - eb.y;
           return ha.edgeIdx - hb.edgeIdx;
         });
         for (let k = 0; k < list.length; k++) posInOutgoing[list[k]] = k;

@@ -3881,5 +3881,111 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
       });
     }
     expect(probeHResults[0]).toEqual(probeHResults[1]);
+    expect(probeHResults[0].cut).toBe(2);
+    expect(probeHResults[0].score).toBe(0);
+
+    // 90. Sol R25 P1-1 + Neon R25 P1-1: Distinct physical open-tip end counting gives single isolated edges
+    // `compOpenCount = 2` (NOT 1), so shortened 7-line 2-cell grids, floating single-edge dividers, and exploded
+    // 12-line 2x2 grids all close into exact multi-cell CUT rooms with 0 SCORE!
+    const shortenLine = (x1: number, y1: number, x2: number, y2: number, shrink: number) => {
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      const ux = (x2 - x1) / len;
+      const uy = (y2 - y1) / len;
+      return mkLine(x1 + ux * shrink, y1 + uy * shrink, x2 - ux * shrink, y2 - uy * shrink);
+    };
+    for (const shrink of [0.02, 0.06]) {
+      const twoCellsDoc = createBlankDocument('Shortened7LineTwoCells', 'mm');
+      twoCellsDoc.entities = [
+        shortenLine(0, 0, 10, 0, shrink),
+        shortenLine(10, 0, 20, 0, shrink),
+        shortenLine(20, 0, 20, 10, shrink),
+        shortenLine(20, 10, 10, 10, shrink),
+        shortenLine(10, 10, 0, 10, shrink),
+        shortenLine(0, 10, 0, 0, shrink),
+        shortenLine(10, 0, 10, 10, shrink),
+      ];
+      const tcRes = prepareAiForLaser(twoCellsDoc, getAiLaserPreset('auto'));
+      expect(tcRes.ready).toBe(true);
+      expect(tcRes.cutEntities.length).toBe(2);
+      expect(tcRes.scoreEntities.length).toBe(0);
+    }
+
+    const exploded2x2Doc = createBlankDocument('Exploded12Line2x2Grid', 'mm');
+    exploded2x2Doc.entities = [
+      mkLine(0, 0, 39.97, 0), mkLine(40.03, 0, 80, 0),
+      mkLine(0, 40, 39.97, 40), mkLine(40.03, 40, 80, 40),
+      mkLine(0, 80, 39.97, 80), mkLine(40.03, 80, 80, 80),
+      mkLine(0, 0.03, 0, 39.97), mkLine(0, 40.03, 0, 79.97),
+      mkLine(40, 0.03, 40, 39.97), mkLine(40, 40.03, 40, 79.97),
+      mkLine(80, 0.03, 80, 39.97), mkLine(80, 40.03, 80, 79.97),
+    ];
+    const ex22Res = prepareAiForLaser(exploded2x2Doc, getAiLaserPreset('auto'));
+    expect(ex22Res.ready).toBe(true);
+    expect(ex22Res.cutEntities.length).toBe(4);
+    expect(ex22Res.scoreEntities.length).toBe(0);
+
+    // 91. Sol R25 P1-2: Partially overlapping collinear lines (`(-5,0)->(0,0)` & `(-1,0)->(-5,0)`) are split into
+    // planar non-overlapping segments before Phase-1 DCEL, making `Probe H` 100% order-independent (`2 CUT, 0 SCORE`)!
+    const solBridgeOrderDoc = createBlankDocument('SolR25CollinearOverlapBridge', 'mm');
+    solBridgeOrderDoc.entities = [
+      mkLine(-5, -5, -2, -5),
+      mkLine(-1, 0, -5, 0),
+      mkLine(0, 0.12, -1, 0),
+      mkLine(-2, -5, 0, 0),
+      mkLine(-5, -5, -5, 0),
+      mkLine(-5, 0, 0, 0),
+      {
+        id: createId(), type: 'polyline', layer: '0', color: '#ef4444', linetype: 'CONTINUOUS',
+        lineweight: 0.1, ltscale: 1, visible: true, closed: false,
+        vertices: [{ x: 0, y: 0.12 }, { x: 0, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 0 }, { x: 0, y: 0 }],
+      },
+    ];
+    const sboRes = prepareAiForLaser(solBridgeOrderDoc, { ...getAiLaserPreset('auto'), minFeatureMm: 0, minWebMm: 0 });
+    expect(sboRes.ready).toBe(true);
+    expect(sboRes.cutEntities.length).toBe(2);
+    expect(sboRes.scoreEntities.length).toBe(0);
+
+    // 92. Neon R25 P1-2: Attached dangling stem on a FUZZY Box 1 (whose own gap closes in prio=0) drops to
+    // `compRemainingOpen = 1` + `isBranchRootedTip = 1`, never stealing a neighboring 2-gap Box 2's corner!
+    const fuzzyBox1StemDoc = createBlankDocument('FuzzyBox1StemNear2GapBox2', 'mm');
+    fuzzyBox1StemDoc.entities = [
+      mkLine(0, 0, 5, 0), mkLine(5, 0, 5, 10), mkLine(5, 10, 0, 10), mkLine(0, 9.92, 0, 0),
+      mkLine(5, 0, 10.05, 0),
+      mkLine(10.22, 0, 20, 0), mkLine(20, 0, 20, 9.92), mkLine(20, 10, 10.12, 10), mkLine(10.12, 10, 10.12, 0),
+    ];
+    const fb1Res = prepareAiForLaser(fuzzyBox1StemDoc, getAiLaserPreset('auto'));
+    expect(fb1Res.ready).toBe(true);
+    expect(fb1Res.cutEntities.length).toBe(2);
+    expect(fb1Res.scoreEntities.length).toBe(1);
+
+    // 93. Neon R25 P1-3: Narrow 0.08 mm flexure slit on a 3-room housing stays strictly open (3 CUT rooms,
+    // right arm keeps x = 50.00, ZERO phantom 4th air-gap face)!
+    const flexureDoc = createBlankDocument('ThreeRoomFlexureSlit', 'mm');
+    flexureDoc.entities = [
+      // Top chamber
+      mkLine(0, 40, 20, 40), mkLine(20, 40, 80, 40), mkLine(80, 40, 100, 40),
+      mkLine(100, 40, 100, 80), mkLine(100, 80, 0, 80), mkLine(0, 80, 0, 40),
+      // Left arm (exact corner at (49.92, 0))
+      mkLine(0, 40, 0, 0), mkLine(0, 0, 49.92, 0), mkLine(49.92, 0, 49.92, 20),
+      mkLine(49.92, 20, 20, 20), mkLine(20, 20, 20, 40),
+      // Right arm (0.04 mm fuzzy corner at (50, 0)/(50, 0.04))
+      mkLine(100, 40, 100, 0), mkLine(100, 0, 50, 0),
+      mkLine(50, 0.04, 50, 20), mkLine(50, 20, 80, 20), mkLine(80, 20, 80, 40),
+    ];
+    const flxRes = prepareAiForLaser(flexureDoc, {
+      ...getAiLaserPreset('auto'),
+      mergeOverlappingCuts: 'off',
+      openInsideAction: 'keep-cut',
+      openOutsideAction: 'keep-cut',
+      minFeatureMm: 0,
+      minWebMm: 0,
+    });
+    expect(flxRes.ready).toBe(true);
+    expect(flxRes.cutEntities.length).toBe(3);
+    const rightArm = flxRes.cutEntities
+      .filter((e): e is PolylineEntity => e.type === 'polyline')
+      .find((p) => p.vertices.some((v) => v.x > 95) && p.vertices.some((v) => v.y < 5));
+    expect(rightArm).toBeTruthy();
+    expect(Math.min(...(rightArm?.vertices.map((v) => v.x) ?? []))).toBeCloseTo(50.0, 3);
   });
 });
