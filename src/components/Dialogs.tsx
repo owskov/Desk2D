@@ -1745,7 +1745,7 @@ const UnitsModal: React.FC<{
           </label>
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
             By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal
-            CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Regions/Booleans, Tables/GD&amp;T &amp; DXF Laser Cleanup
+            CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup
             while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.
           </p>
           <div className="settings-ribbon-tabs-section">

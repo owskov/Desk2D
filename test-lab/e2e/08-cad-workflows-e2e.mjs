@@ -373,6 +373,14 @@ export async function runCadWorkflowsSuite({
         }
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="TOOLPALETTES"]').count() >= 1, 'Graduated Symbol Library missing on Insert in Core mode');
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="BEDIT"]').count() >= 1, 'Graduated Block Editor missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="REGION"]').count() >= 1, 'Graduated Region missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SUPERHATCH"]').count() >= 1, 'Graduated SuperHatch missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="GRADIENT"]').count() >= 1, 'Graduated Gradient missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="UNION"]').count() >= 1, 'Graduated Union missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="SUBTRACT"]').count() >= 1, 'Graduated Subtract missing on Insert in Core mode');
+        assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="INTERSECT"]').count() >= 1, 'Graduated Intersect missing on Insert in Core mode');
+        await clickRibbonTab(page, 'Home');
+        assert(await page.locator('[data-testid="ribbon-draw-more"]').count() >= 1, 'Graduated Draw · More curves slide-out missing on Home in Core mode');
         return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active & Preview-only groups (CAM, Split Parts, Scripting) gated off`;
       });
 

@@ -258,7 +258,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'When layer 0 is current, fills use HATCH. Freehand, CV Spline, Ellip Arc and Spiral use a visible, unlocked current layer or fall back to CURVES. If CURVES is unavailable, they use a numbered CURVES layer. Blend takes the layer of the first curve.',
       'A SuperHatch fill is one group: click one item to select the whole fill. In DXF, whole items stay block references and cut items are exported clipped.',
-      'Aliases: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD (change them with ALIASEDIT).',
+      'Aliases: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD.',
     ],
     relatedCommands: ['REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'SUPERHATCH', 'GRADIENT', 'SKETCH', 'SPLINECV', 'ELLIPSEARC', 'BLEND', 'SPIRAL'],
     requiresFeatures: ['regions_boolean_curves'],

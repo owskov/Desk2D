@@ -160,6 +160,7 @@ describe('English Help Center & Search', () => {
       const ids = articles.map((a) => a.id);
       expect(ids).toContain('dynamic-parametric-constraints');
       expect(ids).toContain('power-edit-tools');
+      expect(ids).toContain('regions-fills-curves');
       expect(ids).not.toContain('scripting-automation');
       expect(ids).not.toContain('split-parts-to-files');
       expect(ids).toContain('drawing-geometry');
@@ -177,6 +178,9 @@ describe('English Help Center & Search', () => {
       expect(res.commands.some((c) => c.name === 'NEST')).toBe(true);
       expect(res.commands.some((c) => c.name === 'GEOMCONSTRAINT')).toBe(true);
       expect(res.commands.some((c) => c.name === 'ENGRAVETEXT')).toBe(true);
+      expect(res.commands.some((c) => c.name === 'REGION')).toBe(true);
+      expect(res.commands.some((c) => c.name === 'SUPERHATCH')).toBe(true);
+      expect(res.commands.some((c) => c.name === 'GRADIENT')).toBe(true);
       expect(res.commands.some((c) => c.name === 'GCODEOUT')).toBe(false);
       expect(res.commands.some((c) => c.name === 'SPLITPARTS')).toBe(false);
       expect(searchHelpContent('lisp', COMMAND_CATALOG, false).articles.map((a) => a.id)).not.toContain(

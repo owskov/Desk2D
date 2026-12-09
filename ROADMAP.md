@@ -15,6 +15,7 @@ Desk2D follows a quality-first engineering rollout: ship a rock-solid core 2D CA
   - **Parametric & 2D Constraints** (`parametric_constraints` — graduated 2026-12-08): `GEOMCONSTRAINT`, `DIMCONSTRAINT`, `PARAMETERS`, `AUTOCONSTRAINT`, `DOFCHECK`, `CONSTRAINTINFER`.
   - **Compare, BOM Extraction & Client Review** (`compare_data_qa` — graduated 2026-12-08): `DWGCOMPARE`, `COUNT`, `DATAEXTRACTION`, `PREEXPORTAUDIT`, `AUDIT`, `TRACE`, `SHAREVIEWER`, `IMPORTREDLINES`.
   - **Symbol Library & Smart Domain Tools** (`symbol_library` — graduated 2026-12-08): `TOOLPALETTES`, `WALLOPENING`, `ROOMTAG`, `WIRECONNECT`, `AUTOWIRENUM`, `WIREREPORT`.
+  - **Regions, 2D Booleans & Specialty Curves** (`regions_boolean_curves` — graduated 2026-12-09): `REGION`, `UNION`, `SUBTRACT`, `INTERSECT`, `GRADIENT`, `SUPERHATCH`, `SPIRAL`, `SKETCH`, `SPLINECV`, `ELLIPSEARC`, `BLEND`.
 - **Local-first distribution:**
   - Zero-install local browser edition at [desk2d.com/app/](https://desk2d.com/app/) (+ `/app/source/` GPL-3.0 corresponding source).
   - Windows x64 installer (`.exe` / `.msi`) and Click-and-Run portable ZIP on GitHub Releases.
@@ -26,7 +27,6 @@ Remaining preview feature groups in [`src/libs/core/featureRegistry.ts`](./src/l
 - **CAM & CNC Fabrication** (`cam_nesting`: `GEOMDOCTOR`, `DOGBONE`, `KERFCOMP`, `GCODEOUT`, `CUTLIST`)
 - **Split Parts (Multi-Part Sheets)** (`split_parts`: `SPLITPARTS`)
 - **Scripts & Macros** (`automation_scripting`: `SCRIPT`, `APPLOAD`, `JSRUN`, `ALIASEDIT`)
-- **Regions, 2D Booleans & Specialty Curves** (`regions_boolean_curves`: `REGION`, `UNION`, `SUBTRACT`, `INTERSECT`, `GRADIENT`, `SUPERHATCH`, `SPIRAL`, `SKETCH`, `SPLINECV`, `ELLIPSEARC`, `BLEND`)
 - **Tables, GD&T, Fields & Styles** (`advanced_annotate_gdt`: `TABLE`, `DATALINK`, `TOLERANCE`, `FIELD`, `STYLE`, `DIMSTYLE`, `QDIM`, etc.)
 - **DXF Laser Cleanup (Batch)** (`dxf_laser_cleanup`: `LASERCLEAN`)
 

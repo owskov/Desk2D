@@ -221,13 +221,17 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     summary: 'Regions & 2D booleans (union/subtract/intersect), gradient fills, SuperHatch item fills, spiral, freehand sketch, CV splines, elliptical arcs & blends.',
     tier: 'preview',
     l3TestLabVerified: true,
-    ownerApproved: false,
+    ownerApproved: true,
+    approvedAt: '2026-12-09',
     flowDoc: 'test-lab/e2e/08-groups/regions_boolean_curves.mjs',
     commands: [
       'GRADIENT', 'REGION', 'UNION', 'SUBTRACT', 'INTERSECT',
       'SPIRAL', 'SKETCH', 'ELLIPSEARC', 'SPLINECV', 'BLEND', 'SUPERHATCH',
     ],
-    primaryCommands: ['GRADIENT', 'SUPERHATCH', 'REGION', 'UNION', 'SUBTRACT', 'SKETCH', 'BLEND', 'SPLINECV'],
+    primaryCommands: [
+      'GRADIENT', 'SUPERHATCH', 'REGION', 'UNION', 'SUBTRACT', 'INTERSECT',
+      'SKETCH', 'BLEND', 'SPLINECV', 'ELLIPSEARC', 'SPIRAL',
+    ],
     ribbonTabs: ['home', 'insert'],
   },
   {
