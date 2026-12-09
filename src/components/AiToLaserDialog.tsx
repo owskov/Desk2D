@@ -680,16 +680,16 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               <input
                 type="number"
                 className="laser-short ailaser-num"
-                min={0.01}
+                min={0.005}
                 max={0.25}
-                step={0.01}
+                step={0.005}
                 data-testid="ailaser-curve-tol"
                 defaultValue={options.curveToleranceMm}
                 key={`ct-${options.preset}`}
                 onKeyDown={blurOnEnter}
                 onBlur={(e) => {
                   const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 0.01 && v <= 0.25) patchOptions({ curveToleranceMm: v });
+                  if (Number.isFinite(v) && v >= 0.005 && v <= 0.25) patchOptions({ curveToleranceMm: v });
                   else e.target.value = String(options.curveToleranceMm);
                 }}
               />{' '}

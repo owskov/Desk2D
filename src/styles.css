@@ -6529,7 +6529,7 @@ html, body, #root {
 .bfs-modal[data-operation="ai-to-laser"] .bfs-overrides { padding: 3px 8px; font-size: 11.5px; }
 .ailaser-settings { gap: 4px; font-size: 11.5px; }
 .ailaser-settings-row { gap: 4px 10px; }
-.ailaser-settings input.ailaser-num { width: 52px; }
+.ailaser-settings input.ailaser-num { width: 58px; }
 .ailaser-settings select { max-width: 195px; font-size: 11.5px; }
 .ailaser-details { gap: 4px; }
 .ailaser-scorebar {
