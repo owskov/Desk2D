@@ -541,7 +541,12 @@ export default {
         assert(splitTabDoc.entities.every((e) => e.type !== 'text' && e.type !== 'mtext'), 'Split part tab should not contain stripped source text');
 
         // Verify Properties panel renders the Drawing Custom Properties section with KundeProvenu visible
+        // (At 1280x720 Wave 1A collapses Properties to the left edge rail by default — open it via the rail)
         const propsSection = page.locator('[data-testid="doc-custom-properties"]');
+        if (!(await propsSection.isVisible())) {
+          const railBtn = page.locator('[data-testid="props-edge-rail"] button');
+          if (await railBtn.isVisible()) await railBtn.click();
+        }
         await propsSection.waitFor({ state: 'visible', timeout: 4000 });
         const propsText = await propsSection.innerText();
         assert(/KundeProvenu/i.test(propsText), `PropertiesPanel did not render KundeProvenu custom property: "${propsText.slice(0, 180)}"`);

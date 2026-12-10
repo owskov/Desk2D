@@ -10,8 +10,11 @@ export type DockSide = 'left' | 'right';
 
 export interface SidePanelPref {
   side: DockSide;
-  /** true = docked beside the canvas; false = auto-hide flyout opened from the edge tab. */
-  pinned: boolean;
+  /**
+   * true = docked beside the canvas; false = auto-hide flyout opened from the edge tab;
+   * null = not chosen yet, use the screen-size default (see resolveSidePanelPinned).
+   */
+  pinned: boolean | null;
   /** Only meaningful while pinned: open (docked) or collapsed to its edge tab. */
   open: boolean;
 }
@@ -21,16 +24,26 @@ export type SidePanelLayout = Record<SidePanelId, SidePanelPref>;
 export const SIDE_PANEL_IDS: readonly SidePanelId[] = ['props', 'layers'];
 
 export const DEFAULT_SIDE_PANEL_LAYOUT: SidePanelLayout = {
-  props: { side: 'left', pinned: true, open: true },
-  layers: { side: 'right', pinned: true, open: true },
+  props: { side: 'left', pinned: null, open: true },
+  layers: { side: 'right', pinned: null, open: true },
 };
+
+/**
+ * Effective pin state. Until the user picks one, Properties is docked only on wide screens and
+ * slides out from its edge tab on laptop-size screens (keeps >= 900 px canvas at 1280 px);
+ * Layers is docked by default.
+ */
+export function resolveSidePanelPinned(id: SidePanelId, pref: SidePanelPref, wideScreen: boolean): boolean {
+  if (pref.pinned !== null) return pref.pinned;
+  return id === 'props' ? wideScreen : true;
+}
 
 function sanitizePref(raw: unknown, fallback: SidePanelPref): SidePanelPref {
   if (!raw || typeof raw !== 'object') return { ...fallback };
   const r = raw as Partial<Record<keyof SidePanelPref, unknown>>;
   return {
     side: r.side === 'left' || r.side === 'right' ? r.side : fallback.side,
-    pinned: typeof r.pinned === 'boolean' ? r.pinned : fallback.pinned,
+    pinned: typeof r.pinned === 'boolean' || r.pinned === null ? r.pinned : fallback.pinned,
     open: typeof r.open === 'boolean' ? r.open : fallback.open,
   };
 }
@@ -73,8 +86,9 @@ export function writeSidePanelLayout(layout: SidePanelLayout): void {
  */
 export function edgeTabsForSide(
   layout: SidePanelLayout,
+  pinned: Record<SidePanelId, boolean>,
   visible: Record<SidePanelId, boolean>,
   side: DockSide,
 ): SidePanelId[] {
-  return SIDE_PANEL_IDS.filter((id) => layout[id].side === side && (!layout[id].pinned || !visible[id]));
+  return SIDE_PANEL_IDS.filter((id) => layout[id].side === side && (!pinned[id] || !visible[id]));
 }

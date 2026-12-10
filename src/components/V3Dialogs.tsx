@@ -21,6 +21,7 @@ import {
   createId,
   DimStyle,
   DwgCompareResult,
+  entityBBox,
   LayoutConfig,
   makeBaseProps,
   PlotStyleEntry,
@@ -44,6 +45,7 @@ import { createClipState, type WBlockRequest } from '../engine/blockXrefCommands
 import { SheetsDialog } from './SheetsDialog';
 import { PlotStyleHelpRow } from './ColorHexInput';
 import type { StandardPartKind } from '@niche/index';
+import type { UxCanvasOverlay } from '@renderer/index';
 
 export type V3DialogName =
   | 'parameters'
@@ -135,6 +137,7 @@ export interface V3DialogsProps {
   onStartCommandState?: (state: ActiveCommandState) => void;
   /** Write a WBLOCK file from the WBLOCK dialog. */
   onWBlockExport?: (req: WBlockRequest) => void;
+  onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
   uiLang?: AppLanguage;
 }
 
@@ -247,7 +250,6 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
         <div className="mini-row" style={{ marginBottom: 10 }}>
           <button type="button" className={`mini-btn ${tab === 'text' ? 'accent' : ''}`} onClick={() => setTab('text')}>{tr('Text Styles', 'Tekststile')}</button>
           <button type="button" className={`mini-btn ${tab === 'dim' ? 'accent' : ''}`} onClick={() => setTab('dim')}>{tr('Dim Styles', 'Målstile')}</button>
-          <button type="button" className={`mini-btn ${tab === 'layerState' ? 'accent' : ''}`} onClick={() => setTab('layerState')}>{tr('Layer States', 'Lagtilstande')}</button>
           <button type="button" className={`mini-btn ${tab === 'ctb' ? 'accent' : ''}`} onClick={() => setTab('ctb')}>{tr('CTB Plot Styles', 'CTB-pennetabel')}</button>
           <button type="button" className={`mini-btn ${tab === 'section' ? 'accent' : ''}`} onClick={() => setTab('section')}>{tr('Section Styles', 'Snitstile')}</button>
         </div>
@@ -712,8 +714,9 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   );
 };
 
-const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onAttachXrefFile, onReloadXrefFile, onStartCommandState, onSelectIds }) => {
+const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog, onAttachXrefFile, onReloadXrefFile, onStartCommandState, onSelectIds, onZoomWindow, onUxOverlayChange }) => {
   const xrefs = doc.entities.filter((e) => e.type === 'xref');
+  useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
   return (
     <>
       <div className="modal-header">
@@ -729,12 +732,34 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
         ) : (
           xrefs.map((xr) =>
             xr.type === 'xref' ? (
-              <div key={xr.id} className="layer-card xref-manager-row">
+              <div
+                key={xr.id}
+                className="layer-card xref-manager-row"
+                onMouseEnter={() => onUxOverlayChange?.({ highlightIds: new Set([xr.id]) })}
+                onMouseLeave={() => onUxOverlayChange?.(null)}
+              >
                 <div>
                   <strong>{xr.name}</strong> ({xr.entities.length} objects)
                   <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{xr.fileName} · {xr.loaded ? 'Loaded' : 'Unloaded'}</div>
                 </div>
                 <div className="xref-manager-actions">
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    data-testid="xref-locate-btn"
+                    title="Select and zoom to this Xref on the canvas"
+                    onClick={() => {
+                      onSelectIds(new Set([xr.id]));
+                      onUxOverlayChange?.({ highlightIds: new Set([xr.id]) });
+                      const bb = entityBBox(xr, doc);
+                      if (bb && onZoomWindow) {
+                        const pad = Math.max((bb.maxX - bb.minX) * 0.2, (bb.maxY - bb.minY) * 0.2, 10);
+                        onZoomWindow({ x: bb.minX - pad, y: bb.minY - pad }, { x: bb.maxX + pad, y: bb.maxY + pad });
+                      }
+                    }}
+                  >
+                    ⌖ Locate
+                  </button>
                   <button
                     type="button"
                     className="mini-btn"

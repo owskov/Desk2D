@@ -1,4 +1,4 @@
-import { CadDocument, LayoutConfig } from '@core/index';
+import { applyAutoDarkenDocForPlot, CadDocument, LayoutConfig } from '@core/index';
 import { exportMultiLayoutPdf, exportTiledPdf, PdfExportOptions } from './multiPagePdf';
 
 /**
@@ -14,8 +14,12 @@ export function exportDocumentToPdf(
 ): Uint8Array {
   const includeLayers = options?.includeLayers ?? Boolean(layout.includeLayers);
   const pdfA = options?.pdfA ?? Boolean(layout.pdfA);
+  const plotDoc =
+    !layout.monochrome && layout.autoDarkenLightColors === true
+      ? applyAutoDarkenDocForPlot(doc)
+      : doc;
   if (layout.tiledPrint) {
-    return exportTiledPdf(doc, {
+    return exportTiledPdf(plotDoc, {
       paperSize: layout.paperSize,
       orientation: layout.orientation,
       scale: layout.tileScale && layout.tileScale > 0 ? layout.tileScale : layout.scale > 0 ? layout.scale : 1,
@@ -29,7 +33,7 @@ export function exportDocumentToPdf(
     });
   }
   const singleDoc: CadDocument = {
-    ...doc,
+    ...plotDoc,
     layouts: [layout],
   };
   return exportMultiLayoutPdf(singleDoc, [layout.id], {

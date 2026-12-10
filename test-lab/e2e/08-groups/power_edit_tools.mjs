@@ -353,11 +353,11 @@ export default {
         const sp = (await ents()).find((e) => e.type === 'spline');
         assert(sp.mode === 'cv' && sp.points.length === 13 && near(sp.points[0].x, 0) && near(sp.points[12].x, 160), 'Spline converted exactly; ends unchanged');
         await undo();
-        // ARRAY -> ARRAYEDIT in the same Array dialog
+        // ARRAY -> ARRAYEDIT in the modeless Array ToolDock panel
         await selectIds([[55, 25]]);
         await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^Array$/);
-        await page.locator('.modal-footer .btn-primary', { hasText: /Generate Array/ }).click();
+        await page.locator('[data-tool-panel="array"] .btn-primary', { hasText: /Generate Array/ }).click();
         await waitRaf(page);
         let members = (await ents()).filter((e) => e.arrayMeta);
         assert(members.length === 12, `Array 3x4 => 12, got ${members.length}`);
@@ -365,12 +365,12 @@ export default {
         await esc();
         await tool('ARRAYEDIT');
         await clickWorld(55, 25);
-        await page.waitForSelector('.modal-card h3:has-text("Edit Array")', { timeout: 3000 });
-        await page.locator('.modal-card label:has-text("Rows") input').fill('2');
-        await page.locator('.modal-footer .btn-primary', { hasText: /Update Array/ }).click();
+        await page.waitForSelector('[data-tool-panel="array"] h3:has-text("Edit Array")', { timeout: 3000 });
+        await page.locator('[data-tool-panel="array"] label:has-text("Rows") input').fill('2');
+        await page.locator('[data-tool-panel="array"] .btn-primary', { hasText: /Update Array/ }).click();
         await waitRaf(page);
         members = (await ents()).filter((e) => e.arrayMeta);
-        assert(members.length === 8 && (await page.locator('.modal-card').count()) === 0, 'Edit Array 2x4 => 8 and dialog closed');
+        assert(members.length === 8 && (await page.locator('[data-tool-panel="array"]').count()) === 0, 'Edit Array 2x4 => 8 and panel closed');
         assert(!/arr_/.test((await summary()).lastLogs.join(' ')), 'no internal array id in the log');
         await undo();
         await undo();

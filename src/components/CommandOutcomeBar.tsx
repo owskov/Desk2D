@@ -1,0 +1,171 @@
+import React, { useEffect, useState } from 'react';
+import type { Point2D } from '@geom/index';
+import type { AppLanguage, CadEntity } from '@core/index';
+
+export interface CommandOutcomeAction {
+  label: string;
+  onClick: () => void;
+  tone?: 'primary' | 'default';
+  testId?: string;
+}
+
+export interface CommandOutcomeBanner {
+  id: number;
+  cmd: string;
+  summary: string;
+  tone: 'success' | 'info' | 'warn';
+  scopeLabel?: string;
+  zero?: boolean;
+  /** Bounds of affected geometry for 1-click "Zoom / Show" (omitted for non-spatial ops like PURGE). */
+  bounds?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  /** World entities removed during the operation (drawn as dashed ghost during flash). */
+  removedEntities?: readonly CadEntity[];
+  /** Entity IDs created or modified (highlighted during flash). */
+  changedIds?: readonly string[];
+  /** Specific world points (e.g. unjoined gap endpoints) to mark on canvas. */
+  gapPoints?: readonly Point2D[];
+  /** Undo stack depth captured right after commit so 1-click Undo only fires while this op is top-of-stack. */
+  undoDepth?: number;
+  /** Tab ID this outcome belongs to (guards against tab switches). */
+  tabId?: string;
+  /** Optional expandable detail items (e.g. names of purged layers/blocks). */
+  details?: readonly string[];
+  /** Optional extra action button (e.g. "Run on whole drawing"). */
+  extraAction?: CommandOutcomeAction;
+  /** Persistent warnings stay visible until dismissed; normal results auto-hide after 8 s. */
+  persistent?: boolean;
+}
+
+interface CommandOutcomeBarProps {
+  outcome: CommandOutcomeBanner | null;
+  canUndoTop: boolean;
+  uiLang?: AppLanguage;
+  onZoom?: () => void;
+  onUndo?: () => void;
+  onDismiss: () => void;
+}
+
+/**
+ * Compact, non-focus-stealing feedback strip anchored above the Command Line.
+ * Replaces silent "black box" execution for OVERKILL, PURGE, JOIN, FLATTEN, BURST, AUDIT, etc.
+ */
+export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
+  outcome,
+  canUndoTop,
+  uiLang = 'en',
+  onZoom,
+  onUndo,
+  onDismiss,
+}) => {
+  const [paused, setPaused] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+
+  useEffect(() => {
+    setShowDetails(false);
+  }, [outcome?.id]);
+
+  useEffect(() => {
+    if (!outcome || outcome.persistent || paused) return;
+    const ms = outcome.zero ? 5500 : 8000;
+    const timer = window.setTimeout(onDismiss, ms);
+    return () => window.clearTimeout(timer);
+  }, [outcome, paused, onDismiss]);
+
+  if (!outcome) return null;
+
+  const icon = outcome.tone === 'warn' ? '⚠' : outcome.zero ? '○' : '✓';
+
+  return (
+    <div
+      className={`command-outcome-bar tone-${outcome.tone}${outcome.zero ? ' is-zero' : ''}`}
+      role={outcome.tone === 'warn' ? 'alert' : 'status'}
+      aria-live={outcome.tone === 'warn' ? 'assertive' : 'polite'}
+      data-testid="command-outcome-bar"
+      data-outcome-cmd={outcome.cmd}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+    >
+      <div className="command-outcome-main">
+        <span className="command-outcome-icon" aria-hidden="true">
+          {icon}
+        </span>
+        <span className="command-outcome-cmd">{outcome.cmd}</span>
+        {outcome.scopeLabel && <span className="command-outcome-scope">{outcome.scopeLabel}</span>}
+        <span className="command-outcome-summary">{outcome.summary}</span>
+        <div className="command-outcome-actions">
+          {outcome.details && outcome.details.length > 0 && (
+            <button
+              type="button"
+              className="mini-btn outcome-btn"
+              onClick={() => setShowDetails((v) => !v)}
+              data-testid="outcome-details-btn"
+            >
+              {showDetails
+                ? uiLang === 'da'
+                  ? 'Skjul'
+                  : 'Hide'
+                : uiLang === 'da'
+                  ? `Detaljer (${outcome.details.length})`
+                  : `Details (${outcome.details.length})`}
+            </button>
+          )}
+          {outcome.bounds && onZoom && (
+            <button
+              type="button"
+              className="mini-btn outcome-btn"
+              onClick={onZoom}
+              data-testid="outcome-zoom-btn"
+            >
+              {uiLang === 'da' ? 'Vis' : 'Show'}
+            </button>
+          )}
+          {outcome.extraAction && (
+            <button
+              type="button"
+              className={`mini-btn outcome-btn${outcome.extraAction.tone === 'primary' ? ' primary-btn' : ''}`}
+              onClick={outcome.extraAction.onClick}
+              data-testid={outcome.extraAction.testId ?? 'outcome-extra-btn'}
+            >
+              {outcome.extraAction.label}
+            </button>
+          )}
+          {!outcome.zero && outcome.undoDepth !== undefined && onUndo && (
+            canUndoTop ? (
+              <button
+                type="button"
+                className="mini-btn outcome-btn"
+                onClick={onUndo}
+                data-testid="outcome-undo-btn"
+              >
+                {uiLang === 'da' ? 'Fortryd' : 'Undo'}
+              </button>
+            ) : (
+              <span className="command-outcome-stale-undo">
+                {uiLang === 'da' ? 'Brug Ctrl+Z' : 'Use Ctrl+Z'}
+              </span>
+            )
+          )}
+          <button
+            type="button"
+            className="dock-close-btn outcome-close-btn"
+            onClick={onDismiss}
+            aria-label={uiLang === 'da' ? 'Luk besked' : 'Dismiss'}
+            data-testid="outcome-dismiss-btn"
+          >
+            ×
+          </button>
+        </div>
+      </div>
+      {showDetails && outcome.details && outcome.details.length > 0 && (
+        <div className="command-outcome-details" data-testid="outcome-details-list">
+          {outcome.details.join(' · ')}
+        </div>
+      )}
+    </div>
+  );
+};

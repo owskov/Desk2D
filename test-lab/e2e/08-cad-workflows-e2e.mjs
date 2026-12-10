@@ -1598,9 +1598,9 @@ export async function runCadWorkflowsSuite({
         await page.mouse.click(pickPt.x, pickPt.y);
         await waitRaf(page);
         await page.locator('.cli-opt-chip', { hasText: /^Done$/i }).first().click();
-        await page.waitForSelector('.modal-card button.btn-primary', { timeout: 4000 });
-        await page.locator('.modal-card button.btn-primary', { hasText: /Generate Array/i }).click();
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await page.waitForSelector('[data-tool-panel="array"] button.btn-primary', { timeout: 4000 });
+        await page.locator('[data-tool-panel="array"] button.btn-primary', { hasText: /Generate Array/i }).click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="array"]'), null, { timeout: 3000 });
         const doc = await getActiveDoc(page);
         assert(doc.entities.length > 2, 'Mouse verb-first ARRAY did not generate copies');
         return `Mouse-picked insert in verb-first ARRAY -> ${doc.entities.length} total entities`;
@@ -1680,8 +1680,8 @@ export async function runCadWorkflowsSuite({
         // Activate TRACE mode -> trying to apply a FIX constraint MUST be blocked (zero constraint leak!)
         await clickRibbonTab(page, 'View');
         await clickRibbonTool(page, /^Review Trace$/i);
-        await page.waitForSelector('.modal-card', { timeout: 4000 });
-        await page.locator('.modal-card button', { hasText: /New & Start|New & Activate|New Trace|Start Trace/i }).first().click();
+        await page.waitForSelector('[data-tool-panel="trace"]', { timeout: 4000 });
+        await page.locator('[data-tool-panel="trace"] button', { hasText: /New & Start|New & Activate|New Trace|Start Trace/i }).first().click();
         await waitRaf(page);
         await page.keyboard.press('Escape');
         const activeTrace = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document.activeTraceId);
@@ -1791,12 +1791,12 @@ export async function runCadWorkflowsSuite({
         await page.waitForSelector('[data-testid="cli-command-hint"][data-hint-cmd="ZW"]', { timeout: 2000 });
         await page.keyboard.press('Escape');
 
-        // Engine-routed modal auto-hold: Home -> QSelect opens modal via startCommand and keeps hint after Escape close
+        // Engine-routed tool panel auto-hold: Home -> QSelect opens modeless ToolDock and keeps hint after close
         await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^QSelect$/);
-        await page.waitForSelector('.modal-card', { timeout: 3000 });
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await page.waitForSelector('[data-tool-panel="qselect"]', { timeout: 3000 });
+        await page.locator('[data-tool-panel="qselect"] .tool-dock-close').click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="qselect"]'), null, { timeout: 3000 });
         await page.waitForSelector('[data-testid="cli-command-hint"][data-hint-cmd="QSELECT"]', { timeout: 2000 });
 
         // Clicking modal launcher (Plot PDF) preserves hint after closing modal
@@ -1950,7 +1950,8 @@ export async function runCadWorkflowsSuite({
         const tabProps = page.locator('[data-dock-tab="props"]');
         const tabLayers = page.locator('[data-dock-tab="layers"]');
         assert(await tabProps.isVisible() && await tabLayers.isVisible(), 'Closed panels must leave visible edge tabs');
-        assert((await tabProps.innerText()).trim() === 'Properties' && (await tabLayers.innerText()).trim() === 'Layers', 'Edge tabs must be labelled');
+        const tabLabel = async (id) => (await page.locator(`[data-dock-tab="${id}"] .dock-edge-rail-label`).innerText()).trim();
+        assert((await tabLabel('props')) === 'Properties' && (await tabLabel('layers')) === 'Layers', 'Edge tabs must be labelled');
         const tpBox = await box('[data-dock-tab="props"]');
         const tlBox = await box('[data-dock-tab="layers"]');
         const vpBox = await box('.cad-viewport');

@@ -65,6 +65,19 @@ export const SUITE07_RIBBON_HOME_TOOLS = [
   ['Array', 'ARRAY'],
 ];
 
+export const SUITE07_TOOL_PANEL_CLI_COMMANDS = [
+  'FIND',
+  'VIEW',
+  'CAL',
+  'COUNT',
+  'PREEXPORTAUDIT',
+  'QSELECT',
+  'TRACE',
+  'STYLE',
+  'DIMSTYLE',
+  'SPELL',
+];
+
 export const SUITE07_MODAL_CLI_COMMANDS = [
   'OPTIONS',
   'CHECKUPDATE',
@@ -74,15 +87,9 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'BEDIT',
   'MTEXT',
   'TABLE',
-  'FIND',
-  'VIEW',
-  'CAL',
-  'QSELECT',
   'PARAMETERS',
-  'DIMSTYLE',
   'XREF',
   'DWGCOMPARE',
-  'COUNT',
   'DATAEXTRACTION',
   'TOLERANCE',
   'LAYOUT',
@@ -99,8 +106,6 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'DATALINK',
   'STDPART',
   'TILEDPLOT',
-  'TRACE',
-  'PREEXPORTAUDIT',
   'AILASER',
 ];
 
@@ -124,6 +129,7 @@ export const SUITE07_UI_VERIFIED_COMMANDS = Array.from(
     'XATTACH',
     'XCLIP',
     'AIIMPORT',
+    ...SUITE07_TOOL_PANEL_CLI_COMMANDS,
     ...SUITE07_MODAL_CLI_COMMANDS.map((cmd) => SUITE07_ALIAS_TO_CANONICAL[cmd] ?? cmd),
   ]),
 );
@@ -537,6 +543,59 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         testedModals.push(cmd);
       }
 
+      // Wave 1A compact-viewport space budget: at 1280x720 Properties starts collapsed to the left edge rail,
+      // giving >= 900 px free canvas width (up from ~725 px).
+      const initialCanvasW = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="cad-viewport"]');
+        return el ? Math.round(el.getBoundingClientRect().width) : 0;
+      });
+      assert(initialCanvasW >= 900, `Expected >= 900 px free canvas width at 1280x720, got ${initialCanvasW}px`);
+
+      // Wave 1A modeless ToolDock panels: non-blocking complementary landmarks, fit 1280x720, keep canvas active, Esc closes
+      for (const cmd of SUITE07_TOOL_PANEL_CLI_COMMANDS) {
+        await submitCli(page, cmd);
+        await page.waitForSelector('[data-tool-panel]', { timeout: 4000 });
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const tp = await page.evaluate(() => {
+          const el = document.querySelector('[data-tool-panel]');
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          const closeBtn = el.querySelector('.tool-dock-close');
+          const canvasEl = document.querySelector('[data-testid="cad-viewport"]');
+          const cr = canvasEl ? canvasEl.getBoundingClientRect() : null;
+          return {
+            modalCards: document.querySelectorAll('.modal-card').length,
+            role: el.getAttribute('role'),
+            ariaModal: el.getAttribute('aria-modal'),
+            ariaLabel: el.getAttribute('aria-label'),
+            closeAriaLabel: closeBtn ? closeBtn.getAttribute('aria-label') : null,
+            focusInside: el.contains(document.activeElement),
+            activeIsInput: ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName || ''),
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+            top: Math.round(r.top),
+            left: Math.round(r.left),
+            right: Math.round(r.right),
+            bottom: Math.round(r.bottom),
+            canvasW: cr ? Math.round(cr.width) : 0,
+            vw: window.innerWidth,
+            vh: window.innerHeight,
+          };
+        });
+        assert(tp && tp.modalCards === 0, `ToolPanel for ${cmd} must not open a blocking .modal-card`);
+        assert(tp.role === 'complementary' && tp.ariaModal === null && Boolean(tp.ariaLabel) && Boolean(tp.closeAriaLabel), `ToolPanel for ${cmd} ARIA invalid: ${JSON.stringify(tp)}`);
+        assert(tp.focusInside, `ToolPanel for ${cmd} did not move initial focus inside [data-tool-panel]`);
+        assert(tp.w >= 260 && tp.top >= -2 && tp.left >= -2 && tp.right <= tp.vw + 2 && tp.bottom <= tp.vh + 2, `ToolPanel for ${cmd} overflows 1280x720: ${JSON.stringify(tp)}`);
+        assert(tp.canvasW >= 900, `ToolPanel for ${cmd} squeezed canvas below 900px at 1280x720: ${tp.canvasW}px`);
+        await page.keyboard.press('Escape');
+        // If a text input inside the ToolDock had focus, 1st Esc moves focus to the panel shell; 2nd Esc closes it.
+        if (await page.locator('[data-tool-panel]').count()) {
+          await page.keyboard.press('Escape');
+        }
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel]'), null, { timeout: 3000 });
+        testedModals.push(`${cmd} (tool-panel)`);
+      }
+
       // Symbol Library is a docked, non-modal palette: labelled landmark, focused search, inside the viewport, Esc closes
       await submitCli(page, 'TOOLPALETTES');
       await page.waitForSelector('[data-testid="symbol-palette"]', { timeout: 4000 });
@@ -660,9 +719,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       await page.keyboard.press('Control+1');
       await page.keyboard.press('Control+8');
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      const modalOpened = await page.evaluate(() => Boolean(document.querySelector('.modal-card')));
+      const modalOpened = await page.evaluate(() => Boolean(document.querySelector('.modal-card, [data-tool-panel]')));
       const propsOpenAfter = await page.evaluate(() => Boolean(document.querySelector('.cad-dock-panel.left-dock')));
-      assert(!modalOpened, 'DEFECT-09 regressed: Ctrl+F or Ctrl+8 hijacked focused layer input and opened a modal!');
+      assert(!modalOpened, 'DEFECT-09 regressed: Ctrl+F or Ctrl+8 hijacked focused layer input and opened a dialog/panel!');
       assert(propsOpenAfter === propsOpenBefore, `DEFECT-09 regressed: Ctrl+1 toggled Properties panel while typing in layer input (before=${propsOpenBefore}, after=${propsOpenAfter})`);
       assert((await layerInput.inputValue()) === 'ELECTRICAL_01', `Layer input value corrupted: "${await layerInput.inputValue()}"`);
 
@@ -697,17 +756,19 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       const canvasBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
       await page.mouse.click(canvasBox.x + 30, canvasBox.y + 30);
       await page.keyboard.press('Control+f');
-      await page.waitForSelector('.modal-card', { timeout: 3000 });
-      assert(/Find/i.test(await page.locator('.modal-card').innerText()), 'Ctrl+F on canvas did not open Find & Replace dialog');
-      await page.keyboard.press('Escape');
-      await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+      await page.waitForSelector('[data-tool-panel="find"]', { timeout: 3000 });
+      assert(/Find/i.test(await page.locator('[data-tool-panel="find"]').innerText()), 'Ctrl+F on canvas did not open Find & Replace panel');
+      await page.keyboard.press('Escape'); // 1st Esc moves focus from search input to panel
+      await page.keyboard.press('Escape'); // 2nd Esc closes panel
+      await page.waitForFunction(() => !document.querySelector('[data-tool-panel="find"]'), null, { timeout: 3000 });
 
       await page.mouse.click(canvasBox.x + 30, canvasBox.y + 30);
       await page.keyboard.press('Control+8');
-      await page.waitForSelector('.modal-card', { timeout: 3000 });
-      assert(/Calc/i.test(await page.locator('.modal-card').innerText()), 'Ctrl+8 on canvas did not open QuickCalc dialog');
-      await page.keyboard.press('Escape');
-      await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+      await page.waitForSelector('[data-tool-panel="calc"]', { timeout: 3000 });
+      assert(/Calc/i.test(await page.locator('[data-tool-panel="calc"]').innerText()), 'Ctrl+8 on canvas did not open QuickCalc panel');
+      await page.keyboard.press('Escape'); // 1st Esc moves focus from expression input to panel
+      await page.keyboard.press('Escape'); // 2nd Esc closes panel
+      await page.waitForFunction(() => !document.querySelector('[data-tool-panel="calc"]'), null, { timeout: 3000 });
 
       await page.mouse.click(canvasBox.x + 30, canvasBox.y + 30);
       const propsBeforeCanvasCtrl1 = await page.evaluate(() => Boolean(document.querySelector('.cad-dock-panel.left-dock')));

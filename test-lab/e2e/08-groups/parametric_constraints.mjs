@@ -873,8 +873,10 @@ export default {
         doc = await getActiveDoc(page);
         assert(near(len(ent(doc, ids[0])), 90, 1e-4), `Variable edit did not move A to 90: ${len(ent(doc, ids[0]))}`);
         assert(near(lenB(), 15, 1e-6), `Variable edit re-solved B: ${lenB()}`);
-        guards.setNextNativeDialogDecision('accept'); // "aLen is used by 1 rule — delete anyway?"
+        // Wave 1A: deleting a referenced variable opens the themed in-app ConfirmDialog (no native browser confirm)
         await page.locator('[data-testid="param-var-delete-aLen"]').click();
+        await page.locator('[data-testid="confirm-dialog-confirm"]').waitFor({ state: 'visible', timeout: 3000 });
+        await page.locator('[data-testid="confirm-dialog-confirm"]').click();
         await waitRaf(page);
         doc = await getActiveDoc(page);
         assert(!(doc.parameters ?? []).some((p) => p.name === 'aLen'), 'Variable aLen not deleted');

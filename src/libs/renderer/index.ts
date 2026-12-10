@@ -7,9 +7,14 @@ export {
   computeWheelZoomFactor,
   computeTiledViewportRects,
   paperSheetPlacement,
+  renderPlotPreview,
+  type PlotPreviewTileGrid,
   type RenderOverlayState,
   type SelectionBoxState,
   type TiledPaneRect,
   type PaperViewTransform,
+  type UxCanvasOverlay,
+  type UxInspectMarker,
+  type UxOutcomeFlash,
 } from './canvasRenderer';
 export * from './advancedDraw';

@@ -333,20 +333,93 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
         </div>
 
         {section !== 'publish' && (
-          <div className="mini-row" style={{ marginBottom: 8, flexWrap: 'wrap' }} aria-label={t('Sheets', 'Ark')}>
-            {doc.layouts.map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                className={`mini-btn ${activeLayout?.id === l.id ? 'accent' : ''}`}
-                onClick={() => {
-                  setSelId(l.id);
-                  onCommitDoc((d) => ({ ...d, activeSpace: l.id }), false);
-                }}
-              >
-                {l.name} · {vpCount(l) === 0 ? t('auto view', 'auto-visning') : `${vpCount(l)} viewport${vpCount(l) === 1 ? '' : 's'}`}
-              </button>
-            ))}
+          <div className="sheets-overview-grid" data-testid="sheets-overview-grid" aria-label={t('Sheets', 'Ark')}>
+            {doc.layouts.map((l) => {
+              const isSelected = activeLayout?.id === l.id;
+              const isLandscape = l.orientation !== 'portrait';
+              const vps = l.viewports ?? [];
+              const pw = isLandscape ? 38 : 26;
+              const ph = isLandscape ? 26 : 38;
+              return (
+                <button
+                  key={l.id}
+                  type="button"
+                  data-testid={`sheet-card-${l.id}`}
+                  aria-pressed={isSelected}
+                  className={`sheet-overview-card ${isSelected ? 'active' : ''}`}
+                  onClick={() => {
+                    setSelId(l.id);
+                    onCommitDoc((d) => ({ ...d, activeSpace: l.id }), false);
+                  }}
+                >
+                  <svg className="sheet-mini-svg" viewBox="0 0 44 44" aria-hidden="true">
+                    <rect
+                      x={(44 - pw) / 2}
+                      y={(44 - ph) / 2}
+                      width={pw}
+                      height={ph}
+                      rx={1.5}
+                      fill="var(--bg-canvas)"
+                      stroke="currentColor"
+                      strokeWidth={1.2}
+                    />
+                    <rect
+                      x={(44 - pw) / 2 + 2.5}
+                      y={(44 - ph) / 2 + 2.5}
+                      width={pw - 5}
+                      height={ph - 5}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeOpacity={0.35}
+                      strokeWidth={0.7}
+                    />
+                    {vps.length > 0 ? (
+                      <rect
+                        x={(44 - pw) / 2 + 5}
+                        y={(44 - ph) / 2 + 5}
+                        width={Math.max(6, pw - 14)}
+                        height={Math.max(6, ph - 12)}
+                        fill="currentColor"
+                        fillOpacity={0.14}
+                        stroke="currentColor"
+                        strokeDasharray="2 1.5"
+                        strokeWidth={0.8}
+                      />
+                    ) : (
+                      <line
+                        x1={(44 - pw) / 2 + 6}
+                        y1={22}
+                        x2={(44 + pw) / 2 - 6}
+                        y2={22}
+                        stroke="currentColor"
+                        strokeOpacity={0.4}
+                        strokeWidth={0.9}
+                      />
+                    )}
+                    {l.showTitleBlock !== false && (
+                      <rect
+                        x={(44 + pw) / 2 - 11}
+                        y={(44 + ph) / 2 - 6.5}
+                        width={8.5}
+                        height={4}
+                        fill="currentColor"
+                        fillOpacity={0.4}
+                      />
+                    )}
+                  </svg>
+                  <div className="sheet-overview-meta">
+                    <div className="sheet-overview-name">
+                      {l.name} · {vpCount(l) === 0 ? t('auto view', 'auto-visning') : `${vpCount(l)} viewport${vpCount(l) === 1 ? '' : 's'}`}
+                    </div>
+                    <div className="sheet-overview-pills">
+                      <span className="sheet-meta-pill">{l.paperSize}</span>
+                      <span className="sheet-meta-pill">{isLandscape ? t('Landscape', 'Liggende') : t('Portrait', 'Stående')}</span>
+                      {l.scale > 0 && <span className="sheet-meta-pill">1:{l.scale}</span>}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
 

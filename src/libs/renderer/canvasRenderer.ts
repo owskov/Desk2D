@@ -20,6 +20,7 @@ import {
   Segment2D,
 } from '@geom/index';
 import {
+  applyAutoDarkenDocForPlot,
   CadDocument,
   CadEntity,
   CameraState,
@@ -117,6 +118,33 @@ export interface PaperViewTransform {
   zoom: number;
 }
 
+export interface UxInspectMarker {
+  id?: string;
+  box?: { minX: number; minY: number; maxX: number; maxY: number };
+  point?: Point2D;
+  label?: string;
+  kind: 'issue' | 'match' | 'gap' | 'changed' | 'removed';
+}
+
+export interface UxOutcomeFlash {
+  removedEntities?: readonly CadEntity[];
+  changedIds?: readonly string[];
+  gapPoints?: readonly Point2D[];
+  bounds?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  startedAt: number;
+  durationMs: number;
+}
+
+export interface UxCanvasOverlay {
+  markers?: readonly UxInspectMarker[];
+  activeIndex?: number;
+  highlightIds?: ReadonlySet<string>;
+  activeHighlightId?: string | null;
+  /** Wave 1B: Non-mutating live preview entities (e.g. Array ghost preview, capped at 250 for 120 FPS). */
+  ghostEntities?: readonly CadEntity[];
+  flash?: UxOutcomeFlash | null;
+}
+
 export interface RenderOverlayState {
   selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
@@ -158,6 +186,8 @@ export interface RenderOverlayState {
   inferredConstraints?: readonly InferredConstraintPreview[];
   /** Currently hovered or selected constraint badge ID on canvas */
   hoveredConstraintId?: string | null;
+  /** Non-mutating PASS 2 inspection highlights, markers, and post-action flashes */
+  uxOverlay?: UxCanvasOverlay | null;
   selectedConstraintId?: string | null;
 }
 
@@ -1361,6 +1391,11 @@ function renderModelPaneOverlay(
         ctx.restore();
       }
     }
+  }
+
+  // 3c. Wave 1A non-mutating UX inspection markers, highlights, and post-action flashes (PASS 2 only)
+  if (overlay.uxOverlay) {
+    drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld);
   }
 
   // 4. Ghost Preview Entities (during active Draw / Modify command)
@@ -3221,6 +3256,378 @@ function renderPaperSpaceLayout(
     cell(c2, tbY + halfRow, w2, 'UNITS', doc.settings.units.toUpperCase());
     cell(c3, tbY, w3, 'SHEET', `${layout.paperSize} REV ${layout.revision || 'A'}`);
     cell(c3, tbY + halfRow, w3, 'DATE', new Date().toISOString().slice(0, 10));
+  }
+  ctx.restore();
+}
+
+const UX_OVERLAY_ENTITY_CAP = 150;
+const UX_OVERLAY_MARKER_CAP = 200;
+
+function drawUxCanvasOverlay(
+  ctx: CanvasRenderingContext2D,
+  doc: CadDocument,
+  ux: UxCanvasOverlay,
+  toScreen: (p: Point2D) => Point2D,
+  zoom: number,
+  theme: 'dark' | 'light',
+  viewDiagWorld: number,
+): void {
+  const isDark = theme === 'dark';
+  const accentCyan = isDark ? '#38bdf8' : '#0284c7';
+  const accentAmber = isDark ? '#fbbf24' : '#d97706';
+  const accentRemoved = isDark ? '#fb923c' : '#ea580c';
+
+  const drawBox = (
+    box: { minX: number; minY: number; maxX: number; maxY: number },
+    color: string,
+    lineWidth: number,
+    dashed: boolean,
+    badge?: string,
+  ) => {
+    const a = toScreen({ x: box.minX, y: box.maxY });
+    const b = toScreen({ x: box.maxX, y: box.minY });
+    const x = Math.min(a.x, b.x) - 5;
+    const y = Math.min(a.y, b.y) - 5;
+    const w = Math.max(12, Math.abs(b.x - a.x) + 10);
+    const h = Math.max(12, Math.abs(b.y - a.y) + 10);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.setLineDash(dashed ? [6, 4] : []);
+    ctx.strokeRect(x, y, w, h);
+    if (badge) {
+      ctx.font = '700 11px Inter, system-ui, sans-serif';
+      const tw = ctx.measureText(badge).width + 10;
+      const bh = 18;
+      const bx = x;
+      const by = Math.max(4, y - bh - 3);
+      ctx.fillStyle = color;
+      ctx.fillRect(bx, by, tw, bh);
+      ctx.fillStyle = '#0b1220';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badge, bx + 5, by + bh / 2);
+    }
+    ctx.restore();
+  };
+
+  // 1. Highlighted entities (Find, Pre-Export, Count, Spell, etc.)
+  if (ux.highlightIds && ux.highlightIds.size > 0) {
+    let drawn = 0;
+    for (const ent of doc.entities) {
+      if (!ux.highlightIds.has(ent.id)) continue;
+      if (drawn >= UX_OVERLAY_ENTITY_CAP && ent.id !== ux.activeHighlightId) continue;
+      const isActive = ent.id === ux.activeHighlightId;
+      drawEntity(ctx, ent, doc, {
+        toScreen,
+        zoom,
+        theme,
+        selected: false,
+        hovered: isActive,
+        ghost: false,
+        viewDiagWorld,
+        parentColor: isActive ? accentAmber : accentCyan,
+        forceColor: isActive ? accentAmber : accentCyan,
+      });
+      if (isActive) {
+        const bb = entityBBox(ent, doc);
+        if (bb) drawBox(bb, accentAmber, 2.5, false);
+      }
+      drawn++;
+    }
+  }
+
+  // 1b. Non-mutating live preview ghosts (e.g. modeless Array preview, capped at 250 entities for 120 FPS)
+  if (ux.ghostEntities && ux.ghostEntities.length > 0) {
+    const GHOST_CAP = 250;
+    const count = Math.min(ux.ghostEntities.length, GHOST_CAP);
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.setLineDash([5, 3]);
+    for (let i = 0; i < count; i++) {
+      drawEntity(ctx, ux.ghostEntities[i], doc, {
+        toScreen,
+        zoom,
+        theme,
+        selected: false,
+        hovered: false,
+        ghost: true,
+        viewDiagWorld,
+        parentColor: accentCyan,
+        forceColor: accentCyan,
+      });
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // 2. Explicit inspection markers (issues, matches, gaps, points)
+  if (ux.markers && ux.markers.length > 0) {
+    const limit = Math.min(ux.markers.length, UX_OVERLAY_MARKER_CAP);
+    for (let i = 0; i < limit; i++) {
+      const m = ux.markers[i];
+      const isActive = ux.activeIndex === i;
+      const color =
+        m.kind === 'gap' || m.kind === 'issue'
+          ? accentAmber
+          : m.kind === 'removed'
+            ? accentRemoved
+            : accentCyan;
+      if (m.box) {
+        drawBox(m.box, isActive ? accentAmber : color, isActive ? 2.5 : 1.5, m.kind === 'removed', m.label);
+      } else if (m.point) {
+        const sp = toScreen(m.point);
+        const r = isActive ? 11 : 8;
+        ctx.save();
+        ctx.strokeStyle = isActive ? accentAmber : color;
+        ctx.lineWidth = isActive ? 2.5 : 2;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        // Distinct cross inside circle for color-blind accessibility
+        ctx.beginPath();
+        ctx.moveTo(sp.x - r * 0.55, sp.y - r * 0.55);
+        ctx.lineTo(sp.x + r * 0.55, sp.y + r * 0.55);
+        ctx.moveTo(sp.x + r * 0.55, sp.y - r * 0.55);
+        ctx.lineTo(sp.x - r * 0.55, sp.y + r * 0.55);
+        ctx.stroke();
+        if (m.label) {
+          ctx.font = '700 11px Inter, system-ui, sans-serif';
+          const tw = ctx.measureText(m.label).width + 10;
+          const bx = sp.x + r + 5;
+          const by = sp.y - 9;
+          ctx.fillStyle = isDark ? 'rgba(11,18,32,0.9)' : 'rgba(255,255,255,0.92)';
+          ctx.fillRect(bx, by, tw, 18);
+          ctx.strokeStyle = isActive ? accentAmber : color;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(bx, by, tw, 18);
+          ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(m.label, bx + 5, by + 9);
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  // 3. Transient post-action canvas flash (OVERKILL, JOIN, FLATTEN, BURST, Pre-Export Fix)
+  if (ux.flash) {
+    const fl = ux.flash;
+    const elapsed = Math.max(0, performance.now() - fl.startedAt);
+    if (elapsed < fl.durationMs) {
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const holdMs = Math.min(fl.durationMs * 0.6, 900);
+      const alpha = reducedMotion
+        ? 0.85
+        : elapsed <= holdMs
+          ? 0.92
+          : Math.max(0, 0.92 * (1 - (elapsed - holdMs) / Math.max(1, fl.durationMs - holdMs)));
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const totalItems = (fl.removedEntities?.length ?? 0) + (fl.changedIds?.length ?? 0);
+      if (totalItems > UX_OVERLAY_ENTITY_CAP && fl.bounds) {
+        drawBox(fl.bounds, accentCyan, 2.5, true, `${totalItems}`);
+      } else {
+        if (fl.removedEntities && fl.removedEntities.length > 0) {
+          ctx.setLineDash([6, 4]);
+          for (let i = 0; i < Math.min(fl.removedEntities.length, UX_OVERLAY_ENTITY_CAP); i++) {
+            drawEntity(ctx, fl.removedEntities[i], doc, {
+              toScreen,
+              zoom,
+              theme,
+              selected: false,
+              hovered: true,
+              ghost: true,
+              viewDiagWorld,
+              parentColor: accentRemoved,
+              forceColor: accentRemoved,
+            });
+          }
+          ctx.setLineDash([]);
+        }
+        if (fl.changedIds && fl.changedIds.length > 0) {
+          const idSet = new Set(fl.changedIds);
+          let drawn = 0;
+          for (const ent of doc.entities) {
+            if (!idSet.has(ent.id)) continue;
+            drawEntity(ctx, ent, doc, {
+              toScreen,
+              zoom,
+              theme,
+              selected: false,
+              hovered: true,
+              ghost: false,
+              viewDiagWorld,
+              parentColor: accentCyan,
+              forceColor: accentCyan,
+            });
+            if (++drawn >= UX_OVERLAY_ENTITY_CAP) break;
+          }
+        }
+      }
+      if (fl.gapPoints && fl.gapPoints.length > 0) {
+        for (let i = 0; i < Math.min(fl.gapPoints.length, 40); i++) {
+          const sp = toScreen(fl.gapPoints[i]);
+          ctx.strokeStyle = accentAmber;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 9, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+}
+
+export interface PlotPreviewTileGrid {
+  cols: number;
+  rows: number;
+  totalSheets: number;
+  sheetW: number;
+  sheetH: number;
+  overlapMm: number;
+  scale: number;
+}
+
+/**
+ * Wave 1B: Live paper & tiled-poster preview for Plot PDF modal.
+ * Shares `renderPaperSpaceLayout` and `applyAutoDarkenDocForPlot` so preview matches vector PDF output 1:1.
+ */
+export function renderPlotPreview(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  doc: CadDocument,
+  layout: LayoutConfig,
+  tileGrid?: PlotPreviewTileGrid | null,
+): void {
+  const plotDoc =
+    !layout.monochrome && layout.autoDarkenLightColors !== false
+      ? applyAutoDarkenDocForPlot(doc)
+      : doc;
+
+  if (!layout.tiledPrint || !tileGrid) {
+    renderPaperSpaceLayout(ctx, width, height, plotDoc, layout);
+    return;
+  }
+
+  // Multi-sheet tiled poster preview
+  ctx.fillStyle = '#1e2430';
+  ctx.fillRect(0, 0, width, height);
+
+  const stepX = Math.max(10, tileGrid.sheetW - tileGrid.overlapMm);
+  const stepY = Math.max(10, tileGrid.sheetH - tileGrid.overlapMm);
+  const totalPaperW = tileGrid.sheetW + Math.max(0, tileGrid.cols - 1) * stepX;
+  const totalPaperH = tileGrid.sheetH + Math.max(0, tileGrid.rows - 1) * stepY;
+
+  const pad = 22;
+  const pxPerMm = Math.min(
+    (width - pad * 2) / Math.max(1, totalPaperW),
+    (height - pad * 2) / Math.max(1, totalPaperH),
+  );
+  const gridPxW = totalPaperW * pxPerMm;
+  const gridPxH = totalPaperH * pxPerMm;
+  const ox = (width - gridPxW) * 0.5;
+  const oy = (height - gridPxH) * 0.5;
+
+  // White combined poster surface
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(ox, oy, gridPxW, gridPxH);
+  ctx.restore();
+
+  // Draw model geometry scaled at 1:tileGrid.scale centered on tiled poster
+  let bb = documentBBox(plotDoc);
+  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const sz = bboxSize(bb);
+  const ctr = bboxCenter(bb);
+  const unitToMm =
+    plotDoc.settings.units === 'in'
+      ? 25.4
+      : plotDoc.settings.units === 'ft'
+        ? 304.8
+        : plotDoc.settings.units === 'cm'
+          ? 10
+          : plotDoc.settings.units === 'm'
+            ? 1000
+            : 1;
+  const zoom = (unitToMm * pxPerMm) / Math.max(1e-4, tileGrid.scale);
+  const cx = ox + gridPxW * 0.5;
+  const cy = oy + gridPxH * 0.5;
+  const toScreen = (p: Point2D) => ({
+    x: cx + (p.x - ctr.x) * zoom,
+    y: cy - (p.y - ctr.y) * zoom,
+  });
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ox, oy, gridPxW, gridPxH);
+  ctx.clip();
+  const minW = { x: ctr.x - (gridPxW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y - (gridPxH * 0.5) / Math.max(zoom, 1e-9) };
+  const maxW = { x: ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9) };
+  drawDocumentEntitiesFast(
+    ctx,
+    plotDoc,
+    {
+      toScreen,
+      zoom,
+      theme: 'light',
+      viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
+      monochrome: layout.monochrome,
+      isPaperSpace: true,
+    },
+    ctr.x,
+    ctr.y,
+    cx,
+    cy,
+    minW.x,
+    minW.y,
+    maxW.x,
+    maxW.y,
+    EMPTY_SELECTED_SET,
+    null,
+    undefined,
+    true,
+  );
+  ctx.restore();
+
+  // Draw individual sheet boundaries, overlap strips & tile labels
+  ctx.save();
+  for (let r = 0; r < tileGrid.rows; r++) {
+    for (let c = 0; c < tileGrid.cols; c++) {
+      const tx = ox + c * stepX * pxPerMm;
+      const ty = oy + r * stepY * pxPerMm;
+      const tw = tileGrid.sheetW * pxPerMm;
+      const th = tileGrid.sheetH * pxPerMm;
+      ctx.strokeStyle = 'rgba(2, 132, 199, 0.85)';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(tx, ty, tw, th);
+      ctx.setLineDash([]);
+
+      if (tileGrid.overlapMm > 0 && c > 0) {
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+        ctx.fillRect(tx, ty, tileGrid.overlapMm * pxPerMm, th);
+      }
+      if (tileGrid.overlapMm > 0 && r > 0) {
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+        ctx.fillRect(tx, ty, tw, tileGrid.overlapMm * pxPerMm);
+      }
+
+      if (layout.tileCropMarks !== false) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.font = '600 10px Inter, system-ui, sans-serif';
+        ctx.fillText(`R${r + 1}·C${c + 1}`, tx + 5, ty + 13);
+      }
+    }
   }
   ctx.restore();
 }

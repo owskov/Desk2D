@@ -575,14 +575,14 @@ export default {
         return `DWG header ${magic} shown in the result; DXF AC1015`;
       });
 
-      // 14. LAYERSTATE
-      await recordStep('Layer States: save, change a layer, restore', 'View › Layer States', 'Dialog → data', async () => {
+      // 14. LAYERSTATE (Wave 1B: integrated directly inside LayerManager)
+      await recordStep('Layer States: save, change a layer, restore', 'View › Layer States', 'Layers panel → data', async () => {
         await clickCmd('View', 'LAYERSTATE');
-        const header = (await page.locator('.modal-card .modal-header').innerText()).trim();
-        assert(/Layer States/.test(header), `Layer States button opened "${header}"`);
-        await page.locator('.modal-card input[placeholder^="Layer state name"]').fill('All on');
-        await page.locator('.modal-card button', { hasText: /\+ Save snapshot/ }).click();
-        await closeModal();
+        const lsSec = page.locator('[data-testid="layer-states-section"]');
+        await lsSec.waitFor({ state: 'visible', timeout: 4000 });
+        await page.locator('[data-testid="layer-state-name-input"]').fill('All on');
+        await page.locator('[data-testid="layer-state-save-btn"]').click();
+        await waitRaf(page);
         await submitCli(page, '-LAYER');
         await submitCli(page, 'OFF');
         await submitCli(page, 'FURNITURE');
@@ -591,10 +591,10 @@ export default {
         const off = (await getActiveDoc(page)).layers.find((l) => l.name === 'FURNITURE');
         assert(off && off.visible === false, 'Could not turn FURNITURE off for the test');
         await clickCmd('View', 'LAYERSTATE');
-        await page.locator('.modal-card .layer-card', { hasText: 'All on' }).locator('button', { hasText: /Restore/ }).click();
-        await closeModal();
+        await page.locator('[data-testid="layer-state-All on"] [data-testid="layer-state-restore-btn"]').click();
+        await waitRaf(page);
         assert((await getActiveDoc(page)).layers.find((l) => l.name === 'FURNITURE').visible === true, 'Restore did not turn FURNITURE back on');
-        return 'Opened on the Layer States tab; snapshot restored FURNITURE';
+        return 'Opened Layer States directly inside Layers; snapshot restored FURNITURE';
       });
 
       // 15. ISOPLANE / VPORTS (view_drafting_aids)
@@ -802,10 +802,15 @@ export default {
         await capture('PLOTSTYLE-Danish');
         await closeModal();
         await submitCli(page, 'STYLE');
+        await page.locator('[data-tool-panel="styles"]').waitFor({ timeout: 3000 });
         for (const label of ['Tekststile', 'Målstile']) {
-          assert(await page.getByRole('button', { name: label, exact: true }).isVisible(), `CAD Standards tab not translated: ${label}`);
+          assert(
+            await page.locator('[data-tool-panel="styles"]').getByRole('tab', { name: label, exact: true }).isVisible(),
+            `CAD Standards tab not translated: ${label}`,
+          );
         }
-        await closeModal();
+        await page.locator('[data-tool-panel="styles"] .tool-dock-close').click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="styles"]'), null, { timeout: 3000 });
         await submitCli(page, 'TEMPLATE');
         assert(await page.getByRole('heading', { name: 'Pak og eksportér' }).isVisible(), 'Template dialog not translated');
         await capture('TEMPLATE-Danish');

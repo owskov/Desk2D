@@ -1927,7 +1927,10 @@ export function alignEntities2Point(
 }
 
 /** AutoCAD PURGE: remove unused layers (except '0' and current) and unused blocks across Model, Paper Space, Traces, XREFs & nested Blocks */
-export function purgeDocument(doc: CadDocument): {
+export function purgeDocument(
+  doc: CadDocument,
+  filter?: { layers?: ReadonlySet<string>; blocks?: ReadonlySet<string> },
+): {
   doc: CadDocument;
   removedLayers: string[];
   removedBlocks: string[];
@@ -1980,6 +1983,7 @@ export function purgeDocument(doc: CadDocument): {
   const frozenLayers = freezeNonDefaultTableHandles(LAYER_HANDLE_PREFIX, doc.layers);
   const nextLayers = frozenLayers.filter((l) => {
     if (usedLayers.has(l.name.toLowerCase())) return true;
+    if (filter?.layers && !filter.layers.has(l.name)) return true;
     removedLayers.push(l.name);
     return false;
   });
@@ -1987,7 +1991,7 @@ export function purgeDocument(doc: CadDocument): {
   const removedBlocks: string[] = [];
   const nextBlocks: typeof doc.blocks = {};
   for (const [k, v] of Object.entries(doc.blocks)) {
-    if (usedBlocksLower.has(k.toLowerCase())) nextBlocks[k] = v;
+    if (usedBlocksLower.has(k.toLowerCase()) || (filter?.blocks && !filter.blocks.has(k))) nextBlocks[k] = v;
     else removedBlocks.push(k);
   }
 
@@ -2077,10 +2081,21 @@ export function lengthenEntity(
 export function overkillDocument(
   doc: CadDocument,
   tol = 1e-3,
-): { doc: CadDocument; removedCount: number; mergedCount: number } {
+  scopeIds?: ReadonlySet<string>,
+): {
+  doc: CadDocument;
+  removedCount: number;
+  mergedCount: number;
+  removedEntities: CadEntity[];
+  mergedIds: string[];
+} {
   let removedCount = 0;
   let mergedCount = 0;
   const kept: CadEntity[] = [];
+  const removedEntities: CadEntity[] = [];
+  const mergedIdSet = new Set<string>();
+  const hasScope = Boolean(scopeIds && scopeIds.size > 0);
+  const inScope = (id: string) => !hasScope || scopeIds!.has(id);
 
   const sameProps = (a: CadEntity, b: CadEntity): boolean =>
     a.layer === b.layer &&
@@ -2089,8 +2104,8 @@ export function overkillDocument(
     a.lineweight === b.lineweight;
 
   for (const e of doc.entities) {
-    // Never delete or modify entities on locked layers!
-    if (isEntityLocked(e, doc)) {
+    // Never delete or modify entities outside requested scope or on locked layers!
+    if (!inScope(e.id) || isEntityLocked(e, doc)) {
       kept.push(e);
       continue;
     }
@@ -2099,13 +2114,14 @@ export function overkillDocument(
       let merged = false;
       for (let i = 0; i < kept.length; i++) {
         const k = kept[i];
-        if (k.type !== 'line' || isEntityLocked(k, doc) || !sameProps(k, e)) continue;
+        if (k.type !== 'line' || !inScope(k.id) || isEntityLocked(k, doc) || !sameProps(k, e)) continue;
         // Exact duplicate
         if (
           (eqPt(k.p1, e.p1, tol) && eqPt(k.p2, e.p2, tol)) ||
           (eqPt(k.p1, e.p2, tol) && eqPt(k.p2, e.p1, tol))
         ) {
           removedCount++;
+          removedEntities.push(e);
           merged = true;
           break;
         }
@@ -2114,6 +2130,8 @@ export function overkillDocument(
         if (m) {
           kept[i] = { ...k, p1: m.p1, p2: m.p2 };
           mergedCount++;
+          removedEntities.push(e);
+          mergedIdSet.add(k.id);
           merged = true;
           break;
         }
@@ -2126,13 +2144,16 @@ export function overkillDocument(
       const dup = kept.some(
         (k) =>
           k.type === 'circle' &&
+          inScope(k.id) &&
           !isEntityLocked(k, doc) &&
           sameProps(k, e) &&
           eqPt(k.center, e.center, tol) &&
           Math.abs(k.radius - e.radius) <= tol,
       );
-      if (dup) removedCount++;
-      else kept.push(e);
+      if (dup) {
+        removedCount++;
+        removedEntities.push(e);
+      } else kept.push(e);
       continue;
     }
 
@@ -2140,6 +2161,7 @@ export function overkillDocument(
       const dup = kept.some(
         (k) =>
           k.type === 'arc' &&
+          inScope(k.id) &&
           !isEntityLocked(k, doc) &&
           sameProps(k, e) &&
           Boolean(k.clockwise) === Boolean(e.clockwise) &&
@@ -2148,17 +2170,21 @@ export function overkillDocument(
           Math.abs(normalizeAngle(k.startAngle) - normalizeAngle(e.startAngle)) <= 1e-3 &&
           Math.abs(normalizeAngle(k.endAngle) - normalizeAngle(e.endAngle)) <= 1e-3,
       );
-      if (dup) removedCount++;
-      else kept.push(e);
+      if (dup) {
+        removedCount++;
+        removedEntities.push(e);
+      } else kept.push(e);
       continue;
     }
 
     if (e.type === 'point') {
       const dup = kept.some(
-        (k) => k.type === 'point' && !isEntityLocked(k, doc) && sameProps(k, e) && eqPt(k.position, e.position, tol),
+        (k) => k.type === 'point' && inScope(k.id) && !isEntityLocked(k, doc) && sameProps(k, e) && eqPt(k.position, e.position, tol),
       );
-      if (dup) removedCount++;
-      else kept.push(e);
+      if (dup) {
+        removedCount++;
+        removedEntities.push(e);
+      } else kept.push(e);
       continue;
     }
 
@@ -2166,9 +2192,11 @@ export function overkillDocument(
   }
 
   return {
-    doc: { ...doc, entities: kept },
+    doc: removedCount > 0 || mergedCount > 0 ? { ...doc, entities: kept } : doc,
     removedCount,
     mergedCount,
+    removedEntities,
+    mergedIds: [...mergedIdSet],
   };
 }
 

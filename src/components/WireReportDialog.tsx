@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import type { CadDocument } from '@core/index';
+import type { UxCanvasOverlay } from '@renderer/index';
 import { autoNumberWireNets, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, wireReportToTableEntity } from '@niche/index';
 
 export interface WireReportDialogProps {
@@ -11,6 +12,7 @@ export interface WireReportDialogProps {
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onOpenSymbolLibrary?: () => void;
   onRunHostAction?: (action: string) => void;
+  onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
 }
 
 /**
@@ -26,12 +28,26 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   onDownloadBlob,
   onOpenSymbolLibrary,
   onRunHostAction,
+  onUxOverlayChange,
 }) => {
   const report = useMemo(() => generateElectricalCrossRefReport(doc), [doc]);
   const duplicates = useMemo(() => findDuplicateDesignators(doc), [doc]);
   const rows = report.wires;
   const fileBase = (doc.name || 'drawing').replace(/[\\/:*?"<>|]+/g, '_');
   const needsRenumber = rows.some((w, i) => w.wireNumber !== `W${String(i + 1).padStart(3, '0')}`);
+
+  useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
+
+  const wireIdsForNumber = (wireNumber: string): string[] => {
+    const ids: string[] = [];
+    for (const net of doc.wireNets ?? []) {
+      if (net.wireNumber === wireNumber) {
+        if (net.entityId) ids.push(net.entityId);
+        if (net.labelEntityId) ids.push(net.labelEntityId);
+      }
+    }
+    return ids;
+  };
 
   return (
     <>
@@ -110,16 +126,33 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((w, i) => (
-                    <tr key={`${w.wireNumber}-${i}`}>
-                      <td style={{ padding: '3px 8px', fontFamily: 'var(--font-mono)' }}>{w.wireNumber}</td>
-                      <td style={{ padding: '3px 8px' }} title={w.fromSymbol}>{w.fromComponent}</td>
-                      <td style={{ padding: '3px 8px' }}>{w.fromPin}</td>
-                      <td style={{ padding: '3px 8px' }} title={w.toSymbol}>{w.toComponent}</td>
-                      <td style={{ padding: '3px 8px' }}>{w.toPin}</td>
-                      <td style={{ padding: '3px 8px' }}>{w.signal}</td>
-                    </tr>
-                  ))}
+                  {rows.map((w, i) => {
+                    const ids = wireIdsForNumber(w.wireNumber);
+                    return (
+                      <tr
+                        key={`${w.wireNumber}-${i}`}
+                        style={{ cursor: ids.length > 0 ? 'pointer' : undefined }}
+                        title={ids.length > 0 ? 'Hover to highlight wire on canvas · Click to select' : undefined}
+                        onMouseEnter={() => {
+                          if (ids.length > 0) onUxOverlayChange?.({ highlightIds: new Set(ids) });
+                        }}
+                        onMouseLeave={() => onUxOverlayChange?.(null)}
+                        onClick={() => {
+                          if (ids.length > 0) {
+                            onSelectIds(new Set(ids));
+                            onUxOverlayChange?.({ highlightIds: new Set(ids) });
+                          }
+                        }}
+                      >
+                        <td style={{ padding: '3px 8px', fontFamily: 'var(--font-mono)' }}>{w.wireNumber}</td>
+                        <td style={{ padding: '3px 8px' }} title={w.fromSymbol}>{w.fromComponent}</td>
+                        <td style={{ padding: '3px 8px' }}>{w.fromPin}</td>
+                        <td style={{ padding: '3px 8px' }} title={w.toSymbol}>{w.toComponent}</td>
+                        <td style={{ padding: '3px 8px' }}>{w.toPin}</td>
+                        <td style={{ padding: '3px 8px' }}>{w.signal}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

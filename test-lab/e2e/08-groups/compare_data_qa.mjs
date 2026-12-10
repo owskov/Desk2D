@@ -430,7 +430,9 @@ export default {
         await capture('02-count');
         // Place the count table with ghost + OSNAP on the top-left wall endpoint.
         await page.locator('[data-testid="count-place-table"]').click();
-        await noModal();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="count"]'), null, { timeout: 3000 });
+        await waitRaf(page);
+        await waitRaf(page);
         assert((await summary()).activeCommand?.name === 'PLACETABLE', 'Count table is not placed on the canvas');
         const ink = await placeAtCorner(0, 4000, '02-count-table');
         assert(ink > 4, `No ghost preview while placing the count table (ink=${ink})`);
@@ -443,28 +445,32 @@ export default {
         return 'Selection of 4 chairs counted; rendered table snapped to (0, 4000) with ghost, content checked, undo';
       });
 
-      await recordStep('Count', 'Ribbon > Count > Select the extra copies > Delete; Esc while placing', 'Verb-First (0 selection)', async () => {
+      await recordStep('Count', 'Ribbon > Count > Select the extra copies > Delete (panel stays open); Esc while placing', 'Verb-First (0 selection)', async () => {
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
         await clickRibbonTool(page, /^Count$/i);
+        const countPanel = page.locator('[data-tool-panel="count"]');
+        await countPanel.waitFor({ state: 'visible', timeout: 4000 });
         assert(await page.getByTestId('count-total').innerText() === '21', 'Whole-drawing count must exclude the hidden guide');
-        assert(/stacked|on top of each other/i.test(await page.locator('.modal-card').innerText()), 'COUNT does not warn about the stacked chair');
+        assert(/stacked|on top of each other/i.test(await countPanel.innerText()), 'COUNT does not warn about the stacked chair');
         await page.locator('[data-testid="count-select-duplicates"]').click();
-        await noModal();
+        // Wave 1A modeless contract: Count panel stays open so user can inspect/delete directly on canvas without reopening!
+        assert(await countPanel.isVisible(), 'Modeless Count panel unexpectedly closed on Select the extra copies');
         const before = (await getActiveDoc(page)).entities.length;
         assert((await summary()).selectionIds.length === 1, 'Extra copy not selected');
         await page.keyboard.press('Delete');
         await waitRaf(page);
         assert((await getActiveDoc(page)).entities.length === before - 1, 'Delete did not remove the extra copy');
+        assert(await page.getByTestId('count-total').innerText() === '20', 'Open Count panel did not update live after Delete');
         await undo();
+        assert(await page.getByTestId('count-total').innerText() === '21', 'Open Count panel did not update live after Undo');
         // Esc while placing: no table, no command left behind.
-        await clickRibbonTool(page, /^Count$/i);
         await page.locator('[data-testid="count-place-table"]').click();
-        await noModal();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="count"]'), null, { timeout: 3000 });
         await page.keyboard.press('Escape');
         await waitRaf(page);
         assert((await summary()).activeCommand === null && !(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Esc left a table or command behind');
-        return 'Stacked copy found, selected and deleted (undo restores); Esc while placing leaves nothing';
+        return 'Modeless Count kept panel open through Select, Delete (21->20), and Undo (20->21); Esc while placing left nothing';
       });
 
       // ------------------------------------------------------------------ DATAEXTRACTION
@@ -532,9 +538,11 @@ export default {
       });
 
       // ------------------------------------------------------------------ PREEXPORTAUDIT
-      await recordStep('Pre-Export Check', 'Ribbon > Tools > Pre-Export Check > fixes + Select & zoom', 'Visible outcome', async () => {
+      await recordStep('Pre-Export Check', 'Ribbon > Tools > Pre-Export Check > modeless Select & zoom + fixes + live Undo', 'Visible outcome', async () => {
         await page.keyboard.press('Escape');
         await clickRibbonTool(page, /^Pre-Export Check$/i);
+        const pfPanel = page.locator('[data-tool-panel="preflight"]');
+        await pfPanel.waitFor({ state: 'visible', timeout: 4000 });
         const badge = async (k) => (await page.locator(`[data-testid="preflight-${k}"] .preflight-badge`).innerText()).trim();
         assert((await badge('zeroLength')) === '1' && (await badge('zDrift')) === '1' && (await badge('stackedBlocks')) === '1', 'Preflight findings wrong');
         assert((await badge('database')) === '✓', 'Zero-length line counted twice (also as drawing error)');
@@ -545,34 +553,32 @@ export default {
         for (const [category, evidence] of [['zeroLength', 'zero-length'], ['stackedBlocks', 'stacked-copy']]) {
           const row = page.getByTestId(`preflight-${category}`);
           await row.getByRole('button', { name: 'Select & zoom', exact: true }).click();
-          await noModal();
           await waitRaf(page);
+          // Wave 1A modeless contract: panel stays open during Select & zoom and live-updates on fix & Undo!
+          assert(await pfPanel.isVisible(), `Modeless Pre-Export panel closed unexpectedly on ${evidence} Select & zoom`);
           assert(await status.innerText() === '1 sel', `Select & zoom did not visibly select the ${evidence} object`);
           if (category === 'stackedBlocks') {
             assert(await canvasInkAt(3300, 2800, null, 8, 'overlay') > 0, 'Pre-export Select & zoom did not visibly mark the stacked chair');
           }
-          await clickRibbonTool(page, /^Pre-Export Check$/i);
           await row.locator('.mini-btn.accent').click();
           await waitRaf(page);
           assert((await badge(category)) === '✓', `The ${evidence} fix did not clear the finding`);
           assert(await status.innerText() === `${before - 1} obj`, `Pre-Export kept a stale selection after deleting the ${evidence} object`);
-          await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
-          await noModal();
           await capture(`04-preexport-${evidence}-deleted`);
           assert((await getActiveDoc(page)).entities.length === before - 1 && await status.innerText() === `${before - 1} obj`,
-            `The ${evidence} deletion did not leave the correct object count after closing Pre-Export`);
+            `The ${evidence} deletion did not leave the correct object count`);
           await undo();
           assert((await getActiveDoc(page)).entities.length === before && await status.innerText() === `${before} obj`,
             `Undo did not restore the ${evidence} object count`);
-          await clickRibbonTool(page, /^Pre-Export Check$/i);
+          assert((await badge(category)) === '1', `Open Pre-Export panel did not live-restore ${evidence} badge after Undo`);
         }
         const zFix = page.locator('[data-testid="preflight-zDrift"] .mini-btn.accent');
         assert(/Mark as checked/.test(await zFix.innerText()), 'Already-flat imported Z should offer "Mark as checked"');
         await zFix.click();
         await waitRaf(page);
         assert((await badge('zDrift')) === '✓', 'Z note not cleared');
-        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
-        await noModal();
+        await pfPanel.locator('.tool-dock-close').click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="preflight"]'), null, { timeout: 3000 });
         await undo();
         await clickRibbonTool(page, /^Pre-Export Check$/i);
         await page.evaluate(() => {
@@ -584,7 +590,8 @@ export default {
         assert((await badge('zeroLength')) === '✓' && (await badge('stackedBlocks')) === '✓',
           'Two fixes issued together overwrote one another');
         assert(await status.innerText() === `${before - 2} obj`, 'Both Pre-Export fixes must apply');
-        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
+        await pfPanel.locator('.tool-dock-close').click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="preflight"]'), null, { timeout: 3000 });
         await undo();
         assert(await status.innerText() === `${before - 1} obj`, 'First Undo must restore one Pre-Export fix');
         await undo();
@@ -634,13 +641,13 @@ export default {
         assert((await getActiveDoc(page)).entities.length === baseCount, 'A click after Exit Trace drew into the drawing (unfinished LINE kept running)');
         // Hidden → Draw On shows the layer again; × asks before deleting a layer with comments.
         await clickRibbonTool(page, /^Review Trace$/i);
-        await page.locator('.modal-card button', { hasText: /^Shown$/ }).first().click();
-        await page.locator('.modal-card button', { hasText: /^Draw On$/ }).first().click();
-        await noModal();
+        await page.locator('[data-tool-panel="trace"] button', { hasText: /^Shown$/ }).first().click();
+        await page.locator('[data-tool-panel="trace"] button', { hasText: /^Draw On$/ }).first().click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="trace"]'), null, { timeout: 3000 });
         d = await getActiveDoc(page);
         assert(d.activeTraceId === traceId && d.traces.find((t) => t.id === traceId)?.visible === true, 'Draw On did not show the hidden layer');
         await clickRibbonTool(page, /^Review Trace$/i);
-        const del = page.locator(`.modal-card [aria-label^="Delete review trace"]`).first();
+        const del = page.locator('[data-tool-panel="trace"] [aria-label^="Delete review trace"]').first();
         await del.click();
         assert(/Delete 1 comment/.test(await del.innerText()) && (await getActiveDoc(page)).traces.length === 1, 'Deleting a layer with comments did not ask first');
         const fits = await del.evaluate((button) => {
@@ -655,8 +662,8 @@ export default {
         await del.click();
         await waitRaf(page);
         assert(((await getActiveDoc(page)).traces ?? []).length === 0, 'Layer not deleted after confirming');
-        await page.keyboard.press('Escape');
-        await noModal();
+        await page.locator('[data-tool-panel="trace"] .tool-dock-close').click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="trace"]'), null, { timeout: 3000 });
         await undo();
         assert(((await getActiveDoc(page)).traces ?? []).length === 1, 'Undo did not restore the review layer');
         return 'Comment drawn on the layer only; Exit without click-through; Draw On shows hidden layer; delete asks; undo';
@@ -769,8 +776,11 @@ export default {
         const midpoint = expected[Math.floor(expected.length / 2)];
         await capture('08-importredlines');
         assert(await canvasInkAt(midpoint.x, midpoint.y, 'red', 8) > 0, 'Imported stroke did not visibly appear at the exported position');
-        // Another drawing: the native confirm is dismissed by the harness → nothing imported, reason logged.
+        // Another drawing: the Wave 1A in-app ConfirmDialog is cancelled → nothing imported, reason logged.
         await importFile(foreign);
+        await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'visible', timeout: 3000 });
+        await page.locator('[data-testid="confirm-dialog-cancel"]').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="confirm-dialog"]'), null, { timeout: 3000 });
         assert(((await getActiveDoc(page)).traces ?? []).length === tracesBefore + 1, 'Foreign markups imported without confirmation');
         assert((await summary()).lastLogs.some((l) => /Not imported .*Kitchen/.test(l)), 'No reason logged for the refused foreign file');
         await importFile(junk);
@@ -794,12 +804,13 @@ export default {
         assert(/1 item to check/.test(await page.getByTestId('preflight-summary').innerText()), 'Pre-Export falsely reports this drawing is ready');
         await capture('04-preexport-overlap-remains');
         await row.getByRole('button', { name: 'Select & zoom' }).click();
-        await noModal();
+        await waitRaf(page);
+        assert(await page.locator('[data-tool-panel="preflight"]').isVisible(), 'Modeless Pre-Export panel closed unexpectedly on Select & zoom');
         assert(await page.getByTestId('status-sel-badge').innerText() === '1 sel', 'The remaining overlapping label cannot be located');
         await undo();
-        await clickRibbonTool(page, /^Pre-Export Check$/i);
         assert(await row.locator('.preflight-badge').innerText() === '33', 'Undo did not restore the original label placement');
-        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
+        await page.locator('[data-tool-panel="preflight"] .tool-dock-close').click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="preflight"]'), null, { timeout: 3000 });
         return '32 labels moved, the last overlap stays visible and selectable, and one Undo restores all original labels';
       });
 
@@ -820,7 +831,8 @@ export default {
         }
         assert((await getActiveDoc(page)).entities.length === before, 'Pre-Export deleted locked geometry');
         await capture('04-preexport-locked-layer');
-        await page.locator('.modal-footer').getByRole('button', { name: 'Close', exact: true }).click();
+        await page.locator('[data-tool-panel="preflight"] .tool-dock-close').click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="preflight"]'), null, { timeout: 3000 });
         return 'Both no-op fixes explain how to unlock the layer and keep the findings and geometry';
       });
 

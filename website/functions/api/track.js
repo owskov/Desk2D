@@ -87,6 +87,7 @@ const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
   'symbol_library',
   'advanced_blocks_xref',
   'regions_boolean_curves',
+  'annotation_styles_qa',
   'advanced_annotate_gdt',
   'automation_scripting',
   'compare_data_qa',

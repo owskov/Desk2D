@@ -29,6 +29,7 @@ import {
   entityBBox,
   enforcePure2DDocument,
   flattenDocument2D,
+  flattenDocument2DWithStats,
   isEntityLocked,
   isEntityVisible,
   layersWithVisibleObjects,
@@ -529,14 +530,35 @@ export function tryStartPowerEditCommand(
       if (z.zValues === 0 && z.nonFinite === 0) {
         return {
           nextState: null,
+          pushUndo: false,
+          outcome: {
+            cmd: 'FLATTEN',
+            summary: `All ${doc.entities.length} objects already lie on Z = 0.`,
+            tone: 'info',
+            scope: 'drawing',
+            zero: true,
+          },
           logs: ['FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).'],
         };
       }
-      const flat = flattenDocument2D(doc);
+      const { doc: flat, changedIds } = flattenDocument2DWithStats(doc);
+      const summary =
+        z.zValues > 0
+          ? `Reset ${z.zValues} Z value(s) on ${z.objects} object(s)${z.inBlocks ? ` (+${z.inBlocks} in blocks)` : ''}.`
+          : `Repaired ${z.nonFinite} invalid number(s) to 0.`;
       return {
         nextState: null,
         docPatch: () => flat,
         pushUndo: true,
+        undoLabel: `Flatten (${z.objects || changedIds.length})`,
+        outcome: {
+          cmd: 'FLATTEN',
+          summary,
+          tone: 'success',
+          scope: 'drawing',
+          zero: false,
+          changedIds,
+        },
         logs: [
           z.zValues > 0
             ? `FLATTEN: Removed ${z.zValues} Z value(s) from ${z.objects} object(s)${z.inBlocks ? ` (${z.inBlocks} inside block definitions)` : ''}. The drawing is now flat (Z = 0).`

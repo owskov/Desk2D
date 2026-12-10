@@ -1,0 +1,129 @@
+import React, { useEffect, useRef } from 'react';
+
+export interface ConfirmDialogRequest {
+  title: string;
+  message: string;
+  detail?: string;
+  confirmLabel: string;
+  confirmTone?: 'danger' | 'primary';
+  secondaryLabel?: string;
+  cancelLabel?: string;
+  onConfirm: () => void;
+  onSecondary?: () => void;
+  onCancel?: () => void;
+}
+
+interface ConfirmDialogProps {
+  request: ConfirmDialogRequest | null;
+  onDismiss: () => void;
+}
+
+/**
+ * Shared accessible in-app confirmation modal replacing native browser `window.confirm()`.
+ * Supports 2 or 3 actions (e.g. Save & Close / Discard / Cancel) and focuses the safest button by default.
+ */
+export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss }) => {
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+  const confirmBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!request) return;
+    const target = request.confirmTone === 'danger' ? cancelBtnRef.current : confirmBtnRef.current;
+    target?.focus();
+  }, [request]);
+
+  useEffect(() => {
+    if (!request) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        request.onCancel?.();
+        onDismiss();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [request, onDismiss]);
+
+  if (!request) return null;
+
+  const handleCancel = () => {
+    request.onCancel?.();
+    onDismiss();
+  };
+
+  const handleSecondary = () => {
+    const fn = request.onSecondary;
+    onDismiss();
+    fn?.();
+  };
+
+  const handleConfirm = () => {
+    const fn = request.onConfirm;
+    onDismiss();
+    fn();
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) handleCancel();
+      }}
+    >
+      <div
+        className="modal-card confirm-dialog-card"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-dialog-title"
+        aria-describedby="confirm-dialog-message"
+        data-testid="confirm-dialog"
+      >
+        <div className="modal-header">
+          <h3 id="confirm-dialog-title">{request.title}</h3>
+          <button type="button" className="dock-close-btn" onClick={handleCancel} aria-label="Close">
+            ×
+          </button>
+        </div>
+        <div className="modal-body confirm-dialog-body">
+          <p id="confirm-dialog-message" className="confirm-dialog-message">
+            {request.message}
+          </p>
+          {request.detail && <p className="confirm-dialog-detail">{request.detail}</p>}
+        </div>
+        <div className="modal-footer confirm-dialog-footer">
+          <button
+            ref={cancelBtnRef}
+            type="button"
+            className="mini-btn"
+            data-testid="confirm-dialog-cancel"
+            onClick={handleCancel}
+          >
+            {request.cancelLabel ?? 'Cancel'}
+          </button>
+          {request.secondaryLabel && request.onSecondary && (
+            <button
+              type="button"
+              className="mini-btn confirm-dialog-secondary"
+              data-testid="confirm-dialog-secondary"
+              onClick={handleSecondary}
+            >
+              {request.secondaryLabel}
+            </button>
+          )}
+          <button
+            ref={confirmBtnRef}
+            type="button"
+            className={`mini-btn ${request.confirmTone === 'danger' ? 'danger-btn' : 'primary-btn'}`}
+            data-testid="confirm-dialog-confirm"
+            onClick={handleConfirm}
+          >
+            {request.confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

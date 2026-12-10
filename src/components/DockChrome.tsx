@@ -81,6 +81,8 @@ interface SidePanelEdgeRailProps {
   tabs: SidePanelId[];
   visible: Record<SidePanelId, boolean>;
   pinned: Record<SidePanelId, boolean>;
+  /** Small count shown on a tab (e.g. number of selected objects for Properties); 0 hides it. */
+  badges?: Record<SidePanelId, number>;
   uiLang?: AppLanguage;
   onOpen: (id: SidePanelId) => void;
 }
@@ -91,7 +93,7 @@ const HOVER_OPEN_DELAY_MS = 220;
  * Slim strip on a workspace edge with one vertical tab per collapsed or auto-hide panel, so a closed
  * panel always stays one click away. Pointing at the tab of an auto-hide panel slides it out.
  */
-export const SidePanelEdgeRail: React.FC<SidePanelEdgeRailProps> = ({ side, tabs, visible, pinned, uiLang, onOpen }) => {
+export const SidePanelEdgeRail: React.FC<SidePanelEdgeRailProps> = ({ side, tabs, visible, pinned, badges, uiLang, onOpen }) => {
   const hoverTimer = useRef<number | null>(null);
   const clearHover = () => {
     if (hoverTimer.current !== null) {
@@ -113,31 +115,34 @@ export const SidePanelEdgeRail: React.FC<SidePanelEdgeRailProps> = ({ side, tabs
           : da
             ? `${label} (skjules automatisk): peg eller klik for at vise`
             : `${label} (auto-hide): point or click to show`;
+        const badge = badges?.[id] ?? 0;
         return (
-          <button
-            key={id}
-            type="button"
-            className={`dock-edge-tab${visible[id] ? ' active' : ''}`}
-            data-dock-tab={id}
-            data-testid={`dock-tab-${id}`}
-            aria-expanded={visible[id]}
-            title={title}
-            onClick={() => {
-              clearHover();
-              onOpen(id);
-            }}
-            onPointerEnter={(e) => {
-              if (e.pointerType !== 'mouse' || pinned[id] || visible[id]) return;
-              clearHover();
-              hoverTimer.current = window.setTimeout(() => {
-                hoverTimer.current = null;
+          <div key={id} className="dock-edge-rail-slot" data-testid={`${id}-edge-rail`}>
+            <button
+              type="button"
+              className={`dock-edge-rail-btn${visible[id] ? ' active' : ''}`}
+              data-dock-tab={id}
+              data-testid={`dock-tab-${id}`}
+              aria-expanded={visible[id]}
+              title={title}
+              onClick={() => {
+                clearHover();
                 onOpen(id);
-              }, HOVER_OPEN_DELAY_MS);
-            }}
-            onPointerLeave={clearHover}
-          >
-            <span className="dock-edge-tab-label">{label}</span>
-          </button>
+              }}
+              onPointerEnter={(e) => {
+                if (e.pointerType !== 'mouse' || pinned[id] || visible[id]) return;
+                clearHover();
+                hoverTimer.current = window.setTimeout(() => {
+                  hoverTimer.current = null;
+                  onOpen(id);
+                }, HOVER_OPEN_DELAY_MS);
+              }}
+              onPointerLeave={clearHover}
+            >
+              <span className="dock-edge-rail-label">{label}</span>
+              {badge > 0 && <span className="dock-edge-rail-badge">{badge}</span>}
+            </button>
+          </div>
         );
       })}
     </div>

@@ -11,6 +11,7 @@ import {
 } from '@core/index';
 import { CompareFilterKind, compareResultToCsv, filterCompareResult } from '@export/index';
 import { computeTiledViewportRects } from '@renderer/index';
+import { fitWindowAroundPanels, type ScreenRect } from '../libs/ui/fitAroundPanels';
 
 /** A finished DWG Compare run, kept on the tab so the result panel survives closing the Compare dialog. */
 export interface CompareSession {
@@ -68,47 +69,6 @@ export function compareChangeWindow(res: DwgCompareResult, current: CadDocument,
   if (!Number.isFinite(minX)) return null;
   const pad = Math.max((maxX - minX + maxY - minY) * 0.12, 10);
   return [{ x: minX - pad, y: minY - pad }, { x: maxX + pad, y: maxY + pad }];
-}
-
-type ScreenRect = Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;
-
-/** Fit the world window into the largest usable view of its aspect ratio between the visible panels. */
-function fitWindowAroundPanels(win: [Point2D, Point2D], pane: DOMRect, panels: ScreenRect[]): [Point2D, Point2D] {
-  const gap = 8;
-  let free: ScreenRect[] = [{ left: pane.left, top: pane.top, right: pane.right, bottom: pane.bottom }];
-  for (const panel of panels) {
-    free = free.flatMap((area) => {
-      const left = panel.left - gap, right = panel.right + gap;
-      const top = panel.top - gap, bottom = panel.bottom + gap;
-      if (right <= area.left || left >= area.right || bottom <= area.top || top >= area.bottom) return [area];
-      // Any rectangle that avoids this obstacle fits in at least one of these four strips.
-      return [
-        { ...area, right: left },
-        { ...area, left: right },
-        { ...area, bottom: top },
-        { ...area, top: bottom },
-      ].filter((piece) => piece.right > piece.left && piece.bottom > piece.top);
-    });
-  }
-
-  const worldWidth = win[1].x - win[0].x;
-  const worldHeight = win[1].y - win[0].y;
-  let best: ScreenRect | undefined;
-  let scale = 0;
-  for (const area of free) {
-    const fit = Math.min((area.right - area.left) / worldWidth, (area.bottom - area.top) / worldHeight);
-    if (fit > scale) {
-      scale = fit;
-      best = area;
-    }
-  }
-  if (!best) return win;
-  const x = (win[0].x + win[1].x) / 2 + (pane.left + pane.right - best.left - best.right) / (2 * scale);
-  const y = (win[0].y + win[1].y) / 2 + (best.top + best.bottom - pane.top - pane.bottom) / (2 * scale);
-  // The canvas fits a zoom window at 92% of the pane. Compensate so the computed scale is applied exactly.
-  const halfWidth = pane.width * 0.92 / (2 * scale);
-  const halfHeight = pane.height * 0.92 / (2 * scale);
-  return [{ x: x - halfWidth, y: y - halfHeight }, { x: x + halfWidth, y: y + halfHeight }];
 }
 
 interface CompareResultsPanelProps {

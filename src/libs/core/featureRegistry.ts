@@ -35,6 +35,7 @@ export type FeatureGroupId =
   | 'symbol_library'
   | 'advanced_blocks_xref'
   | 'regions_boolean_curves'
+  | 'annotation_styles_qa'
   | 'advanced_annotate_gdt'
   | 'automation_scripting'
   | 'compare_data_qa'
@@ -236,14 +237,26 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     ribbonTabs: ['home', 'insert'],
   },
   {
+    id: 'annotation_styles_qa',
+    label: 'Text & Dim Styles + Spell Check',
+    summary: 'Modeless Text Styles, Dimension Styles (with tolerances & alternate units) and Drawing Spell Checker with workshop dictionary.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/annotation_styles_qa.mjs',
+    commands: ['STYLE', 'DIMSTYLE', 'SPELL'],
+    primaryCommands: ['STYLE', 'DIMSTYLE', 'SPELL'],
+    ribbonTabs: ['annotate'],
+  },
+  {
     id: 'advanced_annotate_gdt',
-    label: 'Tables, GD&T, Fields & Styles',
-    summary: 'Schedule tables, GD&T tolerance frames, dynamic fields, spell check, styles/CTB & batch annotation.',
+    label: 'Tables, GD&T, Fields & Batch Annotation',
+    summary: 'Schedule tables, GD&T tolerance frames, dynamic fields, section styles, engrave stroke fonts & batch annotation.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
     commands: [
-      'TABLE', 'DATALINK', 'TOLERANCE', 'FIELD', 'SPELL', 'ARCTEXT', 'STYLE', 'DIMSTYLE', 'SECTIONSTYLE',
+      'TABLE', 'DATALINK', 'TOLERANCE', 'FIELD', 'ARCTEXT', 'SECTIONSTYLE',
       'QDIM', 'DIMJOGGED', 'DIMSPACE', 'DIMBREAK', 'DIMINSPECT', 'MLEADERALIGN',
       'CANNOSCALE', 'DIMAUTOSPACE', 'TCOUNT', 'WORKSHEET', 'STROKEFONT',
     ],

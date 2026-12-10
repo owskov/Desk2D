@@ -26,6 +26,8 @@ import {
   AUTOSAVE_INDEX_KEY,
   BlockDefinition,
   blockReferencesTarget,
+  boundsOfEntities,
+  buildOneShotGapFill,
   CadAssociationExt,
   CadDocument,
   CadEntity,
@@ -122,6 +124,9 @@ import {
   NamedView,
   normalizeFileAssociationStatus,
   OsnapModes,
+  pickBestEntity,
+  restoreLayerState,
+  saveLayerState,
   ParametricConstraint,
   preserveViewLayerFlags,
   queryWebLockLiveIds,
@@ -159,6 +164,7 @@ import {
   AppLanguage,
   createPdfUnderlayEntity,
   powerTrimAlongStroke,
+  purgeDocument,
   readAppLanguage,
   refreshLiveWorksheet,
   rotateInstanceId,
@@ -240,7 +246,7 @@ import {
   dimensionValueMustBePositive,
 } from '@parametric/index';
 import { evaluateTableFormulas, HostHistoryState, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
-import { screenToWorld } from '@renderer/index';
+import { screenToWorld, type UxCanvasOverlay } from '@renderer/index';
 import {
   ActiveCommandState,
   applyDraftingToggle,
@@ -297,10 +303,17 @@ import {
   readSidePanelLayout,
   writeSidePanelLayout,
   edgeTabsForSide,
+  resolveSidePanelPinned,
   type SidePanelId,
   type SidePanelLayout,
 } from '@core/sidePanelLayout';
 import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
+import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
+import { ToolDockHost } from './components/Wave1ToolPanels';
+import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
+import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
+import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
+import { boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -310,7 +323,7 @@ import {
 import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
-import { ActiveDialog, type BlockCreateDraft, Dialogs } from './components/Dialogs';
+import { ActiveDialog, type BlockCreateDraft, Dialogs, type MTextDraft } from './components/Dialogs';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -864,32 +877,60 @@ export const App: React.FC = () => {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const { tier: workspaceTier } = useWorkspaceLayout(workspaceRef);
   // Properties / Layers docks: side, pinned (docked) vs auto-hide, and open state are remembered per computer.
+  // Until the user pins/unpins, Properties docks only on wide screens (Wave 1A laptop space budget).
   const [sidePanelLayout, setSidePanelLayout] = useState<SidePanelLayout>(readSidePanelLayout);
+  // Window width (updated in the same resize handler that restores the docks), so the default pin state
+  // never lags a frame behind and briefly turns a docked panel into an auto-hide flyout.
+  const [isWideViewport, setIsWideViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= WORKSPACE_WIDE_MIN_PX : true,
+  );
+  const panelPinned: Record<SidePanelId, boolean> = {
+    props: resolveSidePanelPinned('props', sidePanelLayout.props, isWideViewport),
+    layers: resolveSidePanelPinned('layers', sidePanelLayout.layers, isWideViewport),
+  };
+  const panelPinnedRef = useRef(panelPinned);
+  panelPinnedRef.current = panelPinned;
   const [showPropsPanel, setShowPropsPanel] = useState(() =>
     typeof window !== 'undefined'
-      ? window.innerWidth > 720 && sidePanelLayout.props.pinned && sidePanelLayout.props.open
+      ? window.innerWidth > 720 &&
+        resolveSidePanelPinned('props', sidePanelLayout.props, window.innerWidth >= WORKSPACE_WIDE_MIN_PX) &&
+        sidePanelLayout.props.open
       : true,
   );
   const [showLayersPanel, setShowLayersPanel] = useState(() =>
     typeof window !== 'undefined'
-      ? window.innerWidth > 720 && sidePanelLayout.layers.pinned && sidePanelLayout.layers.open
+      ? window.innerWidth > 720 &&
+        resolveSidePanelPinned('layers', sidePanelLayout.layers, window.innerWidth >= WORKSPACE_WIDE_MIN_PX) &&
+        sidePanelLayout.layers.open
       : true,
   );
   const [showAiPanel, setShowAiPanel] = useState(false);
+  const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string } | null>(null);
+  const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
+  const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
+  const outcomeSeqRef = useRef(0);
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmDialogRequest | null>(null);
+  const undoLabelsByTabRef = useRef<Map<string, Array<string | undefined>>>(new Map());
+  const rightDockBeforeToolRef = useRef<{ layers: boolean; symbols: boolean }>({ layers: false, symbols: false });
+  const layersHiddenForSymbolsRef = useRef(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth <= 720 : false,
   );
-  const sidePanelLayoutRef = useRef(sidePanelLayout);
-  sidePanelLayoutRef.current = sidePanelLayout;
   useEffect(() => {
     // Only user intent is saved: phone-width drawers, and Layers parked for the Script console or the
     // AI assistant, keep the last saved open state instead of overwriting it with "closed".
     const stored = readSidePanelLayout();
     const narrow = typeof window !== 'undefined' && window.innerWidth <= 720;
-    const layersParked = layersHiddenForScriptsRef.current || layersHiddenForAiRef.current;
+    const layersParked =
+      layersHiddenForScriptsRef.current ||
+      layersHiddenForAiRef.current ||
+      layersHiddenForSymbolsRef.current ||
+      rightDockBeforeToolRef.current.layers;
     const openFor = (id: SidePanelId, visible: boolean, parked: boolean) =>
-      !narrow && !parked && sidePanelLayout[id].pinned ? visible : stored[id].open;
+      !narrow && !parked && panelPinnedRef.current[id] ? visible : stored[id].open;
     writeSidePanelLayout({
       props: { ...sidePanelLayout.props, open: openFor('props', showPropsPanel, false) },
       layers: { ...sidePanelLayout.layers, open: openFor('layers', showLayersPanel, layersParked) },
@@ -901,7 +942,8 @@ export const App: React.FC = () => {
     const prev = prevSidePanelVisibleRef.current;
     prevSidePanelVisibleRef.current = { props: showPropsPanel, layers: showLayersPanel };
     const { props, layers } = sidePanelLayout;
-    if (props.pinned || layers.pinned || props.side !== layers.side || !showPropsPanel || !showLayersPanel) return;
+    const pinned = panelPinnedRef.current;
+    if (pinned.props || pinned.layers || props.side !== layers.side || !showPropsPanel || !showLayersPanel) return;
     const closing: SidePanelId = !prev.props ? 'layers' : 'props';
     if (prev[closing === 'layers' ? 'props' : 'layers']) return;
     const a = document.activeElement;
@@ -910,7 +952,8 @@ export const App: React.FC = () => {
     else setShowPropsPanel(false);
   }, [showPropsPanel, showLayersPanel, sidePanelLayout]);
   const toggleSidePanelPin = useCallback((id: SidePanelId) => {
-    setSidePanelLayout((l) => ({ ...l, [id]: { ...l[id], pinned: !l[id].pinned } }));
+    const next = !panelPinnedRef.current[id];
+    setSidePanelLayout((l) => ({ ...l, [id]: { ...l[id], pinned: next } }));
   }, []);
   const swapSidePanelSide = useCallback((id: SidePanelId) => {
     setSidePanelLayout((l) => ({ ...l, [id]: { ...l[id], side: l[id].side === 'left' ? 'right' : 'left' } }));
@@ -921,13 +964,13 @@ export const App: React.FC = () => {
   useSidePanelAutoHide(
     'props',
     sidePanelLayout.props.side,
-    showPropsPanel && !sidePanelLayout.props.pinned && !isNarrowViewport,
+    showPropsPanel && !panelPinned.props && !isNarrowViewport,
     closePropsPanel,
   );
   useSidePanelAutoHide(
     'layers',
     sidePanelLayout.layers.side,
-    showLayersPanel && !sidePanelLayout.layers.pinned && !isNarrowViewport,
+    showLayersPanel && !panelPinned.layers && !isNarrowViewport,
     closeLayersPanel,
   );
   // Scripts & Macros dock (APPLOAD / SCRIPT / JSRUN): docked beside the canvas so results stay visible.
@@ -962,7 +1005,7 @@ export const App: React.FC = () => {
     if (layersHiddenForScriptsRef.current) {
       layersHiddenForScriptsRef.current = false;
       const narrow = typeof window !== 'undefined' && window.innerWidth <= 720;
-      if (!(forResult === true && narrow) && sidePanelLayoutRef.current.layers.pinned) setShowLayersPanel(true);
+      if (!(forResult === true && narrow) && panelPinnedRef.current.layers) setShowLayersPanel(true);
     }
     // Phone width: the Properties drawer overlays the canvas too, so it steps aside for the result as well.
     if (forResult === true && typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
@@ -982,7 +1025,12 @@ export const App: React.FC = () => {
   const openLayersPanel = useCallback(() => {
     layersHiddenForAiRef.current = false;
     setShowLayersPanel(true);
-    if (typeof window !== 'undefined' && window.innerWidth <= 1440) setShowAiPanel(false);
+    if (typeof window !== 'undefined' && window.innerWidth <= 1600) {
+      setToolPanel(null);
+      setUxOverlay(null);
+      setSymbolPaletteOpen(false);
+      setShowAiPanel(false);
+    }
     if (typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
   }, []);
   const togglePropsPanel = useCallback(() => {
@@ -999,7 +1047,14 @@ export const App: React.FC = () => {
     layersHiddenForAiRef.current = false;
     setShowLayersPanel((v) => {
       const next = !v;
-      if (next && typeof window !== 'undefined' && window.innerWidth <= 1440) setShowAiPanel(false);
+      if (next && typeof window !== 'undefined' && window.innerWidth < WORKSPACE_WIDE_MIN_PX) {
+        setToolPanel(null);
+        setUxOverlay(null);
+        setSymbolPaletteOpen(false);
+        setShowAiPanel(false);
+      } else if (next && typeof window !== 'undefined' && window.innerWidth <= 1440) {
+        setShowAiPanel(false);
+      }
       if (next && typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
       return next;
     });
@@ -1031,7 +1086,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (showAiPanel || !layersHiddenForAiRef.current) return;
     layersHiddenForAiRef.current = false;
-    if (window.innerWidth > 720 && sidePanelLayoutRef.current.layers.pinned) setShowLayersPanel(true);
+    if (window.innerWidth > 720 && panelPinnedRef.current.layers) setShowLayersPanel(true);
   }, [showAiPanel]);
   const wasNarrowRef = useRef(typeof window !== 'undefined' ? window.innerWidth <= 720 : false);
   useEffect(() => {
@@ -1044,11 +1099,13 @@ export const App: React.FC = () => {
       } else if (!narrow && wasNarrowRef.current) {
         // Back to a desktop-size window: bring back the saved docked layout.
         const saved = readSidePanelLayout();
-        setShowPropsPanel(saved.props.pinned && saved.props.open);
-        setShowLayersPanel(saved.layers.pinned && saved.layers.open);
+        const wide = window.innerWidth >= WORKSPACE_WIDE_MIN_PX;
+        setShowPropsPanel(resolveSidePanelPinned('props', saved.props, wide) && saved.props.open);
+        setShowLayersPanel(resolveSidePanelPinned('layers', saved.layers, wide) && saved.layers.open);
       }
       wasNarrowRef.current = narrow;
       setIsNarrowViewport(narrow);
+      setIsWideViewport(window.innerWidth >= WORKSPACE_WIDE_MIN_PX);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -1078,6 +1135,10 @@ export const App: React.FC = () => {
     if (dialog === null) setDialog('engrave');
   }, [engraveParked, activeCommand?.name, dialog]);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
+  const [mtextDraft, setMtextDraft] = useState<MTextDraft | null>(null);
+  const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
+  const [pickedArrayCenter, setPickedArrayCenter] = useState<{ x: number; y: number; seq: number } | null>(null);
+  const [pickedArrayPathId, setPickedArrayPathId] = useState<{ id: string; seq: number } | null>(null);
   const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
@@ -1133,26 +1194,26 @@ export const App: React.FC = () => {
       <DockHeaderControls
         id="props"
         side={sidePanelLayout.props.side}
-        pinned={sidePanelLayout.props.pinned}
+        pinned={panelPinned.props}
         uiLang={uiLang}
         onTogglePin={() => toggleSidePanelPin('props')}
         onSwapSide={() => swapSidePanelSide('props')}
       />
     ),
-    [sidePanelLayout.props.side, sidePanelLayout.props.pinned, uiLang, toggleSidePanelPin, swapSidePanelSide],
+    [sidePanelLayout.props.side, panelPinned.props, uiLang, toggleSidePanelPin, swapSidePanelSide],
   );
   const layersDockControls = useMemo(
     () => (
       <DockHeaderControls
         id="layers"
         side={sidePanelLayout.layers.side}
-        pinned={sidePanelLayout.layers.pinned}
+        pinned={panelPinned.layers}
         uiLang={uiLang}
         onTogglePin={() => toggleSidePanelPin('layers')}
         onSwapSide={() => swapSidePanelSide('layers')}
       />
     ),
-    [sidePanelLayout.layers.side, sidePanelLayout.layers.pinned, uiLang, toggleSidePanelPin, swapSidePanelSide],
+    [sidePanelLayout.layers.side, panelPinned.layers, uiLang, toggleSidePanelPin, swapSidePanelSide],
   );
   // Parametric: constraint selected on the canvas, and requests to select one from the Parameters list
   const [canvasSelectedConstraintId, setCanvasSelectedConstraintId] = useState<string | null>(null);
@@ -1625,6 +1686,40 @@ export const App: React.FC = () => {
     [safeIdx],
   );
 
+  const openToolPanel = useCallback(
+    (id: ToolPanelId, tab?: string) => {
+      recordUsageWorkflowOpen(id as UsageWorkflowId);
+      setDialog((current) => (current === 'parameters' || current === 'constraints' ? current : null));
+      setDialogTab(undefined);
+      if (typeof window !== 'undefined' && window.innerWidth <= 1600) {
+        // Share the single 290px right dock slot so canvas width stays identical (0px jump) on 1280px–1440px
+        setShowLayersPanel((wasLayers) => {
+          if (wasLayers) rightDockBeforeToolRef.current.layers = true;
+          return false;
+        });
+        setSymbolPaletteOpen((wasSym) => {
+          if (wasSym) rightDockBeforeToolRef.current.symbols = true;
+          return false;
+        });
+        setShowAiPanel(false);
+      }
+      setToolPanel({ id, tab });
+    },
+    [],
+  );
+
+  const closeToolPanel = useCallback(() => {
+    setToolPanel(null);
+    setUxOverlay((prev) => (prev?.flash ? { flash: prev.flash } : null));
+    if (rightDockBeforeToolRef.current.symbols) {
+      rightDockBeforeToolRef.current = { layers: false, symbols: false };
+      setSymbolPaletteOpen(true);
+    } else if (rightDockBeforeToolRef.current.layers) {
+      rightDockBeforeToolRef.current = { layers: false, symbols: false };
+      if (panelPinnedRef.current.layers) setShowLayersPanel(true);
+    }
+  }, []);
+
   const openModal = useCallback(
     (dlg: ActiveDialog, initialSubTab?: string) => {
       if (dlg === 'trace' && currentTab.beditSession) {
@@ -1642,6 +1737,15 @@ export const App: React.FC = () => {
         }
         recordUsageWorkflowOpen('palettes');
         setDialog((current) => current === 'parameters' || current === 'constraints' ? current : null);
+        if (typeof window !== 'undefined' && window.innerWidth < WORKSPACE_WIDE_MIN_PX) {
+          setToolPanel(null);
+          setUxOverlay(null);
+          setShowLayersPanel((was) => {
+            if (was) layersHiddenForSymbolsRef.current = true;
+            return false;
+          });
+          setShowAiPanel(false);
+        }
         setSymbolPaletteOpen(true);
         return;
       }
@@ -1650,11 +1754,31 @@ export const App: React.FC = () => {
         openScriptConsole(initialSubTab === 'scr' || initialSubTab === 'js' ? initialSubTab : 'lisp');
         return;
       }
+      if (dlg === 'styles') {
+        if (initialSubTab === 'states' || initialSubTab === 'layerState') {
+          recordUsageWorkflowOpen('styles');
+          openLayersPanel();
+          setLayerStatesExpanded(true);
+          return;
+        }
+        if (initialSubTab !== 'ctb') {
+          openToolPanel('styles', initialSubTab);
+          return;
+        }
+        recordUsageWorkflowOpen('styles');
+        setDialogTab(initialSubTab);
+        setDialog(dlg);
+        return;
+      }
+      if (isToolPanelId(dlg)) {
+        openToolPanel(dlg, initialSubTab);
+        return;
+      }
       if (dlg) recordUsageWorkflowOpen(dlg);
       setDialogTab(initialSubTab);
       setDialog(dlg);
     },
-    [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole],
+    [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole, openToolPanel, openLayersPanel],
   );
 
   const commitSeqRef = useRef(0);
@@ -1695,6 +1819,7 @@ export const App: React.FC = () => {
         preFinalized?: boolean;
         placementView?: PlacementView;
         allowBlockFieldRemoval?: boolean;
+        undoLabel?: string;
       },
     ) => {
       if (getAppUpdateState().status === 'installing') {
@@ -1981,6 +2106,11 @@ export const App: React.FC = () => {
           selectedIds = new Set([...selectedIds].filter((id) => survivingIds.has(id)));
         }
         recordOutcome(true, Array.from(warningSet), false, nextDoc);
+        if (pushedMain) {
+          const labels = undoLabelsByTabRef.current.get(targetTabId) ?? [];
+          const nextLabels = [...labels.slice(-(pushedMain.undoStack.length - 1)), opts?.undoLabel];
+          undoLabelsByTabRef.current.set(targetTabId, nextLabels);
+        }
         const nextTab: DocTabState = {
           ...tab,
           doc: nextDoc,
@@ -2061,6 +2191,7 @@ export const App: React.FC = () => {
     }
 
     let undoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
+    let poppedUndoLabel: string | undefined;
     mutateTab((tab) => {
       if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M10_UNDO_SKIP')) {
         undoOutcome = 'ok';
@@ -2068,6 +2199,12 @@ export const App: React.FC = () => {
       }
       const applied = applyUndoOnTab(tab);
       undoOutcome = applied.outcome;
+      if (applied.outcome === 'ok' && !tab.beditSession) {
+        const labels = undoLabelsByTabRef.current.get(tab.tabId);
+        if (labels && labels.length > 0) {
+          poppedUndoLabel = labels.pop();
+        }
+      }
       return applied.tab;
     });
     queueMicrotask(() => {
@@ -2076,7 +2213,7 @@ export const App: React.FC = () => {
         clearRibbonHighlight();
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
       } else if (undoOutcome === 'ok') {
-        appendLogs(['UNDO']);
+        appendLogs([poppedUndoLabel ? `UNDO: ${poppedUndoLabel}` : 'UNDO']);
       } else {
         clearCliHint();
         clearRibbonHighlight();
@@ -2329,6 +2466,7 @@ export const App: React.FC = () => {
     if (!next) return;
     setActiveCommand(next);
     setDialog(null);
+    setToolPanel(null);
     appendLogs([next.prompt]);
   }, [appendLogs]);
 
@@ -4479,6 +4617,70 @@ export const App: React.FC = () => {
   ]);
 
   // Apply CommandActionResult uniformly
+  const publishOutcome = useCallback(
+    (raw: Omit<CommandOutcomeBanner, 'id'>, sourceDoc: CadDocument = doc) => {
+      const id = ++outcomeSeqRef.current;
+      let bounds = raw.bounds ?? null;
+      if (!bounds) {
+        const ids = raw.changedIds ?? [];
+        const pts = raw.gapPoints ?? [];
+        const removedBounds =
+          raw.removedEntities && raw.removedEntities.length > 0
+            ? raw.removedEntities
+                .map((e) => entityBBoxForReveal(e, sourceDoc))
+                .filter((b): b is NonNullable<typeof b> => Boolean(b))
+            : [];
+        const entityWin = ids.length > 0 || pts.length > 0 ? boundsOfEntities(sourceDoc, [...ids], [...pts]) : null;
+        let minX = entityWin ? entityWin[0].x : Infinity;
+        let minY = entityWin ? entityWin[0].y : Infinity;
+        let maxX = entityWin ? entityWin[1].x : -Infinity;
+        let maxY = entityWin ? entityWin[1].y : -Infinity;
+        for (const rb of removedBounds) {
+          if (rb.minX < minX) minX = rb.minX;
+          if (rb.minY < minY) minY = rb.minY;
+          if (rb.maxX > maxX) maxX = rb.maxX;
+          if (rb.maxY > maxY) maxY = rb.maxY;
+        }
+        if (Number.isFinite(minX) && Number.isFinite(maxX)) {
+          bounds = { minX, minY, maxX, maxY };
+        }
+      }
+      const next: CommandOutcomeBanner = {
+        ...raw,
+        id,
+        bounds,
+        tabId: raw.tabId ?? currentTab.tabId,
+      };
+      setCommandOutcome(next);
+      const hasFlashGeom =
+        (raw.removedEntities && raw.removedEntities.length > 0) ||
+        (raw.changedIds && raw.changedIds.length > 0) ||
+        (raw.gapPoints && raw.gapPoints.length > 0);
+      if (hasFlashGeom) {
+        const flashStarted = performance.now();
+        const flashDuration = raw.gapPoints && raw.gapPoints.length > 0 && raw.zero ? 2800 : 1500;
+        setUxOverlay((prev) => ({
+          ...(prev ?? {}),
+          flash: {
+            removedEntities: raw.removedEntities,
+            changedIds: raw.changedIds,
+            gapPoints: raw.gapPoints,
+            bounds,
+            startedAt: flashStarted,
+            durationMs: flashDuration,
+          },
+        }));
+      }
+    },
+    [doc, currentTab.tabId],
+  );
+
+  // Clear stale outcome banners & transient flashes when switching tabs
+  useEffect(() => {
+    setCommandOutcome((prev) => (prev && prev.tabId && prev.tabId !== currentTab.tabId ? null : prev));
+    setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
+  }, [currentTab.tabId]);
+
   const applyActionResult = useCallback(
     (
       res: CommandActionResult,
@@ -4538,6 +4740,7 @@ export const App: React.FC = () => {
           placementView,
           ...(res.preSolved ? { skipConstraintSolve: true } : {}),
           allowBlockFieldRemoval: Boolean(res.erasedEntities?.length),
+          undoLabel: res.undoLabel,
           onOutcome: (applied, rejected, finalDoc) => {
             if (engravePark && engraveParkRef.current === engravePark) {
               engraveParkRef.current = null;
@@ -4578,6 +4781,27 @@ export const App: React.FC = () => {
             }
             if (pendingSelection) setSelectedIds(pendingSelection);
             if (pendingLogs) appendLogs(pendingLogs);
+            if (applied && !rejected && res.outcome) {
+              const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+              const depthNow = activeTabNow
+                ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
+                : undefined;
+              publishOutcome(
+                {
+                  cmd: res.outcome.cmd,
+                  summary: res.outcome.summary,
+                  tone: res.outcome.tone ?? 'success',
+                  scopeLabel: res.outcome.scope === 'selection' ? 'Selection' : res.outcome.scope === 'drawing' ? 'Whole drawing' : undefined,
+                  zero: res.outcome.zero,
+                  removedEntities: res.outcome.removedEntities,
+                  changedIds: res.outcome.changedIds,
+                  gapPoints: res.outcome.gapPoints,
+                  details: res.outcome.details,
+                  undoDepth: res.pushUndo ? depthNow : undefined,
+                },
+                finalDoc ?? doc,
+              );
+            }
             if (applied && placementView && windowZoom) {
               handleZoomWindow(...windowZoom.window, { onFrame: (camera) => { placementView.camera = camera; } });
             }
@@ -4593,6 +4817,117 @@ export const App: React.FC = () => {
         }
         if (!blockedByTrace && res.logs) {
           appendLogs(res.logs);
+        }
+        if (!blockedByTrace && res.outcome) {
+          const hatchOffer = res.outcome.hatchGapRepair;
+          if (hatchOffer && res.outcome.gapPoints && res.outcome.gapPoints.length > 0) {
+            const unit = doc.settings.units || 'mm';
+            const gapLabel =
+              hatchOffer.measuredGap != null
+                ? `${uiLang === 'da' ? 'Gab' : 'Gap'} ~${Number(hatchOffer.measuredGap.toFixed(2))} ${unit}`
+                : uiLang === 'da'
+                  ? 'Gab'
+                  : 'Gap';
+            setUxOverlay({
+              markers: res.outcome.gapPoints.slice(0, 12).map((p, idx) => ({
+                point: p,
+                kind: 'gap' as const,
+                label: idx === 0 ? gapLabel : undefined,
+              })),
+              activeIndex: 0,
+            });
+          }
+          const hatchExtraAction =
+            hatchOffer && hatchOffer.canAutoBridge && hatchOffer.suggestedTol != null
+              ? (() => {
+                  const tol = hatchOffer.suggestedTol;
+                  const unit = doc.settings.units || 'mm';
+                  const tolStr = Number(tol.toFixed(2));
+                  const verb =
+                    hatchOffer.command === 'GRADIENT'
+                      ? uiLang === 'da'
+                        ? 'fyld gradient'
+                        : 'fill gradient'
+                      : uiLang === 'da'
+                        ? 'skravér'
+                        : 'hatch';
+                  return {
+                    label:
+                      uiLang === 'da'
+                        ? `Luk gab (tol. ${tolStr} ${unit}) & ${verb}`
+                        : `Close gap (tol. ${tolStr} ${unit}) & ${verb}`,
+                    tone: 'primary' as const,
+                    testId: 'outcome-hatch-bridge-btn',
+                    onClick: () => {
+                      const built = buildOneShotGapFill(doc, {
+                        command: hatchOffer.command,
+                        point: hatchOffer.point,
+                        gapTolerance: tol,
+                        customPatternName: hatchOffer.customPatternName,
+                        gradientStyle: hatchOffer.gradientStyle,
+                      });
+                      if (!built) {
+                        appendLogs([`${hatchOffer.command}: Could not bridge gap — close the outline manually.`]);
+                        return;
+                      }
+                      const ent = built.entity;
+                      commitDocChange(
+                        (d) => ({ ...d, entities: [ent, ...d.entities] }),
+                        true,
+                        {
+                          undoLabel: `${hatchOffer.command === 'GRADIENT' ? 'Gradient' : 'Hatch'} (bridged ${tolStr} ${unit} gap)`,
+                          onOutcome: (applied, rejected, finalDoc) => {
+                            if (!applied || rejected) return;
+                            setUxOverlay(null);
+                            appendLogs([
+                              `${hatchOffer.command}: Filled area using one-shot ${tolStr} ${unit} gap tolerance (permanent HPGAPTOL unchanged).`,
+                            ]);
+                            publishOutcome(
+                              {
+                                cmd: hatchOffer.command,
+                                summary:
+                                  uiLang === 'da'
+                                    ? `Skravéret med engangstolerance (${tolStr} ${unit}) — standardindstilling uændret.`
+                                    : `Filled with one-shot ${tolStr} ${unit} gap bridge (default tolerance unchanged).`,
+                                tone: 'success',
+                                changedIds: [ent.id],
+                              },
+                              finalDoc ?? doc,
+                            );
+                          },
+                        },
+                      );
+                    },
+                  };
+                })()
+              : undefined;
+
+          publishOutcome(
+            {
+              cmd: res.outcome.cmd,
+              summary: res.outcome.summary,
+              tone: res.outcome.tone ?? 'info',
+              scopeLabel: res.outcome.scope === 'selection' ? 'Selection' : res.outcome.scope === 'drawing' ? 'Whole drawing' : undefined,
+              zero: res.outcome.zero,
+              persistent: res.outcome.persistent,
+              removedEntities: res.outcome.removedEntities,
+              changedIds: res.outcome.changedIds,
+              gapPoints: res.outcome.gapPoints,
+              details: res.outcome.details,
+              extraAction:
+                hatchExtraAction ??
+                (res.outcome.cmd === 'OVERKILL' && res.outcome.scope === 'selection' && res.outcome.zero
+                  ? {
+                      label: uiLang === 'da' ? 'Kør på hele tegningen' : 'Run on whole drawing',
+                      onClick: () => {
+                        setSelectedIds(new Set());
+                        setTimeout(() => runCommandByNameRef.current?.('OVERKILL'), 0);
+                      },
+                    }
+                  : undefined),
+            },
+            doc,
+          );
         }
         if (!blockedByTrace && !hasUndoRedo) {
           onAccepted?.();
@@ -4939,6 +5274,24 @@ export const App: React.FC = () => {
         clearCliHint();
         clearRibbonHighlight();
         appendLogs(['> PURGE', 'PURGE is not available inside Block Editor (BEDIT). Save or close the block first.']);
+        return;
+      }
+      if (resolved === 'PURGE' && !fromCli) {
+        recordUsageCommand(resolved, effectiveSource);
+        const preview = purgeDocument(doc);
+        const totalUnused = preview.removedLayers.length + preview.removedBlocks.length;
+        if (totalUnused === 0) {
+          appendLogs(['> PURGE', 'PURGE: No unused layers or block definitions found.']);
+          publishOutcome({
+            cmd: 'PURGE',
+            summary: uiLang === 'da' ? 'Ingen ubrugte lag eller blokke fundet.' : 'No unused layers or blocks found.',
+            tone: 'info',
+            zero: true,
+          });
+        } else {
+          openToolPanel('purge');
+          appendLogs([`> PURGE`, `PURGE: Found ${preview.removedLayers.length} unused layer(s) and ${preview.removedBlocks.length} unused block(s) — review in panel.`]);
+        }
         return;
       }
       if (
@@ -5327,10 +5680,63 @@ export const App: React.FC = () => {
   const handleCanvasPoint = useCallback(
     (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => {
       if (!activeCommand) return;
+      if (activeCommand.name === 'UX_PICK') {
+        if (activeCommand.mode === 'array-center') {
+          setPickedArrayCenter({ x: worldPt.x, y: worldPt.y, seq: Date.now() });
+          setActiveCommand(null);
+          appendLogs([`ARRAY: Polar center set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`]);
+          return;
+        }
+        if (activeCommand.mode === 'array-path') {
+          const hit = pickBestEntity(
+            doc,
+            worldPt,
+            pickTol,
+            (e) =>
+              !selectedIds.has(e.id) &&
+              (e.type === 'line' || e.type === 'polyline' || e.type === 'arc' || e.type === 'circle' || e.type === 'spline'),
+          );
+          if (!hit) {
+            appendLogs(['ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.']);
+            return;
+          }
+          setPickedArrayPathId({ id: hit.id, seq: Date.now() });
+          setActiveCommand(null);
+          appendLogs([`ARRAYPATH: Selected ${hit.type.toUpperCase()} on layer ${hit.layer} as path curve.`]);
+          return;
+        }
+        if (activeCommand.mode === 'block-base') {
+          setBlockCreateDraft((prev) => ({
+            name: prev?.name ?? 'BLOCK_1',
+            desc: prev?.desc ?? '',
+            bx: Number(worldPt.x.toFixed(3)),
+            by: Number(worldPt.y.toFixed(3)),
+            convert: prev?.convert ?? true,
+          }));
+          setActiveCommand(null);
+          openModal('block');
+          appendLogs([`BLOCK: Base point set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`]);
+          return;
+        }
+        if (activeCommand.mode === 'mtext-point') {
+          setMtextDraft((prev) => ({
+            text: prev?.text ?? 'NOTE:',
+            px: Number(worldPt.x.toFixed(3)),
+            py: Number(worldPt.y.toFixed(3)),
+            height: prev?.height ?? (doc.settings.textHeight || 12),
+            width: prev?.width ?? 180,
+            rot: prev?.rot ?? 0,
+          }));
+          setActiveCommand(null);
+          openModal('mtext');
+          appendLogs([`MTEXT: Placement point set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`]);
+          return;
+        }
+      }
       const res = handleCommandPoint(activeCommand, worldPt, doc, pickTol, pointMeta);
       applyActionResult(res);
     },
-    [activeCommand, doc, applyActionResult],
+    [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal],
   );
 
   // Review Trace switched (banner Exit, Trace dialog Draw On / Exit / hide / delete) in the same tab: an unfinished
@@ -5400,6 +5806,13 @@ export const App: React.FC = () => {
       return;
     }
     if (activeCommand) {
+      if (activeCommand.name === 'UX_PICK') {
+        const pickMode = activeCommand.mode;
+        setActiveCommand(null);
+        if (pickMode === 'block-base') openModal('block');
+        else if (pickMode === 'mtext-point') openModal('mtext');
+        return;
+      }
       if (activeCommand.name === 'BLOCK_PICK') {
         setBlockCreateDraft(null);
       }
@@ -6664,6 +7077,10 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (confirmRequest) {
+        return;
+      }
+
       if (closeConfirmState) {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -6755,7 +7172,12 @@ export const App: React.FC = () => {
       if ((inAiDock || (inSideDock && isTextInput && !inCli) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
-          target.blur();
+          const toolDockHost = target.closest<HTMLElement>('.tool-dock');
+          if (toolDockHost) {
+            toolDockHost.focus({ preventScroll: true });
+          } else {
+            target.blur();
+          }
         }
         return;
       }
@@ -6818,6 +7240,11 @@ export const App: React.FC = () => {
       }
 
       if (e.key === 'Escape') {
+        if (target?.closest('.tool-dock') && !isTextInput && !isSelectInput) {
+          e.preventDefault();
+          closeToolPanel();
+          return;
+        }
         e.preventDefault();
         handleCancel();
         return;
@@ -6969,26 +7396,17 @@ export const App: React.FC = () => {
     appendLogs([`Opened drawing "${resolvedFileName}".`]);
   };
 
-  const closeTab = (idx: number) => {
-    const targetTab = tabs[idx];
-    const hasUnsaved = Boolean(targetTab?.dirty || targetTab?.beditSession?.dirty);
-    if (hasUnsaved && typeof window.confirm === 'function') {
-      const label = targetTab?.beditSession
-        ? `block "${targetTab.beditSession.blockName}" in "${targetTab.doc.name}"`
-        : `"${targetTab?.doc.name}"`;
-      if (!window.confirm(`Close ${label} with unsaved changes?`)) {
-        appendLogs(['CLOSE cancelled.']);
-        return;
-      }
-    }
+  const executeCloseTab = (idx: number) => {
+    const targetTab = tabsRef.current[idx];
     clearAllCommands();
     if (targetTab) {
       writeAutosaveIfNewer(targetTab.tabId);
       tabSnapshotsRef.current.delete(targetTab.tabId);
       savedRevisionsRef.current.delete(targetTab.tabId);
       prevSelectionByTabRef.current.delete(targetTab.tabId);
+      undoLabelsByTabRef.current.delete(targetTab.tabId);
     }
-    if (tabs.length <= 1) {
+    if (tabsRef.current.length <= 1) {
       const freshDoc = createBlankDocument('Drawing1', doc.settings.units);
       setTabs([makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
       setActiveTabIdx(0);
@@ -6996,6 +7414,43 @@ export const App: React.FC = () => {
     }
     setTabs((prev) => prev.filter((_, i) => i !== idx));
     setActiveTabIdx((prev) => Math.max(0, prev >= idx ? prev - 1 : prev));
+  };
+
+  const closeTab = (idx: number) => {
+    const targetTab = tabs[idx];
+    const hasUnsaved = Boolean(targetTab?.dirty || targetTab?.beditSession?.dirty);
+    if (hasUnsaved) {
+      const label = targetTab?.beditSession
+        ? `block "${targetTab.beditSession.blockName}" in "${targetTab.doc.name}"`
+        : `"${targetTab?.doc.name}"`;
+      setConfirmRequest({
+        title: uiLang === 'da' ? 'Luk tegning med ugemte ændringer?' : 'Close drawing with unsaved changes?',
+        message:
+          uiLang === 'da'
+            ? `Vil du lukke ${label} uden at gemme dine ændringer?`
+            : `Close ${label} with unsaved changes?`,
+        confirmLabel: uiLang === 'da' ? 'Kassér & luk' : 'Discard & Close',
+        confirmTone: 'danger',
+        secondaryLabel: !targetTab?.beditSession
+          ? uiLang === 'da'
+            ? 'Gem & luk'
+            : 'Save & Close'
+          : undefined,
+        cancelLabel: uiLang === 'da' ? 'Annullér' : 'Cancel',
+        onSecondary: !targetTab?.beditSession
+          ? () => {
+              void handleSaveProject(targetTab?.doc).then((saved) => {
+                if (saved) executeCloseTab(idx);
+                else appendLogs(['CLOSE cancelled (drawing was not saved).']);
+              });
+            }
+          : undefined,
+        onConfirm: () => executeCloseTab(idx),
+        onCancel: () => appendLogs(['CLOSE cancelled.']),
+      });
+      return;
+    }
+    executeCloseTab(idx);
   };
   closeTabRef.current = closeTab;
 
@@ -7155,7 +7610,8 @@ export const App: React.FC = () => {
           activeCommand: activeCommand
             ? { name: activeCommand.name, step: activeCommand.step, prompt: activeCommand.prompt, mode: activeCommand.mode }
             : null,
-          openModal: dialog ?? (closeConfirmState ? 'closeConfirm' : null),
+          openModal: dialog ?? (closeConfirmState ? 'closeConfirm' : confirmRequest ? 'confirm' : null),
+          openToolPanel: toolPanel?.id ?? null,
           dirty: currentTab.dirty,
           undoDepth: currentTab.beditSession
             ? currentTab.beditSession.undoStack.length
@@ -7383,40 +7839,50 @@ export const App: React.FC = () => {
                 appendLogs([`IMPORTREDLINES: Could not import "${f.name}": ${preview.error ?? 'unknown problem'}`]);
                 return;
               }
+              const commitRedlines = () => {
+                commitDocChange(
+                  (d) =>
+                    d.id === drawing.id && d.name === drawing.name
+                      ? { ...d, traces: [...(d.traces ?? []), trace] }
+                      : d,
+                  true,
+                  {
+                    undoLabel: `Import redlines (${trace.name})`,
+                    onOutcome: (applied) => {
+                      if (!applied) {
+                        appendLogs(['IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.']);
+                        return;
+                      }
+                      const count = preview.importedCount;
+                      const skipped = preview.skipped ?? 0;
+                      appendLogs([
+                        `IMPORTREDLINES: Imported ${count} ${count === 1 ? 'comment' : 'comments'} from ${trace.author} into "${trace.name}". Find it in View › Review Trace.`,
+                        ...(skipped ? [`IMPORTREDLINES: Skipped ${skipped} empty or damaged ${skipped === 1 ? 'comment' : 'comments'}.`] : []),
+                      ]);
+                    },
+                  },
+                );
+              };
               if (preview.drawingMismatch) {
                 const from = preview.sourceDrawingName ? `"${preview.sourceDrawingName}"` : 'another drawing';
-                const ok = window.confirm(
-                  preview.sameIdOtherName
-                    ? `This markup file was made for ${from} — a version of this drawing with another name (for example before a Save As). The drawing may have changed since, so check that the comments land in the right places.\n\nImport it?`
-                    : preview.sameNameOtherId
-                    ? `This markup file was made for a drawing called "${drawing.name}", but maybe another copy or an older version of it. Check that the comments land in the right places.\n\nImport it?`
-                    : `This markup file was made for ${from}, not for "${drawing.name}". The comments may land in the wrong places.\n\nImport it anyway?`,
-                );
-                if (!ok) {
-                  appendLogs([`IMPORTREDLINES: Not imported — "${f.name}" belongs to ${from}.`]);
-                  return;
-                }
+                const detail = preview.sameIdOtherName
+                  ? `This markup file was made for ${from} — a version of this drawing with another name (for example before a Save As). The drawing may have changed since, so check that the comments land in the right places.`
+                  : preview.sameNameOtherId
+                    ? `This markup file was made for a drawing called "${drawing.name}", but maybe another copy or an older version of it. Check that the comments land in the right places.`
+                    : `This markup file was made for ${from}, not for "${drawing.name}". The comments may land in the wrong places.`;
+                setConfirmRequest({
+                  title: uiLang === 'da' ? 'Importér bemærkninger fra anden tegning?' : 'Import markup from another drawing?',
+                  message: uiLang === 'da' ? `Markeringen "${f.name}" stammer fra ${from}.` : `Markup file "${f.name}" belongs to ${from}.`,
+                  detail,
+                  confirmLabel: uiLang === 'da' ? 'Importér alligevel' : 'Import Anyway',
+                  confirmTone: 'primary',
+                  cancelLabel: uiLang === 'da' ? 'Annullér' : 'Cancel',
+                  onConfirm: commitRedlines,
+                  onCancel: () => appendLogs([`IMPORTREDLINES: Not imported — "${f.name}" belongs to ${from}.`]),
+                });
+                return;
               }
-              commitDocChange(
-                (d) => d.id === drawing.id && d.name === drawing.name
-                  ? { ...d, traces: [...(d.traces ?? []), trace] }
-                  : d,
-                true,
-                {
-                  onOutcome: (applied) => {
-                    if (!applied) {
-                      appendLogs(['IMPORTREDLINES: The drawing changed before import. Open the intended drawing and try again.']);
-                      return;
-                    }
-                    const count = preview.importedCount;
-                    const skipped = preview.skipped ?? 0;
-                    appendLogs([
-                      `IMPORTREDLINES: Imported ${count} ${count === 1 ? 'comment' : 'comments'} from ${trace.author} into "${trace.name}". Find it in View › Review Trace.`,
-                      ...(skipped ? [`IMPORTREDLINES: Skipped ${skipped} empty or damaged ${skipped === 1 ? 'comment' : 'comments'}.`] : []),
-                    ]);
-                  },
-                },
-              );
+              commitRedlines();
             }).catch(() => {
               appendLogs([`IMPORTREDLINES: Could not read "${f.name}". Choose the .json file saved from the review page.`]);
             });
@@ -7621,23 +8087,36 @@ export const App: React.FC = () => {
       </div>
 
       {/* Main Docked Workspace */}
-      <div className="cad-workspace">
+      <div ref={workspaceRef} className={`cad-workspace tier-${workspaceTier}`}>
         {(['left', 'right'] as const).map((side) => (
           <SidePanelEdgeRail
             key={side}
             side={side}
             tabs={edgeTabsForSide(
               sidePanelLayout,
+              panelPinned,
               // Phone drawers cover the canvas edge, so every panel keeps its tab there as a switcher.
               isNarrowViewport ? { props: false, layers: false } : { props: showPropsPanel, layers: showLayersPanel },
               side,
+            ).filter(
+              // A closed, pinned Layers dock gives its right-edge slot to a Tool panel, Symbols, Scripts or AI dock
+              // while one of those is open (Wave 1A); its tab returns when they close.
+              (id) =>
+                !(
+                  id === 'layers' &&
+                  panelPinned.layers &&
+                  sidePanelLayout.layers.side === 'right' &&
+                  !isNarrowViewport &&
+                  (toolPanel || (symbolPaletteOpen && doc.activeSpace === 'model') || scriptConsole.open || showAiPanel)
+                ),
             )}
+            badges={{ props: selectedIds.size, layers: 0 }}
             visible={{ props: showPropsPanel, layers: showLayersPanel }}
             // Phone drawers never auto-hide: no hover-open and no auto-hide tooltip there.
             pinned={
               isNarrowViewport
                 ? { props: true, layers: true }
-                : { props: sidePanelLayout.props.pinned, layers: sidePanelLayout.layers.pinned }
+                : panelPinned
             }
             uiLang={uiLang}
             onOpen={(id) => (id === 'props' ? openPropsPanel() : openLayersPanel())}
@@ -7666,7 +8145,7 @@ export const App: React.FC = () => {
             onSelectIds={setSelectedIds}
             onClose={closePropsPanel}
             dockSide={sidePanelLayout.props.side}
-            dockFlyout={!sidePanelLayout.props.pinned && !isNarrowViewport}
+            dockFlyout={!panelPinned.props && !isNarrowViewport}
             dockControls={propsDockControls}
             showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
           />
@@ -7678,36 +8157,85 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           activeCommand={activeCommand}
           theme={theme}
-          modalOpen={Boolean(dialog && dialog !== 'parameters' && dialog !== 'constraints')}
+          modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest)}
           quickMeasureActive={quickMeasureActive}
           compareOverlay={currentTab.compareOverlay}
+          uxOverlay={uxOverlay}
           overlayPanels={
-            currentTab.compareSession ? (
-              <CompareResultsPanel
-                session={currentTab.compareSession}
-                doc={doc}
-                hasActiveCommand={Boolean(activeCommand)}
-                parametricDockOpen={dialog === 'parameters' || dialog === 'constraints'}
-                comparedDoc={(() => {
-                  // Another tab (never this one: a "Save As" revision keeps the same id), preferring the same name.
-                  const s = currentTab.compareSession;
-                  const byTab = s?.comparedTabId ? tabs.find((t) => t.tabId === s.comparedTabId && t !== currentTab) : undefined;
-                  if (byTab) return byTab.beditSession ? byTab.beditSession.savedDoc : byTab.doc;
-                  const docs = tabs.filter((t) => t !== currentTab).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc)).filter((d) => d.id === s?.comparedDocId);
-                  return docs.find((d) => d.name === s?.comparedName) ?? docs[0] ?? null;
-                })()}
-                onChangeSession={(session) =>
-                  mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }))
+            <>
+              {currentTab.compareSession ? (
+                <CompareResultsPanel
+                  session={currentTab.compareSession}
+                  doc={doc}
+                  hasActiveCommand={Boolean(activeCommand)}
+                  parametricDockOpen={dialog === 'parameters' || dialog === 'constraints'}
+                  comparedDoc={(() => {
+                    // Another tab (never this one: a "Save As" revision keeps the same id), preferring the same name.
+                    const s = currentTab.compareSession;
+                    const byTab = s?.comparedTabId ? tabs.find((t) => t.tabId === s.comparedTabId && t !== currentTab) : undefined;
+                    if (byTab) return byTab.beditSession ? byTab.beditSession.savedDoc : byTab.doc;
+                    const docs = tabs.filter((t) => t !== currentTab).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc)).filter((d) => d.id === s?.comparedDocId);
+                    return docs.find((d) => d.name === s?.comparedName) ?? docs[0] ?? null;
+                  })()}
+                  onChangeSession={(session) =>
+                    mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }))
+                  }
+                  onCommitDoc={commitDocChange}
+                  onLog={appendLogs}
+                  onZoomWindow={handleZoomWindow}
+                  onDownloadBlob={(blob, filename) =>
+                    downloadBlobWithUsage(blob, filename, filename, 'compare')
+                  }
+                  onReopenCompare={() => openModal('compare', 'retry')}
+                />
+              ) : null}
+              <CommandOutcomeBar
+                outcome={commandOutcome}
+                canUndoTop={Boolean(
+                  commandOutcome &&
+                    commandOutcome.undoDepth !== undefined &&
+                    commandOutcome.tabId === currentTab.tabId &&
+                    (currentTab.beditSession
+                      ? currentTab.beditSession.undoStack.length
+                      : currentTab.undoStack.length) === commandOutcome.undoDepth,
+                )}
+                uiLang={uiLang}
+                onZoom={
+                  commandOutcome?.bounds
+                    ? () => {
+                        const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(commandOutcome.bounds!, 20));
+                        handleZoomWindow(win[0], win[1]);
+                        if (
+                          (commandOutcome.removedEntities && commandOutcome.removedEntities.length > 0) ||
+                          (commandOutcome.changedIds && commandOutcome.changedIds.length > 0) ||
+                          (commandOutcome.gapPoints && commandOutcome.gapPoints.length > 0)
+                        ) {
+                          setUxOverlay((prev) => ({
+                            ...(prev ?? {}),
+                            flash: {
+                              removedEntities: commandOutcome.removedEntities,
+                              changedIds: commandOutcome.changedIds,
+                              gapPoints: commandOutcome.gapPoints,
+                              bounds: commandOutcome.bounds,
+                              startedAt: performance.now(),
+                              durationMs: 1500,
+                            },
+                          }));
+                        }
+                      }
+                    : undefined
                 }
-                onCommitDoc={commitDocChange}
-                onLog={appendLogs}
-                onZoomWindow={handleZoomWindow}
-                onDownloadBlob={(blob, filename) =>
-                  downloadBlobWithUsage(blob, filename, filename, 'compare')
-                }
-                onReopenCompare={() => openModal('compare', 'retry')}
+                onUndo={() => {
+                  handleUndo(false);
+                  setCommandOutcome(null);
+                  setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
+                }}
+                onDismiss={() => {
+                  setCommandOutcome(null);
+                  setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
+                }}
               />
-            ) : null
+            </>
           }
           activeBeditBlock={currentTab.beditSession?.blockName ?? null}
           activeTraceName={activeTrace?.name ?? null}
@@ -7882,6 +8410,10 @@ export const App: React.FC = () => {
               // an explicit finish (also from the Angle…/Scale… prompt): never a live stamp behind a closed palette
               finishPlaceBlock();
               setSymbolPaletteOpen(false);
+              if (layersHiddenForSymbolsRef.current) {
+                layersHiddenForSymbolsRef.current = false;
+                if (panelPinnedRef.current.layers) setShowLayersPanel(true);
+              }
             }}
             onRunCommand={(cmd) => {
               finishPlaceBlock(` — starting ${cmd}`);
@@ -7893,6 +8425,27 @@ export const App: React.FC = () => {
         {showLayersPanel && (
           <LayerManager
             doc={doc}
+            uiLang={uiLang}
+            layerStatesExpanded={layerStatesExpanded}
+            onToggleLayerStates={() => setLayerStatesExpanded((v) => !v)}
+            onSaveLayerState={(name) => {
+              commitDocChange((d) => saveLayerState(d, name), true, { undoLabel: `Save Layer State "${name}"` });
+              appendLogs([`LAYERSTATE: Saved snapshot "${name}".`]);
+            }}
+            onRestoreLayerState={(id) => {
+              const target = (doc.layerStates ?? []).find((ls) => ls.id === id);
+              commitDocChange((d) => restoreLayerState(d, id), true, { undoLabel: `Restore Layer State "${target?.name ?? id}"` });
+              appendLogs([`LAYERSTATE: Restored snapshot "${target?.name ?? id}".`]);
+            }}
+            onDeleteLayerState={(id) => {
+              const target = (doc.layerStates ?? []).find((ls) => ls.id === id);
+              commitDocChange(
+                (d) => ({ ...d, layerStates: (d.layerStates ?? []).filter((ls) => ls.id !== id) }),
+                true,
+                { undoLabel: `Delete Layer State "${target?.name ?? id}"` },
+              );
+              appendLogs([`LAYERSTATE: Deleted snapshot "${target?.name ?? id}".`]);
+            }}
             onSetCurrentLayer={(name) => commitDocChange((d) => ({ ...d, currentLayer: name }), false)}
             onAddLayer={(layer: Layer) => {
               if (doc.activeTraceId) {
@@ -7960,10 +8513,165 @@ export const App: React.FC = () => {
               appendLogs(['All layers turned On and Thawed.']);
             }}
             onClose={closeLayersPanel}
-            uiLang={uiLang}
             dockSide={sidePanelLayout.layers.side}
-            dockFlyout={!sidePanelLayout.layers.pinned && !isNarrowViewport}
+            dockFlyout={!panelPinned.layers && !isNarrowViewport}
             dockControls={layersDockControls}
+          />
+        )}
+
+        {toolPanel && (
+          <ToolDockHost
+            panel={toolPanel}
+            doc={doc}
+            selectedIds={selectedIds}
+            defaultCenter={cursorWorldRef.current}
+            uiLang={uiLang}
+            editArrayId={toolPanel.tab?.startsWith('edit:') ? toolPanel.tab.slice(5) : undefined}
+            pickedArrayCenter={pickedArrayCenter}
+            pickedArrayPathId={pickedArrayPathId}
+            pickingKind={
+              activeCommand?.name === 'UX_PICK' && (activeCommand.mode === 'array-center' || activeCommand.mode === 'array-path')
+                ? activeCommand.mode
+                : null
+            }
+            onStartPickArrayCenter={() => {
+              setActiveCommand({
+                name: 'UX_PICK',
+                mode: 'array-center',
+                step: 0,
+                points: [],
+                options: [],
+                prompt: uiLang === 'da' ? 'ARRAY: Klik centerpunkt på tegningen (OSNAP aktiv · Esc fortryd):' : 'ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):',
+              });
+            }}
+            onStartPickArrayPath={() => {
+              setActiveCommand({
+                name: 'UX_PICK',
+                mode: 'array-path',
+                step: 0,
+                points: [],
+                options: [],
+                prompt: uiLang === 'da' ? 'ARRAYPATH: Klik en linje, bue, cirkel, polylinje eller spline på tegningen (Esc fortryd):' : 'ARRAYPATH: Click a line, arc, circle, polyline or spline on canvas (Esc to cancel):',
+              });
+            }}
+            onArrayRect={(rows, cols, rowSp, colSp) => {
+              const arrayId = createId('arr');
+              const srcIds = new Set(selectedIds);
+              const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
+              const src = doc.entities.filter((e) => srcIds.has(e.id));
+              const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  entities: [
+                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
+                    ...created,
+                  ],
+                }),
+                true,
+                { undoLabel: `Rectangular Array (${rows}×${cols})` },
+              );
+              appendLogs([`ARRAY (Rectangular): Created ${created.length} associative copies (${rows}×${cols}). Edit live with ARRAYEDIT (AE).`]);
+            }}
+            onArrayPolar={(center, count, fillDeg, rotateItems) => {
+              const arrayId = createId('arr');
+              const srcIds = new Set(selectedIds);
+              const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
+              const src = doc.entities.filter((e) => srcIds.has(e.id));
+              const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc).map((e) => ({ ...e, arrayMeta: meta }));
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  entities: [
+                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
+                    ...created,
+                  ],
+                }),
+                true,
+                { undoLabel: `Polar Array (${count} items)` },
+              );
+              appendLogs([`ARRAY (Polar): Created ${created.length} associative copies (${count} total items over ${fillDeg}°). Edit live with ARRAYEDIT (AE).`]);
+            }}
+            onArrayPath={(pathEntityId, mode, value, align) => {
+              const pathEnt = doc.entities.find((e) => e.id === pathEntityId);
+              const srcIds = new Set([...selectedIds].filter((id) => id !== pathEntityId));
+              const src = doc.entities.filter((e) => srcIds.has(e.id));
+              if (!pathEnt || src.length === 0) {
+                appendLogs(['ARRAYPATH: Select source object(s) and a valid path curve.']);
+                return;
+              }
+              const arrayId = createId('arr');
+              const createdRaw = createPathArray(src, pathEnt, doc, mode, value, align);
+              const meta = {
+                arrayId,
+                kind: 'path' as const,
+                pathEntityId,
+                count: Math.round(createdRaw.length / src.length) + 1,
+                rotateItems: align,
+                sourceIds: src.map((e) => e.id),
+                pathMode: mode,
+                ...(mode === 'distance' ? { pathSpacing: value } : {}),
+              };
+              const created = createdRaw.map((e) => ({ ...e, arrayMeta: meta }));
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  entities: [
+                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
+                    ...created,
+                  ],
+                }),
+                true,
+                { undoLabel: `Path Array (${created.length} copies)` },
+              );
+              appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
+            }}
+            onUpdateArray={(arrayId, patch) => {
+              const check = updateAssociativeArray(doc, arrayId, patch);
+              if (check.itemCount === 0) {
+                appendLogs(['ARRAYEDIT: The array no longer exists.']);
+                return;
+              }
+              if (check.error) {
+                appendLogs([`ARRAYEDIT: ${check.error}`]);
+                return;
+              }
+              commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true, { undoLabel: `Edit Array (${check.itemCount} items)` });
+              appendLogs([`ARRAYEDIT: Updated the array (${check.itemCount} items).`, ...(check.warning ? [`ARRAYEDIT: Note — ${check.warning}`] : [])]);
+            }}
+            onClose={closeToolPanel}
+            onCommitDoc={(patch, pushUndo = true, opts) => commitDocChange(patch, pushUndo, opts)}
+            onLog={appendLogs}
+            onSelectIds={setSelectedIds}
+            onZoomWindow={handleZoomWindow}
+            onRestoreCamera={(cam) => commitDocChange((d) => ({ ...d, camera: cam }), false)}
+            onSaveNamedView={(name) => {
+              const nv: NamedView = { id: createId('view'), name, camera: { ...doc.camera } };
+              commitDocChange((d) => ({ ...d, namedViews: [...d.namedViews, nv] }), false);
+              appendLogs([`VIEW: Saved named view "${name}".`]);
+            }}
+            onDeleteNamedView={(id) => {
+              commitDocChange((d) => ({ ...d, namedViews: d.namedViews.filter((v) => v.id !== id) }), false);
+            }}
+            onStartPlaceTable={(tableEntity, label) => {
+              const st = createPlaceTableCommandState(tableEntity as TableEntity, label);
+              setActiveCommand(st);
+              appendLogs([`${label}: Click on the drawing to place (OSNAP active, Esc to cancel).`]);
+            }}
+            onStartDialogPick={(dlgId) => {
+              setActiveCommand(createDialogPickCommandState(dlgId));
+              appendLogs([`${dlgId.toUpperCase()}: Select objects on the canvas and press Enter.`]);
+            }}
+            onStartSectionStylePick={handleStartSectionStylePick}
+            onStartCommandState={(st) => {
+              setActiveCommand(st);
+              appendLogs([st.prompt]);
+            }}
+            onRunHostAction={(action) => {
+              if (action === 'open') fileInputRef.current?.click();
+            }}
+            onUxOverlayChange={setUxOverlay}
+            onPublishOutcome={(out) => publishOutcome(out, doc)}
           />
         )}
 
@@ -8182,6 +8890,7 @@ export const App: React.FC = () => {
         feedbackInitialDescription={feedbackPrefill}
         onClose={() => {
           if (dialog === 'block') setBlockCreateDraft(null);
+          if (dialog === 'mtext') setMtextDraft(null);
           if (dialog === 'feedback') setFeedbackPrefill('');
           setDialog(null);
           setDialogTab(undefined);
@@ -8397,47 +9106,60 @@ export const App: React.FC = () => {
             appendLogs([`BLOCK: Cannot define "${name}" because selected objects already reference "${name}" (circular block reference).`]);
             return;
           }
-          if (doc.blocks[name] && !allowRedefine) {
-            if (typeof window.confirm === 'function' && !window.confirm(`Block "${name}" already exists. Redefine it?`)) {
-              appendLogs([`BLOCK: Cancelled redefinition of existing block "${name}".`]);
-              return;
-            }
-          }
-          const blockEnts = cloneEntitySetWithRemap(src, (e) => cloneEntity(e, false));
-          const blockDef = {
-            name,
-            description,
-            basePoint,
-            entities: blockEnts,
-          };
-          const rmIds = new Set(src.map((e) => e.id));
-          const ins: CadEntity = {
-            ...makeBaseProps(doc),
-            type: 'insert',
-            blockName: name,
-            position: basePoint,
-            scaleX: 1,
-            scaleY: 1,
-            rotation: 0,
-          };
-          commitDocChange(
-            (d) => ({
-              ...d,
-              blocks: { ...d.blocks, [name]: blockDef },
-              entities: convertSelection
-                ? [...d.entities.filter((e) => !rmIds.has(e.id)), ins]
-                : d.entities,
-            }),
-            true,
-            {
-              onOutcome: (applied, rejected) => {
-                if (applied && !rejected) recordUsageWorkflowDone('block');
+          const finishCreateBlock = () => {
+            const blockEnts = cloneEntitySetWithRemap(src, (e) => cloneEntity(e, false));
+            const blockDef = {
+              name,
+              description,
+              basePoint,
+              entities: blockEnts,
+            };
+            const rmIds = new Set(src.map((e) => e.id));
+            const ins: CadEntity = {
+              ...makeBaseProps(doc),
+              type: 'insert',
+              blockName: name,
+              position: basePoint,
+              scaleX: 1,
+              scaleY: 1,
+              rotation: 0,
+            };
+            commitDocChange(
+              (d) => ({
+                ...d,
+                blocks: { ...d.blocks, [name]: blockDef },
+                entities: convertSelection
+                  ? [...d.entities.filter((e) => !rmIds.has(e.id)), ins]
+                  : d.entities,
+              }),
+              true,
+              {
+                undoLabel: `Create Block "${name}"`,
+                onOutcome: (applied, rejected) => {
+                  if (applied && !rejected) recordUsageWorkflowDone('block');
+                },
               },
-            },
-          );
-          if (convertSelection) setSelectedIds(new Set([ins.id]));
-          setBlockCreateDraft(null);
-          appendLogs([`BLOCK "${name}" defined (${src.length} entities).`]);
+            );
+            if (convertSelection) setSelectedIds(new Set([ins.id]));
+            setBlockCreateDraft(null);
+            appendLogs([`BLOCK "${name}" defined (${src.length} entities).`]);
+          };
+          if (doc.blocks[name] && !allowRedefine) {
+            setConfirmRequest({
+              title: uiLang === 'da' ? `Omdefinér blok "${name}"?` : `Redefine block "${name}"?`,
+              message:
+                uiLang === 'da'
+                  ? `Blokken "${name}" findes allerede. Vil du opdatere alle eksisterende forekomster med den nye geometri?`
+                  : `Block "${name}" already exists. Update all existing insertions with the new definition?`,
+              confirmLabel: uiLang === 'da' ? 'Omdefinér blok' : 'Redefine Block',
+              confirmTone: 'primary',
+              cancelLabel: uiLang === 'da' ? 'Annullér' : 'Cancel',
+              onConfirm: finishCreateBlock,
+              onCancel: () => appendLogs([`BLOCK: Cancelled redefinition of existing block "${name}".`]),
+            });
+            return;
+          }
+          finishCreateBlock();
         }}
         onInsertBlock={(name, pos, scaleX, scaleY, rotDeg) => {
           if (doc.activeSpace !== 'model') {
@@ -8568,7 +9290,31 @@ export const App: React.FC = () => {
           setActiveCommand(nextCmd);
           appendLogs([nextCmd.prompt]);
         }}
+        onStartBlockPickBase={(draft: BlockCreateDraft) => {
+          setBlockCreateDraft(draft);
+          setActiveCommand({
+            name: 'UX_PICK',
+            mode: 'block-base',
+            step: 0,
+            points: [],
+            options: [],
+            prompt: uiLang === 'da' ? 'BLOCK: Klik basispunkt på tegningen (OSNAP aktiv · Esc fortryd):' : 'BLOCK: Click base point on canvas (OSNAP active · Esc to cancel):',
+          });
+        }}
         blockCreateDraft={blockCreateDraft}
+        mtextDraft={mtextDraft}
+        onStartMTextPickPoint={(draft: MTextDraft) => {
+          setMtextDraft(draft);
+          setActiveCommand({
+            name: 'UX_PICK',
+            mode: 'mtext-point',
+            step: 0,
+            points: [],
+            options: [],
+            prompt: uiLang === 'da' ? 'MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):' : 'MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):',
+          });
+        }}
+        onOpenPreExportCheck={() => openToolPanel('preflight')}
         onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
         onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
         onOpenCreateBlock={() => runCommandByName('BLOCK')}
@@ -8638,41 +9384,53 @@ export const App: React.FC = () => {
             appendLogs(['BEDIT: Save or close the active Block Editor canvas session before deleting blocks.']);
             return;
           }
-          if (
-            typeof window.confirm === 'function' &&
-            !window.confirm(`Delete block "${name}" and all its references across model, nested blocks, paper space, and traces?`)
-          ) {
-            appendLogs([`BEDIT: Cancelled deletion of block "${name}".`]);
-            return;
-          }
-          const keepNonDeleted = (e: CadEntity) => !(e.type === 'insert' && e.blockName === name);
-          commitDocChange((d) => {
-            const nextBlocks: typeof d.blocks = {};
-            for (const [bName, bDef] of Object.entries(d.blocks)) {
-              if (bName === name) continue;
-              const filteredEnts = bDef.entities.filter(keepNonDeleted);
-              const remappedDyn = bDef.dynamicParams
-                ? remapDynamicVisibilityIndices(bDef.entities, filteredEnts, bDef.dynamicParams)
-                : undefined;
-              nextBlocks[bName] = {
-                ...bDef,
-                entities: filteredEnts,
-                ...(remappedDyn ? { dynamicParams: remappedDyn } : {}),
-              };
-            }
-            const nextLayouts = d.layouts.map((l) =>
-              l.paperEntities ? { ...l, paperEntities: l.paperEntities.filter(keepNonDeleted) } : l,
+          const refCount = doc.entities.filter((e) => e.type === 'insert' && e.blockName === name).length;
+          const performDeleteBlock = () => {
+            const keepNonDeleted = (e: CadEntity) => !(e.type === 'insert' && e.blockName === name);
+            commitDocChange(
+              (d) => {
+                const nextBlocks: typeof d.blocks = {};
+                for (const [bName, bDef] of Object.entries(d.blocks)) {
+                  if (bName === name) continue;
+                  const filteredEnts = bDef.entities.filter(keepNonDeleted);
+                  const remappedDyn = bDef.dynamicParams
+                    ? remapDynamicVisibilityIndices(bDef.entities, filteredEnts, bDef.dynamicParams)
+                    : undefined;
+                  nextBlocks[bName] = {
+                    ...bDef,
+                    entities: filteredEnts,
+                    ...(remappedDyn ? { dynamicParams: remappedDyn } : {}),
+                  };
+                }
+                const nextLayouts = d.layouts.map((l) =>
+                  l.paperEntities ? { ...l, paperEntities: l.paperEntities.filter(keepNonDeleted) } : l,
+                );
+                const nextTraces = d.traces?.map((t) => ({ ...t, entities: t.entities.filter(keepNonDeleted) }));
+                return {
+                  ...d,
+                  blocks: nextBlocks,
+                  entities: d.entities.filter(keepNonDeleted),
+                  layouts: nextLayouts,
+                  ...(nextTraces ? { traces: nextTraces } : {}),
+                };
+              },
+              true,
+              { undoLabel: `Delete Block "${name}"` },
             );
-            const nextTraces = d.traces?.map((t) => ({ ...t, entities: t.entities.filter(keepNonDeleted) }));
-            return {
-              ...d,
-              blocks: nextBlocks,
-              entities: d.entities.filter(keepNonDeleted),
-              layouts: nextLayouts,
-              ...(nextTraces ? { traces: nextTraces } : {}),
-            };
-          }, true);
-          appendLogs([`BEDIT: Deleted block "${name}" and cleaned all references.`]);
+            appendLogs([`BEDIT: Deleted block "${name}" and ${refCount} model insertion(s).`]);
+          };
+          setConfirmRequest({
+            title: uiLang === 'da' ? `Slet blok "${name}"?` : `Delete block "${name}"?`,
+            message:
+              uiLang === 'da'
+                ? `Slet blokdefinitionen "${name}" og alle dens forekomster (${refCount} i modelrum samt indlejrede blokke, layouts og traces)?`
+                : `Delete block "${name}" and all its references (${refCount} in model space plus nested blocks, paper space, and traces)?`,
+            confirmLabel: uiLang === 'da' ? 'Slet blok' : 'Delete Block',
+            confirmTone: 'danger',
+            cancelLabel: uiLang === 'da' ? 'Annullér' : 'Cancel',
+            onConfirm: performDeleteBlock,
+            onCancel: () => appendLogs([`BEDIT: Cancelled deletion of block "${name}".`]),
+          });
         }}
         defaultDrawingFormat={defaultDrawingFormat}
         onUpdateDefaultDrawingFormat={handleUpdateDefaultDrawingFormat}
@@ -8712,6 +9470,8 @@ export const App: React.FC = () => {
         onUpdateSuppressDefaultAppPrompt={handleUpdateSuppressDefaultAppPrompt}
         onUpdateSettings={updateSettings}
         onUpdateDimStyle={updateDimStyle}
+        onOpenDimStyles={() => openToolPanel('styles', 'dim')}
+        onUxOverlayChange={setUxOverlay}
         onSelectIds={setSelectedIds}
         onCreateMText={(text, pos, height, width, rotDeg) => {
           const styleName = doc.currentTextStyle;
@@ -9206,6 +9966,7 @@ export const App: React.FC = () => {
         }}
         onConfirm={handleRenameDrawingConfirm}
       />
+      <ConfirmDialog request={confirmRequest} onDismiss={() => setConfirmRequest(null)} />
       {appUpdate.status === 'installing' && (
         <div
           ref={installingShieldRef}

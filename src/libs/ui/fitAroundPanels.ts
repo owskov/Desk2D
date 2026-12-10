@@ -1,0 +1,116 @@
+import type { Point2D } from '@geom/index';
+
+export type ScreenRect = Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;
+
+export interface WorldBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/**
+ * Fit the world window into the largest usable view of its aspect ratio between
+ * the visible overlay panels (Compare card, docked overlays, outcome strip, etc.).
+ * Extracted from CompareResultsPanel so all modeless panels and toasts share one helper.
+ */
+export function fitWindowAroundPanels(
+  win: [Point2D, Point2D],
+  pane: Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>,
+  panels: readonly ScreenRect[],
+): [Point2D, Point2D] {
+  const worldWidth = win[1].x - win[0].x;
+  const worldHeight = win[1].y - win[0].y;
+  if (!(worldWidth > 1e-9) || !(worldHeight > 1e-9) || !(pane.width > 10) || !(pane.height > 10)) {
+    return win;
+  }
+
+  const gap = 8;
+  let free: ScreenRect[] = [{ left: pane.left, top: pane.top, right: pane.right, bottom: pane.bottom }];
+  for (const panel of panels) {
+    free = free.flatMap((area) => {
+      const left = panel.left - gap;
+      const right = panel.right + gap;
+      const top = panel.top - gap;
+      const bottom = panel.bottom + gap;
+      if (right <= area.left || left >= area.right || bottom <= area.top || top >= area.bottom) return [area];
+      return [
+        { ...area, right: left },
+        { ...area, left: right },
+        { ...area, bottom: top },
+        { ...area, top: bottom },
+      ].filter((piece) => piece.right > piece.left + 40 && piece.bottom > piece.top + 40);
+    });
+  }
+
+  let best: ScreenRect | undefined;
+  let scale = 0;
+  for (const area of free) {
+    const fit = Math.min((area.right - area.left) / worldWidth, (area.bottom - area.top) / worldHeight);
+    if (fit > scale) {
+      scale = fit;
+      best = area;
+    }
+  }
+  if (!best || !(scale > 0)) return win;
+  const x = (win[0].x + win[1].x) / 2 + (pane.left + pane.right - best.left - best.right) / (2 * scale);
+  const y = (win[0].y + win[1].y) / 2 + (best.top + best.bottom - pane.top - pane.bottom) / (2 * scale);
+  // CadCanvas fits a zoom window at 92% of the pane. Compensate so the computed scale is applied cleanly.
+  const halfWidth = (pane.width * 0.92) / (2 * scale);
+  const halfHeight = (pane.height * 0.92) / (2 * scale);
+  return [
+    { x: x - halfWidth, y: y - halfHeight },
+    { x: x + halfWidth, y: y + halfHeight },
+  ];
+}
+
+/**
+ * Convert world bounds (including zero-size single points) into a nicely padded zoom window.
+ */
+export function boundsToPaddedWindow(bounds: WorldBounds, minSpan = 20): [Point2D, Point2D] {
+  const dx = Math.max(0, bounds.maxX - bounds.minX);
+  const dy = Math.max(0, bounds.maxY - bounds.minY);
+  const padX = Math.max(dx * 0.2, (minSpan - dx) * 0.5, minSpan * 0.25);
+  const padY = Math.max(dy * 0.2, (minSpan - dy) * 0.5, minSpan * 0.25);
+  return [
+    { x: bounds.minX - padX, y: bounds.minY - padY },
+    { x: bounds.maxX + padX, y: bounds.maxY + padY },
+  ];
+}
+
+/**
+ * Collect screen rectangles of floating/overlay panels currently obstructing `.cad-canvas-pane`.
+ */
+export function collectCanvasOverlayObstacles(canvasPane: Element | null): ScreenRect[] {
+  if (!canvasPane) return [];
+  const selectors = [
+    '.compare-results-panel',
+    '.modal-docked',
+    '[data-testid="command-outcome-bar"]',
+    '.cad-dock-panel.dock-overlay-drawer',
+  ];
+  const rects: ScreenRect[] = [];
+  const root = canvasPane.closest('.cad-workspace') ?? document;
+  for (const sel of selectors) {
+    root.querySelectorAll(sel).forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 4 && r.height > 4) {
+        rects.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+      }
+    });
+  }
+  return rects;
+}
+
+/**
+ * Adjust a world zoom window so it centers cleanly in the unobstructed portion of `.cad-canvas-pane`.
+ */
+export function fitWindowInCurrentCanvas(win: [Point2D, Point2D]): [Point2D, Point2D] {
+  if (typeof document === 'undefined') return win;
+  const pane = document.querySelector('[data-testid="cad-viewport"], .cad-viewport');
+  if (!pane) return win;
+  const paneRect = pane.getBoundingClientRect();
+  const obstacles = collectCanvasOverlayObstacles(pane);
+  if (obstacles.length === 0) return win;
+  return fitWindowAroundPanels(win, paneRect, obstacles);
+}
