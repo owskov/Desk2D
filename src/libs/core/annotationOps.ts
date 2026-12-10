@@ -350,6 +350,11 @@ const CAD_WORDS = `
   tap tapped taper template tenon terminal termination terrace thaw thickness thread threaded throughhole threshold tile timber tolerance tongue torque
   torsion tracking transformer transverse tread trench trim truss tube tubing turning undercut undersize unsupported valve vapor vapour vector vent
   ventilation vertical viewport vinyl wall walls washer waterproof weatherstrip web weld welded weldment weldments width window wire wiring wood xref zinc
+  mounting drilling tapping chamfering countersunk counterbore countersink through thru aluminum aluminium bracket brackets flange flanges gasket gaskets
+  spacers bushing bushings bearing bearings anodized galvanized powdercoat deburr deburred deburring dimensions tolerances holes bolts screws nuts washers
+  edges corners chamfers fillets plates sheets covers housing enclosure assembly subassembly fabrication laser plasma bending formed forming stamped stamping
+  folded folding slots slotted reamed bored milled turned ground polished painted plated zincplated blackoxide passivated knurled engraved engraving
+  etched etching riveted clamped fastened welding brazed soldered bonded centerline centerlines
   ansi asme astm bim bom bs cad cfm cl dim din dia elec eps ffl grp hvac id iec ip iso ksi lw max mech min mpa nema od pdf pe pem pex psi pvc rev rms
   roi rpm sch sds sld svg ucs ul un unf unc upd uv wcs weld wip wll mm cm km ft in lbs lb kg hz kw ac dc xy xyz typ npt fov rcp dwgs
 `;
@@ -357,7 +362,7 @@ const CAD_WORDS = `
 /** Common Danish drawing and workshop words (Desk2D ships in English and Danish). */
 const DANISH_WORDS = `
   af alle allerede altid andet andre antal arbejde ark bag bagside bemærk bemærkning beskrivelse bestykning blad bolt bolte boring
-  boringer brug bruges bund bøjning dato del dele denne der det detalje detaljer dimension disse dybde efter eller emne en end er et
+  boringer brug bruges bund bøjning dato del dele denne der det detalje detaljer dimension dimensioner disse dybde efter eller emne en end er et
   fase fasen faset fra fri flange flanger forside fra før færdig gevind godkendt grat afgrat afgrates afgratet gælder hjørne hjørner
   hul huller højde i ikke ind inden indvendig kant kanter kontrol kontrolleret kontrolmål konstruktør kunde længde maks mat materiale
   med mellem min mod montage montering møtrik møtrikker navn note noter nr og om omkring op over overflade overflader pakning
@@ -366,13 +371,92 @@ const DANISH_WORDS = `
   tolerancer tryk tykkelse udvendig uden under vægt vinkel værksted ø
 `;
 
+export const CUSTOM_SPELL_DICT_STORAGE_KEY = 'desk2d_spell_custom_dict_v1';
+
+interface SpellStorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+function defaultSpellStorage(): SpellStorageLike | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  } catch {
+    // Ignore restricted storage contexts
+  }
+  return null;
+}
+
+export function loadCustomSpellDictionary(storage: SpellStorageLike | null = defaultSpellStorage()): string[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(CUSTOM_SPELL_DICT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue;
+      const w = normalizeWord(item.trim());
+      if (w.length >= 2 && !seen.has(w)) {
+        seen.add(w);
+        out.push(w);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomSpellDictionary(words: readonly string[], storage: SpellStorageLike | null = defaultSpellStorage()): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const item of words) {
+    const w = normalizeWord(item.trim());
+    if (w.length >= 2 && !seen.has(w)) {
+      seen.add(w);
+      clean.push(w);
+    }
+  }
+  if (storage) {
+    try {
+      storage.setItem(CUSTOM_SPELL_DICT_STORAGE_KEY, JSON.stringify(clean));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+  return clean;
+}
+
+export function addCustomSpellWord(word: string, storage: SpellStorageLike | null = defaultSpellStorage()): string[] {
+  const current = loadCustomSpellDictionary(storage);
+  return saveCustomSpellDictionary([...current, word], storage);
+}
+
+export function removeCustomSpellWord(word: string, storage: SpellStorageLike | null = defaultSpellStorage()): string[] {
+  const target = normalizeWord(word.trim());
+  const current = loadCustomSpellDictionary(storage);
+  return saveCustomSpellDictionary(current.filter((w) => w !== target), storage);
+}
+
 const DICTIONARY = new Set(`${ENGLISH_WORDS} ${CAD_WORDS} ${DANISH_WORDS}`.trim().split(/\s+/));
-/** Suggestion candidates also include simple plurals so a typo like "EGDES" can be corrected to "EDGES". */
+/** Suggestion candidates include common plurals and -ing/-ed inflections so typos like "EGDES", "DIMENSONS", or "MOUNTNG" resolve cleanly. */
 const SUGGESTION_POOL: readonly string[] = (() => {
   const pool = new Set<string>(DICTIONARY);
   for (const w of DICTIONARY) {
     if (w.length < 3 || w.includes("'")) continue;
     pool.add(/(s|x|z|ch|sh)$/.test(w) ? `${w}es` : `${w}s`);
+    if (w.length >= 4 && !/(ing|ed|s)$/.test(w)) {
+      if (w.endsWith('e') && !w.endsWith('ee')) {
+        pool.add(`${w.slice(0, -1)}ing`);
+        pool.add(`${w}d`);
+      } else {
+        pool.add(`${w}ing`);
+        pool.add(`${w}ed`);
+      }
+    }
   }
   return [...pool];
 })();

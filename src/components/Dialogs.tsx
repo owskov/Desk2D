@@ -62,7 +62,7 @@ import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { computeTiledPdfGrid } from '@export/index';
-import { renderPlotPreview } from '@renderer/index';
+import { renderPlotPreview, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { CompareSession } from './CompareResultsPanel';
 import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
@@ -218,6 +218,8 @@ interface DialogsProps {
   onUpdateSuppressDefaultAppPrompt: (suppressed: boolean) => void;
   onUpdateSettings: (patch: Partial<DrawingSettings>) => void;
   onUpdateDimStyle: (patch: Partial<DimStyle>) => void;
+  onOpenDimStyles?: () => void;
+  onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
   onSelectIds: (ids: Set<string>) => void;
   onCreateMText: (text: string, pos: Point2D, height: number, width: number, rotDeg: number) => void;
   onCreateTable: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
@@ -448,6 +450,9 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onEnterCanvasBedit={props.onEnterBedit}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
             onOpenCreateBlock={props.onOpenCreateBlock}
+            onSelectIds={props.onSelectIds}
+            onZoomWindow={props.onZoomWindow}
+            onUxOverlayChange={props.onUxOverlayChange}
           />
         )}
         {dialog === 'hatch' && (
@@ -504,7 +509,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onOpenWindowsDefaultApps={props.onOpenWindowsDefaultApps}
             onSaveSuppressDefaultAppPrompt={props.onUpdateSuppressDefaultAppPrompt}
             onSaveSettings={props.onUpdateSettings}
-            onSaveDimStyle={props.onUpdateDimStyle}
+            onOpenDimStyles={props.onOpenDimStyles}
           />
         )}
         {dialog === 'defaultApps' && (
@@ -658,6 +663,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onWBlockExport={props.onWBlockExport}
             onStartPlaceSymbol={props.onStartPlaceSymbol}
             onStartPlaceEntities={props.onStartPlaceEntities}
+            onUxOverlayChange={props.onUxOverlayChange}
             onStartSectionStylePick={props.onStartSectionStylePick}
             onRunCommand={props.onRunCommand}
             onStartConstrainPick={props.onStartConstrainPick}
@@ -1330,6 +1336,20 @@ const BlockInsertModal: React.FC<{
           </button>
         ) : (
           <>
+            {onOpenSymbolLibrary && (
+              <button
+                type="button"
+                data-testid="insert-browse-symbols-btn"
+                className="btn-secondary"
+                style={{ marginRight: 'auto' }}
+                onClick={() => {
+                  onClose();
+                  onOpenSymbolLibrary();
+                }}
+              >
+                Symbol Library →
+              </button>
+            )}
             {selected && onStartPlace && (
               <button
                 type="button"
@@ -1739,7 +1759,7 @@ const UnitsModal: React.FC<{
   onOpenWindowsDefaultApps: () => void;
   onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
   onSaveSettings: (p: Partial<DrawingSettings>) => void;
-  onSaveDimStyle: (p: Partial<DimStyle>) => void;
+  onOpenDimStyles?: () => void;
 }> = ({
   settings,
   dimStyle,
@@ -1770,10 +1790,9 @@ const UnitsModal: React.FC<{
   onOpenWindowsDefaultApps,
   onSaveSuppressDefaultAppPrompt,
   onSaveSettings,
-  onSaveDimStyle,
+  onOpenDimStyles,
 }) => {
   const [s, setS] = useState<DrawingSettings>({ ...settings });
-  const [ds, setDs] = useState<DimStyle>({ ...dimStyle });
   const [newFileFormat, setNewFileFormat] = useState<DefaultDrawingFormat>(defaultDrawingFormat);
   const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
   const [stagedHiddenTabs, setStagedHiddenTabs] = useState<RibbonTabId[]>(() => [...hiddenRibbonTabs]);
@@ -1835,20 +1854,6 @@ const UnitsModal: React.FC<{
       ltscale: Number.isFinite(s.ltscale) ? Math.max(0.001, Math.min(1e6, s.ltscale)) : 1,
       pdmode: Number.isFinite(s.pdmode) ? Math.max(0, Math.min(100, Math.round(s.pdmode))) : 34,
     };
-    const dimStyleChanged =
-      ds.textHeight !== dimStyle.textHeight ||
-      ds.arrowSize !== dimStyle.arrowSize ||
-      ds.tickStyle !== dimStyle.tickStyle ||
-      ds.precision !== dimStyle.precision ||
-      ds.unitSuffix !== dimStyle.unitSuffix ||
-      ds.scale !== dimStyle.scale;
-    const safeDs = {
-      ...ds,
-      textHeight: Number.isFinite(ds.textHeight) ? Math.max(0.001, Math.min(1e9, ds.textHeight)) : 10,
-      arrowSize: Number.isFinite(ds.arrowSize) ? Math.max(0, Math.min(1e9, ds.arrowSize)) : 6,
-      precision: Number.isFinite(ds.precision) ? Math.max(0, Math.min(8, Math.round(ds.precision))) : 2,
-      scale: Number.isFinite(ds.scale) ? Math.max(0.001, Math.min(1e6, ds.scale)) : 1,
-    };
     if (newFileFormat !== defaultDrawingFormat) {
       onSaveDefaultDrawingFormat(newFileFormat);
     }
@@ -1872,9 +1877,6 @@ const UnitsModal: React.FC<{
       onSaveSuppressDefaultAppPrompt(suppressPrompt);
     }
     onSaveSettings(safeS);
-    if (dimStyleChanged) {
-      onSaveDimStyle(safeDs);
-    }
   };
 
   return (
@@ -2230,20 +2232,36 @@ const UnitsModal: React.FC<{
           </select>
         </label>
 
-        <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>Dimension Style ({ds.name})</div>
-        <label>Dim Text Height<NumberInput min={0.001} max={1000000000} step="any" value={ds.textHeight} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, textHeight: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.textHeight }); }} /></label>
-        <label>Arrow / Tick Size<NumberInput min={0.001} max={1000000000} step="any" value={ds.arrowSize} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, arrowSize: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : ds.arrowSize }); }} /></label>
-        <label>
-          Dimension Tick Style
-          <select value={ds.tickStyle} onChange={(e) => setDs({ ...ds, tickStyle: e.target.value as DimStyle['tickStyle'] })}>
-            <option value="arrow">Closed Filled Arrow</option>
-            <option value="archtick">Architectural Tick</option>
-            <option value="dot">Dot</option>
-          </select>
-        </label>
-        <label>Dim Precision<NumberInput min={0} max={8} value={ds.precision} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, precision: Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 2 }); }} /></label>
-        <label>Dim Unit Suffix<input type="text" placeholder={s.units === 'in' ? 'e.g. in' : 'e.g. mm'} value={ds.unitSuffix} onChange={(e) => setDs({ ...ds, unitSuffix: e.target.value })} /></label>
-        <label>Overall Dim Scale<NumberInput step="any" min={0.001} max={1000000} value={ds.scale} onChange={(e) => { const v = Number(e.target.value); setDs({ ...ds, scale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : ds.scale }); }} /></label>
+        <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>Dimension Style ({dimStyle.name})</div>
+        <div
+          className="span-2 layer-card"
+          data-testid="settings-dimstyle-summary"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}
+        >
+          <div style={{ fontSize: 12 }}>
+            <div>
+              <strong>{dimStyle.name}</strong> · H={dimStyle.textHeight} · Arrow={dimStyle.arrowSize} · {dimStyle.tickStyle} · Prec={dimStyle.precision}
+              {dimStyle.unitSuffix ? ` · Suffix="${dimStyle.unitSuffix}"` : ''} · Scale={dimStyle.scale ?? 1}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>
+              Dimension styles are edited in the live Text &amp; Dim Styles panel so you can see updates directly on the canvas.
+            </div>
+          </div>
+          {onOpenDimStyles && (
+            <button
+              type="button"
+              className="btn-secondary"
+              data-testid="settings-open-dimstyle-btn"
+              onClick={() => {
+                commitAllSettings();
+                onClose();
+                onOpenDimStyles();
+              }}
+            >
+              Edit Dimension Styles →
+            </button>
+          )}
+        </div>
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
@@ -3113,6 +3131,9 @@ const BlockEditorModal: React.FC<{
   onEnterCanvasBedit: (name: string) => void;
   onOpenSymbolLibrary?: () => void;
   onOpenCreateBlock?: () => void;
+  onSelectIds?: (ids: Set<string>) => void;
+  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
+  onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
 }> = ({
   doc,
   selectedIds,
@@ -3127,6 +3148,9 @@ const BlockEditorModal: React.FC<{
   onEnterCanvasBedit,
   onOpenSymbolLibrary,
   onOpenCreateBlock,
+  onSelectIds,
+  onZoomWindow,
+  onUxOverlayChange,
 }) => {
   const names = Object.keys(doc.blocks);
   const namedBlocks = names.filter((n) => !n.startsWith('*'));
@@ -3155,7 +3179,17 @@ const BlockEditorModal: React.FC<{
     }
   };
 
-  const insertCount = doc.entities.filter((e) => e.type === 'insert' && e.blockName === selected).length;
+  const insertEntities = doc.entities.filter((e) => e.type === 'insert' && e.blockName === selected);
+  const insertCount = insertEntities.length;
+  useEffect(() => {
+    if (!onUxOverlayChange) return;
+    if (insertEntities.length > 0) {
+      onUxOverlayChange({ highlightIds: new Set(insertEntities.map((e) => e.id)) });
+    } else {
+      onUxOverlayChange(null);
+    }
+    return () => onUxOverlayChange(null);
+  }, [selected, insertCount, onUxOverlayChange]);
   const normalizedNewName = newName.trim().toUpperCase();
   const renameCollision =
     normalizedNewName.length > 0 && normalizedNewName !== selected && Boolean(doc.blocks[normalizedNewName]);
@@ -3228,9 +3262,25 @@ const BlockEditorModal: React.FC<{
         ) : (
           <>
             {blockPicker}
-            <p className="span-2 prop-hint" style={{ margin: 0 }}>
-              <strong>Edit Geometry in Canvas</strong> shows only this block so you can draw, move or erase its lines; Save Block (BSAVE)
-              updates all <strong>{insertCount}</strong> cop{insertCount === 1 ? 'y' : 'ies'}.
+            <p className="span-2 prop-hint" style={{ margin: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span>
+                <strong>Edit Geometry in Canvas</strong> shows only this block so you can draw, move or erase its lines; Save Block (BSAVE)
+                updates all <strong>{insertCount}</strong> cop{insertCount === 1 ? 'y' : 'ies'}.
+              </span>
+              {insertCount > 0 && onSelectIds && (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="bedit-locate-inserts"
+                  onClick={() => {
+                    const ids = insertEntities.map((e) => e.id);
+                    onSelectIds(new Set(ids));
+                    onUxOverlayChange?.({ highlightIds: new Set(ids) });
+                  }}
+                >
+                  ⌖ Select {insertCount} insert{insertCount === 1 ? '' : 's'}
+                </button>
+              )}
             </p>
             <label className="span-2">Rename Block<input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
             {renameCollision && (

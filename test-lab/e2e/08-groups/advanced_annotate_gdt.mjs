@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const COMMANDS = [
-  'TABLE', 'DATALINK', 'TOLERANCE', 'FIELD', 'SPELL', 'ARCTEXT', 'STYLE', 'DIMSTYLE', 'SECTIONSTYLE',
+  'TABLE', 'DATALINK', 'TOLERANCE', 'FIELD', 'ARCTEXT', 'SECTIONSTYLE',
   'QDIM', 'DIMJOGGED', 'DIMSPACE', 'DIMBREAK', 'DIMINSPECT', 'MLEADERALIGN',
   'CANNOSCALE', 'DIMAUTOSPACE', 'TCOUNT', 'WORKSHEET', 'STROKEFONT',
 ];
@@ -319,131 +319,6 @@ async function runWorkflow(ctx, page) {
     return 'Engrave Text -> pick -> Done -> RomanS -> Convert; strokes + hidden editable copy';
   });
 
-  // 10. SPELL: EGDES -> EDGES via the suggestion.
-  await recordStep('SPELL', 'Ribbon Annotate -> Spell', 'Modal with actions', async () => {
-    await annotate();
-    const eg = textByValue(doc0, 'EGDES');
-    await cli('TEXT', '-38,140', 'egdes');
-    await page.keyboard.press('Escape');
-    await clickRibbonTool(page, /^Spell$/i);
-    await page.waitForSelector('.modal-card', { timeout: 3000 });
-    const dead = await inspectOpenModalForDeadEnd(page);
-    assert(!dead.deadEnd, `SPELL dialog is a dead end: ${JSON.stringify(dead)}`);
-    const issue = page.locator('.modal-card .layer-card', { hasText: 'EGDES' });
-    await issue.waitFor({ timeout: 3000 });
-    assert(await issue.count() === 1 && /2 occurrences/.test(await issue.textContent()), 'SPELL should group both spellings in one card');
-    await screenshot('SPELL-grouped');
-    await issue.locator('button', { hasText: /EDGES$/ }).first().click();
-    await waitRaf(page);
-    assert((await byId(eg.id)).text === 'EDGES', 'SPELL did not replace EGDES with EDGES');
-    assert((await ents('text')).some((e) => e.text === 'edges'), 'SPELL did not replace the lowercase occurrence');
-    await page.locator('.modal-card .modal-footer button', { hasText: /^Close$/ }).click();
-    await waitForNoModal(page);
-    return 'Spell -> EDGES -> Close (3 clicks); text corrected';
-  });
-
-  // 11. STYLE: save a text style and apply it to existing text.
-  await recordStep('STYLE', 'Ribbon Annotate -> Styles & CTB', 'Modal: save + apply to existing', async () => {
-    await annotate();
-    await clickRibbonTool(page, /^Styles & CTB$/i);
-    await page.waitForSelector('.modal-card', { timeout: 3000 });
-    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ENGRAVE');
-    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current Text Style/i }).click();
-    await page.locator('.modal-card .layer-card', { hasText: 'ENGRAVE' }).locator('button', { hasText: /^Apply to all/ }).click();
-    await waitRaf(page);
-    const texts = (await ents('text')).filter((e) => e.layer !== 'STROKEFONT-SOURCE');
-    assert(texts.length > 0 && texts.every((t) => t.styleName === 'ENGRAVE'), `Existing text did not get ENGRAVE: ${texts.map((t) => t.styleName).join(',')}`);
-    await page.locator('.modal-card .modal-header button[aria-label="Close dialog"]').click();
-    await waitForNoModal(page);
-    return 'Styles & CTB -> name -> Save -> Apply to all; existing text uses the new style';
-  });
-
-  // 12. DIMSTYLE: tolerance 0.1 typed, saved, applied to existing dimensions.
-  await recordStep('DIMSTYLE', 'Ribbon Annotate -> Dim Style', 'Modal: number field + apply to existing', async () => {
-    await annotate();
-    await clickRibbonTool(page, /^Dim Style$/i);
-    await page.waitForSelector('.modal-card', { timeout: 3000 });
-    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ISO-TOL');
-    await page.locator('.modal-card label', { hasText: /^Tolerance Mode/ }).locator('select').selectOption('symmetrical');
-    await page.locator('.modal-card label', { hasText: /^Precision/ }).locator('input').fill('1');
-    const up = page.locator('.modal-card label', { hasText: /^Upper Tol/ }).locator('input');
-    // A pasted malformed number must not be replaced by the old value and saved silently.
-    const styleBefore = (await getActiveDoc(page)).dimStyle.name;
-    await up.click();
-    await page.keyboard.press('Control+A');
-    await page.keyboard.insertText('1,25.5');
-    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').click();
-    assert((await up.inputValue()) === '1,25.5' && (await up.getAttribute('aria-invalid')) === 'true', 'Malformed tolerance was not kept and flagged');
-    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
-    await waitRaf(page);
-    assert((await getActiveDoc(page)).dimStyle.name === styleBefore, 'Save went through with a malformed tolerance');
-    assert(await up.evaluate((el) => el === document.activeElement), 'The malformed field was not focused for correction');
-    await page.keyboard.press('Control+A');
-    await page.keyboard.type('0.1');
-    assert((await up.inputValue()) === '0.1', `Upper Tol lost the decimal point: "${await up.inputValue()}"`);
-    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
-    const styleCard = page.locator('.modal-card .layer-card', { hasText: 'ISO-TOL' });
-    assert(await styleCard.getByRole('button', { name: 'Apply to selection' }).isDisabled(), 'DIMSTYLE can change dimensions without an explicit selection');
-    await page.locator('.modal-card button', { hasText: /^Select Dimensions on Canvas/ }).click();
-    await waitForCommand(page, 'DIMSTYLE', 'SELECT');
-    await clickWorld(24, -10);
-    const chosen = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
-    assert(chosen.length === 1 && dims0.some((d) => d.id === chosen[0]), 'DIMSTYLE did not pick one existing dimension');
-    await clickChip(page, /^Done$/i);
-    await screenshot('DIMSTYLE-selected');
-    await styleCard.getByRole('button', { name: 'Apply to 1 selected' }).click();
-    await waitRaf(page);
-    const doc = await getActiveDoc(page);
-    assert(doc.dimStyle.name === 'ISO-TOL' && Math.abs(doc.dimStyle.toleranceUpper - 0.1) < 1e-9, `DIMSTYLE not saved with 0.1: ${JSON.stringify(doc.dimStyle).slice(0, 160)}`);
-    const dims = doc.entities.filter((e) => e.type === 'dimension');
-    assert(dims.filter((d) => d.styleName === 'ISO-TOL').map((d) => d.id).join() === chosen[0], 'DIMSTYLE should change only the picked dimension');
-    await waitForNoModal(page);
-    await page.keyboard.press('Escape');
-    await waitRaf(page);
-    const label = (await renderedText()).find((text) => /±0\.1(?!\d)/.test(text.label));
-    assert(label && !(await renderedText()).some((text) => /±0\.10/.test(text.label)), 'Visible tolerance did not follow one-decimal precision');
-    await clickRibbonTool(page, /^Dim Style$/i);
-    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ISO-TOL');
-    await up.fill('0.05');
-    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
-    await page.keyboard.press('Escape');
-    await waitForNoModal(page);
-    await waitRaf(page);
-    assert((await renderedText()).some((text) => /±0\.05(?!\d)/.test(text.label)), 'Precision 1 changed a visible ±0.05 tolerance');
-
-    await clickRibbonTool(page, /^Dim Style$/i);
-    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ISO-LIMIT');
-    await page.locator('.modal-card label', { hasText: /^Tolerance Mode/ }).locator('select').selectOption('limits');
-    await up.fill('0.05');
-    await page.locator('.modal-card label', { hasText: /^Lower Tol/ }).locator('input').fill('0.05');
-    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
-    await page.keyboard.press('Escape');
-    await waitForNoModal(page);
-    await cli('DIMALIGNED', '120,-40', '220,60', '188,-5');
-    await waitForNoCommand(page);
-    await waitRaf(page);
-    assert((await renderedText()).some((text) => text.label === '141.47/141.37'), 'Aligned dimension limits use more decimals than their tolerances require');
-    await screenshot('DIMSTYLE-limits');
-    await clickRibbonTool(page, /^Dim Style$/i);
-    await page.locator('.modal-card label', { hasText: /^Style Name/ }).locator('input').fill('ISO-LIMIT');
-    await up.fill('0.1');
-    await page.locator('.modal-card label', { hasText: /^Lower Tol/ }).locator('input').fill('0.1');
-    await page.locator('.modal-card button.btn-primary', { hasText: /Save & Set Current DimStyle/i }).click();
-    await page.keyboard.press('Escape');
-    await waitForNoModal(page);
-    await cli('DIMALIGNED', '167,137', '192.25,137', '179,151');
-    await waitForNoCommand(page);
-    await waitRaf(page);
-    assert((await renderedText()).some((text) => text.label === '25.35/25.15'), 'The 25.25 dimension widened the 0.20 tolerance interval');
-    await screenshot('DIMSTYLE-limits-fraction');
-    await page.keyboard.press('Control+Z');
-    await page.keyboard.press('Control+Z');
-    await page.keyboard.press('Control+Z');
-    await page.keyboard.press('Control+Z');
-    await waitRaf(page);
-    return 'Dim Style displays ±0.1 and ±0.05 accurately, with 141.47/141.37 diagonal limits and 25.35/25.15 for 25.25 ±0.1';
-  });
-
   // 13. CANNOSCALE: scale list instead of a silent cycle.
   await recordStep('CANNOSCALE', 'Ribbon Annotate -> 1:1', 'Chip list', async () => {
     await annotate();
@@ -728,10 +603,11 @@ async function runWorkflow(ctx, page) {
     await waitRaf(page);
     await page.waitForFunction(() => window.annotateDrawnText.some((draw) => draw.label === 'Flange plate'), null, { timeout: 3000 });
     await clickRibbonTool(page, /^Spell$/i);
-    await page.getByRole('heading', { name: /Drawing Spell Checker/ }).waitFor({ timeout: 3000 });
-    assert(!/ZZPARTTOKEN|\bType\b/.test(await page.getByRole('dialog').textContent()), 'SPELL is reporting generated worksheet or imported table cells');
-    await page.keyboard.press('Escape');
-    await waitForNoModal(page);
+    const spellPanel = page.locator('[data-tool-panel="spell"]');
+    await spellPanel.waitFor({ timeout: 3000 });
+    assert(!/ZZPARTTOKEN|\bType\b/.test(await spellPanel.textContent()), 'SPELL is reporting generated worksheet or imported table cells');
+    await spellPanel.locator('.tool-dock-close').click();
+    await page.waitForFunction(() => !document.querySelector('[data-tool-panel="spell"]'), null, { timeout: 3000 });
     await screenshot('WORKSHEET-current');
 
     // Load the pre-marker worksheet format through the same file input used by Open.
@@ -772,21 +648,20 @@ async function runWorkflow(ctx, page) {
     const interior = [[12, 31], [52, 33]];
     const before = await Promise.all(interior.map(([x, y]) => scenePixel(x, y)));
     await clickRibbonTool(page, /^Section Style$/i);
-    await page.waitForSelector('.modal-card', { timeout: 3000 });
-    const dead = await inspectOpenModalForDeadEnd(page);
-    assert(!dead.deadEnd, `Section Style dialog is a dead end: ${JSON.stringify(dead)}`);
-    await page.locator('.modal-card button', { hasText: /Save Section Style/i }).click();
-    await page.locator('.modal-card button', { hasText: /Select Objects on Canvas/i }).click();
+    const secPanel = page.locator('[data-tool-panel="styles"]');
+    await secPanel.waitFor({ timeout: 3000 });
+    await secPanel.locator('button', { hasText: /Save Section Style/i }).click();
+    await secPanel.locator('button', { hasText: /Select Objects on Canvas/i }).click();
     await waitForCommand(page, 'SECTIONSTYLE', 'SELECT');
     await clickWorld(100, 30);
     await clickWorld(50, 40);
     const picked = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
     assert(picked.length === 2, 'SECTIONSTYLE did not pick both contours');
     await clickChip(page, /^Done$/i);
-    await page.waitForSelector('.modal-card', { timeout: 4000 });
+    await secPanel.waitFor({ timeout: 4000 });
     await screenshot('SECTIONSTYLE-assign');
-    await page.locator('.modal-card button', { hasText: /Assign & Close/i }).first().click();
-    await waitForNoModal(page);
+    await secPanel.locator('button', { hasText: /Assign & Close/i }).first().click();
+    await page.waitForFunction(() => !document.querySelector('[data-tool-panel="styles"]'), null, { timeout: 3000 });
     await waitRaf(page);
     const doc = await getActiveDoc(page);
     const rect = doc.entities.find((e) => e.type === 'polyline' && e.closed && e.sectionStyleId);
@@ -1082,7 +957,7 @@ async function runWorkflow(ctx, page) {
 
 export default {
   id: 'advanced_annotate_gdt',
-  title: 'All 20 commands: number fields, canvas placement (GD&T/Field/Table/Data Link/Worksheet), verb-first + noun-first dims, styles, spell, Esc/Undo',
+  title: 'All 17 commands: number fields, canvas placement (GD&T/Field/Table/Data Link/Worksheet), verb-first + noun-first dims, section styles, Esc/Undo',
   commands: COMMANDS,
   async run(ctx) {
     const width = Number(process.env.ANNOTATE_REVIEW_WIDTH);

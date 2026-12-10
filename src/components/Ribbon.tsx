@@ -668,7 +668,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-settings"
             className="qat-btn"
             onClick={() => props.onOpenDialog('units')}
-            title="Settings: Default DWG/DXF File Type, Units & DimStyle (OPTIONS)"
+            title="Settings: Default DWG/DXF File Type, Units & Preferences (OPTIONS)"
           >
             {props.uiLang === 'da' ? '⚙ Indstillinger' : '⚙ Settings'}
           </RibbonHintButton>
@@ -1051,28 +1051,32 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             )}
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                {feat('advanced_annotate_gdt') && (
-                  <ToolBtn cmd="STYLE" label="Styles & CTB" icon="UNITS" large onClick={() => props.onOpenDialog('styles')} />
+                {feat('annotation_styles_qa') && (
+                  <ToolBtn cmd="STYLE" label="Text Styles" icon="UNITS" large onClick={() => props.onOpenDialog('styles')} />
                 )}
-                {feat('advanced_annotate_gdt') && (
+                {(feat('annotation_styles_qa') || feat('advanced_annotate_gdt')) && (
                   <div className="ribbon-col">
-                    <ToolBtn cmd="DIMSTYLE" label="Dim Style" icon="DIMLINEAR" />
-                    <ToolBtn cmd="SECTIONSTYLE" label="Section Style" icon="HATCH" />
-                    <ToolBtn cmd="STROKEFONT" label="Engrave Text" icon="PLINE" />
+                    {feat('annotation_styles_qa') && <ToolBtn cmd="DIMSTYLE" label="Dim Style" icon="DIMLINEAR" />}
+                    {feat('advanced_annotate_gdt') && (
+                      <>
+                        <ToolBtn cmd="SECTIONSTYLE" label="Section Style" icon="HATCH" />
+                        <ToolBtn cmd="STROKEFONT" label="Engrave Text" icon="PLINE" />
+                      </>
+                    )}
                   </div>
                 )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="FIND" label="Find/Repl" icon="TEXT" onClick={() => props.onOpenDialog('find')} />
+                  {feat('annotation_styles_qa') && (
+                    <ToolBtn cmd="SPELL" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
+                  )}
                   {feat('advanced_annotate_gdt') && (
-                    <>
-                      <ToolBtn cmd="SPELL" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
-                      <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
-                    </>
+                    <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
                   )}
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('advanced_annotate_gdt') ? 'Styles & QA' : 'Text Search'}
+                {feat('annotation_styles_qa') || feat('advanced_annotate_gdt') ? 'Styles & QA' : 'Text Search'}
               </div>
             </div>
             {feat('symbol_library') && (

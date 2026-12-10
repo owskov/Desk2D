@@ -1612,10 +1612,20 @@ export const App: React.FC = () => {
         openScriptConsole(initialSubTab === 'scr' || initialSubTab === 'js' ? initialSubTab : 'lisp');
         return;
       }
-      if (dlg === 'styles' && (initialSubTab === 'states' || initialSubTab === 'layerState')) {
+      if (dlg === 'styles') {
+        if (initialSubTab === 'states' || initialSubTab === 'layerState') {
+          recordUsageWorkflowOpen('styles');
+          openLayersPanel();
+          setLayerStatesExpanded(true);
+          return;
+        }
+        if (initialSubTab !== 'ctb') {
+          openToolPanel('styles', initialSubTab);
+          return;
+        }
         recordUsageWorkflowOpen('styles');
-        openLayersPanel();
-        setLayerStatesExpanded(true);
+        setDialogTab(initialSubTab);
+        setDialog(dlg);
         return;
       }
       if (isToolPanelId(dlg)) {
@@ -2314,6 +2324,7 @@ export const App: React.FC = () => {
     if (!next) return;
     setActiveCommand(next);
     setDialog(null);
+    setToolPanel(null);
     appendLogs([next.prompt]);
   }, [appendLogs]);
 
@@ -8485,6 +8496,11 @@ export const App: React.FC = () => {
               setActiveCommand(createDialogPickCommandState(dlgId));
               appendLogs([`${dlgId.toUpperCase()}: Select objects on the canvas and press Enter.`]);
             }}
+            onStartSectionStylePick={handleStartSectionStylePick}
+            onStartCommandState={(st) => {
+              setActiveCommand(st);
+              appendLogs([st.prompt]);
+            }}
             onRunHostAction={(action) => {
               if (action === 'open') fileInputRef.current?.click();
             }}
@@ -9302,6 +9318,8 @@ export const App: React.FC = () => {
         onUpdateSuppressDefaultAppPrompt={handleUpdateSuppressDefaultAppPrompt}
         onUpdateSettings={updateSettings}
         onUpdateDimStyle={updateDimStyle}
+        onOpenDimStyles={() => openToolPanel('styles', 'dim')}
+        onUxOverlayChange={setUxOverlay}
         onSelectIds={setSelectedIds}
         onCreateMText={(text, pos, height, width, rotDeg) => {
           const styleName = doc.currentTextStyle;

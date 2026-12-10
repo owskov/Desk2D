@@ -10,7 +10,9 @@ export type ToolPanelId =
   | 'purge'
   | 'array'
   | 'qselect'
-  | 'trace';
+  | 'trace'
+  | 'styles'
+  | 'spell';
 
 export const TOOL_PANEL_IDS: ReadonlySet<string> = new Set<ToolPanelId>([
   'preflight',
@@ -22,6 +24,8 @@ export const TOOL_PANEL_IDS: ReadonlySet<string> = new Set<ToolPanelId>([
   'array',
   'qselect',
   'trace',
+  'styles',
+  'spell',
 ]);
 
 export function isToolPanelId(id: string | null | undefined): id is ToolPanelId {

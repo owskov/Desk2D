@@ -335,9 +335,10 @@ export const CountDialog: React.FC<StandaloneCompareToolProps> = ({
 // =============================================================================================
 
 export const BomDialog: React.FC<CompareDataDialogProps> = ({
-  doc, selectedIds, onClose, onLog, onDownloadBlob, onStartPlaceTable, onCommitDoc, onStartDialogPick, onRunHostAction, onSelectIds, onZoomWindow,
+  doc, selectedIds, onClose, onLog, onDownloadBlob, onStartPlaceTable, onCommitDoc, onStartDialogPick, onRunHostAction, onSelectIds, onZoomWindow, onUxOverlayChange,
 }) => {
   const hasSelection = selectedIds.size > 0;
+  useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
   const [useSelection, setUseSelection] = useState(hasSelection);
   // Objects picked on the canvas arrive with (or just after) the dialog: follow a new selection.
   useEffect(() => { if (selectedIds.size > 0) setUseSelection(true); }, [selectedIds]);
@@ -482,7 +483,22 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
             <thead><tr>{chosenCols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
             <tbody>
               {bom.rows.slice(0, 100).map((r) => (
-                <tr key={r.entityIds[0]}>
+                <tr
+                  key={r.entityIds[0]}
+                  style={{ cursor: r.entityIds.length > 0 ? 'pointer' : undefined }}
+                  title={r.entityIds.length > 0 ? 'Hover to highlight on canvas · Click to zoom' : undefined}
+                  onMouseEnter={() => {
+                    if (r.entityIds.length > 0) onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
+                  }}
+                  onMouseLeave={() => onUxOverlayChange?.(null)}
+                  onClick={() => {
+                    if (r.entityIds.length === 0) return;
+                    onSelectIds(new Set(r.entityIds));
+                    onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
+                    const win = boundsOfEntities(doc, r.entityIds);
+                    if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+                  }}
+                >
                   {chosenCols.map((c) => <td key={c.key}>{String(r.values[c.key] ?? '')}</td>)}
                 </tr>
               ))}

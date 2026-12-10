@@ -73,6 +73,9 @@ export const SUITE07_TOOL_PANEL_CLI_COMMANDS = [
   'PREEXPORTAUDIT',
   'QSELECT',
   'TRACE',
+  'STYLE',
+  'DIMSTYLE',
+  'SPELL',
 ];
 
 export const SUITE07_MODAL_CLI_COMMANDS = [
@@ -85,7 +88,6 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'MTEXT',
   'TABLE',
   'PARAMETERS',
-  'DIMSTYLE',
   'XREF',
   'DWGCOMPARE',
   'DATAEXTRACTION',

@@ -340,8 +340,8 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   CENTERMARK: [{ location: 'annotate' }],
   CENTERLINE: [{ location: 'annotate' }],
   DIMSPACE: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
-  STYLE: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
-  SPELL: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+  STYLE: [{ location: 'annotate', feature: 'annotation_styles_qa' }],
+  SPELL: [{ location: 'annotate', feature: 'annotation_styles_qa' }],
   CANNOSCALE: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   DIMBREAK: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   DIMINSPECT: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
@@ -350,7 +350,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   TCOUNT: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   STROKEFONT: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   WORKSHEET: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
-  DIMSTYLE: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
+  DIMSTYLE: [{ location: 'annotate', feature: 'annotation_styles_qa' }],
   SECTIONSTYLE: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
 
   // Parametric

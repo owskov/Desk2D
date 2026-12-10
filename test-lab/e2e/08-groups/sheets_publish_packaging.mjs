@@ -802,10 +802,15 @@ export default {
         await capture('PLOTSTYLE-Danish');
         await closeModal();
         await submitCli(page, 'STYLE');
+        await page.locator('[data-tool-panel="styles"]').waitFor({ timeout: 3000 });
         for (const label of ['Tekststile', 'Målstile']) {
-          assert(await page.getByRole('button', { name: label, exact: true }).isVisible(), `CAD Standards tab not translated: ${label}`);
+          assert(
+            await page.locator('[data-tool-panel="styles"]').getByRole('tab', { name: label, exact: true }).isVisible(),
+            `CAD Standards tab not translated: ${label}`,
+          );
         }
-        await closeModal();
+        await page.locator('[data-tool-panel="styles"] .tool-dock-close').click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="styles"]'), null, { timeout: 3000 });
         await submitCli(page, 'TEMPLATE');
         assert(await page.getByRole('heading', { name: 'Pak og eksportér' }).isVisible(), 'Template dialog not translated');
         await capture('TEMPLATE-Danish');
