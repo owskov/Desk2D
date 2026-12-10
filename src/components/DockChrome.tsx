@@ -227,7 +227,7 @@ export function useSidePanelAutoHide(id: SidePanelId, side: DockSide, active: bo
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       const t = e.target;
       if (t instanceof Node && (panel.contains(t) || tabEl?.contains(t))) return; // handled by onKey
-      // Real dialogs keep their Esc; docked non-modal panels (Parameters, Constraints) only when typing in them.
+      // Real dialogs keep their Esc; docked non-modal panels (Parameters, Constraints) only when focus is inside them.
       if (t instanceof Element && t.closest('.modal-card')) return;
       if (document.querySelector('.modal-backdrop:not(.modal-docked-host), [aria-modal="true"]')) return;
       if (
