@@ -252,11 +252,15 @@ function renderHeader({ t, lang, slug, config }) {
 
   let ctaHtml = '';
   let mobileCtaLink = '';
-  if (hasDemo) {
+  if (hasDemo && hasDl) {
+    ctaHtml = `<a class="btn btn--sm btn--quiet topbar__download" href="${esc(anc('download'))}">${DL_ICON} ${esc(t.nav.download)}</a>
+      <a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
+    mobileCtaLink = `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
+  } else if (hasDemo) {
     ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
     mobileCtaLink = `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
   } else if (hasDl) {
-    ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(anc('download'))}">${esc(t.nav.download)}</a>`;
+    ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(anc('download'))}">${DL_ICON} ${esc(t.nav.download)}</a>`;
   } else {
     ctaHtml = `<a class="btn btn--sm btn--quiet topbar__launch" href="${esc(anc('download'))}">${esc(t.nav.preReleaseCta)}</a>`;
   }

@@ -511,6 +511,7 @@ try {
         assert(hJson.includes('Windows 10 (x64), Windows 11 (x64)') && hJson.includes('"downloadUrl"') && !hJson.includes('"installUrl"'), 'zip-only JSON-LD exclusivity mismatch');
       }
       if (stateName === 'both-live') {
+        assert(h.includes('topbar__download" href="#download"'), 'both-live topbar must show prominent Download button');
         assert(h.includes('/app/source/') && h.includes('Desk2D-src.zip') && h.includes('42 MB'), 'both-live missing channel source links or size');
         assert(h.includes('Desk2D-Setup.exe') && h.includes('Desk2D-Setup.exe.sha256') && h.includes('Desk2D-Setup-src.zip'), 'both-live missing installer SHA-256 or GPL source');
         assert(hJson.includes('"downloadUrl"') && hJson.includes('"installUrl"'), 'both-live JSON-LD missing downloadUrl or installUrl');

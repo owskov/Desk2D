@@ -124,7 +124,7 @@
         const topbarH = Math.round(topbar.getBoundingClientRect().height) || 68;
         lastTopbarH = topbarH;
         document.documentElement.style.setProperty('--topbar-h', `${topbarH}px`);
-        const flowMenu = vw <= 1220 && (vh - topbarH < 180 || vh <= 460);
+        const flowMenu = vw <= 1260 && (vh - topbarH < 180 || vh <= 460);
         topbar.classList.toggle('is-flow-menu', flowMenu);
         document.documentElement.classList.toggle('nav-flow-menu', flowMenu);
 
@@ -185,7 +185,7 @@
           : 0;
         const availH = vh - (bannerH > 0 ? bannerH + 16 : 24);
 
-        const fitsWidth = vw > 1220 && contentLeft >= maxRailW + 38;
+        const fitsWidth = vw > 1260 && contentLeft >= maxRailW + 38;
         const fitsHeight = availH >= totalRailH + 36;
         canRope = !reduceMotion.matches && fitsWidth && fitsHeight && Boolean(ropeSvg);
 
