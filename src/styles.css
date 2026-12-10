@@ -8458,3 +8458,451 @@ div.ribbon-smart-wide {
 .gdt-symbol { font-size: 23px; min-width: 24px; text-align: center; }
 .gdt-datum { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; }
 @media (max-width: 650px) { .gdt-symbol-menu { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+
+/* ============================================================================
+ * Wave 1A: Modeless ToolDock, Edge-Rails (1280x800), Outcome Strip & ConfirmDialog
+ * ============================================================================ */
+.cad-workspace {
+  position: relative;
+}
+
+.dock-inline-wrap {
+  display: contents;
+}
+
+.cad-workspace.tier-compact .left-drawer-wrap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 28;
+  display: flex;
+  box-shadow: 6px 0 24px rgba(0, 0, 0, 0.38);
+}
+
+.dock-edge-rail {
+  width: 34px;
+  flex: 0 0 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+  gap: 8px;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border);
+  user-select: none;
+  z-index: 4;
+}
+
+.dock-edge-rail.right-rail {
+  border-right: none;
+  border-left: 1px solid var(--border);
+}
+
+.dock-edge-rail-btn {
+  position: relative;
+  width: 26px;
+  min-height: 92px;
+  padding: 8px 2px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.dock-edge-rail-btn:hover,
+.dock-edge-rail-btn:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-main);
+  border-color: var(--border);
+}
+
+.dock-edge-rail-label {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.dock-edge-rail.right-rail .dock-edge-rail-label {
+  transform: none;
+}
+
+.dock-edge-rail-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #0b1220;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tool-dock {
+  width: 290px;
+  min-width: 280px;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--border);
+  outline: none;
+}
+
+.tool-dock.tool-dock-wide {
+  width: 336px;
+}
+
+@media (max-width: 1600px) {
+  .tool-dock,
+  .tool-dock.tool-dock-wide {
+    width: 290px;
+  }
+}
+
+.tool-dock-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-chrome);
+  flex-shrink: 0;
+}
+
+.tool-dock-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.tool-dock-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tool-dock-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.tool-dock-cmd-badge {
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--bg-hover);
+  color: var(--text-dim);
+}
+
+.tool-dock-subtitle {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.tool-dock-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+
+.tool-dock-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool-dock-footer {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-chrome);
+  flex-shrink: 0;
+}
+
+.tool-dock-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tool-dock-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool-dock-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.tool-dock-form label.check-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-main);
+}
+
+.tool-dock-inline-options {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tool-dock-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--bg-chrome);
+  border: 1px solid var(--border);
+}
+
+.tool-dock-nav-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.tool-dock-nav-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tool-dock-match-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px;
+  background: var(--bg-canvas, var(--bg-chrome));
+}
+
+.tool-dock-match-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.tool-dock-match-row:hover {
+  background: var(--bg-hover);
+}
+
+.tool-dock-match-row.active {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+
+.tool-dock-match-layer {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-family: var(--font-mono, Consolas, monospace);
+  color: var(--text-dim);
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--bg-chrome);
+}
+
+.tool-dock-match-snippet {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preflight-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.purge-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.purge-item {
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: var(--bg-chrome);
+}
+
+/* Command Outcome Strip (anchored above Command Line inside canvas pane) */
+.command-outcome-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 22;
+  max-width: min(760px, calc(100% - 28px));
+  background: var(--bg-panel);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 6px 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  font-size: 12px;
+}
+
+.command-outcome-bar.tone-success {
+  border-left-color: var(--green, #22c55e);
+}
+
+.command-outcome-bar.tone-warn {
+  border-left-color: #f59e0b;
+}
+
+.command-outcome-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.command-outcome-icon {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.command-outcome-bar.tone-success .command-outcome-icon {
+  color: var(--green, #22c55e);
+}
+
+.command-outcome-bar.tone-warn .command-outcome-icon {
+  color: #f59e0b;
+}
+
+.command-outcome-cmd {
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--bg-chrome);
+}
+
+.command-outcome-scope {
+  font-size: 10px;
+  color: var(--text-dim);
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+}
+
+.command-outcome-summary {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.command-outcome-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.command-outcome-stale-undo {
+  font-size: 10px;
+  color: var(--text-dim);
+  padding: 0 4px;
+}
+
+.command-outcome-details {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-dim);
+  max-height: 72px;
+  overflow-y: auto;
+}
+
+/* Compact In-App ConfirmDialog */
+.confirm-dialog-card {
+  width: min(440px, 92vw);
+}
+
+.confirm-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirm-dialog-message {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-main);
+  line-height: 1.45;
+}
+
+.confirm-dialog-detail {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.confirm-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.danger-btn {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  border-color: #b91c1c !important;
+}
+
+.danger-btn:hover {
+  background: #b91c1c !important;
+}

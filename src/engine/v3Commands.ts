@@ -67,6 +67,7 @@ import {
   explodeTextToPolylines,
   missingStrokeGlyphs,
   flattenDocument2D,
+  flattenDocument2DWithStats,
   GeometricConstraintKind,
   BlockDefinition,
   GradientEntity,
@@ -2017,12 +2018,25 @@ export function tryStartV3Command(
       };
     }
     case 'FLATTEN': {
-      const flat = flattenDocument2D(doc);
+      const { doc: flat, changedIds, changedBlockDefs } = flattenDocument2DWithStats(doc);
+      const changed = changedIds.length > 0 || changedBlockDefs > 0;
+      const summary = changed
+        ? `Reset Z=0 on ${changedIds.length} object(s)${changedBlockDefs > 0 ? ` and ${changedBlockDefs} block definition(s)` : ''}.`
+        : `All ${doc.entities.length} objects already lie on Z=0.`;
       return {
         nextState: null,
-        docPatch: () => flat,
-        pushUndo: true,
-        logs: [`FLATTEN: Normalized ${flat.entities.length} objects to clean 2D Z=0 plane.`],
+        docPatch: changed ? () => flat : undefined,
+        pushUndo: changed,
+        undoLabel: changed ? `Flatten (${changedIds.length})` : undefined,
+        outcome: {
+          cmd: 'FLATTEN',
+          summary,
+          tone: changed ? 'success' : 'info',
+          scope: 'drawing',
+          zero: !changed,
+          changedIds,
+        },
+        logs: [changed ? `FLATTEN: ${summary}` : `FLATTEN: Normalized ${flat.entities.length} objects to clean 2D Z=0 plane (0 non-zero Z values).`],
       };
     }
     case 'LAYTHW':
@@ -2298,10 +2312,20 @@ export function tryStartV3Command(
           added.push(...burstBlockInsert(ins, doc));
         }
       }
+      const textCount = added.filter((e) => e.type === 'text' || e.type === 'mtext').length;
+      const geomCount = added.length - textCount;
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities.filter((e) => !rm.has(e.id)), ...added] }),
         pushUndo: true,
+        undoLabel: `Burst (${inserts.length} block${inserts.length === 1 ? '' : 's'})`,
+        outcome: {
+          cmd: 'BURST',
+          summary: `Burst ${inserts.length} block(s) into ${geomCount} object(s) and ${textCount} text(s).`,
+          tone: 'success',
+          scope: 'selection',
+          changedIds: added.map((e) => e.id),
+        },
         selection: new Set(added.filter((a) => isEntityVisible(a, doc)).map((a) => a.id)),
         logs: [`BURST: Burst ${inserts.length} block(s) into ${added.length} objects preserving attribute text.`],
       };

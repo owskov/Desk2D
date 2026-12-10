@@ -978,6 +978,18 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   }
 }
 
+export interface CommandActionOutcome {
+  cmd: string;
+  summary: string;
+  tone?: 'success' | 'info' | 'warn';
+  scope?: 'selection' | 'drawing';
+  zero?: boolean;
+  removedEntities?: CadEntity[];
+  changedIds?: string[];
+  gapPoints?: Point2D[];
+  details?: string[];
+}
+
 export interface CommandActionResult {
   nextState: ActiveCommandState | null;
   docPatch?: (doc: CadDocument) => CadDocument;
@@ -988,6 +1000,10 @@ export interface CommandActionResult {
    */
   preSolved?: boolean;
   pushUndo?: boolean;
+  /** Descriptive label recorded on the Undo stack so Ctrl+Z / UNDO reports what was undone. */
+  undoLabel?: string;
+  /** Structured post-action feedback for the Outcome Strip and PASS 2 canvas flash. */
+  outcome?: CommandActionOutcome;
   selection?: Set<string>;
   logs?: string[];
   /** Entities deleted by ERASE so OOPS can restore them per-tab */
@@ -1432,12 +1448,29 @@ export function startCommand(
     case 'CAL':
       return { nextState: null, openDialog: 'calc' };
     case 'OVERKILL': {
-      const res = overkillDocument(doc);
+      const hasSel = selEntities.length > 0;
+      const scopeIds = hasSel ? new Set(selEntities.map((e) => e.id)) : undefined;
+      const res = overkillDocument(doc, 1e-3, scopeIds);
+      const changed = res.removedCount > 0 || res.mergedCount > 0;
+      const scopeText = hasSel ? `selection (${selEntities.length})` : 'whole drawing';
+      const summary = changed
+        ? `Removed ${res.removedCount} duplicate(s) and merged ${res.mergedCount} overlapping line(s).`
+        : `No duplicates or overlaps found (${hasSel ? selEntities.length : doc.entities.length} checked).`;
       return {
         nextState: null,
-        docPatch: () => res.doc,
-        pushUndo: res.removedCount > 0 || res.mergedCount > 0,
-        logs: [`OVERKILL: Removed ${res.removedCount} duplicate(s) and merged ${res.mergedCount} overlapping collinear line(s).`],
+        docPatch: changed ? () => res.doc : undefined,
+        pushUndo: changed,
+        undoLabel: changed ? `Overkill (${res.removedCount + res.mergedCount})` : undefined,
+        outcome: {
+          cmd: 'OVERKILL',
+          summary,
+          tone: changed ? 'success' : 'info',
+          scope: hasSel ? 'selection' : 'drawing',
+          zero: !changed,
+          removedEntities: res.removedEntities,
+          changedIds: res.mergedIds,
+        },
+        logs: [`OVERKILL (${scopeText}): Removed ${res.removedCount} duplicate(s) and merged ${res.mergedCount} overlapping collinear line(s).`],
       };
     }
     case 'GROUP': {
@@ -1721,10 +1754,26 @@ export function startCommand(
 
     case 'PURGE': {
       const res = purgeDocument(doc);
+      const total = res.removedLayers.length + res.removedBlocks.length;
+      const details = [
+        ...res.removedLayers.map((l) => `Layer: ${l}`),
+        ...res.removedBlocks.map((b) => `Block: ${b}`),
+      ];
       return {
         nextState: null,
-        docPatch: () => res.doc,
-        pushUndo: res.removedLayers.length > 0 || res.removedBlocks.length > 0,
+        docPatch: total > 0 ? () => res.doc : undefined,
+        pushUndo: total > 0,
+        undoLabel: total > 0 ? `Purge (${total} unused)` : undefined,
+        outcome: {
+          cmd: 'PURGE',
+          summary:
+            total > 0
+              ? `Removed ${res.removedLayers.length} unused layer(s) and ${res.removedBlocks.length} unused block(s).`
+              : 'No unused layers or blocks found.',
+          tone: total > 0 ? 'success' : 'info',
+          zero: total === 0,
+          details,
+        },
         logs: [
           `PURGE: Removed ${res.removedLayers.length} unused layer(s) and ${res.removedBlocks.length} unused block(s).`,
         ],
@@ -1814,9 +1863,39 @@ export function startCommand(
         };
       }
       const { joined, consumedIds } = joinEntities(selEntities);
+      const collectOpenEnds = (ents: readonly CadEntity[]): Point2D[] => {
+        const pts: Point2D[] = [];
+        for (const e of ents) {
+          if (e.type === 'line') pts.push(e.p1, e.p2);
+          else if (e.type === 'arc') {
+            pts.push(
+              { x: e.center.x + Math.cos(e.startAngle) * e.radius, y: e.center.y + Math.sin(e.startAngle) * e.radius },
+              { x: e.center.x + Math.cos(e.endAngle) * e.radius, y: e.center.y + Math.sin(e.endAngle) * e.radius },
+            );
+          } else if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+            pts.push(e.vertices[0], e.vertices[e.vertices.length - 1]);
+          }
+          if (pts.length >= 24) break;
+        }
+        return pts;
+      };
       if (joined.length === 0) {
-        return { nextState: null, logs: ['JOIN: No touching endpoints found among selected objects.'] };
+        const gapPoints = collectOpenEnds(selEntities);
+        return {
+          nextState: null,
+          outcome: {
+            cmd: 'JOIN',
+            summary: 'No touching endpoints found among selected objects.',
+            tone: 'info',
+            scope: 'selection',
+            zero: true,
+            gapPoints,
+          },
+          logs: ['JOIN: No touching endpoints found among selected objects.'],
+        };
       }
+      const unjoined = selEntities.filter((e) => !consumedIds.has(e.id));
+      const gapPoints = unjoined.length > 0 ? collectOpenEnds(unjoined) : undefined;
       return {
         nextState: null,
         docPatch: (d) =>
@@ -1825,6 +1904,18 @@ export function startCommand(
             entities: [...d.entities.filter((e) => !consumedIds.has(e.id)), ...joined],
           }),
         pushUndo: true,
+        undoLabel: `Join (${consumedIds.size} → ${joined.length})`,
+        outcome: {
+          cmd: 'JOIN',
+          summary:
+            unjoined.length > 0
+              ? `Merged ${consumedIds.size} objects into ${joined.length} polyline(s) (${unjoined.length} had a gap).`
+              : `Merged ${consumedIds.size} objects into ${joined.length} polyline(s).`,
+          tone: 'success',
+          scope: 'selection',
+          changedIds: joined.map((e) => e.id),
+          gapPoints,
+        },
         selection: new Set(joined.map((e) => e.id)),
         logs: [`JOIN: Merged ${consumedIds.size} objects into ${joined.length} polyline(s).`],
       };

@@ -58,6 +58,7 @@ import {
   ConstraintBadgeHit,
   getCachedConstraintBadges,
   LassoMode,
+  type UxCanvasOverlay,
   PaperViewTransform,
   paperSheetPlacement,
   renderCadOverlay,
@@ -110,6 +111,7 @@ interface CadCanvasProps {
   modalOpen?: boolean;
   quickMeasureActive?: boolean;
   compareOverlay?: DwgCompareResult | null;
+  uxOverlay?: UxCanvasOverlay | null;
   activeBeditBlock?: string | null;
   activeTraceName?: string | null;
   /** Non-blocking floating panels rendered over the viewport (e.g. the DWG Compare result card). */
@@ -182,6 +184,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   modalOpen,
   quickMeasureActive,
   compareOverlay,
+  uxOverlay,
   activeBeditBlock,
   activeTraceName,
   overlayPanels,
@@ -999,6 +1002,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       suppressCanvasDynHud: Boolean(onCommandInput && !doc.settings.suppressCursorBadges),
       quickMeasure: qmOverlay,
       compareOverlay: compareOverlay ?? null,
+      uxOverlay: uxOverlay ?? null,
       lassoOrFence,
       activePaneIdx,
       paneCameras,
@@ -1200,7 +1204,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     liveInference,
     hoveredConstraintId,
     selectedConstraintHit,
+    uxOverlay,
   ]);
+
+  // Smooth fade repaint loop ONLY while a transient post-action flash is active (< 1.5 s)
+  useEffect(() => {
+    const flash = uxOverlay?.flash;
+    if (!flash) return;
+    let rafId = 0;
+    const tick = () => {
+      drawOverlayRef.current();
+      if (performance.now() - flash.startedAt < flash.durationMs + 50) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [uxOverlay?.flash]);
 
   const getLocalScreenPt = (e: React.MouseEvent): Point2D => {
     const rect = containerRef.current!.getBoundingClientRect();

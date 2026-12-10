@@ -62,24 +62,54 @@ export function createArcTextEntity(arc: Omit<ArcTextEntity,'type'|'id'>): ArcTe
 export interface ArcTextGlyphPlacement { char:string; position:Point2D; rotation:number }
 export function computeArcTextGlyphPlacements(e: ArcTextEntity): ArcTextGlyphPlacement[] { const chars=[...e.text]; if(chars.length===0) return []; const concave=e.side==='concave', sweep=((e.endAngle-e.startAngle)%(2*Math.PI)+2*Math.PI)%(2*Math.PI), offset=e.offsetFromArc ?? 0, r=concave?e.radius-offset:e.radius+offset; return chars.map((char,i)=>{const along=sweep*(i+0.5)/chars.length, a=concave?e.startAngle+along:e.endAngle-along; return {char,position:{x:e.center.x+r*Math.cos(a),y:e.center.y+r*Math.sin(a)},rotation:concave?a+Math.PI/2:a-Math.PI/2};}); }
 export function createSuperHatchPattern(doc: CadDocument, boundary: readonly Point2D[], blockName: string, spacingX: number, spacingY = spacingX): InsertEntity[] { if(boundary.length<3||!(spacingX>0)||!(spacingY>0)||!doc.blocks[blockName]) return []; const xs=boundary.map(p=>p.x), ys=boundary.map(p=>p.y), out:InsertEntity[]=[]; const minX=Math.min(...xs), maxX=Math.max(...xs), minY=Math.min(...ys), maxY=Math.max(...ys); for(let y=minY+spacingY/2;y<maxY;y+=spacingY) for(let x=minX+spacingX/2;x<maxX;x+=spacingX) if(pointInPolygon({x,y},boundary)) out.push({id:createId(),type:'insert',layer:doc.currentLayer,color:'BYLAYER',linetype:'BYLAYER',lineweight:-1,ltscale:1,blockName,position:{x,y},scaleX:1,scaleY:1,rotation:0}); return out; }
-export function flattenDocument2D(doc: CadDocument): CadDocument {
+export function flattenDocument2DWithStats(doc: CadDocument): {
+  doc: CadDocument;
+  changedIds: string[];
+  changedBlockDefs: number;
+} {
   const clone = structuredClone(doc);
-  const sanitize = (obj: unknown): void => {
-    if (!obj || typeof obj !== 'object') return;
+  const sanitize = (obj: unknown): boolean => {
+    if (!obj || typeof obj !== 'object') return false;
+    let mutated = false;
     if (Array.isArray(obj)) {
-      for (const item of obj) sanitize(item);
-      return;
+      for (const item of obj) {
+        if (sanitize(item)) mutated = true;
+      }
+      return mutated;
     }
     const rec = obj as Record<string, unknown>;
-    if ('z' in rec) delete rec.z;
-    for (const [k, v] of Object.entries(rec)) {
-      if (typeof v === 'number' && !Number.isFinite(v)) rec[k] = 0;
-      else if (v && typeof v === 'object') sanitize(v);
+    if ('z' in rec) {
+      const zv = rec.z;
+      delete rec.z;
+      if (typeof zv === 'number' && Math.abs(zv) > 1e-9) mutated = true;
+      else if (zv !== undefined && zv !== 0) mutated = true;
     }
+    for (const [k, v] of Object.entries(rec)) {
+      if (typeof v === 'number' && !Number.isFinite(v)) {
+        rec[k] = 0;
+        mutated = true;
+      } else if (v && typeof v === 'object') {
+        if (sanitize(v)) mutated = true;
+      }
+    }
+    return mutated;
   };
-  for (const e of clone.entities) sanitize(e);
-  // Block definitions are part of the drawing too: an insert of a block with Z would otherwise stay 3D.
-  for (const b of Object.values(clone.blocks ?? {})) sanitize(b.entities);
-  return clone;
+  const changedIds: string[] = [];
+  for (const e of clone.entities) {
+    if (sanitize(e)) changedIds.push(e.id);
+  }
+  let changedBlockDefs = 0;
+  for (const b of Object.values(clone.blocks ?? {})) {
+    if (sanitize(b.entities)) changedBlockDefs++;
+  }
+  return {
+    doc: changedIds.length > 0 || changedBlockDefs > 0 ? clone : doc,
+    changedIds,
+    changedBlockDefs,
+  };
+}
+
+export function flattenDocument2D(doc: CadDocument): CadDocument {
+  return flattenDocument2DWithStats(doc).doc;
 }
 export function copyNestedBlockEntity(parent: InsertEntity | XrefEntity, childId: string, doc: CadDocument): CadEntity | null { const block=parent.type==='insert'?doc.blocks[parent.blockName]:undefined, children=parent.type==='insert'?block?.entities:parent.entities, child=children?.find(e=>e.id===childId); if(!child) return null; const m=matBlockTransform(parent.position,parent.rotation,parent.scaleX,parent.scaleY,block?.basePoint ?? {x:0,y:0}); return {...transformEntityByMatrix(child,m),id:createId()}; }

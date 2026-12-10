@@ -117,6 +117,31 @@ export interface PaperViewTransform {
   zoom: number;
 }
 
+export interface UxInspectMarker {
+  id?: string;
+  box?: { minX: number; minY: number; maxX: number; maxY: number };
+  point?: Point2D;
+  label?: string;
+  kind: 'issue' | 'match' | 'gap' | 'changed' | 'removed';
+}
+
+export interface UxOutcomeFlash {
+  removedEntities?: readonly CadEntity[];
+  changedIds?: readonly string[];
+  gapPoints?: readonly Point2D[];
+  bounds?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  startedAt: number;
+  durationMs: number;
+}
+
+export interface UxCanvasOverlay {
+  markers?: readonly UxInspectMarker[];
+  activeIndex?: number;
+  highlightIds?: ReadonlySet<string>;
+  activeHighlightId?: string | null;
+  flash?: UxOutcomeFlash | null;
+}
+
 export interface RenderOverlayState {
   selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
@@ -158,6 +183,8 @@ export interface RenderOverlayState {
   inferredConstraints?: readonly InferredConstraintPreview[];
   /** Currently hovered or selected constraint badge ID on canvas */
   hoveredConstraintId?: string | null;
+  /** Non-mutating PASS 2 inspection highlights, markers, and post-action flashes */
+  uxOverlay?: UxCanvasOverlay | null;
   selectedConstraintId?: string | null;
 }
 
@@ -1361,6 +1388,11 @@ function renderModelPaneOverlay(
         ctx.restore();
       }
     }
+  }
+
+  // 3c. Wave 1A non-mutating UX inspection markers, highlights, and post-action flashes (PASS 2 only)
+  if (overlay.uxOverlay) {
+    drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld);
   }
 
   // 4. Ghost Preview Entities (during active Draw / Modify command)
@@ -3223,4 +3255,204 @@ function renderPaperSpaceLayout(
     cell(c3, tbY + halfRow, w3, 'DATE', new Date().toISOString().slice(0, 10));
   }
   ctx.restore();
+}
+
+const UX_OVERLAY_ENTITY_CAP = 150;
+const UX_OVERLAY_MARKER_CAP = 200;
+
+function drawUxCanvasOverlay(
+  ctx: CanvasRenderingContext2D,
+  doc: CadDocument,
+  ux: UxCanvasOverlay,
+  toScreen: (p: Point2D) => Point2D,
+  zoom: number,
+  theme: 'dark' | 'light',
+  viewDiagWorld: number,
+): void {
+  const isDark = theme === 'dark';
+  const accentCyan = isDark ? '#38bdf8' : '#0284c7';
+  const accentAmber = isDark ? '#fbbf24' : '#d97706';
+  const accentRemoved = isDark ? '#fb923c' : '#ea580c';
+
+  const drawBox = (
+    box: { minX: number; minY: number; maxX: number; maxY: number },
+    color: string,
+    lineWidth: number,
+    dashed: boolean,
+    badge?: string,
+  ) => {
+    const a = toScreen({ x: box.minX, y: box.maxY });
+    const b = toScreen({ x: box.maxX, y: box.minY });
+    const x = Math.min(a.x, b.x) - 5;
+    const y = Math.min(a.y, b.y) - 5;
+    const w = Math.max(12, Math.abs(b.x - a.x) + 10);
+    const h = Math.max(12, Math.abs(b.y - a.y) + 10);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.setLineDash(dashed ? [6, 4] : []);
+    ctx.strokeRect(x, y, w, h);
+    if (badge) {
+      ctx.font = '700 11px Inter, system-ui, sans-serif';
+      const tw = ctx.measureText(badge).width + 10;
+      const bh = 18;
+      const bx = x;
+      const by = Math.max(4, y - bh - 3);
+      ctx.fillStyle = color;
+      ctx.fillRect(bx, by, tw, bh);
+      ctx.fillStyle = '#0b1220';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badge, bx + 5, by + bh / 2);
+    }
+    ctx.restore();
+  };
+
+  // 1. Highlighted entities (Find, Pre-Export, Count, Spell, etc.)
+  if (ux.highlightIds && ux.highlightIds.size > 0) {
+    let drawn = 0;
+    for (const ent of doc.entities) {
+      if (!ux.highlightIds.has(ent.id)) continue;
+      if (drawn >= UX_OVERLAY_ENTITY_CAP && ent.id !== ux.activeHighlightId) continue;
+      const isActive = ent.id === ux.activeHighlightId;
+      drawEntity(ctx, ent, doc, {
+        toScreen,
+        zoom,
+        theme,
+        selected: false,
+        hovered: isActive,
+        ghost: false,
+        viewDiagWorld,
+        parentColor: isActive ? accentAmber : accentCyan,
+        forceColor: isActive ? accentAmber : accentCyan,
+      });
+      if (isActive) {
+        const bb = entityBBox(ent, doc);
+        if (bb) drawBox(bb, accentAmber, 2.5, false);
+      }
+      drawn++;
+    }
+  }
+
+  // 2. Explicit inspection markers (issues, matches, gaps, points)
+  if (ux.markers && ux.markers.length > 0) {
+    const limit = Math.min(ux.markers.length, UX_OVERLAY_MARKER_CAP);
+    for (let i = 0; i < limit; i++) {
+      const m = ux.markers[i];
+      const isActive = ux.activeIndex === i;
+      const color =
+        m.kind === 'gap' || m.kind === 'issue'
+          ? accentAmber
+          : m.kind === 'removed'
+            ? accentRemoved
+            : accentCyan;
+      if (m.box) {
+        drawBox(m.box, isActive ? accentAmber : color, isActive ? 2.5 : 1.5, m.kind === 'removed', m.label);
+      } else if (m.point) {
+        const sp = toScreen(m.point);
+        const r = isActive ? 11 : 8;
+        ctx.save();
+        ctx.strokeStyle = isActive ? accentAmber : color;
+        ctx.lineWidth = isActive ? 2.5 : 2;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        // Distinct cross inside circle for color-blind accessibility
+        ctx.beginPath();
+        ctx.moveTo(sp.x - r * 0.55, sp.y - r * 0.55);
+        ctx.lineTo(sp.x + r * 0.55, sp.y + r * 0.55);
+        ctx.moveTo(sp.x + r * 0.55, sp.y - r * 0.55);
+        ctx.lineTo(sp.x - r * 0.55, sp.y + r * 0.55);
+        ctx.stroke();
+        if (m.label) {
+          ctx.font = '700 11px Inter, system-ui, sans-serif';
+          const tw = ctx.measureText(m.label).width + 10;
+          const bx = sp.x + r + 5;
+          const by = sp.y - 9;
+          ctx.fillStyle = isDark ? 'rgba(11,18,32,0.9)' : 'rgba(255,255,255,0.92)';
+          ctx.fillRect(bx, by, tw, 18);
+          ctx.strokeStyle = isActive ? accentAmber : color;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(bx, by, tw, 18);
+          ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(m.label, bx + 5, by + 9);
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  // 3. Transient post-action canvas flash (OVERKILL, JOIN, FLATTEN, BURST, Pre-Export Fix)
+  if (ux.flash) {
+    const fl = ux.flash;
+    const elapsed = Math.max(0, performance.now() - fl.startedAt);
+    if (elapsed < fl.durationMs) {
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const holdMs = Math.min(fl.durationMs * 0.6, 900);
+      const alpha = reducedMotion
+        ? 0.85
+        : elapsed <= holdMs
+          ? 0.92
+          : Math.max(0, 0.92 * (1 - (elapsed - holdMs) / Math.max(1, fl.durationMs - holdMs)));
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const totalItems = (fl.removedEntities?.length ?? 0) + (fl.changedIds?.length ?? 0);
+      if (totalItems > UX_OVERLAY_ENTITY_CAP && fl.bounds) {
+        drawBox(fl.bounds, accentCyan, 2.5, true, `${totalItems}`);
+      } else {
+        if (fl.removedEntities && fl.removedEntities.length > 0) {
+          ctx.setLineDash([6, 4]);
+          for (let i = 0; i < Math.min(fl.removedEntities.length, UX_OVERLAY_ENTITY_CAP); i++) {
+            drawEntity(ctx, fl.removedEntities[i], doc, {
+              toScreen,
+              zoom,
+              theme,
+              selected: false,
+              hovered: true,
+              ghost: true,
+              viewDiagWorld,
+              parentColor: accentRemoved,
+              forceColor: accentRemoved,
+            });
+          }
+          ctx.setLineDash([]);
+        }
+        if (fl.changedIds && fl.changedIds.length > 0) {
+          const idSet = new Set(fl.changedIds);
+          let drawn = 0;
+          for (const ent of doc.entities) {
+            if (!idSet.has(ent.id)) continue;
+            drawEntity(ctx, ent, doc, {
+              toScreen,
+              zoom,
+              theme,
+              selected: false,
+              hovered: true,
+              ghost: false,
+              viewDiagWorld,
+              parentColor: accentCyan,
+              forceColor: accentCyan,
+            });
+            if (++drawn >= UX_OVERLAY_ENTITY_CAP) break;
+          }
+        }
+      }
+      if (fl.gapPoints && fl.gapPoints.length > 0) {
+        for (let i = 0; i < Math.min(fl.gapPoints.length, 40); i++) {
+          const sp = toScreen(fl.gapPoints[i]);
+          ctx.strokeStyle = accentAmber;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 9, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
 }

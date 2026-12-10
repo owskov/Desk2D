@@ -32,6 +32,8 @@ import {
   TraceOverlay,
 } from '@core/index';
 import { CompareSession, compareChangeWindow, guessCurrentIsNewer } from './CompareResultsPanel';
+import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
+import type { CommandOutcomeBanner } from './CommandOutcomeBar';
 
 /** Bundled sample drawings are never the default "other revision" in DWG Compare. */
 export const SAMPLE_DRAWING_NAMES = ['Studio_FloorPlan', 'Mounting_Flange_DN80'];
@@ -43,11 +45,15 @@ export interface CompareDataDialogProps {
   otherTabIds?: string[];
   previousCompare?: CompareSession;
   selectedIds: Set<string>;
+  /** True when rendered inside the modeless right ToolDock (no modal header/backdrop, stays open on Select & zoom). */
+  modeless?: boolean;
+  /** Optional initial focus section (e.g. 'audit' opens Drawing errors confirmation immediately). */
+  initialTab?: string;
   onClose: () => void;
   onCommitDoc: (
     patch: (d: CadDocument) => CadDocument,
     pushUndo?: boolean,
-    opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean) => void },
+    opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean) => void; undoLabel?: string },
   ) => void;
   onLog: (lines: string[]) => void;
   onSelectIds: (ids: Set<string>) => void;
@@ -58,7 +64,15 @@ export interface CompareDataDialogProps {
   onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
   onStartDialogPick?: (dialog: 'extract' | 'count') => void;
   onRunHostAction?: (action: string) => void;
+  onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
+  onPublishOutcome?: (outcome: Omit<CommandOutcomeBanner, 'id'>) => void;
 }
+
+export type StandaloneCompareToolProps = Omit<
+  CompareDataDialogProps,
+  'otherDocs' | 'onDownloadBlob' | 'onSetCompareOverlay'
+> &
+  Partial<Pick<CompareDataDialogProps, 'otherDocs' | 'onDownloadBlob' | 'onSetCompareOverlay'>>;
 
 function useDefaultSeparator(): ',' | ';' {
   return useMemo(() => {
@@ -188,16 +202,37 @@ const OpenDrawingButton: React.FC<{ doc: CadDocument; onClose: () => void; onRun
     </button>
   ) : null;
 
-export const CountDialog: React.FC<CompareDataDialogProps> = ({
-  doc, selectedIds, onClose, onLog, onSelectIds, onStartPlaceTable, onCommitDoc, onZoomWindow, onStartDialogPick, onRunHostAction,
+export const CountDialog: React.FC<StandaloneCompareToolProps> = ({
+  doc, selectedIds, modeless, onClose, onLog, onSelectIds, onStartPlaceTable, onCommitDoc, onZoomWindow, onStartDialogPick, onRunHostAction, onUxOverlayChange,
 }) => {
   const hasSelection = selectedIds.size > 0;
   const [useSelection, setUseSelection] = useState(hasSelection);
-  // Objects picked on the canvas arrive with (or just after) the dialog: follow a new selection.
-  useEffect(() => { if (selectedIds.size > 0) setUseSelection(true); }, [selectedIds]);
+  const internalSelectRef = useRef(false);
+  // Objects picked on the canvas arrive with (or just after) the dialog: follow a new external selection,
+  // but never collapse the whole-drawing table when the user clicks a row's Select button inside the modeless panel!
+  useEffect(() => {
+    if (internalSelectRef.current) {
+      internalSelectRef.current = false;
+      return;
+    }
+    if (selectedIds.size > 0 && !modeless) setUseSelection(true);
+  }, [selectedIds, modeless]);
+  useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
   const scopeIds = useSelection && hasSelection ? selectedIds : undefined;
   const report = useMemo(() => countDrawingObjects(doc, { ids: scopeIds }), [doc, scopeIds]);
   const extraIds = report.duplicates.flatMap((d) => d.extraIds);
+
+  const selectFromPanel = (ids: string[], logLine: string, zoom = false) => {
+    internalSelectRef.current = true;
+    onSelectIds(new Set(ids));
+    onUxOverlayChange?.(ids.length > 0 ? { highlightIds: new Set(ids) } : null);
+    if (zoom) {
+      const win = boundsOfEntities(doc, ids);
+      if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+    }
+    onLog([logLine]);
+    if (!modeless) onClose();
+  };
 
   const placeTable = () => {
     const tbl = createCountTableEntity(doc, { x: 0, y: 0 }, { ids: scopeIds });
@@ -213,11 +248,13 @@ export const CountDialog: React.FC<CompareDataDialogProps> = ({
 
   return (
     <>
-      <div className="modal-header">
-        <h3>Count Objects & Blocks (COUNT)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body">
+      {!modeless && (
+        <div className="modal-header">
+          <h3>Count Objects & Blocks (COUNT)</h3>
+          <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        </div>
+      )}
+      <div className={modeless ? 'tool-dock-inner' : 'modal-body'}>
         <EmptyDrawingNote doc={doc} />
         <div className="scope-row" role="radiogroup" aria-label="What to count">
           <label><input type="radio" name="count-scope" checked={!useSelection || !hasSelection} onChange={() => setUseSelection(false)} /> Whole drawing</label>
@@ -239,20 +276,20 @@ export const CountDialog: React.FC<CompareDataDialogProps> = ({
                 type="button"
                 className="mini-btn accent"
                 data-testid="count-select-duplicates"
-                onClick={() => {
-                  onSelectIds(new Set(extraIds));
-                  const win = boundsOfEntities(doc, extraIds);
-                  if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
-                  onLog([`COUNT: Selected ${extraIds.length} extra stacked copy/copies — press Delete to remove them.`]);
-                  onClose();
-                }}
+                onClick={() =>
+                  selectFromPanel(
+                    extraIds,
+                    `COUNT: Selected ${extraIds.length} extra stacked copy/copies — press Delete to remove them.`,
+                    true,
+                  )
+                }
               >
                 Select the extra copies ({extraIds.length})
               </button>
             </div>
           </div>
         )}
-        <div style={{ maxHeight: 240, overflowY: 'auto' }}>
+        <div style={{ maxHeight: modeless ? 320 : 240, overflowY: 'auto' }}>
           <table className="help-table">
             <thead><tr><th>Item</th><th>Kind</th><th>Qty</th><th /></tr></thead>
             <tbody>
@@ -265,11 +302,13 @@ export const CountDialog: React.FC<CompareDataDialogProps> = ({
                     <button
                       type="button"
                       className="mini-btn"
-                      onClick={() => {
-                        onSelectIds(new Set(it.entityIds));
-                        onLog([`COUNT: Selected ${it.count} × ${it.kind === 'block' ? `block ${it.key}` : it.label}.`]);
-                        onClose();
-                      }}
+                      onClick={() =>
+                        selectFromPanel(
+                          it.entityIds,
+                          `COUNT: Selected ${it.count} × ${it.kind === 'block' ? `block ${it.key}` : it.label}.`,
+                          Boolean(modeless),
+                        )
+                      }
                     >
                       Select
                     </button>
@@ -280,7 +319,7 @@ export const CountDialog: React.FC<CompareDataDialogProps> = ({
           </table>
         </div>
       </div>
-      <div className="modal-footer">
+      <div className={modeless ? 'tool-dock-footer-row' : 'modal-footer'} style={modeless ? { marginTop: 10 } : undefined}>
         <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
         <OpenDrawingButton doc={doc} onClose={onClose} onRunHostAction={onRunHostAction} />
         <button type="button" className="btn-primary" data-testid="count-place-table" disabled={report.items.length === 0} onClick={placeTable}>
@@ -631,27 +670,90 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
 // Pre-export check (PREEXPORTAUDIT)
 // =============================================================================================
 
-export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, onCommitDoc, onLog, onSelectIds, onZoomWindow }) => {
-  const cats = getPreExportCheck(doc);
-  const [confirmAudit, setConfirmAudit] = useState(false);
+export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
+  doc, modeless, initialTab, onClose, onCommitDoc, onLog, onSelectIds, onZoomWindow, onUxOverlayChange, onPublishOutcome,
+}) => {
+  const cats = useMemo(() => getPreExportCheck(doc), [doc]);
+  const [confirmAudit, setConfirmAudit] = useState(initialTab === 'audit');
+  const [activeCatKey, setActiveCatKey] = useState<string | null>(initialTab === 'audit' ? 'audit' : null);
+  const [stepIdx, setStepIdx] = useState(0);
   const traceActive = Boolean(doc.activeTraceId);
   // One plan for both the confirmation text and the repair: exactly the listed objects are deleted.
   const audit = useMemo(() => (confirmAudit ? planAudit(doc) : null), [confirmAudit, doc]);
   const confirmRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { if (confirmAudit) confirmRef.current?.scrollIntoView({ block: 'nearest' }); }, [confirmAudit]);
+  useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
+
+  // Highlight audit deletion/repair targets on canvas while the confirmation box is open
+  useEffect(() => {
+    if (!confirmAudit || !audit || !onUxOverlayChange) return;
+    const ids = new Set<string>();
+    for (const d of audit.deletions) if (d.entityId) ids.add(d.entityId);
+    for (const r of audit.repairs) if (r.entityId) ids.add(r.entityId);
+    if (ids.size > 0) {
+      onUxOverlayChange({ highlightIds: ids });
+    }
+  }, [confirmAudit, audit, onUxOverlayChange]);
+
   const problems = cats.filter((c) => c.count > 0 && c.key !== 'hidden');
 
+  const publishCategoryOverlay = (c: PreflightCategory, focusIdx?: number) => {
+    if (!onUxOverlayChange) return;
+    const markers: UxInspectMarker[] = [];
+    if (c.points.length > 0) {
+      c.points.forEach((pt, i) => {
+        markers.push({
+          point: pt,
+          kind: c.key === 'openEnds' ? 'gap' : 'issue',
+          label: focusIdx === i ? `${i + 1}/${c.points.length}` : undefined,
+        });
+      });
+    }
+    const activeId = focusIdx !== undefined && c.entityIds[focusIdx] ? c.entityIds[focusIdx] : null;
+    onUxOverlayChange({
+      highlightIds: c.entityIds.length > 0 ? new Set(c.entityIds) : undefined,
+      activeHighlightId: activeId,
+      markers: markers.length > 0 ? markers : undefined,
+      activeIndex: focusIdx,
+    });
+  };
+
   const show = (c: PreflightCategory) => {
+    setActiveCatKey(c.key);
+    setStepIdx(0);
     onSelectIds(new Set(c.entityIds));
+    publishCategoryOverlay(c, c.entityIds.length > 1 || c.points.length > 1 ? 0 : undefined);
     const win = boundsOfEntities(doc, c.entityIds, c.points);
     if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
     onLog([c.entityIds.length > 0
       ? `PREEXPORTAUDIT: ${c.title}: selected ${c.entityIds.length} object(s).`
       : `PREEXPORTAUDIT: ${c.title}: zoomed to ${c.points.length} place(s).`]);
-    onClose();
+    if (!modeless) onClose();
   };
+
+  const stepCategory = (c: PreflightCategory, nextRaw: number) => {
+    const total = c.entityIds.length > 0 ? c.entityIds.length : c.points.length;
+    if (total === 0) return;
+    const idx = ((nextRaw % total) + total) % total;
+    setActiveCatKey(c.key);
+    setStepIdx(idx);
+    if (c.entityIds.length > 0) {
+      const id = c.entityIds[idx];
+      onSelectIds(new Set([id]));
+      publishCategoryOverlay(c, idx);
+      const win = boundsOfEntities(doc, [id], []);
+      if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+    } else if (c.points[idx]) {
+      publishCategoryOverlay(c, idx);
+      const win = boundsOfEntities(doc, [], [c.points[idx]]);
+      if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+    }
+  };
+
   const traceMessage = 'A review trace is active. Exit it first to change the drawing.';
-  const commitFix = (action: PreflightFix, explanation: string, plan?: AuditPlan) => {
+  const commitFix = (action: PreflightFix, explanation: string, plan?: AuditPlan, category?: PreflightCategory) => {
+    const affectedIds = category?.entityIds ?? [];
+    const removedBefore = affectedIds.length > 0 ? doc.entities.filter((e) => affectedIds.includes(e.id)) : [];
     let result: ReturnType<typeof applyPreflightFix> | undefined;
     let blockedReason: string | undefined;
     onCommitDoc((live) => {
@@ -661,9 +763,18 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
       result = blockedReason ? undefined : applyPreflightFix(live, action, plan);
       return result?.changed ? result.doc : live;
     }, true, {
+      undoLabel: `Pre-Export: ${category?.title ?? action}`,
       onOutcome: (applied) => {
         if (applied && result) {
           onLog([`PREEXPORTAUDIT: ${result.log} (Ctrl+Z to undo)`]);
+          onUxOverlayChange?.(null);
+          onPublishOutcome?.({
+            cmd: 'PREEXPORT',
+            summary: result.log,
+            tone: 'success',
+            removedEntities: action === 'deleteZeroLength' || action === 'deleteStackedCopies' || action === 'audit' ? removedBefore : undefined,
+            changedIds: action === 'flattenZ' ? affectedIds : undefined,
+          });
         } else if (blockedReason) {
           onLog([`PREEXPORTAUDIT: ${blockedReason}`]);
         } else if (result?.changed === 0) {
@@ -679,16 +790,18 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
       return;
     }
     if (c.fix === 'audit') { setConfirmAudit(true); return; }
-    commitFix(c.fix, c.explanation);
+    commitFix(c.fix, c.explanation, undefined, c);
   };
 
   return (
     <>
-      <div className="modal-header">
-        <h3>Check Drawing Before Export (PREEXPORTAUDIT)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body preflight-body">
+      {!modeless && (
+        <div className="modal-header">
+          <h3>Check Drawing Before Export (PREEXPORTAUDIT)</h3>
+          <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        </div>
+      )}
+      <div className={modeless ? 'tool-dock-inner preflight-body' : 'modal-body preflight-body'}>
         <p className="prop-hint" data-testid="preflight-summary">
           {problems.length === 0
             ? '✓ No problems found. The drawing is ready to send or export.'
@@ -700,23 +813,35 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
           </p>
         )}
         <ul className="preflight-list">
-          {cats.map((c) => (
-            <li key={c.key} className={c.count > 0 && c.key !== 'hidden' ? 'has-issue' : ''} data-testid={`preflight-${c.key}`}>
-              <div className="preflight-head">
-                <span className="preflight-badge">{c.count > 0 ? c.count : '✓'}</span>
-                <strong>{c.title}</strong>
-              </div>
-              <div className="preflight-text">{c.explanation}</div>
-              {c.count > 0 && (
-                <div className="mini-row">
-                  {c.key !== 'hidden' && (c.entityIds.length > 0 || c.points.length > 0) && (
-                    <button type="button" className="mini-btn" onClick={() => show(c)}>Select & zoom</button>
-                  )}
-                  {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? 'Exit the review trace first' : undefined} onClick={() => fix(c)}>{c.fixLabel}</button>}
+          {cats.map((c) => {
+            const stepTotal = c.entityIds.length > 0 ? c.entityIds.length : c.points.length;
+            const showStepper = modeless && c.key !== 'hidden' && stepTotal > 1;
+            const currentPos = activeCatKey === c.key ? Math.min(stepIdx, stepTotal - 1) : 0;
+            return (
+              <li key={c.key} className={c.count > 0 && c.key !== 'hidden' ? 'has-issue' : ''} data-testid={`preflight-${c.key}`}>
+                <div className="preflight-head">
+                  <span className="preflight-badge">{c.count > 0 ? c.count : '✓'}</span>
+                  <strong>{c.title}</strong>
                 </div>
-              )}
-            </li>
-          ))}
+                <div className="preflight-text">{c.explanation}</div>
+                {c.count > 0 && (
+                  <div className="mini-row" style={{ flexWrap: 'wrap' }}>
+                    {c.key !== 'hidden' && (c.entityIds.length > 0 || c.points.length > 0) && (
+                      <button type="button" className="mini-btn" onClick={() => show(c)}>Select & zoom</button>
+                    )}
+                    {showStepper && (
+                      <div className="preflight-stepper" data-testid={`preflight-stepper-${c.key}`}>
+                        <button type="button" className="mini-btn" onClick={() => stepCategory(c, currentPos - 1)} aria-label="Previous item">‹</button>
+                        <span>{currentPos + 1}/{stepTotal}</span>
+                        <button type="button" className="mini-btn" onClick={() => stepCategory(c, currentPos + 1)} aria-label="Next item">›</button>
+                      </div>
+                    )}
+                    {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? 'Exit the review trace first' : undefined} onClick={() => fix(c)}>{c.fixLabel}</button>}
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
         {confirmAudit && audit && (
           <div ref={confirmRef} className="warning-box" role="alertdialog" aria-label="Confirm repair" data-testid="preflight-audit-confirm">
@@ -733,20 +858,22 @@ export const PreflightDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose
                 className="btn-primary"
                 disabled={audit.repairs.length + audit.deletions.length === 0}
                 onClick={() => {
-                  commitFix('audit', 'Review the remaining locked objects in the repair list.', audit);
+                  commitFix('audit', 'Review the remaining locked objects in the repair list.', audit, cats.find((x) => x.key === 'database'));
                   setConfirmAudit(false);
                 }}
               >
                 Repair now
               </button>
-              <button type="button" className="btn-secondary" onClick={() => setConfirmAudit(false)}>Cancel</button>
+              <button type="button" className="btn-secondary" onClick={() => { setConfirmAudit(false); onUxOverlayChange?.(null); }}>Cancel</button>
             </div>
           </div>
         )}
       </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
-      </div>
+      {!modeless && (
+        <div className="modal-footer">
+          <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        </div>
+      )}
     </>
   );
 };

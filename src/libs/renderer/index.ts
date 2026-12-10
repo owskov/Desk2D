@@ -11,5 +11,8 @@ export {
   type SelectionBoxState,
   type TiledPaneRect,
   type PaperViewTransform,
+  type UxCanvasOverlay,
+  type UxInspectMarker,
+  type UxOutcomeFlash,
 } from './canvasRenderer';
 export * from './advancedDraw';

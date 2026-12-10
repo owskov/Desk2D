@@ -11,6 +11,7 @@ import {
   isEntityVisible,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
+import { ConfirmDialog, type ConfirmDialogRequest } from './ConfirmDialog';
 import {
   getCachedParametricDof,
   constraintKindHelp,
@@ -547,6 +548,8 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   }, [initialTab]);
   const byId = useMemo(() => new Map(doc.entities.map((e) => [e.id, e])), [doc.entities]);
 
+  const [confirmReq, setConfirmReq] = useState<ConfirmDialogRequest | null>(null);
+
   /** How many constraints and variables (directly or through other variables) use each variable. */
   const usage = useMemo(() => {
     const map = new Map<string, { constraints: number; variables: number }>();
@@ -682,19 +685,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
    * Delete a variable. Everything that used it — dimensions with formulas such as width/2 and variables such as
    * h = width * 0.5 — keeps its current computed value, so nothing is left pointing at a missing name.
    */
-  const deleteVariable = (name: string) => {
-    if (guard()) return;
-    const use = usage.get(name) ?? { constraints: 0, variables: 0 };
-    if (use.constraints + use.variables > 0) {
-      const ok = window.confirm(
-        t(
-          uiLang,
-          `"${name}" is used by ${use.constraints} constraint(s) and ${use.variables} other variable(s). Delete it anyway? They keep their current value.`,
-          `"${name}" bruges af ${use.constraints} binding(er) og ${use.variables} anden/andre variabel(er). Slet alligevel? De beholder deres nuværende værdi.`,
-        ),
-      );
-      if (!ok) return;
-    }
+  const performDeleteVariable = (name: string) => {
     // Everything that used it keeps its current value (full precision); nothing is changed if a formula would break.
     const plan = planVariableDelete(params, constraints, name, uiLang);
     if (!plan.ok) {
@@ -707,6 +698,32 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     setRowErrors(({ [name]: _drop, ...rest }) => rest);
     onCommitDoc((d) => ({ ...d, parameters: plan.parameters, constraints: plan.constraints }), true, { skipConstraintSolve: true });
     onLog([`PARAMETERS: ${t(uiLang, 'Deleted variable', 'Slettede variablen')} ${name}.`]);
+  };
+
+  const deleteVariable = (name: string) => {
+    if (guard()) return;
+    const use = usage.get(name) ?? { constraints: 0, variables: 0 };
+    if (use.constraints + use.variables > 0) {
+      setConfirmReq({
+        title: t(uiLang, `Delete variable "${name}"?`, `Slet variablen "${name}"?`),
+        message: t(
+          uiLang,
+          `"${name}" is used by ${use.constraints} constraint(s) and ${use.variables} other variable(s). Delete it anyway?`,
+          `"${name}" bruges af ${use.constraints} binding(er) og ${use.variables} anden/andre variabel(er). Slet alligevel?`,
+        ),
+        detail: t(
+          uiLang,
+          'Existing constraints and formulas keep their current computed value.',
+          'Eksisterende bindinger og formler beholder deres nuværende beregnede værdi.',
+        ),
+        confirmLabel: t(uiLang, 'Delete Variable', 'Slet variabel'),
+        confirmTone: 'danger',
+        cancelLabel: t(uiLang, 'Cancel', 'Annullér'),
+        onConfirm: () => performDeleteVariable(name),
+      });
+      return;
+    }
+    performDeleteVariable(name);
   };
 
   const dof = useMemo(() => (constraints.length > 0 ? getCachedParametricDof(doc) : null), [doc, constraints.length]);
@@ -1020,6 +1037,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
           {t(uiLang, 'Close', 'Luk')}
         </button>
       </div>
+      <ConfirmDialog request={confirmReq} onDismiss={() => setConfirmReq(null)} />
     </>
   );
 };
