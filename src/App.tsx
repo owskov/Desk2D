@@ -52,6 +52,7 @@ import {
   DEFAULT_APP_PROMPT_SUPPRESSED_KEY,
   DEFAULT_DRAWING_FORMAT_STORAGE_KEY,
   DefaultDrawingFormat,
+  DesktopNudgeController,
   deleteAutosaveSlot,
   deleteLargeAutosaveIdb,
   getAppUpdateState,
@@ -300,6 +301,7 @@ import {
 } from './components/AiAssistantPanel';
 import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
+import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ActiveDialog, type BlockCreateDraft, Dialogs } from './components/Dialogs';
 import {
   clearCliHint,
@@ -1391,6 +1393,48 @@ export const App: React.FC = () => {
     const saved = setAppUsageCounterEnabled(enabled);
     setUsageCounterEnabled(saved);
   }, []);
+
+  // Discreet web-only Desktop App nudge (never on startup, never in Tauri/mobile/tests)
+  const desktopNudgeRef = useRef<DesktopNudgeController | null>(null);
+  if (desktopNudgeRef.current === null) {
+    desktopNudgeRef.current = new DesktopNudgeController({ testHooksEnabled: TEST_HOOKS_ENABLED });
+  }
+  const [desktopNudgeVisible, setDesktopNudgeVisible] = useState(false);
+
+  const notifyDesktopNudgeSaveOrExport = useCallback(() => {
+    if (desktopNudgeRef.current?.recordSaveOrExport()) {
+      setDesktopNudgeVisible(true);
+    }
+  }, []);
+
+  const handleDismissDesktopNudge = useCallback(() => {
+    desktopNudgeRef.current?.dismiss();
+    setDesktopNudgeVisible(false);
+  }, []);
+
+  useEffect(() => {
+    const ctrl = desktopNudgeRef.current;
+    if (!ctrl || !ctrl.canTriggerNow()) return;
+    let lastTick = Date.now();
+    const tick = () => {
+      const now = Date.now();
+      const delta = Math.max(0, Math.min(now - lastTick, 60_000));
+      lastTick = now;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (ctrl.recordActiveTime(delta)) {
+        setDesktopNudgeVisible(true);
+      }
+    };
+    const onVisibilityChange = () => {
+      lastTick = Date.now();
+    };
+    const timer = window.setInterval(tick, 30_000);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [desktopNudgeVisible]);
 
   const usageEntitySizeBucket = classifyEntitySizeBucket(doc.entities.length);
   useEffect(() => {
@@ -2853,10 +2897,11 @@ export const App: React.FC = () => {
       if (res.saved) {
         recordUsageFileExport(formatHint ?? filename);
         if (workflowId) recordUsageWorkflowDone(workflowId);
+        notifyDesktopNudgeSaveOrExport();
       }
       return res;
     },
-    [],
+    [notifyDesktopNudgeSaveOrExport],
   );
 
   const handleSaveProject = useCallback(
@@ -2927,6 +2972,7 @@ export const App: React.FC = () => {
         return false;
       }
       recordUsageFileExport(saveFormat);
+      notifyDesktopNudgeSaveOrExport();
 
       const pickedBase = saveRes.path ? basenameFromPath(saveRes.path) : '';
       const confirmedName =
@@ -3390,6 +3436,7 @@ export const App: React.FC = () => {
             return false;
           }
           recordUsageFileExport(single.fileName);
+          notifyDesktopNudgeSaveOrExport();
           const pickedBase = res.path ? basenameFromPath(res.path) : '';
           const confirmedName = pickedBase || single.fileName;
           if (!keepDirty && singleTabId) {
@@ -3427,6 +3474,7 @@ export const App: React.FC = () => {
             return false;
           }
           recordUsageFileExport(zip.fileName);
+          notifyDesktopNudgeSaveOrExport();
           const pickedBase = res.path ? basenameFromPath(res.path) : '';
           const confirmedZipName = pickedBase || zip.fileName;
           if (!keepDirty) {
@@ -3493,6 +3541,7 @@ export const App: React.FC = () => {
       const dirHandle = await picker({ mode: 'readwrite' });
       const written = await writeArtifactsToDirectory(dirHandle, artifacts);
       for (const a of artifacts) recordUsageFileExport(a.fileName);
+      notifyDesktopNudgeSaveOrExport();
       const savedMap = new Map(artifacts.map((a) => [a.tabIndex, a.fileName]));
       const nextTabs = currentTabs.map((t, i) =>
         savedMap.has(i) ? { ...t, dirty: false, sourceFileName: savedMap.get(i) } : t,
@@ -7945,6 +7994,15 @@ export const App: React.FC = () => {
         onZoomExtents={handleZoomExtents}
       />
 
+      {/* Discreet Web-Only Desktop App Nudge Toast (never steals focus or blocks canvas/dialogs) */}
+      {desktopNudgeVisible && desktopNudgeRef.current && (
+        <DesktopAppNudge
+          platform={desktopNudgeRef.current.getState().platform}
+          uiLang={uiLang}
+          onDismiss={handleDismissDesktopNudge}
+        />
+      )}
+
       {/* Modal Dialogs */}
       <Dialogs
         dialog={dialog}
@@ -8942,6 +9000,7 @@ export const App: React.FC = () => {
                   );
                   if (!res.saved) return;
                   recordUsageFileExport(a.fileName);
+                  notifyDesktopNudgeSaveOrExport();
                 } else if (artifacts.length > 1) {
                   const zip = buildSaveAllZip(artifacts, 'Desk2D_Saved_Before_Close');
                   const res = await downloadBlob(
@@ -8950,6 +9009,7 @@ export const App: React.FC = () => {
                   );
                   if (!res.saved) return;
                   recordUsageFileExport(zip.fileName);
+                  notifyDesktopNudgeSaveOrExport();
                 }
               }
               executeCloseOtherTabs(keepIdx);

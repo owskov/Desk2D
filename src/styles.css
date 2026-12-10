@@ -5479,6 +5479,110 @@ html, body, #root {
   filter: brightness(1.08);
 }
 
+/* ---------- DISCREET WEB-ONLY DESKTOP APP NUDGE TOAST ---------- */
+.desktop-nudge-toast {
+  position: fixed;
+  right: 16px;
+  bottom: 38px;
+  z-index: 45;
+  width: min(340px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-bright);
+  background: var(--bg-banner);
+  color: var(--text-main);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.desktop-nudge-toast__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.desktop-nudge-toast__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.desktop-nudge-toast__close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: -3px -4px 0 0;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 17px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.desktop-nudge-toast__close:hover,
+.desktop-nudge-toast__close:focus-visible {
+  background: var(--bg-hover);
+  border-color: var(--border-bright);
+  color: var(--text-main);
+}
+
+.desktop-nudge-toast__body {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.desktop-nudge-toast__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.desktop-nudge-toast__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--text-on-strong);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.desktop-nudge-toast__cta:hover,
+.desktop-nudge-toast__cta:focus-visible {
+  filter: brightness(1.08);
+  color: var(--text-on-strong);
+}
+
+.desktop-nudge-toast__link {
+  color: var(--accent);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.desktop-nudge-toast__link:hover,
+.desktop-nudge-toast__link:focus-visible {
+  text-decoration: underline;
+}
+
 /* ---------- APP UPDATER TOPBAR BUTTON & DIALOG ---------- */
 .qat-btn.qat-update-btn {
   background: var(--accent-strong);

@@ -1058,6 +1058,9 @@ for (const file of appFiles) {
         fullUrl === 'https://desk2d.com/da/changelog/' ||
         fullUrl === 'https://desk2d.com/#download' ||
         fullUrl === 'https://desk2d.com/da/#download' ||
+        fullUrl === 'https://desk2d.com/dl/win-setup' ||
+        fullUrl === 'https://desk2d.com/dl/macos-dmg' ||
+        fullUrl === 'https://desk2d.com/dl/linux-appimage' ||
         fullUrl === 'https://apps.microsoft.com/detail/9PDX50LBDZB5';
       if (
         !/^(www\.w3\.org|react\.dev)$/i.test(host) &&
