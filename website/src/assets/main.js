@@ -1004,6 +1004,23 @@
     });
   });
 
+  // Reveal calm Microsoft Store fallback help on the open desk2d.com tab when a user clicks
+  // the Microsoft Store button (helps work PCs / remote desktops where Store stubs exit silently).
+  const storeFallback = document.querySelector('[data-store-fallback]');
+  if (storeFallback) {
+    document.querySelectorAll('[data-store-cta]').forEach((cta) => {
+      cta.addEventListener('click', () => {
+        storeFallback.hidden = false;
+      });
+    });
+    const closeBtn = storeFallback.querySelector('[data-store-fallback-close]');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => {
+        storeFallback.hidden = true;
+      });
+    }
+  }
+
   // ---- Smooth subpage bottom continuation back to next homepage section ----
   const continueBand = document.querySelector('[data-continue-home]');
   if (continueBand) {

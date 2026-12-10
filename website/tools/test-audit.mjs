@@ -551,13 +551,21 @@ try {
           ok = false;
         }
         if (storeMode) {
-          if (!h.includes('href="/dl/win-store"') || !h.includes(t.s7.recWinStoreBtn) || !h.includes(t.s7.recWinStoreAltLink)) {
-            console.log(`✖ live Store mode (${lang}): missing /dl/win-store primary CTA or subtle .exe fallback`);
+          if (!h.includes('href="/dl/win-store"') || !h.includes(t.s7.recWinStoreBtn) || !h.includes(t.s7.recWinStoreAltLink) || !h.includes(t.s7.recWinStoreAltBrowser)) {
+            console.log(`✖ live Store mode (${lang}): missing /dl/win-store primary CTA or visible browser/.exe alternatives`);
+            ok = false;
+          }
+          if (!h.includes('data-store-cta') || !h.includes('data-store-fallback') || !h.includes(t.s7.recWinStoreFallbackTitle)) {
+            console.log(`✖ live Store mode (${lang}): missing post-click Store fallback callout`);
+            ok = false;
+          }
+          if (!h.includes('data-win-href="#download"')) {
+            console.log(`✖ live Store mode (${lang}): Hero Windows CTA should route to #download instead of bypassing fallback options`);
             ok = false;
           }
         } else {
-          if (h.includes('href="/dl/win-store"') || !h.includes(t.s7.recWinExeBtn)) {
-            console.log(`✖ live non-Store mode (${lang}): leaked /dl/win-store or missing .exe recommended CTA`);
+          if (h.includes('href="/dl/win-store"') || h.includes('data-store-fallback') || !h.includes(t.s7.recWinExeBtn)) {
+            console.log(`✖ live non-Store mode (${lang}): leaked /dl/win-store or Store fallback, or missing .exe recommended CTA`);
             ok = false;
           }
         }

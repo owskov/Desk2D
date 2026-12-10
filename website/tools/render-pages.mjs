@@ -622,18 +622,15 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
   if (hasDemo && hasDl) {
     let secondaryHeroCta = `<a class="btn btn--quiet btn--lg" href="#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>`;
     if (isGhReleaseDl) {
-      const defHref = storeEnabled ? storeHref : '#download';
-      const defLabel = storeEnabled ? I(t.hero.ctaStore) : I(t.hero.ctaWinExe);
-      const defTrack = storeEnabled ? 'hero-win-store' : 'hero-download';
-      const defExtAttr = storeEnabled ? ' target="_blank" rel="noopener"' : '';
-      const winHrefAttr = storeEnabled ? storeHref : primaryHref;
-      const winLabelAttr = storeEnabled ? I(t.hero.ctaStore) : I(t.hero.ctaWinExe);
-      const winTrackAttr = storeEnabled ? 'hero-win-store' : 'hero-win-setup';
-      const winModeAttr = storeEnabled ? ' data-win-external="true" data-win-icon="store"' : ' data-win-download="true" data-win-icon="dl"';
-      const iconHtml = storeEnabled
-        ? `<span class="btn__icon-wrap" data-os-icon="store">${STORE_ICON}</span><span class="btn__icon-wrap" data-os-icon="dl" hidden>${DL_ICON}</span>`
-        : `<span class="btn__icon-wrap" data-os-icon="dl">${DL_ICON}</span>`;
-      secondaryHeroCta = `<a class="btn btn--quiet btn--lg" href="${esc(defHref)}"${defExtAttr} data-os-hero-cta data-track-event="cta_download" data-track-label="${esc(defTrack)}" data-win-href="${esc(winHrefAttr)}" data-win-label="${winLabelAttr}" data-win-track="${esc(winTrackAttr)}"${winModeAttr} data-mac-href="/dl/macos-dmg" data-mac-label="${I(t.hero.ctaMacDmg)}" data-mac-track="hero-macos-dmg" data-mac-download="true" data-mac-icon="dl" data-linux-href="/dl/linux-appimage" data-linux-label="${I(t.hero.ctaLinuxAppImage)}" data-linux-track="hero-linux-appimage" data-linux-download="true" data-linux-icon="dl" data-fallback-href="#download" data-fallback-label="${I(t.hero.ctaDesktopFallback)}" data-fallback-track="hero-download" data-fallback-icon="dl">${iconHtml} <span data-os-cta-label>${defLabel}</span></a>`;
+      const defHref = storeEnabled ? '#download' : '#download';
+      const defLabel = storeEnabled ? I(t.hero.ctaWinDownload) : I(t.hero.ctaWinExe);
+      const defTrack = storeEnabled ? 'hero-win-download' : 'hero-download';
+      const winHrefAttr = storeEnabled ? '#download' : primaryHref;
+      const winLabelAttr = storeEnabled ? I(t.hero.ctaWinDownload) : I(t.hero.ctaWinExe);
+      const winTrackAttr = storeEnabled ? 'hero-win-download' : 'hero-win-setup';
+      const winModeAttr = storeEnabled ? ' data-win-icon="dl"' : ' data-win-download="true" data-win-icon="dl"';
+      const iconHtml = `<span class="btn__icon-wrap" data-os-icon="dl">${DL_ICON}</span>`;
+      secondaryHeroCta = `<a class="btn btn--quiet btn--lg" href="${esc(defHref)}" data-os-hero-cta data-track-event="cta_download" data-track-label="${esc(defTrack)}" data-win-href="${esc(winHrefAttr)}" data-win-label="${winLabelAttr}" data-win-track="${esc(winTrackAttr)}"${winModeAttr} data-mac-href="/dl/macos-dmg" data-mac-label="${I(t.hero.ctaMacDmg)}" data-mac-track="hero-macos-dmg" data-mac-download="true" data-mac-icon="dl" data-linux-href="/dl/linux-appimage" data-linux-label="${I(t.hero.ctaLinuxAppImage)}" data-linux-track="hero-linux-appimage" data-linux-download="true" data-linux-icon="dl" data-fallback-href="#download" data-fallback-label="${I(t.hero.ctaDesktopFallback)}" data-fallback-track="hero-download" data-fallback-icon="dl">${iconHtml} <span data-os-cta-label>${defLabel}</span></a>`;
     }
     heroActions = `
           <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>
@@ -875,8 +872,30 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
           </div>
         </div>`;
   } else {
+    const inst = config.downloads?.installer;
+    const hasInstallerDl = Boolean(inst?.url);
+    const portableHref = inst?.redirectPath || inst?.url || '/dl/win-portable';
+
     // 3-layer progressive disclosure:
     // Layer 1: Single OS-adapted Recommended card
+    const winStoreAltLinks = [
+      hasDemo ? `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-alt-browser">${esc(t.s7.recWinStoreAltBrowser)}</a>` : '',
+      `<a href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-setup-alt">${esc(t.s7.recWinStoreAltLink)}</a>`,
+    ].filter(Boolean).join(' <span aria-hidden="true">·</span> ');
+
+    const winStoreFallbackHtml = `<div class="download-rec__fallback" data-store-fallback hidden role="status" aria-live="polite">
+              <div class="download-rec__fallback-head">
+                <p class="download-rec__fallback-title">${esc(t.s7.recWinStoreFallbackTitle)}</p>
+                <button type="button" class="download-rec__fallback-close" data-store-fallback-close aria-label="${esc(t.s7.recWinStoreFallbackCloseAria)}">&times;</button>
+              </div>
+              <p class="download-rec__fallback-body">${esc(t.s7.recWinStoreFallbackBody)}</p>
+              <div class="download-rec__fallback-actions">
+                ${hasDemo ? `<a class="btn btn--primary btn--sm" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-fallback-browser">${APP_ICON} ${esc(t.s7.recWinStoreFallbackBrowserBtn)}</a>` : ''}
+                <a class="btn btn--quiet btn--sm" href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-store-fallback-exe">${DL_ICON} ${esc(t.s7.recWinStoreFallbackExeBtn)}</a>
+                ${hasInstallerDl ? `<a class="download-rec__fallback-zip" href="${esc(portableHref)}" download data-track-event="cta_download" data-track-label="win-store-fallback-zip">${esc(t.s7.recWinStoreFallbackZipLink)}</a>` : ''}
+              </div>
+            </div>`;
+
     const winRecPanel = storeEnabled
       ? `<div class="download-rec__panel" data-os-panel="windows">
             <div class="download-rec__copy">
@@ -888,9 +907,10 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
               <p class="download-rec__trust">${esc(t.s7.recWinStoreTrust)}</p>
             </div>
             <div class="download-rec__action">
-              <a class="btn btn--primary btn--lg" href="${esc(storeHref)}" target="_blank" rel="noopener" data-track-event="cta_download" data-track-label="win-store">${STORE_ICON} ${esc(t.s7.recWinStoreBtn)}</a>
-              <p class="download-rec__alt">${esc(t.s7.recWinStoreAltPrefix)} <a href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-setup-alt">${esc(t.s7.recWinStoreAltLink)}</a></p>
+              <a class="btn btn--primary btn--lg" href="${esc(storeHref)}" target="_blank" rel="noopener" data-store-cta data-track-event="cta_download" data-track-label="win-store">${STORE_ICON} ${esc(t.s7.recWinStoreBtn)}</a>
+              <p class="download-rec__alt"><span class="download-rec__alt-q">${esc(t.s7.recWinStoreAltPrefix)}</span> <span class="download-rec__alt-links">${winStoreAltLinks}</span></p>
             </div>
+            ${winStoreFallbackHtml}
           </div>`
       : `<div class="download-rec__panel" data-os-panel="windows">
             <div class="download-rec__copy">
@@ -985,9 +1005,6 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
           </section>`;
 
     // Layer 3: Collapsible <details> with all desktop formats, checksums & GPL-3.0 source
-    const inst = config.downloads?.installer;
-    const hasInstallerDl = Boolean(inst?.url);
-    const portableHref = inst?.redirectPath || inst?.url || '/dl/win-portable';
     const instShaHref = inst?.redirectPath ? `${inst.redirectPath}-sha256` : (inst?.sha256Url || '');
     const instSrcHref = inst?.redirectPath ? '/dl/source' : (inst?.sourceUrl || '');
     const winSrcHref = config.downloads?.primary?.redirectPath ? '/dl/source' : (config.downloads?.primary?.sourceUrl || '');
