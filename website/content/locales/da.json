@@ -49,8 +49,8 @@
     "preReleaseCta": "Lanceringsstatus"
   },
   "meta": {
-    "homeTitle": "Desk2D — 2D CAD i browseren & på Windows. Åbner DWG & DXF.",
-    "homeDesc": "Desk2D er et hurtigt, lokalt 2D CAD-program til freelancere, små tegnestuer, værksteder, makers og alle der lige har fået tilsendt en DWG — uden CAD-abonnement. Åbner understøttet 2D-indhold i binær DWG (R9 til 2018-format AC1032, brugt af AutoCAD 2018–2027), DXF, SVG og vektor-PDF.",
+    "homeTitle": "Desk2D — Gratis 2D CAD i browser & på Windows (DWG & DXF)",
+    "homeDesc": "Desk2D er et hurtigt, gratis og lokalt 2D CAD-program til freelancere, små tegnestuer, værksteder, makers og alle der lige har fået tilsendt en DWG — intet abonnement, ingen konto. Åbner understøttet 2D-indhold i binær DWG (R9 til 2018-format AC1032, brugt af AutoCAD 2018–2027), DXF, SVG og vektor-PDF.",
     "featuresTitle": "Funktionskatalog — Desk2D 2D CAD",
     "featuresDesc": "Funktionskatalog for Desk2D: velkendt 2D-tegning, CNC/laser/snedkeri, parametriske 2D-bindinger, dynamiske blokke, smarte vægge, situationsplaner, el-diagrammer og åbne formater.",
     "videosTitle": "Videoguides — Desk2D 2D CAD",
@@ -65,10 +65,10 @@
     "cookiesDesc": "Sådan bruger desk2d.com cookies og samtykkebaseret statistik, og hvordan Desk2D-programmet holder dine tegninger 100% lokalt på din computer."
   },
   "hero": {
-    "eyebrowLive": "Desk2D {{release.version}} · Lokalt 2D CAD til browser & Windows",
-    "eyebrowPre": "Desk2D {{release.version}} · Før lancering · Lokalt 2D CAD",
-    "titleLead": "Rigtig 2D CAD.",
-    "titleAccent": "Intet abonnement. Ingen fastlåsning.",
+    "eyebrowLive": "Desk2D {{release.version}} · Gratis 2D CAD · Intet abonnement · Browser & Desktop",
+    "eyebrowPre": "Desk2D {{release.version}} · Før lancering · Gratis lokalt 2D CAD",
+    "titleLead": "Gratis 2D CAD.",
+    "titleAccent": "Intet abonnement. Ingen konto.",
     "ledeBoth": "Åbn DWG, DXF, SVG og vektor-PDF. Tegn med den kommandolinje og de genveje, dine fingre allerede kender — mål, skravering, 2D plade-nesting, 1:1 fliseprint til PDF, billedsporing og vektor-PDF-plot, plus CNC-værktøjer, 2D-bindinger og fagmoduler som tilvalg i Preview. Kører lokalt i Chromium-browsere (Windows, macOS, Linux) eller som Windows desktop-app.",
     "ledeDemo": "Åbn DWG, DXF, SVG og vektor-PDF. Tegn med den kommandolinje og de genveje, dine fingre allerede kender — mål, skravering, 2D plade-nesting, 1:1 fliseprint til PDF, billedsporing og vektor-PDF-plot, plus CNC-værktøjer, 2D-bindinger og fagmoduler som tilvalg i Preview. Kører lokalt i moderne Chromium-browsere på Windows, macOS og Linux (Windows-pakke er under klargøring).",
     "ledeDl": "Åbn DWG, DXF, SVG og vektor-PDF. Tegn med den kommandolinje og de genveje, dine fingre allerede kender — mål, skravering, 2D plade-nesting, 1:1 fliseprint til PDF, billedsporing og vektor-PDF-plot, plus CNC-værktøjer, 2D-bindinger og fagmoduler som tilvalg i Preview. Klar nu som Windows x64 desktop-app (browser-udgaven er under klargøring).",
@@ -80,14 +80,14 @@
     "ctaMacDmg": "Download til macOS (.dmg)",
     "ctaLinuxAppImage": "Download til Linux (AppImage)",
     "ctaDesktopFallback": "Download desktop-app",
-    "ctaTry": "Start i browseren — uden installation",
+    "ctaTry": "Start gratis i browseren",
     "ctaSeeWork": "Se hvordan det virker",
     "ctaFeatures": "Se funktionskataloget",
     "metaBoth": [
-      "Chromium-browser (Win · macOS · Linux)",
-      "Windows-installer & portabel ZIP · uden admin-rettigheder",
+      "Gratis · intet abonnement · ingen prøveperiode",
+      "Browser (Win · macOS · Linux) & desktop-apps",
       "100% lokalt · virker offline efter indlæsning",
-      "Ingen konto nødvendig"
+      "Ingen konto · åbner DWG / DXF / PDF"
     ],
     "metaDemo": [
       "Chromium-browser (Win · macOS · Linux)",
@@ -108,9 +108,9 @@
       "Åbn DWG / DXF / PDF"
     ],
     "trustPills": [
+      "Gratis · Intet abo.",
       "DWG / DXF / PDF",
       "100% lokalt",
-      "Browser & Win",
       "Virker offline"
     ],
     "frameDim": "Plantegning · 175 objekter · 18 blokke · 17 lag",
@@ -136,8 +136,8 @@
     "platformKeyDl": "portabel ZIP (browser-udgave på vej)",
     "platformValPre": "Win · Mac · Linux",
     "platformKeyPre": "planlagt: Chromium-browser + portabel Windows",
-    "licenseVal": "100% lokalt",
-    "licenseKey": "tegninger bliver på din computer"
+    "licenseVal": "Gratis · 100% lokalt",
+    "licenseKey": "intet abonnement · tegninger bliver på din PC"
   },
   "yt": {
     "num": "02",

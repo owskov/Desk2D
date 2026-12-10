@@ -49,8 +49,8 @@
     "preReleaseCta": "Release status"
   },
   "meta": {
-    "homeTitle": "Desk2D — 2D CAD in your browser & on Windows. Opens DWG & DXF.",
-    "homeDesc": "Desk2D is a fast, local-first 2D CAD studio for freelancers, small studios, workshops, makers and anyone who just received a DWG — without CAD subscriptions. Opens supported 2D content in binary DWG (R9 to 2018 format AC1032, used by AutoCAD 2018–2027), DXF, SVG and vector PDFs.",
+    "homeTitle": "Desk2D — Free 2D CAD in Browser & Desktop (DWG & DXF)",
+    "homeDesc": "Desk2D is a fast, free, local-first 2D CAD studio for freelancers, small studios, workshops, makers and anyone who just received a DWG — zero subscription, no account. Opens supported 2D content in binary DWG (R9 to 2018 format AC1032, used by AutoCAD 2018–2027), DXF, SVG and vector PDFs.",
     "featuresTitle": "Feature Catalog — Desk2D 2D CAD",
     "featuresDesc": "Feature catalog for Desk2D: familiar 2D drafting, CNC/laser/woodworking tools, 2D constraints, dynamic blocks, smart walls, site plans, electrical wiring and open formats.",
     "videosTitle": "Video Guides — Desk2D 2D CAD",
@@ -65,10 +65,10 @@
     "cookiesDesc": "How desk2d.com uses cookies and consent-based website analytics, and how the Desk2D app keeps your drawings 100% local on your device."
   },
   "hero": {
-    "eyebrowLive": "Desk2D {{release.version}} · Local-first 2D CAD for browser & Windows",
-    "eyebrowPre": "Desk2D {{release.version}} · Pre-release preview · Local-first 2D CAD",
-    "titleLead": "Real 2D CAD.",
-    "titleAccent": "Zero subscription. No lock-in.",
+    "eyebrowLive": "Desk2D {{release.version}} · Free 2D CAD · Zero subscription · Browser & Desktop",
+    "eyebrowPre": "Desk2D {{release.version}} · Pre-release preview · Free local-first 2D CAD",
+    "titleLead": "Free 2D CAD.",
+    "titleAccent": "Zero subscription. No account.",
     "ledeBoth": "Open DWG, DXF, SVG and vector PDFs. Draft with the command line and shortcuts you already know — dimensions, hatching, 2D sheet nesting, 1:1 tiled PDF printing, image tracing and vector PDF plotting, plus opt-in Preview modules for CNC joinery, 2D constraints and trades. Runs locally in Chromium browsers (Windows, macOS, Linux) or as a native Windows desktop app.",
     "ledeDemo": "Open DWG, DXF, SVG and vector PDFs. Draft with the command line and shortcuts you already know — dimensions, hatching, 2D sheet nesting, 1:1 tiled PDF printing, image tracing and vector PDF plotting, plus opt-in Preview modules for CNC joinery, 2D constraints and trades. Runs locally in modern Chromium browsers on Windows, macOS and Linux (Windows package in preparation).",
     "ledeDl": "Open DWG, DXF, SVG and vector PDFs. Draft with the command line and shortcuts you already know — dimensions, hatching, 2D sheet nesting, 1:1 tiled PDF printing, image tracing and vector PDF plotting, plus opt-in Preview modules for CNC joinery, 2D constraints and trades. Available now as a native Windows x64 app (browser edition in preparation).",
@@ -80,14 +80,14 @@
     "ctaMacDmg": "Download for macOS (.dmg)",
     "ctaLinuxAppImage": "Download for Linux (AppImage)",
     "ctaDesktopFallback": "Download Desktop App",
-    "ctaTry": "Launch in Browser — No Install",
+    "ctaTry": "Launch Free in Browser",
     "ctaSeeWork": "See how it works",
     "ctaFeatures": "Browse feature catalog",
     "metaBoth": [
-      "Chromium browser (Win · macOS · Linux)",
-      "Windows installer & portable ZIP · no admin rights",
+      "Free · zero subscription · no trial clock",
+      "Browser (Win · macOS · Linux) & desktop apps",
       "100% local · works offline after load",
-      "No account required"
+      "No account · opens DWG / DXF / PDF"
     ],
     "metaDemo": [
       "Chromium browser (Win · macOS · Linux)",
@@ -108,9 +108,9 @@
       "Open DWG / DXF / PDF"
     ],
     "trustPills": [
+      "Free · No sub",
       "DWG / DXF / PDF",
       "100% Local",
-      "Browser & Win",
       "Offline-ready"
     ],
     "frameDim": "Residence plan · 175 entities · 18 blocks · 17 layers",
@@ -136,8 +136,8 @@
     "platformKeyDl": "portable ZIP (browser edition coming soon)",
     "platformValPre": "Win · Mac · Linux",
     "platformKeyPre": "planned: Chromium browser + portable Windows",
-    "licenseVal": "100% Local",
-    "licenseKey": "drawings stay on your machine"
+    "licenseVal": "Free · 100% Local",
+    "licenseKey": "zero subscription · drawings stay on your machine"
   },
   "yt": {
     "num": "02",
