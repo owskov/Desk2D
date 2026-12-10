@@ -887,7 +887,7 @@ export const App: React.FC = () => {
     // AI assistant, keep the last saved open state instead of overwriting it with "closed".
     const stored = readSidePanelLayout();
     const narrow = typeof window !== 'undefined' && window.innerWidth <= 720;
-    const layersParked = layersHiddenForScriptsRef.current || (showAiPanel && !showLayersPanel);
+    const layersParked = layersHiddenForScriptsRef.current || layersHiddenForAiRef.current;
     const openFor = (id: SidePanelId, visible: boolean, parked: boolean) =>
       !narrow && !parked && sidePanelLayout[id].pinned ? visible : stored[id].open;
     writeSidePanelLayout({
@@ -902,8 +902,12 @@ export const App: React.FC = () => {
     prevSidePanelVisibleRef.current = { props: showPropsPanel, layers: showLayersPanel };
     const { props, layers } = sidePanelLayout;
     if (props.pinned || layers.pinned || props.side !== layers.side || !showPropsPanel || !showLayersPanel) return;
-    if (!prev.props) setShowLayersPanel(false);
-    else if (!prev.layers) setShowPropsPanel(false);
+    const closing: SidePanelId = !prev.props ? 'layers' : 'props';
+    if (prev[closing === 'layers' ? 'props' : 'layers']) return;
+    const a = document.activeElement;
+    if (a instanceof HTMLElement && a.closest(`[data-side-panel="${closing}"]`)) a.blur(); // commit before unmount
+    if (closing === 'layers') setShowLayersPanel(false);
+    else setShowPropsPanel(false);
   }, [showPropsPanel, showLayersPanel, sidePanelLayout]);
   const toggleSidePanelPin = useCallback((id: SidePanelId) => {
     setSidePanelLayout((l) => ({ ...l, [id]: { ...l[id], pinned: !l[id].pinned } }));
@@ -934,6 +938,7 @@ export const App: React.FC = () => {
     js: { code: SCRIPT_EXAMPLES.js[0].code },
   }));
   const layersHiddenForScriptsRef = useRef(false);
+  const layersHiddenForAiRef = useRef(false);
   const openScriptConsole = useCallback((lang: ScriptLang) => {
     setScriptConsole({ open: true, lang });
     // Keep the canvas wide enough to see the result: park the Layers dock on smaller screens.
@@ -970,6 +975,7 @@ export const App: React.FC = () => {
     }
   }, []);
   const openLayersPanel = useCallback(() => {
+    layersHiddenForAiRef.current = false;
     setShowLayersPanel(true);
     if (typeof window !== 'undefined' && window.innerWidth <= 1440) setShowAiPanel(false);
     if (typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
@@ -985,6 +991,7 @@ export const App: React.FC = () => {
     });
   }, []);
   const toggleLayersPanel = useCallback(() => {
+    layersHiddenForAiRef.current = false;
     setShowLayersPanel((v) => {
       const next = !v;
       if (next && typeof window !== 'undefined' && window.innerWidth <= 1440) setShowAiPanel(false);
@@ -992,23 +999,35 @@ export const App: React.FC = () => {
       return next;
     });
   }, []);
+  /** Layers stepped aside for the AI assistant (<= 1440 px); it comes back when the assistant closes. */
+  const parkLayersForAi = useCallback(() => {
+    setShowLayersPanel((v) => {
+      if (v) layersHiddenForAiRef.current = true;
+      return false;
+    });
+  }, []);
   const openAiPanel = useCallback(() => {
     setShowAiPanel(true);
     if (typeof window !== 'undefined') {
-      if (window.innerWidth <= 1440) setShowLayersPanel(false);
+      if (window.innerWidth <= 1440) parkLayersForAi();
       if (window.innerWidth <= 720) setShowPropsPanel(false);
     }
-  }, []);
+  }, [parkLayersForAi]);
   const toggleAiPanel = useCallback(() => {
     setShowAiPanel((v) => {
       const next = !v;
       if (next && typeof window !== 'undefined') {
-        if (window.innerWidth <= 1440) setShowLayersPanel(false);
+        if (window.innerWidth <= 1440) parkLayersForAi();
         if (window.innerWidth <= 720) setShowPropsPanel(false);
       }
       return next;
     });
-  }, []);
+  }, [parkLayersForAi]);
+  useEffect(() => {
+    if (showAiPanel || !layersHiddenForAiRef.current) return;
+    layersHiddenForAiRef.current = false;
+    if (window.innerWidth > 720 && sidePanelLayoutRef.current.layers.pinned) setShowLayersPanel(true);
+  }, [showAiPanel]);
   const wasNarrowRef = useRef(typeof window !== 'undefined' ? window.innerWidth <= 720 : false);
   useEffect(() => {
     const onResize = () => {
@@ -7609,7 +7628,12 @@ export const App: React.FC = () => {
               side,
             )}
             visible={{ props: showPropsPanel, layers: showLayersPanel }}
-            pinned={{ props: sidePanelLayout.props.pinned, layers: sidePanelLayout.layers.pinned }}
+            // Phone drawers never auto-hide: no hover-open and no auto-hide tooltip there.
+            pinned={
+              isNarrowViewport
+                ? { props: true, layers: true }
+                : { props: sidePanelLayout.props.pinned, layers: sidePanelLayout.layers.pinned }
+            }
             uiLang={uiLang}
             onOpen={(id) => (id === 'props' ? openPropsPanel() : openLayersPanel())}
           />

@@ -571,8 +571,17 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       const guards = await attachDesk2dPageGuards(page);
       await page.goto(srvV1Test.baseUrl + '/', { waitUntil: 'load' });
       await waitForDesk2dReady(page, { requireTestHooks: true });
+      const tabsBeforeOpen = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().tabCount);
       await page.setInputFiles('[data-testid="file-open-input"]', fixturePath);
-      await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) >= 12, null, { timeout: 10000 });
+      // Wait for the fixture's own new tab: the start-up sample drawing already has >= 12 entities.
+      await page.waitForFunction(
+        (before) => {
+          const st = window.__DESK2D_TEST__.getStateSummary();
+          return st.tabCount > before && (st.entityCount ?? 0) >= 12;
+        },
+        tabsBeforeOpen,
+        { timeout: 10000 },
+      );
 
       // Shared frozen-layer round-trip check (exact same code path as M08!)
       await tier1CadChecks.checkFrozenLayerExport(page, pack2Dir);

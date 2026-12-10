@@ -2062,9 +2062,16 @@ export async function runCadWorkflowsSuite({
         assert(selAfterFirstEsc === 1, `First Esc in a field must not clear the canvas selection (got ${selAfterFirstEsc})`);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
-        await page.locator('[data-dock-tab="props"]').click();
-        await page.locator(`${props} [data-testid="dock-pin-props"]`).click();
-        await page.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
+        // Opened with Ctrl+1 (focus stays outside the flyout): Esc closes the flyout first and keeps the selection
+        await page.locator('.cad-viewport').hover();
+        await page.evaluate(() => document.activeElement?.blur()); // focus on the page, not on the tab or panel
+        await page.keyboard.press('Control+1');
+        await page.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        const selAfterCtrl1Esc = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds?.length ?? -1);
+        assert(selAfterCtrl1Esc === 1, `Esc that closes a Ctrl+1 flyout must not clear the selection (got ${selAfterCtrl1Esc})`);
+        // Keep Properties unpinned for the phone check below (saved layout says auto-hide)
 
         // J. Phone width: floating tabs, both panels on the same side can be switched directly from their tabs
         const phone = await context.newPage();
@@ -2072,6 +2079,10 @@ export async function runCadWorkflowsSuite({
           await phone.setViewportSize({ width: 390, height: 800 });
           await phone.goto(srv.baseUrl + '/', { waitUntil: 'load' });
           await waitForDesk2dReady(phone, { requireTestHooks: true });
+          // A panel saved as auto-hide must not open on mouse hover at phone width (no auto-close there)
+          await phone.locator('[data-dock-tab="props"]').hover();
+          await phone.waitForTimeout(600);
+          assert((await phone.locator('[data-side-panel="props"]').count()) === 0, 'Hovering an edge tab must not open a phone drawer');
           const vpW = await phone.evaluate(() => Math.round(document.querySelector('.cad-viewport').getBoundingClientRect().width));
           assert(vpW >= 385, `Phone edge tabs must float, not take canvas width (canvas ${vpW}px)`);
           await phone.locator('[data-dock-tab="layers"]').click();
@@ -2094,8 +2105,12 @@ export async function runCadWorkflowsSuite({
         } finally {
           await phone.close();
         }
+        // Back to the default pinned Properties dock
+        await page.locator('[data-dock-tab="props"]').click();
+        await page.locator(`${props} [data-testid="dock-pin-props"]`).click();
+        await page.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
 
-        return 'x leaves labelled edge tabs (both sides), reload keeps layout, tab click re-docks, unpin = hover/click flyout over canvas with mouse-leave/Esc hide and Ctrl+1, pin back re-docks, move side right/left, outside-click commits typed value (1 undo), Ribbon toggles flyout closed, Esc field->panel, phone floating tabs + same-side switching verified';
+        return 'x leaves labelled edge tabs (both sides), reload keeps layout, tab click re-docks, unpin = hover/click flyout over canvas with mouse-leave/Esc hide and Ctrl+1, pin back re-docks, move side right/left, outside-click commits typed value (1 undo), Ribbon toggles flyout closed, Esc field->panel, Ctrl+1 flyout Esc keeps selection, no phone hover-open, phone floating tabs + same-side switching verified';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in All-Feature workflow audit');

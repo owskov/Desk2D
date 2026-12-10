@@ -189,8 +189,13 @@ export function useSidePanelAutoHide(id: SidePanelId, side: DockSide, active: bo
       const t = e.target;
       if (!(t instanceof Element)) return;
       if (panel.contains(t) || tabEl?.contains(t)) return;
-      // Ribbon toggles for this panel close it themselves on click.
-      if (t.closest(`[data-dock-toggle="${id}"]`)) return;
+      // Ribbon toggles for this panel close it themselves on click; commit a field edit first anyway
+      // (WebKit does not move focus to a clicked button).
+      if (t.closest(`[data-dock-toggle="${id}"]`)) {
+        const a = document.activeElement;
+        if (a instanceof HTMLElement && panel.contains(a)) a.blur();
+        return;
+      }
       // Dialogs opened from the panel (e.g. a colour picker) must not slide it away underneath.
       if (t.closest('.modal-backdrop, .modal-card')) return;
       commitAndClose();
@@ -207,7 +212,7 @@ export function useSidePanelAutoHide(id: SidePanelId, side: DockSide, active: bo
           t.blur();
         }
         window.setTimeout(() => {
-          if (!panel.contains(document.activeElement)) panel.focus();
+          if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
         }, 0);
         return;
       }
@@ -216,6 +221,26 @@ export function useSidePanelAutoHide(id: SidePanelId, side: DockSide, active: bo
       commitAndClose();
       tabEl?.focus();
     };
+    // Esc while focus is elsewhere (flyout opened by hover, Ctrl+1 or the Ribbon) closes the flyout first,
+    // before it reaches the app's Esc (cancel command / clear selection). Dialogs and typed text keep their Esc.
+    const onWindowKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const t = e.target;
+      if (t instanceof Node && (panel.contains(t) || tabEl?.contains(t))) return; // handled by onKey
+      if (document.querySelector('.modal-card')) return;
+      if (
+        t instanceof HTMLElement &&
+        (t.isContentEditable ||
+          (t.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, select') &&
+            (t as HTMLInputElement).value !== ''))
+      ) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      commitAndClose();
+    };
+    window.addEventListener('keydown', onWindowKey, true);
     panel.addEventListener('pointerenter', cancel);
     panel.addEventListener('pointerleave', scheduleClose);
     panel.addEventListener('keydown', onKey, true);
@@ -232,6 +257,7 @@ export function useSidePanelAutoHide(id: SidePanelId, side: DockSide, active: bo
       tabEl?.removeEventListener('pointerleave', scheduleClose);
       tabEl?.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onOutsideDown, true);
+      window.removeEventListener('keydown', onWindowKey, true);
     };
   }, [id, side, active]);
 }
