@@ -1055,6 +1055,29 @@
       return maxScroll > 40 && sy + vh >= sh - 8;
     };
 
+    const isBandVisible = () => {
+      if (typeof continueBand.getBoundingClientRect !== 'function') return true;
+      const r = continueBand.getBoundingClientRect();
+      if (!r || r.height <= 0) return false;
+      const { vh } = getScrollMetrics();
+      const visiblePx = Math.min(r.bottom, vh) - Math.max(r.top, 0);
+      return visiblePx >= Math.min(r.height * 0.6, vh * 0.5);
+    };
+
+    const canOverscrollAtBottom = () => {
+      const { sy, vh, sh, maxScroll } = getScrollMetrics();
+      if (reduceMotion.matches || maxScroll <= 40) return false;
+      if (typeof continueBand.getBoundingClientRect === 'function') {
+        const r = continueBand.getBoundingClientRect();
+        if (!r || r.height <= 0) return false;
+        const bandTopAtBottom = (sy + r.top) - maxScroll;
+        const bandBottomAtBottom = bandTopAtBottom + r.height;
+        const visibleAtBottom = Math.min(bandBottomAtBottom, vh) - Math.max(bandTopAtBottom, 0);
+        if (visibleAtBottom < Math.min(r.height * 0.6, vh * 0.5)) return false;
+      }
+      return true;
+    };
+
     const isBlocked = () => {
       if (navigating || reduceMotion.matches) return true;
       if (document.querySelector('dialog[open]')) return true;
@@ -1102,22 +1125,21 @@
       clearTimeout(armTimer);
       armTimer = 0;
       bottomArmed = false;
-      if (!atBottom() || isBlocked()) return;
+      if (!atBottom() || !isBandVisible() || isBlocked()) return;
       const wait = Math.max(SETTLE_MS, cooldownUntil - Date.now());
       armTimer = setTimeout(() => {
         armTimer = 0;
-        if (atBottom() && !isBlocked() && Date.now() >= cooldownUntil) {
+        if (atBottom() && isBandVisible() && !isBlocked() && Date.now() >= cooldownUntil) {
           bottomArmed = true;
         }
       }, wait);
     };
 
     const syncContinueReady = () => {
-      const { maxScroll } = getScrollMetrics();
-      const ready = !reduceMotion.matches && maxScroll > 40;
+      const ready = canOverscrollAtBottom();
       if (ready) {
         continueBand.setAttribute('data-continue-scroll', 'ready');
-        if (atBottom() && !bottomArmed && !armTimer) scheduleArm();
+        if (atBottom() && isBandVisible() && !bottomArmed && !armTimer) scheduleArm();
       } else {
         continueBand.removeAttribute('data-continue-scroll');
         clearTimeout(armTimer);
@@ -1173,7 +1195,7 @@
 
     window.addEventListener('scroll', () => {
       if (navigating) return;
-      if (atBottom()) {
+      if (atBottom() && isBandVisible()) {
         if (!bottomArmed) scheduleArm();
       } else {
         clearTimeout(armTimer);
@@ -1221,7 +1243,7 @@
         if (overscroll > 0) resetOverscroll();
         return;
       }
-      if (!atBottom()) {
+      if (!atBottom() || !isBandVisible()) {
         bottomArmed = false;
         if (overscroll > 0) resetOverscroll();
         return;
@@ -1247,7 +1269,7 @@
         touchStartY = null;
         return;
       }
-      if (!atBottom() || !bottomArmed || Date.now() < cooldownUntil) {
+      if (!atBottom() || !isBandVisible() || !bottomArmed || Date.now() < cooldownUntil) {
         touchStartY = null;
         return;
       }
@@ -1268,7 +1290,7 @@
       const { vh } = getScrollMetrics();
       const touchThreshold = Math.min(280, Math.max(180, Math.round((vh || 700) * 0.32)));
       const pull = touchStartY - e.touches[0].clientY;
-      if (pull > 12 && atBottom()) {
+      if (pull > 12 && atBottom() && isBandVisible()) {
         setProgress(pull / touchThreshold);
         if (pull >= touchThreshold) {
           touchStartY = null;

@@ -632,7 +632,7 @@ try {
   // Behavioral unit tests for main.js (continuation safety guards + multi-word catalog search)
   {
     const mainSrc = fs.readFileSync(path.join(SITE, 'src', 'assets', 'main.js'), 'utf8');
-    const runMainHarness = ({ cssSupportsVT = false, maxScroll = 1200, initScrollY = 0 } = {}) => {
+    const runMainHarness = ({ cssSupportsVT = false, maxScroll = 1200, initScrollY = 0, bandRect = null } = {}) => {
       let now = 1000;
       let nextTimerId = 1;
       const timers = new Map();
@@ -721,6 +721,9 @@ try {
       const state = { scrollY: initScrollY, vh, scrollHeight: vh + maxScroll };
 
       const continueBand = makeEl('A', { href: '/#trades' });
+      if (bandRect) {
+        continueBand.getBoundingClientRect = () => (typeof bandRect === 'function' ? bandRect(state) : bandRect);
+      }
       const searchInput = makeEl('INPUT');
       const card1 = makeEl('ARTICLE');
       card1.dataset = { cat: 'laser', search: 'dxf export for laser cutting' };
@@ -798,7 +801,6 @@ try {
         setTimeout: setTimeoutFake,
         clearTimeout: clearTimeoutFake,
         getComputedStyle: win.getComputedStyle,
-        CSS: cssSupportsVT ? { supports: () => true } : undefined,
       };
       vm.runInNewContext(mainSrc, ctx);
 
@@ -910,7 +912,26 @@ try {
       behAssert(!h.card1.hidden && h.card2.hidden, 'multi-word search "laser dxf" should match non-adjacent tokens');
     }
 
-    if (ok) console.log('✔ verified main.js continuation safety guards (momentum, ctrlKey, dialog, nested scroll, deltaMode, touch, pageshow) & multi-word search');
+    // 6) Phone footer pushing continueBand off-screen above viewport must NOT arm or navigate on wheel/touch
+    {
+      const h = runMainHarness({
+        cssSupportsVT: true,
+        maxScroll: 1200,
+        initScrollY: 1200,
+        bandRect: () => ({ top: -260, bottom: -140, height: 120 }),
+      });
+      h.emitWin('load');
+      h.advance(700);
+      behAssert(h.continueBand.getAttribute('data-continue-scroll') === null, 'off-screen continueBand at bottom must not advertise scroll hint');
+      for (let i = 0; i < 8; i++) h.emitWin('wheel', { deltaY: 120, deltaMode: 0, target: h.makeEl('DIV') });
+      const tTarget = h.makeEl('DIV');
+      h.emitWin('touchstart', { touches: [{ clientY: 600 }], target: tTarget });
+      h.emitWin('touchmove', { touches: [{ clientY: 200 }], target: tTarget });
+      h.emitWin('touchend', {});
+      behAssert(h.navigatedTo.length === 0, 'at bottom with continueBand off-screen, wheel and touch must not navigate');
+    }
+
+    if (ok) console.log('✔ verified main.js continuation safety guards (momentum, ctrlKey, dialog, nested scroll, deltaMode, touch, off-screen band, pageshow) & multi-word search');
   }
 
   if (hasAppDemo) {
