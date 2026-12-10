@@ -57,7 +57,7 @@ export const DockHeaderControls: React.FC<DockHeaderControlsProps> = ({ id, side
         data-testid={`dock-pin-${id}`}
         aria-pressed={pinned}
         title={pinTitle}
-        aria-label={pinned ? (da ? 'Skjul automatisk' : 'Auto-hide') : (da ? 'Fastgør' : 'Pin')}
+        aria-label={da ? 'Fastgør panel' : 'Pin panel'}
         onClick={onTogglePin}
       >
         <PinIcon pinned={pinned} />
@@ -103,7 +103,7 @@ export const SidePanelEdgeRail: React.FC<SidePanelEdgeRailProps> = ({ side, tabs
   if (tabs.length === 0) return null;
   const da = uiLang === 'da';
   return (
-    <div className={`dock-edge-rail ${side}-rail`} data-testid={`dock-rail-${side}`} role="toolbar" aria-label={da ? 'Paneler' : 'Panels'}>
+    <div className={`dock-edge-rail ${side}-rail`} data-testid={`dock-rail-${side}`} role="group" aria-label={da ? 'Paneler' : 'Panels'}>
       {tabs.map((id) => {
         const label = sidePanelLabel(id, uiLang);
         const title = pinned[id]
@@ -151,15 +151,16 @@ const KEEP_OPEN_FOCUS_SELECTOR =
 /**
  * Auto-hide behaviour for an unpinned side panel that is currently slid out: it closes when the mouse
  * leaves it (unless you are typing in one of its fields), when you click or tap outside it, or on Esc.
+ * A field being edited is blurred first, so its value is committed before the panel unmounts.
  */
-export function useSidePanelAutoHide(id: SidePanelId, active: boolean, close: () => void): void {
+export function useSidePanelAutoHide(id: SidePanelId, side: DockSide, active: boolean, close: () => void): void {
   const closeRef = useRef(close);
   closeRef.current = close;
   useEffect(() => {
     if (!active) return;
     const panel = document.querySelector<HTMLElement>(`[data-side-panel="${id}"]`);
     if (!panel) return;
-    const tab = () => document.querySelector<HTMLElement>(`[data-dock-tab="${id}"]`);
+    const tabEl = document.querySelector<HTMLElement>(`[data-dock-tab="${id}"]`);
     let timer: number | null = null;
     const cancel = () => {
       if (timer !== null) {
@@ -171,45 +172,66 @@ export function useSidePanelAutoHide(id: SidePanelId, active: boolean, close: ()
       const a = document.activeElement;
       return a instanceof HTMLElement && panel.contains(a) && a.matches(KEEP_OPEN_FOCUS_SELECTOR);
     };
+    const commitAndClose = () => {
+      const a = document.activeElement;
+      if (a instanceof HTMLElement && panel.contains(a)) a.blur(); // DraftNumberInput etc. commit on blur
+      closeRef.current();
+    };
     const scheduleClose = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return;
       cancel();
       timer = window.setTimeout(() => {
         timer = null;
-        if (!typingInside()) closeRef.current();
+        if (!typingInside()) commitAndClose();
       }, HOVER_CLOSE_DELAY_MS);
     };
     const onOutsideDown = (e: PointerEvent) => {
       const t = e.target;
       if (!(t instanceof Element)) return;
-      if (panel.contains(t) || tab()?.contains(t)) return;
+      if (panel.contains(t) || tabEl?.contains(t)) return;
+      // Ribbon toggles for this panel close it themselves on click.
+      if (t.closest(`[data-dock-toggle="${id}"]`)) return;
       // Dialogs opened from the panel (e.g. a colour picker) must not slide it away underneath.
       if (t.closest('.modal-backdrop, .modal-card')) return;
-      closeRef.current();
+      commitAndClose();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       const t = e.target;
-      if (t instanceof HTMLElement && t.matches(KEEP_OPEN_FOCUS_SELECTOR)) return; // Esc first just leaves the field
+      if (t instanceof HTMLElement && panel.contains(t) && t.matches(KEEP_OPEN_FOCUS_SELECTOR)) {
+        // First Esc only leaves the field (text fields revert/blur themselves); focus then stays in
+        // the panel so the next Esc closes it, and the canvas selection is not cancelled.
+        if (!t.matches('input[type="text"], input[type="number"], input:not([type]), textarea')) {
+          e.preventDefault();
+          e.stopPropagation();
+          t.blur();
+        }
+        window.setTimeout(() => {
+          if (!panel.contains(document.activeElement)) panel.focus();
+        }, 0);
+        return;
+      }
+      e.preventDefault();
       e.stopPropagation();
-      closeRef.current();
-      tab()?.focus();
+      commitAndClose();
+      tabEl?.focus();
     };
-    const tabEl = tab();
     panel.addEventListener('pointerenter', cancel);
     panel.addEventListener('pointerleave', scheduleClose);
-    panel.addEventListener('keydown', onKey);
+    panel.addEventListener('keydown', onKey, true);
     tabEl?.addEventListener('pointerenter', cancel);
     tabEl?.addEventListener('pointerleave', scheduleClose);
+    tabEl?.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onOutsideDown, true);
     return () => {
       cancel();
       panel.removeEventListener('pointerenter', cancel);
       panel.removeEventListener('pointerleave', scheduleClose);
-      panel.removeEventListener('keydown', onKey);
+      panel.removeEventListener('keydown', onKey, true);
       tabEl?.removeEventListener('pointerenter', cancel);
       tabEl?.removeEventListener('pointerleave', scheduleClose);
+      tabEl?.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onOutsideDown, true);
     };
-  }, [id, active]);
+  }, [id, side, active]);
 }

@@ -275,6 +275,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       className={`cad-dock-panel ${dockSide}-dock props-dock${dockFlyout ? ' dock-flyout' : ''}`}
       data-side-panel="props"
       aria-label={da ? 'Egenskaber' : 'Properties'}
+      tabIndex={-1}
     >
       <div className="dock-header">
         <span className="dock-title">Properties Inspector</span>

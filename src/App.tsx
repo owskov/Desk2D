@@ -876,15 +876,35 @@ export const App: React.FC = () => {
       ? window.innerWidth > 720 && sidePanelLayout.layers.pinned && sidePanelLayout.layers.open
       : true,
   );
+  const [showAiPanel, setShowAiPanel] = useState(false);
+  const [isNarrowViewport, setIsNarrowViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 720 : false,
+  );
+  const sidePanelLayoutRef = useRef(sidePanelLayout);
+  sidePanelLayoutRef.current = sidePanelLayout;
   useEffect(() => {
-    // Phone-width drawers close themselves on resize; that must not overwrite the desktop layout.
-    if (typeof window === 'undefined' || window.innerWidth <= 720) return;
-    const visible: Record<SidePanelId, boolean> = { props: showPropsPanel, layers: showLayersPanel };
+    // Only user intent is saved: phone-width drawers, and Layers parked for the Script console or the
+    // AI assistant, keep the last saved open state instead of overwriting it with "closed".
+    const stored = readSidePanelLayout();
+    const narrow = typeof window !== 'undefined' && window.innerWidth <= 720;
+    const layersParked = layersHiddenForScriptsRef.current || (showAiPanel && !showLayersPanel);
+    const openFor = (id: SidePanelId, visible: boolean, parked: boolean) =>
+      !narrow && !parked && sidePanelLayout[id].pinned ? visible : stored[id].open;
     writeSidePanelLayout({
-      props: { ...sidePanelLayout.props, open: sidePanelLayout.props.pinned ? visible.props : sidePanelLayout.props.open },
-      layers: { ...sidePanelLayout.layers, open: sidePanelLayout.layers.pinned ? visible.layers : sidePanelLayout.layers.open },
+      props: { ...sidePanelLayout.props, open: openFor('props', showPropsPanel, false) },
+      layers: { ...sidePanelLayout.layers, open: openFor('layers', showLayersPanel, layersParked) },
     });
-  }, [sidePanelLayout, showPropsPanel, showLayersPanel]);
+  }, [sidePanelLayout, showPropsPanel, showLayersPanel, showAiPanel]);
+  // Two auto-hide panels on the same edge share one flyout slot: opening one slides the other away.
+  const prevSidePanelVisibleRef = useRef({ props: showPropsPanel, layers: showLayersPanel });
+  useEffect(() => {
+    const prev = prevSidePanelVisibleRef.current;
+    prevSidePanelVisibleRef.current = { props: showPropsPanel, layers: showLayersPanel };
+    const { props, layers } = sidePanelLayout;
+    if (props.pinned || layers.pinned || props.side !== layers.side || !showPropsPanel || !showLayersPanel) return;
+    if (!prev.props) setShowLayersPanel(false);
+    else if (!prev.layers) setShowPropsPanel(false);
+  }, [showPropsPanel, showLayersPanel, sidePanelLayout]);
   const toggleSidePanelPin = useCallback((id: SidePanelId) => {
     setSidePanelLayout((l) => ({ ...l, [id]: { ...l[id], pinned: !l[id].pinned } }));
   }, []);
@@ -893,9 +913,19 @@ export const App: React.FC = () => {
   }, []);
   const closePropsPanel = useCallback(() => setShowPropsPanel(false), []);
   const closeLayersPanel = useCallback(() => setShowLayersPanel(false), []);
-  useSidePanelAutoHide('props', showPropsPanel && !sidePanelLayout.props.pinned, closePropsPanel);
-  useSidePanelAutoHide('layers', showLayersPanel && !sidePanelLayout.layers.pinned, closeLayersPanel);
-  const [showAiPanel, setShowAiPanel] = useState(false);
+  // Phone drawers always overlay the canvas and stay until closed, so auto-hide only applies on wider screens.
+  useSidePanelAutoHide(
+    'props',
+    sidePanelLayout.props.side,
+    showPropsPanel && !sidePanelLayout.props.pinned && !isNarrowViewport,
+    closePropsPanel,
+  );
+  useSidePanelAutoHide(
+    'layers',
+    sidePanelLayout.layers.side,
+    showLayersPanel && !sidePanelLayout.layers.pinned && !isNarrowViewport,
+    closeLayersPanel,
+  );
   // Scripts & Macros dock (APPLOAD / SCRIPT / JSRUN): docked beside the canvas so results stay visible.
   const [scriptConsole, setScriptConsole] = useState<{ open: boolean; lang: ScriptLang }>({ open: false, lang: 'lisp' });
   const [scriptBuffers, setScriptBuffers] = useState<Record<ScriptLang, ScriptBuffer>>(() => ({
@@ -922,7 +952,7 @@ export const App: React.FC = () => {
     if (layersHiddenForScriptsRef.current) {
       layersHiddenForScriptsRef.current = false;
       const narrow = typeof window !== 'undefined' && window.innerWidth <= 720;
-      if (!(forResult === true && narrow)) setShowLayersPanel(true);
+      if (!(forResult === true && narrow) && sidePanelLayoutRef.current.layers.pinned) setShowLayersPanel(true);
     }
     // Phone width: the Properties drawer overlays the canvas too, so it steps aside for the result as well.
     if (forResult === true && typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
@@ -987,8 +1017,14 @@ export const App: React.FC = () => {
         setShowPropsPanel(false);
         setShowLayersPanel(false);
         setShowAiPanel(false);
+      } else if (!narrow && wasNarrowRef.current) {
+        // Back to a desktop-size window: bring back the saved docked layout.
+        const saved = readSidePanelLayout();
+        setShowPropsPanel(saved.props.pinned && saved.props.open);
+        setShowLayersPanel(saved.layers.pinned && saved.layers.open);
       }
       wasNarrowRef.current = narrow;
+      setIsNarrowViewport(narrow);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -7566,7 +7602,12 @@ export const App: React.FC = () => {
           <SidePanelEdgeRail
             key={side}
             side={side}
-            tabs={edgeTabsForSide(sidePanelLayout, { props: showPropsPanel, layers: showLayersPanel }, side)}
+            tabs={edgeTabsForSide(
+              sidePanelLayout,
+              // Phone drawers cover the canvas edge, so every panel keeps its tab there as a switcher.
+              isNarrowViewport ? { props: false, layers: false } : { props: showPropsPanel, layers: showLayersPanel },
+              side,
+            )}
             visible={{ props: showPropsPanel, layers: showLayersPanel }}
             pinned={{ props: sidePanelLayout.props.pinned, layers: sidePanelLayout.layers.pinned }}
             uiLang={uiLang}
@@ -7596,7 +7637,7 @@ export const App: React.FC = () => {
             onSelectIds={setSelectedIds}
             onClose={closePropsPanel}
             dockSide={sidePanelLayout.props.side}
-            dockFlyout={!sidePanelLayout.props.pinned}
+            dockFlyout={!sidePanelLayout.props.pinned && !isNarrowViewport}
             dockControls={propsDockControls}
             showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
           />
@@ -7890,8 +7931,9 @@ export const App: React.FC = () => {
               appendLogs(['All layers turned On and Thawed.']);
             }}
             onClose={closeLayersPanel}
+            uiLang={uiLang}
             dockSide={sidePanelLayout.layers.side}
-            dockFlyout={!sidePanelLayout.layers.pinned}
+            dockFlyout={!sidePanelLayout.layers.pinned && !isNarrowViewport}
             dockControls={layersDockControls}
           />
         )}

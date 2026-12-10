@@ -2015,7 +2015,87 @@ export async function runCadWorkflowsSuite({
         const pl = await box(props);
         assert(pl.right <= (await box('.cad-viewport')).left + 1, 'Properties should be back left of the canvas');
 
-        return 'x leaves labelled edge tabs (both sides), reload keeps layout, tab click re-docks, unpin = hover/click flyout over canvas with mouse-leave/Esc hide and Ctrl+1, pin back re-docks, move side right/left verified';
+        // G. Auto-hide must never drop an edit: type Start X, then click the canvas (no Enter) -> value committed, one undo
+        await startBlankViaRibbon(page);
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '100,0');
+        await submitCli(page, '');
+        await submitCli(page, 'SELECTALL');
+        await page.locator('[data-testid="dock-pin-props"]').click();
+        const vp3 = await box('.cad-viewport');
+        await page.mouse.move(vp3.left + vp3.width / 2, 450);
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        await tabProps.click();
+        const startX = page.locator(`${props} input[aria-label="Start X"]`);
+        await startX.waitFor({ timeout: 3000 });
+        await startX.fill('25');
+        await page.mouse.click(vp3.left + vp3.width - 60, 220);
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        await page.keyboard.press('Escape'); // drop the selection window the canvas click may have started
+        await page.keyboard.press('Escape');
+        const lineAfter = (await getActiveDoc(page)).entities.find((e) => e.type === 'line');
+        assert(lineAfter && Math.abs(lineAfter.p1.x - 25) < 1e-9, `Edit typed in auto-hide Properties must be committed on outside click; got ${JSON.stringify(lineAfter?.p1)}`);
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => {
+          const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+          const l = d.entities.find((e) => e.type === 'line');
+          return l && Math.abs(l.p1.x) < 1e-9;
+        }, null, { timeout: 3000 });
+
+        // H. Ribbon View > Properties toggles the auto-hide flyout open AND closed
+        await clickRibbonTab(page, 'View');
+        await clickRibbonTool(page, /^Properties$/i);
+        await page.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+        await clickRibbonTool(page, /^Properties$/i);
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+
+        // I. Esc in a field only leaves the field (selection kept); the next Esc closes the flyout
+        await submitCli(page, 'SELECTALL');
+        await tabProps.click();
+        await startX.waitFor({ timeout: 3000 });
+        await startX.click();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await page.locator(`${props}.dock-flyout`).count()) === 1, 'First Esc in a field must keep the flyout open');
+        const selAfterFirstEsc = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds?.length ?? -1);
+        assert(selAfterFirstEsc === 1, `First Esc in a field must not clear the canvas selection (got ${selAfterFirstEsc})`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        await page.locator('[data-dock-tab="props"]').click();
+        await page.locator(`${props} [data-testid="dock-pin-props"]`).click();
+        await page.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
+
+        // J. Phone width: floating tabs, both panels on the same side can be switched directly from their tabs
+        const phone = await context.newPage();
+        try {
+          await phone.setViewportSize({ width: 390, height: 800 });
+          await phone.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+          await waitForDesk2dReady(phone, { requireTestHooks: true });
+          const vpW = await phone.evaluate(() => Math.round(document.querySelector('.cad-viewport').getBoundingClientRect().width));
+          assert(vpW >= 385, `Phone edge tabs must float, not take canvas width (canvas ${vpW}px)`);
+          await phone.locator('[data-dock-tab="layers"]').click();
+          await phone.locator('[data-testid="dock-swap-layers"]').click(); // Layers -> left, same side as Properties
+          await phone.waitForSelector('[data-side-panel="layers"].left-dock', { timeout: 3000 });
+          await phone.locator('[data-dock-tab="props"]').click();
+          await phone.waitForSelector('[data-side-panel="props"]', { timeout: 3000 });
+          const hit = await phone.evaluate(() => {
+            const t = document.querySelector('[data-dock-tab="layers"]');
+            const r = t.getBoundingClientRect();
+            const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return Boolean(el && t.contains(el));
+          });
+          assert(hit, 'Layers edge tab must stay clickable while the Properties drawer is open on the same side');
+          // Tapping the Layers tab switches straight to Layers (one drawer at a time on a phone)
+          await phone.locator('[data-dock-tab="layers"]').click();
+          await phone.waitForFunction(() => document.querySelector('[data-side-panel="layers"]') && !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+          await phone.locator('[data-testid="dock-swap-layers"]').click(); // restore default side
+          await phone.waitForSelector('[data-side-panel="layers"].right-dock', { timeout: 3000 });
+        } finally {
+          await phone.close();
+        }
+
+        return 'x leaves labelled edge tabs (both sides), reload keeps layout, tab click re-docks, unpin = hover/click flyout over canvas with mouse-leave/Esc hide and Ctrl+1, pin back re-docks, move side right/left, outside-click commits typed value (1 undo), Ribbon toggles flyout closed, Esc field->panel, phone floating tabs + same-side switching verified';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in All-Feature workflow audit');

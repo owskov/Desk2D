@@ -1169,12 +1169,16 @@ html, body, #root {
   gap: 2px;
   flex-shrink: 0;
 }
-.dock-pin:hover,
-.dock-swap-side:hover {
+/* Specific enough to win over the light-theme .dock-close colour rule */
+.dock-header-actions .dock-pin.is-pinned {
+  color: var(--text-main);
+}
+.dock-header-actions .dock-pin:hover,
+.dock-header-actions .dock-swap-side:hover {
   color: var(--accent);
 }
-.dock-pin.is-pinned {
-  color: var(--text-main);
+.cad-dock-panel:focus {
+  outline: none;
 }
 .cad-workspace {
   --dock-rail-w: 24px;
@@ -1242,10 +1246,34 @@ html, body, #root {
 .cad-dock-panel.dock-flyout.right-dock {
   right: var(--dock-rail-w);
 }
+/* Overlay drawers (phone width, narrow Compare layout) start beside an edge rail, never on top of its tabs. */
+.cad-workspace:has(> .dock-edge-rail.left-rail) > .cad-dock-panel.left-dock {
+  left: var(--dock-rail-w);
+}
+.cad-workspace:has(> .dock-edge-rail.right-rail) > .cad-dock-panel.right-dock {
+  right: var(--dock-rail-w);
+}
 @media (max-width: 720px) {
   /* Phone drawers always overlay the canvas, so pinning has no effect there. */
   .dock-pin {
     display: none;
+  }
+  /* Edge tabs float over the canvas edge instead of taking a column of a small screen. */
+  .dock-edge-rail {
+    position: absolute;
+    top: 6px;
+    z-index: 26;
+    padding: 0;
+    background: transparent;
+    border: none;
+  }
+  .dock-edge-rail.left-rail {
+    left: 0;
+    border: none;
+  }
+  .dock-edge-rail.right-rail {
+    right: 0;
+    border: none;
   }
 }
 

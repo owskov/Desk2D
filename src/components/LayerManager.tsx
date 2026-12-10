@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import type { AppLanguage } from '@core/i18n';
 import {
   ALL_LINETYPES,
   CAD_SWATCH_PALETTE,
@@ -17,6 +18,7 @@ interface LayerManagerProps {
   onIsolateLayer: (name: string) => void;
   onShowAllLayers: () => void;
   onClose: () => void;
+  uiLang?: AppLanguage;
   /** Screen edge the panel is docked on (default right). */
   dockSide?: 'left' | 'right';
   /** Auto-hide panel slid out over the canvas from its edge tab. */
@@ -34,6 +36,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   onIsolateLayer,
   onShowAllLayers,
   onClose,
+  uiLang = 'en',
   dockSide = 'right',
   dockFlyout = false,
   dockControls,
@@ -97,13 +100,20 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
       className={`cad-dock-panel ${dockSide}-dock layers-dock${dockFlyout ? ' dock-flyout' : ''}`}
       data-testid="layer-manager"
       data-side-panel="layers"
-      aria-label="Layers"
+      aria-label={uiLang === 'da' ? 'Lag' : 'Layers'}
+      tabIndex={-1}
     >
       <div className="dock-header">
         <span className="dock-title">Layer Properties Manager</span>
         <div className="dock-header-actions">
           {dockControls}
-          <button type="button" className="dock-close" onClick={onClose} title="Close Layers" aria-label="Close Layers">
+          <button
+            type="button"
+            className="dock-close"
+            onClick={onClose}
+            title={uiLang === 'da' ? 'Luk Lag — åbn igen fra fanen i kanten' : 'Close Layers'}
+            aria-label={uiLang === 'da' ? 'Luk Lag' : 'Close Layers'}
+          >
             ✕
           </button>
         </div>
