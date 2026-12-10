@@ -947,6 +947,11 @@ export const App: React.FC = () => {
         if (v) layersHiddenForScriptsRef.current = true;
         return false;
       });
+      // Layers parked by the AI assistant stays parked for the console instead of returning beside it.
+      if (layersHiddenForAiRef.current) {
+        layersHiddenForAiRef.current = false;
+        layersHiddenForScriptsRef.current = true;
+      }
       setShowAiPanel(false);
     }
   }, []);
