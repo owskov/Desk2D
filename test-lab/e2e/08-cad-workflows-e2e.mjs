@@ -1925,6 +1925,99 @@ export async function runCadWorkflowsSuite({
         return 'Top-menu customize popover, right-click menu, active-tab fallback, reload persistence, last-tab guard, Show all, and Settings sync verified';
       });
 
+      // 8.22 SIDE PANELS: CLOSE -> EDGE TAB REOPENS, AUTO-HIDE (UNPIN) FLYOUT, PIN BACK, MOVE SIDE, PERSISTENCE
+      await recordStep('Side Panels: Edge Tabs, Auto-Hide & Placement', 'Dock header x / pin / move side + edge tab', 'Discoverable Reopen', async () => {
+        const box = async (sel) => page.evaluate((s) => {
+          const el = document.querySelector(s);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) };
+        }, sel);
+        const viewportWidth = async () => (await box('.cad-viewport'))?.width ?? 0;
+        const props = '[data-side-panel="props"]';
+        const layers = '[data-side-panel="layers"]';
+        // Start from the default layout
+        if (!(await page.locator(props).count())) await page.locator('[data-testid="dock-tab-props"]').click();
+        if (!(await page.locator(layers).count())) await page.locator('[data-testid="dock-tab-layers"]').click();
+        await page.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
+        assert((await page.locator('[data-testid="dock-rail-left"]').count()) === 0, 'No edge rail expected while Properties is docked');
+
+        // A. Close both panels with x: each leaves a labelled tab on its own edge, canvas grows
+        const wDocked = await viewportWidth();
+        await page.locator(`${props} .dock-close[aria-label="Close Properties"]`).click();
+        await page.locator(`${layers} button[title="Close Layers"]`).click();
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel]'), null, { timeout: 3000 });
+        const tabProps = page.locator('[data-dock-tab="props"]');
+        const tabLayers = page.locator('[data-dock-tab="layers"]');
+        assert(await tabProps.isVisible() && await tabLayers.isVisible(), 'Closed panels must leave visible edge tabs');
+        assert((await tabProps.innerText()).trim() === 'Properties' && (await tabLayers.innerText()).trim() === 'Layers', 'Edge tabs must be labelled');
+        const tpBox = await box('[data-dock-tab="props"]');
+        const tlBox = await box('[data-dock-tab="layers"]');
+        const vpBox = await box('.cad-viewport');
+        assert(tpBox.right <= vpBox.left + 1 && tlBox.left >= vpBox.right - 1, `Tabs must sit on their own edges: ${JSON.stringify({ tpBox, tlBox, vpBox })}`);
+        const wClosed = await viewportWidth();
+        assert(wClosed > wDocked + 400, `Canvas should grow when both docks close (${wDocked} -> ${wClosed})`);
+
+        // B. Persistence: a fresh window keeps the panels closed, with the tabs to bring them back
+        const page2 = await context.newPage();
+        try {
+          await page2.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+          await waitForDesk2dReady(page2, { requireTestHooks: true });
+          assert((await page2.locator('[data-side-panel]').count()) === 0, 'Closed panels must stay closed after reload');
+          assert(await page2.locator('[data-dock-tab="props"]').isVisible(), 'Edge tab must be there after reload');
+        } finally {
+          await page2.close();
+        }
+
+        // C. One click on each tab docks the panel again
+        await tabProps.click();
+        await tabLayers.click();
+        await page.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
+        await page.waitForSelector(`${layers}.right-dock:not(.dock-flyout)`, { timeout: 3000 });
+        assert((await page.locator('[data-dock-tab]').count()) === 0, 'Docked panels need no edge tabs');
+
+        // D. Unpin Properties = auto-hide: slides away when the mouse leaves, slides out over the canvas on hover
+        await page.locator('[data-testid="dock-pin-props"]').click();
+        const vp = await box('.cad-viewport');
+        await page.mouse.move(vp.left + vp.width / 2, 450);
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        assert(await tabProps.isVisible(), 'Auto-hide panel must keep its edge tab');
+        const wAuto = await viewportWidth();
+        await tabProps.hover();
+        await page.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+        assert((await viewportWidth()) === wAuto, 'Auto-hide flyout must overlay the canvas, not resize it');
+        await page.mouse.move(vp.left + vp.width / 2, 450);
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        // Click opens it too (touch / keyboard); Esc slides it away again
+        await tabProps.click();
+        await page.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+        await page.locator(`${props} [data-testid="dock-swap-props"]`).focus();
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        // Ctrl+1 still toggles it in auto-hide mode
+        await page.locator('.cad-viewport').hover();
+        await page.keyboard.press('Control+1');
+        await page.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+
+        // E. Pin it back from the flyout: docked again, canvas shrinks
+        await page.locator(`${props} [data-testid="dock-pin-props"]`).click();
+        await page.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
+        assert((await viewportWidth()) < wAuto - 150, 'Pinned panel must take its own column again');
+
+        // F. Move Properties to the right side and back
+        await page.locator('[data-testid="dock-swap-props"]').click();
+        await page.waitForSelector(`${props}.right-dock`, { timeout: 3000 });
+        const pr = await box(props);
+        const vp2 = await box('.cad-viewport');
+        assert(pr.left >= vp2.right - 1, `Properties should sit right of the canvas: ${JSON.stringify({ pr, vp2 })}`);
+        await page.locator('[data-testid="dock-swap-props"]').click();
+        await page.waitForSelector(`${props}.left-dock`, { timeout: 3000 });
+        const pl = await box(props);
+        assert(pl.right <= (await box('.cad-viewport')).left + 1, 'Properties should be back left of the canvas');
+
+        return 'x leaves labelled edge tabs (both sides), reload keeps layout, tab click re-docks, unpin = hover/click flyout over canvas with mouse-leave/Esc hide and Ctrl+1, pin back re-docks, move side right/left verified';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in All-Feature workflow audit');
       await context.close();
       return { workflowsAudited: scorecard.length };

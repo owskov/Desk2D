@@ -108,6 +108,12 @@ interface PropertiesPanelProps {
   onUpdateCustomProperties?: (next: Record<string, string>) => void;
   onSelectIds: (ids: Set<string>) => void;
   onClose: () => void;
+  /** Screen edge the panel is docked on (default left). */
+  dockSide?: 'left' | 'right';
+  /** Auto-hide panel slid out over the canvas from its edge tab. */
+  dockFlyout?: boolean;
+  /** Pin / move-side buttons rendered in the header before the close button. */
+  dockControls?: React.ReactNode;
   /** Show the woodworking "Cut list part" fields (CNC / CAM preview group enabled). */
   showCutListMeta?: boolean;
 }
@@ -139,6 +145,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   onUpdateCustomProperties,
   onSelectIds,
   onClose,
+  dockSide = 'left',
+  dockFlyout = false,
+  dockControls,
   showCutListMeta = false,
 }) => {
   const da = uiLang === 'da';
@@ -262,12 +271,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const metrics = single ? getEntityMetrics(single, doc) : null;
 
   return (
-    <aside className="cad-dock-panel left-dock">
+    <aside
+      className={`cad-dock-panel ${dockSide}-dock props-dock${dockFlyout ? ' dock-flyout' : ''}`}
+      data-side-panel="props"
+      aria-label={da ? 'Egenskaber' : 'Properties'}
+    >
       <div className="dock-header">
-        <span>Properties Inspector</span>
-        <button type="button" className="dock-close" onClick={onClose} title="Close Properties (Ctrl+1)">
-          ✕
-        </button>
+        <span className="dock-title">Properties Inspector</span>
+        <div className="dock-header-actions">
+          {dockControls}
+          <button
+            type="button"
+            className="dock-close"
+            onClick={onClose}
+            title={da ? 'Luk Egenskaber (Ctrl+1) — åbn igen fra fanen i kanten' : 'Close Properties (Ctrl+1)'}
+            aria-label={da ? 'Luk Egenskaber' : 'Close Properties'}
+          >
+            ✕
+          </button>
+        </div>
       </div>
 
       <div className="dock-body">

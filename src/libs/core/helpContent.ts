@@ -107,9 +107,11 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.',
       'Open multiple drawings simultaneously in the Drawing Tabs bar above the viewport.',
       'Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager.',
+      'Closed a side panel? It leaves a slim Properties or Layers tab on the screen edge — click it to bring the panel back. In the panel header, the pin button switches between pinned (docked) and auto-hide (slides out when you point at the edge tab), and the arrows button moves the panel to the other side.',
       'Toggle drafting aids (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) and switch between Model Space and Paper Space layouts along the bottom Status Bar.',
     ],
     tips: [
+      'Ctrl+1 shows or hides Properties; your panel layout (side, pinned or auto-hide) is remembered on this computer.',
       'Press Enter or Spacebar when idle to repeat your last CAD command.',
       'Press Esc at any time to cancel the active command or clear the current selection.',
     ],

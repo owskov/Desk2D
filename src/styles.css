@@ -1156,6 +1156,99 @@ html, body, #root {
   padding: 8px;
 }
 
+/* Dock header actions (pin / move side / close) and edge tabs for collapsed or auto-hide docks */
+.dock-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dock-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.dock-pin:hover,
+.dock-swap-side:hover {
+  color: var(--accent);
+}
+.dock-pin.is-pinned {
+  color: var(--text-main);
+}
+.cad-workspace {
+  --dock-rail-w: 24px;
+}
+.cad-workspace > .props-dock.right-dock {
+  order: 5;
+}
+.cad-workspace > .layers-dock.left-dock {
+  order: -5;
+}
+.dock-edge-rail {
+  width: var(--dock-rail-w);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  background: var(--bg-panel);
+  border-color: var(--border);
+}
+.dock-edge-rail.left-rail {
+  order: -10;
+  border-right: 1px solid var(--border);
+}
+.dock-edge-rail.right-rail {
+  order: 10;
+  border-left: 1px solid var(--border);
+}
+.dock-edge-tab {
+  writing-mode: vertical-rl;
+  width: 20px;
+  padding: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-panel-alt);
+  color: var(--text-main);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.left-rail .dock-edge-tab-label {
+  display: inline-block;
+  transform: rotate(180deg);
+}
+.dock-edge-tab:hover,
+.dock-edge-tab:focus-visible,
+.dock-edge-tab.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.cad-dock-panel.dock-flyout {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  max-width: calc(100% - var(--dock-rail-w) - 40px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.cad-dock-panel.dock-flyout.left-dock {
+  left: var(--dock-rail-w);
+}
+.cad-dock-panel.dock-flyout.right-dock {
+  right: var(--dock-rail-w);
+}
+@media (max-width: 720px) {
+  /* Phone drawers always overlay the canvas, so pinning has no effect there. */
+  .dock-pin {
+    display: none;
+  }
+}
+
 .prop-section {
   margin-bottom: 10px;
   padding-bottom: 8px;

@@ -17,6 +17,12 @@ interface LayerManagerProps {
   onIsolateLayer: (name: string) => void;
   onShowAllLayers: () => void;
   onClose: () => void;
+  /** Screen edge the panel is docked on (default right). */
+  dockSide?: 'left' | 'right';
+  /** Auto-hide panel slid out over the canvas from its edge tab. */
+  dockFlyout?: boolean;
+  /** Pin / move-side buttons rendered in the header before the close button. */
+  dockControls?: React.ReactNode;
 }
 
 export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
@@ -28,6 +34,9 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   onIsolateLayer,
   onShowAllLayers,
   onClose,
+  dockSide = 'right',
+  dockFlyout = false,
+  dockControls,
 }) => {
   const [newName, setNewName] = useState('');
 
@@ -84,12 +93,20 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   }, [doc.entities, doc.layouts, doc.blocks, doc.traces]);
 
   return (
-    <aside className="cad-dock-panel right-dock" data-testid="layer-manager">
+    <aside
+      className={`cad-dock-panel ${dockSide}-dock layers-dock${dockFlyout ? ' dock-flyout' : ''}`}
+      data-testid="layer-manager"
+      data-side-panel="layers"
+      aria-label="Layers"
+    >
       <div className="dock-header">
-        <span>Layer Properties Manager</span>
-        <button type="button" className="dock-close" onClick={onClose} title="Close Layers">
-          ✕
-        </button>
+        <span className="dock-title">Layer Properties Manager</span>
+        <div className="dock-header-actions">
+          {dockControls}
+          <button type="button" className="dock-close" onClick={onClose} title="Close Layers" aria-label="Close Layers">
+            ✕
+          </button>
+        </div>
       </div>
 
       <div className="dock-body">

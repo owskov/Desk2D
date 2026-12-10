@@ -292,6 +292,14 @@ import { CadCanvas } from './components/CadCanvas';
 import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
+import { DockHeaderControls, SidePanelEdgeRail, useSidePanelAutoHide } from './components/DockChrome';
+import {
+  readSidePanelLayout,
+  writeSidePanelLayout,
+  edgeTabsForSide,
+  type SidePanelId,
+  type SidePanelLayout,
+} from '@core/sidePanelLayout';
 import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
@@ -856,12 +864,37 @@ export const App: React.FC = () => {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
+  // Properties / Layers docks: side, pinned (docked) vs auto-hide, and open state are remembered per computer.
+  const [sidePanelLayout, setSidePanelLayout] = useState<SidePanelLayout>(readSidePanelLayout);
   const [showPropsPanel, setShowPropsPanel] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth > 720 : true,
+    typeof window !== 'undefined'
+      ? window.innerWidth > 720 && sidePanelLayout.props.pinned && sidePanelLayout.props.open
+      : true,
   );
   const [showLayersPanel, setShowLayersPanel] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth > 720 : true,
+    typeof window !== 'undefined'
+      ? window.innerWidth > 720 && sidePanelLayout.layers.pinned && sidePanelLayout.layers.open
+      : true,
   );
+  useEffect(() => {
+    // Phone-width drawers close themselves on resize; that must not overwrite the desktop layout.
+    if (typeof window === 'undefined' || window.innerWidth <= 720) return;
+    const visible: Record<SidePanelId, boolean> = { props: showPropsPanel, layers: showLayersPanel };
+    writeSidePanelLayout({
+      props: { ...sidePanelLayout.props, open: sidePanelLayout.props.pinned ? visible.props : sidePanelLayout.props.open },
+      layers: { ...sidePanelLayout.layers, open: sidePanelLayout.layers.pinned ? visible.layers : sidePanelLayout.layers.open },
+    });
+  }, [sidePanelLayout, showPropsPanel, showLayersPanel]);
+  const toggleSidePanelPin = useCallback((id: SidePanelId) => {
+    setSidePanelLayout((l) => ({ ...l, [id]: { ...l[id], pinned: !l[id].pinned } }));
+  }, []);
+  const swapSidePanelSide = useCallback((id: SidePanelId) => {
+    setSidePanelLayout((l) => ({ ...l, [id]: { ...l[id], side: l[id].side === 'left' ? 'right' : 'left' } }));
+  }, []);
+  const closePropsPanel = useCallback(() => setShowPropsPanel(false), []);
+  const closeLayersPanel = useCallback(() => setShowLayersPanel(false), []);
+  useSidePanelAutoHide('props', showPropsPanel && !sidePanelLayout.props.pinned, closePropsPanel);
+  useSidePanelAutoHide('layers', showLayersPanel && !sidePanelLayout.layers.pinned, closeLayersPanel);
   const [showAiPanel, setShowAiPanel] = useState(false);
   // Scripts & Macros dock (APPLOAD / SCRIPT / JSRUN): docked beside the canvas so results stay visible.
   const [scriptConsole, setScriptConsole] = useState<{ open: boolean; lang: ScriptLang }>({ open: false, lang: 'lisp' });
@@ -1035,6 +1068,32 @@ export const App: React.FC = () => {
   const svgImportInputRef = useRef<HTMLInputElement>(null);
   const aiImportInputRef = useRef<HTMLInputElement>(null);
   const [uiLang, setUiLang] = useState<AppLanguage>(() => readAppLanguage());
+  const propsDockControls = useMemo(
+    () => (
+      <DockHeaderControls
+        id="props"
+        side={sidePanelLayout.props.side}
+        pinned={sidePanelLayout.props.pinned}
+        uiLang={uiLang}
+        onTogglePin={() => toggleSidePanelPin('props')}
+        onSwapSide={() => swapSidePanelSide('props')}
+      />
+    ),
+    [sidePanelLayout.props.side, sidePanelLayout.props.pinned, uiLang, toggleSidePanelPin, swapSidePanelSide],
+  );
+  const layersDockControls = useMemo(
+    () => (
+      <DockHeaderControls
+        id="layers"
+        side={sidePanelLayout.layers.side}
+        pinned={sidePanelLayout.layers.pinned}
+        uiLang={uiLang}
+        onTogglePin={() => toggleSidePanelPin('layers')}
+        onSwapSide={() => swapSidePanelSide('layers')}
+      />
+    ),
+    [sidePanelLayout.layers.side, sidePanelLayout.layers.pinned, uiLang, toggleSidePanelPin, swapSidePanelSide],
+  );
   // Parametric: constraint selected on the canvas, and requests to select one from the Parameters list
   const [canvasSelectedConstraintId, setCanvasSelectedConstraintId] = useState<string | null>(null);
   const [constraintFocusRequest, setConstraintFocusRequest] = useState<{ id: string; nonce: number } | null>(null);
@@ -7503,6 +7562,17 @@ export const App: React.FC = () => {
 
       {/* Main Docked Workspace */}
       <div className="cad-workspace">
+        {(['left', 'right'] as const).map((side) => (
+          <SidePanelEdgeRail
+            key={side}
+            side={side}
+            tabs={edgeTabsForSide(sidePanelLayout, { props: showPropsPanel, layers: showLayersPanel }, side)}
+            visible={{ props: showPropsPanel, layers: showLayersPanel }}
+            pinned={{ props: sidePanelLayout.props.pinned, layers: sidePanelLayout.layers.pinned }}
+            uiLang={uiLang}
+            onOpen={(id) => (id === 'props' ? openPropsPanel() : openLayersPanel())}
+          />
+        ))}
         {showPropsPanel && (
           <PropertiesPanel
             doc={doc}
@@ -7524,7 +7594,10 @@ export const App: React.FC = () => {
               )
             }
             onSelectIds={setSelectedIds}
-            onClose={() => setShowPropsPanel(false)}
+            onClose={closePropsPanel}
+            dockSide={sidePanelLayout.props.side}
+            dockFlyout={!sidePanelLayout.props.pinned}
+            dockControls={propsDockControls}
             showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
           />
         )}
@@ -7816,7 +7889,10 @@ export const App: React.FC = () => {
               );
               appendLogs(['All layers turned On and Thawed.']);
             }}
-            onClose={() => setShowLayersPanel(false)}
+            onClose={closeLayersPanel}
+            dockSide={sidePanelLayout.layers.side}
+            dockFlyout={!sidePanelLayout.layers.pinned}
+            dockControls={layersDockControls}
           />
         )}
 
