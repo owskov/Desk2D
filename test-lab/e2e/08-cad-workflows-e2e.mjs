@@ -2111,7 +2111,38 @@ export async function runCadWorkflowsSuite({
         await page.locator(`${props} [data-testid="dock-pin-props"]`).click();
         await page.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
 
-        return 'x leaves labelled edge tabs (both sides), reload keeps layout, tab click re-docks, unpin = hover/click flyout over canvas with mouse-leave/Esc hide and Ctrl+1, pin back re-docks, move side right/left, outside-click commits typed value (1 undo), Ribbon toggles flyout closed, Esc field->panel, Ctrl+1 flyout Esc keeps selection, no phone hover-open, phone floating tabs + same-side switching verified';
+        // K. Fresh laptop (1280, default layout): Properties starts as its tab; opening it gives a Wave 1A overlay
+        // drawer that stays open while you click the canvas (no auto-hide until the user unpins); crossing 1400px docks it.
+        const laptop = await openWorkflowPage(browser, srv.baseUrl, { width: 1280, height: 800 });
+        try {
+          const lp = laptop.page;
+          await lp.waitForSelector('[data-dock-tab="props"]', { timeout: 5000 });
+          assert((await lp.locator(props).count()) === 0, 'Laptop default: Properties starts collapsed to its edge tab');
+          const tabTitle = await lp.locator('[data-dock-tab="props"]').getAttribute('title');
+          assert(tabTitle && tabTitle.includes('Ctrl+1'), `Properties tab title should mention Ctrl+1 (${tabTitle})`);
+          await lp.locator('[data-dock-tab="props"]').hover();
+          await lp.waitForTimeout(500);
+          assert((await lp.locator(props).count()) === 0, 'Laptop default drawer must not hover-open (only explicit auto-hide does)');
+          const vpBefore = await lp.evaluate(() => Math.round(document.querySelector('.cad-viewport').getBoundingClientRect().width));
+          await lp.locator('[data-dock-tab="props"]').click();
+          await lp.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+          const vpOpen = await lp.evaluate(() => Math.round(document.querySelector('.cad-viewport').getBoundingClientRect().width));
+          assert(Math.abs(vpOpen - vpBefore) <= 1, `Overlay drawer must not resize the canvas (${vpBefore} -> ${vpOpen})`);
+          const vp = await lp.locator('.cad-viewport').boundingBox();
+          await lp.mouse.move(vp.x + vp.width * 0.6, vp.y + vp.height * 0.5);
+          await lp.mouse.click(vp.x + vp.width * 0.6, vp.y + vp.height * 0.5);
+          await lp.waitForTimeout(700);
+          assert((await lp.locator(props).count()) === 1, 'Laptop drawer must stay open on canvas click / mouse-leave');
+          await lp.setViewportSize({ width: 1600, height: 900 });
+          await lp.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
+          await lp.setViewportSize({ width: 1280, height: 800 });
+          await lp.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+          assert(await lp.locator('[data-dock-tab="props"]').isVisible(), 'Back below 1400px Properties collapses to its tab');
+        } finally {
+          await laptop.context.close();
+        }
+
+        return 'x leaves labelled edge tabs (both sides), reload keeps layout, tab click re-docks, unpin = hover/click flyout over canvas with mouse-leave/Esc hide and Ctrl+1, pin back re-docks, move side right/left, outside-click commits typed value (1 undo), Ribbon toggles flyout closed, Esc field->panel, Ctrl+1 flyout Esc keeps selection, no phone hover-open, phone floating tabs + same-side switching, laptop default overlay drawer (no auto-hide, no canvas resize) and 1400px crossing verified';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in All-Feature workflow audit');

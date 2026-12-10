@@ -108,6 +108,7 @@ export const SidePanelEdgeRail: React.FC<SidePanelEdgeRailProps> = ({ side, tabs
     <div className={`dock-edge-rail ${side}-rail`} data-testid={`dock-rail-${side}`} role="group" aria-label={da ? 'Paneler' : 'Panels'}>
       {tabs.map((id) => {
         const label = sidePanelLabel(id, uiLang);
+        const shortcut = id === 'props' ? ' (Ctrl+1)' : '';
         const title = pinned[id]
           ? da
             ? `Åbn ${label}`
@@ -115,6 +116,7 @@ export const SidePanelEdgeRail: React.FC<SidePanelEdgeRailProps> = ({ side, tabs
           : da
             ? `${label} (skjules automatisk): peg eller klik for at vise`
             : `${label} (auto-hide): point or click to show`;
+        const fullTitle = title + shortcut;
         const badge = badges?.[id] ?? 0;
         return (
           <div key={id} className="dock-edge-rail-slot" data-testid={`${id}-edge-rail`}>
@@ -124,7 +126,7 @@ export const SidePanelEdgeRail: React.FC<SidePanelEdgeRailProps> = ({ side, tabs
               data-dock-tab={id}
               data-testid={`dock-tab-${id}`}
               aria-expanded={visible[id]}
-              title={title}
+              title={fullTitle}
               onClick={() => {
                 clearHover();
                 onOpen(id);

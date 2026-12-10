@@ -1236,9 +1236,11 @@ html, body, #root {
   }
   .cad-workspace > .dock-edge-rail.left-rail {
     left: 0;
+    border: none; /* beats the later Wave 1A docked-rail border */
   }
   .cad-workspace > .dock-edge-rail.right-rail {
     right: 0;
+    border: none; /* beats the later Wave 1A docked-rail border */
   }
   .cad-workspace > .dock-edge-rail .dock-edge-rail-btn {
     background: var(--bg-panel);
