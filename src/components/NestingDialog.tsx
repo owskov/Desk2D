@@ -408,6 +408,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const abortRef = useRef<AbortController | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const openerWasKeyboardRef = useRef(false);
 
   const requestClose = useCallback((force = false) => {
     if (!force && externalSourcesRef.current.length > 0 && !confirmCloseRef.current) {
@@ -423,7 +424,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // Focus trap, Esc cell-revert / session-guard, and window drag-reset (runs strictly ONCE on mount/unmount)
   useEffect(() => {
     mountedRef.current = true;
-    openerRef.current = document.activeElement as HTMLElement | null;
+    const active = document.activeElement as HTMLElement | null;
+    openerRef.current = active;
+    openerWasKeyboardRef.current = Boolean(active?.matches?.(':focus-visible'));
     const card = cardRef.current;
     const getVisibleFocusable = () =>
       card
@@ -524,8 +527,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       window.removeEventListener('dragend', resetDragOverlay);
       window.removeEventListener('drop', resetDragOverlay);
       window.removeEventListener('blur', resetDragOverlay);
-      if (openerRef.current && document.contains(openerRef.current)) {
-        openerRef.current.focus();
+      const opener = openerRef.current;
+      const restoreToHeaderBtn = Boolean(opener?.closest?.('.cad-header, .cad-ribbon'));
+      if (opener && document.contains(opener) && (!restoreToHeaderBtn || openerWasKeyboardRef.current)) {
+        opener.focus();
       }
       mountedRef.current = false;
       jobIdRef.current++;
@@ -2740,7 +2745,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             ? 'Live sheet preview appears here automatically as soon as parts are added.'
                             : totalRequestedCopies === 0
                               ? 'All parts are disabled (Qty = 0) — set Qty >= 1 in the Parts sheet to nest.'
-                              : 'Parts exceed usable sheet dimensions — try a larger sheet preset or smaller sheet margin.'}
+                              : !previewResult
+                                ? 'Preparing sheet preview…'
+                                : 'Parts exceed usable sheet dimensions — try a larger sheet preset or smaller sheet margin.'}
                   </div>
                 </div>
               ) : (
@@ -2906,7 +2913,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         {/* Footer Action Bar */}
         <div className="modal-footer nest-studio-footer">
           <div className="nest-status-text" data-testid="nest-status" role="status" aria-live="polite">
-            {statusMsg || 'Ready.'}
+            {statusMsg || (composite.parts.length > 0 && totalRequestedCopies > 0 && !previewResult && previewInvalidReason === null ? 'Preparing sheet preview…' : 'Ready.')}
           </div>
           <div className="nest-footer-actions">
             <button

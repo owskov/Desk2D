@@ -132,6 +132,8 @@ export interface RenderOverlayState {
   activeCommand: string | null;
   theme: 'dark' | 'light';
   showCrosshair: boolean;
+  /** Skip canvas-drawn DYN HUD when the interactive DOM DYN input overlay is rendered. */
+  suppressCanvasDynHud?: boolean;
   quickMeasure?: QuickMeasureOverlay | null;
   compareOverlay?: {
     onlyInA: CadEntity[];
@@ -1501,16 +1503,16 @@ function renderModelPaneOverlay(
   // 9. Neon-Green OSNAP Marker + Tooltip
   if (isActivePane && overlay.snap && overlay.snap.kind && overlay.snap.kind !== 'grid') {
     const sp = toScreen(overlay.snap.point);
-    drawOsnapMarker(ctx, sp, overlay.snap.kind, overlay.snap.label);
+    drawOsnapMarker(ctx, sp, overlay.snap.kind, overlay.snap.label, width, height);
   }
 
   // 11. Full CAD Crosshair + Pickbox + Dynamic Input HUD
   if (isActivePane && overlay.showCrosshair && localCursorScreen) {
     const cs = overlay.snap ? toScreen(overlay.snap.point) : localCursorScreen;
     drawCrosshair(ctx, cs, width, height, !overlay.activeCommand, isDark);
-    if (doc.settings.dynInput && overlay.basePoint && overlay.cursorWorld) {
+    if (doc.settings.dynInput && !overlay.suppressCanvasDynHud && overlay.basePoint && overlay.cursorWorld) {
       const targetPt = overlay.snap ? overlay.snap.point : overlay.cursorWorld;
-      drawDynamicInputHud(ctx, cs, overlay.basePoint, targetPt, doc.settings.precision, isDark);
+      drawDynamicInputHud(ctx, cs, overlay.basePoint, targetPt, doc.settings.precision, isDark, width, height);
     }
   }
 }
@@ -2692,6 +2694,8 @@ function drawOsnapMarker(
   sp: Point2D,
   kind: string,
   label: string,
+  canvasWidth = 10000,
+  canvasHeight = 10000,
 ): void {
   const r = 6;
   ctx.save();
@@ -2784,17 +2788,28 @@ function drawOsnapMarker(
       break;
   }
 
-  // Tooltip pill
+  // Tooltip pill — flip inward near canvas edges so labels are never clipped by side panels.
   if (label) {
     ctx.font = '600 10px "Inter", sans-serif';
     const tw = ctx.measureText(label).width;
-    const bx = sp.x + 11;
-    const by = sp.y - 22;
+    const boxW = tw + 10;
+    const boxH = 17;
+    const margin = 6;
+    const prefX = sp.x + 11;
+    const bx =
+      prefX + boxW <= canvasWidth - margin
+        ? Math.max(margin, prefX)
+        : Math.max(margin, Math.min(sp.x - 11 - boxW, canvasWidth - boxW - margin));
+    const prefY = sp.y - 22;
+    const by =
+      prefY >= margin
+        ? Math.min(prefY, Math.max(margin, canvasHeight - boxH - margin))
+        : Math.min(sp.y + 11, Math.max(margin, canvasHeight - boxH - margin));
     ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
     ctx.strokeStyle = '#4ade80';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(bx, by, tw + 10, 17, 3);
+    ctx.roundRect(bx, by, boxW, boxH, 3);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#bbf7d0';
@@ -2841,6 +2856,8 @@ function drawDynamicInputHud(
   targetPoint: Point2D,
   precision: number,
   isDark: boolean,
+  canvasWidth = 10000,
+  canvasHeight = 10000,
 ): void {
   const d = dist(basePoint, targetPoint);
   const ang = ((angleBetweenPoints(basePoint, targetPoint) * RAD2DEG) % 360 + 360) % 360;
@@ -2848,13 +2865,23 @@ function drawDynamicInputHud(
   ctx.save();
   ctx.font = '600 11px ui-monospace, SFMono-Regular, Consolas, monospace';
   const tw = ctx.measureText(text).width;
-  const x = cursorScreen.x + 16;
-  const y = cursorScreen.y + 18;
+  const boxW = tw + 14;
+  const boxH = 21;
+  const gap = 18;
+  const margin = 8;
+  const x =
+    cursorScreen.x + gap + boxW <= canvasWidth - margin
+      ? Math.max(margin, cursorScreen.x + gap)
+      : Math.max(margin, cursorScreen.x - gap - boxW);
+  const y =
+    cursorScreen.y + gap + boxH <= canvasHeight - margin
+      ? Math.max(margin, cursorScreen.y + gap)
+      : Math.max(margin, cursorScreen.y - gap - boxH);
   ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.94)';
   ctx.strokeStyle = '#38bdf8';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.roundRect(x, y, tw + 14, 21, 4);
+  ctx.roundRect(x, y, boxW, boxH, 4);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = isDark ? '#e0f2fe' : '#0369a1';

@@ -115,6 +115,9 @@ const RibbonHintButton: React.FC<
             notifyRibbonToolActivated(hintCmd, { keepWhileActive });
           }
           onClick?.(e);
+          // Mouse clicks on Ribbon/QAT buttons must not trap keyboard focus on the button
+          // (otherwise subsequent typed CAD commands are swallowed and Enter re-clicks the button).
+          if (e.detail > 0) e.currentTarget.blur();
         }}
       >
         {children}
@@ -184,7 +187,7 @@ const ToolBtn: React.FC<{
       data-ribbon-cmd={effectiveHintCmd ?? undefined}
       data-cli-highlight={highlight ?? undefined}
       className={`cad-tool-btn ${large ? 'large' : 'compact'} ${active ? 'active' : ''}${highlightClass ? ` ${highlightClass}` : ''}`}
-      onClick={() => {
+      onClick={(e) => {
         if (!suppressHintOnClick) {
           notifyRibbonToolActivated(effectiveHintCmd, {
             keepWhileActive: !onClick,
@@ -192,6 +195,8 @@ const ToolBtn: React.FC<{
         }
         if (onClick) onClick();
         else onRunCommand(cmd);
+        // Pointer clicks on Ribbon tools return focus to the workspace so typing/Enter reach the CLI.
+        if (e.detail > 0) e.currentTarget.blur();
       }}
       title={computedTitle}
     >
@@ -493,7 +498,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           >
             + New
           </RibbonHintButton>
-          <button type="button" data-testid="ribbon-open" className="qat-btn" onClick={props.onOpenFile} title="Open .dwg, .dxf, or .f2d files (Ctrl+O — supports multi-select)">
+          <button
+            type="button"
+            data-testid="ribbon-open"
+            className="qat-btn"
+            onClick={(e) => {
+              props.onOpenFile();
+              if (e.detail > 0) e.currentTarget.blur();
+            }}
+            title="Open .dwg, .dxf, or .f2d files (Ctrl+O — supports multi-select)"
+          >
             <CadIcon name="OPEN" size={14} /> Open
           </button>
           <RibbonHintButton

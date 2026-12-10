@@ -25,7 +25,6 @@ import {
   DrawingSettings,
   DwgCompareResult,
   EntityType,
-  FEATURE_GRADUATION_POLICY,
   FEATURE_REGISTRY,
   FileAssociationStatusResponse,
   filterVisibleRibbonTabs,
@@ -56,7 +55,7 @@ import {
   tUi,
   updateAssociativeArray,
 } from '@core/index';
-import { paperLayoutsForPublishing } from '@core/paperSheet';
+import { paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
@@ -268,6 +267,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   const { dialog, doc, selectedIds, cursorWorld, onClose } = props;
   const cardRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const openerWasKeyboardRef = useRef(false);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
   // Note: dedicated studio dialogs mount their own modal backdrop/card directly in App.tsx.
@@ -283,13 +283,18 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   const isOwnedDialog = Boolean(dialog && !isExternalDialog);
   useEffect(() => {
     if (!isOwnedDialog) {
-      if (openerRef.current && document.contains(openerRef.current)) {
-        openerRef.current.focus();
+      const opener = openerRef.current;
+      const restoreToHeaderBtn = Boolean(opener?.closest?.('.cad-header, .cad-ribbon'));
+      if (opener && document.contains(opener) && (!restoreToHeaderBtn || openerWasKeyboardRef.current)) {
+        opener.focus();
       }
       openerRef.current = null;
+      openerWasKeyboardRef.current = false;
       return;
     }
-    openerRef.current = document.activeElement as HTMLElement | null;
+    const active = document.activeElement as HTMLElement | null;
+    openerRef.current = active;
+    openerWasKeyboardRef.current = Boolean(active?.matches?.(':focus-visible'));
     const card = cardRef.current;
     if (!card) return;
     const getVisibleFocusable = () =>
@@ -665,6 +670,7 @@ const PlotModal: React.FC<{
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
   const [cfg, setCfg] = useState<LayoutConfig>({
     ...initial,
+    title: resolveSheetTitle(initial, doc.name),
     includeLayers: initial.includeLayers ?? false,
     pdfA: initial.pdfA ?? false,
     tiledPrint: initialTiled ? true : Boolean(initial.tiledPrint),
@@ -791,6 +797,9 @@ const PlotModal: React.FC<{
         )}
       </div>
       <div className="modal-footer">
+        <button type="button" className="btn-secondary" onClick={onClose}>
+          Cancel
+        </button>
         <button type="button" className="btn-secondary" data-commit="" onClick={() => { onSaveLayout(cfg); onClose(); }}>
           {doc.layouts.length ? 'Update Layout Sheet' : 'Add Layout Sheet'}
         </button>
@@ -1760,7 +1769,8 @@ const UnitsModal: React.FC<{
             <span>
               <strong>Show Preview / Experimental Features</strong>{' '}
               <span className="preview-badge">
-                {graduationSummary.pendingPreviewGroups} pending flow sign-off
+                {graduationSummary.pendingPreviewGroups}{' '}
+                {graduationSummary.pendingPreviewGroups === 1 ? 'preview group' : 'preview groups'}
               </span>
             </span>
           </label>
@@ -1814,15 +1824,15 @@ const UnitsModal: React.FC<{
           </div>
           <details className="feature-gate-details">
             <summary>
-              Feature graduation status ({FEATURE_GRADUATION_POLICY === 'testlab_and_owner' ? 'Policy: Test Lab L3 + Owner Sign-Off' : 'Policy: Test Lab L3'})
+              Core &amp; Preview feature availability
             </summary>
             <table className="help-table feature-gate-table">
               <thead>
                 <tr>
                   <th>Feature Group</th>
                   <th>Status</th>
-                  <th>Test Lab L3</th>
-                  <th>Owner</th>
+                  <th>Verified</th>
+                  <th>Released</th>
                 </tr>
               </thead>
               <tbody>
@@ -3236,9 +3246,9 @@ const NamedViewsModal: React.FC<{
                     Center ({v.camera.x.toFixed(1)}, {v.camera.y.toFixed(1)}) · Zoom {Math.round(v.camera.zoom * 100)}%
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button type="button" className="mini-btn accent" onClick={() => { onRestore(v.camera); onClose(); }}>Go To</button>
-                  <button type="button" className="mini-btn" onClick={() => onDelete(v.id)}>×</button>
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
+                  <button type="button" className="mini-btn accent" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => { onRestore(v.camera); onClose(); }}>Go To</button>
+                  <button type="button" className="mini-btn" style={{ flexShrink: 0 }} onClick={() => onDelete(v.id)}>×</button>
                 </div>
               </div>
             ))}
@@ -3296,7 +3306,7 @@ const CalculatorModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         </label>
         <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', borderRadius: 4 }}>
           <span>Converted</span>
-          <strong style={{ color: 'var(--accent-strong)' }}>{converted.toFixed(4)} {toU}</strong>
+          <strong style={{ color: 'var(--accent)' }}>{converted.toFixed(4)} {toU}</strong>
         </div>
       </div>
       <div className="modal-footer">

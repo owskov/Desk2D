@@ -5298,6 +5298,12 @@ export const App: React.FC = () => {
         setSuspendedStack((prev) => prev.slice(0, -1));
         setActiveCommand(resumed);
         appendLogs([`*Cancel transparent ${activeCommand.name}* — Resuming ${resumed.name}: ${resumed.prompt}`]);
+      } else if (activeCommand.name === 'PLINE' && (activeCommand.polyVerts?.length ?? 0) >= 2) {
+        // Match LINE & AutoCAD ergonomics: Esc finishes an in-progress polyline keeping all drawn segments
+        // instead of silently discarding work (Ctrl+Z can still undo the created polyline cleanly).
+        pendingWorkflowDoneRef.current = null;
+        const finished = handleCommandInput(activeCommand, '', doc, null, 0);
+        applyActionResult(finished);
       } else {
         pendingWorkflowDoneRef.current = null;
         setActiveCommand(null);
@@ -5318,7 +5324,7 @@ export const App: React.FC = () => {
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, selectedIds.size, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
@@ -5663,7 +5669,8 @@ export const App: React.FC = () => {
           });
           clearAllCommands();
           recordUsageFileOpen('svg');
-          appendLogs([
+          setLogs((prev) => [
+            ...prev.filter((line) => !line.startsWith('Loaded sample "')).slice(-500),
             `Opened "${file.name}" (${res.entityCount} entities, ${res.doc.layers.length} layers) [Vector SVG].`,
             ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
           ]);
@@ -5758,7 +5765,8 @@ export const App: React.FC = () => {
         });
         clearAllCommands();
         recordUsageFileOpen(lower);
-        appendLogs([
+        setLogs((prev) => [
+          ...prev.filter((line) => !line.startsWith('Loaded sample "')).slice(-500),
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${opened.entities.length} entities, ${sourceLayerCount ?? opened.layers.length} layers)${extraMsg}.`,
         ]);
@@ -6596,9 +6604,16 @@ export const App: React.FC = () => {
           NON_TEXT_INPUT_TYPES.has(((target as HTMLInputElement).type || 'text').toLowerCase()),
       );
       const isSelectInput = Boolean(target && target.tagName === 'SELECT');
+      const onPointerFocusedHeaderBtn = Boolean(
+        target &&
+          target.tagName === 'BUTTON' &&
+          target.closest('.cad-header, .cad-ribbon') &&
+          !target.matches?.(':focus-visible'),
+      );
       const onInteractiveControl =
         Boolean(
           target &&
+            !onPointerFocusedHeaderBtn &&
             (target.tagName === 'BUTTON' ||
               target.tagName === 'A' ||
               target.getAttribute('role') === 'button' ||
@@ -6705,6 +6720,7 @@ export const App: React.FC = () => {
           return;
         }
         if ((e.key === ' ' || e.key === 'Enter') && !onInteractiveControl && !inCli) {
+          if (onPointerFocusedHeaderBtn && target instanceof HTMLElement) target.blur();
           e.preventDefault();
           handleCliSubmit('');
           return;
@@ -6764,7 +6780,9 @@ export const App: React.FC = () => {
           return;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
-        if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !inCli && !onInteractiveControl) {
+        // Printable characters (other than Space) never activate HTML buttons, so also forward from Ribbon/QAT buttons.
+        const onHeaderButton = Boolean(target && target.tagName === 'BUTTON' && target.closest('.cad-header, .cad-ribbon'));
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !inCli && (!onInteractiveControl || (onHeaderButton && e.key !== ' '))) {
           cliInputRef.current?.focus();
         }
       }
@@ -7517,6 +7535,7 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           activeCommand={activeCommand}
           theme={theme}
+          modalOpen={Boolean(dialog && dialog !== 'parameters' && dialog !== 'constraints')}
           quickMeasureActive={quickMeasureActive}
           compareOverlay={currentTab.compareOverlay}
           overlayPanels={

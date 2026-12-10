@@ -106,6 +106,8 @@ interface CadCanvasProps {
   selectedIds: Set<string>;
   activeCommand: ActiveCommandState | null;
   theme: 'dark' | 'light';
+  /** True while a blocking modal dialog is open over the canvas (clears transient box selection). */
+  modalOpen?: boolean;
   quickMeasureActive?: boolean;
   compareOverlay?: DwgCompareResult | null;
   activeBeditBlock?: string | null;
@@ -177,6 +179,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   selectedIds,
   activeCommand,
   theme,
+  modalOpen,
   quickMeasureActive,
   compareOverlay,
   activeBeditBlock,
@@ -430,6 +433,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setQuickDimPending(null);
     trackedPoints.current = [];
   }, [cancelToken, blockEditorFields]);
+
+  // Never leave a click-click selection box dangling across tab switches, space switches,
+  // modal dialogs, zoom commands (ZE/ZW/Named Views), or non-SELECT commands.
+  useLayoutEffect(() => {
+    if (activeCommand?.mode === 'SELECT') return;
+    setSelectionBox(null);
+  }, [doc.id, doc.activeSpace, modalOpen, zoomSignal, activeCommand?.name, activeCommand?.mode]);
 
   useLayoutEffect(() => {
     if (!activeGrip) return;
@@ -986,6 +996,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       activeCommand: activeCommand?.name ?? null,
       theme,
       showCrosshair: doc.activeSpace === 'model' && !panState.current && activeCommand?.name !== 'PAN',
+      suppressCanvasDynHud: Boolean(onCommandInput && !doc.settings.suppressCursorBadges),
       quickMeasure: qmOverlay,
       compareOverlay: compareOverlay ?? null,
       lassoOrFence,
@@ -2496,6 +2507,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
 
+        {!activeCommand && selectionBox && doc.activeSpace === 'model' && (
+          <div className="canvas-command-banner" data-testid="canvas-selection-box-banner">
+            <span className="cmd-badge">{selectionBox.crossing ? 'CROSSING' : 'WINDOW'}</span>
+            <span className="cmd-prompt">
+              {uiLang === 'da'
+                ? 'Klik modsatte hjørne for at markere · Esc annullerer'
+                : 'Specify opposite corner — click to select · Esc to cancel'}
+            </span>
+            <button
+              type="button"
+              className="cmd-cancel-x"
+              onClick={() => setSelectionBox(null)}
+              title="Cancel selection box (Esc)"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {activeCommand && doc.activeSpace === 'model' && (
           <div className="canvas-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
@@ -2622,7 +2652,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </div>
       )}
 
-      {/* FR-016: Interactive Editable Dynamic Input (DYNMODE) HUD near cursor (freezes on focus/hover, Tab/digit keyboard capture) */}
+      {/* FR-016: Interactive Editable Dynamic Input (DYNMODE) HUD near cursor — flips away from edges & passes pointer through unless editing */}
       {doc.activeSpace === 'model' &&
         doc.settings.dynInput &&
         !doc.settings.suppressCursorBadges &&
@@ -2631,12 +2661,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         cursorWorld &&
         onCommandInput && (() => {
           const hudPos = dynFieldFocused || dynAnchor ? (dynAnchor ?? cursorScreen!) : cursorScreen!;
+          const hudW = 196;
+          const hudH = 34;
+          const gap = 20;
+          const margin = 8;
+          const hudLeft =
+            hudPos.x + gap + hudW <= size.width - margin
+              ? Math.max(margin, hudPos.x + gap)
+              : Math.max(margin, hudPos.x - gap - hudW);
+          const hudTop =
+            hudPos.y + gap + hudH <= size.height - margin
+              ? Math.max(margin, hudPos.y + gap)
+              : Math.max(margin, hudPos.y - gap - hudH);
           return (
           <div
+            data-testid="dyn-input-hud"
             style={{
               position: 'absolute',
-              left: Math.min(Math.max(8, hudPos.x + 18), Math.max(8, size.width - 195)),
-              top: Math.min(Math.max(8, hudPos.y + 18), Math.max(8, size.height - 48)),
+              left: hudLeft,
+              top: hudTop,
               display: 'flex',
               gap: 4,
               alignItems: 'center',
@@ -2645,16 +2688,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               borderRadius: 4,
               padding: '3px 6px',
               zIndex: 35,
-              pointerEvents: 'auto',
+              pointerEvents: dynFieldFocused ? 'auto' : 'none',
               fontSize: 11,
               color: '#e2e8f0',
             }}
             onMouseDown={(e) => e.stopPropagation()}
             onMouseMove={(e) => e.stopPropagation()}
-            onMouseEnter={() => setDynAnchor((prev) => prev ?? cursorScreen)}
-            onMouseLeave={() => {
-              if (!dynFieldFocused) setDynAnchor(null);
-            }}
           >
             <input
               ref={dynDistRef}

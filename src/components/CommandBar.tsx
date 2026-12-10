@@ -481,9 +481,13 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             activeCommand
               ? isObjectPickStep(activeCommand)
                 ? undefined
-                : uiLang === 'da'
-                  ? 'Indtast koordinat, M2P, FROM, afstand eller valgmulighed...'
-                  : 'Enter coordinate, M2P, FROM, distance, or option...'
+                : isCommandTextStep(activeCommand)
+                  ? uiLang === 'da'
+                    ? 'Skriv tekst og tryk Enter...'
+                    : 'Type text and press Enter...'
+                  : uiLang === 'da'
+                    ? 'Indtast koordinat, M2P, FROM, afstand eller valgmulighed...'
+                    : 'Enter coordinate, M2P, FROM, distance, or option...'
               : uiLang === 'da'
                 ? tUi('cli.placeholder', 'da')
                 : scriptingVisible

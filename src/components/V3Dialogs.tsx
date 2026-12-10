@@ -456,14 +456,14 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
 
         {tab === 'layerState' && (
           <div>
-            <p className="prop-hint" style={{ marginTop: 0 }}>
+            <p className="prop-hint" style={{ marginTop: 0, marginBottom: 10 }}>
               {tr(
                 'A layer state is a snapshot of which layers are on, off, frozen or locked. Save one, change layers, then click Restore to get the snapshot back.',
                 'En lagtilstand er et øjebliksbillede af, hvilke lag der er tændt, slukket, frosset eller låst. Gem en, ændr lagene, og klik Gendan for at få øjebliksbilledet tilbage.',
               )}
             </p>
-            <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-              <input type="text" style={{ flex: 1 }} value={lsName} onChange={(e) => setLsName(e.target.value)} placeholder={tr('Layer state name…', 'Navn på lagtilstand…')} />
+            <div style={{ display: 'flex', gap: 6, marginBottom: 8, alignItems: 'center' }}>
+              <input type="text" style={{ flex: 1, minWidth: 0 }} value={lsName} onChange={(e) => setLsName(e.target.value)} placeholder={tr('Layer state name…', 'Navn på lagtilstand…')} />
               <button
                 type="button"
                 className="btn-primary"

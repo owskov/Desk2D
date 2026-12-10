@@ -222,9 +222,12 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
 
   const cardRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const openerWasKeyboardRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
-    openerRef.current = document.activeElement as HTMLElement | null;
+    const active = document.activeElement as HTMLElement | null;
+    openerRef.current = active;
+    openerWasKeyboardRef.current = Boolean(active?.matches?.(':focus-visible'));
     const card = cardRef.current;
     const getVisibleFocusable = () =>
       card
@@ -255,8 +258,13 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     card?.addEventListener('keydown', onKeyDown);
     return () => {
       card?.removeEventListener('keydown', onKeyDown);
-      if (openerRef.current && document.contains(openerRef.current)) openerRef.current.focus();
+      const opener = openerRef.current;
+      const restoreToHeaderBtn = Boolean(opener?.closest?.('.cad-header, .cad-ribbon'));
+      if (opener && document.contains(opener) && (!restoreToHeaderBtn || openerWasKeyboardRef.current)) {
+        opener.focus();
+      }
       openerRef.current = null;
+      openerWasKeyboardRef.current = false;
       mountedRef.current = false;
     };
   }, []);
