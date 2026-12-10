@@ -82,6 +82,9 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
       aria-live={outcome.tone === 'warn' ? 'assertive' : 'polite'}
       data-testid="command-outcome-bar"
       data-outcome-cmd={outcome.cmd}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
