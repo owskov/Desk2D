@@ -548,18 +548,26 @@ function nextTraceName(traces: readonly TraceOverlay[]): string {
   return `Review ${n}`;
 }
 
-export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, onCommitDoc, onLog }) => {
+export const TraceDialog: React.FC<{
+  doc: CadDocument;
+  modeless?: boolean;
+  onClose: () => void;
+  onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
+  onLog: (lines: string[]) => void;
+}> = ({ doc, modeless, onClose, onCommitDoc, onLog }) => {
   const traces = doc.traces ?? [];
   const [name, setName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const suggested = nextTraceName(traces);
   return (
     <>
-      <div className="modal-header">
-        <h3>Review Trace — comment layer (TRACE)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
-      </div>
-      <div className="modal-body">
+      {!modeless && (
+        <div className="modal-header">
+          <h3>Review Trace — comment layer (TRACE)</h3>
+          <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        </div>
+      )}
+      <div className={modeless ? 'tool-dock-inner' : 'modal-body'}>
         <p className="prop-hint">
           A review trace is a comment layer on top of the drawing. While it is active, everything you draw (lines,
           clouds, text) goes into the comment layer in red, and the drawing itself is never changed. Click
@@ -659,9 +667,11 @@ export const TraceDialog: React.FC<CompareDataDialogProps> = ({ doc, onClose, on
           })
         )}
       </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
-      </div>
+      {!modeless && (
+        <div className="modal-footer">
+          <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+        </div>
+      )}
     </>
   );
 };

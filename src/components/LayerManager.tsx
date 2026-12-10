@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ALL_LINETYPES,
+  AppLanguage,
   CAD_SWATCH_PALETTE,
   CadDocument,
   Layer,
@@ -10,6 +11,12 @@ import {
 
 interface LayerManagerProps {
   doc: CadDocument;
+  uiLang?: AppLanguage;
+  layerStatesExpanded?: boolean;
+  onToggleLayerStates?: () => void;
+  onSaveLayerState?: (name: string) => void;
+  onRestoreLayerState?: (id: string) => void;
+  onDeleteLayerState?: (id: string) => void;
   onSetCurrentLayer: (name: string) => void;
   onAddLayer: (layer: Layer) => void;
   onUpdateLayer: (name: string, patch: Partial<Layer>) => void;
@@ -21,6 +28,12 @@ interface LayerManagerProps {
 
 export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   doc,
+  uiLang = 'en',
+  layerStatesExpanded = false,
+  onToggleLayerStates,
+  onSaveLayerState,
+  onRestoreLayerState,
+  onDeleteLayerState,
   onSetCurrentLayer,
   onAddLayer,
   onUpdateLayer,
@@ -30,6 +43,12 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   onClose,
 }) => {
   const [newName, setNewName] = useState('');
+  const layerStates = doc.layerStates ?? [];
+  const [lsName, setLsName] = useState(`State_${layerStates.length + 1}`);
+  const [localStatesOpen, setLocalStatesOpen] = useState(false);
+  const statesOpen = onToggleLayerStates ? layerStatesExpanded : localStatesOpen;
+  const toggleStates = onToggleLayerStates ?? (() => setLocalStatesOpen((v) => !v));
+  const da = uiLang === 'da';
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,6 +112,85 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
       </div>
 
       <div className="dock-body">
+        {onSaveLayerState && (
+          <div className="layer-states-collapsible" data-testid="layer-states-section">
+            <button
+              type="button"
+              className={`layer-states-toggle${statesOpen ? ' open' : ''}`}
+              aria-expanded={statesOpen}
+              data-testid="layer-states-toggle"
+              onClick={toggleStates}
+            >
+              <span>{statesOpen ? '▾' : '▸'} {da ? 'Lagtilstande' : 'Layer States'}</span>
+              <span className="layer-states-count">{layerStates.length}</span>
+            </button>
+            {statesOpen && (
+              <div className="layer-states-body">
+                <form
+                  className="layer-states-save-row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const clean = lsName.trim() || `State_${layerStates.length + 1}`;
+                    onSaveLayerState(clean);
+                    setLsName(`State_${layerStates.length + 2}`);
+                  }}
+                >
+                  <input
+                    type="text"
+                    data-testid="layer-state-name-input"
+                    value={lsName}
+                    onChange={(e) => setLsName(e.target.value)}
+                    placeholder={da ? 'Navn på lagtilstand…' : 'Snapshot name…'}
+                  />
+                  <button type="submit" className="mini-btn accent" data-testid="layer-state-save-btn">
+                    {da ? '+ Gem' : '+ Save'}
+                  </button>
+                </form>
+                {layerStates.length === 0 ? (
+                  <div className="layer-states-empty">
+                    {da
+                      ? 'Gem et øjebliksbillede af tændt/slukket/frosset/låst og gendan senere med ét klik.'
+                      : 'Save a snapshot of layer visibility/freeze/lock and restore it in one click.'}
+                  </div>
+                ) : (
+                  <div className="layer-states-list">
+                    {layerStates.map((ls) => (
+                      <div key={ls.id} className="layer-state-row" data-testid={`layer-state-${ls.name}`}>
+                        <div className="layer-state-meta">
+                          <strong>{ls.name}</strong>
+                          <span>{ls.layers.length} {da ? 'lag' : 'layers'}</span>
+                        </div>
+                        <div className="layer-state-actions">
+                          {onRestoreLayerState && (
+                            <button
+                              type="button"
+                              className="mini-btn accent"
+                              data-testid="layer-state-restore-btn"
+                              onClick={() => onRestoreLayerState(ls.id)}
+                            >
+                              {da ? 'Gendan' : 'Restore'}
+                            </button>
+                          )}
+                          {onDeleteLayerState && (
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              aria-label={da ? `Slet ${ls.name}` : `Delete ${ls.name}`}
+                              onClick={() => onDeleteLayerState(ls.id)}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <form className="layer-add-form" onSubmit={handleCreate}>
           <input
             type="text"

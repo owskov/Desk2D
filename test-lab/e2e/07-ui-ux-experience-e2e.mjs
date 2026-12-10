@@ -71,6 +71,8 @@ export const SUITE07_TOOL_PANEL_CLI_COMMANDS = [
   'CAL',
   'COUNT',
   'PREEXPORTAUDIT',
+  'QSELECT',
+  'TRACE',
 ];
 
 export const SUITE07_MODAL_CLI_COMMANDS = [
@@ -82,7 +84,6 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'BEDIT',
   'MTEXT',
   'TABLE',
-  'QSELECT',
   'PARAMETERS',
   'DIMSTYLE',
   'XREF',
@@ -103,7 +104,6 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'DATALINK',
   'STDPART',
   'TILEDPLOT',
-  'TRACE',
   'AILASER',
 ];
 
@@ -127,6 +127,7 @@ export const SUITE07_UI_VERIFIED_COMMANDS = Array.from(
     'XATTACH',
     'XCLIP',
     'AIIMPORT',
+    ...SUITE07_TOOL_PANEL_CLI_COMMANDS,
     ...SUITE07_MODAL_CLI_COMMANDS.map((cmd) => SUITE07_ALIAS_TO_CANONICAL[cmd] ?? cmd),
   ]),
 );

@@ -145,9 +145,9 @@ async function runWorkflow(ctx, page) {
     await waitForCommand(page, 'ARRAY');
     await clickWorld(100, 30);
     await clickChip(page, /^Done$/i);
-    await page.waitForSelector('.modal-card', { timeout: 4000 });
-    const rowSp = page.locator('.modal-card label', { hasText: /^Row Spacing/ }).locator('input');
-    const colSp = page.locator('.modal-card label', { hasText: /^Column Spacing/ }).locator('input');
+    await page.waitForSelector('[data-tool-panel="array"]', { timeout: 4000 });
+    const rowSp = page.locator('[data-tool-panel="array"] label', { hasText: /^Row Spacing/ }).locator('input');
+    const colSp = page.locator('[data-tool-panel="array"] label', { hasText: /^Column Spacing/ }).locator('input');
     const typeInto = async (loc, text) => {
       await loc.click();
       await page.keyboard.press('Control+A');
@@ -168,8 +168,8 @@ async function runWorkflow(ctx, page) {
     await typeInto(rowSp, '1e');
     await page.keyboard.press('Enter');
     assert((await rowSp.inputValue()) === '1e' && (await rowSp.getAttribute('data-number-invalid')) !== null, 'Enter on "1e" restored the old value instead of flagging');
-    await page.locator('.modal-card .modal-footer button', { hasText: /^Cancel$/i }).click();
-    await waitForNoModal(page);
+    await page.locator('[data-tool-panel="array"] .tool-dock-footer button', { hasText: /^Cancel$/i }).click();
+    await page.waitForFunction(() => !document.querySelector('[data-tool-panel="array"]'), null, { timeout: 3000 });
     return 'Typed -88, 0.1, -2.5 and -12,5 into real dialog number fields without losing characters';
   });
 

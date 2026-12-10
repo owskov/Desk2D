@@ -82,6 +82,7 @@ import {
   formatEntityListReport,
   fromOffsetPoint,
   GeometricConstraintKind,
+  type GradientStyle,
   InsertEntity,
   isEntityLocked,
   isEntityVisible,
@@ -978,16 +979,28 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   }
 }
 
+export interface HatchGapRepairOffer {
+  command: 'HATCH' | 'GRADIENT';
+  point: Point2D;
+  measuredGap: number | null;
+  suggestedTol: number | null;
+  canAutoBridge: boolean;
+  customPatternName?: string;
+  gradientStyle?: GradientStyle;
+}
+
 export interface CommandActionOutcome {
   cmd: string;
   summary: string;
   tone?: 'success' | 'info' | 'warn';
   scope?: 'selection' | 'drawing';
   zero?: boolean;
+  persistent?: boolean;
   removedEntities?: CadEntity[];
   changedIds?: string[];
   gapPoints?: Point2D[];
   details?: string[];
+  hatchGapRepair?: HatchGapRepairOffer;
 }
 
 export interface CommandActionResult {
@@ -3650,13 +3663,36 @@ export function handleCommandPoint(
       // SuperHatch items never act as boundaries.
       const detected = detectFillArea(doc, worldPt);
       if (!detected.loops) {
-        const leakHint =
-          detected.leakPoints.length > 0
-            ? ` Found ${detected.leakPoints.length} boundary gap(s) near (${detected.leakPoints[0].x.toFixed(2)}, ${detected.leakPoints[0].y.toFixed(2)}). Try HPGAPTOL.`
+        const unit = doc.settings.units || 'mm';
+        const gapText =
+          detected.measuredGap != null
+            ? ` (~${Number(detected.measuredGap.toFixed(2))} ${unit})`
             : '';
+        const summary =
+          detected.leakPoints.length > 0
+            ? detected.canAutoBridge
+              ? `Boundary is open${gapText} — gap marked on canvas.`
+              : `Open gap${gapText} is too wide to bridge automatically — close the opening first.`
+            : 'No closed boundary found around click point.';
         return {
           nextState: state,
-          logs: [`HATCH: No closed boundary found around click point.${leakHint}`],
+          logs: [`HATCH: ${summary}`],
+          outcome: {
+            cmd: 'HATCH',
+            summary,
+            tone: 'warn',
+            zero: true,
+            persistent: true,
+            gapPoints: detected.leakPoints.slice(0, 12),
+            hatchGapRepair: {
+              command: 'HATCH',
+              point: worldPt,
+              measuredGap: detected.measuredGap ?? null,
+              suggestedTol: detected.suggestedTol ?? null,
+              canAutoBridge: Boolean(detected.canAutoBridge),
+              ...(state.pendingText ? { customPatternName: state.pendingText } : {}),
+            },
+          },
         };
       }
       const loops = detected.loops;

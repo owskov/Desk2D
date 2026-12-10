@@ -27,6 +27,7 @@ import {
   BlockDefinition,
   blockReferencesTarget,
   boundsOfEntities,
+  buildOneShotGapFill,
   CadAssociationExt,
   CadDocument,
   CadEntity,
@@ -123,6 +124,9 @@ import {
   NamedView,
   normalizeFileAssociationStatus,
   OsnapModes,
+  pickBestEntity,
+  restoreLayerState,
+  saveLayerState,
   ParametricConstraint,
   preserveViewLayerFlags,
   queryWebLockLiveIds,
@@ -310,7 +314,7 @@ import {
 import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
-import { ActiveDialog, type BlockCreateDraft, Dialogs } from './components/Dialogs';
+import { ActiveDialog, type BlockCreateDraft, Dialogs, type MTextDraft } from './components/Dialogs';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -926,12 +930,10 @@ export const App: React.FC = () => {
   }, []);
   const openLayersPanel = useCallback(() => {
     setShowLayersPanel(true);
-    if (typeof window !== 'undefined' && window.innerWidth < WORKSPACE_WIDE_MIN_PX) {
+    if (typeof window !== 'undefined' && window.innerWidth <= 1600) {
       setToolPanel(null);
       setUxOverlay(null);
       setSymbolPaletteOpen(false);
-      setShowAiPanel(false);
-    } else if (typeof window !== 'undefined' && window.innerWidth <= 1440) {
       setShowAiPanel(false);
     }
     if (typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
@@ -1017,6 +1019,10 @@ export const App: React.FC = () => {
     if (dialog === null) setDialog('engrave');
   }, [engraveParked, activeCommand?.name, dialog]);
   const [blockCreateDraft, setBlockCreateDraft] = useState<BlockCreateDraft | null>(null);
+  const [mtextDraft, setMtextDraft] = useState<MTextDraft | null>(null);
+  const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
+  const [pickedArrayCenter, setPickedArrayCenter] = useState<{ x: number; y: number; seq: number } | null>(null);
+  const [pickedArrayPathId, setPickedArrayPathId] = useState<{ id: string; seq: number } | null>(null);
   const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
@@ -1606,6 +1612,12 @@ export const App: React.FC = () => {
         openScriptConsole(initialSubTab === 'scr' || initialSubTab === 'js' ? initialSubTab : 'lisp');
         return;
       }
+      if (dlg === 'styles' && (initialSubTab === 'states' || initialSubTab === 'layerState')) {
+        recordUsageWorkflowOpen('styles');
+        openLayersPanel();
+        setLayerStatesExpanded(true);
+        return;
+      }
       if (isToolPanelId(dlg)) {
         openToolPanel(dlg, initialSubTab);
         return;
@@ -1614,7 +1626,7 @@ export const App: React.FC = () => {
       setDialogTab(initialSubTab);
       setDialog(dlg);
     },
-    [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole, openToolPanel],
+    [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole, openToolPanel, openLayersPanel],
   );
 
   const commitSeqRef = useRef(0);
@@ -4654,6 +4666,89 @@ export const App: React.FC = () => {
           appendLogs(res.logs);
         }
         if (!blockedByTrace && res.outcome) {
+          const hatchOffer = res.outcome.hatchGapRepair;
+          if (hatchOffer && res.outcome.gapPoints && res.outcome.gapPoints.length > 0) {
+            const unit = doc.settings.units || 'mm';
+            const gapLabel =
+              hatchOffer.measuredGap != null
+                ? `${uiLang === 'da' ? 'Gab' : 'Gap'} ~${Number(hatchOffer.measuredGap.toFixed(2))} ${unit}`
+                : uiLang === 'da'
+                  ? 'Gab'
+                  : 'Gap';
+            setUxOverlay({
+              markers: res.outcome.gapPoints.slice(0, 12).map((p, idx) => ({
+                point: p,
+                kind: 'gap' as const,
+                label: idx === 0 ? gapLabel : undefined,
+              })),
+              activeIndex: 0,
+            });
+          }
+          const hatchExtraAction =
+            hatchOffer && hatchOffer.canAutoBridge && hatchOffer.suggestedTol != null
+              ? (() => {
+                  const tol = hatchOffer.suggestedTol;
+                  const unit = doc.settings.units || 'mm';
+                  const tolStr = Number(tol.toFixed(2));
+                  const verb =
+                    hatchOffer.command === 'GRADIENT'
+                      ? uiLang === 'da'
+                        ? 'fyld gradient'
+                        : 'fill gradient'
+                      : uiLang === 'da'
+                        ? 'skravér'
+                        : 'hatch';
+                  return {
+                    label:
+                      uiLang === 'da'
+                        ? `Luk gab (tol. ${tolStr} ${unit}) & ${verb}`
+                        : `Close gap (tol. ${tolStr} ${unit}) & ${verb}`,
+                    tone: 'primary' as const,
+                    testId: 'outcome-hatch-bridge-btn',
+                    onClick: () => {
+                      const built = buildOneShotGapFill(doc, {
+                        command: hatchOffer.command,
+                        point: hatchOffer.point,
+                        gapTolerance: tol,
+                        customPatternName: hatchOffer.customPatternName,
+                        gradientStyle: hatchOffer.gradientStyle,
+                      });
+                      if (!built) {
+                        appendLogs([`${hatchOffer.command}: Could not bridge gap — close the outline manually.`]);
+                        return;
+                      }
+                      const ent = built.entity;
+                      commitDocChange(
+                        (d) => ({ ...d, entities: [ent, ...d.entities] }),
+                        true,
+                        {
+                          undoLabel: `${hatchOffer.command === 'GRADIENT' ? 'Gradient' : 'Hatch'} (bridged ${tolStr} ${unit} gap)`,
+                          onOutcome: (applied, rejected, finalDoc) => {
+                            if (!applied || rejected) return;
+                            setUxOverlay(null);
+                            appendLogs([
+                              `${hatchOffer.command}: Filled area using one-shot ${tolStr} ${unit} gap tolerance (permanent HPGAPTOL unchanged).`,
+                            ]);
+                            publishOutcome(
+                              {
+                                cmd: hatchOffer.command,
+                                summary:
+                                  uiLang === 'da'
+                                    ? `Skravéret med engangstolerance (${tolStr} ${unit}) — standardindstilling uændret.`
+                                    : `Filled with one-shot ${tolStr} ${unit} gap bridge (default tolerance unchanged).`,
+                                tone: 'success',
+                                changedIds: [ent.id],
+                              },
+                              finalDoc ?? doc,
+                            );
+                          },
+                        },
+                      );
+                    },
+                  };
+                })()
+              : undefined;
+
           publishOutcome(
             {
               cmd: res.outcome.cmd,
@@ -4661,12 +4756,14 @@ export const App: React.FC = () => {
               tone: res.outcome.tone ?? 'info',
               scopeLabel: res.outcome.scope === 'selection' ? 'Selection' : res.outcome.scope === 'drawing' ? 'Whole drawing' : undefined,
               zero: res.outcome.zero,
+              persistent: res.outcome.persistent,
               removedEntities: res.outcome.removedEntities,
               changedIds: res.outcome.changedIds,
               gapPoints: res.outcome.gapPoints,
               details: res.outcome.details,
               extraAction:
-                res.outcome.cmd === 'OVERKILL' && res.outcome.scope === 'selection' && res.outcome.zero
+                hatchExtraAction ??
+                (res.outcome.cmd === 'OVERKILL' && res.outcome.scope === 'selection' && res.outcome.zero
                   ? {
                       label: uiLang === 'da' ? 'Kør på hele tegningen' : 'Run on whole drawing',
                       onClick: () => {
@@ -4674,7 +4771,7 @@ export const App: React.FC = () => {
                         setTimeout(() => runCommandByNameRef.current?.('OVERKILL'), 0);
                       },
                     }
-                  : undefined,
+                  : undefined),
             },
             doc,
           );
@@ -5430,10 +5527,63 @@ export const App: React.FC = () => {
   const handleCanvasPoint = useCallback(
     (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => {
       if (!activeCommand) return;
+      if (activeCommand.name === 'UX_PICK') {
+        if (activeCommand.mode === 'array-center') {
+          setPickedArrayCenter({ x: worldPt.x, y: worldPt.y, seq: Date.now() });
+          setActiveCommand(null);
+          appendLogs([`ARRAY: Polar center set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`]);
+          return;
+        }
+        if (activeCommand.mode === 'array-path') {
+          const hit = pickBestEntity(
+            doc,
+            worldPt,
+            pickTol,
+            (e) =>
+              !selectedIds.has(e.id) &&
+              (e.type === 'line' || e.type === 'polyline' || e.type === 'arc' || e.type === 'circle' || e.type === 'spline'),
+          );
+          if (!hit) {
+            appendLogs(['ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.']);
+            return;
+          }
+          setPickedArrayPathId({ id: hit.id, seq: Date.now() });
+          setActiveCommand(null);
+          appendLogs([`ARRAYPATH: Selected ${hit.type.toUpperCase()} on layer ${hit.layer} as path curve.`]);
+          return;
+        }
+        if (activeCommand.mode === 'block-base') {
+          setBlockCreateDraft((prev) => ({
+            name: prev?.name ?? 'BLOCK_1',
+            desc: prev?.desc ?? '',
+            bx: Number(worldPt.x.toFixed(3)),
+            by: Number(worldPt.y.toFixed(3)),
+            convert: prev?.convert ?? true,
+          }));
+          setActiveCommand(null);
+          openModal('block');
+          appendLogs([`BLOCK: Base point set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`]);
+          return;
+        }
+        if (activeCommand.mode === 'mtext-point') {
+          setMtextDraft((prev) => ({
+            text: prev?.text ?? 'NOTE:',
+            px: Number(worldPt.x.toFixed(3)),
+            py: Number(worldPt.y.toFixed(3)),
+            height: prev?.height ?? (doc.settings.textHeight || 12),
+            width: prev?.width ?? 180,
+            rot: prev?.rot ?? 0,
+          }));
+          setActiveCommand(null);
+          openModal('mtext');
+          appendLogs([`MTEXT: Placement point set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`]);
+          return;
+        }
+      }
       const res = handleCommandPoint(activeCommand, worldPt, doc, pickTol, pointMeta);
       applyActionResult(res);
     },
-    [activeCommand, doc, applyActionResult],
+    [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal],
   );
 
   // Review Trace switched (banner Exit, Trace dialog Draw On / Exit / hide / delete) in the same tab: an unfinished
@@ -5503,6 +5653,13 @@ export const App: React.FC = () => {
       return;
     }
     if (activeCommand) {
+      if (activeCommand.name === 'UX_PICK') {
+        const pickMode = activeCommand.mode;
+        setActiveCommand(null);
+        if (pickMode === 'block-base') openModal('block');
+        else if (pickMode === 'mtext-point') openModal('mtext');
+        return;
+      }
       if (activeCommand.name === 'BLOCK_PICK') {
         setBlockCreateDraft(null);
       }
@@ -8094,6 +8251,27 @@ export const App: React.FC = () => {
         {showLayersPanel && (
           <LayerManager
             doc={doc}
+            uiLang={uiLang}
+            layerStatesExpanded={layerStatesExpanded}
+            onToggleLayerStates={() => setLayerStatesExpanded((v) => !v)}
+            onSaveLayerState={(name) => {
+              commitDocChange((d) => saveLayerState(d, name), true, { undoLabel: `Save Layer State "${name}"` });
+              appendLogs([`LAYERSTATE: Saved snapshot "${name}".`]);
+            }}
+            onRestoreLayerState={(id) => {
+              const target = (doc.layerStates ?? []).find((ls) => ls.id === id);
+              commitDocChange((d) => restoreLayerState(d, id), true, { undoLabel: `Restore Layer State "${target?.name ?? id}"` });
+              appendLogs([`LAYERSTATE: Restored snapshot "${target?.name ?? id}".`]);
+            }}
+            onDeleteLayerState={(id) => {
+              const target = (doc.layerStates ?? []).find((ls) => ls.id === id);
+              commitDocChange(
+                (d) => ({ ...d, layerStates: (d.layerStates ?? []).filter((ls) => ls.id !== id) }),
+                true,
+                { undoLabel: `Delete Layer State "${target?.name ?? id}"` },
+              );
+              appendLogs([`LAYERSTATE: Deleted snapshot "${target?.name ?? id}".`]);
+            }}
             onSetCurrentLayer={(name) => commitDocChange((d) => ({ ...d, currentLayer: name }), false)}
             onAddLayer={(layer: Layer) => {
               if (doc.activeTraceId) {
@@ -8169,7 +8347,121 @@ export const App: React.FC = () => {
             panel={toolPanel}
             doc={doc}
             selectedIds={selectedIds}
+            defaultCenter={cursorWorldRef.current}
             uiLang={uiLang}
+            editArrayId={toolPanel.tab?.startsWith('edit:') ? toolPanel.tab.slice(5) : undefined}
+            pickedArrayCenter={pickedArrayCenter}
+            pickedArrayPathId={pickedArrayPathId}
+            pickingKind={
+              activeCommand?.name === 'UX_PICK' && (activeCommand.mode === 'array-center' || activeCommand.mode === 'array-path')
+                ? activeCommand.mode
+                : null
+            }
+            onStartPickArrayCenter={() => {
+              setActiveCommand({
+                name: 'UX_PICK',
+                mode: 'array-center',
+                step: 0,
+                points: [],
+                options: [],
+                prompt: uiLang === 'da' ? 'ARRAY: Klik centerpunkt på tegningen (OSNAP aktiv · Esc fortryd):' : 'ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):',
+              });
+            }}
+            onStartPickArrayPath={() => {
+              setActiveCommand({
+                name: 'UX_PICK',
+                mode: 'array-path',
+                step: 0,
+                points: [],
+                options: [],
+                prompt: uiLang === 'da' ? 'ARRAYPATH: Klik en linje, bue, cirkel, polylinje eller spline på tegningen (Esc fortryd):' : 'ARRAYPATH: Click a line, arc, circle, polyline or spline on canvas (Esc to cancel):',
+              });
+            }}
+            onArrayRect={(rows, cols, rowSp, colSp) => {
+              const arrayId = createId('arr');
+              const srcIds = new Set(selectedIds);
+              const meta = { arrayId, kind: 'rect' as const, rows, cols, rowSpacing: rowSp, colSpacing: colSp, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
+              const src = doc.entities.filter((e) => srcIds.has(e.id));
+              const created = createRectangularArray(src, rows, cols, rowSp, colSp).map((e) => ({ ...e, arrayMeta: meta }));
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  entities: [
+                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
+                    ...created,
+                  ],
+                }),
+                true,
+                { undoLabel: `Rectangular Array (${rows}×${cols})` },
+              );
+              appendLogs([`ARRAY (Rectangular): Created ${created.length} associative copies (${rows}×${cols}). Edit live with ARRAYEDIT (AE).`]);
+            }}
+            onArrayPolar={(center, count, fillDeg, rotateItems) => {
+              const arrayId = createId('arr');
+              const srcIds = new Set(selectedIds);
+              const meta = { arrayId, kind: 'polar' as const, center: { ...center }, count, fillAngleDeg: fillDeg, rotateItems, sourceIds: doc.entities.filter((e) => srcIds.has(e.id)).map((e) => e.id) };
+              const src = doc.entities.filter((e) => srcIds.has(e.id));
+              const created = createPolarArray(src, center, count, fillDeg, rotateItems, doc).map((e) => ({ ...e, arrayMeta: meta }));
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  entities: [
+                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
+                    ...created,
+                  ],
+                }),
+                true,
+                { undoLabel: `Polar Array (${count} items)` },
+              );
+              appendLogs([`ARRAY (Polar): Created ${created.length} associative copies (${count} total items over ${fillDeg}°). Edit live with ARRAYEDIT (AE).`]);
+            }}
+            onArrayPath={(pathEntityId, mode, value, align) => {
+              const pathEnt = doc.entities.find((e) => e.id === pathEntityId);
+              const srcIds = new Set([...selectedIds].filter((id) => id !== pathEntityId));
+              const src = doc.entities.filter((e) => srcIds.has(e.id));
+              if (!pathEnt || src.length === 0) {
+                appendLogs(['ARRAYPATH: Select source object(s) and a valid path curve.']);
+                return;
+              }
+              const arrayId = createId('arr');
+              const createdRaw = createPathArray(src, pathEnt, doc, mode, value, align);
+              const meta = {
+                arrayId,
+                kind: 'path' as const,
+                pathEntityId,
+                count: Math.round(createdRaw.length / src.length) + 1,
+                rotateItems: align,
+                sourceIds: src.map((e) => e.id),
+                pathMode: mode,
+                ...(mode === 'distance' ? { pathSpacing: value } : {}),
+              };
+              const created = createdRaw.map((e) => ({ ...e, arrayMeta: meta }));
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  entities: [
+                    ...d.entities.map((e) => (srcIds.has(e.id) ? { ...e, arrayMeta: meta } : e)),
+                    ...created,
+                  ],
+                }),
+                true,
+                { undoLabel: `Path Array (${created.length} copies)` },
+              );
+              appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
+            }}
+            onUpdateArray={(arrayId, patch) => {
+              const check = updateAssociativeArray(doc, arrayId, patch);
+              if (check.itemCount === 0) {
+                appendLogs(['ARRAYEDIT: The array no longer exists.']);
+                return;
+              }
+              if (check.error) {
+                appendLogs([`ARRAYEDIT: ${check.error}`]);
+                return;
+              }
+              commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true, { undoLabel: `Edit Array (${check.itemCount} items)` });
+              appendLogs([`ARRAYEDIT: Updated the array (${check.itemCount} items).`, ...(check.warning ? [`ARRAYEDIT: Note — ${check.warning}`] : [])]);
+            }}
             onClose={closeToolPanel}
             onCommitDoc={(patch, pushUndo = true, opts) => commitDocChange(patch, pushUndo, opts)}
             onLog={appendLogs}
@@ -8430,6 +8722,7 @@ export const App: React.FC = () => {
         feedbackInitialDescription={feedbackPrefill}
         onClose={() => {
           if (dialog === 'block') setBlockCreateDraft(null);
+          if (dialog === 'mtext') setMtextDraft(null);
           if (dialog === 'feedback') setFeedbackPrefill('');
           setDialog(null);
           setDialogTab(undefined);
@@ -8829,7 +9122,31 @@ export const App: React.FC = () => {
           setActiveCommand(nextCmd);
           appendLogs([nextCmd.prompt]);
         }}
+        onStartBlockPickBase={(draft: BlockCreateDraft) => {
+          setBlockCreateDraft(draft);
+          setActiveCommand({
+            name: 'UX_PICK',
+            mode: 'block-base',
+            step: 0,
+            points: [],
+            options: [],
+            prompt: uiLang === 'da' ? 'BLOCK: Klik basispunkt på tegningen (OSNAP aktiv · Esc fortryd):' : 'BLOCK: Click base point on canvas (OSNAP active · Esc to cancel):',
+          });
+        }}
         blockCreateDraft={blockCreateDraft}
+        mtextDraft={mtextDraft}
+        onStartMTextPickPoint={(draft: MTextDraft) => {
+          setMtextDraft(draft);
+          setActiveCommand({
+            name: 'UX_PICK',
+            mode: 'mtext-point',
+            step: 0,
+            points: [],
+            options: [],
+            prompt: uiLang === 'da' ? 'MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):' : 'MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):',
+          });
+        }}
+        onOpenPreExportCheck={() => openToolPanel('preflight')}
         onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
         onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
         onOpenCreateBlock={() => runCommandByName('BLOCK')}

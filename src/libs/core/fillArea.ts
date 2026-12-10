@@ -1,6 +1,6 @@
 import { booleanLoops2D, dist, filterHatchLoopsByIslandMode, Point2D, pointInPolygon, polarPoint, polygonArea, polygonBooleanArea } from '@geom/index';
-import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, Layer, RegionEntity } from './types';
-import { detectEnclosedLoops, entityBBox, extractClosedLoop } from './entityOps';
+import type { AssociativeFillBoundary, CadDocument, CadEntity, CircleEntity, GradientStyle, Layer, RegionEntity } from './types';
+import { createId, detectEnclosedLoops, entityBBox, extractClosedLoop, makeBaseProps } from './entityOps';
 import { isEntityVisible } from './colors';
 import { detectEnclosedLoopsWithGapTol } from './v4ModifyOps';
 
@@ -24,6 +24,31 @@ export interface FillAreaResult {
 export interface FillAreaMiss {
   loops: null;
   leakPoints: Point2D[];
+  /** Nearest measured gap distance (drawing units) near the pick point, when detectable. */
+  measuredGap?: number | null;
+  /** Verified safe one-shot gap tolerance that closes the area around `pt` without mutating HPGAPTOL. */
+  suggestedTol?: number | null;
+  /** True only when `suggestedTol` stays within the unit safety cap AND produces a closed area around `pt`. */
+  canAutoBridge?: boolean;
+}
+
+/**
+ * Conservative unit-aware cap so small CAD drafting gaps (e.g. 0.5–10 mm) can be bridged in 1 click,
+ * while real architectural openings (doors, corridors) are never auto-closed.
+ */
+export function maxSafeAutoHatchGap(units: CadDocument['settings']['units']): number {
+  switch (units) {
+    case 'cm':
+      return 2.5;
+    case 'm':
+      return 0.025;
+    case 'in':
+      return 1.0;
+    case 'ft':
+      return 0.1;
+    default:
+      return 25;
+  }
 }
 
 const refinedFillBoundaries = new WeakSet<Point2D[]>();
@@ -305,20 +330,77 @@ function loopNearlyInside(inner: readonly Point2D[], outer: readonly Point2D[]):
 }
 
 /**
- * Detect the closed area around `pt` using the drawing's HATCH gap tolerance and island mode.
- * Regions (with their holes) count as areas; SuperHatch items never count as boundaries.
+ * Detect the closed area around `pt` using the drawing's HATCH gap tolerance (or a one-shot local override)
+ * and island mode. Regions (with their holes) count as areas; SuperHatch items never count as boundaries.
  */
-export function detectFillArea(doc: CadDocument, pt: Point2D): FillAreaResult | FillAreaMiss {
+export function detectFillArea(
+  doc: CadDocument,
+  pt: Point2D,
+  gapToleranceOverride?: number,
+): FillAreaResult | FillAreaMiss {
   const view = boundaryView(doc);
-  const detected = detectEnclosedLoopsWithGapTol(
-    view,
-    pt,
-    doc.settings.hatchGapTolerance ?? 0,
-    doc.settings.hatchIslandMode ?? 'normal',
-  );
+  const gapTol = gapToleranceOverride !== undefined ? gapToleranceOverride : (doc.settings.hatchGapTolerance ?? 0);
+  const islandMode = doc.settings.hatchIslandMode ?? 'normal';
+  const detected = detectEnclosedLoopsWithGapTol(view, pt, gapTol, islandMode);
   const region = withRegion(view, pt, detected.loops);
   const picked = withCircularShape(view, pt, region, region !== detected.loops);
-  if (!picked) return { loops: null, leakPoints: detected.leakPoints };
+  if (!picked) {
+    const sortedLeaks = detected.leakPoints
+      .slice()
+      .sort((a, b) => dist(a, pt) - dist(b, pt));
+    if (gapToleranceOverride !== undefined || sortedLeaks.length === 0) {
+      return {
+        loops: null,
+        leakPoints: sortedLeaks,
+        measuredGap: null,
+        suggestedTol: null,
+        canAutoBridge: false,
+      };
+    }
+
+    const cap = maxSafeAutoHatchGap(doc.settings.units);
+    const nearLeaks = sortedLeaks.slice(0, 16);
+    let nearestPairGap = Infinity;
+    for (let i = 0; i < nearLeaks.length; i++) {
+      for (let j = i + 1; j < nearLeaks.length; j++) {
+        const d = dist(nearLeaks[i], nearLeaks[j]);
+        if (d > 1e-4 && d < nearestPairGap) nearestPairGap = d;
+      }
+    }
+    const measuredGap = Number.isFinite(nearestPairGap) ? Number(nearestPairGap.toFixed(3)) : null;
+
+    // Build verified candidate one-shot tolerances strictly within the unit safety cap
+    const candidates: number[] = [];
+    if (measuredGap !== null && measuredGap > gapTol && measuredGap <= cap) {
+      const padded = Math.min(cap, Number((measuredGap * 1.15 + Math.max(cap * 0.002, measuredGap * 0.05)).toFixed(3)));
+      candidates.push(padded);
+    }
+    const scale = cap / 25;
+    for (const baseStep of [0.5, 1.5, 5, 12, 25]) {
+      const step = Number((baseStep * scale).toFixed(4));
+      if (step > gapTol && step <= cap && !candidates.some((c) => Math.abs(c - step) < 1e-6)) {
+        candidates.push(step);
+      }
+    }
+    candidates.sort((a, b) => a - b);
+
+    let suggestedTol: number | null = null;
+    for (const cand of candidates) {
+      const retry = detectEnclosedLoopsWithGapTol(view, pt, cand, islandMode);
+      if (retry.loops && retry.loops.length > 0) {
+        suggestedTol = cand;
+        break;
+      }
+    }
+
+    return {
+      loops: null,
+      leakPoints: sortedLeaks,
+      measuredGap: measuredGap ?? suggestedTol,
+      suggestedTol,
+      canAutoBridge: suggestedTol !== null,
+    };
+  }
   const loops = normalizeFillLoops(picked);
   const traced = picked === detected.loops;
   const fromCircle = picked !== region;
@@ -328,6 +410,55 @@ export function detectFillArea(doc: CadDocument, pt: Point2D): FillAreaResult | 
     usedGapBridge: traced && detected.usedGapBridge,
     fromRegion: !traced && !fromCircle,
   };
+}
+
+/**
+ * Wave 1B: One-shot local gap-bridged Hatch / Gradient builder.
+ * Uses `gapTolerance` ONLY for this fill without mutating `doc.settings.hatchGapTolerance` (HPGAPTOL).
+ */
+export function buildOneShotGapFill(
+  doc: CadDocument,
+  opts: {
+    command: 'HATCH' | 'GRADIENT';
+    point: Point2D;
+    gapTolerance: number;
+    customPatternName?: string;
+    gradientStyle?: GradientStyle;
+  },
+): { entity: CadEntity; loopCount: number } | null {
+  const detected = detectFillArea(doc, opts.point, opts.gapTolerance);
+  if (!detected.loops || detected.loops.length === 0) return null;
+  const base = makeBaseProps(doc);
+  const assocIds = detected.associativeIds;
+  const hasAnyAssoc = assocIds.some((id) => id !== null);
+  if (opts.command === 'GRADIENT') {
+    const entity: CadEntity = {
+      ...base,
+      id: createId(),
+      type: 'gradient',
+      loops: detected.loops,
+      color1: doc.settings.gradientColor1 ?? '#38bdf8',
+      color2: doc.settings.gradientColor2 ?? '#1e3a8a',
+      gradientStyle: opts.gradientStyle ?? doc.settings.gradientStyle ?? 'linear',
+      angle: doc.settings.gradientAngle ?? 0,
+      opacity: doc.settings.gradientOpacity ?? 0.85,
+      ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+    };
+    return { entity, loopCount: detected.loops.length };
+  }
+  const entity: CadEntity = {
+    ...base,
+    id: createId(),
+    type: 'hatch',
+    loops: detected.loops,
+    pattern: doc.settings.hatchPattern,
+    scale: doc.settings.hatchScale,
+    angle: doc.settings.hatchAngle,
+    islandMode: doc.settings.hatchIslandMode ?? 'normal',
+    ...(opts.customPatternName ? { customPatternName: opts.customPatternName } : {}),
+    ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+  };
+  return { entity, loopCount: detected.loops.length };
 }
 
 const nativeCircleLoops = new WeakMap<CircleEntity, Point2D[][]>();

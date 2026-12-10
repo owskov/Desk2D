@@ -2,20 +2,26 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
 import {
   type AppLanguage,
+  AssociativeArrayMeta,
   CadDocument,
   CadEntity,
   CadUnit,
   CameraState,
   NamedView,
+  createPathArray,
+  createPolarArray,
+  createRectangularArray,
   entityBBox,
+  friendlyEntityTypeName,
   parseNumberExpr,
   purgeDocument,
+  updateAssociativeArray,
 } from '@core/index';
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
 import { boundsToPaddedWindow, fitWindowInCurrentCanvas } from '../libs/ui/fitAroundPanels';
 import { NumberInput } from './NumberInput';
 import { ToolDock, type ToolPanelId } from './ToolDock';
-import { CountDialog, PreflightDialog } from './CompareDataDialogs';
+import { CountDialog, PreflightDialog, TraceDialog } from './CompareDataDialogs';
 import type { CommandOutcomeBanner } from './CommandOutcomeBar';
 
 export interface FindMatchItem {
@@ -827,11 +833,535 @@ export const PurgePanel: React.FC<PurgePanelProps> = ({
   );
 };
 
+const QSELECT_ENTITY_TYPES: readonly CadEntity['type'][] = [
+  'line', 'polyline', 'circle', 'arc', 'ellipse', 'spline', 'mline', 'wipeout', 'table', 'image', 'pdfunderlay',
+  'hatch', 'gradient', 'region', 'dimension', 'tolerance', 'arctext', 'text', 'mtext', 'leader', 'insert', 'xref',
+  'point', 'xline', 'ray', 'donut',
+];
+
+export const ARRAY_PREVIEW_CAP = 250;
+
+/**
+ * Pure live ghost-preview generator for ArrayPanel (capped at 250 entities for 120 FPS).
+ */
+export function computeArrayGhostPreview(
+  doc: CadDocument,
+  selectedIds: ReadonlySet<string>,
+  params:
+    | { kind: 'rect'; rows: number; cols: number; rowSp: number; colSp: number }
+    | { kind: 'polar'; center: Point2D; count: number; fillDeg: number; rotateItems: boolean }
+    | { kind: 'path'; pathId: string; pathMode: 'count' | 'distance'; pathVal: number; pathAlign: boolean },
+  editArrayId?: string,
+): { ghosts: CadEntity[]; totalCopies: number; truncated: boolean } {
+  if (editArrayId) {
+    const patch: Partial<AssociativeArrayMeta> =
+      params.kind === 'rect'
+        ? { rows: Math.max(1, Math.min(100, Math.round(params.rows))), cols: Math.max(1, Math.min(100, Math.round(params.cols))), rowSpacing: params.rowSp, colSpacing: params.colSp }
+        : params.kind === 'polar'
+          ? { center: params.center, count: Math.max(2, Math.min(360, Math.round(params.count))), fillAngleDeg: params.fillDeg, rotateItems: params.rotateItems }
+          : params.pathMode === 'distance'
+            ? { pathSpacing: params.pathVal, rotateItems: params.pathAlign }
+            : { count: Math.max(2, Math.round(params.pathVal)), rotateItems: params.pathAlign };
+    const updated = updateAssociativeArray(doc, editArrayId, patch);
+    const members = updated.doc.entities.filter((e) => e.arrayMeta?.arrayId === editArrayId);
+    const totalCopies = members.length;
+    return {
+      ghosts: members.slice(0, ARRAY_PREVIEW_CAP),
+      totalCopies,
+      truncated: totalCopies > ARRAY_PREVIEW_CAP,
+    };
+  }
+
+  const sources = doc.entities.filter((e) => selectedIds.has(e.id));
+  if (sources.length === 0) return { ghosts: [], totalCopies: 0, truncated: false };
+
+  let copies: CadEntity[] = [];
+  if (params.kind === 'rect') {
+    const r = Math.max(1, Math.min(100, Math.round(params.rows)));
+    const c = Math.max(1, Math.min(100, Math.round(params.cols)));
+    const totalEst = Math.max(0, r * c - 1) * sources.length;
+    if (totalEst > ARRAY_PREVIEW_CAP) {
+      // Bound generation so huge 100x100 inputs stay instant
+      const maxCells = Math.max(2, Math.ceil(ARRAY_PREVIEW_CAP / Math.max(1, sources.length)) + 1);
+      const boundedCols = Math.min(c, maxCells);
+      const boundedRows = Math.min(r, Math.max(1, Math.ceil(maxCells / Math.max(1, boundedCols))));
+      copies = createRectangularArray(sources, boundedRows, boundedCols, params.rowSp, params.colSp).slice(0, ARRAY_PREVIEW_CAP);
+      return { ghosts: copies, totalCopies: totalEst, truncated: true };
+    }
+    copies = createRectangularArray(sources, r, c, params.rowSp, params.colSp);
+  } else if (params.kind === 'polar') {
+    const n = Math.max(2, Math.min(360, Math.round(params.count)));
+    if (!Number.isFinite(params.center.x) || !Number.isFinite(params.center.y) || params.fillDeg === 0) {
+      return { ghosts: [], totalCopies: 0, truncated: false };
+    }
+    copies = createPolarArray(sources, params.center, n, params.fillDeg, params.rotateItems, doc);
+  } else {
+    const pathEnt = doc.entities.find((e) => e.id === params.pathId);
+    if (!pathEnt || !(params.pathVal > 0)) return { ghosts: [], totalCopies: 0, truncated: false };
+    copies = createPathArray(sources, pathEnt, doc, params.pathMode, params.pathVal, params.pathAlign);
+  }
+
+  const totalCopies = copies.length;
+  return {
+    ghosts: copies.slice(0, ARRAY_PREVIEW_CAP),
+    totalCopies,
+    truncated: totalCopies > ARRAY_PREVIEW_CAP,
+  };
+}
+
+interface ArrayPanelProps {
+  doc: CadDocument;
+  selectedIds: Set<string>;
+  defaultCenter: Point2D;
+  uiLang: AppLanguage;
+  editArrayId?: string;
+  pickedCenter?: { x: number; y: number; seq: number } | null;
+  pickedPathId?: { id: string; seq: number } | null;
+  pickingKind?: 'array-center' | 'array-path' | null;
+  onStartPickCenter: () => void;
+  onStartPickPath: () => void;
+  onRect: (rows: number, cols: number, rowSp: number, colSp: number) => void;
+  onPolar: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
+  onPath: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
+  onUpdate?: (arrayId: string, patch: Partial<AssociativeArrayMeta>) => void;
+  onUxOverlayChange: (overlay: UxCanvasOverlay | null) => void;
+  onClose: () => void;
+}
+
+export const ArrayPanel: React.FC<ArrayPanelProps> = ({
+  doc,
+  selectedIds,
+  defaultCenter,
+  uiLang,
+  editArrayId,
+  pickedCenter,
+  pickedPathId,
+  pickingKind,
+  onStartPickCenter,
+  onStartPickPath,
+  onRect,
+  onPolar,
+  onPath,
+  onUpdate,
+  onUxOverlayChange,
+  onClose,
+}) => {
+  const editMembers = editArrayId ? doc.entities.filter((e) => e.arrayMeta?.arrayId === editArrayId) : [];
+  const editMeta = editMembers[0]?.arrayMeta;
+  const defaultArrSp =
+    doc.settings.units === 'in'
+      ? 2
+      : doc.settings.units === 'ft'
+        ? 2
+        : doc.settings.units === 'm'
+          ? 0.5
+          : doc.settings.units === 'cm'
+            ? 5
+            : 50;
+
+  const [mode, setMode] = useState<'rect' | 'polar' | 'path'>(editMeta?.kind ?? 'rect');
+  const [rows, setRows] = useState(editMeta?.rows ?? 3);
+  const [cols, setCols] = useState(editMeta?.cols ?? 4);
+  const [rowSp, setRowSp] = useState(editMeta?.rowSpacing ?? defaultArrSp);
+  const [colSp, setColSp] = useState(editMeta?.colSpacing ?? defaultArrSp);
+  const [startCenter] = useState(() =>
+    editArrayId && editMeta?.kind === 'polar'
+      ? (updateAssociativeArray(doc, editArrayId, {}).movedCenter ?? editMeta.center)
+      : editMeta?.center,
+  );
+  const [cx, setCx] = useState(startCenter ? startCenter.x : Number(defaultCenter.x.toFixed(2)));
+  const [cy, setCy] = useState(startCenter ? startCenter.y : Number(defaultCenter.y.toFixed(2)));
+  const [cxText, setCxText] = useState(() => String(Number(cx.toFixed(4))));
+  const [cyText, setCyText] = useState(() => String(Number(cy.toFixed(4))));
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [count, setCount] = useState(editMeta?.count ?? 6);
+  const [fillDeg, setFillDeg] = useState(editMeta?.fillAngleDeg ?? 360);
+  const [rotateItems, setRotateItems] = useState(editMeta?.rotateItems ?? true);
+  const editing = Boolean(editMeta && editArrayId && onUpdate);
+
+  const pathCandidates = useMemo(
+    () =>
+      doc.entities.filter(
+        (e) =>
+          !selectedIds.has(e.id) &&
+          (e.type === 'line' || e.type === 'polyline' || e.type === 'arc' || e.type === 'circle' || e.type === 'spline'),
+      ),
+    [doc.entities, selectedIds],
+  );
+  const [pathId, setPathId] = useState(pathCandidates[0]?.id ?? '');
+  const [pathMode, setPathMode] = useState<'count' | 'distance'>('count');
+  const editByDistance = editMeta?.kind === 'path' && editMeta.pathMode === 'distance';
+  const [pathVal, setPathVal] = useState(editMeta?.kind === 'path' ? (editByDistance ? editMeta.pathSpacing ?? 10 : editMeta.count ?? 8) : 8);
+  const editPathMissing = editMeta?.kind === 'path' && !doc.entities.some((e) => e.id === editMeta.pathEntityId);
+  const [pathAlign, setPathAlign] = useState(editMeta?.rotateItems ?? true);
+
+  // Sync picked center from canvas OSNAP click
+  const lastCenterSeq = useRef(0);
+  useEffect(() => {
+    if (!pickedCenter || pickedCenter.seq === lastCenterSeq.current) return;
+    lastCenterSeq.current = pickedCenter.seq;
+    setCx(pickedCenter.x);
+    setCy(pickedCenter.y);
+    setCxText(String(Number(pickedCenter.x.toFixed(4))));
+    setCyText(String(Number(pickedCenter.y.toFixed(4))));
+  }, [pickedCenter]);
+
+  // Sync picked path curve from canvas click
+  const lastPathSeq = useRef(0);
+  useEffect(() => {
+    if (!pickedPathId || pickedPathId.seq === lastPathSeq.current) return;
+    lastPathSeq.current = pickedPathId.seq;
+    setPathId(pickedPathId.id);
+  }, [pickedPathId]);
+
+  const fieldChecks: boolean[] = [];
+  const centerOk = (t: string) => t.trim() !== '' && Number.isFinite(Number(t));
+  const numField = (key: string, value: number, set: (n: number) => void, ok: (n: number) => boolean = () => true) => {
+    const raw = drafts[key];
+    const valid = raw === undefined || (raw.trim() !== '' && Number.isFinite(Number(raw)) && ok(Number(raw)));
+    fieldChecks.push(valid);
+    return {
+      value: raw ?? String(value),
+      'aria-invalid': valid ? undefined : true,
+      onChange: (e: { target: { value: string } }) => {
+        const v = e.target.value;
+        setDrafts((d) => ({ ...d, [key]: v }));
+        const n = Number(v);
+        if (v.trim() !== '' && Number.isFinite(n) && ok(n)) set(n);
+      },
+    };
+  };
+
+  const paramsValid =
+    !fieldChecks.some((v) => !v) &&
+    !(mode === 'polar' && !(centerOk(cxText) && centerOk(cyText))) &&
+    !(!editing && mode === 'path' && !pathId) &&
+    !(editing && editPathMissing);
+
+  const preview = useMemo(() => {
+    if (!paramsValid) return { ghosts: [] as CadEntity[], totalCopies: 0, truncated: false };
+    if (mode === 'rect') {
+      return computeArrayGhostPreview(doc, selectedIds, { kind: 'rect', rows, cols, rowSp, colSp }, editing ? editArrayId : undefined);
+    }
+    if (mode === 'polar') {
+      return computeArrayGhostPreview(doc, selectedIds, { kind: 'polar', center: { x: cx, y: cy }, count, fillDeg, rotateItems }, editing ? editArrayId : undefined);
+    }
+    return computeArrayGhostPreview(
+      doc,
+      selectedIds,
+      { kind: 'path', pathId: editing ? (editMeta?.pathEntityId ?? '') : pathId, pathMode: editing ? (editByDistance ? 'distance' : 'count') : pathMode, pathVal, pathAlign },
+      editing ? editArrayId : undefined,
+    );
+  }, [paramsValid, mode, doc, selectedIds, rows, cols, rowSp, colSp, cx, cy, count, fillDeg, rotateItems, pathId, pathMode, pathVal, pathAlign, editing, editArrayId, editMeta?.pathEntityId, editByDistance]);
+
+  // Push live PASS 2 ghost preview + polar center marker / path curve highlight to canvas
+  useEffect(() => {
+    const markers: UxInspectMarker[] = [];
+    if (mode === 'polar' && Number.isFinite(cx) && Number.isFinite(cy)) {
+      markers.push({ point: { x: cx, y: cy }, kind: 'match', label: uiLang === 'da' ? 'Center' : 'Center' });
+    }
+    const highlightIds =
+      mode === 'path' && (editing ? editMeta?.pathEntityId : pathId)
+        ? new Set([editing ? editMeta!.pathEntityId! : pathId])
+        : undefined;
+    if (preview.ghosts.length === 0 && markers.length === 0 && !highlightIds) {
+      onUxOverlayChange(null);
+      return;
+    }
+    onUxOverlayChange({
+      ghostEntities: preview.ghosts,
+      markers: markers.length > 0 ? markers : undefined,
+      highlightIds,
+    });
+  }, [preview.ghosts, mode, cx, cy, pathId, editing, editMeta, uiLang, onUxOverlayChange]);
+
+  useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
+
+  const selectedCount = selectedIds.size;
+  const formatCandidate = (c: CadEntity, idx: number) =>
+    `${friendlyEntityTypeName(c.type)} #${idx + 1} — ${c.layer}`;
+
+  return (
+    <ToolDock
+      id="array"
+      title={
+        editing
+          ? `Edit Array (${editMembers.length} items)`
+          : `Array (${selectedCount} selected object${selectedCount === 1 ? '' : 's'})`
+      }
+      commandBadge={editing ? 'ARRAYEDIT' : 'ARRAY'}
+      subtitle={uiLang === 'da' ? 'Live forhåndsvisning på tegningen' : 'Live preview on canvas before committing'}
+      uiLang={uiLang}
+      onClose={onClose}
+      footer={
+        <div className="tool-dock-footer-row">
+          <button type="button" className="mini-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            data-testid="array-submit-btn"
+            disabled={!paramsValid || (!editing && selectedCount === 0)}
+            onClick={() => {
+              onUxOverlayChange(null);
+              if (editing && editArrayId && onUpdate) {
+                if (mode === 'rect') onUpdate(editArrayId, { rows: Math.max(1, Math.round(rows)), cols: Math.max(1, Math.round(cols)), rowSpacing: rowSp, colSpacing: colSp });
+                else if (mode === 'polar') onUpdate(editArrayId, { center: { x: cx, y: cy }, count: Math.max(2, Math.round(count)), fillAngleDeg: fillDeg, rotateItems });
+                else if (editByDistance) onUpdate(editArrayId, { pathSpacing: pathVal, rotateItems: pathAlign });
+                else onUpdate(editArrayId, { count: Math.max(2, Math.round(pathVal)), rotateItems: pathAlign });
+                onClose();
+                return;
+              }
+              if (mode === 'rect') onRect(rows, cols, rowSp, colSp);
+              else if (mode === 'polar') onPolar({ x: cx, y: cy }, count, fillDeg, rotateItems);
+              else if (pathId) onPath(pathId, pathMode, pathVal, pathAlign);
+              onClose();
+            }}
+          >
+            {editing ? 'Update Array' : 'Generate Array'}
+          </button>
+        </div>
+      }
+    >
+      <div className="tool-dock-form">
+        <div className="modal-tabs" style={{ padding: 0, borderBottom: '1px solid var(--border)', marginBottom: 4 }}>
+          <button type="button" className={mode === 'rect' ? 'active' : ''} disabled={editing && mode !== 'rect'} onClick={() => setMode('rect')}>
+            Rectangular
+          </button>
+          <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => setMode('polar')}>
+            Polar
+          </button>
+          <button type="button" className={mode === 'path' ? 'active' : ''} disabled={editing && mode !== 'path'} onClick={() => setMode('path')}>
+            Path Array
+          </button>
+        </div>
+
+        <div className="array-preview-pill" data-testid="array-preview-status">
+          {preview.totalCopies > 0
+            ? preview.truncated
+              ? uiLang === 'da'
+                ? `Live preview: viser ${ARRAY_PREVIEW_CAP} af ${preview.totalCopies} kopier`
+                : `Live preview: showing ${ARRAY_PREVIEW_CAP} of ${preview.totalCopies} copies`
+              : uiLang === 'da'
+                ? `Live preview: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'kopi' : 'kopier'}`
+                : `Live preview: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'copy' : 'copies'}`
+            : uiLang === 'da'
+              ? 'Juster felterne for at se live preview'
+              : 'Adjust values to preview copies on canvas'}
+        </div>
+
+        {mode === 'rect' ? (
+          <div className="grid-2">
+            <label>Rows<NumberInput min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+            <label>Columns<NumberInput min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+            <label>Row Spacing (ΔY)<NumberInput step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
+            <label>Column Spacing (ΔX)<NumberInput step="any" {...numField('colSp', colSp, setColSp)} /></label>
+          </div>
+        ) : mode === 'polar' ? (
+          <div className="grid-2">
+            <button
+              type="button"
+              className={`mini-btn span-2 ${pickingKind === 'array-center' ? 'accent' : ''}`}
+              data-testid="array-pick-center-btn"
+              onClick={onStartPickCenter}
+            >
+              {pickingKind === 'array-center'
+                ? uiLang === 'da'
+                  ? 'Klik centerpunkt på tegningen… (Esc fortryd)'
+                  : 'Click center point on canvas… (Esc to cancel)'
+                : uiLang === 'da'
+                  ? '⌖ Vælg center på tegningen'
+                  : '⌖ Pick Center on Canvas'}
+            </button>
+            <label>Center X<NumberInput step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
+            <label>Center Y<NumberInput step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
+            <label>Total Items<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
+            <label>Fill Angle (°)<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
+            <label className="check-inline span-2">
+              <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
+              Rotate items as copied
+            </label>
+          </div>
+        ) : editing ? (
+          <div className="grid-2">
+            {editPathMissing && (
+              <p className="span-2" role="alert" style={{ color: 'var(--danger, #f87171)', margin: 0 }}>
+                The path curve of this array was erased, so it cannot be updated. Undo the erase, or use Array again on the objects to make a new array.
+              </p>
+            )}
+            <label className="span-2">
+              {editByDistance ? 'Spacing distance' : 'Items per object (incl. the original)'}
+              <NumberInput min={editByDistance ? undefined : 2} step={editByDistance ? 'any' : 1} {...numField('pathVal', pathVal, setPathVal, (n) => (editByDistance ? n > 0 : Number.isInteger(n) && n >= 2))} />
+            </label>
+            <label className="check-inline span-2">
+              <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
+              Align items tangent to path curve
+            </label>
+          </div>
+        ) : (
+          <div className="grid-2">
+            <button
+              type="button"
+              className={`mini-btn span-2 ${pickingKind === 'array-path' ? 'accent' : ''}`}
+              data-testid="array-pick-path-btn"
+              onClick={onStartPickPath}
+            >
+              {pickingKind === 'array-path'
+                ? uiLang === 'da'
+                  ? 'Klik en kurve på tegningen… (Esc fortryd)'
+                  : 'Click a curve on canvas… (Esc to cancel)'
+                : uiLang === 'da'
+                  ? '⌖ Vælg stikurve på tegningen'
+                  : '⌖ Pick Path Curve on Canvas'}
+            </button>
+            <label className="span-2">
+              Path Curve (Line / Polyline / Arc / Circle / Spline)
+              <select value={pathId} onChange={(e) => setPathId(e.target.value)}>
+                {pathCandidates.length === 0 && <option value="">No unselected curve in drawing</option>}
+                {pathCandidates.map((c, idx) => (
+                  <option key={c.id} value={c.id}>{formatCandidate(c, idx)}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Distribution Mode
+              <select value={pathMode} onChange={(e) => setPathMode(e.target.value as 'count' | 'distance')}>
+                <option value="count">Divide (Total Items)</option>
+                <option value="distance">Measure (Fixed Spacing)</option>
+              </select>
+            </label>
+            <label>
+              {pathMode === 'count' ? 'Item Count' : 'Spacing Distance'}
+              <NumberInput min={pathMode === 'count' ? 1 : 0.001} step="any" {...numField('pathVal', pathVal, setPathVal, (n) => n > 0)} />
+            </label>
+            <label className="check-inline span-2">
+              <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
+              Align items tangent to path curve
+            </label>
+          </div>
+        )}
+
+        {(fieldChecks.some((v) => !v) || (mode === 'polar' && !(centerOk(cxText) && centerOk(cyText)))) && (
+          <p role="alert" style={{ color: 'var(--danger, #f87171)', margin: 0, fontSize: 11 }}>
+            Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.
+          </p>
+        )}
+      </div>
+    </ToolDock>
+  );
+};
+
+interface QSelectPanelProps {
+  doc: CadDocument;
+  uiLang: AppLanguage;
+  onSelect: (ids: Set<string>) => void;
+  onUxOverlayChange: (overlay: UxCanvasOverlay | null) => void;
+  onClose: () => void;
+}
+
+export const QSelectPanel: React.FC<QSelectPanelProps> = ({
+  doc,
+  uiLang,
+  onSelect,
+  onUxOverlayChange,
+  onClose,
+}) => {
+  const [typeFilter, setTypeFilter] = useState<string>('ALL');
+  const [layerFilter, setLayerFilter] = useState<string>('ALL');
+
+  const matches = useMemo(
+    () =>
+      doc.entities.filter((e: CadEntity) => {
+        if (typeFilter !== 'ALL' && e.type !== typeFilter) return false;
+        if (layerFilter !== 'ALL' && e.layer !== layerFilter) return false;
+        return true;
+      }),
+    [doc.entities, typeFilter, layerFilter],
+  );
+
+  // Live canvas preview highlight of all matching entities BEFORE clicking Select
+  useEffect(() => {
+    if (matches.length === 0) {
+      onUxOverlayChange(null);
+      return;
+    }
+    onUxOverlayChange({ highlightIds: new Set(matches.map((m) => m.id)) });
+  }, [matches, onUxOverlayChange]);
+
+  useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
+
+  return (
+    <ToolDock
+      id="qselect"
+      title={uiLang === 'da' ? 'Hurtig markering' : 'Quick Select'}
+      commandBadge="QSELECT"
+      subtitle={uiLang === 'da' ? 'Matchende objekter fremhæves live på tegningen' : 'Matching objects highlight live on canvas'}
+      uiLang={uiLang}
+      onClose={onClose}
+      footer={
+        <div className="tool-dock-footer-row">
+          <button type="button" className="mini-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            data-testid="qselect-apply-btn"
+            disabled={matches.length === 0}
+            onClick={() => {
+              onSelect(new Set(matches.map((m) => m.id)));
+              onClose();
+            }}
+          >
+            Select {matches.length} Object(s)
+          </button>
+        </div>
+      }
+    >
+      <div className="tool-dock-form">
+        <label>
+          Object Type
+          <select data-testid="qselect-type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+            <option value="ALL">All Object Types</option>
+            {QSELECT_ENTITY_TYPES.map((t) => (
+              <option key={t} value={t}>{t.toUpperCase()}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Layer
+          <select data-testid="qselect-layer" value={layerFilter} onChange={(e) => setLayerFilter(e.target.value)}>
+            <option value="ALL">All Layers</option>
+            {doc.layers.map((l) => (
+              <option key={l.name} value={l.name}>{l.name}</option>
+            ))}
+          </select>
+        </label>
+        <p className="prop-hint" data-testid="qselect-match-count">
+          Matching objects highlighted on canvas: <strong>{matches.length}</strong>
+        </p>
+      </div>
+    </ToolDock>
+  );
+};
+
 export interface ToolDockHostProps {
   panel: { id: ToolPanelId; tab?: string };
   doc: CadDocument;
   selectedIds: Set<string>;
+  defaultCenter: Point2D;
   uiLang: AppLanguage;
+  editArrayId?: string;
+  pickedArrayCenter?: { x: number; y: number; seq: number } | null;
+  pickedArrayPathId?: { id: string; seq: number } | null;
+  pickingKind?: 'array-center' | 'array-path' | null;
+  onStartPickArrayCenter?: () => void;
+  onStartPickArrayPath?: () => void;
+  onArrayRect?: (rows: number, cols: number, rowSp: number, colSp: number) => void;
+  onArrayPolar?: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
+  onArrayPath?: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
+  onUpdateArray?: (arrayId: string, patch: Partial<AssociativeArrayMeta>) => void;
   onClose: () => void;
   onCommitDoc: (
     patch: (d: CadDocument) => CadDocument,
@@ -855,7 +1385,18 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
   panel,
   doc,
   selectedIds,
+  defaultCenter,
   uiLang,
+  editArrayId,
+  pickedArrayCenter,
+  pickedArrayPathId,
+  pickingKind,
+  onStartPickArrayCenter,
+  onStartPickArrayPath,
+  onArrayRect,
+  onArrayPolar,
+  onArrayPath,
+  onUpdateArray,
   onClose,
   onCommitDoc,
   onLog,
@@ -874,6 +1415,58 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
     onCommitDoc(patch, pushUndo, undoLabel ? { undoLabel } : undefined);
   };
 
+  if (panel.id === 'array' && onArrayRect && onArrayPolar && onArrayPath) {
+    return (
+      <ArrayPanel
+        doc={doc}
+        selectedIds={selectedIds}
+        defaultCenter={defaultCenter}
+        uiLang={uiLang}
+        editArrayId={editArrayId}
+        pickedCenter={pickedArrayCenter}
+        pickedPathId={pickedArrayPathId}
+        pickingKind={pickingKind}
+        onStartPickCenter={onStartPickArrayCenter ?? (() => {})}
+        onStartPickPath={onStartPickArrayPath ?? (() => {})}
+        onRect={onArrayRect}
+        onPolar={onArrayPolar}
+        onPath={onArrayPath}
+        onUpdate={onUpdateArray}
+        onUxOverlayChange={onUxOverlayChange}
+        onClose={onClose}
+      />
+    );
+  }
+  if (panel.id === 'qselect') {
+    return (
+      <QSelectPanel
+        doc={doc}
+        uiLang={uiLang}
+        onSelect={onSelectIds}
+        onUxOverlayChange={onUxOverlayChange}
+        onClose={onClose}
+      />
+    );
+  }
+  if (panel.id === 'trace') {
+    return (
+      <ToolDock
+        id="trace"
+        title={uiLang === 'da' ? 'Gennemgangsspor (Trace)' : 'Review Trace'}
+        commandBadge="TRACE"
+        uiLang={uiLang}
+        onClose={onClose}
+      >
+        <TraceDialog
+          doc={doc}
+          modeless
+          onClose={onClose}
+          onCommitDoc={(patch, pushUndo) => simpleCommit(patch, pushUndo)}
+          onLog={onLog}
+        />
+      </ToolDock>
+    );
+  }
   if (panel.id === 'find') {
     return (
       <FindReplacePanel

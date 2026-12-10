@@ -641,13 +641,13 @@ export default {
         assert((await getActiveDoc(page)).entities.length === baseCount, 'A click after Exit Trace drew into the drawing (unfinished LINE kept running)');
         // Hidden → Draw On shows the layer again; × asks before deleting a layer with comments.
         await clickRibbonTool(page, /^Review Trace$/i);
-        await page.locator('.modal-card button', { hasText: /^Shown$/ }).first().click();
-        await page.locator('.modal-card button', { hasText: /^Draw On$/ }).first().click();
-        await noModal();
+        await page.locator('[data-tool-panel="trace"] button', { hasText: /^Shown$/ }).first().click();
+        await page.locator('[data-tool-panel="trace"] button', { hasText: /^Draw On$/ }).first().click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="trace"]'), null, { timeout: 3000 });
         d = await getActiveDoc(page);
         assert(d.activeTraceId === traceId && d.traces.find((t) => t.id === traceId)?.visible === true, 'Draw On did not show the hidden layer');
         await clickRibbonTool(page, /^Review Trace$/i);
-        const del = page.locator(`.modal-card [aria-label^="Delete review trace"]`).first();
+        const del = page.locator('[data-tool-panel="trace"] [aria-label^="Delete review trace"]').first();
         await del.click();
         assert(/Delete 1 comment/.test(await del.innerText()) && (await getActiveDoc(page)).traces.length === 1, 'Deleting a layer with comments did not ask first');
         const fits = await del.evaluate((button) => {
@@ -662,8 +662,8 @@ export default {
         await del.click();
         await waitRaf(page);
         assert(((await getActiveDoc(page)).traces ?? []).length === 0, 'Layer not deleted after confirming');
-        await page.keyboard.press('Escape');
-        await noModal();
+        await page.locator('[data-tool-panel="trace"] .tool-dock-close').click();
+        await page.waitForFunction(() => !document.querySelector('[data-tool-panel="trace"]'), null, { timeout: 3000 });
         await undo();
         assert(((await getActiveDoc(page)).traces ?? []).length === 1, 'Undo did not restore the review layer');
         return 'Comment drawn on the layer only; Exit without click-through; Draw On shows hidden layer; delete asks; undo';

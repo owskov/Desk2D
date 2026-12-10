@@ -7,6 +7,8 @@ export {
   computeWheelZoomFactor,
   computeTiledViewportRects,
   paperSheetPlacement,
+  renderPlotPreview,
+  type PlotPreviewTileGrid,
   type RenderOverlayState,
   type SelectionBoxState,
   type TiledPaneRect,

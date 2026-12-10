@@ -19,6 +19,7 @@ import {
   CameraState,
   CapturedSourceFile,
   COMMAND_CATALOG,
+  countPalePlotColors,
   DefaultDrawingFormat,
   describeBlockContents,
   DimStyle,
@@ -29,6 +30,7 @@ import {
   FileAssociationStatusResponse,
   filterVisibleRibbonTabs,
   getFeatureGraduationSummary,
+  getPreExportCheck,
   getRibbonTabLabel,
   getTauriInvoke,
   getVideosForHelpArticle,
@@ -60,6 +62,7 @@ import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { computeTiledPdfGrid } from '@export/index';
+import { renderPlotPreview } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { CompareSession } from './CompareResultsPanel';
 import { AnonBlocksSection, DynamicGripsSection } from './BlockXrefPanels';
@@ -121,6 +124,15 @@ const V3_DIALOG_SET = new Set<string>([
   'spell', 'aliases', 'field', 'attributes', 'preflight', 'wireReport', 'wblock',
 ]);
 
+export interface MTextDraft {
+  text: string;
+  px: number;
+  py: number;
+  height: number;
+  width: number;
+  rot: number;
+}
+
 interface DialogsProps {
   dialog: ActiveDialog;
   dialogTab?: string;
@@ -153,7 +165,11 @@ interface DialogsProps {
   selectedConstraintId?: string | null;
   onFocusConstraint?: (constraintId: string) => void;
   onStartBlockPick?: (draft?: BlockCreateDraft) => void;
+  onStartBlockPickBase?: (draft: BlockCreateDraft) => void;
   blockCreateDraft?: BlockCreateDraft | null;
+  mtextDraft?: MTextDraft | null;
+  onStartMTextPickPoint?: (draft: MTextDraft) => void;
+  onOpenPreExportCheck?: () => void;
   onOpenSymbolLibrary?: () => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onOpenCreateBlock?: () => void;
@@ -362,7 +378,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     <div className={`modal-backdrop${docked ? ' modal-docked-host' : ''}`} onMouseDown={docked || updateInstallLocked ? undefined : onClose}>
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${docked ? ' modal-docked' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
         aria-labelledby={dialog === 'update' ? 'desk2d-modal-title' : undefined}
@@ -372,10 +388,12 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'plot' && (
           <PlotModal
             doc={doc}
+            uiLang={props.uiLang ?? 'en'}
             initialTiled={props.dialogTab === 'tiled'}
             onClose={onClose}
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
+            onOpenPreExportCheck={props.onOpenPreExportCheck}
           />
         )}
         {dialog === 'array' && (
@@ -401,6 +419,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onCreate={props.onCreateBlock}
             onStartPick={props.onStartBlockPick}
+            onStartPickBase={props.onStartBlockPickBase}
           />
         )}
         {dialog === 'insert' && (
@@ -514,8 +533,10 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             defaultPos={cursorWorld}
             defaultHeight={doc.settings.textHeight}
             units={doc.settings.units}
+            initialDraft={props.mtextDraft ?? null}
             onClose={onClose}
             onCreate={props.onCreateMText}
+            onStartPickPoint={props.onStartMTextPickPoint}
           />
         )}
         {dialog === 'dataLink' && (
@@ -661,11 +682,14 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
 
 const PlotModal: React.FC<{
   doc: CadDocument;
+  uiLang?: AppLanguage;
   initialTiled?: boolean;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
   onExportPdf: (l: LayoutConfig) => void;
-}> = ({ doc, initialTiled = false, onClose, onSaveLayout, onExportPdf }) => {
+  onOpenPreExportCheck?: () => void;
+}> = ({ doc, uiLang = 'en', initialTiled = false, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck }) => {
+  const da = uiLang === 'da';
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
   const [cfg, setCfg] = useState<LayoutConfig>({
@@ -677,7 +701,15 @@ const PlotModal: React.FC<{
     tileOverlapMm: initial.tileOverlapMm ?? 10,
     tileCropMarks: initial.tileCropMarks ?? true,
     tileScale: initial.tileScale ?? 1,
+    autoDarkenLightColors: initial.autoDarkenLightColors ?? true,
   });
+
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
+  const precheckIssues = useMemo(
+    () => getPreExportCheck(doc).filter((c) => c.count > 0 && c.key !== 'hidden'),
+    [doc],
+  );
 
   const tileGrid = useMemo(
     () =>
@@ -692,109 +724,220 @@ const PlotModal: React.FC<{
     [doc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm],
   );
 
+  useEffect(() => {
+    const canvas = previewCanvasRef.current;
+    if (!canvas) return;
+    const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
+    const cssW = 360;
+    const cssH = 290;
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderPlotPreview(
+      ctx,
+      cssW,
+      cssH,
+      doc,
+      cfg,
+      tileGrid
+        ? {
+            cols: tileGrid.cols,
+            rows: tileGrid.rows,
+            totalSheets: tileGrid.totalSheets,
+            sheetW: tileGrid.sheetWidthMm,
+            sheetH: tileGrid.sheetHeightMm,
+            overlapMm: tileGrid.overlapMm,
+            scale: tileGrid.scale,
+          }
+        : null,
+    );
+  }, [doc, cfg, tileGrid]);
+
+  const paperDim = PAPER_SIZES_MM[cfg.paperSize];
+  const sheetDimText =
+    cfg.orientation === 'landscape'
+      ? `${Math.max(paperDim.width, paperDim.height)} × ${Math.min(paperDim.width, paperDim.height)} mm`
+      : `${Math.min(paperDim.width, paperDim.height)} × ${Math.max(paperDim.width, paperDim.height)} mm`;
+
   return (
     <>
       <div className="modal-header">
         <h3>Plot & Export Vector PDF</h3>
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
-      <div className="modal-body grid-2">
-        <label>
-          Paper Size
-          <select value={cfg.paperSize} onChange={(e) => setCfg({ ...cfg, paperSize: e.target.value as PaperSizeName })}>
-            {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((sz) => (
-              <option key={sz} value={sz}>
-                {sz} ({PAPER_SIZES_MM[sz].width} × {PAPER_SIZES_MM[sz].height} mm)
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Orientation
-          <select value={cfg.orientation} onChange={(e) => setCfg({ ...cfg, orientation: e.target.value as 'landscape' | 'portrait' })}>
-            <option value="landscape">Landscape</option>
-            <option value="portrait">Portrait</option>
-          </select>
-        </label>
-        <label>
-          Plot Scale (0 = Fit to Paper, or 1:N)
-          <NumberInput
-            min={0}
-            step={1}
-            value={cfg.scale}
-            onChange={(e) => setCfg({ ...cfg, scale: Math.max(0, parseFloat(e.target.value) || 0) })}
-          />
-        </label>
-        <label>
-          Drawing Title
-          <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value })} />
-        </label>
-        <label>
-          Drawing Number
-          <input type="text" value={cfg.drawingNumber} onChange={(e) => setCfg({ ...cfg, drawingNumber: e.target.value })} />
-        </label>
-        <label>
-          Author / Designer
-          <input type="text" value={cfg.author} onChange={(e) => setCfg({ ...cfg, author: e.target.value })} />
-        </label>
-        <label>
-          Revision
-          <input type="text" value={cfg.revision} onChange={(e) => setCfg({ ...cfg, revision: e.target.value })} />
-        </label>
-        <div className="modal-checks">
-          <label className="check-inline">
-            <input type="checkbox" checked={cfg.monochrome} onChange={(e) => setCfg({ ...cfg, monochrome: e.target.checked })} />
-            Monochrome (Black & White CTB)
-          </label>
-          <label className="check-inline">
-            <input type="checkbox" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
-            Include Engineering Title Block
-          </label>
-          <label className="check-inline">
-            <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => setCfg({ ...cfg, includeLayers: e.target.checked })} />
-            Include Toggleable CAD Layers (PDF OCG)
-          </label>
-          <label className="check-inline">
-            <input type="checkbox" checked={Boolean(cfg.pdfA)} onChange={(e) => setCfg({ ...cfg, pdfA: e.target.checked })} />
-            Archival XMP + Embedded sRGB ICC Metadata (unembedded Base14 fonts)
-          </label>
-          <label className="check-inline">
-            <input type="checkbox" checked={Boolean(cfg.tiledPrint)} onChange={(e) => setCfg({ ...cfg, tiledPrint: e.target.checked })} />
-            1:1 Tiled / Poster Print (multi-sheet)
-          </label>
-        </div>
-        {cfg.tiledPrint && (
-          <>
-            <label>
-              Tiled Scale (1:N, 1 = true 1:1)
-              <NumberInput
-                min={0.1}
-                step={0.5}
-                value={cfg.tileScale ?? 1}
-                onChange={(e) => setCfg({ ...cfg, tileScale: Math.max(0.1, parseFloat(e.target.value) || 1) })}
-              />
-            </label>
-            <label>
-              Tile Overlap (mm)
-              <NumberInput
-                min={0}
-                max={40}
-                step={1}
-                value={cfg.tileOverlapMm ?? 10}
-                onChange={(e) => setCfg({ ...cfg, tileOverlapMm: Math.max(0, Math.min(40, parseFloat(e.target.value) || 0)) })}
-              />
-            </label>
-            <label className="check-inline span-2">
-              <input type="checkbox" checked={cfg.tileCropMarks ?? true} onChange={(e) => setCfg({ ...cfg, tileCropMarks: e.target.checked })} />
-              Print Registration Crosshairs, Cut Marks & Tile Labels
-            </label>
-            {tileGrid && (
-              <div className="span-2" style={{ fontSize: 12 }}>
-                Tiled Poster Grid: <strong>{tileGrid.cols} × {tileGrid.rows} = {tileGrid.totalSheets} {cfg.paperSize} sheet(s)</strong> (1:{tileGrid.scale}, overlap {tileGrid.overlapMm} mm).
-              </div>
+      <div className="modal-body plot-modal-split">
+        <div className="plot-modal-controls grid-2">
+          <div
+            className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : 'is-clean'}`}
+            data-testid="plot-precheck-chip"
+          >
+            <span>
+              {precheckIssues.length > 0
+                ? da
+                  ? `⚠ ${precheckIssues.length} punkt(er) at tjekke før eksport`
+                  : `⚠ ${precheckIssues.length} ${precheckIssues.length === 1 ? 'item' : 'items'} to check before export`
+                : da
+                  ? '✓ Tegningen bestod tjek før eksport'
+                  : '✓ Drawing passed pre-export check'}
+            </span>
+            {precheckIssues.length > 0 && onOpenPreExportCheck && (
+              <button
+                type="button"
+                className="mini-btn accent"
+                data-testid="plot-open-precheck-btn"
+                onClick={() => {
+                  onClose();
+                  onOpenPreExportCheck();
+                }}
+              >
+                {da ? 'Åbn tjek →' : 'Pre-Export Check →'}
+              </button>
             )}
-          </>
-        )}
+          </div>
+          <label>
+            Paper Size
+            <select value={cfg.paperSize} onChange={(e) => setCfg({ ...cfg, paperSize: e.target.value as PaperSizeName })}>
+              {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((sz) => (
+                <option key={sz} value={sz}>
+                  {sz} ({PAPER_SIZES_MM[sz].width} × {PAPER_SIZES_MM[sz].height} mm)
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Orientation
+            <select value={cfg.orientation} onChange={(e) => setCfg({ ...cfg, orientation: e.target.value as 'landscape' | 'portrait' })}>
+              <option value="landscape">Landscape</option>
+              <option value="portrait">Portrait</option>
+            </select>
+          </label>
+          <label>
+            Plot Scale (0 = Fit to Paper, or 1:N)
+            <NumberInput
+              min={0}
+              step={1}
+              value={cfg.scale}
+              onChange={(e) => setCfg({ ...cfg, scale: Math.max(0, parseFloat(e.target.value) || 0) })}
+            />
+          </label>
+          <label>
+            Drawing Title
+            <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value })} />
+          </label>
+          <label>
+            Drawing Number
+            <input type="text" value={cfg.drawingNumber} onChange={(e) => setCfg({ ...cfg, drawingNumber: e.target.value })} />
+          </label>
+          <label>
+            Author / Designer
+            <input type="text" value={cfg.author} onChange={(e) => setCfg({ ...cfg, author: e.target.value })} />
+          </label>
+          <label className="span-2">
+            Revision
+            <input type="text" value={cfg.revision} onChange={(e) => setCfg({ ...cfg, revision: e.target.value })} />
+          </label>
+          <div className="modal-checks span-2">
+            <label className="check-inline">
+              <input type="checkbox" checked={cfg.monochrome} onChange={(e) => setCfg({ ...cfg, monochrome: e.target.checked })} />
+              Monochrome (Black & White CTB)
+            </label>
+            <label className="check-inline" title={cfg.monochrome ? 'Already black & white in Monochrome mode' : 'Improves legibility of yellow, cyan, and pale colors on white paper'}>
+              <input
+                type="checkbox"
+                data-testid="plot-auto-darken"
+                disabled={cfg.monochrome}
+                checked={cfg.autoDarkenLightColors !== false}
+                onChange={(e) => setCfg({ ...cfg, autoDarkenLightColors: e.target.checked })}
+              />
+              {da ? 'Gør lyse farver mørkere på hvidt papir' : 'Auto-darken light colors on white paper'}
+              {paleColorCount > 0 && !cfg.monochrome && (
+                <span className="plot-pale-badge">({paleColorCount})</span>
+              )}
+            </label>
+            <label className="check-inline">
+              <input type="checkbox" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
+              Include Engineering Title Block
+            </label>
+            <label className="check-inline">
+              <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => setCfg({ ...cfg, includeLayers: e.target.checked })} />
+              Include Toggleable CAD Layers (PDF OCG)
+            </label>
+            <label className="check-inline">
+              <input type="checkbox" checked={Boolean(cfg.pdfA)} onChange={(e) => setCfg({ ...cfg, pdfA: e.target.checked })} />
+              Archival XMP + Embedded sRGB ICC Metadata (unembedded Base14 fonts)
+            </label>
+            <label className="check-inline">
+              <input type="checkbox" checked={Boolean(cfg.tiledPrint)} onChange={(e) => setCfg({ ...cfg, tiledPrint: e.target.checked })} />
+              1:1 Tiled / Poster Print (multi-sheet)
+            </label>
+          </div>
+          {cfg.tiledPrint && (
+            <>
+              <label>
+                Tiled Scale (1:N, 1 = true 1:1)
+                <NumberInput
+                  min={0.1}
+                  step={0.5}
+                  value={cfg.tileScale ?? 1}
+                  onChange={(e) => setCfg({ ...cfg, tileScale: Math.max(0.1, parseFloat(e.target.value) || 1) })}
+                />
+              </label>
+              <label>
+                Tile Overlap (mm)
+                <NumberInput
+                  min={0}
+                  max={40}
+                  step={1}
+                  value={cfg.tileOverlapMm ?? 10}
+                  onChange={(e) => setCfg({ ...cfg, tileOverlapMm: Math.max(0, Math.min(40, parseFloat(e.target.value) || 0)) })}
+                />
+              </label>
+              <label className="check-inline span-2">
+                <input type="checkbox" checked={cfg.tileCropMarks ?? true} onChange={(e) => setCfg({ ...cfg, tileCropMarks: e.target.checked })} />
+                Print Registration Crosshairs, Cut Marks & Tile Labels
+              </label>
+              {tileGrid && (
+                <div className="span-2" style={{ fontSize: 12 }}>
+                  Tiled Poster Grid: <strong>{tileGrid.cols} × {tileGrid.rows} = {tileGrid.totalSheets} {cfg.paperSize} sheet(s)</strong> (1:{tileGrid.scale}, overlap {tileGrid.overlapMm} mm).
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="plot-modal-preview-pane">
+          <div className="plot-preview-header">
+            <strong>{da ? 'Live side-forhåndsvisning' : 'Live Page Preview'}</strong>
+            <span data-testid="plot-preview-meta">
+              {cfg.tiledPrint && tileGrid
+                ? `${tileGrid.cols}×${tileGrid.rows} ${cfg.paperSize} (1:${tileGrid.scale})`
+                : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? 'Landscape' : 'Portrait'} · ${cfg.scale > 0 ? `1:${cfg.scale}` : 'Fit'}`}
+            </span>
+          </div>
+          <canvas
+            ref={previewCanvasRef}
+            className="plot-preview-canvas"
+            data-testid="plot-live-preview"
+            width={360}
+            height={290}
+          />
+          <div className="plot-preview-caption">
+            <span>{sheetDimText}</span>
+            <span>
+              {cfg.monochrome
+                ? 'Monochrome'
+                : cfg.autoDarkenLightColors !== false
+                  ? da
+                    ? 'Farve (auto-mørknet)'
+                    : 'Color (auto-darkened)'
+                  : da
+                    ? 'Farve (rå)'
+                    : 'Color (raw)'}
+            </span>
+          </div>
+        </div>
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>
@@ -1017,7 +1160,8 @@ const BlockCreateModal: React.FC<{
   onClose: () => void;
   onCreate: (name: string, desc: string, base: Point2D, convert: boolean, allowRedefine?: boolean) => void;
   onStartPick?: (draft: BlockCreateDraft) => void;
-}> = ({ selectedCount, defaultBase, existingBlockNames, initialDraft, onClose, onCreate, onStartPick }) => {
+  onStartPickBase?: (draft: BlockCreateDraft) => void;
+}> = ({ selectedCount, defaultBase, existingBlockNames, initialDraft, onClose, onCreate, onStartPick, onStartPickBase }) => {
   const [name, setName] = useState(initialDraft?.name ?? 'BLOCK_1');
   const [desc, setDesc] = useState(initialDraft?.desc ?? '');
   const [bx, setBx] = useState(initialDraft?.bx ?? Number(defaultBase.x.toFixed(2)));
@@ -1067,6 +1211,19 @@ const BlockCreateModal: React.FC<{
         </label>
         <label>Base Point X<NumberInput step="any" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
         <label>Base Point Y<NumberInput step="any" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
+        {onStartPickBase && (
+          <button
+            type="button"
+            className="mini-btn span-2"
+            data-testid="block-pick-base-btn"
+            onClick={() => {
+              onClose();
+              onStartPickBase({ name, desc, bx, by, convert });
+            }}
+          >
+            ⌖ Pick Base Point on Canvas →
+          </button>
+        )}
         <label className="check-inline span-2">
           <input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} />
           Convert selected {selectedCount} object(s) into a Block Insert
@@ -2163,9 +2320,11 @@ const MTextModal: React.FC<{
   defaultPos: Point2D;
   defaultHeight: number;
   units: CadUnit;
+  initialDraft?: MTextDraft | null;
   onClose: () => void;
   onCreate: (text: string, pos: Point2D, height: number, width: number, rotDeg: number) => void;
-}> = ({ defaultPos, defaultHeight, units, onClose, onCreate }) => {
+  onStartPickPoint?: (draft: MTextDraft) => void;
+}> = ({ defaultPos, defaultHeight, units, initialDraft, onClose, onCreate, onStartPickPoint }) => {
   const unitWord =
     units === 'in'
       ? 'INCHES'
@@ -2177,13 +2336,13 @@ const MTextModal: React.FC<{
             ? 'CENTIMETERS'
             : 'MILLIMETERS';
   const initH = defaultHeight > 0 ? defaultHeight : units === 'in' ? 0.125 : 12;
-  const [text, setText] = useState(`NOTE:\nALL DIMENSIONS IN ${unitWord}`);
+  const [text, setText] = useState(initialDraft?.text ?? `NOTE:\nALL DIMENSIONS IN ${unitWord}`);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [px, setPx] = useState(Number(defaultPos.x.toFixed(3)));
-  const [py, setPy] = useState(Number(defaultPos.y.toFixed(3)));
-  const [height, setHeight] = useState(initH);
-  const [width, setWidth] = useState(Number((initH * 15).toFixed(3)));
-  const [rot, setRot] = useState(0);
+  const [px, setPx] = useState(initialDraft?.px ?? Number(defaultPos.x.toFixed(3)));
+  const [py, setPy] = useState(initialDraft?.py ?? Number(defaultPos.y.toFixed(3)));
+  const [height, setHeight] = useState(initialDraft?.height ?? initH);
+  const [width, setWidth] = useState(initialDraft?.width ?? Number((initH * 15).toFixed(3)));
+  const [rot, setRot] = useState(initialDraft?.rot ?? 0);
 
   const wrapSelection = (before: string, after: string, fallbackInner: string) => {
     const el = textareaRef.current;
@@ -2224,6 +2383,19 @@ const MTextModal: React.FC<{
         </label>
         <label>Position X<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
         <label>Position Y<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+        {onStartPickPoint && (
+          <button
+            type="button"
+            className="mini-btn span-2"
+            data-testid="mtext-pick-point-btn"
+            onClick={() => {
+              onClose();
+              onStartPickPoint({ text, px, py, height, width, rot });
+            }}
+          >
+            ⌖ Pick Position on Canvas →
+          </button>
+        )}
         <label>Text Height<NumberInput min={0.001} step="any" value={height} onChange={(e) => setHeight(Number(e.target.value))} /></label>
         <label>Box Width<NumberInput min={0.001} step="any" value={width} onChange={(e) => setWidth(Number(e.target.value))} /></label>
         <label className="span-2">Rotation (°)<NumberInput step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>

@@ -1021,6 +1021,8 @@ export interface LayoutConfig {
   tileCropMarks?: boolean;
   /** Physical plot scale denominator for tiled print (default 1 = true 1:1) */
   tileScale?: number;
+  /** Wave 1B: Automatically darken bright/yellow colors for crisp contrast on white paper (default true when color plotting) */
+  autoDarkenLightColors?: boolean;
 }
 
 /** Model camera scales supported by saved projects and canvas navigation. */

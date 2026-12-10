@@ -2683,12 +2683,38 @@ export function tryHandleV3CommandPoint(
     }
     case 'GRADIENT': {
       const area = detectFillArea(doc, pt);
+      const style = (doc.settings.gradientStyle ?? (state.mode as GradientEntity['gradientStyle'])) || 'linear';
       if (!area.loops) {
-        const leak = area.leakPoints.length > 0 ? ' The outline has a gap — close it or raise the gap tolerance (HPGAPTOL).' : '';
-        return { nextState: state, logs: [`GRADIENT: No closed area around that point.${leak}`] };
+        const unit = doc.settings.units || 'mm';
+        const gapText = area.measuredGap != null ? ` (~${Number(area.measuredGap.toFixed(2))} ${unit})` : '';
+        const summary =
+          area.leakPoints.length > 0
+            ? area.canAutoBridge
+              ? `Boundary is open${gapText} — gap marked on canvas.`
+              : `Open gap${gapText} is too wide to bridge automatically — close the opening first.`
+            : 'No closed area around that point.';
+        return {
+          nextState: state,
+          logs: [`GRADIENT: ${summary}`],
+          outcome: {
+            cmd: 'GRADIENT',
+            summary,
+            tone: 'warn',
+            zero: true,
+            persistent: true,
+            gapPoints: area.leakPoints.slice(0, 12),
+            hatchGapRepair: {
+              command: 'GRADIENT',
+              point: pt,
+              measuredGap: area.measuredGap ?? null,
+              suggestedTol: area.suggestedTol ?? null,
+              canAutoBridge: Boolean(area.canAutoBridge),
+              gradientStyle: style,
+            },
+          },
+        };
       }
       // The shared Hatch & Gradient dialog may have changed the style while the command was running.
-      const style = (doc.settings.gradientStyle ?? (state.mode as GradientEntity['gradientStyle'])) || 'linear';
       const res = makeGradient(doc, area.loops, area.associativeIds, style, area.fromRegion);
       return { ...res, nextState: state };
     }

@@ -369,3 +369,70 @@ export function freezeNonDefaultTableHandles<T extends { name: string; handle?: 
   });
   return changed ? out : (records as T[]);
 }
+
+/**
+ * Wave 1B: Darken bright/pastel colors (e.g. ACI yellow `#facc15`, bright cyan, lime, light gray)
+ * so colored CAD plots remain legible on white paper while keeping distinct hues.
+ * Near-white ink (`luma > 215`, e.g. ACI 7 `#e6edf3`) maps cleanly to `#111827`.
+ */
+export function darkenLightPlotColor(hex: string): string {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return hex;
+  const [r, g, b] = rgb;
+  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+  if (luma > 215) return '#111827';
+  if (luma <= 165) return hex;
+  const targetLuma = 112;
+  const k = targetLuma / Math.max(1, luma);
+  const toHex = (v: number) => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+/** Count visible layers / explicit entity colors that would print very pale on white paper (excluding near-white ACI 7). */
+export function countPalePlotColors(doc: CadDocument): number {
+  let count = 0;
+  const isPaleColor = (hex: string): boolean => {
+    const rgb = hexToRgb(hex);
+    if (!rgb) return false;
+    const luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+    return luma > 165 && luma <= 215;
+  };
+  for (const l of doc.layers) {
+    if (l.visible && !l.frozen && l.printable !== false && isPaleColor(l.color)) count++;
+  }
+  for (const e of doc.entities) {
+    if (e.color && e.color !== 'BYLAYER' && e.color !== 'BYBLOCK' && isPaleColor(e.color)) count++;
+  }
+  return count;
+}
+
+/**
+ * Shallow, non-mutating color-darkened document view shared between Plot PDF live preview and vector PDF export.
+ * Never clones geometry arrays — only maps layer colors and explicit light entity colors.
+ */
+export function applyAutoDarkenDocForPlot(doc: CadDocument): CadDocument {
+  const ctbSources = new Set((doc.ctbTable ?? []).map((e) => e.sourceColor.trim().toLowerCase()));
+  let layersChanged = false;
+  const layers = doc.layers.map((l) => {
+    if (ctbSources.has(l.color.trim().toLowerCase())) return l;
+    const next = darkenLightPlotColor(l.color);
+    if (next === l.color) return l;
+    layersChanged = true;
+    return { ...l, color: next };
+  });
+  let entitiesChanged = false;
+  const entities = doc.entities.map((e) => {
+    if (!e.color || e.color === 'BYLAYER' || e.color === 'BYBLOCK') return e;
+    if (ctbSources.has(e.color.trim().toLowerCase())) return e;
+    const next = darkenLightPlotColor(e.color);
+    if (next === e.color) return e;
+    entitiesChanged = true;
+    return { ...e, color: next };
+  });
+  if (!layersChanged && !entitiesChanged) return doc;
+  return {
+    ...doc,
+    layers: layersChanged ? layers : doc.layers,
+    entities: entitiesChanged ? entities : doc.entities,
+  };
+}

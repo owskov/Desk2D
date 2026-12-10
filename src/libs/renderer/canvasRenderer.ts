@@ -20,6 +20,7 @@ import {
   Segment2D,
 } from '@geom/index';
 import {
+  applyAutoDarkenDocForPlot,
   CadDocument,
   CadEntity,
   CameraState,
@@ -139,6 +140,8 @@ export interface UxCanvasOverlay {
   activeIndex?: number;
   highlightIds?: ReadonlySet<string>;
   activeHighlightId?: string | null;
+  /** Wave 1B: Non-mutating live preview entities (e.g. Array ghost preview, capped at 250 for 120 FPS). */
+  ghostEntities?: readonly CadEntity[];
   flash?: UxOutcomeFlash | null;
 }
 
@@ -3333,6 +3336,30 @@ function drawUxCanvasOverlay(
     }
   }
 
+  // 1b. Non-mutating live preview ghosts (e.g. modeless Array preview, capped at 250 entities for 120 FPS)
+  if (ux.ghostEntities && ux.ghostEntities.length > 0) {
+    const GHOST_CAP = 250;
+    const count = Math.min(ux.ghostEntities.length, GHOST_CAP);
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.setLineDash([5, 3]);
+    for (let i = 0; i < count; i++) {
+      drawEntity(ctx, ux.ghostEntities[i], doc, {
+        toScreen,
+        zoom,
+        theme,
+        selected: false,
+        hovered: false,
+        ghost: true,
+        viewDiagWorld,
+        parentColor: accentCyan,
+        forceColor: accentCyan,
+      });
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   // 2. Explicit inspection markers (issues, matches, gaps, points)
   if (ux.markers && ux.markers.length > 0) {
     const limit = Math.min(ux.markers.length, UX_OVERLAY_MARKER_CAP);
@@ -3455,4 +3482,152 @@ function drawUxCanvasOverlay(
       ctx.restore();
     }
   }
+}
+
+export interface PlotPreviewTileGrid {
+  cols: number;
+  rows: number;
+  totalSheets: number;
+  sheetW: number;
+  sheetH: number;
+  overlapMm: number;
+  scale: number;
+}
+
+/**
+ * Wave 1B: Live paper & tiled-poster preview for Plot PDF modal.
+ * Shares `renderPaperSpaceLayout` and `applyAutoDarkenDocForPlot` so preview matches vector PDF output 1:1.
+ */
+export function renderPlotPreview(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  doc: CadDocument,
+  layout: LayoutConfig,
+  tileGrid?: PlotPreviewTileGrid | null,
+): void {
+  const plotDoc =
+    !layout.monochrome && layout.autoDarkenLightColors !== false
+      ? applyAutoDarkenDocForPlot(doc)
+      : doc;
+
+  if (!layout.tiledPrint || !tileGrid) {
+    renderPaperSpaceLayout(ctx, width, height, plotDoc, layout);
+    return;
+  }
+
+  // Multi-sheet tiled poster preview
+  ctx.fillStyle = '#1e2430';
+  ctx.fillRect(0, 0, width, height);
+
+  const stepX = Math.max(10, tileGrid.sheetW - tileGrid.overlapMm);
+  const stepY = Math.max(10, tileGrid.sheetH - tileGrid.overlapMm);
+  const totalPaperW = tileGrid.sheetW + Math.max(0, tileGrid.cols - 1) * stepX;
+  const totalPaperH = tileGrid.sheetH + Math.max(0, tileGrid.rows - 1) * stepY;
+
+  const pad = 22;
+  const pxPerMm = Math.min(
+    (width - pad * 2) / Math.max(1, totalPaperW),
+    (height - pad * 2) / Math.max(1, totalPaperH),
+  );
+  const gridPxW = totalPaperW * pxPerMm;
+  const gridPxH = totalPaperH * pxPerMm;
+  const ox = (width - gridPxW) * 0.5;
+  const oy = (height - gridPxH) * 0.5;
+
+  // White combined poster surface
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(ox, oy, gridPxW, gridPxH);
+  ctx.restore();
+
+  // Draw model geometry scaled at 1:tileGrid.scale centered on tiled poster
+  let bb = documentBBox(plotDoc);
+  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  const sz = bboxSize(bb);
+  const ctr = bboxCenter(bb);
+  const unitToMm =
+    plotDoc.settings.units === 'in'
+      ? 25.4
+      : plotDoc.settings.units === 'ft'
+        ? 304.8
+        : plotDoc.settings.units === 'cm'
+          ? 10
+          : plotDoc.settings.units === 'm'
+            ? 1000
+            : 1;
+  const zoom = (unitToMm * pxPerMm) / Math.max(1e-4, tileGrid.scale);
+  const cx = ox + gridPxW * 0.5;
+  const cy = oy + gridPxH * 0.5;
+  const toScreen = (p: Point2D) => ({
+    x: cx + (p.x - ctr.x) * zoom,
+    y: cy - (p.y - ctr.y) * zoom,
+  });
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ox, oy, gridPxW, gridPxH);
+  ctx.clip();
+  const minW = { x: ctr.x - (gridPxW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y - (gridPxH * 0.5) / Math.max(zoom, 1e-9) };
+  const maxW = { x: ctr.x + (gridPxW * 0.5) / Math.max(zoom, 1e-9), y: ctr.y + (gridPxH * 0.5) / Math.max(zoom, 1e-9) };
+  drawDocumentEntitiesFast(
+    ctx,
+    plotDoc,
+    {
+      toScreen,
+      zoom,
+      theme: 'light',
+      viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
+      monochrome: layout.monochrome,
+      isPaperSpace: true,
+    },
+    ctr.x,
+    ctr.y,
+    cx,
+    cy,
+    minW.x,
+    minW.y,
+    maxW.x,
+    maxW.y,
+    EMPTY_SELECTED_SET,
+    null,
+    undefined,
+    true,
+  );
+  ctx.restore();
+
+  // Draw individual sheet boundaries, overlap strips & tile labels
+  ctx.save();
+  for (let r = 0; r < tileGrid.rows; r++) {
+    for (let c = 0; c < tileGrid.cols; c++) {
+      const tx = ox + c * stepX * pxPerMm;
+      const ty = oy + r * stepY * pxPerMm;
+      const tw = tileGrid.sheetW * pxPerMm;
+      const th = tileGrid.sheetH * pxPerMm;
+      ctx.strokeStyle = 'rgba(2, 132, 199, 0.85)';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(tx, ty, tw, th);
+      ctx.setLineDash([]);
+
+      if (tileGrid.overlapMm > 0 && c > 0) {
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+        ctx.fillRect(tx, ty, tileGrid.overlapMm * pxPerMm, th);
+      }
+      if (tileGrid.overlapMm > 0 && r > 0) {
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+        ctx.fillRect(tx, ty, tw, tileGrid.overlapMm * pxPerMm);
+      }
+
+      if (layout.tileCropMarks !== false) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.font = '600 10px Inter, system-ui, sans-serif';
+        ctx.fillText(`R${r + 1}·C${c + 1}`, tx + 5, ty + 13);
+      }
+    }
+  }
+  ctx.restore();
 }

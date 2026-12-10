@@ -247,7 +247,6 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
         <div className="mini-row" style={{ marginBottom: 10 }}>
           <button type="button" className={`mini-btn ${tab === 'text' ? 'accent' : ''}`} onClick={() => setTab('text')}>{tr('Text Styles', 'Tekststile')}</button>
           <button type="button" className={`mini-btn ${tab === 'dim' ? 'accent' : ''}`} onClick={() => setTab('dim')}>{tr('Dim Styles', 'Målstile')}</button>
-          <button type="button" className={`mini-btn ${tab === 'layerState' ? 'accent' : ''}`} onClick={() => setTab('layerState')}>{tr('Layer States', 'Lagtilstande')}</button>
           <button type="button" className={`mini-btn ${tab === 'ctb' ? 'accent' : ''}`} onClick={() => setTab('ctb')}>{tr('CTB Plot Styles', 'CTB-pennetabel')}</button>
           <button type="button" className={`mini-btn ${tab === 'section' ? 'accent' : ''}`} onClick={() => setTab('section')}>{tr('Section Styles', 'Snitstile')}</button>
         </div>
