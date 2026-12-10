@@ -2512,6 +2512,7 @@ function isRecordingAllowed(opts?: UpdateTelemetryEnvironmentOptions): boolean {
   if (
     shouldSkipTelemetryEnvironment(configuredRuntime === 'unknown' ? 'web' : configuredRuntime, {
       allowLoopback: mergedOpts?.allowLoopback,
+      telemetryDisabledByEnv: mergedOpts?.telemetryDisabledByEnv,
       hasCustomFetch,
       windowLike: mergedOpts?.windowLike,
       navigatorLike: mergedOpts?.navigatorLike,
@@ -3319,6 +3320,7 @@ export async function flushUsageSummaryIfNeeded(
   if (
     shouldSkipTelemetryEnvironment(runtime, {
       allowLoopback: effectiveOpts?.allowLoopback,
+      telemetryDisabledByEnv: effectiveOpts?.telemetryDisabledByEnv,
       hasCustomFetch,
       windowLike: effectiveOpts?.windowLike,
       navigatorLike: effectiveOpts?.navigatorLike,

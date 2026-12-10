@@ -6,6 +6,7 @@
 
   const CONSENT_COOKIE = 'd2d_consent';
   const SID_COOKIE = 'd2d_sid';
+  const NOTRACK_COOKIE = 'd2d_notrack';
   const CONSENT_MAX_AGE = 180 * 24 * 60 * 60; // 180 days
   const SID_MAX_AGE = 30 * 60; // 30 minutes sliding session
 
@@ -29,12 +30,52 @@
   };
 
   const writeCookie = (name, value, maxAge) => {
-    document.cookie = `${name}=${encodeURIComponent(value)}; Max-Age=${maxAge}; Path=/; SameSite=Lax${secureFlag}`;
+    const agePart = typeof maxAge === 'number' ? `; Max-Age=${maxAge}` : '';
+    document.cookie = `${name}=${encodeURIComponent(value)}${agePart}; Path=/; SameSite=Lax${secureFlag}`;
   };
 
   const deleteCookie = (name) => {
     document.cookie = `${name}=; Max-Age=0; Path=/; SameSite=Lax${secureFlag}`;
   };
+
+  const parseNoTrack = (raw) => {
+    if (!raw) return null;
+    const cleaned = String(raw).replace(/^[?#]+/, '');
+    if (!cleaned) return null;
+    const queryPart = cleaned.includes('?') ? cleaned.slice(cleaned.indexOf('?') + 1) : cleaned;
+    let out = null;
+    try {
+      const params = new URLSearchParams(queryPart);
+      for (const [k, v] of params.entries()) {
+        if (k.trim().toLowerCase() !== 'notrack') continue;
+        const val = v.trim().toLowerCase();
+        if (val === '' || val === '1' || val === 'true' || val === 'yes' || val === 'on') out = true;
+        else if (val === '0' || val === 'false' || val === 'no' || val === 'off') out = false;
+      }
+    } catch {
+      return null;
+    }
+    return out;
+  };
+
+  const resolveNoTrackSuppressed = () => {
+    if (navigator?.webdriver === true) return true;
+    const fromSearch = parseNoTrack(window.location?.search);
+    const fromHash = fromSearch === null ? parseNoTrack(window.location?.hash) : null;
+    const explicit = fromSearch !== null ? fromSearch : fromHash;
+    if (explicit === true) {
+      writeCookie(NOTRACK_COOKIE, '1');
+      deleteCookie(SID_COOKIE);
+      return true;
+    }
+    if (explicit === false) {
+      deleteCookie(NOTRACK_COOKIE);
+      return false;
+    }
+    return readCookie(NOTRACK_COOKIE) === '1';
+  };
+
+  const noTrackSuppressed = resolveNoTrackSuppressed();
 
   const getConsent = () => {
     const raw = readCookie(CONSENT_COOKIE);
@@ -64,7 +105,7 @@
   let cfLoaded = false;
 
   const sendEvent = (eventName, label = '') => {
-    if (!analyticsActive) return;
+    if (noTrackSuppressed || !analyticsActive) return;
     const sid = ensureSessionId();
     const payload = JSON.stringify({
       event: eventName,
@@ -117,6 +158,7 @@
   };
 
   const activateAnalytics = (sendConsentEvent) => {
+    if (noTrackSuppressed) return;
     analyticsActive = true;
     loadOptionalCloudflareBeacon();
     if (sendConsentEvent) sendEvent('consent_accept', pageLang);

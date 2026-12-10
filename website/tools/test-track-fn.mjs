@@ -615,4 +615,87 @@ function attachCf(req, cf) {
   assert.equal(bucketPlain.items.size, 1);
 }
 
-console.log('✔ /api/track function tests passed (13/13)');
+// 14) Website analytics.js suppresses all /api/track beacons on ?notrack=1 (persisting in session cookie) and navigator.webdriver
+{
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const vm = await import('node:vm');
+  const { fileURLToPath } = await import('node:url');
+  const scriptSrc = fs.readFileSync(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/assets/analytics.js'),
+    'utf8',
+  );
+
+  const runAnalytics = ({ search = '', hash = '', webdriver = false, cookieMap = new Map([['d2d_consent', 'analytics:1']]) } = {}) => {
+    let beaconCalls = 0;
+    let fetchCalls = 0;
+    const doc = {
+      get cookie() {
+        return [...cookieMap.entries()].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ');
+      },
+      set cookie(raw) {
+        const parts = String(raw).split(';').map((s) => s.trim());
+        const eq = parts[0].indexOf('=');
+        if (eq <= 0) return;
+        const k = parts[0].slice(0, eq);
+        const v = decodeURIComponent(parts[0].slice(eq + 1));
+        if (parts.some((p) => /^Max-Age=0$/i.test(p))) cookieMap.delete(k);
+        else cookieMap.set(k, v);
+      },
+      referrer: '',
+      documentElement: { lang: 'en' },
+      head: { appendChild: () => {} },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+      addEventListener: () => {},
+    };
+    const sandbox = {
+      URLSearchParams,
+      Blob,
+      window: {
+        location: { protocol: 'https:', pathname: '/', search, hash },
+        innerWidth: 1440,
+        crypto: { getRandomValues: (arr) => arr.fill(1) },
+      },
+      navigator: {
+        webdriver,
+        sendBeacon: () => {
+          beaconCalls += 1;
+          return true;
+        },
+      },
+      document: doc,
+      fetch: () => {
+        fetchCalls += 1;
+        return Promise.resolve({ ok: true });
+      },
+    };
+    vm.runInNewContext(scriptSrc, sandbox);
+    return { beaconCalls, fetchCalls, cookieMap };
+  };
+
+  // Normal consented visitor sends 1 pageview beacon
+  const normal = runAnalytics();
+  assert.equal(normal.beaconCalls + normal.fetchCalls, 1);
+
+  // ?notrack=1 sends 0 beacons and persists in session cookie for subsequent loads without query param
+  const jar = new Map([['d2d_consent', 'analytics:1']]);
+  const suppressed = runAnalytics({ search: '?notrack=1', cookieMap: jar });
+  assert.equal(suppressed.beaconCalls + suppressed.fetchCalls, 0);
+  assert.equal(jar.get('d2d_notrack'), '1');
+
+  const afterReload = runAnalytics({ search: '', cookieMap: jar });
+  assert.equal(afterReload.beaconCalls + afterReload.fetchCalls, 0);
+
+  // Explicit ?notrack=0 clears session cookie and resumes consented tracking
+  const resumed = runAnalytics({ search: '?notrack=0', cookieMap: jar });
+  assert.equal(jar.has('d2d_notrack'), false);
+  assert.equal(resumed.beaconCalls + resumed.fetchCalls, 1);
+
+  // Automated webdriver browser also sends 0 beacons
+  const wd = runAnalytics({ webdriver: true });
+  assert.equal(wd.beaconCalls + wd.fetchCalls, 0);
+}
+
+console.log('✔ /api/track function tests passed (14/14)');

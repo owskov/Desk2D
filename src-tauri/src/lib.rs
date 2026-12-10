@@ -106,6 +106,18 @@ pub struct DesktopUpdaterCapabilities {
     pub other_session_instance_count: u32,
     pub instance_probe_failed: bool,
     pub other_instances_running: bool,
+    pub telemetry_disabled_by_env: bool,
+}
+
+fn is_telemetry_disabled_by_env_value(raw: Option<&str>) -> bool {
+    match raw.map(|s| s.trim().to_ascii_lowercase()) {
+        Some(v) if matches!(v.as_str(), "1" | "true" | "yes" | "on") => true,
+        _ => false,
+    }
+}
+
+fn is_telemetry_disabled_by_env() -> bool {
+    is_telemetry_disabled_by_env_value(std::env::var("DESK2D_NO_TELEMETRY").ok().as_deref())
 }
 
 #[derive(Serialize)]
@@ -584,6 +596,7 @@ impl DesktopUpdaterState {
                 other_session_instance_count: probe.other_session_count,
                 instance_probe_failed: probe.probe_failed,
                 other_instances_running: probe.blocks_in_app_install().is_some(),
+                telemetry_disabled_by_env: is_telemetry_disabled_by_env(),
             },
             op_in_flight: AtomicBool::new(false),
             progress: Arc::new(Mutex::new(DesktopUpdateProgress::default())),
@@ -4625,5 +4638,21 @@ mod tests {
             "https://apps.microsoft.com/detail/9PDX50LBDZB5/../other"
         ));
         assert!(!is_allowed_external_url("https://apps.microsoft.com/home"));
+    }
+
+    #[test]
+    fn desk2d_no_telemetry_env_parser_handles_truthy_and_falsy_values() {
+        assert!(is_telemetry_disabled_by_env_value(Some("1")));
+        assert!(is_telemetry_disabled_by_env_value(Some("true")));
+        assert!(is_telemetry_disabled_by_env_value(Some(" TRUE ")));
+        assert!(is_telemetry_disabled_by_env_value(Some("yes")));
+        assert!(is_telemetry_disabled_by_env_value(Some("on")));
+
+        assert!(!is_telemetry_disabled_by_env_value(None));
+        assert!(!is_telemetry_disabled_by_env_value(Some("")));
+        assert!(!is_telemetry_disabled_by_env_value(Some("0")));
+        assert!(!is_telemetry_disabled_by_env_value(Some("false")));
+        assert!(!is_telemetry_disabled_by_env_value(Some("no")));
+        assert!(!is_telemetry_disabled_by_env_value(Some("off")));
     }
 }

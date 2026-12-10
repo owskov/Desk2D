@@ -84,9 +84,11 @@ export interface UpdateTelemetryEnvironmentOptions {
   fetchFn?: typeof fetch | null;
   endpoint?: string;
   allowLoopback?: boolean;
+  telemetryDisabledByEnv?: boolean;
   windowLike?: {
     innerWidth?: number;
-    location?: { origin?: string; hostname?: string; protocol?: string };
+    location?: { origin?: string; hostname?: string; protocol?: string; search?: string; hash?: string };
+    sessionStorage?: PreferenceStorageLike | null;
   } | null;
   navigatorLike?: {
     userAgent?: string;
@@ -162,6 +164,7 @@ export const UPDATE_TELEMETRY_PENDING_STORAGE_KEY = 'desk2d_update_telemetry_pen
 export const UPDATE_TELEMETRY_LAST_VERSION_STORAGE_KEY = 'desk2d_update_telemetry_last_version_v1';
 export const USAGE_COUNTER_PERIODS_STORAGE_KEY = 'desk2d_usage_counter_periods_v1';
 export const USAGE_COUNTER_INFLIGHT_STORAGE_KEY = 'desk2d_usage_counter_inflight_v1';
+export const TELEMETRY_NOTRACK_SESSION_STORAGE_KEY = 'desk2d_notrack_session_v1';
 
 const PENDING_TRANSITION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const TELEMETRY_FETCH_TIMEOUT_MS = 4_000;
@@ -408,15 +411,93 @@ export function resolveUpdateTelemetryEndpoint(
   return DESK2D_TRACK_ENDPOINT;
 }
 
+function parseNoTrackParam(rawQuery: string | undefined): boolean | null {
+  if (!rawQuery) return null;
+  const cleaned = rawQuery.replace(/^[?#]+/, '');
+  if (!cleaned) return null;
+  const queryPart = cleaned.includes('?') ? cleaned.slice(cleaned.indexOf('?') + 1) : cleaned;
+  let result: boolean | null = null;
+  try {
+    const params = new URLSearchParams(queryPart);
+    for (const [k, v] of params.entries()) {
+      if (k.trim().toLowerCase() !== 'notrack') continue;
+      const val = v.trim().toLowerCase();
+      if (val === '' || val === '1' || val === 'true' || val === 'yes' || val === 'on') {
+        result = true;
+      } else if (val === '0' || val === 'false' || val === 'no' || val === 'off') {
+        result = false;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return result;
+}
+
+export function isTelemetrySuppressedByQueryOrSession(
+  win?: UpdateTelemetryEnvironmentOptions['windowLike'],
+): boolean {
+  const targetWin =
+    win !== undefined
+      ? win
+      : typeof window !== 'undefined'
+        ? (window as unknown as NonNullable<UpdateTelemetryEnvironmentOptions['windowLike']>)
+        : null;
+  if (!targetWin) return false;
+
+  const fromSearch = parseNoTrackParam(targetWin.location?.search);
+  const fromHash = fromSearch === null ? parseNoTrackParam(targetWin.location?.hash) : null;
+  const explicit = fromSearch !== null ? fromSearch : fromHash;
+
+  let sessionStore: PreferenceStorageLike | null = null;
+  try {
+    sessionStore = targetWin.sessionStorage ?? null;
+  } catch {
+    sessionStore = null;
+  }
+
+  if (explicit === true) {
+    try {
+      sessionStore?.setItem(TELEMETRY_NOTRACK_SESSION_STORAGE_KEY, '1');
+    } catch {
+      // Ignore restricted storage environments
+    }
+    return true;
+  }
+  if (explicit === false) {
+    if (sessionStore) {
+      removeOrClearStorageKey(sessionStore, TELEMETRY_NOTRACK_SESSION_STORAGE_KEY);
+    }
+    return false;
+  }
+
+  try {
+    return sessionStore?.getItem(TELEMETRY_NOTRACK_SESSION_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function shouldSkipTelemetryEnvironment(
   runtime: UpdateTelemetryRuntime,
   opts?: {
     allowLoopback?: boolean;
+    telemetryDisabledByEnv?: boolean;
     hasCustomFetch?: boolean;
     windowLike?: UpdateTelemetryEnvironmentOptions['windowLike'];
     navigatorLike?: UpdateTelemetryEnvironmentOptions['navigatorLike'];
   },
 ): boolean {
+  if (opts?.telemetryDisabledByEnv === true) return true;
+
+  const win =
+    opts?.windowLike !== undefined
+      ? opts.windowLike
+      : typeof window !== 'undefined'
+        ? (window as unknown as NonNullable<UpdateTelemetryEnvironmentOptions['windowLike']>)
+        : null;
+
+  if (isTelemetrySuppressedByQueryOrSession(win)) return true;
   if (opts?.allowLoopback === true) return false;
   if (runtime === 'desktop-loopback' || runtime === 'unknown') return true;
 
@@ -427,13 +508,6 @@ export function shouldSkipTelemetryEnvironment(
         ? navigator
         : null;
   if (nav?.webdriver === true) return true;
-
-  const win =
-    opts?.windowLike !== undefined
-      ? opts.windowLike
-      : typeof window !== 'undefined'
-        ? window
-        : null;
 
   if (!win) {
     // Non-browser (Node / Vitest) environment: never make accidental real HTTP calls unless fetch is mocked
@@ -535,6 +609,7 @@ export async function sendUpdateTelemetryEvent(
   if (
     shouldSkipTelemetryEnvironment(runtime, {
       allowLoopback: opts?.allowLoopback,
+      telemetryDisabledByEnv: opts?.telemetryDisabledByEnv,
       hasCustomFetch,
       windowLike: opts?.windowLike,
       navigatorLike: opts?.navigatorLike,
@@ -1041,6 +1116,7 @@ export async function reportDailyActiveUsageIfNeeded(
   if (
     shouldSkipTelemetryEnvironment(runtime, {
       allowLoopback: opts?.allowLoopback,
+      telemetryDisabledByEnv: opts?.telemetryDisabledByEnv,
       hasCustomFetch,
       windowLike: opts?.windowLike,
       navigatorLike: opts?.navigatorLike,

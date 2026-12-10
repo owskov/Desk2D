@@ -174,6 +174,7 @@ export interface TauriUpdaterCapabilities {
   otherSessionInstanceCount: number;
   instanceProbeFailed: boolean;
   otherInstancesRunning: boolean;
+  telemetryDisabledByEnv?: boolean;
 }
 
 export interface TauriUpdateCheckResult {
@@ -637,6 +638,7 @@ function normalizeCapabilities(raw: unknown, fallbackVersion: string): TauriUpda
     otherSessionInstanceCount: probe.otherSessionCount,
     instanceProbeFailed: probe.probeFailed,
     otherInstancesRunning: Boolean(obj.otherInstancesRunning) || isInstanceProbeBlocking(probe),
+    telemetryDisabledByEnv: Boolean(obj.telemetryDisabledByEnv),
   };
 }
 
@@ -732,11 +734,24 @@ function resolveTelemetryOsOverride(
   return undefined;
 }
 
+let telemetryDisabledByHostEnv = false;
+let tauriCapsResolved = false;
+
+function applyTauriCapabilitiesTelemetry(parsed: TauriUpdaterCapabilities | null): void {
+  tauriCapsResolved = true;
+  if (parsed?.telemetryDisabledByEnv) {
+    telemetryDisabledByHostEnv = true;
+    configureUsageAnalyticsRuntime(state.runtime, getTelemetryOptions());
+    syncUsageSummaryState(false, storageRef);
+  }
+}
+
 function getTelemetryOptions(): UpdateTelemetryEnvironmentOptions {
   return {
     storage: storageRef,
     fetchFn: fetchImpl,
     ...(allowTelemetryInTests ? { allowLoopback: true } : {}),
+    ...(telemetryDisabledByHostEnv ? { telemetryDisabledByEnv: true } : {}),
     ...(telemetryEndpointOverride ? { endpoint: telemetryEndpointOverride } : {}),
   };
 }
@@ -1420,6 +1435,7 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
       const parsedCaps = normalizeCapabilities(rawCaps, state.currentVersion);
       if (parsedCaps) {
         caps = parsedCaps;
+        applyTauriCapabilitiesTelemetry(parsedCaps);
         const capArch = normalizeTelemetryArch(parsedCaps.arch);
         if (capArch !== 'unknown') {
           detectedArch = capArch;
@@ -2169,16 +2185,17 @@ function isUsageCounterEnabledNow(): boolean {
 }
 
 function triggerDailyUsagePingIfEnabled(): void {
-  if (!isUsageCounterEnabledNow()) return;
+  if (!isUsageCounterEnabledNow() || telemetryDisabledByHostEnv) return;
   if (state.runtime !== 'tauri' && state.runtime !== 'web') return;
 
-  const opts = getTelemetryOptions();
   const invoke = getActiveTauriInvoke();
-  if (state.runtime === 'tauri' && state.bundleKind === 'unknown' && invoke) {
+  if (state.runtime === 'tauri' && (!tauriCapsResolved || state.bundleKind === 'unknown') && invoke) {
     void invoke('get_updater_capabilities')
       .then((raw) => {
-        if (!isUsageCounterEnabledNow()) return;
         const parsed = normalizeCapabilities(raw, state.currentVersion);
+        applyTauriCapabilitiesTelemetry(parsed);
+        if (!isUsageCounterEnabledNow() || telemetryDisabledByHostEnv) return;
+        const opts = getTelemetryOptions();
         if (parsed) {
           const capArch = normalizeTelemetryArch(parsed.arch);
           if (capArch !== 'unknown') detectedArch = capArch;
@@ -2205,7 +2222,7 @@ function triggerDailyUsagePingIfEnabled(): void {
         );
       })
       .catch(() => {
-        if (!isUsageCounterEnabledNow()) return;
+        if (!isUsageCounterEnabledNow() || telemetryDisabledByHostEnv) return;
         return reportDailyActiveUsageIfNeeded(
           {
             currentVersion: state.currentVersion,
@@ -2214,7 +2231,7 @@ function triggerDailyUsagePingIfEnabled(): void {
             os: resolveTelemetryOsOverride(),
             arch: detectedArch,
           },
-          opts,
+          getTelemetryOptions(),
         );
       });
     return;
@@ -2228,13 +2245,43 @@ function triggerDailyUsagePingIfEnabled(): void {
       os: resolveTelemetryOsOverride(),
       arch: detectedArch,
     },
-    opts,
+    getTelemetryOptions(),
   );
 }
 
 function triggerUsageSummaryFlushIfEnabled(mode: UsageFlushMode): void {
-  if (!isUsageCounterEnabledNow()) return;
+  if (!isUsageCounterEnabledNow() || telemetryDisabledByHostEnv) return;
   if (state.runtime !== 'tauri' && state.runtime !== 'web') return;
+  const invoke = getActiveTauriInvoke();
+  if (state.runtime === 'tauri' && !tauriCapsResolved && invoke) {
+    void invoke('get_updater_capabilities')
+      .then((raw) => {
+        applyTauriCapabilitiesTelemetry(normalizeCapabilities(raw, state.currentVersion));
+        if (!isUsageCounterEnabledNow() || telemetryDisabledByHostEnv) return;
+        return flushUsageSummaryIfNeeded(
+          {
+            mode,
+            currentVersion: state.currentVersion,
+            runtime: state.runtime,
+            os: resolveTelemetryOsOverride(),
+          },
+          getTelemetryOptions(),
+        );
+      })
+      .catch(() => {
+        if (!isUsageCounterEnabledNow() || telemetryDisabledByHostEnv) return;
+        return flushUsageSummaryIfNeeded(
+          {
+            mode,
+            currentVersion: state.currentVersion,
+            runtime: state.runtime,
+            os: resolveTelemetryOsOverride(),
+          },
+          getTelemetryOptions(),
+        );
+      });
+    return;
+  }
   void flushUsageSummaryIfNeeded(
     {
       mode,
@@ -2324,22 +2371,25 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
       Boolean(lastSeen) &&
       isNewerVersion(state.currentVersion, lastSeen);
     const invoke = getActiveTauriInvoke();
-    if (needsTauriCapsForOutOfBand && invoke) {
+    if (runtime === 'tauri' && invoke && (needsTauriCapsForOutOfBand || !tauriCapsResolved)) {
       void invoke('get_updater_capabilities')
         .then((raw) => {
           const parsed = normalizeCapabilities(raw, state.currentVersion);
+          applyTauriCapabilitiesTelemetry(parsed);
+          if (telemetryDisabledByHostEnv) return;
+          const refreshedOptions = getTelemetryOptions();
           if (parsed) {
             const capArch = normalizeTelemetryArch(parsed.arch);
             if (capArch !== 'unknown') detectedArch = capArch;
             return reportBootUpdateCompletionIfNeeded(
               {
-                currentVersion: parsed.currentVersion,
+                currentVersion: needsTauriCapsForOutOfBand ? parsed.currentVersion : state.currentVersion,
                 runtime,
                 bundleKind: parsed.bundleKind,
                 os: parsed.platform !== 'unknown' ? parsed.platform : resolveTelemetryOsOverride(runtime, platform),
                 arch: capArch !== 'unknown' ? capArch : detectedArch,
               },
-              bootOptions,
+              refreshedOptions,
             );
           }
           return reportBootUpdateCompletionIfNeeded(
@@ -2350,7 +2400,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
               os: resolveTelemetryOsOverride(runtime, platform),
               arch: detectedArch,
             },
-            bootOptions,
+            refreshedOptions,
           );
         })
         .catch(() =>
@@ -2485,6 +2535,8 @@ export function _resetAppUpdaterForTest(): void {
   onBeforeInstallFlushCb = null;
   detectedArch = 'unknown';
   allowTelemetryInTests = false;
+  telemetryDisabledByHostEnv = false;
+  tauriCapsResolved = false;
   telemetryEndpointOverride = undefined;
   usageCounterEnabledRuntime = null;
   startupDelayMsSetting = AUTO_CHECK_STARTUP_DELAY_MS;

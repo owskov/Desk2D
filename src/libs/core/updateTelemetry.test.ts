@@ -18,6 +18,7 @@ import {
   formatIsoUtcWeekKey,
   formatUtcDayKey,
   formatUtcMonthKey,
+  isTelemetrySuppressedByQueryOrSession,
   normalizeTelemetryArch,
   normalizeTelemetryBundleKind,
   normalizeTelemetryErrorCode,
@@ -34,6 +35,7 @@ import {
   shouldSkipTelemetryEnvironment,
   syncUpdateTelemetryConsentState,
   syncUsageCounterState,
+  TELEMETRY_NOTRACK_SESSION_STORAGE_KEY,
   UPDATE_TELEMETRY_LAST_VERSION_STORAGE_KEY,
   UPDATE_TELEMETRY_PENDING_STORAGE_KEY,
   USAGE_COUNTER_PERIODS_STORAGE_KEY,
@@ -42,6 +44,7 @@ import {
   _resetAppUpdaterForTest,
   applyAppUpdate,
   checkForAppUpdates,
+  flushAppUsageSummary,
   getAppUpdateState,
   getManualDownloadSectionUrl,
   initAppUpdater,
@@ -1429,5 +1432,115 @@ describe('Model 2A: ID-free daily active usage counter (DAU / WAU / MAU + platfo
         userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       }),
     ).toBe('windows');
+  });
+
+  it('suppresses all telemetry on ?notrack=1 / #notrack=1 and persists suppression in sessionStorage across reloads', async () => {
+    const store = makeMemoryStorage();
+    const sessionStore = makeMemoryStorage();
+    writeUpdateTelemetryConsent(true, store);
+    const fetchMock = vi.fn(async () => makeOkResponse({ ok: true }, 202));
+
+    const winWithQuery = {
+      innerWidth: 1440,
+      location: { origin: 'https://desk2d.com', hostname: 'desk2d.com', protocol: 'https:', search: '?notrack=1', hash: '' },
+      sessionStorage: sessionStore,
+    };
+
+    expect(isTelemetrySuppressedByQueryOrSession(winWithQuery)).toBe(true);
+    expect(sessionStore.getItem(TELEMETRY_NOTRACK_SESSION_STORAGE_KEY)).toBe('1');
+    expect(shouldSkipTelemetryEnvironment('web', { windowLike: winWithQuery, navigatorLike: { webdriver: false } })).toBe(true);
+
+    // Subsequent page reload without ?notrack=1 stays suppressed via sessionStorage
+    const winAfterReload = {
+      innerWidth: 1440,
+      location: { origin: 'https://desk2d.com', hostname: 'desk2d.com', protocol: 'https:', search: '', hash: '' },
+      sessionStorage: sessionStore,
+    };
+    const pingRes = await reportDailyActiveUsageIfNeeded(
+      { currentVersion: '1.0.0-beta.11', runtime: 'web', bundleKind: 'pwa', os: 'windows', arch: 'x64' },
+      { storage: store, fetchFn: fetchMock as unknown as typeof fetch, windowLike: winAfterReload, navigatorLike: { webdriver: false } },
+    );
+    expect(pingRes).toEqual({ sent: false, skipped: 'environment' });
+
+    const updSent = await sendUpdateTelemetryEvent(
+      { event: 'app_update_started', trigger: 'manual', runtime: 'web', fromVersion: '1.0.0-beta.10', toVersion: '1.0.0-beta.11' },
+      { storage: store, fetchFn: fetchMock as unknown as typeof fetch, windowLike: winAfterReload, navigatorLike: { webdriver: false } },
+    );
+    expect(updSent).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Hash variant #notrack=true also suppresses
+    const sessionStore2 = makeMemoryStorage();
+    const winWithHash = {
+      location: { origin: 'https://desk2d.com', hostname: 'desk2d.com', protocol: 'https:', search: '', hash: '#notrack=true' },
+      sessionStorage: sessionStore2,
+    };
+    expect(isTelemetrySuppressedByQueryOrSession(winWithHash)).toBe(true);
+    expect(sessionStore2.getItem(TELEMETRY_NOTRACK_SESSION_STORAGE_KEY)).toBe('1');
+
+    // Explicit ?notrack=0 clears session suppression
+    const winClear = {
+      location: { origin: 'https://desk2d.com', hostname: 'desk2d.com', protocol: 'https:', search: '?notrack=0', hash: '' },
+      sessionStorage: sessionStore,
+    };
+    expect(isTelemetrySuppressedByQueryOrSession(winClear)).toBe(false);
+    expect(sessionStore.getItem(TELEMETRY_NOTRACK_SESSION_STORAGE_KEY)).toBeNull();
+  });
+
+  it('suppresses all Tauri desktop telemetry (pings, usage summaries, and update events) when DESK2D_NO_TELEMETRY=1 is reported by host', async () => {
+    vi.useFakeTimers();
+    try {
+      const store = makeMemoryStorage();
+      writeUpdateTelemetryConsent(true, store);
+      recordPendingUpdateTransition(
+        {
+          fromVersion: '1.0.0-beta.10',
+          toVersion: '1.0.0-beta.11',
+          trigger: 'manual',
+          runtime: 'tauri',
+          bundleKind: 'nsis',
+          os: 'windows',
+          arch: 'x64',
+        },
+        store,
+      );
+      const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => makeOkResponse({ ok: true }, 202));
+      const tauriInvoke = vi.fn(async (cmd: string) => {
+        if (cmd === 'get_updater_capabilities') {
+          return {
+            configured: true,
+            inAppSupported: true,
+            platform: 'windows',
+            arch: 'x86_64',
+            bundleKind: 'nsis',
+            currentVersion: '1.0.0-beta.11',
+            telemetryDisabledByEnv: true,
+          };
+        }
+        return null;
+      });
+
+      initAppUpdater({
+        currentVersion: '1.0.0-beta.11',
+        runtime: 'tauri',
+        platform: 'windows',
+        storage: store,
+        fetchFn: fetchMock as unknown as typeof fetch,
+        tauriInvoke,
+        allowTelemetryInTests: true,
+        startupDelayMs: 100,
+      });
+
+      await vi.advanceTimersByTimeAsync(200);
+      flushAppUsageSummary('background');
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(tauriInvoke).toHaveBeenCalledWith('get_updater_capabilities');
+      const trackCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes('/api/track'));
+      expect(trackCalls).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
