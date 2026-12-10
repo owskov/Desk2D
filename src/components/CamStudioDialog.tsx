@@ -948,6 +948,24 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
             </div>
           </div>
 
+          <div className="cam-step-strip" data-testid="cam-step-strip" aria-label={tr('CNC workflow steps', 'CNC-arbejdsgang')}>
+            <span className={`cam-step-pill ${openIds.length > 0 ? 'warn' : 'ready'}`}>
+              1 · {tr('Clean', 'Reparér')} {openIds.length > 0 ? `(${openIds.length} ${tr('open', 'åbne')})` : '✓'}
+            </span>
+            <span className="cam-step-arrow" aria-hidden="true">→</span>
+            <span className="cam-step-pill">
+              2 · {tr('Dog-bones', 'Fræsehjørner')}
+            </span>
+            <span className="cam-step-arrow" aria-hidden="true">→</span>
+            <span className={`cam-step-pill ${kerfCount > 0 ? 'ready' : ''}`}>
+              3 · {tr('Kerf', 'Snitkomp.')} {kerfCount > 0 ? `(${kerfCount} ✓)` : ''}
+            </span>
+            <span className="cam-step-arrow" aria-hidden="true">→</span>
+            <span className={`cam-step-pill ${partIds.length > 0 ? 'ready' : ''}`}>
+              4 · {tr('G-code', 'G-kode')} ({partIds.length - holeCount})
+            </span>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 10 }}>
             <section style={stepCard} aria-labelledby="cam-step-1">
               <h4 id="cam-step-1" style={stepHead}><span style={stepNum}>1</span>{tr('Clean geometry', 'Reparér geometri')}</h4>

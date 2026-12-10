@@ -334,7 +334,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   }, [sheetSet, doc]);
   const sheetSetPdfBase = `${sheetSet.projectNumber ? `${sheetSet.projectNumber} ` : ''}${sheetSet.name || 'SheetSet'}`.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'SheetSet';
   const tss = (en: string, dk: string) => (uiLang === 'da' ? dk : en);
-  const focusedSheetSet = initialTab === 'sheetset';
   const [confirmNewSet, setConfirmNewSet] = useState(false);
   // Derived from the set itself, so the choice survives closing and reopening the studio.
   const offerOpenDrawing = isOpenDrawingDetached(sheetSet, currentSheetFileRef.current, doc);
@@ -456,8 +455,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           <button type="button" onClick={onClose} aria-label={tUi('dialog.close', uiLang)} title="Close (Esc)">✕</button>
         </div>
 
-        {!focusedSheetSet && (
-        <div className="modal-tabs" role="tablist" aria-label="Desk2D v5 Studio" style={{ flexWrap: 'wrap' }}>
+        {!initialTab && (
+        <div className="modal-tabs" role="tablist" aria-label={uiLang === 'da' ? 'Værktøjer' : 'Tools'} style={{ flexWrap: 'wrap' }}>
           {tabItems.map((it) => (
             <button
               key={it.id}

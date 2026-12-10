@@ -74,6 +74,7 @@ import { SuperHatchDialog } from './SuperHatchDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
 import { UpdateDialog } from './UpdateDialog';
+import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
 
 export interface BlockCreateDraft {
   name: string;
@@ -1385,6 +1386,43 @@ const BlockInsertModal: React.FC<{
   );
 };
 
+const HatchPatternSvg: React.FC<{
+  pattern: HatchPatternName;
+  width?: number;
+  height?: number;
+  angleDeg?: number;
+  scale?: number;
+}> = React.memo(({ pattern, width = 64, height = 36, angleDeg = 0, scale = 1 }) => {
+  const preview = useMemo(
+    () => buildHatchThumbnailSegments(pattern, { width, height, angleDeg, scale }),
+    [pattern, width, height, angleDeg, scale],
+  );
+  return (
+    <svg
+      viewBox={`0 0 ${preview.width} ${preview.height}`}
+      className="hatch-thumb-svg"
+      aria-hidden="true"
+    >
+      {preview.isSolid ? (
+        <rect x={2} y={2} width={preview.width - 4} height={preview.height - 4} rx={2} fill="currentColor" fillOpacity={0.45} />
+      ) : (
+        preview.segments.map((seg, i) => (
+          <line
+            key={i}
+            x1={seg.p1.x.toFixed(1)}
+            y1={(preview.height - seg.p1.y).toFixed(1)}
+            x2={seg.p2.x.toFixed(1)}
+            y2={(preview.height - seg.p2.y).toFixed(1)}
+            stroke="currentColor"
+            strokeWidth={1.1}
+            strokeLinecap="round"
+          />
+        ))
+      )}
+    </svg>
+  );
+});
+
 const HatchModal: React.FC<{
   settings: DrawingSettings;
   initialTab?: 'pattern' | 'gradient';
@@ -1420,19 +1458,29 @@ const HatchModal: React.FC<{
       )}
       {tab === 'pattern' ? (
         <div className="modal-body">
-          <div className="hatch-grid">
+          <div className="hatch-grid" data-testid="hatch-pattern-grid">
             {HATCH_PATTERNS.map((pat) => (
               <button
                 key={pat}
                 type="button"
+                aria-pressed={pattern === pat}
+                data-hatch-pattern={pat}
                 className={`hatch-tile ${pattern === pat ? 'active' : ''}`}
                 onClick={() => setPattern(pat)}
               >
-                {pat}
+                <HatchPatternSvg pattern={pat} />
+                <span className="hatch-tile-label">{pat}</span>
               </button>
             ))}
           </div>
-          <div className="grid-2" style={{ marginTop: 12 }}>
+          <div className="hatch-live-preview" data-testid="hatch-live-preview">
+            <div className="hatch-live-preview-meta">
+              <strong>{pattern}</strong>
+              <span>Scale {Number.isFinite(scale) ? scale : 1} · {Number.isFinite(angle) ? angle : 0}°</span>
+            </div>
+            <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={scale} />
+          </div>
+          <div className="grid-2" style={{ marginTop: 10 }}>
             <label>Pattern Scale<NumberInput step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
             <label>Pattern Angle (°)<NumberInput step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>

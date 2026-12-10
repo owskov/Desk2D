@@ -147,7 +147,11 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
           </>
         ) : (
           <>
-            <p className="prop-hint">Red = removed, green = added, blue = moved — counted from the older to the newer drawing.</p>
+            <div className="compare-legend-row" aria-label="Change color legend">
+              <span className="compare-legend-chip removed">● Red = removed</span>
+              <span className="compare-legend-chip added">● Green = added</span>
+              <span className="compare-legend-chip moved">● Blue = moved</span>
+            </div>
             <label>
               <span>Compare this drawing (<strong>{doc.name}</strong>) with:</span>
               <select data-testid="compare-target-select" value={String(targetIdx)} onChange={(e) => { setTargetIdx(Number(e.target.value)); setNewerChoice(null); }}>
@@ -157,6 +161,29 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
                 ))}
               </select>
             </label>
+            {target && (
+              <div className="compare-flow-card" data-testid="compare-flow-card">
+                <div className="compare-flow-side">
+                  <span className="compare-flow-tag">Older (Base)</span>
+                  <strong>{currentIsNewer ? target.name : doc.name}</strong>
+                  <span className="compare-flow-count">{(currentIsNewer ? target : doc).entities.length} objects</span>
+                </div>
+                <button
+                  type="button"
+                  className="mini-btn compare-swap-btn"
+                  data-testid="compare-swap-btn"
+                  title="Swap which drawing is older vs newer"
+                  onClick={() => setNewerChoice(!currentIsNewer)}
+                >
+                  ⇄ Swap
+                </button>
+                <div className="compare-flow-side">
+                  <span className="compare-flow-tag accent">Newer (Target)</span>
+                  <strong>{currentIsNewer ? doc.name : target.name}</strong>
+                  <span className="compare-flow-count">{(currentIsNewer ? doc : target).entities.length} objects</span>
+                </div>
+              </div>
+            )}
             <div className="scope-row" role="radiogroup" aria-label="Which drawing is older">
               <span>This drawing is the</span>
               <label>
