@@ -114,7 +114,8 @@ describe('desktopAppNudge', () => {
 
     expect(isDesktopNudgeEnvironmentEligible({ ...baseDesktop, runtime: 'web' })).toBe(true);
     expect(isDesktopNudgeEnvironmentEligible({ ...baseDesktop, runtime: 'tauri' })).toBe(false);
-    expect(isDesktopNudgeEnvironmentEligible({ ...baseDesktop, runtime: 'desktop-loopback' })).toBe(false);
+    expect(isDesktopNudgeEnvironmentEligible({ ...baseDesktop, runtime: 'desktop-loopback', pathname: '/' })).toBe(false);
+    expect(isDesktopNudgeEnvironmentEligible({ ...baseDesktop, runtime: 'desktop-loopback', pathname: '/app/' })).toBe(true);
     expect(isDesktopNudgeEnvironmentEligible({ ...baseDesktop, runtime: 'unknown' })).toBe(false);
     expect(isDesktopNudgeEnvironmentEligible({ ...baseDesktop, runtime: 'web', webdriver: true })).toBe(false);
     expect(isDesktopNudgeEnvironmentEligible({ ...baseDesktop, runtime: 'web', testHooksEnabled: true })).toBe(false);

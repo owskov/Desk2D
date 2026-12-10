@@ -30,6 +30,7 @@ export const DESKTOP_NUDGE_URLS = {
 
 export interface DesktopNudgeEnvironment {
   runtime?: 'web' | 'tauri' | 'desktop-loopback' | 'unknown';
+  pathname?: string;
   userAgent?: string;
   platform?: string;
   maxTouchPoints?: number;
@@ -123,10 +124,15 @@ export function isDesktopNudgeInCooldown(nowMs = Date.now(), storage?: Preferenc
 
 /**
  * Determine if the current runtime + device is eligible to ever show the web desktop-app nudge.
+ * Allows `runtime === 'web'` (e.g. desk2d.com/app/) and local website previews served under `/app/`
+ * (while keeping the Portable ZIP desktop launcher at `http://127.0.0.1:<port>/` strictly excluded).
  */
 export function isDesktopNudgeEnvironmentEligible(env?: DesktopNudgeEnvironment): boolean {
   const runtime = env?.runtime ?? detectRuntimeMode();
-  if (runtime !== 'web') return false;
+  const pathname = env?.pathname ?? (typeof window !== 'undefined' ? window.location?.pathname || '' : '');
+  const isLocalWebEditionPreview =
+    runtime === 'desktop-loopback' && (pathname === '/app' || pathname.startsWith('/app/'));
+  if (runtime !== 'web' && !isLocalWebEditionPreview) return false;
 
   if (env?.testHooksEnabled) return false;
 
