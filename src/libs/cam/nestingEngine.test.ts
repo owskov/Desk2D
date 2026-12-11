@@ -2321,6 +2321,35 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       expect(extracted.parts[0].grossArea).toBeCloseTo(160 * 100 + 60 * 60, 6);
     });
 
+    it('ignores a loose stray line touching the overshoot and still closes the outline at the real corner', () => {
+      const doc = createBlankDocument('OvershootWithStray', 'mm');
+      const { line } = steppedPlate(doc);
+      doc.entities.push(line(166, 100, 180, 110), line(180, 110, 190, 112));
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts).toHaveLength(1);
+      expect(extracted.parts[0].grossArea).toBeCloseTo(160 * 100 + 60 * 60, 6);
+    });
+
+    it('closes an overshooting outline that carries thousands of comb lines on its overshooting edge', () => {
+      const doc = createBlankDocument('OvershootComb', 'mm');
+      const { line } = steppedPlate(doc);
+      for (let i = 0; i < 3000; i++) doc.entities.push(line(1 + i * 0.05, 0, 1 + i * 0.05, -5));
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts).toHaveLength(1);
+      expect(extracted.parts[0].grossArea).toBeCloseTo(160 * 100 + 60 * 60, 6);
+    });
+
+    it('closes a corner gap bridged by a diagonal line into a chamfered part (intended: same as an overshooting chamfer)', () => {
+      const doc = createBlankDocument('ChamferBridge', 'mm');
+      const line = (x1: number, y1: number, x2: number, y2: number): LineEntity => ({
+        ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(x1, y1), p2: pt(x2, y2),
+      });
+      doc.entities.push(line(0, 0, 200, 0), line(200, 0, 200, 98), line(198, 100, 0, 100), line(0, 100, 0, 0), line(180, 100, 200, 80));
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts).toHaveLength(1);
+      expect(extracted.parts[0].grossArea).toBeCloseTo(200 * 100 - 200, 6);
+    });
+
     it('never treats the sampling chords of an open ellipse as straight edges', () => {
       const doc = createBlankDocument('EllipseChord', 'mm');
       const ellipse = {

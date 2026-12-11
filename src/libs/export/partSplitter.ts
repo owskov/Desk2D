@@ -3858,10 +3858,11 @@ export function analyzeSplitParts(
   // 3b. Keep a stacked multi-line label together. A callout such as "3 stk Flad 15x75x685" over "S355"
   // placed between two parts can have its top line nearer the part above and its bottom line nearer the
   // part below; the label as a whole belongs to the part it is nearest to. Deliberately narrow: only
-  // spatially matched free text, only a block sitting between exactly two parts on opposite sides, never
-  // when two lines carry the same kind of field (then they are separate labels), and never past the
-  // search distance.
-  if (workingClusters.length > 1 && texts.length > 1 && profile.textDirection === 'any') {
+  // spatially matched free text with the Smart parser, only a block sitting between exactly two parts on
+  // opposite sides, never when two lines carry the same kind of field (then they are separate labels),
+  // never adding a field the destination part already has, and never past the search distance.
+  if (workingClusters.length > 1 && texts.length > 1 && profile.textDirection === 'any' &&
+    profile.parseMode === 'smart-auto') {
     const lineItems = texts.filter((t) =>
       (t.kind === 'text' || t.kind === 'mtext') && t.matchReason === 'nearest' && t.assignedPartId &&
       !t.sourceInsertId && !t.cleanText.includes('\n')).sort((a, b) => a.bbox.minX - b.bbox.minX);
@@ -3886,9 +3887,33 @@ export function analyzeSplitParts(
       if (block) block.push(lineItems[i]);
       else labelBlocks.set(root, [lineItems[i]]);
     }
-    const fieldFamilies = [QTY_PATTERNS, MATERIAL_PATTERNS, THICKNESS_PATTERNS, PART_NAME_PATTERNS];
-    const countMatches = (block: readonly DetectedTextItem[], patterns: readonly RegExp[]) =>
-      block.filter((t) => patterns.some((re) => re.test(t.cleanText))).length;
+    // Field kinds a single label line carries. A bare identifier ("AX-101", "102") counts as a part name.
+    const familyCache = new Map<string, Set<string>>();
+    const lineFamilies = (t: DetectedTextItem): Set<string> => {
+      const cached = familyCache.get(t.id);
+      if (cached) return cached;
+      const families = new Set<string>();
+      if (QTY_PATTERNS.some((re) => re.test(t.cleanText))) families.add('qty');
+      if (MATERIAL_PATTERNS.some((re) => re.test(t.cleanText))) families.add('material');
+      if (THICKNESS_PATTERNS.some((re) => re.test(t.cleanText))) families.add('thickness');
+      if (PART_NAME_PATTERNS.some((re) => re.test(t.cleanText))) families.add('name');
+      const parsed = parsePartMetadataFromTexts([t], profile, 1, '\u0000');
+      if (!parsed.partName.startsWith('\u0000') && !parsed.material && !parsed.thickness && !parsed.quantityMatched) {
+        families.add('name');
+      }
+      familyCache.set(t.id, families);
+      return families;
+    };
+    const hasRepeatedFamily = (lines: readonly DetectedTextItem[]) => {
+      const seen = new Set<string>();
+      for (const t of lines) {
+        for (const f of lineFamilies(t)) {
+          if (seen.has(f)) return true;
+          seen.add(f);
+        }
+      }
+      return false;
+    };
     const onOppositeSides = (a: BBox, b: BBox, mid: BBox) =>
       (a.minY >= mid.maxY && b.maxY <= mid.minY) || (b.minY >= mid.maxY && a.maxY <= mid.minY) ||
       (a.minX >= mid.maxX && b.maxX <= mid.minX) || (b.minX >= mid.maxX && a.maxX <= mid.minX);
@@ -3897,7 +3922,7 @@ export function analyzeSplitParts(
       const partIds = [...new Set(block.map((t) => t.assignedPartId!))];
       if (partIds.length !== 2) continue;
       // Two lines of the same field kind (two quantities, two part numbers, ...) are two separate labels.
-      if (fieldFamilies.some((family) => countMatches(block, family) > 1)) continue;
+      if (hasRepeatedFamily(block)) continue;
       const [clA, clB] = partIds.map((id) => partClusterById.get(id));
       if (!clA || !clB) continue;
       const blockBBox = emptyBBox();
@@ -3912,6 +3937,11 @@ export function analyzeSplitParts(
         const d = bboxDistance(t.bbox, bestCl.bbox);
         return d > effectiveSearchDistance || isCloserToUnselectedNeighbour(t, bestCl, d);
       })) continue;
+      // Never give the destination a second name/material/... it already has from another label.
+      const blockIds = new Set(block.map((t) => t.id));
+      const destinationOwn = (partTextMap.get(bestCl.id) ?? []).filter((t) => !blockIds.has(t.id));
+      const destinationFamilies = new Set(destinationOwn.flatMap((t) => [...lineFamilies(t)]));
+      if (moves.some((t) => [...lineFamilies(t)].some((f) => destinationFamilies.has(f)))) continue;
       for (const t of moves) {
         const prevList = partTextMap.get(t.assignedPartId!);
         const prevIdx = prevList ? prevList.indexOf(t) : -1;

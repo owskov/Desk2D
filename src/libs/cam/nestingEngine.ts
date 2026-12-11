@@ -2157,9 +2157,13 @@ function straightEdgePiece(parent: OpenChainEdge, rawPts: Point2D[], index: numb
  * the interior of a straight edge which itself has a dangling end (an overshoot past the corner) splits that
  * edge there, so the overshoot becomes a spur that the face tracer prunes and the outline closes.
  *
- * Only the T-point nearest to each dangling end is used, which cuts off exactly the overshoot. Edges whose
- * ends are all connected are never split. Together this keeps bend/etch/hatch lines that end on an outline
- * (closed or overshooting) from becoming internal bridges that cut a part into pieces.
+ * Narrow by design:
+ * - Only LINE / bulge-free open POLYLINE edges with a dangling end are split; edges whose ends are all
+ *   connected never are.
+ * - A T-point only counts when its source edge belongs to the connected structure (it survives spur pruning
+ *   of the graph that includes every T-link), so a loose stray line touching an overshoot is ignored.
+ * - Per dangling end only the nearest valid T-point is used, which cuts off exactly the overshoot; bend,
+ *   etch or hatch lines ending on the outline never become internal bridges that cut a part into pieces.
  */
 function splitDanglingTJunctions(
   edges: readonly OpenChainEdge[],
@@ -2168,49 +2172,62 @@ function splitDanglingTJunctions(
   const parentOf = new Map<OpenChainEdge, OpenChainEdge>();
   if (edges.length < 2 || !(tol > 0)) return { edges: [...edges], parentOf };
 
-  // Endpoint degree via a spatial hash (an endpoint is dangling when no other edge end lies within `tol`).
+  // 1. Cluster endpoints within `tol` into nodes (spatial hash + union-find).
   const cell = Math.max(tol, 1e-9);
-  const grid = new Map<string, number[]>();
   const ends: Point2D[] = [];
   for (const e of edges) ends.push(e.start, e.end);
+  const endGrid = new Map<string, number[]>();
+  const endDsu = new Int32Array(ends.length);
+  for (let i = 0; i < ends.length; i++) endDsu[i] = i;
+  const findEnd = (x: number): number => {
+    while (endDsu[x] !== x) {
+      endDsu[x] = endDsu[endDsu[x]];
+      x = endDsu[x];
+    }
+    return x;
+  };
+  const clusterSize = new Int32Array(ends.length);
   ends.forEach((p, i) => {
-    const k = `${Math.floor(p.x / cell)},${Math.floor(p.y / cell)}`;
-    const list = grid.get(k);
-    if (list) list.push(i);
-    else grid.set(k, [i]);
-  });
-  const isDangling = (i: number): boolean => {
-    const p = ends[i];
     const cx = Math.floor(p.x / cell);
     const cy = Math.floor(p.y / cell);
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
-        for (const j of grid.get(`${cx + dx},${cy + dy}`) ?? []) {
-          if (j !== i && dist(ends[j], p) <= tol) return false;
+        for (const j of endGrid.get(`${cx + dx},${cy + dy}`) ?? []) {
+          if (dist(ends[j], p) <= tol) {
+            const ri = findEnd(i);
+            const rj = findEnd(j);
+            if (ri !== rj) endDsu[ri] = rj;
+          }
         }
       }
     }
-    return true;
-  };
+    const k = `${cx},${cy}`;
+    const list = endGrid.get(k);
+    if (list) list.push(i);
+    else endGrid.set(k, [i]);
+  });
+  for (let i = 0; i < ends.length; i++) clusterSize[findEnd(i)]++;
+  const nodeOf = (endIdx: number) => findEnd(endIdx);
+  const isNearClosed = (ei: number) => dist(edges[ei].start, edges[ei].end) <= tol;
 
-  const dangling: Array<{ p: Point2D; edgeIdx: number }> = [];
+  const dangling: Array<{ p: Point2D; edgeIdx: number; endIdx: number }> = [];
   const hasDanglingEnd = new Uint8Array(edges.length);
-  const endIsDangling = new Uint8Array(ends.length);
   for (let ei = 0; ei < edges.length; ei++) {
-    if (dist(edges[ei].start, edges[ei].end) <= tol) continue; // near-closed single edge
+    if (isNearClosed(ei)) continue;
     for (const endIdx of [ei * 2, ei * 2 + 1]) {
-      if (isDangling(endIdx)) {
-        dangling.push({ p: ends[endIdx], edgeIdx: ei });
+      if (clusterSize[findEnd(endIdx)] === 1) {
+        dangling.push({ p: ends[endIdx], edgeIdx: ei, endIdx });
         hasDanglingEnd[ei] = 1;
-        endIsDangling[endIdx] = 1;
       }
     }
   }
   if (dangling.length === 0) return { edges: [...edges], parentOf };
+  const isTarget = (ei: number) => hasDanglingEnd[ei] === 1 && isStraightOpenEdge(edges[ei]);
 
-  // Uniform grid: each dangling point is registered in every cell its `tol` disk overlaps, and each target
-  // segment walks exactly the cells it crosses (grid DDA). The cell grows with the total target length, so
-  // the walk stays linear even for thousands of exploded hatch lines.
+  // 2. Find every dangling point on the interior of a target. Uniform grid: each dangling point is registered
+  // in every cell its `tol` disk overlaps, and each target segment walks exactly the cells it crosses (grid
+  // DDA), testing the points it meets against that segment only. The cell grows with the total target length,
+  // so the walk stays linear even for thousands of exploded hatch lines.
   let dMinX = Infinity, dMaxX = -Infinity, dMinY = Infinity, dMaxY = -Infinity;
   for (const { p } of dangling) {
     if (p.x < dMinX) dMinX = p.x;
@@ -2220,7 +2237,7 @@ function splitDanglingTJunctions(
   }
   let totalTargetLen = 0;
   for (let ei = 0; ei < edges.length; ei++) {
-    if (!hasDanglingEnd[ei] || !isStraightOpenEdge(edges[ei])) continue;
+    if (!isTarget(ei)) continue;
     const s = edges[ei].sampled;
     for (let k = 1; k < s.length; k++) totalTargetLen += dist(s[k - 1], s[k]);
   }
@@ -2246,31 +2263,37 @@ function splitDanglingTJunctions(
       }
     }
   });
-  const seenBy = new Int32Array(dangling.length).fill(-1);
 
-  const out: OpenChainEdge[] = [];
+  type TPoint = { seg: number; t: number; di: number };
+  const tPointsByEdge = new Map<number, TPoint[]>();
+  const acceptedBy = new Int32Array(dangling.length).fill(-1);
   for (let ei = 0; ei < edges.length; ei++) {
+    if (!isTarget(ei)) continue;
     const target = edges[ei];
-    if (!hasDanglingEnd[ei] || !isStraightOpenEdge(target)) {
-      out.push(target);
-      continue;
-    }
     const pts = target.sampled;
-    const candidates: number[] = [];
-    const visitCell = (cx: number, cy: number) => {
-      const bucket = dGrid.get(cellKeyOf(cx, cy));
-      if (!bucket) return;
-      for (const di of bucket) {
-        if (seenBy[di] === ei) continue;
-        seenBy[di] = ei;
-        candidates.push(di);
-      }
-    };
+    const found: TPoint[] = [];
     for (let s = 0; s < pts.length - 1; s++) {
       const a = pts[s];
       const b = pts[s + 1];
       const dx = b.x - a.x;
       const dy = b.y - a.y;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq <= 1e-24) continue;
+      const testCell = (cx: number, cy: number) => {
+        const bucket = dGrid.get(cellKeyOf(cx, cy));
+        if (!bucket) return;
+        for (const di of bucket) {
+          if (acceptedBy[di] === ei) continue;
+          const { p, edgeIdx } = dangling[di];
+          if (edgeIdx === ei) continue;
+          const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq;
+          if (t < 0 || t > 1) continue;
+          if (Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y) > tol) continue;
+          if (dist(p, target.start) <= tol || dist(p, target.end) <= tol) continue;
+          acceptedBy[di] = ei;
+          found.push({ seg: s, t, di });
+        }
+      };
       let cx = Math.floor(a.x / gridCell);
       let cy = Math.floor(a.y / gridCell);
       const endCx = Math.floor(b.x / gridCell);
@@ -2282,7 +2305,7 @@ function splitDanglingTJunctions(
       let tMaxX = dx !== 0 ? ((cx + (dx > 0 ? 1 : 0)) * gridCell - a.x) / dx : Infinity;
       let tMaxY = dy !== 0 ? ((cy + (dy > 0 ? 1 : 0)) * gridCell - a.y) / dy : Infinity;
       const maxSteps = Math.abs(endCx - cx) + Math.abs(endCy - cy) + 1;
-      visitCell(cx, cy);
+      testCell(cx, cy);
       for (let step = 0; step < maxSteps && (cx !== endCx || cy !== endCy); step++) {
         if (tMaxX < tMaxY) {
           tMaxX += tDeltaX;
@@ -2291,49 +2314,91 @@ function splitDanglingTJunctions(
           tMaxY += tDeltaY;
           cy += stepY;
         }
-        visitCell(cx, cy);
+        testCell(cx, cy);
       }
-      visitCell(endCx, endCy);
+      testCell(endCx, endCy);
     }
-    const splits: Array<{ seg: number; t: number; p: Point2D }> = [];
-    for (const di of candidates) {
-      const { p, edgeIdx } = dangling[di];
-      if (edgeIdx === ei) continue;
-      if (dist(p, target.start) <= tol || dist(p, target.end) <= tol) continue;
-      for (let s = 0; s < pts.length - 1; s++) {
-        const a = pts[s];
-        const b = pts[s + 1];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const lenSq = dx * dx + dy * dy;
-        if (lenSq <= 1e-24) continue;
-        const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq;
-        if (t < 0 || t > 1) continue;
-        if (Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y) > tol) continue;
-        if (!splits.some((sp) => dist(sp.p, p) <= tol)) splits.push({ seg: s, t, p });
-        break;
-      }
+    if (found.length > 0) {
+      found.sort((p, q) => p.seg - q.seg || p.t - q.t);
+      tPointsByEdge.set(ei, found);
     }
-    if (splits.length === 0) {
+  }
+  if (tPointsByEdge.size === 0) return { edges: [...edges], parentOf };
+
+  // 3. Spur-prune the graph with every T-link in place. A T-point is valid only when the edge it comes from
+  // survives, i.e. it is part of the connected structure rather than a loose stray line.
+  const subU: number[] = [];
+  const subV: number[] = [];
+  const firstSub = new Int32Array(edges.length).fill(-1);
+  const lastSub = new Int32Array(edges.length).fill(-1);
+  for (let ei = 0; ei < edges.length; ei++) {
+    if (isNearClosed(ei)) continue;
+    const seq = [nodeOf(ei * 2), ...(tPointsByEdge.get(ei) ?? []).map((tp) => nodeOf(dangling[tp.di].endIdx)), nodeOf(ei * 2 + 1)];
+    for (let k = 0; k < seq.length - 1; k++) {
+      if (seq[k] === seq[k + 1]) continue;
+      if (firstSub[ei] < 0) firstSub[ei] = subU.length;
+      lastSub[ei] = subU.length;
+      subU.push(seq[k]);
+      subV.push(seq[k + 1]);
+    }
+  }
+  const adjacency = new Map<number, number[]>();
+  const degree = new Map<number, number>();
+  for (let si = 0; si < subU.length; si++) {
+    for (const n of [subU[si], subV[si]]) {
+      const list = adjacency.get(n);
+      if (list) list.push(si);
+      else adjacency.set(n, [si]);
+      degree.set(n, (degree.get(n) ?? 0) + 1);
+    }
+  }
+  const subAlive = new Uint8Array(subU.length).fill(1);
+  const queue: number[] = [];
+  for (const [n, d] of degree) if (d === 1) queue.push(n);
+  while (queue.length > 0) {
+    const n = queue.pop()!;
+    for (const si of adjacency.get(n) ?? []) {
+      if (!subAlive[si]) continue;
+      subAlive[si] = 0;
+      const other = subU[si] === n ? subV[si] : subU[si];
+      degree.set(n, degree.get(n)! - 1);
+      const od = degree.get(other)! - 1;
+      degree.set(other, od);
+      if (od === 1) queue.push(other);
+    }
+  }
+  const sourceAlive = (di: number): boolean => {
+    const { edgeIdx, endIdx } = dangling[di];
+    const si = endIdx === edgeIdx * 2 ? firstSub[edgeIdx] : lastSub[edgeIdx];
+    return si >= 0 && subAlive[si] === 1;
+  };
+
+  // 4. Split each target at the nearest valid T-point to each of its dangling ends.
+  const out: OpenChainEdge[] = [];
+  for (let ei = 0; ei < edges.length; ei++) {
+    const target = edges[ei];
+    const valid = (tPointsByEdge.get(ei) ?? []).filter((tp) => sourceAlive(tp.di));
+    if (valid.length === 0) {
       out.push(target);
       continue;
     }
-    splits.sort((a, b) => a.seg - b.seg || a.t - b.t);
-    // Keep only the T-point nearest each dangling end: that cuts off the overshoot and nothing else.
-    const kept = new Set<(typeof splits)[number]>();
-    if (endIsDangling[ei * 2]) kept.add(splits[0]);
-    if (endIsDangling[ei * 2 + 1]) kept.add(splits[splits.length - 1]);
-    splits.splice(0, splits.length, ...splits.filter((sp) => kept.has(sp)));
+    const startDangling = clusterSize[findEnd(ei * 2)] === 1;
+    const endDangling = clusterSize[findEnd(ei * 2 + 1)] === 1;
+    const splits: TPoint[] = [];
+    if (startDangling) splits.push(valid[0]);
+    if (endDangling && (!startDangling || valid.length > 1)) splits.push(valid[valid.length - 1]);
+    const pts = target.sampled;
     let current: Point2D[] = [pts[0]];
     let nextSeg = 1;
     let pieceIdx = 0;
     for (const sp of splits) {
+      const p = dangling[sp.di].p;
       for (; nextSeg <= sp.seg; nextSeg++) current.push(pts[nextSeg]);
-      current.push(sp.p);
+      current.push(p);
       const piece = straightEdgePiece(target, current, pieceIdx++);
       parentOf.set(piece, target);
       out.push(piece);
-      current = [sp.p];
+      current = [p];
     }
     for (; nextSeg < pts.length; nextSeg++) current.push(pts[nextSeg]);
     const last = straightEdgePiece(target, current, pieceIdx);

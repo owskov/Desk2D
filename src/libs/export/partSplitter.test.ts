@@ -3479,6 +3479,15 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       expect(new Set(analysis.parts[0].entityIds)).toEqual(new Set([...outline, ...holes, bend]));
     });
 
+    it('ignores a loose stray line that touches the overshoot and keeps the plate with its holes', () => {
+      const { doc, holes } = buildPerforatedPlate('mm');
+      addLine(doc, 566, 300, 580, 310);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts.find((p) => p.entityIds.includes(holes[0]))!;
+      expect(plate.holeCount).toBe(55);
+      expect(analysis.parts.filter((p) => p.holeCount === 0 && p.entities.every((e) => e.type === 'circle'))).toHaveLength(0);
+    });
+
     it('never cuts a closed outline into pieces at a bend line that ends on its edges', () => {
       const doc = createBlankDocument('Bend line', 'mm');
       const outline = [
@@ -3531,6 +3540,32 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       const labels = [0, 30, 60].map((y, i) => addText(doc, -60, y + 3, `Pos ${i + 1}`, 'TEXT', 10));
       const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
       bars.forEach((bar, i) => expect(textsOf(analysis, bar)).toEqual([labels[i]]));
+    });
+
+    it.each([['AX-101', 'AX-102'], ['101', '102']])('keeps two bare part codes (%s / %s) on their own parts', (a, b) => {
+      const doc = createBlankDocument('Bare part codes', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 58, 100, 10);
+      const lowerLabel = addText(doc, 20, 15, a, 'TEXT', 10);
+      const upperLabel = addText(doc, 20, 40, b, 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+    });
+
+    it.each([false, true])('never moves a name or material onto a part that already has one (flipped: %s)', (flip) => {
+      // Name above each part, material below it; the lower part's name sits right under the upper part's material.
+      const doc = createBlankDocument('Name above, material below', 'mm');
+      const y = (v: number) => (flip ? -v : v);
+      const upper = addRect(doc, 0, flip ? -240 : 200, 300, 40);
+      const lower = addRect(doc, 0, flip ? -140 : 100, 300, 40);
+      const upperName = addText(doc, 0, y(250), 'Pos 1', 'TEXT', 10);
+      const upperMaterial = addText(doc, 0, y(180), 'S355 5mm', 'TEXT', 10);
+      const lowerName = addText(doc, 0, y(150), 'Pos 2', 'TEXT', 10);
+      const lowerMaterial = addText(doc, 0, y(80), 'S235 3mm', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, upper).sort()).toEqual([upperName, upperMaterial].sort());
+      expect(textsOf(analysis, lower).sort()).toEqual([lowerName, lowerMaterial].sort());
     });
 
     it('never moves a label beyond the configured text search distance', () => {
