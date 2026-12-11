@@ -404,6 +404,10 @@ export interface CapturedSourceFile {
   /** Raw bytes kept in memory only when size <= MAX_CAPTURED_SOURCE_BYTES */
   bytes: Uint8Array | null;
   truncatedReason?: string;
+  /** Why `bytes` is null, for localized UI wording ('too-large' at capture, 'memory-budget' when released later). */
+  unavailableReason?: 'too-large' | 'memory-budget';
+  /** 'split-from': this tab is a part split out of the opened file (not the same drawing). */
+  relation?: 'split-from';
 }
 
 export interface DiagnosticSnapshot {

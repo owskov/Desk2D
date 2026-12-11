@@ -5168,6 +5168,48 @@ html, body, #root {
   color: var(--text-dim);
   font-style: normal;
 }
+/* "Your drawing" — the current drawing and the original opened file are two versions of ONE drawing */
+.feedback-drawing-group {
+  margin: 0;
+  min-width: 0;
+  padding: 6px 10px 8px;
+  border: 1px solid var(--border-bright);
+  border-radius: 5px;
+  background: var(--bg-chrome);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.feedback-drawing-group > legend {
+  padding: 0 4px;
+  margin-left: -4px;
+}
+.feedback-drawing-intro {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+.feedback-file-meta {
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.feedback-drawing-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+.feedback-drawing-hint.is-recommended {
+  color: var(--text-main);
+}
+.feedback-drawing-hint.is-recommended::before {
+  content: '★ ';
+  /* Decorative: empty alt text so screen readers do not announce "black star" (ignored where unsupported) */
+  content: '★ ' / '';
+  color: var(--accent);
+}
 .feedback-shot-preview {
   border: 1px solid var(--border);
   border-radius: 5px;

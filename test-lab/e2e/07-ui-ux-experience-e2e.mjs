@@ -1196,6 +1196,217 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await context.close();
       }
     });
+
+    // 7.8 Feedback dialog: the current drawing (.f2d) and the original opened file are presented as
+    // 2 versions of ONE drawing (user report D2D-20261211-4F76B5), EN + DA, no duplicate attach.
+    await runner.test('7.8 Feedback attachments: one "Your drawing" group (current vs original), EN/DA, per-tab originals, failed-open file, byte-checked no double-attach', async () => {
+      const fixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r12-ac1009-sample.dxf');
+      const otherFile = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r09-ac1004-entities.dxf');
+      const dwgFixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dwg', 'r14-ac1014-example.dwg');
+      const readGroup = (page) => page.evaluate(() => {
+        const g = document.querySelector('[data-testid="feedback-drawing-group"]');
+        const card = document.querySelector('.modal-card');
+        const labelText = (id) => document.querySelector(`[data-testid="${id}"]`)?.closest('label')?.querySelector('strong')?.textContent?.trim() ?? null;
+        const orig = document.querySelector('[data-testid="feedback-opt-original"]');
+        return {
+          mode: g?.getAttribute('data-mode') ?? null,
+          isFieldset: g?.tagName === 'FIELDSET',
+          legend: g?.querySelector('legend')?.textContent?.trim() ?? null,
+          currentLabel: labelText('feedback-opt-drawing'),
+          originalLabel: labelText('feedback-opt-original'),
+          originalFile: orig?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
+          currentFile: document.querySelector('[data-testid="feedback-opt-drawing"]')?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
+          originalInGroup: Boolean(orig && g?.contains(orig)),
+          originalDescribedBy: orig?.getAttribute('aria-describedby') ?? null,
+          originalHint: document.querySelector('[data-testid="feedback-original-hint"]')?.textContent?.trim() ?? null,
+          attachBtn: document.querySelector('[data-testid="feedback-attach-file"]')?.textContent?.trim() ?? null,
+          hOverflow: card ? card.scrollWidth > card.clientWidth + 1 : true,
+        };
+      });
+      const openFeedback = async (page) => {
+        await submitCli(page, 'FEEDBACK');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 4000 });
+      };
+      const closeFeedback = async (page) => {
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+      };
+
+      // EN — blank drawing (no original file) → exactly one clearly worded option
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+      let en;
+      try {
+        await openFeedback(page);
+        const single = await readGroup(page);
+        assert(single.mode === 'single' && single.isFieldset && single.legend === 'Your drawing',
+          `Blank drawing should show a single "Your drawing" option: ${JSON.stringify(single)}`);
+        assert(single.originalLabel === null, 'No "original file" option without an opened source file');
+        assert(/as it looks in Desk2D now/i.test(single.currentLabel ?? ''), `Current drawing label unclear: ${single.currentLabel}`);
+        assert(/another file/i.test(single.attachBtn ?? ''), `Extra-file button must read "another file": ${single.attachBtn}`);
+        await closeFeedback(page);
+
+        // EN — opened DXF → 2 versions of the same drawing, grouped, distinct labels
+        await page.setInputFiles('[data-testid="file-open-input"]', fixture);
+        await page.locator('.doc-tab.active', { hasText: 'r12-ac1009-sample.dxf' }).waitFor({ timeout: 15000 });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        en = await readGroup(page);
+        assert(en.mode === 'two-versions' && /2 versions of the same drawing/i.test(en.legend ?? ''),
+          `Opened file should group current + original as 2 versions: ${JSON.stringify(en)}`);
+        assert(en.originalInGroup, 'Original-file option must live inside the "Your drawing" group');
+        assert(en.currentLabel !== en.originalLabel, 'Current and original labels must differ');
+        assert(/original file you opened \(unchanged DXF\)/i.test(en.originalLabel ?? ''), `Original label unclear: ${en.originalLabel}`);
+        assert(/import or split/i.test(en.originalHint ?? '') && en.originalDescribedBy === 'feedback-original-hint',
+          `Original option needs its linked recommendation hint: ${JSON.stringify(en)}`);
+        assert(!en.hOverflow, 'Feedback dialog overflows horizontally at 1280x720');
+
+        // Council R1: a DIFFERENT file with the same name and size is NOT the open drawing — it must attach as an extra file
+        assert(!(await page.getByTestId('feedback-opt-original').isChecked()), 'Original file must stay opt-in (unchecked by default)');
+        const lookAlike = Buffer.from(fs.readFileSync(fixture));
+        lookAlike[Math.floor(lookAlike.length / 2)] ^= 0x01;
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', { name: 'r12-ac1009-sample.dxf', mimeType: 'application/dxf', buffer: lookAlike });
+        await page.locator('[data-testid="feedback-file-tag"]').first().waitFor({ timeout: 4000 });
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 1, 'Same name + size but different bytes must attach as an extra file');
+        assert(!(await page.getByTestId('feedback-opt-original').isChecked()), 'A look-alike file must not tick "original file"');
+        await page.locator('[data-testid="feedback-file-tag"] button').first().click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="feedback-file-tag"]').length === 0, null, { timeout: 3000 });
+
+        // Re-attaching the open drawing via "+ Attach another file" ticks the original instead of duplicating it
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', fixture);
+        await page.getByTestId('feedback-paste-notice').waitFor({ timeout: 4000 });
+        assert(await page.getByTestId('feedback-opt-original').isChecked(), 'Same-file attach should tick "original file"');
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 0, 'Open drawing must not be attached twice as an extra file');
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', otherFile);
+        await page.locator('[data-testid="feedback-file-tag"]').first().waitFor({ timeout: 4000 });
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 1, 'A different file should still attach as an extra file');
+        await closeFeedback(page);
+
+        // Multi-tab: each tab offers ONLY its own opened file (user-test R1 bug: a DXF tab was paired with a
+        // DWG opened later in another tab; a blank tab offered another tab's DWG as "2 versions").
+        await page.setInputFiles('[data-testid="file-open-input"]', dwgFixture);
+        await page.locator('.doc-tab.active', { hasText: 'r14-ac1014-example.dwg' }).waitFor({ timeout: 15000 });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        const dwgTab = await readGroup(page);
+        assert(dwgTab.originalFile === 'r14-ac1014-example.dwg' && /unchanged DWG/.test(dwgTab.originalLabel ?? ''),
+          `DWG tab should offer its own DWG: ${JSON.stringify(dwgTab)}`);
+        await closeFeedback(page);
+        await page.locator('.doc-tab', { hasText: 'r12-ac1009-sample.dxf' }).click();
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        const dxfTab = await readGroup(page);
+        assert(dxfTab.originalFile === 'r12-ac1009-sample.dxf' && dxfTab.currentFile === 'r12-ac1009-sample.f2d',
+          `Switching back to the DXF tab must pair it with its own DXF, not the DWG: ${JSON.stringify(dxfTab)}`);
+        await closeFeedback(page);
+        await page.locator('.cad-doc-tabs-actions .doc-tab-add:not(.doc-tab-menu-btn)').click();
+        await openFeedback(page);
+        const blankTab = await readGroup(page);
+        assert(blankTab.mode === 'single' && blankTab.originalLabel === null,
+          `A new blank tab must not offer another tab's opened file: ${JSON.stringify(blankTab)}`);
+        await closeFeedback(page);
+
+        // Council R1: a file whose import FAILS has no tab — it must still be offered (opt-in) as its own option
+        const tabsBeforeFail = await page.locator('.doc-tab').count();
+        await page.setInputFiles('[data-testid="file-open-input"]', {
+          name: 'broken-sample.dwg',
+          mimeType: 'application/octet-stream',
+          buffer: Buffer.from('This is not a DWG file. '.repeat(40)),
+        });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 15000 });
+        const failedRow = await page.evaluate(() => {
+          const input = document.querySelector('[data-testid="feedback-opt-failed-open"]');
+          const g = document.querySelector('[data-testid="feedback-drawing-group"]');
+          return {
+            file: input?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
+            label: input?.closest('label')?.querySelector('strong')?.textContent?.trim() ?? null,
+            checked: input?.checked ?? null,
+            inDrawingGroup: Boolean(input && g?.contains(input)),
+            hint: document.querySelector('[data-testid="feedback-failed-open-hint"]')?.textContent?.trim() ?? null,
+          };
+        });
+        assert(failedRow.file === 'broken-sample.dwg' && failedRow.label === 'The file that failed to open',
+          `Failed import should be offered as "The file that failed to open": ${JSON.stringify(failedRow)}`);
+        assert(failedRow.checked === false && !failedRow.inDrawingGroup && /reproduce the import error/i.test(failedRow.hint ?? ''),
+          `Failed-open option must be opt-in, outside "Your drawing", with a hint: ${JSON.stringify(failedRow)}`);
+        assert(await page.locator('.doc-tab').count() === tabsBeforeFail, 'A failed import must not create a tab');
+        await closeFeedback(page);
+
+        // Council R2: picking BOTH offered files in one selection ticks BOTH options (nothing silently dropped)
+        await page.locator('.doc-tab', { hasText: 'r12-ac1009-sample.dxf' }).click();
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 8000 });
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', [
+          { name: 'r12-ac1009-sample.dxf', mimeType: 'application/dxf', buffer: fs.readFileSync(fixture) },
+          { name: 'broken-sample.dwg', mimeType: 'application/octet-stream', buffer: Buffer.from('This is not a DWG file. '.repeat(40)) },
+        ]);
+        await page.getByTestId('feedback-paste-notice').waitFor({ timeout: 4000 });
+        assert(await page.getByTestId('feedback-opt-original').isChecked() && await page.getByTestId('feedback-opt-failed-open').isChecked(),
+          'Selecting the open file and the failed file together must tick both options');
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 0, 'Neither offered file may be duplicated as an extra file');
+        assert(/already offered above/.test(await page.getByTestId('feedback-paste-notice').textContent() ?? ''), 'Combined notice expected');
+        await closeFeedback(page);
+        // The next successful open clears it
+        await page.setInputFiles('[data-testid="file-open-input"]', otherFile);
+        await page.locator('.doc-tab.active', { hasText: 'r09-ac1004-entities.dxf' }).waitFor({ timeout: 15000 });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        assert(await page.getByTestId('feedback-opt-failed-open').count() === 0, 'A later successful open should clear the failed-file option');
+        await closeFeedback(page);
+
+        // Council R2: the dedicated Import PDF picker keeps the same bookkeeping (failed → offered; success → original + cleared)
+        await page.setInputFiles('[data-testid="pdf-import-input"]', {
+          name: 'broken-sample.pdf',
+          mimeType: 'application/pdf',
+          buffer: Buffer.from('%PDF-1.4 this is not a real PDF '.repeat(20)),
+        });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 15000 });
+        assert((await page.locator('[data-testid="feedback-opt-failed-open"]').locator('xpath=ancestor::label//code').textContent())?.trim() === 'broken-sample.pdf',
+          'A failed Import PDF should be offered as the file that failed to open');
+        await closeFeedback(page);
+        await page.setInputFiles('[data-testid="pdf-import-input"]', path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'pdf', 'flange.pdf'));
+        await page.locator('.doc-tab.active', { hasText: 'flange.pdf' }).waitFor({ timeout: 20000 });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        const pdfTab = await readGroup(page);
+        assert(pdfTab.originalFile === 'flange.pdf' && /unchanged PDF/.test(pdfTab.originalLabel ?? ''),
+          `Import PDF tab should offer its own PDF: ${JSON.stringify(pdfTab)}`);
+        assert(await page.getByTestId('feedback-opt-failed-open').count() === 0, 'A successful Import PDF should clear the failed-file option');
+        await closeFeedback(page);
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+          'Unexpected browser errors in feedback attachment audit (EN)');
+      } finally {
+        await context.close();
+      }
+
+      // DA — same flow with Danish UI language
+      const daContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      await daContext.addInitScript(() => { try { localStorage.setItem('desk2d_ui_language_v1', 'da'); } catch { /* ignore */ } });
+      const daPage = await daContext.newPage();
+      const daGuards = await attachDesk2dPageGuards(daPage);
+      let da;
+      try {
+        await daPage.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+        await waitForDesk2dReady(daPage, { requireTestHooks: true });
+        await daPage.setInputFiles('[data-testid="file-open-input"]', fixture);
+        await daPage.locator('.doc-tab.active', { hasText: 'r12-ac1009-sample.dxf' }).waitFor({ timeout: 15000 });
+        await openFeedback(daPage);
+        await daPage.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        da = await readGroup(daPage);
+        assert(da.mode === 'two-versions' && da.legend === 'Din tegning — 2 versioner af samme tegning',
+          `Danish grouping heading missing: ${JSON.stringify(da)}`);
+        assert(/den originale fil, du åbnede \(uændret DXF\)/i.test(da.originalLabel ?? ''), `Danish original label unclear: ${da.originalLabel}`);
+        assert(/anden fil/i.test(da.attachBtn ?? ''), `Danish extra-file button must read "anden fil": ${da.attachBtn}`);
+        assert(!da.hOverflow, 'Danish feedback dialog overflows horizontally at 1280x720');
+        await closeFeedback(daPage);
+        assert(daGuards.telemetry.pageErrors.length === 0 && daGuards.telemetry.consoleErrors.length === 0,
+          'Unexpected browser errors in feedback attachment audit (DA)');
+      } finally {
+        await daContext.close();
+      }
+      return { en: { legend: en?.legend, current: en?.currentLabel, original: en?.originalLabel }, da: { legend: da?.legend } };
+    });
   } finally {
     await browser.close();
     await srv.close();

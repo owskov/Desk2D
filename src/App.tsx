@@ -36,6 +36,7 @@ import {
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
   CapturedSourceFile,
+  enforceCapturedSourceBudget,
   checkForAppUpdates,
   classifyEntitySizeBucket,
   cloneEntity,
@@ -379,6 +380,11 @@ interface DocTabState {
   doc: CadDocument;
   /** Original opened/saved filename including extension (e.g. `Plan.dwg`, `Plan.dxf`, `Plan.f2d`). */
   sourceFileName?: string;
+  /**
+   * The untouched file this tab was opened from (bytes kept for opt-in feedback attachment).
+   * Bound to the tab so the feedback dialog never pairs one tab's drawing with another tab's file.
+   */
+  openedSourceFile?: CapturedSourceFile | null;
   undoStack: CadDocument[];
   redoStack: CadDocument[];
   undoGroupStarts: number[];
@@ -522,7 +528,31 @@ function nextUntitledDrawingName(tabs: readonly DocTabState[]): string {
 /** Startup-LISP load errors waiting to be shown once in the command log (see App effect). */
 const pendingStartupLispErrors: string[] = [];
 
-function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
+/** Captures an opened file for the opt-in feedback attachment (bytes only up to MAX_CAPTURED_SOURCE_BYTES). */
+async function captureOpenedSourceFile(file: File): Promise<CapturedSourceFile | null> {
+  if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)) return null;
+  const base = {
+    name: file.name,
+    size: file.size,
+    mimeType: file.type || 'application/octet-stream',
+    capturedAt: new Date().toISOString(),
+  };
+  if (file.size <= MAX_CAPTURED_SOURCE_BYTES) {
+    return { ...base, bytes: new Uint8Array(await file.arrayBuffer()) };
+  }
+  return {
+    ...base,
+    bytes: null,
+    truncatedReason: 'File exceeds 12 MB auto-capture limit (attach manually if needed)',
+    unavailableReason: 'too-large',
+  };
+}
+
+function makeFreshTab(
+  doc: CadDocument,
+  sourceFileName?: string,
+  openedSourceFile: CapturedSourceFile | null = null,
+): DocTabState {
   // LISP files the user chose to "load in every drawing" (definitions only; the drawing is never changed).
   // Preview group: only active while Scripts & Macros is enabled, so it can always be managed in the UI.
   const scriptingOn = isFeatureEnabled('automation_scripting', readShowPreviewFeatures());
@@ -532,6 +562,7 @@ function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
     tabId: createId('tab'),
     doc,
     sourceFileName,
+    openedSourceFile,
     undoStack: [],
     redoStack: [],
     undoGroupStarts: [],
@@ -823,6 +854,8 @@ function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraSt
 
 export const App: React.FC = () => {
   const [tabs, setTabs] = useState<DocTabState[]>(() => [makeFreshTab(createFloorPlanSample())]);
+  // A file whose import threw has no tab; keep it so the feedback dialog can still offer it (opt-in).
+  const [failedOpenFile, setFailedOpenFile] = useState<CapturedSourceFile | null>(null);
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [activeCommand, setActiveCommand] = useState<ActiveCommandState | null>(null);
   const activeCommandRef = useRef<ActiveCommandState | null>(null);
@@ -1188,7 +1221,6 @@ export const App: React.FC = () => {
   const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
   const [pickedArrayCenter, setPickedArrayCenter] = useState<{ x: number; y: number; seq: number } | null>(null);
   const [pickedArrayPathId, setPickedArrayPathId] = useState<{ id: string; seq: number } | null>(null);
-  const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
   const cursorListenersRef = useRef<Set<(pt: Point2D) => void>>(new Set());
@@ -4463,42 +4495,46 @@ export const App: React.FC = () => {
     appendLogs([`BCLOSE: Cancelled geometry edit for block "${sess.blockName}".`]);
   }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs]);
 
+  /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const handleImportPdfFile = useCallback(
-    async (file: File) => {
-      if (getAppUpdateState().status === 'installing') return;
+    async (file: File, openedSource: CapturedSourceFile | null = null): Promise<boolean> => {
+      if (getAppUpdateState().status === 'installing') return true;
       try {
         appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
         const res = await importPdfToCadDocument(await file.arrayBuffer(), file.name);
-        if (getAppUpdateState().status === 'installing') return;
+        if (getAppUpdateState().status === 'installing') return true;
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = [...prev, makeFreshTab(res.doc, file.name)];
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
         clearAllCommands();
         recordUsageFileOpen('pdf');
         appendLogs([`PDFIMPORT: Imported "${file.name}" (${res.pageCount} page(s), ${res.vectorCount} vectors, ${res.textCount} texts).`]);
+        return true;
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
         appendLogs([`PDFIMPORT error: ${(err as Error).message}`]);
+        return false;
       }
     },
     [appendLogs, clearAllCommands],
   );
 
+  /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const handleImportAiFile = useCallback(
-    async (file: File) => {
-      if (getAppUpdateState().status === 'installing') return;
+    async (file: File, openedSource: CapturedSourceFile | null = null): Promise<boolean> => {
+      if (getAppUpdateState().status === 'installing') return true;
       try {
         appendLogs([`AIIMPORT: Extracting vector paths, curves & layers from "${file.name}"...`]);
         const res = await importAiToCadDocument(await file.arrayBuffer(), file.name);
-        if (getAppUpdateState().status === 'installing') return;
+        if (getAppUpdateState().status === 'installing') return true;
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = [...prev, makeFreshTab(res.doc, file.name)];
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -4515,11 +4551,24 @@ export const App: React.FC = () => {
           'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
           ...res.warnings.map((w) => `AIIMPORT warning: ${w}`),
         ]);
+        return true;
       } catch (err) {
         appendLogs([`AIIMPORT error: ${(err as Error).message}`]);
+        return false;
       }
     },
     [appendLogs, clearAllCommands],
+  );
+
+  /** Dedicated Import PDF / Import AI pickers: same original-file capture and failed-file bookkeeping as File > Open. */
+  const runCapturedImport = useCallback(
+    async (file: File, importer: (f: File, src: CapturedSourceFile | null) => Promise<boolean>) => {
+      if (getAppUpdateState().status === 'installing') return;
+      const src = await captureOpenedSourceFile(file);
+      const ok = await importer(file, src);
+      setFailedOpenFile(ok ? null : src);
+    },
+    [],
   );
 
   const handleAttachPdfUnderlay = useCallback(
@@ -6393,39 +6442,24 @@ export const App: React.FC = () => {
   const loadImportedFile = useCallback(
     async (file: File) => {
       if (getAppUpdateState().status === 'installing') return;
+      // Keep the untouched opened file with the tab it creates (opt-in feedback attachment), or — when the
+      // import throws — as the "file that failed to open" so a bug report can still include it.
+      let openedSource: CapturedSourceFile | null = null;
       try {
         const lower = file.name.toLowerCase();
-        if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
-          if (file.size <= MAX_CAPTURED_SOURCE_BYTES) {
-            const rawBytes = new Uint8Array(await file.arrayBuffer());
-            setLastOpenedSourceFile({
-              name: file.name,
-              size: file.size,
-              mimeType: file.type || 'application/octet-stream',
-              capturedAt: new Date().toISOString(),
-              bytes: rawBytes,
-            });
-          } else {
-            setLastOpenedSourceFile({
-              name: file.name,
-              size: file.size,
-              mimeType: file.type || 'application/octet-stream',
-              capturedAt: new Date().toISOString(),
-              bytes: null,
-              truncatedReason: 'File exceeds 12 MB auto-capture limit (attach manually if needed)',
-            });
-          }
-        }
+        openedSource = await captureOpenedSourceFile(file);
         if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
           handleAttachImageFile(file);
           return;
         }
         if (lower.endsWith('.pdf')) {
-          await handleImportPdfFile(file);
+          const ok = await handleImportPdfFile(file, openedSource);
+          setFailedOpenFile(ok ? null : openedSource);
           return;
         }
         if (lower.endsWith('.ai')) {
-          await handleImportAiFile(file);
+          const ok = await handleImportAiFile(file, openedSource);
+          setFailedOpenFile(ok ? null : openedSource);
           return;
         }
         if (lower.endsWith('.svg')) {
@@ -6437,10 +6471,11 @@ export const App: React.FC = () => {
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
           setTabs((prev) => {
-            const next = [...prev, makeFreshTab(res.doc, file.name)];
+            const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
             setActiveTabIdx(next.length - 1);
             return next;
           });
+          setFailedOpenFile(null);
           clearAllCommands();
           recordUsageFileOpen('svg');
           setLogs((prev) => [
@@ -6533,10 +6568,11 @@ export const App: React.FC = () => {
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
-          const next = [...prev, makeFreshTab(opened, file.name)];
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(opened, file.name, openedSource)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
+        setFailedOpenFile(null);
         clearAllCommands();
         recordUsageFileOpen(lower);
         setLogs((prev) => [
@@ -6558,6 +6594,7 @@ export const App: React.FC = () => {
                 : 'import_failed_other';
         recordUsageFriction(failKey);
         recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
+        setFailedOpenFile(openedSource);
         appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
       }
     },
@@ -7997,12 +8034,13 @@ export const App: React.FC = () => {
       />
       <input
         ref={pdfImportInputRef}
+        data-testid="pdf-import-input"
         type="file"
         accept=".pdf,application/pdf"
         style={{ display: 'none' }}
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) void handleImportPdfFile(f);
+          if (f) void runCapturedImport(f, handleImportPdfFile);
           e.target.value = '';
         }}
       />
@@ -8014,7 +8052,7 @@ export const App: React.FC = () => {
         style={{ display: 'none' }}
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) void handleImportAiFile(f);
+          if (f) void runCapturedImport(f, handleImportAiFile);
           e.target.value = '';
         }}
       />
@@ -9221,7 +9259,9 @@ export const App: React.FC = () => {
         exportDoc={exportableDoc}
         theme={theme}
         activeCommandName={activeCommand?.name ?? null}
-        lastOpenedSourceFile={lastOpenedSourceFile}
+        lastOpenedSourceFile={currentTab.openedSourceFile ?? null}
+        failedOpenFile={failedOpenFile}
+        onFailedOpenReported={() => setFailedOpenFile(null)}
         onCaptureCanvasPng={() => canvasRef.current?.toDataURL('image/png') ?? null}
         onOpenFeedback={(mode) => openModal('feedback', mode ?? 'bug')}
         onRegisterLispCommands={(cmds, nextEnv) => {
@@ -9955,12 +9995,15 @@ export const App: React.FC = () => {
             const canvas = canvasRef.current;
             const w = canvas?.clientWidth || 900;
             const h = canvas?.clientHeight || 600;
+            // Parts keep a reference (no copy) to the file they were split from, labelled as such in Feedback.
+            const parentSource = currentTab.openedSourceFile;
+            const partSource: CapturedSourceFile | null = parentSource ? { ...parentSource, relation: 'split-from' } : null;
             const newTabs = entries.map(({ doc: partDoc, fileName }) => {
               const fitted = { ...partDoc, camera: fitCameraForDoc(partDoc, w, h) };
-              return { ...makeFreshTab(fitted, fileName), dirty: true };
+              return { ...makeFreshTab(fitted, fileName, partSource), dirty: true };
             });
             const nextFirstIdx = tabsRef.current.length;
-            const nextTabs = [...tabsRef.current, ...newTabs];
+            const nextTabs = enforceCapturedSourceBudget([...tabsRef.current, ...newTabs], nextFirstIdx);
             tabsRef.current = nextTabs;
             setTabs(nextTabs);
             setActiveTabIdx(nextFirstIdx);
