@@ -804,6 +804,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   suppressHintOnClick={props.showLayersPanel}
                   className={`cad-tool-btn large ${props.showLayersPanel ? 'active' : ''}`}
                   onClick={props.onToggleLayersPanel}
+                  data-dock-toggle="layers"
                 >
                   <CadIcon name="LAYER" size={18} />
                   <span>Layers</span>
@@ -1329,6 +1330,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   suppressHintOnClick={props.showPropsPanel}
                   className={`cad-tool-btn large ${props.showPropsPanel ? 'active' : ''}`}
                   onClick={props.onTogglePropsPanel}
+                  data-dock-toggle="props"
                 >
                   <CadIcon name="MATCHPROP" size={18} />
                   <span>Properties</span>
@@ -1339,6 +1341,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   suppressHintOnClick={props.showLayersPanel}
                   className={`cad-tool-btn large ${props.showLayersPanel ? 'active' : ''}`}
                   onClick={props.onToggleLayersPanel}
+                  data-dock-toggle="layers"
                 >
                   <CadIcon name="LAYER" size={18} />
                   <span>Layers</span>
