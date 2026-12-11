@@ -199,6 +199,7 @@ import {
   writeDxfParts,
 } from '@dxf/index';
 import { isJsHeapNearLimit } from '@core/memoryGuard';
+import { pruneDocumentSceneIndexCache } from '@core/spatialIndex';
 import {
   BatchExportFormat,
   BatchPdfConfig,
@@ -1294,6 +1295,32 @@ export const App: React.FC = () => {
 
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
+
+  // When a drawing tab goes away (close, close all/others, blank tab replaced by an opened file), drop the cached
+  // scene indexes that still pin its geometry so a closed large drawing is released right away.
+  const liveTabIdsKey = tabs.map((t) => t.tabId).join('\n');
+  const prevLiveTabIdsRef = useRef(liveTabIdsKey);
+  useEffect(() => {
+    const prevIds = prevLiveTabIdsRef.current.split('\n');
+    prevLiveTabIdsRef.current = liveTabIdsKey;
+    const liveIds = new Set(liveTabIdsKey.split('\n'));
+    if (prevIds.every((id) => liveIds.has(id))) return;
+    const liveEntityArrays = new Set<CadDocument['entities']>();
+    const addDocs = (docs: ReadonlyArray<CadDocument>) => {
+      for (const d of docs) liveEntityArrays.add(d.entities);
+    };
+    for (const t of tabsRef.current) {
+      addDocs([t.doc]);
+      addDocs(t.undoStack);
+      addDocs(t.redoStack);
+      if (t.beditSession) {
+        addDocs([t.beditSession.savedDoc]);
+        addDocs(t.beditSession.undoStack);
+        addDocs(t.beditSession.redoStack);
+      }
+    }
+    pruneDocumentSceneIndexCache(liveEntityArrays);
+  }, [liveTabIdsKey]);
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
@@ -4019,14 +4046,6 @@ export const App: React.FC = () => {
   const importAbortRef = useRef<AbortController | null>(null);
   const importBannerTimerRef = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (!importProgress || importProgress.preparing) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') importAbortRef.current?.abort();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [importProgress]);
-  useEffect(() => {
     if (!fileNotice) return;
     const t = window.setTimeout(() => setFileNotice(null), 7000);
     return () => window.clearTimeout(t);
@@ -5574,6 +5593,7 @@ export const App: React.FC = () => {
     ],
   );
   runCommandByNameRef.current = runCommandByName;
+  const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
@@ -6313,9 +6333,45 @@ export const App: React.FC = () => {
           }
           extraMsg = ` [${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
         } else if (lower.endsWith('.dxf')) {
-          const buf = await file.arrayBuffer();
-          const bytes = new Uint8Array(buf);
-          if (looksLikeBinaryDwg(bytes)) {
+          // Cancel (Esc or the banner button) and the delayed progress banner are armed before the file is
+          // read, so a large drawing can be cancelled from the moment it was chosen.
+          const controller = new AbortController();
+          importAbortRef.current = controller;
+          // Only imports that take noticeable time show the progress banner (no flash for normal files).
+          let percent = 0;
+          let bannerShown = false;
+          importBannerTimerRef.current = window.setTimeout(() => {
+            bannerShown = true;
+            setImportProgress({ name: file.name, percent, preparing: false });
+          }, IMPORT_BANNER_DELAY_MS);
+          const onImportKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') controller.abort();
+          };
+          window.addEventListener('keydown', onImportKey, true);
+          let buf: ArrayBuffer;
+          let dxfRes: Awaited<ReturnType<typeof parseDxfBytesAsync>> | null = null;
+          try {
+            buf = await file.arrayBuffer();
+            if (controller.signal.aborted) throw new DxfImportCancelledError();
+            const bytes = new Uint8Array(buf);
+            if (!looksLikeBinaryDwg(bytes)) {
+              dxfRes = await parseDxfBytesAsync(bytes, file.name, {
+                signal: controller.signal,
+                isMemoryExhausted: () => isJsHeapNearLimit(),
+                onProgress: (fraction) => {
+                  percent = Math.round(fraction * 100);
+                  setImportProgress((cur) => (cur && cur.name === file.name ? { ...cur, percent } : cur));
+                },
+              });
+            }
+          } finally {
+            window.removeEventListener('keydown', onImportKey, true);
+            importAbortRef.current = null;
+            window.clearTimeout(importBannerTimerRef.current);
+          }
+          if (!dxfRes) {
+            // A binary DWG saved as .dxf: its decoder cannot report progress or cancel, so drop the banner.
+            setImportProgress((cur) => (cur && cur.name === file.name ? null : cur));
             appendLogs([`Decoding binary DWG "${file.name}"...`]);
             const result = await parseDwg(buf, file.name);
             opened = result.doc;
@@ -6326,25 +6382,6 @@ export const App: React.FC = () => {
             }
             extraMsg = ` [Binary DWG ${result.version} detected inside .dxf${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
           } else {
-            const controller = new AbortController();
-            importAbortRef.current = controller;
-            // Only imports that take noticeable time show the progress banner (no flash for normal files).
-            let percent = 0;
-            let bannerShown = false;
-            importBannerTimerRef.current = window.setTimeout(() => {
-              bannerShown = true;
-              setImportProgress({ name: file.name, percent, preparing: false });
-            }, IMPORT_BANNER_DELAY_MS);
-            const dxfRes = await parseDxfBytesAsync(bytes, file.name, {
-              signal: controller.signal,
-              isMemoryExhausted: () => isJsHeapNearLimit(),
-              onProgress: (fraction) => {
-                percent = Math.round(fraction * 100);
-                setImportProgress((cur) => (cur && cur.name === file.name ? { ...cur, percent } : cur));
-              },
-            });
-            importAbortRef.current = null;
-            window.clearTimeout(importBannerTimerRef.current);
             if (bannerShown) {
               // Paint "preparing" before the synchronous fit/first-render work of a very large drawing.
               setImportProgress({ name: file.name, percent: 100, preparing: true });
@@ -6415,11 +6452,12 @@ export const App: React.FC = () => {
         if (err instanceof DxfImportTooLargeError) {
           const tooLarge =
             uiLang === 'da'
-              ? `"${file.name}" er for stor til at åbne på denne enhed: den kræver mere hukommelse, end appen kan bruge. Intet er ændret. Del tegningen op, fjern ubrugte blokke/lag (PURGE) eller eksportér kun det nødvendige område/lag, og åbn den mindre fil.`
+              ? `"${file.name}" er for stor til at åbne på denne enhed: den kræver mere hukommelse, end appen kan bruge. Intet er ændret. Luk andre åbne tegninger (eller genstart Desk2D), og prøv igen. Åbner den stadig ikke, så del tegningen op, fjern ubrugte blokke/lag (PURGE) eller eksportér kun det nødvendige område/lag.`
               : err.message;
           recordUsageFriction('import_failed_dxf');
           setFileNotice(tooLarge);
-          appendLogs([`Error opening "${file.name}": ${tooLarge}`]);
+          // The message already names the file and is localized, so it is logged as-is (no English prefix).
+          appendLogs([tooLarge]);
           return;
         }
         const msg = (err as Error).message || String(err);
@@ -8090,7 +8128,7 @@ export const App: React.FC = () => {
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         quickMeasureActive={quickMeasureActive}
-        onRunCommand={runCommandByName}
+        onRunCommand={stableRibbonRunCommand}
         onUndo={() => handleUndo()}
         onRedo={() => handleRedo()}
         onNewBlank={handleNewBlankDrawing}

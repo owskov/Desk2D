@@ -2742,12 +2742,15 @@ interface DxfSectionPart {
   pairs: DxfPair[];
   /** First part of this section (ENTITIES restarts its entity list here). */
   first: boolean;
+  /** Last part of this section (a BLOCK still open here ends with the section). */
+  last: boolean;
 }
 
 /**
- * Stream a DXF section by section. Small sections arrive whole; BLOCKS is split between blocks
- * and ENTITIES between top-level entities (never inside POLYLINE…SEQEND or INSERT…ATTRIB…SEQEND),
- * so at most one bounded part of the file exists as pairs at any time.
+ * Stream a DXF section by section. Small sections arrive whole; ENTITIES is split between top-level
+ * entities (never inside POLYLINE…SEQEND or INSERT…ATTRIB…SEQEND) and BLOCKS between blocks or, inside
+ * a very large block, between its top-level entities, so at most one bounded part of the file exists
+ * as pairs at any time and no single parse step runs for long.
  */
 function* iterateDxfSectionParts(reader: DxfPairReader, partPairs = DXF_SECTION_PART_PAIRS): Generator<DxfSectionPart, void, void> {
   let p: DxfPair | null;
@@ -2761,28 +2764,37 @@ function* iterateDxfSectionParts(reader: DxfPairReader, partPairs = DXF_SECTION_
     let part: DxfPair[] = [];
     let first = true;
     let openPolyline = false;
+    let inBlock = false;
     while ((p = reader.next()) !== null) {
       if (p.code === 0) {
         const u = p.value.toUpperCase();
         if (u === 'ENDSEC') break;
         if (part.length >= partPairs) {
-          const boundary = splitBlocks
-            ? u === 'BLOCK'
-            : splitEntities && !openPolyline && u !== 'VERTEX' && u !== 'SEQEND' && u !== 'ATTRIB';
+          const entityBoundary = !openPolyline && u !== 'VERTEX' && u !== 'SEQEND' && u !== 'ATTRIB' && u !== 'ENDBLK';
+          const boundary = splitBlocks ? u === 'BLOCK' || (inBlock && entityBoundary) : splitEntities && entityBoundary;
           if (boundary) {
-            yield { name, pairs: part, first };
+            yield { name, pairs: part, first, last: false };
             first = false;
             part = [];
           }
         }
-        if (splitEntities) {
+        if (splitEntities || splitBlocks) {
           if (u === 'POLYLINE') openPolyline = true;
           else if (u === 'SEQEND') openPolyline = false;
+        }
+        if (splitBlocks) {
+          if (u === 'BLOCK') {
+            inBlock = true;
+            openPolyline = false;
+          } else if (u === 'ENDBLK') {
+            inBlock = false;
+            openPolyline = false;
+          }
         }
       }
       part.push(p);
     }
-    yield { name, pairs: part, first };
+    yield { name, pairs: part, first, last: true };
   }
 }
 
@@ -2795,12 +2807,110 @@ function runDxfParseSync(reader: DxfPairReader, fileName: string): DxfParseStats
   }
 }
 
+/** Collect the ATTDEF records of one block-body chunk (each record is whole within the chunk). */
+function collectDxfBlockAttDefs(
+  blkSlice: DxfPair[],
+  bx: number,
+  by: number,
+  attDefs: NonNullable<BlockDefinition['attDefs']>,
+): void {
+  let bi = 0;
+  while (bi < blkSlice.length) {
+    if (blkSlice[bi].code === 0 && blkSlice[bi].value.toUpperCase() === 'ATTDEF') {
+      bi++;
+      let tag = '';
+      let prompt = '';
+      let defVal = '';
+      let ax = bx;
+      let ay = by;
+      let ax11 = bx;
+      let ay11 = by;
+      let has11 = false;
+      let hAlign = 0;
+      let vAlign = 0;
+      let attFlags = 0;
+      let h = 10;
+      let rotDeg = 0;
+      let aWf: number | undefined;
+      let aObl: number | undefined;
+      let aStyle: string | undefined;
+      let aLayer: string | undefined;
+      let aAci: number | undefined;
+      let aTrueCol: number | undefined;
+      let flipOcsX = false;
+      while (bi < blkSlice.length && blkSlice[bi].code !== 0) {
+        const p = blkSlice[bi++];
+        if (p.code === 2) tag = decodeDxfSymbolName(p.value.trim());
+        else if (p.code === 3) prompt = decodeAutoCadText(p.value);
+        else if (p.code === 1) defVal = decodeAutoCadText(p.value);
+        else if (p.code === 10) ax = parseFloat(p.value) || 0;
+        else if (p.code === 20) ay = parseFloat(p.value) || 0;
+        else if (p.code === 11) {
+          ax11 = parseFloat(p.value) || 0;
+          has11 = true;
+        } else if (p.code === 21) ay11 = parseFloat(p.value) || 0;
+        else if (p.code === 40) h = parseFloat(p.value) || 10;
+        else if (p.code === 50) rotDeg = parseFloat(p.value) || 0;
+        else if (p.code === 41) {
+          const v = parseFloat(p.value);
+          if (Number.isFinite(v) && v > 0) aWf = v;
+        } else if (p.code === 51) aObl = parseFloat(p.value) || 0;
+        else if (p.code === 7) aStyle = decodeDxfSymbolName(p.value.trim()) || undefined;
+        else if (p.code === 8) aLayer = decodeDxfSymbolName(p.value.trim()) || undefined;
+        else if (p.code === 62) aAci = parseInt(p.value, 10);
+        else if (p.code === 420) aTrueCol = parseInt(p.value, 10);
+        else if (p.code === 70) attFlags = parseInt(p.value, 10) || 0;
+        else if (p.code === 72) hAlign = parseInt(p.value, 10) || 0;
+        else if (p.code === 74) vAlign = parseInt(p.value, 10) || 0;
+        else if (p.code === 230) flipOcsX = (parseFloat(p.value) || 1) < -0.5;
+      }
+      if (tag) {
+        const effH = Math.max(1e-4, h);
+        const align: 'left' | 'center' | 'right' =
+          hAlign === 1 || hAlign === 4 ? 'center' : hAlign === 2 ? 'right' : 'left';
+        const isAlignedOrFit = hAlign === 3 || hAlign === 5;
+        const use11 = !isAlignedOrFit && (hAlign !== 0 || vAlign !== 0) && has11;
+        const rawX = use11 ? ax11 : ax;
+        const rawY = use11 ? ay11 : ay;
+        const wx = flipOcsX ? -rawX : rawX;
+        const rotRad = flipOcsX ? normalizeAngle(-(rotDeg * DEG2RAD)) : rotDeg * DEG2RAD;
+        const vShift = hAlign === 4 || vAlign === 2 ? -0.5 * effH : vAlign === 3 ? -effH : 0;
+        const finalX = vShift !== 0 ? wx - Math.sin(rotRad) * vShift : wx;
+        const finalY = vShift !== 0 ? rawY + Math.cos(rotRad) * vShift : rawY;
+        const invisible = (attFlags & 1) !== 0;
+        const attColor = aTrueCol !== undefined || aAci !== undefined ? parseColor(aAci, aTrueCol) : undefined;
+        attDefs.push({
+          tag,
+          prompt: prompt || tag,
+          defaultValue: defVal,
+          position: { x: finalX - bx, y: finalY - by },
+          height: effH,
+          rotation: rotRad,
+          ...(align !== 'left' ? { align } : {}),
+          ...(invisible ? { invisible: true } : {}),
+          ...(aStyle ? { styleName: aStyle } : {}),
+          ...(aWf !== undefined && Math.abs(aWf - 1) > 1e-9 ? { widthFactor: aWf } : {}),
+          ...(aObl !== undefined && Math.abs(aObl) > 1e-4 ? { obliqueDeg: aObl } : {}),
+          ...(aLayer && aLayer !== '0' ? { layer: aLayer } : {}),
+          ...(attColor && attColor !== 'BYLAYER' ? { color: attColor } : {}),
+        });
+      }
+    } else {
+      bi++;
+    }
+  }
+}
+
 /**
  * Parse DXF pairs into a document. Yields between section parts so an async driver can keep the
  * UI responsive, report progress and cancel; validation of SECTION/ENDSEC/EOF markers happens once
  * the whole input has been read (the reader counts them while streaming).
  */
-function* parseDxfCore(reader: DxfPairReader, fileName: string): Generator<void, DxfParseStats, void> {
+function* parseDxfCore(
+  reader: DxfPairReader,
+  fileName: string,
+  partPairs = DXF_SECTION_PART_PAIRS,
+): Generator<void, DxfParseStats, void> {
   const doc = createBlankDocument(fileName.replace(/\.dxf$/i, ''), 'mm');
 
   const layersMap = new Map<string, Layer>();
@@ -2843,6 +2953,98 @@ function* parseDxfCore(reader: DxfPairReader, fileName: string): Generator<void,
   const skipped = { count: 0, types: new Set<string>() };
   const docBudget = createDxfExpansionBudget();
 
+  /** BLOCK being read; its body may arrive in several chunks when a very large block spans section parts. */
+  interface OpenDxfBlock {
+    name: string;
+    upper: string;
+    bx: number;
+    by: number;
+    layoutChunks: string[];
+    attDefs: NonNullable<BlockDefinition['attDefs']>;
+    entities: CadEntity[];
+  }
+  let openBlock: OpenDxfBlock | null = null;
+  const isRegularDxfBlock = (b: OpenDxfBlock): boolean =>
+    Boolean(b.name) && b.upper !== '*MODEL_SPACE' && !b.upper.startsWith('*D') && !b.upper.startsWith('*X');
+  /** Read one chunk of a block body (chunks split only between top-level entities). */
+  const feedDxfBlockBody = (b: OpenDxfBlock, blkSlice: DxfPair[]): void => {
+    if (b.upper === '*F2D_LYT') {
+      // AC1004 DWG layout metadata block (chunked TEXT records carrying FREE2DCAD_LAYOUTS_B64:<b64>)
+      let bi = 0;
+      while (bi < blkSlice.length) {
+        if (blkSlice[bi].code === 0 && blkSlice[bi].value.toUpperCase() === 'TEXT') {
+          bi++;
+          while (bi < blkSlice.length && blkSlice[bi].code !== 0) {
+            if (blkSlice[bi].code === 1) b.layoutChunks.push(blkSlice[bi].value);
+            bi++;
+          }
+        } else {
+          bi++;
+        }
+      }
+    } else if (b.upper === '*PAPER_SPACE' || /^\*PAPER_SPACE(\d+)$/.test(b.upper)) {
+      // Additional layouts store their paper entities in BLOCKS, including child records.
+      for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
+      const blkVps: RawDxfViewport[] = [];
+      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget });
+      if (pEnts.length > 0) {
+        const prev = paperByBlockName.get(b.upper) ?? [];
+        for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
+        paperByBlockName.set(b.upper, prev);
+      }
+      if (blkVps.length > 0) {
+        const prevVps = viewportsByBlockName.get(b.upper) ?? [];
+        for (let k = 0; k < blkVps.length; k++) prevVps.push(blkVps[k]);
+        viewportsByBlockName.set(b.upper, prevVps);
+      }
+    } else if (/^\*P(\d+)$/.test(b.upper)) {
+      for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
+      const m = /^\*P(\d+)$/.exec(b.upper);
+      const lIdx = m ? parseInt(m[1], 10) : 0;
+      const pEnts = parseEntitySequence(blkSlice, { budget: docBudget });
+      if (pEnts.length > 0) {
+        const prev = ac1004PaperByIdx.get(lIdx) ?? [];
+        for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
+        ac1004PaperByIdx.set(lIdx, prev);
+      }
+    } else if (isRegularDxfBlock(b) && !RESERVED_OBJECT_KEYS.has(b.name)) {
+      // Extract ATTDEF records inside the block definition into `attDefs`
+      collectDxfBlockAttDefs(blkSlice, b.bx, b.by, b.attDefs);
+      // Count unsupported objects inside blocks too: a re-written file would silently lose them.
+      const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped });
+      for (let k = 0; k < blkEntities.length; k++) b.entities.push(blkEntities[k]);
+    }
+  };
+  /** Finish a block at its ENDBLK (or at the end of the BLOCKS section). */
+  const finishDxfBlock = (b: OpenDxfBlock): void => {
+    if (b.upper === '*F2D_LYT') {
+      const joined = b.layoutChunks.join('');
+      if (joined.startsWith('FREE2DCAD_LAYOUTS_B64:')) {
+        try {
+          const parsed = JSON.parse(decodeBase64Utf8(joined.slice('FREE2DCAD_LAYOUTS_B64:'.length).trim()));
+          if (parsed && Array.isArray(parsed.layouts) && parsed.layouts.length > 0) {
+            storedLayoutMeta = parsed;
+          }
+        } catch {
+          // Ignore malformed block metadata
+        }
+      }
+    } else if (
+      isRegularDxfBlock(b) &&
+      !/^\*PAPER_SPACE(\d+)?$/.test(b.upper) &&
+      !/^\*P(\d+)$/.test(b.upper) &&
+      !RESERVED_OBJECT_KEYS.has(b.name) &&
+      (b.entities.length > 0 || b.attDefs.length > 0 || !b.upper.startsWith('*'))
+    ) {
+      blocks[b.name] = {
+        name: b.name,
+        basePoint: { x: b.bx, y: b.by },
+        entities: b.entities,
+        ...(b.attDefs.length > 0 ? { attDefs: b.attDefs } : {}),
+      };
+    }
+  };
+
   // Read current and legacy layout metadata from top-level group 999 comments (last valid one wins;
   // a `*F2D_LYT` block still takes priority, as before).
   const commentLayoutMeta: { value: StoredLayoutMeta | null } = { value: null };
@@ -2860,7 +3062,7 @@ function* parseDxfCore(reader: DxfPairReader, fileName: string): Generator<void,
     }
   };
 
-  for (const { name: secName, pairs: secPairs, first: firstPart } of iterateDxfSectionParts(reader)) {
+  for (const { name: secName, pairs: secPairs, first: firstPart, last: lastPart } of iterateDxfSectionParts(reader, partPairs)) {
     {
       if (secName === 'HEADER') {
         for (let k = 0; k < secPairs.length - 1; k++) {
@@ -3206,184 +3408,40 @@ function* parseDxfCore(reader: DxfPairReader, fileName: string): Generator<void,
           }
         }
       } else if (secName === 'BLOCKS') {
+        // A block may span several parts (very large blocks are split between their entities), so the
+        // block being read stays open across parts until its ENDBLK (or the end of the section).
+        const n = secPairs.length;
         let k = 0;
-        while (k < secPairs.length) {
-          if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'BLOCK') {
+        while (k < n) {
+          if (!openBlock) {
+            if (!(secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'BLOCK')) {
+              k++;
+              continue;
+            }
             k++;
             let bName = '';
             let bx = 0, by = 0;
-            while (k < secPairs.length && secPairs[k].code !== 0) {
+            while (k < n && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 2) bName = decodeDxfSymbolName(p.value);
               else if (p.code === 10) bx = parseFloat(p.value) || 0;
               else if (p.code === 20) by = parseFloat(p.value) || 0;
             }
-            const blkStart = k;
-            while (k < secPairs.length && !(secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'ENDBLK')) {
-              k++;
-            }
-            const blkSlice = secPairs.slice(blkStart, k);
-            const upperBlk = bName.toUpperCase();
-            if (upperBlk === '*F2D_LYT') {
-              // AC1004 DWG layout metadata block (chunked TEXT records carrying FREE2DCAD_LAYOUTS_B64:<b64>)
-              const chunks: string[] = [];
-              let bi = 0;
-              while (bi < blkSlice.length) {
-                if (blkSlice[bi].code === 0 && blkSlice[bi].value.toUpperCase() === 'TEXT') {
-                  bi++;
-                  while (bi < blkSlice.length && blkSlice[bi].code !== 0) {
-                    if (blkSlice[bi].code === 1) chunks.push(blkSlice[bi].value);
-                    bi++;
-                  }
-                } else {
-                  bi++;
-                }
-              }
-              const joined = chunks.join('');
-              if (joined.startsWith('FREE2DCAD_LAYOUTS_B64:')) {
-                try {
-                  const parsed = JSON.parse(decodeBase64Utf8(joined.slice('FREE2DCAD_LAYOUTS_B64:'.length).trim()));
-                  if (parsed && Array.isArray(parsed.layouts) && parsed.layouts.length > 0) {
-                    storedLayoutMeta = parsed;
-                  }
-                } catch {
-                  // Ignore malformed block metadata
-                }
-              }
-            } else if (upperBlk === '*PAPER_SPACE' || /^\*PAPER_SPACE(\d+)$/.test(upperBlk)) {
-              // Additional layouts store their paper entities in BLOCKS, including child records.
-              for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
-              const blkVps: RawDxfViewport[] = [];
-              const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget });
-              if (pEnts.length > 0) {
-                const prev = paperByBlockName.get(upperBlk) ?? [];
-                for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
-                paperByBlockName.set(upperBlk, prev);
-              }
-              if (blkVps.length > 0) {
-                const prevVps = viewportsByBlockName.get(upperBlk) ?? [];
-                for (let k = 0; k < blkVps.length; k++) prevVps.push(blkVps[k]);
-                viewportsByBlockName.set(upperBlk, prevVps);
-              }
-            } else if (/^\*P(\d+)$/.test(upperBlk)) {
-              for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
-              const m = /^\*P(\d+)$/.exec(upperBlk);
-              const lIdx = m ? parseInt(m[1], 10) : 0;
-              const pEnts = parseEntitySequence(blkSlice, { budget: docBudget });
-              if (pEnts.length > 0) {
-                const prev = ac1004PaperByIdx.get(lIdx) ?? [];
-                for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
-                ac1004PaperByIdx.set(lIdx, prev);
-              }
-            } else if (
-              bName &&
-              upperBlk !== '*MODEL_SPACE' &&
-              !upperBlk.startsWith('*D') &&
-              !upperBlk.startsWith('*X')
-            ) {
-              // Extract ATTDEF records inside the block definition into `attDefs`
-              const attDefs: NonNullable<BlockDefinition['attDefs']> = [];
-              let bi = 0;
-              while (bi < blkSlice.length) {
-                if (blkSlice[bi].code === 0 && blkSlice[bi].value.toUpperCase() === 'ATTDEF') {
-                  bi++;
-                  let tag = '';
-                  let prompt = '';
-                  let defVal = '';
-                  let ax = bx;
-                  let ay = by;
-                  let ax11 = bx;
-                  let ay11 = by;
-                  let has11 = false;
-                  let hAlign = 0;
-                  let vAlign = 0;
-                  let attFlags = 0;
-                  let h = 10;
-                  let rotDeg = 0;
-                  let aWf: number | undefined;
-                  let aObl: number | undefined;
-                  let aStyle: string | undefined;
-                  let aLayer: string | undefined;
-                  let aAci: number | undefined;
-                  let aTrueCol: number | undefined;
-                  let flipOcsX = false;
-                  while (bi < blkSlice.length && blkSlice[bi].code !== 0) {
-                    const p = blkSlice[bi++];
-                    if (p.code === 2) tag = decodeDxfSymbolName(p.value.trim());
-                    else if (p.code === 3) prompt = decodeAutoCadText(p.value);
-                    else if (p.code === 1) defVal = decodeAutoCadText(p.value);
-                    else if (p.code === 10) ax = parseFloat(p.value) || 0;
-                    else if (p.code === 20) ay = parseFloat(p.value) || 0;
-                    else if (p.code === 11) {
-                      ax11 = parseFloat(p.value) || 0;
-                      has11 = true;
-                    } else if (p.code === 21) ay11 = parseFloat(p.value) || 0;
-                    else if (p.code === 40) h = parseFloat(p.value) || 10;
-                    else if (p.code === 50) rotDeg = parseFloat(p.value) || 0;
-                    else if (p.code === 41) {
-                      const v = parseFloat(p.value);
-                      if (Number.isFinite(v) && v > 0) aWf = v;
-                    } else if (p.code === 51) aObl = parseFloat(p.value) || 0;
-                    else if (p.code === 7) aStyle = decodeDxfSymbolName(p.value.trim()) || undefined;
-                    else if (p.code === 8) aLayer = decodeDxfSymbolName(p.value.trim()) || undefined;
-                    else if (p.code === 62) aAci = parseInt(p.value, 10);
-                    else if (p.code === 420) aTrueCol = parseInt(p.value, 10);
-                    else if (p.code === 70) attFlags = parseInt(p.value, 10) || 0;
-                    else if (p.code === 72) hAlign = parseInt(p.value, 10) || 0;
-                    else if (p.code === 74) vAlign = parseInt(p.value, 10) || 0;
-                    else if (p.code === 230) flipOcsX = (parseFloat(p.value) || 1) < -0.5;
-                  }
-                  if (tag) {
-                    const effH = Math.max(1e-4, h);
-                    const align: 'left' | 'center' | 'right' =
-                      hAlign === 1 || hAlign === 4 ? 'center' : hAlign === 2 ? 'right' : 'left';
-                    const isAlignedOrFit = hAlign === 3 || hAlign === 5;
-                    const use11 = !isAlignedOrFit && (hAlign !== 0 || vAlign !== 0) && has11;
-                    const rawX = use11 ? ax11 : ax;
-                    const rawY = use11 ? ay11 : ay;
-                    const wx = flipOcsX ? -rawX : rawX;
-                    const rotRad = flipOcsX ? normalizeAngle(-(rotDeg * DEG2RAD)) : rotDeg * DEG2RAD;
-                    const vShift = hAlign === 4 || vAlign === 2 ? -0.5 * effH : vAlign === 3 ? -effH : 0;
-                    const finalX = vShift !== 0 ? wx - Math.sin(rotRad) * vShift : wx;
-                    const finalY = vShift !== 0 ? rawY + Math.cos(rotRad) * vShift : rawY;
-                    const invisible = (attFlags & 1) !== 0;
-                    const attColor = aTrueCol !== undefined || aAci !== undefined ? parseColor(aAci, aTrueCol) : undefined;
-                    attDefs.push({
-                      tag,
-                      prompt: prompt || tag,
-                      defaultValue: defVal,
-                      position: { x: finalX - bx, y: finalY - by },
-                      height: effH,
-                      rotation: rotRad,
-                      ...(align !== 'left' ? { align } : {}),
-                      ...(invisible ? { invisible: true } : {}),
-                      ...(aStyle ? { styleName: aStyle } : {}),
-                      ...(aWf !== undefined && Math.abs(aWf - 1) > 1e-9 ? { widthFactor: aWf } : {}),
-                      ...(aObl !== undefined && Math.abs(aObl) > 1e-4 ? { obliqueDeg: aObl } : {}),
-                      ...(aLayer && aLayer !== '0' ? { layer: aLayer } : {}),
-                      ...(attColor && attColor !== 'BYLAYER' ? { color: attColor } : {}),
-                    });
-                  }
-                } else {
-                  bi++;
-                }
-              }
-              if (!RESERVED_OBJECT_KEYS.has(bName)) {
-                // Count unsupported objects inside blocks too: a re-written file would silently lose them.
-                const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped });
-                if (blkEntities.length > 0 || attDefs.length > 0 || !upperBlk.startsWith('*')) {
-                  blocks[bName] = {
-                    name: bName,
-                    basePoint: { x: bx, y: by },
-                    entities: blkEntities,
-                    ...(attDefs.length > 0 ? { attDefs } : {}),
-                  };
-                }
-              }
-            }
-          } else {
+            openBlock = { name: bName, upper: bName.toUpperCase(), bx, by, layoutChunks: [], attDefs: [], entities: [] };
+          }
+          const bodyStart = k;
+          while (k < n && !(secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'ENDBLK')) {
             k++;
           }
+          if (k > bodyStart) feedDxfBlockBody(openBlock, secPairs.slice(bodyStart, k));
+          if (k < n) {
+            finishDxfBlock(openBlock);
+            openBlock = null;
+          }
+        }
+        if (lastPart && openBlock) {
+          finishDxfBlock(openBlock);
+          openBlock = null;
         }
       } else if (secName === 'ENTITIES') {
         const entityCtx: ParseEntityCtx = {
@@ -3790,7 +3848,8 @@ export class DxfImportTooLargeError extends Error {
   constructor(fileName: string) {
     super(
       `"${fileName}" is too large to open on this device: it needs more memory than the app can use. Nothing was changed. ` +
-        'Split the drawing, purge unused blocks/layers or export only the needed area/layers, then open the smaller file.',
+        'Close other open drawings (or restart Desk2D) and try again. If it still does not open, split the drawing, ' +
+        'purge unused blocks/layers (PURGE) or export only the needed area/layers.',
     );
     this.name = 'DxfImportTooLargeError';
   }
@@ -3915,13 +3974,15 @@ export interface ParseDxfAsyncOptions {
   isMemoryExhausted?: () => boolean;
   /** Maximum uninterrupted work per slice (ms). */
   sliceMs?: number;
+  /** Pairs per streamed ENTITIES/BLOCKS part (default 120 000); smaller parts mean shorter parse steps. */
+  partPairs?: number;
 }
 
 const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 async function runDxfParseAsync(reader: DxfPairReader, fileName: string, opts: ParseDxfAsyncOptions): Promise<DxfParseStats> {
   const sliceMs = opts.sliceMs ?? 40;
-  const gen = parseDxfCore(reader, fileName);
+  const gen = parseDxfCore(reader, fileName, opts.partPairs);
   let sliceStart = Date.now();
   for (;;) {
     const step = gen.next();

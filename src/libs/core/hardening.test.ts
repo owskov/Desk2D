@@ -12,6 +12,7 @@ import {
   clearDocumentSceneIndexCache,
   computeLayerVisSignature,
   getDocumentSceneIndexCacheSize,
+  pruneDocumentSceneIndexCache,
   SCENE_INDEX_LRU_MAX,
 } from './spatialIndex';
 import { getDocumentSceneIndex } from './entityOps';
@@ -298,6 +299,22 @@ describe('DocumentSceneIndex bounded LRU cache', () => {
     expect(getDocumentSceneIndexCacheSize()).toBe(SCENE_INDEX_LRU_MAX);
     // docs[0] must survive eviction because it was promoted!
     expect(getDocumentSceneIndex(docs[0])).toBe(firstIdx);
+  });
+
+  it('prunes indexes of documents that are no longer live (closed drawing tabs) and keeps live ones', () => {
+    const open = makeSimpleDoc(10);
+    const openPrevUndo: CadDocument = { ...open, entities: open.entities.slice(1) };
+    const closed = makeSimpleDoc(20);
+    const openIdx = getDocumentSceneIndex(open);
+    const undoIdx = getDocumentSceneIndex(openPrevUndo);
+    getDocumentSceneIndex(closed);
+    expect(getDocumentSceneIndexCacheSize()).toBe(3);
+    expect(pruneDocumentSceneIndexCache(new Set([open.entities, openPrevUndo.entities]))).toBe(1);
+    expect(getDocumentSceneIndexCacheSize()).toBe(2);
+    expect(getDocumentSceneIndex({ ...open, name: 'RenderClone' })).toBe(openIdx);
+    expect(getDocumentSceneIndex(openPrevUndo)).toBe(undoIdx);
+    expect(pruneDocumentSceneIndexCache(new Set())).toBe(2);
+    expect(getDocumentSceneIndexCacheSize()).toBe(0);
   });
 });
 

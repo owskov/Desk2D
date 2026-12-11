@@ -1,7 +1,8 @@
 // Suite 08 · 8.G[large_dxf_import] — opening very large DXF drawings without running out of memory.
 // Real mouse/keyboard workflows on a synthetic ~80 MB DXF (test-lab/fixtures/synthetic-large-dxf.mjs, no customer data):
 // progress banner with percentage, Cancel button and Esc both stop the import with nothing changed, a full
-// open lands every object, then zoom/pan, Ctrl+A, Delete + one Undo, and Ctrl+S writes a DXF that opens again.
+// open lands every object, then zoom/pan, Ctrl+A, Delete + one Undo, Ctrl+S writes a DXF that opens again, and
+// closing the large drawings gives their memory back (repeated open/close must not run out of memory).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,8 +23,8 @@ async function writeSyntheticDxf(file, targetBytes) {
 
 export default {
   id: 'large_dxf_import',
-  title: 'Large DXF import: progress banner, Cancel/Esc with nothing changed, full open, Ctrl+A/Delete/Undo, Ctrl+S re-open',
-  commands: ['OPEN', 'SAVE'],
+  title: 'Large DXF import: progress banner, Cancel/Esc with nothing changed, full open, Ctrl+A/Delete/Undo, Ctrl+S re-open, close frees memory',
+  commands: ['OPEN', 'SAVE', 'CLOSE'],
   async run(ctx) {
     const { assert, recordStep, waitRaf } = ctx;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-large-dxf-'));
@@ -40,8 +41,14 @@ export default {
       await page.setInputFiles('[data-testid="file-open-input"]', dxfPath);
       await banner.waitFor({ state: 'visible', timeout: 15000 });
     };
+    const cdp = await context.newCDPSession(page);
+    const heapAfterGcMb = async () => {
+      for (let i = 0; i < 3; i++) await cdp.send('HeapProfiler.collectGarbage');
+      return Math.round((await page.evaluate(() => performance.memory.usedJSHeapSize)) / 1048576);
+    };
     try {
       const before = await summary();
+      const baselineHeapMb = await heapAfterGcMb();
 
       await recordStep('Large DXF import', 'File > Open (synthetic 80 MB DXF)', 'Progress banner + Cancel button', async () => {
         const canvasBefore = await page.locator('[data-testid="cad-viewport"]').boundingBox();
@@ -68,6 +75,21 @@ export default {
         const after = await summary();
         assert(after.entityCount === before.entityCount && after.tabCount === before.tabCount, 'Esc changed the drawing');
         return 'Esc stops the import, nothing changed';
+      });
+
+      await recordStep('Large DXF import', 'File > Open, Esc at once', 'Esc right after choosing the file cancels', async () => {
+        const cancelledBefore = ((await logText()).match(/cancelled — nothing was changed/g) ?? []).length;
+        await page.setInputFiles('[data-testid="file-open-input"]', dxfPath);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(
+          (n) => (Array.from(document.querySelectorAll('.cli-log-line')).map((e) => e.textContent).join('\n').match(/cancelled — nothing was changed/g) ?? []).length > n,
+          cancelledBefore,
+          { timeout: 15000 },
+        );
+        await banner.waitFor({ state: 'hidden', timeout: 10000 });
+        const after = await summary();
+        assert(after.entityCount === before.entityCount && after.tabCount === before.tabCount, 'Early Esc changed the drawing');
+        return 'Esc pressed before the banner appears still cancels, nothing changed';
       });
 
       await recordStep('Large DXF import', 'File > Open, wait', 'Full open lands every object', async () => {
@@ -120,6 +142,26 @@ export default {
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount === n, tabsBefore + 1, { timeout: 120000 });
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount >= n, expected, { timeout: 120000 });
         return `saved ${(size / 1e6).toFixed(0)} MB DXF re-opened with all ${expected} objects`;
+      });
+
+      await recordStep('Large DXF import', 'Alt+W on both large tabs', 'Closing large drawings frees their memory', async () => {
+        const openHeapMb = await heapAfterGcMb();
+        for (let k = 0; k < 2; k++) {
+          const tabs = (await summary()).tabCount;
+          await page.keyboard.press('Alt+w');
+          const confirm = page.locator('[data-testid="confirm-dialog-confirm"]');
+          if (await confirm.isVisible().catch(() => false)) await confirm.click();
+          await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount === n, tabs - 1, { timeout: 30000 });
+        }
+        await waitRaf(page);
+        await waitRaf(page);
+        const closedHeapMb = await heapAfterGcMb();
+        // Two large drawings were open; after closing them the heap must fall back close to where it started.
+        assert(
+          closedHeapMb < baselineHeapMb + (openHeapMb - baselineHeapMb) * 0.25,
+          `Closed drawings were not released: heap ${baselineHeapMb} MB at start, ${openHeapMb} MB open, ${closedHeapMb} MB after closing`,
+        );
+        return `heap ${baselineHeapMb} MB at start, ${openHeapMb} MB with two large drawings, ${closedHeapMb} MB after closing them`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Uncaught page/console errors in the large DXF import workflow');

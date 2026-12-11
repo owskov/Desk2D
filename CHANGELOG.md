@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Very large DXF files no longer crash the app with "Out of Memory" (`fix/large-dxf-oom`):**
   - DXF import now streams the file in parts instead of holding the whole text and every group-code pair at once. On a 340 MB survey DXF, peak memory while opening dropped from ~4.8 GB to ~1.4 GB and opening is about twice as fast.
-  - Opening a DXF shows a progress banner with a **Cancel** button (Esc also works); if a drawing needs more memory than the app can use, the import stops with a clear message instead of a crashed window.
+  - Opening a DXF shows a progress banner with a **Cancel** button (Esc works from the moment the file is chosen); very large blocks are read in short steps, so the window no longer freezes for seconds before the banner appears. If a drawing needs more memory than the app can use, the import stops with a clear message (close other drawings or restart, then try again) instead of a crashed window.
+  - Closing a drawing tab now releases its memory right away; before, a closed drawing's scene index stayed cached, so opening and closing large files a few times ran out of memory.
   - Autosave of huge drawings is written in parts to IndexedDB, and the recovery check no longer loads every stored autosave into memory every 10 seconds (the main cause of the crash after the first edit).
   - Ctrl+A on hundreds of thousands of objects now takes well under a second (was about a minute).
   - Saving files over 32 MiB in the desktop app sends raw bytes to the host (no base64 copy), lifting the old 128 MiB save limit to 1 GiB; very large drawings are saved as compact `.f2d`.

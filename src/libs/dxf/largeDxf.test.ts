@@ -167,6 +167,69 @@ describe('large DXF import (synthetic drawing, generated at test time)', () => {
     expect(docFingerprint(lf)).toBe(docFingerprint(parseDxfBytesWithStats(bytes, 'synthetic.dxf')));
   });
 
+  it('splitting sections (and very large blocks) into small parts never changes the document', async () => {
+    const reference = docFingerprint(parseDxfBytesWithStats(bytes, 'synthetic.dxf'));
+    for (const partPairs of [1, 7, 5_000]) {
+      // A long slice keeps this a pure split test (no event-loop round trip per part).
+      const split = await parseDxfBytesAsync(bytes, 'synthetic.dxf', { sliceMs: 60_000, partPairs });
+      expect(docFingerprint(split)).toBe(reference);
+    }
+
+    // Hand-written corner cases: old-style polyline, nested insert with attributes and ATTDEF inside a
+    // block, a paper-space block, and a last block whose ENDBLK is missing at the end of the section.
+    const rec = (...pairs: Array<string | number>) => pairs.join('\n');
+    const corner = [
+      rec(0, 'SECTION', 2, 'BLOCKS'),
+      rec(0, 'BLOCK', 2, 'TAG', 10, 0, 20, 0),
+      rec(0, 'ATTDEF', 8, '0', 10, 1, 20, 2, 40, 2.5, 1, 'v', 2, 'NO', 3, 'Number'),
+      rec(0, 'LINE', 8, '0', 10, 0, 20, 0, 11, 5, 21, 0),
+      rec(0, 'ENDBLK'),
+      rec(0, 'BLOCK', 2, 'BIG', 10, 1, 20, 1),
+      rec(0, 'POLYLINE', 8, 'A', 66, 1, 70, 1),
+      rec(0, 'VERTEX', 8, 'A', 10, 0, 20, 0),
+      rec(0, 'VERTEX', 8, 'A', 10, 4, 20, 0),
+      rec(0, 'VERTEX', 8, 'A', 10, 4, 20, 3),
+      rec(0, 'SEQEND'),
+      rec(0, 'INSERT', 8, 'A', 66, 1, 2, 'TAG', 10, 3, 20, 3),
+      rec(0, 'ATTRIB', 8, 'A', 10, 3, 20, 3, 40, 2.5, 1, '42', 2, 'NO'),
+      rec(0, 'SEQEND'),
+      rec(0, 'CIRCLE', 8, 'A', 10, 2, 20, 2, 40, 1),
+      rec(0, 'ENDBLK'),
+      rec(0, 'BLOCK', 2, '*Paper_Space', 10, 0, 20, 0),
+      rec(0, 'LINE', 8, '0', 5, 'A1', 10, 0, 20, 0, 11, 1, 21, 1),
+      rec(0, 'ENDBLK'),
+      rec(0, 'BLOCK', 2, 'OPEN', 10, 0, 20, 0),
+      rec(0, 'ARC', 8, '0', 10, 0, 20, 0, 40, 1, 50, 0, 51, 90),
+      rec(0, 'ENDSEC'),
+      rec(0, 'SECTION', 2, 'ENTITIES'),
+      rec(0, 'INSERT', 8, '0', 2, 'BIG', 10, 0, 20, 0),
+      rec(0, 'ENDSEC'),
+      rec(0, 'EOF'),
+    ].join('\n');
+    const cornerBytes = new TextEncoder().encode(`${corner}\n`);
+    const cornerRef = parseDxfBytesWithStats(cornerBytes, 'corner.dxf');
+    expect(Object.keys(cornerRef.doc.blocks).sort()).toEqual(['BIG', 'OPEN', 'TAG']);
+    expect(cornerRef.doc.blocks.TAG.attDefs).toHaveLength(1);
+    expect(cornerRef.doc.blocks.BIG.entities.map((e) => e.type)).toEqual(['polyline', 'insert', 'circle']);
+    for (let partPairs = 1; partPairs <= 9; partPairs++) {
+      const split = await parseDxfBytesAsync(cornerBytes, 'corner.dxf', { sliceMs: 60_000, partPairs });
+      expect(docFingerprint(split)).toBe(docFingerprint(cornerRef));
+    }
+  });
+
+  it('a single very large block is read in several short steps (the UI stays responsive)', async () => {
+    const lines = ['0', 'SECTION', '2', 'BLOCKS', '0', 'BLOCK', '2', 'HUGE', '10', '0', '20', '0'];
+    for (let i = 0; i < 30_000; i++) lines.push('0', 'LINE', '8', '0', '10', String(i), '20', '0', '11', String(i + 1), '21', '1');
+    lines.push('0', 'ENDBLK', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', '0', 'ENDSEC', '0', 'EOF', '');
+    const huge = new TextEncoder().encode(lines.join('\n'));
+    let steps = 0;
+    const res = await parseDxfBytesAsync(huge, 'huge-block.dxf', { sliceMs: 0, onProgress: () => steps++ });
+    expect(res.doc.blocks.HUGE.entities).toHaveLength(30_000);
+    // 180k pairs in one block: the parse pauses inside the block (two BLOCKS parts + ENTITIES) instead of
+    // reading the whole block in one uninterrupted step.
+    expect(steps).toBeGreaterThanOrEqual(3);
+  });
+
   it('falls back to Windows-1252 when invalid UTF-8 first appears after the first decode chunk', () => {
     // No declared codepage, so the import tries strict UTF-8 first.
     const plain = text.replace('9\r\n$DWGCODEPAGE\r\n3\r\nANSI_1252\r\n', '');

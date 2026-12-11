@@ -169,6 +169,23 @@ export function clearDocumentSceneIndexCache(): void {
   sceneIndexLru.length = 0;
 }
 
+/**
+ * Drops cached scene indexes whose geometry no longer belongs to any live document (e.g. a closed drawing tab).
+ * Without this a closed large drawing stays pinned by the LRU (entities, blocks and expanded inserts) until
+ * SCENE_INDEX_LRU_MAX newer indexes are built, so opening and closing big files repeatedly exhausts the heap.
+ * Returns the number of evicted entries.
+ */
+export function pruneDocumentSceneIndexCache(liveEntityArrays: ReadonlySet<CadDocument['entities']>): number {
+  let removed = 0;
+  for (let i = sceneIndexLru.length - 1; i >= 0; i--) {
+    if (!liveEntityArrays.has(sceneIndexLru[i].index.entitiesRef)) {
+      sceneIndexLru.splice(i, 1);
+      removed++;
+    }
+  }
+  return removed;
+}
+
 export function getDocumentSceneIndexCacheSize(): number {
   return sceneIndexLru.length;
 }
