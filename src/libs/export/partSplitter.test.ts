@@ -3763,3 +3763,59 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     });
   });
 });
+
+describe('Split Parts: merging parts keeps every other part\'s labels (integration user-test R1)', () => {
+  // A wide plate (A) and a small part (B) far apart: their merged box covers a flat bar (C) and its stacked label.
+  const build = () => {
+    const doc = createBlankDocument('MergeKeepsLabels', 'mm');
+    addRect(doc, 0, 0, 1000, 300, 'CUT');
+    addText(doc, 20, 320, '3 stk pl 12', 'TEXT', 12);
+    addText(doc, 20, 302, 'Hardox 400', 'TEXT', 12);
+    addRect(doc, 0, 600, 300, 200, 'CUT');
+    addText(doc, 20, 820, '6 stk pl 10 mm', 'TEXT', 12);
+    addText(doc, 20, 802, 'S235', 'TEXT', 12);
+    addRect(doc, 500, 500, 500, 60, 'CUT');
+    const top = addText(doc, 520, 590, '3 stk Flad 15x75x685', 'TEXT', 12);
+    const bottom = addText(doc, 520, 572, 'S355', 'TEXT', 12);
+    return { doc, top, bottom };
+  };
+  const partOf = (res: ReturnType<typeof analyzeSplitParts>, textId: string) =>
+    res.parts.find((p) => p.textIds.includes(textId))?.id ?? null;
+
+  it('the flat bar keeps both label lines when the two other parts are merged', () => {
+    const { doc, top, bottom } = build();
+    const profile = createDefaultSplitProfile();
+    const before = analyzeSplitParts(doc, profile);
+    expect(before.parts.length).toBe(3);
+    const bar = partOf(before, top);
+    expect(bar).not.toBeNull();
+    expect(partOf(before, bottom)).toBe(bar);
+    const others = before.parts.filter((p) => p.id !== bar).map((p) => p.id);
+    const mergedId = `merged-${others.join('+')}`;
+    const after = analyzeSplitParts(doc, profile, {
+      overrides: { ...remapOverridesAfterMerge({}, others, mergedId), mergedGroups: [others] },
+    });
+    expect(after.parts.length).toBe(2);
+    expect(partOf(after, top)).toBe(bar);
+    expect(partOf(after, bottom)).toBe(bar);
+    const merged = after.parts.find((p) => p.mergedFromIds?.length === 2)!;
+    expect(merged.textIds.length).toBe(4);
+    const barPart = after.parts.find((p) => p.id === bar)!;
+    expect(barPart.parsed.quantity).toBe(3);
+    expect(barPart.parsed.material).toBe('S355');
+  });
+
+  it('a manual text assignment still wins over the pre-merge assignment', () => {
+    const { doc, top } = build();
+    const profile = createDefaultSplitProfile();
+    const before = analyzeSplitParts(doc, profile);
+    const bar = partOf(before, top);
+    const others = before.parts.filter((p) => p.id !== bar).map((p) => p.id);
+    const mergedId = `merged-${others.join('+')}`;
+    const after = analyzeSplitParts(doc, profile, {
+      overrides: { textAssignments: { [top]: mergedId }, mergedGroups: [others] },
+    });
+    expect(partOf(after, top)).toBe(mergedId);
+    expect(after.texts.find((t) => t.id === top)?.matchReason).toBe('manual');
+  });
+});
