@@ -302,6 +302,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const viewRafRef = useRef<number | null>(null);
   // Parts the view is currently framed on; re-framed when the canvas resizes until the user pans/zooms by hand
   const framedIdsRef = useRef<string[] | null>(null);
+  // A selection made by a plain click follows ↑/↓ (single-select list); one built with Space/Ctrl stays put
+  const selectionFollowsFocusRef = useRef(true);
   const [framedIds, setFramedIdsState] = useState<string[] | null>(null);
   const setFramedIds = useCallback((ids: string[] | null) => {
     const cur = framedIdsRef.current;
@@ -865,6 +867,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // Interactive part selection + scroll card into view
   const togglePartSelection = (partId: string, additive: boolean, scrollToCard = false) => {
     const wasSelected = selectedPartIds.has(partId);
+    selectionFollowsFocusRef.current = !additive;
     setSelectedPartIds((prev) => {
       const next = new Set(additive ? prev : []);
       if (next.has(partId)) next.delete(partId);
@@ -889,6 +892,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const toggleMergeSelection = (partId: string) => {
     const framed = framedIdsRef.current;
     if (framed && framed.length > 1 && selectedPartIds.has(partId) && framed.includes(partId)) setFramedIds(null);
+    selectionFollowsFocusRef.current = false;
     setSelectedPartIds((prev) => {
       const next = new Set(prev);
       if (next.has(partId)) next.delete(partId);
@@ -902,6 +906,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
    * Ctrl/Shift/Cmd-click adds or removes the row from the merge selection and frames the whole selection.
    */
   const focusPartFromList = (partId: string, additive: boolean) => {
+    selectionFollowsFocusRef.current = !additive;
     let nextSel: Set<string>;
     if (additive) {
       nextSel = new Set(selectedPartIds);
@@ -946,7 +951,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       case ' ':
         e.preventDefault();
         setFocusedPartId(partId);
-        toggleMergeSelection(partId);
+        // First Space after a plain click marks the row for merging (keeps it selected, stops it following ↑/↓);
+        // after that Space toggles rows in and out of the merge selection
+        if (selectionFollowsFocusRef.current && selectedPartIds.has(partId)) selectionFollowsFocusRef.current = false;
+        else toggleMergeSelection(partId);
         return;
       default:
         return;
@@ -954,7 +962,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     e.preventDefault();
     const next = resolvedParts[nextIdx];
     if (!next) return;
-    // Arrow keys move the focused part (and the map) but keep the merge selection built with Space
+    // Arrow keys move the focused part (and the map). A plain-click selection moves along, so the highlight,
+    // the chip and "Zoom to selected" agree; a merge selection built with Space/Ctrl is kept.
+    if (selectionFollowsFocusRef.current) setSelectedPartIds(new Set([next.part.id]));
     setFocusedPartId(next.part.id);
     frameMapOnParts([next.part.id]);
     const node = partCardRefs.current.get(next.part.id);
@@ -1439,10 +1449,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const focusedPart = focusedResolved?.part ?? null;
   const framedGroupCount = framedIds ? framedIds.filter((id) => partById.has(id)).length : 0;
   const isZoomedIn = mapView !== null;
-  // Manual zoom with nothing in focus: say which way, so zooming out past the overview isn't called "Zoomed in"
-  const zoomLabel = mapView !== null && mapView.upp > fitAllView.upp
-    ? (da ? 'Zoomet ud' : 'Zoomed out')
-    : (da ? 'Zoomet ind' : 'Zoomed in');
+  // Manual view with nothing in focus: say what changed (zoomed in/out, or only panned at overview scale)
+  const zoomLabel = mapView === null || Math.abs(mapView.upp - fitAllView.upp) <= fitAllView.upp * 1e-6
+    ? (da ? 'Panoreret' : 'Panned')
+    : mapView.upp > fitAllView.upp
+      ? (da ? 'Zoomet ud' : 'Zoomed out')
+      : (da ? 'Zoomet ind' : 'Zoomed in');
   const isFocusedFramed = Boolean(focusedPart && framedGroupCount === 1 && framedIds?.[0] === focusedPart.id);
   const mapStatusText = framedGroupCount > 1
     ? `${da ? 'Viser' : 'Viewing'} ${framedGroupCount} ${da ? 'valgte emner' : 'selected parts'}`
@@ -2655,8 +2667,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
                       <span id="split-rows-keyboard-hint" className="split-sr-only">
                         {da
-                          ? 'Pil op/ned skifter emne og zoomer kortet, Enter zoomer, Mellemrum vælger til sammenlægning, Esc viser alle emner.'
-                          : 'Up/Down arrows move between parts and zoom the map, Enter zooms, Space picks for merge, Esc shows all parts.'}
+                          ? 'Pil op/ned skifter emne og zoomer kortet, Enter zoomer, Mellemrum markerer til sammenlægning, Esc viser alle emner.'
+                          : 'Up/Down arrows move between parts and zoom the map, Enter zooms, Space marks for merging, Esc shows all parts.'}
                       </span>
                       <div className={`split-parts-list${resolvedParts.length > 40 ? ' is-long' : ''}`} data-testid="split-parts-list">
                         {resolvedParts.map((item, idx) => {

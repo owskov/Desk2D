@@ -86,6 +86,7 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
 
   // 1) Closed polylines
   const open: number[] = [];
+  const closed: number[] = [];
   let hasOutline = false;
   for (let i = 0; i < n; i++) {
     const pl = polylines[i];
@@ -98,11 +99,12 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
       for (const p of pl) grow(box, p);
       kinds[i] = touchesEdge(box) ? 'outer' : 'hole';
       if (spansPart(box)) hasOutline = true;
+      closed.push(i);
     } else {
       open.push(i);
     }
   }
-  if (open.length > 0) hasOutline = classifyOpenPieces(polylines, open, kinds, { tol, snap, gapTol, touchesEdge, spansPart, emptyBox, grow }, hasOutline);
+  if (open.length > 0) hasOutline = classifyOpenPieces(polylines, open, closed, kinds, { tol, snap, gapTol, touchesEdge, spansPart, emptyBox, grow }, hasOutline);
 
   // Nothing reads as outline: use the largest piece
   if (!kinds.includes('outer')) {
@@ -136,6 +138,7 @@ interface ClassifyCtx {
 function classifyOpenPieces(
   polylines: ReadonlyArray<ReadonlyArray<PlainPoint>>,
   open: readonly number[],
+  closed: readonly number[],
   kinds: CloseUpKind[],
   ctx: ClassifyCtx,
   hasOutlineIn: boolean,
@@ -143,10 +146,15 @@ function classifyOpenPieces(
   const { tol, snap, gapTol, touchesEdge, spansPart, emptyBox, grow } = ctx;
   let hasOutline = hasOutlineIn;
   let diagLen = 0;
+  // Grid cells are counted from a local origin: absolute cell indices beyond 2^53 would stop incrementing
+  let ox = 0;
+  let oy = 0;
   {
     const box = emptyBox();
     for (const i of open) for (const p of polylines[i]) grow(box, p);
     diagLen = Math.hypot(box.maxX - box.minX, box.maxY - box.minY);
+    ox = box.minX;
+    oy = box.minY;
   }
 
   // Join tolerance: tol, but never more than a quarter of the shortest segment (dense sampled outlines)
@@ -170,12 +178,12 @@ function classifyOpenPieces(
   const keyOf = (p: PlainPoint): string => {
     const cached = canonCache.get(p);
     if (cached !== undefined) return cached;
-    const cx = Math.floor(p.x / jt);
-    const cy = Math.floor(p.y / jt);
+    const cx = Math.floor((p.x - ox) / jt);
+    const cy = Math.floor((p.y - oy) / jt);
     let found: { p: PlainPoint; id: string } | null = null;
-    for (let ix = cx - 1; ix <= cx + 1 && !found; ix++) {
-      for (let iy = cy - 1; iy <= cy + 1 && !found; iy++) {
-        const list = canonCells.get(`${ix},${iy}`);
+    for (let dx = -1; dx <= 1 && !found; dx++) {
+      for (let dy = -1; dy <= 1 && !found; dy++) {
+        const list = canonCells.get(`${cx + dx},${cy + dy}`);
         if (!list) continue;
         for (const c of list) {
           if (Math.abs(c.p.x - p.x) <= jt && Math.abs(c.p.y - p.y) <= jt) {
@@ -201,25 +209,57 @@ function classifyOpenPieces(
   const grid = new Map<string, PlainPoint[]>();
   for (const i of open) {
     for (const p of polylines[i]) {
-      const k = `${Math.floor(p.x / cell)},${Math.floor(p.y / cell)}`;
+      const k = `${Math.floor((p.x - ox) / cell)},${Math.floor((p.y - oy) / cell)}`;
       const list = grid.get(k);
       if (list) list.push(p);
       else grid.set(k, [p]);
     }
   }
-  const visitNear = (lo: PlainPoint, hi: PlainPoint, fn: (v: PlainPoint) => void): boolean => {
-    const x0 = Math.floor(lo.x / cell);
-    const x1 = Math.floor(hi.x / cell);
-    const y0 = Math.floor(lo.y / cell);
-    const y1 = Math.floor(hi.y / cell);
-    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) return false;
-    for (let cx = x0; cx <= x1; cx++) {
-      for (let cy = y0; cy <= y1; cy++) {
-        const list = grid.get(`${cx},${cy}`);
-        if (list) for (const v of list) fn(v);
+  // Work budget for the vertex search: pathological input (e.g. tens of thousands of lines all crossing
+  // the part) degrades to fewer T-junction splits instead of freezing the dialog
+  let work = 0;
+  const WORK_BUDGET = 4e6;
+  /** Visit every vertex in the cells within one cell of segment a–b (cell ≥ 2·jt, so nothing near it is missed). */
+  const visitNear = (a: PlainPoint, b: PlainPoint, fn: (v: PlainPoint) => void) => {
+    if (work > WORK_BUDGET) return;
+    const x0 = Math.floor((Math.min(a.x, b.x) - ox) / cell) - 1;
+    const x1 = Math.floor((Math.max(a.x, b.x) - ox) / cell) + 1;
+    const y0 = Math.floor((Math.min(a.y, b.y) - oy) / cell) - 1;
+    const y1 = Math.floor((Math.max(a.y, b.y) - oy) / cell) + 1;
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 64) {
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let cy = y0; cy <= y1; cy++) {
+          const list = grid.get(`${cx},${cy}`);
+          work++;
+          if (list) {
+            work += list.length;
+            for (const v of list) fn(v);
+          }
+        }
+      }
+      return;
+    }
+    // Long diagonal: walk the cells along the segment only (half-cell steps, 3×3 around each)
+    const seen = new Set<string>();
+    const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (cell * 0.5));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const cx = Math.floor((a.x + t * (b.x - a.x) - ox) / cell);
+      const cy = Math.floor((a.y + t * (b.y - a.y) - oy) / cell);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const k = `${cx + dx},${cy + dy}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          const list = grid.get(k);
+          work++;
+          if (list) {
+            work += list.length;
+            for (const v of list) fn(v);
+          }
+        }
       }
     }
-    return true;
   };
 
   type Seg = { ka: string; kb: string; a: PlainPoint; b: PlainPoint; pieces: number[]; len: number };
@@ -240,49 +280,70 @@ function classifyOpenPieces(
     segs.push(seg);
   };
 
-  // Loose ends within gapTol of another piece get a connector (owned by no piece)
+  // Loose ends (degree 1) within gapTol of another piece, roughly straight ahead of the end, get a connector
+  // owned by no piece. Sideways neighbours (parallel bend lines, "=" strokes) and ends that already sit on a
+  // closed outline are never joined.
   const endDeg = new Map<string, number>();
   const endPos = new Map<string, PlainPoint>();
+  const endFrom = new Map<string, PlainPoint>();
   for (const r of raw) {
-    for (const p of [r.a, r.b]) {
+    for (const [p, o] of [[r.a, r.b], [r.b, r.a]] as const) {
       const k = keyOf(p);
       endDeg.set(k, (endDeg.get(k) ?? 0) + 1);
       endPos.set(k, p);
+      endFrom.set(k, o);
     }
   }
-  const looseEnds: PlainPoint[] = [];
-  for (const [k, d] of endDeg) if (d === 1) looseEnds.push(endPos.get(k)!);
+  const looseEnds: Array<{ p: PlainPoint; from: PlainPoint }> = [];
+  for (const [k, d] of endDeg) if (d === 1) looseEnds.push({ p: endPos.get(k)!, from: endFrom.get(k)! });
   const connectors: Array<[PlainPoint, PlainPoint]> = [];
   const extraCuts: PlainPoint[] = [];
+  const closestOn = (p: PlainPoint, a: PlainPoint, b: PlainPoint): PlainPoint | null => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    if (len2 === 0) return null;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+    return { x: a.x + t * dx, y: a.y + t * dy };
+  };
   if (looseEnds.length <= 64) {
-    for (const p of looseEnds) {
+    for (const { p, from } of looseEnds) {
       const kp = keyOf(p);
+      const ul = Math.hypot(p.x - from.x, p.y - from.y);
+      if (ul === 0) continue;
+      const ux = (p.x - from.x) / ul;
+      const uy = (p.y - from.y) / ul;
       let best: PlainPoint | null = null;
       let bestD = Infinity;
       for (const r of raw) {
         if (keyOf(r.a) === kp || keyOf(r.b) === kp) continue;
-        const dx = r.b.x - r.a.x;
-        const dy = r.b.y - r.a.y;
-        const len2 = dx * dx + dy * dy;
-        if (len2 === 0) continue;
-        const t = Math.max(0, Math.min(1, ((p.x - r.a.x) * dx + (p.y - r.a.y) * dy) / len2));
-        const q = { x: r.a.x + t * dx, y: r.a.y + t * dy };
+        const q = closestOn(p, r.a, r.b);
+        if (!q) continue;
         const d = Math.hypot(q.x - p.x, q.y - p.y);
-        if (d < bestD) {
-          bestD = d;
-          best = q;
+        if (d >= bestD || d > gapTol) continue;
+        // Only along the end's own line (|cos| ≥ 0.5): closes gaps and overshoots, not side-by-side lines
+        if (d > jt && Math.abs(((q.x - p.x) * ux + (q.y - p.y) * uy) / d) < 0.5) continue;
+        bestD = d;
+        best = q;
+      }
+      if (!best || bestD <= jt) continue;
+      // An end that is at least as close to a closed outline stays as drawn
+      let blocked = false;
+      for (const ci of closed) {
+        const pl = polylines[ci];
+        for (let j = 0; j + 1 < pl.length && !blocked; j++) {
+          const q = closestOn(p, pl[j], pl[j + 1]);
+          if (q && Math.hypot(q.x - p.x, q.y - p.y) <= bestD) blocked = true;
         }
+        if (blocked) break;
       }
-      if (best && bestD > jt && bestD <= gapTol) {
-        connectors.push([p, best]);
-        extraCuts.push(best);
-      }
+      if (blocked) continue;
+      connectors.push([p, best]);
+      extraCuts.push(best);
     }
   }
 
   // Split each segment where a vertex lies on it (T-junctions, duplicates with different subdivision)
-  const ends: PlainPoint[] = [];
-  for (const i of open) ends.push(polylines[i][0], polylines[i][polylines[i].length - 1]);
   for (const r of raw) {
     const { a, b } = r;
     const dx = b.x - a.x;
@@ -295,10 +356,7 @@ function classifyOpenPieces(
       if (t <= 1e-9 || t >= 1 - 1e-9) return;
       if (Math.abs(a.x + t * dx - v.x) <= jt && Math.abs(a.y + t * dy - v.y) <= jt) cuts.push({ t, p: v });
     };
-    const lo = { x: Math.min(a.x, b.x) - jt, y: Math.min(a.y, b.y) - jt };
-    const hi = { x: Math.max(a.x, b.x) + jt, y: Math.max(a.y, b.y) + jt };
-    // A very long diagonal segment spans too many cells: test piece ends only
-    if (!visitNear(lo, hi, test)) for (const v of ends) test(v);
+    visitNear(a, b, test);
     for (const v of extraCuts) test(v);
     cuts.sort((u, w) => u.t - w.t);
     let prev = a;

@@ -152,6 +152,51 @@ describe('split parts close-up classification', () => {
     expect(kinds.every((k) => k === 'outer')).toBe(true);
   });
 
+  it('never joins side-by-side lines into holes (parallel bend lines, "=" / "11" strokes)', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    const wide = { minX: 0, minY: 0, maxX: 1000, maxY: 500 };
+    const square = [L(0, 0, 1000, 0), L(1000, 0, 1000, 500), L(1000, 500, 0, 500), L(0, 500, 0, 0)];
+    // Bend zone: two parallel bend lines 3 apart, edge to edge and short of the edges
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 1000, 500), L(0, 200, 1000, 200), L(0, 203, 1000, 203)], wide))
+      .toEqual(['outer', 'inner', 'inner']);
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 1000, 500), L(10, 200, 990, 200), L(10, 203, 990, 203)], wide))
+      .toEqual(['outer', 'inner', 'inner']);
+    expect(classifyCloseUpPolylines([...square, L(10, 200, 990, 200), L(10, 203, 990, 203)], wide))
+      .toEqual([...Array(4).fill('outer'), 'inner', 'inner']);
+    // Engraving strokes
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 1000, 500), L(400, 250, 440, 250), L(400, 254, 440, 254)], wide))
+      .toEqual(['outer', 'inner', 'inner']);
+    expect(classifyCloseUpPolylines([...square, L(400, 250, 400, 280), L(404, 250, 404, 280)], wide))
+      .toEqual([...Array(4).fill('outer'), 'inner', 'inner']);
+    const strokes = Array.from({ length: 30 }, (_, i) => L(100 + i * 4, 250, 100 + i * 4, 260));
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 1000, 500), ...strokes], wide)).toEqual(['outer', ...Array(30).fill('inner')]);
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), L(30, 40, 31, 40), L(30, 40.2, 31, 40.2)], plate))
+      .toEqual(['outer', 'inner', 'inner']);
+  });
+
+  it('keeps every vertex of long diagonals (duplicate hypotenuse drawn as line and as polyline)', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    const poly = [P(0, 0), P(50, 50), P(100, 100)];
+    expect(classifyCloseUpPolylines([L(0, 0, 100, 100), L(100, 100, 0, 100), L(0, 100, 0, 0), poly], plate)).toEqual(Array(4).fill('outer'));
+    expect(classifyCloseUpPolylines([poly, L(100, 100, 0, 100), L(0, 100, 0, 0), L(0, 0, 100, 100)], plate)).toEqual(Array(4).fill('outer'));
+  });
+
+  it('handles huge absolute coordinates without hanging', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    for (const [o, s] of [[1e12, 0.1], [-1e12, 0.1], [1e15, 100], [1e18, 100]]) {
+      const sq = [L(o, o, o + s, o), L(o + s, o, o + s, o + s), L(o + s, o + s, o, o + s), L(o, o + s, o, o)];
+      expect(classifyCloseUpPolylines(sq, { minX: o, minY: o, maxX: o + s, maxY: o + s })).toEqual(Array(4).fill('outer'));
+    }
+  });
+
+  it('stays fast when thousands of long lines cross the whole part', () => {
+    const N = 30000;
+    const lines = Array.from({ length: N }, (_, i) => [P(0, (10 * i) / N), P(100, 90 + (10 * i) / N)]);
+    const t0 = performance.now();
+    classifyCloseUpPolylines(lines, plate);
+    expect(performance.now() - t0).toBeLessThan(2000);
+  });
+
   it('marks closed loops strictly inside as holes', () => {
     expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), circle(50, 50, 8), rectLoop(10, 10, 20, 20)], plate))
       .toEqual(['outer', 'hole', 'hole']);

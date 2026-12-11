@@ -1344,13 +1344,25 @@ export default {
         const nextBox = await partBox(nextRow);
         const stepped = await readView();
         await framedOk(stepped, nextBox, 'ArrowDown: the next part');
-        // Space adds the focused row to the merge selection; arrow keys keep that selection
+        // A plain-click selection follows the arrow keys, so the row highlight, the chip and "Zoom to selected" agree
         const mergeBtn = page.getByTestId('split-merge-btn');
-        assert(/\(1\)/.test(await mergeBtn.innerText()), 'ArrowDown must keep the clicked row selected');
+        const isSel = async (row) => /(^|\s)selected(\s|$)/.test((await row.getAttribute('class')) ?? '');
+        assert(/\(1\)/.test(await mergeBtn.innerText()) && await isSel(nextRow) && !(await isSel(tinyRow)),
+          'ArrowDown after a plain click must move the selection to the next row');
+        // The first Space marks the row for merging; arrows then keep the selection and Space adds/removes rows
+        await page.keyboard.press(' ');
+        await settle();
+        assert(/\(1\)/.test(await mergeBtn.innerText()) && await isSel(nextRow), 'The first Space must keep the focused row marked');
+        await page.keyboard.press('ArrowUp');
+        await settle();
+        assert(await isSel(nextRow) && !(await isSel(tinyRow)), 'Arrow keys must keep a selection built with Space');
         await page.keyboard.press(' ');
         await expectText(mergeBtn, /\(2\)/, 'Space must add the focused row to the merge selection');
+        await page.keyboard.press('ArrowDown');
+        await settle();
         await page.keyboard.press(' ');
-        await expectText(mergeBtn, /\(1\)/, 'Space again must remove it');
+        await expectText(mergeBtn, /\(1\)/, 'Space again must remove a marked row');
+        assert(await isSel(tinyRow) && !(await isSel(nextRow)), 'Only the row added with Space must stay selected');
         await page.keyboard.press('ArrowUp');
         await settle();
         assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === tinyId, 'ArrowUp must return to the previous row');
@@ -1473,6 +1485,17 @@ export default {
         await page.getByTestId('split-zoom-out-btn').click();
         await settle();
         await expectText(chip, /Zoomed out/, '"−" from the overview must show a "Zoomed out" chip, not "Zoomed in"');
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
+        // Panning at overview scale is neither zoomed in nor out
+        const ov = await readView();
+        await page.mouse.move(ov.left + ov.pxW / 2, ov.top + ov.pxH / 2);
+        await page.mouse.down({ button: 'middle' });
+        await page.mouse.move(ov.left + ov.pxW / 2 + 60, ov.top + ov.pxH / 2 + 30, { steps: 4 });
+        await page.mouse.up({ button: 'middle' });
+        await settle();
+        await expectText(chip, /Panned/, 'Panning from the overview must show a "Panned" chip, not "Zoomed in"');
+        assert(/Panned/.test(await page.getByTestId('split-map-status').textContent()), 'Screen readers must hear "Panned"');
         await page.getByTestId('split-show-all-btn').click();
         await settle();
 
