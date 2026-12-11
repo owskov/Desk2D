@@ -116,7 +116,10 @@ export interface ExtractedNestHole {
   area: number;
   curvePad: number;
   entities: CadEntity[];
-  /** Source LINE / open POLYLINE ids whose drafting overshoot was cut off to close the contour, with the kept points. */
+  /**
+   * Source LINE / open POLYLINE ids whose drafting overshoot was cut off to close the contour, with the kept points.
+   * Top-level entities only: lines inside a resolved block are not reported.
+   */
   trimmedSourceGeometry?: Record<string, Point2D[]>;
 }
 
@@ -139,7 +142,7 @@ export interface ExtractedNestPart {
   outerEntities: CadEntity[];
   /**
    * Source LINE / open POLYLINE ids (outer + holes) whose drafting overshoot was cut off to close the contour,
-   * with the points of the part that is kept.
+   * with the points of the part that is kept. Top-level entities only: lines inside a resolved block are not reported.
    */
   trimmedSourceGeometry?: Record<string, Point2D[]>;
   /** Width and height of the unrotated conservative bounding box. */
@@ -2308,29 +2311,33 @@ function splitDanglingTJunctionsOnCuttingEdges(
   const cellKeyOf = (cx: number, cy: number) => cx * 1_000_003 + cy;
   const fineGrid = new Map<number, number[]>();
   const coarseBox = new Map<number, [number, number, number, number]>();
+  // Visit the cells a box overlaps by a bounded count, never by incrementing an index: at huge coordinates
+  // `cx + 1 === cx`. Every cell is at least 4·tol wide, so a 2·tol box overlaps at most 2 per axis (3 for slack);
+  // repeated keys at huge coordinates only repeat a candidate, which the per-target stamp deduplicates.
+  const forBoxCells = (minX: number, maxX: number, minY: number, maxY: number, size: number, visit: (k: number) => void) => {
+    const x0 = Math.floor(minX / size);
+    const y0 = Math.floor(minY / size);
+    const nx = Math.min(Math.floor(maxX / size) - x0, 2);
+    const ny = Math.min(Math.floor(maxY / size) - y0, 2);
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) visit(cellKeyOf(x0 + i, y0 + j));
+  };
   dangling.forEach(({ p }, di) => {
     const minX = p.x - tol, maxX = p.x + tol, minY = p.y - tol, maxY = p.y + tol;
-    for (let cx = Math.floor(minX / fineCell); cx <= Math.floor(maxX / fineCell); cx++) {
-      for (let cy = Math.floor(minY / fineCell); cy <= Math.floor(maxY / fineCell); cy++) {
-        const k = cellKeyOf(cx, cy);
-        const list = fineGrid.get(k);
-        if (list) list.push(di);
-        else fineGrid.set(k, [di]);
+    forBoxCells(minX, maxX, minY, maxY, fineCell, (k) => {
+      const list = fineGrid.get(k);
+      if (list) list.push(di);
+      else fineGrid.set(k, [di]);
+    });
+    forBoxCells(minX, maxX, minY, maxY, coarseCell, (k) => {
+      const box = coarseBox.get(k);
+      if (!box) coarseBox.set(k, [minX, minY, maxX, maxY]);
+      else {
+        if (minX < box[0]) box[0] = minX;
+        if (minY < box[1]) box[1] = minY;
+        if (maxX > box[2]) box[2] = maxX;
+        if (maxY > box[3]) box[3] = maxY;
       }
-    }
-    for (let cx = Math.floor(minX / coarseCell); cx <= Math.floor(maxX / coarseCell); cx++) {
-      for (let cy = Math.floor(minY / coarseCell); cy <= Math.floor(maxY / coarseCell); cy++) {
-        const k = cellKeyOf(cx, cy);
-        const box = coarseBox.get(k);
-        if (!box) coarseBox.set(k, [minX, minY, maxX, maxY]);
-        else {
-          if (minX < box[0]) box[0] = minX;
-          if (minY < box[1]) box[1] = minY;
-          if (maxX > box[2]) box[2] = maxX;
-          if (maxY > box[3]) box[3] = maxY;
-        }
-      }
-    }
+    });
   });
   // Grid DDA over the part t ∈ [t0, t1] of the segment a + t·(dx, dy), reporting each cell with its t-range.
   const walkCells = (
@@ -2887,7 +2894,9 @@ function chainOpenEdgesIntoLoops(
     for (const h of cycle) {
       const ue = uEdges[h.edgeIdx];
       srcIds.add(ue.edge.sourceEntityId);
-      const keptPts = repaired.trimmed?.get(toSource(ue.edge));
+      // Only a top-level entity is keyed by its own id; block children all carry their INSERT's id, so their
+      // trimmed spans would overwrite each other and are not reported.
+      const keptPts = ue.edge.entity.id === ue.edge.sourceEntityId ? repaired.trimmed?.get(toSource(ue.edge)) : undefined;
       if (keptPts) {
         trimmedSourceGeometry = trimmedSourceGeometry ?? {};
         trimmedSourceGeometry[ue.edge.sourceEntityId] = keptPts;

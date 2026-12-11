@@ -2459,6 +2459,36 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       expect(performance.now() - t0).toBeLessThan(ciMs(1500));
     });
 
+    it.each([1e17, 1e20])('terminates for dense lines plus one line at %d, where cell indices stop incrementing', (far) => {
+      const doc = createBlankDocument('HatchWithHugeOutlier', 'mm');
+      for (let i = 0; i < 1000; i++) {
+        doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) } as LineEntity);
+      }
+      doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(far, far), p2: pt(far + 1e3, far) } as LineEntity);
+      const t0 = performance.now();
+      extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(performance.now() - t0).toBeLessThan(ciMs(1500));
+    });
+
+    it('does not report trimmed spans for lines inside a resolved block (they share the INSERT id)', () => {
+      const doc = createBlankDocument('BlockOvershoot', 'mm');
+      const line = (x1: number, y1: number, x2: number, y2: number): LineEntity =>
+        ({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(x1, y1), p2: pt(x2, y2) } as LineEntity);
+      doc.blocks.OVERSHOOT = {
+        name: 'OVERSHOOT',
+        basePoint: pt(0, 0),
+        entities: [line(0, 100, 210, 100), line(200, 100, 200, 0), line(200, 0, 0, 0), line(0, -10, 0, 100)],
+      };
+      const ins: InsertEntity = {
+        ...makeBaseProps(doc), id: createId(), type: 'insert', blockName: 'OVERSHOOT',
+        position: pt(1000, 500), scaleX: 1, scaleY: 1, rotation: 0.5,
+      };
+      doc.entities.push(ins);
+      const extracted = extractNestableParts(doc, [ins.id], { resolveBlocks: true, autoChainOpenContours: true });
+      expect(extracted.parts).toHaveLength(1);
+      expect(extracted.parts[0].trimmedSourceGeometry).toBeUndefined();
+    });
+
     it('reports the kept span of each source line whose overshoot was cut off', () => {
       const doc = createBlankDocument('TrimmedSources', 'mm');
       const { outline } = steppedPlate(doc);

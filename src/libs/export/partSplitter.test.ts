@@ -3524,6 +3524,22 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       expect(outBox.maxY - outBox.minY).toBeCloseTo(100, 9);
     });
 
+    it.each(['first', 'last'])('trims an open polyline that overshoots at its %s vertex', (end) => {
+      const doc = createBlankDocument('Polyline overshoot', 'mm');
+      const u = [{ x: 0, y: -10 }, { x: 0, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 0 }];
+      const vertices = end === 'first' ? u : [...u].reverse();
+      const polyId = createId();
+      doc.entities.push({ ...makeBaseProps(doc), id: polyId, type: 'polyline', closed: false, vertices });
+      addLine(doc, 200, 0, 0, 0);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      expect(analysis.parts[0].bbox).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+      const trimmed = analysis.parts[0].entities.find((e) => e.id === polyId) as { vertices: Array<{ x: number; y: number }> };
+      const kept = end === 'first' ? trimmed.vertices : [...trimmed.vertices].reverse();
+      expect(kept.map(({ x, y }) => ({ x, y }))).toEqual([{ x: 0, y: 0 }, ...u.slice(1)]);
+      expect((doc.entities.find((e) => e.id === polyId) as { vertices: unknown[] }).vertices).toEqual(vertices);
+    });
+
     it('cuts the overshoot off the perforated plate edges in the part geometry', () => {
       const { doc, outline } = buildPerforatedPlate('mm');
       const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
