@@ -65,7 +65,8 @@ describe('describeFeedbackDrawingAttachments (feedback dialog "Your drawing" blo
     });
     expect(v.mode).toBe('two-versions');
     expect(v.originalAvailable).toBe(false);
-    expect(v.originalHint).toBe('File too large to keep in memory (60 MB)');
+    // The English diagnostics reason is not shown in the UI; a localized generic line is (council R2).
+    expect(v.originalHint).toBe('Cannot be attached here.');
   });
 
   it('falls back to a generic word when the original has no extension', () => {
@@ -133,9 +134,26 @@ describe('original file states (council R1)', () => {
     expect(da.extraHint).toMatch(/den originale fil, du åbnede/);
   });
 
+  it('never points to manual attach above the upload limit, and never shows English reasons in DA (council R2)', () => {
+    const huge = dwg({ size: 20 * 1024 * 1024, bytes: null, unavailableReason: 'too-large' });
+    const v = describeFeedbackDrawingAttachments({ docName: 'x', entityCount: 1, sourceFile: huge });
+    expect(v.originalHint).toBe('Too large to send with a report (20.00 MB; max 14.00 MB).');
+    expect(v.extraHint).toMatch(/any other file/);
+    const unknown = dwg({ bytes: null, truncatedReason: 'Some English reason' });
+    expect(describeFeedbackDrawingAttachments({ docName: 'x', entityCount: 1, sourceFile: unknown, lang: 'da' }).originalHint).toBe(
+      'Kan ikke vedhæftes her.',
+    );
+  });
+
+  it('uses a neutral extra-file hint when there is no original', () => {
+    const v = describeFeedbackDrawingAttachments({ docName: 'x', entityCount: 1, sourceFile: null });
+    expect(v.extraHint).toMatch(/original DWG\/DXF file/);
+    expect(v.extraHint).not.toMatch(/For other files only/);
+  });
+
   it('keeps "other files only" when the original can be attached', () => {
     const v = describeFeedbackDrawingAttachments({ docName: 'x', entityCount: 1, sourceFile: dwg() });
-    expect(v.extraHint).toMatch(/For other files only/);
+    expect(v.extraHint).toMatch(/For other files only — the drawing you have open can be attached/);
   });
 
   it('describes the file that failed to open as its own option', () => {
@@ -205,5 +223,6 @@ describe('feedback i18n keys', () => {
 
   it('formatUi fills placeholders and keeps unknown ones', () => {
     expect(formatUi('max {max} files, {other}', { max: 4 })).toBe('max 4 files, {other}');
+    expect(formatUi('{constructor} {toString}', {})).toBe('{constructor} {toString}');
   });
 });

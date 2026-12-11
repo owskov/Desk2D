@@ -203,6 +203,7 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'feedback.drawing.originalF2d': 'The saved file you opened (as it was before your edits)',
     'feedback.drawing.originalTooLarge': 'Too large to keep automatically ({size}) — add it with “+ Attach another file” below (max {limit}).',
     'feedback.drawing.originalReleased': 'Released to save memory (many files open) — add it with “+ Attach another file” below.',
+    'feedback.drawing.originalTooLargeToSend': 'Too large to send with a report ({size}; max {limit}).',
     'feedback.drawing.headingSplit': 'Your drawing — a part split from the file you opened',
     'feedback.drawing.introSplit': 'This part was split out of a file you opened. Tick one or both — nothing is sent unless you tick it.',
     'feedback.drawing.currentPart': 'This part as it looks in Desk2D now',
@@ -218,12 +219,13 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'feedback.extra.attachOtherTitle': 'Add a different file — the drawing you have open is already offered above',
     'feedback.extra.paste': '+ Paste screenshot (Ctrl+V)',
     'feedback.extra.pasteTitle': 'Read an image from your clipboard, or press Ctrl+V anywhere in this dialog',
-    'feedback.extra.notOpenDrawing': 'For other files only — the drawing you have open is attached under “Your drawing” above.',
+    'feedback.extra.notOpenDrawing': 'For other files only — the drawing you have open can be attached under “Your drawing” above.',
+    'feedback.extra.anyFile': 'For screenshots, the original DWG/DXF file or any other file that helps explain the problem.',
     'feedback.extra.addOriginalManually': 'Use this for other files — and for the original file you opened, which could not be included automatically above.',
     'feedback.extra.tipBefore': 'Tip: Press',
     'feedback.extra.tipAfter': 'anywhere in this dialog to paste a screenshot directly, or drag & drop files here (max {max} extra files).',
-    'feedback.extra.sameAsOpen': '“{name}” is the drawing you already have open — ticked “The original file you opened” above instead of attaching it twice.',
-    'feedback.extra.sameAsFailed': '“{name}” is the file that failed to open — ticked “The file that failed to open” above instead of attaching it twice.',
+    'feedback.extra.alreadyOffered': '“{name}” is already offered above as “{label}” — ticked it there instead of attaching it twice.',
+    'feedback.extra.alreadyOfferedBoth': '“{name}” and “{name2}” are already offered above (“{label}” and “{label2}”) — ticked both there instead of attaching them twice.',
     'feedback.extra.removeAria': 'Remove {name}',
     'feedback.extra.pastedOne': 'Pasted {name}',
     'feedback.extra.pastedMany': 'Pasted {count} screenshots',
@@ -431,6 +433,7 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'feedback.drawing.originalF2d': 'Den gemte fil, du åbnede (som den var før dine ændringer)',
     'feedback.drawing.originalTooLarge': 'For stor til at blive gemt automatisk ({size}) — tilføj den med “+ Vedhæft en anden fil” nedenfor (maks. {limit}).',
     'feedback.drawing.originalReleased': 'Frigivet for at spare hukommelse (mange åbne filer) — tilføj den med “+ Vedhæft en anden fil” nedenfor.',
+    'feedback.drawing.originalTooLargeToSend': 'For stor til at sende med en rapport ({size}; maks. {limit}).',
     'feedback.drawing.headingSplit': 'Din tegning — en del, der er delt ud af den fil, du åbnede',
     'feedback.drawing.introSplit': 'Denne del er delt ud af en fil, du åbnede. Sæt flueben ved den ene eller begge — intet sendes, uden at du sætter flueben.',
     'feedback.drawing.currentPart': 'Denne del, som den ser ud i Desk2D nu',
@@ -446,12 +449,13 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'feedback.extra.attachOtherTitle': 'Tilføj en anden fil — den tegning, du har åben, tilbydes allerede ovenfor',
     'feedback.extra.paste': '+ Indsæt skærmbillede (Ctrl+V)',
     'feedback.extra.pasteTitle': 'Læs et billede fra udklipsholderen, eller tryk Ctrl+V hvor som helst i denne dialog',
-    'feedback.extra.notOpenDrawing': 'Kun til andre filer — den tegning, du har åben, vedhæftes under “Din tegning” ovenfor.',
+    'feedback.extra.notOpenDrawing': 'Kun til andre filer — den tegning, du har åben, kan vedhæftes under “Din tegning” ovenfor.',
+    'feedback.extra.anyFile': 'Til skærmbilleder, den originale DWG/DXF-fil eller andre filer, der hjælper med at forklare problemet.',
     'feedback.extra.addOriginalManually': 'Brug denne til andre filer — og til den originale fil, du åbnede, som ikke kunne tages med automatisk ovenfor.',
     'feedback.extra.tipBefore': 'Tip: Tryk',
     'feedback.extra.tipAfter': 'hvor som helst i denne dialog for at indsætte et skærmbillede direkte, eller træk og slip filer her (maks. {max} ekstra filer).',
-    'feedback.extra.sameAsOpen': '“{name}” er den tegning, du allerede har åben — satte flueben ved “Den originale fil, du åbnede” ovenfor i stedet for at vedhæfte den to gange.',
-    'feedback.extra.sameAsFailed': '“{name}” er filen, der ikke kunne åbnes — satte flueben ved “Filen, der ikke kunne åbnes” ovenfor i stedet for at vedhæfte den to gange.',
+    'feedback.extra.alreadyOffered': '“{name}” tilbydes allerede ovenfor som “{label}” — satte flueben dér i stedet for at vedhæfte den to gange.',
+    'feedback.extra.alreadyOfferedBoth': '“{name}” og “{name2}” tilbydes allerede ovenfor (“{label}” og “{label2}”) — satte flueben ved begge dér i stedet for at vedhæfte dem to gange.',
     'feedback.extra.removeAria': 'Fjern {name}',
     'feedback.extra.pastedOne': 'Indsatte {name}',
     'feedback.extra.pastedMany': 'Indsatte {count} skærmbilleder',
@@ -466,7 +470,9 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
 
 /** Replace `{name}` placeholders in a translated UI string. Unknown placeholders are left as-is. */
 export function formatUi(template: string, vars: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (all, key: string) => (key in vars ? String(vars[key]) : all));
+  return template.replace(/\{(\w+)\}/g, (all, key: string) =>
+    Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : all,
+  );
 }
 
 export function normalizeAppLanguage(raw: unknown): AppLanguage {

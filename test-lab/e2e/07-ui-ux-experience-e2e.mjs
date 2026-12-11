@@ -1331,12 +1331,48 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           `Failed-open option must be opt-in, outside "Your drawing", with a hint: ${JSON.stringify(failedRow)}`);
         assert(await page.locator('.doc-tab').count() === tabsBeforeFail, 'A failed import must not create a tab');
         await closeFeedback(page);
+
+        // Council R2: picking BOTH offered files in one selection ticks BOTH options (nothing silently dropped)
+        await page.locator('.doc-tab', { hasText: 'r12-ac1009-sample.dxf' }).click();
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 8000 });
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', [
+          { name: 'r12-ac1009-sample.dxf', mimeType: 'application/dxf', buffer: fs.readFileSync(fixture) },
+          { name: 'broken-sample.dwg', mimeType: 'application/octet-stream', buffer: Buffer.from('This is not a DWG file. '.repeat(40)) },
+        ]);
+        await page.getByTestId('feedback-paste-notice').waitFor({ timeout: 4000 });
+        assert(await page.getByTestId('feedback-opt-original').isChecked() && await page.getByTestId('feedback-opt-failed-open').isChecked(),
+          'Selecting the open file and the failed file together must tick both options');
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 0, 'Neither offered file may be duplicated as an extra file');
+        assert(/already offered above/.test(await page.getByTestId('feedback-paste-notice').textContent() ?? ''), 'Combined notice expected');
+        await closeFeedback(page);
         // The next successful open clears it
         await page.setInputFiles('[data-testid="file-open-input"]', otherFile);
         await page.locator('.doc-tab.active', { hasText: 'r09-ac1004-entities.dxf' }).waitFor({ timeout: 15000 });
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
         assert(await page.getByTestId('feedback-opt-failed-open').count() === 0, 'A later successful open should clear the failed-file option');
+        await closeFeedback(page);
+
+        // Council R2: the dedicated Import PDF picker keeps the same bookkeeping (failed → offered; success → original + cleared)
+        await page.setInputFiles('[data-testid="pdf-import-input"]', {
+          name: 'broken-sample.pdf',
+          mimeType: 'application/pdf',
+          buffer: Buffer.from('%PDF-1.4 this is not a real PDF '.repeat(20)),
+        });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 15000 });
+        assert((await page.locator('[data-testid="feedback-opt-failed-open"]').locator('xpath=ancestor::label//code').textContent())?.trim() === 'broken-sample.pdf',
+          'A failed Import PDF should be offered as the file that failed to open');
+        await closeFeedback(page);
+        await page.setInputFiles('[data-testid="pdf-import-input"]', path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'pdf', 'flange.pdf'));
+        await page.locator('.doc-tab.active', { hasText: 'flange.pdf' }).waitFor({ timeout: 20000 });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        const pdfTab = await readGroup(page);
+        assert(pdfTab.originalFile === 'flange.pdf' && /unchanged PDF/.test(pdfTab.originalLabel ?? ''),
+          `Import PDF tab should offer its own PDF: ${JSON.stringify(pdfTab)}`);
+        assert(await page.getByTestId('feedback-opt-failed-open').count() === 0, 'A successful Import PDF should clear the failed-file option');
         await closeFeedback(page);
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
           'Unexpected browser errors in feedback attachment audit (EN)');

@@ -516,6 +516,26 @@ function nextUntitledDrawingName(tabs: readonly DocTabState[]): string {
 /** Startup-LISP load errors waiting to be shown once in the command log (see App effect). */
 const pendingStartupLispErrors: string[] = [];
 
+/** Captures an opened file for the opt-in feedback attachment (bytes only up to MAX_CAPTURED_SOURCE_BYTES). */
+async function captureOpenedSourceFile(file: File): Promise<CapturedSourceFile | null> {
+  if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)) return null;
+  const base = {
+    name: file.name,
+    size: file.size,
+    mimeType: file.type || 'application/octet-stream',
+    capturedAt: new Date().toISOString(),
+  };
+  if (file.size <= MAX_CAPTURED_SOURCE_BYTES) {
+    return { ...base, bytes: new Uint8Array(await file.arrayBuffer()) };
+  }
+  return {
+    ...base,
+    bytes: null,
+    truncatedReason: 'File exceeds 12 MB auto-capture limit (attach manually if needed)',
+    unavailableReason: 'too-large',
+  };
+}
+
 function makeFreshTab(
   doc: CadDocument,
   sourceFileName?: string,
@@ -4353,6 +4373,17 @@ export const App: React.FC = () => {
     [appendLogs, clearAllCommands],
   );
 
+  /** Dedicated Import PDF / Import AI pickers: same original-file capture and failed-file bookkeeping as File > Open. */
+  const runCapturedImport = useCallback(
+    async (file: File, importer: (f: File, src: CapturedSourceFile | null) => Promise<boolean>) => {
+      if (getAppUpdateState().status === 'installing') return;
+      const src = await captureOpenedSourceFile(file);
+      const ok = await importer(file, src);
+      setFailedOpenFile(ok ? null : src);
+    },
+    [],
+  );
+
   const handleAttachPdfUnderlay = useCallback(
     async (file: File) => {
       if (getAppUpdateState().status === 'installing') return;
@@ -6222,28 +6253,7 @@ export const App: React.FC = () => {
       let openedSource: CapturedSourceFile | null = null;
       try {
         const lower = file.name.toLowerCase();
-        if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
-          if (file.size <= MAX_CAPTURED_SOURCE_BYTES) {
-            const rawBytes = new Uint8Array(await file.arrayBuffer());
-            openedSource = {
-              name: file.name,
-              size: file.size,
-              mimeType: file.type || 'application/octet-stream',
-              capturedAt: new Date().toISOString(),
-              bytes: rawBytes,
-            };
-          } else {
-            openedSource = {
-              name: file.name,
-              size: file.size,
-              mimeType: file.type || 'application/octet-stream',
-              capturedAt: new Date().toISOString(),
-              bytes: null,
-              truncatedReason: 'File exceeds 12 MB auto-capture limit (attach manually if needed)',
-              unavailableReason: 'too-large',
-            };
-          }
-        }
+        openedSource = await captureOpenedSourceFile(file);
         if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
           handleAttachImageFile(file);
           return;
@@ -7829,12 +7839,13 @@ export const App: React.FC = () => {
       />
       <input
         ref={pdfImportInputRef}
+        data-testid="pdf-import-input"
         type="file"
         accept=".pdf,application/pdf"
         style={{ display: 'none' }}
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) void handleImportPdfFile(f);
+          if (f) void runCapturedImport(f, handleImportPdfFile);
           e.target.value = '';
         }}
       />
@@ -7846,7 +7857,7 @@ export const App: React.FC = () => {
         style={{ display: 'none' }}
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) void handleImportAiFile(f);
+          if (f) void runCapturedImport(f, handleImportAiFile);
           e.target.value = '';
         }}
       />

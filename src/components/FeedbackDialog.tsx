@@ -185,11 +185,18 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         theme,
         defaultSaveFormat,
         activeCommand,
-        // Format/size only (no bytes): the active tab's file, else the file that just failed to open.
-        sourceFile: sourceFile ?? failedOpenFile,
+        // Format/size only (no bytes): while a file has just failed to open, describe that file (the recent
+        // import error is about it); otherwise the active tab's original.
+        sourceFile: failedOpenFile ?? sourceFile,
       }),
     [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile, failedOpenFile],
   );
+
+  const drawingView = useMemo(
+    () => describeFeedbackDrawingAttachments({ docName: doc.name, entityCount: doc.entities.length, sourceFile, lang: uiLang }),
+    [doc.name, doc.entities.length, sourceFile, uiLang],
+  );
+  const failedOpenView = useMemo(() => describeFeedbackFailedOpen(failedOpenFile, uiLang), [failedOpenFile, uiLang]);
 
   // Switch category & diagnostics default smoothly when toggling Bug <-> Feature
   const handleSelectKind = (next: FeedbackKind) => {
@@ -318,13 +325,28 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         return;
       }
 
-      // Long notices that change what will be sent stay up longer than a paste confirmation.
-      if (sameAsOpenName) {
-        setIncludeOriginalFile(true);
-        showTransientPasteNotice(tr('feedback.extra.sameAsOpen', { name: sameAsOpenName }), 10000);
-      } else if (sameAsFailedName) {
-        setIncludeFailedOpen(true);
-        showTransientPasteNotice(tr('feedback.extra.sameAsFailed', { name: sameAsFailedName }), 10000);
+      // Tick every option the picked files matched (both can match in one selection). The notice names the option
+      // exactly as it is labelled above, and stays up longer than a paste confirmation because it changes what is sent.
+      if (sameAsOpenName) setIncludeOriginalFile(true);
+      if (sameAsFailedName) setIncludeFailedOpen(true);
+      if (sameAsOpenName && sameAsFailedName) {
+        showTransientPasteNotice(
+          tr('feedback.extra.alreadyOfferedBoth', {
+            name: sameAsOpenName,
+            label: drawingView.originalLabel ?? '',
+            name2: sameAsFailedName,
+            label2: failedOpenView?.label ?? '',
+          }),
+          10000,
+        );
+      } else if (sameAsOpenName || sameAsFailedName) {
+        showTransientPasteNotice(
+          tr('feedback.extra.alreadyOffered', {
+            name: (sameAsOpenName ?? sameAsFailedName) as string,
+            label: (sameAsOpenName ? drawingView.originalLabel : failedOpenView?.label) ?? '',
+          }),
+          10000,
+        );
       }
 
       if (added.length > 0) {
@@ -359,7 +381,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       }
       if (firstErr) setErrorMsg(firstErr);
     },
-    [createImagePreviewUrl, revokeImagePreviewUrl, showTransientPasteNotice, sourceFile, failedOpenFile, uiLang],
+    [createImagePreviewUrl, revokeImagePreviewUrl, showTransientPasteNotice, sourceFile, failedOpenFile, uiLang, drawingView, failedOpenView],
   );
 
   const handleRemoveExtraFile = useCallback(
@@ -528,13 +550,6 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
   const recentErrCount = diagnostics.recentErrors.length;
   const t = (key: string) => tUi(key, uiLang);
-  const drawingView = describeFeedbackDrawingAttachments({
-    docName: doc.name,
-    entityCount: doc.entities.length,
-    sourceFile,
-    lang: uiLang,
-  });
-  const failedOpenView = describeFeedbackFailedOpen(failedOpenFile, uiLang);
 
   return (
     <>

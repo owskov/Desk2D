@@ -40,14 +40,19 @@ export function feedbackFileExtension(name: string): string | null {
 
 /** Localized reason why a captured file's bytes are not available. */
 function unavailableHint(src: CapturedSourceFile, lang: AppLanguage): string {
-  if (src.unavailableReason === 'too-large') {
-    return formatUi(tUi('feedback.drawing.originalTooLarge', lang), {
-      size: formatBytes(src.size),
-      limit: formatBytes(MAX_FEEDBACK_UPLOAD_BYTES),
-    });
-  }
+  const vars = { size: formatBytes(src.size), limit: formatBytes(MAX_FEEDBACK_UPLOAD_BYTES) };
+  // Above the upload limit even a manual attach is refused — do not point to it.
+  if (src.size > MAX_FEEDBACK_UPLOAD_BYTES) return formatUi(tUi('feedback.drawing.originalTooLargeToSend', lang), vars);
+  if (src.unavailableReason === 'too-large') return formatUi(tUi('feedback.drawing.originalTooLarge', lang), vars);
   if (src.unavailableReason === 'memory-budget') return tUi('feedback.drawing.originalReleased', lang);
-  return src.truncatedReason || tUi('feedback.drawing.originalUnavailable', lang);
+  // `truncatedReason` is English diagnostics text; keep the UI in the user's language.
+  return tUi('feedback.drawing.originalUnavailable', lang);
+}
+
+/** Hint under "+ Attach another file", matching what the user can (and cannot) attach above. */
+function extraFileHint(src: CapturedSourceFile | null, lang: AppLanguage): string {
+  if (!src || src.size > MAX_FEEDBACK_UPLOAD_BYTES) return tUi('feedback.extra.anyFile', lang);
+  return tUi(src.bytes ? 'feedback.extra.notOpenDrawing' : 'feedback.extra.addOriginalManually', lang);
 }
 
 export function describeFeedbackDrawingAttachments(input: {
@@ -75,7 +80,7 @@ export function describeFeedbackDrawingAttachments(input: {
       originalLabel: null,
       originalHint: null,
       originalAvailable: false,
-      extraHint: tUi('feedback.extra.notOpenDrawing', lang),
+      extraHint: extraFileHint(null, lang),
     };
   }
 
@@ -101,7 +106,7 @@ export function describeFeedbackDrawingAttachments(input: {
     originalLabel,
     originalHint: originalAvailable ? tUi('feedback.drawing.originalHint', lang) : unavailableHint(src, lang),
     originalAvailable,
-    extraHint: tUi(originalAvailable ? 'feedback.extra.notOpenDrawing' : 'feedback.extra.addOriginalManually', lang),
+    extraHint: extraFileHint(src, lang),
   };
 }
 
