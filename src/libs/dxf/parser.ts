@@ -3972,6 +3972,11 @@ export interface ParseDxfAsyncOptions {
   signal?: AbortSignal;
   /** Return true to stop because memory is running out; rejects with `DxfImportTooLargeError`. */
   isMemoryExhausted?: () => boolean;
+  /**
+   * Called once, the first time `isMemoryExhausted` reports true, to free unreachable memory (e.g. a just
+   * closed drawing); resolve true when memory is available again so the import continues.
+   */
+  relieveMemory?: () => Promise<boolean>;
   /** Maximum uninterrupted work per slice (ms). */
   sliceMs?: number;
   /** Pairs per streamed ENTITIES/BLOCKS part (default 120 000); smaller parts mean shorter parse steps. */
@@ -3984,11 +3989,16 @@ async function runDxfParseAsync(reader: DxfPairReader, fileName: string, opts: P
   const sliceMs = opts.sliceMs ?? 40;
   const gen = parseDxfCore(reader, fileName, opts.partPairs);
   let sliceStart = Date.now();
+  let relieved = false;
   for (;;) {
     const step = gen.next();
     if (step.done) return step.value;
     if (Date.now() - sliceStart < sliceMs) continue;
-    if (opts.isMemoryExhausted?.()) throw new DxfImportTooLargeError(fileName);
+    if (opts.isMemoryExhausted?.()) {
+      const freed = !relieved && opts.relieveMemory ? ((relieved = true), await opts.relieveMemory()) : false;
+      if (opts.signal?.aborted) throw new DxfImportCancelledError();
+      if (!freed || opts.isMemoryExhausted()) throw new DxfImportTooLargeError(fileName);
+    }
     opts.onProgress?.(reader.progress());
     await yieldToEventLoop();
     if (opts.signal?.aborted) throw new DxfImportCancelledError();

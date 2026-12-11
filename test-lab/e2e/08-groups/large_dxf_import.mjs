@@ -98,6 +98,22 @@ export default {
       });
 
       await recordStep('Large DXF import', 'File > Open, wait', 'Full open lands every object', async () => {
+        // Record when "Preparing" (no Cancel) is committed and when the long first-render task starts:
+        // "Preparing" must be on screen before that freeze, or the frozen screen keeps showing a
+        // Cancel button that no longer works.
+        await page.evaluate(() => {
+          const w = window;
+          w.__largeDxfPrep = { prepAt: null, longTasks: [] };
+          w.__largeDxfPrepObs?.disconnect();
+          w.__largeDxfPrepObs = new MutationObserver(() => {
+            const b = document.querySelector('[data-testid="import-progress"]');
+            if (w.__largeDxfPrep.prepAt === null && b && /Preparing/.test(b.textContent || '')) w.__largeDxfPrep.prepAt = performance.now();
+          });
+          w.__largeDxfPrepObs.observe(document.body, { subtree: true, childList: true, characterData: true });
+          new PerformanceObserver((list) => {
+            for (const e of list.getEntries()) w.__largeDxfPrep.longTasks.push([e.startTime, e.duration]);
+          }).observe({ type: 'longtask' });
+        });
         const t0 = Date.now();
         await startOpen();
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, expected, { timeout: 120000 });
@@ -107,7 +123,11 @@ export default {
         await waitRaf(page);
         const s = await summary();
         assert(s.tabCount === before.tabCount + 1, 'Opened drawing did not get its own tab');
-        return `${expected} objects loaded in ${((tLoaded - t0) / 1000).toFixed(1)} s, banner gone ${((Date.now() - tLoaded) / 1000).toFixed(1)} s later`;
+        const prep = await page.evaluate(() => { window.__largeDxfPrepObs.disconnect(); return window.__largeDxfPrep; });
+        assert(prep.prepAt !== null, 'The banner never showed "Preparing … for display"');
+        const freeze = prep.longTasks.find(([start, dur]) => dur >= 300 && start + dur > prep.prepAt);
+        assert(!freeze || prep.prepAt < freeze[0], `"Preparing" was committed inside the ${Math.round(freeze?.[1] ?? 0)} ms first-render task, so the frozen screen showed a dead Cancel button`);
+        return `${expected} objects loaded in ${((tLoaded - t0) / 1000).toFixed(1)} s, banner gone ${((Date.now() - tLoaded) / 1000).toFixed(1)} s later; "Preparing" shown at ${Math.round(prep.prepAt)} ms before the ${freeze ? `${Math.round(freeze[1])} ms first-render task at ${Math.round(freeze[0])} ms` : 'first render (no long task)'} [${prep.longTasks.filter(([, d]) => d >= 300).map(([st, d]) => `${Math.round(st)}+${Math.round(d)}`).join(', ')}]`;
       });
 
       await recordStep('Large DXF import', 'Canvas: wheel zoom, middle-drag pan, Ctrl+A, Delete, Ctrl+Z', 'Responsive editing', async () => {

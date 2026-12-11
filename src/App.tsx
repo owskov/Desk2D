@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   bumpTestCmdRevision,
   bumpTestDocRevision,
@@ -199,7 +200,7 @@ import {
   writeDxf,
   writeDxfBlob,
 } from '@dxf/index';
-import { isJsHeapNearLimit, SaveTooLargeError } from '@core/memoryGuard';
+import { isJsHeapNearLimit, readJsHeapUsage, relieveJsHeap, SaveTooLargeError } from '@core/memoryGuard';
 import { pruneDocumentSceneIndexCache } from '@core/spatialIndex';
 import {
   BatchExportFormat,
@@ -1355,6 +1356,12 @@ export const App: React.FC = () => {
       }
     }
     pruneDocumentSceneIndexCache(liveEntityArrays);
+    // A closed large drawing is garbage now, but V8 may keep it for minutes; on the desktop ask for a
+    // collection so its memory is back before the next large file is opened.
+    const usage = readJsHeapUsage();
+    if (!usage || usage.usedJSHeapSize < 512 * 1024 * 1024) return;
+    const timer = window.setTimeout(() => void relieveJsHeap(() => false, { maxWaitMs: 0 }), 1000);
+    return () => window.clearTimeout(timer);
   }, [liveTabIdsKey]);
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
@@ -6447,6 +6454,7 @@ export const App: React.FC = () => {
               dxfRes = await parseDxfBytesAsync(bytes, file.name, {
                 signal: controller.signal,
                 isMemoryExhausted: () => isJsHeapNearLimit(),
+                relieveMemory: () => relieveJsHeap(),
                 onProgress: (fraction) => {
                   percent = Math.round(fraction * 100);
                   setImportProgress((cur) => (cur && cur.name === file.name ? { ...cur, percent } : cur));
@@ -6474,8 +6482,11 @@ export const App: React.FC = () => {
             extraMsg = ` [Binary DWG ${result.version} detected inside .dxf${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
           } else {
             if (bannerShown) {
-              // Paint "preparing" before the synchronous fit/first-render work of a very large drawing.
-              setImportProgress({ name: file.name, percent: 100, preparing: true });
+              // Commit "preparing" (which has no Cancel) now and let it paint before the synchronous
+              // fit/first-render work of a very large drawing. Otherwise React may commit it inside that
+              // long task, and the frozen screen keeps showing "100 %" with a Cancel button that no longer
+              // works (a click on it would then land on the panel underneath once the banner goes away).
+              flushSync(() => setImportProgress({ name: file.name, percent: 100, preparing: true }));
               await new Promise<void>((resolve) => {
                 // rAF does not fire in a hidden/minimised window: the timeout keeps the import moving.
                 requestAnimationFrame(() => setTimeout(resolve, 0));

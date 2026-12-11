@@ -278,6 +278,48 @@ describe('large DXF import (synthetic drawing, generated at test time)', () => {
     );
   });
 
+  it('frees memory once before giving up when the heap is full (e.g. of a just closed drawing)', async () => {
+    const expected = await parseDxfBytesAsync(bytes, 'synthetic.dxf');
+    // Heap "full" until the relief runs (garbage collected): the import continues and lands everything.
+    let full = true;
+    let reliefs = 0;
+    const res = await parseDxfBytesAsync(bytes, 'synthetic.dxf', {
+      sliceMs: 0,
+      isMemoryExhausted: () => full,
+      relieveMemory: async () => {
+        reliefs++;
+        full = false;
+        return true;
+      },
+    });
+    expect(reliefs).toBe(1);
+    expect(res.doc.entities.length).toBe(expected.doc.entities.length);
+    // Relief that frees nothing, or a second exhaustion after a relief, still stops with the clear message.
+    await expect(
+      parseDxfBytesAsync(bytes, 'huge.dxf', { sliceMs: 0, isMemoryExhausted: () => true, relieveMemory: async () => false }),
+    ).rejects.toBeInstanceOf(DxfImportTooLargeError);
+    let checks = 0;
+    reliefs = 0;
+    await expect(
+      parseDxfBytesAsync(bytes, 'huge.dxf', {
+        sliceMs: 0,
+        isMemoryExhausted: () => ++checks === 1 || checks > 4,
+        relieveMemory: async () => (++reliefs, true),
+      }),
+    ).rejects.toBeInstanceOf(DxfImportTooLargeError);
+    expect(reliefs).toBe(1);
+    // Cancel pressed while memory is being freed wins.
+    const ctrl = new AbortController();
+    await expect(
+      parseDxfBytesAsync(bytes, 'synthetic.dxf', {
+        sliceMs: 0,
+        signal: ctrl.signal,
+        isMemoryExhausted: () => true,
+        relieveMemory: async () => (ctrl.abort(), true),
+      }),
+    ).rejects.toBeInstanceOf(DxfImportCancelledError);
+  });
+
   it('keeps the existing error messages for empty and truncated files', () => {
     expect(() => parseDxfBytesWithStats(new TextEncoder().encode('  \r\n '), 'e.dxf')).toThrow(/file is empty/);
     const truncated = bytes.subarray(0, Math.floor(bytes.length / 2));

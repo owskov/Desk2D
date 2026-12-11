@@ -3523,6 +3523,37 @@ fn save_bytes_with_dialog(
     })
 }
 
+/// Asks the webview to run a full garbage collection now. A closed huge drawing leaves gigabytes of
+/// unreachable objects that V8 only collects once it runs short or after a long idle period; until
+/// then the import memory guard sees a nearly full heap and would refuse to open the next large file.
+/// No-op where the webview offers no such call (macOS / Linux WebKit have no JS heap guard either).
+#[tauri::command]
+fn collect_garbage(window: tauri::WebviewWindow) -> bool {
+    #[cfg(windows)]
+    {
+        window
+            .with_webview(|webview| unsafe {
+                use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2CallDevToolsProtocolMethodCompletedHandler;
+                use windows_core::PCWSTR;
+                if let Ok(core) = webview.controller().CoreWebView2() {
+                    let method: Vec<u16> = "HeapProfiler.collectGarbage\0".encode_utf16().collect();
+                    let params: Vec<u16> = "{}\0".encode_utf16().collect();
+                    let _ = core.CallDevToolsProtocolMethod(
+                        PCWSTR(method.as_ptr()),
+                        PCWSTR(params.as_ptr()),
+                        None::<&ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>,
+                    );
+                }
+            })
+            .is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        false
+    }
+}
+
 #[tauri::command]
 fn take_pending_open_files(state: State<'_, PendingFilesState>) -> Vec<PendingOpenFile> {
     let paths = {
@@ -4117,6 +4148,7 @@ pub fn run() {
             begin_streamed_export_save,
             append_streamed_export_save,
             finish_streamed_export_save,
+            collect_garbage,
             get_file_association_status,
             set_file_associations,
             open_windows_default_apps,

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildLargeDxf } from '../../../test-lab/fixtures/synthetic-large-dxf.mjs';
 import { parseDxfWithStats } from '../dxf/parser';
 import { writeDxf, writeDxfBlob, writeDxfParts } from '../dxf/writer';
-import { SaveTooLargeError } from '../core/memoryGuard';
+import { relieveJsHeap, SaveTooLargeError } from '../core/memoryGuard';
 import { createBlankDocument, type CadDocument, type CadEntity, type SplineEntity } from '../core/types';
 import { readAutosaveRawText } from '../core/instanceAutosave';
 import { getCachedSplineBBox, getCachedSplinePoints } from '../core/entityOps';
@@ -299,5 +299,32 @@ describe('DXF writing in parts (large drawings)', () => {
     await expect(serializeDrawingBlobForFormat(big, 'f2d', 'Big', { isMemoryExhausted: () => true })).rejects.toBeInstanceOf(SaveTooLargeError);
     const f2d = await serializeDrawingBlobForFormat(big, 'f2d', 'Big');
     expect(deserializeProject(await f2d.blob.text(), 'Big').entities).toHaveLength(big.entities.length);
+  });
+});
+
+describe('relieveJsHeap asks the desktop host for a garbage collection before an import gives up', () => {
+  const noSleep = async () => {};
+  it('waits for the collection to free the heap', async () => {
+    const calls: string[] = [];
+    let polls = 0;
+    const ok = await relieveJsHeap(() => ++polls < 3, {
+      invoke: async (cmd) => (calls.push(cmd), true),
+      sleep: noSleep,
+    });
+    expect(ok).toBe(true);
+    expect(calls).toEqual(['collect_garbage']);
+  });
+  it('reports false when the memory is really in use, or there is no host to ask', async () => {
+    expect(await relieveJsHeap(() => true, { invoke: async () => true, sleep: noSleep, maxWaitMs: 500 })).toBe(false);
+    expect(await relieveJsHeap(() => true, { invoke: null })).toBe(false);
+    expect(await relieveJsHeap(() => false, { invoke: null })).toBe(true);
+    // Older desktop host without the command.
+    expect(
+      await relieveJsHeap(() => true, {
+        invoke: async () => {
+          throw new Error('command collect_garbage not found');
+        },
+      }),
+    ).toBe(false);
   });
 });
