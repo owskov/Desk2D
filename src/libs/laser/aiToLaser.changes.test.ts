@@ -156,6 +156,20 @@ describe('AI → Laser "Show changes" diff (D2D-20261211-D8798D)', () => {
     expect(bridged.preview.after.filter((p) => p.chg === 'bridge').length).toBeGreaterThanOrEqual(1);
   });
 
+  it('keeps the merge spot when the merged contour is later rebuilt by stencil bridging', () => {
+    // Plaque with a cut-out hole drawn as two overlapping rectangles (merged), holding a floating island (bridged).
+    const doc = docWith([rect(0, 0, 100, 100), rect(15, 15, 40, 70), rect(45, 20, 40, 60), rect(20, 40, 20, 20)]);
+    const res = prepareAiForLaser(doc, { ...getAiLaserPreset('auto'), floatingIslands: 'bridge', bridgeCount: 2, bridgeWidthMm: 3 });
+    expect(res.stats.mergedOverlapGroups).toBe(1);
+    expect(res.stats.islandsBridged).toBe(1);
+    const merge = res.preview.changes.filter((c) => c.sub === 'merge');
+    expect(merge).toHaveLength(1);
+    expect(merge[0].bbox.minX).toBeCloseTo(15, 0);
+    expect(merge[0].bbox.maxX).toBeCloseTo(85, 0);
+    const mergeNote = res.notes.findIndex((n) => /Merged/.test(n));
+    expect(res.noteLinks[mergeNote]).toEqual({ kind: 'repaired', subs: ['merge'] });
+  });
+
   it('marks remaining problems as warnings and leaves an already-clean file with zero changes', () => {
     const stencil = docWith([rect(0, 0, 100, 100), rect(15, 15, 70, 70), rect(35, 35, 30, 30)]);
     const warn = prepareAiForLaser(stencil, { ...getAiLaserPreset('auto'), floatingIslands: 'warn' });

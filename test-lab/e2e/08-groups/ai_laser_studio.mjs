@@ -410,6 +410,16 @@ export default {
 
           // 1. On by default, and the After pane now looks different from Before (grey base + coloured changes).
           const toggle = page.locator('[data-testid="ailaser-show-changes"]');
+          // User-test R1: the toggle and legend must be visible at 1280x720 without scrolling the preview pane.
+          const aboveFold = await page.evaluate(() => {
+            const pane = document.querySelector('[data-testid="bfs-preview"]');
+            const t = document.querySelector('[data-testid="ailaser-show-changes"]')?.getBoundingClientRect();
+            const lg = document.querySelector('[data-testid="ailaser-chg-legend"]')?.getBoundingClientRect();
+            const pr = pane?.getBoundingClientRect();
+            if (!pane || !t || !lg || !pr) return 'missing';
+            return pane.scrollTop === 0 && t.bottom <= pr.bottom && lg.bottom <= pr.bottom ? 'ok' : `toggle ${Math.round(t.bottom)} legend ${Math.round(lg.bottom)} pane ${Math.round(pr.bottom)}`;
+          });
+          assert(aboveFold === 'ok', `Show changes controls below the fold at 1280x720: ${aboveFold}`);
           assert((await toggle.getAttribute('aria-pressed')) === 'true', 'Show changes should be on by default');
           const look = await page.evaluate(() => {
             const before = document.querySelector('[data-testid="bfs-before"] svg');
@@ -484,6 +494,20 @@ export default {
           assert(/Showing 1 \/ 1|Viser 1 \/ 1/.test(await page.locator('[data-testid="ailaser-chg-status"]').innerText()), 'Status live region must announce the focused change');
           await shot('ailaser-changes-zoom-gap');
 
+          // User-test R1: "Fit full" resets the zoom even when it is already the active fit mode, and clears the focus box.
+          await page.locator('[data-testid="ailaser-fit-full"]').click();
+          await ctx.waitRaf(page);
+          assert((await zoomPct()) === 100, `Fit full should reset zoom to 100%, got ${await zoomPct()}%`);
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'Fit full should clear the focus box');
+          // Clicking the active single-spot line again clears the focus and fits the drawing.
+          await gapBtn.click();
+          await ctx.waitRaf(page);
+          assert((await zoomPct()) > 100 && /1\/1/.test(await gapBtn.innerText()), 'Gap line should zoom in again (1/1)');
+          await gapBtn.click();
+          await ctx.waitRaf(page);
+          assert((await zoomPct()) === 100, `Second click on a 1/1 line should fit the drawing, got ${await zoomPct()}%`);
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0 && /Show|Vis/.test(await gapBtn.innerText()), 'Second click on a 1/1 line should clear the focus');
+
           // 4. Repeated clicks cycle through the spots of a line (2 bridge tabs).
           const bridgeBtn = page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="bridge"]');
           await bridgeBtn.click();
@@ -499,6 +523,15 @@ export default {
           await page.keyboard.press('Enter');
           await ctx.waitRaf(page);
           assert(/SCORE/.test(await page.locator('[data-testid="ailaser-chg-status"]').innerText()), 'Enter on a summary line should focus its change');
+
+          // User-test R1: in Full-Browser preview the summary lines are hidden, so their "click a line" hint must be too.
+          await page.locator('[data-testid="bfs-preview-expand"]').click();
+          await ctx.waitRaf(page);
+          assert(!(await page.locator('.ailaser-chg-hint').isVisible()), 'Summary hint must be hidden in Full-Browser preview');
+          assert(await page.locator('[data-testid="ailaser-chg-legend"]').isVisible(), 'Changes legend should stay visible in Full-Browser preview');
+          await page.keyboard.press('Escape');
+          await ctx.waitRaf(page);
+          assert((await studio.getAttribute('data-preview-expanded')) === 'false', 'Esc should leave Full-Browser preview first');
 
           // 6. Legend chip hides / shows a category.
           const bridgeChip = page.locator('[data-testid="ailaser-chg-chip-bridge"]');

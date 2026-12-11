@@ -6167,9 +6167,31 @@ export function prepareAiForLaser(
     }
     pushChange({ kind: 'removed', sub, at: bboxCenter(bb), bbox: bb }, e);
   };
+  /**
+   * An entity with a located change is about to be replaced, removed or re-tagged by a later step:
+   * emit its change now so a summary line never loses its spot (e.g. a merged contour that is then bridged).
+   */
+  const retireTag = (e: CadEntity, fallbackBox?: BBox | null) => {
+    const prev = chgTags.get(e);
+    if (!prev) return;
+    chgTags.delete(e);
+    if (!prev.item) return;
+    const box = prev.bbox ?? fallbackBox ?? entityExactBBox(e, sampleTol);
+    if (box) pushChange({ kind: prev.kind, sub: prev.sub, at: prev.at ?? bboxCenter(box), bbox: box });
+    else changeCounts[prev.kind]++;
+  };
   const tagChange = (e: CadEntity, t: ChgTag) => {
     const prev = chgTags.get(e);
-    if (prev && CHG_PRIO[prev.kind] > CHG_PRIO[t.kind]) return;
+    if (prev && CHG_PRIO[prev.kind] > CHG_PRIO[t.kind]) {
+      // Keep the stronger highlight, but still count/locate the new change.
+      if (t.item) {
+        const box = t.bbox ?? entityExactBBox(e, sampleTol);
+        if (box) pushChange({ kind: t.kind, sub: t.sub, at: t.at ?? bboxCenter(box), bbox: box });
+        else changeCounts[t.kind]++;
+      }
+      return;
+    }
+    if (prev && (prev.kind !== t.kind || prev.sub !== t.sub)) retireTag(e);
     chgTags.set(e, t);
   };
   /** Carry tags across steps that rebuild an entity object (curve fitting, role styling). */
@@ -6226,6 +6248,7 @@ export function prepareAiForLaser(
           }
           if (isDup) {
             duplicatesRemoved++;
+            retireTag(getEnt(item));
             pushRemoved(getEnt(item), 'duplicate');
             continue;
           }
@@ -6448,6 +6471,7 @@ export function prepareAiForLaser(
         if (allCovered) {
           droppedOpen[oi] = 1;
           duplicatesRemoved++;
+          retireTag(cutOpen[oi].entity);
           pushRemoved(cutOpen[oi].entity, 'duplicate');
         }
       }
@@ -6695,6 +6719,7 @@ export function prepareAiForLaser(
           .map((loop) => loop.map((p) => ({ x: p.x + ox, y: p.y + oy })));
         if (fixedLoops.length > 0) {
           selfIntersectionsRepaired++;
+          retireTag(item.entity, bb);
           let firstLoop = true;
           for (const loop of fixedLoops) {
             const newId = createId();
@@ -6796,7 +6821,10 @@ export function prepareAiForLaser(
           mergedOverlapGroups++;
           const baseItem = loopData[cluster[0]].item;
           let clusterBox: BBox | null = null;
-          for (const idx of cluster) clusterBox = unionBBox(clusterBox, loopData[idx].bbox);
+          for (const idx of cluster) {
+            clusterBox = unionBBox(clusterBox, loopData[idx].bbox);
+            retireTag(loopData[idx].item.entity, loopData[idx].bbox);
+          }
           let firstLoop = true;
           for (const loop of validAcc) {
             const newId = createId();
@@ -7052,8 +7080,10 @@ export function prepareAiForLaser(
                 pushChange({ kind: 'bridge', sub: 'bridge', at: mid, bbox: pointBox(mid, half) });
               }
               replaced.add(holeIdx);
+              retireTag(hole.entity, hole.bbox);
               for (const iIdx of islandIdxs) {
                 replaced.add(iIdx);
+                retireTag(hierarchy[iIdx].entity, hierarchy[iIdx].bbox);
                 islandsBridged++;
               }
               for (const loop of bridgedLoops) {

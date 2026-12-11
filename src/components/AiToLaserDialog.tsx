@@ -397,11 +397,18 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const da = uiLang === 'da';
 
   const [options, setOptions] = useState<AiLaserOptions>(() => getAiLaserPreset('auto'));
-  const [fit, setFit] = useState<PreviewFit>('full');
+  const [fit, setFitState] = useState<PreviewFit>('full');
+  // Bumped on every Fit click so "Fit full" also resets zoom when it is already the active mode.
+  const [fitNonce, setFitNonce] = useState(0);
   // "Show changes" overlay: on by default so Before vs After differences are visible at a glance (D2D-20261211-D8798D).
   const [showChanges, setShowChanges] = useState(true);
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<AiLaserChangeKind>>(DEFAULT_HIDDEN_KINDS);
   const [focus, setFocus] = useState<{ res: AiLaserResult; key: string; idx: number; change: AiLaserChange } | null>(null);
+  const setFit = (f: PreviewFit) => {
+    setFitState(f);
+    setFitNonce((n) => n + 1);
+    setFocus(null);
+  };
   const changeViewFor = (res: AiLaserResult): ChangeView => ({
     show: showChanges,
     hidden: hiddenKinds,
@@ -417,12 +424,19 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   /** Zoom to the next spot of a summary line (cycles on repeated clicks). */
   const goToChange = (res: AiLaserResult, key: string, list: readonly AiLaserChange[], api: BatchItemApi) => {
     if (list.length === 0) return;
-    const idx = focus && focus.res === res && focus.key === key ? (focus.idx + 1) % list.length : 0;
+    const fr = previewFrame(res, fit);
+    const same = focus && focus.res === res && focus.key === key;
+    // Clicking the active line of a single spot again clears the focus and fits the whole drawing.
+    if (same && list.length === 1) {
+      setFocus(null);
+      if (fr && api.focusPreview) api.focusPreview({ cx: 0, cy: 0, w: 1, h: 1 });
+      return;
+    }
+    const idx = same && focus ? (focus.idx + 1) % list.length : 0;
     const c = list[idx];
     setFocus({ res, key, idx, change: c });
     setShowChanges(true);
     if (hiddenKinds.has(c.kind)) toggleKind(c.kind);
-    const fr = previewFrame(res, fit);
     if (fr && api.focusPreview) {
       api.focusPreview({
         cx: ((c.bbox.minX + c.bbox.maxX) / 2 - fr.cx) / fr.baseW,
@@ -651,62 +665,6 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             </span>
           </div>
 
-          {r.layers.length > 0 && (
-            <div className="ailaser-layers" data-testid="ailaser-layers">
-              <span className="ailaser-layers-title">{da ? 'Lag-mapping:' : 'Layer mapping:'}</span>
-              {r.layers.map((layer) => {
-                const curVal = effectiveOverrides[layer.name] ?? 'auto';
-                return (
-                  <label key={layer.name} className={`ailaser-layer-chip ${layer.effectiveRole}`} title={`${layer.name} (${layer.entityCount})`}>
-                    <span className="ailaser-layer-name">
-                      {!layer.visible ? '◌ ' : ''}
-                      {layer.name} <span className="bfs-dim">({layer.entityCount})</span>
-                    </span>
-                    <select
-                      aria-label={`${da ? 'Rolle for lag' : 'Role for layer'} ${layer.name}`}
-                      data-testid={`ailaser-layer-role-${layer.name}`}
-                      value={curVal}
-                      onChange={(e) => {
-                        const v = e.target.value as AiLaserLayerOverride;
-                        api.setFields({ [`${LAYER_FIELD_PREFIX}${layer.name}`]: v === 'auto' ? undefined : v });
-                      }}
-                    >
-                      <option value="auto">
-                        {da ? 'Auto' : 'Auto'} ({layer.autoRole.toUpperCase()})
-                      </option>
-                      <option value="cut">CUT</option>
-                      <option value="score">SCORE</option>
-                      <option value="engrave">ENGRAVE</option>
-                      <option value="ignore">{da ? 'Ignorér' : 'Ignore'}</option>
-                    </select>
-                  </label>
-                );
-              })}
-            </div>
-          )}
-
-          {(r.notes.length > 0 || warnList.length > 0) && (
-            <ul className="laser-notes ailaser-chg-notes" data-testid="ailaser-notes">
-              {warnList.length > 0 && (
-                <li>
-                  {noteButton(
-                    'warn',
-                    'warning',
-                    da
-                      ? `⚠ ${plural(counts.warning, '', '', 'sted kræver', 'steder kræver', true)} opmærksomhed (se advarsler)`
-                      : `⚠ ${plural(counts.warning, 'spot needs', 'spots need', '', '', false)} attention (see warnings)`,
-                    warnList,
-                  )}
-                </li>
-              )}
-              {r.notes.map((n, i) => {
-                const link = r.noteLinks[i];
-                const list = groups.byNote[i] ?? [];
-                return <li key={i}>{link && list.length > 0 ? noteButton(`n${i}`, link.kind, `✓ ${n}`, list) : `✓ ${n}`}</li>;
-              })}
-            </ul>
-          )}
-
           <div className="laser-legend" aria-label={da ? 'Signaturforklaring' : 'Legend'}>
             <button
               type="button"
@@ -718,7 +676,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                   ? 'Gråt = uændret. Farve, stiplet streg og symbol viser hvad der blev ændret i Efter-visningen.'
                   : 'Grey = unchanged. Colour, dash pattern and symbol show what changed in the After view.'
               }
-              onClick={() => setShowChanges((v) => !v)}
+              onClick={() => {
+                if (showChanges) setFocus(null);
+                setShowChanges(!showChanges);
+              }}
             >
               {showChanges ? '◉ ' : '○ '}
               {da ? 'Vis ændringer' : 'Show changes'}
@@ -798,11 +759,67 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               )}
               {totalChanges > 0 && (
                 <span className="bfs-dim ailaser-chg-hint">
-                  {da ? 'Klik en linje ovenfor for at zoome dertil.' : 'Click a line above to zoom to it.'}
+                  {da ? 'Klik en linje i opsummeringen nedenfor for at zoome dertil.' : 'Click a line in the summary below to zoom to it.'}
                 </span>
               )}
             </div>
           )}
+          {r.layers.length > 0 && (
+            <div className="ailaser-layers" data-testid="ailaser-layers">
+              <span className="ailaser-layers-title">{da ? 'Lag-mapping:' : 'Layer mapping:'}</span>
+              {r.layers.map((layer) => {
+                const curVal = effectiveOverrides[layer.name] ?? 'auto';
+                return (
+                  <label key={layer.name} className={`ailaser-layer-chip ${layer.effectiveRole}`} title={`${layer.name} (${layer.entityCount})`}>
+                    <span className="ailaser-layer-name">
+                      {!layer.visible ? '◌ ' : ''}
+                      {layer.name} <span className="bfs-dim">({layer.entityCount})</span>
+                    </span>
+                    <select
+                      aria-label={`${da ? 'Rolle for lag' : 'Role for layer'} ${layer.name}`}
+                      data-testid={`ailaser-layer-role-${layer.name}`}
+                      value={curVal}
+                      onChange={(e) => {
+                        const v = e.target.value as AiLaserLayerOverride;
+                        api.setFields({ [`${LAYER_FIELD_PREFIX}${layer.name}`]: v === 'auto' ? undefined : v });
+                      }}
+                    >
+                      <option value="auto">
+                        {da ? 'Auto' : 'Auto'} ({layer.autoRole.toUpperCase()})
+                      </option>
+                      <option value="cut">CUT</option>
+                      <option value="score">SCORE</option>
+                      <option value="engrave">ENGRAVE</option>
+                      <option value="ignore">{da ? 'Ignorér' : 'Ignore'}</option>
+                    </select>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+
+          {(r.notes.length > 0 || warnList.length > 0) && (
+            <ul className="laser-notes ailaser-chg-notes" data-testid="ailaser-notes">
+              {warnList.length > 0 && (
+                <li>
+                  {noteButton(
+                    'warn',
+                    'warning',
+                    da
+                      ? `⚠ ${plural(counts.warning, '', '', 'sted kræver', 'steder kræver', true)} opmærksomhed (se advarsler)`
+                      : `⚠ ${plural(counts.warning, 'spot needs', 'spots need', '', '', false)} attention (see warnings)`,
+                    warnList,
+                  )}
+                </li>
+              )}
+              {r.notes.map((n, i) => {
+                const link = r.noteLinks[i];
+                const list = groups.byNote[i] ?? [];
+                return <li key={i}>{link && list.length > 0 ? noteButton(`n${i}`, link.kind, `✓ ${n}`, list) : `✓ ${n}`}</li>;
+              })}
+            </ul>
+          )}
+
           <span className="ailaser-sr-only" role="status" aria-live="polite" data-testid="ailaser-chg-status">
             {focusHere
               ? `${da ? 'Viser' : 'Showing'} ${focusHere.idx + 1} / ${focusList(focusHere.key).length}: ${da ? CHANGE_LABELS[focusHere.change.kind].da : CHANGE_LABELS[focusHere.change.kind].en}`
@@ -845,7 +862,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       directSingleFileDownload: true,
       quietAddSuccess: true,
       previewZoomPan: true,
-      previewResetKey: fit,
+      previewResetKey: `${fit}:${fitNonce}`,
       getPreviewSize: (item) => {
         if (!item.result) return null;
         const r = item.result.res;
@@ -1183,7 +1200,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configKey, outputKey, columns, process, renderDetails, options, fit, da, showChanges, hiddenKinds, focus],
+    [configKey, outputKey, columns, process, renderDetails, options, fit, fitNonce, da, showChanges, hiddenKinds, focus],
   );
 
   return (

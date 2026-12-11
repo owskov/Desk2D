@@ -7572,6 +7572,8 @@ html, body, #root {
 .ailaser-chg-chip[aria-pressed="false"] { opacity: 0.55; text-decoration: line-through; }
 .ailaser-chg-chip:focus-visible, .ailaser-note-btn:focus-visible, .ailaser-chg-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ailaser-chg-hint { font-size: 10.5px; }
+/* The summary lines are hidden in Full-Browser preview, so their hint is too. */
+.bfs-modal.bfs-preview-expanded .ailaser-chg-hint { display: none; }
 .ailaser-chg-toggle.active { font-weight: 600; }
 .ailaser-chg-notes li { display: block; }
 .ailaser-note-btn {
