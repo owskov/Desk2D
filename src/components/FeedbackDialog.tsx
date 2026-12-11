@@ -539,8 +539,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           <div className="modal-body feedback-body">
             {context && (
               <p className="feedback-context-note" data-testid="feedback-context">
-                About: <strong>{context.toolLabel}</strong> — the report title starts with this tool&apos;s name. Your work in{' '}
-                {context.toolLabel} stays open; Cancel takes you back to it.
+                About: <strong>{context.toolLabel}</strong> — the report title starts with this tool&apos;s name. Your work there
+                stays open; Cancel takes you back to it.
               </p>
             )}
             {/* Mode Switcher */}
