@@ -46,6 +46,13 @@ import {
   NESTING_SUPPORTED_EXT_LABEL,
   parseExternalCadFileForNesting,
 } from './nestingFileLoader';
+import {
+  classifyCloseUpPolylines,
+  fitViewToBBox,
+  polylinePointsAttr,
+  type CloseUpKind,
+  type MapView,
+} from './splitPartsView';
 
 export interface SplitPartsDialogProps {
   doc: CadDocument;
@@ -162,43 +169,6 @@ function formatFrameReason(frame: DetectedFrameCandidate, da: boolean): string {
   }
 }
 
-/** Map viewport: world-space centre + world units per screen pixel (uniform, matches the canvas aspect ratio). */
-interface MapView {
-  cx: number;
-  cy: number;
-  upp: number;
-}
-
-interface PlainBBox {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-}
-
-/** Fit a world bbox into a `w`×`h` px canvas leaving `marginPx` free on every side. */
-function fitViewToBBox(b: PlainBBox, w: number, h: number, marginPx: number): MapView {
-  const bw = Math.max(1e-6, b.maxX - b.minX);
-  const bh = Math.max(1e-6, b.maxY - b.minY);
-  const aw = Math.max(16, w - marginPx * 2);
-  const ah = Math.max(16, h - marginPx * 2);
-  return {
-    cx: (b.minX + b.maxX) / 2,
-    cy: (b.minY + b.maxY) / 2,
-    upp: Math.max(bw / aw, bh / ah, 1e-9),
-  };
-}
-
-/** SVG `points` attribute for one preview polyline (world Y flipped to SVG Y). Built once per analysis, never per frame. */
-function polylinePointsAttr(pl: ReadonlyArray<{ x: number; y: number }>): string {
-  let out = '';
-  for (let i = 0; i < pl.length; i++) {
-    if (i > 0) out += ' ';
-    out += `${pl[i].x.toFixed(3)},${(-pl[i].y).toFixed(3)}`;
-  }
-  return out;
-}
-
 const LAYOUT_STORAGE_KEY = 'desk2d.splitParts.layout';
 const DEFAULT_MAP_SHARE = 0.58;
 const MIN_MAP_PX = 320;
@@ -229,44 +199,6 @@ function mapShareBounds(bodyWidth: number): { min: number; max: number } {
   const min = MIN_MAP_PX / bodyWidth;
   const max = 1 - (MIN_LIST_PX + RESIZER_PX) / bodyWidth;
   return min < max ? { min, max } : { min: 0.5, max: 0.5 };
-}
-
-type CloseUpKind = 'outer' | 'hole' | 'inner';
-
-/**
- * Classify a part's preview polylines for the close-up: pieces touching the part bbox form the outer contour,
- * closed loops strictly inside are holes/cut-outs, open pieces inside are inner lines (bends, engraving).
- */
-function classifyCloseUpPolylines(
-  polylines: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>,
-  bbox: PlainBBox,
-): CloseUpKind[] {
-  const diag = Math.hypot(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY);
-  const tol = Math.max(1e-9, diag * 1e-4);
-  const kinds: CloseUpKind[] = [];
-  for (const pl of polylines) {
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const p of pl) {
-      if (p.x < minX) minX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y > maxY) maxY = p.y;
-    }
-    const touchesEdge =
-      minX - bbox.minX <= tol || minY - bbox.minY <= tol || bbox.maxX - maxX <= tol || bbox.maxY - maxY <= tol;
-    if (touchesEdge || pl.length < 2) {
-      kinds.push('outer');
-      continue;
-    }
-    const first = pl[0];
-    const last = pl[pl.length - 1];
-    const closed = pl.length >= 3 && Math.hypot(first.x - last.x, first.y - last.y) <= tol;
-    kinds.push(closed ? 'hole' : 'inner');
-  }
-  return kinds;
 }
 
 /** Fields where Esc should only end typing (blur), never close the studio. */
@@ -354,7 +286,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const [mapSize, setMapSize] = useState<{ w: number; h: number }>({ w: 640, h: 480 });
   const [mapView, setMapView] = useState<MapView | null>(null);
   const [isPanning, setIsPanning] = useState(false);
-  const panDragRef = useRef<{ pointerId: number; startX: number; startY: number; view: MapView } | null>(null);
+  const panDragRef = useRef<{ pointerId: number; startX: number; startY: number; view: MapView; moved: boolean } | null>(null);
   const pendingViewRef = useRef<MapView | null>(null);
   const viewRafRef = useRef<number | null>(null);
   // Parts the view is currently framed on; re-framed when the canvas resizes until the user pans/zooms by hand
@@ -519,6 +451,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       }
 
       if (e.key === 'Escape') {
+        if (e.isComposing) return;
         e.preventDefault();
         e.stopPropagation();
         if (reassigningTextId) {
@@ -618,8 +551,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       vy,
       vw,
       vh,
-      // Constant on-screen sizes (px) regardless of zoom level
-      strokeUnit: view.upp * 1.6,
+      // Constant on-screen badge/label sizes (px) regardless of zoom; strokes use vector-effect="non-scaling-stroke"
+      // so pan/zoom never rewrites per-polyline stroke attributes
       fontUnit: view.upp * 15,
       minUpp: fitAllView.upp / 20000,
       maxUpp: fitAllView.upp * 8,
@@ -674,6 +607,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1;
       const delta = Math.max(-240, Math.min(240, e.deltaY * unit));
       zoomMapAt(Math.exp(-delta * 0.0018), e.clientX - rect.left, e.clientY - rect.top);
+      // Zooming mid-drag: continue the pan from the zoomed view instead of snapping back on the next move
+      const drag = panDragRef.current;
+      if (drag && pendingViewRef.current) {
+        drag.view = pendingViewRef.current;
+        drag.startX = e.clientX;
+        drag.startY = e.clientY;
+      }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -926,6 +866,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     if (additive && !nextSel.has(partId)) {
       setFocusedPartId(null);
       if (nextSel.size > 0) frameMapOnParts(nextSel);
+      else setFramedIds(null);
       return;
     }
     setFocusedPartId(partId);
@@ -1027,6 +968,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     });
     setSelectedPartIds(new Set([newMergedId]));
     setFocusedPartId(newMergedId);
+    setFramedIds(null);
     setStatusNotice({
       level: 'info',
       text: da ? `Samlede ${ids.length} emner til 1 fil.` : `Merged ${ids.length} parts into 1 output file.`,
@@ -1067,6 +1009,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       };
     });
     setSelectedPartIds(new Set());
+    setFocusedPartId(null);
+    setFramedIds(null);
   };
 
   const handleAssignText = (textId: string, targetPartId: string | null) => {
@@ -1445,8 +1389,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const focusedResolved = focusedRowIdx >= 0 ? resolvedParts[focusedRowIdx] : null;
   const focusedColor = focusedRowIdx >= 0 ? partPalette[focusedRowIdx % partPalette.length] : partPalette[0];
   const focusedPart = focusedResolved?.part ?? null;
-  const framedGroupCount = framedIds?.length ?? 0;
+  const framedGroupCount = framedIds ? framedIds.filter((id) => partById.has(id)).length : 0;
+  const isZoomedIn = mapView !== null;
   const isFocusedFramed = Boolean(focusedPart && framedGroupCount === 1 && framedIds?.[0] === focusedPart.id);
+  const mapStatusText = framedGroupCount > 1
+    ? `${da ? 'Viser' : 'Viewing'} ${framedGroupCount} ${da ? 'valgte emner' : 'selected parts'}`
+    : focusedResolved
+      ? `${isFocusedFramed ? (da ? 'Viser' : 'Viewing') : (da ? 'Valgt' : 'Selected')} ${focusedResolved.partName}`
+      : isZoomedIn
+        ? (da ? 'Zoomet ind' : 'Zoomed in')
+        : (da ? 'Viser alle emner' : 'Showing all parts');
 
   // Close-up geometry of the focused part (computed once per focused part, not per pan/zoom frame)
   const closeUp = useMemo(() => {
@@ -1960,6 +1912,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     startX: e.clientX,
                     startY: e.clientY,
                     view: pendingViewRef.current ?? mapGeometry.view,
+                    moved: false,
                   };
                   setIsPanning(true);
                 }
@@ -1967,6 +1920,15 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               onPointerMove={(e) => {
                 const drag = panDragRef.current;
                 if (!drag || drag.pointerId !== e.pointerId) return;
+                if (e.buttons === 0) {
+                  // The button was released outside our knowledge (lost capture, Alt-Tab): stop panning
+                  panDragRef.current = null;
+                  setIsPanning(false);
+                  return;
+                }
+                // Ignore sub-3px jitter so a plain click never counts as a pan
+                if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 3) return;
+                drag.moved = true;
                 scheduleMapView({
                   cx: drag.view.cx - (e.clientX - drag.startX) * drag.view.upp,
                   cy: drag.view.cy + (e.clientY - drag.startY) * drag.view.upp,
@@ -1980,6 +1942,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 e.currentTarget.releasePointerCapture?.(e.pointerId);
               }}
               onPointerCancel={() => {
+                panDragRef.current = null;
+                setIsPanning(false);
+              }}
+              onLostPointerCapture={() => {
                 panDragRef.current = null;
                 setIsPanning(false);
               }}
@@ -2035,8 +2001,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         height={Math.max(1e-3, frame.bbox.maxY - frame.bbox.minY)}
                         fill="none"
                         stroke={frame.ignored ? '#64748b' : partPalette[0]}
-                        strokeWidth={mapGeometry.strokeUnit * 1.1}
-                        strokeDasharray={`${mapGeometry.strokeUnit * 4} ${mapGeometry.strokeUnit * 3}`}
+                        strokeWidth={1.8}
+                        strokeDasharray="6.4 4.8"
+                        vectorEffect="non-scaling-stroke"
                       />
                     </g>
                   ))}
@@ -2099,8 +2066,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           fillOpacity={isFocused ? 0.07 : isSel ? 0.2 : item.enabled ? 0.08 : 0.02}
                           stroke={color}
                           strokeOpacity={isFocused ? 0 : isSel ? 1 : item.enabled ? 0.5 : 0.22}
-                          strokeWidth={isSel ? mapGeometry.strokeUnit * 2.1 : mapGeometry.strokeUnit * 0.75}
-                          strokeDasharray={isSel ? undefined : `${mapGeometry.strokeUnit * 2} ${mapGeometry.strokeUnit * 2}`}
+                          strokeWidth={isSel ? 3.4 : 1.2}
+                          strokeDasharray={isSel ? undefined : '3.2 3.2'}
+                          vectorEffect="non-scaling-stroke"
                         />
                         {pointAttrs?.map((ptsAttr, pi) => {
                           if (!ptsAttr) return null;
@@ -2111,7 +2079,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                               fill="none"
                               stroke={color}
                               strokeOpacity={item.enabled ? 1 : 0.35}
-                              strokeWidth={isSel ? mapGeometry.strokeUnit * 2.1 : mapGeometry.strokeUnit * 1.35}
+                              strokeWidth={isSel ? 3.4 : 2.2}
+                              vectorEffect="non-scaling-stroke"
                             />
                           );
                         })}
@@ -2122,7 +2091,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           r={mapGeometry.fontUnit * 0.78}
                           fill={isSel ? color : badgeBg}
                           stroke={color}
-                          strokeWidth={mapGeometry.strokeUnit * 1.2}
+                          strokeWidth={1.9}
+                          vectorEffect="non-scaling-stroke"
                         />
                         <text
                           x={cx}
@@ -2181,8 +2151,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                               y2={pCy}
                               stroke={color}
                               strokeOpacity={0.75}
-                              strokeWidth={mapGeometry.strokeUnit * 0.95}
-                              strokeDasharray={`${mapGeometry.strokeUnit * 2.5} ${mapGeometry.strokeUnit * 2}`}
+                              strokeWidth={1.5}
+                              strokeDasharray="4 3.2"
+                              vectorEffect="non-scaling-stroke"
+                              // The link line ends at the part's centre: it must never steal clicks meant for the part
+                              pointerEvents="none"
                             />
                           )}
                           <rect
@@ -2193,7 +2166,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                             rx={mapGeometry.fontUnit * 0.22}
                             fill={isPickingThis ? unassignedColor : badgeBg}
                             stroke={color}
-                            strokeWidth={mapGeometry.strokeUnit * (isPickingThis ? 1.8 : 1)}
+                            strokeWidth={isPickingThis ? 2.9 : 1.6}
+                            vectorEffect="non-scaling-stroke"
                           />
                           <text
                             x={tx - mapGeometry.fontUnit * 0.16}
@@ -2216,6 +2190,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     const pad = mapGeometry.view.upp * 10;
                     return (
                       <rect
+                        key={focusedResolved.part.id}
                         className="split-svg-focus-halo"
                         data-testid="split-map-focus-halo"
                         x={b.minX - pad}
@@ -2225,8 +2200,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         rx={mapGeometry.view.upp * 6}
                         fill="none"
                         stroke={focusedColor}
-                        strokeWidth={mapGeometry.view.upp * 2.5}
-                        strokeDasharray={`${mapGeometry.view.upp * 8} ${mapGeometry.view.upp * 5}`}
+                        strokeWidth={2.5}
+                        strokeDasharray="8 5"
+                        vectorEffect="non-scaling-stroke"
                         pointerEvents="none"
                       />
                     );
@@ -2234,11 +2210,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 </svg>
               )}
 
+              {/* Persistent live region so screen readers hear what the map now shows */}
+              <span className="split-sr-only" role="status" aria-live="polite" data-testid="split-map-status">
+                {mapStatusText}
+              </span>
+
               {/* Chip naming what the map shows (framed group, framed part, or the selected part) with a way back */}
-              {(framedGroupCount > 1 || focusedResolved) && (
+              {(framedGroupCount > 1 || focusedResolved || isZoomedIn) && (
                 <div className="split-map-focus-chip" data-testid="split-map-focus-chip">
                   {framedGroupCount > 1 ? (
-                    <span className="split-map-focus-label" role="status">
+                    <span className="split-map-focus-label">
                       {da ? 'Viser' : 'Viewing'} <strong>{framedGroupCount} {da ? 'valgte emner' : 'selected parts'}</strong>
                     </span>
                   ) : focusedResolved ? (
@@ -2246,7 +2227,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       <span className="split-map-focus-swatch" style={{ background: focusedColor, color: isLightTheme ? '#ffffff' : '#0c0f13' }} aria-hidden="true">
                         {focusedResolved.part.index}
                       </span>
-                      <span className="split-map-focus-label" role="status">
+                      <span className="split-map-focus-label">
                         {isFocusedFramed ? (da ? 'Viser' : 'Viewing') : (da ? 'Valgt' : 'Selected')} <strong>{focusedResolved.partName}</strong>
                         <span className="split-map-focus-dim">
                           {' · '}
@@ -2265,7 +2246,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         </button>
                       )}
                     </>
-                  ) : null}
+                  ) : (
+                    <span className="split-map-focus-label">{da ? 'Zoomet ind' : 'Zoomed in'}</span>
+                  )}
                   <button
                     type="button"
                     className="mini-btn"
@@ -2437,6 +2420,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             }}
             onPointerMove={(e) => {
               if (!isResizing || !bodyRef.current) return;
+              if (e.buttons === 0) {
+                setIsResizing(false);
+                return;
+              }
               const r = bodyRef.current.getBoundingClientRect();
               if (r.width <= 0) return;
               const bounds = mapShareBounds(r.width);
@@ -2447,6 +2434,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               e.currentTarget.releasePointerCapture?.(e.pointerId);
             }}
             onPointerCancel={() => setIsResizing(false)}
+            onLostPointerCapture={() => setIsResizing(false)}
             onDoubleClick={() => setMapShare(DEFAULT_MAP_SHARE)}
             onKeyDown={(e) => {
               let next: number | null = null;
@@ -2579,6 +2567,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     </label>
                   </div>
 
+                  <span id="split-rows-keyboard-hint" className="split-sr-only">
+                    {da
+                      ? 'Pil op/ned skifter emne og zoomer kortet, Enter zoomer, Mellemrum vælger til sammenlægning, Esc viser alle emner.'
+                      : 'Up/Down arrows move between parts and zoom the map, Enter zooms, Space picks for merge, Esc shows all parts.'}
+                  </span>
                   <div className="split-parts-list" data-testid="split-parts-list">
                     {resolvedParts.map((item, idx) => {
                       const color = partPalette[idx % partPalette.length];
@@ -2607,6 +2600,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           role="group"
                           aria-label={`${da ? 'Emne' : 'Part'} #${item.part.index}: ${item.partName}`}
                           aria-current={isRowFocused ? 'true' : undefined}
+                          aria-describedby="split-rows-keyboard-hint"
                           tabIndex={isRowFocused || (focusedRowIdx < 0 && idx === 0) ? 0 : -1}
                           onKeyDown={(e) => handlePartRowKeyDown(e, idx, item.part.id)}
                           onFocusCapture={(e) => {

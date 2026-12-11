@@ -1266,9 +1266,10 @@ export default {
           }));
         const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
+        await settle();
         const overview = await readView();
         assert(overview.pxW > 0 && near(overview.w / overview.h, overview.pxW / overview.pxH, 0.01),
-          'The map viewBox must match the canvas aspect ratio (whole canvas used, no letterboxing)');
+          `The map viewBox must match the canvas aspect ratio (whole canvas used, no letterboxing): ${JSON.stringify(overview)}`);
         const tinyRow = page.locator('.split-part-card', { hasText: '40.0×50.0' });
         const tinyBefore = await partBox(tinyRow);
         assert(tinyBefore.screenH < 30, `The tiny part should be hard to see in the overview (${tinyBefore.screenH}px)`);
@@ -1322,8 +1323,35 @@ export default {
         await page.keyboard.press('ArrowUp');
         await settle();
         assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === tinyId, 'ArrowUp must return to the previous row');
-        const back = await readView();
+        let back = await readView();
         assert(near(back.cx, tiny.cx, back.w * 0.02), 'ArrowUp must frame the previous part again');
+        const rowIds = await page.locator('.split-part-card').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')));
+        await page.keyboard.press('End');
+        await settle();
+        assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === rowIds[rowIds.length - 1],
+          'End must move to the last row');
+        await framedOk(await readView(), await partBox(page.getByTestId(rowIds[rowIds.length - 1])), 'End: the last part');
+        await page.keyboard.press('Home');
+        await settle();
+        assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === rowIds[0], 'Home must move to the first row');
+        const firstBox = await partBox(page.getByTestId(rowIds[0]));
+        await framedOk(await readView(), firstBox, 'Home: the first part');
+        // Zoom out by hand: the chip switches to "Selected" with a way to frame it again; Enter re-frames it
+        const homeView = await readView();
+        await page.mouse.move(homeView.left + homeView.pxW / 2, homeView.top + homeView.pxH / 2);
+        await page.mouse.wheel(0, 400);
+        await settle();
+        assert(/Selected/.test(await page.getByTestId('split-map-focus-chip').innerText()) &&
+          await page.getByTestId('split-zoom-focused-btn').isVisible(), 'After manual zoom the chip must say "Selected" and offer Zoom to part');
+        await page.getByTestId(rowIds[0]).focus();
+        await page.keyboard.press('Enter');
+        await settle();
+        await framedOk(await readView(), firstBox, 'Enter: the focused part');
+        // Back to the tiny part for the pan checks
+        await tinyRow.locator('.split-dim-badge').click();
+        await settle();
+        back = await readView();
+        assert(near(back.cx, tiny.cx, back.w * 0.02), 'Clicking the row again must frame it again');
 
         // 3) Middle-mouse drag pans the map by exactly the mouse distance
         const startX = back.left + back.pxW / 2;
@@ -1336,6 +1364,8 @@ export default {
         const panned = await readView();
         assert(near(panned.x, back.x - 120 * back.upp, back.upp * 2) && near(panned.y, back.y - 60 * back.upp, back.upp * 2) &&
           near(panned.w, back.w, back.w * 1e-6), 'Middle-drag must pan the map by the mouse distance without zooming');
+        assert(/Selected/.test(await page.getByTestId('split-map-focus-chip').innerText()) &&
+          await page.getByTestId('split-zoom-focused-btn').isVisible(), 'After panning away the chip must say "Selected", not "Viewing"');
 
         // 4) Left-drag on empty background pans too
         const bg = await page.locator('.split-map-svg').evaluate((svg) => {
@@ -1392,8 +1422,25 @@ export default {
         await settle();
         assert(near((await readView()).w, overview.w, overview.upp), 'Fit all must restore the overview');
 
-        // 8) The close-up shows holes: pick the flange with one bolt hole
+        // 7b) From a fresh overview (no part in focus), double-clicking a part on the map frames it on the first try
+        if (await page.getByTestId('split-show-all-btn').isVisible()) {
+          await page.getByTestId('split-show-all-btn').click();
+          await settle();
+        }
+        assert(await page.getByTestId('split-closeup-empty').isVisible(), 'The overview must start without a part in the close-up');
         const flangeRow = page.locator('.split-part-card', { hasText: '100.0×50.0' });
+        const flangeIdx = (await flangeRow.getAttribute('data-testid')).replace('split-part-row-', '');
+        const flangeHit = await page.locator(`.split-svg-part[aria-label^="Part #${flangeIdx}:"] > rect`).first().boundingBox();
+        await page.mouse.dblclick(flangeHit.x + flangeHit.width / 2, flangeHit.y + flangeHit.height / 2);
+        await settle();
+        assert(!(await page.locator('.split-reassign-banner').isVisible()), 'Double-clicking a part must not start text reassignment');
+        await settle();
+        const dbl = await readView();
+        const flangeBox = await partBox(flangeRow);
+        assert(dbl.w < overview.w / 5, `Double-click from the overview must zoom in on the first try (${overview.w.toFixed(0)} -> ${dbl.w.toFixed(0)})`);
+        await framedOk(dbl, flangeBox, 'Double-click: the flange');
+
+        // 8) The close-up shows holes: pick the flange with one bolt hole
         await flangeRow.locator('.split-part-filename').click();
         await settle();
         assert(await closeUp.locator('.split-closeup-hole').count() === 1 &&
@@ -1430,6 +1477,7 @@ export default {
           `Dragging the splitter must resize the panes (${JSON.stringify({ before, after })})`);
         const widened = await readView();
         assert(near(widened.w / widened.h, widened.pxW / widened.pxH, 0.01), 'The map must keep filling its canvas after a resize');
+        await framedOk(widened, await partBox(flangeRow), 'After resizing the panes the flange');
         await resizer.focus();
         await page.keyboard.press('Home');
         const minMap = await page.evaluate(() => document.querySelector('.split-map-pane').getBoundingClientRect().width);
@@ -1441,6 +1489,12 @@ export default {
             .filter((el) => el.getBoundingClientRect().right > box.right + 1).map((el) => el.textContent);
         });
         assert(clipped.length === 0, `The close-up must not clip details at the narrowest map width: ${clipped.join(', ')}`);
+        const metaFit = await closeUp.evaluate((panel) => {
+          const meta = panel.querySelector('.split-closeup-meta');
+          return { metaBottom: meta.getBoundingClientRect().bottom, panelBottom: panel.getBoundingClientRect().bottom };
+        });
+        assert(metaFit.metaBottom <= metaFit.panelBottom + 1,
+          `The close-up details must scroll inside the panel instead of being cut off: ${JSON.stringify(metaFit)}`);
         await capture('33b-closeup-narrow');
         await resizer.dblclick();
         await settle();
@@ -1457,6 +1511,26 @@ export default {
         await page.keyboard.press('Escape');
         assert(await page.getByTestId('split-parts-dialog').isVisible() && !(await chip.isVisible()),
           'Esc with a part in view must return to all parts');
+        await settle();
+        const escView = await readView();
+        assert(near(escView.w, overview.w, overview.upp * 2) && near(escView.x, overview.x, overview.upp * 2),
+          'Esc must return the map to the overview of all parts');
+
+        // 11) Narrow window (stacked layout): the map keeps a usable height and still frames the clicked part
+        const fullViewport = page.viewportSize();
+        await page.setViewportSize({ width: 820, height: 1000 });
+        await settle();
+        await tinyRow.locator('.split-dim-badge').click();
+        await settle();
+        const narrow = await readView();
+        assert(narrow.pxH >= 140 && narrow.pxW > 300, `The stacked map must stay usable (${narrow.pxW}x${narrow.pxH})`);
+        const narrowTiny = await partBox(tinyRow);
+        assert(narrowTiny.top >= narrow.top && narrowTiny.bottom <= narrow.top + narrow.pxH,
+          'The clicked part must be visible in the stacked map');
+        await capture('34-narrow-stacked');
+        await page.setViewportSize(fullViewport);
+        await settle();
+        await page.keyboard.press('Escape');
 
         await page.keyboard.press('Escape');
         await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });

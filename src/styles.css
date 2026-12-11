@@ -7845,7 +7845,8 @@ html, body, #root {
 @media (max-width: 900px) {
   .split-body {
     grid-template-columns: 1fr;
-    grid-template-rows: 260px minmax(0, 1fr);
+    /* Stacked: the map keeps a usable height instead of collapsing under the close-up */
+    grid-template-rows: minmax(360px, 58%) minmax(0, 1fr);
   }
   .split-resizer {
     display: none;
@@ -7861,6 +7862,9 @@ html, body, #root {
 }
 /* Narrow map pane (divider dragged left): stack the close-up drawing above its details so nothing is clipped */
 @container split-map (max-width: 560px) {
+  .split-closeup {
+    height: clamp(220px, 36vh, 340px);
+  }
   .split-closeup:not(.is-empty) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(70px, 38%) minmax(0, 1fr);
@@ -7875,6 +7879,12 @@ html, body, #root {
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+}
+/* Stacked layout (narrow window): keep the close-up compact so the map stays the main view */
+@media (max-width: 900px) {
+  .modal-split-parts .split-closeup {
+    height: clamp(120px, 18vh, 190px);
   }
 }
 .split-part-card-top .mini-btn {
@@ -7915,7 +7925,7 @@ html, body, #root {
 }
 .split-map-canvas {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 140px;
   position: relative;
   overflow: hidden;
   background: var(--bg-canvas);
@@ -7981,9 +7991,11 @@ html, body, #root {
   min-width: 0;
   background: var(--bg-panel);
 }
-/* Close-up preview of the focused part (outline, holes, matched texts & metadata) */
+/* Close-up preview of the focused part (outline, holes, matched texts & metadata).
+   The empty state keeps the same height so focusing a part never shifts the map under the cursor. */
 .split-closeup {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 96px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   height: clamp(140px, 24vh, 300px);
@@ -7995,8 +8007,6 @@ html, body, #root {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: auto;
-  min-height: 44px;
   padding: 8px 12px;
   font-size: 12px;
   color: var(--text-muted);
@@ -8042,6 +8052,7 @@ html, body, #root {
 }
 .split-closeup-meta {
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   padding: 8px 10px;
   display: flex;
@@ -8143,6 +8154,21 @@ html, body, #root {
 .split-quick-checks {
   display: flex;
   gap: 4px;
+}
+.split-quick-checks .mini-btn {
+  flex: none;
+  white-space: nowrap;
+}
+.split-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 .split-quick-checks .split-sheet-notes-btn {
   flex: none;
@@ -8678,7 +8704,7 @@ html, body, #root {
   opacity: 1;
 }
 .split-svg-focus-halo {
-  animation: split-focus-halo-pulse 1.6s ease-in-out infinite;
+  animation: split-focus-halo-pulse 1.6s ease-in-out 3;
 }
 @keyframes split-focus-halo-pulse {
   0%, 100% { stroke-opacity: 1; }
