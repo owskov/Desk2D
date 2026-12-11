@@ -65,6 +65,7 @@ const TEXT = {
       `Desk2D is now in the settings of ${name}, but its own command line does not list Desk2D. Restart ${name}. If Desk2D is still missing, use the message below instead.`,
     clientRemoved: (name: string) => `Desk2D is removed from ${name}.`,
     clientNow: (choices: string) => `Now: ${choices}. Update changes it to what is chosen above.`,
+    clientNowOther: (choices: string) => `Now: ${choices}. "Use this Desk2D" changes it to this installation and to what is chosen above.`,
     clientNone: 'No AI app that Desk2D can connect by itself was found on this computer. Use the message below.',
     otherTitle: 'Another AI app? Copy this message and paste it into it',
     otherHint: 'For T3 Code, VS Code, Windsurf and others: the AI app adds Desk2D by itself.',
@@ -137,6 +138,7 @@ const TEXT = {
       `Desk2D står nu i indstillingerne for ${name}, men appens egen kommandolinje viser ikke Desk2D. Genstart ${name}. Mangler Desk2D stadig, så brug beskeden herunder i stedet.`,
     clientRemoved: (name: string) => `Desk2D er fjernet fra ${name}.`,
     clientNow: (choices: string) => `Nu: ${choices}. Opdatér ændrer det til det, der er valgt ovenfor.`,
+    clientNowOther: (choices: string) => `Nu: ${choices}. "Brug denne Desk2D" skifter til denne installation og til det, der er valgt ovenfor.`,
     clientNone: 'Der blev ikke fundet en AI-app på denne computer, som Desk2D selv kan forbinde til. Brug beskeden herunder.',
     otherTitle: 'En anden AI-app? Kopiér denne besked, og sæt den ind i den',
     otherHint: 'Til T3 Code, VS Code, Windsurf m.fl.: AI-appen tilføjer selv Desk2D.',
@@ -543,9 +545,9 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                               )}
                             </span>
                           </div>
-                          {state === 'needs-update' && !busy && (
+                          {(state === 'needs-update' || state === 'other') && !busy && (
                             <p className="agent-connect-hint" data-testid={`agent-connect-client-${client.id}-now`}>
-                              {t.clientNow(describeAgentClientChoices(client, lang))}
+                              {(state === 'other' ? t.clientNowOther : t.clientNow)(describeAgentClientChoices(client, lang))}
                             </p>
                           )}
                           {note && (

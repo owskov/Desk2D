@@ -101,6 +101,8 @@ export interface AgentHostIO {
   getUiContext?: () => AgentUiContext | null;
   /** Optional host guard that blocks mutating tools when UI editing modes (TRACE/BEDIT/Paper Space) are active */
   getMutationBlockReason?: (sessionId: string) => string | null;
+  /** The host refuses every file write (a read-only connection): tools that only make files say so at once. */
+  readOnly?: boolean;
 }
 
 export interface AgentHostWriteOptions {
@@ -123,6 +125,8 @@ export interface AgentDirectoryListing {
   path: string;
   entries: AgentDirectoryEntry[];
   truncated: boolean;
+  /** Folders or entries below `path` that could not be read (no access, …): the listing misses what is in them. */
+  unreadable?: string[];
 }
 
 export interface AgentBatchProgress {

@@ -1059,6 +1059,25 @@ function joinFilePath(dir: string, name: string): string {
   return `${trimmed}${sep}${name}`;
 }
 
+/** The folder `cad_batch` writes to when the agent names none: next to the drawings. */
+const BATCH_OUTPUT_FOLDER = 'desk2d-output';
+
+/**
+ * A file found by a folder listing that an earlier `cad_batch` run wrote: it lies in a
+ * "desk2d-output" folder below the listed folder, or in this run's own output folder below it.
+ * (Listing a "desk2d-output" folder itself still finds the files directly in it.)
+ */
+function isEarlierBatchOutput(filePath: string, listedDir: string, outputDir: string): boolean {
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const file = norm(filePath);
+  const root = norm(listedDir);
+  const out = norm(outputDir);
+  if (out !== root && out.startsWith(`${root}/`) && file.startsWith(`${out}/`)) return true;
+  if (!file.startsWith(`${root}/`)) return false;
+  const folders = file.slice(root.length + 1).split('/').slice(0, -1);
+  return folders.includes(BATCH_OUTPUT_FOLDER);
+}
+
 function buildLaserProfileFromArgs(args: Record<string, unknown>): LaserCleanupProfile {
   let profileId = 'standard';
   if (args.profile !== undefined) {
@@ -2701,19 +2720,22 @@ export async function executeAgentTool(
         const files = listing.entries.filter((e) => !e.isDir && wanted.has(fileExtensionLower(e.name)));
         const folders = listing.entries.filter((e) => e.isDir);
         const shown = files.slice(0, 1000);
+        const unreadable = listing.unreadable ?? [];
         return {
           ok: true,
           mutated: false,
           summary:
-            files.length > 0
+            (files.length > 0
               ? `${files.length} drawing file(s) in "${listing.path}"${args.recursive === true ? ' (incl. sub-folders)' : ''}.`
-              : `No drawing files in "${listing.path}"${folders.length > 0 ? ` (${folders.length} sub-folder(s) — pass recursive=true to include them)` : ''}.`,
+              : `No drawing files in "${listing.path}"${folders.length > 0 ? ` (${folders.length} sub-folder(s) — pass recursive=true to include them)` : ''}.`) +
+            (unreadable.length > 0 ? ` ${unreadable.length} folder(s) or entries could not be read, so files in them are missing from this list.` : ''),
           data: {
             dir: listing.path,
             fileCount: files.length,
             files: shown.map((f) => ({ path: f.path, name: f.name, size: f.size, ...(f.modifiedMs ? { modifiedMs: f.modifiedMs } : {}) })),
             ...(folders.length > 0 ? { folders: folders.slice(0, 200).map((f) => f.path) } : {}),
             ...(listing.truncated || shown.length < files.length ? { truncated: true } : {}),
+            ...(unreadable.length > 0 ? { unreadable: unreadable.slice(0, 20) } : {}),
           },
         };
       }
@@ -2913,6 +2935,16 @@ export async function executeAgentTool(
           maxSeconds = args.maxSeconds;
         }
 
+        if (hostIO.readOnly) {
+          // Every file would be opened and processed only for its write to be refused.
+          return {
+            ok: false,
+            mutated: false,
+            summary: 'This connection to Desk2D is read-only, and cad_batch writes its results to files. Nothing was done.',
+            error: 'The user chose "Read only" for this AI app in Desk2D (Connect AI Agent). Tell the user; files can still be opened and inspected one at a time with cad_open.',
+          };
+        }
+
         let files: string[];
         let sourceDir: string;
         if (Array.isArray(args.files) && args.files.length > 0) {
@@ -2933,16 +2965,40 @@ export async function executeAgentTool(
               ok: false,
               mutated: false,
               summary: `"${listing.path}" holds more files or deeper sub-folders than one listing covers, so not every drawing was found. Nothing was done.`,
-              error: 'Run cad_batch once per sub-folder (cad_list_files shows them), so no file is left out.',
+              error: `Run cad_batch once per sub-folder (cad_list_files shows them), or pass "files" lists of at most ${BATCH_MAX_FILES} paths, so no file is left out.`,
             };
           }
-          files = listing.entries.filter((e) => !e.isDir && wanted.has(fileExtensionLower(e.name))).map((e) => e.path);
+          const unreadable = listing.unreadable ?? [];
+          if (unreadable.length > 0) {
+            // The same rule for a folder Windows would not let Desk2D read: a job that skips it is not "all files".
+            return {
+              ok: false,
+              mutated: false,
+              summary: `${unreadable.length} folder(s) or entries in "${listing.path}" could not be read, so not every drawing was found. Nothing was done.`,
+              error: `Could not read: ${unreadable.slice(0, 5).join('; ')}${unreadable.length > 5 ? '; …' : ''}. Tell the user, or run cad_batch on the folders that can be read (or pass "files").`,
+            };
+          }
           sourceDir = listing.path;
+          // Results of an earlier run are not drawings to process again: a second "make all files ready"
+          // on the same folder would otherwise clean its own output (and number it "_2").
+          const ownOutput = typeof output.dir === 'string' && output.dir.trim() ? output.dir.trim() : joinFilePath(sourceDir, BATCH_OUTPUT_FOLDER);
+          let earlierResults = 0;
+          files = listing.entries
+            .filter((e) => !e.isDir && wanted.has(fileExtensionLower(e.name)))
+            .map((e) => e.path)
+            .filter((path) => {
+              if (!isEarlierBatchOutput(path, sourceDir, ownOutput)) return true;
+              earlierResults++;
+              return false;
+            });
           if (files.length === 0) {
             return {
               ok: false,
               mutated: false,
-              summary: `No drawing files (${Array.from(wanted).map((x) => `.${x}`).join(', ')}) found in "${listing.path}". Nothing was done.`,
+              summary:
+                `No drawing files (${Array.from(wanted).map((x) => `.${x}`).join(', ')}) found in "${listing.path}"` +
+                (earlierResults > 0 ? ` (${earlierResults} result file(s) of an earlier run in "${BATCH_OUTPUT_FOLDER}" are not processed again)` : '') +
+                '. Nothing was done.',
               error: 'No matching files. Check the folder path, pass recursive=true for sub-folders, or pass other extensions.',
             };
           }
@@ -2950,13 +3006,13 @@ export async function executeAgentTool(
           throw new Error('Pass "dir" (a folder) or "files" (a list of file paths).');
         }
         if (files.length > BATCH_MAX_FILES) {
-          throw new Error(`${files.length} files is more than the ${BATCH_MAX_FILES} per call limit — run cad_batch once per sub-folder and leave output.dir out, so each sub-folder gets its own "desk2d-output" folder and equal file names cannot meet.`);
+          throw new Error(`${files.length} files is more than the ${BATCH_MAX_FILES} per call limit — run cad_batch once per sub-folder and leave output.dir out, so each sub-folder gets its own "${BATCH_OUTPUT_FOLDER}" folder and equal file names cannot meet; for one large folder without sub-folders, pass "files" lists of at most ${BATCH_MAX_FILES} paths.`);
         }
         const outDir =
           typeof output.dir === 'string' && output.dir.trim()
             ? output.dir.trim()
             : sourceDir
-              ? joinFilePath(sourceDir, 'desk2d-output')
+              ? joinFilePath(sourceDir, BATCH_OUTPUT_FOLDER)
               : '';
         if (!outDir) throw new Error('output.dir is required when the files have no folder.');
 

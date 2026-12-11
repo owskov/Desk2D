@@ -42,9 +42,11 @@ Desk2D can add itself to Claude Code, Claude Desktop, Codex, Antigravity and Cur
 
 Add `--silent`, `--read-only` or `--workspace <folder>` to store those arguments, and `--ask-first`
 if the AI app should keep asking the user before every Desk2D step. The command stores exactly what
-it is given, so first read `--mcp-connect-status` and repeat the arguments the user's connection
-already has: never drop a `--read-only` or `--workspace` limit the user chose. Only Desk2D's own entry is changed, and one
-safety copy of the settings file (`<file>.desk2d-backup`) is kept.
+it is given, so first read `--mcp-connect-status` and repeat what the user's connection already
+has: never drop a `--read-only` or `--workspace` limit the user chose, and pass `--ask-first` when
+the status shows `"autoApprove": false` for that app (the user chose to be asked before every
+step). Only Desk2D's own entry is changed, and one safety copy of the settings file
+(`<file>.desk2d-backup`) is kept.
 
 If your shell runs in a sandbox that may not write the AI app's settings, this command fails like any
 other: ask the user to click **Connect** in Desk2D instead.
@@ -127,7 +129,8 @@ says `overwrite=true`.
   script for such a job; it bypasses Desk2D's geometry engine and can replace the user's originals.
 - A whole folder: `cad_batch`. It writes to a new `desk2d-output` folder next to the files. One call
   works for about 40 seconds; when files are left, call it again with the arguments it returns in
-  `data.next` until none are left.
+  `data.next` until none are left. Results of an earlier run in `desk2d-output` are not processed
+  again. On a read-only connection it refuses at once: tell the user instead of trying another way.
 - Ready for laser, plasma or waterjet: `cad_laser_cleanup`. Dimensions: `cad_auto_dimension`.
 - Check your own work with `cad_render_preview`, then tell the user what you did and where the files
   are.

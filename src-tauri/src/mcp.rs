@@ -37,6 +37,8 @@ const MAX_AGENT_READ_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_AGENT_WRITE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_LIST_ENTRIES: usize = 5000;
 const MAX_LIST_DEPTH: usize = 8;
+/// How many unreadable folders a listing names (it is incomplete from the first one).
+const MAX_UNREADABLE_NOTED: usize = 20;
 
 const READ_EXTENSIONS: &[&str] = &[
     "f2d", "dwt", "dxf", "dwg", "pdf", "svg", "ai", "png", "jpg", "jpeg", "webp", "bmp", "gif", "scr", "lsp",
@@ -270,6 +272,50 @@ struct FrontWorker {
     alive: Arc<AtomicBool>,
     /// The window said it stays open as a normal Desk2D window after the AI app went away.
     stays: Arc<AtomicBool>,
+    /// The requests this window still owes an answer.
+    waiting: Arc<WaitingCalls>,
+}
+
+/// The requests ONE window still owes an answer. Every window has its own list, so a window that
+/// dies can only fail its own calls, never those a window started after it is working on. Once the
+/// list is closed (the window is gone and its calls were failed) nothing can be added: the caller
+/// then knows the request never reached a live window.
+pub(crate) struct WaitingCalls {
+    ids: Mutex<Option<Vec<Value>>>,
+}
+
+impl WaitingCalls {
+    pub(crate) fn new() -> Self {
+        WaitingCalls { ids: Mutex::new(Some(Vec::new())) }
+    }
+
+    /// False when the window is already gone: nothing was added.
+    pub(crate) fn add(&self, ids: &[Value]) -> bool {
+        match self.ids.lock() {
+            Ok(mut guard) => match guard.as_mut() {
+                Some(list) => {
+                    list.extend(ids.iter().cloned());
+                    true
+                }
+                None => false,
+            },
+            Err(_) => false,
+        }
+    }
+
+    /// Answered, cancelled or failed: these ids no longer wait.
+    pub(crate) fn forget(&self, ids: &[Value]) {
+        if let Ok(mut guard) = self.ids.lock() {
+            if let Some(list) = guard.as_mut() {
+                list.retain(|id| !ids.contains(id));
+            }
+        }
+    }
+
+    /// The window is gone: hand out what still waited and take nothing more.
+    pub(crate) fn close(&self) -> Vec<Value> {
+        self.ids.lock().ok().and_then(|mut guard| guard.take()).unwrap_or_default()
+    }
 }
 
 /// What the window writes when the AI app is gone and the user can see it: it stays open, so nothing
@@ -287,7 +333,6 @@ struct Front {
     opts: McpCliOptions,
     manifest: Value,
     out: SharedOut,
-    pending: Arc<Mutex<Vec<Value>>>,
     worker: Option<FrontWorker>,
 }
 
@@ -321,6 +366,15 @@ pub(crate) fn worker_gone_message(answered: bool, lived_secs: u64, stderr: &str)
         Some(detail) => format!("{WORKER_START_FAILED_MESSAGE} Details: {detail}"),
         None => WORKER_START_FAILED_MESSAGE.to_string(),
     }
+}
+
+/// Of `ids`, those the window's list still holds; they are taken off it, so only the caller answers them.
+fn still_waiting(waiting: &WaitingCalls, ids: &[Value]) -> Vec<Value> {
+    let Ok(mut guard) = waiting.ids.lock() else { return Vec::new() };
+    let Some(list) = guard.as_mut() else { return Vec::new() };
+    let ours: Vec<Value> = ids.iter().filter(|id| list.contains(id)).cloned().collect();
+    list.retain(|id| !ours.contains(id));
+    ours
 }
 
 impl Front {
@@ -404,7 +458,8 @@ impl Front {
         }
 
         let out = self.out.clone();
-        let pending = self.pending.clone();
+        let waiting = Arc::new(WaitingCalls::new());
+        let pending = waiting.clone();
         let alive_flag = alive.clone();
         let stays = Arc::new(AtomicBool::new(false));
         let stays_flag = stays.clone();
@@ -426,9 +481,7 @@ impl Front {
                             }
                             let done = collect_response_ids(&v);
                             if !done.is_empty() {
-                                if let Ok(mut p) = pending.lock() {
-                                    p.retain(|id| !done.contains(id));
-                                }
+                                pending.forget(&done);
                             }
                         }
                         write_line(&out, trimmed);
@@ -444,20 +497,17 @@ impl Front {
             }
             let stderr_text = stderr_tail.lock().map(|t| String::from_utf8_lossy(&t).into_owned()).unwrap_or_default();
             let message = worker_gone_message(answered, lived_secs, &stderr_text);
-            let orphaned: Vec<Value> = pending.lock().map(|mut p| p.drain(..).collect()).unwrap_or_default();
-            for id in orphaned {
+            // Only this window's own calls: a window started meanwhile keeps its list.
+            for id in pending.close() {
                 write_value(&out, &rpc_err(&id, -32000, &message));
             }
         });
 
-        self.worker = Some(FrontWorker { child, stdin, alive, stays });
+        self.worker = Some(FrontWorker { child, stdin, alive, stays, waiting });
         Ok(())
     }
 
     fn fail_ids(&self, ids: &[Value], message: &str) {
-        if let Ok(mut p) = self.pending.lock() {
-            p.retain(|id| !ids.contains(id));
-        }
         for id in ids {
             write_value(&self.out, &rpc_err(id, -32000, message));
         }
@@ -465,22 +515,29 @@ impl Front {
 
     fn forward(&mut self, raw: &str, msg: &Value) {
         let ids = collect_request_ids(msg);
-        if let Err(err) = self.ensure_worker() {
-            self.fail_ids(&ids, &err);
+        // The window can close between "is it alive?" and handing it the request; one fresh window is tried then.
+        for _attempt in 0..2 {
+            if let Err(err) = self.ensure_worker() {
+                self.fail_ids(&ids, &err);
+                return;
+            }
+            let Some(w) = self.worker.as_mut() else { continue };
+            if !w.waiting.add(&ids) {
+                // That window just went away and has already failed the calls it had: ours was not among them.
+                self.reap_worker();
+                continue;
+            }
+            let sent = w.stdin.write_all(raw.as_bytes()).and_then(|_| w.stdin.write_all(b"\n")).and_then(|_| w.stdin.flush()).is_ok();
+            if !sent {
+                // Still on the list: we fail the call here. Already taken off it: the window's own
+                // clean-up has answered, and a second answer must not follow.
+                let still_ours = still_waiting(&w.waiting, &ids);
+                self.reap_worker();
+                self.fail_ids(&still_ours, WORKER_GONE_MESSAGE);
+            }
             return;
         }
-        if let Ok(mut p) = self.pending.lock() {
-            p.extend(ids.iter().cloned());
-        }
-        let ok = self
-            .worker
-            .as_mut()
-            .map(|w| w.stdin.write_all(raw.as_bytes()).and_then(|_| w.stdin.write_all(b"\n")).and_then(|_| w.stdin.flush()).is_ok())
-            .unwrap_or(false);
-        if !ok {
-            self.reap_worker();
-            self.fail_ids(&ids, WORKER_GONE_MESSAGE);
-        }
+        self.fail_ids(&ids, WORKER_GONE_MESSAGE);
     }
 
     fn handle_line(&mut self, raw: &str) {
@@ -500,10 +557,8 @@ impl Front {
             LocalOutcome::NoReply => {}
             LocalOutcome::NotifyIfRunning => {
                 // The AI app no longer waits for this request: it gets no answer, also not "the window closed".
-                if let Some(id) = msg.get("params").and_then(|p| p.get("requestId")) {
-                    if let Ok(mut p) = self.pending.lock() {
-                        p.retain(|waiting| waiting != id);
-                    }
+                if let (Some(id), Some(w)) = (msg.get("params").and_then(|p| p.get("requestId")), self.worker.as_ref()) {
+                    w.waiting.forget(std::slice::from_ref(id));
                 }
                 if self.worker_alive() {
                     if let Some(w) = self.worker.as_mut() {
@@ -543,7 +598,6 @@ pub fn run_front(opts: McpCliOptions) -> i32 {
         opts,
         manifest,
         out: Arc::new(Mutex::new(std::io::stdout())),
-        pending: Arc::new(Mutex::new(Vec::new())),
         worker: None,
     };
     let stdin = std::io::stdin();
@@ -734,6 +788,10 @@ pub struct AgentDirListing {
     pub path: String,
     pub entries: Vec<AgentDirEntry>,
     pub truncated: bool,
+    /// Folders (or single entries) below `path` that could not be read: what is in them is missing
+    /// from `entries`, so the listing must not be taken for all files.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<String>,
 }
 
 pub fn agent_read_file(raw: &str, opts: &McpCliOptions) -> Result<AgentFileRead, String> {
@@ -804,10 +862,42 @@ fn already_exists(path: &Path) -> String {
     )
 }
 
-/// Write a file that must not exist yet. The file is claimed by creating it, in one step that fails
-/// when it is already there, so a file that another program (or a second agent) saved a moment ago
-/// is never replaced, however close the two writes are.
+/// Write a file that must not exist yet: it appears complete or not at all, and a file that another
+/// program (or a second agent) saved a moment ago is never replaced, however close the two writes are.
+///
+/// The bytes go to a private file next to the target, which is then given the target's name with a
+/// hard link: one step that fails when the name is taken. So a Desk2D that is stopped in the middle
+/// (the AI app closed, the PC lost power) leaves no half result under the real name. Where the disk
+/// has no hard links (FAT/exFAT sticks, some network shares) the file is claimed by creating it.
 pub(crate) fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let seq = NEW_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp = parent.join(format!(".desk2d-new-{}-{seq}-{name}.tmp", std::process::id()));
+        if let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            let written = file.write_all(bytes).and_then(|_| file.sync_all());
+            drop(file);
+            if let Err(e) = written {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(format!("Cannot write {}: {e}", display_path(path)));
+            }
+            let linked = std::fs::hard_link(&tmp, path);
+            let _ = std::fs::remove_file(&tmp);
+            match linked {
+                Ok(()) => return Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(already_exists(path)),
+                // No hard links here: fall through to claiming the name directly.
+                Err(_) => {}
+            }
+        }
+    }
+    write_new_file_in_place(path, bytes)
+}
+
+static NEW_FILE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The file is claimed by creating it, in one step that fails when it is already there.
+fn write_new_file_in_place(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(already_exists(path)),
@@ -830,13 +920,37 @@ pub fn agent_list_dir(raw: &str, recursive: bool, opts: &McpCliOptions) -> Resul
     }
     let mut entries: Vec<AgentDirEntry> = Vec::new();
     let mut truncated = false;
+    let mut unreadable: Vec<String> = Vec::new();
+    let mut note_unreadable = |path: &Path| {
+        let shown = display_path(path);
+        if unreadable.len() < MAX_UNREADABLE_NOTED && !unreadable.contains(&shown) {
+            unreadable.push(shown);
+        }
+    };
     let mut stack: Vec<(PathBuf, usize)> = vec![(root.clone(), 0)];
     while let Some((dir, depth)) = stack.pop() {
-        let Ok(read) = std::fs::read_dir(&dir) else { continue };
-        let mut children: Vec<std::fs::DirEntry> = read.flatten().collect();
+        let read = match std::fs::read_dir(&dir) {
+            Ok(read) => read,
+            // The folder that was asked for cannot be read at all: that is an error, not an empty folder.
+            Err(e) if dir == root => return Err(format!("Cannot read the folder {}: {e}", display_path(&root))),
+            Err(_) => {
+                note_unreadable(&dir);
+                continue;
+            }
+        };
+        let mut children: Vec<std::fs::DirEntry> = Vec::new();
+        for child in read {
+            match child {
+                Ok(child) => children.push(child),
+                Err(_) => note_unreadable(&dir),
+            }
+        }
         children.sort_by_key(|e| e.file_name().to_string_lossy().to_lowercase());
         for child in children {
-            let Ok(file_type) = child.file_type() else { continue };
+            let Ok(file_type) = child.file_type() else {
+                note_unreadable(&child.path());
+                continue;
+            };
             if file_type.is_symlink() {
                 continue;
             }
@@ -881,7 +995,7 @@ pub fn agent_list_dir(raw: &str, recursive: bool, opts: &McpCliOptions) -> Resul
         }
     }
     entries.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
-    Ok(AgentDirListing { path: display_path(&root), entries, truncated })
+    Ok(AgentDirListing { path: display_path(&root), entries, truncated, unreadable })
 }
 
 #[cfg(test)]
@@ -1085,6 +1199,22 @@ mod tests {
         std::fs::write(&late, b"first").unwrap();
         assert!(write_new_file(&late, b"second").unwrap_err().contains("already exists"));
         assert_eq!(std::fs::read(&late).unwrap(), b"first", "the file that was saved first stays");
+        // A new file arrives whole under its name, and nothing of the way there is left behind.
+        let whole = ws.join("whole.dxf");
+        write_new_file(&whole, b"0\nSECTION\n0\nEOF\n").unwrap();
+        assert_eq!(std::fs::read(&whole).unwrap(), b"0\nSECTION\n0\nEOF\n");
+        let leftovers: Vec<String> = std::fs::read_dir(&ws)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(".desk2d-new-"))
+            .collect();
+        assert!(leftovers.is_empty(), "temporary files left behind: {leftovers:?}");
+        // Where the folder cannot take the private file first, the name is still claimed in one step.
+        let direct = ws.join("direct.dxf");
+        write_new_file_in_place(&direct, b"a").unwrap();
+        assert!(write_new_file_in_place(&direct, b"b").unwrap_err().contains("already exists"));
+        assert_eq!(std::fs::read(&direct).unwrap(), b"a");
         // Without overwrite the replacing writer is never used at all.
         let never = |_: &Path, _: &[u8]| -> Result<(), String> { panic!("a new file must not go through the replacing writer") };
         assert!(!agent_write_file("fresh.dxf", b"new", false, &opts, never).unwrap().replaced);
@@ -1095,5 +1225,83 @@ mod tests {
         assert!(!ws.join("ro.dxf").exists());
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Take away (or give back) the right to list a folder. False when this account or disk cannot do that.
+    fn set_listable(dir: &Path, listable: bool) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(if listable { 0o755 } else { 0o000 })).is_ok()
+        }
+        #[cfg(windows)]
+        {
+            // "Everyone" by its well-known id, so the test does not depend on the Windows language.
+            let rule = if listable { vec!["/remove:d", "*S-1-1-0"] } else { vec!["/deny", "*S-1-1-0:(RD)"] };
+            Command::new("icacls")
+                .arg(dir)
+                .args(rule)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        }
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_reported_not_skipped() {
+        let base = std::env::temp_dir().join(format!("desk2d-mcp-nolist-{}", std::process::id()));
+        let open = base.join("open");
+        let locked = base.join("locked");
+        std::fs::create_dir_all(&open).unwrap();
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(open.join("a.dxf"), b"0\nEOF\n").unwrap();
+        std::fs::write(locked.join("b.dxf"), b"0\nEOF\n").unwrap();
+        let opts = McpCliOptions { silent: false, workspace: None, read_only: false };
+
+        let all = agent_list_dir(base.to_str().unwrap(), true, &opts).unwrap();
+        assert_eq!(all.entries.len(), 2);
+        assert!(all.unreadable.is_empty());
+        assert!(serde_json::to_value(&all).unwrap().get("unreadable").is_none(), "a complete listing does not mention it");
+
+        if !set_listable(&locked, false) || std::fs::read_dir(&locked).is_ok() {
+            // An administrator (or root) may read it anyway; the rule cannot be shown on this account.
+            let _ = set_listable(&locked, true);
+            let _ = std::fs::remove_dir_all(&base);
+            eprintln!("SKIPPED a_folder_that_cannot_be_read_is_reported_not_skipped: cannot make a folder unreadable here");
+            return;
+        }
+        let partly = agent_list_dir(base.to_str().unwrap(), true, &opts);
+        let alone = agent_list_dir(locked.to_str().unwrap(), true, &opts);
+        let _ = set_listable(&locked, true);
+        let _ = std::fs::remove_dir_all(&base);
+
+        let partly = partly.unwrap();
+        assert_eq!(partly.entries.len(), 1, "the readable part is listed");
+        assert_eq!(partly.unreadable, vec![display_path(&locked)], "and the part that is missing is named");
+        assert!(serde_json::to_value(&partly).unwrap()["unreadable"].is_array());
+        // Asked for directly, it is an error instead of an empty folder.
+        assert!(alone.unwrap_err().contains("Cannot read the folder"));
+    }
+
+    #[test]
+    fn a_window_that_dies_only_fails_its_own_calls() {
+        let first = WaitingCalls::new();
+        assert!(first.add(&[json!(1), json!("a")]));
+        first.forget(&[json!(1)]);
+        // The first window dies while a second one already has a call of its own.
+        let second = WaitingCalls::new();
+        assert!(second.add(&[json!(2)]));
+        assert_eq!(first.close(), vec![json!("a")], "only what the dead window still owed");
+        assert_eq!(still_waiting(&second, &[json!(2)]), vec![json!(2)], "the new window's call still waits");
+        // Nothing can be handed to a window that is gone, and it never answers twice.
+        assert!(!first.add(&[json!(3)]));
+        assert!(first.close().is_empty());
+        assert!(still_waiting(&first, &[json!("a")]).is_empty());
+        // A failed hand-over takes the call off the list, so the window's own clean-up does not answer it again.
+        assert!(second.add(&[json!(4)]));
+        assert_eq!(still_waiting(&second, &[json!(4)]), vec![json!(4)]);
+        assert!(second.close().is_empty());
     }
 }

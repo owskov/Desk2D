@@ -553,6 +553,60 @@ async function runWindowStays(exe, workDir) {
   }
 }
 
+/** The limits a connection can have, against the real app: a second run of a folder job, and "read only". */
+async function runLimits(exe, workDir) {
+  const base = path.join(workDir, 'limits');
+  const jobs = path.join(base, 'jobs');
+  fs.mkdirSync(path.join(jobs, 'sub'), { recursive: true });
+  const open = async (name, extraArgs) => {
+    const env = { ...process.env, WEBVIEW2_USER_DATA_FOLDER: path.join(base, `profile-${name}`), DESK2D_NO_TELEMETRY: '1' };
+    const client = new McpStdioClient(exe, ['--mcp', '--silent', ...extraArgs, '--workspace', workDir], env);
+    await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'desk2d-test-lab', version: '1' } }, 15_000);
+    client.notify('notifications/initialized');
+    return client;
+  };
+  const steps = [{ tool: 'cad_laser_cleanup' }];
+  const outDir = path.join(jobs, 'desk2d-output');
+
+  const writer = await open('writer', []);
+  try {
+    assert((await writer.tool('cad_new_drawing', { name: 'Seed', units: 'mm' }, 90_000)).ok, 'cad_new_drawing failed');
+    const drawn = await writer.tool('cad_add_entities', { autoCreateLayers: true, entities: [{ type: 'rect', x: 0, y: 0, width: 120, height: 80, layer: 'PARTS' }] });
+    assert(drawn.ok, `cad_add_entities: ${drawn.error}`);
+    const seed = path.join(jobs, 'p1.dxf');
+    assert((await writer.tool('cad_save_or_export', { format: 'dxf', path: seed })).ok, 'cad_save_or_export failed');
+    fs.copyFileSync(seed, path.join(jobs, 'sub', 'p2.dxf'));
+    const first = await writer.tool('cad_batch', { dir: jobs, recursive: true, steps }, 180_000);
+    assert(first.ok && first.data.succeeded === 2, `cad_batch (first run): ${JSON.stringify(first).slice(0, 400)}`);
+    // The same request again: the two drawings are processed, not the two results of the first run.
+    const again = await writer.tool('cad_batch', { dir: jobs, recursive: true, steps, output: { overwrite: true } }, 180_000);
+    assert(again.ok && again.data.total === 2 && again.data.succeeded === 2, `cad_batch (second run): ${JSON.stringify(again).slice(0, 400)}`);
+    assert(fs.readdirSync(outDir).filter((n) => !n.startsWith('.')).sort().join() === 'p1.dxf,p2.dxf', `Unexpected results: ${fs.readdirSync(outDir).join()}`);
+    assert(fs.readdirSync(outDir).every((n) => !n.endsWith('.tmp')), 'A temporary file was left in the output folder.');
+    console.log('  [limits] ✓ a folder job run twice works on the drawings, not on its own earlier results');
+  } finally {
+    await writer.close();
+  }
+
+  const before = fs.readdirSync(outDir).map((n) => `${n}:${fs.statSync(path.join(outDir, n)).mtimeMs}`).join();
+  const reader = await open('reader', ['--read-only']);
+  try {
+    const listed = await reader.tool('cad_list_files', { dir: jobs, recursive: true }, 90_000);
+    assert(listed.ok && listed.data.fileCount === 4, `cad_list_files (read-only): ${JSON.stringify(listed).slice(0, 300)}`);
+    const t0 = Date.now();
+    const refused = await reader.tool('cad_batch', { dir: jobs, recursive: true, steps, output: { overwrite: true } }, 60_000);
+    assert(refused.ok === false && /read-only/.test(refused.summary) && /Nothing was done/.test(refused.summary), `cad_batch (read-only): ${JSON.stringify(refused).slice(0, 300)}`);
+    assert(refused.data === undefined, 'A read-only folder job must not process any file.');
+    const saved = await reader.tool('cad_save_or_export', { format: 'dxf', path: path.join(jobs, 'new.dxf') });
+    assert(saved.ok === false && !fs.existsSync(path.join(jobs, 'new.dxf')), 'A read-only connection wrote a file.');
+    const after = fs.readdirSync(outDir).map((n) => `${n}:${fs.statSync(path.join(outDir, n)).mtimeMs}`).join();
+    assert(after === before, 'A read-only connection changed the output folder.');
+    console.log(`  [limits] ✓ a read-only connection lists files and refuses a folder job at once — ${Date.now() - t0} ms, nothing written`);
+  } finally {
+    await reader.close();
+  }
+}
+
 async function main() {
   assert(exeArg, 'Pass --exe <path to desk2d executable> or set DESK2D_EXE.');
   const exe = path.resolve(REPO_ROOT, exeArg);
@@ -563,10 +617,11 @@ async function main() {
   try {
     if (!onlyMode) await runConnect(exe, workDir);
     if (!onlyMode) await runWindowStays(exe, workDir);
+    if (!onlyMode) await runLimits(exe, workDir);
     for (const mode of modes) {
       await runMode(exe, mode, workDir);
     }
-    console.log(`\nSuite 10 PASSED (${onlyMode ? '' : 'connect + window + '}${modes.join(' + ')}).`);
+    console.log(`\nSuite 10 PASSED (${onlyMode ? '' : 'connect + window + limits + '}${modes.join(' + ')}).`);
   } finally {
     if (keepFiles) {
       console.log('Files kept in the temporary work folder (--keep).');

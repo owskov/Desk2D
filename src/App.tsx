@@ -1517,7 +1517,7 @@ export const App: React.FC = () => {
     agentWindowBridge.started = true;
     void (async () => {
       try {
-        const info = (await invoke('mcp_host_info')) as { worker?: boolean; supported?: boolean; silent?: boolean } | null;
+        const info = (await invoke('mcp_host_info')) as { worker?: boolean; supported?: boolean; silent?: boolean; readOnly?: boolean } | null;
         if (!info?.worker || !info.supported) return;
         const { startDesktopMcpHost } = await import('./libs/agent/desktopMcpHost');
         const bridge = () => {
@@ -1529,6 +1529,7 @@ export const App: React.FC = () => {
           invoke,
           appVersion: APP_VERSION,
           windowVisible: info.silent !== true,
+          readOnly: info.readOnly === true,
           getActiveTab: () => bridge().getActiveTab(),
           getTab: (id) => bridge().getTab(id),
           activateTab: (id) => bridge().activateTab(id),

@@ -604,6 +604,89 @@ describe('desktop agent tools', () => {
     expect(disk.writes).toEqual([]);
   });
 
+  it('cad_batch refuses a folder with a part it could not read, and says which', async () => {
+    const dxf = await plateDxf(true);
+    const disk = makeDisk({ 'C:\\Shared\\open\\a.dxf': dxf });
+    const partly: AgentHostIO = {
+      ...disk.io,
+      listDirectory: async (dirPath, options) => ({ ...(await disk.io.listDirectory!(dirPath, options)), unreadable: ['C:\\Shared\\locked'] }),
+    };
+    const res = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Shared', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }] }, partly);
+    expect(res.ok).toBe(false);
+    expect(res.summary).toMatch(/1 folder\(s\) or entries in "C:\\Shared" could not be read, so not every drawing was found\. Nothing was done\./);
+    expect(res.error).toContain('C:\\Shared\\locked');
+    expect(disk.writes).toEqual([]);
+    // The file list says so too, instead of looking complete.
+    const listed = await executeAgentTool(new AgentSessionManager(), 'cad_list_files', { dir: 'C:\\Shared', recursive: true }, partly);
+    expect(listed.ok).toBe(true);
+    expect(listed.summary).toMatch(/1 drawing file\(s\).*1 folder\(s\) or entries could not be read/);
+    expect(listed.data?.unreadable).toEqual(['C:\\Shared\\locked']);
+  });
+
+  it('cad_batch on a folder with sub-folders does not process the results of an earlier run again', async () => {
+    const dxf = await plateDxf(true);
+    const disk = makeDisk({ 'C:\\Prod\\p1.dxf': dxf, 'C:\\Prod\\sub\\p2.dxf': dxf });
+    const run = (output?: Record<string, unknown>) =>
+      executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Prod', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }], ...(output ? { output } : {}) }, disk.io);
+    const first = await run();
+    expect(first.ok, first.error).toBe(true);
+    expect(disk.writes.map((w) => w.path)).toEqual(['C:\\Prod\\desk2d-output\\p1.dxf', 'C:\\Prod\\desk2d-output\\p2.dxf']);
+
+    // The same request again, now allowed to replace: the two originals are processed, not the two results.
+    const again = await run({ overwrite: true });
+    expect(again.data?.total).toBe(2);
+    expect((again.data?.results as Array<{ file: string }>).map((r) => r.file)).toEqual(['C:\\Prod\\p1.dxf', 'C:\\Prod\\sub\\p2.dxf']);
+    expect(Array.from(disk.files.keys()).filter((p) => p.includes('desk2d-output')).sort()).toEqual([
+      'C:\\Prod\\desk2d-output\\p1.dxf',
+      'C:\\Prod\\desk2d-output\\p2.dxf',
+    ]);
+
+    // An output folder of the agent's own choice below the folder is left out the same way.
+    const custom = await run({ dir: 'C:\\Prod\\Laser' });
+    expect(custom.data?.total).toBe(2);
+    const customAgain = await run({ dir: 'C:\\Prod\\Laser', overwrite: true });
+    expect(customAgain.data?.total).toBe(2);
+    expect(Array.from(disk.files.keys()).filter((p) => p.startsWith('C:\\Prod\\Laser\\')).sort()).toEqual(['C:\\Prod\\Laser\\p1.dxf', 'C:\\Prod\\Laser\\p2.dxf']);
+
+    // Asked for the results folder itself (e.g. to dimension the cleaned files), its files are found.
+    const onResults = await executeAgentTool(
+      new AgentSessionManager(),
+      'cad_batch',
+      { dir: 'C:\\Prod\\desk2d-output', steps: [{ tool: 'cad_auto_dimension' }], output: { format: 'pdf' } },
+      disk.io,
+    );
+    expect(onResults.data?.total).toBe(2);
+    // A folder that only holds earlier results says so instead of "no drawings".
+    const onlyResults = makeDisk({ 'C:\\Done\\desk2d-output\\x.dxf': dxf });
+    const nothing = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Done', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }] }, onlyResults.io);
+    expect(nothing.ok).toBe(false);
+    expect(nothing.summary).toMatch(/1 result file\(s\) of an earlier run in "desk2d-output" are not processed again/);
+  });
+
+  it('cad_batch says at once that a read-only connection cannot write results', async () => {
+    const dxf = await plateDxf(true);
+    const disk = makeDisk({ 'C:\\Jobs\\a.dxf': dxf, 'C:\\Jobs\\b.dxf': dxf });
+    let opened = 0;
+    const readOnly: AgentHostIO = {
+      ...disk.io,
+      readOnly: true,
+      readTextFile: async (p) => {
+        opened++;
+        return disk.io.readTextFile!(p);
+      },
+      readBinaryFile: async (p) => {
+        opened++;
+        return disk.io.readBinaryFile!(p);
+      },
+    };
+    const res = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] }, readOnly);
+    expect(res.ok).toBe(false);
+    expect(res.summary).toMatch(/read-only.*Nothing was done\./);
+    expect(res.error).toMatch(/Read only/);
+    expect(opened).toBe(0);
+    expect(disk.writes).toEqual([]);
+  });
+
   it('cad_batch stops after the current file when the AI app no longer waits', async () => {
     const dxf = await plateDxf(true);
     const disk = makeDisk({ 'C:\\Jobs\\a.dxf': dxf, 'C:\\Jobs\\b.dxf': dxf, 'C:\\Jobs\\c.dxf': dxf });
@@ -1175,6 +1258,29 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     host.stop();
   });
 
+  it('reads a resource from the drawing as it is in the window now, without moving the user', async () => {
+    const { host, state, tabs, tool } = makeWindow();
+    const read = async (name: string) => {
+      const resp = (await host.dispatchForTest({ jsonrpc: '2.0', id: 7, method: 'resources/read', params: { uri: `free2dcad://session/default/${name}` } })) as JsonRpcResponse;
+      return (resp.result as { contents: Array<{ text: string }> }).contents[0].text;
+    };
+    await tool('cad_add_entities', { autoCreateLayers: true, entities: [PLATE_ENTITIES[0]] });
+    expect(await read('document.f2d')).not.toContain('manual-1');
+
+    // The user edits by hand, then works in another tab; the agent reads the resource without a tool call first.
+    const manual = structuredClone(tabs[0].doc);
+    manual.entities = [...manual.entities, { ...manual.entities[0], id: 'manual-1' }];
+    tabs[0].doc = manual;
+    tabs[0].editRevision += 1;
+    const other: AgentTabView = { ...tabs[0], tabId: 'own-tab', doc: createBlankDocument('Own', 'mm'), editRevision: 0, fileName: 'Own.dxf' };
+    tabs.push(other);
+    state.activeId = other.tabId;
+    expect(await read('document.f2d')).toContain('"manual-1"');
+    expect(await read('summary.json')).toMatch(/"(entityCount|total|entities)":\s*2/);
+    expect(state.activeId).toBe(other.tabId);
+    host.stop();
+  });
+
   it('shows batch previews in the background while the user works in another tab', async () => {
     const { host, state, tabs, disk, tool } = makeWindow();
     const dxf = await plateDxf(true);
@@ -1374,6 +1480,41 @@ describe('Connect AI Agent texts', () => {
     // Nothing connected: the dialog keeps its defaults.
     expect(launchChoicesFromClients([clients[0]])).toBeNull();
     expect(launchChoicesFromClients([])).toBeNull();
+  });
+
+  it('keeps the limits of an entry made by another Desk2D installation, and of the strictest app', () => {
+    // Desk2D was moved or installed anew: the AI app still has the old entry, with the user's limits.
+    const [old] = parseAgentClientStatuses([
+      {
+        id: 'codex',
+        name: 'Codex',
+        installed: true,
+        command: 'D:\\Old\\Desk2D\\desk2d.exe',
+        args: ['--mcp', '--read-only', '--workspace', 'C:\\Jobs'],
+        connected: false,
+        autoApprove: false,
+      },
+    ]);
+    const kept = launchChoicesFromClients([old])!;
+    expect(kept).toEqual({ silent: false, workspace: 'C:\\Jobs', readOnly: true, autoApprove: false });
+    // The row offers "Use this Desk2D", which writes these same limits for the new place…
+    expect(agentClientState(old, buildAgentLaunchArgs(kept), kept.autoApprove)).toBe('other');
+    expect(buildAgentLaunchArgs(kept)).toEqual(['--mcp', '--read-only', '--workspace', 'C:\\Jobs']);
+    // …and says what the entry has now.
+    expect(describeAgentClientChoices(old, 'en')).toBe('visible window · only the folder C:\\Jobs · read only · asks before every step');
+
+    // Several apps: a limit in any of them is what the dialog opens with, whichever comes first.
+    const [open, limited, asking] = parseAgentClientStatuses([
+      { id: 'cursor', name: 'Cursor', installed: true, command: exePath, args: ['--mcp', '--silent'], connected: true },
+      { id: 'codex', name: 'Codex', installed: true, command: exePath, args: ['--mcp', '--workspace', 'C:\\Jobs'], connected: true, autoApprove: true },
+      { id: 'claude', name: 'Claude Code', installed: true, command: exePath, args: ['--mcp'], connected: true, autoApprove: false },
+    ]);
+    expect(launchChoicesFromClients([open, limited, asking])).toEqual({ silent: true, workspace: 'C:\\Jobs', readOnly: false, autoApprove: false });
+    expect(launchChoicesFromClients([open, limited])!.autoApprove).toBe(true);
+    // A connection to this Desk2D decides the window mode before an entry of another installation does.
+    expect(launchChoicesFromClients([{ ...old, args: ['--mcp', '--silent'] }, asking])!.silent).toBe(false);
+    // An app that is not installed any more is not asked.
+    expect(launchChoicesFromClients([{ ...old, installed: false }])).toBeNull();
   });
 
   it('never puts an unsafe path into a snippet', () => {

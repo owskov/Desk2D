@@ -55,6 +55,8 @@ export interface DesktopMcpHostDeps {
   appVersion: string;
   /** Start state of the window (false for `--silent`). */
   windowVisible: boolean;
+  /** The connection was made with `--read-only`: the shell refuses every file write. */
+  readOnly?: boolean;
   getActiveTab(): AgentTabView | null;
   getTab(tabId: string): AgentTabView | null;
   activateTab(tabId: string): void;
@@ -250,6 +252,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     writeBinaryFile: (filePath, bytes, options) => writeBytes(filePath, bytes, options),
     listDirectory: (dirPath, options) =>
       invokeFile<AgentDirectoryListing>('mcp_list_dir', { path: dirPath, recursive: options.recursive }),
+    readOnly: deps.readOnly === true,
     rasterizeSvgToPng: rasterizeSvgInWindow,
 
     async appWindow(action) {
@@ -383,8 +386,11 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     tools: DESKTOP_MCP_TOOLS,
   });
 
-  /** Make the engine's "default" drawing equal to the tab the agent works in (the user may have edited it). */
-  const syncFromWindow = (tool: string): CadDocument | null => {
+  /**
+   * Make the engine's "default" drawing equal to the tab the agent works in (the user may have edited it).
+   * `tool` null: a resource is being read, which never moves the user to another tab.
+   */
+  const syncFromWindow = (tool: string | null): CadDocument | null => {
     let tab = boundTab();
     if (!tab) {
       tab = deps.getActiveTab();
@@ -393,7 +399,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     if (!tab || !bound) return null;
     // Bring the agent's drawing into view for a call that works on it; a folder job, a file listing or
     // a window question does not, so the user is not pulled away from the tab they are in.
-    if (!tab.isActive && !OPENING_TOOLS.has(tool) && !OFF_WINDOW_TOOLS.has(tool)) deps.activateTab(tab.tabId);
+    if (tool !== null && !tab.isActive && !OPENING_TOOLS.has(tool) && !OFF_WINDOW_TOOLS.has(tool)) deps.activateTab(tab.tabId);
     if (bound.syncedRevision !== tab.editRevision) {
       const firstSync = bound.syncedRevision < 0;
       sessionMgr.setSessionDocument('default', tab.doc, {
@@ -424,6 +430,8 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     const req = msg as { method?: unknown; params?: { name?: unknown; arguments?: unknown } } | null;
     const isToolCall = Boolean(req) && typeof req === 'object' && req!.method === 'tools/call';
     if (!isToolCall) {
+      // A resource shows the drawing as it is in the window now, also after the user edited it by hand.
+      if (req && typeof req === 'object' && (req.method === 'resources/read' || req.method === 'resources/list')) syncFromWindow(null);
       return (await dispatch(msg)) as JsonRpcResponse | null;
     }
     const tool = typeof req!.params?.name === 'string' ? req!.params.name : '';

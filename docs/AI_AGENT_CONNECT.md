@@ -143,9 +143,13 @@ in another tab, the previews stay in the background: Desk2D does not switch tabs
 - **An existing file is only replaced when the agent passes `overwrite=true`**, which it is told to
   do only when you ask for it. That is the agent's decision, not a question Desk2D asks you: if you let
   the AI app work without asking before every step, limit it to a folder (below) when the folder next
-  door matters. Without `overwrite=true` a file is created in one step that fails if the name is
-  taken, so a file saved a moment earlier by you or by another agent is never replaced. Folder jobs
-  write to a `desk2d-output` sub-folder by default.
+  door matters. Without `overwrite=true` a new file gets its name in one step that fails if the name
+  is taken, so a file saved a moment earlier by you or by another agent is never replaced, and the
+  file is complete when it appears. Folder jobs write to a `desk2d-output` sub-folder by default;
+  run again on the same folder, a job works on the drawings, not on the results of the earlier run.
+- A folder job is all or nothing about *finding* the files: when part of the folder could not be
+  listed (too many files for one listing, or a sub-folder Desk2D may not read), nothing is done and
+  the agent is told why.
 - The agent reads and writes only drawing-related file types (drawings, PDFs, images, text exports).
   It cannot write program files or `.json` files (other programs, AI apps included, keep their
   settings in those).
@@ -155,7 +159,10 @@ in another tab, the previews stay in the background: Desk2D does not switch tabs
 - **Limit the agent to one folder:** fill in the folder under *Limit what the agent may do with files*
   in the dialog (adds `--workspace <folder>`). Paths outside it are refused.
 - **Look, don't touch:** tick *Read only* in the same place (adds `--read-only`) and nothing can be
-  written to disk. A connection that was made read-only stays read-only when you press **Update**.
+  written to disk (a folder job says so at once instead of working through the files first). The
+  dialog opens with the limits your AI apps already have, also when their entry points at another
+  Desk2D installation, so **Update** and **Use this Desk2D** keep them; a row that differs from what
+  is chosen shows what it has now.
 - Everything runs on your computer, and the agent connection itself sends nothing anywhere. The
   Desk2D window is the normal app, so its anonymous daily usage counter (no IDs, no drawing content;
   Settings switches it off) works as it always does. What the AI app shares with its AI model is
@@ -186,7 +193,8 @@ desk2d --mcp-connect-status
 `<app>` is `claude`, `claude-desktop`, `codex`, `antigravity` or `cursor`. `--ask-first` leaves the
 AI app's question before every Desk2D step in place. The command stores exactly the choices it is
 given: run without `--read-only` or `--workspace` it removes such a limit from an existing
-connection. A failure prints
+connection, and run without `--ask-first` it switches the question before every step off
+(`--mcp-connect-status` shows `"autoApprove": false` for an app that asks). A failure prints
 `{"ok":false,"code":"…","error":"…"}`.
 
 On Windows, Desk2D is a window program: typed into a console, these commands print nothing there

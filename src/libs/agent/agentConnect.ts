@@ -80,23 +80,30 @@ export function buildAgentCodexToml(options: AgentLaunchOptions): string {
 export const AGENT_CODEX_TOOL_TIMEOUT_SECS = 600;
 
 /**
- * The choices an existing connection was made with, so the dialog opens showing what is in use
+ * The choices the existing connections were made with, so the dialog opens showing what is in use
  * instead of its defaults (which would offer "Update" and quietly change the user's earlier choice).
+ *
+ * Every AI app that has a Desk2D entry counts, also one that points at another Desk2D installation
+ * (a moved or newly installed Desk2D): "Use this Desk2D" must not drop the limits that entry has.
+ * A limit never goes away quietly, so with several apps the strictest choice decides: read-only when
+ * any of them is, the first folder limit found, and asking first when any of them asks.
  */
 export function launchChoicesFromClients(
   clients: readonly AgentClientStatus[],
 ): { silent: boolean; workspace: string; readOnly: boolean; autoApprove: boolean | undefined } | null {
-  const first = clients.find((c) => c.connected);
-  if (!first) return null;
-  const at = first.args.indexOf('--workspace');
-  const asked = clients.find((c) => c.connected && typeof c.autoApprove === 'boolean');
+  // Connections to this Desk2D first: their window mode and folder are the ones in daily use.
+  const entries = [...clients.filter((c) => c.connected), ...clients.filter((c) => !c.connected && c.installed && Boolean(c.command))];
+  if (entries.length === 0) return null;
+  const folderOf = (c: AgentClientStatus): string => {
+    const at = c.args.indexOf('--workspace');
+    return at >= 0 ? c.args[at + 1] ?? '' : '';
+  };
+  const approvals = entries.map((c) => c.autoApprove).filter((a): a is boolean => typeof a === 'boolean');
   return {
-    silent: first.args.includes('--silent'),
-    workspace: at >= 0 ? first.args[at + 1] ?? '' : '',
-    // A connection limited to reading stays that way: "Update" must never quietly make it writable.
-    // With several apps the strictest one decides, so the box is ticked when any of them is read-only.
-    readOnly: clients.some((c) => c.connected && c.args.includes('--read-only')),
-    autoApprove: asked?.autoApprove,
+    silent: entries[0].args.includes('--silent'),
+    workspace: entries.map(folderOf).find((folder) => folder !== '') ?? '',
+    readOnly: entries.some((c) => c.args.includes('--read-only')),
+    autoApprove: approvals.length === 0 ? undefined : !approvals.includes(false),
   };
 }
 
