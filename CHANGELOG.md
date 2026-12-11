@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Split Parts no longer shatters a perforated plate into hundreds of parts:**
+  - Plate outlines drawn from loose LINE/ARC entities now close when an edge line overshoots a corner (a T-junction), so the plate stays one part with all its holes instead of every hole becoming its own part. The same repair applies to Nesting contour extraction; bend/etch lines touching a closed outline still never cut it.
+  - A stacked two-line label (e.g. quantity over material) placed between two parts now stays together on the part it sits closest to.
+
 ## [1.0.0-beta.11] - 2026-12-09
 
 Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Microsoft Store `.msix` `0.99.11.0`, Portable ZIP, Universal macOS `.dmg`, Linux `.deb`/`.AppImage`) — graduating **Adobe Illustrator (`.ai`) & AI → Laser Studio** to Core UI, upgrading **Flexible DXF Engraving**, adding **native Microsoft Store MSIX update routing**, and launching the **searchable 38-video `/videos/` catalog**.

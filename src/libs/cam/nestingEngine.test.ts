@@ -2261,4 +2261,29 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     const ext = extractNestableParts(doc, [validSp.id]);
     expect(ext.parts).toHaveLength(1);
   });
+
+  it('closes an outline whose edge overshoots a T-junction corner, without reporting it as an open curve', () => {
+    const doc = createBlankDocument('OvershootCorner', 'mm');
+    const line = (x1: number, y1: number, x2: number, y2: number): LineEntity => ({
+      ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(x1, y1), p2: pt(x2, y2),
+    });
+    // Stepped plate: the top and bottom edges run 12 mm past the step at x = 160.
+    const outline = [
+      line(0, 100, 172, 100), line(160, 100, 160, 80), line(160, 80, 220, 80), line(220, 80, 220, 20),
+      line(220, 20, 160, 20), line(160, 20, 160, 0), line(172, 0, 0, 0), line(0, 0, 0, 100),
+    ];
+    // A closed part whose bend line ends on two edges must stay one part.
+    const bent = [line(300, 0, 400, 0), line(400, 0, 400, 100), line(400, 100, 300, 100), line(300, 100, 300, 0)];
+    const bend = line(350, 0, 350, 100);
+    doc.entities.push(...outline, ...bent, bend);
+
+    const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+    expect(extracted.parts).toHaveLength(2);
+    const stepped = extracted.parts.find((p) => p.sourceEntityIds.includes(outline[0].id))!;
+    expect(new Set(stepped.sourceEntityIds)).toEqual(new Set(outline.map((e) => e.id)));
+    expect(stepped.grossArea).toBeCloseTo(160 * 100 + 60 * 60, 6);
+    const bentPart = extracted.parts.find((p) => p.sourceEntityIds.includes(bent[0].id))!;
+    expect(bentPart.grossArea).toBeCloseTo(100 * 100, 6);
+    expect(extracted.skipped.map((s) => s.entityId)).toEqual([bend.id]);
+  });
 });

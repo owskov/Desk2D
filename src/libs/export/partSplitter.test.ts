@@ -3394,4 +3394,110 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(wtPart1.parsed.partName).toBe('101');
     expect(wtPart2.parsed.partName).toBe('102');
   });
+
+  describe('perforated plate drawn from loose LINE/ARC entities (feedback: one plate split into ~429 parts)', () => {
+    const addLine = (doc: CadDocument, x1: number, y1: number, x2: number, y2: number): string => {
+      const id = createId();
+      doc.entities.push({ ...makeBaseProps(doc), id, layer: '0', type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } });
+      return id;
+    };
+    const addArc = (doc: CadDocument, cx: number, cy: number, r: number, a0: number, a1: number): string => {
+      const id = createId();
+      doc.entities.push({
+        ...makeBaseProps(doc), id, layer: '0', type: 'arc', center: { x: cx, y: cy }, radius: r,
+        startAngle: (a0 * Math.PI) / 180, endAngle: (a1 * Math.PI) / 180,
+      });
+      return id;
+    };
+
+    /**
+     * A 560x300 plate with an 8 mm tab notch on the top edge and a stepped right end. The top and bottom
+     * edge lines overshoot the step by 12 units (a T-junction, as drafted in the reported file), so no
+     * outline endpoint touches the overshooting line's end. The plate is perforated with 52 circle holes
+     * plus 3 obround slots built from LINE + ARC pairs. The file is labelled inches but drawn in mm.
+     */
+    function buildPerforatedPlate(units: 'in' | 'mm') {
+      const doc = createBlankDocument('Perforated plate', units);
+      const outline = [
+        addLine(doc, 0, 300, 100, 300),
+        addLine(doc, 100, 300, 100, 292),
+        addLine(doc, 100, 292, 115, 292),
+        addLine(doc, 115, 292, 115, 300),
+        addLine(doc, 115, 300, 572, 300), // overshoots the step corner at x = 560
+        addLine(doc, 560, 300, 560, 280),
+        addLine(doc, 560, 280, 620, 280),
+        addLine(doc, 620, 280, 620, 20),
+        addLine(doc, 620, 20, 560, 20),
+        addLine(doc, 560, 20, 560, 0),
+        addLine(doc, 572, 0, 0, 0), // overshoots the step corner at x = 560
+        addLine(doc, 0, 0, 0, 300),
+      ];
+      const holes: string[] = [];
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 13; col++) holes.push(addCircle(doc, 40 + col * 40, 50 + row * 50, 10));
+      }
+      for (const x of [100, 250, 400]) {
+        holes.push(
+          addLine(doc, x - 10, 245, x + 10, 245),
+          addArc(doc, x + 10, 255, 10, -90, 90),
+          addLine(doc, x + 10, 265, x - 10, 265),
+          addArc(doc, x - 10, 255, 10, 90, 270),
+        );
+      }
+      const qtyLabel = addText(doc, 100, 440, '3 stk pl 12', 'TEXT', 30);
+      const materialLabel = addText(doc, 100, 380, 'Hardox 400 / 450', 'TEXT', 30);
+      return { doc, outline, holes, qtyLabel, materialLabel };
+    }
+
+    it.each(['in', 'mm'] as const)('keeps the plate as ONE part with all holes and its labels (units %s)', (units) => {
+      const { doc, outline, holes, qtyLabel, materialLabel } = buildPerforatedPlate(units);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      const [plate] = analysis.parts;
+      expect(plate.holeCount).toBe(55);
+      expect(new Set(plate.entityIds)).toEqual(new Set([...outline, ...holes]));
+      expect(plate.textIds.sort()).toEqual([qtyLabel, materialLabel].sort());
+      expect(plate.parsed.quantity).toBe(3);
+      expect(plate.parsed.thickness).toBe('12mm');
+      expect(analysis.unassignedTextIds).toEqual([]);
+    });
+
+    it('still splits a perforated plate from a separate part next to it', () => {
+      const { doc } = buildPerforatedPlate('in');
+      const bar = addRect(doc, 0, -200, 300, 40);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(2);
+      expect(analysis.parts.find((p) => p.entityIds.includes(bar))!.entityIds).toEqual([bar]);
+    });
+
+    it('never cuts a closed outline into pieces at a bend line that ends on its edges', () => {
+      const doc = createBlankDocument('Bend line', 'mm');
+      const outline = [
+        addLine(doc, 0, 0, 200, 0),
+        addLine(doc, 200, 0, 200, 100),
+        addLine(doc, 200, 100, 0, 100),
+        addLine(doc, 0, 100, 0, 0),
+      ];
+      const bend = addLine(doc, 80, 0, 80, 100);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      expect(new Set(analysis.parts[0].entityIds)).toEqual(new Set([...outline, bend]));
+      expect(analysis.parts[0].width).toBe(200);
+    });
+  });
+
+  it('keeps a stacked two-line callout together on the part it sits closest to', () => {
+    const doc = createBlankDocument('Stacked callout between parts', 'mm');
+    const arcPart = addRect(doc, 0, 300, 400, 200);
+    const arcLabels = [addText(doc, 0, 540, '6 stk pl 10 mm', 'TEXT', 10), addText(doc, 0, 520, 'S235/335', 'TEXT', 10)];
+    const bar = addRect(doc, 0, 0, 300, 40);
+    // The top line is nearer the part above, the bottom line nearer the bar: the callout belongs to the bar.
+    const barLabels = [addText(doc, 50, 170, '3 stk Flad 15x75x685', 'TEXT', 10), addText(doc, 50, 150, 'S355', 'TEXT', 10)];
+    const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const byGeometry = (id: string) => analysis.parts.find((p) => p.entityIds.includes(id))!;
+    expect(byGeometry(arcPart).textIds.sort()).toEqual([...arcLabels].sort());
+    expect(byGeometry(bar).textIds.sort()).toEqual([...barLabels].sort());
+    expect(byGeometry(bar).parsed.quantity).toBe(3);
+    expect(byGeometry(arcPart).parsed.quantity).toBe(6);
+  });
 });

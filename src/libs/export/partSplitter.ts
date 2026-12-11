@@ -3855,6 +3855,67 @@ export function analyzeSplitParts(
     labels.push(text);
   }
 
+  // 3b. Keep a stacked multi-line label together. A callout such as "3 stk Flad 15x75x685" over "S335"
+  // placed between two parts can have its top line nearer the part above and its bottom line nearer the
+  // part below; the label as a whole belongs to the part it is nearest to.
+  if (workingClusters.length > 1 && texts.length > 1 && profile.textDirection === 'any') {
+    const lineItems = texts.filter((t) =>
+      (t.kind === 'text' || t.kind === 'mtext') && t.matchReason === 'nearest' && t.assignedPartId &&
+      !t.cleanText.includes('\n')).sort((a, b) => a.bbox.minX - b.bbox.minX);
+    const maxLineH = lineItems.reduce((m, t) => Math.max(m, t.bbox.maxY - t.bbox.minY), 1e-3);
+    const labelDsu = createDisjointSet(lineItems.length);
+    for (let i = 0; i < lineItems.length; i++) {
+      const a = lineItems[i];
+      for (let j = i + 1; j < lineItems.length; j++) {
+        const b = lineItems[j];
+        if (b.bbox.minX - a.bbox.minX > maxLineH) break;
+        if (a.layer !== b.layer) continue;
+        const refH = Math.max(1e-3, a.bbox.maxY - a.bbox.minY, b.bbox.maxY - b.bbox.minY);
+        const vGap = Math.max(a.bbox.minY - b.bbox.maxY, b.bbox.minY - a.bbox.maxY, 0);
+        if (vGap > refH * 2.2 || Math.abs(a.bbox.minX - b.bbox.minX) > refH) continue;
+        labelDsu.union(i, j);
+      }
+    }
+    const labelBlocks = new Map<number, DetectedTextItem[]>();
+    for (let i = 0; i < lineItems.length; i++) {
+      const root = labelDsu.find(i);
+      const block = labelBlocks.get(root);
+      if (block) block.push(lineItems[i]);
+      else labelBlocks.set(root, [lineItems[i]]);
+    }
+    const countMatches = (block: readonly DetectedTextItem[], patterns: readonly RegExp[]) =>
+      block.filter((t) => patterns.some((re) => re.test(t.cleanText))).length;
+    for (const block of labelBlocks.values()) {
+      if (block.length < 2 || block.every((t) => t.assignedPartId === block[0].assignedPartId)) continue;
+      // Two quantity or two material lines mean two separate labels, not one stacked callout.
+      if (countMatches(block, QTY_PATTERNS) > 1 || countMatches(block, MATERIAL_PATTERNS) > 1) continue;
+      const blockBBox = emptyBBox();
+      for (const t of block) mergeBBox(blockBBox, t.bbox);
+      let bestCl: WorkingPartCluster | null = null;
+      let bestDist = Infinity;
+      for (const partId of new Set(block.map((t) => t.assignedPartId!))) {
+        const cl = partClusterById.get(partId);
+        if (!cl) continue;
+        const d = bboxDistance(blockBBox, cl.bbox);
+        if (d < bestDist - 1e-9) {
+          bestDist = d;
+          bestCl = cl;
+        }
+      }
+      if (!bestCl) continue;
+      for (const t of block) {
+        if (t.assignedPartId === bestCl.id) continue;
+        const prevList = partTextMap.get(t.assignedPartId!);
+        const prevIdx = prevList ? prevList.indexOf(t) : -1;
+        if (prevList && prevIdx >= 0) prevList.splice(prevIdx, 1);
+        t.assignedPartId = bestCl.id;
+        t.distanceToPart = bboxDistance(t.bbox, bestCl.bbox);
+        t.matchReason = 'stacked';
+        partTextMap.get(bestCl.id)!.push(t);
+      }
+    }
+  }
+
   // 4. Stacked single-line TEXT propagation (respects `textDirection !== 'inside'`, search distance cap, and unselected neighbour guard)
   if (workingClusters.length > 0 && texts.length > 1 && profile.textDirection !== 'inside') {
     let changed = true;
