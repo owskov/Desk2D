@@ -105,13 +105,19 @@ function isCalloutOn(d: DimensionEntity, hole: { center: Point2D; radius: number
 const COUNT_TIMES = /(?:^|[\s([,;:])(\d{1,4})\s*[x×](?!\s*\d)/i;
 /** "2 HOLES", "⌀10 (2 PLACES)", "2 PL", "2 huller", "2 stk". */
 const COUNT_WORD = /(?:^|[\s([,;:])(\d{1,4})\s*(?:holes?|places?|plcs?|pl|huller|hul|stk)(?![a-zæøå])/i;
-/** A number next to an x that is not one of the above: a count written another way, or a size. */
-const COUNT_UNCLEAR = /\d\s*[x×]|[x×]\s*\d/i;
+/** "4-<>", "4 - ⌀10": the count before a dash and the diameter. */
+const COUNT_DASH = /(?:^|[\s([,;:])(\d{1,4})\s*[-–]\s*(?=<>|[⌀Øø]|%%c)/i;
+/**
+ * A number next to an x that is not one of the above (a count written another way, or a size), or a word
+ * that makes one callout speak for every hole of its size ("TYP", "TYPICAL", "EQ SP") without a number.
+ */
+const COUNT_UNCLEAR = /\d\s*[x×]|[x×]\s*\d|(?:^|[^a-zæøå])(?:typ(?:ical)?|eq(?:ually)?)(?![a-zæøå])/i;
 
 /**
  * How many holes a callout speaks for: "4x <>" is four, a plain diameter is one. `null` when the text
- * has a number of its own that cannot be told from a count (a thread such as "M8x1.25", "2x10"):
- * the caller then takes the callout as right instead of reporting a difference it cannot be sure of.
+ * has a number of its own that cannot be told from a count (a thread such as "M8x1.25", "2x10") or says
+ * "typical" without a number: the caller then takes the callout as right instead of reporting a
+ * difference it cannot be sure of.
  */
 export function calloutCount(textOverride: string | undefined): number | null {
   // Formatting codes of imported multi-line text (\A1; {\H2.5x;...} \P) are not part of the wording.
@@ -119,7 +125,7 @@ export function calloutCount(textOverride: string | undefined): number | null {
     .replace(/\\[ACcFfHQSTWp][^;\\{}]*;/g, ' ')
     .replace(/\\[A-Za-z~]/g, ' ')
     .replace(/[{}]/g, ' ');
-  const match = COUNT_TIMES.exec(text) ?? COUNT_WORD.exec(text);
+  const match = COUNT_TIMES.exec(text) ?? COUNT_WORD.exec(text) ?? COUNT_DASH.exec(text);
   if (match) return Number(match[1]) > 0 ? Number(match[1]) : null;
   return COUNT_UNCLEAR.test(text) ? null : 1;
 }
@@ -387,14 +393,20 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
         const covered = counts.includes(null) ? group.length : counts.reduce<number>((sum, n) => sum + (n ?? 0), 0);
         if (covered === group.length) skippedDuplicates++;
         else {
-          const inBlocks = Array.from(new Set(present.map((d) => blockCallouts.get(d)).filter((name): name is string => name !== undefined)));
-          warn(
-            `The drawing already has ${present.length === 1 ? 'a hole callout' : `${present.length} hole callouts`} for ${covered} x ⌀${Number(diameter.toFixed(3))}` +
-              (inBlocks.length > 0 ? ` (inside block ${inBlocks.map((name) => `"${name}"`).join(', ')})` : '') +
-              `, but there ${group.length === 1 ? 'is 1 hole' : `are ${group.length} holes`} of that size. Nothing was changed there: ` +
-              (inBlocks.length > 0
+          // Where the callouts are decides what can be done about them: replaceExisting renews the drawing's own, not a block's.
+          const fromBlocks = present.filter((d) => blockCallouts.has(d));
+          const blockNames = Array.from(new Set(fromBlocks.map((d) => blockCallouts.get(d) as string))).map((name) => `"${name}"`).join(', ');
+          const where =
+            fromBlocks.length === 0 ? '' : fromBlocks.length === present.length ? ` (inside block ${blockNames})` : ` (${fromBlocks.length} of them inside block ${blockNames})`;
+          const remedy =
+            fromBlocks.length === 0
+              ? 'correct the callout, or run again with replaceExisting=true to renew all dimensions.'
+              : fromBlocks.length === present.length
                 ? 'correct the callout in the block (replaceExisting does not renew a dimension that belongs to a block).'
-                : 'correct the callout, or run again with replaceExisting=true to renew all dimensions.'),
+                : 'correct the callouts, in the drawing or in the block (replaceExisting renews the drawing\'s own dimensions, not one that belongs to a block).';
+          warn(
+            `The drawing already has ${present.length === 1 ? 'a hole callout' : `${present.length} hole callouts`} for ${covered} x ⌀${Number(diameter.toFixed(3))}${where}` +
+              `, but there ${group.length === 1 ? 'is 1 hole' : `are ${group.length} holes`} of that size. Nothing was changed there: ${remedy}`,
           );
         }
         continue;

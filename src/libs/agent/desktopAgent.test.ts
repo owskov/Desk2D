@@ -25,6 +25,7 @@ import {
   isSafeLaunchPath,
   launchChoicesFromClients,
   parseAgentClientStatuses,
+  quoteLaunchArg,
 } from './agentConnect';
 
 /** An in-memory disk that behaves like the desktop app: existing files are only replaced with overwrite=true. */
@@ -434,11 +435,18 @@ describe('desktop agent tools', () => {
       ['<> 2 HOLES', 2],
       ['⌀10 (4 PLACES)', 4],
       ['2 huller', 2],
+      ['4-<>', 4],
+      ['4 - ⌀10', 4],
+      ['4x <> TYP', 4],
+      ['1/2-13 UNC 4X', 4],
     ] as const) {
       expect(calloutCount(text), text).toBe(count);
     }
     // A number of its own that cannot be told from a count: not guessed.
     for (const text of ['M8x1.25', '2x10', '<> x4', '0x <>']) expect(calloutCount(text), text).toBeNull();
+    // "Typical": one callout for every hole of that size, without a number to compare.
+    for (const text of ['<> TYP', '<> (TYP 4)', '⌀10 TYPICAL', '<> EQ SP', '<> typ.']) expect(calloutCount(text), text).toBeNull();
+    for (const text of ['<> TYPE A', '⌀10 EQUIPMENT']) expect(calloutCount(text), text).toBe(1);
 
     const mgr = new AgentSessionManager();
     await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Library part', units: 'mm' });
@@ -457,7 +465,7 @@ describe('desktop agent tools', () => {
     expect(callout.textOverride).toBe('3x <>');
     const reworded = (text: string): CadDocument => ({ ...withCallout, entities: withCallout.entities.map((e) => (e.id === callout.id ? { ...callout, textOverride: text } : e)) });
     // The count is the same, only written as an imported drawing writes it: complete, nothing to check.
-    for (const text of ['{\\A1;3x <>}', '<> (3 PLACES)', 'M10x1.5']) {
+    for (const text of ['{\\A1;3x <>}', '<> (3 PLACES)', 'M10x1.5', '3-<>', '<> TYP']) {
       const res = autoDimensionDocument(reworded(text), holesOnly);
       expect([res.added, res.warnings], text).toEqual([0, []]);
     }
@@ -494,6 +502,15 @@ describe('desktop agent tools', () => {
     expect(autoDimensionDocument(blockDoc(0, true), holesOnly).warnings).toEqual([warning]);
     const renewed = autoDimensionDocument(blockDoc(0, true), { ...holesOnly, replaceExisting: true });
     expect([renewed.added, renewed.warnings]).toEqual([0, [warning]]);
+    // Callouts in the block and in the drawing that do not add up: the warning names both places to look.
+    const fourth = { ...mgr.getDocument().entities.find((e) => e.type === 'circle')!, id: 'fourth', center: { x: 50, y: 40 } } as CadEntity;
+    const own = { ...callout, id: 'own-callout', textOverride: undefined, p1: { x: 50, y: 25 }, p2: { x: 55, y: 25 } } as CadEntity;
+    const mixedDoc = blockDoc(0, true);
+    const mixed = autoDimensionDocument({ ...mixedDoc, entities: [...mixedDoc.entities, fourth, own] }, holesOnly);
+    expect(mixed.warnings).toEqual([
+      'The drawing already has 2 hole callouts for 3 x ⌀10 (1 of them inside block "PAIR"), but there are 4 holes of that size. ' +
+        "Nothing was changed there: correct the callouts, in the drawing or in the block (replaceExisting renews the drawing's own dimensions, not one that belongs to a block).",
+    ]);
   });
 
   it('cad_auto_dimension updates the drawing as one undo step and reports the holes', async () => {
@@ -1856,6 +1873,59 @@ describe('Connect AI Agent texts', () => {
     expect(launchChoicesFromClients([{ ...old, args: ['--mcp', '--silent'] }, asking])!.silent).toBe(false);
     // An app that is not installed any more is not asked.
     expect(launchChoicesFromClients([{ ...old, installed: false }])).toBeNull();
+  });
+
+  it('writes a folder with shell characters so that the command line still carries it as one argument', () => {
+    // What a command line makes of the text: split at blanks outside double quotes; a shell operator outside
+    // quotes cuts the command off (PowerShell and cmd stop at "&", ";", "|", "(", …). Inside quotes a run of
+    // backslashes before the closing quote counts half, the way a Windows program reads its arguments.
+    const typed = (line: string): string[] => {
+      const out: string[] = [];
+      let i = 0;
+      while (i < line.length) {
+        if (line[i] === ' ') { i++; continue; }
+        let arg = '';
+        while (i < line.length && line[i] !== ' ') {
+          if (line[i] === '"') {
+            const close = (() => {
+              // The closing quote is the first one that an odd run of backslashes does not hide.
+              for (let at = i + 1; at < line.length; at++) {
+                if (line[at] !== '"') continue;
+                let slashes = 0;
+                while (line[at - 1 - slashes] === '\\') slashes++;
+                if (slashes % 2 === 0) return at;
+              }
+              return -1;
+            })();
+            if (close < 0) throw new Error(`open quote in: ${line}`);
+            arg += line.slice(i + 1, close).replace(/\\+$/, (tail) => tail.slice(tail.length / 2));
+            i = close + 1;
+          } else {
+            if (/[&|;<>()^%'{},=#@!*?~]/.test(line[i])) throw new Error(`"${line[i]}" outside quotes in: ${line}`);
+            arg += line[i++];
+          }
+        }
+        out.push(arg);
+      }
+      return out;
+    };
+    const folders = ['C:\\Jobs\\R&D', 'C:\\Jobs\\A;B', 'C:\\Jobs (old)\\x', 'C:\\Jobs\\50%', "C:\\Jobs\\it's", 'C:\\Jobs\\a,b', 'C:\\Jobs\\@x #1', 'C:\\My Jobs\\', 'C:\\Jobs\\Blå mappe', '\\\\nas\\jobs|x'];
+    for (const folder of folders) {
+      expect(isSafeLaunchPath(folder), folder).toBe(true);
+      const texts = buildAgentSetupTexts({ exePath, workspace: folder, readOnly: true })!;
+      for (const [client, program] of [['claude', 'claude mcp add --scope user desk2d'], ['codex', 'codex mcp add desk2d'], ['antigravity', 'agy mcp add desk2d']] as const) {
+        expect(typed(texts.snippets[client]), `${client}: ${folder}`).toEqual([...program.split(' '), '--', exePath, '--mcp', '--read-only', '--workspace', folder]);
+      }
+      // The message for another AI app shows the arguments the same way.
+      const shown = texts.prompt.split('\n').find((line) => line.startsWith('  args: '))!;
+      expect(typed(shown.slice('  args: '.length)), folder).toEqual(['--mcp', '--read-only', '--workspace', folder]);
+      // The settings files take the folder as it is.
+      expect(JSON.parse(texts.snippets.json).mcpServers.desk2d.args).toEqual(['--mcp', '--read-only', '--workspace', folder]);
+    }
+    // Plain paths stay as they were typed, without quotes.
+    expect(quoteLaunchArg('C:\\Jobs\\Dele-2.1')).toBe('C:\\Jobs\\Dele-2.1');
+    expect(quoteLaunchArg('C:\\Jobs\\R&D')).toBe('"C:\\Jobs\\R&D"');
+    expect(quoteLaunchArg('C:\\My Jobs\\')).toBe('"C:\\My Jobs\\\\"');
   });
 
   it('never puts an unsafe path into a snippet', () => {

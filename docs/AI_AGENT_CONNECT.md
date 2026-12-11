@@ -129,7 +129,7 @@ in another tab, the previews stay in the background: Desk2D does not switch tabs
 | `cad_open`, `cad_new_drawing`, `cad_close_drawing` | Open `.dxf` / `.dwg` / `.f2d` / `.pdf` / `.svg`, start a new drawing, close a tab. |
 | `cad_batch` | Run the same steps on every file in a folder and save the results to an output folder. |
 | `cad_laser_cleanup` | The `LASERCLEAN` engine: remove title block, texts, dimensions, bend and centre lines, duplicates …, join the cut contours, write a cutter-ready DXF. |
-| `cad_auto_dimension` | Overall size, one diameter per hole size (`4x ⌀10`) and hole-position chains, with text fitted to the part. Holes inside blocks count too. Dimensions already in the drawing are kept; a hole callout whose count no longer fits is reported, not silently kept (also one that belongs to a block; the count is read as `4x`, `(4x)`, `4 HOLES` or `4 PLACES`, and a text it cannot read for sure is left alone). |
+| `cad_auto_dimension` | Overall size, one diameter per hole size (`4x ⌀10`) and hole-position chains, with text fitted to the part. Holes inside blocks count too. Dimensions already in the drawing are kept; a hole callout whose count no longer fits is reported, not silently kept (also one that belongs to a block; the count is read as `4x`, `(4x)`, `4-⌀10`, `4 HOLES` or `4 PLACES`, and a text it cannot read for sure, such as `M8x1.25` or `⌀10 TYP`, is left alone). |
 | `cad_add_entities`, `cad_modify_entities`, `cad_manage_layers_blocks` | Draw and edit. |
 | `cad_run_script`, `cad_run_lisp` | Run Desk2D commands and CAD LISP. |
 | `cad_inspect_summary`, `cad_query_entities`, `cad_measure_and_check`, `cad_get_ui_context` | Read the drawing, measure, audit, see what you have selected. |

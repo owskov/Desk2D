@@ -42,13 +42,22 @@ export function buildAgentLaunchArgs(options: Pick<AgentLaunchOptions, 'silent' 
   return args;
 }
 
-function quoteArg(arg: string): string {
-  return /[\s]/.test(arg) ? `"${arg}"` : arg;
+/**
+ * One argument as it is typed on a command line. Anything but plain letters, digits and path
+ * punctuation goes in double quotes: a folder such as `C:\Jobs\R&D`, `A;B` or `(old)` would otherwise be
+ * cut up by PowerShell, cmd or a Unix shell. The characters that are special inside double quotes
+ * (`"`, `$`, the backtick) never get here: `isSafeLaunchPath` refuses them. Backslashes at the end are
+ * doubled, because a program started on Windows reads `\"` as a quote character, not as the end of the argument.
+ * (cmd still replaces `%NAME%` inside quotes when such a variable exists; no quoting can switch that off.)
+ */
+export function quoteLaunchArg(arg: string): string {
+  if (/^[\p{L}\p{N}_.:\\/+-]+$/u.test(arg)) return arg;
+  return `"${arg.replace(/\\+$/, (tail) => tail + tail)}"`;
 }
 
 /** `"C:\Program Files\Desk2D\desk2d.exe" --mcp` */
 export function buildAgentCommandLine(options: AgentLaunchOptions): string {
-  return [`"${options.exePath}"`, ...buildAgentLaunchArgs(options).map(quoteArg)].join(' ');
+  return [`"${options.exePath}"`, ...buildAgentLaunchArgs(options).map(quoteLaunchArg)].join(' ');
 }
 
 /** `mcpServers` JSON used by Cursor, Antigravity, Claude Desktop, Windsurf and most other MCP apps. */
@@ -257,7 +266,7 @@ export function localizeAgentConnectError(raw: string, lang: 'en' | 'da', appNam
  * app's own mechanism, so the same text works in every MCP-capable app.
  */
 export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: 'en' | 'da' = 'en'): string {
-  const args = buildAgentLaunchArgs(options).map(quoteArg).join(' ');
+  const args = buildAgentLaunchArgs(options).map(quoteLaunchArg).join(' ');
   if (lang === 'da') {
     return [
       'Forbind Desk2D (2D CAD på denne computer) til denne AI-app som en lokal MCP-server.',
