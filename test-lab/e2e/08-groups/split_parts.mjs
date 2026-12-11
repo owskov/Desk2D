@@ -1791,6 +1791,10 @@ export default {
         assert(/Outline not closed/.test(await page.getByTestId('split-closeup-outline').innerText()), 'The close-up names the open outline');
         await capture('36-gap-warning');
 
+        // A name typed on the open plate must stay with the plate after closing (its part id changes)
+        const openPlateName = page.locator('.split-part-card').filter({ has: warnings.first() }).locator('.split-input-name');
+        await openPlateName.fill('Gap plate A');
+        await openPlateName.press('Tab');
         // Close gap: one LINE across exactly the gap, the hole joins the plate, the warning goes away
         await warnings.first().getByRole('button', { name: 'Close gap' }).click();
         await page.getByTestId('split-gaps-closed-notice').waitFor();
@@ -1804,6 +1808,7 @@ export default {
         'Exactly one straight LINE from (0, 0.2) to (0, 0) is added to the drawing');
         const plateCard = page.locator('.split-part-card').filter({ hasText: '200.0×100.0' });
         assert(/· 1h/.test(await plateCard.locator('.split-dim-badge').innerText()), 'The plate now holds its hole');
+        assert(await plateCard.locator('.split-input-name').inputValue() === 'Gap plate A', 'The typed part name stays with the closed plate');
         await capture('37-gap-closed');
 
         // The export holds the closing line and the hole in the plate's DXF
@@ -1829,6 +1834,8 @@ export default {
         assert(await countLines() === 5, 'Close all gaps adds the closing line');
         await page.keyboard.press('Escape');
         if (await page.getByTestId('split-parts-dialog').isVisible()) await page.keyboard.press('Escape');
+        const discard = page.getByRole('button', { name: 'Discard & Close', exact: true });
+        if (await discard.isVisible()) await discard.click();
         await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
         await page.keyboard.press('Control+z');
         for (let i = 0; i < 40 && await countLines() !== 4; i++) await page.waitForTimeout(25);

@@ -49,6 +49,11 @@ const MAX_NEIGHBOURS = 64;
 
 const UNIT_TO_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 
+/** A gap width (drawing units) in mm, for showing it next to the drawing units. */
+export function gapLengthToMm(doc: CadDocument, length: number): number {
+  return length * (UNIT_TO_MM[doc.settings.units] ?? 1);
+}
+
 export interface OutlineGap {
   /** Stable id from the drawn ends it joins. */
   id: string;
@@ -303,16 +308,30 @@ export function findOpenOutlines(entities: readonly CadEntity[], doc: CadDocumen
   };
   const tempLine = (br: Bridge, k: number): CadEntity =>
     ({ ...makeBaseProps(doc), id: `${BRIDGE_PREFIX}${k}`, type: 'line', p1: { ...endPoint(br.a) }, p2: { ...targetOf(br) } }) as CadEntity;
-  const largestLoop = (ents: CadEntity[]): number => {
-    let best = 0;
-    for (const part of extractNestableParts({ ...doc, entities: ents }, undefined, TRACE_OPTS).parts) best = Math.max(best, Math.abs(polygonArea(part.outerPolygon)));
-    return best;
+  const traceLoops = (ents: CadEntity[]) => extractNestableParts({ ...doc, entities: ents }, undefined, TRACE_OPTS).parts;
+  const areaOf = (ring: readonly Point2D[]) => Math.abs(polygonArea(ring));
+  /** Strictly inside `ring` (points on its boundary, e.g. a shared corner or edge, do not count). */
+  const strictlyInside = (p: Point2D, ring: readonly Point2D[]) => {
+    if (!pointInPolygon(p, ring)) return false;
+    for (let k = 0; k < ring.length; k++) if (distPointToSegment(p, ring[k], ring[(k + 1) % ring.length]) <= tol) return false;
+    return true;
+  };
+  /** Two loops apart from each other: they may share corners or edges (plates drawn on a common line), never area. */
+  const apart = (a: readonly Point2D[], b: readonly Point2D[]) => {
+    const ba = bboxFromPoints(a);
+    const bb = bboxFromPoints(b);
+    if (ba.maxX < bb.minX || bb.maxX < ba.minX || ba.maxY < bb.minY || bb.maxY < ba.minY) return true;
+    const mid = (ring: readonly Point2D[], k: number) => ({ x: (ring[k].x + ring[(k + 1) % ring.length].x) / 2, y: (ring[k].y + ring[(k + 1) % ring.length].y) / 2 });
+    for (let k = 0; k < a.length; k++) if (strictlyInside(a[k], b) || strictlyInside(mid(a, k), b)) return false;
+    for (let k = 0; k < b.length; k++) if (strictlyInside(b[k], a) || strictlyInside(mid(b, k), a)) return false;
+    return true;
   };
 
   // Gaps within one piece of connected lines: of the possible gaps (an end may stop near several: the other side of a
   // corner, an etch line ending nearby, the corner where an etch line starts), take the one that closes the largest
-  // outline, then any further gap only while it grows that outline. A gap that closes just an etch line or a stroke
-  // inside the outline (or divides a closed plate) never grows it.
+  // outline; further gaps only while they grow that outline or close another outline apart from every loop already
+  // closed (two plates drawn on a common line). A gap that closes just an etch line or a stroke inside an outline, or
+  // divides a closed plate, does neither.
   const looseByPiece = new Map<number, number[]>();
   for (const a of loose) {
     const r = findPiece(endNode(a));
@@ -327,20 +346,31 @@ export function findOpenOutlines(entities: readonly CadEntity[], doc: CadDocumen
     if (pending.length === 0) continue;
     const drawn = (pieceEdges.get(root) ?? []).map((ei) => edges[ei].ent);
     const accepted: Bridge[] = [];
-    let current = largestLoop(drawn);
+    let loops = traceLoops(drawn).map((part) => part.outerPolygon);
+    let current = Math.max(0, ...loops.map(areaOf));
     for (let round = 0; round < MAX_NEIGHBOURS; round++) {
-      let best: { c: Bridge; area: number } | null = null;
+      // Growing the largest outline wins (largest first); otherwise the nearest gap closing an outline apart from all.
+      let best: { c: Bridge; area: number; grows: boolean; loops: Point2D[][] } | null = null;
       for (const c of pending) {
         if (used.has(c.a) || (c.b >= 0 && used.has(c.b))) continue;
-        const area = largestLoop([...drawn, ...[...accepted, c].map(tempLine)]);
-        if (area <= current * (1 + 1e-6) + tol * tol) continue;
-        if (!best || area > best.area * (1 + 1e-9) || (area >= best.area * (1 - 1e-9) && c.d < best.c.d)) best = { c, area };
+        const id = `${BRIDGE_PREFIX}${accepted.length}`;
+        const parts = traceLoops([...drawn, ...[...accepted, c].map(tempLine)]);
+        const area = Math.max(0, ...parts.map((part) => areaOf(part.outerPolygon)));
+        const grows = area > current * (1 + 1e-6) + tol * tol;
+        const separate = !grows && parts.some((part) => part.sourceEntityIds.includes(id) &&
+          areaOf(part.outerPolygon) > tol * tol && loops.every((ring) => apart(part.outerPolygon, ring)));
+        if (!grows && !separate) continue;
+        const better = !best ||
+          (grows && (!best.grows || area > best.area * (1 + 1e-9) || (area >= best.area * (1 - 1e-9) && c.d < best.c.d))) ||
+          (!grows && !best.grows && c.d < best.c.d);
+        if (better) best = { c, area, grows, loops: parts.map((part) => part.outerPolygon) };
       }
       if (!best) break;
       accepted.push(best.c);
       used.add(best.c.a);
       if (best.c.b >= 0) used.add(best.c.b);
-      current = best.area;
+      current = Math.max(current, best.area);
+      loops = best.loops;
     }
     bridges.push(...accepted);
   }
@@ -461,19 +491,30 @@ export function findOpenOutlines(entities: readonly CadEntity[], doc: CadDocumen
     const traced = extractNestableParts({ ...doc, entities: [...drawn, ...kept.map(bridgeLine)] }, undefined, TRACE_OPTS)
       .parts.filter((p) => p.sourceEntityIds.some((id) => id.startsWith(BRIDGE_PREFIX)));
     if (traced.length === 0) continue;
-    const onOutline = new Set<number>();
-    for (const part of traced) for (const id of part.sourceEntityIds) if (id.startsWith(BRIDGE_PREFIX)) onOutline.add(Number(id.slice(BRIDGE_PREFIX.length)));
-    const gaps = kept.filter((_, k) => onOutline.has(k)).map(gapOf).sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+    // One outline per traced loop (two plates on a common line are two outlines); a gap on several loops goes to the
+    // largest of them.
     traced.sort((x, y) => Math.abs(polygonArea(y.outerPolygon)) - Math.abs(polygonArea(x.outerPolygon)));
-    const pts: Point2D[] = [];
-    for (const ei of edgeIds) pts.push(...edges[ei].pts);
-    outlines.push({
-      id: gaps[0].id,
-      gaps,
-      entityIds: [...new Set(drawn.map((e) => e.id))],
-      bbox: bboxFromPoints(pts),
-      closedPolygon: traced[0].outerPolygon,
-    });
+    const taken = new Set<number>();
+    for (const part of traced) {
+      const own: number[] = [];
+      for (const id of part.sourceEntityIds) {
+        if (!id.startsWith(BRIDGE_PREFIX)) continue;
+        const k = Number(id.slice(BRIDGE_PREFIX.length));
+        if (!taken.has(k)) {
+          taken.add(k);
+          own.push(k);
+        }
+      }
+      if (own.length === 0) continue;
+      const gaps = own.map((k) => gapOf(kept[k])).sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+      outlines.push({
+        id: gaps[0].id,
+        gaps,
+        entityIds: [...new Set(part.sourceEntityIds.filter((id) => !id.startsWith(BRIDGE_PREFIX)))],
+        bbox: bboxFromPoints(part.outerPolygon),
+        closedPolygon: part.outerPolygon,
+      });
+    }
   }
   return outlines.sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
 }

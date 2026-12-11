@@ -31,6 +31,7 @@ import {
   readCustomSplitProfiles,
   readZipArchiveEntries,
   remapOverridesAfterMerge,
+  remapSplitStateToRedetectedParts,
   renderSplitFileNameStem,
   renderSplitTemplate,
   resolveSplitPartsForExport,
@@ -3852,6 +3853,74 @@ describe('nearly closed plate outlines (B1: detected and offered, never silently
     expect(merged.parts[0].openOutline?.gaps).toHaveLength(1);
     expect(merged.parts[0].openOutline?.enclosedPartIds).toEqual([]);
     expect(merged.parts[0].holeCount).toBe(1);
+  });
+
+  it('keeps a manual merge and the newest part edits when a gap is closed and undone (Sol R1)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const outside = addCircle(doc, 300, 50, 10);
+    const profile = createDefaultSplitProfile();
+    const raw = (d: CadDocument) => analyzeSplitParts(d, profile).parts.map((p) => ({ id: p.id, entityIds: p.entityIds }));
+    const split = analyzeSplitParts(doc, profile);
+    const plate = split.parts.find((p) => p.openOutline)!;
+    const circle = split.parts.find((p) => p.entityIds.includes(outside))!;
+    const overrides = { mergedGroups: [[plate.id, circle.id]] };
+    const mergedId = `merged-${plate.id}+${circle.id}`;
+    const merged = analyzeSplitParts(doc, profile, { overrides });
+    expect(merged.parts.map((p) => p.id)).toContain(mergedId);
+
+    // Close the gap: the plate gets a new id; the merge and its edits follow it
+    const { doc: closed, addedIds } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const toClosed = remapSplitStateToRedetectedParts(raw(doc), raw(closed), overrides, { [mergedId]: { partName: 'A' } });
+    const afterClose = analyzeSplitParts(closed, profile, { overrides: toClosed.overrides });
+    expect(afterClose.parts).toHaveLength(1);
+    expect(afterClose.parts[0].mergedFromIds).toHaveLength(2);
+    expect(afterClose.parts[0].entityIds).toEqual(expect.arrayContaining([hole, outside, addedIds[0]]));
+    expect(afterClose.parts[0].holeCount).toBe(1);
+    const closedMergedId = afterClose.parts[0].id;
+    expect(toClosed.partIdMap.get(mergedId)).toBe(closedMergedId);
+    expect(toClosed.partEdits[closedMergedId]?.partName).toBe('A');
+
+    // Rename to B, then undo the close: B (not the stale A) belongs to the re-opened merged part
+    const edits = { ...toClosed.partEdits, [closedMergedId]: { partName: 'B' }, [mergedId]: { partName: 'A' } };
+    const toOpen = remapSplitStateToRedetectedParts(raw(closed), raw(doc), toClosed.overrides, edits);
+    const afterUndo = analyzeSplitParts(doc, profile, { overrides: toOpen.overrides });
+    const reopened = afterUndo.parts.find((p) => p.mergedFromIds)!;
+    expect(reopened.id).toBe(mergedId);
+    expect(toOpen.partEdits[mergedId]?.partName).toBe('B');
+  });
+
+  it('moves text assignments to the re-detected part and drops a merge whose members became one part', () => {
+    const before = [{ id: 'open-a', entityIds: ['l1', 'l2'] }, { id: 'part-c', entityIds: ['c1'] }];
+    const after = [{ id: 'part-chain:l1', entityIds: ['l1', 'l2', 'c1', 'gap'] }];
+    const r = remapSplitStateToRedetectedParts(before, after,
+      { mergedGroups: [['open-a', 'part-c']], textAssignments: { t1: 'part-c', t2: null, t3: 'merged-open-a+part-c' } },
+      { 'open-a': { partName: 'Plate' }, 'part-c': { partName: 'Hole' } });
+    expect(r.overrides.mergedGroups).toEqual([]);
+    expect(r.overrides.textAssignments).toEqual({ t1: 'part-chain:l1', t2: null, t3: 'part-chain:l1' });
+    expect(r.partEdits).toEqual({ 'part-chain:l1': { partName: 'Plate' } });
+  });
+
+  it('says when the open contour is a slot inside a closed plate (Opus R1)', () => {
+    const doc = createBlankDocument('Slot', 'mm');
+    addRect(doc, 0, 0, 200, 100);
+    addLine(doc, 60, 40, 140, 40);
+    doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'arc', center: { x: 140, y: 50 }, radius: 10, startAngle: -Math.PI / 2, endAngle: Math.PI / 2 });
+    addLine(doc, 140, 60, 60.2, 60);
+    doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'arc', center: { x: 60, y: 50 }, radius: 10, startAngle: Math.PI / 2, endAngle: Math.PI * 1.5 });
+    const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+    expect(analysis.parts).toHaveLength(1);
+    expect(analysis.parts[0].openOutline?.gaps.map((g) => g.length)).toEqual([expect.closeTo(0.2, 6)]);
+    expect(analysis.parts[0].openOutline?.insideClosedOutline).toBe(true);
+    const { doc: closed } = closeOutlineGaps(doc, analysis.parts[0].openOutline!.gaps);
+    const after = analyzeSplitParts(closed, createDefaultSplitProfile());
+    expect(after.parts).toHaveLength(1);
+    expect(after.parts[0].holeCount).toBe(1);
+    expect(after.parts[0].openOutline).toBeUndefined();
+  });
+
+  it('marks a plate outline gap as not inside a closed outline', () => {
+    const { doc } = gapPlate(0.3);
+    expect(analyzeSplitParts(doc, createDefaultSplitProfile()).parts.find((p) => p.openOutline)?.openOutline?.insideClosedOutline).toBe(false);
   });
 
   it('counts a merged-in part that lies inside the other part as a hole (B3)', () => {

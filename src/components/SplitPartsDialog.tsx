@@ -15,12 +15,15 @@ import {
   cloneProfile,
   countSplitCleanupTargets,
   createDefaultSplitProfile,
+  gapLengthToMm,
   getSplitAnalysisProfileKey,
+  OUTLINE_GAP_MAX_MM,
   outlineGapLines,
   parsePartMetadataFromTexts,
   previewSplitCleanupTexts,
   readCustomSplitProfiles,
   remapOverridesAfterMerge,
+  remapSplitStateToRedetectedParts,
   renderSplitTemplate,
   resolveSplitPartsForExport,
   supportsSaveToDirectoryPicker,
@@ -38,6 +41,7 @@ import {
   type SplitExportFormat,
   type SplitManualOverrides,
   type SplitOriginMode,
+  type SplitPartEntities,
   type SplitPartUserEdit,
   type SplitSlotField,
   type SplitTextAction,
@@ -74,8 +78,6 @@ export interface SplitPartsDialogProps {
 }
 
 type StudioTab = 'parts' | 'rules' | 'export';
-
-const UNIT_TO_MM_FOR_GAPS: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 
 // Theme-aware high-contrast part palettes (>= 4.5:1 on both Dark #0c0f13 and Light #ffffff canvases)
 const PART_COLORS_DARK = [
@@ -278,12 +280,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     focusGapUndoRef.current = false;
     gapUndoBtnRef.current?.focus();
   }, [gapUndo]);
-  // After closing (or undoing): part edits to carry over to the re-detected parts, and the parts to show
+  // After closing (or undoing): the unmerged parts before the change (to move merges, text assignments and part edits
+  // to the re-detected parts) and the parts to show
   const gapFollowUpRef = useRef<{
     ready: (parts: readonly DetectedSplitPart[]) => boolean;
-    edits: Array<{ entityId: string; edit: SplitPartUserEdit }>;
-    showEntityIds: string[];
+    partsBefore: SplitPartEntities[];
+    showPartIds: string[];
   } | null>(null);
+  const pendingFrameIdsRef = useRef<string[] | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -456,6 +460,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [analysisProfileKey, overrides, scopedEntityIds, workingDoc],
   );
+
+  /** The detected parts of a drawing without the user's merges (to follow parts across a re-detection). */
+  const unmergedPartsOf = (d: CadDocument, scope: readonly string[] | undefined): SplitPartEntities[] =>
+    analyzeSplitParts(d, analysisProfileRef.current, { entityIds: scope }).parts.map((p) => ({ id: p.id, entityIds: p.entityIds }));
 
   const resolvedParts = useMemo(
     () => resolveSplitPartsForExport(workingDoc, analysis, profile, partEdits),
@@ -778,12 +786,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setMapView({ cx: fitted.cx, cy: fitted.cy + (chipStrip / 2) * upp, upp });
   }, [partById, setFramedIds]);
 
-  const gapUnitsToMm = UNIT_TO_MM_FOR_GAPS[workingDoc.settings.units] ?? 1;
   const formatGapWidth = (len: number) => {
     const units = workingDoc.settings.units;
     return units === 'mm'
       ? `${len.toFixed(2)} mm`
-      : `${len.toFixed(units === 'm' ? 5 : 4)} ${units} (${(len * gapUnitsToMm).toFixed(2)} mm)`;
+      : `${len.toFixed(units === 'm' ? 5 : 4)} ${units} (${gapLengthToMm(workingDoc, len).toFixed(2)} mm)`;
   };
   /** Per-part warning: how wide the gaps are and what happens to the holes inside while the outline is open. */
   const describeOpenOutline = (part: DetectedSplitPart): string => {
@@ -798,6 +805,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         ? `${holes} ${holes === 1 ? 'hul' : 'huller'} indeni eksporteres som ${holes === 1 ? 'separat emne' : 'separate emner'}`
         : `${holes} ${holes === 1 ? 'hole' : 'holes'} inside ${holes === 1 ? 'is' : 'are'} exported as ${holes === 1 ? 'a separate part' : 'separate parts'}`)
       : (da ? 'ikke en lukket skærekontur' : 'not a closed cutting contour');
+    // An open slot or cutout inside a closed plate: the part's own outline is closed, the contour inside it is not
+    if (part.openOutline?.insideClosedOutline) {
+      return da ? `Indre kontur ikke lukket (${what}) — ${effect}` : `Contour inside not closed (${what}) — ${effect}`;
+    }
     return da ? `Kontur ikke lukket (${what}) — ${effect}` : `Outline not closed (${what}) — ${effect}`;
   };
 
@@ -814,22 +825,27 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const idSet = new Set(ids);
     const n = ids.length;
     const sourceId = activeSourceId;
-    const text = activeExtDoc
+    const fileName = activeExtDoc?.fileName;
+    // Undo takes out every line closed here since the last undo, so the notice counts them all
+    const describeClosed = (total: number) => (fileName
       ? (da
-        ? `Lukkede ${n} mellemrum med ${n === 1 ? 'en ret linje' : 'rette linjer'} i ${activeExtDoc.fileName} — de kommer med i eksporten.`
-        : `Closed ${n} ${n === 1 ? 'gap' : 'gaps'} with straight ${n === 1 ? 'line' : 'lines'} in ${activeExtDoc.fileName} — ${n === 1 ? 'it is' : 'they are'} included in the export.`)
+        ? `Lukkede ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i ${fileName} — de kommer med i eksporten.`
+        : `Closed ${total} ${total === 1 ? 'gap' : 'gaps'} with straight ${total === 1 ? 'line' : 'lines'} in ${fileName} — ${total === 1 ? 'it is' : 'they are'} included in the export.`)
       : (da
-        ? `Lukkede ${n} mellemrum med ${n === 1 ? 'en ret linje' : 'rette linjer'} i tegningen — de kommer med i eksporten (Ctrl+Z i tegningen fortryder også, når Split Parts er lukket).`
-        : `Closed ${n} ${n === 1 ? 'gap' : 'gaps'} with straight ${n === 1 ? 'line' : 'lines'} in the drawing — ${n === 1 ? 'it is' : 'they are'} included in the export (Ctrl+Z in the drawing also undoes it once Split Parts is closed).`);
+        ? `Lukkede ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i tegningen — de kommer med i eksporten (Ctrl+Z i tegningen fortryder også, når Split Parts er lukket).`
+        : `Closed ${total} ${total === 1 ? 'gap' : 'gaps'} with straight ${total === 1 ? 'line' : 'lines'} in the drawing — ${total === 1 ? 'it is' : 'they are'} included in the export (Ctrl+Z in the drawing also undoes it once Split Parts is closed).`));
     gapFollowUpRef.current = {
       ready: (next) => next.some((p) => p.entityIds.some((id) => idSet.has(id))),
-      edits: withGaps.flatMap((p) => (partEdits[p.id] ? [{ entityId: p.openOutline!.gaps[0].entityIds[0], edit: partEdits[p.id] }] : [])),
-      showEntityIds: withGaps.map((p) => p.openOutline!.gaps[0].entityIds[0]),
+      partsBefore: unmergedPartsOf(workingDoc, scopedEntityIds),
+      showPartIds: withGaps.map((p) => p.id),
     };
     const applied = () => {
       setStatusNotice(null);
       focusGapUndoRef.current = true;
-      setGapUndo({ sourceId, ids, text });
+      setGapUndo((prev) => {
+        const all = prev && prev.sourceId === sourceId ? [...prev.ids, ...ids] : ids;
+        return { sourceId, ids: all, text: describeClosed(all.length) };
+      });
     };
     if (sourceId === 'active-selection') setGapLineIds((prev) => [...prev, ...ids]);
     if (activeExtDoc) {
@@ -863,15 +879,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     if (!gapUndo) return;
     const idSet = new Set(gapUndo.ids);
     const strip = (d: CadDocument): CadDocument => ({ ...d, entities: d.entities.filter((e) => !idSet.has(e.id)) });
-    const keepAnchor = (p: DetectedSplitPart) => p.entityIds.find((id) => !idSet.has(id));
-    const closedParts = analysis.parts.filter((p) => p.entityIds.some((id) => idSet.has(id)));
     gapFollowUpRef.current = {
       ready: (next) => !next.some((p) => p.entityIds.some((id) => idSet.has(id))),
-      edits: closedParts.flatMap((p) => {
-        const anchor = keepAnchor(p);
-        return anchor && partEdits[p.id] ? [{ entityId: anchor, edit: partEdits[p.id] }] : [];
-      }),
-      showEntityIds: closedParts.map(keepAnchor).filter((id): id is string => Boolean(id)),
+      partsBefore: unmergedPartsOf(workingDoc, scopedEntityIds),
+      showPartIds: analysis.parts.filter((p) => p.entityIds.some((id) => idSet.has(id))).map((p) => p.id),
     };
     const done = () => {
       setGapUndo(null);
@@ -902,28 +913,38 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     );
   };
 
-  // Once detection has run on the changed drawing: carry part edits over to the re-detected parts and show them
+  // Once detection has run on the changed drawing: move merges, text assignments, part edits and the selection to the
+  // re-detected parts (an open plate gets a new id when it closes), then show the changed parts
   useEffect(() => {
     const followUp = gapFollowUpRef.current;
     if (!followUp || !followUp.ready(analysis.parts)) return;
     gapFollowUpRef.current = null;
-    const ownerOf = (entityId: string) => analysis.parts.find((p) => p.entityIds.includes(entityId));
-    if (followUp.edits.length > 0) {
-      setPartEdits((prev) => {
-        const next = { ...prev };
-        for (const { entityId, edit } of followUp.edits) {
-          const owner = ownerOf(entityId);
-          if (owner && !next[owner.id]) next[owner.id] = edit;
-        }
-        return next;
-      });
+    const remap = remapSplitStateToRedetectedParts(
+      followUp.partsBefore,
+      unmergedPartsOf(workingDoc, scopedEntityIds),
+      overrides,
+      partEdits,
+    );
+    if ((overrides.mergedGroups?.length ?? 0) > 0 || Object.keys(overrides.textAssignments ?? {}).length > 0) {
+      setOverrides(remap.overrides);
     }
-    const shown = [...new Set(followUp.showEntityIds.map((id) => ownerOf(id)?.id).filter((id): id is string => Boolean(id)))];
+    setPartEdits(remap.partEdits);
+    const mapId = (id: string) => remap.partIdMap.get(id) ?? id;
+    setSelectedPartIds((prev) => new Set([...prev].map(mapId)));
+    const shown = [...new Set(followUp.showPartIds.map(mapId))];
     if (shown.length > 0) {
       setFocusedPartId(shown[0]);
-      frameMapOnParts(shown);
+      pendingFrameIdsRef.current = shown;
     }
-  }, [analysis, frameMapOnParts]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analysis]);
+  // Frame the changed parts once they are on the map (after a remapped merge the merged part is detected one pass later)
+  useEffect(() => {
+    const ids = pendingFrameIdsRef.current;
+    if (!ids || !ids.every((id) => partById.has(id))) return;
+    pendingFrameIdsRef.current = null;
+    frameMapOnParts(ids);
+  }, [frameMapOnParts, partById]);
 
   const openOutlineParts = analysis.parts.filter((p) => p.openOutline);
   const openOutlineGapCount = openOutlineParts.reduce((sum, p) => sum + (p.openOutline?.gaps.length ?? 0), 0);
@@ -2073,12 +2094,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               </div>
             )}
             {openOutlineParts.length > 0 && (
-              <div className="split-notice warn split-gap-summary" role="alert" data-testid="split-open-outline-summary">
+              <div className="split-notice warn split-gap-summary" role="status" data-testid="split-open-outline-summary">
                 <span>
                   ⚠{' '}
                   {da
-                    ? `${openOutlineParts.length} ${openOutlineParts.length === 1 ? 'emne har en åben kontur' : 'emner har åbne konturer'} (${openOutlineGapCount} ${openOutlineGapCount === 1 ? 'mellemrum' : 'mellemrum'} på højst 0.5 mm)${openOutlineHoleCount > 0 ? ` — ${openOutlineHoleCount} ${openOutlineHoleCount === 1 ? 'hul' : 'huller'} indeni eksporteres som ${openOutlineHoleCount === 1 ? 'separat emne' : 'separate emner'}` : ''}.`
-                    : `${openOutlineParts.length} ${openOutlineParts.length === 1 ? 'part has an open outline' : 'parts have open outlines'} (${openOutlineGapCount} ${openOutlineGapCount === 1 ? 'gap' : 'gaps'} of at most 0.5 mm)${openOutlineHoleCount > 0 ? ` — ${openOutlineHoleCount} ${openOutlineHoleCount === 1 ? 'hole' : 'holes'} inside ${openOutlineHoleCount === 1 ? 'is' : 'are'} exported as ${openOutlineHoleCount === 1 ? 'a separate part' : 'separate parts'}` : ''}.`}
+                    ? `${openOutlineParts.length} ${openOutlineParts.length === 1 ? 'emne har en åben kontur' : 'emner har åbne konturer'} (${openOutlineGapCount} mellemrum på højst ${OUTLINE_GAP_MAX_MM} mm)${openOutlineHoleCount > 0 ? ` — ${openOutlineHoleCount} ${openOutlineHoleCount === 1 ? 'hul' : 'huller'} indeni eksporteres som ${openOutlineHoleCount === 1 ? 'separat emne' : 'separate emner'}` : ''}.`
+                    : `${openOutlineParts.length} ${openOutlineParts.length === 1 ? 'part has an open outline' : 'parts have open outlines'} (${openOutlineGapCount} ${openOutlineGapCount === 1 ? 'gap' : 'gaps'} of at most ${OUTLINE_GAP_MAX_MM} mm)${openOutlineHoleCount > 0 ? ` — ${openOutlineHoleCount} ${openOutlineHoleCount === 1 ? 'hole' : 'holes'} inside ${openOutlineHoleCount === 1 ? 'is' : 'are'} exported as ${openOutlineHoleCount === 1 ? 'a separate part' : 'separate parts'}` : ''}.`}
                 </span>
                 <button
                   type="button"

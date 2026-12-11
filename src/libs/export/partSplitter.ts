@@ -246,6 +246,8 @@ export interface DetectedSplitPart {
 
 export interface SplitOpenOutline {
   gaps: OutlineGap[];
+  /** The open contours lie inside the part's own closed outline (a slot or cutout drawn with a gap). */
+  insideClosedOutline: boolean;
   /** Parts lying inside the outline the gaps would close (holes exported as separate parts while it is open). */
   enclosedPartIds: string[];
 }
@@ -1971,6 +1973,8 @@ interface WorkingPartCluster {
   outlineGaps?: OutlineGap[];
   /** Clusters inside the outline those gaps would close. */
   enclosedClusterIds?: string[];
+  /** Every open outline of the cluster lies inside its own closed outer contour. */
+  outlinesInsideOwnOutline?: boolean;
 }
 
 /**
@@ -2132,6 +2136,80 @@ export function remapOverridesAfterMerge(
   return {
     ...overrides,
     textAssignments: nextTextAssignments,
+  };
+}
+
+/** A detected part as its id and the drawing entities it holds (for following parts across a re-detection). */
+export interface SplitPartEntities {
+  id: string;
+  entityIds: readonly string[];
+}
+
+/**
+ * After the drawing changed under Split Parts (closing lines drawn across outline gaps, or taken out again), parts get
+ * new ids: an open plate becomes a closed contour and its holes join it. Moves the user's merges, text assignments and
+ * part edits to the parts now holding the same entities. `before` / `after` are the unmerged parts. Where several parts
+ * become one, the edits of the part with the most entities carry over; the moved edits replace older ones kept for that
+ * id (the newest edits win).
+ */
+export function remapSplitStateToRedetectedParts(
+  before: readonly SplitPartEntities[],
+  after: readonly SplitPartEntities[],
+  overrides: SplitManualOverrides,
+  partEdits: Readonly<Record<string, SplitPartUserEdit>>,
+): { overrides: SplitManualOverrides; partEdits: Record<string, SplitPartUserEdit>; partIdMap: Map<string, string> } {
+  const afterByEntity = new Map<string, string>();
+  for (const part of after) for (const id of part.entityIds) afterByEntity.set(id, part.id);
+  const partIdMap = new Map<string, string>();
+  const weight = new Map<string, number>();
+  for (const part of before) {
+    const votes = new Map<string, number>();
+    for (const id of part.entityIds) {
+      const target = afterByEntity.get(id);
+      if (target) votes.set(target, (votes.get(target) ?? 0) + 1);
+    }
+    let best: string | undefined;
+    for (const [target, n] of votes) if (!best || n > (votes.get(best) ?? 0)) best = target;
+    if (best) {
+      partIdMap.set(part.id, best);
+      weight.set(part.id, part.entityIds.length);
+    }
+  }
+  const mergedGroups: string[][] = [];
+  for (const group of overrides.mergedGroups ?? []) {
+    const members = [...new Set(group.map((id) => partIdMap.get(id) ?? id))];
+    const oldId = `merged-${group.join('+')}`;
+    if (members.length >= 2) {
+      mergedGroups.push(members);
+      partIdMap.set(oldId, `merged-${members.join('+')}`);
+    } else if (members.length === 1) {
+      partIdMap.set(oldId, members[0]);
+    }
+    weight.set(oldId, group.reduce((sum, id) => sum + (weight.get(id) ?? 0), 0));
+  }
+  const textAssignments: Record<string, string | null> = {};
+  for (const [textId, partId] of Object.entries(overrides.textAssignments ?? {})) {
+    textAssignments[textId] = partId === null ? null : (partIdMap.get(partId) ?? partId);
+  }
+  const nextEdits: Record<string, SplitPartUserEdit> = { ...partEdits };
+  const movedFrom = new Map<string, string>();
+  for (const [oldId, edit] of Object.entries(partEdits)) {
+    const newId = partIdMap.get(oldId);
+    if (!newId || newId === oldId) continue;
+    delete nextEdits[oldId];
+    const prior = movedFrom.get(newId);
+    if (prior && (weight.get(prior) ?? 0) >= (weight.get(oldId) ?? 0)) continue;
+    movedFrom.set(newId, oldId);
+    nextEdits[newId] = edit;
+  }
+  return {
+    overrides: {
+      ...overrides,
+      mergedGroups: overrides.mergedGroups ? mergedGroups : undefined,
+      textAssignments: overrides.textAssignments ? textAssignments : undefined,
+    },
+    partEdits: nextEdits,
+    partIdMap,
   };
 }
 
@@ -3456,6 +3534,9 @@ export function analyzeSplitParts(
           const enclosed = workingClusters.filter((cl) => cl !== owner && !votes.has(cl) && cl.outerPolygon &&
             cl.area < outlineArea && bboxContainsBBox(outline.bbox, cl.bbox, effectiveGap) &&
             cl.outerPolygon.every((pt) => pointInsideOrOnPolygon(pt, outline.closedPolygon)));
+          const insideOwn = Boolean(owner.outerPolygon) && outlineArea < owner.area &&
+            outline.closedPolygon.every((pt) => pointInsideOrOnPolygon(pt, owner!.outerPolygon!));
+          owner.outlinesInsideOwnOutline = (owner.outlinesInsideOwnOutline ?? true) && insideOwn;
           owner.outlineGaps = [...(owner.outlineGaps ?? []), ...outline.gaps];
           owner.enclosedClusterIds = [...new Set([...(owner.enclosedClusterIds ?? []), ...enclosed.map((cl) => cl.id)])];
         }
@@ -3535,8 +3616,10 @@ export function analyzeSplitParts(
       let holeCount = 0;
       const outlineGaps: OutlineGap[] = [];
       const enclosedClusterIds = new Set<string>();
+      let outlinesInsideOwnOutline = true;
       for (const m of validMembers) {
         outlineGaps.push(...(m.outlineGaps ?? []));
+        if (m.outlineGaps && m.outlineGaps.length > 0 && !m.outlinesInsideOwnOutline) outlinesInsideOwnOutline = false;
         for (const id of m.enclosedClusterIds ?? []) enclosedClusterIds.add(id);
         consumed.add(m.id);
         mergeBBox(bb, m.bbox);
@@ -3571,6 +3654,7 @@ export function analyzeSplitParts(
         mergedFromIds: memberIds,
         outlineGaps: outlineGaps.length > 0 ? outlineGaps : undefined,
         enclosedClusterIds: outlineGaps.length > 0 ? [...enclosedClusterIds].filter((id) => !memberIds.includes(id)) : undefined,
+        outlinesInsideOwnOutline: outlineGaps.length > 0 ? outlinesInsideOwnOutline : undefined,
       });
     }
 
@@ -4224,7 +4308,11 @@ export function analyzeSplitParts(
       restoredContourKey: cl.restoredContourKey,
       mergedFromIds: cl.mergedFromIds,
       openOutline: cl.outlineGaps && cl.outlineGaps.length > 0
-        ? { gaps: cl.outlineGaps, enclosedPartIds: (cl.enclosedClusterIds ?? []).filter((id) => partClusterById.has(id)) }
+        ? {
+          gaps: cl.outlineGaps,
+          insideClosedOutline: Boolean(cl.outlinesInsideOwnOutline),
+          enclosedPartIds: (cl.enclosedClusterIds ?? []).filter((id) => partClusterById.has(id)),
+        }
         : undefined,
     };
   });

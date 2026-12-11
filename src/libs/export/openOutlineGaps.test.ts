@@ -240,6 +240,38 @@ describe('findOpenOutlines (nearly closed outlines: detected and offered, never 
     expectPlateOffered(doc, [0.3]);
   });
 
+  it('offers both gapped plates joined by a connecting line as two outlines (Sol R1)', () => {
+    const doc = createBlankDocument('Two connected', 'mm');
+    for (const [x0, x1] of [[0, 200], [300, 400]]) {
+      addLine(doc, x0, 0, x1, 0);
+      addLine(doc, x1, 0, x1, 100);
+      addLine(doc, x1, 100, x0, 100);
+      addLine(doc, x0, 100, x0, 0.3);
+    }
+    addLine(doc, 200, 100, 300, 100);
+    const outlines = detect(doc);
+    expect(outlines).toHaveLength(2);
+    expect(outlines.map((o) => Math.round(area(o.closedPolygon))).sort((a, b) => a - b)).toEqual([10000, 20000]);
+    for (const o of outlines) expect(o.gaps.map((g) => g.length)).toEqual([expect.closeTo(0.3, 6)]);
+    const { doc: closed } = closeOutlineGaps(doc, outlines.flatMap((o) => o.gaps));
+    expect(detect(closed)).toEqual([]);
+  });
+
+  it.each([50, 100, 150])('offers the corner gap of a %d mm plate sharing an edge with a closed square (Opus R1)', (width) => {
+    const doc = createBlankDocument('Common line', 'mm');
+    addLine(doc, 0, 0, 100, 0);
+    addLine(doc, 100, 0, 100, 100);
+    addLine(doc, 100, 100, 0, 100);
+    addLine(doc, 0, 100, 0, 0);
+    addLine(doc, 100, 0, 100 + width, 0);
+    addLine(doc, 100 + width, 0, 100 + width, 100);
+    addLine(doc, 100 + width, 100, 100.3, 100);
+    const outlines = detect(doc);
+    expect(outlines).toHaveLength(1);
+    expect(outlines[0].gaps.map((g) => g.length)).toEqual([expect.closeTo(0.3, 6)]);
+    expect(area(outlines[0].closedPolygon)).toBeCloseTo(100 * width, -1);
+  });
+
   it('never offers a gap between two strokes nearly meeting inside a closed plate', () => {
     const doc = closedPlate();
     addLine(doc, 0, 0, 99.9, 49.95);
