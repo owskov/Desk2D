@@ -671,7 +671,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     steps: [
       'Open a multi-part drawing (or click Output / Tools → Split Parts, or type SPLITPARTS / SPLIT) and optionally drop external customer DXF/DWG/F2D/SVG files straight into the studio.',
-      'Review detected parts and color-coded text links on the interactive visual map. Click a part row (or step with ↑/↓) to zoom the map onto that part with a highlight, and click All parts to return to the whole sheet. Ctrl-click 2+ parts to merge them, click any text badge to reassign it, or toggle enclosing drawing borders/frames.',
+      'Review detected parts and color-coded text links on the full-screen interactive map: scroll to zoom toward the cursor, drag the background or hold the middle mouse button to pan, and use Fit all / Zoom to selected. Click a part row (or step with ↑/↓) to zoom onto that part with a highlight and a close-up of its outline, holes, matched texts and properties; click All parts to return to the whole sheet. Ctrl-click 2+ parts to merge them, click any text badge to reassign it, or toggle enclosing drawing borders/frames.',
       'Under Detection & Rules, tune grouping (Auto Contours + Holes, Proximity Clusters, Block Inserts, or By Layer), layer filters, text search direction, and parsing mode (Smart Auto DK/EN/DE, Delimiter, or Custom Regex) — then save reusable Customer Profiles.',
       'Under Properties & Export, choose whether material & quantity text next to parts should be deleted completely, deleted from cutting geometry and moved into your chosen free custom property field (stored in DXF $CUSTOMPROPERTY and F2D customProperties), or moved onto an engraving layer.',
       'Customize the filename template (e.g. {part}_{material}_{thickness}_{qty}x), origin alignment (0,0), and export as a ZIP archive with Excel BOM CSV, save directly to a local folder, or open split parts as Desk2D tabs.',
@@ -679,6 +679,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'When you open a split DXF or F2D file back in Desk2D with nothing selected, its free custom property fields appear in the Properties Inspector under Custom Properties.',
       'Use Save as Customer Profile and Export/Import JSON to standardize splitting rules across different customers.',
+      'Drag the divider between the map and the parts list (or focus it and use ←/→) to give the map more room; double-click it to reset. Untick Close-up to hide the close-up panel.',
       'For laser cutting, drop the exported part DXF files into Laser Clean (LASERCLEAN) to strip title blocks, dimensions, bend lines and symbols — with a list, notes and before/after review for all parts at once.',
     ],
     relatedCommands: ['SPLITPARTS', 'LASERCLEAN', 'NEST', 'BATCHEXPORT', 'DXFOUT', 'PROPERTIES'],

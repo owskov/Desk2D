@@ -199,6 +199,76 @@ function polylinePointsAttr(pl: ReadonlyArray<{ x: number; y: number }>): string
   return out;
 }
 
+const LAYOUT_STORAGE_KEY = 'desk2d.splitParts.layout';
+const DEFAULT_MAP_SHARE = 0.58;
+const MIN_MAP_PX = 320;
+const MIN_LIST_PX = 400;
+const RESIZER_PX = 8;
+
+function readStoredLayout(): { mapShare: number; showCloseUp: boolean } {
+  const fallback = { mapShare: DEFAULT_MAP_SHARE, showCloseUp: true };
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as { mapShare?: unknown; showCloseUp?: unknown };
+    return {
+      mapShare:
+        typeof parsed.mapShare === 'number' && parsed.mapShare > 0.1 && parsed.mapShare < 0.9
+          ? parsed.mapShare
+          : fallback.mapShare,
+      showCloseUp: typeof parsed.showCloseUp === 'boolean' ? parsed.showCloseUp : fallback.showCloseUp,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+/** Allowed map share range so both the map and the parts list keep a usable minimum width. */
+function mapShareBounds(bodyWidth: number): { min: number; max: number } {
+  if (!(bodyWidth > 0)) return { min: 0.3, max: 0.75 };
+  const min = MIN_MAP_PX / bodyWidth;
+  const max = 1 - (MIN_LIST_PX + RESIZER_PX) / bodyWidth;
+  return min < max ? { min, max } : { min: 0.5, max: 0.5 };
+}
+
+type CloseUpKind = 'outer' | 'hole' | 'inner';
+
+/**
+ * Classify a part's preview polylines for the close-up: pieces touching the part bbox form the outer contour,
+ * closed loops strictly inside are holes/cut-outs, open pieces inside are inner lines (bends, engraving).
+ */
+function classifyCloseUpPolylines(
+  polylines: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>,
+  bbox: PlainBBox,
+): CloseUpKind[] {
+  const diag = Math.hypot(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY);
+  const tol = Math.max(1e-9, diag * 1e-4);
+  const kinds: CloseUpKind[] = [];
+  for (const pl of polylines) {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const p of pl) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const touchesEdge =
+      minX - bbox.minX <= tol || minY - bbox.minY <= tol || bbox.maxX - maxX <= tol || bbox.maxY - maxY <= tol;
+    if (touchesEdge || pl.length < 2) {
+      kinds.push('outer');
+      continue;
+    }
+    const first = pl[0];
+    const last = pl[pl.length - 1];
+    const closed = pl.length >= 3 && Math.hypot(first.x - last.x, first.y - last.y) <= tol;
+    kinds.push(closed ? 'hole' : 'inner');
+  }
+  return kinds;
+}
+
 function detectLightTheme(): boolean {
   if (typeof document === 'undefined') return false;
   return document.querySelector('.cad-app')?.getAttribute('data-theme') === 'light';
@@ -280,8 +350,18 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const panDragRef = useRef<{ pointerId: number; startX: number; startY: number; view: MapView } | null>(null);
   const pendingViewRef = useRef<MapView | null>(null);
   const viewRafRef = useRef<number | null>(null);
+  // Parts the view is currently framed on; re-framed when the canvas resizes until the user pans/zooms by hand
+  const framedIdsRef = useRef<string[] | null>(null);
   // The part the user is looking at (list row, keyboard navigation or map click) — framed and highlighted on the map
   const [focusedPartId, setFocusedPartId] = useState<string | null>(null);
+
+  // Studio layout: resizable map/list split + close-up panel (per-viewer convenience, remembered locally)
+  const initialLayout = useMemo(() => readStoredLayout(), []);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [mapShare, setMapShare] = useState(initialLayout.mapShare);
+  const [bodyWidth, setBodyWidth] = useState(0);
+  const [isResizing, setIsResizing] = useState(false);
+  const [showCloseUp, setShowCloseUp] = useState(initialLayout.showCloseUp);
 
   // Resolve active working document & scope
   const activeExtDoc = useMemo(
@@ -348,6 +428,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setConfirmClosePending(false);
     setConfirmCleanPending(false);
     setPendingFolderSave(null);
+    framedIdsRef.current = null;
     setMapView(null);
     setFocusedPartId(null);
   }, []);
@@ -469,6 +550,29 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     return () => ro.disconnect();
   }, []);
 
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const update = () => setBodyWidth(el.getBoundingClientRect().width);
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const shareBounds = mapShareBounds(bodyWidth);
+  const effectiveMapShare = Math.max(shareBounds.min, Math.min(shareBounds.max, mapShare));
+
+  useEffect(() => {
+    if (isResizing) return;
+    try {
+      window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ mapShare, showCloseUp }));
+    } catch {
+      // Storage unavailable (private mode / blocked): layout simply is not remembered
+    }
+  }, [isResizing, mapShare, showCloseUp]);
+
   // Fit-all view of every detected part/frame/text, and zoom limits relative to it
   const fitAllView = useMemo(
     () => fitViewToBBox(analysis.worldBBox, mapSize.w, mapSize.h, Math.max(16, Math.min(mapSize.w, mapSize.h) * 0.05)),
@@ -502,6 +606,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   // Coalesce high-frequency pan/zoom updates into one React render per animation frame
   const scheduleMapView = useCallback((next: MapView) => {
+    framedIdsRef.current = null;
     pendingViewRef.current = next;
     if (viewRafRef.current !== null) return;
     viewRafRef.current = requestAnimationFrame(() => {
@@ -557,11 +662,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   /** Frame the map on the union bbox of the given parts, leaving generous context around them. */
   const frameMapOnParts = useCallback((ids: Iterable<string>) => {
+    const idList = Array.from(ids);
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
-    for (const id of ids) {
+    for (const id of idList) {
       const p = partById.get(id);
       if (!p) continue;
       if (p.bbox.minX < minX) minX = p.bbox.minX;
@@ -573,13 +679,25 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const g = mapGeomRef.current;
     const w = g.vw / g.view.upp;
     const h = g.vh / g.view.upp;
-    const fitted = fitViewToBBox({ minX, minY, maxX, maxY }, w, h, Math.max(40, Math.min(w, h) * 0.2));
+    // Reserve a strip at the top for the "Viewing part" chip so it never covers the framed part
+    const chipStrip = 44;
+    const margin = Math.max(32, Math.min(w, h - chipStrip) * 0.16);
+    const fitted = fitViewToBBox({ minX, minY, maxX, maxY }, w, Math.max(32, h - chipStrip), margin);
+    const upp = Math.max(g.minUpp, Math.min(g.maxUpp, fitted.upp));
     pendingViewRef.current = null;
-    setMapView({ ...fitted, upp: Math.max(g.minUpp, Math.min(g.maxUpp, fitted.upp)) });
+    framedIdsRef.current = idList;
+    setMapView({ cx: fitted.cx, cy: fitted.cy + (chipStrip / 2) * upp, upp });
   }, [partById]);
+
+  // Keep a framed part fully in view when the canvas changes size (close-up panel opening, splitter drag, window resize)
+  useEffect(() => {
+    if (framedIdsRef.current) frameMapOnParts(framedIdsRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapSize.h, mapSize.w]);
 
   const showAllParts = useCallback(() => {
     pendingViewRef.current = null;
+    framedIdsRef.current = null;
     setFocusedPartId(null);
     setMapView(null);
   }, []);
@@ -1281,6 +1399,30 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const focusedRowIdx = focusedPartId ? resolvedParts.findIndex((r) => r.part.id === focusedPartId) : -1;
   const focusedResolved = focusedRowIdx >= 0 ? resolvedParts[focusedRowIdx] : null;
   const focusedColor = focusedRowIdx >= 0 ? partPalette[focusedRowIdx % partPalette.length] : partPalette[0];
+  const focusedPart = focusedResolved?.part ?? null;
+
+  // Close-up geometry of the focused part (computed once per focused part, not per pan/zoom frame)
+  const closeUp = useMemo(() => {
+    if (!focusedPart) return null;
+    const b = focusedPart.bbox;
+    const w = Math.max(1e-6, b.maxX - b.minX);
+    const h = Math.max(1e-6, b.maxY - b.minY);
+    const pad = Math.max(w, h) * 0.08;
+    const kinds = classifyCloseUpPolylines(focusedPart.previewPolylines, b);
+    const attrs = partPointAttrs.get(focusedPart.id) ?? [];
+    const shapes: Array<{ points: string; kind: CloseUpKind }> = [];
+    for (let i = 0; i < attrs.length; i++) {
+      if (attrs[i]) shapes.push({ points: attrs[i], kind: kinds[i] ?? 'outer' });
+    }
+    return {
+      viewBox: `${b.minX - pad} ${-b.maxY - pad} ${w + pad * 2} ${h + pad * 2}`,
+      shapes,
+      holeShapes: shapes.filter((sh) => sh.kind === 'hole').length,
+      innerShapes: shapes.filter((sh) => sh.kind === 'inner').length,
+    };
+  }, [focusedPart, partPointAttrs]);
+  const holeColor = isLightTheme ? '#b45309' : '#fbbf24';
+  const innerLineColor = isLightTheme ? '#475569' : '#94a3b8';
 
   // Live preview of freeFieldTemplate on Part #1 for Tab 3 (honors frozen raw/remainder after cleanup)
   const freeFieldPreview = useMemo(() => {
@@ -1636,7 +1778,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         )}
 
         {/* Main 2-Column Body */}
-        <div className="modal-body split-body">
+        <div
+          ref={bodyRef}
+          className="modal-body split-body"
+          style={{ ['--split-map-share' as string]: `${(effectiveMapShare * 100).toFixed(2)}%` } as React.CSSProperties}
+        >
           {/* LEFT PANE: Interactive Visual Drawing Map */}
           <div className="split-map-pane">
             <div className="split-map-toolbar">
@@ -1667,11 +1813,22 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   data-testid="split-fit-all-btn"
                   onClick={() => {
                     pendingViewRef.current = null;
+                    framedIdsRef.current = null;
                     setMapView(null);
                   }}
                   title={da ? 'Vis alle emner' : 'Fit all parts'}
                 >
-                  {da ? 'Tilpas' : 'Fit'}
+                  {da ? 'Vis alle' : 'Fit all'}
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-zoom-selected-btn"
+                  disabled={selectedPartIds.size === 0 && !focusedResolved}
+                  onClick={() => frameMapOnParts(selectedPartIds.size > 0 ? selectedPartIds : focusedResolved ? [focusedResolved.part.id] : [])}
+                  title={da ? 'Zoom til de valgte emner' : 'Zoom to the selected parts'}
+                >
+                  {da ? 'Zoom til valgte' : 'Zoom to selected'}
                 </button>
                 <label className="split-inline-check">
                   <input
@@ -1680,6 +1837,15 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     onChange={(e) => setShowTextLinks(e.target.checked)}
                   />
                   <span>{da ? 'Tekst-koblinger' : 'Text links'}</span>
+                </label>
+                <label className="split-inline-check">
+                  <input
+                    type="checkbox"
+                    data-testid="split-closeup-toggle"
+                    checked={showCloseUp}
+                    onChange={(e) => setShowCloseUp(e.target.checked)}
+                  />
+                  <span>{da ? 'Nærbillede' : 'Close-up'}</span>
                 </label>
               </div>
               <div className="split-map-tools-right">
@@ -1856,6 +2022,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           }
                           togglePartSelection(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey, true);
                         }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          if (reassigningTextId) return;
+                          setSelectedPartIds(new Set([item.part.id]));
+                          setFocusedPartId(item.part.id);
+                          frameMapOnParts([item.part.id]);
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
@@ -1876,9 +2049,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           width={Math.max(1e-3, b.maxX - b.minX)}
                           height={Math.max(1e-3, b.maxY - b.minY)}
                           fill={color}
-                          fillOpacity={isSel ? 0.2 : item.enabled ? 0.08 : 0.02}
+                          fillOpacity={isFocused ? 0.07 : isSel ? 0.2 : item.enabled ? 0.08 : 0.02}
                           stroke={color}
-                          strokeOpacity={isSel ? 1 : item.enabled ? 0.5 : 0.22}
+                          strokeOpacity={isFocused ? 0 : isSel ? 1 : item.enabled ? 0.5 : 0.22}
                           strokeWidth={isSel ? mapGeometry.strokeUnit * 2.1 : mapGeometry.strokeUnit * 0.75}
                           strokeDasharray={isSel ? undefined : `${mapGeometry.strokeUnit * 2} ${mapGeometry.strokeUnit * 2}`}
                         />
@@ -2040,6 +2213,97 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               )}
             </div>
 
+            {/* Close-up preview of the focused part */}
+            {showCloseUp && analysis.parts.length > 0 && (
+              focusedResolved && closeUp ? (
+                <section
+                  className="split-closeup"
+                  data-testid="split-closeup"
+                  aria-label={da ? `Nærbillede af emne #${focusedResolved.part.index}` : `Close-up of part #${focusedResolved.part.index}`}
+                >
+                  <div className="split-closeup-view">
+                    <svg
+                      className="split-closeup-svg"
+                      data-testid="split-closeup-svg"
+                      viewBox={closeUp.viewBox}
+                      preserveAspectRatio="xMidYMid meet"
+                      role="img"
+                      aria-label={da
+                        ? `Kontur af ${focusedResolved.partName}, ${focusedResolved.part.holeCount} huller`
+                        : `Outline of ${focusedResolved.partName}, ${focusedResolved.part.holeCount} holes`}
+                    >
+                      {closeUp.shapes.map((sh, i) => (
+                        <polyline
+                          key={i}
+                          className={`split-closeup-${sh.kind}`}
+                          points={sh.points}
+                          fill={sh.kind === 'hole' ? holeColor : 'none'}
+                          fillOpacity={sh.kind === 'hole' ? 0.18 : undefined}
+                          stroke={sh.kind === 'outer' ? focusedColor : sh.kind === 'hole' ? holeColor : innerLineColor}
+                          strokeWidth={sh.kind === 'outer' ? 2.2 : 1.6}
+                          strokeDasharray={sh.kind === 'inner' ? '5 3' : undefined}
+                          vectorEffect="non-scaling-stroke"
+                          strokeLinejoin="round"
+                        />
+                      ))}
+                    </svg>
+                    <span className="split-closeup-size" aria-hidden="true">
+                      {focusedResolved.part.width.toFixed(1)} × {focusedResolved.part.height.toFixed(1)} {workingDoc.settings.units}
+                    </span>
+                    <span className="split-closeup-legend" aria-hidden="true">
+                      <span><i style={{ background: focusedColor }} />{da ? 'Kontur' : 'Outline'}</span>
+                      {closeUp.holeShapes > 0 && <span><i style={{ background: holeColor }} />{da ? 'Huller' : 'Holes'}</span>}
+                      {closeUp.innerShapes > 0 && <span><i style={{ background: innerLineColor }} />{da ? 'Indre linjer' : 'Inner lines'}</span>}
+                    </span>
+                  </div>
+                  <div className="split-closeup-meta">
+                    <div className="split-closeup-title">
+                      <span
+                        className="split-map-focus-swatch"
+                        style={{ background: focusedColor, color: isLightTheme ? '#ffffff' : '#0c0f13' }}
+                        aria-hidden="true"
+                      >
+                        {focusedResolved.part.index}
+                      </span>
+                      <span title={focusedResolved.partName}>{focusedResolved.partName}</span>
+                    </div>
+                    <dl className="split-closeup-facts">
+                      <dt>{da ? 'Mål' : 'Size'}</dt>
+                      <dd>
+                        {focusedResolved.part.width.toFixed(1)} × {focusedResolved.part.height.toFixed(1)} {workingDoc.settings.units}
+                      </dd>
+                      <dt>{da ? 'Huller' : 'Holes'}</dt>
+                      <dd data-testid="split-closeup-holes">{focusedResolved.part.holeCount}</dd>
+                      <dt>{da ? 'Materiale' : 'Material'}</dt>
+                      <dd>{[focusedResolved.material, focusedResolved.thickness].filter(Boolean).join(' · ') || '—'}</dd>
+                      <dt>{da ? 'Antal' : 'Qty'}</dt>
+                      <dd>{focusedResolved.quantity}</dd>
+                      <dt>{da ? 'Fil' : 'File'}</dt>
+                      <dd><code>{focusedResolved.fileName}</code></dd>
+                    </dl>
+                    {focusedResolved.matchedTexts.length === 0 ? (
+                      <div className="split-muted">{da ? 'Ingen tekst tilknyttet.' : 'No matched text.'}</div>
+                    ) : (
+                      <ul className="split-closeup-texts" aria-label={da ? 'Tilknyttede tekster' : 'Matched texts'}>
+                        {focusedResolved.matchedTexts.map((t) => (
+                          <li key={t.id}>
+                            <span className="split-text-tag">{formatMatchReasonLabel(t.matchReason, da)}</span>
+                            <code>{t.cleanText}</code>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </section>
+              ) : (
+                <div className="split-closeup is-empty" data-testid="split-closeup-empty">
+                  {da
+                    ? 'Klik på en række eller et emne på kortet for at se et nærbillede med kontur, huller og tekster.'
+                    : 'Click a row or a part on the map to see a close-up with outline, holes and texts.'}
+                </div>
+              )
+            )}
+
             {/* Frame toggles AND map interaction tip (both always visible!) */}
             <div className="split-map-footer">
               {analysis.frames.length > 0 && (
@@ -2076,11 +2340,54 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               )}
               <span className="split-map-hint">
                 {da
-                  ? 'Tip: Klik på en række for at zoome til emnet (↑/↓ skifter) · Rul for zoom · Træk baggrund eller midterknap for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
-                  : 'Tip: Click a row to zoom to that part (↑/↓ to step) · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
+                  ? 'Tip: Klik på en række for at zoome til emnet (↑/↓ skifter) · Dobbeltklik et emne for zoom · Rul for zoom · Træk baggrund eller midterknap for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
+                  : 'Tip: Click a row to zoom to that part (↑/↓ to step) · Double-click a part to zoom · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
               </span>
             </div>
           </div>
+
+          {/* Draggable splitter between map and parts list (mouse drag, arrow keys, double-click resets) */}
+          <div
+            className={`split-resizer${isResizing ? ' is-dragging' : ''}`}
+            data-testid="split-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={da ? 'Justér bredden af kort og emneliste' : 'Resize map and parts list'}
+            aria-valuemin={Math.round(shareBounds.min * 100)}
+            aria-valuemax={Math.round(shareBounds.max * 100)}
+            aria-valuenow={Math.round(effectiveMapShare * 100)}
+            tabIndex={0}
+            title={da ? 'Træk for at ændre bredden · dobbeltklik nulstiller' : 'Drag to resize · double-click to reset'}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              setIsResizing(true);
+            }}
+            onPointerMove={(e) => {
+              if (!isResizing || !bodyRef.current) return;
+              const r = bodyRef.current.getBoundingClientRect();
+              if (r.width <= 0) return;
+              const bounds = mapShareBounds(r.width);
+              setMapShare(Math.max(bounds.min, Math.min(bounds.max, (e.clientX - r.left) / r.width)));
+            }}
+            onPointerUp={(e) => {
+              setIsResizing(false);
+              e.currentTarget.releasePointerCapture?.(e.pointerId);
+            }}
+            onPointerCancel={() => setIsResizing(false)}
+            onDoubleClick={() => setMapShare(DEFAULT_MAP_SHARE)}
+            onKeyDown={(e) => {
+              let next: number | null = null;
+              if (e.key === 'ArrowLeft') next = effectiveMapShare - 0.03;
+              else if (e.key === 'ArrowRight') next = effectiveMapShare + 0.03;
+              else if (e.key === 'Home') next = shareBounds.min;
+              else if (e.key === 'End') next = shareBounds.max;
+              if (next === null) return;
+              e.preventDefault();
+              setMapShare(Math.max(shareBounds.min, Math.min(shareBounds.max, next)));
+            }}
+          />
 
           {/* RIGHT PANE: Tabbed Workbench */}
           <div className="split-work-pane">
