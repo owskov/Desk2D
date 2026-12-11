@@ -2372,15 +2372,18 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   ) : (
                     <span className="split-map-focus-label">{zoomLabel}</span>
                   )}
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    data-testid="split-show-all-btn"
-                    onClick={showAllParts}
-                    title={da ? 'Tilbage til oversigten over alle emner (Esc)' : 'Back to the overview of all parts (Esc)'}
-                  >
-                    ← {da ? 'Alle emner' : 'All parts'}
-                  </button>
+                  {/* Only a selection label on the overview: there is nothing to go back from */}
+                  {(focusedResolved || isZoomedIn || framedGroupCount > 0) && (
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      data-testid="split-show-all-btn"
+                      onClick={showAllParts}
+                      title={da ? 'Tilbage til oversigten over alle emner (Esc)' : 'Back to the overview of all parts (Esc)'}
+                    >
+                      ← {da ? 'Alle emner' : 'All parts'}
+                    </button>
+                  )}
                 </div>
               )}
             </div>

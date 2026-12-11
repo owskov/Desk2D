@@ -223,6 +223,32 @@ describe('split parts close-up classification', () => {
     }
   });
 
+  it('finds the far T-junction of a long outline edge with a dense row of holes along it', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    // 1000×100 plate, bottom edge first with a T-corner overshoot, r=3 holes every 8 mm at 1 mm clearance
+    const outline = [L(0, 0, 1020, 0), L(1000, 0, 1000, 100), L(1000, 100, 0, 100), L(0, 100, 0, 0)];
+    const holes: Array<Array<{ x: number; y: number }>> = [];
+    for (let x = 8; x < 1000; x += 8) {
+      for (let i = 0; i < 32; i++) {
+        const a0 = (i / 32) * Math.PI * 2;
+        const a1 = ((i + 1) / 32) * Math.PI * 2;
+        holes.push(L(x + 3 * Math.cos(a0), 4 + 3 * Math.sin(a0), x + 3 * Math.cos(a1), 4 + 3 * Math.sin(a1)));
+      }
+    }
+    const kinds = classifyCloseUpPolylines([...outline, L(500, 0, 500, 100), ...holes], { minX: 0, minY: 0, maxX: 1020, maxY: 100 });
+    expect(kinds.slice(0, 5)).toEqual([...Array(4).fill('outer'), 'inner']);
+  });
+
+  it('does not invent a hole from two short strokes whose ends converge pairwise', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    const big = { minX: 0, minY: 0, maxX: 1000, maxY: 1000 };
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 1000, 1000), L(499.5, 500.5, 500, 502), L(500.5, 500.5, 500, 500)], big))
+      .toEqual(['outer', 'inner', 'inner']);
+    // A real sloppy hole (corner gap 2) still closes
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 1000, 1000), L(100, 100, 110, 100), L(110, 100, 110, 110), L(110, 110, 100, 110), L(100, 110, 100, 102)], big))
+      .toEqual(['outer', 'hole', 'hole', 'hole', 'hole']);
+  });
+
   it('keeps a T-junction when a nearby point of the same node comes first', () => {
     const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
     const lines = [

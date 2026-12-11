@@ -385,14 +385,15 @@ function classifyOpenPieces(
     }
   }
 
-  // Split each segment where a vertex lies on it (T-junctions, duplicates with different subdivision)
-  for (let ri = 0; ri < raw.length; ri++) {
-    const r = raw[ri];
-    const { a, b } = r;
+  // Split each segment where a vertex lies on it (T-junctions, duplicates with different subdivision).
+  // Cuts are collected first; segments that ran out of allowance (e.g. a long outline edge listed first with dense
+  // holes along it) get a second pass with the budget left over, then all segments are added.
+  const cutsFor = (ri: number, allowance: (len: number) => number): Array<{ t: number; p: PlainPoint }> | null => {
+    const { a, b } = raw[ri];
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len2 = dx * dx + dy * dy;
-    if (len2 === 0) continue;
+    if (len2 === 0) return null;
     const cuts: Array<{ t: number; p: PlainPoint }> = [];
     const test = (v: PlainPoint) => {
       const t = ((v.x - a.x) * dx + (v.y - a.y) * dy) / len2;
@@ -400,18 +401,35 @@ function classifyOpenPieces(
       if (Math.abs(a.x + t * dx - v.x) <= jt && Math.abs(a.y + t * dy - v.y) <= jt) cuts.push({ t, p: v });
     };
     segWork = 0;
-    // The minimum always covers the segment's own cell walk (a long outline edge listed first must reach its far end)
-    const ownCells = 3 * Math.ceil(Math.sqrt(len2) / cell) + 9;
-    segAllowance = work >= HARD_CAP ? 0 : Math.max(SEG_MIN_WORK + ownCells, (WORK_BUDGET - work) / (raw.length - ri));
+    segAllowance = allowance(Math.sqrt(len2));
     visitNear(a, b, test);
     for (const v of extraCuts) test(v);
     cuts.sort((u, w) => u.t - w.t);
-    let prev = a;
+    return cuts;
+  };
+  const allCuts: Array<Array<{ t: number; p: PlainPoint }> | null> = new Array(raw.length).fill(null);
+  const starved: number[] = [];
+  for (let ri = 0; ri < raw.length; ri++) {
+    // The minimum always covers the segment's own cell walk
+    const left = raw.length - ri;
+    allCuts[ri] = cutsFor(ri, (len) =>
+      work >= HARD_CAP ? 0 : Math.max(SEG_MIN_WORK + 3 * Math.ceil(len / cell) + 9, (WORK_BUDGET - work) / left));
+    if (allCuts[ri] && segWork >= segAllowance) starved.push(ri);
+  }
+  for (const ri of starved) {
+    if (work >= HARD_CAP) break;
+    allCuts[ri] = cutsFor(ri, () => HARD_CAP - work);
+  }
+  for (let ri = 0; ri < raw.length; ri++) {
+    const cuts = allCuts[ri];
+    if (!cuts) continue;
+    const r = raw[ri];
+    let prev = r.a;
     for (const c of cuts) {
       addSeg(prev, c.p, [r.piece]);
       prev = c.p;
     }
-    addSeg(prev, b, [r.piece]);
+    addSeg(prev, r.b, [r.piece]);
   }
   for (const [p, q] of connectors) addSeg(p, q, []);
 
@@ -510,6 +528,20 @@ function classifyOpenPieces(
     return groups;
   };
 
+  /**
+   * A loop that is largely made of gap connectors (owned by no piece) was invented by the gap closing — e.g. two short
+   * engraving strokes whose ends were joined pairwise. Real gaps are ≤ gapTol (0.5% of the part), a tiny share of any
+   * real outline or hole, so such a boundary is not an outline/hole and its strokes stay inner lines.
+   */
+  const mostlyBridged = (boundary: readonly number[]): boolean => {
+    let bridged = 0;
+    let total = 0;
+    for (const s of boundary) {
+      total += segs[s].len;
+      if (segs[s].pieces.length === 0) bridged += segs[s].len;
+    }
+    return bridged > total * 0.1;
+  };
   const touched = new Uint8Array(segs.length);
   const segKind: Array<CloseUpKind | null> = new Array(segs.length).fill(null);
   const outerGroups = walkGroups(() => true);
@@ -524,6 +556,7 @@ function classifyOpenPieces(
       noBoundary.push(g);
       continue;
     }
+    if (mostlyBridged(boundary)) continue;
     // The boundary's own extent decides (a hole tied to the edge by a bridge line stays a hole)
     const bb = emptyBox();
     for (const s of boundary) {
@@ -536,7 +569,10 @@ function classifyOpenPieces(
   }
   // Segments the outer walk never touched (a hole tied to the outline by a line): their boundaries are holes
   for (const g of walkGroups((s) => touched[s] === 0)) {
-    for (const [s, c] of g.passes) if (c === 1) segKind[s] = 'hole';
+    const boundary: number[] = [];
+    for (const [s, c] of g.passes) if (c === 1) boundary.push(s);
+    if (mostlyBridged(boundary)) continue;
+    for (const s of boundary) segKind[s] = 'hole';
   }
 
   // A piece takes the kind covering most of its length, otherwise it is an inner line
