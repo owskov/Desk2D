@@ -1,5 +1,7 @@
 import { BBox } from '@geom/index';
 import { CadDocument } from '@core/index';
+import { summarizeDxfExportSimplifications } from '@dxf/index';
+import { summarizeDwgExportSimplifications } from '@dwg/index';
 import { AgentSessionManager } from './sessionManager';
 import { base64ToBytes, bytesToBase64 } from './toolExecutor';
 import {
@@ -95,8 +97,10 @@ interface CallContext {
   tool: string;
   baseDoc: CadDocument | null;
   applied: boolean;
-  /** Path the tool wrote the drawing in the window to (set by cad_save_or_export / cad_laser_cleanup). */
+  /** Path cad_save_or_export wrote the drawing in the window to. */
   wrotePath: string | null;
+  /** The request this call answers, for "the AI app no longer waits for it". */
+  requestKey: string | null;
 }
 
 const DRAWING_FILE_RE = /\.(dxf|dwg|f2d)$/i;
@@ -155,6 +159,9 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   let windowVisible = deps.windowVisible;
   let calls = 0;
   let lastAction = 'Waiting for the AI agent…';
+  /** Requests the AI app no longer waits for (it timed out, or the user stopped it). */
+  const cancelled = new Set<string>();
+  const requestKeyOf = (id: unknown): string => JSON.stringify(id ?? null);
 
   const publish = (state: DesktopMcpStatus['state']) => {
     deps.onStatus({ state, lastAction, windowVisible, calls });
@@ -171,16 +178,28 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   };
 
   const noteExport = (writtenPath: string) => {
-    // Only the drawing in the window counts (baseDoc is set for calls on it), not other sessions or batch files.
-    if (call?.baseDoc && (call.tool === 'cad_save_or_export' || call.tool === 'cad_laser_cleanup')) call.wrotePath = writtenPath;
+    // Only cad_save_or_export on the drawing in the window writes that drawing itself (baseDoc is set for
+    // calls on it). A laser clean-up export is other geometry, and other sessions or batch files are other drawings.
+    if (call?.baseDoc && call.tool === 'cad_save_or_export') call.wrotePath = writtenPath;
   };
 
-  /** After a tool wrote the window's drawing to disk: remember it, and count a drawing file as "saved". */
+  /** True when a file of this type holds everything that is in the drawing (same rule as File → Save). */
+  const savesWholeDrawing = (doc: CadDocument, filePath: string): boolean => {
+    const lower = filePath.toLowerCase();
+    if (lower.endsWith('.f2d')) return true;
+    if (lower.endsWith('.dxf')) return summarizeDxfExportSimplifications(doc).length === 0;
+    if (lower.endsWith('.dwg')) return summarizeDwgExportSimplifications(doc).length === 0;
+    // A PDF, SVG or picture is an export; only a drawing file holds the drawing itself.
+    return false;
+  };
+
+  /** After cad_save_or_export wrote the window's drawing to disk: count it as "saved" when nothing was left out. */
   const settleExport = () => {
     if (!bound || !call?.wrotePath) return;
     const tab = boundTab();
-    // A PDF, SVG or picture is an export; only a drawing file holds the drawing itself.
     if (!tab || tab.editRevision !== bound.syncedRevision || !DRAWING_FILE_RE.test(call.wrotePath)) return;
+    // A DXF or DWG that cannot hold everything keeps the tab "unsaved", so its recovery copy stays.
+    if (!savesWholeDrawing(tab.doc, call.wrotePath)) return;
     bound.exportedRevision = bound.syncedRevision;
     deps.markTabSaved(tab.tabId, baseName(call.wrotePath));
   };
@@ -263,6 +282,8 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
         }
       }
     },
+
+    isCancelled: () => Boolean(call?.requestKey && cancelled.has(call.requestKey)),
 
     onDocumentMutated(sessionId, doc, summary) {
       if (sessionId !== 'default' || !call) return;
@@ -371,10 +392,17 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     }
     const tool = typeof req!.params?.name === 'string' ? req!.params.name : '';
     const args = req!.params?.arguments;
+    const rawId = (req as { id?: unknown }).id;
+    const requestKey = rawId === undefined ? null : requestKeyOf(rawId);
+    if (requestKey && cancelled.delete(requestKey)) {
+      // Given up while it waited behind another call: do not start work nobody waits for.
+      deps.log([`AI agent ▸ Skipped ${tool}: the AI app stopped waiting for it.`]);
+      return { jsonrpc: '2.0', id: rawId as JsonRpcResponse['id'], error: { code: -32800, message: 'The AI app cancelled this request before it started.' } };
+    }
     calls++;
     lastAction = `${tool}…`;
     publish('working');
-    call = { tool, baseDoc: null, applied: false, wrotePath: null };
+    call = { tool, baseDoc: null, applied: false, wrotePath: null, requestKey };
     try {
       if (isDefaultSession(args)) {
         call.baseDoc = syncFromWindow(tool);
@@ -392,6 +420,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       }
       return resp;
     } finally {
+      if (requestKey) cancelled.delete(requestKey);
       call = null;
       publish('connected');
     }
@@ -413,10 +442,36 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   // One message at a time: tools change the same drawing.
   let queue: Promise<unknown> = Promise.resolve();
   const enqueue = (msg: unknown): Promise<unknown> => {
+    // "I no longer wait for request N" is not queued: it must reach the call that is running or waiting.
+    const note = msg as { method?: unknown; id?: unknown; params?: { requestId?: unknown } } | null;
+    if (note && typeof note === 'object' && !Array.isArray(note) && note.method === 'notifications/cancelled' && note.id === undefined) {
+      if (note.params?.requestId !== undefined) {
+        if (cancelled.size >= 256) cancelled.clear();
+        cancelled.add(requestKeyOf(note.params.requestId));
+      }
+      return Promise.resolve(null);
+    }
     const next = queue.then(() => handle(msg));
     queue = next.catch(() => undefined);
     return next;
   };
+
+  const send = async (answer: unknown) => {
+    if (answer === null || answer === undefined) return;
+    try {
+      await deps.invoke('mcp_send', { line: JSON.stringify(answer) });
+    } catch {
+      // The AI app stopped listening; the next read reports the disconnect.
+    }
+  };
+  const failure = (err: unknown) => ({
+    jsonrpc: '2.0',
+    id: null,
+    error: { code: err instanceof SyntaxError ? -32700 : -32603, message: err instanceof Error ? err.message : String(err) },
+  });
+
+  /** Answers leave in the order their lines arrived. */
+  let outbox: Promise<unknown> = Promise.resolve();
 
   const pump = async () => {
     publish('connected');
@@ -428,23 +483,15 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
         break;
       }
       if (typeof line !== 'string' || !line.trim()) continue;
-      let answer: unknown;
+      // Not awaited: the next line is read while this one runs, so a "no longer waiting" notice reaches a
+      // long job. The calls themselves still run one at a time, and every line is answered in the order it came.
+      let answer: Promise<unknown>;
       try {
-        answer = await enqueue(JSON.parse(line));
+        answer = enqueue(JSON.parse(line)).catch(failure);
       } catch (err) {
-        answer = {
-          jsonrpc: '2.0',
-          id: null,
-          error: { code: err instanceof SyntaxError ? -32700 : -32603, message: err instanceof Error ? err.message : String(err) },
-        };
+        answer = Promise.resolve(failure(err));
       }
-      if (answer !== null && answer !== undefined) {
-        try {
-          await deps.invoke('mcp_send', { line: JSON.stringify(answer) });
-        } catch {
-          // The AI app stopped listening; the next read reports the disconnect.
-        }
-      }
+      outbox = outbox.then(() => answer).then(send);
     }
     if (!stopped) {
       lastAction = 'The AI app disconnected. This window keeps working as a normal Desk2D window.';

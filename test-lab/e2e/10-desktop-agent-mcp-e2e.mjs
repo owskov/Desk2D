@@ -347,6 +347,7 @@ async function runConnect(exe, workDir) {
   assert(fs.readFileSync(`${configPath}.desk2d-backup`, 'utf8') === seed, 'No safety copy of the settings as they were.');
   // By default Codex is told not to ask before every Desk2D tool call; --ask-first keeps the question.
   assert(added.json.result.autoApprove === true && /default_tools_approval_mode = "approve"/.test(written), 'Expected the no-question setting by default.');
+  assert(/^tool_timeout_sec = 600$/m.test(written), 'Codex must be told to wait longer than 60 seconds for a Desk2D step.');
   step('adds Desk2D to Codex without touching other settings', 'config.toml + safety copy');
 
   if (hasCli('codex')) {

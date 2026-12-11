@@ -11,6 +11,7 @@ import {
   buildAgentLaunchArgs,
   buildAgentMcpJson,
   isSafeLaunchPath,
+  launchChoicesFromClients,
   localizeAgentConnectError,
   parseAgentClientStatuses,
 } from '../libs/agent/agentConnect';
@@ -74,11 +75,11 @@ const TEXT = {
     modeHint: 'You can also just tell the agent "work in the background" or "show Desk2D" at any time.',
     autoApprove: 'Let the AI app use Desk2D without asking me before every step',
     autoApproveHint:
-      'Applies to Claude Code, Codex and Antigravity, which otherwise ask before each Desk2D step. Other AI apps ask in their own window, where you can choose "Always allow". Your files stay protected: Desk2D replaces nothing unless you ask for it.',
+      'Applies to Claude Code, Codex and Antigravity, which otherwise ask before each Desk2D step. Other AI apps ask in their own window, where you can choose "Always allow". Either way Desk2D only replaces an existing file when the agent explicitly asks it to, which it is told to do only when you asked.',
     step2: '2. Then ask for what you need',
     step2Hint: 'Examples — click one to copy it, then change the folder. Name Desk2D in your request, so the AI app works in Desk2D and does not write its own script:',
     filesNote:
-      'When the work is done in Desk2D, your original files are never replaced unless you ask for it: results are written to a new "desk2d-output" folder next to them.',
+      'When the work is done in Desk2D, results are written to a new "desk2d-output" folder next to your files. An original is only replaced when the agent explicitly asks Desk2D to, which it is told to do only when you asked.',
     manual: 'Set it up by hand instead',
     manualClaude: 'Claude Code (terminal)',
     manualCodex: 'Codex (terminal)',
@@ -143,11 +144,11 @@ const TEXT = {
     modeHint: 'Du kan også bare sige "arbejd i baggrunden" eller "vis Desk2D" til agenten undervejs.',
     autoApprove: 'Lad AI-appen bruge Desk2D uden at spørge mig før hvert trin',
     autoApproveHint:
-      'Gælder Claude Code, Codex og Antigravity, som ellers spørger før hvert Desk2D-trin. Andre AI-apps spørger i deres eget vindue, hvor du kan vælge "Tillad altid". Dine filer er stadig beskyttet: Desk2D erstatter intet, medmindre du beder om det.',
+      'Gælder Claude Code, Codex og Antigravity, som ellers spørger før hvert Desk2D-trin. Andre AI-apps spørger i deres eget vindue, hvor du kan vælge "Tillad altid". Uanset hvad erstatter Desk2D kun en eksisterende fil, når agenten udtrykkeligt beder om det, og det er den instrueret i kun at gøre, når du har bedt om det.',
     step2: '2. Bed derefter om det, du skal have lavet',
     step2Hint: 'Eksempler — klik på et for at kopiere det, og ret mappen. Nævn Desk2D i din besked, så AI-appen arbejder i Desk2D og ikke skriver sit eget script:',
     filesNote:
-      'Når arbejdet laves i Desk2D, bliver dine originale filer aldrig erstattet, medmindre du beder om det: resultaterne skrives til en ny mappe "desk2d-output" ved siden af dem.',
+      'Når arbejdet laves i Desk2D, skrives resultaterne til en ny mappe "desk2d-output" ved siden af dine filer. En original erstattes kun, når agenten udtrykkeligt beder Desk2D om det, og det er den instrueret i kun at gøre, når du har bedt om det.',
     manual: 'Sæt det op manuelt i stedet',
     manualClaude: 'Claude Code (terminal)',
     manualCodex: 'Codex (terminal)',
@@ -209,6 +210,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
   const [silent, setSilent] = useState(false);
   const [autoApprove, setAutoApprove] = useState(true);
   const [workspace, setWorkspace] = useState('');
+  const [folderOpen, setFolderOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copyError, setCopyError] = useState(false);
   const [clients, setClients] = useState<AgentClientStatus[] | null>(null);
@@ -311,7 +313,17 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
     let cancelled = false;
     invoke('mcp_connect_status')
       .then((raw) => {
-        if (!cancelled) setClients(parseAgentClientStatuses(raw));
+        if (cancelled) return;
+        const list = parseAgentClientStatuses(raw);
+        setClients(list);
+        // Open showing the choices an existing connection was made with, not the defaults.
+        const inUse = launchChoicesFromClients(list);
+        if (inUse) {
+          setSilent(inUse.silent);
+          setWorkspace(inUse.workspace);
+          setFolderOpen(inUse.workspace !== '');
+          if (inUse.autoApprove !== undefined) setAutoApprove(inUse.autoApprove);
+        }
       })
       .catch(() => {
         if (!cancelled) setClients([]);
@@ -452,6 +464,22 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                   </label>
                 )}
 
+                <details className="agent-connect-details" open={folderOpen} onToggle={(e) => setFolderOpen(e.currentTarget.open)}>
+                  <summary>{t.advanced}</summary>
+                  <p className="agent-connect-hint">{t.advancedHint}</p>
+                  <input
+                    type="text"
+                    value={workspace}
+                    placeholder={t.folderPlaceholder}
+                    spellCheck={false}
+                    aria-label={t.advanced}
+                    aria-invalid={!workspaceValid}
+                    data-testid="agent-connect-workspace"
+                    onChange={(e) => setWorkspace(e.target.value)}
+                  />
+                  {!workspaceValid && <p className="agent-connect-error" role="alert">{t.folderInvalid}</p>}
+                </details>
+
                 {clients !== null && installedClients.length === 0 && (
                   <p className="agent-connect-hint" data-testid="agent-connect-clients-none">
                     {t.clientNone}
@@ -558,22 +586,6 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                 </ul>
                 <p className="agent-connect-hint">{t.filesNote}</p>
               </section>
-
-              <details className="agent-connect-details">
-                <summary>{t.advanced}</summary>
-                <p className="agent-connect-hint">{t.advancedHint}</p>
-                <input
-                  type="text"
-                  value={workspace}
-                  placeholder={t.folderPlaceholder}
-                  spellCheck={false}
-                  aria-label={t.advanced}
-                  aria-invalid={!workspaceValid}
-                  data-testid="agent-connect-workspace"
-                  onChange={(e) => setWorkspace(e.target.value)}
-                />
-                {!workspaceValid && <p className="agent-connect-error" role="alert">{t.folderInvalid}</p>}
-              </details>
 
               <details className="agent-connect-details" data-testid="agent-connect-manual">
                 <summary>{t.manual}</summary>

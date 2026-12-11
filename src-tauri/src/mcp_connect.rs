@@ -176,167 +176,316 @@ fn status(id: &str, name: &str, installed: bool, registered: Option<(String, Vec
 // ---------------------------------------------------------------------------------------------
 // Codex: `[mcp_servers.desk2d]` in config.toml
 // ---------------------------------------------------------------------------------------------
+//
+// Like the JSON files, the file is edited as text: comments, order and the keys the user added to
+// Desk2D's table stay. The line scanner below only finds where to edit. Every edit is then proven
+// with a real TOML parser: the edited text must parse to exactly the settings that were intended,
+// otherwise nothing is written. So a file the scanner misreads (a header-like line inside a
+// multi-line string, a value spread over several lines, an inline table) is refused, never damaged.
 
-/// `[a.b]` / `[[a.b]]` → `a.b` (spaces and quotes removed); `None` for anything that is not a table header.
-fn toml_header(line: &str) -> Option<String> {
-    let t = line.trim();
-    if !t.starts_with('[') {
-        return None;
-    }
-    let end = t.rfind(']')?;
-    let rest = t[end + 1..].trim();
-    if !(rest.is_empty() || rest.starts_with('#')) {
-        return None;
-    }
-    let inner = t[..=end].trim_start_matches('[').trim_end_matches(']');
-    if inner.trim().is_empty() {
-        return None;
-    }
-    Some(inner.chars().filter(|c| !c.is_whitespace() && *c != '"' && *c != '\'').collect())
+const UNSUPPORTED_TOML: &str =
+    "This Codex settings file is not in a form Desk2D can edit safely. Add or change Desk2D by hand (see \"Set it up by hand instead\").";
+
+fn unsupported_toml() -> String {
+    fail("settings-unsupported", UNSUPPORTED_TOML)
 }
 
-fn is_server_header(header: &str) -> bool {
-    let own = format!("mcp_servers.{SERVER_NAME}");
-    header == own || header.starts_with(&format!("{own}."))
+/// Codex asks before every MCP tool call unless the server table says otherwise.
+const CODEX_APPROVAL_KEY: &str = "default_tools_approval_mode";
+/// Codex gives up on a tool call after 60 seconds unless the server table says otherwise. A large
+/// drawing can take longer to open or convert.
+const CODEX_TIMEOUT_KEY: &str = "tool_timeout_sec";
+pub(crate) const CODEX_TOOL_TIMEOUT_SECS: i64 = 600;
+/// The keys Desk2D sets in its own table, in the order it writes them.
+const CODEX_OWN_KEYS: &[&str] = &["command", "args", "enabled", CODEX_APPROVAL_KEY, CODEX_TIMEOUT_KEY];
+
+/// The key path of a table header line: `[a."b.c".d]` → `["a", "b.c", "d"]`. `None` for any other line.
+fn toml_header(line: &str) -> Option<Vec<String>> {
+    let t = line.trim_start();
+    let array = t.starts_with("[[");
+    let body = if array { &t[2..] } else { t.strip_prefix('[')? };
+    let mut keys: Vec<String> = Vec::new();
+    let mut key = String::new();
+    let mut has_key = false;
+    let mut end = None;
+    let mut chars = body.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' | '\'' => {
+                // A quoted key part: dots inside it do not split the path.
+                has_key = true;
+                let mut closed = false;
+                let mut escaped = false;
+                for (_, q) in chars.by_ref() {
+                    if escaped {
+                        key.push(q);
+                        escaped = false;
+                    } else if c == '"' && q == '\\' {
+                        escaped = true;
+                    } else if q == c {
+                        closed = true;
+                        break;
+                    } else {
+                        key.push(q);
+                    }
+                }
+                if !closed {
+                    return None;
+                }
+            }
+            '.' => {
+                if !has_key {
+                    return None;
+                }
+                keys.push(std::mem::take(&mut key));
+                has_key = false;
+            }
+            ']' => {
+                end = Some(i);
+                break;
+            }
+            c if c.is_whitespace() => {}
+            c if c.is_ascii_alphanumeric() || c == '_' || c == '-' => {
+                key.push(c);
+                has_key = true;
+            }
+            _ => return None,
+        }
+    }
+    let end = end?;
+    if !has_key {
+        return None;
+    }
+    keys.push(key);
+    let mut rest = &body[end + 1..];
+    if array {
+        rest = rest.strip_prefix(']')?;
+    }
+    let rest = rest.trim();
+    (rest.is_empty() || rest.starts_with('#')).then_some(keys)
 }
 
-/// `key = value` → the key without spaces and quotes.
+/// The table header of every line (`None` for other lines). Lines inside a multi-line string
+/// (`"""…"""` or `'''…'''`) are text, whatever they look like.
+fn toml_headers(text: &str) -> Vec<Option<Vec<String>>> {
+    let mut inside: Option<&str> = None;
+    text.split_inclusive('\n')
+        .map(|line| {
+            let header = if inside.is_none() { toml_header(line) } else { None };
+            if header.is_none() {
+                let mut rest = line;
+                loop {
+                    match inside {
+                        Some(delim) => match rest.find(delim) {
+                            Some(at) => {
+                                rest = &rest[at + 3..];
+                                inside = None;
+                            }
+                            None => break,
+                        },
+                        None => {
+                            let open = [rest.find("\"\"\"").map(|at| (at, "\"\"\"")), rest.find("'''").map(|at| (at, "'''"))].into_iter().flatten().min();
+                            match open {
+                                Some((at, delim)) => {
+                                    rest = &rest[at + 3..];
+                                    inside = Some(delim);
+                                }
+                                None => break,
+                            }
+                        }
+                    }
+                }
+            }
+            header
+        })
+        .collect()
+}
+
+/// True for `[mcp_servers.desk2d]` and its sub-tables such as `[mcp_servers.desk2d.env]`.
+fn is_server_header(keys: &[String]) -> bool {
+    keys.len() >= 2 && keys[0] == "mcp_servers" && keys[1] == SERVER_NAME
+}
+
+/// `key = value` → the key, when it is a single plain or quoted key.
 fn toml_key(line: &str) -> Option<String> {
     let t = line.trim();
     if t.is_empty() || t.starts_with('#') || t.starts_with('[') {
         return None;
     }
     let (key, _) = t.split_once('=')?;
-    Some(key.chars().filter(|c| !c.is_whitespace() && *c != '"' && *c != '\'').collect())
+    let key = key.trim();
+    let plain = key.strip_prefix('"').and_then(|k| k.strip_suffix('"')).or_else(|| key.strip_prefix('\'').and_then(|k| k.strip_suffix('\''))).unwrap_or(key);
+    Some(plain.to_string())
 }
 
-/// A definition of our server that is not a plain `[mcp_servers.desk2d]` table (inline table or dotted
-/// keys). Editing around those by text is not safe, so the caller is told to do it by hand.
-fn has_unsupported_definition(text: &str) -> bool {
-    let mut header: Option<String> = None;
-    for line in text.lines() {
-        if let Some(h) = toml_header(line) {
-            header = Some(h);
-            continue;
-        }
-        let Some(key) = toml_key(line) else { continue };
-        match header.as_deref() {
-            None => {
-                if key == "mcp_servers" || key == format!("mcp_servers.{SERVER_NAME}") || key.starts_with(&format!("mcp_servers.{SERVER_NAME}.")) {
-                    return true;
-                }
-            }
-            Some("mcp_servers") => {
-                if key == SERVER_NAME || key.starts_with(&format!("{SERVER_NAME}.")) {
-                    return true;
-                }
-            }
-            _ => {}
-        }
+fn toml_parse(text: &str) -> Result<toml::Table, String> {
+    text.trim_start_matches('\u{feff}').parse::<toml::Table>().map_err(|_| unsupported_toml())
+}
+
+fn toml_entry(root: &toml::Table) -> Option<&toml::Table> {
+    root.get("mcp_servers")?.as_table()?.get(SERVER_NAME)?.as_table()
+}
+
+/// The settings without an empty `mcp_servers` table, which says the same as no table at all.
+fn toml_without_empty_servers(mut root: toml::Table) -> toml::Table {
+    if root.get("mcp_servers").and_then(toml::Value::as_table).map(|t| t.is_empty()).unwrap_or(false) {
+        root.remove("mcp_servers");
     }
-    false
+    root
 }
 
-const UNSUPPORTED_TOML: &str =
-    "Desk2D is already described in this Codex settings file in a form Desk2D cannot edit safely. Change it by hand (see \"Set it up by hand instead\").";
+/// The text of a TOML value Desk2D writes. A JSON string is also a valid TOML basic string.
+fn toml_value_text(value: &toml::Value) -> Result<String, String> {
+    match value {
+        toml::Value::String(s) => serde_json::to_string(s).map_err(|e| fail("internal", e)),
+        toml::Value::Array(items) => {
+            let words: Vec<&str> = items.iter().filter_map(toml::Value::as_str).collect();
+            serde_json::to_string(&words).map_err(|e| fail("internal", e))
+        }
+        toml::Value::Integer(n) => Ok(n.to_string()),
+        toml::Value::Boolean(b) => Ok(b.to_string()),
+        _ => Err(fail("internal", "unexpected TOML value")),
+    }
+}
 
 /// The settings text without our server table (and its sub-tables such as `.env`).
 pub(crate) fn codex_toml_without_server(text: &str) -> Result<String, String> {
-    if has_unsupported_definition(text) {
-        return Err(fail("settings-unsupported", UNSUPPORTED_TOML));
+    let before = toml_parse(text)?;
+    let listed = before.get("mcp_servers").and_then(toml::Value::as_table).map(|s| s.contains_key(SERVER_NAME)).unwrap_or(false);
+    if !listed {
+        return Ok(text.to_string());
+    }
+    let mut want = before.clone();
+    if let Some(servers) = want.get_mut("mcp_servers").and_then(toml::Value::as_table_mut) {
+        servers.remove(SERVER_NAME);
     }
     let mut out = String::with_capacity(text.len());
     let mut skipping = false;
-    for line in text.split_inclusive('\n') {
-        if let Some(header) = toml_header(line) {
+    let mut dropped: Vec<&str> = Vec::new();
+    for (line, header) in text.split_inclusive('\n').zip(toml_headers(text)) {
+        if let Some(header) = header {
             skipping = is_server_header(&header);
+            if !skipping {
+                // Comment lines right above the next table are about that table: they stay.
+                let own = dropped.iter().rev().take_while(|l| l.trim_start().starts_with('#')).count();
+                dropped[dropped.len() - own..].iter().for_each(|l| out.push_str(l));
+            }
+            dropped.clear();
         }
-        if !skipping {
+        if skipping {
+            dropped.push(line);
+        } else {
             out.push_str(line);
         }
     }
+    if toml_without_empty_servers(toml_parse(&out)?) != toml_without_empty_servers(want) {
+        return Err(unsupported_toml());
+    }
     Ok(out)
 }
 
-/// The settings text with exactly one `[mcp_servers.desk2d]` table, everything else untouched.
+/// The settings text with a `[mcp_servers.desk2d]` table started by `command args`. An existing table is
+/// changed in place: only the keys Desk2D owns are touched, and a time limit the user set is kept.
 pub(crate) fn codex_toml_with_server(text: &str, command: &str, args: &[String], auto_approve: bool) -> Result<String, String> {
-    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut out = codex_toml_without_server(text)?.trim_end().to_string();
-    if !out.is_empty() {
-        out.push_str(nl);
-        out.push_str(nl);
+    let before = toml_parse(text)?;
+    let old = match before.get("mcp_servers") {
+        None => toml::Table::new(),
+        Some(toml::Value::Table(servers)) => match servers.get(SERVER_NAME) {
+            None => toml::Table::new(),
+            Some(toml::Value::Table(entry)) => entry.clone(),
+            Some(_) => return Err(unsupported_toml()),
+        },
+        Some(_) => return Err(unsupported_toml()),
+    };
+    let mut entry = old.clone();
+    entry.insert("command".to_string(), toml::Value::String(command.to_string()));
+    entry.insert("args".to_string(), toml::Value::Array(args.iter().cloned().map(toml::Value::String).collect()));
+    if entry.get("enabled") == Some(&toml::Value::Boolean(false)) {
+        entry.insert("enabled".to_string(), toml::Value::Boolean(true));
     }
-    // A JSON string is also a valid TOML basic string.
-    let command_toml = serde_json::to_string(command).map_err(|e| fail("internal", e))?;
-    let args_toml = serde_json::to_string(args).map_err(|e| fail("internal", e))?;
-    out.push_str(&format!("[mcp_servers.{SERVER_NAME}]{nl}command = {command_toml}{nl}args = {args_toml}{nl}"));
     if auto_approve {
-        out.push_str(&format!("{CODEX_APPROVAL_KEY} = \"approve\"{nl}"));
+        entry.insert(CODEX_APPROVAL_KEY.to_string(), toml::Value::String("approve".to_string()));
+    } else if entry.get(CODEX_APPROVAL_KEY).and_then(toml::Value::as_str) == Some("approve") {
+        entry.remove(CODEX_APPROVAL_KEY);
     }
-    Ok(out)
-}
+    if !entry.contains_key(CODEX_TIMEOUT_KEY) {
+        entry.insert(CODEX_TIMEOUT_KEY.to_string(), toml::Value::Integer(CODEX_TOOL_TIMEOUT_SECS));
+    }
+    let mut want = before.clone();
+    let servers = want.entry("mcp_servers".to_string()).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    let Some(servers) = servers.as_table_mut() else { return Err(unsupported_toml()) };
+    servers.insert(SERVER_NAME.to_string(), toml::Value::Table(entry.clone()));
 
-/// Codex asks before every MCP tool call unless the server table says otherwise.
-const CODEX_APPROVAL_KEY: &str = "default_tools_approval_mode";
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
+    let headers = toml_headers(text);
+    // Without an entry there is no table to change, whatever a line may look like.
+    let start = if old.is_empty() { None } else { headers.iter().position(|h| h.as_ref().map(|keys| keys.len() == 2 && is_server_header(keys)).unwrap_or(false)) };
+    let edited = match start {
+        Some(start) => {
+            let end = (start + 1..lines.len()).find(|i| headers[*i].is_some()).unwrap_or(lines.len());
+            let mut added: Vec<String> = Vec::new();
+            let mut anchor = start;
+            for key in CODEX_OWN_KEYS {
+                let at = (start + 1..end).find(|i| toml_key(&lines[*i]).as_deref() == Some(*key));
+                if let Some(i) = at {
+                    anchor = anchor.max(i);
+                }
+                if old.get(*key) == entry.get(*key) {
+                    continue;
+                }
+                match (at, entry.get(*key)) {
+                    (Some(i), Some(value)) => {
+                        let indent: String = lines[i].chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+                        let ending = if lines[i].ends_with("\r\n") { "\r\n" } else if lines[i].ends_with('\n') { "\n" } else { "" };
+                        lines[i] = format!("{indent}{key} = {}{ending}", toml_value_text(value)?);
+                    }
+                    (Some(i), None) => lines[i] = String::new(),
+                    (None, Some(value)) => added.push(format!("{key} = {}{nl}", toml_value_text(value)?)),
+                    (None, None) => {}
+                }
+            }
+            if !added.is_empty() {
+                if !lines[anchor].ends_with('\n') {
+                    lines[anchor].push_str(nl);
+                }
+                lines.splice(anchor + 1..anchor + 1, added);
+            }
+            lines.concat()
+        }
+        None => {
+            let mut out = text.trim_end().to_string();
+            if !out.is_empty() {
+                out.push_str(nl);
+                out.push_str(nl);
+            }
+            out.push_str(&format!("[mcp_servers.{SERVER_NAME}]{nl}"));
+            for key in CODEX_OWN_KEYS {
+                if let Some(value) = entry.get(*key) {
+                    out.push_str(&format!("{key} = {}{nl}", toml_value_text(value)?));
+                }
+            }
+            out
+        }
+    };
+    if toml_parse(&edited)? != want {
+        return Err(unsupported_toml());
+    }
+    Ok(edited)
+}
 
 /// True when our server table tells Codex not to ask before each tool call.
 pub(crate) fn codex_toml_auto_approve(text: &str) -> bool {
-    let mut inside = false;
-    for line in text.lines() {
-        if let Some(header) = toml_header(line) {
-            inside = header == format!("mcp_servers.{SERVER_NAME}");
-            continue;
-        }
-        if inside && toml_key(line).as_deref() == Some(CODEX_APPROVAL_KEY) {
-            return line.split_once('=').and_then(|(_, v)| toml_string_value(v)).as_deref() == Some("approve");
-        }
-    }
-    false
-}
-
-fn toml_string_value(value: &str) -> Option<String> {
-    let v = value.trim();
-    if v.starts_with('"') {
-        let end = v[1..].rfind('"')? + 1;
-        serde_json::from_str::<String>(&v[..=end]).ok()
-    } else if v.starts_with('\'') {
-        let end = v[1..].find('\'')? + 1;
-        Some(v[1..end].to_string())
-    } else {
-        None
-    }
-}
-
-fn toml_string_array(value: &str) -> Vec<String> {
-    let v = value.trim();
-    let Some(end) = v.rfind(']') else { return Vec::new() };
-    if let Ok(list) = serde_json::from_str::<Vec<String>>(&v[..=end]) {
-        return list;
-    }
-    // Literal strings ('...') are not JSON: take them apart by hand.
-    v[1..end].split(',').filter_map(toml_string_value).collect()
+    toml_parse(text).ok().as_ref().and_then(toml_entry).and_then(|e| e.get(CODEX_APPROVAL_KEY)).and_then(toml::Value::as_str) == Some("approve")
 }
 
 /// `(command, args)` of the registered Desk2D server, if the settings have one.
 pub(crate) fn codex_toml_server(text: &str) -> Option<(String, Vec<String>)> {
-    let mut inside = false;
-    let mut command = None;
-    let mut args = Vec::new();
-    for line in text.lines() {
-        if let Some(header) = toml_header(line) {
-            inside = header == format!("mcp_servers.{SERVER_NAME}");
-            continue;
-        }
-        if !inside {
-            continue;
-        }
-        match toml_key(line).as_deref() {
-            Some("command") => command = line.split_once('=').and_then(|(_, v)| toml_string_value(v)),
-            Some("args") => args = line.split_once('=').map(|(_, v)| toml_string_array(v)).unwrap_or_default(),
-            _ => {}
-        }
-    }
-    command.map(|c| (c, args))
+    let root = toml_parse(text).ok()?;
+    let entry = toml_entry(&root)?;
+    let command = entry.get("command")?.as_str()?.to_string();
+    let args = entry.get("args").and_then(toml::Value::as_array).map(|list| list.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    Some((command, args))
 }
 
 fn codex_config_path(env: &ConnectEnv) -> Option<PathBuf> {
@@ -358,6 +507,10 @@ fn not_installed(client: &str) -> String {
     fail("not-installed", format!("{} does not seem to be installed for this user.", client_name(client)))
 }
 
+// ---------------------------------------------------------------------------------------------
+// Changing a settings file on disk
+// ---------------------------------------------------------------------------------------------
+
 /// The settings file as text; a file that does not exist yet reads as empty.
 fn read_settings(path: &Path) -> Result<String, String> {
     match std::fs::read_to_string(path) {
@@ -367,18 +520,140 @@ fn read_settings(path: &Path) -> Result<String, String> {
     }
 }
 
-fn write_replacing(path: &Path, text: &str) -> Result<(), String> {
+fn sibling(path: &Path, suffix: &str) -> PathBuf {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    if path.is_file() {
-        // One safety copy of the settings as they were before Desk2D touched them.
-        let _ = std::fs::copy(path, path.with_file_name(format!("{name}.desk2d-backup")));
+    path.with_file_name(format!("{name}.{suffix}"))
+}
+
+/// How long one Desk2D waits for another Desk2D that is changing the same settings file.
+const SETTINGS_LOCK_WAIT: Duration = Duration::from_secs(5);
+/// A lock file this old was left behind by a Desk2D that was closed in the middle of a change.
+const SETTINGS_LOCK_STALE: Duration = Duration::from_secs(60);
+
+/// One Desk2D at a time changes a settings file (two windows, or a window and the command line).
+struct SettingsLock {
+    path: PathBuf,
+}
+
+impl SettingsLock {
+    fn acquire(target: &Path, wait: Duration) -> Result<Self, String> {
+        let path = sibling(target, "desk2d-lock");
+        let started = Instant::now();
+        loop {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(_) => return Ok(Self { path }),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let age = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+                    if age.map(|a| a > SETTINGS_LOCK_STALE).unwrap_or(false) {
+                        let _ = std::fs::remove_file(&path);
+                        continue;
+                    }
+                    if started.elapsed() >= wait {
+                        return Err(fail("settings-busy", "Another Desk2D is changing this settings file right now. Try again in a moment."));
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(e) => return Err(fail("settings-write", format!("Cannot write next to the settings file: {e}"))),
+            }
+        }
     }
-    let tmp = path.with_file_name(format!("{name}.desk2d-tmp"));
-    std::fs::write(&tmp, text).map_err(|e| fail("settings-write", format!("Cannot write the settings file: {e}")))?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        fail("settings-locked", format!("Cannot replace the settings file (is it read-only or open in another program?): {e}"))
-    })
+}
+
+impl Drop for SettingsLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+static SETTINGS_TMP_COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Replace the settings file, which held `expected` when Desk2D read it, by `text`.
+/// - The new text is written to its own temporary file first and then moved into place, so the settings
+///   file is never half-written. The temporary file keeps the access rights of the settings file.
+/// - `<file>.desk2d-backup` is the file as it was just before this change.
+/// - If another program changed the file since Desk2D read it, nothing is replaced.
+fn write_replacing(path: &Path, expected: &str, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let existed = path.is_file();
+    let mut created = None;
+    for _ in 0..16 {
+        let n = SETTINGS_TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let tmp = sibling(path, &format!("desk2d-tmp-{}-{n}", std::process::id()));
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // Settings files can hold keys: never wider than the owner unless the original was.
+            open.mode(0o600);
+        }
+        match open.open(&tmp) {
+            Ok(file) => {
+                created = Some((tmp, file));
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(fail("settings-write", format!("Cannot write the settings file: {e}"))),
+        }
+    }
+    let Some((tmp, mut file)) = created else {
+        return Err(fail("settings-write", "Cannot write the settings file: no free temporary file name."));
+    };
+    let discard = |tmp: &Path, error: String| {
+        let _ = std::fs::remove_file(tmp);
+        error
+    };
+    #[cfg(unix)]
+    if existed {
+        if let Ok(meta) = std::fs::metadata(path) {
+            if let Err(e) = file.set_permissions(meta.permissions()) {
+                drop(file);
+                return Err(discard(&tmp, fail("settings-write", format!("Cannot keep the access rights of the settings file: {e}"))));
+            }
+        }
+    }
+    if let Err(e) = file.write_all(text.as_bytes()).and_then(|_| file.sync_all()) {
+        drop(file);
+        return Err(discard(&tmp, fail("settings-write", format!("Cannot write the settings file: {e}"))));
+    }
+    drop(file);
+    match read_settings(path) {
+        Ok(now) if now == expected => {}
+        Ok(_) => {
+            return Err(discard(
+                &tmp,
+                fail("settings-changed", "Another program changed the settings file while Desk2D was working on it. Nothing was written. Try again."),
+            ))
+        }
+        Err(e) => return Err(discard(&tmp, e)),
+    }
+    if existed {
+        if let Err(e) = std::fs::copy(path, sibling(path, "desk2d-backup")) {
+            return Err(discard(&tmp, fail("settings-write", format!("Cannot make the safety copy of the settings file: {e}"))));
+        }
+    }
+    std::fs::rename(&tmp, path)
+        .map_err(|e| discard(&tmp, fail("settings-locked", format!("Cannot replace the settings file (is it read-only or open in another program?): {e}"))))
+}
+
+/// Read a settings file, let `change` produce the new text and write it. Nothing is written (and no
+/// folder is created) when the text stays the same.
+fn edit_settings(path: &Path, change: impl Fn(&str) -> Result<String, String>) -> Result<(), String> {
+    let current = read_settings(path)?;
+    if change(&current)? == current {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| fail("settings-write", format!("Cannot write the settings file: {e}")))?;
+    }
+    let _lock = SettingsLock::acquire(path, SETTINGS_LOCK_WAIT)?;
+    // Read again now that no other Desk2D can be in the middle of a change.
+    let current = read_settings(path)?;
+    let next = change(&current)?;
+    if next == current {
+        return Ok(());
+    }
+    write_replacing(path, &current, &next)
 }
 
 fn codex_apply(env: &ConnectEnv, server: Option<(&[String], bool)>) -> Result<(), String> {
@@ -386,23 +661,22 @@ fn codex_apply(env: &ConnectEnv, server: Option<(&[String], bool)>) -> Result<()
     if !path.parent().map(|d| d.is_dir()).unwrap_or(false) {
         return Err(not_installed(CLIENT_CODEX));
     }
-    let current = read_settings(&path)?;
-    let next = match server {
-        Some((args, auto_approve)) => codex_toml_with_server(&current, &env.exe.to_string_lossy(), args, auto_approve)?,
+    let exe = env.exe.to_string_lossy().into_owned();
+    edit_settings(&path, |current| match server {
+        Some((args, auto_approve)) => codex_toml_with_server(current, &exe, args, auto_approve),
         None => {
             // Leave the file ending the way it did before our table was appended.
-            let rest = codex_toml_without_server(&current)?;
+            let rest = codex_toml_without_server(current)?;
+            if rest == current {
+                return Ok(rest);
+            }
             let nl = if current.contains("\r\n") { "\r\n" } else { "\n" };
-            match rest.trim_end() {
+            Ok(match rest.trim_end() {
                 "" => String::new(),
                 kept => format!("{kept}{nl}"),
-            }
+            })
         }
-    };
-    if next == current {
-        return Ok(());
-    }
-    write_replacing(&path, &next)
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -843,18 +1117,11 @@ fn json_client_apply(env: &ConnectEnv, client: &str, server: Option<&[String]>) 
     if !json_client_installed(env, client) {
         return Err(not_installed(client));
     }
-    let current = read_settings(&path)?;
-    let next = match server {
-        Some(args) => json_with_server(&current, &env.exe.to_string_lossy(), args)?,
-        None => json_without_server(&current)?,
-    };
-    if next == current {
-        return Ok(());
-    }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| fail("settings-write", format!("Cannot write the settings file: {e}")))?;
-    }
-    write_replacing(&path, &next)
+    let exe = env.exe.to_string_lossy().into_owned();
+    edit_settings(&path, |current| match server {
+        Some(args) => json_with_server(current, &exe, args),
+        None => json_without_server(current),
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -881,22 +1148,15 @@ fn approval_read(env: &ConnectEnv, client: &str) -> Option<bool> {
 
 fn approval_apply(env: &ConnectEnv, client: &str, allow: bool) -> Result<(), String> {
     let Some((path, rules)) = approval_rules(env, client) else { return Ok(()) };
-    let current = read_settings(&path)?;
-    let next = if allow {
-        if json_has_allow_rule(&current, rules) {
-            return Ok(());
+    edit_settings(&path, |current| {
+        if !allow {
+            json_without_allow_rules(current, rules)
+        } else if json_has_allow_rule(current, rules) {
+            Ok(current.to_string())
+        } else {
+            json_with_allow_rule(current, rules[0])
         }
-        json_with_allow_rule(&current, rules[0])?
-    } else {
-        json_without_allow_rules(&current, rules)?
-    };
-    if next == current {
-        return Ok(());
-    }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| fail("settings-write", format!("Cannot write the settings file: {e}")))?;
-    }
-    write_replacing(&path, &next)
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -981,6 +1241,12 @@ fn run_cli(program: &Path, args: &[String], env: &ConnectEnv) -> Result<String, 
 fn claude_apply(env: &ConnectEnv, server: Option<&[String]>) -> Result<(), String> {
     let cli = find_cli(env, "claude").ok_or_else(|| not_installed(CLIENT_CLAUDE))?;
     let word = |s: &str| s.to_string();
+    let add_words = |command: &str, args: &[String]| {
+        let mut add = vec![word("mcp"), word("add"), word("--scope"), word("user"), word(SERVER_NAME), word("--"), command.to_string()];
+        add.extend(args.iter().cloned());
+        add
+    };
+    let before = claude_status(env);
     // Remove first so a changed mode or folder replaces the old entry; "not found" is fine.
     let removed = run_cli(&cli, &[word("mcp"), word("remove"), word("--scope"), word("user"), word(SERVER_NAME)], env);
     match server {
@@ -990,11 +1256,13 @@ fn claude_apply(env: &ConnectEnv, server: Option<&[String]>) -> Result<(), Strin
             }
             Ok(())
         }
-        Some(args) => {
-            let mut add = vec![word("mcp"), word("add"), word("--scope"), word("user"), word(SERVER_NAME), word("--"), env.exe.to_string_lossy().into_owned()];
-            add.extend(args.iter().cloned());
-            run_cli(&cli, &add, env).map(|_| ())
-        }
+        Some(args) => run_cli(&cli, &add_words(&env.exe.to_string_lossy(), args), env).map(|_| ()).map_err(|error| {
+            // The new entry was refused: put back the one that worked, so the user is not left without Desk2D.
+            if let Some(old_command) = &before.command {
+                let _ = run_cli(&cli, &add_words(old_command, &before.args), env);
+            }
+            error
+        }),
     }
 }
 
@@ -1196,19 +1464,19 @@ mod tests {
     #[test]
     fn adds_the_server_table_to_an_empty_or_existing_codex_file() {
         let fresh = codex_toml_with_server("", "C:\\Apps\\desk2d.exe", &args(&["--mcp"]), false).unwrap();
-        assert_eq!(fresh, "[mcp_servers.desk2d]\ncommand = \"C:\\\\Apps\\\\desk2d.exe\"\nargs = [\"--mcp\"]\n");
+        assert_eq!(fresh, "[mcp_servers.desk2d]\ncommand = \"C:\\\\Apps\\\\desk2d.exe\"\nargs = [\"--mcp\"]\ntool_timeout_sec = 600\n");
         assert_eq!(codex_toml_server(&fresh), Some(("C:\\Apps\\desk2d.exe".to_string(), args(&["--mcp"]))));
 
         let existing = "model = \"x\"\r\n\r\n[mcp_servers.node_repl]\r\ncommand = 'C:\\Tools\\node_repl.exe'\r\nargs = []\r\n\r\n[memories]\r\nuse = true\r\n";
         let next = codex_toml_with_server(existing, "C:\\Apps\\desk2d.exe", &args(&["--mcp", "--silent"]), false).unwrap();
         assert!(next.starts_with(existing.trim_end()), "everything that was there stays, byte for byte");
-        assert!(next.ends_with("\r\n\r\n[mcp_servers.desk2d]\r\ncommand = \"C:\\\\Apps\\\\desk2d.exe\"\r\nargs = [\"--mcp\",\"--silent\"]\r\n"));
+        assert!(next.ends_with("\r\n\r\n[mcp_servers.desk2d]\r\ncommand = \"C:\\\\Apps\\\\desk2d.exe\"\r\nargs = [\"--mcp\",\"--silent\"]\r\ntool_timeout_sec = 600\r\n"));
         assert_eq!(next.matches("[mcp_servers.desk2d]").count(), 1);
         assert!(!codex_toml_auto_approve(&next));
 
         // "Do not ask before every step": one extra key in our own table, read back as such.
         let trusted = codex_toml_with_server(existing, "C:\\Apps\\desk2d.exe", &args(&["--mcp"]), true).unwrap();
-        assert!(trusted.ends_with("args = [\"--mcp\"]\r\ndefault_tools_approval_mode = \"approve\"\r\n"));
+        assert!(trusted.ends_with("args = [\"--mcp\"]\r\ndefault_tools_approval_mode = \"approve\"\r\ntool_timeout_sec = 600\r\n"));
         assert!(codex_toml_auto_approve(&trusted));
         assert_eq!(codex_toml_server(&trusted), Some(("C:\\Apps\\desk2d.exe".to_string(), args(&["--mcp"]))));
         // The same key on another server is not ours.
@@ -1230,6 +1498,7 @@ mod tests {
         let next = codex_toml_with_server(old, "C:\\New\\desk2d.exe", &args(&["--mcp"]), false).unwrap();
         assert_eq!(next.matches("[mcp_servers.desk2d]").count(), 1);
         assert_eq!(codex_toml_server(&next), Some(("C:\\New\\desk2d.exe".to_string(), args(&["--mcp"]))));
+        assert!(next.contains("[mcp_servers.desk2d.env]\nA = \"1\"") && next.contains("B = 2"), "what the user added to the entry stays");
         // Applying the same thing twice changes nothing.
         assert_eq!(codex_toml_with_server(&next, "C:\\New\\desk2d.exe", &args(&["--mcp"]), false).unwrap(), next);
     }
@@ -1270,7 +1539,9 @@ mod tests {
         let text = std::fs::read_to_string(&config).unwrap();
         assert!(text.starts_with("model = \"m\"\n\n[features]\na = true\n\n[mcp_servers.desk2d]\n"));
         assert_eq!(std::fs::read_to_string(dir.join(".codex").join("config.toml.desk2d-backup")).unwrap(), "model = \"m\"\n\n[features]\na = true\n");
-        assert!(!dir.join(".codex").join("config.toml.desk2d-tmp").exists());
+        let mut left: Vec<String> = std::fs::read_dir(dir.join(".codex")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["config.toml", "config.toml.desk2d-backup"], "no temporary or lock file stays behind");
 
         // Another Desk2D installation registered: shown, but not "connected".
         let mut elsewhere = env.clone();
@@ -1493,6 +1764,137 @@ mod tests {
         assert_eq!(approval_read(&env, "cursor"), None);
         approval_apply(&env, "cursor", true).unwrap();
         approval_apply(&env, "codex", true).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keeps_what_the_user_added_to_the_codex_table_and_proves_every_edit() {
+        // Changed in place: the user's own keys, comments and sub-tables stay; a time limit they chose is kept.
+        let mine = "[mcp_servers.desk2d] # old [v1]\n# my note\ncommand = 'D:\\Old\\desk2d.exe'\nargs = ['--mcp']\nstartup_timeout_sec = 30\ntool_timeout_sec = 120\n\n[mcp_servers.desk2d.env]\nA = \"1\"\n\n# about the next one\n[mcp_servers.other]\ncommand = \"x\"\n";
+        let next = codex_toml_with_server(mine, "C:\\New\\desk2d.exe", &args(&["--mcp", "--silent"]), true).unwrap();
+        assert_eq!(
+            next,
+            "[mcp_servers.desk2d] # old [v1]\n# my note\ncommand = \"C:\\\\New\\\\desk2d.exe\"\nargs = [\"--mcp\",\"--silent\"]\nstartup_timeout_sec = 30\ntool_timeout_sec = 120\ndefault_tools_approval_mode = \"approve\"\n\n[mcp_servers.desk2d.env]\nA = \"1\"\n\n# about the next one\n[mcp_servers.other]\ncommand = \"x\"\n"
+        );
+        // "Ask first" takes the approval line out again and nothing else.
+        let asking = codex_toml_with_server(&next, "C:\\New\\desk2d.exe", &args(&["--mcp", "--silent"]), false).unwrap();
+        assert_eq!(asking, next.replace("default_tools_approval_mode = \"approve\"\n", ""));
+        // Removing takes the table, its sub-table and nothing else.
+        assert_eq!(codex_toml_without_server(&next).unwrap(), "# about the next one\n[mcp_servers.other]\ncommand = \"x\"\n");
+        // An entry that was switched off is switched on.
+        let off = "[mcp_servers.desk2d]\ncommand = \"C:\\\\a.exe\"\nargs = [\"--mcp\"]\nenabled = false\ntool_timeout_sec = 600\n";
+        assert_eq!(codex_toml_with_server(off, "C:\\a.exe", &args(&["--mcp"]), false).unwrap(), off.replace("enabled = false", "enabled = true"));
+
+        // A line that looks like our table inside a multi-line text is text: Desk2D is added after it and
+        // taken out again without touching the text.
+        let inside = "developer_instructions = \"\"\"\nExample:\n[mcp_servers.desk2d]\ncommand = \"x\"\n\"\"\"\nmodel = \"m\"\n";
+        let added = codex_toml_with_server(inside, "C:\\a.exe", &args(&["--mcp"]), false).unwrap();
+        assert!(added.starts_with(inside) && added.ends_with("\n[mcp_servers.desk2d]\ncommand = \"C:\\\\a.exe\"\nargs = [\"--mcp\"]\ntool_timeout_sec = 600\n"));
+        assert_eq!(codex_toml_without_server(&added).unwrap().trim_end(), inside.trim_end());
+        assert_eq!(codex_toml_without_server(inside).unwrap(), inside);
+
+        // Another server whose quoted name merely starts like ours is not ours.
+        let quoted = "[mcp_servers.desk2d]\ncommand = \"C:\\\\a.exe\"\nargs = []\n\n[mcp_servers.\"desk2d.env\"]\ncommand = \"keep\"\n";
+        assert_eq!(codex_toml_without_server(quoted).unwrap(), "[mcp_servers.\"desk2d.env\"]\ncommand = \"keep\"\n");
+
+        // What cannot be changed line by line, or is not TOML at all, is refused and stays as it is.
+        let spread = "[mcp_servers.desk2d]\ncommand = \"C:\\\\a.exe\"\nargs = [\n  \"--mcp\",\n]\n";
+        for text in [spread, "model = \n", "[mcp_servers.desk2d]\ncommand = \"a\"\n[mcp_servers.desk2d]\ncommand = \"b\"\n"] {
+            let error = codex_toml_with_server(text, "C:\\a.exe", &args(&["--mcp", "--silent"]), false).unwrap_err();
+            assert_eq!(split_error_code(&error).0, Some("settings-unsupported"), "{text}");
+        }
+        assert_eq!(toml_header("[a.\"b.c\" . 'd'] # x [y]"), Some(vec!["a".to_string(), "b.c".to_string(), "d".to_string()]));
+        assert_eq!(toml_header("[[a.b]]"), Some(vec!["a".to_string(), "b".to_string()]));
+        for not_a_header in ["[1, 2],", "[a] b = 1", "[a.]", "[]", "x = [1]", "[\"open"] {
+            assert_eq!(toml_header(not_a_header), None, "{not_a_header}");
+        }
+    }
+
+    #[test]
+    fn never_replaces_a_settings_file_it_did_not_read_and_takes_turns() {
+        let dir = scratch();
+        let file = dir.join("mcp.json");
+        let names = |dir: &Path| {
+            let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        };
+        std::fs::write(&file, "{\"a\": 1}\n").unwrap();
+        // Another program saved the file after Desk2D read it: nothing is replaced and nothing is left behind.
+        let error = write_replacing(&file, "{}\n", "{\"b\": 2}\n").unwrap_err();
+        assert_eq!(split_error_code(&error).0, Some("settings-changed"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"a\": 1}\n");
+        assert_eq!(names(&dir), ["mcp.json"]);
+        // The file Desk2D read is still there: replaced, with the previous text as the safety copy.
+        write_replacing(&file, "{\"a\": 1}\n", "{\"b\": 2}\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"b\": 2}\n");
+        assert_eq!(std::fs::read_to_string(dir.join("mcp.json.desk2d-backup")).unwrap(), "{\"a\": 1}\n");
+        assert_eq!(names(&dir), ["mcp.json", "mcp.json.desk2d-backup"]);
+
+        // Two Desk2D at once: the second waits, then says so; a lock left by a closed Desk2D does not block for ever.
+        let held = SettingsLock::acquire(&file, Duration::from_millis(60)).ok().expect("first lock");
+        let busy = SettingsLock::acquire(&file, Duration::from_millis(60)).err().expect("second lock is refused");
+        assert_eq!(split_error_code(&busy).0, Some("settings-busy"));
+        drop(held);
+        assert!(!dir.join("mcp.json.desk2d-lock").exists());
+        edit_settings(&file, |text| Ok(text.replace("2", "3"))).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"b\": 3}\n");
+        // No change: no write, no folder, no lock file.
+        let absent = dir.join("not-there").join("settings.json");
+        edit_settings(&absent, |text| Ok(text.to_string())).unwrap();
+        assert!(!dir.join("not-there").exists());
+        assert_eq!(names(&dir), ["mcp.json", "mcp.json.desk2d-backup"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeps_the_access_rights_of_a_settings_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch();
+        let file = dir.join("config.toml");
+        std::fs::write(&file, "a = 1\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+        edit_settings(&file, |_| Ok("a = 2\n".to_string())).unwrap();
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o640, "the mode the user chose stays");
+        // A settings file Desk2D creates is for its owner only.
+        let fresh = dir.join("new").join("settings.json");
+        edit_settings(&fresh, |_| Ok("{}\n".to_string())).unwrap();
+        assert_eq!(std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn puts_the_old_claude_code_entry_back_when_the_new_one_is_refused() {
+        let dir = scratch();
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        // A stand-in for the `claude` command: it notes every call and refuses the first "mcp add".
+        if cfg!(windows) {
+            std::fs::write(bin.join("claude.cmd"), "@echo off\r\necho %*>>\"%~dp0calls.log\"\r\nif \"%2\"==\"add\" if exist \"%~dp0fail-add\" (\r\n  del \"%~dp0fail-add\"\r\n  echo refused 1>&2\r\n  exit /b 1\r\n)\r\nexit /b 0\r\n").unwrap();
+        } else {
+            let script = bin.join("claude");
+            std::fs::write(&script, "#!/bin/sh\nhere=$(dirname \"$0\")\necho \"$@\" >> \"$here/calls.log\"\nif [ \"$2\" = add ] && [ -e \"$here/fail-add\" ]; then rm \"$here/fail-add\"; echo refused >&2; exit 1; fi\nexit 0\n").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        std::fs::write(bin.join("fail-add"), "").unwrap();
+        let old_exe = if cfg!(windows) { "D:\\Old\\desk2d.exe" } else { "/old/desk2d" };
+        let registered = serde_json::json!({ "mcpServers": { "desk2d": { "command": old_exe, "args": ["--mcp", "--silent"] } } });
+        std::fs::write(dir.join(".claude.json"), registered.to_string()).unwrap();
+        let mut env = env_in(&dir);
+        env.path_dirs = vec![bin.clone()];
+
+        let error = claude_apply(&env, Some(&args(&["--mcp"]))).unwrap_err();
+        assert_eq!(split_error_code(&error).0, Some("cli-failed"), "{error}");
+        let calls = std::fs::read_to_string(bin.join("calls.log")).unwrap();
+        let calls: Vec<&str> = calls.lines().collect();
+        assert_eq!(calls.len(), 3, "remove, the refused add, and the old entry again: {calls:?}");
+        assert!(calls[0].contains("remove") && calls[1].contains("add") && !calls[1].contains("--silent"));
+        assert!(calls[2].contains("add") && calls[2].contains(old_exe) && calls[2].contains("--silent"), "{calls:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CadDocument, createBlankDocument, DimensionEntity } from '@core/index';
 import { AgentSessionManager } from './sessionManager';
 import { executeAgentTool } from './toolExecutor';
@@ -20,6 +20,7 @@ import {
   buildAgentMcpJson,
   localizeAgentConnectError,
   isSafeLaunchPath,
+  launchChoicesFromClients,
   parseAgentClientStatuses,
 } from './agentConnect';
 
@@ -461,6 +462,106 @@ describe('desktop agent tools', () => {
     expect(noFiles.ok).toBe(false);
   });
 
+  it('cad_batch returns in time for the AI app and says how to go on with the rest', async () => {
+    const dxf = await plateDxf(true);
+    const disk = makeDisk({ 'C:\\Jobs\\a.dxf': dxf, 'C:\\Jobs\\b.dxf': dxf, 'C:\\Jobs\\c.dxf': dxf });
+    const mgr = new AgentSessionManager();
+    // Every file "takes" 30 seconds to read.
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const slow: AgentHostIO = {
+      ...disk.io,
+      readBinaryFile: (filePath) => {
+        now += 30_000;
+        return disk.io.readBinaryFile!(filePath);
+      },
+      readTextFile: (filePath) => {
+        now += 30_000;
+        return disk.io.readTextFile!(filePath);
+      },
+    };
+    try {
+      const steps = [{ tool: 'cad_laser_cleanup' }];
+      const first = await executeAgentTool(mgr, 'cad_batch', { dir: 'C:\\Jobs', steps, output: { suffix: '_laser' } }, slow);
+      expect(first.ok, first.error).toBe(true);
+      expect(first.summary).toMatch(/^Batch paused: 2 of 3 file\(s\) written/);
+      expect(first.summary).toMatch(/data\.next/);
+      expect(first.data?.succeeded).toBe(2);
+      expect(first.data?.remaining).toBe(1);
+      expect(first.data?.next).toEqual({
+        files: ['C:\\Jobs\\c.dxf'],
+        steps,
+        output: { suffix: '_laser', dir: 'C:\\Jobs\\desk2d-output' },
+      });
+      expect(disk.files.has('C:\\Jobs\\desk2d-output\\c_laser.dxf')).toBe(false);
+
+      // The returned arguments finish the job in the same folder.
+      const rest = await executeAgentTool(mgr, 'cad_batch', first.data?.next as Record<string, unknown>, slow);
+      expect(rest.ok, rest.error).toBe(true);
+      expect(rest.summary).toMatch(/^Batch finished: 1 of 1/);
+      expect(rest.data?.remaining).toBeUndefined();
+      expect(rest.data?.next).toBeUndefined();
+      expect(disk.files.has('C:\\Jobs\\desk2d-output\\c_laser.dxf')).toBe(true);
+
+      // A longer limit is the caller's choice and is carried along; nonsense is refused.
+      const long = await executeAgentTool(
+        mgr,
+        'cad_batch',
+        { dir: 'C:\\Jobs', steps, output: { suffix: '_long' }, maxSeconds: 70 },
+        slow,
+      );
+      expect(long.data?.succeeded).toBe(3);
+      expect(long.data?.next).toBeUndefined();
+      const short = await executeAgentTool(mgr, 'cad_batch', { dir: 'C:\\Jobs', steps, output: { suffix: '_s' }, maxSeconds: 5 }, slow);
+      expect((short.data?.next as { maxSeconds?: number }).maxSeconds).toBe(5);
+      expect(short.data?.succeeded).toBe(1);
+      const bad = await executeAgentTool(mgr, 'cad_batch', { dir: 'C:\\Jobs', steps, maxSeconds: 1 }, slow);
+      expect(bad.ok).toBe(false);
+      expect(bad.error).toMatch(/maxSeconds/);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('cad_batch stops after the current file when the AI app no longer waits', async () => {
+    const dxf = await plateDxf(true);
+    const disk = makeDisk({ 'C:\\Jobs\\a.dxf': dxf, 'C:\\Jobs\\b.dxf': dxf, 'C:\\Jobs\\c.dxf': dxf });
+    let done = 0;
+    const io: AgentHostIO = {
+      ...disk.io,
+      onBatchProgress: () => {
+        done++;
+      },
+      isCancelled: () => done >= 1,
+    };
+    const res = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] }, io);
+    expect(res.summary).toMatch(/^Batch stopped: 1 of 3/);
+    expect(res.data?.remaining).toBe(2);
+    expect((res.data?.next as { files: string[] }).files).toEqual(['C:\\Jobs\\b.dxf', 'C:\\Jobs\\c.dxf']);
+    expect(disk.files.has('C:\\Jobs\\desk2d-output\\a.dxf')).toBe(true);
+    expect(disk.files.has('C:\\Jobs\\desk2d-output\\b.dxf')).toBe(false);
+  });
+
+  it('cad_batch writes its own output even when a step exported a file on the way', async () => {
+    const dxf = await plateDxf(true);
+    const disk = makeDisk({ 'C:\\Jobs\\a.dxf': dxf });
+    const res = await executeAgentTool(
+      new AgentSessionManager(),
+      'cad_batch',
+      {
+        dir: 'C:\\Jobs',
+        steps: [{ tool: 'cad_laser_cleanup', arguments: { exportPath: 'C:\\Jobs\\side\\cut-only.dxf' } }, { tool: 'cad_auto_dimension' }],
+      },
+      disk.io,
+    );
+    expect(res.ok, res.error).toBe(true);
+    const row = (res.data?.results as Array<{ output?: string }>)[0];
+    expect(row.output).toBe('C:\\Jobs\\desk2d-output\\a.dxf');
+    // The step's own file has the cut contours only; the batch output has the dimensions added after it.
+    expect(disk.text('C:\\Jobs\\side\\cut-only.dxf')).not.toMatch(/DIMENSION/);
+    expect(disk.text('C:\\Jobs\\desk2d-output\\a.dxf')).toMatch(/DIMENSION/);
+  });
+
   it('cad_app_window and cad_close_drawing work without a window', async () => {
     const mgr = await plateSession(false);
     const win = await executeAgentTool(mgr, 'cad_app_window', { action: 'hide' });
@@ -744,6 +845,38 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     host.stop();
   });
 
+  it('counts the drawing as saved only when the agent saved all of it', async () => {
+    const { host, state, tabs, disk, tool } = makeWindow();
+    await tool('cad_add_entities', { autoCreateLayers: true, entities: PLATE_ENTITIES });
+    expect(tabs[0].dirty).toBe(true);
+
+    // A laser clean-up export is the cut contours, not the drawing: with or without changing the drawing.
+    const report = await tool('cad_laser_cleanup', { apply: false, exportPath: 'C:\\Out\\cut.dxf' });
+    expect(report.isError, report.payload.error).toBe(false);
+    expect(disk.files.has('C:\\Out\\cut.dxf')).toBe(true);
+    const applied = await tool('cad_laser_cleanup', { exportPath: 'C:\\Out\\cut2.dxf' });
+    expect(applied.isError, applied.payload.error).toBe(false);
+    expect(tabs[0].dirty).toBe(true);
+    expect(state.saved).toEqual([]);
+
+    // A DXF that cannot hold everything (a leader becomes loose lines and text) is not "saved" either.
+    await tool('cad_add_entities', {
+      entities: [{ type: 'leader', points: [{ x: 0, y: 0 }, { x: 30, y: 30 }], text: 'weld here', layer: 'PARTS' }],
+    });
+    const lossy = await tool('cad_save_or_export', { format: 'dxf', path: 'C:\\Out\\with-leader.dxf' });
+    expect(lossy.isError, lossy.payload.error).toBe(false);
+    expect(tabs[0].dirty).toBe(true);
+    expect(state.saved).toEqual([]);
+    expect((await tool('cad_close_drawing')).isError).toBe(true);
+
+    // The native format holds everything.
+    const whole = await tool('cad_save_or_export', { format: 'f2d', path: 'C:\\Out\\with-leader.f2d' });
+    expect(whole.isError, whole.payload.error).toBe(false);
+    expect(tabs[0].dirty).toBe(false);
+    expect(state.saved).toEqual(['with-leader.f2d']);
+    host.stop();
+  });
+
   it('shows and hides the window on request and previews batch files only when visible', async () => {
     const { host, state, disk, tool } = makeWindow({ windowVisible: false });
     const status = await tool('cad_app_window', { action: 'status' });
@@ -797,6 +930,39 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     expect(state.logs.join('\n')).toMatch(/disconnected/i);
     host.stop();
   });
+
+  it('stops work the AI app no longer waits for', async () => {
+    const { host, state, disk } = makeWindow();
+    const dxf = await plateDxf(true);
+    for (const name of ['a', 'b', 'c']) disk.files.set(`C:\\Jobs\\${name}.dxf`, new TextEncoder().encode(dxf));
+    await Promise.resolve();
+    const call = (id: number, name: string, args: Record<string, unknown>) =>
+      JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+    state.requests.push(
+      // A folder job, the notice that the AI app gave up on it, and a call that was given up before it started.
+      call(5, 'cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] }),
+      JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 5, reason: 'timeout' } }),
+      JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 6 } }),
+      call(6, 'cad_new_drawing', { name: 'Never' }),
+      call(7, 'cad_app_window', { action: 'status' }),
+    );
+    state.waiting?.(null);
+    for (let i = 0; i < 200 && state.sent.length < 3; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(state.sent).toHaveLength(3);
+    const [batch, skipped, info] = state.sent.map((line) => JSON.parse(line));
+    expect(batch.id).toBe(5);
+    const payload = JSON.parse(batch.result.content[0].text) as AgentToolResult;
+    expect(payload.summary).toMatch(/^Batch stopped: 1 of 3/);
+    expect(payload.data?.remaining).toBe(2);
+    expect(disk.files.has('C:\\Jobs\\desk2d-output\\b.dxf')).toBe(false);
+    expect(skipped).toMatchObject({ id: 6, error: { code: -32800 } });
+    expect(state.tabs.some((t) => t.doc.name === 'Never')).toBe(false);
+    // The next call runs as usual.
+    expect(info.id).toBe(7);
+    expect(info.result.isError).toBe(false);
+    host.stop();
+  });
 });
 
 describe('Connect AI Agent texts', () => {
@@ -819,7 +985,7 @@ describe('Connect AI Agent texts', () => {
     expect(buildAgentCliCommand('codex', { exePath, silent: true })).toBe('codex mcp add desk2d -- "C:\\Program Files\\Desk2D\\desk2d.exe" --mcp --silent');
 
     expect(buildAgentCodexToml({ exePath, silent: true })).toBe(
-      '[mcp_servers.desk2d]\ncommand = "C:\\\\Program Files\\\\Desk2D\\\\desk2d.exe"\nargs = ["--mcp","--silent"]',
+      '[mcp_servers.desk2d]\ncommand = "C:\\\\Program Files\\\\Desk2D\\\\desk2d.exe"\nargs = ["--mcp","--silent"]\ntool_timeout_sec = 600',
     );
 
     const json = JSON.parse(buildAgentMcpJson({ exePath, silent: true }));
@@ -858,6 +1024,8 @@ describe('Connect AI Agent texts', () => {
       '"mcp__desk2d"',
       '"mcp(desk2d/*)"',
       'default_tools_approval_mode = "approve"',
+      'tool_timeout_sec = 600',
+      'data.next',
       '--mcp-connect <claude|claude-desktop|codex|antigravity|cursor>',
     ]) {
       expect(guide, text).toContain(text);
@@ -921,14 +1089,31 @@ describe('Connect AI Agent texts', () => {
     expect(agentClientState({ ...codex, autoApprove: true }, ['--mcp'], true)).toBe('connected');
     expect(agentClientState({ ...codex, autoApprove: undefined }, ['--mcp'], true)).toBe('connected');
     expect(parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, autoApprove: true }])[0].autoApprove).toBe(true);
-    expect(buildAgentCodexToml({ exePath, autoApprove: true })).toMatch(/\ndefault_tools_approval_mode = "approve"$/);
+    expect(buildAgentCodexToml({ exePath, autoApprove: true })).toMatch(/\ndefault_tools_approval_mode = "approve"\ntool_timeout_sec = 600$/);
     expect(buildAgentCodexToml({ exePath })).not.toContain('approval');
+    // Codex is always told to wait longer than its 60 seconds for one Desk2D step.
+    expect(buildAgentCodexToml({ exePath })).toMatch(/\ntool_timeout_sec = 600$/);
     expect(AGENT_APPROVAL_CLIENTS).toEqual(['claude', 'codex', 'antigravity']);
     // Right after Connect the shell may add what the AI app's own command line says.
     expect(parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, verified: false }])[0].verified).toBe(false);
     expect(parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, verified: 'no' }])[0].verified).toBeUndefined();
     // Registered, but for another Desk2D installation.
     expect(agentClientState({ ...codex, connected: false }, ['--mcp'])).toBe('other');
+  });
+
+  it('opens the dialog with the choices an existing connection was made with', () => {
+    const clients = parseAgentClientStatuses([
+      { id: 'claude', name: 'Claude Code', installed: true, args: [], connected: false, autoApprove: true },
+      { id: 'cursor', name: 'Cursor', installed: true, command: exePath, args: ['--mcp', '--silent', '--workspace', 'C:\\Jobs'], connected: true },
+      { id: 'codex', name: 'Codex', installed: true, command: exePath, args: ['--mcp'], connected: true, autoApprove: false },
+    ]);
+    // The first connected app decides; "asks before every step" comes from an app that has such a setting.
+    expect(launchChoicesFromClients(clients)).toEqual({ silent: true, workspace: 'C:\\Jobs', autoApprove: false });
+    expect(launchChoicesFromClients([clients[2]])).toEqual({ silent: false, workspace: '', autoApprove: false });
+    expect(launchChoicesFromClients([clients[1]])).toEqual({ silent: true, workspace: 'C:\\Jobs', autoApprove: undefined });
+    // Nothing connected: the dialog keeps its defaults.
+    expect(launchChoicesFromClients([clients[0]])).toBeNull();
+    expect(launchChoicesFromClients([])).toBeNull();
   });
 
   it('never puts an unsafe path into a snippet', () => {

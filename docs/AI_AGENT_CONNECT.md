@@ -37,15 +37,20 @@ ask for it.
 | --- | --- | --- |
 | Claude Code | Runs its own `claude mcp add --scope user desk2d -- …` | Rule `mcp__desk2d` in `permissions.allow` of the user `settings.json` |
 | Claude Desktop | `mcpServers.desk2d` in `claude_desktop_config.json` | Not available: choose "Always allow" in Claude Desktop |
-| Codex | One `[mcp_servers.desk2d]` table in `config.toml` | `default_tools_approval_mode = "approve"` in that table |
+| Codex | One `[mcp_servers.desk2d]` table in `config.toml` (with `tool_timeout_sec = 600`, so Codex waits for a large drawing instead of giving up after its usual 60 seconds) | `default_tools_approval_mode = "approve"` in that table |
 | Antigravity | `mcpServers.desk2d` in `.gemini/config/mcp_config.json` | Rule `mcp(desk2d/*)` in `permissions.allow` of `.gemini/antigravity-cli/settings.json` |
 | Cursor | `mcpServers.desk2d` in `.cursor/mcp.json` | Not available: approve in Cursor |
 
-Settings files are changed as text: only Desk2D's own entry is added, replaced or removed, every other
-byte of the file stays, and one safety copy (`<file>.desk2d-backup`) is kept. One exception: an invisible
-byte-order mark at the very start of a JSON settings file is removed when Desk2D adds itself, because
-several AI apps cannot read their own file while it is there. A file Desk2D cannot edit
-safely (for example one with comments in it) is left alone and you are told to add Desk2D by hand.
+Settings files are changed as text: only Desk2D's own entry is added, changed or removed, and every other
+byte of the file stays. What you added to Desk2D's own entry (for example an `env` block or your own
+time limit) stays too. Each change is checked before it is written: the new text must read back as
+exactly the settings that were intended, otherwise nothing is written, the file is left alone and you
+are told to add Desk2D by hand (this is what happens to a file with comments in JSON, or a form Desk2D
+does not know). `<file>.desk2d-backup` is a copy of the file as it was just before Desk2D's latest
+change. If another program saves the file while Desk2D is working on it, Desk2D writes nothing and
+asks you to try again. One exception to "every other byte stays": an invisible byte-order mark at the
+very start of a JSON settings file is removed when Desk2D adds itself, because several AI apps cannot
+read their own file while it is there.
 For Codex and Antigravity, Desk2D then asks the app's own command line whether it lists Desk2D, and
 says so if it does not.
 
@@ -98,7 +103,13 @@ is told when an edit cannot be applied (for example while the Block Editor is op
 
 A hidden Desk2D closes by itself when the AI app disconnects. A visible one stays open as a normal
 Desk2D window, so nothing you see is lost — unless the AI app closes every program it started when
-its chat ends (Codex's one-shot `codex exec` does), so save what you want to keep.
+its chat ends (Codex's one-shot `codex exec` does), so save what you want to keep. Each chat that uses
+Desk2D gets its own window: close the ones you are done with.
+
+A whole folder is done in portions: one `cad_batch` call works for about 40 seconds and then tells
+the agent which files are left, because AI apps stop waiting for a tool after a while (Codex after
+60 seconds unless told otherwise). When the AI app stops waiting or you stop it, Desk2D stops the job
+after the file it is working on.
 
 ## What the agent can do
 
@@ -119,15 +130,25 @@ its chat ends (Codex's one-shot `codex exec` does), so save what you want to kee
 
 ## Your files are safe by default
 
-- **Originals are never replaced** unless the agent passes `overwrite=true`, which it is told to do
-  only when you ask for it. Folder jobs write to a `desk2d-output` sub-folder by default.
-- The agent reads and writes only drawing-related file types (drawings, PDFs, images, text exports)
-  and never program files.
+- **An existing file is only replaced when the agent passes `overwrite=true`**, which it is told to
+  do only when you ask for it. That is the agent's decision, not a question Desk2D asks you: if you let
+  the AI app work without asking before every step, limit it to a folder (below) when the folder next
+  door matters. Without `overwrite=true` a file is created in one step that fails if the name is
+  taken, so a file saved a moment earlier by you or by another agent is never replaced. Folder jobs
+  write to a `desk2d-output` sub-folder by default.
+- The agent reads and writes only drawing-related file types (drawings, PDFs, images, text exports).
+  It cannot write program files or `.json` files (other programs, AI apps included, keep their
+  settings in those).
+- A drawing in the window only counts as saved when the agent saved all of it (`.f2d`, or a
+  `.dxf`/`.dwg` that can hold everything in it). After a laser clean-up export or a simplified save
+  the tab stays "unsaved" and keeps its recovery copy.
 - **Limit the agent to one folder:** fill in *Limit the agent to one folder* in the dialog (adds
   `--workspace <folder>`). Paths outside it are refused.
 - **Look, don't touch:** add `--read-only` to the arguments and nothing can be written to disk.
-- Everything runs on your computer. Desk2D sends nothing anywhere; what the AI app shares with its
-  AI model is decided by that app.
+- Everything runs on your computer, and the agent connection itself sends nothing anywhere. The
+  Desk2D window is the normal app, so its anonymous daily usage counter (no IDs, no drawing content;
+  Settings switches it off) works as it always does. What the AI app shares with its AI model is
+  decided by that app.
 
 ## Command-line reference
 
@@ -155,6 +176,11 @@ desk2d --mcp-connect-status
 AI app's question before every Desk2D step in place. A failure prints
 `{"ok":false,"code":"…","error":"…"}`.
 
+On Windows, Desk2D is a window program: typed into a console, these commands print nothing there
+and the console does not wait for them. Pipe the output to see the line and get the exit code, for
+example `desk2d --mcp-connect-status | more` (PowerShell: `| Out-String`). Programs and AI agents
+that capture the output get it as usual.
+
 ## Troubleshooting
 
 - **"This Desk2D build does not include AI agent (MCP) support."** — install a Desk2D build with
@@ -171,6 +197,10 @@ AI app's question before every Desk2D step in place. A failure prints
   less.
 - **The AI app wrote its own script instead of using Desk2D** (and changed your files in place) —
   repeat the request and name Desk2D: *"Use Desk2D to …"*. The examples in the dialog all do.
+- **Antigravity does not show Desk2D after Connect** — Connect writes the file the current
+  Antigravity reads (`.gemini/config/mcp_config.json` in your user folder). Where that file lives has
+  changed between Antigravity versions: if yours keeps it elsewhere, open Antigravity's own MCP
+  settings, choose to edit the raw configuration and paste the JSON from *Other AI apps* in the dialog.
 - **"Desk2D is now in the settings of …, but its own command line does not list Desk2D"** — the AI
   app has probably changed where it keeps its MCP settings. Restart the app; if Desk2D is still
   missing, use **Copy message** instead (the agent then reads the current steps from
@@ -189,9 +219,13 @@ AI app's question before every Desk2D step in place. A failure prints
   command = "C:\\Program Files\\Desk2D\\desk2d.exe"
   args = ["--mcp"]
   default_tools_approval_mode = "approve"
+  tool_timeout_sec = 600
   ```
 
-  (Leave the last line out if Codex should ask before every Desk2D step.)
+  (Leave the `default_tools_approval_mode` line out if Codex should ask before every Desk2D step.)
+- **Codex says a Desk2D tool timed out** — Codex waits 60 seconds for a tool unless the Desk2D table
+  in `config.toml` has `tool_timeout_sec` (Connect writes 600). Press **Update** next to Codex in the
+  dialog, or add the line by hand.
 
 ## For developers
 

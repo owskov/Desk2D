@@ -68,7 +68,30 @@ export function buildAgentCodexToml(options: AgentLaunchOptions): string {
     `args = ${JSON.stringify(buildAgentLaunchArgs(options))}`,
     // Without this Codex asks before every single Desk2D tool call.
     ...(options.autoApprove ? ['default_tools_approval_mode = "approve"'] : []),
+    // Codex otherwise gives up on a tool call after 60 seconds; a large drawing can take longer.
+    `tool_timeout_sec = ${AGENT_CODEX_TOOL_TIMEOUT_SECS}`,
   ].join('\n');
+}
+
+/** The time Codex is told to wait for one Desk2D tool call (the same value the Connect button writes). */
+export const AGENT_CODEX_TOOL_TIMEOUT_SECS = 600;
+
+/**
+ * The choices an existing connection was made with, so the dialog opens showing what is in use
+ * instead of its defaults (which would offer "Update" and quietly change the user's earlier choice).
+ */
+export function launchChoicesFromClients(
+  clients: readonly AgentClientStatus[],
+): { silent: boolean; workspace: string; autoApprove: boolean | undefined } | null {
+  const first = clients.find((c) => c.connected);
+  if (!first) return null;
+  const at = first.args.indexOf('--workspace');
+  const asked = clients.find((c) => c.connected && typeof c.autoApprove === 'boolean');
+  return {
+    silent: first.args.includes('--silent'),
+    workspace: at >= 0 ? first.args[at + 1] ?? '' : '',
+    autoApprove: asked?.autoApprove,
+  };
 }
 
 export type AgentCliClient = 'claude' | 'codex' | 'antigravity';
@@ -151,6 +174,9 @@ const DA_CONNECT_ERRORS: Readonly<Record<string, (app: string, message: string, 
   'settings-write': (app, _m, detail) => `Indstillingsfilen for ${app} kunne ikke skrives${detail}.`,
   'settings-locked': (app, _m, detail) => `Indstillingsfilen for ${app} kunne ikke erstattes${detail}. Er den skrivebeskyttet eller åben i et andet program?`,
   'settings-read': (app, _m, detail) => `Indstillingsfilen for ${app} kunne ikke læses${detail}.`,
+  'settings-busy': (app) => `Et andet Desk2D-vindue er ved at ændre indstillingsfilen for ${app}. Prøv igen om et øjeblik.`,
+  'settings-changed': (app) =>
+    `Et andet program ændrede indstillingsfilen for ${app}, mens Desk2D arbejdede med den. Intet blev skrevet. Prøv igen.`,
   'no-home': () => 'Din brugermappe blev ikke fundet.',
   'not-installed': (app) => `${app} ser ikke ud til at være installeret for denne bruger.`,
   'cli-start': (app, _m, detail) => `Kommandoen til ${app} kunne ikke startes${detail}.`,

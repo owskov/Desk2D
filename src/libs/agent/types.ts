@@ -89,6 +89,8 @@ export interface AgentHostIO {
   closeDrawing?: (sessionId: string, options: { discardChanges: boolean }) => Promise<{ closed: boolean; reason?: string }>;
   /** Called once per finished file of a `cad_batch` run so a visible host can show progress */
   onBatchProgress?: (info: AgentBatchProgress) => void | Promise<void>;
+  /** True once the AI app said it no longer waits for the running tool call (it timed out or was stopped) */
+  isCancelled?: () => boolean;
   /** Optional headless SVG -> PNG rasterizer (e.g. local Chromium/Edge on Windows) */
   rasterizeSvgToPng?: (svg: string, width: number, height: number) => Promise<Uint8Array | null>;
   /** Optional custom directory containing `libredwg-web.wasm` in Node.js hosts */
@@ -639,7 +641,7 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'cad_batch',
     description:
-      'Run the same steps on many drawing files in one call: open each file, run the steps, save the result to an output folder. This is the tool for "clean / prepare / dimension / convert all files in this folder" (also when the user does not name Desk2D) — do not write your own script for it. Originals are never changed unless output.overwrite is true and the output path equals the source. Returns one result row per file.',
+      'Run the same steps on many drawing files in one call: open each file, run the steps, save the result to an output folder. This is the tool for "clean / prepare / dimension / convert all files in this folder" (also when the user does not name Desk2D) — do not write your own script for it. Originals are never changed unless output.overwrite is true and the output path equals the source. Returns one result row per file. One call works for about 40 seconds (AI apps stop waiting for a tool after a while): when files are left, the result says so and data.next holds the exact arguments for the next cad_batch call — call it again until nothing is left.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -672,6 +674,7 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
           },
         },
         stopOnError: { type: 'boolean', description: 'Stop at the first file that fails (default false: continue and report).' },
+        maxSeconds: { type: 'number', minimum: 5, maximum: 3600, description: 'How long one call may work before it returns with the files that are left in data.next (default 40). Only raise it when your AI app waits longer for a tool call.' },
       },
       required: ['steps'],
     },

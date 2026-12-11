@@ -1014,6 +1014,8 @@ async function openDocumentFromInputs(
 const LIST_FILE_EXTENSIONS = ['dxf', 'dwg', 'f2d', 'dwt', 'pdf', 'svg', 'ai', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
 const BATCH_DEFAULT_EXTENSIONS = ['dxf', 'dwg', 'f2d'];
 const BATCH_MAX_FILES = 500;
+/** One `cad_batch` call returns after about this long; AI apps give up on a tool call after 60 s or more. */
+const BATCH_DEFAULT_SECONDS = 40;
 const BATCH_STEP_TOOLS = new Set<string>([
   'cad_laser_cleanup',
   'cad_auto_dimension',
@@ -2894,6 +2896,13 @@ export async function executeAgentTool(
           suffix = output.suffix;
         }
         const overwrite = output.overwrite === true;
+        let maxSeconds = BATCH_DEFAULT_SECONDS;
+        if (args.maxSeconds !== undefined) {
+          if (typeof args.maxSeconds !== 'number' || !Number.isFinite(args.maxSeconds) || args.maxSeconds < 5 || args.maxSeconds > 3600) {
+            throw new Error('maxSeconds must be a number from 5 to 3600.');
+          }
+          maxSeconds = args.maxSeconds;
+        }
 
         let files: string[];
         let sourceDir: string;
@@ -2942,6 +2951,7 @@ export async function executeAgentTool(
           closeDrawing: undefined,
           appWindow: undefined,
           onBatchProgress: undefined,
+          isCancelled: undefined,
         };
         const lastLaserStep = steps.map((st) => st.tool).lastIndexOf('cad_laser_cleanup');
         const laserWritesOutput = format === 'dxf' && lastLaserStep === steps.length - 1;
@@ -2952,7 +2962,18 @@ export async function executeAgentTool(
         let succeeded = 0;
         let failed = 0;
         let withWarnings = 0;
+        const startedAt = Date.now();
+        let stopped: 'time' | 'cancelled' | 'error' | undefined;
         for (let i = 0; i < files.length; i++) {
+          // At least one file per call, then stop in time for the AI app to get its answer.
+          if (i > 0 && hostIO.isCancelled?.()) {
+            stopped = 'cancelled';
+            break;
+          }
+          if (i > 0 && Date.now() - startedAt >= maxSeconds * 1000) {
+            stopped = 'time';
+            break;
+          }
           const file = files[i];
           const stem = splitFilePath(file).base.replace(/\.[^.]+$/, '') || 'drawing';
           let outName = `${stem}${suffix}.${format}`;
@@ -2985,8 +3006,9 @@ export async function executeAgentTool(
               stepNotes.push(res.summary);
               const stepWarnings = res.data?.warnings;
               if (Array.isArray(stepWarnings)) fileWarnings.push(...stepWarnings.map(String));
+              // Only the last laser step writes the batch output itself; a file a step exports on the way is not it.
               const exported = res.data?.exported;
-              if (isPlainObject(exported) && typeof exported.path === 'string') written = exported.path;
+              if (laserWritesOutput && si === lastLaserStep && isPlainObject(exported) && typeof exported.path === 'string') written = exported.path;
             }
             if (!error && !written) {
               const saved = await executeAgentTool(mgr, 'cad_save_or_export', { format, path: outPath, overwrite }, batchIO);
@@ -3017,21 +3039,47 @@ export async function executeAgentTool(
               ...(opened.ok ? { doc: mgr.getDocument() } : {}),
             });
           }
-          if (error && args.stopOnError === true) break;
+          if (error && args.stopOnError === true) {
+            stopped = 'error';
+            break;
+          }
         }
 
-        const skipped = files.length - results.length;
+        const remainingFiles = files.slice(results.length);
+        const skipped = remainingFiles.length;
+        // The same job for the files that are left, with the output folder spelled out.
+        const next =
+          skipped > 0 && stopped !== 'error'
+            ? {
+                files: remainingFiles,
+                steps: args.steps,
+                output: { ...output, dir: outDir },
+                ...(args.stopOnError === true ? { stopOnError: true } : {}),
+                ...(args.maxSeconds !== undefined ? { maxSeconds } : {}),
+              }
+            : undefined;
         return {
           ok: succeeded > 0,
           mutated: false,
           summary:
-            `Batch finished: ${succeeded} of ${files.length} file(s) written to "${outDir}"` +
+            `Batch ${stopped === 'time' ? 'paused' : stopped === 'cancelled' ? 'stopped' : 'finished'}: ${succeeded} of ${files.length} file(s) written to "${outDir}"` +
             (failed > 0 ? `, ${failed} failed` : '') +
-            (skipped > 0 ? `, ${skipped} not processed (stopOnError)` : '') +
+            (stopped === 'error' && skipped > 0 ? `, ${skipped} not processed (stopOnError)` : '') +
+            (stopped === 'time' ? `, ${skipped} still to do: call cad_batch again with the arguments in data.next` : '') +
+            (stopped === 'cancelled' ? `, ${skipped} not processed because the AI app stopped waiting: call cad_batch with the arguments in data.next to go on` : '') +
             (withWarnings > 0 ? `, ${withWarnings} with warnings to check` : '') +
             '.',
           ...(succeeded === 0 ? { error: 'No file could be processed. See "results" for the reason per file.' } : {}),
-          data: { outputDir: outDir, total: files.length, succeeded, failed, withWarnings, results },
+          data: {
+            outputDir: outDir,
+            total: files.length,
+            succeeded,
+            failed,
+            withWarnings,
+            ...(skipped > 0 ? { remaining: skipped } : {}),
+            ...(next ? { next } : {}),
+            results,
+          },
         };
       }
 

@@ -42,7 +42,9 @@ const READ_EXTENSIONS: &[&str] = &[
     "f2d", "dwt", "dxf", "dwg", "pdf", "svg", "ai", "png", "jpg", "jpeg", "webp", "bmp", "gif", "scr", "lsp",
     "txt", "csv", "json",
 ];
-const WRITE_EXTENSIONS: &[&str] = &["f2d", "dxf", "dwg", "pdf", "svg", "png", "csv", "json", "txt"];
+/// Drawings, exports and reports. Not `.json`: AI apps and other programs keep their settings in JSON
+/// files, and an agent that works without a question before every step must not be able to replace those.
+const WRITE_EXTENSIONS: &[&str] = &["f2d", "dxf", "dwg", "pdf", "svg", "png", "csv", "txt"];
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct McpCliOptions {
@@ -110,11 +112,17 @@ pub enum LocalOutcome {
     Reply(Value),
     /// A notification: nothing is sent back and nothing is forwarded.
     NoReply,
+    /// A notification the window acts on (the AI app gave up on a request): passed on when a window
+    /// runs, never answered, and never a reason to start a window.
+    NotifyIfRunning,
     /// Needs the drawing engine: forward to the worker (starting it if necessary).
     Forward,
     /// Forward when a worker already runs; otherwise answer with this (never start a window for it).
     ForwardIfRunning(Value),
 }
+
+/// The AI app's "I no longer wait for request N" (it timed out or the user stopped it).
+const CANCELLED_METHOD: &str = "notifications/cancelled";
 
 fn rpc_ok(id: &Value, result: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
@@ -147,7 +155,7 @@ pub fn front_local_outcome(msg: &Value, manifest: &Value, compiled: bool) -> Loc
         };
     }
     let Some(id) = id else {
-        return LocalOutcome::NoReply;
+        return if method == CANCELLED_METHOD { LocalOutcome::NotifyIfRunning } else { LocalOutcome::NoReply };
     };
     if method.starts_with("notifications/") {
         return LocalOutcome::Reply(rpc_err(&id, -32601, "Notifications must not include a request id."));
@@ -164,14 +172,12 @@ pub fn front_local_outcome(msg: &Value, manifest: &Value, compiled: bool) -> Loc
             let is_supported = supported
                 .map(|list| list.iter().any(|v| v.as_str() == Some(requested)))
                 .unwrap_or(false);
+            // An unknown version is answered with the newest one this server speaks (dates sort as text).
+            let newest = supported.and_then(|list| list.iter().filter_map(Value::as_str).max());
             let version = if is_supported {
                 requested.to_string()
             } else {
-                manifest
-                    .get("defaultProtocolVersion")
-                    .and_then(Value::as_str)
-                    .unwrap_or("2025-03-26")
-                    .to_string()
+                newest.or_else(|| manifest.get("defaultProtocolVersion").and_then(Value::as_str)).unwrap_or("2025-03-26").to_string()
             };
             LocalOutcome::Reply(rpc_ok(
                 &id,
@@ -492,6 +498,13 @@ impl Front {
         match front_local_outcome(&msg, &self.manifest, mcp_compiled()) {
             LocalOutcome::Reply(v) => write_value(&self.out, &v),
             LocalOutcome::NoReply => {}
+            LocalOutcome::NotifyIfRunning => {
+                if self.worker_alive() {
+                    if let Some(w) = self.worker.as_mut() {
+                        let _ = w.stdin.write_all(trimmed.as_bytes()).and_then(|_| w.stdin.write_all(b"\n")).and_then(|_| w.stdin.flush());
+                    }
+                }
+            }
             LocalOutcome::Forward => self.forward(trimmed, &msg),
             LocalOutcome::ForwardIfRunning(fallback) => {
                 if self.worker_alive() {
@@ -764,17 +777,43 @@ pub fn agent_write_file(
             return Err(format!("{} exists and is not a regular file.", display_path(&path)));
         }
         if !overwrite {
-            return Err(format!(
-                "{} already exists. Choose another file name or folder, or pass overwrite=true when the user asked to replace this file.",
-                display_path(&path)
-            ));
+            return Err(already_exists(&path));
         }
     }
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| format!("Cannot create folder {}: {e}", display_path(parent)))?;
     }
-    write_file(&path, bytes)?;
+    if overwrite {
+        write_file(&path, bytes)?;
+    } else {
+        write_new_file(&path, bytes)?;
+    }
     Ok(AgentFileWrite { path: display_path(&path), bytes_written: bytes.len(), replaced: existing.is_some() })
+}
+
+fn already_exists(path: &Path) -> String {
+    format!(
+        "{} already exists. Choose another file name or folder, or pass overwrite=true when the user asked to replace this file.",
+        display_path(path)
+    )
+}
+
+/// Write a file that must not exist yet. The file is claimed by creating it, in one step that fails
+/// when it is already there, so a file that another program (or a second agent) saved a moment ago
+/// is never replaced, however close the two writes are.
+pub(crate) fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(already_exists(path)),
+        Err(e) => return Err(format!("Cannot create {}: {e}", display_path(path))),
+    };
+    if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+        drop(file);
+        // The file is ours (it did not exist a moment ago): do not leave half of it behind.
+        let _ = std::fs::remove_file(path);
+        return Err(format!("Cannot write {}: {e}", display_path(path)));
+    }
+    Ok(())
 }
 
 pub fn agent_list_dir(raw: &str, recursive: bool, opts: &McpCliOptions) -> Result<AgentDirListing, String> {
@@ -920,7 +959,7 @@ mod tests {
         }
         let unknown_version = json!({ "jsonrpc": "2.0", "id": "a", "method": "initialize", "params": { "protocolVersion": "1999-01-01" } });
         match front_local_outcome(&unknown_version, &m, true) {
-            LocalOutcome::Reply(v) => assert_eq!(v["result"]["protocolVersion"], m["defaultProtocolVersion"]),
+            LocalOutcome::Reply(v) => assert_eq!(v["result"]["protocolVersion"], json!("2025-06-18"), "an unknown version gets the newest one"),
             other => panic!("unexpected {other:?}"),
         }
         let list = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
@@ -942,6 +981,11 @@ mod tests {
         ));
         // A client response to nothing we asked is ignored, never answered.
         assert_eq!(front_local_outcome(&json!({ "jsonrpc": "2.0", "id": 9, "result": {} }), &m, true), LocalOutcome::NoReply);
+        // "I no longer wait for request 3" goes to a running window (so a long job can stop), never anywhere else.
+        assert_eq!(
+            front_local_outcome(&json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 3 } }), &m, true),
+            LocalOutcome::NotifyIfRunning
+        );
     }
 
     #[test]
@@ -1028,6 +1072,17 @@ mod tests {
         assert_eq!(std::fs::read(ws.join("a.dxf")).unwrap(), b"0\nEOF\n", "the original is untouched without overwrite");
         assert!(agent_write_file("a.dxf", b"x", true, &opts, plain_write).unwrap().replaced);
         assert!(agent_write_file("evil.exe", b"x", true, &opts, plain_write).unwrap_err().contains("cannot be written"));
+        // Settings of other programs are JSON files: an agent never writes those.
+        assert!(agent_write_file("mcp.json", b"{}", true, &opts, plain_write).unwrap_err().contains("cannot be written"));
+        // The file appeared after the "does it exist" check (another agent saved it): the write itself refuses.
+        let late = ws.join("late.dxf");
+        std::fs::write(&late, b"first").unwrap();
+        assert!(write_new_file(&late, b"second").unwrap_err().contains("already exists"));
+        assert_eq!(std::fs::read(&late).unwrap(), b"first", "the file that was saved first stays");
+        // Without overwrite the replacing writer is never used at all.
+        let never = |_: &Path, _: &[u8]| -> Result<(), String> { panic!("a new file must not go through the replacing writer") };
+        assert!(!agent_write_file("fresh.dxf", b"new", false, &opts, never).unwrap().replaced);
+        assert_eq!(std::fs::read(ws.join("fresh.dxf")).unwrap(), b"new");
 
         let read_only = McpCliOptions { read_only: true, ..opts.clone() };
         assert!(agent_write_file("ro.dxf", b"x", true, &read_only, plain_write).unwrap_err().contains("read-only"));

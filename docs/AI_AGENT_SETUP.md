@@ -79,7 +79,11 @@ TOML strings.
 command = "C:\\Program Files\\Desk2D\\desk2d.exe"
 args = ["--mcp"]
 default_tools_approval_mode = "approve"
+tool_timeout_sec = 600
 ```
+
+`tool_timeout_sec` makes Codex wait for a large drawing (it gives up after 60 seconds otherwise).
+`codex mcp add` does not set it: add the line to the table afterwards, or use `--mcp-connect codex`.
 
 The Claude Code, Claude Desktop, Codex, Antigravity and Cursor rows are what Desk2D's own **Connect**
 buttons do and are tested against those apps. The VS Code and T3 Code rows follow those apps' own
@@ -119,7 +123,9 @@ says `overwrite=true`.
 - Use the Desk2D tools for every job on drawing files (`.dxf`, `.dwg`, `.f2d`, `.svg`, vector
   `.pdf`): cleaning for laser cutting, dimensioning, converting, drawing a part. Do not write your own
   script for such a job; it bypasses Desk2D's geometry engine and can replace the user's originals.
-- A whole folder: one `cad_batch` call. It writes to a new `desk2d-output` folder next to the files.
+- A whole folder: `cad_batch`. It writes to a new `desk2d-output` folder next to the files. One call
+  works for about 40 seconds; when files are left, call it again with the arguments it returns in
+  `data.next` until none are left.
 - Ready for laser, plasma or waterjet: `cad_laser_cleanup`. Dimensions: `cad_auto_dimension`.
 - Check your own work with `cad_render_preview`, then tell the user what you did and where the files
   are.
@@ -131,7 +137,10 @@ says `overwrite=true`.
 | "This Desk2D build does not include AI agent (MCP) support." | The installed Desk2D is a build without AI-agent support. Tell the user. |
 | "Desk2D could not open its window" | The server was started from a sandboxed shell (rule 1). Add it to the AI app's settings instead. |
 | "MCP tool call requires approval" / a question before every step | See the permission table above. |
+| Antigravity does not list Desk2D | The location of `mcp_config.json` has changed between Antigravity versions. Use `agy mcp add …` (above), or the app's own MCP settings, instead of editing the file by path. |
 | A file "already exists" | Overwrite protection. Save under a new name, or ask the user whether to replace it. |
+| "Files of type .json cannot be written" | Desk2D does not write `.json` files. Save drawings as `.f2d`, `.dxf` or `.dwg`. |
+| A tool call times out | The AI app stopped waiting. For Codex set `tool_timeout_sec` (above). For a folder, use `cad_batch` and continue with `data.next`. |
 | A path is refused | The server was started with `--workspace <folder>`; only that folder is allowed. |
 | Microsoft Store edition | Its program path changes with every update. The user needs the installer edition from desk2d.com. |
 
