@@ -270,6 +270,68 @@ describe('autoDimensionDocument — production dimensions without placing each o
 });
 
 describe('desktop agent tools', () => {
+  it('cad_auto_dimension measures holes that lie inside blocks, and says what it could not measure', async () => {
+    // A plate whose two holes were collected in a block, saved as DXF and opened again (how many workshop files look).
+    const mgr = new AgentSessionManager();
+    await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Blocked', units: 'mm' });
+    await executeAgentTool(mgr, 'cad_add_entities', {
+      autoCreateLayers: true,
+      entities: [
+        { type: 'rect', x: 0, y: 0, width: 100, height: 50, layer: 'PARTS' },
+        { type: 'circle', center: { x: 20, y: 25 }, radius: 5, layer: 'PARTS' },
+        { type: 'circle', center: { x: 80, y: 25 }, radius: 5, layer: 'PARTS' },
+      ],
+    });
+    const holeIds = mgr.getDocument().entities.filter((e) => e.type === 'circle').map((e) => e.id);
+    const blocked = await executeAgentTool(mgr, 'cad_manage_layers_blocks', { action: 'create_block', blockName: 'HOLES', entityIds: holeIds, removeOriginals: true });
+    expect(blocked.ok, blocked.error).toBe(true);
+    expect(mgr.getDocument().entities.some((e) => e.type === 'circle')).toBe(false);
+    const disk = makeDisk();
+    expect((await executeAgentTool(mgr, 'cad_save_or_export', { format: 'dxf', path: 'C:\\Jobs\\blocked.dxf' }, disk.io)).ok).toBe(true);
+    const reopened = new AgentSessionManager();
+    expect((await executeAgentTool(reopened, 'cad_open', { path: 'C:\\Jobs\\blocked.dxf' }, disk.io)).ok).toBe(true);
+    const res = await executeAgentTool(reopened, 'cad_auto_dimension', {});
+    expect(res.ok, res.error).toBe(true);
+    expect(res.data?.overall).toEqual({ width: 100, height: 50 });
+    expect(res.data?.holeGroups).toEqual([{ diameter: 10, count: 2 }]);
+    expect(res.summary).toMatch(/2x ⌀10/);
+    expect(res.data?.warnings).toBeUndefined();
+    // The block itself is untouched: still one reference, no loose circles.
+    expect(reopened.getDocument().entities.filter((e) => e.type === 'insert')).toHaveLength(1);
+    expect(reopened.getDocument().entities.some((e) => e.type === 'circle')).toBe(false);
+
+    // A reference that is moved, turned and scaled: the holes are measured where they really are.
+    const doc = mgr.getDocument();
+    const withInsert = (change: Record<string, unknown>): CadDocument => ({
+      ...doc,
+      entities: doc.entities.map((e) => (e.type === 'insert' ? ({ ...e, ...change } as typeof e) : e)),
+    });
+    const turned = autoDimensionDocument(withInsert({ scaleX: 2, scaleY: 2, rotation: Math.PI / 2, position: { x: 300, y: 0 } }), { holePositions: false, overall: false });
+    expect(turned.holeGroups).toEqual([{ diameter: 20, count: 2 }]);
+    expect(turned.warnings).toEqual([]);
+    const callout = dimsOf(turned.doc).find((d) => d.dimType === 'diameter')!;
+    // Block point (80, 25) → scaled (160, 50) → turned a quarter (-50, 160) → moved to (250, 160).
+    expect(callout.p1.x).toBeCloseTo(250, 6);
+    expect(callout.p1.y).toBeCloseTo(160, 6);
+
+    // Stretched to an oval, the holes have no diameter: that is said instead of leaving them out silently.
+    const oval = autoDimensionDocument(withInsert({ scaleX: 2, scaleY: 1 }));
+    expect(oval.holeGroups).toEqual([]);
+    expect(oval.warnings).toEqual(['Block "HOLES" is inserted with unequal X/Y scale: 2 stretched circle(s) or ellipse(s) in it got no hole dimension.']);
+    // A reference to a block the file does not contain.
+    const gone = autoDimensionDocument(withInsert({ blockName: 'GONE' }));
+    expect(gone.warnings[0]).toMatch(/Block "GONE" has no definition/);
+    expect(gone.notes).toEqual(expect.arrayContaining(gone.warnings));
+
+    // The tool passes the warning on, so a folder job counts the file as "with warnings to check".
+    const ovalMgr = new AgentSessionManager();
+    ovalMgr.setSessionDocument('default', withInsert({ scaleX: 2, scaleY: 1 }), { resetHistory: true });
+    const warned = await executeAgentTool(ovalMgr, 'cad_auto_dimension', {});
+    expect(warned.ok).toBe(true);
+    expect(warned.data?.warnings).toHaveLength(1);
+    expect(warned.summary).toMatch(/Check: Block "HOLES"/);
+  });
+
   it('cad_auto_dimension updates the drawing as one undo step and reports the holes', async () => {
     const mgr = await plateSession(false);
     const before = mgr.getDocument().entities.length;
@@ -632,9 +694,15 @@ describe('desktop agent tools', () => {
     expect(first.ok, first.error).toBe(true);
     expect(disk.writes.map((w) => w.path)).toEqual(['C:\\Prod\\desk2d-output\\p1.dxf', 'C:\\Prod\\desk2d-output\\p2.dxf']);
 
-    // The same request again, now allowed to replace: the two originals are processed, not the two results.
+    expect(first.data?.skippedEarlierResults).toBeUndefined();
+    expect(first.summary).not.toMatch(/earlier run/);
+
+    // The same request again, now allowed to replace: the two originals are processed, not the two results —
+    // and the answer says what was left out, so files that only look like results are not lost silently.
     const again = await run({ overwrite: true });
     expect(again.data?.total).toBe(2);
+    expect(again.data?.skippedEarlierResults).toBe(2);
+    expect(again.summary).toMatch(/2 file\(s\) in a "desk2d-output" or output folder were taken for results of an earlier run and not processed/);
     expect((again.data?.results as Array<{ file: string }>).map((r) => r.file)).toEqual(['C:\\Prod\\p1.dxf', 'C:\\Prod\\sub\\p2.dxf']);
     expect(Array.from(disk.files.keys()).filter((p) => p.includes('desk2d-output')).sort()).toEqual([
       'C:\\Prod\\desk2d-output\\p1.dxf',
@@ -661,6 +729,63 @@ describe('desktop agent tools', () => {
     const nothing = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Done', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }] }, onlyResults.io);
     expect(nothing.ok).toBe(false);
     expect(nothing.summary).toMatch(/1 result file\(s\) of an earlier run in "desk2d-output" are not processed again/);
+  });
+
+  it('cad_batch knows its output folder however the agent wrote it, and says when links were not followed', async () => {
+    const dxf = await plateDxf(true);
+    // The host's own way of resolving a path: relative to its folder limit, "." and ".." taken out.
+    const resolvePath = async (raw: string) => {
+      const abs = /^[A-Za-z]:[\\/]/.test(raw) ? raw : `C:\\Prod\\${raw}`;
+      const parts: string[] = [];
+      for (const part of abs.split(/[\\/]+/)) {
+        if (part === '' || part === '.') continue;
+        if (part === '..') parts.pop();
+        else parts.push(part);
+      }
+      return parts.join('\\');
+    };
+    for (const spelling of ['C:\\Prod\\.\\Laser', 'C:\\Prod\\sub\\..\\Laser', 'Laser', 'C:/Prod/Laser/']) {
+      const disk = makeDisk({ 'C:\\Prod\\part.dxf': dxf });
+      const io: AgentHostIO = { ...disk.io, resolvePath };
+      const run = () =>
+        executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Prod', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: spelling, overwrite: true } }, io);
+      const first = await run();
+      expect(first.ok, `${spelling}: ${first.error}`).toBe(true);
+      expect(first.data?.outputDir).toBe('C:\\Prod\\Laser');
+      const again = await run();
+      expect(again.data?.total, spelling).toBe(1);
+      expect(again.data?.skippedEarlierResults, spelling).toBe(1);
+      expect(Array.from(disk.files.keys()).sort(), spelling).toEqual(['C:\\Prod\\Laser\\part.dxf', 'C:\\Prod\\part.dxf']);
+    }
+    // A paused job goes on in the same folder, spelled the host's way.
+    const many = makeDisk({ 'C:\\Prod\\a.dxf': dxf, 'C:\\Prod\\b.dxf': dxf });
+    let clock = 0;
+    const realNow = Date.now;
+    Date.now = () => (clock += 30_000);
+    try {
+      const paused = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Prod', steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: 'Laser' } }, { ...many.io, resolvePath });
+      expect((paused.data?.next as { output: { dir: string } }).output.dir).toBe('C:\\Prod\\Laser');
+    } finally {
+      Date.now = realNow;
+    }
+    // An output folder the host refuses is an error before any file is touched.
+    const refusing: AgentHostIO = { ...many.io, resolvePath: async () => Promise.reject(new Error('Path is outside the allowed folder.')) };
+    await expect(
+      executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Prod', steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: '..\\Elsewhere' } }, refusing),
+    ).resolves.toMatchObject({ ok: false });
+
+    // Links below the folder are not followed; the job and the file list say so.
+    const linked: AgentHostIO = {
+      ...many.io,
+      listDirectory: async (dirPath, options) => ({ ...(await many.io.listDirectory!(dirPath, options)), skippedLinks: 2 }),
+    };
+    const done = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Prod', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }], output: { suffix: '_l' } }, linked);
+    expect(done.ok, done.error).toBe(true);
+    expect(done.summary).toMatch(/2 link\(s\) to other folders or files were not followed/);
+    expect(done.data?.skippedLinks).toBe(2);
+    const listed = await executeAgentTool(new AgentSessionManager(), 'cad_list_files', { dir: 'C:\\Prod', recursive: true }, linked);
+    expect(listed.summary).toMatch(/2 link\(s\) to other folders or files were not followed/);
+    expect(listed.data?.skippedLinks).toBe(2);
   });
 
   it('cad_batch says at once that a read-only connection cannot write results', async () => {
@@ -836,6 +961,8 @@ describe('desktop MCP host — the engine inside an agent window', () => {
         }
         case 'mcp_list_dir':
           return disk.io.listDirectory!(String(args?.path), { recursive: args?.recursive === true });
+        case 'mcp_resolve_path':
+          return String(args?.path).replace(/\//g, '\\').replace(/\\+$/, '');
         default:
           throw new Error(`unexpected command ${cmd}`);
       }

@@ -729,7 +729,7 @@ pub fn resolve_agent_path(raw: &str, workspace: Option<&Path>) -> Result<PathBuf
     Ok(normalized)
 }
 
-fn display_path(path: &Path) -> String {
+pub(crate) fn display_path(path: &Path) -> String {
     let text = path.to_string_lossy().into_owned();
     // `canonicalize` on Windows yields verbatim paths; agents and users expect the plain form.
     text.strip_prefix("\\\\?\\UNC\\")
@@ -792,6 +792,14 @@ pub struct AgentDirListing {
     /// from `entries`, so the listing must not be taken for all files.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unreadable: Vec<String>,
+    /// Links (symbolic links, Windows junctions) below `path` that were not followed: a link can
+    /// point outside the folder limit. What they lead to is not in `entries`.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub skipped_links: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 pub fn agent_read_file(raw: &str, opts: &McpCliOptions) -> Result<AgentFileRead, String> {
@@ -871,9 +879,10 @@ fn already_exists(path: &Path) -> String {
 /// has no hard links (FAT/exFAT sticks, some network shares) the file is claimed by creating it.
 pub(crate) fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        sweep_stale_new_files(parent);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let seq = NEW_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let tmp = parent.join(format!(".desk2d-new-{}-{seq}-{name}.tmp", std::process::id()));
+        let tmp = parent.join(format!("{NEW_FILE_PREFIX}{}-{seq}-{name}.tmp", std::process::id()));
         if let Ok(mut file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
             let written = file.write_all(bytes).and_then(|_| file.sync_all());
             drop(file);
@@ -895,6 +904,38 @@ pub(crate) fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 static NEW_FILE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+const NEW_FILE_PREFIX: &str = ".desk2d-new-";
+/// A private file this old belongs to a Desk2D that was stopped in the middle of a write.
+const STALE_NEW_FILE_AGE: Duration = Duration::from_secs(600);
+
+/// Remove private files a stopped Desk2D left in `folder` (once per folder and run): they are
+/// never a result, and nothing else would ever clean them up.
+fn sweep_stale_new_files(folder: &Path) {
+    static SWEPT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    if let Ok(mut swept) = SWEPT.lock() {
+        if swept.iter().any(|done| done == folder) {
+            return;
+        }
+        swept.push(folder.to_path_buf());
+    }
+    remove_stale_new_files(folder, STALE_NEW_FILE_AGE);
+}
+
+fn remove_stale_new_files(folder: &Path, older_than: Duration) {
+    let Ok(read) = std::fs::read_dir(folder) else { return };
+    for entry in read.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(NEW_FILE_PREFIX) || !name.ends_with(".tmp") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let age = meta.modified().ok().and_then(|at| at.elapsed().ok());
+        if meta.is_file() && age.map(|a| a >= older_than).unwrap_or(false) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
 
 /// The file is claimed by creating it, in one step that fails when it is already there.
 fn write_new_file_in_place(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -920,6 +961,7 @@ pub fn agent_list_dir(raw: &str, recursive: bool, opts: &McpCliOptions) -> Resul
     }
     let mut entries: Vec<AgentDirEntry> = Vec::new();
     let mut truncated = false;
+    let mut skipped_links = 0usize;
     let mut unreadable: Vec<String> = Vec::new();
     let mut note_unreadable = |path: &Path| {
         let shown = display_path(path);
@@ -952,6 +994,12 @@ pub fn agent_list_dir(raw: &str, recursive: bool, opts: &McpCliOptions) -> Resul
                 continue;
             };
             if file_type.is_symlink() {
+                // Never followed. Counted when it could hide drawings: a link to a folder in a listing
+                // that goes into sub-folders, or a link to a file Desk2D would have listed.
+                let leads_to_folder = std::fs::metadata(child.path()).map(|m| m.is_dir()).unwrap_or(false);
+                if (leads_to_folder && recursive) || (!leads_to_folder && READ_EXTENSIONS.contains(&extension_lower(&child.path()).as_str())) {
+                    skipped_links += 1;
+                }
                 continue;
             }
             let path = child.path();
@@ -995,7 +1043,7 @@ pub fn agent_list_dir(raw: &str, recursive: bool, opts: &McpCliOptions) -> Resul
         }
     }
     entries.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
-    Ok(AgentDirListing { path: display_path(&root), entries, truncated, unreadable })
+    Ok(AgentDirListing { path: display_path(&root), entries, truncated, unreadable, skipped_links })
 }
 
 #[cfg(test)]
@@ -1210,6 +1258,18 @@ mod tests {
             .filter(|n| n.starts_with(".desk2d-new-"))
             .collect();
         assert!(leftovers.is_empty(), "temporary files left behind: {leftovers:?}");
+        // A private file a stopped Desk2D left behind is removed once it is old; a fresh one (a write that
+        // may be going on in another window) and the user's own files are not touched.
+        let stale = ws.join(".desk2d-new-1-0-old.dxf.tmp");
+        let users_own = ws.join("my-notes.tmp");
+        std::fs::write(&stale, b"half").unwrap();
+        std::fs::write(&users_own, b"mine").unwrap();
+        remove_stale_new_files(&ws, Duration::from_secs(3600));
+        assert!(stale.exists(), "a fresh private file is left alone");
+        remove_stale_new_files(&ws, Duration::ZERO);
+        assert!(!stale.exists(), "an old private file is removed");
+        assert!(users_own.exists());
+        std::fs::remove_file(&users_own).unwrap();
         // Where the folder cannot take the private file first, the name is still claimed in one step.
         let direct = ws.join("direct.dxf");
         write_new_file_in_place(&direct, b"a").unwrap();
@@ -1283,6 +1343,58 @@ mod tests {
         assert!(serde_json::to_value(&partly).unwrap()["unreadable"].is_array());
         // Asked for directly, it is an error instead of an empty folder.
         assert!(alone.unwrap_err().contains("Cannot read the folder"));
+    }
+
+    /// A link to a folder that needs no special rights: a junction on Windows, a symbolic link elsewhere.
+    fn link_folder(link: &Path, target: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(target, link).is_ok()
+        }
+        #[cfg(windows)]
+        {
+            Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        }
+    }
+
+    #[test]
+    fn links_are_not_followed_but_counted() {
+        let base = std::env::temp_dir().join(format!("desk2d-mcp-links-{}", std::process::id()));
+        let jobs = base.join("jobs");
+        let elsewhere = base.join("elsewhere");
+        std::fs::create_dir_all(&jobs).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(jobs.join("a.dxf"), b"0\nEOF\n").unwrap();
+        std::fs::write(elsewhere.join("b.dxf"), b"0\nEOF\n").unwrap();
+        let opts = McpCliOptions { silent: false, workspace: Some(jobs.clone()), read_only: false };
+        let link = jobs.join("shared");
+        if !link_folder(&link, &elsewhere) {
+            let _ = std::fs::remove_dir_all(&base);
+            eprintln!("SKIPPED links_are_not_followed_but_counted: cannot create a folder link here");
+            return;
+        }
+        let deep = agent_list_dir(jobs.to_str().unwrap(), true, &opts);
+        let flat = agent_list_dir(jobs.to_str().unwrap(), false, &opts);
+        // Remove the link itself first, so cleaning up can never reach through it.
+        let _ = std::fs::remove_dir(&link).or_else(|_| std::fs::remove_file(&link));
+        let _ = std::fs::remove_dir_all(&base);
+
+        let deep = deep.unwrap();
+        assert_eq!(deep.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), vec!["a.dxf"], "the link is not followed");
+        assert_eq!(deep.skipped_links, 1, "but the listing says that it left one out");
+        assert_eq!(serde_json::to_value(&deep).unwrap()["skippedLinks"], json!(1));
+        // Without sub-folders nothing of the link would have been listed anyway.
+        let flat = flat.unwrap();
+        assert_eq!(flat.skipped_links, 0);
+        assert!(serde_json::to_value(&flat).unwrap().get("skippedLinks").is_none());
     }
 
     #[test]

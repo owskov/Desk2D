@@ -1,5 +1,5 @@
 import { BBox, isBBoxValid, Point2D } from '@geom/index';
-import { CadDocument, CadEntity, DimensionEntity, entityBBox, Layer, makeBaseProps } from '@core/index';
+import { CadDocument, CadEntity, DimensionEntity, entityBBox, Layer, makeBaseProps, resolveInsertEntities } from '@core/index';
 
 /**
  * Deterministic production dimensioning for a 2D part: overall size, hole diameters (grouped as
@@ -29,6 +29,8 @@ export interface AutoDimensionResult {
   overall: { width: number; height: number } | null;
   holeGroups: Array<{ diameter: number; count: number }>;
   notes: string[];
+  /** Geometry that could not be measured (also listed in `notes`): the dimensions may be incomplete. */
+  warnings: string[];
 }
 
 const GEOMETRY_TYPES = new Set<string>(['line', 'polyline', 'rect', 'circle', 'arc', 'ellipse', 'spline', 'insert']);
@@ -126,6 +128,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     overall: null,
     holeGroups: [],
     notes: [reason],
+    warnings: [],
   });
   if (!bbox) return empty('No visible geometry (lines, polylines, circles, arcs) to dimension.');
   const width = bbox.maxX - bbox.minX;
@@ -143,7 +146,37 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   const tol = Math.max(size * 1e-6, 1e-9);
 
   // Hole centres decide where the chains go and how large the text can be, so collect them first.
-  const circles = geometry.filter((e): e is Extract<CadEntity, { type: 'circle' }> => e.type === 'circle' && e.radius > tol);
+  // A hole drawn inside a block counts like one drawn directly: the block reference is resolved to
+  // where its geometry really is (moved, rotated, scaled, nested); the drawing's blocks stay as they are.
+  type Circle = Extract<CadEntity, { type: 'circle' }>;
+  const warnings: string[] = [];
+  const circles: Circle[] = [];
+  const missingBlocks = new Set<string>();
+  const stretchedBlocks = new Map<string, number>();
+  for (const e of geometry) {
+    if (e.type === 'circle') {
+      if (e.radius > tol) circles.push(e);
+      continue;
+    }
+    if (e.type !== 'insert') continue;
+    const unequalScale = Math.abs(Math.abs(e.scaleX) - Math.abs(e.scaleY)) > 1e-9 * Math.max(Math.abs(e.scaleX), Math.abs(e.scaleY), 1);
+    const parts = resolveInsertEntities(e, doc, 0, new Set(), undefined, undefined, {
+      onUnresolvedBlock: (ins) => missingBlocks.add(ins.blockName),
+    });
+    for (const part of parts) {
+      if (part.visible === false || !layerUsable(doc, part.layer)) continue;
+      if (part.type === 'circle' && part.radius > tol) circles.push(part);
+      // A circle in a block that is inserted with unequal X/Y scale is no longer round: it has no diameter.
+      else if (part.type === 'ellipse' && unequalScale) stretchedBlocks.set(e.blockName, (stretchedBlocks.get(e.blockName) ?? 0) + 1);
+    }
+  }
+  for (const name of missingBlocks) {
+    warnings.push(`Block "${name}" has no definition in this drawing (or refers to itself): what it contains could not be measured.`);
+  }
+  for (const [name, count] of stretchedBlocks) {
+    warnings.push(`Block "${name}" is inserted with unequal X/Y scale: ${count} stretched circle(s) or ellipse(s) in it got no hole dimension.`);
+  }
+  notes.push(...warnings);
   const wantChains = options.holePositions !== false && circles.length > 0;
   const xs = wantChains ? distinctSorted([bbox.minX, ...circles.map((c) => c.center.x), bbox.maxX], tol * 10) : [];
   const ys = wantChains ? distinctSorted([bbox.minY, ...circles.map((c) => c.center.y), bbox.maxY], tol * 10) : [];
@@ -325,6 +358,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       overall: { width, height },
       holeGroups,
       notes,
+      warnings,
     };
   }
 
@@ -336,5 +370,6 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     overall: { width, height },
     holeGroups,
     notes,
+    warnings,
   };
 }

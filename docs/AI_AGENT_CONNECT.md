@@ -144,12 +144,17 @@ in another tab, the previews stay in the background: Desk2D does not switch tabs
   do only when you ask for it. That is the agent's decision, not a question Desk2D asks you: if you let
   the AI app work without asking before every step, limit it to a folder (below) when the folder next
   door matters. Without `overwrite=true` a new file gets its name in one step that fails if the name
-  is taken, so a file saved a moment earlier by you or by another agent is never replaced, and the
-  file is complete when it appears. Folder jobs write to a `desk2d-output` sub-folder by default;
-  run again on the same folder, a job works on the drawings, not on the results of the earlier run.
+  is taken, so a file saved a moment earlier by you or by another agent is never replaced. On NTFS
+  and most other disks the file is also complete when it appears (it is written under a private
+  name, `.desk2d-new-….tmp`, first; on a FAT/exFAT stick or a network share without hard links it is
+  written in place). If Desk2D is stopped in the middle of a write, such a private file can be left
+  in the folder; Desk2D removes old ones the next time it writes there. Folder jobs write to a
+  `desk2d-output` sub-folder by default; run again on the same folder, a job works on the drawings,
+  not on the results of the earlier run, and its answer says how many files it left out as results.
 - A folder job is all or nothing about *finding* the files: when part of the folder could not be
   listed (too many files for one listing, or a sub-folder Desk2D may not read), nothing is done and
-  the agent is told why.
+  the agent is told why. Links to other folders (shortcuts of the file system, junctions) are never
+  followed, because they can lead outside the folder limit; the answer says how many were left out.
 - The agent reads and writes only drawing-related file types (drawings, PDFs, images, text exports).
   It cannot write program files or `.json` files (other programs, AI apps included, keep their
   settings in those).

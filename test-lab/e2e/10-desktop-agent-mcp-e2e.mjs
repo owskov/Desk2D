@@ -581,9 +581,18 @@ async function runLimits(exe, workDir) {
     // The same request again: the two drawings are processed, not the two results of the first run.
     const again = await writer.tool('cad_batch', { dir: jobs, recursive: true, steps, output: { overwrite: true } }, 180_000);
     assert(again.ok && again.data.total === 2 && again.data.succeeded === 2, `cad_batch (second run): ${JSON.stringify(again).slice(0, 400)}`);
+    assert(again.data.skippedEarlierResults === 2 && /earlier run/.test(again.summary), `The second run does not say what it left out: ${again.summary}`);
     assert(fs.readdirSync(outDir).filter((n) => !n.startsWith('.')).sort().join() === 'p1.dxf,p2.dxf', `Unexpected results: ${fs.readdirSync(outDir).join()}`);
     assert(fs.readdirSync(outDir).every((n) => !n.endsWith('.tmp')), 'A temporary file was left in the output folder.');
     console.log('  [limits] ✓ a folder job run twice works on the drawings, not on its own earlier results');
+    // An output folder of the agent's own, written with a "." in the path: still one and the same folder.
+    const dotted = `${jobs}${path.sep}.${path.sep}Laser`;
+    const custom = await writer.tool('cad_batch', { dir: jobs, recursive: true, steps, output: { dir: dotted } }, 180_000);
+    assert(custom.ok && custom.data.total === 2 && custom.data.outputDir === path.join(jobs, 'Laser'), `cad_batch (own folder): ${JSON.stringify(custom).slice(0, 400)}`);
+    const customAgain = await writer.tool('cad_batch', { dir: jobs, recursive: true, steps, output: { dir: dotted, overwrite: true } }, 180_000);
+    assert(customAgain.ok && customAgain.data.total === 2 && customAgain.data.skippedEarlierResults === 4, `cad_batch (own folder, again): ${JSON.stringify(customAgain).slice(0, 400)}`);
+    assert(fs.readdirSync(path.join(jobs, 'Laser')).sort().join() === 'p1.dxf,p2.dxf', `Unexpected results: ${fs.readdirSync(path.join(jobs, 'Laser')).join()}`);
+    console.log('  [limits] ✓ the output folder is recognised however its path is written');
   } finally {
     await writer.close();
   }
@@ -592,7 +601,7 @@ async function runLimits(exe, workDir) {
   const reader = await open('reader', ['--read-only']);
   try {
     const listed = await reader.tool('cad_list_files', { dir: jobs, recursive: true }, 90_000);
-    assert(listed.ok && listed.data.fileCount === 4, `cad_list_files (read-only): ${JSON.stringify(listed).slice(0, 300)}`);
+    assert(listed.ok && listed.data.fileCount === 6, `cad_list_files (read-only): ${JSON.stringify(listed).slice(0, 300)}`);
     const t0 = Date.now();
     const refused = await reader.tool('cad_batch', { dir: jobs, recursive: true, steps, output: { overwrite: true } }, 60_000);
     assert(refused.ok === false && /read-only/.test(refused.summary) && /Nothing was done/.test(refused.summary), `cad_batch (read-only): ${JSON.stringify(refused).slice(0, 300)}`);

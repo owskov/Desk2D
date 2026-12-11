@@ -3969,6 +3969,7 @@ pub fn run() {
             mcp_worker::mcp_read_file,
             mcp_worker::mcp_write_file,
             mcp_worker::mcp_list_dir,
+            mcp_worker::mcp_resolve_path,
             mcp_connect::mcp_connect_status,
             mcp_connect::mcp_connect_client,
             mcp_connect::mcp_disconnect_client,

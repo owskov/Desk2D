@@ -254,6 +254,16 @@ pub fn mcp_list_dir(state: State<'_, McpWorkerState>, path: String, recursive: b
     mcp::agent_list_dir(&path, recursive, &state.opts)
 }
 
+/// The full path Desk2D would use for `path` (relative paths start at the folder limit, `.` and `..`
+/// are resolved), so the engine compares folders the same way the file commands see them.
+#[tauri::command]
+pub fn mcp_resolve_path(state: State<'_, McpWorkerState>, path: String) -> Result<String, String> {
+    if !state.worker {
+        return Err("Not an AI-agent window.".to_string());
+    }
+    mcp::resolve_agent_path(&path, state.opts.workspace.as_deref()).map(|p| mcp::display_path(&p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

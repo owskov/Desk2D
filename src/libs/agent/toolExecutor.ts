@@ -1062,13 +1062,28 @@ function joinFilePath(dir: string, name: string): string {
 /** The folder `cad_batch` writes to when the agent names none: next to the drawings. */
 const BATCH_OUTPUT_FOLDER = 'desk2d-output';
 
+/** One spelling per folder: forward slashes, no "." or ".." parts, no doubled or trailing slash. */
+function normalizeFolderPath(p: string): string {
+  const unified = p.replace(/\\/g, '/');
+  // "/" (root) or "//" (network share) at the start is part of the name.
+  const lead = /^\/+/.exec(unified)?.[0] ?? '';
+  const parts: string[] = [];
+  for (const segment of unified.slice(lead.length).split('/')) {
+    if (segment === '' || segment === '.') continue;
+    const last = parts[parts.length - 1];
+    if (segment === '..' && last !== undefined && last !== '..' && !last.endsWith(':')) parts.pop();
+    else parts.push(segment);
+  }
+  return lead + parts.join('/');
+}
+
 /**
  * A file found by a folder listing that an earlier `cad_batch` run wrote: it lies in a
  * "desk2d-output" folder below the listed folder, or in this run's own output folder below it.
  * (Listing a "desk2d-output" folder itself still finds the files directly in it.)
  */
 function isEarlierBatchOutput(filePath: string, listedDir: string, outputDir: string): boolean {
-  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const norm = (p: string) => normalizeFolderPath(p).toLowerCase();
   const file = norm(filePath);
   const root = norm(listedDir);
   const out = norm(outputDir);
@@ -1076,6 +1091,11 @@ function isEarlierBatchOutput(filePath: string, listedDir: string, outputDir: st
   if (!file.startsWith(`${root}/`)) return false;
   const folders = file.slice(root.length + 1).split('/').slice(0, -1);
   return folders.includes(BATCH_OUTPUT_FOLDER);
+}
+
+/** Said wherever a folder listing left links out, so a job on a folder with links is not taken for complete. */
+function linksNote(count: number | undefined): string {
+  return count && count > 0 ? ` ${count} link(s) to other folders or files were not followed; drawings behind them are not included.` : '';
 }
 
 function buildLaserProfileFromArgs(args: Record<string, unknown>): LaserCleanupProfile {
@@ -2728,7 +2748,8 @@ export async function executeAgentTool(
             (files.length > 0
               ? `${files.length} drawing file(s) in "${listing.path}"${args.recursive === true ? ' (incl. sub-folders)' : ''}.`
               : `No drawing files in "${listing.path}"${folders.length > 0 ? ` (${folders.length} sub-folder(s) — pass recursive=true to include them)` : ''}.`) +
-            (unreadable.length > 0 ? ` ${unreadable.length} folder(s) or entries could not be read, so files in them are missing from this list.` : ''),
+            (unreadable.length > 0 ? ` ${unreadable.length} folder(s) or entries could not be read, so files in them are missing from this list.` : '') +
+            linksNote(listing.skippedLinks),
           data: {
             dir: listing.path,
             fileCount: files.length,
@@ -2736,6 +2757,7 @@ export async function executeAgentTool(
             ...(folders.length > 0 ? { folders: folders.slice(0, 200).map((f) => f.path) } : {}),
             ...(listing.truncated || shown.length < files.length ? { truncated: true } : {}),
             ...(unreadable.length > 0 ? { unreadable: unreadable.slice(0, 20) } : {}),
+            ...(listing.skippedLinks ? { skippedLinks: listing.skippedLinks } : {}),
           },
         };
       }
@@ -2856,7 +2878,7 @@ export async function executeAgentTool(
             mutated: changed,
             summary: `Auto dimension: nothing added. ${res.notes.join(' ')}`.trim(),
             ...(res.overall === null ? { error: res.notes.join(' ') || 'Nothing to dimension.' } : {}),
-            data: { added: 0, notes: res.notes },
+            data: { added: 0, notes: res.notes, ...(res.warnings.length > 0 ? { warnings: res.warnings } : {}) },
           });
         }
         const holeText =
@@ -2870,7 +2892,8 @@ export async function executeAgentTool(
             `Auto dimension: added ${res.added} dimension(s)` +
             (res.removed > 0 ? `, replaced ${res.removed} existing` : '') +
             (res.overall ? `. Overall size ${Number(res.overall.width.toFixed(3))} x ${Number(res.overall.height.toFixed(3))} ${session.doc.settings.units}.` : '.') +
-            holeText,
+            holeText +
+            (res.warnings.length > 0 ? ` Check: ${res.warnings.join(' ')}` : ''),
           data: {
             added: res.added,
             removed: res.removed,
@@ -2878,6 +2901,7 @@ export async function executeAgentTool(
             ...(res.overall ? { overall: res.overall } : {}),
             holeGroups: res.holeGroups,
             ...(res.notes.length > 0 ? { notes: res.notes } : {}),
+            ...(res.warnings.length > 0 ? { warnings: res.warnings } : {}),
           },
         });
       }
@@ -2945,6 +2969,13 @@ export async function executeAgentTool(
           };
         }
 
+        // The output folder the agent named, in the host's own spelling: the same folder is then used for
+        // leaving out earlier results, for writing and for the "go on" arguments, however it was written.
+        const namedOut = typeof output.dir === 'string' && output.dir.trim() ? output.dir.trim() : '';
+        const explicitOut = namedOut ? (hostIO.resolvePath ? await hostIO.resolvePath(namedOut) : namedOut) : '';
+        let earlierResults = 0;
+        let skippedLinks = 0;
+
         let files: string[];
         let sourceDir: string;
         if (Array.isArray(args.files) && args.files.length > 0) {
@@ -2981,8 +3012,8 @@ export async function executeAgentTool(
           sourceDir = listing.path;
           // Results of an earlier run are not drawings to process again: a second "make all files ready"
           // on the same folder would otherwise clean its own output (and number it "_2").
-          const ownOutput = typeof output.dir === 'string' && output.dir.trim() ? output.dir.trim() : joinFilePath(sourceDir, BATCH_OUTPUT_FOLDER);
-          let earlierResults = 0;
+          const ownOutput = explicitOut || joinFilePath(sourceDir, BATCH_OUTPUT_FOLDER);
+          skippedLinks = listing.skippedLinks ?? 0;
           files = listing.entries
             .filter((e) => !e.isDir && wanted.has(fileExtensionLower(e.name)))
             .map((e) => e.path)
@@ -2998,7 +3029,8 @@ export async function executeAgentTool(
               summary:
                 `No drawing files (${Array.from(wanted).map((x) => `.${x}`).join(', ')}) found in "${listing.path}"` +
                 (earlierResults > 0 ? ` (${earlierResults} result file(s) of an earlier run in "${BATCH_OUTPUT_FOLDER}" are not processed again)` : '') +
-                '. Nothing was done.',
+                '. Nothing was done.' +
+                linksNote(skippedLinks),
               error: 'No matching files. Check the folder path, pass recursive=true for sub-folders, or pass other extensions.',
             };
           }
@@ -3008,12 +3040,7 @@ export async function executeAgentTool(
         if (files.length > BATCH_MAX_FILES) {
           throw new Error(`${files.length} files is more than the ${BATCH_MAX_FILES} per call limit — run cad_batch once per sub-folder and leave output.dir out, so each sub-folder gets its own "${BATCH_OUTPUT_FOLDER}" folder and equal file names cannot meet; for one large folder without sub-folders, pass "files" lists of at most ${BATCH_MAX_FILES} paths.`);
         }
-        const outDir =
-          typeof output.dir === 'string' && output.dir.trim()
-            ? output.dir.trim()
-            : sourceDir
-              ? joinFilePath(sourceDir, BATCH_OUTPUT_FOLDER)
-              : '';
+        const outDir = explicitOut || (sourceDir ? joinFilePath(sourceDir, BATCH_OUTPUT_FOLDER) : '');
         if (!outDir) throw new Error('output.dir is required when the files have no folder.');
 
         // The agent's own drawing (and the window showing it) is never touched: every file gets a private session.
@@ -3151,7 +3178,10 @@ export async function executeAgentTool(
             (stopped === 'time' ? `, ${skipped} still to do: call cad_batch again with the arguments in data.next` : '') +
             (stopped === 'cancelled' ? `, ${skipped} not processed because the AI app stopped waiting: call cad_batch with the arguments in data.next to go on` : '') +
             (withWarnings > 0 ? `, ${withWarnings} with warnings to check` : '') +
-            '.',
+            '.' +
+            // What the job left out on purpose is said every time, so "all files" is never claimed by silence.
+            (earlierResults > 0 ? ` ${earlierResults} file(s) in a "${BATCH_OUTPUT_FOLDER}" or output folder were taken for results of an earlier run and not processed (pass them as "files" if they are drawings).` : '') +
+            linksNote(skippedLinks),
           ...(succeeded === 0 && !next ? { error: 'No file could be processed. See "results" for the reason per file.' } : {}),
           data: {
             outputDir: outDir,
@@ -3159,6 +3189,8 @@ export async function executeAgentTool(
             succeeded,
             failed,
             withWarnings,
+            ...(earlierResults > 0 ? { skippedEarlierResults: earlierResults } : {}),
+            ...(skippedLinks > 0 ? { skippedLinks } : {}),
             ...(skipped > 0 ? { remaining: skipped } : {}),
             ...(next ? { next } : {}),
             results,

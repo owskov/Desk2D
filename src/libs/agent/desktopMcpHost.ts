@@ -252,6 +252,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     writeBinaryFile: (filePath, bytes, options) => writeBytes(filePath, bytes, options),
     listDirectory: (dirPath, options) =>
       invokeFile<AgentDirectoryListing>('mcp_list_dir', { path: dirPath, recursive: options.recursive }),
+    resolvePath: (path) => invokeFile<string>('mcp_resolve_path', { path }),
     readOnly: deps.readOnly === true,
     rasterizeSvgToPng: rasterizeSvgInWindow,
 

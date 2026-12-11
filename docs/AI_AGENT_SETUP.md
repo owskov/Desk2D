@@ -130,7 +130,9 @@ says `overwrite=true`.
 - A whole folder: `cad_batch`. It writes to a new `desk2d-output` folder next to the files. One call
   works for about 40 seconds; when files are left, call it again with the arguments it returns in
   `data.next` until none are left. Results of an earlier run in `desk2d-output` are not processed
-  again. On a read-only connection it refuses at once: tell the user instead of trying another way.
+  again, and links to other folders are not followed: the answer says how many files or links were
+  left out, so pass that on to the user. On a read-only connection it refuses at once: tell the
+  user instead of trying another way.
 - Ready for laser, plasma or waterjet: `cad_laser_cleanup`. Dimensions: `cad_auto_dimension`.
 - Check your own work with `cad_render_preview`, then tell the user what you did and where the files
   are.

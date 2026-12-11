@@ -83,6 +83,11 @@ export interface AgentHostIO {
   ) => Promise<{ resolvedPath: string; bytesWritten: number }>;
   /** List the CAD-readable files of a folder (hosts with file access) */
   listDirectory?: (dirPath: string, options: { recursive: boolean }) => Promise<AgentDirectoryListing>;
+  /**
+   * The full path the host uses for `path` (relative paths start at its folder limit, `.` and `..`
+   * resolved), so two spellings of one folder compare equal. Rejects a path the host would refuse.
+   */
+  resolvePath?: (path: string) => Promise<string>;
   /** Show / hide the application window the agent works in (desktop app only) */
   appWindow?: (action: 'show' | 'hide' | 'status') => Promise<{ visible: boolean; available: boolean }>;
   /** Close the drawing the agent works in (desktop app: its tab). Resolves `closed: false` with a reason when refused. */
@@ -127,6 +132,8 @@ export interface AgentDirectoryListing {
   truncated: boolean;
   /** Folders or entries below `path` that could not be read (no access, …): the listing misses what is in them. */
   unreadable?: string[];
+  /** Links (symbolic links, junctions) below `path` that were not followed: what they lead to is not listed. */
+  skippedLinks?: number;
 }
 
 export interface AgentBatchProgress {
