@@ -679,7 +679,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'When you open a split DXF or F2D file back in Desk2D with nothing selected, its free custom property fields appear in the Properties Inspector under Custom Properties.',
       'Use Save as Customer Profile and Export/Import JSON to standardize splitting rules across different customers.',
-      'Drag the divider between the map and the parts list (or focus it and use ←/→) to give the map more room; double-click it to reset. Untick Close-up to hide the close-up panel. When a part\'s lines do not form closed loops (for example a small gap at a corner), the close-up shows the lines as drawn and says the outline is not closed.',
+      'Drag the divider between the map and the parts list (or focus it and use ←/→) to give the map more room; double-click it to reset. Untick Close-up to hide the close-up panel. When the close-up cannot trace a part\'s outline (for example a small gap at a corner, outline lines split where a bend line ends, overlapping contours or a line outside the outline), it shows the lines as drawn and says so instead of guessing outline and holes; the export is not affected.',
       'For laser cutting, drop the exported part DXF files into Laser Clean (LASERCLEAN) to strip title blocks, dimensions, bend lines and symbols — with a list, notes and before/after review for all parts at once.',
     ],
     relatedCommands: ['SPLITPARTS', 'LASERCLEAN', 'NEST', 'BATCHEXPORT', 'DXFOUT', 'PROPERTIES'],

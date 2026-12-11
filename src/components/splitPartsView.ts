@@ -51,7 +51,7 @@ export function polylinePointsAttr(pl: ReadonlyArray<PlainPoint>): string {
  * - `outer`: a closed loop that lies inside an even number of other loops (an outline, or an island inside a hole);
  * - `hole`: a closed loop inside an odd number of other loops;
  * - `inner`: a line that belongs to no closed loop, inside the traced outline (bend lines, marks, cross-breaks);
- * - `line`: the outline could not be traced, so every piece is drawn as drawn and the close-up says so.
+ * - `line`: outline and holes could not be recognised, so every piece is drawn as drawn and the close-up says so.
  */
 export type CloseUpKind = 'outer' | 'hole' | 'inner' | 'line';
 
@@ -61,8 +61,9 @@ export type CloseUpKind = 'outer' | 'hole' | 'inner' | 'line';
  * 2) open pieces whose ends meet (within a tiny join tolerance) share a node; lines hanging off by a free end are
  *    peeled away, and every connected group in which each node joins exactly two pieces is a closed loop;
  * 3) loops nest: a loop inside an odd number of other loops is a hole, otherwise an outline;
- * 4) all remaining pieces must lie within the outlines' bounding box, otherwise the outline was not traced (a corner
- *    gap, a line drawn twice, lines crossing at a corner) and everything is returned as `line` — no guessing.
+ * 4) all remaining pieces must lie within the outlines' bounding box and inside an outline.
+ * When this cannot be decided honestly — a corner gap, lines crossing at a corner, overlapping contours, a stray
+ * line outside, or a part too large to check — every piece is returned as `line` (drawn as drawn, no guessing).
  */
 export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<PlainPoint>>, bbox: PlainBBox): CloseUpKind[] {
   const n = polylines.length;
@@ -72,6 +73,8 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
   if (!Number.isFinite(diag)) return kinds;
   const tol = Math.max(1e-9, diag * 1e-4);
   const edgeTol = Math.max(tol, diag * 0.005);
+  const ox = bbox.minX; // local origin: keeps area and orientation sums precise at huge absolute coordinates
+  const oy = bbox.minY;
 
   // 1) Join piece ends closer than `tol` into shared nodes. Grid of tol-sized cells, only the 3×3 neighbourhood is
   //    searched; nodes in one cell are more than `tol` apart, so each cell holds at most a handful of them.
@@ -171,8 +174,6 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
     return loop;
   };
   // Signed shoelace sum (relative to the part corner, so huge absolute coordinates keep their precision) of a piece walked forwards (sign +1) or backwards (-1); also adds its length to `len[0]`
-  const ox = bbox.minX;
-  const oy = bbox.minY;
   const len = [0];
   const pieceArea = (i: number, sign: number): number => {
     const pl = polylines[i];
@@ -204,14 +205,18 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
     len[0] = 0;
     let i = i0;
     let at = endA[i0];
-    // Follow the group from piece to piece; at a node with more than two pieces it is not a simple loop
+    // Follow the group from piece to piece (each node on a simple loop joins exactly two pieces)
     while (true) {
       visited[i] = 1;
       pieces.push(i);
       const forward = endA[i] === at;
       twiceArea += pieceArea(i, forward ? 1 : -1);
       at = forward ? endB[i] : endA[i];
-      if (deg[at] !== 2) clean = false;
+      if (deg[at] !== 2) {
+        // A branching node: not a simple loop. Stop here, so hub nodes are never rescanned
+        clean = false;
+        break;
+      }
       let next = -1;
       for (let k = start[at]; k < start[at + 1]; k++) {
         const j = incident[k];
@@ -230,17 +235,21 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
     }
     keepIfArea(newLoop(pieces), twiceArea);
   }
-  // A group that branched may still have unvisited alive pieces; they were never part of a clean walk
-  for (let i = 0; i < n; i++) if (alive[i] && !visited[i]) alive[i] = 0;
 
-  // 3) Nesting depth: count the larger loops whose box holds this loop and whose boundary encloses its first point
-  loops.sort((a, b) => b.area - a.area);
+  // 3) Nesting depth, largest loop first: a parent must be strictly larger, hold the loop's box and enclose its first
+  //    point. Identical copies (a contour drawn twice) share one depth and never enclose each other. Loops whose
+  //    boundaries cross or touch a parent (overlapping contours) are ambiguous, and so is a part too large to check
+  //    within the work cap (e.g. thousands of nested rings) — then the close-up draws the lines as drawn.
+  loops.sort((a, b) => b.area - a.area || a.minX - b.minX || a.minY - b.minY);
+  const WORK_CAP = 6e7;
+  let work = 0;
   const inside = (px: number, py: number, loop: Loop): boolean => {
     let odd = false;
     for (const i of loop.pieces) {
       const pl = polylines[i];
       const m = pl.length;
       const last = loop.pieces.length === 1 ? m : m - 1; // a closed polyline also closes back to its first point
+      work += last;
       for (let k = 0; k < last; k++) {
         const p = pl[k];
         const q = pl[(k + 1) % m];
@@ -249,21 +258,72 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
     }
     return odd;
   };
+  // Orientation of c relative to a→b
+  const orient = (a: PlainPoint, b: PlainPoint, c: PlainPoint) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const segsMeet = (a: PlainPoint, b: PlainPoint, c: PlainPoint, d: PlainPoint) =>
+    Math.max(a.x, b.x) >= Math.min(c.x, d.x) && Math.max(c.x, d.x) >= Math.min(a.x, b.x) &&
+    Math.max(a.y, b.y) >= Math.min(c.y, d.y) && Math.max(c.y, d.y) >= Math.min(a.y, b.y) &&
+    orient(a, b, c) * orient(a, b, d) <= 0 && orient(c, d, a) * orient(c, d, b) <= 0;
+  // Does any segment of `inner` cross or touch a segment of `outer`? Only outer segments near the inner box are tested
+  const boundariesMeet = (innerLoop: Loop, outerLoop: Loop): boolean => {
+    for (const oi of outerLoop.pieces) {
+      const op = polylines[oi];
+      const om = op.length;
+      const oLast = outerLoop.pieces.length === 1 ? om : om - 1;
+      for (let k = 0; k < oLast; k++) {
+        const a = op[k];
+        const b = op[(k + 1) % om];
+        work++;
+        if (Math.max(a.x, b.x) < innerLoop.minX || Math.min(a.x, b.x) > innerLoop.maxX ||
+          Math.max(a.y, b.y) < innerLoop.minY || Math.min(a.y, b.y) > innerLoop.maxY) continue;
+        for (const ii of innerLoop.pieces) {
+          const ip = polylines[ii];
+          const im = ip.length;
+          const iLast = innerLoop.pieces.length === 1 ? im : im - 1;
+          work += iLast;
+          for (let j = 0; j < iLast; j++) if (segsMeet(a, b, ip[j], ip[(j + 1) % im])) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const sameLoop = (A: Loop, B: Loop) =>
+    Math.abs(A.area - B.area) <= B.area * 1e-6 && Math.abs(A.minX - B.minX) <= tol && Math.abs(A.minY - B.minY) <= tol &&
+    Math.abs(A.maxX - B.maxX) <= tol && Math.abs(A.maxY - B.maxY) <= tol;
+  // Possible parents are found through a coarse grid over the part: each loop is listed in every cell its box
+  // covers, so a small hole only meets the loops around its own first point.
+  const G = 64;
+  const gx = (v: number) => Math.min(G - 1, Math.max(0, Math.floor(((v - bbox.minX) / Math.max(1e-300, bbox.maxX - bbox.minX)) * G))) || 0;
+  const gy = (v: number) => Math.min(G - 1, Math.max(0, Math.floor(((v - bbox.minY) / Math.max(1e-300, bbox.maxY - bbox.minY)) * G))) || 0;
+  const cells: number[][] = [];
   const isHole = new Uint8Array(loops.length);
+  const twinOf = new Int32Array(loops.length).fill(-1);
   for (let a = 0; a < loops.length; a++) {
     const A = loops[a];
+    if (a > 0 && sameLoop(A, loops[a - 1])) {
+      twinOf[a] = twinOf[a - 1] >= 0 ? twinOf[a - 1] : a - 1;
+      isHole[a] = isHole[twinOf[a]];
+      continue;
+    }
     const p = polylines[A.pieces[0]][0];
     let depth = 0;
-    for (let b = 0; b < a; b++) {
+    for (const b of cells[gy(p.y) * G + gx(p.x)] ?? []) {
       const B = loops[b];
-      // An identical copy (a contour drawn twice) does not enclose its twin
-      if (B.area > A.area * (1 + 1e-6) && B.minX - tol <= A.minX && B.minY - tol <= A.minY && A.maxX <= B.maxX + tol && A.maxY <= B.maxY + tol &&
-        inside(p.x, p.y, B)) depth++;
+      work++;
+      if (B.area <= A.area * (1 + 1e-6) || B.minX - tol > A.minX || B.minY - tol > A.minY || A.maxX > B.maxX + tol || A.maxY > B.maxY + tol) continue;
+      if (!inside(p.x, p.y, B)) continue;
+      if (boundariesMeet(A, B)) return kinds;
+      depth++;
     }
     isHole[a] = depth % 2;
+    for (let cy = gy(A.minY); cy <= gy(A.maxY); cy++) {
+      for (let cx = gx(A.minX); cx <= gx(A.maxX); cx++) (cells[cy * G + cx] ??= []).push(a);
+    }
+    work += (gy(A.maxY) - gy(A.minY) + 1) * (gx(A.maxX) - gx(A.minX) + 1);
+    if (work > WORK_CAP) return kinds;
   }
 
-  // 4) Everything outside the loops must sit within the outlines' box, or the outline was not traced
+  // 4) Everything outside the loops must sit within the outlines' box and inside an outline, or the outline was not traced
   let oMinX = Infinity;
   let oMinY = Infinity;
   let oMaxX = -Infinity;
@@ -280,9 +340,26 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
   for (const L of loops) for (const i of L.pieces) inLoop[i] = 1;
   for (let i = 0; i < n; i++) {
     if (inLoop[i]) continue;
-    for (const p of polylines[i]) {
+    const pl = polylines[i];
+    for (const p of pl) {
       if (p.x < oMinX - edgeTol || p.y < oMinY - edgeTol || p.x > oMaxX + edgeTol || p.y > oMaxY + edgeTol) return kinds;
     }
+    // ...and lie inside an outline: in a thin-walled part with a broken outline, the inner loop's box would hold it
+    if (pl.length < 2) continue;
+    const mx = (pl[0].x + pl[1].x) / 2;
+    const my = (pl[0].y + pl[1].y) / 2;
+    if (!Number.isFinite(mx + my)) continue;
+    let enclosed = false;
+    for (const b of cells[gy(my) * G + gx(mx)] ?? []) {
+      const B = loops[b];
+      work++;
+      if (isHole[b] || mx < B.minX || my < B.minY || mx > B.maxX || my > B.maxY) continue;
+      if (inside(mx, my, B)) {
+        enclosed = true;
+        break;
+      }
+    }
+    if (!enclosed || work > WORK_CAP) return kinds;
   }
   for (let i = 0; i < n; i++) kinds[i] = 'inner';
   for (let a = 0; a < loops.length; a++) {

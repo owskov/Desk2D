@@ -55,6 +55,20 @@ describe('split parts close-up classification', () => {
       .toEqual(['outer', 'inner', 'inner']);
   });
 
+  it('counts a contour drawn twice once when nesting (outline or hole drawn twice)', () => {
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), rectLoop(0, 0, 100, 100), rectLoop(40, 40, 60, 60)], plate))
+      .toEqual(['outer', 'outer', 'hole']);
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), rectLoop(20, 20, 80, 80), rectLoop(20, 20, 80, 80), rectLoop(40, 40, 60, 60)], plate))
+      .toEqual(['outer', 'hole', 'hole', 'outer']);
+  });
+
+  it('does not guess with overlapping or touching contours', () => {
+    const u = [P(0, 0), P(100, 0), P(100, 100), P(70, 100), P(70, 30), P(30, 30), P(30, 100), P(0, 100), P(0, 0)];
+    expect(classifyCloseUpPolylines([u, rectLoop(10, 10, 90, 90)], plate)).toEqual(['line', 'line']);
+    expect(classifyCloseUpPolylines([u, rectLoop(10, 10, 20, 20)], plate)).toEqual(['outer', 'hole']);
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), rectLoop(0, 0, 20, 20)], plate)).toEqual(['line', 'line']);
+  });
+
   it('peels a line hanging off an outline corner', () => {
     expect(classifyCloseUpPolylines([...rectLines(0, 0, 100, 100), [P(100, 100), P(70, 70)]], plate))
       .toEqual(['outer', 'outer', 'outer', 'outer', 'inner']);
@@ -76,6 +90,11 @@ describe('split parts close-up classification', () => {
     expect(classifyCloseUpPolylines(split, plate)).toEqual(new Array(7).fill('line'));
     expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), [P(50, 50), P(120, 50)]], box(0, 0, 120, 100)))
       .toEqual(['line', 'line']);
+  });
+
+  it('does not take the inner loop of a thin-walled part with a broken outline for its outline', () => {
+    const gasket = [[P(0, 0), P(1000, 0)], [P(1000, 0), P(1000, 1000)], [P(1000, 1000), P(0, 1000)], [P(0, 1000), P(0, 1)], rectLoop(3, 3, 997, 997)];
+    expect(classifyCloseUpPolylines(gasket, box(0, 0, 1000, 1000))).toEqual(new Array(5).fill('line'));
   });
 
   it('never turns side-by-side strokes into holes', () => {
@@ -108,7 +127,25 @@ describe('split parts close-up classification', () => {
     for (let i = 0; i < 100; i++) for (let j = 0; j < 100; j++) holes.push(circle(5 + i * 9.9, 5 + j * 9.9, 3));
     const kinds = classifyCloseUpPolylines(holes, big);
     expect(kinds.filter((k) => k === 'hole').length).toBe(10000);
-    expect(performance.now() - t).toBeLessThan(5000);
+    // Mixed hole sizes, thousands of nested rings (too many to check: drawn as drawn), hub of two-piece petals
+    const mixed = [rectLoop(0, 0, 1000, 1000)];
+    for (let i = 0; i < 20000; i++) {
+      const x = (i % 141) * 7;
+      const y = Math.floor(i / 141) * 7;
+      const r = 1 + (i % 97) * 0.02;
+      mixed.push(rectLoop(x + 3 - r, y + 3 - r, x + 3 + r, y + 3 + r));
+    }
+    expect(classifyCloseUpPolylines(mixed, big).filter((k) => k === 'hole').length).toBe(20000);
+    const nested = [];
+    for (let i = 0; i < 30000; i++) nested.push(rectLoop(i * 0.01, i * 0.01, 1000 - i * 0.01, 1000 - i * 0.01));
+    expect(classifyCloseUpPolylines(nested, big)[0]).toBe('line');
+    const petals = [rectLoop(0, 0, 1000, 1000)];
+    for (let i = 0; i < 30000; i++) {
+      const e = P(500 + 400 * Math.cos(i * 1e-4), 500 + 400 * Math.sin(i * 1e-4));
+      petals.push([P(500, 500), e], [e, P(500, 500)]);
+    }
+    expect(classifyCloseUpPolylines(petals, big).slice(0, 2)).toEqual(['outer', 'inner']);
+    expect(performance.now() - t).toBeLessThan(8000);
   });
 });
 

@@ -2418,8 +2418,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       preserveAspectRatio="xMidYMid meet"
                       role="img"
                       aria-label={da
-                        ? `Kontur af ${focusedResolved.partName}, ${focusedResolved.part.holeCount} huller${closeUp.untraced ? ', konturen er ikke lukket – linjer vist som tegnet' : ''}`
-                        : `Outline of ${focusedResolved.partName}, ${focusedResolved.part.holeCount} holes${closeUp.untraced ? ', outline not closed – lines shown as drawn' : ''}`}
+                        ? `Kontur af ${focusedResolved.partName}, ${focusedResolved.part.holeCount} ${focusedResolved.part.holeCount === 1 ? 'hul' : 'huller'}${closeUp.untraced ? ', konturen kunne ikke spores – linjer vist som tegnet' : ''}`
+                        : `Outline of ${focusedResolved.partName}, ${focusedResolved.part.holeCount} ${focusedResolved.part.holeCount === 1 ? 'hole' : 'holes'}${closeUp.untraced ? ', outline could not be traced – lines shown as drawn' : ''}`}
                     >
                       {closeUp.shapes.map((sh, i) => (
                         <polyline
@@ -2443,7 +2443,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       {closeUp.untraced && (
                         <span data-testid="split-closeup-untraced">
                           <i style={{ background: focusedColor }} />
-                          {da ? 'Linjer som tegnet (konturen er ikke lukket)' : 'Lines as drawn (outline not closed)'}
+                          {da ? 'Linjer som tegnet (konturen kunne ikke spores)' : 'Lines as drawn (outline could not be traced)'}
                         </span>
                       )}
                       {closeUp.outerShapes > 0 && <span><i style={{ background: focusedColor }} />{da ? 'Kontur' : 'Outline'}</span>}
