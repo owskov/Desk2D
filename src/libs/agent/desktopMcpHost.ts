@@ -253,6 +253,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     listDirectory: (dirPath, options) =>
       invokeFile<AgentDirectoryListing>('mcp_list_dir', { path: dirPath, recursive: options.recursive }),
     resolvePath: (path) => invokeFile<string>('mcp_resolve_path', { path }),
+    realPath: (path) => invokeFile<string>('mcp_real_path', { path }),
     readOnly: deps.readOnly === true,
     rasterizeSvgToPng: rasterizeSvgInWindow,
 

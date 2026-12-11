@@ -88,6 +88,11 @@ export interface AgentHostIO {
    * resolved), so two spellings of one folder compare equal. Rejects a path the host would refuse.
    */
   resolvePath?: (path: string) => Promise<string>;
+  /**
+   * Where `path` really leads, with folder links (junctions, symbolic links) resolved, also for a folder
+   * that is not made yet: two differently named ways into one folder give the same text.
+   */
+  realPath?: (path: string) => Promise<string>;
   /** Show / hide the application window the agent works in (desktop app only) */
   appWindow?: (action: 'show' | 'hide' | 'status') => Promise<{ visible: boolean; available: boolean }>;
   /** Close the drawing the agent works in (desktop app: its tab). Resolves `closed: false` with a reason when refused. */

@@ -3025,6 +3025,24 @@ export async function executeAgentTool(
           // Results of an earlier run are not drawings to process again: a second "make all files ready"
           // on the same folder would otherwise clean its own output (and number it "_2").
           const ownOutput = explicitOut || joinFilePath(sourceDir, BATCH_OUTPUT_FOLDER);
+          // Compared where the folders really are: an output folder named through a link (a junction to a
+          // folder below the listed one) is still this job's output folder. The listing follows no links, so
+          // a listed file lies as far below the real listed folder as below the named one.
+          const realOf = async (p: string): Promise<string> => {
+            if (!hostIO.realPath) return p;
+            try {
+              return await hostIO.realPath(p);
+            } catch {
+              return p;
+            }
+          };
+          const realSource = await realOf(sourceDir);
+          const realOutput = await realOf(ownOutput);
+          const listedPrefix = normalizeFolderPath(sourceDir).toLowerCase();
+          const realFile = (path: string): string => {
+            const spelled = normalizeFolderPath(path);
+            return spelled.toLowerCase().startsWith(`${listedPrefix}/`) ? `${normalizeFolderPath(realSource)}${spelled.slice(listedPrefix.length)}` : path;
+          };
           // A folder is listed anew: only what this listing left out counts.
           earlierResults = 0;
           skippedLinks = listing.skippedLinks ?? 0;
@@ -3032,7 +3050,7 @@ export async function executeAgentTool(
             .filter((e) => !e.isDir && wanted.has(fileExtensionLower(e.name)))
             .map((e) => e.path)
             .filter((path) => {
-              if (!isEarlierBatchOutput(path, sourceDir, ownOutput)) return true;
+              if (!isEarlierBatchOutput(realFile(path), realSource, realOutput)) return true;
               earlierResults++;
               return false;
             });

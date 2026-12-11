@@ -264,6 +264,16 @@ pub fn mcp_resolve_path(state: State<'_, McpWorkerState>, path: String) -> Resul
     mcp::resolve_agent_path(&path, state.opts.workspace.as_deref()).map(|p| mcp::display_path(&p))
 }
 
+/// Where `path` really leads, with folder links resolved (also for a folder that is not made yet),
+/// so the engine can tell that two differently named paths are one folder.
+#[tauri::command]
+pub fn mcp_real_path(state: State<'_, McpWorkerState>, path: String) -> Result<String, String> {
+    if !state.worker {
+        return Err("Not an AI-agent window.".to_string());
+    }
+    mcp::agent_real_path(&path, &state.opts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

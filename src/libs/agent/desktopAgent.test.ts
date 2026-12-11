@@ -24,6 +24,7 @@ import {
   describeAgentClientChoices,
   isSafeLaunchPath,
   launchChoicesFromClients,
+  normalizeLaunchFolder,
   parseAgentClientStatuses,
   quoteLaunchArg,
 } from './agentConnect';
@@ -439,6 +440,10 @@ describe('desktop agent tools', () => {
       ['4 - ⌀10', 4],
       ['4x <> TYP', 4],
       ['1/2-13 UNC 4X', 4],
+      ['<> 4 OFF', 4],
+      ['<> 2 NOS', 2],
+      ['<> 2 POS', 2],
+      ['(4-⌀10)', 4],
     ] as const) {
       expect(calloutCount(text), text).toBe(count);
     }
@@ -446,7 +451,9 @@ describe('desktop agent tools', () => {
     for (const text of ['M8x1.25', '2x10', '<> x4', '0x <>']) expect(calloutCount(text), text).toBeNull();
     // "Typical": one callout for every hole of that size, without a number to compare.
     for (const text of ['<> TYP', '<> (TYP 4)', '⌀10 TYPICAL', '<> EQ SP', '<> typ.']) expect(calloutCount(text), text).toBeNull();
-    for (const text of ['<> TYPE A', '⌀10 EQUIPMENT']) expect(calloutCount(text), text).toBe(1);
+    for (const text of ['<> TYPE A', '⌀10 EQUIPMENT', '<> THRU', '⌀10.5 H7', '<> +0.1']) expect(calloutCount(text), text).toBe(1);
+    // A number that is something else (a depth), or a count in words: not taken for "one hole".
+    for (const text of ['<> DEEP 10 - ⌀6', '<> DP 5', '<> FOUR HOLES', '<> (SEE NOTE 3)']) expect(calloutCount(text), text).toBeNull();
 
     const mgr = new AgentSessionManager();
     await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Library part', units: 'mm' });
@@ -465,7 +472,7 @@ describe('desktop agent tools', () => {
     expect(callout.textOverride).toBe('3x <>');
     const reworded = (text: string): CadDocument => ({ ...withCallout, entities: withCallout.entities.map((e) => (e.id === callout.id ? { ...callout, textOverride: text } : e)) });
     // The count is the same, only written as an imported drawing writes it: complete, nothing to check.
-    for (const text of ['{\\A1;3x <>}', '<> (3 PLACES)', 'M10x1.5', '3-<>', '<> TYP']) {
+    for (const text of ['{\\A1;3x <>}', '<> (3 PLACES)', 'M10x1.5', '3-<>', '<> TYP', '<> 3 OFF', '<> DEEP 10 - ⌀6']) {
       const res = autoDimensionDocument(reworded(text), holesOnly);
       expect([res.added, res.warnings], text).toEqual([0, []]);
     }
@@ -964,6 +971,38 @@ describe('desktop agent tools', () => {
     } finally {
       Date.now = realNow;
     }
+    // The output folder is named through a link: C:\LaserResults is a junction to C:\Prod\Out, below the listed folder.
+    const linkedDisk = makeDisk({ 'C:\\Prod\\part.dxf': dxf });
+    const throughLink = (p: string) => p.replace(/\//g, '\\').replace(/^C:\\LaserResults(?=\\|$)/i, 'C:\\Prod\\Out');
+    const junction: AgentHostIO = {
+      ...linkedDisk.io,
+      resolvePath,
+      realPath: async (p) => throughLink(p),
+      readBinaryFile: (p) => linkedDisk.io.readBinaryFile!(throughLink(p)),
+      readTextFile: (p) => linkedDisk.io.readTextFile!(throughLink(p)),
+      writeTextFile: (p, content, options) => linkedDisk.io.writeTextFile!(throughLink(p), content, options),
+      writeBinaryFile: (p, bytes, options) => linkedDisk.io.writeBinaryFile!(throughLink(p), bytes, options),
+    };
+    const viaLink = () =>
+      executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Prod', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: 'C:\\LaserResults', overwrite: true } }, junction);
+    const firstViaLink = await viaLink();
+    expect(firstViaLink.ok, firstViaLink.error).toBe(true);
+    // Answers keep the name the agent gave; the file is where the link leads.
+    expect(firstViaLink.data?.outputDir).toBe('C:\\LaserResults');
+    expect(Array.from(linkedDisk.files.keys()).sort()).toEqual(['C:\\Prod\\Out\\part.dxf', 'C:\\Prod\\part.dxf']);
+    const againViaLink = await viaLink();
+    expect([againViaLink.data?.total, againViaLink.data?.skippedEarlierResults]).toEqual([1, 1]);
+    // Without knowing where the link leads (an older host), the result would be taken for a drawing: that is the difference.
+    const blind = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Prod', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: 'C:\\LaserResults', overwrite: true } }, { ...junction, realPath: undefined });
+    expect(blind.data?.total).toBe(2);
+    // A listed folder that is itself reached through a link, and a host that cannot say where a path leads.
+    const linkedRoot: AgentHostIO = { ...linkedDisk.io, resolvePath, realPath: async (p) => p.replace(/^C:\\Prod(?=\\|$)/i, 'D:\\Real\\Prod') };
+    const rooted = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Prod', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: 'D:\\Real\\Prod\\Out', overwrite: true } }, linkedRoot);
+    expect([rooted.data?.total, rooted.data?.skippedEarlierResults]).toEqual([1, 2]);
+    const failing: AgentHostIO = { ...linkedDisk.io, resolvePath, realPath: async () => Promise.reject(new Error('gone')) };
+    const stillWorks = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Prod', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: 'C:\\Prod\\Out', overwrite: true } }, failing);
+    expect([stillWorks.ok, stillWorks.data?.total]).toEqual([true, 1]);
+
     // An output folder the host refuses is an error before any file is touched.
     const refusing: AgentHostIO = { ...many.io, resolvePath: async () => Promise.reject(new Error('Path is outside the allowed folder.')) };
     await expect(
@@ -1158,6 +1197,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
         case 'mcp_list_dir':
           return disk.io.listDirectory!(String(args?.path), { recursive: args?.recursive === true });
         case 'mcp_resolve_path':
+        case 'mcp_real_path':
           return String(args?.path).replace(/\//g, '\\').replace(/\\+$/, '');
         default:
           throw new Error(`unexpected command ${cmd}`);
@@ -1910,9 +1950,11 @@ describe('Connect AI Agent texts', () => {
       return out;
     };
     const folders = ['C:\\Jobs\\R&D', 'C:\\Jobs\\A;B', 'C:\\Jobs (old)\\x', 'C:\\Jobs\\50%', "C:\\Jobs\\it's", 'C:\\Jobs\\a,b', 'C:\\Jobs\\@x #1', 'C:\\My Jobs\\', 'C:\\Jobs\\Blå mappe', '\\\\nas\\jobs|x'];
-    for (const folder of folders) {
-      expect(isSafeLaunchPath(folder), folder).toBe(true);
-      const texts = buildAgentSetupTexts({ exePath, workspace: folder, readOnly: true })!;
+    for (const typedFolder of folders) {
+      expect(isSafeLaunchPath(typedFolder), typedFolder).toBe(true);
+      const texts = buildAgentSetupTexts({ exePath, workspace: typedFolder, readOnly: true })!;
+      // Stored without the separator at its end, which is what the desktop shell stores too.
+      const folder = normalizeLaunchFolder(typedFolder);
       for (const [client, program] of [['claude', 'claude mcp add --scope user desk2d'], ['codex', 'codex mcp add desk2d'], ['antigravity', 'agy mcp add desk2d']] as const) {
         expect(typed(texts.snippets[client]), `${client}: ${folder}`).toEqual([...program.split(' '), '--', exePath, '--mcp', '--read-only', '--workspace', folder]);
       }
@@ -1926,6 +1968,13 @@ describe('Connect AI Agent texts', () => {
     expect(quoteLaunchArg('C:\\Jobs\\Dele-2.1')).toBe('C:\\Jobs\\Dele-2.1');
     expect(quoteLaunchArg('C:\\Jobs\\R&D')).toBe('"C:\\Jobs\\R&D"');
     expect(quoteLaunchArg('C:\\My Jobs\\')).toBe('"C:\\My Jobs\\\\"');
+    // A folder typed with a separator at its end is the same folder limit: it must not look like a changed connection.
+    for (const [given, stored] of [['C:\\My Jobs\\', 'C:\\My Jobs'], ['C:\\My Jobs\\\\', 'C:\\My Jobs'], ['C:\\', 'C:\\'], ['C:\\\\', 'C:\\'], ['/jobs/x//', '/jobs/x'], ['/', '/'], [' C:\\Jobs ', 'C:\\Jobs'], ['', '']] as const) {
+      expect(normalizeLaunchFolder(given), given).toBe(stored);
+    }
+    expect(buildAgentLaunchArgs({ workspace: 'C:\\My Jobs\\' })).toEqual(['--mcp', '--workspace', 'C:\\My Jobs']);
+    const [stored] = parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, command: exePath, args: ['--mcp', '--workspace', 'C:\\My Jobs'], connected: true }]);
+    expect(agentClientState(stored, buildAgentLaunchArgs({ workspace: 'C:\\My Jobs\\' }))).toBe('connected');
   });
 
   it('never puts an unsafe path into a snippet', () => {

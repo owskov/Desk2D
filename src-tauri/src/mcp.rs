@@ -953,6 +953,14 @@ fn write_new_file_in_place(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Where `raw` really leads: the path Desk2D would use for it, with folder links (junctions, symbolic
+/// links) and short names resolved as far as the path exists. Two ways into one folder give the same
+/// text, also for a folder that is not made yet.
+pub fn agent_real_path(raw: &str, opts: &McpCliOptions) -> Result<String, String> {
+    let resolved = resolve_agent_path(raw, opts.workspace.as_deref())?;
+    canonicalize_allow_missing(&resolved).map(|p| display_path(&p)).map_err(|e| format!("Cannot resolve path: {e}"))
+}
+
 pub fn agent_list_dir(raw: &str, recursive: bool, opts: &McpCliOptions) -> Result<AgentDirListing, String> {
     let root = resolve_agent_path(raw, opts.workspace.as_deref())?;
     let meta = std::fs::metadata(&root).map_err(|_| format!("Folder not found: {}", display_path(&root)))?;
@@ -1395,6 +1403,34 @@ mod tests {
         let flat = flat.unwrap();
         assert_eq!(flat.skipped_links, 0);
         assert!(serde_json::to_value(&flat).unwrap().get("skippedLinks").is_none());
+    }
+
+    #[test]
+    fn two_ways_into_one_folder_have_the_same_real_path() {
+        let base = std::env::temp_dir().join(format!("desk2d-mcp-alias-{}", std::process::id()));
+        let results = base.join("jobs").join("Laser");
+        std::fs::create_dir_all(&results).unwrap();
+        let opts = McpCliOptions { silent: false, workspace: Some(base.clone()), read_only: false };
+        let link = base.join("LaserResults");
+        if !link_folder(&link, &results) {
+            let _ = std::fs::remove_dir_all(&base);
+            eprintln!("SKIPPED two_ways_into_one_folder_have_the_same_real_path: cannot create a folder link here");
+            return;
+        }
+        let real = |p: &Path| agent_real_path(p.to_str().unwrap(), &opts);
+        let seen = (real(&link), real(&results), real(&link.join("new").join("deeper")), real(&results.join("new").join("deeper")), real(&base.join("jobs")));
+        let plain = resolve_agent_path(link.to_str().unwrap(), opts.workspace.as_deref()).map(|p| display_path(&p));
+        let _ = std::fs::remove_dir(&link).or_else(|_| std::fs::remove_file(&link));
+        let _ = std::fs::remove_dir_all(&base);
+
+        let (through_link, direct, new_through_link, new_direct, jobs) = seen;
+        assert_eq!(through_link.as_ref().unwrap(), direct.as_ref().unwrap(), "the link and its target are one folder");
+        assert_eq!(new_through_link.unwrap(), new_direct.unwrap(), "also for a folder below it that is not made yet");
+        assert!(direct.unwrap().starts_with(&format!("{}{}", jobs.unwrap(), std::path::MAIN_SEPARATOR)), "and it lies inside the folder it is in");
+        // The path used for writing and for answers keeps the name the agent gave.
+        assert!(plain.unwrap().ends_with("LaserResults"));
+        // Outside the folder limit it is refused like every other path.
+        assert!(agent_real_path(std::env::temp_dir().to_str().unwrap(), &opts).is_err());
     }
 
     #[test]

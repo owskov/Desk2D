@@ -593,6 +593,44 @@ async function runLimits(exe, workDir) {
     assert(customAgain.ok && customAgain.data.total === 2 && customAgain.data.skippedEarlierResults === 4, `cad_batch (own folder, again): ${JSON.stringify(customAgain).slice(0, 400)}`);
     assert(fs.readdirSync(path.join(jobs, 'Laser')).sort().join() === 'p1.dxf,p2.dxf', `Unexpected results: ${fs.readdirSync(path.join(jobs, 'Laser')).join()}`);
     console.log('  [limits] ✓ the output folder is recognised however its path is written');
+    // An output folder named through a folder link (a junction on Windows) that leads below the listed folder.
+    const aliasJobs = path.join(base, 'alias', 'jobs');
+    const aliasTarget = path.join(aliasJobs, 'Out');
+    const aliasLink = path.join(base, 'alias', 'LaserResults');
+    fs.mkdirSync(aliasTarget, { recursive: true });
+    fs.copyFileSync(seed, path.join(aliasJobs, 'p1.dxf'));
+    let linked = true;
+    try {
+      fs.symlinkSync(aliasTarget, aliasLink, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch {
+      linked = false;
+    }
+    if (!linked) {
+      console.log('  [limits] – SKIPPED the folder-link check: cannot create a folder link here');
+    } else {
+      try {
+        const viaLink = await writer.tool('cad_batch', { dir: aliasJobs, recursive: true, steps, output: { dir: aliasLink } }, 180_000);
+        assert(viaLink.ok && viaLink.data.total === 1 && fs.existsSync(path.join(aliasTarget, 'p1.dxf')), `cad_batch (through a link): ${JSON.stringify(viaLink).slice(0, 400)}`);
+        const viaLinkAgain = await writer.tool('cad_batch', { dir: aliasJobs, recursive: true, steps, output: { dir: aliasLink, overwrite: true } }, 180_000);
+        assert(
+          viaLinkAgain.ok && viaLinkAgain.data.total === 1 && viaLinkAgain.data.skippedEarlierResults === 1,
+          `cad_batch (through a link, again) worked on its own results: ${JSON.stringify(viaLinkAgain).slice(0, 400)}`,
+        );
+        assert(fs.readdirSync(aliasTarget).filter((n) => !n.startsWith('.')).join() === 'p1.dxf', `Unexpected results: ${fs.readdirSync(aliasTarget).join()}`);
+        console.log('  [limits] ✓ an output folder named through a folder link is still this job\'s output folder');
+      } finally {
+        // The link itself, never what it leads to.
+        try {
+          fs.rmdirSync(aliasLink);
+        } catch {
+          try {
+            fs.unlinkSync(aliasLink);
+          } catch {
+            /* the work folder is removed below */
+          }
+        }
+      }
+    }
   } finally {
     await writer.close();
   }

@@ -103,21 +103,24 @@ function isCalloutOn(d: DimensionEntity, hole: { center: Point2D; radius: number
 
 /** "4x <>", "(4 x) ⌀10", "⌀10 4X": a number, then x, and no further number right after it (that would be a size such as 8x1.25). */
 const COUNT_TIMES = /(?:^|[\s([,;:])(\d{1,4})\s*[x×](?!\s*\d)/i;
-/** "2 HOLES", "⌀10 (2 PLACES)", "2 PL", "2 huller", "2 stk". */
-const COUNT_WORD = /(?:^|[\s([,;:])(\d{1,4})\s*(?:holes?|places?|plcs?|pl|huller|hul|stk)(?![a-zæøå])/i;
-/** "4-<>", "4 - ⌀10": the count before a dash and the diameter. */
-const COUNT_DASH = /(?:^|[\s([,;:])(\d{1,4})\s*[-–]\s*(?=<>|[⌀Øø]|%%c)/i;
+/** "2 HOLES", "⌀10 (2 PLACES)", "2 PL", "4 OFF", "2 NOS", "2 huller", "2 stk". */
+const COUNT_WORD = /(?:^|[\s([,;:])(\d{1,4})\s*(?:holes?|places?|plcs?|pl|off|nos|pcs|pos|huller|hul|stk)(?![a-zæøå])/i;
+/** "4-<>", "4 - ⌀10": the count first, then a dash and the diameter (only at the start: "DEEP 10 - ⌀6" is a depth). */
+const COUNT_DASH = /^\s*\(?\s*(\d{1,4})\s*[-–]\s*(?=<>|[⌀Øø]|%%c)/i;
 /**
- * A number next to an x that is not one of the above (a count written another way, or a size), or a word
- * that makes one callout speak for every hole of its size ("TYP", "TYPICAL", "EQ SP") without a number.
+ * What may be a count that none of the above could read, so that "one hole" is not certain: a number next
+ * to an x (a count written another way, or a size), a whole number standing on its own ("<> DP 5",
+ * "DEEP 10 - ⌀6"), a word for a number of holes without its number ("FOUR HOLES"), or a word that makes
+ * one callout speak for every hole of its size ("TYP", "TYPICAL", "EQ SP").
  */
-const COUNT_UNCLEAR = /\d\s*[x×]|[x×]\s*\d|(?:^|[^a-zæøå])(?:typ(?:ical)?|eq(?:ually)?)(?![a-zæøå])/i;
+const COUNT_UNCLEAR =
+  /\d\s*[x×]|[x×]\s*\d|(?:^|[\s([,;:])\d{1,4}(?=[\s)\],;:]|$)|(?:^|[^a-zæøå])(?:typ(?:ical)?|eq(?:ually)?|holes?|places?|plcs?|off|nos|pcs|pos|huller|stk)(?![a-zæøå])/i;
 
 /**
  * How many holes a callout speaks for: "4x <>" is four, a plain diameter is one. `null` when the text
- * has a number of its own that cannot be told from a count (a thread such as "M8x1.25", "2x10") or says
- * "typical" without a number: the caller then takes the callout as right instead of reporting a
- * difference it cannot be sure of.
+ * has a number of its own that cannot be told from a count (a thread such as "M8x1.25", "2x10", a depth
+ * "DP 5") or says "typical" without a number: the caller then takes the callout as right instead of
+ * reporting a difference it cannot be sure of.
  */
 export function calloutCount(textOverride: string | undefined): number | null {
   // Formatting codes of imported multi-line text (\A1; {\H2.5x;...} \P) are not part of the wording.

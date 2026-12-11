@@ -129,7 +129,7 @@ in another tab, the previews stay in the background: Desk2D does not switch tabs
 | `cad_open`, `cad_new_drawing`, `cad_close_drawing` | Open `.dxf` / `.dwg` / `.f2d` / `.pdf` / `.svg`, start a new drawing, close a tab. |
 | `cad_batch` | Run the same steps on every file in a folder and save the results to an output folder. |
 | `cad_laser_cleanup` | The `LASERCLEAN` engine: remove title block, texts, dimensions, bend and centre lines, duplicates …, join the cut contours, write a cutter-ready DXF. |
-| `cad_auto_dimension` | Overall size, one diameter per hole size (`4x ⌀10`) and hole-position chains, with text fitted to the part. Holes inside blocks count too. Dimensions already in the drawing are kept; a hole callout whose count no longer fits is reported, not silently kept (also one that belongs to a block; the count is read as `4x`, `(4x)`, `4-⌀10`, `4 HOLES` or `4 PLACES`, and a text it cannot read for sure, such as `M8x1.25` or `⌀10 TYP`, is left alone). |
+| `cad_auto_dimension` | Overall size, one diameter per hole size (`4x ⌀10`) and hole-position chains, with text fitted to the part. Holes inside blocks count too. Dimensions already in the drawing are kept; a hole callout whose count no longer fits is reported, not silently kept (also one that belongs to a block; the count is read as `4x`, `(4x)`, `4-⌀10`, `4 HOLES`, `4 PLACES` or `4 OFF`, and a text it cannot read for sure, such as `M8x1.25`, `⌀10 TYP` or `<> DP 5`, is left alone). |
 | `cad_add_entities`, `cad_modify_entities`, `cad_manage_layers_blocks` | Draw and edit. |
 | `cad_run_script`, `cad_run_lisp` | Run Desk2D commands and CAD LISP. |
 | `cad_inspect_summary`, `cad_query_entities`, `cad_measure_and_check`, `cad_get_ui_context` | Read the drawing, measure, audit, see what you have selected. |
@@ -235,6 +235,12 @@ that capture the output get it as usual.
   missing, use **Copy message** instead (the agent then reads the current steps from
   [AI_AGENT_SETUP.md](AI_AGENT_SETUP.md)).
 - **The agent cannot see a folder** — check the folder limit (`--workspace`) in the AI app's MCP settings.
+- **A copied command line fails on a folder with `&`, `%` or `!` in its name** — the lines under *Set it up
+  by hand* put such a folder in quotes, which is enough when the AI app's command is a program. Three
+  cases no quoting can cover: PowerShell hands a folder without blanks on to a `.cmd` script without the
+  quotes (so `&` splits the line there), cmd replaces `%NAME%` when such a variable exists, and an
+  interactive bash or zsh reads `!` as its history sign. Use the **Connect** button or the settings-file
+  lines (JSON / `config.toml`) instead; they take the folder as it is.
 - **The row says "Switched off in the AI app"** — Desk2D is in the AI app's settings, but switched off
   there, so the app does not start it. **Update** switches it on again.
 - **"Desk2D could not open its window" / the agent says the window closes at once** — the agent started

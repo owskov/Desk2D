@@ -149,6 +149,19 @@ fn is_safe_launch_text(text: &str) -> bool {
     !text.trim().is_empty() && !text.chars().any(|c| matches!(c, '"' | '\r' | '\n' | '\t' | '\0' | '`' | '$'))
 }
 
+/// The folder limit as it is stored: without the separators at its end (a root such as `C:\` or `/`
+/// keeps its one). `C:\Jobs\` and `C:\Jobs` are then one stored value, whatever shell passed it on.
+fn without_trailing_separators(folder: &str) -> &str {
+    let cut = folder.trim_end_matches(['\\', '/']);
+    if cut.len() == folder.len() {
+        folder
+    } else if cut.is_empty() || (cut.len() == 2 && cut.ends_with(':')) {
+        &folder[..cut.len() + 1]
+    } else {
+        cut
+    }
+}
+
 pub(crate) fn launch_args(opts: &ConnectOptions) -> Result<Vec<String>, String> {
     let mut args = vec!["--mcp".to_string()];
     if opts.silent {
@@ -157,7 +170,7 @@ pub(crate) fn launch_args(opts: &ConnectOptions) -> Result<Vec<String>, String> 
     if opts.read_only {
         args.push("--read-only".to_string());
     }
-    if let Some(ws) = opts.workspace.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
+    if let Some(ws) = opts.workspace.as_deref().map(str::trim).filter(|w| !w.is_empty()).map(without_trailing_separators) {
         if !is_safe_launch_text(ws) || !Path::new(ws).is_absolute() {
             return Err(fail("folder-limit", "The folder limit must be a full folder path without quotes or special characters."));
         }
@@ -1751,6 +1764,12 @@ mod tests {
         );
         assert!(launch_args(&ConnectOptions { silent: false, workspace: Some("relative\\folder".to_string()), auto_approve: true, read_only: false }).is_err());
         assert!(launch_args(&ConnectOptions { silent: false, workspace: Some("C:\\a\"b".to_string()), auto_approve: true, read_only: false }).is_err());
+        // Separators at the end are not part of the folder (a shell may even double them); a root keeps its one.
+        for (given, stored) in [("C:\\My Jobs\\", "C:\\My Jobs"), ("C:\\My Jobs\\\\", "C:\\My Jobs"), ("C:\\", "C:\\"), ("C:\\\\", "C:\\"), ("/jobs/x//", "/jobs/x"), ("/", "/"), ("C:\\Jobs", "C:\\Jobs")] {
+            assert_eq!(without_trailing_separators(given), stored, "{given}");
+        }
+        let ended = if cfg!(windows) { "C:\\Jobs\\Laser Parts\\" } else { "/jobs/laser parts/" };
+        assert_eq!(launch_args(&ConnectOptions { silent: false, workspace: Some(ended.to_string()), auto_approve: true, read_only: false }).unwrap(), args(&["--mcp", "--workspace", ws]));
     }
 
     #[test]

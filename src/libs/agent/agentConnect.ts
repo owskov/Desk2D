@@ -33,11 +33,23 @@ export function isSafeLaunchPath(path: string): boolean {
   return path.trim().length > 0 && !/["\r\n\t\0`$]/.test(path);
 }
 
+/**
+ * The folder limit as it is stored: without the separators at its end (a root such as `C:\` or `/`
+ * keeps its one). The desktop shell stores it the same way, so `C:\Jobs\` and `C:\Jobs` are one value
+ * and a connection does not look changed because of how the folder was typed or passed on by a shell.
+ */
+export function normalizeLaunchFolder(path: string): string {
+  const folder = path.trim();
+  const cut = folder.replace(/[\\/]+$/, '');
+  if (cut.length === folder.length) return folder;
+  return cut === '' || /^[A-Za-z]:$/.test(cut) ? folder.slice(0, cut.length + 1) : cut;
+}
+
 export function buildAgentLaunchArgs(options: Pick<AgentLaunchOptions, 'silent' | 'workspace' | 'readOnly'>): string[] {
   const args = ['--mcp'];
   if (options.silent) args.push('--silent');
   if (options.readOnly) args.push('--read-only');
-  const workspace = options.workspace?.trim();
+  const workspace = normalizeLaunchFolder(options.workspace ?? '');
   if (workspace && isSafeLaunchPath(workspace)) args.push('--workspace', workspace);
   return args;
 }
@@ -48,7 +60,10 @@ export function buildAgentLaunchArgs(options: Pick<AgentLaunchOptions, 'silent' 
  * cut up by PowerShell, cmd or a Unix shell. The characters that are special inside double quotes
  * (`"`, `$`, the backtick) never get here: `isSafeLaunchPath` refuses them. Backslashes at the end are
  * doubled, because a program started on Windows reads `\"` as a quote character, not as the end of the argument.
- * (cmd still replaces `%NAME%` inside quotes when such a variable exists; no quoting can switch that off.)
+ * What no quoting can switch off: cmd replaces `%NAME%` inside quotes when such a variable exists; PowerShell
+ * drops the quotes again when it hands a folder without blanks to a `.cmd` script, so `&` then splits the line
+ * there; an interactive bash or zsh reads `!` as its history sign. docs/AI_AGENT_CONNECT.md says what to do then
+ * (the Connect button and the settings-file lines are not affected).
  */
 export function quoteLaunchArg(arg: string): string {
   if (/^[\p{L}\p{N}_.:\\/+-]+$/u.test(arg)) return arg;
