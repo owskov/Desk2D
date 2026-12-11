@@ -1202,6 +1202,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
     await runner.test('7.8 Feedback attachments: one "Your drawing" group (current vs original), EN/DA, no double-attach of the open file', async () => {
       const fixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r12-ac1009-sample.dxf');
       const otherFile = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r09-ac1004-entities.dxf');
+      const dwgFixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dwg', 'r14-ac1014-example.dwg');
       const readGroup = (page) => page.evaluate(() => {
         const g = document.querySelector('[data-testid="feedback-drawing-group"]');
         const card = document.querySelector('.modal-card');
@@ -1213,6 +1214,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           legend: g?.querySelector('legend')?.textContent?.trim() ?? null,
           currentLabel: labelText('feedback-opt-drawing'),
           originalLabel: labelText('feedback-opt-original'),
+          originalFile: orig?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
+          currentFile: document.querySelector('[data-testid="feedback-opt-drawing"]')?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
           originalInGroup: Boolean(orig && g?.contains(orig)),
           originalDescribedBy: orig?.getAttribute('aria-describedby') ?? null,
           originalHint: document.querySelector('[data-testid="feedback-original-hint"]')?.textContent?.trim() ?? null,
@@ -1266,6 +1269,30 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.setInputFiles('.feedback-extra-row input[type="file"]', otherFile);
         await page.locator('[data-testid="feedback-file-tag"]').first().waitFor({ timeout: 4000 });
         assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 1, 'A different file should still attach as an extra file');
+        await closeFeedback(page);
+
+        // Multi-tab: each tab offers ONLY its own opened file (user-test R1 bug: a DXF tab was paired with a
+        // DWG opened later in another tab; a blank tab offered another tab's DWG as "2 versions").
+        await page.setInputFiles('[data-testid="file-open-input"]', dwgFixture);
+        await page.locator('.doc-tab.active', { hasText: 'r14-ac1014-example.dwg' }).waitFor({ timeout: 15000 });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        const dwgTab = await readGroup(page);
+        assert(dwgTab.originalFile === 'r14-ac1014-example.dwg' && /unchanged DWG/.test(dwgTab.originalLabel ?? ''),
+          `DWG tab should offer its own DWG: ${JSON.stringify(dwgTab)}`);
+        await closeFeedback(page);
+        await page.locator('.doc-tab', { hasText: 'r12-ac1009-sample.dxf' }).click();
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        const dxfTab = await readGroup(page);
+        assert(dxfTab.originalFile === 'r12-ac1009-sample.dxf' && dxfTab.currentFile === 'r12-ac1009-sample.f2d',
+          `Switching back to the DXF tab must pair it with its own DXF, not the DWG: ${JSON.stringify(dxfTab)}`);
+        await closeFeedback(page);
+        await page.locator('.cad-doc-tabs-actions .doc-tab-add:not(.doc-tab-menu-btn)').click();
+        await openFeedback(page);
+        const blankTab = await readGroup(page);
+        assert(blankTab.mode === 'single' && blankTab.originalLabel === null,
+          `A new blank tab must not offer another tab's opened file: ${JSON.stringify(blankTab)}`);
         await closeFeedback(page);
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
           'Unexpected browser errors in feedback attachment audit (EN)');

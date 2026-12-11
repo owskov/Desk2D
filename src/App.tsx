@@ -367,6 +367,11 @@ interface DocTabState {
   doc: CadDocument;
   /** Original opened/saved filename including extension (e.g. `Plan.dwg`, `Plan.dxf`, `Plan.f2d`). */
   sourceFileName?: string;
+  /**
+   * The untouched file this tab was opened from (bytes kept for opt-in feedback attachment).
+   * Bound to the tab so the feedback dialog never pairs one tab's drawing with another tab's file.
+   */
+  openedSourceFile?: CapturedSourceFile | null;
   undoStack: CadDocument[];
   redoStack: CadDocument[];
   undoGroupStarts: number[];
@@ -510,7 +515,11 @@ function nextUntitledDrawingName(tabs: readonly DocTabState[]): string {
 /** Startup-LISP load errors waiting to be shown once in the command log (see App effect). */
 const pendingStartupLispErrors: string[] = [];
 
-function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
+function makeFreshTab(
+  doc: CadDocument,
+  sourceFileName?: string,
+  openedSourceFile: CapturedSourceFile | null = null,
+): DocTabState {
   // LISP files the user chose to "load in every drawing" (definitions only; the drawing is never changed).
   // Preview group: only active while Scripts & Macros is enabled, so it can always be managed in the UI.
   const scriptingOn = isFeatureEnabled('automation_scripting', readShowPreviewFeatures());
@@ -520,6 +529,7 @@ function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
     tabId: createId('tab'),
     doc,
     sourceFileName,
+    openedSourceFile,
     undoStack: [],
     redoStack: [],
     undoGroupStarts: [],
@@ -1176,7 +1186,6 @@ export const App: React.FC = () => {
   const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
   const [pickedArrayCenter, setPickedArrayCenter] = useState<{ x: number; y: number; seq: number } | null>(null);
   const [pickedArrayPathId, setPickedArrayPathId] = useState<{ id: string; seq: number } | null>(null);
-  const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
   const cursorListenersRef = useRef<Set<(pt: Point2D) => void>>(new Set());
@@ -4277,7 +4286,7 @@ export const App: React.FC = () => {
   }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs]);
 
   const handleImportPdfFile = useCallback(
-    async (file: File) => {
+    async (file: File, openedSource: CapturedSourceFile | null = null) => {
       if (getAppUpdateState().status === 'installing') return;
       try {
         appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
@@ -4286,7 +4295,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = [...prev, makeFreshTab(res.doc, file.name)];
+          const next = [...prev, makeFreshTab(res.doc, file.name, openedSource)];
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -4302,7 +4311,7 @@ export const App: React.FC = () => {
   );
 
   const handleImportAiFile = useCallback(
-    async (file: File) => {
+    async (file: File, openedSource: CapturedSourceFile | null = null) => {
       if (getAppUpdateState().status === 'installing') return;
       try {
         appendLogs([`AIIMPORT: Extracting vector paths, curves & layers from "${file.name}"...`]);
@@ -4311,7 +4320,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = [...prev, makeFreshTab(res.doc, file.name)];
+          const next = [...prev, makeFreshTab(res.doc, file.name, openedSource)];
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -6201,25 +6210,27 @@ export const App: React.FC = () => {
       if (getAppUpdateState().status === 'installing') return;
       try {
         const lower = file.name.toLowerCase();
+        // Keep the untouched opened file with the tab it creates (opt-in feedback attachment).
+        let openedSource: CapturedSourceFile | null = null;
         if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
           if (file.size <= MAX_CAPTURED_SOURCE_BYTES) {
             const rawBytes = new Uint8Array(await file.arrayBuffer());
-            setLastOpenedSourceFile({
+            openedSource = {
               name: file.name,
               size: file.size,
               mimeType: file.type || 'application/octet-stream',
               capturedAt: new Date().toISOString(),
               bytes: rawBytes,
-            });
+            };
           } else {
-            setLastOpenedSourceFile({
+            openedSource = {
               name: file.name,
               size: file.size,
               mimeType: file.type || 'application/octet-stream',
               capturedAt: new Date().toISOString(),
               bytes: null,
               truncatedReason: 'File exceeds 12 MB auto-capture limit (attach manually if needed)',
-            });
+            };
           }
         }
         if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
@@ -6227,11 +6238,11 @@ export const App: React.FC = () => {
           return;
         }
         if (lower.endsWith('.pdf')) {
-          await handleImportPdfFile(file);
+          await handleImportPdfFile(file, openedSource);
           return;
         }
         if (lower.endsWith('.ai')) {
-          await handleImportAiFile(file);
+          await handleImportAiFile(file, openedSource);
           return;
         }
         if (lower.endsWith('.svg')) {
@@ -6243,7 +6254,7 @@ export const App: React.FC = () => {
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
           setTabs((prev) => {
-            const next = [...prev, makeFreshTab(res.doc, file.name)];
+            const next = [...prev, makeFreshTab(res.doc, file.name, openedSource)];
             setActiveTabIdx(next.length - 1);
             return next;
           });
@@ -6339,7 +6350,7 @@ export const App: React.FC = () => {
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
-          const next = [...prev, makeFreshTab(opened, file.name)];
+          const next = [...prev, makeFreshTab(opened, file.name, openedSource)];
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -9000,7 +9011,7 @@ export const App: React.FC = () => {
         exportDoc={exportableDoc}
         theme={theme}
         activeCommandName={activeCommand?.name ?? null}
-        lastOpenedSourceFile={lastOpenedSourceFile}
+        lastOpenedSourceFile={currentTab.openedSourceFile ?? null}
         onCaptureCanvasPng={() => canvasRef.current?.toDataURL('image/png') ?? null}
         onOpenFeedback={(mode) => openModal('feedback', mode ?? 'bug')}
         onRegisterLispCommands={(cmds, nextEnv) => {

@@ -107,6 +107,15 @@ describe('feedback i18n keys', () => {
     expect(UI_TRANSLATIONS.da['feedback.extra.attachOther']).toMatch(/anden fil/i);
   });
 
+  it('uses singular/plural for commands and localizes paste notices (user-test R1)', () => {
+    expect(formatUi(UI_TRANSLATIONS.en['feedback.diag.command'], { count: 1 })).toBe('1 command');
+    expect(formatUi(UI_TRANSLATIONS.en['feedback.diag.commands'], { count: 3 })).toBe('3 commands');
+    expect(formatUi(UI_TRANSLATIONS.da['feedback.diag.command'], { count: 1 })).toBe('1 kommando');
+    expect(formatUi(UI_TRANSLATIONS.da['feedback.diag.commands'], { count: 3 })).toBe('3 kommandoer');
+    expect(formatUi(UI_TRANSLATIONS.da['feedback.extra.pastedOne'], { name: 'a.png' })).toBe('Indsatte a.png');
+    expect(UI_TRANSLATIONS.da['feedback.diag.detail']).not.toMatch(/kommandoer/);
+  });
+
   it('formatUi fills placeholders and keeps unknown ones', () => {
     expect(formatUi('max {max} files, {other}', { max: 4 })).toBe('max 4 files, {other}');
   });

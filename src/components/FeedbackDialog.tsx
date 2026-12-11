@@ -252,6 +252,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       let currentBytes = extraFilesRef.current.reduce((sum, f) => sum + f.bytes.length, 0);
       let firstErr: string | null = null;
       let sameAsOpenName: string | null = null;
+      const tr = (key: string, vars: Record<string, string | number>) => formatUi(tUi(key, uiLang), vars);
+      const limit = formatBytes(MAX_FEEDBACK_UPLOAD_BYTES);
 
       for (const file of list) {
         // The open drawing is offered as "The original file you opened" — never attach it twice.
@@ -260,19 +262,19 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           continue;
         }
         if (currentCount + added.length >= MAX_FEEDBACK_EXTRA_FILES) {
-          firstErr ??= `You can attach up to ${MAX_FEEDBACK_EXTRA_FILES} extra files.`;
+          firstErr ??= tr('feedback.extra.errMax', { max: MAX_FEEDBACK_EXTRA_FILES });
           break;
         }
         if (file.size <= 0) {
-          firstErr ??= `"${file.name}" is empty (0 B) and cannot be attached.`;
+          firstErr ??= tr('feedback.extra.errEmpty', { name: file.name });
           continue;
         }
         if (file.size > MAX_FEEDBACK_UPLOAD_BYTES) {
-          firstErr ??= `"${file.name}" exceeds the ${formatBytes(MAX_FEEDBACK_UPLOAD_BYTES)} upload limit.`;
+          firstErr ??= tr('feedback.extra.errTooLarge', { name: file.name, limit });
           continue;
         }
         if (currentBytes + file.size > MAX_FEEDBACK_UPLOAD_BYTES) {
-          firstErr ??= `Attachments exceed the ${formatBytes(MAX_FEEDBACK_UPLOAD_BYTES)} upload limit.`;
+          firstErr ??= tr('feedback.extra.errTotal', { limit });
           continue;
         }
         const bytes = new Uint8Array(await file.arrayBuffer());
@@ -295,7 +297,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
       if (sameAsOpenName) {
         setIncludeOriginalFile(true);
-        showTransientPasteNotice(formatUi(tUi('feedback.extra.sameAsOpen', uiLang), { name: sameAsOpenName }));
+        showTransientPasteNotice(tr('feedback.extra.sameAsOpen', { name: sameAsOpenName }));
       }
 
       if (added.length > 0) {
@@ -305,12 +307,12 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         let totalBytes = prev.reduce((sum, f) => sum + f.bytes.length, 0);
         for (const item of added) {
           if (next.length >= MAX_FEEDBACK_EXTRA_FILES) {
-            firstErr ??= `You can attach up to ${MAX_FEEDBACK_EXTRA_FILES} extra files.`;
+            firstErr ??= tr('feedback.extra.errMax', { max: MAX_FEEDBACK_EXTRA_FILES });
             revokeImagePreviewUrl(item.previewUrl);
             continue;
           }
           if (totalBytes + item.bytes.length > MAX_FEEDBACK_UPLOAD_BYTES) {
-            firstErr ??= `Attachments exceed the ${formatBytes(MAX_FEEDBACK_UPLOAD_BYTES)} upload limit.`;
+            firstErr ??= tr('feedback.extra.errTotal', { limit });
             revokeImagePreviewUrl(item.previewUrl);
             continue;
           }
@@ -323,8 +325,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         if (opts?.fromPaste && accepted.length > 0) {
           showTransientPasteNotice(
             accepted.length === 1
-              ? `Pasted ${accepted[0].name}`
-              : `Pasted ${accepted.length} screenshots`,
+              ? tr('feedback.extra.pastedOne', { name: accepted[0].name })
+              : tr('feedback.extra.pastedMany', { count: accepted.length }),
           );
         }
       }
@@ -640,7 +642,10 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                   <strong>{t('feedback.diag.title')}</strong> (
                   {formatUi(t('feedback.diag.detail'), {
                     version: diagnostics.app.version,
-                    commands: diagnostics.recentCommands.length,
+                    commands: formatUi(
+                      t(diagnostics.recentCommands.length === 1 ? 'feedback.diag.command' : 'feedback.diag.commands'),
+                      { count: diagnostics.recentCommands.length },
+                    ),
                   })}
                   {recentErrCount > 0
                     ? `, ${formatUi(t(recentErrCount === 1 ? 'feedback.diag.error' : 'feedback.diag.errors'), { count: recentErrCount })}`
