@@ -2127,8 +2127,12 @@ interface RawExtractedLoop {
   entities: CadEntity[];
 }
 
-/** True when an open edge is made only of straight segments, so `sampled` maps 1:1 to its vertices. */
+/**
+ * True for a LINE or a bulge-free open POLYLINE, whose `sampled` points are its exact vertices. Sampled curves
+ * (open ellipses, splines) are excluded: their chords are not the real geometry.
+ */
 function isStraightOpenEdge(e: OpenChainEdge): boolean {
+  if (e.entity.type !== 'line' && e.entity.type !== 'polyline') return false;
   if (e.sampled.length < 2 || e.forwardVerts.length !== e.sampled.length - 1) return false;
   return e.forwardVerts.every((v) => !v.bulge);
 }
@@ -2153,8 +2157,9 @@ function straightEdgePiece(parent: OpenChainEdge, rawPts: Point2D[], index: numb
  * the interior of a straight edge which itself has a dangling end (an overshoot past the corner) splits that
  * edge there, so the overshoot becomes a spur that the face tracer prunes and the outline closes.
  *
- * Edges whose ends are all connected are never split, so bend/etch/centre lines touching a closed
- * outline never cut a part into pieces.
+ * Only the T-point nearest to each dangling end is used, which cuts off exactly the overshoot. Edges whose
+ * ends are all connected are never split. Together this keeps bend/etch/hatch lines that end on an outline
+ * (closed or overshooting) from becoming internal bridges that cut a part into pieces.
  */
 function splitDanglingTJunctions(
   edges: readonly OpenChainEdge[],
@@ -2190,12 +2195,14 @@ function splitDanglingTJunctions(
 
   const dangling: Array<{ p: Point2D; edgeIdx: number }> = [];
   const hasDanglingEnd = new Uint8Array(edges.length);
+  const endIsDangling = new Uint8Array(ends.length);
   for (let ei = 0; ei < edges.length; ei++) {
     if (dist(edges[ei].start, edges[ei].end) <= tol) continue; // near-closed single edge
     for (const endIdx of [ei * 2, ei * 2 + 1]) {
       if (isDangling(endIdx)) {
         dangling.push({ p: ends[endIdx], edgeIdx: ei });
         hasDanglingEnd[ei] = 1;
+        endIsDangling[endIdx] = 1;
       }
     }
   }
@@ -2312,6 +2319,11 @@ function splitDanglingTJunctions(
       continue;
     }
     splits.sort((a, b) => a.seg - b.seg || a.t - b.t);
+    // Keep only the T-point nearest each dangling end: that cuts off the overshoot and nothing else.
+    const kept = new Set<(typeof splits)[number]>();
+    if (endIsDangling[ei * 2]) kept.add(splits[0]);
+    if (endIsDangling[ei * 2 + 1]) kept.add(splits[splits.length - 1]);
+    splits.splice(0, splits.length, ...splits.filter((sp) => kept.has(sp)));
     let current: Point2D[] = [pts[0]];
     let nextSeg = 1;
     let pieceIdx = 0;
@@ -2389,6 +2401,17 @@ function chainOpenEdgesIntoLoops(
 
   const loops: RawExtractedLoop[] = [];
   const unusedEdges: OpenChainEdge[] = [];
+  // Sources (pre-split edges) that closed a face; a split piece never reports a used source as unused.
+  const usedSources = new Set<OpenChainEdge>();
+  const unusedCandidates: OpenChainEdge[] = [];
+  const finishUnused = () => {
+    const reported = new Set<OpenChainEdge>();
+    for (const src of unusedCandidates) {
+      if (usedSources.has(src) || reported.has(src)) continue;
+      reported.add(src);
+      unusedEdges.push(src);
+    }
+  };
   const invalidSelfCrossing: OpenChainEdge[] = [];
   const base = makeBaseProps(doc);
   const uEdges: UndirectedEdge[] = [];
@@ -2491,9 +2514,10 @@ function chainOpenEdgesIntoLoops(
             curvePad: e.curvePad,
             entities: [polyEnt],
           });
+          usedSources.add(toSource(e));
         }
       } else {
-        unusedEdges.push(toSource(e));
+        unusedCandidates.push(toSource(e));
       }
       continue;
     }
@@ -2512,10 +2536,8 @@ function chainOpenEdgesIntoLoops(
   }
 
   if (uEdges.length < 2) {
-    for (const ue of uEdges) {
-      const src = toSource(ue.edge);
-      if (!unusedEdges.includes(src)) unusedEdges.push(src);
-    }
+    for (const ue of uEdges) unusedCandidates.push(toSource(ue.edge));
+    finishUnused();
     return { loops, unusedEdges, invalidSelfCrossing };
   }
 
@@ -2694,15 +2716,11 @@ function chainOpenEdgesIntoLoops(
   }
 
   // A split overshoot is reported unused only when none of its pieces closed a face.
-  const usedSources = new Set<OpenChainEdge>();
-  for (const ue of uEdges) if (ue.usedInFace) usedSources.add(toSource(ue.edge));
-  const reportedUnused = new Set<OpenChainEdge>();
   for (const ue of uEdges) {
-    const src = toSource(ue.edge);
-    if (ue.usedInFace || usedSources.has(src) || reportedUnused.has(src)) continue;
-    reportedUnused.add(src);
-    unusedEdges.push(src);
+    if (ue.usedInFace) usedSources.add(toSource(ue.edge));
+    else unusedCandidates.push(toSource(ue.edge));
   }
+  finishUnused();
 
   return { loops, unusedEdges, invalidSelfCrossing };
 }

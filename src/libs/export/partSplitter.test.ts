@@ -3470,6 +3470,15 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       expect(analysis.parts.find((p) => p.entityIds.includes(bar))!.entityIds).toEqual([bar]);
     });
 
+    it('never cuts an overshooting outline into pieces at a bend line that ends on its edges', () => {
+      const { doc, outline, holes } = buildPerforatedPlate('mm');
+      const bend = addLine(doc, 200, 0, 200, 300);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      expect(analysis.parts[0].holeCount).toBe(55);
+      expect(new Set(analysis.parts[0].entityIds)).toEqual(new Set([...outline, ...holes, bend]));
+    });
+
     it('never cuts a closed outline into pieces at a bend line that ends on its edges', () => {
       const doc = createBlankDocument('Bend line', 'mm');
       const outline = [
@@ -3499,5 +3508,81 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(byGeometry(bar).textIds.sort()).toEqual([...barLabels].sort());
     expect(byGeometry(bar).parsed.quantity).toBe(3);
     expect(byGeometry(arcPart).parsed.quantity).toBe(6);
+  });
+
+  describe('stacked-callout regrouping stays narrow', () => {
+    const textsOf = (analysis: ReturnType<typeof analyzeSplitParts>, geometryId: string) =>
+      analysis.parts.find((p) => p.entityIds.includes(geometryId))!.textIds;
+
+    it('keeps two separate part-number labels between two parts on their own parts', () => {
+      const doc = createBlankDocument('Two position labels', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 55, 100, 10);
+      const lowerLabel = addText(doc, 20, 15, 'Pos. 101', 'TEXT', 10);
+      const upperLabel = addText(doc, 20, 40, 'Pos. 102', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+    });
+
+    it('keeps a column of labels beside stacked bars on their own bars', () => {
+      const doc = createBlankDocument('Label column', 'mm');
+      const bars = [0, 30, 60].map((y) => addRect(doc, 0, y, 300, 15));
+      const labels = [0, 30, 60].map((y, i) => addText(doc, -60, y + 3, `Pos ${i + 1}`, 'TEXT', 10));
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      bars.forEach((bar, i) => expect(textsOf(analysis, bar)).toEqual([labels[i]]));
+    });
+
+    it('never moves a label beyond the configured text search distance', () => {
+      const doc = createBlankDocument('Search distance cap', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 58, 100, 10);
+      const lowerLabel = addText(doc, 20, 15, '4 stk', 'TEXT', 10);
+      const upperLabel = addText(doc, 20, 40, 'S355', 'TEXT', 10);
+      const profile = createDefaultSplitProfile();
+      profile.textSearchDistance = 10;
+      const analysis = analyzeSplitParts(doc, profile);
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+    });
+
+    it('keeps internal block text with its own INSERT in by-block mode', () => {
+      const doc = createBlankDocument('Two blocks', 'mm');
+      const blockWithLabel = (name: string, label: string, labelY: number) => {
+        doc.blocks[name] = {
+          name,
+          basePoint: { x: 0, y: 0 },
+          attDefs: [],
+          entities: [
+            {
+              ...makeBaseProps(doc), id: createId(), layer: '0', type: 'polyline', closed: true,
+              vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 10 }, { x: 0, y: 10 }],
+            },
+            {
+              ...makeBaseProps(doc), id: createId(), layer: 'TEXT', type: 'text',
+              position: { x: 20, y: labelY }, text: label, height: 10, rotation: 0, align: 'left',
+            },
+          ],
+        } as CadDocument['blocks'][string];
+      };
+      blockWithLabel('LOWER', 'Pos. 101', 15);
+      blockWithLabel('UPPER', 'S355', -15);
+      const insert = (blockName: string, y: number) => {
+        const id = createId();
+        doc.entities.push({
+          ...makeBaseProps(doc), id, type: 'insert', blockName, position: { x: 0, y }, scaleX: 1, scaleY: 1, rotation: 0,
+        });
+        return id;
+      };
+      const lowerInsert = insert('LOWER', 0);
+      const upperInsert = insert('UPPER', 55);
+      const profile = createDefaultSplitProfile();
+      profile.detectionMode = 'by-block';
+      const analysis = analyzeSplitParts(doc, profile);
+      const byInsert = (id: string) => analysis.parts.find((p) => p.entityIds.includes(id))!;
+      expect(byInsert(lowerInsert).parsed.partName).toBe('101');
+      expect(byInsert(upperInsert).parsed.material).toBe('S355');
+      expect(byInsert(upperInsert).parsed.partName).not.toBe('101');
+    });
   });
 });

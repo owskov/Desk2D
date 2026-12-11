@@ -3855,13 +3855,16 @@ export function analyzeSplitParts(
     labels.push(text);
   }
 
-  // 3b. Keep a stacked multi-line label together. A callout such as "3 stk Flad 15x75x685" over "S335"
+  // 3b. Keep a stacked multi-line label together. A callout such as "3 stk Flad 15x75x685" over "S355"
   // placed between two parts can have its top line nearer the part above and its bottom line nearer the
-  // part below; the label as a whole belongs to the part it is nearest to.
+  // part below; the label as a whole belongs to the part it is nearest to. Deliberately narrow: only
+  // spatially matched free text, only a block sitting between exactly two parts on opposite sides, never
+  // when two lines carry the same kind of field (then they are separate labels), and never past the
+  // search distance.
   if (workingClusters.length > 1 && texts.length > 1 && profile.textDirection === 'any') {
     const lineItems = texts.filter((t) =>
       (t.kind === 'text' || t.kind === 'mtext') && t.matchReason === 'nearest' && t.assignedPartId &&
-      !t.cleanText.includes('\n')).sort((a, b) => a.bbox.minX - b.bbox.minX);
+      !t.sourceInsertId && !t.cleanText.includes('\n')).sort((a, b) => a.bbox.minX - b.bbox.minX);
     const maxLineH = lineItems.reduce((m, t) => Math.max(m, t.bbox.maxY - t.bbox.minY), 1e-3);
     const labelDsu = createDisjointSet(lineItems.length);
     for (let i = 0; i < lineItems.length; i++) {
@@ -3883,28 +3886,33 @@ export function analyzeSplitParts(
       if (block) block.push(lineItems[i]);
       else labelBlocks.set(root, [lineItems[i]]);
     }
+    const fieldFamilies = [QTY_PATTERNS, MATERIAL_PATTERNS, THICKNESS_PATTERNS, PART_NAME_PATTERNS];
     const countMatches = (block: readonly DetectedTextItem[], patterns: readonly RegExp[]) =>
       block.filter((t) => patterns.some((re) => re.test(t.cleanText))).length;
+    const onOppositeSides = (a: BBox, b: BBox, mid: BBox) =>
+      (a.minY >= mid.maxY && b.maxY <= mid.minY) || (b.minY >= mid.maxY && a.maxY <= mid.minY) ||
+      (a.minX >= mid.maxX && b.maxX <= mid.minX) || (b.minX >= mid.maxX && a.maxX <= mid.minX);
     for (const block of labelBlocks.values()) {
-      if (block.length < 2 || block.every((t) => t.assignedPartId === block[0].assignedPartId)) continue;
-      // Two quantity or two material lines mean two separate labels, not one stacked callout.
-      if (countMatches(block, QTY_PATTERNS) > 1 || countMatches(block, MATERIAL_PATTERNS) > 1) continue;
+      if (block.length < 2) continue;
+      const partIds = [...new Set(block.map((t) => t.assignedPartId!))];
+      if (partIds.length !== 2) continue;
+      // Two lines of the same field kind (two quantities, two part numbers, ...) are two separate labels.
+      if (fieldFamilies.some((family) => countMatches(block, family) > 1)) continue;
+      const [clA, clB] = partIds.map((id) => partClusterById.get(id));
+      if (!clA || !clB) continue;
       const blockBBox = emptyBBox();
       for (const t of block) mergeBBox(blockBBox, t.bbox);
-      let bestCl: WorkingPartCluster | null = null;
-      let bestDist = Infinity;
-      for (const partId of new Set(block.map((t) => t.assignedPartId!))) {
-        const cl = partClusterById.get(partId);
-        if (!cl) continue;
-        const d = bboxDistance(blockBBox, cl.bbox);
-        if (d < bestDist - 1e-9) {
-          bestDist = d;
-          bestCl = cl;
-        }
-      }
-      if (!bestCl) continue;
-      for (const t of block) {
-        if (t.assignedPartId === bestCl.id) continue;
+      if (!onOppositeSides(clA.bbox, clB.bbox, blockBBox)) continue;
+      const distA = bboxDistance(blockBBox, clA.bbox);
+      const distB = bboxDistance(blockBBox, clB.bbox);
+      if (Math.abs(distA - distB) <= 1e-9) continue;
+      const bestCl = distA < distB ? clA : clB;
+      const moves = block.filter((t) => t.assignedPartId !== bestCl.id);
+      if (moves.some((t) => {
+        const d = bboxDistance(t.bbox, bestCl.bbox);
+        return d > effectiveSearchDistance || isCloserToUnselectedNeighbour(t, bestCl, d);
+      })) continue;
+      for (const t of moves) {
         const prevList = partTextMap.get(t.assignedPartId!);
         const prevIdx = prevList ? prevList.indexOf(t) : -1;
         if (prevList && prevIdx >= 0) prevList.splice(prevIdx, 1);

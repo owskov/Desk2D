@@ -15,7 +15,7 @@ import {
   sampleSplineEntity,
   SplineEntity,
 } from '@core/index';
-import { dist, distPointToSegment, pointInPolygon, Point2D, pt } from '@geom/index';
+import { dist, distPointToSegment, pointInPolygon, Point2D, pt, sampleEllipticalArc } from '@geom/index';
 import {
   buildSheetLocalExportDocument,
   extractNestableParts,
@@ -2285,5 +2285,55 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
     const bentPart = extracted.parts.find((p) => p.sourceEntityIds.includes(bent[0].id))!;
     expect(bentPart.grossArea).toBeCloseTo(100 * 100, 6);
     expect(extracted.skipped.map((s) => s.entityId)).toEqual([bend.id]);
+  });
+
+  describe('T-junction overshoot repair stays narrow', () => {
+    const steppedPlate = (doc: CadDocument) => {
+      const line = (x1: number, y1: number, x2: number, y2: number): LineEntity => ({
+        ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(x1, y1), p2: pt(x2, y2),
+      });
+      const outline = [
+        line(0, 100, 172, 100), line(160, 100, 160, 80), line(160, 80, 220, 80), line(220, 80, 220, 20),
+        line(220, 20, 160, 20), line(160, 20, 160, 0), line(172, 0, 0, 0), line(0, 0, 0, 100),
+      ];
+      doc.entities.push(...outline);
+      return { line, outline };
+    };
+
+    it('does not cut an overshooting outline at a bend line that ends on the overshooting edges', () => {
+      const doc = createBlankDocument('OvershootWithBend', 'mm');
+      const { line } = steppedPlate(doc);
+      const bend = line(80, 0, 80, 100);
+      doc.entities.push(bend);
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts).toHaveLength(1);
+      expect(extracted.parts[0].grossArea).toBeCloseTo(160 * 100 + 60 * 60, 6);
+      expect(extracted.skipped.map((s) => s.entityId)).toEqual([bend.id]);
+    });
+
+    it('does not cut an overshooting outline at exploded hatch lines that end on its edges', () => {
+      const doc = createBlankDocument('OvershootWithHatch', 'mm');
+      const { line } = steppedPlate(doc);
+      const hatch = Array.from({ length: 10 }, (_, i) => line(10 + i * 14, 0, 10 + i * 14, 100));
+      doc.entities.push(...hatch);
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts).toHaveLength(1);
+      expect(extracted.parts[0].grossArea).toBeCloseTo(160 * 100 + 60 * 60, 6);
+    });
+
+    it('never treats the sampling chords of an open ellipse as straight edges', () => {
+      const doc = createBlankDocument('EllipseChord', 'mm');
+      const ellipse = {
+        ...makeBaseProps(doc), id: createId(), type: 'ellipse' as const,
+        center: pt(0, 0), rx: 1000, ry: 500, rotation: 0, startAngle: 0, endAngle: Math.PI,
+      };
+      const sampled = sampleEllipticalArc(ellipse, 32);
+      // Midpoint of one sampling chord: on the polyline approximation but far off the real ellipse.
+      const chordMid = pt((sampled[3].x + sampled[4].x) / 2, (sampled[3].y + sampled[4].y) / 2);
+      const line: LineEntity = { ...makeBaseProps(doc), id: createId(), type: 'line', p1: sampled[0], p2: chordMid };
+      doc.entities.push(ellipse, line);
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts).toHaveLength(0);
+    });
   });
 });
