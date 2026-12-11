@@ -409,6 +409,37 @@ export default {
             await ctx.waitRaf(page);
           };
           await openWithDemo();
+          const measureBaseContrast = () =>
+            page.evaluate(() => {
+            const el = document.querySelector('[data-testid="bfs-after"] .ailaser-dim path');
+            const canvas = document.querySelector('[data-testid="bfs-after"] .bfs-canvas') || document.querySelector('[data-testid="bfs-after"]');
+            if (!el || !canvas) return -1;
+            const parse = (c) => (c.match(/[\d.]+/g) || []).map(Number);
+            const cs = getComputedStyle(el);
+            const [r, g, b] = parse(cs.stroke);
+            const a = Number(cs.strokeOpacity || 1);
+            let bgEl = canvas;
+            let bg = [255, 255, 255];
+            while (bgEl) {
+              const v = parse(getComputedStyle(bgEl).backgroundColor);
+              if (v.length >= 3 && (v.length < 4 || v[3] > 0.5)) {
+                bg = v.slice(0, 3);
+                break;
+              }
+              bgEl = bgEl.parentElement;
+            }
+            const mix = [r, g, b].map((c, i) => c * a + bg[i] * (1 - a));
+            const lum = (rgb) => {
+              const [R, G, B] = rgb.map((v) => {
+                const x = v / 255;
+                return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+              });
+              return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+            };
+            const l1 = lum(mix);
+            const l2 = lum(bg);
+            return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+          });
 
           // 1. On by default, and the After pane now looks different from Before (grey base + coloured changes).
           const toggle = page.locator('[data-testid="ailaser-show-changes"]');
@@ -439,6 +470,8 @@ export default {
               removedStroke: removed ? getComputedStyle(removed).stroke : '',
             };
           });
+          const darkContrast = await measureBaseContrast();
+          assert(darkContrast >= 3, `Unchanged geometry contrast in dark theme should be >= 3:1, got ${darkContrast.toFixed(2)}`);
           assert(look.afterFlag === 'on' && look.beforeFlag === null, `Overlay must be on the After pane only: ${JSON.stringify(look)}`);
           assert(look.beforeStroke && look.afterBaseStroke && look.beforeStroke !== look.afterBaseStroke, `After base geometry must be greyed out vs Before: ${JSON.stringify(look)}`);
           assert(look.highlighted >= 4, `Expected highlighted changed paths in After, got ${look.highlighted}`);
@@ -605,7 +638,8 @@ export default {
           assert(focusInfo !== 'none', `Clicking the lowest line should highlight its spot (zoom ${await zoomPct()}%, line "${lastText}")`);
           console.log(`[ailaser] lowest line "${lastText.slice(0, 40)}" → zoom ${await zoomPct()}%, focus ${focusInfo}`);
           assert(
-            beforeClick < 0.5 && afterVisible >= 0.5,
+            // User-test R3: even a partly cut-off preview (focus box possibly hidden) must come fully into view.
+            beforeClick < 0.95 && afterVisible >= 0.98,
             `After preview should be scrolled back into view when a lower line is clicked (visible before ${beforeClick.toFixed(2)}, after ${afterVisible.toFixed(2)})`,
           );
           await page.setViewportSize({ width: 1280, height: 720 });
@@ -640,6 +674,31 @@ export default {
           await bridgeChip.click();
           await ctx.waitRaf(page);
           assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 2, 'Shown category must come back');
+
+          // Council R3: the "Needs attention" line — keep the internal open vein on CUT (an open CUT path).
+          const openInside = page.locator('[data-testid="ailaser-open-inside"]');
+          await openInside.selectOption('keep-cut');
+          const warnBtn = page.locator('[data-testid="ailaser-note-zoom-warn"]');
+          await warnBtn.waitFor({ state: 'visible', timeout: 8000 });
+          const warnChip = Number((await page.locator('[data-testid="ailaser-chg-chip-warning"] b').innerText()).trim());
+          assert(warnChip >= 1, `Warning chip expected for an open CUT path, got ${warnChip}`);
+          const warnMarks = await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="warning"]').count();
+          assert(warnMarks >= 2, `An open CUT path should be marked at both ends (▲), got ${warnMarks}`);
+          await warnBtn.click();
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-focus"]').count()) === 1, 'Warning line should highlight its spot');
+          assert(/1\/\d/.test(await warnBtn.innerText()), `Warning line should show its position, got "${await warnBtn.innerText()}"`);
+          assert(/attention|opmærksomhed/i.test(await page.locator('[data-testid="ailaser-chg-status"]').innerText()), 'Status should announce a needs-attention spot');
+          await shot('ailaser-changes-needs-attention');
+          // Hiding the warning category also clears its highlighted spot.
+          await page.locator('[data-testid="ailaser-chg-chip-warning"]').click();
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'Hiding a category should clear its highlighted spot');
+          await page.locator('[data-testid="ailaser-chg-chip-warning"]').click();
+          await openInside.selectOption('score');
+          await page.waitForFunction(() => !document.querySelector('[data-testid="ailaser-note-zoom-warn"]'), null, { timeout: 8000 });
+          await page.locator('[data-testid="ailaser-fit-full"]').click();
+          await ctx.waitRaf(page);
 
           // 7. Turning the view off restores the normal CUT/SCORE/ENGRAVE colours (and the classic markers).
           await page.locator('[data-testid="bfs-zoom-reset"]').click();
@@ -698,6 +757,9 @@ export default {
             return el ? getComputedStyle(el).stroke : '';
           });
           assert(lightRemoved && lightRemoved !== darkRemoved, `Light theme must use its own change colours (dark ${darkRemoved}, light ${lightRemoved})`);
+          // Council R3: unchanged geometry must stay readable for orientation (≥ 3:1 against the canvas).
+          const baseContrast = await measureBaseContrast();
+          assert(baseContrast >= 3, `Unchanged geometry contrast in light theme should be >= 3:1, got ${baseContrast.toFixed(2)}`);
           await shot('ailaser-changes-light');
           await closeStudio();
           await themeToggle.click();

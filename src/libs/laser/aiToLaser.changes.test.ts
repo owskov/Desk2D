@@ -226,6 +226,50 @@ describe('AI → Laser "Show changes" diff (D2D-20261211-D8798D)', () => {
     expect(onEdge).toBe(true);
   });
 
+  it('only marks contours that join 2+ originals, not a line re-assembled from its own overlap (council R3)', () => {
+    // Group A: a line with an overlapping piece of itself (no real join). Group B: two touching lines (a real join).
+    const doc = docWith([line(0, 0, 20, 0), line(5, 0, 15, 0), line(100, 0, 110, 0), line(110, 0, 120, 0)]);
+    const res = prepareAiForLaser(doc, { ...getAiLaserPreset('auto'), openOutsideAction: 'score' });
+    expect(res.stats.joinedSegments).toBe(2);
+    const joins = res.preview.changes.filter((c) => c.sub === 'join');
+    expect(joins).toHaveLength(1);
+    expect(joins[0].at.x).toBeGreaterThanOrEqual(99);
+  });
+
+  it('does not mark a split + re-chained stray line as joined (council R3, Opus repros)', () => {
+    const square = [line(200, 0, 220, 0), line(220, 0, 220, 20), line(220, 20, 200, 20), line(200, 20, 200, 0)];
+    const a = prepareAiForLaser(docWith([rect(-10, -10, 300, 100), line(0, 50, 100, 50), line(20, 50, 60, 50), ...square]), getAiLaserPreset('auto'));
+    const joinsA = a.preview.changes.filter((c) => c.sub === 'join');
+    expect(joinsA).toHaveLength(1);
+    expect(joinsA.every((c) => c.at.x >= 199)).toBe(true);
+    const openPl: PolylineEntity = { ...rect(0, 0, 1, 1), closed: false, vertices: [{ x: 0, y: 70 }, { x: 50, y: 70 }, { x: 100, y: 70 }] };
+    const b = prepareAiForLaser(docWith([rect(-10, -10, 300, 100), openPl, line(20, 70, 30, 70), ...square]), getAiLaserPreset('auto'));
+    const joinsB = b.preview.changes.filter((c) => c.sub === 'join');
+    expect(joinsB).toHaveLength(1);
+    expect(joinsB.every((c) => Math.abs(c.at.y - 70) > 1)).toBe(true);
+  });
+
+  it('anchors needs-attention and bridge spots on the exact place, not the whole contour (user-test R3)', () => {
+    // Self-intersection left in place: the spot is the crossing (18, 6), not the contour's centre (15, 5).
+    const bow: PolylineEntity = { ...rect(0, 0, 1, 1), vertices: [{ x: 0, y: 0 }, { x: 30, y: 10 }, { x: 30, y: 0 }, { x: 10, y: 10 }] };
+    const res = prepareAiForLaser(docWith([bow]), { ...getAiLaserPreset('auto'), repairSelfIntersections: false, curveMode: 'exact' });
+    const sx = res.preview.changes.find((c) => c.sub === 'self-x-left');
+    expect(sx).toBeDefined();
+    expect(sx!.at.x).toBeCloseTo(18, 1);
+    expect(sx!.at.y).toBeCloseTo(6, 1);
+    expect(sx!.bbox.maxX - sx!.bbox.minX).toBeLessThan(10);
+    // Bridge tabs: the zoom box hugs the tab (never a big square around it).
+    const isl = prepareAiForLaser(docWith([rect(0, 0, 100, 100), rect(10, 10, 80, 80), rect(40, 40, 20, 20)]), {
+      ...getAiLaserPreset('auto'),
+      floatingIslands: 'bridge',
+      bridgeCount: 2,
+      bridgeWidthMm: 2,
+    });
+    const tabs = isl.preview.changes.filter((c) => c.kind === 'bridge');
+    expect(tabs.length).toBeGreaterThanOrEqual(1);
+    for (const t of tabs) expect(Math.min(t.bbox.maxX - t.bbox.minX, t.bbox.maxY - t.bbox.minY)).toBeLessThanOrEqual(6.01);
+  });
+
   it('locates a narrowed stencil bridge as a "needs attention" spot (council R2)', () => {
     const needle: PolylineEntity = {
       ...rect(0, 0, 10, 10),
@@ -247,13 +291,15 @@ describe('AI → Laser "Show changes" diff (D2D-20261211-D8798D)', () => {
     expect(narrow).toHaveLength(1);
     expect(narrow[0].kind).toBe('warning');
     expect(inside(narrow[0], 10, -10, 31, 10)).toBe(true);
+    // Small zoom box right at the neck (not the whole island).
+    expect(narrow[0].bbox.maxX - narrow[0].bbox.minX).toBeLessThanOrEqual(12.01);
     expect(res.preview.changeCounts.warning).toBeGreaterThanOrEqual(1);
   });
 
   it('never serialises a removed outline that cannot fit the size budget (council R2)', () => {
     // A very dense duplicated contour (estimate > budget) followed by small duplicates.
-    // Just above the budget by the size estimate (48 chars per vertex), so the outline is never serialised.
-    const n = Math.ceil(AI_LASER_MAX_REMOVED_D_CHARS / 48) + 50;
+    // Well above the budget (≥ 28 chars per vertex), so the outline cannot be kept.
+    const n = Math.ceil(AI_LASER_MAX_REMOVED_D_CHARS / 28) + 50;
     const dense: PolylineEntity = {
       ...rect(0, 0, 1, 1),
       vertices: Array.from({ length: n }, (_, i) => {
@@ -273,6 +319,28 @@ describe('AI → Laser "Show changes" diff (D2D-20261211-D8798D)', () => {
     expect(small.d).toMatch(/^M/);
     const total = removed.reduce((acc, c) => acc + (c.d?.length ?? 0), 0);
     expect(total).toBeLessThanOrEqual(AI_LASER_MAX_REMOVED_D_CHARS);
+  }, 60_000);
+
+  it('caps the size of a removed bulged outline inside the serialiser (council R3)', () => {
+    // 4 000 strongly bulged edges (3 arcs each) serialise to ~700 k chars while the quick estimate says ~250 k,
+    // so the estimate gate lets it through and the serialiser itself must stop at the budget.
+    const n = 4000;
+    const wavy: PolylineEntity = {
+      ...rect(0, 0, 1, 1),
+      vertices: Array.from({ length: n }, (_, i) => {
+        const a = (i / n) * Math.PI * 2;
+        return { x: 300 + 200 * Math.cos(a), y: 300 + 200 * Math.sin(a), bulge: 2 };
+      }),
+    };
+    const res = prepareAiForLaser(docWith([wavy, { ...wavy, id: createId() }, rect(0, 0, 10, 10), rect(0, 0, 10, 10)]), {
+      ...getAiLaserPreset('auto'),
+      curveMode: 'exact',
+    });
+    const removed = res.preview.changes.filter((c) => c.kind === 'removed');
+    const total = removed.reduce((acc, c) => acc + (c.d?.length ?? 0), 0);
+    expect(total).toBeLessThanOrEqual(AI_LASER_MAX_REMOVED_D_CHARS);
+    expect(removed.find((c) => c.bbox.maxX - c.bbox.minX > 300)?.d).toBeUndefined();
+    expect(removed.some((c) => c.bbox.maxX - c.bbox.minX < 20 && c.d)).toBe(true);
   }, 60_000);
 
   it('caps per reason, so a busy reason never crowds out another line of the same kind', () => {

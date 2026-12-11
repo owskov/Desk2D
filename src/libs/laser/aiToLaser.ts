@@ -1253,7 +1253,7 @@ function segCrossesOrOverlaps(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D
 function checkSelfIntersection(
   pts: readonly Point2D[],
   closed: boolean,
-): { hit: boolean; truncated: boolean } {
+): { hit: boolean; truncated: boolean; at?: Point2D } {
   const n = pts.length;
   if (n < 3) return { hit: false, truncated: false };
   const segCount = closed ? n : n - 1;
@@ -1326,7 +1326,7 @@ function checkSelfIntersection(
         pointToSegDist(shortSeg.a, longSeg.a, longSeg.b).d <= 1e-3 &&
         pointToSegDist(shortSeg.b, longSeg.a, longSeg.b).d <= 1e-3
       ) {
-        return { hit: true, truncated: false };
+        return { hit: true, truncated: false, at: mid };
       }
     }
   }
@@ -1366,6 +1366,17 @@ function checkSelfIntersection(
     return false;
   };
 
+  /** Where two crossing segments meet (for the "Needs attention" spot). */
+  const segPairSpot = (i: number, j: number): Point2D => {
+    const A = nonDegSegs[i];
+    const B = nonDegSegs[j];
+    return (
+      segIntersectPoint(A.a, A.b, B.a, B.b) ?? {
+        x: (A.a.x + A.b.x + B.a.x + B.b.x) / 4,
+        y: (A.a.y + A.b.y + B.a.y + B.b.y) / 4,
+      }
+    );
+  };
   if (m < (closed ? 4 : 3)) return { hit: false, truncated: false };
   if (m <= 256) {
     for (let i = 0; i < m; i++) {
@@ -1385,7 +1396,7 @@ function checkSelfIntersection(
         ) {
           continue;
         }
-        if (pairCrosses(i, j)) return { hit: true, truncated: false };
+        if (pairCrosses(i, j)) return { hit: true, truncated: false, at: segPairSpot(i, j) };
       }
     }
     return { hit: false, truncated: false };
@@ -1437,7 +1448,7 @@ function checkSelfIntersection(
       const diff = Math.abs(i - j);
       if (diff <= 1 || (closed && diff === m - 1)) continue;
       if (++pairTests > MAX_PAIR_TESTS) return { hit: false, truncated: true };
-      if (pairCrosses(i, j)) return { hit: true, truncated: false };
+      if (pairCrosses(i, j)) return { hit: true, truncated: false, at: segPairSpot(i, j) };
     }
   }
   return { hit: false, truncated: false };
@@ -2392,11 +2403,14 @@ function joinOpenEntities(
   joinedCount: number;
   curvedSourceIds: Set<string>;
   joinedSegKinds: Map<string, JoinSegKind[]>;
+  /** Output ids that really join 2+ original entities (provenance for the "Show changes" join spots). */
+  joinedOutIds: Set<string>;
 } {
   const curvedSourceIds = new Set<string>();
   const joinedSegKinds = new Map<string, JoinSegKind[]>();
+  const joinedOutIds = new Set<string>();
   if (items.length < 2 || tolMm <= 0) {
-    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds };
+    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds, joinedOutIds };
   }
 
   let used = new Uint8Array(items.length);
@@ -4290,6 +4304,7 @@ function joinOpenEntities(
         for (const eIdx of cycEdges) edgeUseCount.set(eIdx, (edgeUseCount.get(eIdx) ?? 0) + 1);
         const base = items[cycEdges[0]].entity;
         const newId = createId();
+        if (new Set(cycEdges.map((eIdx) => origIdByEntId.get(items[eIdx].entity.id) ?? items[eIdx].entity.id)).size >= 2) joinedOutIds.add(newId);
         if (cycEdges.some((eIdx) => isNativeCurved(items[eIdx].entity))) curvedSourceIds.add(newId);
         const closeGap = dist(cycVerts[0], cycVerts[cycVerts.length - 1]);
         const lastSegBulged = Boolean(cycVerts.length >= 2 && cycVerts[cycVerts.length - 2].bulge && Math.abs(cycVerts[cycVerts.length - 2].bulge!) > 1e-6);
@@ -4704,6 +4719,7 @@ function joinOpenEntities(
       }
     }
 
+    let chainJoinsOriginals = false;
     if (memberIdxs.length > 1 && chainVerts) {
       // Only attribute Phase-2 chaining to `joinedOrigIds` when no single original entity already covers every
       // fragment of the chain (directly or via an exact parallel duplicate created by `splitCollinearOverlaps`).
@@ -4769,6 +4785,7 @@ function joinOpenEntities(
         }
         if (attributed.size >= 2) {
           for (const oid of attributed) joinedOrigIds.add(oid);
+          chainJoinsOriginals = true;
         }
       }
       let closed = false;
@@ -4790,6 +4807,7 @@ function joinOpenEntities(
         }
       }
       const newId = createId();
+      if (chainJoinsOriginals) joinedOutIds.add(newId);
       if (chainHasCurved) curvedSourceIds.add(newId);
       if (chainSegKinds) joinedSegKinds.set(newId, chainSegKinds);
       out.push({
@@ -4813,7 +4831,7 @@ function joinOpenEntities(
     }
   }
 
-  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds };
+  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds, joinedOutIds };
 }
 
 /** Expand an open stroke into a closed laser-cut slot of width `slotWidthMm` with rounded caps. */
@@ -5554,14 +5572,25 @@ function fmtSvg(n: number): string {
   return Number.isFinite(n) ? String(Math.round(n * 1e6) / 1e6) : '0';
 }
 
-/** Conservative upper estimate of `entityToPreviewD` length, computed without building the string. */
+/**
+ * Quick lower-bound estimate of `entityToPreviewD` length (no string built): ~28 chars per straight edge, up to
+ * 4 × ~62 chars per bulged edge. Used to skip outlines that obviously cannot fit; the hard limit is `maxChars`.
+ */
 function estimatePreviewDChars(e: CadEntity): number {
-  if (e.type === 'polyline') return 64 + e.vertices.length * 48;
-  if (e.type === 'spline') return 64 + e.points.length * 160;
+  if (e.type === 'polyline') {
+    let n = 16;
+    for (const v of e.vertices) n += v.bulge && Math.abs(v.bulge) > 1e-6 ? 62 : 28;
+    return n;
+  }
+  if (e.type === 'spline') return 16 + e.points.length * 28;
   return 256;
 }
 
-function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
+/**
+ * SVG path data for one entity. `maxChars`: hard size limit — serialisation stops (and returns '') as soon as the
+ * path would exceed it, so a dense outline never allocates more than the remaining budget.
+ */
+function entityToPreviewD(e: CadEntity, tolMm = 0.08, maxChars = Infinity): string {
   switch (e.type) {
     case 'line':
       return `M${fmtSvg(e.p1.x)} ${fmtSvg(e.p1.y)}L${fmtSvg(e.p2.x)} ${fmtSvg(e.p2.y)}`;
@@ -5606,6 +5635,7 @@ function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
       let d = `M${fmtSvg(v[0].x)} ${fmtSvg(v[0].y)}`;
       const n = e.closed ? v.length : v.length - 1;
       for (let i = 0; i < n; i++) {
+        if (d.length > maxChars) return '';
         const a = v[i];
         const b = v[(i + 1) % v.length];
         if (a.bulge && Math.abs(a.bulge) > 1e-6) {
@@ -5638,6 +5668,7 @@ function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
           d += `L${fmtSvg(b.x)} ${fmtSvg(b.y)}`;
         }
       }
+      if (d.length + 1 > maxChars) return '';
       return e.closed ? `${d}Z` : d;
     }
     case 'ellipse': {
@@ -5684,7 +5715,10 @@ function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
     default: {
       const sampled = sampleEntityPoints(e, tolMm);
       if (sampled.pts.length < 2) return '';
-      return `M${sampled.pts.map((p) => `${fmtSvg(p.x)} ${fmtSvg(p.y)}`).join('L')}${sampled.closed ? 'Z' : ''}`;
+      // Each sampled point costs at least ~4 chars ("Lx y"); bail before joining when even that cannot fit.
+      if (sampled.pts.length * 4 > maxChars) return '';
+      const out = `M${sampled.pts.map((p) => `${fmtSvg(p.x)} ${fmtSvg(p.y)}`).join('L')}${sampled.closed ? 'Z' : ''}`;
+      return out.length > maxChars ? '' : out;
     }
   }
 }
@@ -6179,12 +6213,15 @@ export function prepareAiForLaser(
       // Estimate first, so an outline that cannot fit is never serialised at all (no allocation spike on dense files).
       removedDChars + estimatePreviewDChars(removedEntity) <= AI_LASER_MAX_REMOVED_D_CHARS
     ) {
-      d = entityToPreviewD(removedEntity, previewTol) || undefined;
+      // Hard limit inside the serialiser: it stops as soon as the outline would exceed the remaining budget.
+      const remaining = AI_LASER_MAX_REMOVED_D_CHARS - removedDChars;
+      d = entityToPreviewD(removedEntity, previewTol, remaining) || undefined;
       if (d) {
-        // Counted even when dropped, so repeated oversized outlines exhaust the budget instead of re-serialising.
         removedDChars += d.length;
-        if (removedDChars > AI_LASER_MAX_REMOVED_D_CHARS) d = undefined;
-        else removedPathsStored++;
+        removedPathsStored++;
+      } else {
+        // An outline that did not fit still uses up its estimated share, so repeated huge outlines stop early.
+        removedDChars += Math.min(remaining, estimatePreviewDChars(removedEntity));
       }
     }
     changeList.push(d ? { ...c, d } : c);
@@ -6310,11 +6347,10 @@ export function prepareAiForLaser(
     joinedSegKinds = jRes.joinedSegKinds;
     const stillOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
     if (joinedSegments > 0) {
-      // Only outputs with a NEW id were built from joined segments; snapped double-cut copies and standalone
-      // near-closed paths keep their input id and must not show up as fake join spots.
-      const inputIds = new Set<string>(cutOpen.map((c) => c.entity.id));
+      // Only outputs that really join 2+ originals (same attribution as `joinedCount`): snapped double-cut copies,
+      // standalone near-closed paths and re-assembled fragments of ONE original line are not join spots.
       for (const item of jRes.joined) {
-        if (inputIds.has(item.entity.id)) continue;
+        if (!jRes.joinedOutIds.has(item.entity.id)) continue;
         const e = item.entity;
         // Anchor the spot on the path (a junction vertex), not in the empty middle of the contour.
         const at = e.type === 'polyline' && e.vertices.length > 0 ? { x: e.vertices[0].x, y: e.vertices[0].y } : undefined;
@@ -7033,6 +7069,8 @@ export function prepareAiForLaser(
               // and 2+-bridge split cutouts) against requested bridgeWidthMm.
               const reqW = Math.max(0.5, options.bridgeWidthMm);
               let minNeck = Infinity;
+              // Where the narrowest neck was measured (for the "Needs attention" spot).
+              let neckAt: Point2D | null = null;
               for (const pb of placedBridges) {
                 const dx = pb.b.x - pb.a.x;
                 const dy = pb.b.y - pb.a.y;
@@ -7073,7 +7111,10 @@ export function prepareAiForLaser(
                     const dMinus = rayFirstHitDist(pt, nNeg, bridgedLoops, 1e-6);
                     if (Number.isFinite(dPlus) && Number.isFinite(dMinus)) {
                       const neck = dPlus + dMinus;
-                      if (neck < minNeck) minNeck = neck;
+                      if (neck < minNeck) {
+                        minNeck = neck;
+                        neckAt = pt;
+                      }
                     }
                   }
                 }
@@ -7105,35 +7146,49 @@ export function prepareAiForLaser(
                     for (const pt of bridgedLoops[a]) {
                       if (!isInBridgeCorridor(pt)) continue;
                       const res = pointToIndexedBoundaryDist(pt, bridgedLoops[b], idxB, reqW);
-                      if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) minNeck = res.d;
+                      if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) {
+                        minNeck = res.d;
+                        neckAt = { x: (pt.x + res.closest.x) * 0.5, y: (pt.y + res.closest.y) * 0.5 };
+                      }
                     }
                     const idxA = buildSegSpatialIndex(bridgedLoops[a], true, null, Math.max(reqW, 1));
                     for (const pt of bridgedLoops[b]) {
                       if (!isInBridgeCorridor(pt)) continue;
                       const res = pointToIndexedBoundaryDist(pt, bridgedLoops[a], idxA, reqW);
-                      if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) minNeck = res.d;
+                      if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) {
+                        minNeck = res.d;
+                        neckAt = { x: (pt.x + res.closest.x) * 0.5, y: (pt.y + res.closest.y) * 0.5 };
+                      }
                     }
                   }
                 }
               }
               if (Number.isFinite(minNeck) && minNeck < reqW * 0.75) {
                 narrowBridgesCount++;
-                // Locate the narrowed bridge(s) so "Needs attention" can zoom to them.
-                let nb: BBox | null = null;
-                for (const pb of placedBridges) {
-                  const pr = Math.max(reqW, Math.hypot(pb.b.x - pb.a.x, pb.b.y - pb.a.y) * 0.5) * 1.5;
-                  const mid = { x: (pb.a.x + pb.b.x) * 0.5, y: (pb.a.y + pb.b.y) * 0.5 };
-                  const box = pointBox(mid, pr);
-                  nb = nb ? { minX: Math.min(nb.minX, box.minX), minY: Math.min(nb.minY, box.minY), maxX: Math.max(nb.maxX, box.maxX), maxY: Math.max(nb.maxY, box.maxY) } : box;
+                // Anchor on the narrowest neck itself (probes run on `bridgedLoops`, already back in world mm), so
+                // "Needs attention" zooms right onto the narrowed bridge rather than the middle of the island.
+                if (neckAt) {
+                  pushChange({ kind: 'warning', sub: 'narrow-bridge', at: neckAt, bbox: pointBox(neckAt, reqW * 3) });
+                } else {
+                  changeCounts.warning++;
                 }
-                if (nb) pushChange({ kind: 'warning', sub: 'narrow-bridge', at: bboxCenter(nb), bbox: nb });
-                else changeCounts.warning++;
               }
               bridgePoints.push(...pendingBridgePts);
               for (const pb of placedBridges) {
                 const mid = { x: (pb.a.x + pb.b.x) * 0.5, y: (pb.a.y + pb.b.y) * 0.5 };
-                const half = Math.max(reqW, Math.hypot(pb.b.x - pb.a.x, pb.b.y - pb.a.y) * 0.5) * 1.5;
-                pushChange({ kind: 'bridge', sub: 'bridge', at: mid, bbox: pointBox(mid, half) });
+                // Zoom box = the tab itself (its span plus ~1.5 bridge widths), never wider than the tab area.
+                const padW = reqW * 1.5;
+                pushChange({
+                  kind: 'bridge',
+                  sub: 'bridge',
+                  at: mid,
+                  bbox: {
+                    minX: Math.min(pb.a.x, pb.b.x) - padW,
+                    minY: Math.min(pb.a.y, pb.b.y) - padW,
+                    maxX: Math.max(pb.a.x, pb.b.x) + padW,
+                    maxY: Math.max(pb.a.y, pb.b.y) + padW,
+                  },
+                });
               }
               replaced.add(holeIdx);
               retireTag(hole.entity, hole.bbox);
@@ -7309,8 +7364,10 @@ export function prepareAiForLaser(
       const sx = checkSelfIntersection(s.pts, true);
       if (sx.hit) {
         selfIntersectionsAfter++;
+        // Anchor on the crossing itself (not the whole contour), so the zoom lands on it.
         const sbb = bboxOfPts(s.pts);
-        if (sbb) pushChange({ kind: 'warning', sub: 'self-x-left', at: bboxCenter(sbb), bbox: sbb });
+        if (sx.at) pushChange({ kind: 'warning', sub: 'self-x-left', at: sx.at, bbox: pointBox(sx.at, Math.max(1, options.minWebMm * 2)) });
+        else if (sbb) pushChange({ kind: 'warning', sub: 'self-x-left', at: bboxCenter(sbb), bbox: sbb });
       }
       if (sx.truncated) qaIncomplete = true;
     }
@@ -7445,7 +7502,17 @@ export function prepareAiForLaser(
     }
     if (openEnds) {
       const box = entBox();
-      pushChange({ kind: 'warning', sub: 'open', at: openEnds.start, bbox: box ?? pointBox(openEnds.start, 2) });
+      // Zoom onto both open ends (the gap to close), not the whole path.
+      const endsBox: BBox = {
+        minX: Math.min(openEnds.start.x, openEnds.end.x),
+        minY: Math.min(openEnds.start.y, openEnds.end.y),
+        maxX: Math.max(openEnds.start.x, openEnds.end.x),
+        maxY: Math.max(openEnds.start.y, openEnds.end.y),
+      };
+      const endsSpan = Math.max(endsBox.maxX - endsBox.minX, endsBox.maxY - endsBox.minY);
+      const useEnds = !box || endsSpan < Math.max(box.maxX - box.minX, box.maxY - box.minY) * 0.5;
+      const openBox = useEnds ? pointBox(bboxCenter(endsBox), Math.max(endsSpan * 0.6, 2)) : box;
+      pushChange({ kind: 'warning', sub: 'open', at: openEnds.start, bbox: openBox });
     }
     if (!d) return;
     const path: AiLaserPreviewPath = { d, role };
@@ -7522,8 +7589,8 @@ export function prepareAiForLaser(
   if (thinWebsCount > 0) {
     warnings.push(
       da
-        ? `${pl(thinWebsCount, '', '', 'tynd bro', 'tynde broer')} under ${options.minWebMm} mm fundet (gule prikker) — risiko for gennembrænding.`
-        : `${pl(thinWebsCount, 'narrow web', 'narrow webs', '', '')} thinner than ${options.minWebMm} mm detected (amber dots in preview) — risk of burn-through on thin materials.`,
+        ? `${pl(thinWebsCount, '', '', 'tynd bro', 'tynde broer')} under ${options.minWebMm} mm fundet (markeret i forhåndsvisningen) — risiko for gennembrænding.`
+        : `${pl(thinWebsCount, 'narrow web', 'narrow webs', '', '')} thinner than ${options.minWebMm} mm detected (marked in the preview) — risk of burn-through on thin materials.`,
     );
   }
   if (tinyFeaturesCount > 0) {

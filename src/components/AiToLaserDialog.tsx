@@ -84,6 +84,8 @@ const CHANGE_LABELS: Record<AiLaserChangeKind, { en: string; da: string }> = {
 const DEFAULT_HIDDEN_KINDS: ReadonlySet<AiLaserChangeKind> = new Set<AiLaserChangeKind>(['smoothed']);
 /** Drawn markers per kind + reason (the focused spot is always drawn on top). */
 const MAX_DRAWN_MARKERS_PER_REASON = 300;
+/** Highlighted (coloured) path copies drawn per kind; the rest stay visible as the dimmed base. */
+const MAX_HIGHLIGHTED_PATHS_PER_KIND = 1500;
 const CHANGE_DRAW_RANK: Record<AiLaserChangeKind, number> = {
   smoothed: 0,
   closed: 1,
@@ -215,9 +217,15 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
     if (!overlayOn) return null;
     const visible = (k: AiLaserChangeKind) => !hidden.has(k);
     const layered: Array<{ k: AiLaserChangeKind; d: string; i: number }> = [];
+    // Highlight copies are capped per kind so a huge file (e.g. smoothing on every path) never doubles the DOM.
+    const perKind = new Map<AiLaserChangeKind, number>();
     paths.forEach((p, i) => {
       const k = p.chg && visible(p.chg) ? p.chg : p.smooth && visible('smoothed') ? 'smoothed' : null;
-      if (k) layered.push({ k, d: p.d, i });
+      if (!k) return;
+      const n = perKind.get(k) ?? 0;
+      if (n >= MAX_HIGHLIGHTED_PATHS_PER_KIND) return;
+      perKind.set(k, n + 1);
+      layered.push({ k, d: p.d, i });
     });
     // Smoothed underneath, warnings on top.
     layered.sort((a, b) => CHANGE_DRAW_RANK[a.k] - CHANGE_DRAW_RANK[b.k] || a.i - b.i);
@@ -456,13 +464,16 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const plainView = useMemo<ChangeView>(() => ({ show: showChanges, hidden: hiddenKinds, focus: null }), [showChanges, hiddenKinds]);
   const focusView = useMemo<ChangeView | null>(() => (focus ? { ...plainView, focus: focus.change } : null), [plainView, focus]);
   const changeViewFor = (res: AiLaserResult): ChangeView => (focusView && focusOn(res) ? focusView : plainView);
-  const toggleKind = (k: AiLaserChangeKind) =>
+  const toggleKind = (k: AiLaserChangeKind) => {
+    // Hiding the category of the highlighted spot also clears that highlight.
+    if (!hiddenKinds.has(k) && focus?.change.kind === k) setFocus(null);
     setHiddenKinds((prev) => {
       const next = new Set(prev);
       if (next.has(k)) next.delete(k);
       else next.add(k);
       return next;
     });
+  };
   /** Zoom the synchronized preview so a change fills about a quarter of the frame. */
   const zoomToChange = (res: AiLaserResult, c: AiLaserChange, api: BatchItemApi, fitMode: PreviewFit) => {
     const fr = previewFrame(res, fitMode);
@@ -807,7 +818,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               </span>
               {totalChanges === 0 ? (
                 <span className="bfs-dim" data-testid="ailaser-chg-none">
-                  {da ? 'Ingen ændringer — filen var allerede laserklar.' : 'No changes — the file was already laser-ready.'}
+                  {r.ready && r.notes.length === 0
+                    ? da
+                      ? 'Ingen ændringer — filen var allerede laserklar.'
+                      : 'No changes — the file was already laser-ready.'
+                    : da
+                      ? 'Ingen ændringer at vise i tegningen — se opsummering og advarsler nedenfor.'
+                      : 'No changes to show in the drawing — see the summary and warnings below.'}
                 </span>
               ) : (
                 AI_LASER_CHANGE_KINDS.filter((k) => counts[k] > 0).map((k) => (

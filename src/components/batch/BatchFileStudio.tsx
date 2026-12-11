@@ -662,8 +662,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       const fitH = fitW / aspect;
       const regionW = Math.max(region.w * st.baseW, 1e-9);
       const regionH = Math.max(region.h * st.baseH, 1e-9);
-      // Region fills ~1/4 of the frame so the surrounding artwork stays visible for orientation.
-      const z = Math.max(1, Math.min(40, Math.min(fitW / (regionW * 4), fitH / (regionH * 4))));
+      // Region fills ~1/4 of the frame so the surrounding artwork stays visible for orientation; a larger region
+      // (e.g. a long bridge tab) is still zoomed until it fills ~3/4 of the frame (max 3×), never left at 100 %.
+      const zContext = Math.min(fitW / (regionW * 4), fitH / (regionH * 4));
+      const zFill = Math.min(3, fitW / (regionW * 1.35), fitH / (regionH * 1.35));
+      const z = Math.max(1, Math.min(40, Math.max(zContext, zFill)));
       const nextZoom = +z.toFixed(4);
       const clamped = clampPreviewPan(region.cx, region.cy, nextZoom);
       st.zoom = nextZoom;
@@ -677,8 +680,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       if (canvas && pane) {
         const cr = canvas.getBoundingClientRect();
         const pr = pane.getBoundingClientRect();
-        const visibleH = Math.min(cr.bottom, pr.bottom, window.innerHeight) - Math.max(cr.top, pr.top, 0);
-        if (cr.height > 0 && visibleH < cr.height * 0.5) canvas.scrollIntoView({ block: 'nearest' });
+        const viewTop = Math.max(pr.top, 0);
+        const viewBottom = Math.min(pr.bottom, window.innerHeight);
+        // Any part of the preview cut off (the focus box may sit in that part) → scroll it fully into view,
+        // as long as it fits in the visible pane.
+        const clipped = cr.top < viewTop - 1 || cr.bottom > viewBottom + 1;
+        if (cr.height > 0 && clipped && cr.height <= viewBottom - viewTop) canvas.scrollIntoView({ block: 'nearest' });
       }
     },
     [clampPreviewPan],
