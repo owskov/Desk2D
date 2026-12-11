@@ -1,0 +1,273 @@
+import { describe, expect, it } from 'vitest';
+import { buildLargeDxf, encodeLatin1 } from '../../../test-lab/fixtures/synthetic-large-dxf.mjs';
+import { DxfPairReader, detachString, type DxfPair } from './pairReader';
+import {
+  DxfImportCancelledError,
+  DxfImportTooLargeError,
+  decodeDxfBytes,
+  parseDxfBytesAsync,
+  parseDxfBytesWithStats,
+  parseDxfWithStats,
+  type DxfParseStats,
+} from './parser';
+
+const IS_CI = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
+const ciMs = (ms: number): number => (IS_CI ? ms * 4 : ms);
+
+/** The pre-streaming tokenizer (whole-text replace + split), kept here as the reference semantics. */
+function legacyTokenize(text: string): DxfPair[] {
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const pairs: DxfPair[] = [];
+  let i = 0;
+  while (i + 1 < lines.length) {
+    const rawCode = lines[i].trim();
+    if (!/^-?\d+$/.test(rawCode)) {
+      i += 1;
+      continue;
+    }
+    const code = parseInt(rawCode, 10);
+    const prevPair = pairs.length > 0 ? pairs[pairs.length - 1] : null;
+    if (
+      (code === 1 || code === 2 || code === 3) &&
+      prevPair?.code === 9 &&
+      prevPair.value.startsWith('$') &&
+      lines[i + 1].trim() === '9' &&
+      i + 2 < lines.length &&
+      lines[i + 2].trim().startsWith('$')
+    ) {
+      pairs.push({ code, value: '' });
+      i += 1;
+      continue;
+    }
+    const preserveSpaces = code === 1 || code === 3 || (code >= 300 && code <= 309);
+    pairs.push({ code, value: preserveSpaces ? lines[i + 1] : lines[i + 1].trim() });
+    i += 2;
+  }
+  return pairs;
+}
+
+function readAll(reader: DxfPairReader): DxfPair[] {
+  const out: DxfPair[] = [];
+  for (let p = reader.next(); p; p = reader.next()) out.push({ code: p.code, value: p.value });
+  return out;
+}
+
+/** Reader fed in chunks of `size` characters (exercises line ends split across chunk borders). */
+function chunkedReader(text: string, size: number): DxfPairReader {
+  let off = 0;
+  return new DxfPairReader('', {
+    more: () => {
+      if (off >= text.length) return null;
+      const part = text.slice(off, off + size);
+      off += size;
+      return part;
+    },
+  });
+}
+
+/** Document as comparable JSON, without the random ids and timestamps. */
+function docFingerprint(stats: DxfParseStats): string {
+  const strip = (k: string, v: unknown) => (k === 'id' || k === 'createdAt' || k === 'modifiedAt' ? undefined : v);
+  return JSON.stringify({ ...stats, doc: { ...stats.doc, layouts: undefined } }, strip);
+}
+
+const EDGE_CASES: Record<string, string> = {
+  'stray lines resync by one line': '0\nSECTION\ngarbage\n2\nENTITIES\n  x y\n0\nLINE\n8\nA\n0\nENDSEC\n0\nEOF\n',
+  'header empty string value is recovered': '0\nSECTION\n2\nHEADER\n9\n$MENU\n1\n9\n$ELEVATION\n40\n0.0\n9\n$X\n2\n9\nnot-dollar\n0\nENDSEC\n0\nEOF',
+  'text codes keep surrounding spaces': '0\nTEXT\n1\n  padded text  \n3\n\tmore \n300\n x \n8\n  LAYER  \n7\n Style \n',
+  'mixed line ends': '0\r\nSECTION\r2\nENTITIES\r\n0\n\rLINE\r\n0\r\nEOF\r\n',
+  'no final line break': '0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF',
+  'blank and negative codes': '\n\n-5\nreactor\n  0  \n  LINE  \n1001\nACAD\n1000\n  keep? \n',
+  'non-ASCII edge whitespace': '1\n value \n2\n　name　\n8\n Lag \n',
+  'odd trailing code line': '0\nSECTION\n2\n',
+  'long values (detached copies)': `0\nLAYER\n2\n${'VERY-LONG-LAYER-NAME-'.repeat(4)}\n1\n${'Long text value '.repeat(10)}\n`,
+};
+
+describe('DxfPairReader keeps the legacy tokenizer semantics', () => {
+  for (const [name, text] of Object.entries(EDGE_CASES)) {
+    it(name, () => {
+      const expected = legacyTokenize(text);
+      expect(readAll(new DxfPairReader(text))).toEqual(expected);
+      for (const size of [1, 2, 3, 5, 8]) expect(readAll(chunkedReader(text, size))).toEqual(expected);
+    });
+  }
+
+  it('matches on a synthetic drawing with CRLF, LF and CR-only line ends', () => {
+    const { text } = buildLargeDxf({ targetBytes: 400_000, seed: 3 });
+    const variants = [text, text.replace(/\r\n/g, '\n'), text.replace(/\r\n/g, '\r')];
+    for (const v of variants) {
+      const expected = legacyTokenize(v);
+      expect(readAll(new DxfPairReader(v))).toEqual(expected);
+      expect(readAll(chunkedReader(v, 4093))).toEqual(expected);
+    }
+  });
+
+  it('counts sections and reports comments while streaming', () => {
+    const reader = new DxfPairReader('999\nhello\n0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n');
+    const comments: string[] = [];
+    reader.onComment = (c) => comments.push(c);
+    readAll(reader);
+    expect(comments).toEqual(['hello']);
+    expect([reader.sectionCount, reader.endsecCount, reader.hasEof]).toEqual([1, 1, true]);
+  });
+
+  it('detachString returns an equal standalone copy', () => {
+    const parent = 'x'.repeat(1000) + 'LAYER-NAME-THAT-IS-LONG' + 'y'.repeat(1000);
+    const slice = parent.slice(1000, 1023);
+    expect(detachString(slice)).toBe(slice);
+  });
+});
+
+describe('large DXF import (synthetic drawing, generated at test time)', () => {
+  // ~6 MB: crosses the 4 MiB decode chunk and several 120k-pair section parts.
+  const { text, counts } = buildLargeDxf({ targetBytes: 6_000_000, seed: 7 });
+  const bytes = new TextEncoder().encode(text);
+
+  it('string, byte-stream and async parses give the same document as the generator wrote', async () => {
+    const fromText = parseDxfWithStats(text, 'synthetic.dxf');
+    const fromBytes = parseDxfBytesWithStats(bytes, 'synthetic.dxf');
+    const fromAsync = await parseDxfBytesAsync(bytes, 'synthetic.dxf', { sliceMs: 5 });
+    const fp = docFingerprint(fromText);
+    expect(docFingerprint(fromBytes)).toBe(fp);
+    expect(docFingerprint(fromAsync)).toBe(fp);
+
+    const doc = fromBytes.doc;
+    expect(fromBytes.skippedCount).toBe(0);
+    expect(Object.keys(doc.blocks)).toHaveLength(counts.blocks);
+    const byType: Record<string, number> = {};
+    for (const e of doc.entities) byType[e.type] = (byType[e.type] ?? 0) + 1;
+    const t = counts.top;
+    expect(byType).toEqual({
+      line: t.line,
+      polyline: t.lwpolyline + t.polyline,
+      spline: t.spline,
+      arc: t.arc,
+      circle: t.circle,
+      text: t.text,
+      mtext: t.mtext,
+      hatch: t.hatch,
+      insert: t.insert,
+    });
+    // Old-style POLYLINE/VERTEX/SEQEND and INSERT/ATTRIB/SEQEND runs survive the section-part splits.
+    const oldPolyVertices = doc.entities
+      .filter((e) => e.type === 'polyline')
+      .reduce((n, e) => n + (e as { vertices: unknown[] }).vertices.length, 0);
+    expect(oldPolyVertices).toBeGreaterThanOrEqual(t.vertices);
+    const withAttribs = doc.entities.filter(
+      (e) => e.type === 'insert' && Object.keys((e as { attributes?: Record<string, string> }).attributes ?? {}).length > 0,
+    );
+    expect(withAttribs).toHaveLength(t.attribs);
+    const blockEntities = Object.values(doc.blocks).reduce((n, b) => n + b.entities.length, 0);
+    const b = counts.block;
+    expect(blockEntities).toBe(b.line + b.lwpolyline + b.polyline + b.spline + b.arc + b.circle + b.text + b.mtext + b.hatch);
+  });
+
+  it('LF-only and CRLF files give the same document', () => {
+    const lf = parseDxfBytesWithStats(new TextEncoder().encode(text.replace(/\r\n/g, '\n')), 'synthetic.dxf');
+    expect(docFingerprint(lf)).toBe(docFingerprint(parseDxfBytesWithStats(bytes, 'synthetic.dxf')));
+  });
+
+  it('falls back to Windows-1252 when invalid UTF-8 first appears after the first decode chunk', () => {
+    // No declared codepage, so the import tries strict UTF-8 first.
+    const plain = text.replace('9\r\n$DWGCODEPAGE\r\n3\r\nANSI_1252\r\n', '');
+    const at = plain.lastIndexOf('Building A-12');
+    expect(at).toBeGreaterThan(5 * 1024 * 1024);
+    const latin = encodeLatin1(`${plain.slice(0, at)}Bygning æøå${plain.slice(at + 'Building A-12'.length)}`);
+    const streamed = parseDxfBytesWithStats(latin, 'latin.dxf');
+    expect(docFingerprint(streamed)).toBe(docFingerprint(parseDxfWithStats(decodeDxfBytes(latin), 'latin.dxf')));
+    expect(streamed.doc.entities.some((e) => e.type === 'text' && (e as { text: string }).text.startsWith('Bygning æøå'))).toBe(true);
+  });
+
+  it('declared ANSI_1252 codepage text decodes in the byte stream', () => {
+    const { text: latinText } = buildLargeDxf({ targetBytes: 200_000, seed: 11, latin1Text: true });
+    const latin = encodeLatin1(latinText);
+    const streamed = parseDxfBytesWithStats(latin, 'latin.dxf');
+    expect(docFingerprint(streamed)).toBe(docFingerprint(parseDxfWithStats(decodeDxfBytes(latin), 'latin.dxf')));
+    expect(streamed.doc.entities.some((e) => e.type === 'text' && (e as { text: string }).text.includes('æøå'))).toBe(true);
+  });
+
+  it('reports progress, and stops cleanly on cancel or when memory runs out', async () => {
+    const seen: number[] = [];
+    await parseDxfBytesAsync(bytes, 'synthetic.dxf', { sliceMs: 0, onProgress: (f) => seen.push(f) });
+    expect(seen.length).toBeGreaterThan(3);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1]);
+    expect(seen[seen.length - 1]).toBeLessThanOrEqual(1);
+
+    const ctrl = new AbortController();
+    const cancelled = parseDxfBytesAsync(bytes, 'synthetic.dxf', {
+      sliceMs: 0,
+      signal: ctrl.signal,
+      onProgress: (f) => {
+        if (f > 0.3) ctrl.abort();
+      },
+    });
+    await expect(cancelled).rejects.toBeInstanceOf(DxfImportCancelledError);
+
+    const already = new AbortController();
+    already.abort();
+    await expect(parseDxfBytesAsync(bytes, 'x.dxf', { signal: already.signal })).rejects.toBeInstanceOf(DxfImportCancelledError);
+
+    let checks = 0;
+    const tooLarge = parseDxfBytesAsync(bytes, 'huge.dxf', { sliceMs: 0, isMemoryExhausted: () => ++checks > 2 });
+    await expect(tooLarge).rejects.toBeInstanceOf(DxfImportTooLargeError);
+    await expect(parseDxfBytesAsync(bytes, 'huge.dxf', { sliceMs: 0, isMemoryExhausted: () => true })).rejects.toThrow(
+      /"huge\.dxf" is too large to open on this device.*Nothing was changed/,
+    );
+  });
+
+  it('keeps the existing error messages for empty and truncated files', () => {
+    expect(() => parseDxfBytesWithStats(new TextEncoder().encode('  \r\n '), 'e.dxf')).toThrow(/file is empty/);
+    const truncated = bytes.subarray(0, Math.floor(bytes.length / 2));
+    expect(() => parseDxfBytesWithStats(truncated, 't.dxf')).toThrow();
+    expect(() => parseDxfWithStats(decodeDxfBytes(truncated), 't.dxf')).toThrow();
+  });
+});
+
+describe('large DXF import budgets (CI scale)', () => {
+  it('parses a 32 MB drawing within time and memory budgets', async () => {
+    // Node-only modules, loaded by name so the browser-typed project config needs no Node typings.
+    const v8Name = 'node:v8';
+    const vmName = 'node:vm';
+    const v8 = await import(/* @vite-ignore */ v8Name);
+    const vm = await import(/* @vite-ignore */ vmName);
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc') as () => void;
+    const proc = (globalThis as unknown as { process: { memoryUsage: () => { heapUsed: number; external: number } } }).process;
+    const bytes = new TextEncoder().encode(buildLargeDxf({ targetBytes: 32_000_000, seed: 5 }).text);
+    const size = bytes.length;
+    // Node may keep large decoded strings outside the JS heap ("external"), so count both.
+    const used = () => {
+      const m = proc.memoryUsage();
+      return m.heapUsed + m.external;
+    };
+    gc();
+    const before = used();
+
+    const t0 = performance.now();
+    let stats: DxfParseStats | null = parseDxfBytesWithStats(bytes, 'budget.dxf');
+    const ms = performance.now() - t0;
+    expect(stats.doc.entities.length).toBeGreaterThan(80_000);
+    stats = null;
+    gc();
+
+    // Live heap sampled between work slices: the streaming import holds the growing document plus one
+    // bounded section part, never the whole decoded text or one pair array for the whole file.
+    let peakLive = 0;
+    stats = await parseDxfBytesAsync(bytes, 'budget.dxf', {
+      sliceMs: 0,
+      onProgress: () => {
+        gc();
+        peakLive = Math.max(peakLive, used() - before);
+      },
+    });
+    gc();
+    const retained = used() - before;
+    // Locally: ~0.9 s, retained ≈2–3× the file size (vertex-heavy synthetic drawing), peak live ≈ retained.
+    // Holding the decoded text alone would add ≈1× the file size; the old tokenizer also held its line
+    // array and every pair.
+    expect(ms).toBeLessThan(ciMs(6_000));
+    expect(retained).toBeLessThan(size * 4);
+    expect(peakLive).toBeLessThan(retained + size * 0.75);
+    expect(stats.doc.entities.length).toBeGreaterThan(80_000);
+  }, 120_000);
+});

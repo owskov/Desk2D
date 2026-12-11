@@ -19,6 +19,10 @@ use tauri_plugin_updater::UpdaterExt;
 const MAX_OPEN_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// Maximum file size (128 MiB) accepted for native Save As exports from the frontend.
 const MAX_EXPORT_FILE_BYTES: usize = 128 * 1024 * 1024;
+/// Maximum file size (1 GiB) accepted for raw-binary native Save As exports (large drawings).
+const MAX_RAW_EXPORT_FILE_BYTES: usize = 1024 * 1024 * 1024;
+/// Request header carrying the percent-encoded suggested file name for raw-binary saves.
+const RAW_EXPORT_FILENAME_HEADER: &str = "x-desk2d-filename";
 
 static SAVE_TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -3291,6 +3295,26 @@ fn enqueue_opened_cad_paths(state: &PendingFilesState, paths: Vec<PathBuf>) -> u
     count
 }
 
+/// Decode `%XX` escapes (as produced by JS `encodeURIComponent`) into a UTF-8 string.
+fn percent_decode_utf8(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[tauri::command]
 async fn save_exported_file(
     app: AppHandle,
@@ -3300,7 +3324,41 @@ async fn save_exported_file(
 ) -> Result<DesktopSaveFileResult, String> {
     let safe_name = sanitize_export_filename(&filename);
     let bytes = decode_base64_strict(&data_base64, MAX_EXPORT_FILE_BYTES)?;
+    save_bytes_with_dialog(app, window, safe_name, &bytes)
+}
 
+/// Raw-binary variant of `save_exported_file` for large drawings: the bytes travel as the IPC
+/// request body (no base64 text copy) and the suggested file name as a percent-encoded header.
+#[tauri::command]
+async fn save_exported_file_raw(
+    app: AppHandle,
+    window: WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<DesktopSaveFileResult, String> {
+    let filename = request
+        .headers()
+        .get(RAW_EXPORT_FILENAME_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(percent_decode_utf8)
+        .unwrap_or_default();
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected a raw binary save payload.".to_string());
+    };
+    if bytes.len() > MAX_RAW_EXPORT_FILE_BYTES {
+        return Err(format!(
+            "Export payload exceeds maximum size ({MAX_RAW_EXPORT_FILE_BYTES} bytes)."
+        ));
+    }
+    let safe_name = sanitize_export_filename(&filename);
+    save_bytes_with_dialog(app, window, safe_name, bytes)
+}
+
+fn save_bytes_with_dialog(
+    app: AppHandle,
+    window: WebviewWindow,
+    safe_name: String,
+    bytes: &[u8],
+) -> Result<DesktopSaveFileResult, String> {
     #[cfg(desktop)]
     {
         let mut dialog = app
@@ -3322,7 +3380,7 @@ async fn save_exported_file(
         let dest = picked
             .into_path()
             .map_err(|e| format!("Unsupported save destination: {e}"))?;
-        write_file_safe(&dest, &bytes)?;
+        write_file_safe(&dest, bytes)?;
         Ok(DesktopSaveFileResult {
             saved: true,
             cancelled: false,
@@ -3928,6 +3986,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             take_pending_open_files,
             save_exported_file,
+            save_exported_file_raw,
             get_file_association_status,
             set_file_associations,
             open_windows_default_apps,
@@ -4552,6 +4611,11 @@ mod tests {
         assert!(decode_base64_strict("====", 1024).is_err());
         assert!(decode_base64_strict("YW=j", 1024).is_err());
         assert!(decode_base64_strict("RGVzazJEIENBRA==", 5).is_err());
+
+        assert_eq!(percent_decode_utf8("plan.dxf"), "plan.dxf");
+        assert_eq!(percent_decode_utf8("Tegning%20%C3%A6%C3%B8%C3%A5.dxf"), "Tegning æøå.dxf");
+        assert_eq!(percent_decode_utf8("100%"), "100%");
+        assert_eq!(percent_decode_utf8("a%zzb%4"), "a%zzb%4");
 
         let dir = std::env::temp_dir().join(format!("desk2d-save-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);

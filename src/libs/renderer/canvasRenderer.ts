@@ -783,6 +783,23 @@ function drawCompiledInsertCulled(
         return;
       }
       batcher.flushAll(ctx);
+    } else if (dc.selected && dc.bulkSelection && !dc.hovered && !dc.ghost) {
+      if (
+        batcher.tryAddEntity(
+          ctx,
+          ch,
+          rawColor,
+          hasBb ? minX : undefined,
+          hasBb ? lb[i4 + 1] : undefined,
+          hasBb ? lb[i4 + 2] : undefined,
+          hasBb ? lb[i4 + 3] : undefined,
+          SELECTED_STROKE_COLOR,
+          SELECTED_WIDTH_BOOST,
+        )
+      ) {
+        return;
+      }
+      batcher.flushAll(ctx);
     } else if (dc.hovered && !dc.selected && !dc.ghost) {
       if (
         batcher.tryAddEntity(
@@ -864,6 +881,7 @@ function drawDocumentEntitiesFast(
   const sceneIdx: DocumentSceneIndex | null = useIndex ? getDocumentSceneIndex(doc) : null;
   // The batched fast path must honour DOF colours too (previously only `drawEntity` applied them).
   const dofEntities = dcBase.monochrome ? undefined : getCachedDof(doc)?.entities;
+  const bulkSelection = selectedIds.size >= BULK_SELECTION_DRAW_THRESHOLD;
 
   const drawOneTopEntity = (idx: number) => {
     const entity = doc.entities[idx];
@@ -885,7 +903,7 @@ function drawDocumentEntitiesFast(
           entity,
           compiled,
           doc,
-          { ...dcBase, selected: isSelected, hovered: isHovered, ghost: false },
+          { ...dcBase, selected: isSelected, hovered: isHovered, ghost: false, bulkSelection },
           batcher,
           viewMinX,
           viewMinY,
@@ -898,7 +916,7 @@ function drawDocumentEntitiesFast(
       }
     }
 
-    if (!isSelected && !isHovered) {
+    if (!isHovered && (!isSelected || bulkSelection)) {
       let minX: number | undefined;
       let minY: number | undefined;
       let maxX: number | undefined;
@@ -913,10 +931,10 @@ function drawDocumentEntitiesFast(
           maxY = sceneIdx.topBounds[i4 + 3];
         }
       }
-      const dofColor = dofEntities ? dofStatusColor(dofEntities[entity.id]?.status) : undefined;
-      if (batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY, dofColor)) {
-        return;
-      }
+      const added = isSelected
+        ? batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY, SELECTED_STROKE_COLOR, SELECTED_WIDTH_BOOST)
+        : batcher.tryAddEntity(ctx, entity, undefined, minX, minY, maxX, maxY, dofEntities ? dofStatusColor(dofEntities[entity.id]?.status) : undefined);
+      if (added) return;
     }
 
     batcher.flushAll(ctx);
@@ -925,6 +943,7 @@ function drawDocumentEntitiesFast(
       selected: isSelected,
       hovered: isHovered,
       ghost: false,
+      bulkSelection,
     });
   };
 
@@ -1726,7 +1745,20 @@ interface DrawCtx {
   /** Overlay colour forced onto the object and every nested block child (DWG Compare red/green/blue). */
   forceColor?: string;
   isPaperSpace?: boolean;
+  /**
+   * The selection is large (`BULK_SELECTION_DRAW_THRESHOLD`+ objects, e.g. Ctrl+A on a huge drawing):
+   * selected objects are highlighted in batched strokes without the per-object glow and spline
+   * control polygons, which otherwise cost seconds to minutes per frame.
+   */
+  bulkSelection?: boolean;
 }
+
+/** Selection highlight colour (matches `drawEntity`). */
+const SELECTED_STROKE_COLOR = '#60a5fa';
+/** Extra stroke width of a batched selection highlight (`drawEntity` widens selected strokes by ~1.1 px). */
+const SELECTED_WIDTH_BOOST = 1.1;
+/** From this many selected objects on, selection highlighting switches to the batched bulk style. */
+export const BULK_SELECTION_DRAW_THRESHOLD = 2000;
 
 /** FR-019 DOF colours: red = over-defined, green = fully defined, light blue = can still move. */
 function dofStatusColor(status: 'under' | 'full' | 'over' | undefined): string | undefined {
@@ -1800,8 +1832,10 @@ function drawEntity(
     }
   } else if (dc.selected) {
     ctx.setLineDash([7, 4]);
-    ctx.shadowColor = 'rgba(56, 189, 248, 0.45)';
-    ctx.shadowBlur = 4;
+    if (!dc.bulkSelection) {
+      ctx.shadowColor = 'rgba(56, 189, 248, 0.45)';
+      ctx.shadowBlur = 4;
+    }
   } else if (dashes.length > 0) {
     const scalePx = Math.max(0.4, doc.settings.ltscale * entity.ltscale * Math.min(2.5, Math.max(0.55, zoom * 0.45)));
     ctx.setLineDash(dashes.map((d) => Math.max(1.5, d * scalePx)));
@@ -1918,7 +1952,7 @@ function drawEntity(
         fillSectionPathIfConfigured();
       }
       ctx.stroke();
-      if (entity.mode === 'cv' && (dc.selected || dc.hovered)) {
+      if (entity.mode === 'cv' && ((dc.selected && !dc.bulkSelection) || dc.hovered)) {
         drawSplineControlPolygon(ctx, entity, toScreen);
       }
       break;

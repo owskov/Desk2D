@@ -149,7 +149,8 @@ import {
   createErrorReportPromptGate,
   buildErrorReportDescription,
   DiagnosticErrorEntry,
-  RecoverableAutosave,
+  type AnyRecoverableAutosave,
+  readAutosaveRawText,
   pruneStalePolylineTopologyConstraints,
   releaseInstanceAutosave,
   reloadXrefEntity,
@@ -188,7 +189,16 @@ import {
   COMMAND_CATALOG,
 } from '@core/index';
 import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
-import { decodeDxfBytes, parseDxf, parseDxfWithStats, summarizeDxfExportSimplifications, writeDxf } from '@dxf/index';
+import {
+  DxfImportCancelledError,
+  DxfImportTooLargeError,
+  parseDxfBytesAsync,
+  parseDxfBytesWithStats,
+  summarizeDxfExportSimplifications,
+  writeDxf,
+  writeDxfParts,
+} from '@dxf/index';
+import { isJsHeapNearLimit } from '@core/memoryGuard';
 import {
   BatchExportFormat,
   BatchPdfConfig,
@@ -211,6 +221,9 @@ import {
   sanitizeDrawingBaseName,
   SaveAsFormat,
   serializeDrawingForFormat,
+  collectChunksToBlob,
+  serializeAutosaveChunks,
+  serializeProjectBlob,
   serializeProject,
   serializeProjectCanonical,
   serializeTemplate,
@@ -341,6 +354,9 @@ import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engrave
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
+
+/** A DXF import shows its progress banner (with Cancel) only once it has run this long. */
+const IMPORT_BANNER_DELAY_MS = 300;
 
 interface BeditTabSession {
   blockName: string;
@@ -1205,13 +1221,13 @@ export const App: React.FC = () => {
   // Isolated per-window instance ID computed STRICTLY ONCE on mount (never runs on re-renders!).
   // Also detaches any prior own-window crash snapshot into a separate `rec_...` slot so a second F5,
   // clean save, or new edit in this window NEVER destroys an unrecovered drawing!
-  const [initialInstanceState] = useState<{ id: string; bootQueue: RecoverableAutosave[] }>(() => {
+  const [initialInstanceState] = useState<{ id: string; bootQueue: AnyRecoverableAutosave[] }>(() => {
     const id = getOrCreateInstanceId();
     detachOwnAutosaveForRecovery(id);
     return { id, bootQueue: listRecoverableAutosaves(id) };
   });
   const instanceIdRef = useRef<string>(initialInstanceState.id);
-  const [bootRecoveryQueue, setBootRecoveryQueue] = useState<RecoverableAutosave[]>(initialInstanceState.bootQueue);
+  const [bootRecoveryQueue, setBootRecoveryQueue] = useState<AnyRecoverableAutosave[]>(initialInstanceState.bootQueue);
   const dismissedRecoveryIdsRef = useRef<Set<string>>(new Set());
   const quotaWarnedRef = useRef<boolean>(false);
   const hasAutosave = bootRecoveryQueue.length > 0;
@@ -3239,10 +3255,9 @@ export const App: React.FC = () => {
               : []),
           ];
         } else if (saveFormat === 'dxf') {
-          const dxf = writeDxf(targetDoc);
           const simplifications = summarizeDxfExportSimplifications(targetDoc, uiLang);
           isLossySave = simplifications.length > 0;
-          blobToSave = new Blob([dxf], { type: 'application/dxf' });
+          blobToSave = new Blob(writeDxfParts(targetDoc), { type: 'application/dxf' });
           saveLogs = [
             snapshotBedit
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
@@ -3254,8 +3269,7 @@ export const App: React.FC = () => {
               : []),
           ];
         } else {
-          const json = serializeProject(targetDoc);
-          blobToSave = new Blob([json], { type: 'application/json' });
+          blobToSave = await serializeProjectBlob(targetDoc);
           saveLogs = [
             snapshotBedit
               ? `Saved pre-BEDIT drawing "${savedName}". (Use BSAVE to commit pending block edits.)`
@@ -3263,7 +3277,12 @@ export const App: React.FC = () => {
           ];
         }
       } catch (err) {
-        appendLogs([`Save error (${savedName}): ${(err as Error).message}`]);
+        // A RangeError here means the file text outgrew the engine's string/memory limits.
+        appendLogs([err instanceof RangeError
+          ? (uiLang === 'da'
+            ? `Kunne ikke gemme "${savedName}": tegningen er for stor til dette filformat på denne enhed. Intet blev ændret — prøv at gemme som .f2d, eller del tegningen op.`
+            : `Could not save "${savedName}": the drawing is too large for this file format on this device. Nothing was changed — try saving as .f2d, or split the drawing.`)
+          : `Save error (${savedName}): ${(err as Error).message}`]);
         return false;
       }
 
@@ -3995,6 +4014,18 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  /** Large-file import progress (DXF streams in slices so the UI stays responsive and can cancel). */
+  const [importProgress, setImportProgress] = useState<{ name: string; percent: number; preparing: boolean } | null>(null);
+  const importAbortRef = useRef<AbortController | null>(null);
+  const importBannerTimerRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!importProgress || importProgress.preparing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') importAbortRef.current?.abort();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [importProgress]);
   useEffect(() => {
     if (!fileNotice) return;
     const t = window.setTimeout(() => setFileNotice(null), 7000);
@@ -4423,7 +4454,7 @@ export const App: React.FC = () => {
         if (lower.endsWith('.dwg')) {
           refDoc = (await parseDwg(await file.arrayBuffer(), file.name)).doc;
         } else if (lower.endsWith('.dxf')) {
-          refDoc = parseDxf(decodeDxfBytes(new Uint8Array(await file.arrayBuffer())), file.name);
+          refDoc = parseDxfBytesWithStats(new Uint8Array(await file.arrayBuffer()), file.name).doc;
         } else {
           refDoc = deserializeProject(await file.text(), file.name);
         }
@@ -6295,8 +6326,34 @@ export const App: React.FC = () => {
             }
             extraMsg = ` [Binary DWG ${result.version} detected inside .dxf${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
           } else {
-            const text = decodeDxfBytes(bytes);
-            const dxfRes = parseDxfWithStats(text, file.name);
+            const controller = new AbortController();
+            importAbortRef.current = controller;
+            // Only imports that take noticeable time show the progress banner (no flash for normal files).
+            let percent = 0;
+            let bannerShown = false;
+            importBannerTimerRef.current = window.setTimeout(() => {
+              bannerShown = true;
+              setImportProgress({ name: file.name, percent, preparing: false });
+            }, IMPORT_BANNER_DELAY_MS);
+            const dxfRes = await parseDxfBytesAsync(bytes, file.name, {
+              signal: controller.signal,
+              isMemoryExhausted: () => isJsHeapNearLimit(),
+              onProgress: (fraction) => {
+                percent = Math.round(fraction * 100);
+                setImportProgress((cur) => (cur && cur.name === file.name ? { ...cur, percent } : cur));
+              },
+            });
+            importAbortRef.current = null;
+            window.clearTimeout(importBannerTimerRef.current);
+            if (bannerShown) {
+              // Paint "preparing" before the synchronous fit/first-render work of a very large drawing.
+              setImportProgress({ name: file.name, percent: 100, preparing: true });
+              await new Promise<void>((resolve) => {
+                // rAF does not fire in a hidden/minimised window: the timeout keeps the import moving.
+                requestAnimationFrame(() => setTimeout(resolve, 0));
+                setTimeout(resolve, 120);
+              });
+            }
             opened = dxfRes.doc;
             sourceLayerCount = dxfRes.sourceLayerCount;
             const blockCount = Object.keys(opened.blocks).length;
@@ -6351,6 +6408,20 @@ export const App: React.FC = () => {
           `Opened "${file.name}" (${opened.entities.length} entities, ${sourceLayerCount ?? opened.layers.length} layers)${extraMsg}.`,
         ]);
       } catch (err) {
+        if (err instanceof DxfImportCancelledError) {
+          appendLogs([uiLang === 'da' ? `Åbning af "${file.name}" annulleret — intet er ændret.` : `Opening "${file.name}" cancelled — nothing was changed.`]);
+          return;
+        }
+        if (err instanceof DxfImportTooLargeError) {
+          const tooLarge =
+            uiLang === 'da'
+              ? `"${file.name}" er for stor til at åbne på denne enhed: den kræver mere hukommelse, end appen kan bruge. Intet er ændret. Del tegningen op, fjern ubrugte blokke/lag (PURGE) eller eksportér kun det nødvendige område/lag, og åbn den mindre fil.`
+              : err.message;
+          recordUsageFriction('import_failed_dxf');
+          setFileNotice(tooLarge);
+          appendLogs([`Error opening "${file.name}": ${tooLarge}`]);
+          return;
+        }
         const msg = (err as Error).message || String(err);
         const failLower = file.name.toLowerCase();
         const failKey = failLower.endsWith('.dwg')
@@ -6365,9 +6436,16 @@ export const App: React.FC = () => {
         recordUsageFriction(failKey);
         recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
         appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
+      } finally {
+        importAbortRef.current = null;
+        window.clearTimeout(importBannerTimerRef.current);
+        // Keep "preparing" visible until the opened drawing has painted its first frame.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => setImportProgress((cur) => (cur && cur.name === file.name ? null : cur))),
+        );
       }
     },
-    [appendLogs, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile],
+    [appendLogs, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, uiLang],
   );
 
   // Desktop / RDS file-association boot & macOS Finder open-while-running hook:
@@ -6494,8 +6572,9 @@ export const App: React.FC = () => {
     }
   }
 
-  const buildWindowAutosavePayload = useCallback(
-    (extraDocs?: CadDocument[]): { docName: string; serialized: string } | null => {
+  /** Dirty tab documents to autosave (pending block-editor drafts merged in), plus `extraDocs`. */
+  const collectDirtyAutosaveDocs = useCallback(
+    (extraDocs?: CadDocument[]): CadDocument[] => {
       const dirtyDocs: CadDocument[] = [];
       for (const snap of tabSnapshotsRef.current.values()) {
         if (!snap.dirty) continue;
@@ -6521,6 +6600,14 @@ export const App: React.FC = () => {
       if (extraDocs) {
         for (const d of extraDocs) dirtyDocs.push(d);
       }
+      return dirtyDocs;
+    },
+    [],
+  );
+
+  const buildWindowAutosavePayload = useCallback(
+    (extraDocs?: CadDocument[]): { docName: string; serialized: string } | null => {
+      const dirtyDocs = collectDirtyAutosaveDocs(extraDocs);
       if (dirtyDocs.length === 0) return null;
       if (dirtyDocs.length === 1) {
         return { docName: dirtyDocs[0].name, serialized: serializeProject(dirtyDocs[0], true) };
@@ -6535,10 +6622,13 @@ export const App: React.FC = () => {
         serialized: JSON.stringify(bundle),
       };
     },
-    [],
+    [collectDirtyAutosaveDocs],
   );
 
   const idbAutosaveTimerRef = useRef<number | null>(null);
+  /** One heavy (IndexedDB) autosave serializes at a time; edits meanwhile queue exactly one follow-up run. */
+  const heavyAutosaveBusyRef = useRef(false);
+  const heavyAutosavePendingRef = useRef(false);
 
   const writeAutosaveIfNewer = useCallback(
     (tabId?: string, immediate = false): boolean => {
@@ -6569,34 +6659,53 @@ export const App: React.FC = () => {
       // Heavy drawings (e.g. 27k+ entities / 80 MB JSON) bypass synchronous localStorage JSON.stringify
       // (which exceeds 5 MB quota and stalls the UI ~180 ms) and persist asynchronously into IndexedDB!
       if (hasHeavy) {
-        const snapshotRevs = new Map<string, number>();
-        for (const [id, snap] of tabSnapshotsRef.current.entries()) {
-          if (snap.dirty) snapshotRevs.set(id, snap.editRevision);
-        }
         if (idbAutosaveTimerRef.current !== null) {
           window.clearTimeout(idbAutosaveTimerRef.current);
         }
+        // Heavy drawings (100 MB+ of JSON) serialize in bounded parts straight into a Blob: never one
+        // giant string, and (except on pagehide) in time slices so the UI keeps responding.
         const runAsyncIdbSave = () => {
           idbAutosaveTimerRef.current = null;
-          const built = buildWindowAutosavePayload();
-          if (!built) return;
+          if (heavyAutosaveBusyRef.current && !immediate) {
+            heavyAutosavePendingRef.current = true;
+            return;
+          }
+          const snapshotRevs = new Map<string, number>();
+          for (const [id, snap] of tabSnapshotsRef.current.entries()) {
+            if (snap.dirty) snapshotRevs.set(id, snap.editRevision);
+          }
+          const docs = collectDirtyAutosaveDocs();
+          if (docs.length === 0) return;
           if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M13_AUTOSAVE_CORRUPT')) return;
-          void writeLargeAutosaveIdb(instanceIdRef.current, built.docName, built.serialized).then((ok) => {
-            if (ok) {
-              // Only clear any previous localStorage slot AFTER IndexedDB confirms the newer copy
-              releaseInstanceAutosave(instanceIdRef.current);
-              for (const [id, rev] of snapshotRevs.entries()) {
-                const curSaved = savedRevisionsRef.current.get(id) ?? 0;
-                if (rev > curSaved) savedRevisionsRef.current.set(id, rev);
+          const docName = docs.length === 1 ? docs[0].name : `${docs[0].name} (+${docs.length - 1})`;
+          heavyAutosaveBusyRef.current = true;
+          const blobReady = immediate
+            ? Promise.resolve<Blob | null>(new Blob(Array.from(serializeAutosaveChunks(docs)), { type: 'application/json' }))
+            : collectChunksToBlob(serializeAutosaveChunks(docs));
+          void blobReady
+            .then((blob) => (blob ? writeLargeAutosaveIdb(instanceIdRef.current, docName, blob) : false))
+            .catch(() => false)
+            .then((ok) => {
+              heavyAutosaveBusyRef.current = false;
+              if (heavyAutosavePendingRef.current) {
+                heavyAutosavePendingRef.current = false;
+                window.setTimeout(runAsyncIdbSave, 0);
               }
-              quotaWarnedRef.current = false;
-              if (TEST_HOOKS_ENABLED) {
-                const targetTabId = tabId ?? Array.from(snapshotRevs.keys())[0] ?? '';
-                const activeRev = snapshotRevs.get(targetTabId) ?? 0;
-                recordTestAutosaveCommit('idb', instanceIdRef.current, targetTabId, activeRev);
+              if (ok) {
+                // Only clear any previous localStorage slot AFTER IndexedDB confirms the newer copy
+                releaseInstanceAutosave(instanceIdRef.current);
+                for (const [id, rev] of snapshotRevs.entries()) {
+                  const curSaved = savedRevisionsRef.current.get(id) ?? 0;
+                  if (rev > curSaved) savedRevisionsRef.current.set(id, rev);
+                }
+                quotaWarnedRef.current = false;
+                if (TEST_HOOKS_ENABLED) {
+                  const targetTabId = tabId ?? Array.from(snapshotRevs.keys())[0] ?? '';
+                  const activeRev = snapshotRevs.get(targetTabId) ?? 0;
+                  recordTestAutosaveCommit('idb', instanceIdRef.current, targetTabId, activeRev);
+                }
               }
-            }
-          });
+            });
         };
         if (immediate) {
           // On pagehide, start the IndexedDB write immediately (requestIdleCallback never fires during tab close)
@@ -6698,7 +6807,7 @@ export const App: React.FC = () => {
     }
     const localItems = listRecoverableAutosaves(instanceIdRef.current);
     const idbItems = await listLargeAutosavesIdb(instanceIdRef.current);
-    const mergedById = new Map<string, RecoverableAutosave>();
+    const mergedById = new Map<string, AnyRecoverableAutosave>();
     for (const item of [...localItems, ...idbItems]) {
       if (dismissedRecoveryIdsRef.current.has(item.id)) continue;
       const existing = mergedById.get(item.id);
@@ -6897,7 +7006,9 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const handleRestoreAutosave = useCallback(() => {
+  const restoreInFlightRef = useRef(false);
+  const handleRestoreAutosave = useCallback(async () => {
+    if (restoreInFlightRef.current) return;
     const canvas = canvasRef.current;
     const cw = canvas?.clientWidth || 900;
     const ch = canvas?.clientHeight || 600;
@@ -6932,31 +7043,39 @@ export const App: React.FC = () => {
       return { docs: [prepareDoc(raw, fallbackName)], corruptMembers: 0 };
     };
 
+    restoreInFlightRef.current = true;
     try {
       const liveNow = readLiveInstances();
       const queueCopy = [...bootRecoveryQueue];
       const skippedCorrupt: string[] = [];
       let skippedMembers = 0;
       let restoredDocs: CadDocument[] | null = null;
-      let consumedSlot: RecoverableAutosave | null = null;
+      let consumedSlot: AnyRecoverableAutosave | null = null;
+      let consumedRaw = '';
 
       // Walk through boot recovery queue, skipping live siblings and deleting completely corrupt slots while salvaging valid members of partial bundles!
       while (queueCopy.length > 0 && !restoredDocs) {
         const candidate = queueCopy.shift()!;
         if (candidate.id in liveNow) continue;
+        let rawText: string | null = null;
         try {
-          const parsedRes = parseAutosaveDocs(candidate.raw, candidate.name || 'Autosave_Restored');
+          // IndexedDB slots keep their JSON in a Blob: read it only now, for the slot being restored.
+          rawText = await readAutosaveRawText(candidate.raw);
+          const parsedRes = parseAutosaveDocs(rawText, candidate.name || 'Autosave_Restored');
           restoredDocs = parsedRes.docs;
           skippedMembers = parsedRes.corruptMembers;
           consumedSlot = candidate;
+          consumedRaw = rawText;
         } catch {
           skippedCorrupt.push(candidate.name || candidate.id);
           dismissedRecoveryIdsRef.current.add(candidate.id);
+          // A slot whose stored Blob could not be read is skipped for now, never deleted.
+          if (rawText === null) continue;
           // Only permanently delete a recovery slot if its JSON itself is unreadable/truncated;
           // keep valid-JSON snapshots intact in storage so user geometry is never permanently lost.
           let jsonReadable = false;
           try {
-            JSON.parse(candidate.raw);
+            JSON.parse(rawText);
             jsonReadable = true;
           } catch {
             jsonReadable = false;
@@ -6965,7 +7084,7 @@ export const App: React.FC = () => {
             if (candidate.isIdb) {
               void deleteLargeAutosaveIdb(candidate.id);
             } else {
-              deleteAutosaveSlot(candidate.id, undefined, candidate.raw);
+              deleteAutosaveSlot(candidate.id, undefined, rawText);
             }
           }
         }
@@ -7027,7 +7146,7 @@ export const App: React.FC = () => {
           if (consumedSlot.isIdb) {
             void deleteLargeAutosaveIdb(consumedSlot.id);
           } else {
-            deleteAutosaveSlot(consumedSlot.id, undefined, consumedSlot.raw);
+            deleteAutosaveSlot(consumedSlot.id, undefined, consumedRaw);
           }
         }
       }
@@ -7062,6 +7181,8 @@ export const App: React.FC = () => {
       appendLogs([notes.length > 0 ? `${summary} (${notes.join(' ')})` : summary]);
     } catch (err) {
       appendLogs([`Restore Autosave failed: ${(err as Error).message}`]);
+    } finally {
+      restoreInFlightRef.current = false;
     }
   }, [bootRecoveryQueue, buildWindowAutosavePayload, clearAllCommands, appendLogs]);
 
@@ -8817,63 +8938,105 @@ export const App: React.FC = () => {
         aiEnabled={ENABLE_AI}
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
-        notice={(fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
-          <div className="cli-notices">
-            {errorReportOffer && dialog !== 'feedback' && (
-              <div
-                className="sw-update-banner error-report-banner"
-                role="alert"
-                data-testid="error-report-banner"
-              >
-                <span className="sw-update-banner__text">
-                  {uiLang === 'da'
-                    ? `Desk2D stødte på en fejl${errorReportOffer.source === 'import' ? ' ved åbning af en fil' : errorReportOffer.source === 'export' ? ' ved gem/eksport' : ''}. Vil du sende en fejlrapport, så den kan blive rettet? Du ser præcis, hvad der sendes, før du sender.`
-                    : `Desk2D hit an error${errorReportOffer.source === 'import' ? ' while opening a file' : errorReportOffer.source === 'export' ? ' while saving/exporting' : ''}. Send an error report so it can be fixed? You will see exactly what is sent before sending.`}
-                </span>
-                <div className="sw-update-banner__actions">
-                  <button
-                    type="button"
-                    className="sw-update-banner__btn sw-update-banner__btn--primary"
-                    data-testid="error-report-review"
-                    onClick={() => {
-                      setFeedbackPrefill(buildErrorReportDescription(errorReportOffer));
-                      setErrorReportOffer(null);
-                      openModal('feedback', 'bug');
-                    }}
-                  >
-                    {uiLang === 'da' ? 'Se og send…' : 'Review & send…'}
-                  </button>
-                  <button
-                    type="button"
-                    className="sw-update-banner__btn"
-                    data-testid="error-report-dismiss"
-                    onClick={() => setErrorReportOffer(null)}
-                  >
-                    {uiLang === 'da' ? 'Ikke nu' : 'Not now'}
-                  </button>
-                  <button
-                    type="button"
-                    className="sw-update-banner__btn"
-                    data-testid="error-report-suppress"
-                    onClick={() => {
-                      errorReportGateRef.current.suppressForSession();
-                      setErrorReportOffer(null);
-                    }}
-                  >
-                    {uiLang === 'da' ? 'Spørg ikke igen' : "Don't ask again"}
-                  </button>
+        notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
+          <>
+            {importProgress && (
+              // Floats above the command line: an in-flow row would resize the canvas (and move the view) on every open.
+              <div className="cli-import-overlay">
+                <div className="sw-update-banner import-progress-banner" role="status" aria-live="polite" data-testid="import-progress">
+                  <div className="import-progress-banner__body">
+                    <span className="sw-update-banner__text">
+                      {importProgress.preparing
+                        ? uiLang === 'da'
+                          ? `Klargør "${importProgress.name}" til visning …`
+                          : `Preparing "${importProgress.name}" for display …`
+                        : uiLang === 'da'
+                          ? `Åbner "${importProgress.name}" … ${importProgress.percent} %`
+                          : `Opening "${importProgress.name}" … ${importProgress.percent} %`}
+                    </span>
+                    <div
+                      className="update-progress-track"
+                      role="progressbar"
+                      aria-label={uiLang === 'da' ? 'Åbner fil' : 'Opening file'}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={importProgress.percent}
+                    >
+                      <div className="update-progress-fill" style={{ width: `${Math.max(4, Math.min(100, importProgress.percent))}%` }} />
+                    </div>
+                  </div>
+                  {!importProgress.preparing && (
+                    <button
+                      type="button"
+                      className="sw-update-banner__btn"
+                      data-testid="import-progress-cancel"
+                      onClick={() => importAbortRef.current?.abort()}
+                    >
+                      {uiLang === 'da' ? 'Annullér' : 'Cancel'}
+                    </button>
+                  )}
                 </div>
               </div>
             )}
-            {fileNotice && (
-              <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice">
-                <span className="sw-update-banner__text">{fileNotice}</span>
-                <button type="button" className="sw-update-banner__btn" onClick={() => setFileNotice(null)}>
-                  OK
-                </button>
+            {(fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
+              <div className="cli-notices">
+                {errorReportOffer && dialog !== 'feedback' && (
+                  <div
+                    className="sw-update-banner error-report-banner"
+                    role="alert"
+                    data-testid="error-report-banner"
+                  >
+                    <span className="sw-update-banner__text">
+                      {uiLang === 'da'
+                        ? `Desk2D stødte på en fejl${errorReportOffer.source === 'import' ? ' ved åbning af en fil' : errorReportOffer.source === 'export' ? ' ved gem/eksport' : ''}. Vil du sende en fejlrapport, så den kan blive rettet? Du ser præcis, hvad der sendes, før du sender.`
+                        : `Desk2D hit an error${errorReportOffer.source === 'import' ? ' while opening a file' : errorReportOffer.source === 'export' ? ' while saving/exporting' : ''}. Send an error report so it can be fixed? You will see exactly what is sent before sending.`}
+                    </span>
+                    <div className="sw-update-banner__actions">
+                      <button
+                        type="button"
+                        className="sw-update-banner__btn sw-update-banner__btn--primary"
+                        data-testid="error-report-review"
+                        onClick={() => {
+                          setFeedbackPrefill(buildErrorReportDescription(errorReportOffer));
+                          setErrorReportOffer(null);
+                          openModal('feedback', 'bug');
+                        }}
+                      >
+                        {uiLang === 'da' ? 'Se og send…' : 'Review & send…'}
+                      </button>
+                      <button
+                        type="button"
+                        className="sw-update-banner__btn"
+                        data-testid="error-report-dismiss"
+                        onClick={() => setErrorReportOffer(null)}
+                      >
+                        {uiLang === 'da' ? 'Ikke nu' : 'Not now'}
+                      </button>
+                      <button
+                        type="button"
+                        className="sw-update-banner__btn"
+                        data-testid="error-report-suppress"
+                        onClick={() => {
+                          errorReportGateRef.current.suppressForSession();
+                          setErrorReportOffer(null);
+                        }}
+                      >
+                        {uiLang === 'da' ? 'Spørg ikke igen' : "Don't ask again"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {fileNotice && (
+                  <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice">
+                    <span className="sw-update-banner__text">{fileNotice}</span>
+                    <button type="button" className="sw-update-banner__btn" onClick={() => setFileNotice(null)}>
+                      OK
+                    </button>
+                  </div>
+                )}
               </div>
             )}
-          </div>
+          </>
         )}
         onToggleHistory={() => setCliHistoryExpanded((v) => !v)}
         onClearLogs={clearLogs}

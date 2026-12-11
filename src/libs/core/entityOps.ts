@@ -2211,12 +2211,40 @@ interface CachedSplineEntry {
   xN: number;
   yN: number;
   bySegs: Map<number, Point2D[]>;
+  /** Extents of the 12-segments-per-span sampling, kept without its points (see `getCachedSplineBBox`). */
+  bbox?: BBox;
 }
 
 const splinePointsCache = new WeakMap<SplineEntity, CachedSplineEntry>();
 
 /** Cached spline sampling (guarded against in-place control-point edits) supporting adaptive LOD segmentsPerSpan. */
 export function getCachedSplinePoints(entity: SplineEntity, segmentsPerSpan = 12): Point2D[] {
+  const entry = splineCacheEntry(entity);
+  const segs = Math.max(2, Math.round(segmentsPerSpan));
+  let pts = entry.bySegs.get(segs);
+  if (!pts) {
+    pts = sampleSplineEntity(entity, segs);
+    entry.bySegs.set(segs, pts);
+  }
+  return pts;
+}
+
+/**
+ * Spline extents from the same 12-segments-per-span sampling, caching only the box: bounding every
+ * spline (scene index, zoom extents) no longer keeps a sampled point array alive per spline — that
+ * cost ~200 MB on drawings with ~150k splines. Points are still sampled lazily when drawn or picked.
+ */
+export function getCachedSplineBBox(entity: SplineEntity): BBox {
+  const entry = splineCacheEntry(entity);
+  if (!entry.bbox) {
+    const pts = entry.bySegs.get(12) ?? sampleSplineEntity(entity, 12);
+    entry.bbox = bboxFromPoints(pts);
+  }
+  const { minX, minY, maxX, maxY } = entry.bbox;
+  return { minX, minY, maxX, maxY };
+}
+
+function splineCacheEntry(entity: SplineEntity): CachedSplineEntry {
   const cps = entity.points;
   const len = cps.length;
   const x0 = len > 0 ? cps[0].x : 0;
@@ -2248,13 +2276,7 @@ export function getCachedSplinePoints(entity: SplineEntity, segmentsPerSpan = 12
     };
     splinePointsCache.set(entity, entry);
   }
-  const segs = Math.max(2, Math.round(segmentsPerSpan));
-  let pts = entry.bySegs.get(segs);
-  if (!pts) {
-    pts = sampleSplineEntity(entity, segs);
-    entry.bySegs.set(segs, pts);
-  }
-  return pts;
+  return entry;
 }
 
 export function isLargeDocumentForIndex(doc: CadDocument): boolean {
@@ -2547,7 +2569,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       return bboxFromEllipse(entity);
     }
     case 'spline': {
-      return bboxFromPoints(getCachedSplinePoints(entity, 12));
+      return getCachedSplineBBox(entity);
     }
     case 'xline':
     case 'ray':

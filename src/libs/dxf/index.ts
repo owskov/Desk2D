@@ -5,13 +5,19 @@ export {
   decodeBinaryDxfToAscii,
   decodeDxfBytes,
   decodeDxfSymbolName,
+  DxfImportCancelledError,
+  DxfImportTooLargeError,
   inferPaperSizeFromMm,
   inferTextStyleFontMeta,
   isBinaryDxfBytes,
   parseDxf,
+  parseDxfBytesAsync,
+  parseDxfBytesWithStats,
   parseDxfWithStats,
   parseGdtControlFrameText,
   unwrapPeriodicSpline,
+  type DxfParseStats,
+  type ParseDxfAsyncOptions,
 } from './parser';
-export { writeDxf, summarizeDxfExportSimplifications, encodeDxfSpecialChars, type DxfExportVersion } from './writer';
+export { writeDxf, writeDxfParts, summarizeDxfExportSimplifications, encodeDxfSpecialChars, type DxfExportVersion } from './writer';
 export { unsupportedDxfUnitsReason, unsupportedInsunitsReason, isFullEllipseSweep } from './declaredUnits';

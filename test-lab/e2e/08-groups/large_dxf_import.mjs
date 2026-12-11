@@ -1,0 +1,131 @@
+// Suite 08 · 8.G[large_dxf_import] — opening very large DXF drawings without running out of memory.
+// Real mouse/keyboard workflows on a synthetic ~80 MB DXF (test-lab/fixtures/synthetic-large-dxf.mjs, no customer data):
+// progress banner with percentage, Cancel button and Esc both stop the import with nothing changed, a full
+// open lands every object, then zoom/pan, Ctrl+A, Delete + one Undo, and Ctrl+S writes a DXF that opens again.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { largeDxfParts, newCounts } from '../../fixtures/synthetic-large-dxf.mjs';
+
+async function writeSyntheticDxf(file, targetBytes) {
+  const counts = newCounts();
+  const fd = fs.openSync(file, 'w');
+  try {
+    for (const part of largeDxfParts({ targetBytes, seed: 42, partChars: 4 << 20 }, counts)) fs.writeSync(fd, part);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const t = counts.top;
+  const expected = t.line + t.lwpolyline + t.polyline + t.spline + t.arc + t.circle + t.text + t.mtext + t.hatch + t.insert;
+  return { expected, counts };
+}
+
+export default {
+  id: 'large_dxf_import',
+  title: 'Large DXF import: progress banner, Cancel/Esc with nothing changed, full open, Ctrl+A/Delete/Undo, Ctrl+S re-open',
+  commands: ['OPEN', 'SAVE'],
+  async run(ctx) {
+    const { assert, recordStep, waitRaf } = ctx;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-large-dxf-'));
+    const dxfPath = path.join(tmp, 'Synthetic large survey.dxf');
+    const { expected } = await writeSyntheticDxf(dxfPath, 80_000_000);
+    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
+    const banner = page.locator('[data-testid="import-progress"]');
+    const summary = () => page.evaluate(() => {
+      const s = window.__DESK2D_TEST__.getStateSummary();
+      return { entityCount: s.entityCount, tabCount: s.tabCount, selected: s.selectionIds.length, undo: s.undoDepth, logs: s.lastLogs };
+    });
+    const logText = () => page.evaluate(() => Array.from(document.querySelectorAll('.cli-log-line')).map((n) => n.textContent || '').join('\n'));
+    const startOpen = async () => {
+      await page.setInputFiles('[data-testid="file-open-input"]', dxfPath);
+      await banner.waitFor({ state: 'visible', timeout: 15000 });
+    };
+    try {
+      const before = await summary();
+
+      await recordStep('Large DXF import', 'File > Open (synthetic 80 MB DXF)', 'Progress banner + Cancel button', async () => {
+        const canvasBefore = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        await startOpen();
+        const canvasDuring = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        assert(canvasDuring.height === canvasBefore.height && canvasDuring.width === canvasBefore.width, 'The import banner resized the canvas (layout shift)');
+        assert(await banner.getAttribute('role') === 'status', 'Import banner is not announced as a status region');
+        const text = (await banner.textContent()) ?? '';
+        assert(/Opening "Synthetic large survey\.dxf"/.test(text) && /\d+ %/.test(text), `Banner does not name the file with a percentage: ${text}`);
+        const bar = banner.locator('[role="progressbar"]');
+        assert(await bar.count() === 1, 'Banner has no progressbar');
+        await page.locator('[data-testid="import-progress-cancel"]').click();
+        await banner.waitFor({ state: 'hidden', timeout: 10000 });
+        const after = await summary();
+        assert(after.entityCount === before.entityCount && after.tabCount === before.tabCount, `Cancel changed the drawing (${JSON.stringify(after)})`);
+        assert(/Opening "Synthetic large survey\.dxf" cancelled — nothing was changed\./.test(await logText()), 'No "cancelled — nothing was changed" message after Cancel');
+        return 'banner floats without resizing the canvas, names the file with %, has a progressbar; Cancel leaves the drawing and tabs unchanged with a clear message';
+      });
+
+      await recordStep('Large DXF import', 'File > Open, then Esc', 'Esc cancels the import', async () => {
+        await startOpen();
+        await page.keyboard.press('Escape');
+        await banner.waitFor({ state: 'hidden', timeout: 10000 });
+        const after = await summary();
+        assert(after.entityCount === before.entityCount && after.tabCount === before.tabCount, 'Esc changed the drawing');
+        return 'Esc stops the import, nothing changed';
+      });
+
+      await recordStep('Large DXF import', 'File > Open, wait', 'Full open lands every object', async () => {
+        const t0 = Date.now();
+        await startOpen();
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, expected, { timeout: 120000 });
+        const tLoaded = Date.now();
+        // The banner switches to "Preparing" and closes once the drawing has painted.
+        await banner.waitFor({ state: 'hidden', timeout: 60000 });
+        await waitRaf(page);
+        const s = await summary();
+        assert(s.tabCount === before.tabCount + 1, 'Opened drawing did not get its own tab');
+        return `${expected} objects loaded in ${((tLoaded - t0) / 1000).toFixed(1)} s, banner gone ${((Date.now() - tLoaded) / 1000).toFixed(1)} s later`;
+      });
+
+      await recordStep('Large DXF import', 'Canvas: wheel zoom, middle-drag pan, Ctrl+A, Delete, Ctrl+Z', 'Responsive editing', async () => {
+        const box = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        const cx = box.x + box.width / 2;
+        const cy = box.y + box.height / 2;
+        await page.mouse.move(cx, cy);
+        for (let k = 0; k < 3; k++) await page.mouse.wheel(0, -300);
+        await page.mouse.down({ button: 'middle' });
+        await page.mouse.move(cx + 120, cy + 60, { steps: 4 });
+        await page.mouse.up({ button: 'middle' });
+        await waitRaf(page);
+        let t = Date.now();
+        await page.keyboard.press('Control+a');
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === n, expected, { timeout: 30000 });
+        await waitRaf(page);
+        const selectMs = Date.now() - t;
+        assert(selectMs < 10000, `Ctrl+A on ${expected} objects took ${selectMs} ms`);
+        t = Date.now();
+        await page.keyboard.press('Delete');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 30000 });
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, expected, { timeout: 30000 });
+        await waitRaf(page);
+        return `Ctrl+A ${selectMs} ms; Delete + one Undo restored ${expected} objects in ${Date.now() - t} ms`;
+      });
+
+      await recordStep('Large DXF import', 'Ctrl+S', 'Save writes a DXF that opens again', async () => {
+        const savedPath = path.join(tmp, 'saved.dxf');
+        const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.keyboard.press('Control+s')]);
+        await download.saveAs(savedPath);
+        const size = fs.statSync(savedPath).size;
+        assert(size > 10_000_000, `Saved DXF is suspiciously small (${size} bytes)`);
+        assert(/Saved ASCII DXF "Synthetic large survey\.dxf"/.test(await logText()), 'No save confirmation in the log');
+        const tabsBefore = (await summary()).tabCount;
+        await page.setInputFiles('[data-testid="file-open-input"]', savedPath);
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount === n, tabsBefore + 1, { timeout: 120000 });
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount >= n, expected, { timeout: 120000 });
+        return `saved ${(size / 1e6).toFixed(0)} MB DXF re-opened with all ${expected} objects`;
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Uncaught page/console errors in the large DXF import workflow');
+    } finally {
+      await context.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  },
+};

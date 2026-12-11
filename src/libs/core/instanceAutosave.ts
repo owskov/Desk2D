@@ -46,6 +46,14 @@ export interface RecoverableAutosave {
   isIdb?: boolean;
 }
 
+/** A heavy-drawing autosave in IndexedDB: its JSON stays in a Blob until the user restores it. */
+export interface RecoverableIdbAutosave extends Omit<RecoverableAutosave, 'raw' | 'isIdb'> {
+  raw: string | Blob;
+  isIdb: true;
+}
+
+export type AnyRecoverableAutosave = RecoverableAutosave | RecoverableIdbAutosave;
+
 export interface InstanceIdOptions {
   localStore?: StorageLike | null;
   hasOpener?: boolean;
@@ -842,8 +850,17 @@ const IDB_VERSION = 1;
 interface IdBAutosaveRecord {
   id: string;
   name: string;
-  raw: string;
+  /** Blob since large-drawing autosaves stream to disk; older slots may still hold a string. */
+  raw: string | Blob;
   updatedAt: number;
+}
+
+/**
+ * Text of a recoverable autosave payload. IndexedDB slots keep their JSON in a Blob so that
+ * listing, pruning and the 10 s recovery heartbeat never load a (possibly 100+ MB) payload.
+ */
+export async function readAutosaveRawText(raw: string | Blob): Promise<string> {
+  return typeof raw === 'string' ? raw : raw.text();
 }
 
 /**
@@ -885,17 +902,18 @@ function openAutosaveIdb(): Promise<IDBDatabase | null> {
 export async function writeLargeAutosaveIdb(
   instanceId: string,
   docName: string,
-  raw: string,
+  raw: string | Blob,
   nowMs = Date.now(),
 ): Promise<boolean> {
   const db = await openAutosaveIdb();
   if (!db) return false;
   try {
     const liveMap = readLiveInstances(undefined, nowMs);
+    const payload = typeof raw === 'string' ? new Blob([raw], { type: 'application/json' }) : raw;
     return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
       const store = tx.objectStore(IDB_STORE);
-      store.put({ id: instanceId, name: docName, raw, updatedAt: nowMs } satisfies IdBAutosaveRecord);
+      store.put({ id: instanceId, name: docName, raw: payload, updatedAt: nowMs } satisfies IdBAutosaveRecord);
 
       // Prune oldest inactive IDB recovery slots beyond MAX_INACTIVE_AUTOSAVE_SLOTS
       const getAllReq = store.getAll();
@@ -1015,17 +1033,17 @@ export async function detachOwnLargeAutosaveIdb(instanceId: string, nowMs = Date
 export async function listLargeAutosavesIdb(
   excludeInstanceId?: string,
   nowMs = Date.now(),
-): Promise<RecoverableAutosave[]> {
+): Promise<RecoverableIdbAutosave[]> {
   const db = await openAutosaveIdb();
   if (!db) return [];
   try {
     const liveMap = readLiveInstances(undefined, nowMs);
-    return await new Promise<RecoverableAutosave[]>((resolve) => {
+    return await new Promise<RecoverableIdbAutosave[]>((resolve) => {
       const tx = db.transaction(IDB_STORE, 'readonly');
       const req = tx.objectStore(IDB_STORE).getAll();
       req.onsuccess = () => {
         const rows = (req.result as IdBAutosaveRecord[] | undefined) ?? [];
-        const out: RecoverableAutosave[] = [];
+        const out: RecoverableIdbAutosave[] = [];
         for (const r of rows) {
           if (!r || !r.id || !r.raw) continue;
           if (r.id === excludeInstanceId || r.id in liveMap) continue;

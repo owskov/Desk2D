@@ -14,7 +14,7 @@ import {
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
 
-export function serializeProject(doc: CadDocument, compact = false): string {
+function applySerializeMutants(doc: CadDocument): CadDocument {
   let outDoc = doc;
   if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M07_DRAWORDER_SWAP') && outDoc.entities.length >= 2) {
     const swapped = [...outDoc.entities];
@@ -24,12 +24,132 @@ export function serializeProject(doc: CadDocument, compact = false): string {
   if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M08_LAYER_FREEZE_DROP')) {
     outDoc = { ...outDoc, layers: outDoc.layers.map((l) => ({ ...l, frozen: false })) };
   }
+  return outDoc;
+}
+
+export function serializeProject(doc: CadDocument, compact = false): string {
   const payload = {
     format: 'Free2dCad',
     schemaVersion: 4,
-    document: { ...outDoc, modifiedAt: new Date().toISOString() },
+    document: { ...applySerializeMutants(doc), modifiedAt: new Date().toISOString() },
   };
   return compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2);
+}
+
+/** Entities serialized per emitted part by the chunked serializers. */
+const SERIALIZE_CHUNK_ENTITIES = 2000;
+
+/** `{"a":1}` -> `{"a":1,` and `{}` -> `{` so more members can follow. */
+function openJsonObject(json: string): string {
+  return json === '{}' ? '{' : `${json.slice(0, -1)},`;
+}
+
+function* entityArrayChunks(entities: readonly unknown[]): Generator<string, void, void> {
+  yield '[';
+  for (let i = 0; i < entities.length; i += SERIALIZE_CHUNK_ENTITIES) {
+    const end = Math.min(entities.length, i + SERIALIZE_CHUNK_ENTITIES);
+    const parts: string[] = [];
+    for (let k = i; k < end; k++) parts.push(JSON.stringify(entities[k]) ?? 'null');
+    yield (i > 0 ? ',' : '') + parts.join(',');
+  }
+  yield ']';
+}
+
+/**
+ * The compact project JSON (same content as `serializeProject(doc, true)`; `entities` and `blocks` are
+ * emitted last) as a stream of bounded parts. Very large drawings serialize without one giant string,
+ * which would otherwise double peak memory or exceed the engine's maximum string length.
+ */
+export function* serializeProjectChunks(doc: CadDocument): Generator<string, void, void> {
+  const outDoc = applySerializeMutants(doc);
+  const head = JSON.stringify({
+    format: 'Free2dCad',
+    schemaVersion: 4,
+    document: { ...outDoc, modifiedAt: new Date().toISOString(), entities: undefined, blocks: undefined },
+  });
+  // `head` ends with the document's and the payload's closing braces; the document always has
+  // `modifiedAt`, so it is never empty and more members can follow after a comma.
+  yield `${head.slice(0, -2)},"entities":`;
+  yield* entityArrayChunks(outDoc.entities);
+  yield ',"blocks":{';
+  let firstBlock = true;
+  for (const [name, block] of Object.entries(outDoc.blocks ?? {})) {
+    const blockHead = JSON.stringify({ ...block, entities: undefined });
+    yield `${firstBlock ? '' : ','}${JSON.stringify(name)}:${openJsonObject(blockHead)}"entities":`;
+    yield* entityArrayChunks(block.entities ?? []);
+    yield '}';
+    firstBlock = false;
+  }
+  yield '}}}';
+}
+
+/**
+ * Chunked form of the multi-tab autosave bundle
+ * `{"format":"Free2dCadAutosaveMultiTab","schemaVersion":1,"docs":["<project json>", …]}`,
+ * or the plain project JSON when there is a single document.
+ */
+export function* serializeAutosaveChunks(docs: readonly CadDocument[]): Generator<string, void, void> {
+  if (docs.length === 1) {
+    yield* serializeProjectChunks(docs[0]);
+    return;
+  }
+  yield '{"format":"Free2dCadAutosaveMultiTab","schemaVersion":1,"docs":[';
+  for (let d = 0; d < docs.length; d++) {
+    yield d > 0 ? ',"' : '"';
+    // JSON string escaping is per character, so escaping each part separately equals escaping the whole.
+    for (const part of serializeProjectChunks(docs[d])) yield JSON.stringify(part).slice(1, -1);
+    yield '"';
+  }
+  yield ']}';
+}
+
+/**
+ * Collect serialized parts into a Blob, yielding to the event loop between slices so a huge autosave
+ * never freezes the UI. Returns null when `isStale()` reports that a newer save superseded this one.
+ */
+export async function collectChunksToBlob(
+  chunks: Iterable<string>,
+  opts: { sliceMs?: number; isStale?: () => boolean; type?: string } = {},
+): Promise<Blob | null> {
+  const sliceMs = opts.sliceMs ?? 25;
+  const parts: string[] = [];
+  let sliceStart = Date.now();
+  for (const part of chunks) {
+    parts.push(part);
+    if (Date.now() - sliceStart >= sliceMs) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (opts.isStale?.()) return null;
+      sliceStart = Date.now();
+    }
+  }
+  return new Blob(parts, { type: opts.type ?? 'application/json' });
+}
+
+/** Drawings with at least this many entities (model space + blocks) are saved as compact chunked JSON. */
+export const LARGE_PROJECT_SAVE_ENTITY_THRESHOLD = 100_000;
+
+/** True for drawings big enough that their `.f2d` text is written compact instead of indented. */
+export function isLargeProject(doc: CadDocument): boolean {
+  let n = doc.entities.length;
+  for (const block of Object.values(doc.blocks ?? {})) {
+    if (n >= LARGE_PROJECT_SAVE_ENTITY_THRESHOLD) break;
+    n += block.entities?.length ?? 0;
+  }
+  return n >= LARGE_PROJECT_SAVE_ENTITY_THRESHOLD;
+}
+
+/**
+ * The `.f2d` file contents as a Blob. Normal drawings keep the readable indented JSON; very large
+ * drawings are written compact and in parts, because the indented text can exceed the engine's maximum
+ * string length (the file still opens the same way).
+ */
+export async function serializeProjectBlob(doc: CadDocument): Promise<Blob> {
+  if (!isLargeProject(doc)) {
+    return new Blob([serializeProject(doc)], { type: 'application/json' });
+  }
+  const blob = await collectChunksToBlob(serializeProjectChunks(doc), { type: 'application/json' });
+  // Without `isStale` the collector never abandons the run.
+  return blob as Blob;
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

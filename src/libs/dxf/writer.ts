@@ -81,10 +81,19 @@ function normalizeValidDxfHandle(raw?: string): string | null {
   return /^[0-9A-F]{1,16}$/.test(h) && h !== '0' && h !== 'FFFFFFFFFFFFFFFF' ? h : null;
 }
 
+/**
+ * Lines are joined into one chunk string every this many lines, so writing a huge drawing never holds
+ * tens of millions of small line strings at once (the old peak for a ~200 MB DXF was several GB).
+ */
+const DXF_BUILDER_FLUSH_LINES = 1 << 16;
+/** Stand-in for the `$HANDSEED` value, which is only known once every handle has been issued. */
+const HANDSEED_PLACEHOLDER = '\u0000HANDSEED\u0000';
+
 class DxfBuilder {
+  private chunks: string[] = [];
   private lines: string[] = [];
   private handleSeq: HandleSeq;
-  private handseedIdx = -1;
+  private hasHandseed = false;
 
   constructor(
     handleSeq: HandleSeq = { next: 0x10n, maxIssued: 0x10n, reserved: new Set<string>(), used: new Set<string>() },
@@ -94,12 +103,19 @@ class DxfBuilder {
 
   pair(code: number, value: string | number): void {
     this.lines.push(String(code), typeof value === 'number' ? formatNum(value) : String(value));
+    if (this.lines.length >= DXF_BUILDER_FLUSH_LINES) this.flush();
+  }
+
+  private flush(): void {
+    if (this.lines.length === 0) return;
+    this.chunks.push(this.lines.join('\n'));
+    this.lines = [];
   }
 
   appendBuilder(other: DxfBuilder): void {
-    for (let i = 0; i < other.lines.length; i++) {
-      this.lines.push(other.lines[i]);
-    }
+    this.flush();
+    other.flush();
+    for (const chunk of other.chunks) this.chunks.push(chunk);
   }
 
   nextHandle(): string {
@@ -129,18 +145,29 @@ class DxfBuilder {
 
   reserveHandseed(): void {
     this.pair(9, '$HANDSEED');
-    this.lines.push('5');
-    this.handseedIdx = this.lines.length;
-    this.lines.push('100');
+    this.lines.push('5', HANDSEED_PLACEHOLDER);
+    this.hasHandseed = true;
+  }
+
+  /** The finished file as text parts (concatenated they are the DXF), without one giant string. */
+  toParts(): string[] {
+    this.flush();
+    if (this.hasHandseed) {
+      const maxVal = this.handleSeq.next > this.handleSeq.maxIssued ? this.handleSeq.next : this.handleSeq.maxIssued;
+      const seed = (maxVal + 1n).toString(16).toUpperCase();
+      // The HEADER comes first, so the first chunk holding the placeholder holds the real one.
+      const k = this.chunks.findIndex((c) => c.includes(HANDSEED_PLACEHOLDER));
+      if (k >= 0) this.chunks[k] = this.chunks[k].replace(HANDSEED_PLACEHOLDER, seed);
+      this.hasHandseed = false;
+    }
+    const parts: string[] = [];
+    for (let i = 0; i < this.chunks.length; i++) parts.push(i > 0 ? `\n${this.chunks[i]}` : this.chunks[i]);
+    parts.push('\n');
+    return parts;
   }
 
   toString(): string {
-    if (this.handseedIdx >= 0) {
-      const maxVal = this.handleSeq.next > this.handleSeq.maxIssued ? this.handleSeq.next : this.handleSeq.maxIssued;
-      const seed = maxVal + 1n;
-      this.lines[this.handseedIdx] = seed.toString(16).toUpperCase();
-    }
-    return this.lines.join('\n') + '\n';
+    return this.toParts().join('');
   }
 }
 
@@ -1905,6 +1932,18 @@ export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
  * Serialize a `CadDocument` to clean AC1015/AC1024/AC1032 ASCII DXF (compatible with AutoCAD, GNU LibreDWG, LibreCAD, QCAD, Fusion, Inkscape).
  */
 export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersion }): string {
+  return buildDxfFile(doc, options).toString();
+}
+
+/**
+ * Same file as `writeDxf`, as text parts for `new Blob(parts)`: saving a huge drawing then never builds
+ * the whole DXF as one string.
+ */
+export function writeDxfParts(doc: CadDocument, options?: { version?: DxfExportVersion }): string[] {
+  return buildDxfFile(doc, options).toParts();
+}
+
+function buildDxfFile(doc: CadDocument, options?: { version?: DxfExportVersion }): DxfBuilder {
   const cleanCustomProps = sanitizeCustomProperties(doc.customProperties);
   const customPropEntries = Object.entries(cleanCustomProps);
   // $CUSTOMPROPERTYTAG / $CUSTOMPROPERTY were introduced in DXF R2004 (AC1018+); auto-upgrade default AC1015 -> AC1024 when custom properties are present
@@ -2688,7 +2727,7 @@ export function writeDxf(doc: CadDocument, options?: { version?: DxfExportVersio
   b.pair(0, 'ENDSEC');
 
   b.pair(0, 'EOF');
-  return b.toString();
+  return b;
 }
 
 /**

@@ -1,6 +1,14 @@
 export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
 export { exportDocumentToPdf } from './pdfExporter';
-export { serializeProject, deserializeProject } from './projectIO';
+export {
+  collectChunksToBlob,
+  deserializeProject,
+  serializeAutosaveChunks,
+  serializeProject,
+  isLargeProject,
+  serializeProjectBlob,
+  serializeProjectChunks,
+} from './projectIO';
 export {
   importPdfToCadDocument,
   parsePdfPagesForUnderlay,

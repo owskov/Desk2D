@@ -56,6 +56,7 @@ import {
   TextStyle,
 } from '@core/index';
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
+import { DxfPairReader, type DxfPair } from './pairReader';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -550,16 +551,8 @@ export function decodeBinaryDxfToAscii(bytes: Uint8Array): string {
   return out.join('\n') + '\n';
 }
 
-/**
- * Decode raw DXF bytes into a JS string:
- * - Transparently decodes Autodesk Binary DXF (`AutoCAD Binary DXF\r\n\x1a\x00`, R10–R2024) into ASCII DXF text.
- * - Honors UTF-8 BOM when present.
- * - Per Autodesk DXF specification, pre-R2007 files (`$ACADVER < AC1021`) with a declared legacy `$DWGCODEPAGE`
- *   (e.g. `ANSI_1252`, `ANSI_1251`) decode directly under that codepage so valid UTF-8 byte pairs like `C3 A9`
- *   are not misread as UTF-8.
- * - R2007+ (`AC1021+`) and unversioned files try strict UTF-8 first, falling back to `$DWGCODEPAGE` / `windows-1252`.
- */
-export function decodeDxfBytes(bytes: Uint8Array): string {
+/** Reject MicroStation DGN v7 / v8 (OLE2) files renamed as .dxf with an actionable message. */
+function assertNotDgnBytes(bytes: Uint8Array): void {
   // Detect Bentley MicroStation DGN v7 (2D: 08 09 FE 02, 3D: C8 09 FE 02) and DGN v8 / OLE2 Compound File (D0 CF 11 E0 A1 B1 1A E1)
   if (
     bytes.length >= 4 &&
@@ -588,6 +581,19 @@ export function decodeDxfBytes(bytes: Uint8Array): string {
       'Failed to decode DXF: file is an OLE2 / MicroStation DGN v8 compound binary file renamed as .dxf — please export as DXF or DWG.',
     );
   }
+}
+
+/**
+ * Decode raw DXF bytes into a JS string:
+ * - Transparently decodes Autodesk Binary DXF (`AutoCAD Binary DXF\r\n\x1a\x00`, R10–R2024) into ASCII DXF text.
+ * - Honors UTF-8 BOM when present.
+ * - Per Autodesk DXF specification, pre-R2007 files (`$ACADVER < AC1021`) with a declared legacy `$DWGCODEPAGE`
+ *   (e.g. `ANSI_1252`, `ANSI_1251`) decode directly under that codepage so valid UTF-8 byte pairs like `C3 A9`
+ *   are not misread as UTF-8.
+ * - R2007+ (`AC1021+`) and unversioned files try strict UTF-8 first, falling back to `$DWGCODEPAGE` / `windows-1252`.
+ */
+export function decodeDxfBytes(bytes: Uint8Array): string {
+  assertNotDgnBytes(bytes);
   if (isBinaryDxfBytes(bytes)) {
     return decodeBinaryDxfToAscii(bytes);
   }
@@ -717,45 +723,6 @@ function decodeMifEscape(codepageNum: string, hex4: string): string {
   }
   const n = parseInt(hex4, 16);
   return Number.isFinite(n) ? String.fromCharCode(n) : '';
-}
-
-interface DxfPair {
-  code: number;
-  value: string;
-}
-
-function tokenizeDxf(text: string): DxfPair[] {
-  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
-  const pairs: DxfPair[] = [];
-  let i = 0;
-  while (i + 1 < lines.length) {
-    const rawCode = lines[i].trim();
-    if (!/^-?\d+$/.test(rawCode)) {
-      // Resynchronize by 1 line on malformed stray lines instead of staying permanently out-of-phase
-      i += 1;
-      continue;
-    }
-    const code = parseInt(rawCode, 10);
-    // Recover from third-party DXF writers that omit an empty HEADER string value line (e.g. `9\n$MENU\n1\n9\n$ELEVATION`)
-    const prevPair = pairs.length > 0 ? pairs[pairs.length - 1] : null;
-    if (
-      (code === 1 || code === 2 || code === 3) &&
-      prevPair?.code === 9 &&
-      prevPair.value.startsWith('$') &&
-      lines[i + 1].trim() === '9' &&
-      i + 2 < lines.length &&
-      lines[i + 2].trim().startsWith('$')
-    ) {
-      pairs.push({ code, value: '' });
-      i += 1;
-      continue;
-    }
-    // Preserve leading/trailing whitespace on text content codes (1, 3, 300..309)
-    const preserveSpaces = code === 1 || code === 3 || (code >= 300 && code <= 309);
-    pairs.push({ code, value: preserveSpaces ? lines[i + 1] : lines[i + 1].trim() });
-    i += 2;
-  }
-  return pairs;
 }
 
 function parseLinetype(raw?: string): LinetypeName {
@@ -2738,10 +2705,8 @@ function unitFromInsunitsCode(uCode: number): CadUnit | null {
 /**
  * Parse a complete ASCII DXF string into a Free2dCad `CadDocument` along with skipped-entity statistics.
  */
-export function parseDxfWithStats(
-  dxfText: string,
-  fileName = 'Imported_DXF',
-): {
+/** Result of a DXF import, with statistics for the import log. */
+export interface DxfParseStats {
   doc: CadDocument;
   sourceLayerCount: number;
   skippedCount: number;
@@ -2751,7 +2716,12 @@ export function parseDxfWithStats(
   insunitsCode: number | null;
   /** Units were only inferred from `$MEASUREMENT` / `$LUNITS`, not declared by `$INSUNITS`. */
   unitsInferred: boolean;
-} {
+}
+
+/**
+ * Parse a complete ASCII DXF string into a Free2dCad `CadDocument` along with skipped-entity statistics.
+ */
+export function parseDxfWithStats(dxfText: string, fileName = 'Imported_DXF'): DxfParseStats {
   if (!dxfText || !dxfText.trim()) {
     throw new Error(`Failed to parse DXF "${fileName}": file is empty.`);
   }
@@ -2760,25 +2730,77 @@ export function parseDxfWithStats(
       `Failed to parse DXF "${fileName}": Binary DXF format is not supported — please export as ASCII DXF or binary DWG.`,
     );
   }
-  const pairs = tokenizeDxf(dxfText);
-  let sectionCount = 0;
-  let endsecCount = 0;
-  let hasEof = false;
-  for (const p of pairs) {
-    if (p.code === 0) {
-      const u = p.value.trim().toUpperCase();
-      if (u === 'SECTION') sectionCount++;
-      else if (u === 'ENDSEC') endsecCount++;
-      else if (u === 'EOF') hasEof = true;
-    }
-  }
-  if (sectionCount === 0 || endsecCount === 0) {
-    throw new Error(`Failed to parse DXF "${fileName}": invalid or non-DXF content (missing SECTION/ENDSEC markers).`);
-  }
-  if (!hasEof || endsecCount < sectionCount) {
-    throw new Error(`Failed to parse DXF "${fileName}": truncated or corrupt DXF file (missing EOF or unclosed SECTION).`);
-  }
+  return runDxfParseSync(new DxfPairReader(dxfText), fileName);
+}
 
+/** Pairs per ENTITIES/BLOCKS part: bounds the transient pair memory regardless of file size. */
+const DXF_SECTION_PART_PAIRS = 120_000;
+
+interface DxfSectionPart {
+  /** Upper-cased section name (`''` when the SECTION has no name). */
+  name: string;
+  pairs: DxfPair[];
+  /** First part of this section (ENTITIES restarts its entity list here). */
+  first: boolean;
+}
+
+/**
+ * Stream a DXF section by section. Small sections arrive whole; BLOCKS is split between blocks
+ * and ENTITIES between top-level entities (never inside POLYLINE…SEQEND or INSERT…ATTRIB…SEQEND),
+ * so at most one bounded part of the file exists as pairs at any time.
+ */
+function* iterateDxfSectionParts(reader: DxfPairReader, partPairs = DXF_SECTION_PART_PAIRS): Generator<DxfSectionPart, void, void> {
+  let p: DxfPair | null;
+  while ((p = reader.next()) !== null) {
+    if (p.code !== 0 || p.value.toUpperCase() !== 'SECTION') continue;
+    const namePair = reader.next();
+    if (namePair === null) return;
+    const name = namePair.code === 2 ? namePair.value.toUpperCase() : '';
+    const splitEntities = name === 'ENTITIES';
+    const splitBlocks = name === 'BLOCKS';
+    let part: DxfPair[] = [];
+    let first = true;
+    let openPolyline = false;
+    while ((p = reader.next()) !== null) {
+      if (p.code === 0) {
+        const u = p.value.toUpperCase();
+        if (u === 'ENDSEC') break;
+        if (part.length >= partPairs) {
+          const boundary = splitBlocks
+            ? u === 'BLOCK'
+            : splitEntities && !openPolyline && u !== 'VERTEX' && u !== 'SEQEND' && u !== 'ATTRIB';
+          if (boundary) {
+            yield { name, pairs: part, first };
+            first = false;
+            part = [];
+          }
+        }
+        if (splitEntities) {
+          if (u === 'POLYLINE') openPolyline = true;
+          else if (u === 'SEQEND') openPolyline = false;
+        }
+      }
+      part.push(p);
+    }
+    yield { name, pairs: part, first };
+  }
+}
+
+/** Drive the parse generator to completion synchronously. */
+function runDxfParseSync(reader: DxfPairReader, fileName: string): DxfParseStats {
+  const gen = parseDxfCore(reader, fileName);
+  for (;;) {
+    const step = gen.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * Parse DXF pairs into a document. Yields between section parts so an async driver can keep the
+ * UI responsive, report progress and cancel; validation of SECTION/ENDSEC/EOF markers happens once
+ * the whole input has been read (the reader counts them while streaming).
+ */
+function* parseDxfCore(reader: DxfPairReader, fileName: string): Generator<void, DxfParseStats, void> {
   const doc = createBlankDocument(fileName.replace(/\.dxf$/i, ''), 'mm');
 
   const layersMap = new Map<string, Layer>();
@@ -2821,34 +2843,25 @@ export function parseDxfWithStats(
   const skipped = { count: 0, types: new Set<string>() };
   const docBudget = createDxfExpansionBudget();
 
-  // Read current and legacy layout metadata from top-level group 999 comments.
-  for (const p of pairs) {
-    if (p.code !== 999) continue;
-    const tag = /^(DESK2D_LAYOUTS_B64|FREE2DCAD_LAYOUTS_B64|FREE2DCAD_LAYOUTS):/.exec(p.value)?.[0];
-    if (!tag) continue;
+  // Read current and legacy layout metadata from top-level group 999 comments (last valid one wins;
+  // a `*F2D_LYT` block still takes priority, as before).
+  const commentLayoutMeta: { value: StoredLayoutMeta | null } = { value: null };
+  reader.onComment = (value) => {
+    const tag = /^(DESK2D_LAYOUTS_B64|FREE2DCAD_LAYOUTS_B64|FREE2DCAD_LAYOUTS):/.exec(value)?.[0];
+    if (!tag) return;
     try {
-      const payload = p.value.slice(tag.length);
+      const payload = value.slice(tag.length);
       const parsed = JSON.parse(tag.endsWith('_B64:') ? decodeBase64Utf8(payload.trim()) : decodeAutoCadText(payload));
       if (parsed && Array.isArray(parsed.layouts) && parsed.layouts.length > 0) {
-        storedLayoutMeta = parsed;
+        commentLayoutMeta.value = parsed;
       }
     } catch {
       // Ignore malformed comment metadata.
     }
-  }
+  };
 
-  let i = 0;
-  while (i < pairs.length) {
-    if (pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'SECTION') {
-      i++;
-      const secName = pairs[i]?.code === 2 ? pairs[i].value.toUpperCase() : '';
-      i++;
-      const secStart = i;
-      while (i < pairs.length && !(pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'ENDSEC')) {
-        i++;
-      }
-      const secPairs = pairs.slice(secStart, i);
-
+  for (const { name: secName, pairs: secPairs, first: firstPart } of iterateDxfSectionParts(reader)) {
+    {
       if (secName === 'HEADER') {
         for (let k = 0; k < secPairs.length - 1; k++) {
           if (secPairs[k].code !== 9) continue;
@@ -3378,7 +3391,8 @@ export function parseDxfWithStats(
           defaultDimStyle: { ...doc.dimStyle, ...headerDimPatch },
           budget: docBudget,
         };
-        entities = parseEntitySequence(secPairs, {
+        if (firstPart) entities = [];
+        const partEntities = parseEntitySequence(secPairs, {
           paperOut: primaryPaperEntities,
           viewportsOut: primaryPaperViewports,
           skipped,
@@ -3386,6 +3400,7 @@ export function parseDxfWithStats(
           entityCtx,
           budget: docBudget,
         });
+        for (let k = 0; k < partEntities.length; k++) entities.push(partEntities[k]);
       } else if (secName === 'OBJECTS') {
         let k = 0;
         while (k < secPairs.length) {
@@ -3446,8 +3461,16 @@ export function parseDxfWithStats(
         }
       }
     }
-    i++;
+    yield;
   }
+  reader.onComment = null;
+  if (reader.sectionCount === 0 || reader.endsecCount === 0) {
+    throw new Error(`Failed to parse DXF "${fileName}": invalid or non-DXF content (missing SECTION/ENDSEC markers).`);
+  }
+  if (!reader.hasEof || reader.endsecCount < reader.sectionCount) {
+    throw new Error(`Failed to parse DXF "${fileName}": truncated or corrupt DXF file (missing EOF or unclosed SECTION).`);
+  }
+  if (!storedLayoutMeta) storedLayoutMeta = commentLayoutMeta.value;
 
   // Merge ENTITIES `67=1` Paper Space records & native VIEWPORTs into canonical `*PAPER_SPACE` bucket
   if (primaryPaperEntities.length > 0) {
@@ -3739,4 +3762,196 @@ export function parseDxfWithStats(
  */
 export function parseDxf(dxfText: string, fileName = 'Imported_DXF'): CadDocument {
   return parseDxfWithStats(dxfText, fileName).doc;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Byte streaming import (large files): no whole-file string, no whole-file pair array.
+// ---------------------------------------------------------------------------------------------
+
+/** Bytes decoded per chunk when streaming a DXF from raw bytes. */
+const DXF_DECODE_CHUNK_BYTES = 4 * 1024 * 1024;
+
+/** Decodes one chunk of bytes; `last` flushes any buffered partial character. */
+type DxfChunkDecoder = (chunk: Uint8Array, last: boolean) => string;
+
+/** Raised inside a strict UTF-8 attempt: the file is not UTF-8, so the import restarts with the fallback codepage. */
+class DxfNotUtf8Signal extends Error {}
+
+/** The user cancelled a running DXF import. */
+export class DxfImportCancelledError extends Error {
+  constructor() {
+    super('DXF import cancelled.');
+    this.name = 'DxfImportCancelledError';
+  }
+}
+
+/** The drawing is too large for the memory available to the app; nothing was opened. */
+export class DxfImportTooLargeError extends Error {
+  constructor(fileName: string) {
+    super(
+      `"${fileName}" is too large to open on this device: it needs more memory than the app can use. Nothing was changed. ` +
+        'Split the drawing, purge unused blocks/layers or export only the needed area/layers, then open the smaller file.',
+    );
+    this.name = 'DxfImportTooLargeError';
+  }
+}
+
+function utf8ChunkDecoder(fatal: boolean): DxfChunkDecoder {
+  const decoder = new TextDecoder('utf-8', { fatal });
+  return (chunk, last) => {
+    try {
+      return decoder.decode(chunk, { stream: !last });
+    } catch (err) {
+      if (fatal) throw new DxfNotUtf8Signal();
+      throw err;
+    }
+  };
+}
+
+/** Streaming decoder for a codepage, or null when the runtime does not support the label. */
+function codepageChunkDecoderFactory(encoding: string): (() => DxfChunkDecoder) | null {
+  if (encoding === 'cp437') return () => (chunk) => decodeSingleByteTable(chunk, CP437_HIGH);
+  if (encoding === 'cp850') return () => (chunk) => decodeSingleByteTable(chunk, CP850_HIGH);
+  if (encoding === 'cp865') return () => (chunk) => decodeSingleByteTable(chunk, CP865_HIGH);
+  try {
+    new TextDecoder(encoding);
+  } catch {
+    return null;
+  }
+  return () => {
+    const decoder = new TextDecoder(encoding);
+    return (chunk, last) => decoder.decode(chunk, { stream: !last });
+  };
+}
+
+function byteStreamReader(bytes: Uint8Array, start: number, decode: DxfChunkDecoder): DxfPairReader {
+  let offset = start;
+  let finished = false;
+  const span = Math.max(1, bytes.length - start);
+  return new DxfPairReader('', {
+    more: () => {
+      if (finished) return null;
+      const end = Math.min(bytes.length, offset + DXF_DECODE_CHUNK_BYTES);
+      const last = end >= bytes.length;
+      const text = decode(bytes.subarray(offset, end), last);
+      offset = end;
+      if (last) finished = true;
+      return text;
+    },
+    progress: () => Math.min(1, (offset - start) / span),
+  });
+}
+
+function startsWithAscii(bytes: Uint8Array, start: number, prefix: string): boolean {
+  if (bytes.length - start < prefix.length) return false;
+  for (let i = 0; i < prefix.length; i++) {
+    if (bytes[start + i] !== prefix.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+/**
+ * Reader attempts for raw DXF bytes, in order. Encoding choice matches `decodeDxfBytes`: Binary DXF,
+ * UTF-8 BOM, declared pre-R2007 `$DWGCODEPAGE`, else strict UTF-8 with the declared / Windows-1252
+ * codepage as fallback (the second attempt runs only if the first meets invalid UTF-8).
+ */
+function dxfByteReaderAttempts(bytes: Uint8Array, fileName: string): Array<() => DxfPairReader> {
+  assertNotDgnBytes(bytes);
+  if (isBinaryDxfBytes(bytes)) {
+    const text = decodeBinaryDxfToAscii(bytes);
+    return [() => new DxfPairReader(text)];
+  }
+  const hasUtf8Bom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  const start = hasUtf8Bom ? 3 : 0;
+  let firstNonSpace = start;
+  while (firstNonSpace < bytes.length && (bytes[firstNonSpace] === 32 || (bytes[firstNonSpace] >= 9 && bytes[firstNonSpace] <= 13))) {
+    firstNonSpace++;
+  }
+  if (firstNonSpace >= bytes.length) {
+    throw new Error(`Failed to parse DXF "${fileName}": file is empty.`);
+  }
+  if (startsWithAscii(bytes, start, 'AutoCAD Binary DXF')) {
+    throw new Error(
+      `Failed to parse DXF "${fileName}": Binary DXF format is not supported — please export as ASCII DXF or binary DWG.`,
+    );
+  }
+  if (hasUtf8Bom) return [() => byteStreamReader(bytes, 3, utf8ChunkDecoder(false))];
+  const { declaredEncoding, isPreR2007 } = detectDxfHeaderEncodingInfo(bytes);
+  if (isPreR2007 && declaredEncoding) {
+    const declared = codepageChunkDecoderFactory(declaredEncoding);
+    if (declared) return [() => byteStreamReader(bytes, 0, declared())];
+  }
+  const fallback =
+    codepageChunkDecoderFactory(declaredEncoding ?? 'windows-1252') ??
+    codepageChunkDecoderFactory('windows-1252') ??
+    codepageChunkDecoderFactory('latin1');
+  const attempts: Array<() => DxfPairReader> = [() => byteStreamReader(bytes, 0, utf8ChunkDecoder(true))];
+  if (fallback) attempts.push(() => byteStreamReader(bytes, 0, fallback()));
+  return attempts;
+}
+
+/**
+ * Parse raw DXF bytes without ever holding the whole file as one string or one pair array.
+ * Same result as `parseDxfWithStats(decodeDxfBytes(bytes))`, with far lower peak memory.
+ */
+export function parseDxfBytesWithStats(bytes: Uint8Array, fileName = 'Imported_DXF'): DxfParseStats {
+  const attempts = dxfByteReaderAttempts(bytes, fileName);
+  for (let a = 0; ; a++) {
+    try {
+      return runDxfParseSync(attempts[a](), fileName);
+    } catch (err) {
+      if (err instanceof DxfNotUtf8Signal && a + 1 < attempts.length) continue;
+      throw err;
+    }
+  }
+}
+
+export interface ParseDxfAsyncOptions {
+  /** Progress in [0, 1] (share of the file read), reported between work slices. */
+  onProgress?: (fraction: number) => void;
+  /** Abort to cancel; the promise then rejects with `DxfImportCancelledError`. */
+  signal?: AbortSignal;
+  /** Return true to stop because memory is running out; rejects with `DxfImportTooLargeError`. */
+  isMemoryExhausted?: () => boolean;
+  /** Maximum uninterrupted work per slice (ms). */
+  sliceMs?: number;
+}
+
+const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function runDxfParseAsync(reader: DxfPairReader, fileName: string, opts: ParseDxfAsyncOptions): Promise<DxfParseStats> {
+  const sliceMs = opts.sliceMs ?? 40;
+  const gen = parseDxfCore(reader, fileName);
+  let sliceStart = Date.now();
+  for (;;) {
+    const step = gen.next();
+    if (step.done) return step.value;
+    if (Date.now() - sliceStart < sliceMs) continue;
+    if (opts.isMemoryExhausted?.()) throw new DxfImportTooLargeError(fileName);
+    opts.onProgress?.(reader.progress());
+    await yieldToEventLoop();
+    if (opts.signal?.aborted) throw new DxfImportCancelledError();
+    sliceStart = Date.now();
+  }
+}
+
+/**
+ * Asynchronous variant of `parseDxfBytesWithStats` for the UI: yields to the event loop between
+ * bounded work slices so progress can be painted and the import cancelled.
+ */
+export async function parseDxfBytesAsync(
+  bytes: Uint8Array,
+  fileName = 'Imported_DXF',
+  opts: ParseDxfAsyncOptions = {},
+): Promise<DxfParseStats> {
+  if (opts.signal?.aborted) throw new DxfImportCancelledError();
+  const attempts = dxfByteReaderAttempts(bytes, fileName);
+  for (let a = 0; ; a++) {
+    try {
+      return await runDxfParseAsync(attempts[a](), fileName, opts);
+    } catch (err) {
+      if (err instanceof DxfNotUtf8Signal && a + 1 < attempts.length) continue;
+      throw err;
+    }
+  }
 }

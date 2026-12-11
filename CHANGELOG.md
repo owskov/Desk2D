@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Very large DXF files no longer crash the app with "Out of Memory" (`fix/large-dxf-oom`):**
+  - DXF import now streams the file in parts instead of holding the whole text and every group-code pair at once. On a 340 MB survey DXF, peak memory while opening dropped from ~4.8 GB to ~1.4 GB and opening is about twice as fast.
+  - Opening a DXF shows a progress banner with a **Cancel** button (Esc also works); if a drawing needs more memory than the app can use, the import stops with a clear message instead of a crashed window.
+  - Autosave of huge drawings is written in parts to IndexedDB, and the recovery check no longer loads every stored autosave into memory every 10 seconds (the main cause of the crash after the first edit).
+  - Ctrl+A on hundreds of thousands of objects now takes well under a second (was about a minute).
+  - Saving files over 32 MiB in the desktop app sends raw bytes to the host (no base64 copy), lifting the old 128 MiB save limit to 1 GiB; very large drawings are saved as compact `.f2d`.
+  - The DXF writer builds the file in chunks (byte-identical output); writing a ~195 MB DXF now needs a fraction of the memory it did.
+
 ## [1.0.0-beta.12] - 2026-12-11
 
 Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Microsoft Store `.msix` `0.99.12.0`, Portable ZIP, Universal macOS `.dmg`, Linux `.deb`/`.AppImage`) — delivering the **UX Wave 0–2 & Dockable Side Panels** workspace overhaul, graduating **Styles & Spell Check (`annotation_styles_qa`)** to Core UI, and launching the dedicated **`/trades/` & `/da/trades/`** showcase on `desk2d.com`.

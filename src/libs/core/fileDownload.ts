@@ -8,6 +8,22 @@ export interface DownloadBlobResult {
   error?: string;
 }
 
+/** Desktop saves above this size use the raw-binary `save_exported_file_raw` IPC command. */
+export const RAW_DESKTOP_SAVE_THRESHOLD_BYTES = 32 * 1024 * 1024;
+/** Largest file the desktop host accepts for a native save (mirrors `MAX_RAW_EXPORT_FILE_BYTES`). */
+export const MAX_DESKTOP_SAVE_BYTES = 1024 * 1024 * 1024;
+
+/** Tauri v2 `invoke` also accepts a raw binary body plus request headers. */
+type RawTauriInvokeFn = (
+  cmd: string,
+  body: Uint8Array,
+  options: { headers: Record<string, string> },
+) => Promise<unknown>;
+
+function formatMiB(bytes: number): string {
+  return (bytes / (1024 * 1024)).toFixed(0);
+}
+
 /** Serialize native OS Save As dialogs so rapid multi-file calls never overlap. */
 let nativeSaveQueue: Promise<unknown> = Promise.resolve();
 
@@ -114,12 +130,25 @@ export async function downloadBlobFile(
   if (tauriInvoke) {
     return enqueueNativeSave(async () => {
       try {
+        if (blob.size > MAX_DESKTOP_SAVE_BYTES) {
+          return {
+            saved: false,
+            cancelled: false,
+            via: 'tauri',
+            error: `File is too large to save (${formatMiB(blob.size)} MiB; limit ${formatMiB(MAX_DESKTOP_SAVE_BYTES)} MiB).`,
+          };
+        }
         const bytes = await readBlobAsUint8Array(blob);
-        const dataBase64 = uint8ArrayToBase64(bytes);
-        const res = (await tauriInvoke('save_exported_file', {
-          filename: safeName,
-          dataBase64,
-        })) as { saved?: boolean; cancelled?: boolean; path?: string } | null | undefined;
+        // Large drawings go as a raw binary IPC body: base64 text would triple memory and exceed the
+        // host's base64 payload cap (128 MiB).
+        const res = (bytes.length > RAW_DESKTOP_SAVE_THRESHOLD_BYTES
+          ? await (tauriInvoke as unknown as RawTauriInvokeFn)('save_exported_file_raw', bytes, {
+            headers: { 'x-desk2d-filename': encodeURIComponent(safeName) },
+          })
+          : await tauriInvoke('save_exported_file', {
+            filename: safeName,
+            dataBase64: uint8ArrayToBase64(bytes),
+          })) as { saved?: boolean; cancelled?: boolean; path?: string } | null | undefined;
         if (res && typeof res === 'object') {
           if (res.cancelled) {
             return { saved: false, cancelled: true, via: 'tauri' };

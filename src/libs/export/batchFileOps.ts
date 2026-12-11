@@ -12,7 +12,7 @@ import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r20
 import { summarizeDxfExportSimplifications, writeDxf } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
-import { deserializeProject, serializeProject } from './projectIO';
+import { deserializeProject, isLargeProject, serializeProject } from './projectIO';
 import { exportDocumentToSvg } from './svgExporter';
 import { exportTemplateDwt } from './templateIO';
 import { createZipArchive } from './zipPackager';
@@ -148,7 +148,8 @@ export function serializeDrawingForFormat(
     };
   }
   const f2dDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
-  const json = serializeProject(f2dDoc);
+  // Very large drawings are written compact: indented JSON can exceed the engine's maximum string length.
+  const json = serializeProject(f2dDoc, isLargeProject(f2dDoc));
   return {
     fileName: `${baseName}.f2d`,
     bytes: textEncoder.encode(json),
