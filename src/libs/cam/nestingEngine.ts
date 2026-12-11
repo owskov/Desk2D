@@ -116,6 +116,11 @@ export interface ExtractedNestHole {
   area: number;
   curvePad: number;
   entities: CadEntity[];
+  /**
+   * Source LINE / open POLYLINE ids whose drafting overshoot was cut off to close the contour, with the kept points.
+   * Top-level entities only: lines inside a resolved block are not reported.
+   */
+  trimmedSourceGeometry?: Record<string, Point2D[]>;
 }
 
 export interface ExtractedNestPart {
@@ -135,6 +140,11 @@ export interface ExtractedNestPart {
   holes: ExtractedNestHole[];
   /** Exact CAD entities making up the outer contour (transformed rigidly on placement). */
   outerEntities: CadEntity[];
+  /**
+   * Source LINE / open POLYLINE ids (outer + holes) whose drafting overshoot was cut off to close the contour,
+   * with the points of the part that is kept. Top-level entities only: lines inside a resolved block are not reported.
+   */
+  trimmedSourceGeometry?: Record<string, Point2D[]>;
   /** Width and height of the unrotated conservative bounding box. */
   width: number;
   height: number;
@@ -2125,6 +2135,434 @@ interface RawExtractedLoop {
   holeCurvePad?: number;
   exactCircle?: { center: Point2D; radius: number };
   entities: CadEntity[];
+  /** Source LINE / open POLYLINE ids whose overshoot was cut off, with the kept points. */
+  trimmedSourceGeometry?: Record<string, Point2D[]>;
+}
+
+/**
+ * True for a LINE or a bulge-free open POLYLINE, whose `sampled` points are its exact vertices. Sampled curves
+ * (open ellipses, splines) are excluded: their chords are not the real geometry.
+ */
+function isStraightOpenEdge(e: OpenChainEdge): boolean {
+  if (e.entity.type !== 'line' && e.entity.type !== 'polyline') return false;
+  if (e.sampled.length < 2 || e.forwardVerts.length !== e.sampled.length - 1) return false;
+  return e.forwardVerts.every((v) => !v.bulge);
+}
+
+function straightEdgePiece(parent: OpenChainEdge, rawPts: Point2D[], index: number): OpenChainEdge {
+  const pts = rawPts.filter((p, i) => i === 0 || dist(p, rawPts[i - 1]) > 1e-12);
+  const rev = [...pts].reverse();
+  return {
+    ...parent,
+    id: `${parent.id}#t${index}`,
+    start: pts[0],
+    end: pts[pts.length - 1],
+    sampled: pts,
+    curvePad: 0,
+    forwardVerts: pts.slice(0, -1).map((p) => ({ x: p.x, y: p.y })),
+    backwardVerts: rev.slice(0, -1).map((p) => ({ x: p.x, y: p.y })),
+  };
+}
+
+/**
+ * Repair drafting overshoots at T-junctions: a dangling endpoint (touching no other endpoint) that lies on
+ * the interior of a straight edge which itself has a dangling end (an overshoot past the corner) splits that
+ * edge there, so the overshoot becomes a spur that the face tracer prunes and the outline closes.
+ *
+ * Narrow by design:
+ * - Only LINE / bulge-free open POLYLINE edges with a dangling end are split; edges whose ends are all
+ *   connected never are.
+ * - A T-point only counts when its source edge lies on a cycle of the graph that includes every T-link
+ *   (it is not a bridge), so a stray line touching an overshoot is ignored, even when its far end is
+ *   attached to other closed geometry.
+ * - Only the ends that do not themselves lie on another edge are overshoots; the stem of a T is never trimmed.
+ * - Edges on non-cutting layers (DIM, CENTER, HATCH, TEXT, ...) are left out of the repair entirely (they neither
+ *   join, block nor validate it), so an exploded dimension whose extension lines start on a part's corners never
+ *   closes a phantom face.
+ * - The cut-off overshoot stubs are dropped from the graph.
+ * - Known limits (the outline then stays open, visible as unused edges, rather than being closed wrongly): two
+ *   separate lines that form a small closed shape on an overshoot win over the real corner, and parts that share
+ *   one long overshooting line are not separated from each other; another line ending exactly at a T-corner makes
+ *   that stem end look connected, so the overshoot there is not repaired.
+ * - Per dangling end only the nearest valid T-point is used, which cuts off exactly the overshoot; bend,
+ *   etch or hatch lines ending on the outline never become internal bridges that cut a part into pieces.
+ */
+interface TJunctionRepair {
+  edges: OpenChainEdge[];
+  parentOf: Map<OpenChainEdge, OpenChainEdge>;
+  /** Source edges whose overshoot was cut off, with the points of the part that is kept. */
+  trimmed?: Map<OpenChainEdge, Point2D[]>;
+}
+
+function splitDanglingTJunctions(
+  edges: readonly OpenChainEdge[],
+  tol: number,
+): TJunctionRepair {
+  // Non-cutting edges neither join, block nor validate a repair; they pass through unchanged.
+  const cutting = edges.filter((e) => !NON_CUTTING_LAYER_RE.test(e.layer));
+  if (cutting.length === edges.length) return splitDanglingTJunctionsOnCuttingEdges(edges, tol);
+  const repaired = splitDanglingTJunctionsOnCuttingEdges(cutting, tol);
+  if (repaired.parentOf.size === 0) return { edges: [...edges], parentOf: repaired.parentOf };
+  const piecesOf = new Map<OpenChainEdge, OpenChainEdge[]>();
+  for (const piece of repaired.edges) {
+    const source = repaired.parentOf.get(piece) ?? piece;
+    const list = piecesOf.get(source);
+    if (list) list.push(piece);
+    else piecesOf.set(source, [piece]);
+  }
+  const out: OpenChainEdge[] = [];
+  for (const e of edges) out.push(...(piecesOf.get(e) ?? [e]));
+  return { edges: out, parentOf: repaired.parentOf, trimmed: repaired.trimmed };
+}
+
+function splitDanglingTJunctionsOnCuttingEdges(
+  edges: readonly OpenChainEdge[],
+  tol: number,
+): TJunctionRepair {
+  const parentOf = new Map<OpenChainEdge, OpenChainEdge>();
+  if (edges.length < 2 || !(tol > 0)) return { edges: [...edges], parentOf };
+
+  // 1. Snap endpoints to nodes within `tol`, the same greedy way the face extraction below does: an endpoint
+  // joins the first existing node within `tol`, otherwise it starts a new one. Nodes stay `tol` apart, so each
+  // neighbourhood holds only a few of them and joints shared by thousands of (nearly) coinciding endpoints stay
+  // linear.
+  const cell = Math.max(tol, 1e-9);
+  const ends: Point2D[] = [];
+  for (const e of edges) ends.push(e.start, e.end);
+  const nodePoints: Point2D[] = [];
+  const nodeGrid = new Map<string, number[]>();
+  const nodeOfEnd = new Int32Array(ends.length);
+  ends.forEach((p, i) => {
+    const cx = Math.floor(p.x / cell);
+    const cy = Math.floor(p.y / cell);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const n of nodeGrid.get(`${cx + dx},${cy + dy}`) ?? []) {
+          if (dist(nodePoints[n], p) <= tol) {
+            nodeOfEnd[i] = n;
+            return;
+          }
+        }
+      }
+    }
+    nodeOfEnd[i] = nodePoints.length;
+    const k = `${cx},${cy}`;
+    const list = nodeGrid.get(k);
+    if (list) list.push(nodePoints.length);
+    else nodeGrid.set(k, [nodePoints.length]);
+    nodePoints.push(p);
+  });
+  const findEnd = (endIdx: number): number => nodeOfEnd[endIdx];
+  const clusterSize = new Int32Array(ends.length);
+  for (let i = 0; i < ends.length; i++) clusterSize[nodeOfEnd[i]]++;
+  const nodeOf = findEnd;
+  const isNearClosed = (ei: number) => dist(edges[ei].start, edges[ei].end) <= tol;
+
+  const dangling: Array<{ p: Point2D; edgeIdx: number; endIdx: number }> = [];
+  const hasDanglingEnd = new Uint8Array(edges.length);
+  for (let ei = 0; ei < edges.length; ei++) {
+    if (isNearClosed(ei)) continue;
+    for (const endIdx of [ei * 2, ei * 2 + 1]) {
+      const p = ends[endIdx];
+      if (clusterSize[findEnd(endIdx)] === 1 && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+        dangling.push({ p, edgeIdx: ei, endIdx });
+        hasDanglingEnd[ei] = 1;
+      }
+    }
+  }
+  if (dangling.length === 0) return { edges: [...edges], parentOf };
+  const isTarget = (ei: number) => hasDanglingEnd[ei] === 1 && isStraightOpenEdge(edges[ei]);
+
+  // 2. Find every dangling point on the interior of a target with a two-level grid. Each dangling point is
+  // registered in every fine cell its `tol` disk overlaps; the fine cell follows the local point density
+  // (refined from the bounding box by the share of occupied cells, so a far-away outlier cannot inflate it). Each
+  // target segment walks the coarse cells it crosses (grid DDA; the coarse cell grows with the total target
+  // length, so the walk stays linear), clips itself to the extent of the points registered in each occupied
+  // coarse cell, and only there walks the fine cells, testing the points it meets against that segment only.
+  let dMinX = Infinity, dMaxX = -Infinity, dMinY = Infinity, dMaxY = -Infinity;
+  for (const { p } of dangling) {
+    if (p.x < dMinX) dMinX = p.x;
+    if (p.x > dMaxX) dMaxX = p.x;
+    if (p.y < dMinY) dMinY = p.y;
+    if (p.y > dMaxY) dMaxY = p.y;
+  }
+  let totalTargetLen = 0;
+  for (let ei = 0; ei < edges.length; ei++) {
+    if (!isTarget(ei)) continue;
+    const s = edges[ei].sampled;
+    for (let k = 1; k < s.length; k++) {
+      const len = dist(s[k - 1], s[k]);
+      if (Number.isFinite(len)) totalTargetLen += len;
+    }
+  }
+  const minFineCell = 4 * tol;
+  let densityCell = Math.sqrt(((dMaxX - dMinX) * (dMaxY - dMinY)) / dangling.length);
+  // Refine until the cell stops shrinking noticeably (each pass is linear; far-away junk needs a few more).
+  for (let pass = 0; pass < 64 && densityCell > minFineCell; pass++) {
+    const occupied = new Set<string>();
+    for (const { p } of dangling) occupied.add(`${Math.floor(p.x / densityCell)},${Math.floor(p.y / densityCell)}`);
+    const shrink = Math.sqrt(occupied.size / dangling.length);
+    densityCell *= shrink;
+    if (shrink > 0.7) break;
+  }
+  const fineCell = Number.isFinite(densityCell) ? Math.max(minFineCell, densityCell) : minFineCell;
+  const coarseCell = Math.max(fineCell, totalTargetLen / 2e6);
+  // Numeric cell keys; a hash collision only adds candidates (or widens a box), never loses one.
+  const cellKeyOf = (cx: number, cy: number) => cx * 1_000_003 + cy;
+  const fineGrid = new Map<number, number[]>();
+  const coarseBox = new Map<number, [number, number, number, number]>();
+  // Visit the cells a box overlaps by a bounded count, never by incrementing an index: at huge coordinates
+  // `cx + 1 === cx`. Every cell is at least 4·tol wide, so a 2·tol box overlaps at most 2 per axis (3 for slack);
+  // repeated keys at huge coordinates only repeat a candidate, which the per-target stamp deduplicates.
+  const forBoxCells = (minX: number, maxX: number, minY: number, maxY: number, size: number, visit: (k: number) => void) => {
+    const x0 = Math.floor(minX / size);
+    const y0 = Math.floor(minY / size);
+    const nx = Math.min(Math.floor(maxX / size) - x0, 2);
+    const ny = Math.min(Math.floor(maxY / size) - y0, 2);
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) visit(cellKeyOf(x0 + i, y0 + j));
+  };
+  dangling.forEach(({ p }, di) => {
+    const minX = p.x - tol, maxX = p.x + tol, minY = p.y - tol, maxY = p.y + tol;
+    forBoxCells(minX, maxX, minY, maxY, fineCell, (k) => {
+      const list = fineGrid.get(k);
+      if (list) list.push(di);
+      else fineGrid.set(k, [di]);
+    });
+    forBoxCells(minX, maxX, minY, maxY, coarseCell, (k) => {
+      const box = coarseBox.get(k);
+      if (!box) coarseBox.set(k, [minX, minY, maxX, maxY]);
+      else {
+        if (minX < box[0]) box[0] = minX;
+        if (minY < box[1]) box[1] = minY;
+        if (maxX > box[2]) box[2] = maxX;
+        if (maxY > box[3]) box[3] = maxY;
+      }
+    });
+  });
+  // Grid DDA over the part t ∈ [t0, t1] of the segment a + t·(dx, dy), reporting each cell with its t-range.
+  const walkCells = (
+    a: Point2D, dx: number, dy: number, t0: number, t1: number, size: number,
+    visit: (cx: number, cy: number, tIn: number, tOut: number) => void,
+  ) => {
+    let cx = Math.floor((a.x + t0 * dx) / size);
+    let cy = Math.floor((a.y + t0 * dy) / size);
+    const endCx = Math.floor((a.x + t1 * dx) / size);
+    const endCy = Math.floor((a.y + t1 * dy) / size);
+    const stepX = dx > 0 ? 1 : -1;
+    const stepY = dy > 0 ? 1 : -1;
+    const tDeltaX = dx !== 0 ? size / Math.abs(dx) : Infinity;
+    const tDeltaY = dy !== 0 ? size / Math.abs(dy) : Infinity;
+    let tMaxX = dx !== 0 ? ((cx + (dx > 0 ? 1 : 0)) * size - a.x) / dx : Infinity;
+    let tMaxY = dy !== 0 ? ((cy + (dy > 0 ? 1 : 0)) * size - a.y) / dy : Infinity;
+    const maxSteps = Math.abs(endCx - cx) + Math.abs(endCy - cy);
+    if (!Number.isFinite(maxSteps)) return;
+    let tIn = t0;
+    for (let step = 0; ; step++) {
+      visit(cx, cy, tIn, Math.min(tMaxX, tMaxY, t1));
+      if ((cx === endCx && cy === endCy) || !(step < maxSteps)) break;
+      if (tMaxX < tMaxY) {
+        tIn = tMaxX;
+        tMaxX += tDeltaX;
+        cx += stepX;
+      } else {
+        tIn = tMaxY;
+        tMaxY += tDeltaY;
+        cy += stepY;
+      }
+    }
+    if (cx !== endCx || cy !== endCy) visit(endCx, endCy, tIn, t1);
+  };
+
+  type TPoint = { seg: number; t: number; di: number };
+  const tPointsByEdge = new Map<number, TPoint[]>();
+  const acceptedBy = new Int32Array(dangling.length).fill(-1);
+  for (let ei = 0; ei < edges.length; ei++) {
+    if (!isTarget(ei)) continue;
+    const target = edges[ei];
+    const pts = target.sampled;
+    const found: TPoint[] = [];
+    for (let s = 0; s < pts.length - 1; s++) {
+      const a = pts[s];
+      const b = pts[s + 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const lenSq = dx * dx + dy * dy;
+      if (!(lenSq > 1e-24) || !Number.isFinite(lenSq)) continue;
+      const testFineCell = (fx: number, fy: number) => {
+        const bucket = fineGrid.get(cellKeyOf(fx, fy));
+        if (!bucket) return;
+        for (const di of bucket) {
+          if (acceptedBy[di] === ei) continue;
+          const { p, edgeIdx } = dangling[di];
+          if (edgeIdx === ei) continue;
+          const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq;
+          if (t < 0 || t > 1) continue;
+          if (Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y) > tol) continue;
+          if (dist(p, target.start) <= tol || dist(p, target.end) <= tol) continue;
+          acceptedBy[di] = ei;
+          found.push({ seg: s, t, di });
+        }
+      };
+      walkCells(a, dx, dy, 0, 1, coarseCell, (cx, cy, tIn, tOut) => {
+        const box = coarseBox.get(cellKeyOf(cx, cy));
+        if (!box) return;
+        // Clip the part of the segment inside this coarse cell to the extent of its registered points.
+        let lo = tIn;
+        let hi = tOut;
+        if (dx !== 0) {
+          const ta = (box[0] - a.x) / dx;
+          const tb = (box[2] - a.x) / dx;
+          lo = Math.max(lo, Math.min(ta, tb));
+          hi = Math.min(hi, Math.max(ta, tb));
+        } else if (a.x < box[0] || a.x > box[2]) return;
+        if (dy !== 0) {
+          const ta = (box[1] - a.y) / dy;
+          const tb = (box[3] - a.y) / dy;
+          lo = Math.max(lo, Math.min(ta, tb));
+          hi = Math.min(hi, Math.max(ta, tb));
+        } else if (a.y < box[1] || a.y > box[3]) return;
+        if (lo > hi) return;
+        walkCells(a, dx, dy, lo, hi, fineCell, testFineCell);
+      });
+    }
+    if (found.length > 0) {
+      found.sort((p, q) => p.seg - q.seg || p.t - q.t);
+      tPointsByEdge.set(ei, found);
+    }
+  }
+  if (tPointsByEdge.size === 0) return { edges: [...edges], parentOf };
+
+  // 3. Find the bridges of the graph with every T-link in place (iterative Tarjan on the multigraph). A
+  // T-point is valid only when the edge it comes from is not a bridge, i.e. it lies on a cycle and belongs to
+  // a closed structure rather than being a stray line (dangling, or only linking two separate shapes).
+  const subU: number[] = [];
+  const subV: number[] = [];
+  const firstSub = new Int32Array(edges.length).fill(-1);
+  const lastSub = new Int32Array(edges.length).fill(-1);
+  for (let ei = 0; ei < edges.length; ei++) {
+    if (isNearClosed(ei)) continue;
+    const seq = [nodeOf(ei * 2), ...(tPointsByEdge.get(ei) ?? []).map((tp) => nodeOf(dangling[tp.di].endIdx)), nodeOf(ei * 2 + 1)];
+    for (let k = 0; k < seq.length - 1; k++) {
+      if (seq[k] === seq[k + 1]) continue;
+      if (firstSub[ei] < 0) firstSub[ei] = subU.length;
+      lastSub[ei] = subU.length;
+      subU.push(seq[k]);
+      subV.push(seq[k + 1]);
+    }
+  }
+  const adjacency = new Map<number, number[]>();
+  for (let si = 0; si < subU.length; si++) {
+    for (const n of [subU[si], subV[si]]) {
+      const list = adjacency.get(n);
+      if (list) list.push(si);
+      else adjacency.set(n, [si]);
+    }
+  }
+  const isBridge = new Uint8Array(subU.length);
+  const disc = new Int32Array(ends.length).fill(-1);
+  const low = new Int32Array(ends.length);
+  let time = 0;
+  const stackNode: number[] = [];
+  const stackParentSub: number[] = [];
+  const stackIter: number[] = [];
+  for (const root of adjacency.keys()) {
+    if (disc[root] >= 0) continue;
+    disc[root] = low[root] = time++;
+    stackNode.push(root);
+    stackParentSub.push(-1);
+    stackIter.push(0);
+    while (stackNode.length > 0) {
+      const top = stackNode.length - 1;
+      const n = stackNode[top];
+      const adj = adjacency.get(n)!;
+      if (stackIter[top] < adj.length) {
+        const si = adj[stackIter[top]++];
+        if (si === stackParentSub[top]) continue;
+        const other = subU[si] === n ? subV[si] : subU[si];
+        if (disc[other] < 0) {
+          disc[other] = low[other] = time++;
+          stackNode.push(other);
+          stackParentSub.push(si);
+          stackIter.push(0);
+        } else if (disc[other] < low[n]) {
+          low[n] = disc[other];
+        }
+      } else {
+        stackNode.pop();
+        stackIter.pop();
+        const parentSub = stackParentSub.pop()!;
+        if (stackNode.length > 0) {
+          const parent = stackNode[stackNode.length - 1];
+          if (low[n] < low[parent]) low[parent] = low[n];
+          if (low[n] > disc[parent]) isBridge[parentSub] = 1;
+        }
+      }
+    }
+  }
+  const sourceAlive = (di: number): boolean => {
+    const { edgeIdx, endIdx } = dangling[di];
+    const si = endIdx === edgeIdx * 2 ? firstSub[edgeIdx] : lastSub[edgeIdx];
+    return si >= 0 && isBridge[si] === 0;
+  };
+
+  // An end that is itself a valid T-point lies on another edge (the stem of a T), so it is not an overshoot;
+  // only the remaining dangling ends are trimmed. This keeps a bend line from becoming a closing edge when a
+  // side edge overshoots and the top/bottom edges end on it.
+  const isStemEnd = new Uint8Array(ends.length);
+  for (const list of tPointsByEdge.values()) {
+    for (const tp of list) if (sourceAlive(tp.di)) isStemEnd[dangling[tp.di].endIdx] = 1;
+  }
+  const isOvershootEnd = (endIdx: number) => clusterSize[findEnd(endIdx)] === 1 && isStemEnd[endIdx] === 0;
+
+  // 4. Split each target at the nearest valid T-point to each of its overshooting ends.
+  const out: OpenChainEdge[] = [];
+  const trimmed = new Map<OpenChainEdge, Point2D[]>();
+  for (let ei = 0; ei < edges.length; ei++) {
+    const target = edges[ei];
+    const valid = (tPointsByEdge.get(ei) ?? []).filter((tp) => sourceAlive(tp.di));
+    if (valid.length === 0) {
+      out.push(target);
+      continue;
+    }
+    const startSplit = isOvershootEnd(ei * 2);
+    const endSplit = isOvershootEnd(ei * 2 + 1) && (!startSplit || valid.length > 1);
+    const splits: TPoint[] = [];
+    if (startSplit) splits.push(valid[0]);
+    if (endSplit) splits.push(valid[valid.length - 1]);
+    if (splits.length === 0) {
+      out.push(target);
+      continue;
+    }
+    // The cut-off overshoot stubs are dropped, so no other line (e.g. on a non-cutting layer) can close a new
+    // face through them.
+    const pts = target.sampled;
+    let current: Point2D[] = [pts[0]];
+    let nextSeg = 1;
+    let pieceIdx = 0;
+    const kept: Point2D[] = [];
+    for (const sp of splits) {
+      const p = dangling[sp.di].p;
+      for (; nextSeg <= sp.seg; nextSeg++) current.push(pts[nextSeg]);
+      current.push(p);
+      const isStartStub = startSplit && pieceIdx === 0;
+      const piece = straightEdgePiece(target, current, pieceIdx++);
+      if (!isStartStub) {
+        parentOf.set(piece, target);
+        out.push(piece);
+        for (const q of current) if (kept.length === 0 || dist(kept[kept.length - 1], q) > 1e-12) kept.push(q);
+      }
+      current = [p];
+    }
+    if (!endSplit) {
+      for (; nextSeg < pts.length; nextSeg++) current.push(pts[nextSeg]);
+      const last = straightEdgePiece(target, current, pieceIdx);
+      parentOf.set(last, target);
+      out.push(last);
+      for (const q of current) if (kept.length === 0 || dist(kept[kept.length - 1], q) > 1e-12) kept.push(q);
+    }
+    if (kept.length >= 2) trimmed.set(target, kept);
+  }
+  return { edges: out, parentOf, trimmed };
 }
 
 /**
@@ -2135,13 +2573,17 @@ interface RawExtractedLoop {
  * - Single near-closed open arcs/polylines/splines are handled directly.
  */
 function chainOpenEdgesIntoLoops(
-  edges: OpenChainEdge[],
+  inputEdges: OpenChainEdge[],
   doc: CadDocument,
   tol: number,
   minArea: number,
   makeUniqueId: (baseId: string) => string,
 ): { loops: RawExtractedLoop[]; unusedEdges: OpenChainEdge[]; invalidSelfCrossing: OpenChainEdge[] } {
-  if (edges.length === 0) return { loops: [], unusedEdges: [], invalidSelfCrossing: [] };
+  if (inputEdges.length === 0) return { loops: [], unusedEdges: [], invalidSelfCrossing: [] };
+
+  const repaired = splitDanglingTJunctions(inputEdges, tol);
+  const edges = repaired.edges;
+  const toSource = (e: OpenChainEdge): OpenChainEdge => repaired.parentOf.get(e) ?? e;
 
   // O(E) Spatial Hash Grid for endpoint clustering within `tol`
   const cellSize = Math.max(tol, 1e-6);
@@ -2181,6 +2623,17 @@ function chainOpenEdgesIntoLoops(
 
   const loops: RawExtractedLoop[] = [];
   const unusedEdges: OpenChainEdge[] = [];
+  // Sources (pre-split edges) that closed a face; a split piece never reports a used source as unused.
+  const usedSources = new Set<OpenChainEdge>();
+  const unusedCandidates: OpenChainEdge[] = [];
+  const finishUnused = () => {
+    const reported = new Set<OpenChainEdge>();
+    for (const src of unusedCandidates) {
+      if (usedSources.has(src) || reported.has(src)) continue;
+      reported.add(src);
+      unusedEdges.push(src);
+    }
+  };
   const invalidSelfCrossing: OpenChainEdge[] = [];
   const base = makeBaseProps(doc);
   const uEdges: UndirectedEdge[] = [];
@@ -2260,7 +2713,7 @@ function chainOpenEdgesIntoLoops(
       const area = Math.abs(polygonArea(ring));
       if (ring.length >= 3 && area > minArea) {
         if (hasSelfIntersection(ring)) {
-          invalidSelfCrossing.push(e);
+          invalidSelfCrossing.push(toSource(e));
         } else {
           const polyEnt: PolylineEntity = {
             ...base,
@@ -2283,9 +2736,10 @@ function chainOpenEdgesIntoLoops(
             curvePad: e.curvePad,
             entities: [polyEnt],
           });
+          usedSources.add(toSource(e));
         }
       } else {
-        unusedEdges.push(e);
+        unusedCandidates.push(toSource(e));
       }
       continue;
     }
@@ -2304,7 +2758,8 @@ function chainOpenEdgesIntoLoops(
   }
 
   if (uEdges.length < 2) {
-    for (const ue of uEdges) unusedEdges.push(ue.edge);
+    for (const ue of uEdges) unusedCandidates.push(toSource(ue.edge));
+    finishUnused();
     return { loops, unusedEdges, invalidSelfCrossing };
   }
 
@@ -2435,9 +2890,17 @@ function chainOpenEdgesIntoLoops(
     const srcIds = new Set<string>();
     let maxPad = 0;
 
+    let trimmedSourceGeometry: Record<string, Point2D[]> | undefined;
     for (const h of cycle) {
       const ue = uEdges[h.edgeIdx];
       srcIds.add(ue.edge.sourceEntityId);
+      // Only a top-level entity is keyed by its own id; block children all carry their INSERT's id, so their
+      // trimmed spans would overwrite each other and are not reported.
+      const keptPts = ue.edge.entity.id === ue.edge.sourceEntityId ? repaired.trimmed?.get(toSource(ue.edge)) : undefined;
+      if (keptPts) {
+        trimmedSourceGeometry = trimmedSourceGeometry ?? {};
+        trimmedSourceGeometry[ue.edge.sourceEntityId] = keptPts;
+      }
       if (ue.edge.curvePad > maxPad) maxPad = ue.edge.curvePad;
       const segPts = h.forward ? ue.edge.sampled : [...ue.edge.sampled].reverse();
       for (let k = 0; k < segPts.length - 1; k++) rawPts.push(segPts[k]);
@@ -2451,7 +2914,7 @@ function chainOpenEdgesIntoLoops(
     // Keep strictly positive (CCW) interior faces! The single outer infinite face has negative (CW) area and is skipped!
     if (sArea <= minArea) continue;
     if (hasSelfIntersection(ring)) {
-      for (const h of cycle) invalidSelfCrossing.push(uEdges[h.edgeIdx].edge);
+      for (const h of cycle) invalidSelfCrossing.push(toSource(uEdges[h.edgeIdx].edge));
       continue;
     }
 
@@ -2479,12 +2942,16 @@ function chainOpenEdgesIntoLoops(
       area: sArea,
       curvePad: maxPad,
       entities: [polyEnt],
+      trimmedSourceGeometry,
     });
   }
 
+  // A split overshoot is reported unused only when none of its pieces closed a face.
   for (const ue of uEdges) {
-    if (!ue.usedInFace) unusedEdges.push(ue.edge);
+    if (ue.usedInFace) usedSources.add(toSource(ue.edge));
+    else unusedCandidates.push(toSource(ue.edge));
   }
+  finishUnused();
 
   return { loops, unusedEdges, invalidSelfCrossing };
 }
@@ -2866,6 +3333,7 @@ export function extractNestableParts(
         area: rawLoops[i].area,
         curvePad: rawLoops[i].holeCurvePad ?? rawLoops[i].curvePad,
         entities: rawLoops[i].entities,
+        trimmedSourceGeometry: rawLoops[i].trimmedSourceGeometry,
       });
       holesByParent.set(p, list);
     }
@@ -2908,6 +3376,10 @@ export function extractNestableParts(
       : bboxSize(loop.meta.bbox);
     const srcIds = new Set<string>(loop.sourceEntityIds);
     for (const h of holes) for (const sid of h.sourceEntityIds) srcIds.add(sid);
+    let trimmedSourceGeometry = loop.trimmedSourceGeometry;
+    for (const h of holes) {
+      if (h.trimmedSourceGeometry) trimmedSourceGeometry = { ...trimmedSourceGeometry, ...h.trimmedSourceGeometry };
+    }
 
     parts.push({
       id: loop.id,
@@ -2919,6 +3391,7 @@ export function extractNestableParts(
       outerPolygon: loop.collisionPolygon ?? loop.polygon,
       holes,
       outerEntities: loop.entities,
+      trimmedSourceGeometry,
       width: sz.width,
       height: sz.height,
       grossArea: loop.exactCircle ? Math.PI * loop.exactCircle.radius * loop.exactCircle.radius : loop.area,

@@ -3394,4 +3394,372 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(wtPart1.parsed.partName).toBe('101');
     expect(wtPart2.parsed.partName).toBe('102');
   });
+
+  describe('perforated plate drawn from loose LINE/ARC entities (feedback: one plate split into ~429 parts)', () => {
+    const addLine = (doc: CadDocument, x1: number, y1: number, x2: number, y2: number): string => {
+      const id = createId();
+      doc.entities.push({ ...makeBaseProps(doc), id, layer: '0', type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } });
+      return id;
+    };
+    const addArc = (doc: CadDocument, cx: number, cy: number, r: number, a0: number, a1: number): string => {
+      const id = createId();
+      doc.entities.push({
+        ...makeBaseProps(doc), id, layer: '0', type: 'arc', center: { x: cx, y: cy }, radius: r,
+        startAngle: (a0 * Math.PI) / 180, endAngle: (a1 * Math.PI) / 180,
+      });
+      return id;
+    };
+
+    /**
+     * A 560x300 plate with an 8 mm tab notch on the top edge and a stepped right end. The top and bottom
+     * edge lines overshoot the step by 12 units (a T-junction, as drafted in the reported file), so no
+     * outline endpoint touches the overshooting line's end. The plate is perforated with 52 circle holes
+     * plus 3 obround slots built from LINE + ARC pairs. The file is labelled inches but drawn in mm.
+     */
+    function buildPerforatedPlate(units: 'in' | 'mm') {
+      const doc = createBlankDocument('Perforated plate', units);
+      const outline = [
+        addLine(doc, 0, 300, 100, 300),
+        addLine(doc, 100, 300, 100, 292),
+        addLine(doc, 100, 292, 115, 292),
+        addLine(doc, 115, 292, 115, 300),
+        addLine(doc, 115, 300, 572, 300), // overshoots the step corner at x = 560
+        addLine(doc, 560, 300, 560, 280),
+        addLine(doc, 560, 280, 620, 280),
+        addLine(doc, 620, 280, 620, 20),
+        addLine(doc, 620, 20, 560, 20),
+        addLine(doc, 560, 20, 560, 0),
+        addLine(doc, 572, 0, 0, 0), // overshoots the step corner at x = 560
+        addLine(doc, 0, 0, 0, 300),
+      ];
+      const holes: string[] = [];
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 13; col++) holes.push(addCircle(doc, 40 + col * 40, 50 + row * 50, 10));
+      }
+      for (const x of [100, 250, 400]) {
+        holes.push(
+          addLine(doc, x - 10, 245, x + 10, 245),
+          addArc(doc, x + 10, 255, 10, -90, 90),
+          addLine(doc, x + 10, 265, x - 10, 265),
+          addArc(doc, x - 10, 255, 10, 90, 270),
+        );
+      }
+      const qtyLabel = addText(doc, 100, 440, '3 stk pl 12', 'TEXT', 30);
+      const materialLabel = addText(doc, 100, 380, 'Hardox 400 / 450', 'TEXT', 30);
+      return { doc, outline, holes, qtyLabel, materialLabel };
+    }
+
+    it.each(['in', 'mm'] as const)('keeps the plate as ONE part with all holes and its labels (units %s)', (units) => {
+      const { doc, outline, holes, qtyLabel, materialLabel } = buildPerforatedPlate(units);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      const [plate] = analysis.parts;
+      expect(plate.holeCount).toBe(55);
+      expect(new Set(plate.entityIds)).toEqual(new Set([...outline, ...holes]));
+      expect(plate.textIds.sort()).toEqual([qtyLabel, materialLabel].sort());
+      expect(plate.parsed.quantity).toBe(3);
+      expect(plate.parsed.thickness).toBe('12mm');
+      expect(analysis.unassignedTextIds).toEqual([]);
+    });
+
+    it('still splits a perforated plate from a separate part next to it', () => {
+      const { doc } = buildPerforatedPlate('in');
+      const bar = addRect(doc, 0, -200, 300, 40);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(2);
+      expect(analysis.parts.find((p) => p.entityIds.includes(bar))!.entityIds).toEqual([bar]);
+    });
+
+    it('never cuts an overshooting outline into pieces at a bend line that ends on its edges', () => {
+      const { doc, outline, holes } = buildPerforatedPlate('mm');
+      const bend = addLine(doc, 200, 0, 200, 300);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      expect(analysis.parts[0].holeCount).toBe(55);
+      expect(new Set(analysis.parts[0].entityIds)).toEqual(new Set([...outline, ...holes, bend]));
+    });
+
+    it('ignores a loose stray line that touches the overshoot and keeps the plate with its holes', () => {
+      const { doc, holes } = buildPerforatedPlate('mm');
+      addLine(doc, 566, 300, 580, 310);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts.find((p) => p.entityIds.includes(holes[0]))!;
+      expect(plate.holeCount).toBe(55);
+      expect(analysis.parts.filter((p) => p.holeCount === 0 && p.entities.every((e) => e.type === 'circle'))).toHaveLength(0);
+    });
+
+    it('ignores a stray line from the overshoot to a separate closed triangle and keeps the plate with its holes', () => {
+      const { doc, holes } = buildPerforatedPlate('mm');
+      addLine(doc, 566, 300, 580, 310);
+      addLine(doc, 580, 310, 590, 310);
+      addLine(doc, 590, 310, 585, 320);
+      addLine(doc, 585, 320, 580, 310);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts.find((p) => p.entityIds.includes(holes[0]))!;
+      expect(plate.holeCount).toBe(55);
+      expect(holes.every((h) => plate.entityIds.includes(h))).toBe(true);
+      expect(analysis.parts.filter((p) => p.holeCount === 0 && p.entities.every((e) => e.type === 'circle'))).toHaveLength(0);
+    });
+
+    it('leaves the cut-off overshoot out of the part geometry, its size and the exported part file', () => {
+      const doc = createBlankDocument('Side overshoot', 'mm');
+      addLine(doc, 0, 100, 200, 100);
+      addLine(doc, 200, 100, 200, 0);
+      addLine(doc, 200, 0, 0, 0);
+      const side = addLine(doc, 0, -10, 0, 110);
+      const profile = createDefaultSplitProfile();
+      const analysis = analyzeSplitParts(doc, profile);
+      expect(analysis.parts).toHaveLength(1);
+      const part = analysis.parts[0];
+      expect(part.bbox).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+      const trimmedSide = part.entities.find((e) => e.id === side) as { p1: { x: number; y: number }; p2: { x: number; y: number } };
+      expect([trimmedSide.p1, trimmedSide.p2]).toEqual([{ x: 0, y: 0 }, { x: 0, y: 100 }]);
+      // The source drawing itself is not changed.
+      expect((doc.entities.find((e) => e.id === side) as { p1: { y: number } }).p1.y).toBe(-10);
+      const out = buildSplitPartDocument(doc, resolveSplitPartsForExport(doc, analysis, profile)[0], profile);
+      const outBox = out.entities.filter((e) => e.type === 'line').reduce((b, e) => {
+        const bb = entityBBox(e, out);
+        return { minY: Math.min(b.minY, bb.minY), maxY: Math.max(b.maxY, bb.maxY) };
+      }, { minY: Infinity, maxY: -Infinity });
+      expect(outBox.maxY - outBox.minY).toBeCloseTo(100, 9);
+    });
+
+    it.each(['first', 'last'])('trims an open polyline that overshoots at its %s vertex', (end) => {
+      const doc = createBlankDocument('Polyline overshoot', 'mm');
+      const u = [{ x: 0, y: -10 }, { x: 0, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 0 }];
+      const vertices = end === 'first' ? u : [...u].reverse();
+      const polyId = createId();
+      doc.entities.push({ ...makeBaseProps(doc), id: polyId, type: 'polyline', closed: false, vertices });
+      addLine(doc, 200, 0, 0, 0);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      expect(analysis.parts[0].bbox).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+      const trimmed = analysis.parts[0].entities.find((e) => e.id === polyId) as { vertices: Array<{ x: number; y: number }> };
+      const kept = end === 'first' ? trimmed.vertices : [...trimmed.vertices].reverse();
+      expect(kept.map(({ x, y }) => ({ x, y }))).toEqual([{ x: 0, y: 0 }, ...u.slice(1)]);
+      expect((doc.entities.find((e) => e.id === polyId) as { vertices: unknown[] }).vertices).toEqual(vertices);
+    });
+
+    it('cuts the overshoot off the perforated plate edges in the part geometry', () => {
+      const { doc, outline } = buildPerforatedPlate('mm');
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts[0];
+      const xs = plate.entities.filter((e) => outline.includes(e.id) && e.type === 'line')
+        .flatMap((e) => [(e as { p1: { x: number } }).p1.x, (e as { p2: { x: number } }).p2.x]);
+      expect(xs).not.toContain(572);
+    });
+
+    it('never makes a phantom part from a dimension-layer line between the overshoot tip and the corner', () => {
+      const { doc, holes } = buildPerforatedPlate('mm');
+      const dim = addLine(doc, 572, 300, 560, 280);
+      (doc.entities.find((e) => e.id === dim) as { layer: string }).layer = 'DIM';
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      expect(analysis.parts[0].holeCount).toBe(55);
+      expect(holes.every((h) => analysis.parts[0].entityIds.includes(h))).toBe(true);
+    });
+
+    it('keeps the plate outline when a dimension-layer line joins a stray line at the overshoot', () => {
+      const { doc, holes } = buildPerforatedPlate('mm');
+      addLine(doc, 566, 300, 580, 310);
+      const dim = addLine(doc, 580, 310, 560, 280);
+      (doc.entities.find((e) => e.id === dim) as { layer: string }).layer = 'DIM';
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts.find((p) => p.entityIds.includes(holes[0]))!;
+      expect(plate.holeCount).toBe(55);
+    });
+
+    it('never cuts a closed outline into pieces at a bend line that ends on its edges', () => {
+      const doc = createBlankDocument('Bend line', 'mm');
+      const outline = [
+        addLine(doc, 0, 0, 200, 0),
+        addLine(doc, 200, 0, 200, 100),
+        addLine(doc, 200, 100, 0, 100),
+        addLine(doc, 0, 100, 0, 0),
+      ];
+      const bend = addLine(doc, 80, 0, 80, 100);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      expect(new Set(analysis.parts[0].entityIds)).toEqual(new Set([...outline, bend]));
+      expect(analysis.parts[0].width).toBe(200);
+    });
+  });
+
+  it.each(['S355', 'S335'])('keeps a stacked two-line callout together on the part it sits closest to (second line %s)', (second) => {
+    // 'S335' is not a known material grade, so the parser reads it as a bare code; the callout is still one label.
+    const doc = createBlankDocument('Stacked callout between parts', 'mm');
+    const arcPart = addRect(doc, 0, 300, 400, 200);
+    const arcLabels = [addText(doc, 0, 540, '6 stk pl 10 mm', 'TEXT', 10), addText(doc, 0, 520, 'S235/335', 'TEXT', 10)];
+    const bar = addRect(doc, 0, 0, 300, 40);
+    // The top line is nearer the part above, the bottom line nearer the bar: the callout belongs to the bar.
+    const barLabels = [addText(doc, 50, 170, '3 stk Flad 15x75x685', 'TEXT', 10), addText(doc, 50, 150, second, 'TEXT', 10)];
+    const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const byGeometry = (id: string) => analysis.parts.find((p) => p.entityIds.includes(id))!;
+    expect(byGeometry(arcPart).textIds.sort()).toEqual([...arcLabels].sort());
+    expect(byGeometry(bar).textIds.sort()).toEqual([...barLabels].sort());
+    expect(byGeometry(bar).parsed.quantity).toBe(3);
+    expect(byGeometry(arcPart).parsed.quantity).toBe(6);
+  });
+
+  it('never regroups a callout onto a part whose own size chain already gives its thickness', () => {
+    const doc = createBlankDocument('Callout vs own size chain', 'mm');
+    const arcPart = addRect(doc, 0, 300, 400, 200);
+    addText(doc, 0, 540, '6 stk pl 10 mm', 'TEXT', 10);
+    addText(doc, 0, 520, 'S235/335', 'TEXT', 10);
+    const bar = addRect(doc, 0, 0, 300, 40);
+    const callout = addText(doc, 50, 170, '3 stk Flad 15x75x685', 'TEXT', 10);
+    addText(doc, 50, 150, 'S355', 'TEXT', 10);
+    const sizeChain = addText(doc, 50, 10, '20x100x300', 'TEXT', 10);
+    const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const byGeometry = (id: string) => analysis.parts.find((p) => p.entityIds.includes(id))!;
+    expect(byGeometry(bar).textIds).toContain(sizeChain);
+    expect(byGeometry(bar).textIds).not.toContain(callout);
+    expect(byGeometry(bar).parsed.thickness).toBe('20mm');
+    expect(byGeometry(arcPart).textIds).toContain(callout);
+  });
+
+  describe('stacked-callout regrouping stays narrow', () => {
+    const textsOf = (analysis: ReturnType<typeof analyzeSplitParts>, geometryId: string) =>
+      analysis.parts.find((p) => p.entityIds.includes(geometryId))!.textIds;
+
+    it('keeps two separate part-number labels between two parts on their own parts', () => {
+      const doc = createBlankDocument('Two position labels', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 55, 100, 10);
+      const lowerLabel = addText(doc, 20, 15, 'Pos. 101', 'TEXT', 10);
+      const upperLabel = addText(doc, 20, 40, 'Pos. 102', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+    });
+
+    it('keeps a column of labels beside stacked bars on their own bars', () => {
+      const doc = createBlankDocument('Label column', 'mm');
+      const bars = [0, 30, 60].map((y) => addRect(doc, 0, y, 300, 15));
+      const labels = [0, 30, 60].map((y, i) => addText(doc, -60, y + 3, `Pos ${i + 1}`, 'TEXT', 10));
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      bars.forEach((bar, i) => expect(textsOf(analysis, bar)).toEqual([labels[i]]));
+    });
+
+    it.each([['AX-101', 'AX-102'], ['101', '102']])('keeps two bare part codes (%s / %s) on their own parts', (a, b) => {
+      const doc = createBlankDocument('Bare part codes', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 58, 100, 10);
+      const lowerLabel = addText(doc, 20, 15, a, 'TEXT', 10);
+      const upperLabel = addText(doc, 20, 40, b, 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+    });
+
+    it.each([false, true])('never moves a name or material onto a part that already has one (flipped: %s)', (flip) => {
+      // Name above each part, material below it; the lower part's name sits right under the upper part's material.
+      const doc = createBlankDocument('Name above, material below', 'mm');
+      const y = (v: number) => (flip ? -v : v);
+      const upper = addRect(doc, 0, flip ? -240 : 200, 300, 40);
+      const lower = addRect(doc, 0, flip ? -140 : 100, 300, 40);
+      const upperName = addText(doc, 0, y(250), 'Pos 1', 'TEXT', 10);
+      const upperMaterial = addText(doc, 0, y(180), 'S355 5mm', 'TEXT', 10);
+      const lowerName = addText(doc, 0, y(150), 'Pos 2', 'TEXT', 10);
+      const lowerMaterial = addText(doc, 0, y(80), 'S235 3mm', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, upper).sort()).toEqual([upperName, upperMaterial].sort());
+      expect(textsOf(analysis, lower).sort()).toEqual([lowerName, lowerMaterial].sort());
+    });
+
+    it.each([false, true])('never moves a name that shares its line with a quantity onto an already named part (flipped: %s)', (flip) => {
+      const doc = createBlankDocument('Name with quantity', 'mm');
+      const y = (v: number) => (flip ? -v : v);
+      const upper = addRect(doc, 0, flip ? -240 : 200, 300, 40);
+      const lower = addRect(doc, 0, flip ? -140 : 100, 300, 40);
+      const upperName = addText(doc, 0, y(250), 'AX-101', 'TEXT', 10);
+      const upperMaterial = addText(doc, 0, y(180), 'S355', 'TEXT', 10);
+      const lowerName = addText(doc, 0, y(150), 'AX-102 3 stk', 'TEXT', 10);
+      const lowerMaterial = addText(doc, 0, y(80), 'S235 3mm', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, upper).sort()).toEqual([upperName, upperMaterial].sort());
+      expect(textsOf(analysis, lower).sort()).toEqual([lowerName, lowerMaterial].sort());
+      const lowerPart = analysis.parts.find((p) => p.entityIds.includes(lower))!;
+      expect(lowerPart.parsed.quantity).toBe(3);
+      // Name order is the parser's concern (it reads a name only from the first line); checked unflipped only.
+      if (!flip) expect(lowerPart.parsed.partName).toBe('AX-102');
+    });
+
+    it.each([['AX-101 3 stk', 'AX-102 S355'], ['AX-101 S355', 'AX-102 3 stk'], ['AX-A 3 stk', 'AX-B S355']])(
+      'keeps two part codes that share their lines with other fields on their own parts (%s / %s)', (upperText, lowerText) => {
+        const doc = createBlankDocument('Two coded callouts', 'mm');
+        const upper = addRect(doc, 0, 300, 400, 200);
+        const lower = addRect(doc, 0, 0, 300, 40);
+        const upperLabel = addText(doc, 50, 170, upperText, 'TEXT', 10);
+        const lowerLabel = addText(doc, 50, 150, lowerText, 'TEXT', 10);
+        const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+        expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+        expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+        expect(analysis.parts.find((p) => p.entityIds.includes(upper))!.parsed.partName).toBe(upperText.split(' ')[0]);
+        expect(analysis.parts.find((p) => p.entityIds.includes(lower))!.parsed.partName).toBe(lowerText.split(' ')[0]);
+      });
+
+    it('keeps two labels apart when each sits closer to its own part than to the other label', () => {
+      const doc = createBlankDocument('Two close labels', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 60, 100, 10);
+      const upperLabel = addText(doc, 20, 40, 'Pos 1', 'TEXT', 10);
+      const lowerLabel = addText(doc, 20, 15, '3 stk S355', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+    });
+
+    it('never moves a label beyond the configured text search distance', () => {
+      const doc = createBlankDocument('Search distance cap', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 58, 100, 10);
+      const lowerLabel = addText(doc, 20, 15, '4 stk', 'TEXT', 10);
+      const upperLabel = addText(doc, 20, 40, 'S355', 'TEXT', 10);
+      const profile = createDefaultSplitProfile();
+      profile.textSearchDistance = 10;
+      const analysis = analyzeSplitParts(doc, profile);
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+    });
+
+    it('keeps internal block text with its own INSERT in by-block mode', () => {
+      const doc = createBlankDocument('Two blocks', 'mm');
+      const blockWithLabel = (name: string, label: string, labelY: number) => {
+        doc.blocks[name] = {
+          name,
+          basePoint: { x: 0, y: 0 },
+          attDefs: [],
+          entities: [
+            {
+              ...makeBaseProps(doc), id: createId(), layer: '0', type: 'polyline', closed: true,
+              vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 10 }, { x: 0, y: 10 }],
+            },
+            {
+              ...makeBaseProps(doc), id: createId(), layer: 'TEXT', type: 'text',
+              position: { x: 20, y: labelY }, text: label, height: 10, rotation: 0, align: 'left',
+            },
+          ],
+        } as CadDocument['blocks'][string];
+      };
+      blockWithLabel('LOWER', 'Pos. 101', 15);
+      blockWithLabel('UPPER', 'S355', -15);
+      const insert = (blockName: string, y: number) => {
+        const id = createId();
+        doc.entities.push({
+          ...makeBaseProps(doc), id, type: 'insert', blockName, position: { x: 0, y }, scaleX: 1, scaleY: 1, rotation: 0,
+        });
+        return id;
+      };
+      const lowerInsert = insert('LOWER', 0);
+      const upperInsert = insert('UPPER', 55);
+      const profile = createDefaultSplitProfile();
+      profile.detectionMode = 'by-block';
+      const analysis = analyzeSplitParts(doc, profile);
+      const byInsert = (id: string) => analysis.parts.find((p) => p.entityIds.includes(id))!;
+      expect(byInsert(lowerInsert).parsed.partName).toBe('101');
+      expect(byInsert(upperInsert).parsed.material).toBe('S355');
+      expect(byInsert(upperInsert).parsed.partName).not.toBe('101');
+    });
+  });
 });

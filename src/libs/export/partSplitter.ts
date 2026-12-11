@@ -775,6 +775,16 @@ function distanceToContour(point: Point2D, outline: readonly Point2D[]): number 
     distPointToSegment(point, vertex, outline[(index + 1) % outline.length])), Infinity);
 }
 
+/** A LINE / bulge-free open POLYLINE shortened to the span kept after cutting off a drafting overshoot. */
+function withTrimmedOvershoot(entity: CadEntity, kept: readonly Point2D[] | undefined): CadEntity {
+  if (!kept || kept.length < 2) return entity;
+  if (entity.type === 'line') return { ...entity, p1: { ...kept[0] }, p2: { ...kept[kept.length - 1] } };
+  if (entity.type === 'polyline' && !entity.closed && entity.vertices.every((v) => !v.bulge)) {
+    return { ...entity, vertices: kept.map((q) => ({ x: q.x, y: q.y })) };
+  }
+  return entity;
+}
+
 function labelTouchesContour(text: DetectedTextItem, bbox: BBox, outline: readonly Point2D[]): boolean {
   const anchor = text.origin ?? text.anchor;
   const margin = 4 * (text.lineHeight ?? 0);
@@ -3240,7 +3250,8 @@ export function analyzeSplitParts(
           const orig = workingEntById.get(sid);
           if (orig) {
             partEntityIds.push(orig.id);
-            partEntities.push(orig);
+            // A drafting overshoot cut off to close the outline is left out of the part, as in Nesting.
+            partEntities.push(withTrimmedOvershoot(orig, lp.trimmedSourceGeometry?.[sid]));
             const srcIns = insertOriginByEntityId.get(orig.id);
             if (srcIns) insertIds.add(srcIns);
           }
@@ -3853,6 +3864,117 @@ export function analyzeSplitParts(
     text.distanceToPart = distance;
     text.matchReason = 'nearest';
     labels.push(text);
+  }
+
+  // 3b. Keep a stacked multi-line label together. A callout such as "3 stk Flad 15x75x685" over "S355"
+  // placed between two parts can have its top line nearer the part above and its bottom line nearer the
+  // part below; the label as a whole belongs to the part it is nearest to. Deliberately narrow: only
+  // spatially matched free text with the Smart parser, only lines closer to each other than to their parts,
+  // only a block sitting between exactly two parts on opposite sides, never when two lines carry the same
+  // kind of field (then they are separate labels), never adding a field the destination part already has,
+  // and never past the search distance.
+  if (workingClusters.length > 1 && texts.length > 1 && profile.textDirection === 'any' &&
+    profile.parseMode === 'smart-auto') {
+    const lineItems = texts.filter((t) =>
+      (t.kind === 'text' || t.kind === 'mtext') && t.matchReason === 'nearest' && t.assignedPartId &&
+      !t.sourceInsertId && !t.cleanText.includes('\n')).sort((a, b) => a.bbox.minX - b.bbox.minX);
+    const maxLineH = lineItems.reduce((m, t) => Math.max(m, t.bbox.maxY - t.bbox.minY), 1e-3);
+    const labelDsu = createDisjointSet(lineItems.length);
+    for (let i = 0; i < lineItems.length; i++) {
+      const a = lineItems[i];
+      for (let j = i + 1; j < lineItems.length; j++) {
+        const b = lineItems[j];
+        if (b.bbox.minX - a.bbox.minX > maxLineH) break;
+        if (a.layer !== b.layer) continue;
+        const refH = Math.max(1e-3, a.bbox.maxY - a.bbox.minY, b.bbox.maxY - b.bbox.minY);
+        const vGap = Math.max(a.bbox.minY - b.bbox.maxY, b.bbox.minY - a.bbox.maxY, 0);
+        if (vGap > refH * 2.2 || Math.abs(a.bbox.minX - b.bbox.minX) > refH) continue;
+        // Lines of one label sit closer to each other than to the parts; otherwise they are two labels.
+        if (!(vGap < (a.distanceToPart ?? 0) && vGap < (b.distanceToPart ?? 0))) continue;
+        labelDsu.union(i, j);
+      }
+    }
+    const labelBlocks = new Map<number, DetectedTextItem[]>();
+    for (let i = 0; i < lineItems.length; i++) {
+      const root = labelDsu.find(i);
+      const block = labelBlocks.get(root);
+      if (block) block.push(lineItems[i]);
+      else labelBlocks.set(root, [lineItems[i]]);
+    }
+    // Field kinds a single label line carries. Any name the Smart parser reads counts as a part name ("AX-101",
+    // "AX-A 3 stk", "3 stk Flad 15x75x685"), except a bare structural-steel style grade ("S335", also an unknown
+    // or mistyped one), which counts as a material: a description line over its grade line is one label.
+    const STEEL_GRADE_LIKE = /^S[2-9]\d{2}[A-Z0-9+]*$/i;
+    const familyCache = new Map<string, Set<string>>();
+    const lineFamilies = (t: DetectedTextItem): Set<string> => {
+      const cached = familyCache.get(t.id);
+      if (cached) return cached;
+      const families = new Set<string>();
+      if (QTY_PATTERNS.some((re) => re.test(t.cleanText))) families.add('qty');
+      if (MATERIAL_PATTERNS.some((re) => re.test(t.cleanText))) families.add('material');
+      if (THICKNESS_PATTERNS.some((re) => re.test(t.cleanText))) families.add('thickness');
+      const parsed = parsePartMetadataFromTexts([t], profile, 1, '\u0000');
+      // Fields the Smart parser derives (e.g. the thickness of "20x100x300") count as well.
+      if (parsed.quantityMatched) families.add('qty');
+      if (parsed.material) families.add('material');
+      if (parsed.thickness) families.add('thickness');
+      if (STEEL_GRADE_LIKE.test(t.cleanText.trim())) {
+        families.add('material');
+      } else {
+        if (PART_NAME_PATTERNS.some((re) => re.test(t.cleanText))) families.add('name');
+        if (!parsed.partName.startsWith('\u0000')) families.add('name');
+      }
+      familyCache.set(t.id, families);
+      return families;
+    };
+    const hasRepeatedFamily = (lines: readonly DetectedTextItem[]) => {
+      const seen = new Set<string>();
+      for (const t of lines) {
+        for (const f of lineFamilies(t)) {
+          if (seen.has(f)) return true;
+          seen.add(f);
+        }
+      }
+      return false;
+    };
+    const onOppositeSides = (a: BBox, b: BBox, mid: BBox) =>
+      (a.minY >= mid.maxY && b.maxY <= mid.minY) || (b.minY >= mid.maxY && a.maxY <= mid.minY) ||
+      (a.minX >= mid.maxX && b.maxX <= mid.minX) || (b.minX >= mid.maxX && a.maxX <= mid.minX);
+    for (const block of labelBlocks.values()) {
+      if (block.length < 2) continue;
+      const partIds = [...new Set(block.map((t) => t.assignedPartId!))];
+      if (partIds.length !== 2) continue;
+      // Two lines of the same field kind (two quantities, two part numbers, ...) are two separate labels.
+      if (hasRepeatedFamily(block)) continue;
+      const [clA, clB] = partIds.map((id) => partClusterById.get(id));
+      if (!clA || !clB) continue;
+      const blockBBox = emptyBBox();
+      for (const t of block) mergeBBox(blockBBox, t.bbox);
+      if (!onOppositeSides(clA.bbox, clB.bbox, blockBBox)) continue;
+      const distA = bboxDistance(blockBBox, clA.bbox);
+      const distB = bboxDistance(blockBBox, clB.bbox);
+      if (Math.abs(distA - distB) <= 1e-9) continue;
+      const bestCl = distA < distB ? clA : clB;
+      const moves = block.filter((t) => t.assignedPartId !== bestCl.id);
+      if (moves.some((t) => {
+        const d = bboxDistance(t.bbox, bestCl.bbox);
+        return d > effectiveSearchDistance || isCloserToUnselectedNeighbour(t, bestCl, d);
+      })) continue;
+      // Never give the destination a second name/material/... it already has from another label.
+      const blockIds = new Set(block.map((t) => t.id));
+      const destinationOwn = (partTextMap.get(bestCl.id) ?? []).filter((t) => !blockIds.has(t.id));
+      const destinationFamilies = new Set(destinationOwn.flatMap((t) => [...lineFamilies(t)]));
+      if (moves.some((t) => [...lineFamilies(t)].some((f) => destinationFamilies.has(f)))) continue;
+      for (const t of moves) {
+        const prevList = partTextMap.get(t.assignedPartId!);
+        const prevIdx = prevList ? prevList.indexOf(t) : -1;
+        if (prevList && prevIdx >= 0) prevList.splice(prevIdx, 1);
+        t.assignedPartId = bestCl.id;
+        t.distanceToPart = bboxDistance(t.bbox, bestCl.bbox);
+        t.matchReason = 'stacked';
+        partTextMap.get(bestCl.id)!.push(t);
+      }
+    }
   }
 
   // 4. Stacked single-line TEXT propagation (respects `textDirection !== 'inside'`, search distance cap, and unselected neighbour guard)
