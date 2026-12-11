@@ -3,6 +3,7 @@ import { AppLanguage, getManualDownloadSectionUrl, getTauriInvoke, openAllowedUp
 import {
   AGENT_EXAMPLE_PROMPTS,
   buildAgentCliCommand,
+  buildAgentCodexToml,
   buildAgentConnectPrompt,
   buildAgentMcpJson,
   isSafeLaunchPath,
@@ -50,6 +51,7 @@ const TEXT = {
     manual: 'Set it up by hand instead',
     manualClaude: 'Claude Code (terminal)',
     manualCodex: 'Codex (terminal)',
+    manualCodexToml: 'Codex app (add to config.toml in your .codex folder, then start a new chat)',
     manualJson: 'Cursor, Antigravity, Claude Desktop and others (MCP settings file)',
     advanced: 'Limit the agent to one folder (optional)',
     advancedHint: 'With a folder here, the agent can only read and write drawings inside it.',
@@ -92,6 +94,7 @@ const TEXT = {
     manual: 'Sæt det op manuelt i stedet',
     manualClaude: 'Claude Code (terminal)',
     manualCodex: 'Codex (terminal)',
+    manualCodexToml: 'Codex-appen (indsæt i config.toml i din .codex-mappe, og start en ny chat)',
     manualJson: 'Cursor, Antigravity, Claude Desktop m.fl. (MCP-indstillingsfil)',
     advanced: 'Begræns agenten til én mappe (valgfrit)',
     advancedHint: 'Med en mappe her kan agenten kun læse og skrive tegninger i den.',
@@ -379,6 +382,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                   [
                     ['claude', t.manualClaude, buildAgentCliCommand('claude', launch)],
                     ['codex', t.manualCodex, buildAgentCliCommand('codex', launch)],
+                    ['codex-toml', t.manualCodexToml, buildAgentCodexToml(launch)],
                     ['json', t.manualJson, buildAgentMcpJson(launch)],
                   ] as const
                 ).map(([key, label, snippet]) => (

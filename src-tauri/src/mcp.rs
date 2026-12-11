@@ -18,6 +18,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Tool list, prompts and handshake text, generated from the TypeScript tool definitions
 /// (`npm run build:mcp-manifest`; `src/libs/agent/mcpManifest.test.ts` fails when it is stale).
@@ -274,6 +275,35 @@ struct Front {
 const WORKER_GONE_MESSAGE: &str =
     "The Desk2D window was closed before the request finished. Call the tool again to open a new Desk2D window.";
 
+/// The window never came up. Seen when an agent runs `desk2d.exe --mcp` from a sandboxed shell
+/// (another Windows account without a desktop or a writable profile) instead of letting the AI app start it.
+const WORKER_START_FAILED_MESSAGE: &str = "Desk2D could not open its window, so no Desk2D tool can run. This happens when desk2d.exe is started inside a sandbox or as another Windows user, for example from an AI app's own shell tool. Do not start desk2d.exe yourself and do not retry. Desk2D has to be added to the AI app's MCP settings so that the app itself starts it; the user then starts a new chat. Tell the user exactly this.";
+
+/// A worker that exits this soon without ever answering never got its window up.
+const WORKER_START_GRACE_SECS: u64 = 30;
+const WORKER_STDERR_TAIL_BYTES: usize = 4096;
+
+/// The one useful line of a failed worker start (the panic text), without the source-location lines around it.
+pub(crate) fn worker_failure_detail(stderr: &str) -> Option<String> {
+    stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("thread ") && !l.starts_with("note:"))
+        .last()
+        .map(|l| l.chars().take(300).collect())
+}
+
+/// What to tell the AI app when the worker is gone: a failed start needs different advice than a closed window.
+pub(crate) fn worker_gone_message(answered: bool, lived_secs: u64, stderr: &str) -> String {
+    if answered || lived_secs >= WORKER_START_GRACE_SECS {
+        return WORKER_GONE_MESSAGE.to_string();
+    }
+    match worker_failure_detail(stderr) {
+        Some(detail) => format!("{WORKER_START_FAILED_MESSAGE} Details: {detail}"),
+        None => WORKER_START_FAILED_MESSAGE.to_string(),
+    }
+}
+
 impl Front {
     fn worker_alive(&self) -> bool {
         self.worker.as_ref().map(|w| w.alive.load(Ordering::SeqCst)).unwrap_or(false)
@@ -304,17 +334,42 @@ impl Front {
         if let Some(ws) = &self.opts.workspace {
             cmd.arg("--workspace").arg(ws);
         }
-        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let started = Instant::now();
         let mut child = cmd.spawn().map_err(|e| format!("Cannot start the Desk2D window: {e}"))?;
         let stdin = child.stdin.take().ok_or_else(|| "Cannot open the Desk2D window input pipe.".to_string())?;
         let stdout = child.stdout.take().ok_or_else(|| "Cannot open the Desk2D window output pipe.".to_string())?;
         let alive = Arc::new(AtomicBool::new(true));
+
+        // Keep the tail of the worker's stderr: it is the only place a failed start explains itself.
+        let stderr_tail: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
+        if let Some(mut stderr) = child.stderr.take() {
+            let tail = stderr_tail.clone();
+            std::thread::spawn(move || {
+                let mut chunk = [0u8; 1024];
+                loop {
+                    match stderr.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if let Ok(mut t) = tail.lock() {
+                                t.extend_from_slice(&chunk[..n]);
+                                if t.len() > WORKER_STDERR_TAIL_BYTES {
+                                    let cut = t.len() - WORKER_STDERR_TAIL_BYTES;
+                                    t.drain(..cut);
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
 
         let out = self.out.clone();
         let pending = self.pending.clone();
         let alive_flag = alive.clone();
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
+            let mut answered = false;
             loop {
                 match read_bounded_line(&mut reader) {
                     Ok(Some(line)) => {
@@ -322,11 +377,12 @@ impl Front {
                         if trimmed.is_empty() {
                             continue;
                         }
+                        answered = true;
                         if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
-                            let answered = collect_response_ids(&v);
-                            if !answered.is_empty() {
+                            let done = collect_response_ids(&v);
+                            if !done.is_empty() {
                                 if let Ok(mut p) = pending.lock() {
-                                    p.retain(|id| !answered.contains(id));
+                                    p.retain(|id| !done.contains(id));
                                 }
                             }
                         }
@@ -336,9 +392,16 @@ impl Front {
                 }
             }
             alive_flag.store(false, Ordering::SeqCst);
+            let lived_secs = started.elapsed().as_secs();
+            if !answered {
+                // Let the stderr reader pick up the last words of a worker that died while starting.
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            let stderr_text = stderr_tail.lock().map(|t| String::from_utf8_lossy(&t).into_owned()).unwrap_or_default();
+            let message = worker_gone_message(answered, lived_secs, &stderr_text);
             let orphaned: Vec<Value> = pending.lock().map(|mut p| p.drain(..).collect()).unwrap_or_default();
             for id in orphaned {
-                write_value(&out, &rpc_err(&id, -32000, WORKER_GONE_MESSAGE));
+                write_value(&out, &rpc_err(&id, -32000, &message));
             }
         });
 
@@ -741,6 +804,25 @@ pub fn agent_list_dir(raw: &str, recursive: bool, opts: &McpCliOptions) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worker_that_never_started_gets_sandbox_advice_not_window_closed() {
+        let stderr = "thread 'main' (1) panicked at some\\path\\app.rs:1534:11:\nFailed to setup app: failed to create webview: WebView2 error\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n";
+        let msg = worker_gone_message(false, 0, stderr);
+        assert!(msg.starts_with(WORKER_START_FAILED_MESSAGE));
+        assert!(msg.contains("sandbox"));
+        assert!(msg.contains("Do not start desk2d.exe yourself"));
+        assert!(msg.ends_with("Details: Failed to setup app: failed to create webview: WebView2 error"));
+        // No source locations or backtrace hints leak into the message.
+        assert!(!msg.contains("panicked") && !msg.contains("RUST_BACKTRACE"));
+
+        assert_eq!(worker_gone_message(false, 1, ""), WORKER_START_FAILED_MESSAGE);
+        // A window that worked, or lived long enough to be closed by the user, keeps the old advice.
+        assert_eq!(worker_gone_message(true, 0, stderr), WORKER_GONE_MESSAGE);
+        assert_eq!(worker_gone_message(false, WORKER_START_GRACE_SECS, stderr), WORKER_GONE_MESSAGE);
+        assert_eq!(worker_failure_detail("\n  \n"), None);
+        assert_eq!(worker_failure_detail(&"x".repeat(900)).map(|d| d.len()), Some(300));
+    }
 
     fn manifest() -> Value {
         serde_json::from_str(MCP_MANIFEST_JSON).expect("mcp-manifest.json must be valid JSON")

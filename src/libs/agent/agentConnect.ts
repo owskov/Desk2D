@@ -45,6 +45,18 @@ export function buildAgentMcpJson(options: AgentLaunchOptions): string {
   );
 }
 
+/**
+ * `[mcp_servers.desk2d]` block for Codex's `config.toml`. The Codex app runs its agent's shell in a
+ * sandbox that may not edit this file, so the user sometimes has to paste it in by hand.
+ */
+export function buildAgentCodexToml(options: AgentLaunchOptions): string {
+  return [
+    `[mcp_servers.${AGENT_SERVER_NAME}]`,
+    `command = ${JSON.stringify(options.exePath)}`,
+    `args = ${JSON.stringify(buildAgentLaunchArgs(options))}`,
+  ].join('\n');
+}
+
 export type AgentCliClient = 'claude' | 'codex';
 
 /**
@@ -74,6 +86,7 @@ export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: 'en' 
       'Færdige kommandoer, hvis appen har en af disse kommandolinjer:',
       `  Claude Code: ${buildAgentCliCommand('claude', options)}`,
       `  Codex: ${buildAgentCliCommand('codex', options)}`,
+      'Kører din kommandolinje i en sandkasse, der ikke må ændre appens MCP-indstillinger, så bed mig godkende kommandoen, eller vis mig de præcise linjer, så jeg selv kan indsætte dem. Start ikke desk2d.exe fra din egen kommandolinje i stedet: fra en sandkasse kan Desk2D ikke åbne sit vindue.',
       '',
       options.silent
         ? 'Desk2D behøver ikke at køre i forvejen: serveren svarer med det samme på værktøjslisten og arbejder uden vindue (lydløs tilstand).'
@@ -92,6 +105,7 @@ export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: 'en' 
     'Ready-made commands, if this app has one of these command lines:',
     `  Claude Code: ${buildAgentCliCommand('claude', options)}`,
     `  Codex: ${buildAgentCliCommand('codex', options)}`,
+    "If your shell runs in a sandbox that may not change this app's MCP settings, ask me to approve the command, or show me the exact lines so I can add them myself. Do not start desk2d.exe from your own shell instead: from a sandbox Desk2D cannot open its window.",
     '',
     options.silent
       ? 'Desk2D does not have to be running: the server answers the tool list at once and works without a window (silent mode).'

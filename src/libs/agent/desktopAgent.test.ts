@@ -9,6 +9,7 @@ import { AgentTabView, DesktopMcpStatus, startDesktopMcpHost } from './desktopMc
 import {
   AGENT_EXAMPLE_PROMPTS,
   buildAgentCliCommand,
+  buildAgentCodexToml,
   buildAgentCommandLine,
   buildAgentConnectPrompt,
   buildAgentLaunchArgs,
@@ -805,6 +806,10 @@ describe('Connect AI Agent texts', () => {
     expect(buildAgentCliCommand('claude', { exePath })).toBe('claude mcp add --scope user desk2d -- "C:\\Program Files\\Desk2D\\desk2d.exe" --mcp');
     expect(buildAgentCliCommand('codex', { exePath, silent: true })).toBe('codex mcp add desk2d -- "C:\\Program Files\\Desk2D\\desk2d.exe" --mcp --silent');
 
+    expect(buildAgentCodexToml({ exePath, silent: true })).toBe(
+      '[mcp_servers.desk2d]\ncommand = "C:\\\\Program Files\\\\Desk2D\\\\desk2d.exe"\nargs = ["--mcp","--silent"]',
+    );
+
     const json = JSON.parse(buildAgentMcpJson({ exePath, silent: true }));
     expect(json).toEqual({ mcpServers: { desk2d: { command: exePath, args: ['--mcp', '--silent'] } } });
 
@@ -817,6 +822,9 @@ describe('Connect AI Agent texts', () => {
       // The two things a blind agent otherwise has to guess: every-folder scope and the `--` separator.
       expect(prompt).toContain('claude mcp add --scope user desk2d -- "');
       expect(prompt).toContain('codex mcp add desk2d -- "');
+      // Codex runs the agent's shell in a sandbox: the agent must not fall back to starting the exe itself.
+      expect(prompt).toMatch(/sandbox|sandkasse/);
+      expect(prompt).toMatch(/Do not start desk2d\.exe|Start ikke desk2d\.exe/);
     }
     expect(buildAgentConnectPrompt({ exePath }, 'da')).toMatch(/Forbind Desk2D/);
   });

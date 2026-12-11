@@ -113,6 +113,19 @@ desk2d --mcp [--silent] [--read-only] [--workspace <folder>]
 - **The agent says a file already exists** — that is the overwrite protection. Ask it to save under a
   new name, or tell it explicitly to replace the file.
 - **The agent cannot see a folder** — check the folder limit (`--workspace`) in the AI app's MCP settings.
+- **"Desk2D could not open its window" / the agent says the window closes at once** — the agent started
+  `desk2d.exe` from its own shell instead of letting the AI app start it. Some AI apps (for example the
+  Codex app on Windows) run the agent's shell in a sandbox as another Windows user: from there Desk2D
+  cannot open a window, and the agent may not be allowed to change the app's MCP settings either.
+  Add Desk2D to the app's MCP settings yourself (or approve the agent's command when it asks), then
+  start a new chat. For Codex, add this to `config.toml` in your `.codex` folder — the dialog's
+  **Set it up by hand instead** section has it with your own path:
+
+  ```toml
+  [mcp_servers.desk2d]
+  command = "C:\\Program Files\\Desk2D\\desk2d.exe"
+  args = ["--mcp"]
+  ```
 
 ## For developers
 
