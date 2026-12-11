@@ -591,10 +591,13 @@ fn json_remove(text: &str, open: usize, close: usize, spans: &[(usize, usize)], 
     }
 }
 
-/// An empty file counts as an empty JSON object; a byte-order mark stays where it is.
+/// The text an entry is added to. An empty file counts as an empty JSON object. A byte-order mark is
+/// dropped: JSON must not start with one, and several AI apps (Antigravity among them) cannot read
+/// their own settings file while it is there.
 fn json_base(text: &str) -> String {
-    if text.trim_start_matches('\u{feff}').trim().is_empty() {
-        format!("{}{{}}\n", if text.starts_with('\u{feff}') { "\u{feff}" } else { "" })
+    let text = text.trim_start_matches('\u{feff}');
+    if text.trim().is_empty() {
+        "{}\n".to_string()
     } else {
         text.to_string()
     }
@@ -1345,11 +1348,16 @@ mod tests {
         assert_eq!(json_with_server(&next, exe, &args(&["--mcp", "--silent"])).unwrap(), next);
         assert_eq!(json_without_server(&next).unwrap(), existing);
 
-        // No `mcpServers` yet (Claude Desktop with only preferences), with a byte-order mark.
+        // No `mcpServers` yet (Claude Desktop with only preferences), with a byte-order mark: the mark
+        // is dropped, because the AI apps' own JSON readers reject a file that starts with one.
         let prefs = "\u{feff}{\n  \"preferences\": {\n    \"sidebar\": true\n  }\n}\n";
         let added = json_with_server(prefs, exe, &args(&["--mcp"])).unwrap();
-        assert!(added.starts_with("\u{feff}{\n  \"preferences\": {\n    \"sidebar\": true\n  },\n  \"mcpServers\": {\n    \"desk2d\": {"));
-        assert_eq!(json_without_server(&added).unwrap(), "\u{feff}{\n  \"preferences\": {\n    \"sidebar\": true\n  },\n  \"mcpServers\": {}\n}\n");
+        assert!(added.starts_with("{\n  \"preferences\": {\n    \"sidebar\": true\n  },\n  \"mcpServers\": {\n    \"desk2d\": {"));
+        assert_eq!(json_without_server(&added).unwrap(), "{\n  \"preferences\": {\n    \"sidebar\": true\n  },\n  \"mcpServers\": {}\n}\n");
+        // Connected already, but the file still starts with a mark: connecting again repairs it.
+        let marked = format!("\u{feff}{added}");
+        assert_eq!(json_with_server(&marked, exe, &args(&["--mcp"])).unwrap(), added);
+        assert_eq!(json_with_allow_rule("\u{feff}{}\n", "mcp(desk2d/*)").unwrap().chars().next(), Some('{'));
 
         // An old entry is replaced in place; what the user added to it stays and "disabled" is lifted.
         let old = "{\n  \"mcpServers\": {\n    \"desk2d\": {\"command\": \"D:\\\\Old\\\\desk2d.exe\", \"args\": [\"--mcp\"], \"env\": {\"A\": \"1\"}, \"disabled\": true},\n    \"other\": {\"command\": \"x\"}\n  }\n}\n";

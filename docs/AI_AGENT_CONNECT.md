@@ -42,7 +42,9 @@ ask for it.
 | Cursor | `mcpServers.desk2d` in `.cursor/mcp.json` | Not available: approve in Cursor |
 
 Settings files are changed as text: only Desk2D's own entry is added, replaced or removed, every other
-byte of the file stays, and one safety copy (`<file>.desk2d-backup`) is kept. A file Desk2D cannot edit
+byte of the file stays, and one safety copy (`<file>.desk2d-backup`) is kept. One exception: an invisible
+byte-order mark at the very start of a JSON settings file is removed when Desk2D adds itself, because
+several AI apps cannot read their own file while it is there. A file Desk2D cannot edit
 safely (for example one with comments in it) is left alone and you are told to add Desk2D by hand.
 For Codex and Antigravity, Desk2D then asks the app's own command line whether it lists Desk2D, and
 says so if it does not.
