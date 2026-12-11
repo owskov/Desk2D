@@ -1250,6 +1250,15 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             const ovContrast = await auditModalContrast(page, theme, [{ name: 'feedback_context_note', sel: '[data-testid="feedback-context"]', min: 4.5 }]);
             contrastFailures.push(...ovContrast.failures);
 
+            // A tool moving focus later (e.g. Nesting focusing its Qty cell after an async import) must not pull focus
+            // behind the overlay, and typing must never edit the covered tool.
+            const sheetBefore = await page.locator('[data-testid="nest-sheet-w"]').inputValue();
+            await page.evaluate(() => document.querySelector('[data-testid="nest-sheet-w"]')?.focus());
+            const refocused = await page.evaluate(() => Boolean(document.querySelector('[data-testid="ctx-feedback-overlay"] .modal-card')?.contains(document.activeElement)));
+            assert(refocused, 'Focus moved behind the contextual feedback dialog by the tool was not taken back');
+            await page.keyboard.type('9');
+            assert((await page.locator('[data-testid="nest-sheet-w"]').inputValue()) === sheetBefore, 'Typing in the feedback dialog changed the covered Nesting sheet width');
+
             // Tab / Shift+Tab never leave the feedback dialog (the tool's own focus trap must not steal focus).
             for (let i = 0; i < 40; i++) await page.keyboard.press('Tab');
             for (let i = 0; i < 7; i++) await page.keyboard.press('Shift+Tab');

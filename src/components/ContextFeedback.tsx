@@ -85,8 +85,24 @@ export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
         (card.querySelector<HTMLElement>('textarea') ?? card).focus();
       }
     });
+    // Keep focus inside for the overlay's whole lifetime: a tool underneath may move focus later (e.g. Nesting
+    // focuses its first Qty cell when an async import finishes), and typing must never edit the covered tool.
+    let lastInside: HTMLElement | null = null;
+    const onFocusIn = (ev: FocusEvent) => {
+      const card = cardRef.current;
+      const target = ev.target as HTMLElement | null;
+      if (!card || !target) return;
+      if (card.contains(target)) {
+        lastInside = target;
+        return;
+      }
+      const back = lastInside && card.contains(lastInside) ? lastInside : card.querySelector<HTMLElement>('textarea') ?? card;
+      back.focus();
+    };
+    document.addEventListener('focusin', onFocusIn, true);
     return () => {
       window.cancelAnimationFrame(raf);
+      document.removeEventListener('focusin', onFocusIn, true);
       setContextFeedbackKeyHandler(null);
     };
   }, [request]);
@@ -96,9 +112,11 @@ export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
 
   const swallow = (e: React.SyntheticEvent) => e.stopPropagation();
   const blockDrop = (e: React.DragEvent) => {
-    // A file dropped outside the attachment box must not be opened as a drawing or added to the tool below.
+    // A file dragged outside the attachment box must not show the app's "drop to open" overlay, be opened as a
+    // drawing or be added to the tool below.
     e.preventDefault();
     e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
   };
 
   return (
@@ -108,7 +126,9 @@ export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
       data-feedback-tool={context.toolId}
       onMouseDown={swallow}
       onClick={swallow}
+      onDragEnter={blockDrop}
       onDragOver={blockDrop}
+      onDragLeave={swallow}
       onDrop={blockDrop}
     >
       <div

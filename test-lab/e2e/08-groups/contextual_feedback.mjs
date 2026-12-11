@@ -186,6 +186,22 @@ export default {
         await panel.waitFor({ timeout: 4000 });
 
         await openFeedbackFrom('DWG Compare');
+        // Dragging a screenshot onto the dialog (outside the attachment box) must not show "drop to open" or open it
+        // as a drawing — Compare has no tool dialog in App's dialog slot, so App's own drop handling is live here.
+        const tabsBefore = await page.locator('.doc-tab').count();
+        const dt = await page.evaluateHandle(() => {
+          const d = new DataTransfer();
+          d.items.add(new File(['0\nEOF\n'], 'stray.dxf', { type: 'application/dxf' }));
+          return d;
+        });
+        for (const type of ['dragenter', 'dragover']) {
+          await page.dispatchEvent('[data-testid="ctx-feedback-overlay"]', type, { dataTransfer: dt });
+        }
+        await waitRaf(page);
+        assert((await page.locator('.cad-drop-overlay').count()) === 0, 'Dragging over the feedback dialog showed the app "drop to open" overlay');
+        await page.dispatchEvent('[data-testid="ctx-feedback-overlay"]', 'drop', { dataTransfer: dt });
+        await waitRaf(page);
+        assert((await page.locator('.doc-tab').count()) === tabsBefore, 'A file dropped on the feedback dialog was opened as a drawing');
         await overlay.getByTestId('feedback-description').fill('Moved parts are hard to see.');
         await overlay.getByRole('button', { name: 'Cancel', exact: true }).click();
         await overlay.waitFor({ state: 'detached', timeout: 3000 });

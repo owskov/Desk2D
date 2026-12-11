@@ -81,6 +81,11 @@ export function setContextFeedbackKeyHandler(fn: KeyHandler | null): void {
  * One window capture listener, installed before any tool dialog mounts (module load), so it runs before the
  * tools' own window capture listeners. While the overlay is open it handles the key and stops it there:
  * default actions (typing, button activation, form submit) still happen, but no tool or canvas shortcut fires.
+ *
+ * Contract: because keydown stops at window capture, React `onKeyDown`/`onKeyUp` handlers inside the overlay
+ * (FeedbackDialog and its children) never run. Keyboard behaviour there must use native defaults or this guard's
+ * handler (`setContextFeedbackKeyHandler`). `contextFeedbackKeyContract.test.ts` fails if FeedbackDialog adds one.
+ * Any dialog a tool raises while the overlay is open sits below it (z-index) until the overlay closes.
  */
 export function installContextFeedbackKeyGuard(): void {
   if (guardInstalled || typeof window === 'undefined') return;
@@ -89,6 +94,10 @@ export function installContextFeedbackKeyGuard(): void {
     'keydown',
     (e) => {
       if (!current) return;
+      // App intercepts Ctrl/Cmd+W and +N so standalone app windows never close or spawn a window; that handler is
+      // skipped while the overlay is open, so keep the same protection here.
+      const k = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (k === 'w' || k === 'n')) e.preventDefault();
       keyHandler?.(e);
       e.stopImmediatePropagation();
     },

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-type KeyListener = (e: { key: string; stopImmediatePropagation: () => void }) => void;
+type FakeKey = { key: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean; preventDefault: () => void; stopImmediatePropagation: () => void };
+type KeyListener = (e: FakeKey) => void;
 
 /** Fresh module + a fake window that records capture keydown listeners in registration order. */
 async function loadWithFakeWindow() {
@@ -19,14 +20,19 @@ async function loadWithFakeWindow() {
   return { mod, listeners };
 }
 
-function dispatch(listeners: KeyListener[], key: string) {
+function dispatchFull(listeners: KeyListener[], key: string, mods: Partial<FakeKey> = {}) {
   let stopped = false;
-  const ev = { key, stopImmediatePropagation: () => { stopped = true; } };
+  let prevented = false;
+  const ev: FakeKey = { key, ...mods, preventDefault: () => { prevented = true; }, stopImmediatePropagation: () => { stopped = true; } };
   for (const fn of listeners) {
     fn(ev);
     if (stopped) break;
   }
-  return stopped;
+  return { stopped, prevented };
+}
+
+function dispatch(listeners: KeyListener[], key: string) {
+  return dispatchFull(listeners, key).stopped;
 }
 
 describe('contextual feedback overlay store', () => {
@@ -82,6 +88,15 @@ describe('contextual feedback overlay store', () => {
     expect(handler).toHaveBeenCalledTimes(2);
     expect(toolEsc).toHaveBeenCalledTimes(1); // the tool never saw the overlay's Esc
     expect(mod.getContextFeedbackRequest()).toBeNull();
+
+    // Ctrl/Cmd+W and +N keep App's standalone-window protection while the overlay is open (stopped AND prevented),
+    // while plain typing keeps its default action.
+    mod.openContextFeedback({ toolId: 'splitParts', toolLabel: 'Split Parts' }, null);
+    expect(dispatchFull(listeners, 'w', { ctrlKey: true })).toEqual({ stopped: true, prevented: true });
+    expect(dispatchFull(listeners, 'N', { metaKey: true })).toEqual({ stopped: true, prevented: true });
+    expect(dispatchFull(listeners, 'w')).toEqual({ stopped: true, prevented: false });
+    expect(dispatchFull(listeners, 'w', { ctrlKey: true, shiftKey: true })).toEqual({ stopped: true, prevented: false });
+    mod.closeContextFeedback();
 
     // Next Esc (overlay closed) reaches the tool again.
     mod.setContextFeedbackKeyHandler(null);
