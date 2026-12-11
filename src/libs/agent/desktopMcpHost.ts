@@ -72,8 +72,12 @@ export interface DesktopMcpHostDeps {
   closeTab(tabId: string): boolean;
   /** The agent saved the tab's drawing to disk as a drawing file (.dxf / .dwg / .f2d): it is no longer unsaved work. */
   markTabSaved(tabId: string, fileName: string): void;
-  /** One reusable read-only tab that shows the file a batch run just finished. */
-  showBatchPreview(doc: CadDocument, fileName: string): void;
+  /**
+   * Show the file a batch run just finished and return the tab it is shown in. `reuseTabId` is the
+   * earlier preview tab when the user has not touched it; otherwise a new tab is opened, so a preview
+   * the user started working in is never replaced.
+   */
+  showBatchPreview(doc: CadDocument, fileName: string, reuseTabId: string | null): string;
   getVisibleBBox(doc: CadDocument): BBox | null;
   log(lines: string[]): void;
   onStatus(status: DesktopMcpStatus): void;
@@ -151,6 +155,8 @@ async function rasterizeSvgInWindow(svg: string, width: number, height: number):
   }
 }
 
+const CLIENT_GONE_MESSAGE = 'The AI app disconnected. This window keeps working as a normal Desk2D window.';
+
 export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHandle {
   const sessionMgr = new AgentSessionManager();
   let bound: BoundTab | null = null;
@@ -162,9 +168,14 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   /** Requests the AI app no longer waits for (it timed out, or the user stopped it). */
   const cancelled = new Set<string>();
   const requestKeyOf = (id: unknown): string => JSON.stringify(id ?? null);
+  /** The AI app is gone: nothing it asked for is started any more, and a folder job stops after its current file. */
+  let clientGone = false;
+  /** The tab the last batch preview was shown in. */
+  let previewTabId: string | null = null;
 
   const publish = (state: DesktopMcpStatus['state']) => {
-    deps.onStatus({ state, lastAction, windowVisible, calls });
+    if (clientGone) lastAction = CLIENT_GONE_MESSAGE;
+    deps.onStatus({ state: clientGone ? 'disconnected' : state, lastAction, windowVisible, calls });
   };
 
   const boundTab = (): AgentTabView | null => (bound ? deps.getTab(bound.tabId) : null);
@@ -272,7 +283,10 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       deps.log([`AI agent ▸ ${lastAction}${info.ok ? '' : ` (${info.summary})`}`]);
       publish('working');
       if (windowVisible && info.doc) {
-        deps.showBatchPreview(structuredClone(info.doc), baseName(info.file));
+        // The same tab shows file after file, unless the user started working in it.
+        const shown = previewTabId ? deps.getTab(previewTabId) : null;
+        const untouched = shown !== null && !shown.dirty && shown.editRevision === 0 && !shown.mutationBlockReason;
+        previewTabId = deps.showBatchPreview(structuredClone(info.doc), baseName(info.file), untouched ? previewTabId : null);
         // Let the window paint this file before the next one starts (never waits when nothing is painted).
         if (typeof document !== 'undefined' && document.visibilityState === 'visible' && typeof requestAnimationFrame === 'function') {
           await Promise.race([
@@ -283,7 +297,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       }
     },
 
-    isCancelled: () => Boolean(call?.requestKey && cancelled.has(call.requestKey)),
+    isCancelled: () => clientGone || Boolean(call?.requestKey && cancelled.has(call.requestKey)),
 
     onDocumentMutated(sessionId, doc, summary) {
       if (sessionId !== 'default' || !call) return;
@@ -396,8 +410,9 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     const requestKey = rawId === undefined ? null : requestKeyOf(rawId);
     if (requestKey && cancelled.delete(requestKey)) {
       // Given up while it waited behind another call: do not start work nobody waits for.
+      // A cancelled request gets no answer (MCP: the receiver should not send one).
       deps.log([`AI agent ▸ Skipped ${tool}: the AI app stopped waiting for it.`]);
-      return { jsonrpc: '2.0', id: rawId as JsonRpcResponse['id'], error: { code: -32800, message: 'The AI app cancelled this request before it started.' } };
+      return null;
     }
     calls++;
     lastAction = `${tool}…`;
@@ -418,7 +433,8 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
         lastAction = summary.text.length > 160 ? `${summary.text.slice(0, 159)}…` : summary.text;
         if (!call.applied) deps.log([`AI agent ▸ ${summary.ok ? '' : 'Problem: '}${summary.text}`]);
       }
-      return resp;
+      // The AI app gave up on this call while it ran: what was done stays done, but nobody reads an answer.
+      return requestKey && cancelled.has(requestKey) ? null : resp;
     } finally {
       if (requestKey) cancelled.delete(requestKey);
       call = null;
@@ -427,6 +443,8 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   };
 
   const handle = async (msg: unknown): Promise<unknown> => {
+    // Asked for by an AI app that has since disconnected: never started.
+    if (clientGone) return null;
     if (Array.isArray(msg)) {
       if (msg.length === 0 || msg.length > 64) return dispatch(msg);
       const out: JsonRpcResponse[] = [];
@@ -457,7 +475,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   };
 
   const send = async (answer: unknown) => {
-    if (answer === null || answer === undefined) return;
+    if (answer === null || answer === undefined || clientGone) return;
     try {
       await deps.invoke('mcp_send', { line: JSON.stringify(answer) });
     } catch {
@@ -494,8 +512,8 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       outbox = outbox.then(() => answer).then(send);
     }
     if (!stopped) {
-      lastAction = 'The AI app disconnected. This window keeps working as a normal Desk2D window.';
-      deps.log([`AI agent ▸ ${lastAction}`]);
+      clientGone = true;
+      deps.log([`AI agent ▸ ${CLIENT_GONE_MESSAGE}`]);
       publish('disconnected');
     }
   };

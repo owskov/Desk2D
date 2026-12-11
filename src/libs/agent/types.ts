@@ -671,6 +671,11 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
             format: { type: 'string', enum: ['dxf', 'dwg', 'f2d', 'svg', 'pdf'], description: 'Output format (default "dxf"). After a cad_laser_cleanup step, "dxf" is the cutter-ready DXF (one cut layer).' },
             suffix: { type: 'string', description: 'Text added to each file name, e.g. "_laser" (default none).' },
             overwrite: { type: 'boolean', description: 'Replace existing output files (default false).' },
+            takenNames: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Comes with data.next: output names the earlier part of the same job already used. Pass it on unchanged; do not write it yourself.',
+            },
           },
         },
         stopOnError: { type: 'boolean', description: 'Stop at the first file that fails (default false: continue and report).' },

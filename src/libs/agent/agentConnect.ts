@@ -188,6 +188,12 @@ const DA_CONNECT_ERRORS: Readonly<Record<string, (app: string, message: string, 
   'not-kept': (app) => `${app} beholdt ikke Desk2D-posten. Tilføj den manuelt (se "Sæt det op manuelt i stedet").`,
   'approval-not-set': (app, _m, detail) =>
     `Desk2D er forbundet, men indstillingen, der får ${app} til ikke at spørge før hvert trin, kunne ikke ændres${detail}.`,
+  'approval-not-removed': (app, _m, detail) =>
+    `Desk2D er fjernet fra ${app}, men indstillingen, der lod den arbejde uden at spørge, står der stadig og kunne ikke fjernes${detail}. Fjern den selv i indstillingsfilen for ${app}.`,
+  'claude-entry-custom': () =>
+    'Desk2D-posten i Claude Code har dine egne indstillinger, som Desk2D ikke kan føre med over. Tryk Fjern først (så er de væk), eller ret posten med Claude Codes egne "claude mcp"-kommandoer.',
+  'claude-restore-failed': () =>
+    'Claude Code afviste den nye Desk2D-post, og den tidligere post kunne ikke lægges tilbage, så Desk2D er ikke forbundet til Claude Code nu. Tryk Forbind igen, eller tilføj den manuelt (se "Sæt det op manuelt i stedet").',
   'no-mcp': () => 'Denne Desk2D-udgave har ikke AI-agent-understøttelse (MCP).',
   'store-edition': () => 'Microsoft Store-udgaven kan ikke startes af en AI-app. Brug installer-udgaven fra desk2d.com.',
   internal: (_app, message) => `Noget gik galt i Desk2D: ${message}`,

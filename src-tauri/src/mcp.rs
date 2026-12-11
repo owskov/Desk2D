@@ -499,6 +499,12 @@ impl Front {
             LocalOutcome::Reply(v) => write_value(&self.out, &v),
             LocalOutcome::NoReply => {}
             LocalOutcome::NotifyIfRunning => {
+                // The AI app no longer waits for this request: it gets no answer, also not "the window closed".
+                if let Some(id) = msg.get("params").and_then(|p| p.get("requestId")) {
+                    if let Ok(mut p) = self.pending.lock() {
+                        p.retain(|waiting| waiting != id);
+                    }
+                }
                 if self.worker_alive() {
                     if let Some(w) = self.worker.as_mut() {
                         let _ = w.stdin.write_all(trimmed.as_bytes()).and_then(|_| w.stdin.write_all(b"\n")).and_then(|_| w.stdin.flush());

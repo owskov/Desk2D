@@ -523,6 +523,72 @@ describe('desktop agent tools', () => {
     }
   });
 
+  it('cad_batch keeps equal file names apart across portions and does not call a pause a failure', async () => {
+    const dxf = await plateDxf(true);
+    const files = ['C:\\Jobs\\A\\part.dxf', 'C:\\Jobs\\B\\part.dxf', 'C:\\Jobs\\C\\part.dxf', 'C:\\Jobs\\C\\other.dxf'];
+    const disk = makeDisk(Object.fromEntries(files.map((f) => [f, dxf])));
+    let now = 5_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const tick = <T,>(value: T): T => {
+      now += 30_000;
+      return value;
+    };
+    const slow: AgentHostIO = {
+      ...disk.io,
+      readBinaryFile: (filePath) => disk.io.readBinaryFile!(tick(filePath)),
+      readTextFile: (filePath) => disk.io.readTextFile!(tick(filePath)),
+    };
+    try {
+      for (const overwrite of [false, true]) {
+        const suffix = overwrite ? '_o' : '';
+        const steps = [{ tool: 'cad_laser_cleanup' }];
+        let args: Record<string, unknown> = { files, steps, output: { dir: 'C:\\Out', suffix, overwrite } };
+        const outputs: string[] = [];
+        let portions = 0;
+        for (; portions < 5; portions++) {
+          const res = await executeAgentTool(new AgentSessionManager(), 'cad_batch', args, slow);
+          expect(res.ok, res.error).toBe(true);
+          expect(res.data?.failed).toBe(0);
+          outputs.push(...(res.data?.results as Array<{ output: string }>).map((r) => r.output));
+          if (!res.data?.next) break;
+          args = res.data.next as Record<string, unknown>;
+        }
+        expect(portions).toBe(1); // two portions of two files
+        // Exactly the names one uninterrupted call gives: nothing met, nothing replaced.
+        expect(outputs).toEqual([`part${suffix}.dxf`, `part${suffix}_2.dxf`, `part${suffix}_3.dxf`, `other${suffix}.dxf`].map((n) => `C:\\Out\\${n}`));
+      }
+      expect(disk.writes.filter((w, i, all) => all.findIndex((x) => x.path === w.path) !== i)).toEqual([]);
+      // Only the names a file still to come could meet are carried along.
+      const first = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { files, steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: 'C:\\Out2' } }, slow);
+      expect((first.data?.next as { output: { takenNames?: string[] } }).output.takenNames).toEqual(['part.dxf', 'part_2.dxf']);
+      const bad = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { files, steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: 'C:\\Out3', takenNames: 'part.dxf' } }, slow);
+      expect(bad.ok).toBe(false);
+      expect(bad.error).toMatch(/takenNames/);
+
+      // A portion in which nothing succeeded yet is a pause, not "no file could be processed".
+      const mixed = makeDisk({ 'C:\\Mix\\a-broken.dxf': 'not a drawing', 'C:\\Mix\\b.dxf': dxf });
+      const slowMixed: AgentHostIO = {
+        ...mixed.io,
+        readBinaryFile: (filePath) => mixed.io.readBinaryFile!(tick(tick(filePath))),
+        readTextFile: (filePath) => mixed.io.readTextFile!(tick(tick(filePath))),
+      };
+      const paused = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Mix', steps: [{ tool: 'cad_laser_cleanup' }] }, slowMixed);
+      expect(paused.data?.succeeded).toBe(0);
+      expect(paused.data?.failed).toBe(1);
+      expect(paused.ok).toBe(true);
+      expect(paused.error).toBeUndefined();
+      expect(paused.summary).toMatch(/^Batch paused: 0 of 2/);
+      const rest = await executeAgentTool(new AgentSessionManager(), 'cad_batch', paused.data?.next as Record<string, unknown>, slowMixed);
+      expect(rest.data?.succeeded).toBe(1);
+      // With nothing left and nothing done it is a failure.
+      const none = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { files: ['C:\\Mix\\a-broken.dxf'], steps: [{ tool: 'cad_laser_cleanup' }] }, slowMixed);
+      expect(none.ok).toBe(false);
+      expect(none.error).toMatch(/No file could be processed/);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('cad_batch stops after the current file when the AI app no longer waits', async () => {
     const dxf = await plateDxf(true);
     const disk = makeDisk({ 'C:\\Jobs\\a.dxf': dxf, 'C:\\Jobs\\b.dxf': dxf, 'C:\\Jobs\\c.dxf': dxf });
@@ -629,6 +695,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       previews: [] as string[],
       saved: [] as string[],
       refuseApply: null as string | null,
+      onPreview: null as null | ((tab: AgentTabView) => void),
       visible: options.windowVisible ?? true,
       sent: [] as string[],
       requests: [] as Array<string | Error>,
@@ -720,8 +787,16 @@ describe('desktop MCP host — the engine inside an agent window', () => {
         t.fileName = fileName;
         state.saved.push(fileName);
       },
-      showBatchPreview: (_doc, fileName) => {
+      showBatchPreview: (doc, fileName, reuseTabId) => {
         state.previews.push(fileName);
+        const idx = reuseTabId ? tabs.findIndex((x) => x.tabId === reuseTabId) : -1;
+        const shown: AgentTabView = { ...blank(doc.name), doc, fileName: `AI batch · ${fileName}` };
+        if (idx >= 0) tabs.splice(idx, 1, { ...shown, tabId: tabs[idx].tabId });
+        else tabs.push(shown);
+        const tab = idx >= 0 ? tabs[idx] : shown;
+        state.activeId = tab.tabId;
+        state.onPreview?.(tab);
+        return tab.tabId;
       },
       getVisibleBBox: () => null,
       log: (lines) => state.logs.push(...lines),
@@ -918,9 +993,11 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'ping' }),
       JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
       '{ not json',
-      new Error('The AI app disconnected.'),
     );
     state.waiting?.(null);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Everything asked for so far is answered; then the AI app goes away.
+    state.rejectWaiting?.(new Error('The AI app disconnected.'));
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(state.sent).toHaveLength(2);
@@ -947,20 +1024,80 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       call(7, 'cad_app_window', { action: 'status' }),
     );
     state.waiting?.(null);
-    for (let i = 0; i < 200 && state.sent.length < 3; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let i = 0; i < 200 && state.sent.length < 1; i++) await new Promise((resolve) => setTimeout(resolve, 10));
 
-    expect(state.sent).toHaveLength(3);
-    const [batch, skipped, info] = state.sent.map((line) => JSON.parse(line));
-    expect(batch.id).toBe(5);
-    const payload = JSON.parse(batch.result.content[0].text) as AgentToolResult;
-    expect(payload.summary).toMatch(/^Batch stopped: 1 of 3/);
-    expect(payload.data?.remaining).toBe(2);
+    // The folder job stopped after the file it was working on; the call that never started did nothing.
+    expect(state.logs.join('\n')).toMatch(/Batch stopped: 1 of 3/);
+    expect(disk.files.has('C:\\Jobs\\desk2d-output\\a.dxf')).toBe(true);
     expect(disk.files.has('C:\\Jobs\\desk2d-output\\b.dxf')).toBe(false);
-    expect(skipped).toMatchObject({ id: 6, error: { code: -32800 } });
+    expect(state.logs.join('\n')).toMatch(/Skipped cad_new_drawing/);
     expect(state.tabs.some((t) => t.doc.name === 'Never')).toBe(false);
-    // The next call runs as usual.
+    // Cancelled requests get no answer; the next call runs and is answered as usual.
+    expect(state.sent).toHaveLength(1);
+    const info = JSON.parse(state.sent[0]);
     expect(info.id).toBe(7);
     expect(info.result.isError).toBe(false);
+    host.stop();
+  });
+
+  it('starts nothing more and stops a folder job when the AI app disconnects', async () => {
+    const { host, state, disk } = makeWindow();
+    const dxf = await plateDxf(true);
+    for (const name of ['a', 'b', 'c']) disk.files.set(`C:\\Jobs\\${name}.dxf`, new TextEncoder().encode(dxf));
+    await Promise.resolve();
+    const call = (id: number, name: string, args: Record<string, unknown>) =>
+      JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+    state.requests.push(
+      call(5, 'cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] }),
+      call(6, 'cad_new_drawing', { name: 'Never' }),
+      // The AI app goes away without a word while the folder job runs.
+      new Error('The AI app disconnected.'),
+    );
+    state.waiting?.(null);
+    for (let i = 0; i < 200 && !/Batch stopped/.test(state.logs.join('\n')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(state.logs.join('\n')).toMatch(/Batch stopped: 1 of 3/);
+    expect(disk.files.has('C:\\Jobs\\desk2d-output\\a.dxf')).toBe(true);
+    expect(disk.files.has('C:\\Jobs\\desk2d-output\\b.dxf')).toBe(false);
+    // The call that waited behind it never started, nothing is sent to an app that is gone,
+    // and the window does not claim to be connected again.
+    expect(state.tabs.some((t) => t.doc.name === 'Never')).toBe(false);
+    expect(state.sent).toEqual([]);
+    const last = state.statuses[state.statuses.length - 1];
+    expect(last.state).toBe('disconnected');
+    expect(last.lastAction).toMatch(/disconnected/);
+    host.stop();
+  });
+
+  it('never replaces a batch preview the user started working in', async () => {
+    const { host, state, tabs, disk, tool } = makeWindow();
+    const dxf = await plateDxf(true);
+    for (const name of ['a', 'b', 'c']) disk.files.set(`C:\\Jobs\\${name}.dxf`, new TextEncoder().encode(dxf));
+    // The user edits the first preview while the next file is being processed.
+    state.onPreview = (tab) => {
+      if (tab.fileName.endsWith('a.dxf')) {
+        tab.dirty = true;
+        tab.editRevision = 1;
+      }
+    };
+    const res = await tool('cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] });
+    expect(res.isError, res.payload.error).toBe(false);
+    expect(state.previews).toEqual(['a.dxf', 'b.dxf', 'c.dxf']);
+    const previews = tabs.filter((t) => t.fileName.startsWith('AI batch'));
+    // The edited one kept its tab and its changes; the untouched one was reused for the following file.
+    expect(previews.map((t) => t.fileName)).toEqual(['AI batch · a.dxf', 'AI batch · c.dxf']);
+    expect(previews[0].dirty).toBe(true);
+    expect(previews[0].editRevision).toBe(1);
+
+    // A later job does not take over a preview that is being edited as a block either.
+    previews[1].mutationBlockReason = 'Block editor is open.';
+    await tool('cad_batch', { files: ['C:\\Jobs\\b.dxf'], steps: [{ tool: 'cad_laser_cleanup' }], output: { suffix: '_again' } });
+    expect(tabs.filter((t) => t.fileName.startsWith('AI batch')).map((t) => t.fileName)).toEqual([
+      'AI batch · a.dxf',
+      'AI batch · c.dxf',
+      'AI batch · b.dxf',
+    ]);
     host.stop();
   });
 });

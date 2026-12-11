@@ -2896,6 +2896,15 @@ export async function executeAgentTool(
           suffix = output.suffix;
         }
         const overwrite = output.overwrite === true;
+        // Output names earlier portions of the same job used (from data.next), so "part.dxf" from another
+        // sub-folder still becomes "part_2.dxf" instead of meeting the first one.
+        const usedNames = new Set<string>();
+        if (output.takenNames !== undefined) {
+          if (!Array.isArray(output.takenNames) || output.takenNames.length > 5000 || output.takenNames.some((n) => typeof n !== 'string' || n.length > 255)) {
+            throw new Error('output.takenNames must be the list of file names from data.next.');
+          }
+          for (const name of output.takenNames as string[]) usedNames.add(name.toLowerCase());
+        }
         let maxSeconds = BATCH_DEFAULT_SECONDS;
         if (args.maxSeconds !== undefined) {
           if (typeof args.maxSeconds !== 'number' || !Number.isFinite(args.maxSeconds) || args.maxSeconds < 5 || args.maxSeconds > 3600) {
@@ -2955,7 +2964,7 @@ export async function executeAgentTool(
         };
         const lastLaserStep = steps.map((st) => st.tool).lastIndexOf('cad_laser_cleanup');
         const laserWritesOutput = format === 'dxf' && lastLaserStep === steps.length - 1;
-        const usedNames = new Set<string>();
+        const outputStem = (file: string) => `${splitFilePath(file).base.replace(/\.[^.]+$/, '') || 'drawing'}${suffix}`;
         const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
         const results: Array<Record<string, unknown>> = [];
@@ -2975,9 +2984,9 @@ export async function executeAgentTool(
             break;
           }
           const file = files[i];
-          const stem = splitFilePath(file).base.replace(/\.[^.]+$/, '') || 'drawing';
-          let outName = `${stem}${suffix}.${format}`;
-          for (let n = 2; usedNames.has(outName.toLowerCase()); n++) outName = `${stem}${suffix}_${n}.${format}`;
+          const stem = outputStem(file);
+          let outName = `${stem}.${format}`;
+          for (let n = 2; usedNames.has(outName.toLowerCase()); n++) outName = `${stem}_${n}.${format}`;
           usedNames.add(outName.toLowerCase());
           const outPath = joinFilePath(outDir, outName);
 
@@ -3047,19 +3056,28 @@ export async function executeAgentTool(
 
         const remainingFiles = files.slice(results.length);
         const skipped = remainingFiles.length;
-        // The same job for the files that are left, with the output folder spelled out.
+        // The same job for the files that are left, with the output folder spelled out and the names
+        // already used that a file still to come could meet.
+        const stemsLeft = new Set(remainingFiles.map((file) => outputStem(file).toLowerCase()));
+        const takenNames = Array.from(usedNames).filter((name) => {
+          const stem = name.slice(0, name.length - format.length - 1);
+          return stemsLeft.has(stem) || stemsLeft.has(stem.replace(/_\d+$/, ''));
+        });
+        const outputOptions: Record<string, unknown> = { ...output };
+        delete outputOptions.takenNames;
         const next =
           skipped > 0 && stopped !== 'error'
             ? {
                 files: remainingFiles,
                 steps: args.steps,
-                output: { ...output, dir: outDir },
+                output: { ...outputOptions, dir: outDir, ...(takenNames.length > 0 ? { takenNames } : {}) },
                 ...(args.stopOnError === true ? { stopOnError: true } : {}),
                 ...(args.maxSeconds !== undefined ? { maxSeconds } : {}),
               }
             : undefined;
         return {
-          ok: succeeded > 0,
+          // Paused with files left is not a failure, also when the first file(s) could not be processed.
+          ok: succeeded > 0 || next !== undefined,
           mutated: false,
           summary:
             `Batch ${stopped === 'time' ? 'paused' : stopped === 'cancelled' ? 'stopped' : 'finished'}: ${succeeded} of ${files.length} file(s) written to "${outDir}"` +
@@ -3069,7 +3087,7 @@ export async function executeAgentTool(
             (stopped === 'cancelled' ? `, ${skipped} not processed because the AI app stopped waiting: call cad_batch with the arguments in data.next to go on` : '') +
             (withWarnings > 0 ? `, ${withWarnings} with warnings to check` : '') +
             '.',
-          ...(succeeded === 0 ? { error: 'No file could be processed. See "results" for the reason per file.' } : {}),
+          ...(succeeded === 0 && !next ? { error: 'No file could be processed. See "results" for the reason per file.' } : {}),
           data: {
             outputDir: outDir,
             total: files.length,

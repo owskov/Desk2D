@@ -545,7 +545,19 @@ impl SettingsLock {
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                     let age = std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
                     if age.map(|a| a > SETTINGS_LOCK_STALE).unwrap_or(false) {
-                        let _ = std::fs::remove_file(&path);
+                        // Take the old lock away under a name of our own, so two waiters cannot both remove
+                        // "the" lock (the second would remove the first one's new lock). If another Desk2D
+                        // put a new lock there in that instant, it is handed back. Whatever happens here, a
+                        // settings file is only replaced when it still reads as it did (`write_replacing`).
+                        let n = SETTINGS_TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        let taken = sibling(target, &format!("desk2d-lock-old-{}-{n}", std::process::id()));
+                        if std::fs::rename(&path, &taken).is_ok() {
+                            let still_old = std::fs::metadata(&taken).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|a| a > SETTINGS_LOCK_STALE);
+                            if still_old == Some(false) {
+                                let _ = std::fs::hard_link(&taken, &path);
+                            }
+                            let _ = std::fs::remove_file(&taken);
+                        }
                         continue;
                     }
                     if started.elapsed() >= wait {
@@ -636,9 +648,21 @@ fn write_replacing(path: &Path, expected: &str, text: &str) -> Result<(), String
         .map_err(|e| discard(&tmp, fail("settings-locked", format!("Cannot replace the settings file (is it read-only or open in another program?): {e}"))))
 }
 
+/// Where a settings file really lives. A file that is a link (settings kept in a dotfiles folder) is
+/// edited there, so the link stays a link; the safety copy and the lock then lie next to the real file.
+fn settings_target(path: &Path) -> Result<PathBuf, String> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => std::fs::canonicalize(path)
+            .map_err(|e| fail("settings-read", format!("The settings file is a link to a file that cannot be read: {e}"))),
+        _ => Ok(path.to_path_buf()),
+    }
+}
+
 /// Read a settings file, let `change` produce the new text and write it. Nothing is written (and no
 /// folder is created) when the text stays the same.
 fn edit_settings(path: &Path, change: impl Fn(&str) -> Result<String, String>) -> Result<(), String> {
+    let target = settings_target(path)?;
+    let path = target.as_path();
     let current = read_settings(path)?;
     if change(&current)? == current {
         return Ok(());
@@ -1150,6 +1174,11 @@ fn approval_apply(env: &ConnectEnv, client: &str, allow: bool) -> Result<(), Str
     let Some((path, rules)) = approval_rules(env, client) else { return Ok(()) };
     edit_settings(&path, |current| {
         if !allow {
+            // A file that is not plain JSON (comments) but names the rule: it cannot be taken out, and saying
+            // nothing would leave the user believing it was.
+            if json_parse(&json_base(current)).is_err() && rules.iter().any(|rule| current.contains(rule)) {
+                return Err(unsupported_json());
+            }
             json_without_allow_rules(current, rules)
         } else if json_has_allow_rule(current, rules) {
             Ok(current.to_string())
@@ -1238,32 +1267,99 @@ fn run_cli(program: &Path, args: &[String], env: &ConnectEnv) -> Result<String, 
     Err(fail("cli-failed", if detail.is_empty() { "The AI app's command failed.".to_string() } else { detail }))
 }
 
+/// The Desk2D entry Claude Code has now, with everything `claude mcp add` can write back.
+#[derive(Debug, PartialEq)]
+struct ClaudeEntry {
+    command: String,
+    args: Vec<String>,
+    /// Environment variables the user put on the entry.
+    env: Vec<(String, String)>,
+}
+
+/// Read the Desk2D entry of Claude Code. `Ok(None)` = there is none. An entry that holds something
+/// Desk2D could not put back (another kind of server, settings it does not know, values that cannot be
+/// passed on a command line) is an error, so that an update never silently drops it.
+fn claude_entry(env: &ConnectEnv) -> Result<Option<ClaudeEntry>, String> {
+    let custom = || {
+        fail(
+            "claude-entry-custom",
+            "The Desk2D entry in Claude Code has settings of your own that Desk2D cannot carry over. Press Remove first (they are then gone), or change the entry with Claude Code's own \"claude mcp\" commands.",
+        )
+    };
+    let Some(text) = claude_json_path(env).and_then(|p| std::fs::read_to_string(p).ok()) else { return Ok(None) };
+    let Ok(root) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) else { return Ok(None) };
+    let Some(entry) = json_mcp_entry(&root) else { return Ok(None) };
+    let fields = entry.as_object().ok_or_else(custom)?;
+    let mut found = ClaudeEntry { command: String::new(), args: Vec::new(), env: Vec::new() };
+    for (key, value) in fields {
+        match key.as_str() {
+            "type" if value.as_str() == Some("stdio") => {}
+            "command" => found.command = value.as_str().filter(|c| is_safe_launch_text(c)).ok_or_else(custom)?.to_string(),
+            "args" => {
+                for arg in value.as_array().ok_or_else(custom)? {
+                    found.args.push(arg.as_str().filter(|a| is_safe_launch_text(a)).ok_or_else(custom)?.to_string());
+                }
+            }
+            "env" => {
+                for (name, text) in value.as_object().ok_or_else(custom)? {
+                    let plain_name = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit());
+                    let text = text.as_str().filter(|t| is_safe_launch_text(t) && !t.contains('%')).ok_or_else(custom)?;
+                    if !plain_name {
+                        return Err(custom());
+                    }
+                    found.env.push((name.clone(), text.to_string()));
+                }
+            }
+            _ => return Err(custom()),
+        }
+    }
+    if found.command.is_empty() {
+        return Err(custom());
+    }
+    Ok(Some(found))
+}
+
 fn claude_apply(env: &ConnectEnv, server: Option<&[String]>) -> Result<(), String> {
     let cli = find_cli(env, "claude").ok_or_else(|| not_installed(CLIENT_CLAUDE))?;
     let word = |s: &str| s.to_string();
-    let add_words = |command: &str, args: &[String]| {
-        let mut add = vec![word("mcp"), word("add"), word("--scope"), word("user"), word(SERVER_NAME), word("--"), command.to_string()];
+    // `claude mcp add <name> -e KEY=value … -- <command> <args…>`: the variables come after the name
+    // (before it, Claude Code takes the name for one more variable).
+    let add_words = |command: &str, args: &[String], vars: &[(String, String)]| {
+        let mut add = vec![word("mcp"), word("add"), word("--scope"), word("user"), word(SERVER_NAME)];
+        for (name, text) in vars {
+            add.push(word("-e"));
+            add.push(format!("{name}={text}"));
+        }
+        add.push(word("--"));
+        add.push(command.to_string());
         add.extend(args.iter().cloned());
         add
     };
-    let before = claude_status(env);
+    let remove_words = [word("mcp"), word("remove"), word("--scope"), word("user"), word(SERVER_NAME)];
+    let Some(args) = server else {
+        let removed = run_cli(&cli, &remove_words, env);
+        // "Not found" is fine; a failure only counts when the entry is still there.
+        return if claude_status(env).command.is_some() { removed.map(|_| ()) } else { Ok(()) };
+    };
+    // Nothing is touched when the entry holds something that could not be put back.
+    let before = claude_entry(env)?;
+    let kept_vars: &[(String, String)] = before.as_ref().map(|old| old.env.as_slice()).unwrap_or(&[]);
     // Remove first so a changed mode or folder replaces the old entry; "not found" is fine.
-    let removed = run_cli(&cli, &[word("mcp"), word("remove"), word("--scope"), word("user"), word(SERVER_NAME)], env);
-    match server {
-        None => {
-            if claude_status(env).command.is_some() {
-                return removed.map(|_| ());
-            }
-            Ok(())
+    let _ = run_cli(&cli, &remove_words, env);
+    run_cli(&cli, &add_words(&env.exe.to_string_lossy(), args, kept_vars), env).map(|_| ()).map_err(|error| {
+        // The new entry was refused: put back the one that worked, so the user is not left without Desk2D.
+        let Some(old) = &before else { return error };
+        match run_cli(&cli, &add_words(&old.command, &old.args, &old.env), env) {
+            Ok(_) => error,
+            Err(_) => fail(
+                "claude-restore-failed",
+                format!(
+                    "Claude Code refused the new Desk2D entry, and the entry that was there before could not be put back, so Desk2D is not connected to Claude Code now. Press Connect again, or add it by hand (see \"Set it up by hand instead\"). Claude Code said: {}",
+                    split_error_code(&error).1
+                ),
+            ),
         }
-        Some(args) => run_cli(&cli, &add_words(&env.exe.to_string_lossy(), args), env).map(|_| ()).map_err(|error| {
-            // The new entry was refused: put back the one that worked, so the user is not left without Desk2D.
-            if let Some(old_command) = &before.command {
-                let _ = run_cli(&cli, &add_words(old_command, &before.args), env);
-            }
-            error
-        }),
-    }
+    })
 }
 
 /// Ask the AI app's own command line whether it sees Desk2D. `None` when there is none to ask.
@@ -1336,7 +1432,14 @@ pub fn disconnect(env: &ConnectEnv, client: &str) -> Result<AgentClientStatus, S
         CLIENT_CLAUDE => claude_apply(env, None)?,
         _ => json_client_apply(env, client, None)?,
     }
-    approval_apply(env, client, false)?;
+    // Desk2D is out of the AI app at this point: a rule that cannot be taken out is said as exactly that.
+    approval_apply(env, client, false).map_err(|e| {
+        let detail = split_error_code(&e).1.to_string();
+        fail(
+            "approval-not-removed",
+            format!("Desk2D was removed from {}, but the setting that let it work without asking is still there and could not be removed: {detail}", client_name(client)),
+        )
+    })?;
     client_status(env, client)
 }
 
@@ -1718,6 +1821,16 @@ mod tests {
         let gone = disconnect(&env, "antigravity").unwrap();
         assert!(!gone.connected && gone.command.is_none() && gone.auto_approve.is_none());
         assert_eq!(std::fs::read_to_string(gemini.join("config").join("mcp_config.json")).unwrap(), "{\n  \"mcpServers\": {}\n}\n");
+        // Remove with a rule file Desk2D cannot edit: Desk2D is out, and the message says what stayed behind.
+        connect(&env, "antigravity", &ConnectOptions::default()).unwrap();
+        let commented = "// my rules\n{ \"permissions\": { \"allow\": [\"mcp(desk2d/*)\"] } }\n";
+        std::fs::write(&rules, commented).unwrap();
+        let error = disconnect(&env, "antigravity").unwrap_err();
+        assert_eq!(split_error_code(&error).0, Some("approval-not-removed"), "{error}");
+        assert!(error.contains("Desk2D was removed from Antigravity"), "{error}");
+        assert!(!client_status(&env, "antigravity").unwrap().connected);
+        assert_eq!(std::fs::read_to_string(&rules).unwrap(), commented);
+        std::fs::remove_file(&rules).unwrap();
 
         // Cursor: an existing file with another server keeps every byte of it.
         let cursor = dir.join(".cursor");
@@ -1837,6 +1950,13 @@ mod tests {
         assert_eq!(split_error_code(&busy).0, Some("settings-busy"));
         drop(held);
         assert!(!dir.join("mcp.json.desk2d-lock").exists());
+        // A lock from a Desk2D that was closed mid-change (older than a minute) is taken over, without leftovers.
+        let lock = dir.join("mcp.json.desk2d-lock");
+        std::fs::write(&lock, "").unwrap();
+        std::fs::OpenOptions::new().write(true).open(&lock).unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(120)).unwrap();
+        let taken = SettingsLock::acquire(&file, Duration::from_millis(60)).ok().expect("an old lock does not block");
+        assert_eq!(names(&dir), ["mcp.json", "mcp.json.desk2d-backup", "mcp.json.desk2d-lock"]);
+        drop(taken);
         edit_settings(&file, |text| Ok(text.replace("2", "3"))).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"b\": 3}\n");
         // No change: no write, no folder, no lock file.
@@ -1865,36 +1985,128 @@ mod tests {
     }
 
     #[test]
-    fn puts_the_old_claude_code_entry_back_when_the_new_one_is_refused() {
+    fn keeps_the_whole_claude_code_entry_through_an_update_and_puts_it_back_when_refused() {
         let dir = scratch();
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
-        // A stand-in for the `claude` command: it notes every call and refuses the first "mcp add".
+        // A stand-in for the `claude` command that behaves like it: it notes every call, "remove" takes the
+        // entry out of .claude.json, "add" puts one in, and an "add" is refused once per fail-add-N file.
         if cfg!(windows) {
-            std::fs::write(bin.join("claude.cmd"), "@echo off\r\necho %*>>\"%~dp0calls.log\"\r\nif \"%2\"==\"add\" if exist \"%~dp0fail-add\" (\r\n  del \"%~dp0fail-add\"\r\n  echo refused 1>&2\r\n  exit /b 1\r\n)\r\nexit /b 0\r\n").unwrap();
+            std::fs::write(
+                bin.join("claude.cmd"),
+                "@echo off\r\necho %*>>\"%~dp0calls.log\"\r\nif \"%2\"==\"remove\" copy /y \"%~dp0without.json\" \"%~dp0..\\.claude.json\" >nul\r\nif not \"%2\"==\"add\" exit /b 0\r\nif exist \"%~dp0fail-add-1\" (\r\n  del \"%~dp0fail-add-1\"\r\n  echo refused 1>&2\r\n  exit /b 1\r\n)\r\nif exist \"%~dp0fail-add-2\" (\r\n  del \"%~dp0fail-add-2\"\r\n  echo refused 1>&2\r\n  exit /b 1\r\n)\r\ncopy /y \"%~dp0with.json\" \"%~dp0..\\.claude.json\" >nul\r\nexit /b 0\r\n",
+            )
+            .unwrap();
         } else {
             let script = bin.join("claude");
-            std::fs::write(&script, "#!/bin/sh\nhere=$(dirname \"$0\")\necho \"$@\" >> \"$here/calls.log\"\nif [ \"$2\" = add ] && [ -e \"$here/fail-add\" ]; then rm \"$here/fail-add\"; echo refused >&2; exit 1; fi\nexit 0\n").unwrap();
+            std::fs::write(
+                &script,
+                "#!/bin/sh\nhere=$(dirname \"$0\")\necho \"$@\" >> \"$here/calls.log\"\nif [ \"$2\" = remove ]; then cp \"$here/without.json\" \"$here/../.claude.json\"; fi\n[ \"$2\" = add ] || exit 0\nfor n in 1 2; do if [ -e \"$here/fail-add-$n\" ]; then rm \"$here/fail-add-$n\"; echo refused >&2; exit 1; fi; done\ncp \"$here/with.json\" \"$here/../.claude.json\"\nexit 0\n",
+            )
+            .unwrap();
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
             }
         }
-        std::fs::write(bin.join("fail-add"), "").unwrap();
         let old_exe = if cfg!(windows) { "D:\\Old\\desk2d.exe" } else { "/old/desk2d" };
-        let registered = serde_json::json!({ "mcpServers": { "desk2d": { "command": old_exe, "args": ["--mcp", "--silent"] } } });
-        std::fs::write(dir.join(".claude.json"), registered.to_string()).unwrap();
+        let registered =
+            serde_json::json!({ "mcpServers": { "desk2d": { "type": "stdio", "command": old_exe, "args": ["--mcp", "--silent"], "env": { "MY_FLAG": "1" } } } }).to_string();
+        let settings = dir.join(".claude.json");
+        let calls_log = bin.join("calls.log");
+        let start = |fail_adds: usize| {
+            std::fs::write(&settings, &registered).unwrap();
+            std::fs::write(bin.join("with.json"), &registered).unwrap();
+            std::fs::write(bin.join("without.json"), "{\"mcpServers\":{}}").unwrap();
+            let _ = std::fs::remove_file(&calls_log);
+            for n in 1..=fail_adds {
+                std::fs::write(bin.join(format!("fail-add-{n}")), "").unwrap();
+            }
+        };
+        let calls = || std::fs::read_to_string(&calls_log).unwrap_or_default().lines().map(str::to_string).collect::<Vec<_>>();
         let mut env = env_in(&dir);
         env.path_dirs = vec![bin.clone()];
+        start(0);
+        assert_eq!(
+            claude_entry(&env).unwrap(),
+            Some(ClaudeEntry { command: old_exe.to_string(), args: args(&["--mcp", "--silent"]), env: vec![("MY_FLAG".to_string(), "1".to_string())] })
+        );
 
+        // An update carries the user's own variable along, written the way Claude Code reads it: after the name.
+        start(0);
+        claude_apply(&env, Some(&args(&["--mcp"]))).unwrap();
+        let done = calls();
+        assert_eq!(done.len(), 2, "{done:?}");
+        assert!(done[0].contains("remove") && done[1].contains("add") && !done[1].contains("--silent"), "{done:?}");
+        let (name_at, var_at, dashes_at) = (done[1].find(SERVER_NAME).unwrap(), done[1].find("MY_FLAG=1").expect("the variable is passed on"), done[1].find(" -- ").unwrap());
+        assert!(name_at < var_at && var_at < dashes_at, "{done:?}");
+
+        // The new entry is refused: the old one is put back, whole.
+        start(1);
         let error = claude_apply(&env, Some(&args(&["--mcp"]))).unwrap_err();
         assert_eq!(split_error_code(&error).0, Some("cli-failed"), "{error}");
-        let calls = std::fs::read_to_string(bin.join("calls.log")).unwrap();
-        let calls: Vec<&str> = calls.lines().collect();
-        assert_eq!(calls.len(), 3, "remove, the refused add, and the old entry again: {calls:?}");
-        assert!(calls[0].contains("remove") && calls[1].contains("add") && !calls[1].contains("--silent"));
-        assert!(calls[2].contains("add") && calls[2].contains(old_exe) && calls[2].contains("--silent"), "{calls:?}");
+        let done = calls();
+        assert_eq!(done.len(), 3, "remove, the refused add, and the old entry again: {done:?}");
+        assert!(done[2].contains("add") && done[2].contains(old_exe) && done[2].contains("--silent") && done[2].contains("MY_FLAG=1"), "{done:?}");
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), registered, "the settings are as they were");
+
+        // The old entry cannot be put back either: the user is told that Desk2D is no longer connected.
+        start(2);
+        let error = claude_apply(&env, Some(&args(&["--mcp"]))).unwrap_err();
+        assert_eq!(split_error_code(&error).0, Some("claude-restore-failed"), "{error}");
+        assert!(error.contains("refused"), "{error}");
+        assert!(claude_status(&env).command.is_none());
+
+        // An entry with something Desk2D could not put back is not touched at all; Remove still works.
+        for custom in [
+            serde_json::json!({ "type": "stdio", "command": old_exe, "args": ["--mcp"], "timeout": 5 }),
+            serde_json::json!({ "type": "http", "url": "http://127.0.0.1:1/mcp" }),
+            serde_json::json!({ "command": old_exe, "args": ["--mcp"], "env": { "KEY": "a \"quoted\" value" } }),
+            serde_json::json!({ "command": old_exe, "args": ["--mcp"], "env": { "NOT A NAME": "1" } }),
+        ] {
+            start(0);
+            let text = serde_json::json!({ "mcpServers": { "desk2d": custom } }).to_string();
+            std::fs::write(&settings, &text).unwrap();
+            let error = claude_apply(&env, Some(&args(&["--mcp"]))).unwrap_err();
+            assert_eq!(split_error_code(&error).0, Some("claude-entry-custom"), "{error}");
+            assert!(calls().is_empty(), "Claude Code's command is not run");
+            assert_eq!(std::fs::read_to_string(&settings).unwrap(), text);
+        }
+        claude_apply(&env, None).unwrap();
+        assert!(calls().len() == 1 && calls()[0].contains("remove"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn edits_a_linked_settings_file_where_it_really_lives() {
+        let dir = scratch();
+        let dotfiles = dir.join("dotfiles");
+        std::fs::create_dir_all(&dotfiles).unwrap();
+        let real = dotfiles.join("mcp.json");
+        std::fs::write(&real, "{\"a\": 1}\n").unwrap();
+        let link = dir.join("mcp.json");
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&real, &link);
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&real, &link);
+        if made.is_err() {
+            // Windows without the right to create links: there is nothing to try here.
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        edit_settings(&link, |text| Ok(text.replace('1', "2"))).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link is still a link");
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "{\"a\": 2}\n");
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "{\"a\": 2}\n");
+        assert_eq!(std::fs::read_to_string(dotfiles.join("mcp.json.desk2d-backup")).unwrap(), "{\"a\": 1}\n");
+        assert!(!dir.join("mcp.json.desk2d-backup").exists() && !dotfiles.join("mcp.json.desk2d-lock").exists());
+
+        // A link to nothing is refused; it is never replaced by a plain file.
+        std::fs::remove_file(&real).unwrap();
+        let error = edit_settings(&link, |_| Ok("{}\n".to_string())).unwrap_err();
+        assert_eq!(split_error_code(&error).0, Some("settings-read"), "{error}");
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

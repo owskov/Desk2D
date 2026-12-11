@@ -1472,6 +1472,13 @@
               "overwrite": {
                 "type": "boolean",
                 "description": "Replace existing output files (default false)."
+              },
+              "takenNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Comes with data.next: output names the earlier part of the same job already used. Pass it on unchanged; do not write it yourself."
               }
             }
           },

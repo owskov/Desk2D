@@ -1378,7 +1378,6 @@ export const App: React.FC = () => {
   const [agentStatus, setAgentStatus] = useState<AgentWindowStatus | null>(null);
   const activeTabIdRef = useRef(currentTab.tabId);
   activeTabIdRef.current = currentTab.tabId;
-  const agentBatchTabIdRef = useRef<string | null>(null);
   // Tab operations that are defined further down; the agent bridge reaches them through this ref.
   const agentTabOpsRef = useRef<{
     closeTab: (idx: number) => void;
@@ -1487,19 +1486,20 @@ export const App: React.FC = () => {
         agentTabOpsRef.current.reconcileAutosave(remaining);
         return true;
       },
-      showBatchPreview: (previewDoc, fileName) => {
+      showBatchPreview: (previewDoc, fileName, reuseTabId) => {
         const { w, h } = canvasSize();
         const fitted = previewDoc.entities.length > 0 ? { ...previewDoc, camera: fitCameraForDoc(previewDoc, w, h) } : previewDoc;
-        const existingId = agentBatchTabIdRef.current;
         const fresh = makeFreshTab(fitted, `AI batch · ${fileName}`);
-        const tab: DocTabState = existingId ? { ...fresh, tabId: existingId } : fresh;
-        agentBatchTabIdRef.current = tab.tabId;
-        setTabs((prev) => {
-          const idx = prev.findIndex((t) => t.tabId === tab.tabId);
-          const next = idx >= 0 ? prev.map((t, i) => (i === idx ? tab : t)) : [...prev, tab];
-          setActiveTabIdx(idx >= 0 ? idx : next.length - 1);
-          return next;
-        });
+        // Only an earlier preview nobody worked in is replaced; anything the user touched keeps its tab.
+        const list = tabsRef.current;
+        const idx = reuseTabId ? list.findIndex((t) => t.tabId === reuseTabId && !t.dirty && t.editRevision === 0 && !t.beditSession) : -1;
+        const tab: DocTabState = idx >= 0 ? { ...fresh, tabId: list[idx].tabId } : fresh;
+        const next = idx >= 0 ? list.map((t, i) => (i === idx ? tab : t)) : [...list, tab];
+        tabsRef.current = next;
+        activeTabIdRef.current = tab.tabId;
+        setTabs(next);
+        setActiveTabIdx(idx >= 0 ? idx : next.length - 1);
+        return tab.tabId;
       },
       getVisibleBBox: getVisibleWorldBBox,
       log: appendLogs,
@@ -1532,7 +1532,7 @@ export const App: React.FC = () => {
           openTab: (d, name) => bridge().openTab(d, name),
           closeTab: (id) => bridge().closeTab(id),
           markTabSaved: (id, name) => bridge().markTabSaved(id, name),
-          showBatchPreview: (d, name) => bridge().showBatchPreview(d, name),
+          showBatchPreview: (d, name, reuse) => bridge().showBatchPreview(d, name, reuse),
           getVisibleBBox: (d) => bridge().getVisibleBBox(d),
           log: (lines) => bridge().log(lines),
           onStatus: (status) => bridge().onStatus(status),
