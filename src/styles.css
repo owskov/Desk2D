@@ -8768,10 +8768,11 @@ html, body, #root {
 .split-part-card {
   cursor: pointer;
 }
-/* Long cut lists: off-screen cards skip layout/paint (keeps the splitter and window resizes smooth) */
-.split-parts-list.is-long .split-part-card {
+/* Long cut lists: while the splitter is dragged, off-screen cards skip layout/paint so the drag stays smooth.
+   Only during the drag, so screen readers always see every card's controls. */
+.split-body.is-resizing .split-parts-list.is-long .split-part-card {
   content-visibility: auto;
-  contain-intrinsic-size: auto 170px;
+  contain-intrinsic-block-size: auto 170px;
 }
 .split-part-card.focused {
   border-color: var(--accent);

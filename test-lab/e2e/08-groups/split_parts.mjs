@@ -343,6 +343,30 @@ function barStockSheetDxf() {
   return Buffer.from(lines.join('\n') + '\n');
 }
 
+/** Synthetic 45-plate sheet (long parts list) — no customer data. */
+function longPlateSheetDxf(count = 45) {
+  const rect = (x1, y1, x2, y2) => [
+    0, 'LWPOLYLINE', 8, '0', 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
+  ];
+  const entities = [];
+  for (let i = 0; i < count; i++) {
+    const x = (i % 9) * 260;
+    const y = -Math.floor(i / 9) * 220;
+    entities.push(...rect(x, y, x + 120 + (i % 3) * 40, y + 80));
+    entities.push(0, 'TEXT', 8, 'LABELS', 10, x, 20, y - 30, 40, 12, 1, `Pos ${201 + i} Plate S355 5mm ${(i % 9) + 1} stk`);
+  }
+  const lines = [
+    0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 2,
+    0, 'LAYER', 2, '0', 70, 0, 62, 7, 6, 'CONTINUOUS',
+    0, 'LAYER', 2, 'LABELS', 70, 0, 62, 7, 6, 'CONTINUOUS',
+    0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES',
+    ...entities,
+    0, 'ENDSEC', 0, 'EOF',
+  ];
+  return Buffer.from(lines.join('\n') + '\n');
+}
+
 export default {
   id: 'split_parts',
   title: 'Split Parts Studio: Preview Ribbon, Verb/Noun-First, Exact ZIP/DXF/BOM Disk Verification, Open Tabs, DWG Safeguard, Cleanup & Undo',
@@ -1574,11 +1598,55 @@ export default {
         return `Row click zoomed ${Math.round(overview.w / zoomed.w)}x onto the 40×50 part, ↑/↓ followed, pan/wheel exact, All parts restored`;
       });
 
+      // Step: long cut list — End reaches the last row (scrolled into view and framed); Reset clears a framed group
+      await recordStep('Split Parts Studio', 'Long list: End -> last row in view + framed; Ctrl group -> Reset clears it',
+        'Keyboard navigation and Reset stay consistent on a 45-part sheet', async () => {
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'Plate Sheet 45.dxf', mimeType: 'application/dxf', buffer: longPlateSheetDxf(45),
+        });
+        await page.getByText(/^Opened "Plate Sheet 45\.dxf"/).last().waitFor({ state: 'attached' });
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Split Parts$/i);
+        await page.getByTestId('split-parts-dialog').waitFor();
+        assert(/^45\s/.test(await page.getByTestId('split-part-count-pill').innerText()), 'Expected 45 plates');
+        const cards = page.locator('.split-part-card');
+        await cards.first().locator('.split-dim-badge').click();
+        await page.keyboard.press('End');
+        await waitRaf(page);
+        await page.waitForTimeout(450); // smooth scroll
+        const end = await page.evaluate(() => {
+          const row = document.activeElement;
+          const list = document.querySelector('[data-testid="split-parts-list"]').getBoundingClientRect();
+          const r = row.getBoundingClientRect();
+          return { id: row.getAttribute('data-testid'), inView: r.top >= list.top - 1 && r.bottom <= list.bottom + 1,
+            chip: document.querySelector('[data-testid="split-map-focus-chip"]')?.textContent ?? '' };
+        });
+        const lastId = await cards.last().getAttribute('data-testid');
+        assert(end.id === lastId && end.inView, `End must move to the last row and scroll it into view (${JSON.stringify(end)})`);
+        assert(/Viewing/.test(end.chip) && /245/.test(end.chip), `The map must frame the last part (${end.chip})`);
+
+        // Ctrl-click a second row -> 2 parts framed; edit a name -> Reset clears selection and the framed group
+        await cards.nth(43).locator('.split-dim-badge').click({ modifiers: ['Control'] });
+        const chip = page.getByTestId('split-map-focus-chip');
+        await chip.getByText(/2 selected parts/).waitFor();
+        await cards.first().locator('.split-input-name').fill('Renamed plate');
+        await page.getByRole('button', { name: /Reset/ }).click();
+        await waitRaf(page);
+        assert(/\(0\)/.test(await page.getByTestId('split-merge-btn').innerText()), 'Reset must clear the selection');
+        assert(!(await chip.isVisible()) || !/2 selected parts/.test(await chip.innerText()),
+          'Reset must not leave the chip naming 2 selected parts');
+        await capture('35-long-list-end');
+        await page.keyboard.press('Escape');
+        if (await page.getByTestId('split-parts-dialog').isVisible()) await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return `End reached ${lastId} on a 45-part list; Reset cleared the framed group`;
+      });
+
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 23, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 24, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }

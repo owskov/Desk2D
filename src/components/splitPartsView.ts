@@ -54,8 +54,9 @@ export type CloseUpKind = 'outer' | 'hole' | 'inner';
  * - open chains are inner lines (bend lines, engraving) — even when they run from edge to edge —
  *   unless they span the whole part in both directions (a broken outline), which stays outer.
  * If nothing qualifies as outer, the largest loop/chain is used as the outline.
- * Inside an outline chain, a piece joining two junctions (3+ pieces meet) away from the part edge is a
- * chord such as a bend line, so it is drawn as an inner line.
+ * Inside an outline drawn from separate pieces, pieces off the outer boundary (found by walking the
+ * boundary from its lowest-left vertex, always turning as far clockwise as possible) are chords such as
+ * bend lines, so they are drawn as inner lines.
  */
 export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<PlainPoint>>, bbox: PlainBBox): CloseUpKind[] {
   const n = polylines.length;
@@ -149,29 +150,109 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
     }
   }
   if (!anyOuter && largestRoot !== null) compKind.set(largestRoot, 'outer');
-  const alongPartEdge = (pl: ReadonlyArray<PlainPoint>) =>
-    pl.every((p) => Math.abs(p.x - bbox.minX) <= tol) ||
-    pl.every((p) => Math.abs(p.x - bbox.maxX) <= tol) ||
-    pl.every((p) => Math.abs(p.y - bbox.minY) <= tol) ||
-    pl.every((p) => Math.abs(p.y - bbox.maxY) <= tol);
+  // Outlines drawn from separate pieces can carry chords (bend lines) between their junctions.
+  // Walk the outer boundary of each such component; pieces the walk never visits are chords.
+  const chordOf = new Uint8Array(n);
+  const chainsByRoot = new Map<number, number[]>();
   for (let i = 0; i < n; i++) {
-    const pl = polylines[i];
-    if (pl.length < 2) {
+    if (isClosed[i] || polylines[i].length < 2) continue;
+    const root = find(i);
+    if (compKind.get(root) !== 'outer' || compLoop.get(root) !== true) continue;
+    const list = chainsByRoot.get(root);
+    if (list) list.push(i);
+    else chainsByRoot.set(root, [i]);
+  }
+  for (const members of chainsByRoot.values()) {
+    if (members.length < 3) continue;
+    const visited = walkOuterBoundary(polylines, members, keyOf);
+    if (!visited) continue;
+    for (const i of members) if (!visited.has(i)) chordOf[i] = 1;
+  }
+  for (let i = 0; i < n; i++) {
+    if (polylines[i].length < 2) {
       kinds[i] = 'outer';
       continue;
     }
-    let kind = compKind.get(rootOf(i)) ?? 'inner';
-    // A chord across an outline drawn from separate pieces (typical bend line in a flat pattern):
-    // both ends sit on junctions of 3+ pieces and it does not run along the part's edge
-    if (
-      kind === 'outer' && !isClosed[i] &&
-      (openNodeDeg.get(keyOf(pl[0])) ?? 0) >= 3 &&
-      (openNodeDeg.get(keyOf(pl[pl.length - 1])) ?? 0) >= 3 &&
-      !alongPartEdge(pl)
-    ) {
-      kind = 'inner';
-    }
-    kinds[i] = kind;
+    kinds[i] = chordOf[i] ? 'inner' : compKind.get(rootOf(i)) ?? 'inner';
   }
   return kinds;
+}
+
+/**
+ * Walks the outer boundary of a connected set of open pieces (a planar graph whose nodes are the piece
+ * endpoints). Starts at the lowest-left node and, at every node, leaves along the edge with the smallest
+ * counter-clockwise turn from the edge it arrived on — this keeps the outside of the drawing on one side.
+ * Returns the indices of the pieces on that boundary, or null if the walk does not close.
+ */
+function walkOuterBoundary(
+  polylines: ReadonlyArray<ReadonlyArray<PlainPoint>>,
+  members: readonly number[],
+  keyOf: (p: PlainPoint) => string,
+): Set<number> | null {
+  type Half = { piece: number; angle: number; to: string; backAngle: number };
+  const adj = new Map<string, Half[]>();
+  const pos = new Map<string, PlainPoint>();
+  const add = (k: string, h: Half) => {
+    const list = adj.get(k);
+    if (list) list.push(h);
+    else adj.set(k, [h]);
+  };
+  for (const i of members) {
+    const pl = polylines[i];
+    const m = pl.length;
+    const a = pl[0];
+    const b = pl[m - 1];
+    const ka = keyOf(a);
+    const kb = keyOf(b);
+    pos.set(ka, a);
+    pos.set(kb, b);
+    const angA = Math.atan2(pl[1].y - a.y, pl[1].x - a.x);
+    const angB = Math.atan2(pl[m - 2].y - b.y, pl[m - 2].x - b.x);
+    add(ka, { piece: i, angle: angA, to: kb, backAngle: angB });
+    add(kb, { piece: i, angle: angB, to: ka, backAngle: angA });
+  }
+  let start: string | null = null;
+  let sp: PlainPoint | null = null;
+  for (const [k, p] of pos) {
+    if (!sp || p.x < sp.x || (p.x === sp.x && p.y < sp.y)) {
+      start = k;
+      sp = p;
+    }
+  }
+  if (start === null) return null;
+  const TAU = Math.PI * 2;
+  const ccw = (from: number, to: number) => {
+    let d = (to - from) % TAU;
+    if (d < 0) d += TAU;
+    return d <= 1e-12 ? TAU : d;
+  };
+  const pick = (k: string, arrivedAngle: number, viaPiece: number): Half | null => {
+    const list = adj.get(k);
+    if (!list) return null;
+    let best: Half | null = null;
+    let bestTurn = Infinity;
+    for (const h of list) {
+      if (h.piece === viaPiece && list.length > 1) continue;
+      const turn = ccw(arrivedAngle, h.angle);
+      if (turn < bestTurn) {
+        bestTurn = turn;
+        best = h;
+      }
+    }
+    return best;
+  };
+  // Arrive at the lowest-left node "from the left", so the first step runs along the outside
+  const first = pick(start, Math.PI, -1);
+  if (!first) return null;
+  const visited = new Set<number>();
+  let cur: Half = first;
+  for (let guard = 0; guard < members.length * 4 + 4; guard++) {
+    visited.add(cur.piece);
+    const node = cur.to;
+    const next = pick(node, cur.backAngle, cur.piece);
+    if (!next) return null;
+    if (node === start && next.piece === first.piece) return visited;
+    cur = next;
+  }
+  return null;
 }

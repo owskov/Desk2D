@@ -31,6 +31,28 @@ describe('split parts close-up classification', () => {
       .toEqual([...Array(8).fill('outer'), 'inner', 'inner']);
   });
 
+  it('keeps the base edge between two flanges on one side as outline', () => {
+    // Base [0,10]x[0,4] with flanges [1,4]x[4,6] and [6,9]x[4,6], separate lines, bend lines along y=4
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    const outline = [
+      L(0, 0, 10, 0), L(10, 0, 10, 4), L(10, 4, 9, 4), L(9, 4, 9, 6), L(9, 6, 6, 6), L(6, 6, 6, 4),
+      L(6, 4, 4, 4), L(4, 4, 4, 6), L(4, 6, 1, 6), L(1, 6, 1, 4), L(1, 4, 0, 4), L(0, 4, 0, 0),
+    ];
+    expect(classifyCloseUpPolylines([...outline, L(1, 4, 4, 4), L(6, 4, 9, 4)], { minX: 0, minY: 0, maxX: 10, maxY: 6 }))
+      .toEqual([...Array(12).fill('outer'), 'inner', 'inner']);
+  });
+
+  it('keeps a concave outline edge between two bends as outline', () => {
+    // L contour (0,0)-(100,0)-(100,40)-(40,40)-(40,100)-(0,100), bends at y=60 and y=80 from x=0 to x=40
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    const outline = [
+      L(0, 0, 100, 0), L(100, 0, 100, 40), L(100, 40, 40, 40), L(40, 40, 40, 60), L(40, 60, 40, 80), L(40, 80, 40, 100),
+      L(40, 100, 0, 100), L(0, 100, 0, 80), L(0, 80, 0, 60), L(0, 60, 0, 0),
+    ];
+    expect(classifyCloseUpPolylines([...outline, L(0, 60, 40, 60), L(0, 80, 40, 80)], plate))
+      .toEqual([...Array(10).fill('outer'), 'inner', 'inner']);
+  });
+
   it('marks closed loops strictly inside as holes', () => {
     expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), circle(50, 50, 8), rectLoop(10, 10, 20, 20)], plate))
       .toEqual(['outer', 'hole', 'hole']);

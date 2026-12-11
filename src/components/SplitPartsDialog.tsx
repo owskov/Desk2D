@@ -1832,7 +1832,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         {/* Main 2-Column Body */}
         <div
           ref={bodyRef}
-          className="modal-body split-body"
+          className={`modal-body split-body${isResizing ? ' is-resizing' : ''}`}
           style={{ ['--split-map-share' as string]: `${(effectiveMapShare * 100).toFixed(2)}%` } as React.CSSProperties}
         >
           {/* LEFT PANE: Interactive Visual Drawing Map */}
@@ -2045,6 +2045,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 >
                   {/* Frames, parts and text markers: skipped while panning (only the viewBox changes) */}
                   <RenderGate
+                    // Reads new state here? Add it to mapLayerGateDeps (or partsTabGateDeps), or it renders stale.
                     deps={mapLayerGateDeps}
                     render={() => (
                       <>
@@ -2555,6 +2556,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               {/* TAB 1: PARTS & METADATA */}
               {activeTab === 'parts' && (
                 <RenderGate
+                  // Reads new state here? Add it to partsTabGateDeps, or the list renders stale.
                   deps={partsTabGateDeps}
                   render={() => (
                     <div className="split-parts-panel">
@@ -2593,6 +2595,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 setOverrides({});
                                 setPartEdits({});
                                 setSelectedPartIds(new Set());
+                                setFramedIds(null);
                                 setConfirmClosePending(false);
                               }}
                               title={da ? 'Nulstil manuelle rettelser, sammenlægninger og tekstkoblinger' : 'Reset all manual edits, merges, and text reassignments'}
