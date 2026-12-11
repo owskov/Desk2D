@@ -613,6 +613,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             defaultSaveFormat={props.defaultDrawingFormat}
             activeCommand={props.activeCommandName ?? null}
             sourceFile={props.lastOpenedSourceFile ?? null}
+            uiLang={props.uiLang ?? 'en'}
             onCaptureCanvasPng={props.onCaptureCanvasPng ?? (() => null)}
             onDownloadBlob={props.onDownloadBlob}
             onLog={props.onLog}

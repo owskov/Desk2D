@@ -1196,6 +1196,110 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await context.close();
       }
     });
+
+    // 7.8 Feedback dialog: the current drawing (.f2d) and the original opened file are presented as
+    // 2 versions of ONE drawing (user report D2D-20261211-4F76B5), EN + DA, no duplicate attach.
+    await runner.test('7.8 Feedback attachments: one "Your drawing" group (current vs original), EN/DA, no double-attach of the open file', async () => {
+      const fixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r12-ac1009-sample.dxf');
+      const otherFile = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r09-ac1004-entities.dxf');
+      const readGroup = (page) => page.evaluate(() => {
+        const g = document.querySelector('[data-testid="feedback-drawing-group"]');
+        const card = document.querySelector('.modal-card');
+        const labelText = (id) => document.querySelector(`[data-testid="${id}"]`)?.closest('label')?.querySelector('strong')?.textContent?.trim() ?? null;
+        const orig = document.querySelector('[data-testid="feedback-opt-original"]');
+        return {
+          mode: g?.getAttribute('data-mode') ?? null,
+          isFieldset: g?.tagName === 'FIELDSET',
+          legend: g?.querySelector('legend')?.textContent?.trim() ?? null,
+          currentLabel: labelText('feedback-opt-drawing'),
+          originalLabel: labelText('feedback-opt-original'),
+          originalInGroup: Boolean(orig && g?.contains(orig)),
+          originalDescribedBy: orig?.getAttribute('aria-describedby') ?? null,
+          originalHint: document.querySelector('[data-testid="feedback-original-hint"]')?.textContent?.trim() ?? null,
+          attachBtn: document.querySelector('[data-testid="feedback-attach-file"]')?.textContent?.trim() ?? null,
+          hOverflow: card ? card.scrollWidth > card.clientWidth + 1 : true,
+        };
+      });
+      const openFeedback = async (page) => {
+        await submitCli(page, 'FEEDBACK');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 4000 });
+      };
+      const closeFeedback = async (page) => {
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+      };
+
+      // EN — blank drawing (no original file) → exactly one clearly worded option
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+      let en;
+      try {
+        await openFeedback(page);
+        const single = await readGroup(page);
+        assert(single.mode === 'single' && single.isFieldset && single.legend === 'Your drawing',
+          `Blank drawing should show a single "Your drawing" option: ${JSON.stringify(single)}`);
+        assert(single.originalLabel === null, 'No "original file" option without an opened source file');
+        assert(/as it looks in Desk2D now/i.test(single.currentLabel ?? ''), `Current drawing label unclear: ${single.currentLabel}`);
+        assert(/another file/i.test(single.attachBtn ?? ''), `Extra-file button must read "another file": ${single.attachBtn}`);
+        await closeFeedback(page);
+
+        // EN — opened DXF → 2 versions of the same drawing, grouped, distinct labels
+        await page.setInputFiles('[data-testid="file-open-input"]', fixture);
+        await page.waitForTimeout(800);
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        en = await readGroup(page);
+        assert(en.mode === 'two-versions' && /2 versions of the same drawing/i.test(en.legend ?? ''),
+          `Opened file should group current + original as 2 versions: ${JSON.stringify(en)}`);
+        assert(en.originalInGroup, 'Original-file option must live inside the "Your drawing" group');
+        assert(en.currentLabel !== en.originalLabel, 'Current and original labels must differ');
+        assert(/original file you opened \(unchanged DXF\)/i.test(en.originalLabel ?? ''), `Original label unclear: ${en.originalLabel}`);
+        assert(/import or split/i.test(en.originalHint ?? '') && en.originalDescribedBy === 'feedback-original-hint',
+          `Original option needs its linked recommendation hint: ${JSON.stringify(en)}`);
+        assert(!en.hOverflow, 'Feedback dialog overflows horizontally at 1280x720');
+
+        // Re-attaching the open drawing via "+ Attach another file" ticks the original instead of duplicating it
+        assert(!(await page.getByTestId('feedback-opt-original').isChecked()), 'Original file must stay opt-in (unchecked by default)');
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', fixture);
+        await page.getByTestId('feedback-paste-notice').waitFor({ timeout: 4000 });
+        assert(await page.getByTestId('feedback-opt-original').isChecked(), 'Same-file attach should tick "original file"');
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 0, 'Open drawing must not be attached twice as an extra file');
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', otherFile);
+        await page.locator('[data-testid="feedback-file-tag"]').first().waitFor({ timeout: 4000 });
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 1, 'A different file should still attach as an extra file');
+        await closeFeedback(page);
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+          'Unexpected browser errors in feedback attachment audit (EN)');
+      } finally {
+        await context.close();
+      }
+
+      // DA — same flow with Danish UI language
+      const daContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      await daContext.addInitScript(() => { try { localStorage.setItem('desk2d_ui_language_v1', 'da'); } catch { /* ignore */ } });
+      const daPage = await daContext.newPage();
+      const daGuards = await attachDesk2dPageGuards(daPage);
+      let da;
+      try {
+        await daPage.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+        await waitForDesk2dReady(daPage, { requireTestHooks: true });
+        await daPage.setInputFiles('[data-testid="file-open-input"]', fixture);
+        await daPage.waitForTimeout(1200);
+        await openFeedback(daPage);
+        await daPage.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        da = await readGroup(daPage);
+        assert(da.mode === 'two-versions' && da.legend === 'Din tegning — 2 versioner af samme tegning',
+          `Danish grouping heading missing: ${JSON.stringify(da)}`);
+        assert(/den originale fil, du åbnede \(uændret DXF\)/i.test(da.originalLabel ?? ''), `Danish original label unclear: ${da.originalLabel}`);
+        assert(/anden fil/i.test(da.attachBtn ?? ''), `Danish extra-file button must read "anden fil": ${da.attachBtn}`);
+        assert(!da.hOverflow, 'Danish feedback dialog overflows horizontally at 1280x720');
+        await closeFeedback(daPage);
+        assert(daGuards.telemetry.pageErrors.length === 0 && daGuards.telemetry.consoleErrors.length === 0,
+          'Unexpected browser errors in feedback attachment audit (DA)');
+      } finally {
+        await daContext.close();
+      }
+      return { en: { legend: en?.legend, current: en?.currentLabel, original: en?.originalLabel }, da: { legend: da?.legend } };
+    });
   } finally {
     await browser.close();
     await srv.close();
