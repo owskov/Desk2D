@@ -1529,6 +1529,39 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.getByTestId('cli-input').fill('');
         await page.keyboard.press('Escape');
 
+        // Mouse open + Esc close (the usual CAD dismiss): Enter still goes to the CAD Enter path (Wave 0 contract).
+        await openByMouse();
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        await page.evaluate(() => {
+          window.__d2dEnterSeen = null;
+          window.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.__d2dEnterSeen = { prevented: e.defaultPrevented }; }, { once: true });
+        });
+        await page.keyboard.press('Enter');
+        await raf2();
+        assert((await page.evaluate(() => window.__d2dEnterSeen))?.prevented === true, 'Mouse-opened Feedback closed with Esc: Enter must not re-click ⚑');
+        if (await page.locator('.modal-card').count()) {
+          await page.keyboard.press('Escape');
+          await closed();
+        }
+        // Enter repeated the last CAD command — cancel it so the next steps start idle.
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+
+        // The mark survives a window blur (browser hands focus back) and goes when focus really leaves the button.
+        await openByMouse();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        const mark = () => page.evaluate(() => document.querySelector('[data-testid="ribbon-feedback"]').hasAttribute('data-d2d-pointer-focus'));
+        assert(await mark(), 'Mouse close should mark ⚑ for the CAD keyboard contract');
+        await page.evaluate(() => document.querySelector('[data-testid="ribbon-feedback"]').dispatchEvent(new FocusEvent('blur')));
+        assert(await mark(), 'A blur while ⚑ keeps focus (window switch) must not drop the mark');
+        await page.keyboard.press('Tab');
+        await raf2();
+        assert(!(await mark()), 'The mark must go when focus leaves ⚑');
+
         // Keyboard open from ⚑ Feedback → Esc: focus back with a visible ring.
         await fb.focus();
         await page.keyboard.press('Enter');
@@ -1538,23 +1571,44 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await raf2();
         const kb = await active();
         assert(kb.id === 'ribbon-feedback' && kb.ring, `Keyboard close should return a visible focus to ⚑ Feedback: ${JSON.stringify(kb)}`);
+        assert(!(await mark()), 'A keyboard-opened Feedback must not mark ⚑ (Enter activates it as usual)');
 
         // Opened from the command line → focus back in the command line.
         await submitCli(page, 'FEEDBACK');
-        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 }).catch(async (err) => {
+          const st = await page.evaluate(() => ({
+            modal: document.querySelector('.modal-card')?.textContent?.slice(0, 120),
+            cli: document.querySelector('[data-testid="cli-input"]')?.value,
+            active: document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName,
+            log: Array.from(document.querySelectorAll('.cli-history-line, .cli-log-line, .cli-history div')).slice(-4).map((n) => n.textContent),
+          }));
+          throw new Error(`FEEDBACK from the command line did not open: ${JSON.stringify(st)} (${err.message.split('\n')[0]})`);
+        });
         await page.keyboard.press('Escape');
         await closed();
         await raf2();
         assert((await active()).id === 'cli-input', 'FEEDBACK typed in the command line should return focus there');
 
-        // Trigger no longer rendered → safe fallback: no error, focus not on the hidden button.
+        // Trigger no longer rendered → safe fallback to the command line, never to the hidden button.
         await openByMouse();
         await page.evaluate(() => { document.querySelector('[data-testid="ribbon-feedback"]').style.display = 'none'; });
         await page.getByRole('button', { name: 'Cancel', exact: true }).click();
         await closed();
         await raf2();
-        assert((await active()).id !== 'ribbon-feedback', 'Focus must not go to a hidden trigger');
+        assert((await active()).id === 'cli-input', `A hidden trigger must fall back to the command line, got ${JSON.stringify(await active())}`);
         await page.evaluate(() => { document.querySelector('[data-testid="ribbon-feedback"]').style.display = ''; });
+        await page.keyboard.press('Escape');
+
+        // Opened from inside Help ("⚑ Report Bug / Feature"): the real trigger is gone with Help, and the recent
+        // ribbon click opened Help, not Feedback — so focus falls back to the command line, not to a stale control.
+        await page.getByTestId('ribbon-help').click();
+        await page.locator('.modal-card').getByRole('button', { name: /Report Bug \/ Feature/ }).click();
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        assert((await active()).id === 'cli-input', `Feedback opened from Help must fall back to the command line, got ${JSON.stringify(await active())}`);
+        await page.keyboard.press('Escape');
 
         // Other dialogs keep the CAD-first rule: a mouse-opened Help does not put focus back on the Ribbon button.
         await page.getByTestId('ribbon-help').click();
