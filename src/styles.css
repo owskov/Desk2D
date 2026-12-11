@@ -8490,6 +8490,85 @@ html, body, #root {
 .split-svg-part:focus-visible {
   outline: 2px solid var(--focus);
 }
+.split-svg-part.dimmed {
+  opacity: 0.28;
+}
+.split-svg-part.focused {
+  opacity: 1;
+}
+.split-svg-focus-halo {
+  animation: split-focus-halo-pulse 1.6s ease-in-out infinite;
+}
+@keyframes split-focus-halo-pulse {
+  0%, 100% { stroke-opacity: 1; }
+  50% { stroke-opacity: 0.45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .split-svg-focus-halo {
+    animation: none;
+  }
+}
+.split-map-canvas {
+  cursor: grab;
+  touch-action: none;
+}
+.split-map-canvas.is-panning {
+  cursor: grabbing;
+}
+.split-map-focus-chip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  max-width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 4px;
+  border-radius: 7px;
+  border: 1px solid var(--border-bright);
+  background: var(--bg-panel);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  font-size: 12px;
+  color: var(--text-main);
+  cursor: default;
+}
+.split-map-focus-swatch {
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 11px/1 monospace;
+  color: #0c0f13;
+}
+.split-map-focus-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.split-map-focus-dim {
+  color: var(--text-muted);
+}
+.split-map-focus-chip .mini-btn {
+  flex: none;
+  white-space: nowrap;
+}
+.split-part-card {
+  cursor: pointer;
+}
+.split-part-card.focused {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.split-part-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
 
 /* ---- compare_data_qa: DWG Compare result card, BOM / Count / Pre-export dialogs ---- */
 .compare-results-panel {

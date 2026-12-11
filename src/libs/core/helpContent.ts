@@ -671,7 +671,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     steps: [
       'Open a multi-part drawing (or click Output / Tools → Split Parts, or type SPLITPARTS / SPLIT) and optionally drop external customer DXF/DWG/F2D/SVG files straight into the studio.',
-      'Review detected parts and color-coded text links on the interactive visual map. Ctrl-click 2+ parts to merge them, click any text badge to reassign it, or toggle enclosing drawing borders/frames.',
+      'Review detected parts and color-coded text links on the interactive visual map. Click a part row (or step with ↑/↓) to zoom the map onto that part with a highlight, and click All parts to return to the whole sheet. Ctrl-click 2+ parts to merge them, click any text badge to reassign it, or toggle enclosing drawing borders/frames.',
       'Under Detection & Rules, tune grouping (Auto Contours + Holes, Proximity Clusters, Block Inserts, or By Layer), layer filters, text search direction, and parsing mode (Smart Auto DK/EN/DE, Delimiter, or Custom Regex) — then save reusable Customer Profiles.',
       'Under Properties & Export, choose whether material & quantity text next to parts should be deleted completely, deleted from cutting geometry and moved into your chosen free custom property field (stored in DXF $CUSTOMPROPERTY and F2D customProperties), or moved onto an engraving layer.',
       'Customize the filename template (e.g. {part}_{material}_{thickness}_{qty}x), origin alignment (0,0), and export as a ZIP archive with Excel BOM CSV, save directly to a local folder, or open split parts as Desk2D tabs.',

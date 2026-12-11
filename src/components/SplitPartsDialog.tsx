@@ -162,6 +162,43 @@ function formatFrameReason(frame: DetectedFrameCandidate, da: boolean): string {
   }
 }
 
+/** Map viewport: world-space centre + world units per screen pixel (uniform, matches the canvas aspect ratio). */
+interface MapView {
+  cx: number;
+  cy: number;
+  upp: number;
+}
+
+interface PlainBBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Fit a world bbox into a `w`×`h` px canvas leaving `marginPx` free on every side. */
+function fitViewToBBox(b: PlainBBox, w: number, h: number, marginPx: number): MapView {
+  const bw = Math.max(1e-6, b.maxX - b.minX);
+  const bh = Math.max(1e-6, b.maxY - b.minY);
+  const aw = Math.max(16, w - marginPx * 2);
+  const ah = Math.max(16, h - marginPx * 2);
+  return {
+    cx: (b.minX + b.maxX) / 2,
+    cy: (b.minY + b.maxY) / 2,
+    upp: Math.max(bw / aw, bh / ah, 1e-9),
+  };
+}
+
+/** SVG `points` attribute for one preview polyline (world Y flipped to SVG Y). Built once per analysis, never per frame. */
+function polylinePointsAttr(pl: ReadonlyArray<{ x: number; y: number }>): string {
+  let out = '';
+  for (let i = 0; i < pl.length; i++) {
+    if (i > 0) out += ' ';
+    out += `${pl[i].x.toFixed(3)},${(-pl[i].y).toFixed(3)}`;
+  }
+  return out;
+}
+
 function detectLightTheme(): boolean {
   if (typeof document === 'undefined') return false;
   return document.querySelector('.cad-app')?.getAttribute('data-theme') === 'light';
@@ -235,13 +272,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     existingNames: string[];
   } | null>(null);
 
-  // Visual map viewport state
+  // Visual map viewport state. `mapView === null` means "fit all parts" (re-fits automatically on resize).
   const [showTextLinks, setShowTextLinks] = useState(true);
-  const [mapZoom, setMapZoom] = useState(1);
-  const mapZoomRef = useRef(mapZoom);
-  mapZoomRef.current = mapZoom;
-  const [mapPan, setMapPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const [mapSize, setMapSize] = useState<{ w: number; h: number }>({ w: 640, h: 480 });
+  const [mapView, setMapView] = useState<MapView | null>(null);
+  const [isPanning, setIsPanning] = useState(false);
+  const panDragRef = useRef<{ pointerId: number; startX: number; startY: number; view: MapView } | null>(null);
+  const pendingViewRef = useRef<MapView | null>(null);
+  const viewRafRef = useRef<number | null>(null);
+  // The part the user is looking at (list row, keyboard navigation or map click) — framed and highlighted on the map
+  const [focusedPartId, setFocusedPartId] = useState<string | null>(null);
 
   // Resolve active working document & scope
   const activeExtDoc = useMemo(
@@ -308,8 +348,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setConfirmClosePending(false);
     setConfirmCleanPending(false);
     setPendingFolderSave(null);
-    setMapZoom(1);
-    setMapPan({ x: 0, y: 0 });
+    setMapView(null);
+    setFocusedPartId(null);
   }, []);
 
   // Memoize geometry/text analysis ONLY on detection/association/parsing profile fields
@@ -410,37 +450,90 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [confirmCleanPending, confirmClosePending, pendingFolderSave, reassigningTextId, requestClose]);
 
+  // Track the real map canvas size so the SVG viewBox always matches its aspect ratio (no letterboxing,
+  // exact pixel <-> world mapping for zoom-to-part, wheel-zoom-to-cursor and drag-pan).
+  useEffect(() => {
+    const el = mapCanvasRef.current;
+    if (!el) return;
+    const update = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      setMapSize((prev) =>
+        Math.abs(prev.w - r.width) < 0.5 && Math.abs(prev.h - r.height) < 0.5 ? prev : { w: r.width, h: r.height },
+      );
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Fit-all view of every detected part/frame/text, and zoom limits relative to it
+  const fitAllView = useMemo(
+    () => fitViewToBBox(analysis.worldBBox, mapSize.w, mapSize.h, Math.max(16, Math.min(mapSize.w, mapSize.h) * 0.05)),
+    [analysis.worldBBox, mapSize.h, mapSize.w],
+  );
+
   // Visual SVG map viewBox computation
   const mapGeometry = useMemo(() => {
-    const wb = analysis.worldBBox;
-    const w = Math.max(1e-3, wb.maxX - wb.minX);
-    const h = Math.max(1e-3, wb.maxY - wb.minY);
-    const pad = Math.max(w, h) * 0.12;
-    const baseW = w + pad * 2;
-    const baseH = h + pad * 2;
-    const cx = (wb.minX + wb.maxX) / 2;
-    const cy = (wb.minY + wb.maxY) / 2;
-    const vw = baseW / mapZoom;
-    const vh = baseH / mapZoom;
-    const vx = cx - vw / 2 - mapPan.x;
-    const vy = -(cy + vh / 2) - mapPan.y;
-    const strokeUnit = Math.max(vw, vh) * 0.0032;
-    const fontUnit = Math.max(vw, vh) * 0.022;
+    const view = mapView ?? fitAllView;
+    const vw = mapSize.w * view.upp;
+    const vh = mapSize.h * view.upp;
+    const vx = view.cx - vw / 2;
+    const vy = -view.cy - vh / 2;
     return {
-      viewBox: `${vx.toFixed(3)} ${vy.toFixed(3)} ${vw.toFixed(3)} ${vh.toFixed(3)}`,
+      viewBox: `${vx} ${vy} ${vw} ${vh}`,
+      view,
       vx,
       vy,
       vw,
       vh,
-      strokeUnit,
-      fontUnit,
+      // Constant on-screen sizes (px) regardless of zoom level
+      strokeUnit: view.upp * 1.6,
+      fontUnit: view.upp * 15,
+      minUpp: fitAllView.upp / 20000,
+      maxUpp: fitAllView.upp * 8,
     };
-  }, [analysis.worldBBox, mapPan.x, mapPan.y, mapZoom]);
+  }, [fitAllView, mapSize.h, mapSize.w, mapView]);
 
   const mapGeomRef = useRef(mapGeometry);
   mapGeomRef.current = mapGeometry;
 
-  // Non-passive wheel listener for smooth cursor-centered zoom on the SVG map
+  // Coalesce high-frequency pan/zoom updates into one React render per animation frame
+  const scheduleMapView = useCallback((next: MapView) => {
+    pendingViewRef.current = next;
+    if (viewRafRef.current !== null) return;
+    viewRafRef.current = requestAnimationFrame(() => {
+      viewRafRef.current = null;
+      const v = pendingViewRef.current;
+      pendingViewRef.current = null;
+      if (v) setMapView(v);
+    });
+  }, []);
+
+  useEffect(() => () => {
+    if (viewRafRef.current !== null) cancelAnimationFrame(viewRafRef.current);
+  }, []);
+
+  /** Zoom by `factor` (>1 = in) keeping the world point under canvas pixel (px, py) fixed. */
+  const zoomMapAt = useCallback((factor: number, px: number, py: number) => {
+    const g = mapGeomRef.current;
+    const base = pendingViewRef.current ?? g.view;
+    const w = g.vw / g.view.upp;
+    const h = g.vh / g.view.upp;
+    const nextUpp = Math.max(g.minUpp, Math.min(g.maxUpp, base.upp / factor));
+    if (Math.abs(nextUpp - base.upp) <= base.upp * 1e-9) return;
+    const wx = base.cx + (px - w / 2) * base.upp;
+    const wy = base.cy - (py - h / 2) * base.upp;
+    scheduleMapView({
+      cx: wx - (px - w / 2) * nextUpp,
+      cy: wy + (py - h / 2) * nextUpp,
+      upp: nextUpp,
+    });
+  }, [scheduleMapView]);
+
+  // Non-passive wheel listener for smooth cursor-centered zoom on the SVG map (trackpad-friendly, proportional to delta)
   useEffect(() => {
     const el = mapCanvasRef.current;
     if (!el) return;
@@ -448,25 +541,59 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       e.preventDefault();
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-      const nx = (e.clientX - rect.left) / rect.width - 0.5;
-      const ny = (e.clientY - rect.top) / rect.height - 0.5;
-      const g = mapGeomRef.current;
-      const prevZoom = mapZoomRef.current;
-      const nextZoom = Math.max(0.25, Math.min(24, prevZoom * factor));
-      const actualFactor = nextZoom / prevZoom;
-      if (Math.abs(actualFactor - 1) > 1e-6) {
-        mapZoomRef.current = nextZoom;
-        setMapZoom(nextZoom);
-        setMapPan((p) => ({
-          x: p.x - nx * g.vw * (1 - 1 / actualFactor),
-          y: p.y - ny * g.vh * (1 - 1 / actualFactor),
-        }));
-      }
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1;
+      const delta = Math.max(-240, Math.min(240, e.deltaY * unit));
+      zoomMapAt(Math.exp(-delta * 0.0018), e.clientX - rect.left, e.clientY - rect.top);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
+  }, [zoomMapAt]);
+
+  const partById = useMemo(() => {
+    const m = new Map<string, (typeof analysis.parts)[number]>();
+    for (const p of analysis.parts) m.set(p.id, p);
+    return m;
+  }, [analysis.parts]);
+
+  /** Frame the map on the union bbox of the given parts, leaving generous context around them. */
+  const frameMapOnParts = useCallback((ids: Iterable<string>) => {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const id of ids) {
+      const p = partById.get(id);
+      if (!p) continue;
+      if (p.bbox.minX < minX) minX = p.bbox.minX;
+      if (p.bbox.minY < minY) minY = p.bbox.minY;
+      if (p.bbox.maxX > maxX) maxX = p.bbox.maxX;
+      if (p.bbox.maxY > maxY) maxY = p.bbox.maxY;
+    }
+    if (!Number.isFinite(minX)) return;
+    const g = mapGeomRef.current;
+    const w = g.vw / g.view.upp;
+    const h = g.vh / g.view.upp;
+    const fitted = fitViewToBBox({ minX, minY, maxX, maxY }, w, h, Math.max(40, Math.min(w, h) * 0.2));
+    pendingViewRef.current = null;
+    setMapView({ ...fitted, upp: Math.max(g.minUpp, Math.min(g.maxUpp, fitted.upp)) });
+  }, [partById]);
+
+  const showAllParts = useCallback(() => {
+    pendingViewRef.current = null;
+    setFocusedPartId(null);
+    setMapView(null);
   }, []);
+
+  // Pre-built SVG point strings per part: pan/zoom only changes the viewBox, never rebuilds geometry strings
+  const partPointAttrs = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const p of analysis.parts) {
+      const arr: string[] = [];
+      for (const pl of p.previewPolylines) arr.push(pl.length < 2 ? '' : polylinePointsAttr(pl));
+      m.set(p.id, arr);
+    }
+    return m;
+  }, [analysis.parts]);
 
   // Load external CAD files (drag-and-drop or file picker)
   const loadExternalFiles = useCallback(async (files: File[]) => {
@@ -605,12 +732,15 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   // Interactive part selection + scroll card into view
   const togglePartSelection = (partId: string, additive: boolean, scrollToCard = false) => {
+    const wasSelected = selectedPartIds.has(partId);
     setSelectedPartIds((prev) => {
       const next = new Set(additive ? prev : []);
       if (next.has(partId)) next.delete(partId);
       else next.add(partId);
       return next;
     });
+    // Clicking a part on the map makes it the focused part (highlight + list row) without moving the view
+    setFocusedPartId(additive && wasSelected ? null : partId);
     if (scrollToCard) {
       setActiveTab('parts');
       setExpandedPartId(partId);
@@ -618,6 +748,66 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         partCardRefs.current.get(partId)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       });
     }
+  };
+
+  /**
+   * List row / keyboard navigation: select the part, make it the focused part and zoom the map onto it.
+   * Ctrl/Shift/Cmd-click adds or removes the row from the merge selection and frames the whole selection.
+   */
+  const focusPartFromList = (partId: string, additive: boolean) => {
+    let nextSel: Set<string>;
+    if (additive) {
+      nextSel = new Set(selectedPartIds);
+      if (nextSel.has(partId)) nextSel.delete(partId);
+      else nextSel.add(partId);
+    } else {
+      nextSel = new Set([partId]);
+    }
+    setSelectedPartIds(nextSel);
+    if (additive && !nextSel.has(partId)) {
+      setFocusedPartId(null);
+      if (nextSel.size > 0) frameMapOnParts(nextSel);
+      return;
+    }
+    setFocusedPartId(partId);
+    frameMapOnParts(additive && nextSel.size > 1 ? nextSel : [partId]);
+  };
+
+  /** Arrow/Home/End keys on a focused list row move to the neighbouring row and zoom the map along. */
+  const handlePartRowKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, rowIdx: number, partId: string) => {
+    if (e.target !== e.currentTarget) return;
+    let nextIdx = -1;
+    switch (e.key) {
+      case 'ArrowDown':
+        nextIdx = Math.min(resolvedParts.length - 1, rowIdx + 1);
+        break;
+      case 'ArrowUp':
+        nextIdx = Math.max(0, rowIdx - 1);
+        break;
+      case 'Home':
+        nextIdx = 0;
+        break;
+      case 'End':
+        nextIdx = resolvedParts.length - 1;
+        break;
+      case 'Enter':
+        e.preventDefault();
+        focusPartFromList(partId, false);
+        return;
+      case ' ':
+        e.preventDefault();
+        focusPartFromList(partId, true);
+        return;
+      default:
+        return;
+    }
+    e.preventDefault();
+    const next = resolvedParts[nextIdx];
+    if (!next) return;
+    focusPartFromList(next.part.id, false);
+    const node = partCardRefs.current.get(next.part.id);
+    node?.focus({ preventScroll: true });
+    node?.scrollIntoView({ block: 'nearest' });
   };
 
   // Interactive part merge / unmerge (preserving manual text assignments!)
@@ -673,6 +863,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       };
     });
     setSelectedPartIds(new Set([newMergedId]));
+    setFocusedPartId(newMergedId);
     setStatusNotice({
       level: 'info',
       text: da ? `Samlede ${ids.length} emner til 1 fil.` : `Merged ${ids.length} parts into 1 output file.`,
@@ -1086,6 +1277,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     return m;
   }, [analysis.parts]);
 
+  // The focused part (stale ids after merge/unmerge/source switch simply resolve to "none")
+  const focusedRowIdx = focusedPartId ? resolvedParts.findIndex((r) => r.part.id === focusedPartId) : -1;
+  const focusedResolved = focusedRowIdx >= 0 ? resolvedParts[focusedRowIdx] : null;
+  const focusedColor = focusedRowIdx >= 0 ? partPalette[focusedRowIdx % partPalette.length] : partPalette[0];
+
   // Live preview of freeFieldTemplate on Part #1 for Tab 3 (honors frozen raw/remainder after cleanup)
   const freeFieldPreview = useMemo(() => {
     const sample = resolvedParts[0];
@@ -1445,9 +1641,36 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           <div className="split-map-pane">
             <div className="split-map-toolbar">
               <div className="split-map-tools-left">
-                <button type="button" className="mini-btn" onClick={() => setMapZoom((z) => Math.min(24, z * 1.25))} title={da ? 'Zoom ind' : 'Zoom In'}>+</button>
-                <button type="button" className="mini-btn" onClick={() => setMapZoom((z) => Math.max(0.25, z / 1.25))} title={da ? 'Zoom ud' : 'Zoom Out'}>−</button>
-                <button type="button" className="mini-btn" onClick={() => { setMapZoom(1); setMapPan({ x: 0, y: 0 }); }} title={da ? 'Tilpas visning' : 'Fit All'}>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-zoom-in-btn"
+                  onClick={() => zoomMapAt(1.4, mapSize.w / 2, mapSize.h / 2)}
+                  title={da ? 'Zoom ind' : 'Zoom In'}
+                  aria-label={da ? 'Zoom ind' : 'Zoom In'}
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-zoom-out-btn"
+                  onClick={() => zoomMapAt(1 / 1.4, mapSize.w / 2, mapSize.h / 2)}
+                  title={da ? 'Zoom ud' : 'Zoom Out'}
+                  aria-label={da ? 'Zoom ud' : 'Zoom Out'}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-fit-all-btn"
+                  onClick={() => {
+                    pendingViewRef.current = null;
+                    setMapView(null);
+                  }}
+                  title={da ? 'Vis alle emner' : 'Fit all parts'}
+                >
                   {da ? 'Tilpas' : 'Fit'}
                 </button>
                 <label className="split-inline-check">
@@ -1502,26 +1725,50 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
             <div
               ref={mapCanvasRef}
-              className="split-map-canvas"
+              className={`split-map-canvas${isPanning ? ' is-panning' : ''}`}
+              data-testid="split-map-canvas"
               onMouseDown={(e) => {
-                const onBackground = e.target === e.currentTarget || (e.target as Element).tagName.toLowerCase() === 'svg';
+                // Suppress the browser's middle-click autoscroll so middle-drag pans the map
+                if (e.button === 1) e.preventDefault();
+              }}
+              onAuxClick={(e) => e.preventDefault()}
+              onPointerDown={(e) => {
+                if (analysis.parts.length === 0) return;
+                const target = e.target as Element;
+                const onBackground =
+                  target === e.currentTarget ||
+                  target.tagName.toLowerCase() === 'svg' ||
+                  Boolean(target.closest?.('.split-svg-frame'));
                 if (e.button === 1 || (e.button === 0 && (e.altKey || onBackground))) {
                   e.preventDefault();
-                  panDragRef.current = { startX: e.clientX, startY: e.clientY, origX: mapPan.x, origY: mapPan.y };
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                  panDragRef.current = {
+                    pointerId: e.pointerId,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    view: pendingViewRef.current ?? mapGeometry.view,
+                  };
+                  setIsPanning(true);
                 }
               }}
-              onMouseMove={(e) => {
-                if (!panDragRef.current) return;
-                const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-                const dx = ((e.clientX - panDragRef.current.startX) / Math.max(1, rect.width)) * mapGeometry.vw;
-                const dy = ((e.clientY - panDragRef.current.startY) / Math.max(1, rect.height)) * mapGeometry.vh;
-                setMapPan({ x: panDragRef.current.origX + dx, y: panDragRef.current.origY + dy });
+              onPointerMove={(e) => {
+                const drag = panDragRef.current;
+                if (!drag || drag.pointerId !== e.pointerId) return;
+                scheduleMapView({
+                  cx: drag.view.cx - (e.clientX - drag.startX) * drag.view.upp,
+                  cy: drag.view.cy + (e.clientY - drag.startY) * drag.view.upp,
+                  upp: drag.view.upp,
+                });
               }}
-              onMouseUp={() => {
+              onPointerUp={(e) => {
+                if (panDragRef.current?.pointerId !== e.pointerId) return;
                 panDragRef.current = null;
+                setIsPanning(false);
+                e.currentTarget.releasePointerCapture?.(e.pointerId);
               }}
-              onMouseLeave={() => {
+              onPointerCancel={() => {
                 panDragRef.current = null;
+                setIsPanning(false);
               }}
             >
               {analysis.parts.length === 0 ? (
@@ -1585,6 +1832,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   {resolvedParts.map((item, idx) => {
                     const color = partPalette[idx % partPalette.length];
                     const isSel = selectedPartIds.has(item.part.id);
+                    const isFocused = focusedResolved?.part.id === item.part.id;
+                    const isDimmed = Boolean(focusedResolved) && !isFocused && !isSel;
+                    const pointAttrs = partPointAttrs.get(item.part.id);
                     const b = item.part.bbox;
                     const cx = (b.minX + b.maxX) / 2;
                     const cy = -(b.minY + b.maxY) / 2;
@@ -1595,7 +1845,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         role="button"
                         aria-label={`${da ? 'Emne' : 'Part'} #${item.part.index}: ${item.partName}`}
                         aria-pressed={isSel}
-                        className={`split-svg-part${isSel ? ' selected' : ''}${!item.enabled ? ' disabled' : ''}`}
+                        data-focused={isFocused ? 'true' : undefined}
+                        className={`split-svg-part${isSel ? ' selected' : ''}${isFocused ? ' focused' : ''}${isDimmed ? ' dimmed' : ''}${!item.enabled ? ' disabled' : ''}`}
                         style={{ cursor: reassigningTextId ? 'crosshair' : 'pointer' }}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1631,9 +1882,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           strokeWidth={isSel ? mapGeometry.strokeUnit * 2.1 : mapGeometry.strokeUnit * 0.75}
                           strokeDasharray={isSel ? undefined : `${mapGeometry.strokeUnit * 2} ${mapGeometry.strokeUnit * 2}`}
                         />
-                        {item.part.previewPolylines.map((pl, pi) => {
-                          if (pl.length < 2) return null;
-                          const ptsAttr = pl.map((p) => `${p.x.toFixed(2)},${(-p.y).toFixed(2)}`).join(' ');
+                        {pointAttrs?.map((ptsAttr, pi) => {
+                          if (!ptsAttr) return null;
                           return (
                             <polyline
                               key={pi}
@@ -1739,7 +1989,54 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         </g>
                       );
                     })}
+
+                  {/* Focus halo around the part being inspected (drawn on top, never intercepts clicks) */}
+                  {focusedResolved && (() => {
+                    const b = focusedResolved.part.bbox;
+                    const pad = mapGeometry.view.upp * 10;
+                    return (
+                      <rect
+                        className="split-svg-focus-halo"
+                        data-testid="split-map-focus-halo"
+                        x={b.minX - pad}
+                        y={-b.maxY - pad}
+                        width={Math.max(1e-6, b.maxX - b.minX) + pad * 2}
+                        height={Math.max(1e-6, b.maxY - b.minY) + pad * 2}
+                        rx={mapGeometry.view.upp * 6}
+                        fill="none"
+                        stroke={focusedColor}
+                        strokeWidth={mapGeometry.view.upp * 2.5}
+                        strokeDasharray={`${mapGeometry.view.upp * 8} ${mapGeometry.view.upp * 5}`}
+                        pointerEvents="none"
+                      />
+                    );
+                  })()}
                 </svg>
+              )}
+
+              {/* "Viewing part N" chip with a one-click way back to the whole sheet */}
+              {focusedResolved && (
+                <div className="split-map-focus-chip" data-testid="split-map-focus-chip">
+                  <span className="split-map-focus-swatch" style={{ background: focusedColor, color: isLightTheme ? '#ffffff' : '#0c0f13' }} aria-hidden="true">
+                    {focusedResolved.part.index}
+                  </span>
+                  <span className="split-map-focus-label" role="status">
+                    {da ? 'Viser' : 'Viewing'} <strong>{focusedResolved.partName}</strong>
+                    <span className="split-map-focus-dim">
+                      {' · '}
+                      {focusedResolved.part.width.toFixed(1)}×{focusedResolved.part.height.toFixed(1)} {workingDoc.settings.units}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    data-testid="split-show-all-btn"
+                    onClick={showAllParts}
+                    title={da ? 'Tilbage til oversigten over alle emner' : 'Back to the overview of all parts'}
+                  >
+                    ← {da ? 'Alle emner' : 'All parts'}
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1779,8 +2076,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               )}
               <span className="split-map-hint">
                 {da
-                  ? 'Tip: Rul for zoom · Træk baggrund for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
-                  : 'Tip: Scroll to zoom · Drag background to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
+                  ? 'Tip: Klik på en række for at zoome til emnet (↑/↓ skifter) · Rul for zoom · Træk baggrund eller midterknap for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
+                  : 'Tip: Click a row to zoom to that part (↑/↓ to step) · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
               </span>
             </div>
           </div>
@@ -1908,6 +2205,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     {resolvedParts.map((item, idx) => {
                       const color = partPalette[idx % partPalette.length];
                       const isSelected = selectedPartIds.has(item.part.id);
+                      const isRowFocused = focusedRowIdx === idx;
                       const isExpanded = expandedPartId === item.part.id;
                       const edit = partEdits[item.part.id];
                       // Bind raw draft strings while typing so spaces & backspacing work seamlessly!
@@ -1926,11 +2224,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                             if (node) partCardRefs.current.set(item.part.id, node);
                             else partCardRefs.current.delete(item.part.id);
                           }}
-                          className={`split-part-card${isSelected ? ' selected' : ''}${!item.enabled ? ' disabled' : ''}`}
+                          className={`split-part-card${isSelected ? ' selected' : ''}${isRowFocused ? ' focused' : ''}${!item.enabled ? ' disabled' : ''}`}
                           data-testid={`split-part-row-${item.part.index}`}
+                          role="group"
+                          aria-label={`${da ? 'Emne' : 'Part'} #${item.part.index}: ${item.partName}`}
+                          aria-current={isRowFocused ? 'true' : undefined}
+                          tabIndex={isRowFocused || (focusedRowIdx < 0 && idx === 0) ? 0 : -1}
+                          onKeyDown={(e) => handlePartRowKeyDown(e, idx, item.part.id)}
                           onClick={(e) => {
-                            if ((e.target as HTMLElement).closest('input, select, button, textarea')) return;
-                            togglePartSelection(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey, false);
+                            if ((e.target as HTMLElement).closest('input, select, button, textarea, label')) return;
+                            focusPartFromList(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey);
                           }}
                         >
                           <div className="split-part-card-top">

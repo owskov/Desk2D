@@ -317,6 +317,32 @@ function customerSheetDxf(frameLayer, {
   return Buffer.from(lines.join('\n') + '\n');
 }
 
+// Bar-stock sheet like a real angle-iron cut list: five long bars plus two tiny parts that are
+// barely visible when the whole sheet is fitted (D2D-20261211-1741E0: "zoom to the selected row").
+function barStockSheetDxf() {
+  const rect = (x1, y1, x2, y2) => [
+    0, 'LWPOLYLINE', 8, '0', 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
+  ];
+  const text = (x, y, value) => [0, 'TEXT', 8, 'LABELS', 10, x, 20, y, 40, 20, 1, value];
+  const bars = [1000, 1800, 2400, 3000, 3600].flatMap((length, index) => [
+    ...rect(0, -300 * index, length, -300 * index + 40),
+    ...text(0, -300 * index - 60, `Pos ${index + 1} Vinkel S235 5mm ${index + 2} stk`),
+  ]);
+  const lines = [
+    0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 2,
+    0, 'LAYER', 2, '0', 70, 0, 62, 7, 6, 'CONTINUOUS',
+    0, 'LAYER', 2, 'LABELS', 70, 0, 62, 7, 6, 'CONTINUOUS',
+    0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES',
+    ...bars,
+    ...rect(0, -1500, 40, -1450), ...text(0, -1540, 'Pos 6 Lasche S235 5mm 8 stk'),
+    ...rect(400, -1500, 500, -1450), 0, 'CIRCLE', 8, '0', 10, 450, 20, -1475, 40, 8,
+    ...text(400, -1540, 'Pos 7 Flange S235 5mm 4 stk'),
+    0, 'ENDSEC', 0, 'EOF',
+  ];
+  return Buffer.from(lines.join('\n') + '\n');
+}
+
 export default {
   id: 'split_parts',
   title: 'Split Parts Studio: Preview Ribbon, Verb/Noun-First, Exact ZIP/DXF/BOM Disk Verification, Open Tabs, DWG Safeguard, Cleanup & Undo',
@@ -1201,11 +1227,146 @@ export default {
         return 'Part files and BOM use the local label. All margin annotations survive confirmed cleanup.';
       });
 
+      // Step: D2D-20261211-1741E0 — click a list row to zoom onto that part, step rows with the keyboard,
+      // pan (middle mouse + background drag), wheel-zoom toward the cursor, then go back to all parts.
+      await recordStep('Split Parts Studio', 'Click part row -> map zooms to part -> ↑/↓ -> pan -> wheel zoom -> All parts',
+        'Selected row framed on the map with a way back', async () => {
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'Bar Stock.dxf', mimeType: 'application/dxf', buffer: barStockSheetDxf(),
+        });
+        await page.getByText(/^Opened "Bar Stock\.dxf"/).last().waitFor({ state: 'attached' });
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Split Parts$/i);
+        await page.getByTestId('split-parts-dialog').waitFor();
+        const countText = await page.getByTestId('split-part-count-pill').innerText();
+        assert(/^7\s/.test(countText), `Expected 7 bar-stock parts, got "${countText}"`);
+
+        const readView = () => page.locator('.split-map-svg').evaluate((svg) => {
+          const [x, y, w, h] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+          const r = svg.getBoundingClientRect();
+          return { x, y, w, h, cx: x + w / 2, cy: y + h / 2, upp: w / r.width, left: r.left, top: r.top, pxW: r.width, pxH: r.height };
+        });
+        const settle = async () => { await waitRaf(page); await waitRaf(page); };
+        const partBox = (row) => row.getAttribute('data-testid').then((id) => page
+          .locator(`.split-svg-part[aria-label^="Part #${id.replace('split-part-row-', '')}:"] > rect`).first()
+          .evaluate((rect) => {
+            const n = (k) => Number(rect.getAttribute(k));
+            const screen = rect.getBoundingClientRect();
+            return { cx: n('x') + n('width') / 2, cy: n('y') + n('height') / 2, w: n('width'), h: n('height'),
+              screenW: screen.width, screenH: screen.height };
+          }));
+        const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+        const overview = await readView();
+        assert(overview.pxW > 0 && near(overview.w / overview.h, overview.pxW / overview.pxH, 0.01),
+          'The map viewBox must match the canvas aspect ratio (whole canvas used, no letterboxing)');
+        const tinyRow = page.locator('.split-part-card', { hasText: '40.0×50.0' });
+        const tinyBefore = await partBox(tinyRow);
+        assert(tinyBefore.screenH < 30, `The tiny part should be hard to see in the overview (${tinyBefore.screenH}px)`);
+        await capture('29-zoom-overview');
+
+        // 1) Click the row (on its size badge, like a user scanning the list) -> the map frames that part
+        await tinyRow.locator('.split-dim-badge').click();
+        await settle();
+        const zoomed = await readView();
+        const tiny = await partBox(tinyRow);
+        assert(zoomed.w < overview.w / 10, `Row click must zoom in strongly (viewBox ${overview.w.toFixed(0)} -> ${zoomed.w.toFixed(0)})`);
+        assert(near(zoomed.cx, tiny.cx, zoomed.w * 0.02) && near(zoomed.cy, tiny.cy, zoomed.h * 0.02),
+          'The selected part must be centred on the map');
+        assert(tiny.screenH >= zoomed.pxH * 0.3 && tiny.screenH <= zoomed.pxH,
+          `The selected part must fill a clear share of the map (${tiny.screenH.toFixed(0)} of ${zoomed.pxH.toFixed(0)}px)`);
+        const chip = page.getByTestId('split-map-focus-chip');
+        assert(await chip.isVisible() && /40\.0×50\.0/.test(await chip.innerText()), 'A visible chip must name the part being viewed');
+        assert(await page.getByTestId('split-map-focus-halo').count() === 1, 'The selected part must get a highlight halo');
+        assert(await page.locator('.split-svg-part.dimmed').count() === 6, 'The other parts must be dimmed');
+        assert(await tinyRow.getAttribute('aria-current') === 'true', 'The clicked row must be marked as current');
+        await capture('30-zoom-row-selected');
+
+        // 2) Keyboard row navigation follows along on the map
+        assert(await tinyRow.evaluate((row) => document.activeElement === row), 'The clicked row must take keyboard focus');
+        const tinyId = await tinyRow.getAttribute('data-testid');
+        await page.keyboard.press('ArrowDown');
+        await settle();
+        const nextId = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+        assert(nextId && nextId !== tinyId && nextId.startsWith('split-part-row-'), `ArrowDown must move focus to the next row (${nextId})`);
+        const nextRow = page.getByTestId(nextId);
+        const nextBox = await partBox(nextRow);
+        const stepped = await readView();
+        assert(near(stepped.cx, nextBox.cx, stepped.w * 0.02) && near(stepped.cy, nextBox.cy, stepped.h * 0.02),
+          'ArrowDown must frame the next part on the map');
+        await page.keyboard.press('ArrowUp');
+        await settle();
+        assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === tinyId, 'ArrowUp must return to the previous row');
+        const back = await readView();
+        assert(near(back.cx, tiny.cx, back.w * 0.02), 'ArrowUp must frame the previous part again');
+
+        // 3) Middle-mouse drag pans the map by exactly the mouse distance
+        const startX = back.left + back.pxW / 2;
+        const startY = back.top + back.pxH / 2;
+        await page.mouse.move(startX, startY);
+        await page.mouse.down({ button: 'middle' });
+        await page.mouse.move(startX + 120, startY + 60, { steps: 6 });
+        await page.mouse.up({ button: 'middle' });
+        await settle();
+        const panned = await readView();
+        assert(near(panned.x, back.x - 120 * back.upp, back.upp * 2) && near(panned.y, back.y - 60 * back.upp, back.upp * 2) &&
+          near(panned.w, back.w, back.w * 1e-6), 'Middle-drag must pan the map by the mouse distance without zooming');
+
+        // 4) Left-drag on empty background pans too
+        const bg = await page.locator('.split-map-svg').evaluate((svg) => {
+          const r = svg.getBoundingClientRect();
+          for (const fx of [0.08, 0.92, 0.5, 0.2, 0.8]) {
+            for (const fy of [0.9, 0.1, 0.75, 0.3]) {
+              const x = r.left + r.width * fx;
+              const y = r.top + r.height * fy;
+              if (document.elementFromPoint(x, y) === svg) return { x, y };
+            }
+          }
+          return null;
+        });
+        assert(bg, 'Expected an empty background spot on the map');
+        await page.mouse.move(bg.x, bg.y);
+        await page.mouse.down();
+        await page.mouse.move(bg.x - 80, bg.y - 40, { steps: 6 });
+        await page.mouse.up();
+        await settle();
+        const dragged = await readView();
+        assert(near(dragged.x, panned.x + 80 * panned.upp, panned.upp * 2) && near(dragged.y, panned.y + 40 * panned.upp, panned.upp * 2),
+          'Background drag must pan the map');
+
+        // 5) Wheel zoom keeps the point under the cursor fixed
+        const cursorX = dragged.left + dragged.pxW * 0.3;
+        const cursorY = dragged.top + dragged.pxH * 0.6;
+        const worldX = dragged.x + (cursorX - dragged.left) * dragged.upp;
+        const worldY = dragged.y + (cursorY - dragged.top) * dragged.upp;
+        await page.mouse.move(cursorX, cursorY);
+        await page.mouse.wheel(0, -240);
+        await settle();
+        const wheeled = await readView();
+        assert(wheeled.w < dragged.w * 0.9, 'Wheel up must zoom in');
+        assert(near(wheeled.x + (cursorX - wheeled.left) * wheeled.upp, worldX, wheeled.upp * 2) &&
+          near(wheeled.y + (cursorY - wheeled.top) * wheeled.upp, worldY, wheeled.upp * 2), 'Wheel zoom must zoom toward the cursor');
+        await capture('31-zoom-panned');
+
+        // 6) One click back to the whole sheet
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
+        const restored = await readView();
+        assert(near(restored.x, overview.x, overview.upp) && near(restored.w, overview.w, overview.upp),
+          'All parts must restore the overview');
+        assert(!(await chip.isVisible()) && await page.locator('.split-svg-part.dimmed').count() === 0 &&
+          await page.getByTestId('split-map-focus-halo').count() === 0, 'The focus highlight must clear on All parts');
+
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return `Row click zoomed ${Math.round(overview.w / zoomed.w)}x onto the 40×50 part, ↑/↓ followed, pan/wheel exact, All parts restored`;
+      });
+
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 22, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 23, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }
