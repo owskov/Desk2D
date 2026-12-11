@@ -138,9 +138,13 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
   let largestArea = -1;
   const rootOf = (i: number) => (isClosed[i] ? -1 - i : find(i));
   const compKind = new Map<number, CloseUpKind>();
+  // A loop already forms the outline? Then open lines spanning the part (e.g. X cross-breaks) are inner lines;
+  // otherwise a part-spanning open chain is a broken outline and stays outer.
+  let hasEdgeLoop = false;
+  for (const [root, box] of compBox) if (compLoop.get(root) === true && touchesEdge(box)) hasEdgeLoop = true;
   for (const [root, box] of compBox) {
     const loop = compLoop.get(root) === true;
-    const kind: CloseUpKind = loop ? (touchesEdge(box) ? 'outer' : 'hole') : spansPart(box) ? 'outer' : 'inner';
+    const kind: CloseUpKind = loop ? (touchesEdge(box) ? 'outer' : 'hole') : spansPart(box) && !hasEdgeLoop ? 'outer' : 'inner';
     if (kind === 'outer') anyOuter = true;
     compKind.set(root, kind);
     const area = (box.maxX - box.minX) * (box.maxY - box.minY);
@@ -162,11 +166,19 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
     if (list) list.push(i);
     else chainsByRoot.set(root, [i]);
   }
-  for (const members of chainsByRoot.values()) {
+  // Same points in either direction: a duplicated line drawn twice is still outline, not a chord
+  const signature = (pl: ReadonlyArray<PlainPoint>) => {
+    const fwd = pl.map(keyOf).join(';');
+    const rev = pl.map(keyOf).reverse().join(';');
+    return fwd < rev ? fwd : rev;
+  };
+  for (const [root, members] of chainsByRoot) {
     if (members.length < 3) continue;
-    const visited = walkOuterBoundary(polylines, members, keyOf);
+    const visited = walkOuterBoundary(polylines, members, keyOf, compBox.get(root)!, tol);
     if (!visited) continue;
-    for (const i of members) if (!visited.has(i)) chordOf[i] = 1;
+    const visitedSigs = new Set<string>();
+    for (const i of members) if (visited.has(i)) visitedSigs.add(signature(polylines[i]));
+    for (const i of members) if (!visited.has(i) && !visitedSigs.has(signature(polylines[i]))) chordOf[i] = 1;
   }
   for (let i = 0; i < n; i++) {
     if (polylines[i].length < 2) {
@@ -179,17 +191,21 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
 }
 
 /**
- * Walks the outer boundary of a connected set of open pieces (a planar graph whose nodes are the piece
- * endpoints). Starts at the lowest-left node and, at every node, leaves along the edge with the smallest
- * counter-clockwise turn from the edge it arrived on — this keeps the outside of the drawing on one side.
- * Returns the indices of the pieces on that boundary, or null if the walk does not close.
+ * Walks the outer boundary of a connected set of open pieces. The graph is built from their individual
+ * segments (every polyline vertex is a node), so the start — the lowest-left vertex — is a true extreme
+ * point of the drawing even when pieces are multi-point polylines or sampled arcs. Arriving there "from the
+ * left", it always leaves along the smallest counter-clockwise turn from the segment it arrived on, which
+ * keeps the outside of the drawing on one side. Returns the pieces on that boundary, or null if the walk
+ * does not close or does not cover the component's full extent.
  */
 function walkOuterBoundary(
   polylines: ReadonlyArray<ReadonlyArray<PlainPoint>>,
   members: readonly number[],
   keyOf: (p: PlainPoint) => string,
+  extent: PlainBBox,
+  tol: number,
 ): Set<number> | null {
-  type Half = { piece: number; angle: number; to: string; backAngle: number };
+  type Half = { seg: number; piece: number; angle: number; to: string; backAngle: number };
   const adj = new Map<string, Half[]>();
   const pos = new Map<string, PlainPoint>();
   const add = (k: string, h: Half) => {
@@ -197,19 +213,23 @@ function walkOuterBoundary(
     if (list) list.push(h);
     else adj.set(k, [h]);
   };
-  for (const i of members) {
-    const pl = polylines[i];
-    const m = pl.length;
-    const a = pl[0];
-    const b = pl[m - 1];
-    const ka = keyOf(a);
-    const kb = keyOf(b);
-    pos.set(ka, a);
-    pos.set(kb, b);
-    const angA = Math.atan2(pl[1].y - a.y, pl[1].x - a.x);
-    const angB = Math.atan2(pl[m - 2].y - b.y, pl[m - 2].x - b.x);
-    add(ka, { piece: i, angle: angA, to: kb, backAngle: angB });
-    add(kb, { piece: i, angle: angB, to: ka, backAngle: angA });
+  let segCount = 0;
+  for (const piece of members) {
+    const pl = polylines[piece];
+    for (let j = 0; j + 1 < pl.length; j++) {
+      const a = pl[j];
+      const b = pl[j + 1];
+      const ka = keyOf(a);
+      const kb = keyOf(b);
+      if (ka === kb) continue;
+      pos.set(ka, a);
+      pos.set(kb, b);
+      const fwd = Math.atan2(b.y - a.y, b.x - a.x);
+      const back = Math.atan2(a.y - b.y, a.x - b.x);
+      add(ka, { seg: segCount, piece, angle: fwd, to: kb, backAngle: back });
+      add(kb, { seg: segCount, piece, angle: back, to: ka, backAngle: fwd });
+      segCount++;
+    }
   }
   let start: string | null = null;
   let sp: PlainPoint | null = null;
@@ -226,13 +246,13 @@ function walkOuterBoundary(
     if (d < 0) d += TAU;
     return d <= 1e-12 ? TAU : d;
   };
-  const pick = (k: string, arrivedAngle: number, viaPiece: number): Half | null => {
+  const pick = (k: string, arrivedAngle: number, viaSeg: number): Half | null => {
     const list = adj.get(k);
     if (!list) return null;
     let best: Half | null = null;
     let bestTurn = Infinity;
     for (const h of list) {
-      if (h.piece === viaPiece && list.length > 1) continue;
+      if (h.seg === viaSeg && list.length > 1) continue;
       const turn = ccw(arrivedAngle, h.angle);
       if (turn < bestTurn) {
         bestTurn = turn;
@@ -241,17 +261,27 @@ function walkOuterBoundary(
     }
     return best;
   };
-  // Arrive at the lowest-left node "from the left", so the first step runs along the outside
   const first = pick(start, Math.PI, -1);
   if (!first) return null;
   const visited = new Set<number>();
+  const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
   let cur: Half = first;
-  for (let guard = 0; guard < members.length * 4 + 4; guard++) {
+  for (let guard = 0; guard < segCount * 4 + 4; guard++) {
     visited.add(cur.piece);
+    const p = pos.get(cur.to)!;
+    if (p.x < box.minX) box.minX = p.x;
+    if (p.y < box.minY) box.minY = p.y;
+    if (p.x > box.maxX) box.maxX = p.x;
+    if (p.y > box.maxY) box.maxY = p.y;
     const node = cur.to;
-    const next = pick(node, cur.backAngle, cur.piece);
+    const next = pick(node, cur.backAngle, cur.seg);
     if (!next) return null;
-    if (node === start && next.piece === first.piece) return visited;
+    if (node === start && next.seg === first.seg) {
+      // The outer boundary reaches every extreme of the component; anything less means a wrong face
+      const covers = box.minX - extent.minX <= tol && box.minY - extent.minY <= tol &&
+        extent.maxX - box.maxX <= tol && extent.maxY - box.maxY <= tol;
+      return covers ? visited : null;
+    }
     cur = next;
   }
   return null;

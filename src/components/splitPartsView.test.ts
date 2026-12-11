@@ -53,6 +53,39 @@ describe('split parts close-up classification', () => {
       .toEqual([...Array(10).fill('outer'), 'inner', 'inner']);
   });
 
+  it('finds the outline from its true extreme point when pieces are multi-point polylines', () => {
+    const A = P(5, -5);
+    const B = P(5, 5);
+    const pieces = [[A, P(4, -6), P(-10, 0), P(4, 6), B], [A, P(10, 0), B], [A, B]];
+    const box = { minX: -10, minY: -6, maxX: 10, maxY: 6 };
+    expect(classifyCloseUpPolylines(pieces, box)).toEqual(['outer', 'outer', 'inner']);
+    // Same drawing, every piece reversed and listed in the opposite order
+    const reversed = [...pieces].reverse().map((pl) => [...pl].reverse());
+    expect(classifyCloseUpPolylines(reversed, box)).toEqual(['inner', 'outer', 'outer']);
+  });
+
+  it('keeps a chord inner when the outline is two sampled arcs', () => {
+    const arc = (a0: number, a1: number) =>
+      Array.from({ length: 25 }, (_, i) => P(10 * Math.cos(a0 + ((a1 - a0) * i) / 24), 10 * Math.sin(a0 + ((a1 - a0) * i) / 24)));
+    const d = Math.PI / 180;
+    const chord = [P(10 * Math.cos(60 * d), 10 * Math.sin(60 * d)), P(10 * Math.cos(-60 * d), 10 * Math.sin(-60 * d))];
+    const box = { minX: -10, minY: -10, maxX: 10, maxY: 10 };
+    expect(classifyCloseUpPolylines([arc(60 * d, 300 * d), arc(-60 * d, 60 * d), chord], box)).toEqual(['outer', 'outer', 'inner']);
+    expect(classifyCloseUpPolylines([arc(300 * d, 60 * d), arc(60 * d, -60 * d), [chord[1], chord[0]]], box))
+      .toEqual(['outer', 'outer', 'inner']);
+  });
+
+  it('draws X cross-breaks on a closed outline as inner lines', () => {
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), [P(0, 0), P(100, 100)], [P(100, 0), P(0, 100)]], plate))
+      .toEqual(['outer', 'inner', 'inner']);
+  });
+
+  it('keeps a duplicated outline line as outline', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    expect(classifyCloseUpPolylines([L(0, 0, 100, 0), L(100, 0, 100, 100), L(100, 100, 0, 100), L(0, 100, 0, 0), L(100, 0, 0, 0)], plate))
+      .toEqual(Array(5).fill('outer'));
+  });
+
   it('marks closed loops strictly inside as holes', () => {
     expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), circle(50, 50, 8), rectLoop(10, 10, 20, 20)], plate))
       .toEqual(['outer', 'hole', 'hole']);
