@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **AI → Laser Studio "Show changes" view:** the After preview now greys out unchanged geometry and highlights only what the cleanup changed (removed double cuts, closed gaps / joined segments, paths moved to SCORE/ENGRAVE, repaired or merged contours, bridge tabs, smoothed curves, remaining warnings), each with its own theme-aware colour, line style and symbol. A legend shows counts per category (click to hide/show), and every line in the change summary zooms Before and After to exactly where it happened (click again for the next spot). Changes are located once per processing run and capped per category, so large .ai files stay fast.
+
 ## [1.0.0-beta.12] - 2026-12-11
 
 Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Microsoft Store `.msix` `0.99.12.0`, Portable ZIP, Universal macOS `.dmg`, Linux `.deb`/`.AppImage`) — delivering the **UX Wave 0–2 & Dockable Side Panels** workspace overhaul, graduating **Styles & Spell Check (`annotation_styles_qa`)** to Core UI, and launching the dedicated **`/trades/` & `/da/trades/`** showcase on `desk2d.com`.

@@ -36,9 +36,19 @@ function readStoredZip(buf) {
   return files;
 }
 
-function buildSyntheticComplexAi(label = 'Art') {
+function buildSyntheticComplexAi(label = 'Art', { diffExtras = false } = {}) {
   const MM_TO_PT = 72 / 25.4;
   const pt = (mm) => (mm * MM_TO_PT).toFixed(4);
+  // Optional extra synthetic geometry for the "Show changes" diff view: an exact duplicate of the plaque (double cut),
+  // a 0.2 mm micro-gap square, and a 4-Bezier circle (smoothed to arcs).
+  const k = 0.5523 * 8;
+  const extras = diffExtras
+    ? [
+        `${pt(10)} ${pt(10)} ${pt(90)} ${pt(70)} re S`,
+        `${pt(120)} ${pt(60)} m ${pt(140)} ${pt(60)} l ${pt(140)} ${pt(75)} l ${pt(120)} ${pt(75)} l ${pt(120)} ${pt(60.2)} l S`,
+        `${pt(138)} ${pt(30)} m ${pt(138)} ${pt(30 + k)} ${pt(130 + k)} ${pt(38)} ${pt(130)} ${pt(38)} c ${pt(130 - k)} ${pt(38)} ${pt(122)} ${pt(30 + k)} ${pt(122)} ${pt(30)} c ${pt(122)} ${pt(30 - k)} ${pt(130 - k)} ${pt(22)} ${pt(130)} ${pt(22)} c ${pt(130 + k)} ${pt(22)} ${pt(138)} ${pt(30 - k)} ${pt(138)} ${pt(30)} c h S`,
+      ]
+    : [];
   const stream = [
     // Hidden draft OCG layer (must be skipped by default)
     '/OC /MC2 BDC',
@@ -53,6 +63,7 @@ function buildSyntheticComplexAi(label = 'Art') {
     `${pt(28)} ${pt(30)} ${pt(18)} ${pt(22)} re S`,
     `${pt(85)} ${pt(25)} ${pt(30)} ${pt(35)} re S`,
     `${pt(62)} ${pt(20)} m ${pt(66)} ${pt(35)} ${pt(60)} ${pt(50)} ${pt(65)} ${pt(65)} c S`,
+    ...extras,
     'EMC',
     // Visible Engrave OCG layer
     '/OC /MC1 BDC',
@@ -130,19 +141,20 @@ export default {
         assert(/Open:\s*1→0|Åbne:\s*1→0/i.test(scoreText), `Expected Open 1->0 in scoreboard, got "${scoreText}"`);
         assert(/Crossings:\s*1→0|Kryds:\s*1→0/i.test(scoreText), `Expected Crossings 1->0 in scoreboard, got "${scoreText}"`);
         assert(/Islands:\s*1→0|Øer:\s*1→0/i.test(scoreText), `Expected Islands 1->0 in scoreboard, got "${scoreText}"`);
-        assert((await page.locator('[data-testid="ailaser-after-bridge"]').count()) === 2, 'Expected 2 teal stencil bridge markers in after preview by default');
+        // "Show changes" is on by default: bridge tabs are drawn as change markers (filled squares) in the After view.
+        assert((await page.locator('[data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 2, 'Expected 2 stencil bridge change markers in after preview by default');
         // Toggle Bridge Count 2 -> 1 -> 2 and verify live bridge marker count updates
         const bridgeCountSel = page.locator('[data-testid="ailaser-bridge-count"]');
         assert((await bridgeCountSel.count()) === 1, 'Missing Bridge Count (1/2) UI selector');
         await bridgeCountSel.selectOption('1');
         await page.waitForFunction(
-          () => document.querySelectorAll('[data-testid="ailaser-after-bridge"]').length === 1,
+          () => document.querySelectorAll('[data-testid="ailaser-chg-mark"][data-kind="bridge"]').length === 1,
           null,
           { timeout: 5000 },
         );
         await bridgeCountSel.selectOption('2');
         await page.waitForFunction(
-          () => document.querySelectorAll('[data-testid="ailaser-after-bridge"]').length === 2,
+          () => document.querySelectorAll('[data-testid="ailaser-chg-mark"][data-kind="bridge"]').length === 2,
           null,
           { timeout: 5000 },
         );
@@ -369,6 +381,194 @@ export default {
         await ctx.waitRaf(page);
         return `Verb-first 1280x720 AILASER verified role="dialog", zero Slider clipping, presets (Cut Only + Exact Curves->R2000), direct single-file SVG without Report, DXF R12 ZIP & verb-first Apply+Undo`;
       });
+
+      await ctx.recordStep(
+        'AILASER Show Changes Diff View (D2D-20261211-D8798D)',
+        'Tools -> AI -> Laser -> drop ChangesDemo.ai -> changes legend + counts -> click summary line (zoom, cycle, keyboard) -> hide/show category -> toggle off/on -> 1920 + light theme',
+        'AILASER',
+        async () => {
+          const evidenceDir = process.env.AILASER_REVIEW_DIR;
+          const shot = async (label) => {
+            if (!evidenceDir) return;
+            fs.mkdirSync(evidenceDir, { recursive: true });
+            await page.screenshot({ path: `${evidenceDir}/${page.viewportSize().width}-${label}.png` });
+          };
+          const studio = page.locator('[data-testid="batch-file-studio"]');
+          const openWithDemo = async () => {
+            await ctx.clickRibbonTab(page, 'Tools');
+            await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
+            await studio.waitFor({ state: 'visible', timeout: 5000 });
+            await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+              name: 'ChangesDemo.ai',
+              mimeType: 'application/illustrator',
+              buffer: buildSyntheticComplexAi('Art', { diffExtras: true }),
+            });
+            await page.locator('[data-testid="ailaser-chg-legend"]').waitFor({ state: 'visible', timeout: 8000 });
+            await ctx.waitRaf(page);
+          };
+          await openWithDemo();
+
+          // 1. On by default, and the After pane now looks different from Before (grey base + coloured changes).
+          const toggle = page.locator('[data-testid="ailaser-show-changes"]');
+          assert((await toggle.getAttribute('aria-pressed')) === 'true', 'Show changes should be on by default');
+          const look = await page.evaluate(() => {
+            const before = document.querySelector('[data-testid="bfs-before"] svg');
+            const after = document.querySelector('[data-testid="bfs-after"] svg');
+            const bPath = before?.querySelector('path[data-role="cut"]');
+            const aBase = after?.querySelector('.ailaser-dim path[data-role="cut"]');
+            const removed = after?.querySelector('[data-testid="ailaser-chg-removed"]');
+            return {
+              beforeFlag: before?.getAttribute('data-changes') ?? null,
+              afterFlag: after?.getAttribute('data-changes') ?? null,
+              beforeStroke: bPath ? getComputedStyle(bPath).stroke : '',
+              afterBaseStroke: aBase ? getComputedStyle(aBase).stroke : '',
+              highlighted: after ? after.querySelectorAll('[data-testid="ailaser-chg-path"], [data-testid="ailaser-chg-removed"]').length : 0,
+              removedDash: removed ? getComputedStyle(removed).strokeDasharray : '',
+              removedStroke: removed ? getComputedStyle(removed).stroke : '',
+            };
+          });
+          assert(look.afterFlag === 'on' && look.beforeFlag === null, `Overlay must be on the After pane only: ${JSON.stringify(look)}`);
+          assert(look.beforeStroke && look.afterBaseStroke && look.beforeStroke !== look.afterBaseStroke, `After base geometry must be greyed out vs Before: ${JSON.stringify(look)}`);
+          assert(look.highlighted >= 4, `Expected highlighted changed paths in After, got ${look.highlighted}`);
+          assert(look.removedDash && look.removedDash !== 'none', `Removed duplicate must be drawn dashed: ${JSON.stringify(look)}`);
+
+          // 2. Legend chips with counts (each kind has its own glyph = colour + dash + marker shape).
+          const chipCount = async (kind) => {
+            const chip = page.locator(`[data-testid="ailaser-chg-chip-${kind}"]`);
+            if ((await chip.count()) === 0) return 0;
+            return Number((await chip.locator('b').innerText()).trim());
+          };
+          const counts = {};
+          for (const k of ['removed', 'closed', 'relayered', 'repaired', 'bridge', 'smoothed', 'warning']) counts[k] = await chipCount(k);
+          assert(counts.removed >= 1 && counts.closed >= 1 && counts.relayered >= 1 && counts.repaired >= 1 && counts.bridge === 2, `Unexpected change counts ${JSON.stringify(counts)}`);
+          assert(counts.warning === 0, `Clean result must not show warnings: ${JSON.stringify(counts)}`);
+          if (counts.smoothed > 0) {
+            assert((await page.locator('[data-testid="ailaser-chg-chip-smoothed"]').getAttribute('aria-pressed')) === 'false', 'Smoothed curves should start hidden (noise)');
+          }
+          const markers = await page.evaluate(() => {
+            const out = {};
+            for (const m of document.querySelectorAll('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"]')) {
+              const k = m.getAttribute('data-kind');
+              out[k] = `${m.tagName}`;
+            }
+            return out;
+          });
+          assert(markers.removed === 'path' && markers.closed === 'circle' && markers.bridge === 'rect', `Distinct marker shapes expected per kind: ${JSON.stringify(markers)}`);
+          await shot('ailaser-changes-overview');
+
+          // 3. Clicking a summary line zooms to that spot (Before + After in sync) and marks it with a focus box.
+          const zoomPct = async () => Number.parseInt((await page.locator('[data-testid="bfs-zoom-reset"]').innerText()).trim(), 10);
+          const gapBtn = page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="closed"]').filter({ hasText: /micro-gap|mikrogab/i });
+          assert((await gapBtn.count()) === 1, 'Expected a clickable micro-gap summary line');
+          await gapBtn.click();
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
+          const z1 = await zoomPct();
+          assert(z1 >= 300 && z1 <= 1200, `Clicking the micro-gap line should zoom in with context (300–1200%), got ${z1}%`);
+          const focusGeom = await page.evaluate(() => {
+            const res = {};
+            for (const side of ['before', 'after']) {
+              const svg = document.querySelector(`[data-testid="bfs-${side}"] svg`);
+              const rect = svg?.querySelector('[data-testid="ailaser-chg-focus"]');
+              if (!svg || !rect) return { missing: side };
+              const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+              const cx = Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2;
+              const cy = -(Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')) / 2);
+              res[side] = { dx: Math.abs(cx - (vx + vw / 2)) / vw, dy: Math.abs(cy - (vy + vh / 2)) / vh, vb: svg.getAttribute('viewBox') };
+            }
+            return res;
+          });
+          assert(!focusGeom.missing, `Focus box missing on ${focusGeom.missing}`);
+          assert(focusGeom.before.vb === focusGeom.after.vb, 'Before/After must zoom in sync');
+          assert(focusGeom.after.dx < 0.1 && focusGeom.after.dy < 0.1, `Focused change must be centred in the view: ${JSON.stringify(focusGeom)}`);
+          assert(/Showing 1 \/ 1|Viser 1 \/ 1/.test(await page.locator('[data-testid="ailaser-chg-status"]').innerText()), 'Status live region must announce the focused change');
+          await shot('ailaser-changes-zoom-gap');
+
+          // 4. Repeated clicks cycle through the spots of a line (2 bridge tabs).
+          const bridgeBtn = page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="bridge"]');
+          await bridgeBtn.click();
+          await ctx.waitRaf(page);
+          assert(/1\/2/.test(await bridgeBtn.innerText()), `Bridge line should show 1/2, got "${await bridgeBtn.innerText()}"`);
+          await bridgeBtn.click();
+          await ctx.waitRaf(page);
+          assert(/2\/2/.test(await bridgeBtn.innerText()), `Bridge line should cycle to 2/2, got "${await bridgeBtn.innerText()}"`);
+
+          // 5. Keyboard: the lines are real buttons (Enter activates).
+          const relayerBtn = page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="relayered"]').first();
+          await relayerBtn.focus();
+          await page.keyboard.press('Enter');
+          await ctx.waitRaf(page);
+          assert(/SCORE/.test(await page.locator('[data-testid="ailaser-chg-status"]').innerText()), 'Enter on a summary line should focus its change');
+
+          // 6. Legend chip hides / shows a category.
+          const bridgeChip = page.locator('[data-testid="ailaser-chg-chip-bridge"]');
+          await bridgeChip.click();
+          await ctx.waitRaf(page);
+          assert((await bridgeChip.getAttribute('aria-pressed')) === 'false', 'Bridge chip should toggle off');
+          assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 0, 'Hidden category must disappear');
+          await bridgeChip.click();
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 2, 'Shown category must come back');
+
+          // 7. Turning the view off restores the normal CUT/SCORE/ENGRAVE colours (and the classic markers).
+          await page.locator('[data-testid="bfs-zoom-reset"]').click();
+          await toggle.click();
+          await ctx.waitRaf(page);
+          assert((await toggle.getAttribute('aria-pressed')) === 'false', 'Toggle should switch off');
+          assert((await page.locator('[data-testid="bfs-after"] svg').getAttribute('data-changes')) === null, 'Overlay must be gone when off');
+          assert((await page.locator('[data-testid="ailaser-after-bridge"]').count()) === 2, 'Normal bridge markers must return when the overlay is off');
+          await toggle.click();
+          await ctx.waitRaf(page);
+
+          // 8. No horizontal overflow of the new rows at 1280 and 1920.
+          const noOverflow = async () =>
+            page.evaluate(() => {
+              const pane = document.querySelector('[data-testid="bfs-preview"]')?.getBoundingClientRect();
+              const els = [...document.querySelectorAll('[data-testid="ailaser-chg-legend"], [data-testid="ailaser-notes"], [data-testid^="ailaser-note-zoom-"], [data-testid^="ailaser-chg-chip-"]')];
+              if (!pane || els.length === 0) return 'missing';
+              const bad = els.find((el) => el.getBoundingClientRect().right > pane.right + 1);
+              return bad ? `${bad.getAttribute('data-testid')} right=${Math.round(bad.getBoundingClientRect().right)} pane=${Math.round(pane.right)}` : 'ok';
+            });
+          const o1280 = await noOverflow();
+          assert(o1280 === 'ok', `1280 overflow: ${o1280}`);
+          await page.setViewportSize({ width: 1920, height: 1080 });
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
+          const o1920 = await noOverflow();
+          assert(o1920 === 'ok', `1920 overflow: ${o1920}`);
+          await shot('ailaser-changes-overview');
+          await gapBtn.click();
+          await ctx.waitRaf(page);
+          await shot('ailaser-changes-zoom-gap');
+
+          // 9. Light theme: theme-aware colours (different, still dashed) — via the real theme toggle.
+          const darkRemoved = look.removedStroke;
+          // Nothing was saved, so Esc asks "not saved?" — discard via the explicit button.
+          const closeStudio = async () => {
+            await page.keyboard.press('Escape');
+            const confirm = page.locator('[data-testid="bfs-confirm-discard"]');
+            await confirm.waitFor({ state: 'visible', timeout: 3000 });
+            await confirm.click();
+            await studio.waitFor({ state: 'detached', timeout: 4000 });
+          };
+          await closeStudio();
+          const themeToggle = page.getByTitle('Toggle Dark/Light Canvas Theme');
+          await themeToggle.click();
+          await ctx.waitRaf(page);
+          await openWithDemo();
+          const lightRemoved = await page.evaluate(() => {
+            const el = document.querySelector('[data-testid="bfs-after"] [data-testid="ailaser-chg-removed"]');
+            return el ? getComputedStyle(el).stroke : '';
+          });
+          assert(lightRemoved && lightRemoved !== darkRemoved, `Light theme must use its own change colours (dark ${darkRemoved}, light ${lightRemoved})`);
+          await shot('ailaser-changes-light');
+          await closeStudio();
+          await themeToggle.click();
+          await page.setViewportSize({ width: 1280, height: 720 });
+          await ctx.waitRaf(page);
+          return `Show changes: counts ${JSON.stringify(counts)}, grey base vs coloured changes, dashed removed path, zoom ${z1}% centred on micro-gap (Before/After synced), cycle 1/2→2/2, Enter, chip hide/show, toggle off restores roles, no overflow at 1280/1920, light theme colours`;
+        },
+      );
 
       await ctx.recordStep('AILASER Noun-First Apply to Drawing, Visible Pixels & 1-Step Undo', 'AIIMPORT -> Tools -> AI -> Laser -> Apply -> Ctrl+Z', 'AILASER / UNDO', async () => {
         await page.locator('[data-testid="ai-import-input"]').setInputFiles({

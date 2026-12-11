@@ -281,7 +281,65 @@ export interface AiLaserPreviewPath {
   role: AiLaserRole;
   /** Highlight problem tags on `before` preview (e.g. `island`, `crossing`). */
   tag?: 'island' | 'crossing' | 'bridge';
+  /** `after` only: what the pipeline changed on this output path (drives the "Show changes" overlay). */
+  chg?: AiLaserChangeKind;
+  /** `after` only: curves on this path were refitted as smooth tangent arcs. */
+  smooth?: true;
 }
+
+/**
+ * Change categories shown by the "Show changes" overlay. Order = legend order; each has its own colour,
+ * dash pattern and marker shape so it never relies on red-vs-green alone.
+ */
+export const AI_LASER_CHANGE_KINDS = ['removed', 'closed', 'relayered', 'repaired', 'bridge', 'smoothed', 'warning'] as const;
+export type AiLaserChangeKind = (typeof AI_LASER_CHANGE_KINDS)[number];
+
+/** Finer reason inside a change kind (used to link a summary line to exactly its own spots). */
+export type AiLaserChangeSub =
+  | 'duplicate'
+  | 'ignored'
+  | 'gap'
+  | 'join'
+  | 'open-in-score'
+  | 'open-out-score'
+  | 'open-in-engrave'
+  | 'open-out-engrave'
+  | 'island-score'
+  | 'island-engrave'
+  | 'slot'
+  | 'self-x'
+  | 'merge'
+  | 'bridge'
+  | 'arcs'
+  | 'open'
+  | 'crossing'
+  | 'island'
+  | 'self-x-left'
+  | 'thin-web'
+  | 'tiny';
+
+/** One located change (in output mm coordinates, Y up). Computed once per processing run. */
+export interface AiLaserChange {
+  kind: AiLaserChangeKind;
+  sub: AiLaserChangeSub;
+  /** Marker anchor. */
+  at: Point2D;
+  /** Region to zoom to. */
+  bbox: { minX: number; minY: number; maxX: number; maxY: number };
+  /** Geometry that no longer exists in the output (removed paths), as an SVG path `d`. */
+  d?: string;
+}
+
+/** Links one human-readable note (same index in `AiLaserResult.notes`) to the spots it describes. */
+export interface AiLaserNoteLink {
+  kind: AiLaserChangeKind;
+  subs: AiLaserChangeSub[];
+}
+
+/** Max located items kept per change kind (counts stay exact) — bounds memory on huge .ai files. */
+export const AI_LASER_MAX_CHANGES_PER_KIND = 400;
+/** Max removed-path outlines kept for drawing. */
+export const AI_LASER_MAX_REMOVED_PATHS = 250;
 
 export interface AiLaserPreview {
   bbox: { minX: number; minY: number; maxX: number; maxY: number } | null;
@@ -295,6 +353,10 @@ export interface AiLaserPreview {
   crossingPoints: Point2D[];
   thinWebPoints: Point2D[];
   bridgePoints: Point2D[];
+  /** Located changes for the "Show changes" overlay (capped per kind, see `changeCounts` for exact totals). */
+  changes: AiLaserChange[];
+  /** Exact number of changes per kind (not capped). */
+  changeCounts: Record<AiLaserChangeKind, number>;
 }
 
 export interface AiLaserResult {
@@ -309,6 +371,8 @@ export interface AiLaserResult {
   stats: AiLaserStats;
   warnings: string[];
   notes: string[];
+  /** Same length as `notes`: which change spots each note describes (`null` = no location, e.g. scaling). */
+  noteLinks: Array<AiLaserNoteLink | null>;
   ready: boolean;
   preview: AiLaserPreview;
 }
@@ -6048,6 +6112,74 @@ export function prepareAiForLaser(
     }
   }
 
+  // Change tracking for the "Show changes" overlay — recorded once here, never recomputed while rendering.
+  // Entities are tagged by object reference (ids may repeat across exploded block inserts).
+  interface ChgTag {
+    kind: AiLaserChangeKind;
+    sub: AiLaserChangeSub;
+    /** Emit one located item for this entity (false = highlight only, e.g. outlines rebuilt around a bridge). */
+    item: boolean;
+    at?: Point2D;
+    bbox?: BBox;
+  }
+  const CHG_PRIO: Record<AiLaserChangeKind, number> = {
+    smoothed: 0,
+    closed: 1,
+    relayered: 2,
+    repaired: 3,
+    bridge: 4,
+    removed: 5,
+    warning: 6,
+  };
+  const chgTags = new Map<CadEntity, ChgTag>();
+  const smoothedEntities = new Set<CadEntity>();
+  const changeList: AiLaserChange[] = [];
+  const changeCounts: Record<AiLaserChangeKind, number> = {
+    removed: 0,
+    closed: 0,
+    relayered: 0,
+    repaired: 0,
+    bridge: 0,
+    smoothed: 0,
+    warning: 0,
+  };
+  const changeStored: Record<AiLaserChangeKind, number> = { ...changeCounts };
+  let removedPathsStored = 0;
+  const previewTol = Math.max(0.08, sampleTol * 2);
+  const pushChange = (c: Omit<AiLaserChange, 'd'>, removedEntity?: CadEntity) => {
+    changeCounts[c.kind]++;
+    if (changeStored[c.kind] >= AI_LASER_MAX_CHANGES_PER_KIND) return;
+    changeStored[c.kind]++;
+    let d: string | undefined;
+    if (removedEntity && removedPathsStored < AI_LASER_MAX_REMOVED_PATHS) {
+      d = entityToPreviewD(removedEntity, previewTol) || undefined;
+      if (d) removedPathsStored++;
+    }
+    changeList.push(d ? { ...c, d } : c);
+  };
+  const bboxCenter = (bb: BBox): Point2D => ({ x: (bb.minX + bb.maxX) / 2, y: (bb.minY + bb.maxY) / 2 });
+  const pointBox = (p: Point2D, r: number): BBox => ({ minX: p.x - r, minY: p.y - r, maxX: p.x + r, maxY: p.y + r });
+  const pushRemoved = (e: CadEntity, sub: AiLaserChangeSub) => {
+    const bb = entityExactBBox(e, sampleTol);
+    if (!bb) {
+      changeCounts.removed++;
+      return;
+    }
+    pushChange({ kind: 'removed', sub, at: bboxCenter(bb), bbox: bb }, e);
+  };
+  const tagChange = (e: CadEntity, t: ChgTag) => {
+    const prev = chgTags.get(e);
+    if (prev && CHG_PRIO[prev.kind] > CHG_PRIO[t.kind]) return;
+    chgTags.set(e, t);
+  };
+  /** Carry tags across steps that rebuild an entity object (curve fitting, role styling). */
+  const carryTag = (from: CadEntity, to: CadEntity) => {
+    if (from === to) return;
+    const t = chgTags.get(from);
+    if (t) chgTags.set(to, t);
+    if (smoothedEntities.has(from)) smoothedEntities.add(to);
+  };
+
   // 4. Smart Open-Path Triage (Pre-Dedupe Open -> Join -> Auto-Close Micro-Gaps -> Route Internal Details)
   let duplicatesRemoved = 0;
   const createDedupeFn = () => {
@@ -6094,6 +6226,7 @@ export function prepareAiForLaser(
           }
           if (isDup) {
             duplicatesRemoved++;
+            pushRemoved(getEnt(item), 'duplicate');
             continue;
           }
           const cellKey = `${prefix}:${gx},${gy}`;
@@ -6116,6 +6249,12 @@ export function prepareAiForLaser(
     for (const id of jRes.curvedSourceIds) curvedSourceIds.add(id);
     joinedSegKinds = jRes.joinedSegKinds;
     const stillOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+    if (joinedSegments > 0) {
+      const inputRefs = new Set<CadEntity>(cutOpen.map((c) => c.entity));
+      for (const item of jRes.joined) {
+        if (!inputRefs.has(item.entity)) tagChange(item.entity, { kind: 'closed', sub: 'join', item: true });
+      }
+    }
     for (const item of jRes.joined) {
       if (isEntityClosed(item.entity)) cutClosed.push(item);
       else stillOpen.push(item);
@@ -6309,6 +6448,7 @@ export function prepareAiForLaser(
         if (allCovered) {
           droppedOpen[oi] = 1;
           duplicatesRemoved++;
+          pushRemoved(cutOpen[oi].entity, 'duplicate');
         }
       }
     }
@@ -6334,6 +6474,9 @@ export function prepareAiForLaser(
         (enclosedArea > 1e-3 || isSelfX)
       ) {
         microGapsClosed++;
+        const closedFrom = cutClosed.length;
+        const gapAt = ep ? { x: (ep.start.x + ep.end.x) / 2, y: (ep.start.y + ep.end.y) / 2 } : undefined;
+        const gapBox = ep && gapAt ? pointBox(gapAt, Math.max(gap, 0.25) * 2) : undefined;
         const e = item.entity;
         if (e.type === 'polyline') {
           const verts = e.vertices.slice();
@@ -6389,6 +6532,9 @@ export function prepareAiForLaser(
           if (e.type === 'arc' || e.type === 'ellipse') curvedSourceIds.add(pl.id);
           cutClosed.push({ entity: pl, sourceLayer: item.sourceLayer });
         }
+        for (let k = closedFrom; k < cutClosed.length; k++) {
+          tagChange(cutClosed[k].entity, { kind: 'closed', sub: 'gap', item: k === closedFrom, at: gapAt, bbox: gapBox });
+        }
       } else {
         stillOpen.push(item);
       }
@@ -6402,6 +6548,7 @@ export function prepareAiForLaser(
   let openInsideRoutedToEngrave = 0;
   let openOutsideRoutedToEngrave = 0;
   let openExpandedToSlots = 0;
+  let openIgnored = 0;
   if (cutOpen.length > 0) {
     const closedSampled = cutClosed.map((c) => {
       const s = sampleEntityPoints(c.entity, Math.max(0.08, sampleTol * 2));
@@ -6460,10 +6607,12 @@ export function prepareAiForLaser(
       const action = isInside ? options.openInsideAction : options.openOutsideAction;
       if (action === 'score') {
         scoreItems.push(item.entity);
+        tagChange(item.entity, { kind: 'relayered', sub: isInside ? 'open-in-score' : 'open-out-score', item: true });
         if (isInside) openInsideRoutedToScore++;
         else openOutsideRoutedToScore++;
       } else if (action === 'engrave') {
         engraveItems.push(item.entity);
+        tagChange(item.entity, { kind: 'relayered', sub: isInside ? 'open-in-engrave' : 'open-out-engrave', item: true });
         if (isInside) openInsideRoutedToEngrave++;
         else openOutsideRoutedToEngrave++;
       } else if (action === 'expand-slot') {
@@ -6472,10 +6621,13 @@ export function prepareAiForLaser(
         if (slot) {
           curvedSourceIds.add(slot.id);
           cutClosed.push({ entity: slot, sourceLayer: item.sourceLayer });
+          tagChange(slot, { kind: 'repaired', sub: 'slot', item: true });
           openExpandedToSlots++;
         }
       } else if (action === 'ignore') {
         ignoredCount++;
+        openIgnored++;
+        pushRemoved(item.entity, 'ignored');
       } else {
         remainingOpenCut.push(item);
       }
@@ -6543,25 +6695,26 @@ export function prepareAiForLaser(
           .map((loop) => loop.map((p) => ({ x: p.x + ox, y: p.y + oy })));
         if (fixedLoops.length > 0) {
           selfIntersectionsRepaired++;
+          let firstLoop = true;
           for (const loop of fixedLoops) {
             const newId = createId();
             if (curvedSrc) curvedSourceIds.add(newId);
-            repaired.push({
-              sourceLayer: item.sourceLayer,
-              entity: {
-                id: newId,
-                type: 'polyline',
-                layer: item.entity.layer,
-                color: item.entity.color,
-                colorAci: item.entity.colorAci,
-                linetype: 'CONTINUOUS',
-                lineweight: item.entity.lineweight,
-                ltscale: 1,
-                visible: true,
-                vertices: loop.map((p) => ({ x: p.x, y: p.y })),
-                closed: true,
-              },
-            });
+            const fixedEnt: CadEntity = {
+              id: newId,
+              type: 'polyline',
+              layer: item.entity.layer,
+              color: item.entity.color,
+              colorAci: item.entity.colorAci,
+              linetype: 'CONTINUOUS',
+              lineweight: item.entity.lineweight,
+              ltscale: 1,
+              visible: true,
+              vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+              closed: true,
+            };
+            tagChange(fixedEnt, { kind: 'repaired', sub: 'self-x', item: firstLoop, bbox: bb ?? undefined });
+            firstLoop = false;
+            repaired.push({ sourceLayer: item.sourceLayer, entity: fixedEnt });
           }
           continue;
         }
@@ -6642,25 +6795,28 @@ export function prepareAiForLaser(
         if (validAcc.length > 0) {
           mergedOverlapGroups++;
           const baseItem = loopData[cluster[0]].item;
+          let clusterBox: BBox | null = null;
+          for (const idx of cluster) clusterBox = unionBBox(clusterBox, loopData[idx].bbox);
+          let firstLoop = true;
           for (const loop of validAcc) {
             const newId = createId();
             if (clusterCurved) curvedSourceIds.add(newId);
-            merged.push({
-              sourceLayer: baseItem.sourceLayer,
-              entity: {
-                id: newId,
-                type: 'polyline',
-                layer: baseItem.entity.layer,
-                color: baseItem.entity.color,
-                colorAci: baseItem.entity.colorAci,
-                linetype: 'CONTINUOUS',
-                lineweight: baseItem.entity.lineweight,
-                ltscale: 1,
-                visible: true,
-                vertices: loop.map((p) => ({ x: p.x, y: p.y })),
-                closed: true,
-              },
-            });
+            const mergedEnt: CadEntity = {
+              id: newId,
+              type: 'polyline',
+              layer: baseItem.entity.layer,
+              color: baseItem.entity.color,
+              colorAci: baseItem.entity.colorAci,
+              linetype: 'CONTINUOUS',
+              lineweight: baseItem.entity.lineweight,
+              ltscale: 1,
+              visible: true,
+              vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+              closed: true,
+            };
+            tagChange(mergedEnt, { kind: 'repaired', sub: 'merge', item: firstLoop, bbox: clusterBox ?? undefined });
+            firstLoop = false;
+            merged.push({ sourceLayer: baseItem.sourceLayer, entity: mergedEnt });
           }
         } else {
           for (const idx of cluster) merged.push(loopData[idx].item);
@@ -6703,7 +6859,14 @@ export function prepareAiForLaser(
           if (dropSet.has(i)) {
             if (options.floatingIslands === 'to-score') scoreItems.push(hierarchy[i].entity);
             else engraveItems.push(hierarchy[i].entity);
-            if (hierarchy[i].depth >= 2 && hierarchy[i].depth % 2 === 0) islandsMovedToMark++;
+            const isIsland = hierarchy[i].depth >= 2 && hierarchy[i].depth % 2 === 0;
+            tagChange(hierarchy[i].entity, {
+              kind: 'relayered',
+              sub: options.floatingIslands === 'to-score' ? 'island-score' : 'island-engrave',
+              item: isIsland,
+              bbox: hierarchy[i].bbox,
+            });
+            if (isIsland) islandsMovedToMark++;
           } else {
             nextClosed.push({ entity: hierarchy[i].entity, sourceLayer: hierarchy[i].sourceLayer });
           }
@@ -6883,6 +7046,11 @@ export function prepareAiForLaser(
                 narrowBridgesCount++;
               }
               bridgePoints.push(...pendingBridgePts);
+              for (const pb of placedBridges) {
+                const mid = { x: (pb.a.x + pb.b.x) * 0.5, y: (pb.a.y + pb.b.y) * 0.5 };
+                const half = Math.max(reqW, Math.hypot(pb.b.x - pb.a.x, pb.b.y - pb.a.y) * 0.5) * 1.5;
+                pushChange({ kind: 'bridge', sub: 'bridge', at: mid, bbox: pointBox(mid, half) });
+              }
               replaced.add(holeIdx);
               for (const iIdx of islandIdxs) {
                 replaced.add(iIdx);
@@ -6892,22 +7060,22 @@ export function prepareAiForLaser(
                 if (loop.length < 3) continue;
                 const newId = createId();
                 if (bridgeCurved) curvedSourceIds.add(newId);
-                bridgeReplacements.push({
-                  sourceLayer: hole.sourceLayer,
-                  entity: {
-                    id: newId,
-                    type: 'polyline',
-                    layer: hole.entity.layer,
-                    color: hole.entity.color,
-                    colorAci: hole.entity.colorAci,
-                    linetype: 'CONTINUOUS',
-                    lineweight: hole.entity.lineweight,
-                    ltscale: 1,
-                    visible: true,
-                    vertices: loop.map((p) => ({ x: p.x, y: p.y })),
-                    closed: true,
-                  },
-                });
+                const bridgedEnt: CadEntity = {
+                  id: newId,
+                  type: 'polyline',
+                  layer: hole.entity.layer,
+                  color: hole.entity.color,
+                  colorAci: hole.entity.colorAci,
+                  linetype: 'CONTINUOUS',
+                  lineweight: hole.entity.lineweight,
+                  ltscale: 1,
+                  visible: true,
+                  vertices: loop.map((p) => ({ x: p.x, y: p.y })),
+                  closed: true,
+                };
+                // Highlight-only: the located items are the bridge tabs themselves (one per tab).
+                tagChange(bridgedEnt, { kind: 'bridge', sub: 'bridge', item: false });
+                bridgeReplacements.push({ sourceLayer: hole.sourceLayer, entity: bridgedEnt });
               }
             }
           }
@@ -6941,7 +7109,10 @@ export function prepareAiForLaser(
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
     if (r.samplingTruncated) curveSamplingTruncated = true;
-    optCutClosed.push({ entity: styleEntityForRole(r.entity, 'cut'), sourceLayer: item.sourceLayer });
+    const styledCut = styleEntityForRole(r.entity, 'cut');
+    carryTag(item.entity, styledCut);
+    if (r.arcsFitted > 0) smoothedEntities.add(styledCut);
+    optCutClosed.push({ entity: styledCut, sourceLayer: item.sourceLayer });
   }
   const optCutOpen: CadEntity[] = [];
   for (const item of cutOpen) {
@@ -6955,7 +7126,10 @@ export function prepareAiForLaser(
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
     if (r.samplingTruncated) curveSamplingTruncated = true;
-    optCutOpen.push(styleEntityForRole(r.entity, 'cut'));
+    const styledOpen = styleEntityForRole(r.entity, 'cut');
+    carryTag(item.entity, styledOpen);
+    if (r.arcsFitted > 0) smoothedEntities.add(styledOpen);
+    optCutOpen.push(styledOpen);
   }
   const optScore: CadEntity[] = [];
   for (const e of scoreItems) {
@@ -6969,7 +7143,10 @@ export function prepareAiForLaser(
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
     if (r.samplingTruncated) curveSamplingTruncated = true;
-    optScore.push(styleEntityForRole(r.entity, 'score'));
+    const styledScore = styleEntityForRole(r.entity, 'score');
+    carryTag(e, styledScore);
+    if (r.arcsFitted > 0) smoothedEntities.add(styledScore);
+    optScore.push(styledScore);
   }
   const optEngrave: CadEntity[] = [];
   for (const e of engraveItems) {
@@ -6983,7 +7160,10 @@ export function prepareAiForLaser(
     microSegmentsRemoved += r.microRemoved;
     arcsFitted += r.arcsFitted;
     if (r.samplingTruncated) curveSamplingTruncated = true;
-    optEngrave.push(styleEntityForRole(r.entity, 'engrave'));
+    const styledEngrave = styleEntityForRole(r.entity, 'engrave');
+    carryTag(e, styledEngrave);
+    if (r.arcsFitted > 0) smoothedEntities.add(styledEngrave);
+    optEngrave.push(styledEngrave);
   }
 
   // When `exact` curve mode targets a format that must discretize splines/ellipses at export time
@@ -7007,22 +7187,32 @@ export function prepareAiForLaser(
   // 10. Compute exact final output bounds (`cutBBox` for Fit Cut preview, `allOutBBox` for 1:1 SVG export & dimensions)
   let cutBBox: BBox | null = null;
   let allOutBBox: BBox | null = null;
+  // Kept for the change overlay (zoom boxes) so no output entity is measured twice.
+  const outBBoxes = new Map<CadEntity, BBox | null>();
+  const outBox = (e: CadEntity): BBox | null => {
+    const bb = entityExactBBox(e, sampleTol);
+    outBBoxes.set(e, bb);
+    return bb;
+  };
   for (const c of optCutClosed) {
-    const bb = entityExactBBox(c.entity, sampleTol);
+    const bb = outBox(c.entity);
     cutBBox = unionBBox(cutBBox, bb);
     allOutBBox = unionBBox(allOutBBox, bb);
   }
   for (const c of optCutOpen) {
-    const bb = entityExactBBox(c, sampleTol);
+    const bb = outBox(c);
     cutBBox = unionBBox(cutBBox, bb);
     allOutBBox = unionBBox(allOutBBox, bb);
   }
-  for (const s of optScore) allOutBBox = unionBBox(allOutBBox, entityExactBBox(s, sampleTol));
-  for (const g of optEngrave) allOutBBox = unionBBox(allOutBBox, entityExactBBox(g, sampleTol));
+  for (const s of optScore) allOutBBox = unionBBox(allOutBBox, outBox(s));
+  for (const g of optEngrave) allOutBBox = unionBBox(allOutBBox, outBox(g));
 
   // 11. Final Topology QA & Inside-First Ordering
   const finalLoops = buildLoopHierarchy(optCutClosed, Math.max(0.05, sampleTol));
   const floatingIslandsAfter = finalLoops.filter((r) => r.depth >= 2 && r.depth % 2 === 0).length;
+  for (const r of finalLoops) {
+    if (r.depth >= 2 && r.depth % 2 === 0) pushChange({ kind: 'warning', sub: 'island', at: bboxCenter(r.bbox), bbox: r.bbox });
+  }
 
   let selfIntersectionsAfter = 0;
   let qaIncomplete = false;
@@ -7031,7 +7221,11 @@ export function prepareAiForLaser(
     if (s.truncated) curveSamplingTruncated = true;
     if (s.closed && s.pts.length >= 3) {
       const sx = checkSelfIntersection(s.pts, true);
-      if (sx.hit) selfIntersectionsAfter++;
+      if (sx.hit) {
+        selfIntersectionsAfter++;
+        const sbb = bboxOfPts(s.pts);
+        if (sbb) pushChange({ kind: 'warning', sub: 'self-x-left', at: bboxCenter(sbb), bbox: sbb });
+      }
       if (sx.truncated) qaIncomplete = true;
     }
   }
@@ -7103,13 +7297,17 @@ export function prepareAiForLaser(
     const li = finalLoops[i];
     const w = li.bbox.maxX - li.bbox.minX;
     const h = li.bbox.maxY - li.bbox.minY;
-    if (li.depth > 0 && Math.max(w, h) < options.minFeatureMm) tinyFeaturesCount++;
+    if (li.depth > 0 && Math.max(w, h) < options.minFeatureMm) {
+      tinyFeaturesCount++;
+      pushChange({ kind: 'warning', sub: 'tiny', at: bboxCenter(li.bbox), bbox: pointBox(bboxCenter(li.bbox), Math.max(w, h, options.minFeatureMm) * 2) });
+    }
 
     for (let j = i + 1; j < finalLoops.length; j++) {
       const lj = finalLoops[j];
-      const crosses = bboxesOverlap(li.bbox, lj.bbox) && Boolean(findFirstLoopCrossing(li.pts, lj.pts, li.bbox, lj.bbox));
-      if (crosses) {
+      const crossHit = bboxesOverlap(li.bbox, lj.bbox) ? findFirstLoopCrossing(li.pts, lj.pts, li.bbox, lj.bbox) : null;
+      if (crossHit) {
         crossingsAfter++;
+        pushChange({ kind: 'warning', sub: 'crossing', at: crossHit, bbox: pointBox(crossHit, Math.max(1, options.minWebMm * 2)) });
         continue;
       }
       if (options.minWebMm > 0 && bboxesOverlap(li.bbox, lj.bbox, options.minWebMm)) {
@@ -7117,6 +7315,7 @@ export function prepareAiForLaser(
         if (web.d > 0.03 && web.d < options.minWebMm && web.mid) {
           thinWebsCount++;
           if (thinWebPoints.length < 80) thinWebPoints.push(web.mid);
+          pushChange({ kind: 'warning', sub: 'thin-web', at: web.mid, bbox: pointBox(web.mid, Math.max(1, options.minWebMm * 3)) });
         }
       }
     }
@@ -7138,25 +7337,39 @@ export function prepareAiForLaser(
   const afterOpenEnds: Point2D[] = [];
   let verticesAfter = 0;
 
-  for (const e of optEngrave) {
+  // One pass over the output: preview path + change tag + located change items (bbox only for changed paths).
+  const pushAfter = (e: CadEntity, role: Exclude<AiLaserRole, 'ignore'>) => {
     verticesAfter += countEntityVertices(e);
-    const d = entityToPreviewD(e, Math.max(0.08, sampleTol * 2));
-    if (d) afterPreview.push({ d, role: 'engrave' });
-  }
-  for (const e of optScore) {
-    verticesAfter += countEntityVertices(e);
-    const d = entityToPreviewD(e, Math.max(0.08, sampleTol * 2));
-    if (d) afterPreview.push({ d, role: 'score' });
-  }
-  for (const e of cutEntities) {
-    verticesAfter += countEntityVertices(e);
-    const d = entityToPreviewD(e, Math.max(0.08, sampleTol * 2));
-    if (d) afterPreview.push({ d, role: 'cut' });
-    if (!isEntityClosed(e)) {
-      const ep = entityEndpoints(e);
-      if (ep) afterOpenEnds.push(ep.start, ep.end);
+    const d = entityToPreviewD(e, previewTol);
+    const tag = chgTags.get(e);
+    const smooth = smoothedEntities.has(e);
+    const openEnds = role === 'cut' && !isEntityClosed(e) ? entityEndpoints(e) : null;
+    if (openEnds) afterOpenEnds.push(openEnds.start, openEnds.end);
+    const entBox = (): BBox | null => outBBoxes.get(e) ?? null;
+    if (tag?.item) {
+      const box = tag.bbox ?? entBox();
+      if (box) pushChange({ kind: tag.kind, sub: tag.sub, at: tag.at ?? bboxCenter(box), bbox: box });
+      else changeCounts[tag.kind]++;
     }
-  }
+    if (smooth) {
+      const box = entBox();
+      if (box) pushChange({ kind: 'smoothed', sub: 'arcs', at: bboxCenter(box), bbox: box });
+      else changeCounts.smoothed++;
+    }
+    if (openEnds) {
+      const box = entBox();
+      pushChange({ kind: 'warning', sub: 'open', at: openEnds.start, bbox: box ?? pointBox(openEnds.start, 2) });
+    }
+    if (!d) return;
+    const path: AiLaserPreviewPath = { d, role };
+    if (openEnds) path.chg = 'warning';
+    else if (tag) path.chg = tag.kind;
+    if (smooth) path.smooth = true;
+    afterPreview.push(path);
+  };
+  for (const e of optEngrave) pushAfter(e, 'engrave');
+  for (const e of optScore) pushAfter(e, 'score');
+  for (const e of cutEntities) pushAfter(e, 'cut');
 
   // 12. Warnings & Notes (localized EN / DA with proper singular/plural)
   const pl = (n: number, en1: string, enN: string, da1: string, daN: string) =>
@@ -7225,12 +7438,14 @@ export function prepareAiForLaser(
     );
   }
 
+  const noteLinks: Array<AiLaserNoteLink | null> = [];
   if (hiddenSkipped > 0) {
     notes.push(
       da
         ? `Udelod ${pl(hiddenSkipped, '', '', 'objekt', 'objekter')} på skjulte Illustrator-lag.`
         : `Skipped ${pl(hiddenSkipped, 'object', 'objects', '', '')} on hidden Illustrator layer(s).`,
     );
+    noteLinks.push(null);
   }
   if (joinedSegments > 0) {
     notes.push(
@@ -7238,6 +7453,7 @@ export function prepareAiForLaser(
         ? `Samlede ${pl(joinedSegments, '', '', 'løst segment', 'løse segmenter')} til sammenhængende konturer.`
         : `Joined ${pl(joinedSegments, 'loose segment', 'loose segments', '', '')} into continuous contours.`,
     );
+    noteLinks.push({ kind: 'closed', subs: ['join'] });
   }
   if (microGapsClosed > 0) {
     notes.push(
@@ -7245,6 +7461,7 @@ export function prepareAiForLaser(
         ? `Lukkede automatisk ${pl(microGapsClosed, '', '', 'mikrogab', 'mikrogab')} (≤ ${options.closeMicroGapMm} mm).`
         : `Auto-closed ${pl(microGapsClosed, 'micro-gap', 'micro-gaps', '', '')} (<= ${options.closeMicroGapMm} mm).`,
     );
+    noteLinks.push({ kind: 'closed', subs: ['gap'] });
   }
   if (openInsideRoutedToScore > 0) {
     notes.push(
@@ -7252,6 +7469,7 @@ export function prepareAiForLaser(
         ? `Flyttede ${pl(openInsideRoutedToScore, '', '', 'intern åben detaljestreg', 'interne åbne detaljestreger')} til SCORE (intet detaljetab).`
         : `Routed ${pl(openInsideRoutedToScore, 'internal open detail path', 'internal open detail paths', '', '')} to SCORE (zero detail loss).`,
     );
+    noteLinks.push({ kind: 'relayered', subs: ['open-in-score'] });
   }
   if (openOutsideRoutedToScore > 0) {
     notes.push(
@@ -7259,6 +7477,7 @@ export function prepareAiForLaser(
         ? `Flyttede ${pl(openOutsideRoutedToScore, '', '', 'åben linje', 'åbne linjer')} til SCORE (uden omgivende skærekontur).`
         : `Routed ${pl(openOutsideRoutedToScore, 'open path', 'open paths', '', '')} to SCORE (outside closed CUT contours).`,
     );
+    noteLinks.push({ kind: 'relayered', subs: ['open-out-score'] });
   }
   if (openInsideRoutedToEngrave > 0) {
     notes.push(
@@ -7266,6 +7485,7 @@ export function prepareAiForLaser(
         ? `Flyttede ${pl(openInsideRoutedToEngrave, '', '', 'intern åben detaljestreg', 'interne åbne detaljestreger')} til ENGRAVE.`
         : `Routed ${pl(openInsideRoutedToEngrave, 'internal open detail path', 'internal open detail paths', '', '')} to ENGRAVE.`,
     );
+    noteLinks.push({ kind: 'relayered', subs: ['open-in-engrave'] });
   }
   if (openOutsideRoutedToEngrave > 0) {
     notes.push(
@@ -7273,6 +7493,7 @@ export function prepareAiForLaser(
         ? `Flyttede ${pl(openOutsideRoutedToEngrave, '', '', 'åben linje', 'åbne linjer')} til ENGRAVE.`
         : `Routed ${pl(openOutsideRoutedToEngrave, 'open path', 'open paths', '', '')} to ENGRAVE.`,
     );
+    noteLinks.push({ kind: 'relayered', subs: ['open-out-engrave'] });
   }
   if (openExpandedToSlots > 0) {
     notes.push(
@@ -7280,6 +7501,7 @@ export function prepareAiForLaser(
         ? `Udvidet ${pl(openExpandedToSlots, '', '', 'åben streg', 'åbne streger')} til lukkede skæreslidser.`
         : `Expanded ${pl(openExpandedToSlots, 'open stroke', 'open strokes', '', '')} into closed laser-cut slots.`,
     );
+    noteLinks.push({ kind: 'repaired', subs: ['slot'] });
   }
   if (duplicatesRemoved > 0) {
     notes.push(
@@ -7287,6 +7509,15 @@ export function prepareAiForLaser(
         ? `Fjernede ${pl(duplicatesRemoved, '', '', 'dobbelt-skæring', 'dobbelt-skæringer')}.`
         : `Removed ${pl(duplicatesRemoved, 'duplicate/overlapping double-cut path', 'duplicate/overlapping double-cut paths', '', '')}.`,
     );
+    noteLinks.push({ kind: 'removed', subs: ['duplicate'] });
+  }
+  if (openIgnored > 0) {
+    notes.push(
+      da
+        ? `Udelod ${pl(openIgnored, '', '', 'åben linje', 'åbne linjer')} (Ignorér-regel).`
+        : `Left out ${pl(openIgnored, 'open path', 'open paths', '', '')} (Ignore rule).`,
+    );
+    noteLinks.push({ kind: 'removed', subs: ['ignored'] });
   }
   if (selfIntersectionsRepaired > 0) {
     notes.push(
@@ -7294,6 +7525,7 @@ export function prepareAiForLaser(
         ? `Rettede ${pl(selfIntersectionsRepaired, '', '', 'selvskærende lukket kontur', 'selvskærende lukkede konturer')}.`
         : `Repaired ${pl(selfIntersectionsRepaired, 'self-intersecting closed contour', 'self-intersecting closed contours', '', '')}.`,
     );
+    noteLinks.push({ kind: 'repaired', subs: ['self-x'] });
   }
   if (mergedOverlapGroups > 0) {
     notes.push(
@@ -7301,6 +7533,7 @@ export function prepareAiForLaser(
         ? `Samlede ${pl(mergedOverlapGroups, '', '', 'overlappende snitgruppe', 'overlappende snitgrupper')} med 2D Boolean union.`
         : `Merged ${pl(mergedOverlapGroups, 'overlapping cut cluster', 'overlapping cut clusters', '', '')} via 2D Boolean union.`,
     );
+    noteLinks.push({ kind: 'repaired', subs: ['merge'] });
   }
   if (islandsBridged > 0) {
     notes.push(
@@ -7308,6 +7541,7 @@ export function prepareAiForLaser(
         ? `Tilføjede ${pl(bridgePoints.length, '', '', 'stensil-bro', 'stensil-broer')} (${options.bridgeWidthMm} mm) til ${pl(islandsBridged, '', '', 'løs indre ø', 'løse indre øer')}.`
         : `Added ${pl(bridgePoints.length, 'stencil bridge tab', 'stencil bridge tabs', '', '')} (${options.bridgeWidthMm} mm) to hold ${pl(islandsBridged, 'floating inner island', 'floating inner islands', '', '')}.`,
     );
+    noteLinks.push({ kind: 'bridge', subs: ['bridge'] });
   }
   if (islandsMovedToMark > 0) {
     notes.push(
@@ -7315,6 +7549,7 @@ export function prepareAiForLaser(
         ? `Flyttede ${pl(islandsMovedToMark, '', '', 'løs indre ø', 'løse indre øer')} til ${options.floatingIslands === 'to-score' ? 'SCORE' : 'ENGRAVE'}.`
         : `Moved ${pl(islandsMovedToMark, 'floating inner island', 'floating inner islands', '', '')} to ${options.floatingIslands === 'to-score' ? 'SCORE' : 'ENGRAVE'}.`,
     );
+    noteLinks.push({ kind: 'relayered', subs: ['island-score', 'island-engrave'] });
   }
   if (arcsFitted > 0) {
     notes.push(
@@ -7322,6 +7557,7 @@ export function prepareAiForLaser(
         ? `Tilpassede ${pl(arcsFitted, '', '', 'glat cirkelbue', 'glatte cirkelbuer')} (afvigelse ≤ ${options.curveToleranceMm} mm; knuder ${verticesBefore} → ${verticesAfter}).`
         : `Fitted ${pl(arcsFitted, 'smooth tangent circular arc', 'smooth tangent circular arcs', '', '')} (chord error <= ${options.curveToleranceMm} mm; nodes ${verticesBefore} -> ${verticesAfter}).`,
     );
+    noteLinks.push({ kind: 'smoothed', subs: ['arcs'] });
   }
   if (Math.abs(scaleApplied - 1) > 1e-4) {
     notes.push(
@@ -7329,6 +7565,7 @@ export function prepareAiForLaser(
         ? `Skaleret ensartet med ${(scaleApplied * 100).toFixed(1)} % til målbredde ${options.targetWidthMm} mm.`
         : `Scaled uniformly by ${(scaleApplied * 100).toFixed(1)}% to target width ${options.targetWidthMm} mm.`,
     );
+    noteLinks.push(null);
   }
 
   const finalBox = cutBBox ?? allOutBBox ?? beforeBBox;
@@ -7407,6 +7644,7 @@ export function prepareAiForLaser(
     stats,
     warnings,
     notes,
+    noteLinks,
     ready,
     preview: {
       bbox: unionBBox(beforeBBox, allOutBBox),
@@ -7419,6 +7657,8 @@ export function prepareAiForLaser(
       crossingPoints,
       thinWebPoints,
       bridgePoints,
+      changes: changeList,
+      changeCounts,
     },
   };
 }

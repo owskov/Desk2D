@@ -30,6 +30,9 @@ import {
   type AiLaserPresetId,
   type AiLaserResult,
   type AiLaserRole,
+  AI_LASER_CHANGE_KINDS,
+  type AiLaserChange,
+  type AiLaserChangeKind,
 } from '../libs/laser/aiToLaser';
 
 interface AiLaserItemResult {
@@ -60,6 +63,112 @@ const ROLE_COLORS: Record<AiLaserRole, string> = {
 
 type PreviewFit = 'full' | 'cut';
 
+/** What the "Show changes" overlay draws (state lives in the dialog; geometry is precomputed per run). */
+interface ChangeView {
+  show: boolean;
+  hidden: ReadonlySet<AiLaserChangeKind>;
+  focus: AiLaserChange | null;
+}
+
+const CHANGE_LABELS: Record<AiLaserChangeKind, { en: string; da: string }> = {
+  removed: { en: 'Removed', da: 'Fjernet' },
+  closed: { en: 'Gaps closed / joined', da: 'Gab lukket / samlet' },
+  relayered: { en: 'Moved to SCORE / ENGRAVE', da: 'Flyttet til SCORE / ENGRAVE' },
+  repaired: { en: 'Repaired / merged', da: 'Rettet / fusioneret' },
+  bridge: { en: 'Bridges (tabs)', da: 'Broer (tabs)' },
+  smoothed: { en: 'Smoothed curves', da: 'Glattede kurver' },
+  warning: { en: 'Needs attention', da: 'Kræver opmærksomhed' },
+};
+
+/** Smoothing usually touches almost every curve, so it starts hidden to keep the real fixes readable. */
+const DEFAULT_HIDDEN_KINDS: ReadonlySet<AiLaserChangeKind> = new Set<AiLaserChangeKind>(['smoothed']);
+const MAX_DRAWN_MARKERS_PER_KIND = 300;
+const CHANGE_DRAW_RANK: Record<AiLaserChangeKind, number> = {
+  smoothed: 0,
+  closed: 1,
+  relayered: 2,
+  repaired: 3,
+  bridge: 4,
+  removed: 5,
+  warning: 6,
+};
+
+/** Marker shape per kind (with a distinct colour AND dash pattern, so no category relies on colour alone). */
+function changeMarker(kind: AiLaserChangeKind, x: number, y: number, r: number, key: string, inPreview = true): React.ReactNode {
+  const cls = `ailaser-chg-mark k-${kind}`;
+  const testId = inPreview ? 'ailaser-chg-mark' : undefined;
+  switch (kind) {
+    case 'removed':
+      return (
+        <path
+          key={key}
+          className={cls}
+          data-kind={kind}
+          data-testid={testId}
+          d={`M${x - r} ${y - r}L${x + r} ${y + r}M${x - r} ${y + r}L${x + r} ${y - r}`}
+          vectorEffect="non-scaling-stroke"
+        />
+      );
+    case 'closed':
+      return <circle key={key} className={cls} data-kind={kind} data-testid={testId} cx={x} cy={y} r={r} vectorEffect="non-scaling-stroke" />;
+    case 'relayered':
+      return (
+        <path key={key} className={cls} data-kind={kind} data-testid={testId} d={`M${x} ${y + r}L${x + r} ${y}L${x} ${y - r}L${x - r} ${y}Z`} vectorEffect="non-scaling-stroke" />
+      );
+    case 'repaired':
+    case 'bridge':
+      return (
+        <rect key={key} className={cls} data-kind={kind} data-testid={testId} x={x - r * 0.8} y={y - r * 0.8} width={r * 1.6} height={r * 1.6} vectorEffect="non-scaling-stroke" />
+      );
+    case 'warning':
+      // Y is flipped by the parent group, so the apex at +r points up on screen.
+      return (
+        <path key={key} className={cls} data-kind={kind} data-testid={testId} d={`M${x} ${y + r * 1.15}L${x + r} ${y - r * 0.7}L${x - r} ${y - r * 0.7}Z`} vectorEffect="non-scaling-stroke" />
+      );
+    default:
+      return null;
+  }
+}
+
+/** Small legend glyph: a line sample in the kind's dash pattern plus its marker shape. */
+function ChangeGlyph({ kind }: { kind: AiLaserChangeKind | 'unchanged' }): React.ReactElement {
+  return (
+    <svg className="ailaser-chg-glyph" viewBox="0 0 22 12" width={22} height={12} aria-hidden="true">
+      <g fill="none">
+        <path className={kind === 'unchanged' ? 'ailaser-chg-unchanged' : `ailaser-chg-path k-${kind}`} d="M1 6H12" />
+        {kind !== 'unchanged' && kind !== 'smoothed' && <g transform="translate(0,12) scale(1,-1)">{changeMarker(kind, 17, 6, 3.6, 'g', false)}</g>}
+      </g>
+    </svg>
+  );
+}
+
+/** Change items grouped once per result (never in the render loop). */
+interface ChangeGroups {
+  byKind: Record<AiLaserChangeKind, AiLaserChange[]>;
+  byNote: AiLaserChange[][];
+}
+const changeGroupCache = new WeakMap<AiLaserResult, ChangeGroups>();
+function getChangeGroups(r: AiLaserResult): ChangeGroups {
+  const hit = changeGroupCache.get(r);
+  if (hit) return hit;
+  const byKind = Object.fromEntries(AI_LASER_CHANGE_KINDS.map((k) => [k, [] as AiLaserChange[]])) as Record<AiLaserChangeKind, AiLaserChange[]>;
+  for (const c of r.preview.changes) byKind[c.kind].push(c);
+  const byNote = r.noteLinks.map((link) => (link ? byKind[link.kind].filter((c) => link.subs.includes(c.sub)) : []));
+  const groups = { byKind, byNote };
+  changeGroupCache.set(r, groups);
+  return groups;
+}
+
+/** Base frame of the preview (same maths as `getPreviewSize` and the SVG viewBox). */
+function previewFrame(r: AiLaserResult, fit: PreviewFit) {
+  const bb = (fit === 'cut' ? r.preview.cutBBox : null) ?? r.preview.bbox;
+  if (!bb) return null;
+  const w = Math.max(bb.maxX - bb.minX, 1e-6);
+  const h = Math.max(bb.maxY - bb.minY, 1e-6);
+  const pad = Math.max(w, h) * 0.04;
+  return { baseW: w + pad * 2, baseH: h + pad * 2, cx: (bb.minX + bb.maxX) / 2, cy: (bb.minY + bb.maxY) / 2 };
+}
+
 function plural(n: number, enOne: string, enMany: string, daOne: string, daMany: string, da: boolean): string {
   if (da) return `${n} ${n === 1 ? daOne : daMany}`;
   return `${n} ${n === 1 ? enOne : enMany}`;
@@ -76,6 +185,7 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
   viewport,
   thumb = false,
   da,
+  changes,
 }: {
   result: AiLaserResult;
   side: 'before' | 'after';
@@ -83,9 +193,40 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
   viewport?: BatchPreviewViewport;
   thumb?: boolean;
   da: boolean;
+  changes?: ChangeView;
 }) {
   const bb = (fit === 'cut' ? result.preview.cutBBox : null) ?? result.preview.bbox;
   const paths = side === 'before' ? result.preview.before : result.preview.after;
+  const showChanges = Boolean(!thumb && changes?.show);
+  const overlayOn = showChanges && side === 'after';
+  const hidden = changes?.hidden ?? DEFAULT_HIDDEN_KINDS;
+  const hiddenKey = [...hidden].sort().join(',');
+  // Highlighted output paths: rebuilt only when the result or the visible categories change (never on zoom/pan).
+  const changedPathNodes = useMemo(() => {
+    if (!overlayOn) return null;
+    const visible = (k: AiLaserChangeKind) => !hidden.has(k);
+    const layered: Array<{ k: AiLaserChangeKind; d: string; i: number }> = [];
+    paths.forEach((p, i) => {
+      const k = p.chg && visible(p.chg) ? p.chg : p.smooth && visible('smoothed') ? 'smoothed' : null;
+      if (k) layered.push({ k, d: p.d, i });
+    });
+    // Smoothed underneath, warnings on top.
+    layered.sort((a, b) => CHANGE_DRAW_RANK[a.k] - CHANGE_DRAW_RANK[b.k] || a.i - b.i);
+    const removed = visible('removed')
+      ? result.preview.changes.filter((c) => c.kind === 'removed' && c.d)
+      : [];
+    return (
+      <g className="ailaser-chg-layer" data-testid="ailaser-chg-layer">
+        {layered.map((p) => (
+          <path key={`c${p.i}`} d={p.d} className={`ailaser-chg-path k-${p.k}`} data-chg={p.k} data-testid="ailaser-chg-path" vectorEffect="non-scaling-stroke" />
+        ))}
+        {removed.map((c, i) => (
+          <path key={`r${i}`} d={c.d} className="ailaser-chg-path k-removed" data-chg="removed" data-testid="ailaser-chg-removed" vectorEffect="non-scaling-stroke" />
+        ))}
+      </g>
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlayOn, paths, result, hiddenKey]);
   const pathNodes = useMemo(
     () =>
       paths.map((p, i) => {
@@ -148,10 +289,46 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
         ? 'Laserklar geometri (CUT / SCORE / ENGRAVE)'
         : 'Laser-ready geometry (CUT / SCORE / ENGRAVE)';
 
+  const markerNodes: React.ReactNode[] = [];
+  if (overlayOn) {
+    const drawn: Partial<Record<AiLaserChangeKind, number>> = {};
+    const mr = dotR * 1.35;
+    for (let i = 0; i < result.preview.changes.length; i++) {
+      const c = result.preview.changes[i];
+      if (c.kind === 'smoothed' || hidden.has(c.kind)) continue;
+      const n = drawn[c.kind] ?? 0;
+      if (n >= MAX_DRAWN_MARKERS_PER_KIND) continue;
+      drawn[c.kind] = n + 1;
+      markerNodes.push(changeMarker(c.kind, c.at.x, c.at.y, mr, `m${i}`));
+    }
+  }
+  const focus = showChanges ? changes?.focus : null;
+  const focusPad = focus ? Math.max(Math.min(viewW, viewH) * 0.05, (focus.bbox.maxX - focus.bbox.minX) * 0.15, (focus.bbox.maxY - focus.bbox.minY) * 0.15) : 0;
+
   return (
-    <svg viewBox={viewBox} preserveAspectRatio="xMidYMid meet" role="img" aria-label={label} data-paths={paths.length}>
+    <svg
+      viewBox={viewBox}
+      preserveAspectRatio="xMidYMid meet"
+      role="img"
+      aria-label={overlayOn ? `${label} — ${da ? 'ændringer fremhævet' : 'changes highlighted'}` : label}
+      data-paths={paths.length}
+      data-changes={overlayOn ? 'on' : undefined}
+    >
       <g transform="scale(1,-1)" fill="none" strokeLinejoin="round" strokeLinecap="round">
-        {pathNodes}
+        <g className={overlayOn ? 'ailaser-dim' : undefined}>{pathNodes}</g>
+        {changedPathNodes}
+        {markerNodes.length > 0 && <g className="ailaser-chg-marks">{markerNodes}</g>}
+        {focus && (
+          <rect
+            className="ailaser-chg-focus"
+            data-testid="ailaser-chg-focus"
+            x={focus.bbox.minX - focusPad}
+            y={focus.bbox.minY - focusPad}
+            width={focus.bbox.maxX - focus.bbox.minX + focusPad * 2}
+            height={focus.bbox.maxY - focus.bbox.minY + focusPad * 2}
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
         {!thumb &&
           side === 'before' &&
           result.preview.beforeOpenEnds.slice(0, 120).map((pt, i) => (
@@ -174,15 +351,18 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
           ))}
         {!thumb &&
           side === 'after' &&
+          !overlayOn &&
           result.preview.bridgePoints.map((pt, i) => (
             <circle key={`ab-${i}`} cx={pt.x} cy={pt.y} r={dotR * 1.1} fill="#2dd4bf" data-testid="ailaser-after-bridge" />
           ))}
         {!thumb &&
           side === 'after' &&
+          !overlayOn &&
           result.preview.thinWebPoints.map((pt, i) => (
             <circle key={`aw-${i}`} cx={pt.x} cy={pt.y} r={dotR * 1.0} fill="#facc15" data-testid="ailaser-after-thin-web" />
           ))}
         {side === 'after' &&
+          !overlayOn &&
           result.preview.afterOpenEnds.slice(0, 120).map((pt, i) => (
             <circle key={`ao-${i}`} cx={pt.x} cy={pt.y} r={dotR} fill="#ef4444" data-testid={thumb ? undefined : 'ailaser-after-open-end'} />
           ))}
@@ -218,6 +398,41 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
 
   const [options, setOptions] = useState<AiLaserOptions>(() => getAiLaserPreset('auto'));
   const [fit, setFit] = useState<PreviewFit>('full');
+  // "Show changes" overlay: on by default so Before vs After differences are visible at a glance (D2D-20261211-D8798D).
+  const [showChanges, setShowChanges] = useState(true);
+  const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<AiLaserChangeKind>>(DEFAULT_HIDDEN_KINDS);
+  const [focus, setFocus] = useState<{ res: AiLaserResult; key: string; idx: number; change: AiLaserChange } | null>(null);
+  const changeViewFor = (res: AiLaserResult): ChangeView => ({
+    show: showChanges,
+    hidden: hiddenKinds,
+    focus: focus && focus.res === res ? focus.change : null,
+  });
+  const toggleKind = (k: AiLaserChangeKind) =>
+    setHiddenKinds((prev) => {
+      const next = new Set(prev);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
+  /** Zoom to the next spot of a summary line (cycles on repeated clicks). */
+  const goToChange = (res: AiLaserResult, key: string, list: readonly AiLaserChange[], api: BatchItemApi) => {
+    if (list.length === 0) return;
+    const idx = focus && focus.res === res && focus.key === key ? (focus.idx + 1) % list.length : 0;
+    const c = list[idx];
+    setFocus({ res, key, idx, change: c });
+    setShowChanges(true);
+    if (hiddenKinds.has(c.kind)) toggleKind(c.kind);
+    const fr = previewFrame(res, fit);
+    if (fr && api.focusPreview) {
+      api.focusPreview({
+        cx: ((c.bbox.minX + c.bbox.maxX) / 2 - fr.cx) / fr.baseW,
+        cy: ((c.bbox.minY + c.bbox.maxY) / 2 - fr.cy) / fr.baseH,
+        // Never zoom closer than ~3 % of the artwork, so a tiny gap still shows its surroundings.
+        w: Math.max(c.bbox.maxX - c.bbox.minX, Math.max(fr.baseW, fr.baseH) * 0.03) / fr.baseW,
+        h: Math.max(c.bbox.maxY - c.bbox.minY, Math.max(fr.baseW, fr.baseH) * 0.03) / fr.baseH,
+      });
+    }
+  };
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
 
   const patchOptions = (patch: Partial<AiLaserOptions>) => setOptions((prev) => ({ ...prev, ...patch }));
@@ -369,6 +584,32 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const r = item.result.res;
       const s = r.stats;
       const effectiveOverrides = extractLayerOverrides(options.layerRoles, item.fields);
+      const groups = getChangeGroups(r);
+      const counts = r.preview.changeCounts;
+      const totalChanges = AI_LASER_CHANGE_KINDS.reduce((acc, k) => acc + counts[k], 0);
+      const warnList = groups.byKind.warning;
+      const focusHere = focus && focus.res === r ? focus : null;
+      const focusList = (key: string): readonly AiLaserChange[] =>
+        key === 'warn' ? warnList : (groups.byNote[Number(key.slice(1))] ?? []);
+      const noteButton = (key: string, kind: AiLaserChangeKind, text: string, list: readonly AiLaserChange[]) => {
+        const active = focusHere?.key === key;
+        return (
+          <button
+            type="button"
+            className={`ailaser-note-btn ${active ? 'active' : ''}`}
+            data-testid={`ailaser-note-zoom-${key}`}
+            data-kind={kind}
+            title={da ? 'Zoom til stedet i forhåndsvisningen (klik igen for næste)' : 'Zoom to the spot in the preview (click again for the next one)'}
+            onClick={() => goToChange(r, key, list, api)}
+          >
+            <ChangeGlyph kind={kind} />
+            <span className="ailaser-note-text">{text}</span>
+            <span className="ailaser-note-pos">
+              {active && focusHere ? `${focusHere.idx + 1}/${list.length} ›` : da ? 'Vis ›' : 'Show ›'}
+            </span>
+          </button>
+        );
+      };
       return (
         <div className="laser-details ailaser-details" data-testid="ailaser-details">
           <div className="ailaser-scorebar" data-testid="ailaser-scorebar">
@@ -444,15 +685,44 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             </div>
           )}
 
-          {r.notes.length > 0 && (
-            <ul className="laser-notes" data-testid="ailaser-notes">
-              {r.notes.map((n, i) => (
-                <li key={i}>✓ {n}</li>
-              ))}
+          {(r.notes.length > 0 || warnList.length > 0) && (
+            <ul className="laser-notes ailaser-chg-notes" data-testid="ailaser-notes">
+              {warnList.length > 0 && (
+                <li>
+                  {noteButton(
+                    'warn',
+                    'warning',
+                    da
+                      ? `⚠ ${plural(counts.warning, '', '', 'sted kræver', 'steder kræver', true)} opmærksomhed (se advarsler)`
+                      : `⚠ ${plural(counts.warning, 'spot needs', 'spots need', '', '', false)} attention (see warnings)`,
+                    warnList,
+                  )}
+                </li>
+              )}
+              {r.notes.map((n, i) => {
+                const link = r.noteLinks[i];
+                const list = groups.byNote[i] ?? [];
+                return <li key={i}>{link && list.length > 0 ? noteButton(`n${i}`, link.kind, `✓ ${n}`, list) : `✓ ${n}`}</li>;
+              })}
             </ul>
           )}
 
           <div className="laser-legend" aria-label={da ? 'Signaturforklaring' : 'Legend'}>
+            <button
+              type="button"
+              className={`bfs-seg-btn ailaser-chg-toggle ${showChanges ? 'active' : ''}`}
+              aria-pressed={showChanges}
+              data-testid="ailaser-show-changes"
+              title={
+                da
+                  ? 'Gråt = uændret. Farve, stiplet streg og symbol viser hvad der blev ændret i Efter-visningen.'
+                  : 'Grey = unchanged. Colour, dash pattern and symbol show what changed in the After view.'
+              }
+              onClick={() => setShowChanges((v) => !v)}
+            >
+              {showChanges ? '◉ ' : '○ '}
+              {da ? 'Vis ændringer' : 'Show changes'}
+            </button>
             <span className="bfs-seg" role="group" aria-label={da ? 'Forhåndsvisningszoom' : 'Preview zoom'}>
               <button
                 type="button"
@@ -485,21 +755,64 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             <span className="laser-legend-item">
               <span className="laser-swatch" style={{ background: ROLE_COLORS.ignore }} /> {da ? 'Ignoreret' : 'Ignored'}
             </span>
-            {s.islandsBridged > 0 && (
+            {!showChanges && s.islandsBridged > 0 && (
               <span className="laser-legend-item">
                 <span className="laser-swatch" style={{ background: '#2dd4bf' }} /> {da ? 'Stensil-broer' : 'Stencil bridges'}
               </span>
             )}
-            {s.thinWebsCount > 0 && (
+            {!showChanges && s.thinWebsCount > 0 && (
               <span className="laser-legend-item">
                 <span className="laser-swatch" style={{ background: '#facc15' }} /> {da ? 'Tynd bro' : 'Thin web'}
               </span>
             )}
           </div>
+
+          {showChanges && (
+            <div
+              className="laser-legend ailaser-chg-legend"
+              role="group"
+              aria-label={da ? 'Ændringer i Efter-visningen (klik for at vise/skjule)' : 'Changes in the After view (click to show/hide)'}
+              data-testid="ailaser-chg-legend"
+            >
+              <span className="laser-legend-item">
+                <ChangeGlyph kind="unchanged" /> {da ? 'Uændret' : 'Unchanged'}
+              </span>
+              {totalChanges === 0 ? (
+                <span className="bfs-dim" data-testid="ailaser-chg-none">
+                  {da ? 'Ingen ændringer — filen var allerede laserklar.' : 'No changes — the file was already laser-ready.'}
+                </span>
+              ) : (
+                AI_LASER_CHANGE_KINDS.filter((k) => counts[k] > 0).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className="ailaser-chg-chip"
+                    aria-pressed={!hiddenKinds.has(k)}
+                    data-testid={`ailaser-chg-chip-${k}`}
+                    title={da ? 'Vis / skjul i Efter-visningen' : 'Show / hide in the After view'}
+                    onClick={() => toggleKind(k)}
+                  >
+                    <ChangeGlyph kind={k} /> {da ? CHANGE_LABELS[k].da : CHANGE_LABELS[k].en} <b>{counts[k]}</b>
+                  </button>
+                ))
+              )}
+              {totalChanges > 0 && (
+                <span className="bfs-dim ailaser-chg-hint">
+                  {da ? 'Klik en linje ovenfor for at zoome dertil.' : 'Click a line above to zoom to it.'}
+                </span>
+              )}
+            </div>
+          )}
+          <span className="ailaser-sr-only" role="status" aria-live="polite" data-testid="ailaser-chg-status">
+            {focusHere
+              ? `${da ? 'Viser' : 'Showing'} ${focusHere.idx + 1} / ${focusList(focusHere.key).length}: ${da ? CHANGE_LABELS[focusHere.change.kind].da : CHANGE_LABELS[focusHere.change.kind].en}`
+              : ''}
+          </span>
         </div>
       );
     },
-    [da, fit, options.layerRoles],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [da, fit, options.layerRoles, showChanges, hiddenKinds, focus],
   );
 
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
@@ -587,7 +900,16 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         for (const id of ids) parsedCache.current.delete(id);
       },
       renderPreview: (item, side, _api, viewport) =>
-        item.result ? <AiLaserPreviewSvg result={item.result.res} side={side} fit={fit} viewport={viewport} da={da} /> : null,
+        item.result ? (
+          <AiLaserPreviewSvg
+            result={item.result.res}
+            side={side}
+            fit={fit}
+            viewport={viewport}
+            da={da}
+            changes={changeViewFor(item.result.res)}
+          />
+        ) : null,
       renderDetails,
       buildOutput: (item) => {
         if (!item.result || item.result.res.allEntities.length === 0) return null;
@@ -861,7 +1183,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configKey, outputKey, columns, process, renderDetails, options, fit, da],
+    [configKey, outputKey, columns, process, renderDetails, options, fit, da, showChanges, hiddenKinds, focus],
   );
 
   return (

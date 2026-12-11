@@ -7521,6 +7521,69 @@ html, body, #root {
 .bfs-modal[data-operation="ai-to-laser"] .laser-notes { margin: 0; font-size: 11px; line-height: 1.3; }
 .bfs-modal[data-operation="ai-to-laser"] .laser-legend { gap: 3px 8px; font-size: 11px; align-items: center; }
 
+/* "Show changes" overlay (D2D-20261211-D8798D): each kind = own colour + dash pattern + marker shape (CVD-safe, Okabe-Ito based). */
+.bfs-modal[data-operation="ai-to-laser"] {
+  --ail-chg-base: #7d8590;
+  --ail-chg-removed: #ff7ac8;
+  --ail-chg-closed: #ffb000;
+  --ail-chg-relayered: #4cc3ff;
+  --ail-chg-repaired: #f2e33b;
+  --ail-chg-bridge: #2fd8a8;
+  --ail-chg-smoothed: #b8a6ff;
+  --ail-chg-warning: #ff5b3a;
+  --ail-chg-focus: #ffffff;
+}
+[data-theme="light"] .bfs-modal[data-operation="ai-to-laser"] {
+  --ail-chg-base: #9aa1a8;
+  --ail-chg-removed: #b0127a;
+  --ail-chg-closed: #a65e00;
+  --ail-chg-relayered: #0068a8;
+  --ail-chg-repaired: #7a6a00;
+  --ail-chg-bridge: #00795a;
+  --ail-chg-smoothed: #5b36c9;
+  --ail-chg-warning: #c22e0b;
+  --ail-chg-focus: #111418;
+}
+.ailaser-dim path { stroke: var(--ail-chg-base); stroke-opacity: 0.4; stroke-width: 1px; stroke-dasharray: none; }
+.ailaser-chg-unchanged { stroke: var(--ail-chg-base); stroke-opacity: 0.55; stroke-width: 1.4px; }
+.ailaser-chg-path { fill: none; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round; }
+.ailaser-chg-path.k-removed { stroke: var(--ail-chg-removed); stroke-dasharray: 6 4; }
+.ailaser-chg-path.k-closed { stroke: var(--ail-chg-closed); stroke-dasharray: 12 3; }
+.ailaser-chg-path.k-relayered { stroke: var(--ail-chg-relayered); stroke-dasharray: 9 3 2 3; }
+.ailaser-chg-path.k-repaired { stroke: var(--ail-chg-repaired); }
+.ailaser-chg-path.k-bridge { stroke: var(--ail-chg-bridge); }
+.ailaser-chg-path.k-smoothed { stroke: var(--ail-chg-smoothed); stroke-width: 1.6px; stroke-dasharray: 1 3; }
+.ailaser-chg-path.k-warning { stroke: var(--ail-chg-warning); stroke-width: 3px; }
+.ailaser-chg-mark { stroke-width: 2px; fill: none; }
+.ailaser-chg-mark.k-removed { stroke: var(--ail-chg-removed); stroke-width: 2.4px; }
+.ailaser-chg-mark.k-closed { stroke: var(--ail-chg-closed); stroke-width: 2.4px; }
+.ailaser-chg-mark.k-relayered { stroke: var(--ail-chg-relayered); }
+.ailaser-chg-mark.k-repaired { stroke: var(--ail-chg-repaired); }
+.ailaser-chg-mark.k-bridge { fill: var(--ail-chg-bridge); stroke: var(--bg-canvas); stroke-width: 1px; }
+.ailaser-chg-mark.k-warning { fill: var(--ail-chg-warning); stroke: var(--bg-canvas); stroke-width: 1px; }
+.ailaser-chg-focus { fill: none; stroke: var(--ail-chg-focus); stroke-width: 1.5px; stroke-dasharray: 4 3; }
+.ailaser-chg-glyph { flex: 0 0 auto; overflow: visible; }
+.ailaser-chg-glyph .ailaser-chg-path { stroke-width: 2.2px; }
+.ailaser-chg-legend { row-gap: 3px; }
+.ailaser-chg-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-main); font-size: 11px; cursor: pointer;
+}
+.ailaser-chg-chip[aria-pressed="false"] { opacity: 0.55; text-decoration: line-through; }
+.ailaser-chg-chip:focus-visible, .ailaser-note-btn:focus-visible, .ailaser-chg-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ailaser-chg-hint { font-size: 10.5px; }
+.ailaser-chg-toggle.active { font-weight: 600; }
+.ailaser-chg-notes li { display: block; }
+.ailaser-note-btn {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 1px 6px; margin: 0 0 1px -6px;
+  border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text-muted);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.ailaser-note-btn:hover, .ailaser-note-btn.active { border-color: var(--border); background: var(--bg-panel); color: var(--text-main); }
+.ailaser-note-text { overflow: hidden; text-overflow: ellipsis; }
+.ailaser-note-pos { flex: 0 0 auto; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.ailaser-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
 /* Almost full-browser Before/After & Slider inspection mode (must trail per-operation rules) */
 .bfs-modal.bfs-preview-expanded {
   width: 98vw;

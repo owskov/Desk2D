@@ -56,6 +56,11 @@ export interface BatchItemApi {
   setFields: (patch: Record<string, string | undefined>, opts?: { quiet?: boolean }) => void;
   /** Number of rows currently in the studio. */
   itemCount: number;
+  /**
+   * Zoom & pan the synchronized preview (requires `previewZoomPan`) so a region fills about a quarter of the frame.
+   * Region in fractions of `getPreviewSize`: centre offset from the artwork centre (`cx` right, `cy` up) and size.
+   */
+  focusPreview?: (region: { cx: number; cy: number; w: number; h: number }) => void;
 }
 
 export interface BatchRuleToggle<R> {
@@ -640,6 +645,27 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     [clampPreviewPan],
   );
 
+  const focusPreview = useCallback(
+    (region: { cx: number; cy: number; w: number; h: number }) => {
+      const st = pvStateRef.current;
+      const aspect = Math.max(st.aspect, 0.05);
+      const fitW = Math.max(st.baseW, st.baseH * aspect);
+      const fitH = fitW / aspect;
+      const regionW = Math.max(region.w * st.baseW, 1e-9);
+      const regionH = Math.max(region.h * st.baseH, 1e-9);
+      // Region fills ~1/4 of the frame so the surrounding artwork stays visible for orientation.
+      const z = Math.max(1, Math.min(40, Math.min(fitW / (regionW * 4), fitH / (regionH * 4))));
+      const nextZoom = +z.toFixed(4);
+      const clamped = clampPreviewPan(region.cx, region.cy, nextZoom);
+      st.zoom = nextZoom;
+      st.panX = clamped.x;
+      st.panY = clamped.y;
+      setPvZoom(nextZoom);
+      setPvPan(clamped);
+    },
+    [clampPreviewPan],
+  );
+
   const resetPreviewZoom = useCallback(() => {
     pvStateRef.current.zoom = 1;
     pvStateRef.current.panX = 0;
@@ -1029,7 +1055,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     );
     if (!opts?.quiet) setEditRev((r) => r + 1);
   };
-  const itemApi = (id: string): BatchItemApi => ({ setFields: (patch, opts) => setFields(id, patch, opts), itemCount: items.length });
+  const itemApi = (id: string): BatchItemApi => ({
+    setFields: (patch, opts) => setFields(id, patch, opts),
+    itemCount: items.length,
+    focusPreview: zoomPanEnabled ? focusPreview : undefined,
+  });
 
   const setOverride = (item: BatchItem<R>, ruleId: string, value: boolean | undefined) => {
     const next = { ...item.overrides };
