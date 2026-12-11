@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CadDocument, createBlankDocument, DimensionEntity } from '@core/index';
+import { CadDocument, CadEntity, createBlankDocument, DimensionEntity } from '@core/index';
 import { AgentSessionManager } from './sessionManager';
 import { executeAgentTool } from './toolExecutor';
 import { AgentDirectoryEntry, AgentHostIO, AgentToolResult } from './types';
@@ -317,7 +317,33 @@ describe('desktop agent tools', () => {
     // Stretched to an oval, the holes have no diameter: that is said instead of leaving them out silently.
     const oval = autoDimensionDocument(withInsert({ scaleX: 2, scaleY: 1 }));
     expect(oval.holeGroups).toEqual([]);
-    expect(oval.warnings).toEqual(['Block "HOLES" is inserted with unequal X/Y scale: 2 stretched circle(s) or ellipse(s) in it got no hole dimension.']);
+    expect(oval.warnings).toEqual([
+      'Block "HOLES": 2 circle(s) are stretched to ovals by unequal X/Y scale (of this block reference or of one inside it) and got no hole dimension.',
+    ]);
+    // The same when the unequal scale sits on a reference inside another block, whose own scale is equal.
+    const nestedDoc: CadDocument = {
+      ...doc,
+      blocks: {
+        ...doc.blocks,
+        OUTER: { name: 'OUTER', basePoint: { x: 0, y: 0 }, entities: doc.entities.filter((e) => e.type === 'insert').map((e) => ({ ...e, id: 'inner-ref', scaleX: 2, scaleY: 1 })) },
+      },
+      entities: doc.entities.map((e) => (e.type === 'insert' ? ({ ...e, blockName: 'OUTER', scaleX: 3, scaleY: 3 } as typeof e) : e)),
+    };
+    const nested = autoDimensionDocument(nestedDoc);
+    expect(nested.holeGroups).toEqual([]);
+    expect(nested.warnings).toEqual([
+      'Block "OUTER": 2 circle(s) are stretched to ovals by unequal X/Y scale (of this block reference or of one inside it) and got no hole dimension.',
+    ]);
+    // An ellipse that was drawn as an ellipse is not a stretched hole: no warning for it.
+    const drawnOval: CadDocument = {
+      ...doc,
+      blocks: {
+        ...doc.blocks,
+        SLOT: { name: 'SLOT', basePoint: { x: 0, y: 0 }, entities: [{ ...oval.doc.entities[0], id: 'slot-1', type: 'ellipse', center: { x: 50, y: 25 }, rx: 8, ry: 4, rotation: 0 } as unknown as CadEntity] },
+      },
+      entities: doc.entities.map((e) => (e.type === 'insert' ? ({ ...e, blockName: 'SLOT' } as typeof e) : e)),
+    };
+    expect(autoDimensionDocument(drawnOval).warnings).toEqual([]);
     // A reference to a block the file does not contain.
     const gone = autoDimensionDocument(withInsert({ blockName: 'GONE' }));
     expect(gone.warnings[0]).toMatch(/Block "GONE" has no definition/);
@@ -330,6 +356,58 @@ describe('desktop agent tools', () => {
     expect(warned.ok).toBe(true);
     expect(warned.data?.warnings).toHaveLength(1);
     expect(warned.summary).toMatch(/Check: Block "HOLES"/);
+  });
+
+  it('cad_auto_dimension reports a hole callout whose count no longer fits instead of keeping it silently', async () => {
+    const mgr = new AgentSessionManager();
+    await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Counted', units: 'mm' });
+    await executeAgentTool(mgr, 'cad_add_entities', {
+      autoCreateLayers: true,
+      entities: [
+        { type: 'rect', x: 0, y: 0, width: 100, height: 50, layer: 'PARTS' },
+        { type: 'circle', center: { x: 20, y: 25 }, radius: 5, layer: 'PARTS' },
+        { type: 'circle', center: { x: 80, y: 25 }, radius: 5, layer: 'PARTS' },
+      ],
+    });
+    const first = await executeAgentTool(mgr, 'cad_auto_dimension', {});
+    expect(first.data?.holeGroups).toEqual([{ diameter: 10, count: 2 }]);
+    const callouts = () => dimsOf(mgr.getDocument()).filter((d) => d.dimType === 'diameter');
+    expect(callouts().map((d) => d.textOverride)).toEqual(['2x <>']);
+
+    // A third hole of the same size is drawn; the callout on the drawing still says two.
+    await executeAgentTool(mgr, 'cad_add_entities', { entities: [{ type: 'circle', center: { x: 40, y: 25 }, radius: 5, layer: 'PARTS' }] });
+    const second = await executeAgentTool(mgr, 'cad_auto_dimension', {});
+    expect(second.ok).toBe(true);
+    expect(second.data?.holeGroups).toEqual([{ diameter: 10, count: 3 }]);
+    expect(second.data?.warnings).toEqual([
+      'The drawing already has a hole callout for 2 x ⌀10, but there are 3 holes of that size. Nothing was changed there: correct the callout, or run again with replaceExisting=true to renew all dimensions.',
+    ]);
+    expect(second.summary).toMatch(/Check: The drawing already has a hole callout for 2 x ⌀10/);
+    // The old callout is kept and no second, contradicting one is put next to it.
+    expect(callouts().map((d) => d.textOverride)).toEqual(['2x <>']);
+
+    // The same when the new hole would have carried the callout (it is now the top-right-most one).
+    await executeAgentTool(mgr, 'cad_add_entities', { entities: [{ type: 'circle', center: { x: 90, y: 40 }, radius: 5, layer: 'PARTS' }] });
+    const third = await executeAgentTool(mgr, 'cad_auto_dimension', {});
+    expect((third.data?.warnings as string[])[0]).toMatch(/for 2 x ⌀10, but there are 4 holes/);
+    expect(callouts()).toHaveLength(1);
+
+    // The remedy that the warning names works: one callout with the right count, no warning.
+    const renewed = await executeAgentTool(mgr, 'cad_auto_dimension', { replaceExisting: true });
+    expect(renewed.data?.warnings).toBeUndefined();
+    expect(callouts().map((d) => d.textOverride)).toEqual(['4x <>']);
+    // Holes that each have their own plain callout are complete as they are.
+    const single = structuredClone(mgr.getDocument());
+    const proto = callouts()[0];
+    single.entities = [
+      ...single.entities.filter((e) => e.type !== 'dimension'),
+      ...single.entities
+        .filter((e): e is Extract<CadEntity, { type: 'circle' }> => e.type === 'circle')
+        .map((c, i) => ({ ...proto, id: `own-${i}`, textOverride: undefined, p1: { ...c.center }, p2: { x: c.center.x + c.radius, y: c.center.y } })),
+    ];
+    const kept = autoDimensionDocument(single, { overall: false, holePositions: false });
+    expect(kept.warnings).toEqual([]);
+    expect(kept.added).toBe(0);
   });
 
   it('cad_auto_dimension updates the drawing as one undo step and reports the holes', async () => {
@@ -728,7 +806,7 @@ describe('desktop agent tools', () => {
     const onlyResults = makeDisk({ 'C:\\Done\\desk2d-output\\x.dxf': dxf });
     const nothing = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Done', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }] }, onlyResults.io);
     expect(nothing.ok).toBe(false);
-    expect(nothing.summary).toMatch(/1 result file\(s\) of an earlier run in "desk2d-output" are not processed again/);
+    expect(nothing.summary).toMatch(/1 file\(s\) in a "desk2d-output" or output folder were taken for results of an earlier run and are not processed again/);
   });
 
   it('cad_batch knows its output folder however the agent wrote it, and says when links were not followed', async () => {
@@ -763,8 +841,23 @@ describe('desktop agent tools', () => {
     const realNow = Date.now;
     Date.now = () => (clock += 30_000);
     try {
-      const paused = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Prod', steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: 'Laser' } }, { ...many.io, resolvePath });
-      expect((paused.data?.next as { output: { dir: string } }).output.dir).toBe('C:\\Prod\\Laser');
+      const withLinks: AgentHostIO = {
+        ...many.io,
+        resolvePath,
+        listDirectory: async (dirPath, options) => ({ ...(await many.io.listDirectory!(dirPath, options)), skippedLinks: 3 }),
+      };
+      const paused = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Prod', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: 'Laser' } }, withLinks);
+      const next = paused.data?.next as { files: string[]; steps: unknown; output: { dir: string; leftOut?: unknown } };
+      expect(next.output.dir).toBe('C:\\Prod\\Laser');
+      // The last portion still says what the listing of the first one left out.
+      expect(next.output.leftOut).toEqual({ links: 3 });
+      const rest = await executeAgentTool(new AgentSessionManager(), 'cad_batch', next as unknown as Record<string, unknown>, withLinks);
+      expect(rest.ok, rest.error).toBe(true);
+      expect(rest.summary).toMatch(/^Batch finished: 1 of 1 .*3 link\(s\) to other folders or files were not followed/);
+      expect(rest.data?.skippedLinks).toBe(3);
+      await expect(
+        executeAgentTool(new AgentSessionManager(), 'cad_batch', { ...next, output: { ...next.output, leftOut: { links: -1 } } } as unknown as Record<string, unknown>, withLinks),
+      ).resolves.toMatchObject({ ok: false });
     } finally {
       Date.now = realNow;
     }

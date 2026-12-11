@@ -687,6 +687,11 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
               items: { type: 'string' },
               description: 'Comes with data.next: output names the earlier part of the same job already used. Pass it on unchanged; do not write it yourself.',
             },
+            leftOut: {
+              type: 'object',
+              properties: { earlierResults: { type: 'integer', minimum: 0 }, links: { type: 'integer', minimum: 0 } },
+              description: 'Comes with data.next: what the first part of the same job left out (results of an earlier run, links not followed), so every answer repeats it. Pass it on unchanged; do not write it yourself.',
+            },
           },
         },
         stopOnError: { type: 'boolean', description: 'Stop at the first file that fails (default false: continue and report).' },

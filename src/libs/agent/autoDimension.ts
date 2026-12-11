@@ -92,6 +92,22 @@ function samePoint(a: Point2D, b: Point2D, tol: number): boolean {
   return Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol;
 }
 
+/** A diameter dimension already in the drawing that sits on this hole (centre + rim point, or two opposite rim points). */
+function isCalloutOn(d: DimensionEntity, hole: { center: Point2D; radius: number }, tol: number): boolean {
+  if (d.dimType !== 'diameter') return false;
+  const span = Math.hypot(d.p2.x - d.p1.x, d.p2.y - d.p1.y);
+  if (samePoint(d.p1, hole.center, tol) && Math.abs(span - hole.radius) <= tol) return true;
+  const mid = { x: (d.p1.x + d.p2.x) / 2, y: (d.p1.y + d.p2.y) / 2 };
+  return samePoint(mid, hole.center, tol) && Math.abs(span - hole.radius * 2) <= tol;
+}
+
+/** How many holes a callout speaks for: "4x <>" is four, a plain diameter is one. */
+function calloutCount(d: DimensionEntity): number {
+  const match = /^\s*(\d{1,4})\s*[x×]/i.exec(d.textOverride ?? '');
+  const count = match ? Number(match[1]) : 1;
+  return count > 0 ? count : 1;
+}
+
 function isDuplicate(existing: readonly DimensionEntity[], candidate: DimensionEntity, tol: number): boolean {
   return existing.some(
     (d) =>
@@ -153,30 +169,46 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   const circles: Circle[] = [];
   const missingBlocks = new Set<string>();
   const stretchedBlocks = new Map<string, number>();
+  // A circle keeps its id when a block reference is resolved, also when unequal scaling (of the reference
+  // or of any reference inside it) has turned it into an oval: that is how a stretched hole is told from
+  // an ellipse that was drawn as one.
+  let blockCircleIds: Set<string> | null = null;
+  const isBlockCircle = (id: string): boolean => {
+    if (!blockCircleIds) {
+      blockCircleIds = new Set<string>();
+      for (const block of Object.values(doc.blocks)) {
+        for (const child of block.entities) if (child.type === 'circle') blockCircleIds.add(child.id);
+      }
+    }
+    return blockCircleIds.has(id);
+  };
   for (const e of geometry) {
     if (e.type === 'circle') {
       if (e.radius > tol) circles.push(e);
       continue;
     }
     if (e.type !== 'insert') continue;
-    const unequalScale = Math.abs(Math.abs(e.scaleX) - Math.abs(e.scaleY)) > 1e-9 * Math.max(Math.abs(e.scaleX), Math.abs(e.scaleY), 1);
     const parts = resolveInsertEntities(e, doc, 0, new Set(), undefined, undefined, {
       onUnresolvedBlock: (ins) => missingBlocks.add(ins.blockName),
     });
     for (const part of parts) {
       if (part.visible === false || !layerUsable(doc, part.layer)) continue;
       if (part.type === 'circle' && part.radius > tol) circles.push(part);
-      // A circle in a block that is inserted with unequal X/Y scale is no longer round: it has no diameter.
-      else if (part.type === 'ellipse' && unequalScale) stretchedBlocks.set(e.blockName, (stretchedBlocks.get(e.blockName) ?? 0) + 1);
+      // A circle that unequal X/Y scale has made oval is no longer round: it has no diameter.
+      else if (part.type === 'ellipse' && isBlockCircle(part.id)) stretchedBlocks.set(e.blockName, (stretchedBlocks.get(e.blockName) ?? 0) + 1);
     }
   }
+  /** Something could not be measured or does not agree: said in the notes and counted as a warning. */
+  const warn = (message: string): void => {
+    warnings.push(message);
+    notes.push(message);
+  };
   for (const name of missingBlocks) {
-    warnings.push(`Block "${name}" has no definition in this drawing (or refers to itself): what it contains could not be measured.`);
+    warn(`Block "${name}" has no definition in this drawing (or refers to itself): what it contains could not be measured.`);
   }
   for (const [name, count] of stretchedBlocks) {
-    warnings.push(`Block "${name}" is inserted with unequal X/Y scale: ${count} stretched circle(s) or ellipse(s) in it got no hole dimension.`);
+    warn(`Block "${name}": ${count} circle(s) are stretched to ovals by unequal X/Y scale (of this block reference or of one inside it) and got no hole dimension.`);
   }
-  notes.push(...warnings);
   const wantChains = options.holePositions !== false && circles.length > 0;
   const xs = wantChains ? distinctSorted([bbox.minX, ...circles.map((c) => c.center.x), bbox.maxX], tol * 10) : [];
   const ys = wantChains ? distinctSorted([bbox.minY, ...circles.map((c) => c.center.y), bbox.maxY], tol * 10) : [];
@@ -322,7 +354,23 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     for (const group of ordered) {
       // Label the top-right-most hole of each size: its leader points away from the part, where no dimension row is.
       const anchor = [...group].sort((a, b) => b.center.x + b.center.y - (a.center.x + a.center.y))[0];
-      holeGroups.push({ diameter: Number((anchor.radius * 2).toFixed(6)), count: group.length });
+      const diameter = Number((anchor.radius * 2).toFixed(6));
+      holeGroups.push({ diameter, count: group.length });
+      // Callouts already on holes of this size speak for a number of holes ("2x", or one each). When that
+      // number is right they are kept as they are; when it is not, a second callout would only contradict
+      // the first, so the old one stays and the difference is reported.
+      const present = existingDims.filter((d) => group.some((hole) => isCalloutOn(d, hole, tol * 10)));
+      if (present.length > 0) {
+        const covered = present.reduce((sum, d) => sum + calloutCount(d), 0);
+        if (covered === group.length) skippedDuplicates++;
+        else {
+          warn(
+            `The drawing already has ${present.length === 1 ? 'a hole callout' : `${present.length} hole callouts`} for ${covered} x ⌀${Number(diameter.toFixed(3))}, ` +
+              `but there ${group.length === 1 ? 'is 1 hole' : `are ${group.length} holes`} of that size. Nothing was changed there: correct the callout, or run again with replaceExisting=true to renew all dimensions.`,
+          );
+        }
+        continue;
+      }
       const prefixChars = 1 + (group.length > 1 ? `${group.length}x `.length : 0);
       const labelW = labelWidth(anchor.radius * 2, dimStyle.precision, textHeight, prefixChars);
       let reach = anchor.radius + gap * 0.75;

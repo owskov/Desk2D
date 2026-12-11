@@ -2975,6 +2975,16 @@ export async function executeAgentTool(
         const explicitOut = namedOut ? (hostIO.resolvePath ? await hostIO.resolvePath(namedOut) : namedOut) : '';
         let earlierResults = 0;
         let skippedLinks = 0;
+        // What the first portion of this job left out (from data.next), so the last answer still says it.
+        if (output.leftOut !== undefined) {
+          const leftOut = output.leftOut;
+          const count = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1_000_000);
+          if (!isPlainObject(leftOut) || !count(leftOut.earlierResults) || !count(leftOut.links)) {
+            throw new Error('output.leftOut must be the object from data.next.');
+          }
+          earlierResults = (leftOut.earlierResults as number | undefined) ?? 0;
+          skippedLinks = (leftOut.links as number | undefined) ?? 0;
+        }
 
         let files: string[];
         let sourceDir: string;
@@ -3013,6 +3023,8 @@ export async function executeAgentTool(
           // Results of an earlier run are not drawings to process again: a second "make all files ready"
           // on the same folder would otherwise clean its own output (and number it "_2").
           const ownOutput = explicitOut || joinFilePath(sourceDir, BATCH_OUTPUT_FOLDER);
+          // A folder is listed anew: only what this listing left out counts.
+          earlierResults = 0;
           skippedLinks = listing.skippedLinks ?? 0;
           files = listing.entries
             .filter((e) => !e.isDir && wanted.has(fileExtensionLower(e.name)))
@@ -3028,7 +3040,7 @@ export async function executeAgentTool(
               mutated: false,
               summary:
                 `No drawing files (${Array.from(wanted).map((x) => `.${x}`).join(', ')}) found in "${listing.path}"` +
-                (earlierResults > 0 ? ` (${earlierResults} result file(s) of an earlier run in "${BATCH_OUTPUT_FOLDER}" are not processed again)` : '') +
+                (earlierResults > 0 ? ` (${earlierResults} file(s) in a "${BATCH_OUTPUT_FOLDER}" or output folder were taken for results of an earlier run and are not processed again)` : '') +
                 '. Nothing was done.' +
                 linksNote(skippedLinks),
               error: 'No matching files. Check the folder path, pass recursive=true for sub-folders, or pass other extensions.',
@@ -3157,12 +3169,22 @@ export async function executeAgentTool(
         });
         const outputOptions: Record<string, unknown> = { ...output };
         delete outputOptions.takenNames;
+        delete outputOptions.leftOut;
+        const leftOut = {
+          ...(earlierResults > 0 ? { earlierResults } : {}),
+          ...(skippedLinks > 0 ? { links: skippedLinks } : {}),
+        };
         const next =
           skipped > 0 && stopped !== 'error'
             ? {
                 files: remainingFiles,
                 steps: args.steps,
-                output: { ...outputOptions, dir: outDir, ...(takenNames.length > 0 ? { takenNames } : {}) },
+                output: {
+                  ...outputOptions,
+                  dir: outDir,
+                  ...(takenNames.length > 0 ? { takenNames } : {}),
+                  ...(Object.keys(leftOut).length > 0 ? { leftOut } : {}),
+                },
                 ...(args.stopOnError === true ? { stopOnError: true } : {}),
                 ...(args.maxSeconds !== undefined ? { maxSeconds } : {}),
               }
