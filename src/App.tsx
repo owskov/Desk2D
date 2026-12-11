@@ -325,6 +325,7 @@ import { StatusBar } from './components/StatusBar';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type MTextDraft } from './components/Dialogs';
 import { ContextFeedbackHost } from './components/ContextFeedback';
+import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -7144,6 +7145,11 @@ export const App: React.FC = () => {
       const dockedPanelOpen = dialog === 'parameters' || dialog === 'constraints';
       if (dialog && !dockedPanelOpen) {
         if (e.key === 'Escape') {
+          // Feedback with typed input asks "Discard your feedback?" first; Esc on that question keeps editing.
+          if (dialog === 'feedback' && interceptFeedbackDismiss()) {
+            e.preventDefault();
+            return;
+          }
           setDialog(null);
           setDialogTab(undefined);
           setFileActionTargetTabIdx(null);

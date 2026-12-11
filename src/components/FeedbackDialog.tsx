@@ -23,6 +23,7 @@ import {
   submitFeedbackMultipart,
 } from '@core/index';
 import { buildFeedbackZipBundle, dataUrlToPngBytes, FeedbackBundleExtraFile } from '@export/index';
+import { registerFeedbackDismissGuard } from './feedbackDismissGuard';
 
 interface AttachedExtraFile extends FeedbackBundleExtraFile {
   id: string;
@@ -107,6 +108,46 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
+
+  // Discard guard: Esc, a backdrop click or ✕ ask "Discard your feedback?" before throwing away typed input.
+  // "Cancel" is the labelled, deliberate discard action and closes straight away (see feedbackDismissGuard.ts).
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const keepEditingRef = useRef<HTMLButtonElement>(null);
+  const focusBeforeConfirmRef = useRef<HTMLElement | null>(null);
+  const hasTypedInput =
+    !submittedResult &&
+    (description.trim() !== initialDescription.trim() || contactEmail.trim() !== '' || extraFiles.length > 0);
+  const dismissStateRef = useRef({ hasTypedInput, confirmDiscard });
+  useEffect(() => {
+    dismissStateRef.current = { hasTypedInput, confirmDiscard };
+  });
+  const keepEditing = useCallback(() => {
+    setConfirmDiscard(false);
+    const back = focusBeforeConfirmRef.current;
+    focusBeforeConfirmRef.current = null;
+    window.requestAnimationFrame(() => {
+      if (back && document.contains(back)) back.focus();
+    });
+  }, []);
+  const guardDismiss = useCallback((): boolean => {
+    const st = dismissStateRef.current;
+    if (st.confirmDiscard) {
+      keepEditing(); // Esc on the confirmation keeps editing
+      return true;
+    }
+    if (!st.hasTypedInput) return false;
+    focusBeforeConfirmRef.current = document.activeElement as HTMLElement | null;
+    dismissStateRef.current = { ...st, confirmDiscard: true };
+    setConfirmDiscard(true);
+    return true;
+  }, [keepEditing]);
+  useEffect(() => registerFeedbackDismissGuard(guardDismiss), [guardDismiss]);
+  useEffect(() => {
+    if (confirmDiscard) keepEditingRef.current?.focus();
+  }, [confirmDiscard]);
+  const requestDismiss = () => {
+    if (!guardDismiss()) onClose();
+  };
 
   const extraInputRef = useRef<HTMLInputElement>(null);
   const extraFilesRef = useRef<AttachedExtraFile[]>([]);
@@ -485,9 +526,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
   return (
     <>
-      <div className="modal-header">
+      <div className="modal-header" inert={confirmDiscard || undefined}>
         <h3 id="feedback-dialog-title">{context ? `Feedback on ${context.toolLabel}` : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
-        <button type="button" onClick={onClose} aria-label="Close">✕</button>
+        <button type="button" onClick={requestDismiss} aria-label="Close">✕</button>
       </div>
 
       {submittedResult ? (
@@ -535,7 +576,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           </div>
         </>
       ) : (
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} inert={confirmDiscard || undefined}>
           <div className="modal-body feedback-body">
             {context && (
               <p className="feedback-context-note" data-testid="feedback-context">
@@ -833,6 +874,30 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             </div>
           </div>
         </form>
+      )}
+
+      {confirmDiscard && (
+        <div className="feedback-discard-layer">
+          <div
+            className="feedback-discard-card"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="feedback-discard-title"
+            aria-describedby="feedback-discard-desc"
+            data-testid="feedback-discard-confirm"
+          >
+            <h4 id="feedback-discard-title">Discard your feedback?</h4>
+            <p id="feedback-discard-desc">What you have typed or attached will be lost.</p>
+            <div className="feedback-discard-actions">
+              <button type="button" className="btn-secondary" data-testid="feedback-discard-yes" onClick={onClose}>
+                Discard
+              </button>
+              <button ref={keepEditingRef} type="button" className="btn-primary" data-testid="feedback-discard-keep" onClick={keepEditing}>
+                Keep editing
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );

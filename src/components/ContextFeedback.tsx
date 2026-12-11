@@ -6,14 +6,33 @@ import {
   setContextFeedbackKeyHandler,
   subscribeContextFeedback,
 } from './contextFeedbackStore';
+import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { FeedbackDialog, FeedbackDialogProps } from './FeedbackDialog';
 
 export interface ContextFeedbackButtonProps {
   /** Stable id for diagnostics, e.g. "splitParts" or "batch:ai-to-laser". */
   toolId: string;
-  /** Visible tool name shown in the feedback dialog and report title. */
+  /** The tool's name as shown in the tool itself (current UI language) — used for the button's label/tooltip. */
   toolLabel: string;
   da?: boolean;
+}
+
+/**
+ * Tool names in the feedback dialog's language (English today). The dialog heading, the report title and the
+ * diagnostics use these, so a Danish UI still gives "Feedback on Split Parts" inside the English dialog. When the
+ * feedback dialog is translated, translate these together with it. Unknown ids fall back to the tool's own label.
+ */
+const FEEDBACK_DIALOG_TOOL_LABELS: Readonly<Record<string, string>> = {
+  nesting: 'Nesting Studio',
+  splitParts: 'Split Parts',
+  compare: 'DWG Compare',
+  'batch:ai-to-laser': 'AI → Laser Studio',
+  'batch:laser-clean': 'DXF Laser Cleanup',
+  'batch:engrave': 'Engrave File Name / Text',
+};
+
+export function feedbackDialogToolLabel(toolId: string, fallback: string): string {
+  return FEEDBACK_DIALOG_TOOL_LABELS[toolId] ?? fallback;
 }
 
 /**
@@ -31,7 +50,7 @@ export const ContextFeedbackButton: React.FC<ContextFeedbackButtonProps> = ({ to
       aria-haspopup="dialog"
       aria-label={name}
       title={da ? `${name} — dit arbejde her forbliver åbent` : `${name} — your work here stays open`}
-      onClick={(e) => openContextFeedback({ toolId, toolLabel }, e.currentTarget)}
+      onClick={(e) => openContextFeedback({ toolId, toolLabel: feedbackDialogToolLabel(toolId, toolLabel) }, e.currentTarget)}
     >
       <span aria-hidden="true">⚑</span> Feedback
     </button>
@@ -42,6 +61,15 @@ type HostProps = Omit<FeedbackDialogProps, 'context' | 'onClose' | 'initialMode'
 
 const FOCUSABLE =
   'a[href], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+/** Focusable, rendered and not inside an `inert` subtree (the form is inert while "Discard?" is showing). */
+const usableFocusables = (card: HTMLElement) =>
+  Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null && !el.closest('[inert]'));
+
+/** Esc / backdrop: close straight away, or ask "Discard your feedback?" first when something was typed. */
+const dismissContextFeedback = () => {
+  if (!interceptFeedbackDismiss()) closeContextFeedback();
+};
 
 /** Renders the stacked contextual feedback overlay (once, in App) whenever a tool's Feedback button asks for it. */
 export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
@@ -54,11 +82,11 @@ export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
       const card = cardRef.current;
       if (e.key === 'Escape') {
         e.preventDefault();
-        closeContextFeedback();
+        dismissContextFeedback();
         return;
       }
       if (e.key !== 'Tab' || !card) return;
-      const items = Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
+      const items = usableFocusables(card);
       if (items.length === 0) {
         e.preventDefault();
         card.focus();
@@ -98,8 +126,9 @@ export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
       }
       // The remembered control may since be disabled (Send while sending) or hidden: then fall back.
       const usable = (el: HTMLElement | null): el is HTMLElement =>
-        Boolean(el && card.contains(el) && !el.matches(':disabled') && el.getClientRects().length > 0);
-      const back = usable(lastInside) ? lastInside : card.querySelector<HTMLElement>('textarea:not(:disabled)') ?? card;
+        Boolean(el && card.contains(el) && !el.matches(':disabled') && !el.closest('[inert]') && el.getClientRects().length > 0);
+      const textarea = card.querySelector<HTMLElement>('textarea');
+      const back = usable(lastInside) ? lastInside : usable(textarea) ? textarea : usableFocusables(card)[0] ?? card;
       back.focus();
       if (!card.contains(document.activeElement)) card.focus();
     };
@@ -130,7 +159,11 @@ export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
       className="modal-backdrop ctx-feedback-backdrop"
       data-testid="ctx-feedback-overlay"
       data-feedback-tool={context.toolId}
-      onMouseDown={swallow}
+      onMouseDown={(e) => {
+        e.stopPropagation();
+        // A click on the backdrop itself behaves like the normal Feedback dialog (with the discard guard).
+        if (e.target === e.currentTarget) dismissContextFeedback();
+      }}
       onClick={swallow}
       onDragEnter={blockDrop}
       onDragOver={blockDrop}

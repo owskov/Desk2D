@@ -3,7 +3,7 @@
  *
  * Mouse-first real-user path for every place the shared button appears: open tool → do some work →
  * click Feedback → the feedback dialog shows which tool it is about → Cancel / ✕ / Esc → back in the tool
- * with the work intact. Download ZIP only proves the tool name reaches the report title, summary and
+ * with the work intact (✕ / Esc / backdrop ask "Discard your feedback?" once text is typed). Download ZIP only proves the tool name reaches the report title, summary and
  * diagnostics. Nothing is ever sent: every /api/feedback request is intercepted and must stay at zero.
  * All fixtures are synthetic and built in memory.
  */
@@ -57,9 +57,11 @@ export default {
     });
 
     const overlay = page.getByTestId('ctx-feedback-overlay');
-    const openFeedbackFrom = async (toolLabel) => {
-      const btn = page.locator(`[data-testid="ctx-feedback-btn"][aria-label="Feedback on ${toolLabel}"]`);
-      assert((await btn.count()) === 1, `Missing Feedback button for ${toolLabel}`);
+    // buttonName: the button's accessible name in the tool's own language. toolLabel: the tool name inside the
+    // (English) feedback dialog — it follows the dialog's language, not the tool's.
+    const openFeedbackFrom = async (toolLabel, buttonName = `Feedback on ${toolLabel}`) => {
+      const btn = page.locator(`[data-testid="ctx-feedback-btn"][aria-label="${buttonName}"]`);
+      assert((await btn.count()) === 1, `Missing Feedback button "${buttonName}"`);
       await btn.click();
       await overlay.waitFor({ timeout: 3000 });
       const heading = (await overlay.locator('#feedback-dialog-title').innerText()).trim();
@@ -129,13 +131,39 @@ export default {
 
         await openFeedbackFrom('Split Parts');
         await overlay.getByTestId('feedback-description').fill('Labels on small parts overlap.');
+        // ✕ with typed text asks first; "Keep editing" keeps the text, "Discard" closes.
         await overlay.getByRole('button', { name: 'Close', exact: true }).click();
+        await overlay.getByTestId('feedback-discard-confirm').waitFor({ timeout: 2000 });
+        await overlay.getByTestId('feedback-discard-keep').click();
+        assert((await overlay.getByTestId('feedback-description').inputValue()) === 'Labels on small parts overlap.', 'Keep editing lost the text');
+        await overlay.getByRole('button', { name: 'Close', exact: true }).click();
+        await overlay.getByTestId('feedback-discard-yes').click();
         await overlay.waitFor({ state: 'detached', timeout: 3000 });
         assert((await page.locator('[data-testid="split-parts-dialog"]').count()) === 1, 'Split Parts closed after closing feedback');
         assert((await profile.inputValue()) === options[1], 'Split Parts profile choice lost after feedback');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 3000 });
-        return `✕ returns to Split Parts with profile "${options[1]}" kept`;
+        return `✕ asks Discard/Keep editing, then returns to Split Parts with profile "${options[1]}" kept`;
+      });
+
+      // ------------------------------------------------------------------ Danish UI: tool name follows the dialog
+      await recordStep('Feedback from Split Parts in Danish UI', 'Status bar EN→DA > SPLITPARTS > ⚑ Feedback > Esc', 'Language consistency', async () => {
+        const lang = page.getByTestId('lang-toggle-btn');
+        await lang.click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent?.trim() === 'DA', null, { timeout: 3000 });
+        try {
+          await ctx.submitCli(page, 'SPLITPARTS');
+          await page.waitForSelector('[data-testid="split-parts-dialog"]', { timeout: 5000 });
+          await openFeedbackFrom('Split Parts', 'Feedback om Opdel emner');
+          await page.keyboard.press('Escape');
+          await overlay.waitFor({ state: 'detached', timeout: 3000 });
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 3000 });
+        } finally {
+          await lang.click();
+          await page.waitForFunction(() => document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent?.trim() === 'EN', null, { timeout: 3000 });
+        }
+        return 'Danish button "Feedback om Opdel emner" opens English dialog "Feedback on Split Parts"';
       });
 
       // ------------------------------------------------------------------ AI → Laser Studio (Batch File Studio)
@@ -145,11 +173,12 @@ export default {
         const studio = page.locator('[data-testid="batch-file-studio"]');
         await studio.waitFor({ state: 'visible', timeout: 5000 });
         await waitRaf(page);
-        const toolLabel = (await studio.locator('.bfs-header h3').innerText()).trim();
+        const studioTitle = (await studio.locator('.bfs-header h3').innerText()).trim();
+        const toolLabel = 'AI → Laser Studio';
         const search = page.getByTestId('bfs-search');
         await search.fill('plaque');
 
-        await openFeedbackFrom(toolLabel);
+        await openFeedbackFrom(toolLabel, `Feedback on ${studioTitle}`);
         await overlay.getByTestId('feedback-description').fill('Please show which lines were merged.');
         const [download] = await Promise.all([page.waitForEvent('download'), overlay.getByTestId('feedback-download-zip').click()]);
         const zipPath = await download.path();
@@ -163,6 +192,7 @@ export default {
         assert(diag.uiContext?.toolId === 'batch:ai-to-laser', 'Diagnostics should carry the tool id');
         assert(!/StencilPlaque|\.ai\b/.test(JSON.stringify(diag.uiContext)), 'Tool context must not contain file names');
 
+        // Cancel is the labelled, deliberate discard: it closes at once even with typed text.
         await overlay.getByRole('button', { name: 'Cancel', exact: true }).click();
         await overlay.waitFor({ state: 'detached', timeout: 3000 });
         assert(await studio.isVisible(), 'AI → Laser Studio closed after feedback');

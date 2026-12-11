@@ -1197,9 +1197,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       }
     });
 
-    // 7.8 Contextual "⚑ Feedback" inside a tool dialog (D2D-20261211-C98E74): accessible button, stacked dialog with
-    // ARIA + focus trap, fits 1280x720 & 1920x1080, AA contrast in both themes, and Esc order overlay -> tool.
-    await runner.test('7.8 Contextual tool Feedback: accessible name, stacked aria-modal dialog, Tab trap, fit, contrast & Esc order', async () => {
+    // 7.21 Contextual "⚑ Feedback" inside a tool dialog (D2D-20261211-C98E74): accessible button, stacked dialog with
+    // ARIA + focus trap, fits 1280x720 & 1920x1080, AA contrast in both themes, discard guard and Esc order overlay -> tool.
+    await runner.test('7.21 Contextual tool Feedback: accessible name, stacked aria-modal dialog, Tab trap, fit, contrast, discard guard & Esc order', async () => {
       const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
       try {
         const themeToggle = page.getByTitle('Toggle Dark/Light Canvas Theme');
@@ -1278,7 +1278,37 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             const trapped = await page.evaluate(() => Boolean(document.querySelector('[data-testid="ctx-feedback-overlay"] .modal-card')?.contains(document.activeElement)));
             assert(trapped, 'Tab focus escaped the contextual feedback dialog');
 
-            // Esc #1 closes only the feedback dialog; focus returns to the tool's Feedback button.
+            // Typed text: Esc asks "Discard your feedback?" (alertdialog, Keep editing focused, Tab stays in it, AA
+            // contrast); Esc on that question keeps editing with the text intact.
+            await page.getByTestId('feedback-description').fill('Sheet size is not remembered.');
+            await page.keyboard.press('Escape');
+            const confirm = page.getByTestId('feedback-discard-confirm');
+            await confirm.waitFor({ timeout: 2000 });
+            const conf = await page.evaluate(() => {
+              const c = document.querySelector('[data-testid="feedback-discard-confirm"]');
+              return {
+                role: c?.getAttribute('role'),
+                label: c ? document.getElementById(c.getAttribute('aria-labelledby') || '')?.textContent : null,
+                focus: document.activeElement?.getAttribute('data-testid'),
+              };
+            });
+            assert(conf.role === 'alertdialog' && conf.label === 'Discard your feedback?' && conf.focus === 'feedback-discard-keep',
+              `Discard confirmation ARIA/focus wrong: ${JSON.stringify(conf)}`);
+            const confContrast = await auditModalContrast(page, theme, [
+              { name: 'discard_title', sel: '.feedback-discard-card h4', min: 4.5 },
+              { name: 'discard_text', sel: '.feedback-discard-card p', min: 4.5 },
+            ]);
+            contrastFailures.push(...confContrast.failures);
+            for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
+            const inConfirm = await page.evaluate(() => Boolean(document.querySelector('[data-testid="feedback-discard-confirm"]')?.contains(document.activeElement)));
+            assert(inConfirm, 'Tab left the "Discard your feedback?" question');
+            await page.keyboard.press('Escape');
+            await confirm.waitFor({ state: 'detached', timeout: 2000 });
+            assert((await overlay.count()) === 1 && (await page.getByTestId('feedback-description').inputValue()) === 'Sheet size is not remembered.',
+              'Esc on the discard question must keep editing with the text intact');
+            await page.getByTestId('feedback-description').fill('');
+
+            // Esc #1 (nothing typed) closes only the feedback dialog; focus returns to the tool's Feedback button.
             await page.keyboard.press('Escape');
             await overlay.waitFor({ state: 'detached', timeout: 3000 });
             await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'ctx-feedback-btn', null, { timeout: 2000 });
@@ -1294,6 +1324,59 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
           'Unexpected browser errors in contextual feedback audit');
         return { checks };
+      } finally {
+        await context.close();
+      }
+    });
+
+    // 7.22 Discard guard on the normal (global) FEEDBACK dialog: empty -> Esc / backdrop close at once; typed ->
+    // Esc, backdrop and ✕ ask "Discard your feedback?" (Keep editing / Discard); Cancel discards deliberately.
+    await runner.test('7.22 Feedback discard guard: Esc, backdrop & ✕ ask before losing typed text; Cancel and empty dialog close at once', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+      try {
+        const open = async () => {
+          await page.getByTestId('ribbon-feedback').click();
+          await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        };
+        const closed = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const confirm = page.getByTestId('feedback-discard-confirm');
+        const backdropClick = () => page.mouse.click(8, 360);
+
+        await open();
+        await page.keyboard.press('Escape');
+        await closed();
+        await open();
+        await backdropClick();
+        await closed();
+
+        await open();
+        await page.getByTestId('feedback-description').fill('Hatch preview flickers.');
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ timeout: 2000 });
+        assert((await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'feedback-discard-keep', 'Keep editing must be focused');
+        await page.getByTestId('feedback-discard-keep').click();
+        await confirm.waitFor({ state: 'detached', timeout: 2000 });
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'feedback-description', null, { timeout: 2000 });
+        assert((await page.getByTestId('feedback-description').inputValue()) === 'Hatch preview flickers.', 'Keep editing lost the text');
+
+        await backdropClick();
+        await confirm.waitFor({ timeout: 2000 });
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ state: 'detached', timeout: 2000 });
+        assert((await page.locator('.modal-card').count()) === 1, 'Esc on the discard question closed the dialog');
+
+        await page.locator('.modal-card .modal-header button[aria-label="Close"]').click();
+        await confirm.waitFor({ timeout: 2000 });
+        await page.getByTestId('feedback-discard-yes').click();
+        await closed();
+
+        await open();
+        assert((await page.getByTestId('feedback-description').inputValue()) === '', 'Discarded text came back on reopen');
+        await page.getByTestId('feedback-description').fill('Deliberately cancelled.');
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in discard guard test');
+        return 'empty Esc/backdrop close; typed Esc/backdrop/✕ ask; Keep editing & Esc keep text; Discard & Cancel close';
       } finally {
         await context.close();
       }

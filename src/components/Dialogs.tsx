@@ -70,6 +70,7 @@ import type { ActiveCommandState } from '../engine/commandRunner';
 import type { WBlockRequest } from '../engine/blockXrefCommands';
 import type { StandardPartKind } from '@niche/index';
 import { FeedbackDialog } from './FeedbackDialog';
+import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { SuperHatchDialog } from './SuperHatchDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
@@ -323,7 +324,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         ),
       ).filter((el) => {
         const st = window.getComputedStyle(el);
-        return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null;
+        return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null && !el.closest('[inert]');
       });
 
     const focusable = getVisibleFocusable();
@@ -378,7 +379,18 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   const updateInstallLocked = dialog === 'update' && props.appUpdate?.status === 'installing';
 
   return (
-    <div className={`modal-backdrop${docked ? ' modal-docked-host' : ''}`} onMouseDown={docked || updateInstallLocked ? undefined : onClose}>
+    <div
+      className={`modal-backdrop${docked ? ' modal-docked-host' : ''}`}
+      onMouseDown={
+        docked || updateInstallLocked
+          ? undefined
+          : () => {
+              // Feedback with typed input asks "Discard your feedback?" first (see feedbackDismissGuard.ts).
+              if (dialog === 'feedback' && interceptFeedbackDismiss()) return;
+              onClose();
+            }
+      }
+    >
       <div
         ref={cardRef}
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${docked ? ' modal-docked' : ''}`}
