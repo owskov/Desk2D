@@ -229,6 +229,8 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'feedback.drawing.originalSplit': 'The original file this part was split from (unchanged {ext})',
     'feedback.failedOpen.label': 'The file that failed to open',
     'feedback.failedOpen.hint': 'Recommended — lets us reproduce the import error.',
+    'feedback.toolFile.note':
+      '{tool} is working on {file}, a file loaded inside the tool. It is not attached below — the options below are the drawing open in Desk2D. To include {file}, use “+ Attach another file”.',
     'feedback.drawing.entity': 'entity',
     'feedback.drawing.entities': 'entities',
     'feedback.shot.title': 'Attach viewport screenshot',
@@ -478,6 +480,8 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'feedback.drawing.originalSplit': 'Den originale fil, delen er delt ud af (uændret {ext})',
     'feedback.failedOpen.label': 'Filen, der ikke kunne åbnes',
     'feedback.failedOpen.hint': 'Anbefales — så kan vi genskabe importfejlen.',
+    'feedback.toolFile.note':
+      '{tool} arbejder på {file}, en fil indlæst i værktøjet. Den er ikke vedhæftet nedenfor — valgene nedenfor er tegningen, der er åben i Desk2D. Brug “+ Vedhæft en anden fil” for at tage {file} med.',
     'feedback.drawing.entity': 'objekt',
     'feedback.drawing.entities': 'objekter',
     'feedback.shot.title': 'Vedhæft skærmbillede af tegnefladen',

@@ -165,6 +165,47 @@ export default {
       });
 
       // ------------------------------------------------------------------ Danish UI: tool name follows the dialog
+      // Integration council R1 (Sol): a file loaded INSIDE Split Parts is not the drawing open in Desk2D. In-tool
+      // Feedback says so, and parts opened as tabs from it never claim the open drawing as their original file.
+      await recordStep('Split Parts on a file loaded inside the tool', 'Open TabDrawing.dxf > Split Parts > load OtherPlate.dxf > ⚑ Feedback > Esc > Open in tabs > FEEDBACK', 'Honest attachments', async () => {
+        await page.setInputFiles('[data-testid="file-open-input"]', { name: 'TabDrawing.dxf', mimeType: 'application/dxf', buffer: Buffer.from(makeTwoSquaresDxf(0)) });
+        await page.locator('.doc-tab.active', { hasText: 'TabDrawing.dxf' }).waitFor({ timeout: 15000 });
+        await clickRibbonTab(page, 'Output');
+        await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Split Parts$/i }).first().click();
+        await page.waitForSelector('[data-testid="split-parts-dialog"]', { timeout: 5000 });
+        // Own tool, untouched open drawing: no working-file note.
+        await openFeedbackFrom('Split Parts');
+        await overlay.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        assert((await overlay.getByTestId('feedback-tool-file-note').count()) === 0, 'No working-file note while Split Parts works on the open drawing');
+        await page.keyboard.press('Escape');
+        await overlay.waitFor({ state: 'detached', timeout: 3000 });
+
+        await page.locator('[data-testid="split-parts-dialog"] input[type="file"][multiple]').setInputFiles({ name: 'OtherPlate.dxf', mimeType: 'application/dxf', buffer: Buffer.from(makeTwoSquaresDxf(30)) });
+        await page.waitForFunction(() => /OtherPlate\.dxf/.test(document.querySelector('[data-testid="split-parts-dialog"]')?.textContent ?? ''), null, { timeout: 8000 });
+        await openFeedbackFrom('Split Parts');
+        const note = overlay.getByTestId('feedback-tool-file-note');
+        await note.waitFor({ timeout: 4000 });
+        const noteText = (await note.textContent()) ?? '';
+        assert(/Split Parts is working on OtherPlate\.dxf/.test(noteText) && /Attach another file/.test(noteText),
+          `In-tool Feedback must say Split Parts works on the loaded file: "${noteText}"`);
+        await page.keyboard.press('Escape');
+        await overlay.waitFor({ state: 'detached', timeout: 3000 });
+
+        await page.getByTestId('split-tab-export').click();
+        await page.getByTestId('split-open-tabs-btn').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 5000 });
+        await ctx.submitCli(page, 'FEEDBACK');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 4000 });
+        const group = await page.evaluate(() => ({
+          mode: document.querySelector('[data-testid="feedback-drawing-group"]')?.getAttribute('data-mode') ?? null,
+          original: document.querySelector('[data-testid="feedback-opt-original"]')?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
+        }));
+        assert(group.original !== 'TabDrawing.dxf', `A part split from OtherPlate.dxf must not offer TabDrawing.dxf as its original: ${JSON.stringify(group)}`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        return `Note names OtherPlate.dxf; its parts as tabs offer ${group.original ?? 'no original'} (mode ${group.mode})`;
+      });
+
       await recordStep('Feedback from Split Parts in Danish UI', 'Status bar EN→DA > SPLITPARTS > ⚑ Feedback > Esc', 'Language consistency', async () => {
         const lang = page.getByTestId('lang-toggle-btn');
         await lang.click();

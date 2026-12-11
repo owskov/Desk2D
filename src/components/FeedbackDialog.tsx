@@ -63,6 +63,8 @@ export interface FeedbackDialogProps {
   onClose: () => void;
   /** Set when opened from a tool's own Feedback button: shown in the dialog, the report title and diagnostics. */
   context?: FeedbackToolContext | null;
+  /** In-tool only: the file the tool works on when it is not the drawing open in Desk2D (file name only). */
+  toolWorkingFileName?: string | null;
 }
 
 function defaultCategoryForKind(kind: FeedbackKind): FeedbackCategory {
@@ -93,6 +95,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   onLog,
   onClose,
   context = null,
+  toolWorkingFileName = null,
 }) => {
   const [kind, setKind] = useState<FeedbackKind>(initialMode);
   const [category, setCategory] = useState<FeedbackCategory>(() => defaultCategoryForKind(initialMode));
@@ -817,6 +820,11 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 data-mode={drawingView.mode}
               >
                 <legend className="feedback-label">{drawingView.heading}</legend>
+                {context && toolWorkingFileName && (
+                  <p className="feedback-drawing-intro" data-testid="feedback-tool-file-note">
+                    {formatUi(tUi('feedback.toolFile.note', uiLang), { tool: context.toolLabel, file: toolWorkingFileName })}
+                  </p>
+                )}
                 {drawingView.intro && (
                   <p className="feedback-drawing-intro" data-testid="feedback-drawing-intro">
                     {drawingView.intro}

@@ -10028,14 +10028,15 @@ export const App: React.FC = () => {
           onDownloadText={(fileName, content, mime = 'text/plain') => {
             void downloadBlobWithUsage(new Blob([content], { type: mime }), fileName, fileName, 'splitParts');
           }}
-          onOpenDocsAsTabs={(entries) => {
+          onOpenDocsAsTabs={(entries, meta) => {
             if (entries.length === 0) return;
             recordUsageWorkflowDone('splitParts');
             const canvas = canvasRef.current;
             const w = canvas?.clientWidth || 900;
             const h = canvas?.clientHeight || 600;
-            // Parts keep a reference (no copy) to the file they were split from, labelled as such in Feedback.
-            const parentSource = currentTab.openedSourceFile;
+            // Parts keep a reference (no copy) to the file they were split from, labelled as such in Feedback —
+            // only when they were split from this tab's drawing, never from a file loaded inside Split Parts.
+            const parentSource = meta?.fromActiveDrawing === false ? null : currentTab.openedSourceFile;
             const partSource: CapturedSourceFile | null = parentSource ? { ...parentSource, relation: 'split-from' } : null;
             const newTabs = entries.map(({ doc: partDoc, fileName }) => {
               const fitted = { ...partDoc, camera: fitCameraForDoc(partDoc, w, h) };

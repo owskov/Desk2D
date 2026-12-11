@@ -3819,3 +3819,24 @@ describe('Split Parts: merging parts keeps every other part\'s labels (integrati
     expect(after.texts.find((t) => t.id === top)?.matchReason).toBe('manual');
   });
 });
+
+describe('Split Parts: a merge may claim a label no part had (council R1)', () => {
+  it('an unclaimed label between two fragments goes to the merged part; other parts keep theirs', () => {
+    const doc = createBlankDocument('MergeClaimsFreeLabel', 'mm');
+    addRect(doc, 0, 0, 100, 100, 'CUT');
+    addRect(doc, 300, 0, 100, 100, 'CUT');
+    const free = addText(doc, 170, 300, '2 stk pl 8', 'TEXT', 12);
+    addRect(doc, 0, 600, 100, 100, 'CUT');
+    const own = addText(doc, 10, 720, '1 stk pl 5', 'TEXT', 12);
+    const profile = createDefaultSplitProfile();
+    const before = analyzeSplitParts(doc, profile);
+    expect(before.parts.length).toBe(3);
+    expect(before.parts.some((p) => p.textIds.includes(free))).toBe(false);
+    const ownPart = before.parts.find((p) => p.textIds.includes(own))!.id;
+    const fragments = before.parts.filter((p) => p.id !== ownPart).map((p) => p.id);
+    const after = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [fragments] } });
+    const merged = after.parts.find((p) => p.mergedFromIds?.length === 2)!;
+    expect(after.parts.find((p) => p.id === ownPart)!.textIds).toEqual([own]);
+    expect(merged.textIds).toContain(free);
+  });
+});

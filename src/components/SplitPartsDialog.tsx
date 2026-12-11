@@ -59,7 +59,8 @@ export interface SplitPartsDialogProps {
   uiLang?: AppLanguage;
   onDownloadBinary: (fileName: string, data: Uint8Array, mime?: string) => void;
   onDownloadText: (fileName: string, content: string, mime?: string) => void;
-  onOpenDocsAsTabs: (docs: Array<{ doc: CadDocument; fileName: string }>) => void;
+  /** `fromActiveDrawing: false` when the parts come from a file loaded inside Split Parts (not the open drawing). */
+  onOpenDocsAsTabs: (docs: Array<{ doc: CadDocument; fileName: string }>, meta?: { fromActiveDrawing: boolean }) => void;
   onApplyCleanupToActiveDoc: (
     updater: (d: CadDocument) => CadDocument,
     logMsg: string,
@@ -1333,7 +1334,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       doc: buildSplitPartDocument(workingDoc, item, profile),
       fileName: item.fileName,
     }));
-    onOpenDocsAsTabs(docs);
+    onOpenDocsAsTabs(docs, { fromActiveDrawing: !activeExtDoc });
     onLog([
       `SPLITPARTS: Opened ${docs.length} split part(s) as Desk2D tabs${enabledParts.length > maxTabs ? ` (capped at ${maxTabs}; use Export ZIP for all ${enabledParts.length})` : ''}.`,
     ]);
@@ -1693,7 +1694,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             >
               + {da ? 'Indlæs fil…' : 'Load File…'}
             </button>
-            <ContextFeedbackButton toolId="splitParts" toolLabel={da ? 'Opdel emner' : 'Split Parts'} da={da} />
+            <ContextFeedbackButton
+              toolId="splitParts"
+              toolLabel={da ? 'Opdel emner' : 'Split Parts'}
+              da={da}
+              workingFileName={activeExtDoc?.fileName ?? null}
+            />
             <button type="button" className="dock-close" onClick={requestClose} aria-label={da ? 'Luk' : 'Close'}>
               ✕
             </button>

@@ -15,6 +15,8 @@ export interface ContextFeedbackButtonProps {
   /** The tool's name as shown in the tool itself (current UI language) — used for the button's label/tooltip. */
   toolLabel: string;
   da?: boolean;
+  /** Set when the tool works on a file loaded inside it rather than the drawing open in Desk2D (file name only). */
+  workingFileName?: string | null;
 }
 
 /**
@@ -39,7 +41,7 @@ export function feedbackDialogToolLabel(toolId: string, fallback: string): strin
  * Small "⚑ Feedback" button for a tool dialog's header. Opens the feedback dialog on top of the tool,
  * pre-filled with which tool the user is in; the tool and its work stay open underneath.
  */
-export const ContextFeedbackButton: React.FC<ContextFeedbackButtonProps> = ({ toolId, toolLabel, da = false }) => {
+export const ContextFeedbackButton: React.FC<ContextFeedbackButtonProps> = ({ toolId, toolLabel, da = false, workingFileName = null }) => {
   const name = da ? `Feedback om ${toolLabel}` : `Feedback on ${toolLabel}`;
   return (
     <button
@@ -50,7 +52,9 @@ export const ContextFeedbackButton: React.FC<ContextFeedbackButtonProps> = ({ to
       aria-haspopup="dialog"
       aria-label={name}
       title={da ? `${name} — dit arbejde her forbliver åbent` : `${name} — your work here stays open`}
-      onClick={(e) => openContextFeedback({ toolId, toolLabel: feedbackDialogToolLabel(toolId, toolLabel) }, e.currentTarget)}
+      onClick={(e) =>
+        openContextFeedback({ toolId, toolLabel: feedbackDialogToolLabel(toolId, toolLabel) }, e.currentTarget, { workingFileName })
+      }
     >
       <span aria-hidden="true">⚑</span> Feedback
     </button>
@@ -182,7 +186,13 @@ export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
         aria-labelledby="feedback-dialog-title"
         tabIndex={-1}
       >
-        <FeedbackDialog key={request.seq} {...props} context={context} onClose={closeContextFeedback} />
+        <FeedbackDialog
+          key={request.seq}
+          {...props}
+          context={context}
+          toolWorkingFileName={request.workingFileName ?? null}
+          onClose={closeContextFeedback}
+        />
       </div>
     </div>
   );

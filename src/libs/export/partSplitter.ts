@@ -4050,12 +4050,16 @@ export function analyzeSplitParts(
 
   // User merges: every text not assigned by hand goes back to the part it had before the merge (see textsBeforeMerge).
   if (textsBeforeMerge && mergedIdByMemberId.size > 0) {
+    const mergedIds = new Set(mergedIdByMemberId.values());
     for (const list of partTextMap.values()) list.length = 0;
     for (const t of texts) {
       const manual =
         overrides.textAssignments && Object.prototype.hasOwnProperty.call(overrides.textAssignments, t.id);
       const before = manual ? undefined : textsBeforeMerge.get(t.id);
-      if (before) {
+      // A label no part had claimed (e.g. centred between two fragments of one part) may go to the merged part —
+      // that is often why the user merged; it is never taken from another part.
+      const claimedByMerge = Boolean(before && !before.partId && t.assignedPartId && mergedIds.has(t.assignedPartId));
+      if (before && !claimedByMerge) {
         const targetId = before.partId ? (mergedIdByMemberId.get(before.partId) ?? before.partId) : null;
         const target = targetId ? partClusterById.get(targetId) : undefined;
         if (target && targetId) {

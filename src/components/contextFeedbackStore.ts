@@ -10,6 +10,11 @@ import { FeedbackToolContext, sanitizeFeedbackToolContext } from '@core/index';
 
 export interface ContextFeedbackRequest {
   context: FeedbackToolContext;
+  /**
+   * The file the tool works on when that is NOT the drawing open in Desk2D (e.g. a file loaded inside Split Parts).
+   * File name only (never a path); shown in the dialog, not sent as diagnostics.
+   */
+  workingFileName?: string | null;
   /** Increments per open so the dialog always starts fresh. */
   seq: number;
 }
@@ -37,13 +42,18 @@ export function subscribeContextFeedback(fn: Listener): () => void {
 }
 
 /** Open the stacked feedback overlay for a tool. `openerEl` gets focus back when the overlay closes. */
-export function openContextFeedback(ctx: FeedbackToolContext, openerEl?: HTMLElement | null): boolean {
+export function openContextFeedback(
+  ctx: FeedbackToolContext,
+  openerEl?: HTMLElement | null,
+  options?: { workingFileName?: string | null },
+): boolean {
   const safe = sanitizeFeedbackToolContext(ctx);
   if (!safe || current) return false;
   installContextFeedbackKeyGuard();
   opener = openerEl ?? (typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null);
   seq += 1;
-  current = { context: safe, seq };
+  const workingFileName = (options?.workingFileName ?? '').split(/[\\/]/).pop()?.trim().slice(0, 120) || null;
+  current = { context: safe, seq, workingFileName };
   emit();
   return true;
 }
