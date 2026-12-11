@@ -1925,6 +1925,226 @@ export async function runCadWorkflowsSuite({
         return 'Top-menu customize popover, right-click menu, active-tab fallback, reload persistence, last-tab guard, Show all, and Settings sync verified';
       });
 
+      // 8.22 SIDE PANELS: CLOSE -> EDGE TAB REOPENS, AUTO-HIDE (UNPIN) FLYOUT, PIN BACK, MOVE SIDE, PERSISTENCE
+      await recordStep('Side Panels: Edge Tabs, Auto-Hide & Placement', 'Dock header x / pin / move side + edge tab', 'Discoverable Reopen', async () => {
+        const box = async (sel) => page.evaluate((s) => {
+          const el = document.querySelector(s);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) };
+        }, sel);
+        const viewportWidth = async () => (await box('.cad-viewport'))?.width ?? 0;
+        const props = '[data-side-panel="props"]';
+        const layers = '[data-side-panel="layers"]';
+        // Start from the default layout
+        if (!(await page.locator(props).count())) await page.locator('[data-testid="dock-tab-props"]').click();
+        if (!(await page.locator(layers).count())) await page.locator('[data-testid="dock-tab-layers"]').click();
+        await page.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
+        assert((await page.locator('[data-testid="dock-rail-left"]').count()) === 0, 'No edge rail expected while Properties is docked');
+
+        // A. Close both panels with x: each leaves a labelled tab on its own edge, canvas grows
+        const wDocked = await viewportWidth();
+        await page.locator(`${props} .dock-close[aria-label="Close Properties"]`).click();
+        await page.locator(`${layers} button[title="Close Layers"]`).click();
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel]'), null, { timeout: 3000 });
+        const tabProps = page.locator('[data-dock-tab="props"]');
+        const tabLayers = page.locator('[data-dock-tab="layers"]');
+        assert(await tabProps.isVisible() && await tabLayers.isVisible(), 'Closed panels must leave visible edge tabs');
+        const tabLabel = async (id) => (await page.locator(`[data-dock-tab="${id}"] .dock-edge-rail-label`).innerText()).trim();
+        assert((await tabLabel('props')) === 'Properties' && (await tabLabel('layers')) === 'Layers', 'Edge tabs must be labelled');
+        const tpBox = await box('[data-dock-tab="props"]');
+        const tlBox = await box('[data-dock-tab="layers"]');
+        const vpBox = await box('.cad-viewport');
+        assert(tpBox.right <= vpBox.left + 1 && tlBox.left >= vpBox.right - 1, `Tabs must sit on their own edges: ${JSON.stringify({ tpBox, tlBox, vpBox })}`);
+        const wClosed = await viewportWidth();
+        assert(wClosed > wDocked + 400, `Canvas should grow when both docks close (${wDocked} -> ${wClosed})`);
+
+        // B. Persistence: a fresh window keeps the panels closed, with the tabs to bring them back
+        const page2 = await context.newPage();
+        try {
+          await page2.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+          await waitForDesk2dReady(page2, { requireTestHooks: true });
+          assert((await page2.locator('[data-side-panel]').count()) === 0, 'Closed panels must stay closed after reload');
+          assert(await page2.locator('[data-dock-tab="props"]').isVisible(), 'Edge tab must be there after reload');
+        } finally {
+          await page2.close();
+        }
+
+        // C. One click on each tab docks the panel again
+        await tabProps.click();
+        await tabLayers.click();
+        await page.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
+        await page.waitForSelector(`${layers}.right-dock:not(.dock-flyout)`, { timeout: 3000 });
+        assert((await page.locator('[data-dock-tab]').count()) === 0, 'Docked panels need no edge tabs');
+
+        // D. Unpin Properties = auto-hide: slides away when the mouse leaves, slides out over the canvas on hover
+        await page.locator('[data-testid="dock-pin-props"]').click();
+        const vp = await box('.cad-viewport');
+        await page.mouse.move(vp.left + vp.width / 2, 450);
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        assert(await tabProps.isVisible(), 'Auto-hide panel must keep its edge tab');
+        const wAuto = await viewportWidth();
+        await tabProps.hover();
+        await page.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+        assert((await viewportWidth()) === wAuto, 'Auto-hide flyout must overlay the canvas, not resize it');
+        await page.mouse.move(vp.left + vp.width / 2, 450);
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        // Click opens it too (touch / keyboard); Esc slides it away again
+        await tabProps.click();
+        await page.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+        await page.locator(`${props} [data-testid="dock-swap-props"]`).focus();
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        // Ctrl+1 still toggles it in auto-hide mode
+        await page.locator('.cad-viewport').hover();
+        await page.keyboard.press('Control+1');
+        await page.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+
+        // E. Pin it back from the flyout: docked again, canvas shrinks
+        await page.locator(`${props} [data-testid="dock-pin-props"]`).click();
+        await page.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
+        assert((await viewportWidth()) < wAuto - 150, 'Pinned panel must take its own column again');
+
+        // F. Move Properties to the right side and back
+        await page.locator('[data-testid="dock-swap-props"]').click();
+        await page.waitForSelector(`${props}.right-dock`, { timeout: 3000 });
+        const pr = await box(props);
+        const vp2 = await box('.cad-viewport');
+        assert(pr.left >= vp2.right - 1, `Properties should sit right of the canvas: ${JSON.stringify({ pr, vp2 })}`);
+        await page.locator('[data-testid="dock-swap-props"]').click();
+        await page.waitForSelector(`${props}.left-dock`, { timeout: 3000 });
+        const pl = await box(props);
+        assert(pl.right <= (await box('.cad-viewport')).left + 1, 'Properties should be back left of the canvas');
+
+        // G. Auto-hide must never drop an edit: type Start X, then click the canvas (no Enter) -> value committed, one undo
+        await startBlankViaRibbon(page);
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '100,0');
+        await submitCli(page, '');
+        await submitCli(page, 'SELECTALL');
+        await page.locator('[data-testid="dock-pin-props"]').click();
+        const vp3 = await box('.cad-viewport');
+        await page.mouse.move(vp3.left + vp3.width / 2, 450);
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        await tabProps.click();
+        const startX = page.locator(`${props} input[aria-label="Start X"]`);
+        await startX.waitFor({ timeout: 3000 });
+        await startX.fill('25');
+        await page.mouse.click(vp3.left + vp3.width - 60, 220);
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        await page.keyboard.press('Escape'); // drop the selection window the canvas click may have started
+        await page.keyboard.press('Escape');
+        const lineAfter = (await getActiveDoc(page)).entities.find((e) => e.type === 'line');
+        assert(lineAfter && Math.abs(lineAfter.p1.x - 25) < 1e-9, `Edit typed in auto-hide Properties must be committed on outside click; got ${JSON.stringify(lineAfter?.p1)}`);
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => {
+          const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+          const l = d.entities.find((e) => e.type === 'line');
+          return l && Math.abs(l.p1.x) < 1e-9;
+        }, null, { timeout: 3000 });
+
+        // H. Ribbon View > Properties toggles the auto-hide flyout open AND closed
+        await clickRibbonTab(page, 'View');
+        await clickRibbonTool(page, /^Properties$/i);
+        await page.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+        await clickRibbonTool(page, /^Properties$/i);
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+
+        // I. Esc in a field only leaves the field (selection kept); the next Esc closes the flyout
+        await submitCli(page, 'SELECTALL');
+        await tabProps.click();
+        await startX.waitFor({ timeout: 3000 });
+        await startX.click();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await page.locator(`${props}.dock-flyout`).count()) === 1, 'First Esc in a field must keep the flyout open');
+        const selAfterFirstEsc = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds?.length ?? -1);
+        assert(selAfterFirstEsc === 1, `First Esc in a field must not clear the canvas selection (got ${selAfterFirstEsc})`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        // Opened with Ctrl+1 (focus stays outside the flyout): Esc closes the flyout first and keeps the selection
+        await page.locator('.cad-viewport').hover();
+        await page.evaluate(() => document.activeElement?.blur()); // focus on the page, not on the tab or panel
+        await page.keyboard.press('Control+1');
+        await page.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+        const selAfterCtrl1Esc = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds?.length ?? -1);
+        assert(selAfterCtrl1Esc === 1, `Esc that closes a Ctrl+1 flyout must not clear the selection (got ${selAfterCtrl1Esc})`);
+        // Keep Properties unpinned for the phone check below (saved layout says auto-hide)
+
+        // J. Phone width: floating tabs, both panels on the same side can be switched directly from their tabs
+        const phone = await context.newPage();
+        try {
+          await phone.setViewportSize({ width: 390, height: 800 });
+          await phone.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+          await waitForDesk2dReady(phone, { requireTestHooks: true });
+          // A panel saved as auto-hide must not open on mouse hover at phone width (no auto-close there)
+          await phone.locator('[data-dock-tab="props"]').hover();
+          await phone.waitForTimeout(600);
+          assert((await phone.locator('[data-side-panel="props"]').count()) === 0, 'Hovering an edge tab must not open a phone drawer');
+          const vpW = await phone.evaluate(() => Math.round(document.querySelector('.cad-viewport').getBoundingClientRect().width));
+          assert(vpW >= 385, `Phone edge tabs must float, not take canvas width (canvas ${vpW}px)`);
+          await phone.locator('[data-dock-tab="layers"]').click();
+          await phone.locator('[data-testid="dock-swap-layers"]').click(); // Layers -> left, same side as Properties
+          await phone.waitForSelector('[data-side-panel="layers"].left-dock', { timeout: 3000 });
+          await phone.locator('[data-dock-tab="props"]').click();
+          await phone.waitForSelector('[data-side-panel="props"]', { timeout: 3000 });
+          const hit = await phone.evaluate(() => {
+            const t = document.querySelector('[data-dock-tab="layers"]');
+            const r = t.getBoundingClientRect();
+            const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return Boolean(el && t.contains(el));
+          });
+          assert(hit, 'Layers edge tab must stay clickable while the Properties drawer is open on the same side');
+          // Tapping the Layers tab switches straight to Layers (one drawer at a time on a phone)
+          await phone.locator('[data-dock-tab="layers"]').click();
+          await phone.waitForFunction(() => document.querySelector('[data-side-panel="layers"]') && !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+          await phone.locator('[data-testid="dock-swap-layers"]').click(); // restore default side
+          await phone.waitForSelector('[data-side-panel="layers"].right-dock', { timeout: 3000 });
+        } finally {
+          await phone.close();
+        }
+        // Back to the default pinned Properties dock
+        await page.locator('[data-dock-tab="props"]').click();
+        await page.locator(`${props} [data-testid="dock-pin-props"]`).click();
+        await page.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
+
+        // K. Fresh laptop (1280, default layout): Properties starts as its tab; opening it gives a Wave 1A overlay
+        // drawer that stays open while you click the canvas (no auto-hide until the user unpins); crossing 1400px docks it.
+        const laptop = await openWorkflowPage(browser, srv.baseUrl, { width: 1280, height: 800 });
+        try {
+          const lp = laptop.page;
+          await lp.waitForSelector('[data-dock-tab="props"]', { timeout: 5000 });
+          assert((await lp.locator(props).count()) === 0, 'Laptop default: Properties starts collapsed to its edge tab');
+          const tabTitle = await lp.locator('[data-dock-tab="props"]').getAttribute('title');
+          assert(tabTitle && tabTitle.includes('Ctrl+1'), `Properties tab title should mention Ctrl+1 (${tabTitle})`);
+          await lp.locator('[data-dock-tab="props"]').hover();
+          await lp.waitForTimeout(500);
+          assert((await lp.locator(props).count()) === 0, 'Laptop default drawer must not hover-open (only explicit auto-hide does)');
+          const vpBefore = await lp.evaluate(() => Math.round(document.querySelector('.cad-viewport').getBoundingClientRect().width));
+          await lp.locator('[data-dock-tab="props"]').click();
+          await lp.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+          const vpOpen = await lp.evaluate(() => Math.round(document.querySelector('.cad-viewport').getBoundingClientRect().width));
+          assert(Math.abs(vpOpen - vpBefore) <= 1, `Overlay drawer must not resize the canvas (${vpBefore} -> ${vpOpen})`);
+          const vp = await lp.locator('.cad-viewport').boundingBox();
+          await lp.mouse.move(vp.x + vp.width * 0.6, vp.y + vp.height * 0.5);
+          await lp.mouse.click(vp.x + vp.width * 0.6, vp.y + vp.height * 0.5);
+          await lp.waitForTimeout(700);
+          assert((await lp.locator(props).count()) === 1, 'Laptop drawer must stay open on canvas click / mouse-leave');
+          await lp.setViewportSize({ width: 1600, height: 900 });
+          await lp.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
+          await lp.setViewportSize({ width: 1280, height: 800 });
+          await lp.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
+          assert(await lp.locator('[data-dock-tab="props"]').isVisible(), 'Back below 1400px Properties collapses to its tab');
+        } finally {
+          await laptop.context.close();
+        }
+
+        return 'x leaves labelled edge tabs (both sides), reload keeps layout, tab click re-docks, unpin = hover/click flyout over canvas with mouse-leave/Esc hide and Ctrl+1, pin back re-docks, move side right/left, outside-click commits typed value (1 undo), Ribbon toggles flyout closed, Esc field->panel, Ctrl+1 flyout Esc keeps selection, no phone hover-open, phone floating tabs + same-side switching, laptop default overlay drawer (no auto-hide, no canvas resize) and 1400px crossing verified';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Errors in All-Feature workflow audit');
       await context.close();
       return { workflowsAudited: scorecard.length };

@@ -625,12 +625,13 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
       const defHref = storeEnabled ? '#download' : '#download';
       const defLabel = storeEnabled ? I(t.hero.ctaWinDownload) : I(t.hero.ctaWinExe);
       const defTrack = storeEnabled ? 'hero-win-download' : 'hero-download';
-      const winHrefAttr = storeEnabled ? '#download' : primaryHref;
+      // All hero OS variants route to the #download section (never a direct binary download), same as the topbar Download button.
+      const winHrefAttr = '#download';
       const winLabelAttr = storeEnabled ? I(t.hero.ctaWinDownload) : I(t.hero.ctaWinExe);
       const winTrackAttr = storeEnabled ? 'hero-win-download' : 'hero-win-setup';
-      const winModeAttr = storeEnabled ? ' data-win-icon="dl"' : ' data-win-download="true" data-win-icon="dl"';
+      const winModeAttr = ' data-win-icon="dl"';
       const iconHtml = `<span class="btn__icon-wrap" data-os-icon="dl">${DL_ICON}</span>`;
-      secondaryHeroCta = `<a class="btn btn--quiet btn--lg" href="${esc(defHref)}" data-os-hero-cta data-track-event="cta_download" data-track-label="${esc(defTrack)}" data-win-href="${esc(winHrefAttr)}" data-win-label="${winLabelAttr}" data-win-track="${esc(winTrackAttr)}"${winModeAttr} data-mac-href="/dl/macos-dmg" data-mac-label="${I(t.hero.ctaMacDmg)}" data-mac-track="hero-macos-dmg" data-mac-download="true" data-mac-icon="dl" data-linux-href="/dl/linux-appimage" data-linux-label="${I(t.hero.ctaLinuxAppImage)}" data-linux-track="hero-linux-appimage" data-linux-download="true" data-linux-icon="dl" data-fallback-href="#download" data-fallback-label="${I(t.hero.ctaDesktopFallback)}" data-fallback-track="hero-download" data-fallback-icon="dl">${iconHtml} <span data-os-cta-label>${defLabel}</span></a>`;
+      secondaryHeroCta = `<a class="btn btn--quiet btn--lg" href="${esc(defHref)}" data-os-hero-cta data-track-event="cta_download" data-track-label="${esc(defTrack)}" data-win-href="${esc(winHrefAttr)}" data-win-label="${winLabelAttr}" data-win-track="${esc(winTrackAttr)}"${winModeAttr} data-mac-href="#download" data-mac-label="${I(t.hero.ctaMacDmg)}" data-mac-track="hero-macos-dmg" data-mac-icon="dl" data-linux-href="#download" data-linux-label="${I(t.hero.ctaLinuxAppImage)}" data-linux-track="hero-linux-appimage" data-linux-icon="dl" data-fallback-href="#download" data-fallback-label="${I(t.hero.ctaDesktopFallback)}" data-fallback-track="hero-download" data-fallback-icon="dl">${iconHtml} <span data-os-cta-label>${defLabel}</span></a>`;
     }
     heroActions = `
           <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>

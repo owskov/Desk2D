@@ -48,6 +48,7 @@ export function didCommandSweepRespond(before, after) {
     after.cmdRev > before.cmdRev ||
     after.docRev > before.docRev ||
     after.openModal !== before.openModal ||
+    after.openToolPanel !== before.openToolPanel ||
     after.paint0 > before.paint0
   ) {
     return true;
@@ -571,8 +572,17 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       const guards = await attachDesk2dPageGuards(page);
       await page.goto(srvV1Test.baseUrl + '/', { waitUntil: 'load' });
       await waitForDesk2dReady(page, { requireTestHooks: true });
+      const tabsBeforeOpen = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().tabCount);
       await page.setInputFiles('[data-testid="file-open-input"]', fixturePath);
-      await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) >= 12, null, { timeout: 10000 });
+      // Wait for the fixture's own new tab: the start-up sample drawing already has >= 12 entities.
+      await page.waitForFunction(
+        (before) => {
+          const st = window.__DESK2D_TEST__.getStateSummary();
+          return st.tabCount > before && (st.entityCount ?? 0) >= 12;
+        },
+        tabsBeforeOpen,
+        { timeout: 10000 },
+      );
 
       // Shared frozen-layer round-trip check (exact same code path as M08!)
       await tier1CadChecks.checkFrozenLayerExport(page, pack2Dir);
@@ -605,7 +615,8 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       );
       await page.keyboard.press('Escape');
 
-      // F. Native `window.confirm` policy: test BOTH dismiss (keeps dirty tab) and accept (closes dirty tab)!
+      // F. Accessible in-app ConfirmDialog policy (replacing native `window.confirm`):
+      // test BOTH cancel (keeps dirty tab) and confirm (closes dirty tab), with 0 native browser dialogs!
       await page.click('[data-testid="ribbon-new"]');
       await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().tabCount >= 2, null, { timeout: 4000 });
       await submitCli(page, 'LINE');
@@ -614,21 +625,22 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       await submitCli(page, '');
       const tabsBeforeClose = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().tabCount);
       const dialogsBeforeDismiss = guards.telemetry.nativeDialogs.length;
-      guards.setNextNativeDialogDecision('dismiss');
       await page.locator('.doc-tab.active .doc-tab-close').click();
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'visible', timeout: 4000 });
       assert(
-        guards.telemetry.nativeDialogs.length === dialogsBeforeDismiss + 1,
-        'Expected native confirm dialog to fire on unsaved tab close',
+        guards.telemetry.nativeDialogs.length === dialogsBeforeDismiss,
+        'Expected accessible in-app ConfirmDialog instead of native window.confirm on unsaved tab close',
       );
+      await page.locator('[data-testid="confirm-dialog-cancel"]').click();
+      await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'hidden', timeout: 4000 });
       assert(
         (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().tabCount)) === tabsBeforeClose,
-        'Dismissing unsaved close confirm should keep tab open',
+        'Cancelling unsaved close ConfirmDialog should keep tab open',
       );
-      guards.setNextNativeDialogDecision('accept');
       await page.locator('.doc-tab.active .doc-tab-close').click();
+      await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'visible', timeout: 4000 });
+      await page.locator('[data-testid="confirm-dialog-confirm"]').click();
       await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount === n - 1, tabsBeforeClose, { timeout: 4000 });
-      assert(guards.telemetry.nativeDialogs.length >= 2, 'Expected 2 captured native confirm dialogs');
 
       await context.close();
       return { revBeforePaper, fiducialMaxErrPx: Number(cal.maxErrorCssPx.toFixed(3)), nativeDialogsCaptured: guards.telemetry.nativeDialogs.length };
@@ -799,6 +811,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
             cmdRev: s.cmdRevision,
             docRev: s.docRevision,
             openModal: s.openModal,
+            openToolPanel: s.openToolPanel ?? null,
             logsKey: (s.lastLogs || []).join('\n'),
             paint0: window.__DESK2D_TEST__.getPaintRevision(0),
           };
@@ -814,6 +827,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
                 s.cmdRevision > b.cmdRev ||
                 s.docRevision > b.docRev ||
                 s.openModal !== b.openModal ||
+                (s.openToolPanel ?? null) !== b.openToolPanel ||
                 paint0 > b.paint0
               ) {
                 return true;
@@ -834,6 +848,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
             cmdRev: s.cmdRevision,
             docRev: s.docRevision,
             openModal: s.openModal,
+            openToolPanel: s.openToolPanel ?? null,
             lastLogs: s.lastLogs || [],
             paint0: window.__DESK2D_TEST__.getPaintRevision(0),
           };

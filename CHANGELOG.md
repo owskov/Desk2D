@@ -27,6 +27,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - New agent tools for whole-folder production work: `cad_list_files`, `cad_batch`, `cad_laser_cleanup` (the `LASERCLEAN` engine, cutter-ready DXF), `cad_auto_dimension` (overall size, grouped hole diameters, hole-position chains), `cad_close_drawing` and `cad_app_window` (show / hide the window while working).
   - See [`docs/AI_AGENT_CONNECT.md`](docs/AI_AGENT_CONNECT.md). The clean v1 release build is unchanged and contains none of this.
 
+## [1.0.0-beta.12] - 2026-12-11
+
+Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Microsoft Store `.msix` `0.99.12.0`, Portable ZIP, Universal macOS `.dmg`, Linux `.deb`/`.AppImage`) — delivering the **UX Wave 0–2 & Dockable Side Panels** workspace overhaul, graduating **Styles & Spell Check (`annotation_styles_qa`)** to Core UI, and launching the dedicated **`/trades/` & `/da/trades/`** showcase on `desk2d.com`.
+
+### Added
+- **Dockable Edge Side Panels (`feat/side-panel-dock-tabs`):**
+  - Properties and Layers panels now support edge tabs, auto-hide pinning, left/right side swap, unified Esc routing, and responsive 1280px edge-rail ergonomics.
+- **Modeless CAD ToolDock & Visual Studios (UX Waves 0, 1A, 1B, 1C & 2):**
+  - Converted Array, QSelect, Trace, Text Styles (`STYLE`), Dimension Styles (`DIMSTYLE`), and Spell Check (`SPELL`) into modeless canvas-friendly workflows with live canvas highlights, `CommandOutcomeBar`, and accessible `ConfirmDialog`.
+  - Added Hatch pattern thumbnails and automatic gap bridging, Layer States inside the Layers panel, live Plot PDF preview, Sheets overview cards, Compare flow cards, and CAM/Studio polish.
+- **Graduated `annotation_styles_qa` (`STYLE`, `DIMSTYLE`, `SPELL`) to Core UI (`df1e6735`):**
+  - Text/Dimension Styles and Spell Check are now active by default in the standard Ribbon and F1 Help Center.
+- **Web App & `desk2d.com` Upgrades:**
+  - Added a discreet web-only desktop app download nudge (72h cooldown) in `/app/`, plus `?notrack=1` / `DESK2D_NO_TELEMETRY=1` suppression for clean UI/UX testing.
+  - Added dedicated `/trades/` & `/da/trades/` pages with lightbox previews, scroll-linked homepage navigation, above-the-fold Free 2D CAD / zero-subscription messaging, prominent topbar Download CTA, and plain-language Microsoft Store fallback UX.
+
 ## [1.0.0-beta.11] - 2026-12-09
 
 Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Microsoft Store `.msix` `0.99.11.0`, Portable ZIP, Universal macOS `.dmg`, Linux `.deb`/`.AppImage`) — graduating **Adobe Illustrator (`.ai`) & AI → Laser Studio** to Core UI, upgrading **Flexible DXF Engraving**, adding **native Microsoft Store MSIX update routing**, and launching the **searchable 38-video `/videos/` catalog**.

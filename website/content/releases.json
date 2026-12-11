@@ -2,6 +2,40 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.12",
+      "date": "2026-12-11",
+      "status": "released",
+      "headlineEn": "Modeless CAD Workspace, Dockable Edge Panels, Hatch Thumbnails, Styles & Spell (Core) + /trades/",
+      "headlineDa": "Modeløs CAD-arbejdsflade, dockbare sidepaneler, Hatch-forhåndsvisning, Styles & Spell (Core) + /da/trades/",
+      "headlinePreEn": "Modeless CAD Workspace, Dockable Edge Panels & Styles/Spell (in preparation)",
+      "headlinePreDa": "Modeløs CAD-arbejdsflade, dockbare sidepaneler & Styles/Spell (under klargøring)",
+      "summaryEn": "Delivers a major CAD workspace upgrade with dockable auto-hide Properties & Layers edge tabs (plus side-swap), a modeless ToolDock for Array, QSelect, Trace, Text/Dim Styles, and Spell Check (graduated to Core UI), visual Hatch pattern thumbnails with gap bridging, live Plot PDF preview, Sheets & Compare overview cards, a discreet web-only desktop app nudge, and a dedicated /trades/ showcase on desk2d.com.",
+      "summaryDa": "Leverer en stor opgradering af CAD-arbejdsfladen med dockbare auto-hide sidefaner til Egenskaber og Lag (inkl. sideskift), modeløs ToolDock til Array, QSelect, Trace, Tekst-/Målstile og Stavekontrol (gradueret til Core-UI), visuelle Hatch-mønster-thumbnails med gab-bro, live Plot PDF-forhåndsvisning, Ark- og Sammenligningskort, en diskret desktop-app-påmindelse i browseren samt en dedikeret /da/trades/-side på desk2d.com.",
+      "highlights": [
+        {
+          "tagEn": "Modeless Workspace & Edge Panels",
+          "tagDa": "Modeløs arbejdsflade & sidepaneler",
+          "commands": ["ARRAY", "QSELECT", "TRACE", "PLOT"],
+          "en": "Properties and Layers docks now support collapsible edge tabs, auto-hide pin, and left/right side swap, while Array, QSelect, Trace, and Plot live PDF preview run smoothly alongside the canvas with a non-blocking CommandOutcomeBar.",
+          "da": "Egenskaber og Lag har nu klapbare kantfaner, auto-hide-nål og venstre/højre sideskift, mens Array, QSelect, Trace og live Plot PDF-forhåndsvisning kører side om side med tegningen med en ikke-blokerende CommandOutcomeBar."
+        },
+        {
+          "tagEn": "Styles, Spell (Core) & Hatch UX",
+          "tagDa": "Stile, Stavekontrol (Core) & Hatch-UX",
+          "commands": ["STYLE", "DIMSTYLE", "SPELL", "HATCH"],
+          "en": "Graduated Text Styles (STYLE), Dimension Styles (DIMSTYLE), and Spell Check (SPELL) into default Core UI with canvas highlights, added Hatch pattern thumbnails & automatic gap bridging, Layer States inside Layers, and Sheets/Compare overview cards.",
+          "da": "Gradueret Tekststile (STYLE), Målstile (DIMSTYLE) og Stavekontrol (SPELL) til aktiv standard-UI med fremhævning på tegningen, tilføjet visuelle Hatch-mønstre & automatisk gab-bro, Lagtilstande direkte i Lag samt overblikskort til Ark og Sammenligning."
+        },
+        {
+          "tagEn": "desk2d.com /trades/ & Download UX",
+          "tagDa": "desk2d.com /da/trades/ & download-UX",
+          "commands": ["HELP"],
+          "en": "Launched the dedicated /trades/ & /da/trades/ industry showcase with lightbox previews, scroll-linked navigation, clearer above-the-fold Free 2D CAD & Download CTAs with plain-language Store fallback, and a discreet web-only desktop app nudge.",
+          "da": "Lanceret den dedikerede /da/trades/-brancheside med lightbox-billeder, scroll-koblet navigation, tydeligere Free 2D CAD- og Download-knapper med klar Store-fallback samt en diskret desktop-app-påmindelse i web-udgaven."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.11",
       "date": "2026-12-09",
       "status": "released",

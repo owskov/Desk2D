@@ -298,6 +298,15 @@ import { CadCanvas } from './components/CadCanvas';
 import { CompareResultsPanel, compareSessionOverlay, type CompareSession } from './components/CompareResultsPanel';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import { LayerManager } from './components/LayerManager';
+import { DockHeaderControls, SidePanelEdgeRail, useSidePanelAutoHide } from './components/DockChrome';
+import {
+  readSidePanelLayout,
+  writeSidePanelLayout,
+  edgeTabsForSide,
+  resolveSidePanelPinned,
+  type SidePanelId,
+  type SidePanelLayout,
+} from '@core/sidePanelLayout';
 import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { ToolDockHost } from './components/Wave1ToolPanels';
@@ -882,11 +891,41 @@ export const App: React.FC = () => {
   }, []);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const { tier: workspaceTier } = useWorkspaceLayout(workspaceRef);
-  const [showPropsPanel, setShowPropsPanel] = useState(() =>
+  // Properties / Layers docks: side, pinned (docked) vs auto-hide, and open state are remembered per computer.
+  // Until the user pins/unpins, Properties docks only on wide screens (Wave 1A laptop space budget).
+  const [sidePanelLayout, setSidePanelLayout] = useState<SidePanelLayout>(readSidePanelLayout);
+  // Window width (updated in the same resize handler that restores the docks), so the default pin state
+  // never lags a frame behind and briefly turns a docked panel into an auto-hide flyout.
+  const [isWideViewport, setIsWideViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= WORKSPACE_WIDE_MIN_PX : true,
   );
+  const panelPinned: Record<SidePanelId, boolean> = {
+    props: resolveSidePanelPinned('props', sidePanelLayout.props, isWideViewport),
+    layers: resolveSidePanelPinned('layers', sidePanelLayout.layers, isWideViewport),
+  };
+  const panelPinnedRef = useRef(panelPinned);
+  panelPinnedRef.current = panelPinned;
+  const sidePanelLayoutRef = useRef(sidePanelLayout);
+  sidePanelLayoutRef.current = sidePanelLayout;
+  // Auto-hide is only used when the user unpinned a panel. The laptop default (Properties not pinned yet)
+  // is a Wave 1A overlay drawer that stays open while you select on the canvas.
+  const panelAutoHide: Record<SidePanelId, boolean> = {
+    props: sidePanelLayout.props.pinned === false,
+    layers: sidePanelLayout.layers.pinned === false,
+  };
+  const [showPropsPanel, setShowPropsPanel] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.innerWidth > 720 &&
+        resolveSidePanelPinned('props', sidePanelLayout.props, window.innerWidth >= WORKSPACE_WIDE_MIN_PX) &&
+        sidePanelLayout.props.open
+      : true,
+  );
   const [showLayersPanel, setShowLayersPanel] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth > 720 : true,
+    typeof window !== 'undefined'
+      ? window.innerWidth > 720 &&
+        resolveSidePanelPinned('layers', sidePanelLayout.layers, window.innerWidth >= WORKSPACE_WIDE_MIN_PX) &&
+        sidePanelLayout.layers.open
+      : true,
   );
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string } | null>(null);
@@ -897,6 +936,63 @@ export const App: React.FC = () => {
   const undoLabelsByTabRef = useRef<Map<string, Array<string | undefined>>>(new Map());
   const rightDockBeforeToolRef = useRef<{ layers: boolean; symbols: boolean }>({ layers: false, symbols: false });
   const layersHiddenForSymbolsRef = useRef(false);
+  const [isNarrowViewport, setIsNarrowViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 720 : false,
+  );
+  useEffect(() => {
+    // Only user intent is saved: phone-width drawers, and Layers parked for the Script console or the
+    // AI assistant, keep the last saved open state instead of overwriting it with "closed".
+    const stored = readSidePanelLayout();
+    const narrow = typeof window !== 'undefined' && window.innerWidth <= 720;
+    const layersParked =
+      layersHiddenForScriptsRef.current ||
+      layersHiddenForAiRef.current ||
+      layersHiddenForSymbolsRef.current ||
+      rightDockBeforeToolRef.current.layers;
+    const openFor = (id: SidePanelId, visible: boolean, parked: boolean) =>
+      !narrow && !parked && panelPinnedRef.current[id] ? visible : stored[id].open;
+    writeSidePanelLayout({
+      props: { ...sidePanelLayout.props, open: openFor('props', showPropsPanel, false) },
+      layers: { ...sidePanelLayout.layers, open: openFor('layers', showLayersPanel, layersParked) },
+    });
+  }, [sidePanelLayout, showPropsPanel, showLayersPanel, showAiPanel]);
+  // Two auto-hide panels on the same edge share one flyout slot: opening one slides the other away.
+  const prevSidePanelVisibleRef = useRef({ props: showPropsPanel, layers: showLayersPanel });
+  useEffect(() => {
+    const prev = prevSidePanelVisibleRef.current;
+    prevSidePanelVisibleRef.current = { props: showPropsPanel, layers: showLayersPanel };
+    const { props, layers } = sidePanelLayout;
+    const pinned = panelPinnedRef.current;
+    if (pinned.props || pinned.layers || props.side !== layers.side || !showPropsPanel || !showLayersPanel) return;
+    const closing: SidePanelId = !prev.props ? 'layers' : 'props';
+    if (prev[closing === 'layers' ? 'props' : 'layers']) return;
+    const a = document.activeElement;
+    if (a instanceof HTMLElement && a.closest(`[data-side-panel="${closing}"]`)) a.blur(); // commit before unmount
+    if (closing === 'layers') setShowLayersPanel(false);
+    else setShowPropsPanel(false);
+  }, [showPropsPanel, showLayersPanel, sidePanelLayout]);
+  const toggleSidePanelPin = useCallback((id: SidePanelId) => {
+    const next = !panelPinnedRef.current[id];
+    setSidePanelLayout((l) => ({ ...l, [id]: { ...l[id], pinned: next } }));
+  }, []);
+  const swapSidePanelSide = useCallback((id: SidePanelId) => {
+    setSidePanelLayout((l) => ({ ...l, [id]: { ...l[id], side: l[id].side === 'left' ? 'right' : 'left' } }));
+  }, []);
+  const closePropsPanel = useCallback(() => setShowPropsPanel(false), []);
+  const closeLayersPanel = useCallback(() => setShowLayersPanel(false), []);
+  // Phone drawers always overlay the canvas and stay until closed, so auto-hide only applies on wider screens.
+  useSidePanelAutoHide(
+    'props',
+    sidePanelLayout.props.side,
+    showPropsPanel && panelAutoHide.props && !isNarrowViewport,
+    closePropsPanel,
+  );
+  useSidePanelAutoHide(
+    'layers',
+    sidePanelLayout.layers.side,
+    showLayersPanel && panelAutoHide.layers && !isNarrowViewport,
+    closeLayersPanel,
+  );
   // Scripts & Macros dock (APPLOAD / SCRIPT / JSRUN): docked beside the canvas so results stay visible.
   const [scriptConsole, setScriptConsole] = useState<{ open: boolean; lang: ScriptLang }>({ open: false, lang: 'lisp' });
   const [scriptBuffers, setScriptBuffers] = useState<Record<ScriptLang, ScriptBuffer>>(() => ({
@@ -905,6 +1001,7 @@ export const App: React.FC = () => {
     js: { code: SCRIPT_EXAMPLES.js[0].code },
   }));
   const layersHiddenForScriptsRef = useRef(false);
+  const layersHiddenForAiRef = useRef(false);
   const openScriptConsole = useCallback((lang: ScriptLang) => {
     setScriptConsole({ open: true, lang });
     // Keep the canvas wide enough to see the result: park the Layers dock on smaller screens.
@@ -913,6 +1010,11 @@ export const App: React.FC = () => {
         if (v) layersHiddenForScriptsRef.current = true;
         return false;
       });
+      // Layers parked by the AI assistant stays parked for the console instead of returning beside it.
+      if (layersHiddenForAiRef.current) {
+        layersHiddenForAiRef.current = false;
+        layersHiddenForScriptsRef.current = true;
+      }
       setShowAiPanel(false);
     }
   }, []);
@@ -923,7 +1025,7 @@ export const App: React.FC = () => {
     if (layersHiddenForScriptsRef.current) {
       layersHiddenForScriptsRef.current = false;
       const narrow = typeof window !== 'undefined' && window.innerWidth <= 720;
-      if (!(forResult === true && narrow)) setShowLayersPanel(true);
+      if (!(forResult === true && narrow) && panelPinnedRef.current.layers) setShowLayersPanel(true);
     }
     // Phone width: the Properties drawer overlays the canvas too, so it steps aside for the result as well.
     if (forResult === true && typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
@@ -940,16 +1042,28 @@ export const App: React.FC = () => {
       setShowAiPanel(false);
     }
   }, []);
+  /** An explicit Layers open supersedes every temporary parking of the Layers dock. */
+  const clearLayersParking = useCallback(() => {
+    layersHiddenForAiRef.current = false;
+    layersHiddenForScriptsRef.current = false;
+    layersHiddenForSymbolsRef.current = false;
+    rightDockBeforeToolRef.current.layers = false;
+  }, []);
+  /** Only a docked Layers on the right edge (or a phone drawer) competes with the other right-edge docks. */
+  const layersTakesRightDock = () =>
+    (panelPinnedRef.current.layers && sidePanelLayoutRef.current.layers.side === 'right') ||
+    (typeof window !== 'undefined' && window.innerWidth <= 720);
   const openLayersPanel = useCallback(() => {
+    clearLayersParking();
     setShowLayersPanel(true);
-    if (typeof window !== 'undefined' && window.innerWidth <= 1600) {
+    if (typeof window !== 'undefined' && window.innerWidth <= 1600 && layersTakesRightDock()) {
       setToolPanel(null);
       setUxOverlay(null);
       setSymbolPaletteOpen(false);
       setShowAiPanel(false);
     }
     if (typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
-  }, []);
+  }, [clearLayersParking]);
   const togglePropsPanel = useCallback(() => {
     setShowPropsPanel((v) => {
       const next = !v;
@@ -961,9 +1075,13 @@ export const App: React.FC = () => {
     });
   }, []);
   const toggleLayersPanel = useCallback(() => {
+    clearLayersParking();
+    const takesDock = layersTakesRightDock();
     setShowLayersPanel((v) => {
       const next = !v;
-      if (next && typeof window !== 'undefined' && window.innerWidth < WORKSPACE_WIDE_MIN_PX) {
+      if (!takesDock) {
+        // A flyout / drawer or a left-edge dock does not need the right dock slot.
+      } else if (next && typeof window !== 'undefined' && window.innerWidth < WORKSPACE_WIDE_MIN_PX) {
         setToolPanel(null);
         setUxOverlay(null);
         setSymbolPaletteOpen(false);
@@ -974,25 +1092,38 @@ export const App: React.FC = () => {
       if (next && typeof window !== 'undefined' && window.innerWidth <= 720) setShowPropsPanel(false);
       return next;
     });
+  }, [clearLayersParking]);
+  /** Layers stepped aside for the AI assistant (<= 1440 px); it comes back when the assistant closes. */
+  const parkLayersForAi = useCallback(() => {
+    setShowLayersPanel((v) => {
+      if (v) layersHiddenForAiRef.current = true;
+      return false;
+    });
   }, []);
   const openAiPanel = useCallback(() => {
     setShowAiPanel(true);
     if (typeof window !== 'undefined') {
-      if (window.innerWidth <= 1440) setShowLayersPanel(false);
+      if (window.innerWidth <= 1440) parkLayersForAi();
       if (window.innerWidth <= 720) setShowPropsPanel(false);
     }
-  }, []);
+  }, [parkLayersForAi]);
   const toggleAiPanel = useCallback(() => {
     setShowAiPanel((v) => {
       const next = !v;
       if (next && typeof window !== 'undefined') {
-        if (window.innerWidth <= 1440) setShowLayersPanel(false);
+        if (window.innerWidth <= 1440) parkLayersForAi();
         if (window.innerWidth <= 720) setShowPropsPanel(false);
       }
       return next;
     });
-  }, []);
+  }, [parkLayersForAi]);
+  useEffect(() => {
+    if (showAiPanel || !layersHiddenForAiRef.current) return;
+    layersHiddenForAiRef.current = false;
+    if (window.innerWidth > 720 && panelPinnedRef.current.layers) setShowLayersPanel(true);
+  }, [showAiPanel]);
   const wasNarrowRef = useRef(typeof window !== 'undefined' ? window.innerWidth <= 720 : false);
+  const wasWideRef = useRef(typeof window !== 'undefined' ? window.innerWidth >= WORKSPACE_WIDE_MIN_PX : true);
   useEffect(() => {
     const onResize = () => {
       const narrow = window.innerWidth <= 720;
@@ -1000,8 +1131,24 @@ export const App: React.FC = () => {
         setShowPropsPanel(false);
         setShowLayersPanel(false);
         setShowAiPanel(false);
+      } else if (!narrow && wasNarrowRef.current) {
+        // Back to a desktop-size window: bring back the saved docked layout.
+        const saved = readSidePanelLayout();
+        const wide = window.innerWidth >= WORKSPACE_WIDE_MIN_PX;
+        setShowPropsPanel(resolveSidePanelPinned('props', saved.props, wide) && saved.props.open);
+        setShowLayersPanel(resolveSidePanelPinned('layers', saved.layers, wide) && saved.layers.open);
       }
+      const wide = window.innerWidth >= WORKSPACE_WIDE_MIN_PX;
+      if (!narrow && !wasNarrowRef.current && wide !== wasWideRef.current) {
+        // Crossing the laptop/desktop line with Properties on its screen-size default: docked & open on
+        // wide screens (as saved), collapsed to its tab on laptops, never a surprise overlay.
+        const saved = readSidePanelLayout();
+        if (saved.props.pinned === null) setShowPropsPanel(wide ? saved.props.open : false);
+      }
+      wasWideRef.current = wide;
       wasNarrowRef.current = narrow;
+      setIsNarrowViewport(narrow);
+      setIsWideViewport(wide);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -1009,6 +1156,12 @@ export const App: React.FC = () => {
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   /** Docked Symbol Library palette (TOOLPALETTES) — stays open while stamping symbols */
   const [symbolPaletteOpen, setSymbolPaletteOpen] = useState(false);
+  useEffect(() => {
+    // However the Symbol Library closes (x, Esc, ...), a Layers dock it parked comes back if pinned.
+    if (symbolPaletteOpen || !layersHiddenForSymbolsRef.current) return;
+    layersHiddenForSymbolsRef.current = false;
+    if (window.innerWidth > 720 && panelPinnedRef.current.layers) setShowLayersPanel(true);
+  }, [symbolPaletteOpen]);
   const [placingSymbol, setPlacingSymbol] = useState<{ key: string; label: string; sourceName: string } | null>(null);
   // ENGRAVETEXT batch studio parked (mounted, hidden) while ENGRAVEPLACE runs on the canvas; it comes back afterwards.
   const [engraveParked, setEngraveParked] = useState(false);
@@ -1085,6 +1238,32 @@ export const App: React.FC = () => {
   const svgImportInputRef = useRef<HTMLInputElement>(null);
   const aiImportInputRef = useRef<HTMLInputElement>(null);
   const [uiLang, setUiLang] = useState<AppLanguage>(() => readAppLanguage());
+  const propsDockControls = useMemo(
+    () => (
+      <DockHeaderControls
+        id="props"
+        side={sidePanelLayout.props.side}
+        pinned={panelPinned.props}
+        uiLang={uiLang}
+        onTogglePin={() => toggleSidePanelPin('props')}
+        onSwapSide={() => swapSidePanelSide('props')}
+      />
+    ),
+    [sidePanelLayout.props.side, panelPinned.props, uiLang, toggleSidePanelPin, swapSidePanelSide],
+  );
+  const layersDockControls = useMemo(
+    () => (
+      <DockHeaderControls
+        id="layers"
+        side={sidePanelLayout.layers.side}
+        pinned={panelPinned.layers}
+        uiLang={uiLang}
+        onTogglePin={() => toggleSidePanelPin('layers')}
+        onSwapSide={() => swapSidePanelSide('layers')}
+      />
+    ),
+    [sidePanelLayout.layers.side, panelPinned.layers, uiLang, toggleSidePanelPin, swapSidePanelSide],
+  );
   // Parametric: constraint selected on the canvas, and requests to select one from the Parameters list
   const [canvasSelectedConstraintId, setCanvasSelectedConstraintId] = useState<string | null>(null);
   const [constraintFocusRequest, setConstraintFocusRequest] = useState<{ id: string; nonce: number } | null>(null);
@@ -1746,6 +1925,11 @@ export const App: React.FC = () => {
           if (wasSym) rightDockBeforeToolRef.current.symbols = true;
           return false;
         });
+        if (layersHiddenForAiRef.current) {
+          // Layers parked by the AI assistant stays parked for the Tool panel instead of returning beside it.
+          layersHiddenForAiRef.current = false;
+          rightDockBeforeToolRef.current.layers = true;
+        }
         setShowAiPanel(false);
       }
       setToolPanel({ id, tab });
@@ -1761,7 +1945,7 @@ export const App: React.FC = () => {
       setSymbolPaletteOpen(true);
     } else if (rightDockBeforeToolRef.current.layers) {
       rightDockBeforeToolRef.current = { layers: false, symbols: false };
-      setShowLayersPanel(true);
+      if (panelPinnedRef.current.layers) setShowLayersPanel(true);
     }
   }, []);
 
@@ -1783,6 +1967,12 @@ export const App: React.FC = () => {
         recordUsageWorkflowOpen('palettes');
         setDialog((current) => current === 'parameters' || current === 'constraints' ? current : null);
         if (typeof window !== 'undefined' && window.innerWidth < WORKSPACE_WIDE_MIN_PX) {
+          // Layers parked by a Tool panel or the AI assistant stays parked for the palette.
+          if (rightDockBeforeToolRef.current.layers || layersHiddenForAiRef.current) {
+            rightDockBeforeToolRef.current.layers = false;
+            layersHiddenForAiRef.current = false;
+            layersHiddenForSymbolsRef.current = true;
+          }
           setToolPanel(null);
           setUxOverlay(null);
           setShowLayersPanel((was) => {
@@ -8142,46 +8332,67 @@ export const App: React.FC = () => {
 
       {/* Main Docked Workspace */}
       <div ref={workspaceRef} className={`cad-workspace tier-${workspaceTier}`}>
-        {!showPropsPanel && workspaceTier !== 'mobile' && (
-          <div className="dock-edge-rail left-rail" data-testid="props-edge-rail">
-            <button
-              type="button"
-              className="dock-edge-rail-btn"
-              onClick={openPropsPanel}
-              title={uiLang === 'da' ? 'Åbn Egenskaber (Ctrl+1)' : 'Open Properties Inspector (Ctrl+1)'}
-              aria-label={uiLang === 'da' ? 'Åbn Egenskaber' : 'Open Properties Inspector'}
-            >
-              <span className="dock-edge-rail-label">{uiLang === 'da' ? 'Egenskaber' : 'Properties'}</span>
-              {selectedIds.size > 0 && <span className="dock-edge-rail-badge">{selectedIds.size}</span>}
-            </button>
-          </div>
-        )}
+        {(['left', 'right'] as const).map((side) => (
+          <SidePanelEdgeRail
+            key={side}
+            side={side}
+            tabs={edgeTabsForSide(
+              sidePanelLayout,
+              panelPinned,
+              // Phone drawers cover the canvas edge, so every panel keeps its tab there as a switcher.
+              isNarrowViewport ? { props: false, layers: false } : { props: showPropsPanel, layers: showLayersPanel },
+              side,
+            ).filter(
+              // A closed, pinned Layers dock gives its right-edge slot to a Tool panel, Symbols, Scripts or AI dock
+              // while one of those is open (Wave 1A); its tab returns when they close.
+              (id) =>
+                !(
+                  id === 'layers' &&
+                  panelPinned.layers &&
+                  sidePanelLayout.layers.side === 'right' &&
+                  !isNarrowViewport &&
+                  (toolPanel || (symbolPaletteOpen && doc.activeSpace === 'model') || scriptConsole.open || showAiPanel)
+                ),
+            )}
+            badges={{ props: selectedIds.size, layers: 0 }}
+            visible={{ props: showPropsPanel, layers: showLayersPanel }}
+            // Phone drawers never auto-hide: no hover-open and no auto-hide tooltip there.
+            pinned={
+              isNarrowViewport
+                ? { props: true, layers: true }
+                : { props: !panelAutoHide.props, layers: !panelAutoHide.layers }
+            }
+            uiLang={uiLang}
+            onOpen={(id) => (id === 'props' ? openPropsPanel() : openLayersPanel())}
+          />
+        ))}
         {showPropsPanel && (
-          <div className={workspaceTier === 'compact' ? 'dock-drawer-wrap left-drawer-wrap' : 'dock-inline-wrap'}>
-            <PropertiesPanel
-              doc={doc}
-              selectedIds={selectedIds}
-              blockEditorFields={currentTab.beditSession?.fields}
-              uiLang={uiLang}
-              onUpdateEntities={(updater) =>
-                commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
-              }
-              onUpdateDoc={(patch) => commitDocChange(patch, true)}
-              onAddBlockField={() => openModal('attributes', 'define')}
-              onUpdateCustomProperties={(nextProps) =>
-                commitDocChange(
-                  (d) => ({
-                    ...d,
-                    customProperties: Object.keys(nextProps).length > 0 ? nextProps : undefined,
-                  }),
-                  true,
-                )
-              }
-              onSelectIds={setSelectedIds}
-              onClose={() => setShowPropsPanel(false)}
-              showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
-            />
-          </div>
+          <PropertiesPanel
+            doc={doc}
+            selectedIds={selectedIds}
+            blockEditorFields={currentTab.beditSession?.fields}
+            uiLang={uiLang}
+            onUpdateEntities={(updater) =>
+              commitDocChange((d) => ({ ...d, entities: d.entities.map(updater) }), true)
+            }
+            onUpdateDoc={(patch) => commitDocChange(patch, true)}
+            onAddBlockField={() => openModal('attributes', 'define')}
+            onUpdateCustomProperties={(nextProps) =>
+              commitDocChange(
+                (d) => ({
+                  ...d,
+                  customProperties: Object.keys(nextProps).length > 0 ? nextProps : undefined,
+                }),
+                true,
+              )
+            }
+            onSelectIds={setSelectedIds}
+            onClose={closePropsPanel}
+            dockSide={sidePanelLayout.props.side}
+            dockFlyout={!panelPinned.props && !isNarrowViewport}
+            dockControls={propsDockControls}
+            showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
+          />
         )}
 
         <CanvasErrorBoundary resetKey={currentTab.tabId}>
@@ -8445,7 +8656,7 @@ export const App: React.FC = () => {
               setSymbolPaletteOpen(false);
               if (layersHiddenForSymbolsRef.current) {
                 layersHiddenForSymbolsRef.current = false;
-                setShowLayersPanel(true);
+                if (panelPinnedRef.current.layers) setShowLayersPanel(true);
               }
             }}
             onRunCommand={(cmd) => {
@@ -8545,7 +8756,10 @@ export const App: React.FC = () => {
               );
               appendLogs(['All layers turned On and Thawed.']);
             }}
-            onClose={() => setShowLayersPanel(false)}
+            onClose={closeLayersPanel}
+            dockSide={sidePanelLayout.layers.side}
+            dockFlyout={!panelPinned.layers && !isNarrowViewport}
+            dockControls={layersDockControls}
           />
         )}
 
@@ -8703,20 +8917,6 @@ export const App: React.FC = () => {
             onUxOverlayChange={setUxOverlay}
             onPublishOutcome={(out) => publishOutcome(out, doc)}
           />
-        )}
-
-        {!showLayersPanel && !toolPanel && !(symbolPaletteOpen && doc.activeSpace === 'model') && !scriptConsole.open && !showAiPanel && workspaceTier !== 'mobile' && (
-          <div className="dock-edge-rail right-rail" data-testid="layers-edge-rail">
-            <button
-              type="button"
-              className="dock-edge-rail-btn"
-              onClick={openLayersPanel}
-              title={uiLang === 'da' ? 'Åbn Lag' : 'Open Layer Properties Manager'}
-              aria-label={uiLang === 'da' ? 'Åbn Lag' : 'Open Layer Properties Manager'}
-            >
-              <span className="dock-edge-rail-label">{uiLang === 'da' ? 'Lag' : 'Layers'}</span>
-            </button>
-          </div>
         )}
 
         {scriptConsole.open && (

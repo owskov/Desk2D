@@ -1162,6 +1162,98 @@ html, body, #root {
   padding: 8px;
 }
 
+/* Dock header actions (pin / move side / close) and edge tabs for collapsed or auto-hide docks */
+.dock-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dock-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+/* Specific enough to win over the light-theme .dock-close colour rule */
+.dock-header-actions .dock-pin.is-pinned {
+  color: var(--text-main);
+}
+.dock-header-actions .dock-pin:hover,
+.dock-header-actions .dock-swap-side:hover {
+  color: var(--accent);
+}
+.cad-dock-panel:focus {
+  outline: none;
+}
+.cad-workspace {
+  --dock-rail-w: 34px;
+}
+.cad-workspace > .props-dock.right-dock {
+  order: 5;
+}
+.cad-workspace > .layers-dock.left-dock {
+  order: -5;
+}
+.dock-edge-rail.left-rail {
+  order: -10;
+}
+.dock-edge-rail.right-rail {
+  order: 10;
+}
+.dock-edge-rail-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.cad-dock-panel.dock-flyout {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  max-width: calc(100% - var(--dock-rail-w) - 40px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.cad-dock-panel.dock-flyout.left-dock {
+  left: var(--dock-rail-w);
+}
+.cad-dock-panel.dock-flyout.right-dock {
+  right: var(--dock-rail-w);
+}
+/* Overlay drawers (phone width, narrow Compare layout) start beside an edge rail, never on top of its tabs. */
+.cad-workspace:has(> .dock-edge-rail.left-rail) > .cad-dock-panel.left-dock {
+  left: var(--dock-rail-w);
+}
+.cad-workspace:has(> .dock-edge-rail.right-rail) > .cad-dock-panel.right-dock {
+  right: var(--dock-rail-w);
+}
+@media (max-width: 720px) {
+  /* Phone drawers always overlay the canvas, so pinning has no effect there. */
+  .dock-pin {
+    display: none;
+  }
+  /* Edge tabs float over the canvas edge instead of taking a column of a small screen. */
+  .cad-workspace > .dock-edge-rail {
+    position: absolute;
+    top: 6px;
+    z-index: 26;
+    padding: 0;
+    background: transparent;
+    border: none;
+  }
+  .cad-workspace > .dock-edge-rail.left-rail {
+    left: 0;
+    border: none; /* beats the later Wave 1A docked-rail border */
+  }
+  .cad-workspace > .dock-edge-rail.right-rail {
+    right: 0;
+    border: none; /* beats the later Wave 1A docked-rail border */
+  }
+  .cad-workspace > .dock-edge-rail .dock-edge-rail-btn {
+    background: var(--bg-panel);
+    border-color: var(--border);
+  }
+}
+
 .prop-section {
   margin-bottom: 10px;
   padding-bottom: 8px;
@@ -8988,20 +9080,6 @@ div.ribbon-smart-wide {
  * ============================================================================ */
 .cad-workspace {
   position: relative;
-}
-
-.dock-inline-wrap {
-  display: contents;
-}
-
-.cad-workspace.tier-compact .left-drawer-wrap {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  z-index: 28;
-  display: flex;
-  box-shadow: 6px 0 24px rgba(0, 0, 0, 0.38);
 }
 
 .dock-edge-rail {
