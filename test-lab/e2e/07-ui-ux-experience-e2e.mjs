@@ -1258,6 +1258,19 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             assert(refocused, 'Focus moved behind the contextual feedback dialog by the tool was not taken back');
             await page.keyboard.type('9');
             assert((await page.locator('[data-testid="nest-sheet-w"]').inputValue()) === sheetBefore, 'Typing in the feedback dialog changed the covered Nesting sheet width');
+            // Same when the last focused control became disabled meanwhile (Send is disabled while sending): no submit,
+            // the button is focused and disabled the way the dialog does it, then the tool steals focus.
+            await page.evaluate(() => {
+              const send = document.querySelector('[data-testid="ctx-feedback-overlay"] [data-testid="feedback-submit"]');
+              send?.focus();
+              send?.setAttribute('disabled', '');
+              document.querySelector('[data-testid="nest-sheet-w"]')?.focus();
+            });
+            const refocusedFromDisabled = await page.evaluate(() => Boolean(document.querySelector('[data-testid="ctx-feedback-overlay"] .modal-card')?.contains(document.activeElement)));
+            await page.keyboard.type('9');
+            await page.evaluate(() => document.querySelector('[data-testid="ctx-feedback-overlay"] [data-testid="feedback-submit"]')?.removeAttribute('disabled'));
+            assert(refocusedFromDisabled, 'Focus was lost to the covered tool when the remembered feedback control was disabled');
+            assert((await page.locator('[data-testid="nest-sheet-w"]').inputValue()) === sheetBefore, 'Typing after a disabled-control focus steal changed the covered Nesting sheet width');
 
             // Tab / Shift+Tab never leave the feedback dialog (the tool's own focus trap must not steal focus).
             for (let i = 0; i < 40; i++) await page.keyboard.press('Tab');

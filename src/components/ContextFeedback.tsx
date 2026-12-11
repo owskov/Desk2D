@@ -96,8 +96,12 @@ export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
         lastInside = target;
         return;
       }
-      const back = lastInside && card.contains(lastInside) ? lastInside : card.querySelector<HTMLElement>('textarea') ?? card;
+      // The remembered control may since be disabled (Send while sending) or hidden: then fall back.
+      const usable = (el: HTMLElement | null): el is HTMLElement =>
+        Boolean(el && card.contains(el) && !el.matches(':disabled') && el.getClientRects().length > 0);
+      const back = usable(lastInside) ? lastInside : card.querySelector<HTMLElement>('textarea:not(:disabled)') ?? card;
       back.focus();
+      if (!card.contains(document.activeElement)) card.focus();
     };
     document.addEventListener('focusin', onFocusIn, true);
     return () => {
@@ -113,10 +117,12 @@ export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
   const swallow = (e: React.SyntheticEvent) => e.stopPropagation();
   const blockDrop = (e: React.DragEvent) => {
     // A file dragged outside the attachment box must not show the app's "drop to open" overlay, be opened as a
-    // drawing or be added to the tool below.
-    e.preventDefault();
+    // drawing or be added to the tool below. Other drags (e.g. moving selected text in the description) keep
+    // their normal behaviour and only stay inside the overlay.
     e.stopPropagation();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+    if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'none';
   };
 
   return (
