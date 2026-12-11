@@ -2153,7 +2153,9 @@ export interface SplitPartEntities {
  * Moves the user's merges, text assignments and part edits to the parts now holding the same entities. `before` /
  * `after` are the unmerged parts.
  * - A part that comes apart into an outline and the pieces inside it follows the outline (the piece whose box holds
- *   the others), never a hole drawn with more lines; otherwise it follows the piece holding most of its entities.
+ *   the others), never a hole drawn with more lines; otherwise it follows the piece holding most of its entities. Only
+ *   pieces made mostly of this part's entities count as its outline: a neighbour that lent a stray line to a plate
+ *   (even one lying in the plate's notch) stays with its own piece.
  * - Where several parts become one, only the edits of the part spanning the most (the plate, not a hole in it) carry
  *   over, and replace older ones kept for that id (the newest edits win). The others keep theirs, for when the parts
  *   come apart again: a hole switched off never switches the plate off.
@@ -2179,8 +2181,10 @@ export function remapSplitStateToRedetectedParts(
   };
   const afterByEntity = new Map<string, string>();
   const afterBox = new Map<string, BBox | undefined>();
+  const afterCount = new Map<string, number>();
   for (const part of after) {
     afterBox.set(part.id, part.bbox);
+    afterCount.set(part.id, part.entityIds.length);
     for (const id of part.entityIds) afterByEntity.set(id, part.id);
   }
   const partIdMap = new Map<string, string>();
@@ -2192,7 +2196,8 @@ export function remapSplitStateToRedetectedParts(
       if (target) votes.set(target, (votes.get(target) ?? 0) + 1);
     }
     const targets = [...votes.keys()];
-    const outer = targets.filter((t) => targets.every((o) => o === t || holds(afterBox.get(t), afterBox.get(o))));
+    const outer = targets.filter((t) => votes.get(t)! * 2 > (afterCount.get(t) ?? 0) &&
+      targets.every((o) => o === t || holds(afterBox.get(t), afterBox.get(o))));
     let best: string | undefined;
     for (const target of outer.length > 0 ? outer : targets) {
       const mine: Size = outer.length > 0 ? [areaOf(afterBox.get(target)), votes.get(target)!] : [votes.get(target)!, areaOf(afterBox.get(target))];
@@ -2244,6 +2249,8 @@ export function remapSplitStateToRedetectedParts(
     const merged = restoredMergeOf.get(newId);
     if (merged) partIdMap.set(oldId, merged);
   }
+  // `members` are the raw re-detected ids (taken before the restored-merge rewrite above): an old merge goes to the
+  // restored merge holding any of them, else to the joined merge
   for (const { oldId, group, members } of moved) {
     if (members.length === 0) continue;
     const all = joined.get(find(members[0]))!;
@@ -2259,7 +2266,13 @@ export function remapSplitStateToRedetectedParts(
   for (const [textId, partId] of Object.entries(overrides.textAssignments ?? {})) {
     textAssignments[textId] = partId === null ? null : (partIdMap.get(partId) ?? partId);
   }
-  Object.assign(textAssignments, restore?.textAssignments);
+  // A restored text assignment only where its part exists again (a plain part, or a merge restored here); otherwise the
+  // moved assignment stays, never a link to a part that is gone
+  const afterIds = new Set(after.map((part) => part.id));
+  const restoredMergeIds = new Set(restoredMergeOf.values());
+  for (const [textId, partId] of Object.entries(restore?.textAssignments ?? {})) {
+    if (partId === null || afterIds.has(partId) || restoredMergeIds.has(partId)) textAssignments[textId] = partId;
+  }
   // Per new part, the edits of the largest part that became it
   const heir = new Map<string, string>();
   for (const [oldId, newId] of partIdMap) {
@@ -3758,8 +3771,11 @@ export function analyzeSplitParts(
   // Build O(1) lookup maps for parts and block INSERT ownership
   const partClusterById = new Map<string, WorkingPartCluster>();
   const clusterByInsertId = new Map<string, WorkingPartCluster[]>();
+  /** A part merged into another: the merged part it is exported in. */
+  const mergedPartOfMember = new Map<string, string>();
   for (const cl of workingClusters) {
     partClusterById.set(cl.id, cl);
+    for (const memberId of cl.mergedFromIds ?? []) mergedPartOfMember.set(memberId, cl.id);
     for (const insId of cl.sourceInsertIds) {
       const list = clusterByInsertId.get(insId);
       if (list) list.push(cl);
@@ -4383,7 +4399,9 @@ export function analyzeSplitParts(
         ? {
           gaps: cl.outlineGaps,
           insideClosedOutline: Boolean(cl.outlinesInsideOwnOutline),
-          enclosedPartIds: (cl.enclosedClusterIds ?? []).filter((id) => partClusterById.has(id)),
+          enclosedPartIds: [...new Set((cl.enclosedClusterIds ?? [])
+            .map((id) => (partClusterById.has(id) ? id : mergedPartOfMember.get(id)))
+            .filter((id): id is string => Boolean(id) && id !== cl.id))],
         }
         : undefined,
     };

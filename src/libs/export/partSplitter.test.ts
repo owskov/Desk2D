@@ -4042,6 +4042,66 @@ describe('nearly closed plate outlines (B1: detected and offered, never silently
     expect(r.partEdits).toEqual({ [Q.id]: { partName: 'Q' } });
   });
 
+  it('keeps a neighbour lying in the notch of a gapped U plate on its own id when the gap closes (Opus R4)', () => {
+    const doc = createBlankDocument('Notch', 'mm');
+    addLine(doc, 0, 0, 200, 0);
+    addLine(doc, 200, 0, 200, 100);
+    addLine(doc, 200, 100, 130, 100);
+    addLine(doc, 130, 100, 130, 40);
+    addLine(doc, 130, 40, 70, 40);
+    addLine(doc, 70, 40, 70, 70);
+    addLine(doc, 70, 70, 70, 100);
+    addLine(doc, 70, 100, 0, 100);
+    addLine(doc, 0, 100, 0, 0.3);
+    addCircle(doc, 35, 20, 8);
+    const q = [addLine(doc, 71, 50, 101, 50), addLine(doc, 101, 50, 101, 90), addLine(doc, 101, 90, 71, 90), addLine(doc, 71, 90, 71, 50)];
+    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const Q = split.parts.find((p) => p.entityIds.includes(q[0]))!;
+    const plate = split.parts.find((p) => p.openOutline)!;
+    expect(Q.entityIds.length).toBeGreaterThan(4);
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const closedSplit = analyzeSplitParts(closed, createDefaultSplitProfile());
+    const closedQ = closedSplit.parts.find((p) => p.entityIds.includes(q[0]))!;
+    expect(closedQ.id).toBe(Q.id);
+    const r = remapSplitStateToRedetectedParts(spans(doc), spans(closed), { textAssignments: { t: Q.id }, mergedGroups: [] }, { [Q.id]: { partName: 'Q' } });
+    expect(r.partIdMap.get(Q.id)).toBe(Q.id);
+    expect(r.overrides.textAssignments).toEqual({ t: Q.id });
+    // Undo: the closed plate still goes back to its outline
+    const back = remapSplitStateToRedetectedParts(spans(closed), spans(doc), r.overrides, r.partEdits);
+    const closedPlate = closedSplit.parts.find((p) => p.entityIds.includes(plate.entityIds[0]))!;
+    expect(back.partIdMap.get(closedPlate.id)).toBe(plate.id);
+  });
+
+  it('never restores a text assignment onto a merge that is not restored on Undo (Opus R4)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const a = addCircle(doc, 300, 50, 10);
+    const b = addCircle(doc, 400, 50, 5);
+    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
+    const plate = split.parts.find((p) => p.openOutline)!;
+    const [P, H, A, B] = [plate.id, idOf(hole), idOf(a), idOf(b)];
+    const before = { mergedGroups: [[P, H]], textAssignments: { t: `merged-${P}+${H}` } };
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const c = remapSplitStateToRedetectedParts(spans(doc), spans(closed), before, {});
+    // The user merges two other parts before Undo: the merges are not restored, the text is (it was not reassigned)
+    const changed = { ...c.overrides, mergedGroups: [...(c.overrides.mergedGroups ?? []), [A, B]] };
+    const u = remapSplitStateToRedetectedParts(spans(closed), spans(doc), changed, c.partEdits, { textAssignments: before.textAssignments });
+    expect(u.overrides.mergedGroups).toEqual([[A, B]]);
+    expect(u.overrides.textAssignments).toEqual({ t: P });
+  });
+
+  it('still counts a hole merged into another part as a hole inside that is exported separately (user-test R4)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const a = addCircle(doc, 300, 50, 10);
+    const b = addCircle(doc, 400, 50, 5);
+    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
+    const P = split.parts.find((p) => p.openOutline)!.id;
+    const merged = analyzeSplitParts(doc, createDefaultSplitProfile(), { overrides: { mergedGroups: [[P, idOf(a)], [idOf(hole), idOf(b)]] } });
+    const plate = merged.parts.find((p) => p.id === `merged-${P}+${idOf(a)}`)!;
+    expect(plate.openOutline?.enclosedPartIds).toEqual([`merged-${idOf(hole)}+${idOf(b)}`]);
+  });
+
   it('says when the open contour is a slot inside a closed plate (Opus R1)', () => {
     const doc = createBlankDocument('Slot', 'mm');
     addRect(doc, 0, 0, 200, 100);

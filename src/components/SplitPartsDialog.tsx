@@ -447,8 +447,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // Reset overrides when switching source document
   const switchSource = useCallback((nextId: string) => {
     setActiveSourceId(nextId);
-    setGapLineIds([]);
-    setGapUndo(null);
+    // Closing lines drawn for the selection stay part of it (they are in the drawing), and their Undo stays available
+    // when you come back to that source
     gapFollowUpRef.current = null;
     gapRestoreRef.current = null;
     focusCloseAllRef.current = false;
