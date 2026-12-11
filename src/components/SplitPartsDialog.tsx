@@ -1505,13 +1505,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const attrs = partPointAttrs.get(focusedPart.id) ?? [];
     const shapes: Array<{ points: string; kind: CloseUpKind }> = [];
     for (let i = 0; i < attrs.length; i++) {
-      if (attrs[i]) shapes.push({ points: attrs[i], kind: kinds[i] ?? 'outer' });
+      if (attrs[i]) shapes.push({ points: attrs[i], kind: kinds[i] ?? 'line' });
     }
     return {
       viewBox: `${b.minX - pad} ${-b.maxY - pad} ${w + pad * 2} ${h + pad * 2}`,
       shapes,
+      outerShapes: shapes.filter((sh) => sh.kind === 'outer').length,
       holeShapes: shapes.filter((sh) => sh.kind === 'hole').length,
       innerShapes: shapes.filter((sh) => sh.kind === 'inner').length,
+      // The outline could not be traced: the close-up shows the lines as drawn instead of guessing
+      untraced: shapes.some((sh) => sh.kind === 'line'),
     };
   }, [focusedPart, partPointAttrs, showCloseUp]);
   // Everything the parts list can show or act on — deliberately excluding map view / layout state
@@ -2415,8 +2418,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       preserveAspectRatio="xMidYMid meet"
                       role="img"
                       aria-label={da
-                        ? `Kontur af ${focusedResolved.partName}, ${focusedResolved.part.holeCount} huller`
-                        : `Outline of ${focusedResolved.partName}, ${focusedResolved.part.holeCount} holes`}
+                        ? `Kontur af ${focusedResolved.partName}, ${focusedResolved.part.holeCount} huller${closeUp.untraced ? ', konturen er ikke lukket – linjer vist som tegnet' : ''}`
+                        : `Outline of ${focusedResolved.partName}, ${focusedResolved.part.holeCount} holes${closeUp.untraced ? ', outline not closed – lines shown as drawn' : ''}`}
                     >
                       {closeUp.shapes.map((sh, i) => (
                         <polyline
@@ -2425,7 +2428,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           points={sh.points}
                           fill={sh.kind === 'hole' ? holeColor : 'none'}
                           fillOpacity={sh.kind === 'hole' ? 0.18 : undefined}
-                          stroke={sh.kind === 'outer' ? focusedColor : sh.kind === 'hole' ? holeColor : innerLineColor}
+                          stroke={sh.kind === 'outer' || sh.kind === 'line' ? focusedColor : sh.kind === 'hole' ? holeColor : innerLineColor}
                           strokeWidth={sh.kind === 'outer' ? 2.2 : 1.6}
                           strokeDasharray={sh.kind === 'inner' ? '5 3' : undefined}
                           vectorEffect="non-scaling-stroke"
@@ -2437,7 +2440,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       {focusedResolved.part.width.toFixed(1)} × {focusedResolved.part.height.toFixed(1)} {workingDoc.settings.units}
                     </span>
                     <span className="split-closeup-legend" aria-hidden="true">
-                      <span><i style={{ background: focusedColor }} />{da ? 'Kontur' : 'Outline'}</span>
+                      {closeUp.untraced && (
+                        <span data-testid="split-closeup-untraced">
+                          <i style={{ background: focusedColor }} />
+                          {da ? 'Linjer som tegnet (konturen er ikke lukket)' : 'Lines as drawn (outline not closed)'}
+                        </span>
+                      )}
+                      {closeUp.outerShapes > 0 && <span><i style={{ background: focusedColor }} />{da ? 'Kontur' : 'Outline'}</span>}
                       {closeUp.holeShapes > 0 && <span><i style={{ background: holeColor }} />{da ? 'Huller' : 'Holes'}</span>}
                       {closeUp.innerShapes > 0 && <span><i style={{ background: innerLineColor }} />{da ? 'Indre linjer' : 'Inner lines'}</span>}
                     </span>
