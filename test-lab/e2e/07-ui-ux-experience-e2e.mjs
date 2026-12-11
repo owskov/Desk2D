@@ -1515,6 +1515,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await raf2();
         const enterSeen = await page.evaluate(() => window.__d2dEnterSeen);
         assert(enterSeen?.prevented === true, `Enter after a mouse close must go to the CAD Enter handler, not the ⚑ button: ${JSON.stringify(enterSeen)}`);
+        assert((await page.locator('.modal-feedback').count()) === 0, 'Enter after a mouse close must not reopen Feedback');
         if (await page.locator('.modal-card').count()) {
           await page.keyboard.press('Escape');
           await closed();
@@ -1541,6 +1542,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.keyboard.press('Enter');
         await raf2();
         assert((await page.evaluate(() => window.__d2dEnterSeen))?.prevented === true, 'Mouse-opened Feedback closed with Esc: Enter must not re-click ⚑');
+        assert((await page.locator('.modal-feedback').count()) === 0, 'Mouse-opened Feedback closed with Esc: Enter must not reopen it');
         if (await page.locator('.modal-card').count()) {
           await page.keyboard.press('Escape');
           await closed();
@@ -1561,6 +1563,24 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.keyboard.press('Tab');
         await raf2();
         assert(!(await mark()), 'The mark must go when focus leaves ⚑');
+        // WCAG 2.1.1: once the mark is gone, a keyboard user who returns to ⚑ activates it with Enter as usual.
+        await page.keyboard.press('Shift+Tab');
+        await raf2();
+        assert((await active()).id === 'ribbon-feedback', 'Shift+Tab should return to ⚑ Feedback');
+        await page.keyboard.press('Enter');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        // Space with the mark present goes to the CAD path too (no re-click).
+        await openByMouse();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        await page.keyboard.press(' ');
+        await raf2();
+        assert((await page.locator('.modal-feedback').count()) === 0, 'Space after a mouse close must not reopen Feedback');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
 
         // Keyboard open from ⚑ Feedback → Esc: focus back with a visible ring.
         await fb.focus();
@@ -1608,6 +1628,17 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await closed();
         await raf2();
         assert((await active()).id === 'cli-input', `Feedback opened from Help must fall back to the command line, got ${JSON.stringify(await active())}`);
+        await page.keyboard.press('Escape');
+
+        // ⚑ clicked while the non-modal docked Parameters panel is open: the click is this Feedback's trigger.
+        await submitCli(page, 'PARAMETERS');
+        await page.locator('.modal-docked').waitFor({ timeout: 3000 });
+        await openByMouse();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        const dockedBack = await active();
+        assert(dockedBack.id === 'ribbon-feedback', `Feedback opened beside the docked Parameters panel should return to ⚑: ${JSON.stringify(dockedBack)}`);
         await page.keyboard.press('Escape');
 
         // Other dialogs keep the CAD-first rule: a mouse-opened Help does not put focus back on the Ribbon button.
