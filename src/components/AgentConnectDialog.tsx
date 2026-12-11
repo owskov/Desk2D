@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppLanguage, getManualDownloadSectionUrl, getTauriInvoke, openAllowedUpdateUrl } from '@core/index';
 import {
+  AGENT_APPROVAL_CLIENTS,
   AGENT_EXAMPLE_PROMPTS,
   AgentClientStatus,
   agentClientState,
@@ -10,6 +11,7 @@ import {
   buildAgentLaunchArgs,
   buildAgentMcpJson,
   isSafeLaunchPath,
+  localizeAgentConnectError,
   parseAgentClientStatuses,
 } from '../libs/agent/agentConnect';
 
@@ -53,27 +55,34 @@ const TEXT = {
       other: 'Connected to another Desk2D installation',
     },
     clientDone: (name: string) => `Done. Start a new chat in ${name} and ask for what you need. If Desk2D is not there, restart ${name} once.`,
+    clientDoneBy: {
+      'claude-desktop': 'Done. Quit Claude Desktop completely (also its icon by the clock) and start it again. Desk2D is then in its list of tools.',
+      cursor: 'Done. Restart Cursor. If Desk2D is not in its list of MCP servers afterwards, switch it on there.',
+    } as Record<string, string>,
+    clientUnverified: (name: string) =>
+      `Desk2D is now in the settings of ${name}, but its own command line does not list Desk2D. Restart ${name}. If Desk2D is still missing, use the message below instead.`,
     clientRemoved: (name: string) => `Desk2D is removed from ${name}.`,
     clientNone: 'No AI app that Desk2D can connect by itself was found on this computer. Use the message below.',
     otherTitle: 'Another AI app? Copy this message and paste it into it',
-    otherHint: 'For Cursor, Antigravity, T3 Code and others: the AI app adds Desk2D by itself.',
+    otherHint: 'For T3 Code, VS Code, Windsurf and others: the AI app adds Desk2D by itself.',
     copy: 'Copy message',
     copied: 'Copied ✓',
     copyFailed: 'Could not copy — select the text and press Ctrl+C.',
     modeLegend: 'While the agent works',
     modeVisible: 'Show Desk2D so I can watch (recommended)',
-    modeSilent: 'Silent — keep the Desk2D window hidden',
-    modeHint: 'You can also just tell the agent "work silently" or "show Desk2D" at any time.',
+    modeSilent: 'In the background — keep the Desk2D window hidden',
+    modeHint: 'You can also just tell the agent "work in the background" or "show Desk2D" at any time.',
     autoApprove: 'Let the AI app use Desk2D without asking me before every step',
     autoApproveHint:
-      'Applies to Codex, which otherwise asks before each Desk2D step. Your files stay protected: nothing is replaced unless you ask for it.',
+      'Applies to Claude Code, Codex and Antigravity, which otherwise ask before each Desk2D step. Other AI apps ask in their own window, where you can choose "Always allow". Your files stay protected: Desk2D replaces nothing unless you ask for it.',
     step2: '2. Then ask for what you need',
-    step2Hint: 'Examples — click one to copy it, then change the folder:',
+    step2Hint: 'Examples — click one to copy it, then change the folder. Name Desk2D in your request, so the AI app works in Desk2D and does not write its own script:',
     filesNote:
-      'Your original files are never replaced unless you ask for it: results are written to a new "desk2d-output" folder next to them.',
+      'When the work is done in Desk2D, your original files are never replaced unless you ask for it: results are written to a new "desk2d-output" folder next to them.',
     manual: 'Set it up by hand instead',
     manualClaude: 'Claude Code (terminal)',
     manualCodex: 'Codex (terminal)',
+    manualAntigravity: 'Antigravity (terminal)',
     manualCodexToml: 'Codex app (add to config.toml in your .codex folder, then start a new chat)',
     manualJson: 'Cursor, Antigravity, Claude Desktop and others (MCP settings file)',
     advanced: 'Limit the agent to one folder (optional)',
@@ -102,7 +111,7 @@ const TEXT = {
     intro:
       'Lad den AI-app, du allerede bruger — T3 Code, Claude Code, Antigravity, Cursor, Codex m.fl. — arbejde i Desk2D på denne computer. Den åbner et Desk2D-vindue, når den går i gang, så du kan følge med i hvert trin.',
     step1: '1. Forbind din AI-app',
-    step1Hint: 'Desk2D tilføjer selv sig til AI-appen. Det skal kun gøres én gang.',
+    step1Hint: 'Desk2D tilføjer sig selv til AI-appen. Det skal kun gøres én gang.',
     clientConnect: 'Forbind',
     clientUpdate: 'Opdatér',
     clientUseThis: 'Brug denne Desk2D',
@@ -115,27 +124,34 @@ const TEXT = {
       other: 'Forbundet til en anden Desk2D-installation',
     },
     clientDone: (name: string) => `Færdig. Start en ny chat i ${name}, og bed om det, du skal have lavet. Er Desk2D der ikke, så genstart ${name} én gang.`,
+    clientDoneBy: {
+      'claude-desktop': 'Færdig. Luk Claude Desktop helt (også ikonet ved uret), og start den igen. Så står Desk2D på dens liste over værktøjer.',
+      cursor: 'Færdig. Genstart Cursor. Står Desk2D ikke på dens liste over MCP-servere bagefter, så slå den til dér.',
+    } as Record<string, string>,
+    clientUnverified: (name: string) =>
+      `Desk2D står nu i indstillingerne for ${name}, men appens egen kommandolinje viser ikke Desk2D. Genstart ${name}. Mangler Desk2D stadig, så brug beskeden herunder i stedet.`,
     clientRemoved: (name: string) => `Desk2D er fjernet fra ${name}.`,
     clientNone: 'Der blev ikke fundet en AI-app på denne computer, som Desk2D selv kan forbinde til. Brug beskeden herunder.',
     otherTitle: 'En anden AI-app? Kopiér denne besked, og sæt den ind i den',
-    otherHint: 'Til Cursor, Antigravity, T3 Code m.fl.: AI-appen tilføjer selv Desk2D.',
+    otherHint: 'Til T3 Code, VS Code, Windsurf m.fl.: AI-appen tilføjer selv Desk2D.',
     copy: 'Kopiér besked',
     copied: 'Kopieret ✓',
     copyFailed: 'Kunne ikke kopiere — markér teksten, og tryk Ctrl+C.',
     modeLegend: 'Mens agenten arbejder',
     modeVisible: 'Vis Desk2D, så jeg kan følge med (anbefalet)',
-    modeSilent: 'Lydløs — hold Desk2D-vinduet skjult',
-    modeHint: 'Du kan også bare sige "arbejd lydløst" eller "vis Desk2D" til agenten undervejs.',
+    modeSilent: 'I baggrunden — hold Desk2D-vinduet skjult',
+    modeHint: 'Du kan også bare sige "arbejd i baggrunden" eller "vis Desk2D" til agenten undervejs.',
     autoApprove: 'Lad AI-appen bruge Desk2D uden at spørge mig før hvert trin',
     autoApproveHint:
-      'Gælder Codex, som ellers spørger før hvert Desk2D-trin. Dine filer er stadig beskyttet: intet bliver erstattet, medmindre du beder om det.',
+      'Gælder Claude Code, Codex og Antigravity, som ellers spørger før hvert Desk2D-trin. Andre AI-apps spørger i deres eget vindue, hvor du kan vælge "Tillad altid". Dine filer er stadig beskyttet: Desk2D erstatter intet, medmindre du beder om det.',
     step2: '2. Bed derefter om det, du skal have lavet',
-    step2Hint: 'Eksempler — klik på et for at kopiere det, og ret mappen:',
+    step2Hint: 'Eksempler — klik på et for at kopiere det, og ret mappen. Nævn Desk2D i din besked, så AI-appen arbejder i Desk2D og ikke skriver sit eget script:',
     filesNote:
-      'Dine originale filer bliver aldrig erstattet, medmindre du beder om det: resultaterne skrives til en ny mappe "desk2d-output" ved siden af dem.',
+      'Når arbejdet laves i Desk2D, bliver dine originale filer aldrig erstattet, medmindre du beder om det: resultaterne skrives til en ny mappe "desk2d-output" ved siden af dem.',
     manual: 'Sæt det op manuelt i stedet',
     manualClaude: 'Claude Code (terminal)',
     manualCodex: 'Codex (terminal)',
+    manualAntigravity: 'Antigravity (terminal)',
     manualCodexToml: 'Codex-appen (indsæt i config.toml i din .codex-mappe, og start en ny chat)',
     manualJson: 'Cursor, Antigravity, Claude Desktop m.fl. (MCP-indstillingsfil)',
     advanced: 'Begræns agenten til én mappe (valgfrit)',
@@ -318,16 +334,32 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
             : await invoke('mcp_disconnect_client', { client: client.id });
         const [next] = parseAgentClientStatuses([raw]);
         if (next) setClients((list) => (list ?? []).map((c) => (c.id === next.id ? next : c)));
-        setClientNote({ id: client.id, ok: true, text: action === 'connect' ? t.clientDone(client.name) : t.clientRemoved(client.name) });
+        if (action === 'remove') {
+          setClientNote({ id: client.id, ok: true, text: t.clientRemoved(client.name) });
+        } else if (next?.verified === false) {
+          // Written, but the AI app's own command line does not see it: say so instead of "Done".
+          setClientNote({ id: client.id, ok: false, text: t.clientUnverified(client.name) });
+        } else {
+          setClientNote({ id: client.id, ok: true, text: t.clientDoneBy[client.id] ?? t.clientDone(client.name) });
+        }
       } catch (err) {
-        setClientNote({ id: client.id, ok: false, text: typeof err === 'string' ? err : err instanceof Error ? err.message : String(err) });
+        const raw = typeof err === 'string' ? err : err instanceof Error ? err.message : String(err);
+        setClientNote({ id: client.id, ok: false, text: localizeAgentConnectError(raw, lang, client.name) });
+        // A step may have gone through before the failure: show what is really registered now.
+        try {
+          setClients(parseAgentClientStatuses(await invoke('mcp_connect_status')));
+        } catch {
+          // keep the rows as they were
+        }
       } finally {
         setBusyClient(null);
       }
     },
-    [busyClient, launch.silent, launch.workspace, autoApprove, t],
+    [busyClient, launch.silent, launch.workspace, autoApprove, t, lang],
   );
   const installedClients = (clients ?? []).filter((c) => c.installed);
+  // The "do not ask" choice only means something for AI apps where Desk2D can set it.
+  const approvalApplies = installedClients.some((c) => AGENT_APPROVAL_CLIENTS.includes(c.id));
   // The clicked button is disabled or replaced while Desk2D works; keep focus in the dialog so Esc and Tab still work.
   useEffect(() => {
     if (busyClient !== null) return;
@@ -410,13 +442,15 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                   <p className="agent-connect-hint">{t.modeHint}</p>
                 </fieldset>
 
-                <label className="agent-connect-check">
-                  <input type="checkbox" checked={autoApprove} onChange={(e) => setAutoApprove(e.target.checked)} data-testid="agent-connect-auto-approve" />
-                  <span>
-                    {t.autoApprove}
-                    <span className="agent-connect-hint">{t.autoApproveHint}</span>
-                  </span>
-                </label>
+                {approvalApplies && (
+                  <label className="agent-connect-check">
+                    <input type="checkbox" checked={autoApprove} onChange={(e) => setAutoApprove(e.target.checked)} data-testid="agent-connect-auto-approve" />
+                    <span>
+                      {t.autoApprove}
+                      <span className="agent-connect-hint">{t.autoApproveHint}</span>
+                    </span>
+                  </label>
+                )}
 
                 {clients !== null && installedClients.length === 0 && (
                   <p className="agent-connect-hint" data-testid="agent-connect-clients-none">
@@ -547,6 +581,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                   [
                     ['claude', t.manualClaude, buildAgentCliCommand('claude', launch)],
                     ['codex', t.manualCodex, buildAgentCliCommand('codex', launch)],
+                    ['antigravity', t.manualAntigravity, buildAgentCliCommand('antigravity', launch)],
                     ['codex-toml', t.manualCodexToml, buildAgentCodexToml(launch)],
                     ['json', t.manualJson, buildAgentMcpJson(launch)],
                   ] as const

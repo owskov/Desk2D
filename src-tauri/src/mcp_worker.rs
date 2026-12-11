@@ -74,6 +74,14 @@ pub fn start_stdin_pump(app: AppHandle, tx: SyncSender<String>) {
             .unwrap_or(false);
         if !visible {
             app.exit(0);
+            return;
+        }
+        // Tell the front that this window is on purpose still here, so it is not closed as "stuck".
+        if let Some(state) = app.try_state::<McpWorkerState>() {
+            if let Ok(mut out) = state.out.lock() {
+                let line = format!("{{\"jsonrpc\":\"2.0\",\"method\":\"{}\"}}\n", mcp::WINDOW_STAYS_OPEN_METHOD);
+                let _ = out.write_all(line.as_bytes()).and_then(|_| out.flush());
+            }
         }
     });
 }

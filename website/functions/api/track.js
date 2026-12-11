@@ -143,6 +143,7 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   'split-parts-to-files',
   'power-edit-tools',
   'ai-to-laser-studio',
+  'ai-agent-connect',
 ]);
 
 const ALLOWED_USAGE_COMMANDS = new Set([

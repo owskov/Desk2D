@@ -385,7 +385,118 @@ async function runConnect(exe, workDir) {
 
   const unknown = connectCli(exe, ['--mcp-connect', 'nosuchapp'], env);
   assert(unknown.code === 1 && /Unknown AI app/.test(unknown.json?.error || ''), `Expected "Unknown AI app", got: ${unknown.raw}`);
-  step('rejects an unknown AI app');
+  assert(unknown.json.code === 'unknown-app' && missing.json.code === 'not-installed', `Failures must carry a code: ${unknown.raw} / ${missing.raw}`);
+  step('rejects an unknown AI app', 'failures carry a code for the dialog');
+
+  // 5. AI apps that keep MCP servers in a JSON file, in a scratch home folder.
+  const home = path.join(root, 'home');
+  const appData = path.join(home, 'AppData', 'Roaming');
+  fs.mkdirSync(appData, { recursive: true });
+  const homeEnv = { ...env, USERPROFILE: home, HOME: home, APPDATA: appData };
+  const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+
+  // Antigravity: the server file, its permission rule, and Antigravity's own command line as the judge.
+  const agyConfig = path.join(home, '.gemini', 'config', 'mcp_config.json');
+  const agyRules = path.join(home, '.gemini', 'antigravity-cli', 'settings.json');
+  fs.mkdirSync(path.dirname(agyConfig), { recursive: true });
+  fs.writeFileSync(agyConfig, '');
+  const agy = connectCli(exe, ['--mcp-connect', 'antigravity'], homeEnv);
+  assert(agy.code === 0 && agy.json?.result?.connected === true && agy.json.result.autoApprove === true, `Antigravity connect failed: ${agy.raw}`);
+  assert(readJson(agyConfig).mcpServers.desk2d.command === exe, 'Antigravity settings do not start this Desk2D.');
+  assert(readJson(agyRules).permissions.allow.includes('mcp(desk2d/*)'), 'The Antigravity permission rule is missing.');
+  if (hasCli('agy')) {
+    assert(agy.json.result.verified === true, `Antigravity's own command line should list Desk2D: ${agy.raw}`);
+    const listed = spawnSync('agy', ['mcp', 'list'], { env: homeEnv, encoding: 'utf8', shell: true, timeout: 60000 });
+    assert(/^desk2d\s+stdio\s+enabled/m.test(String(listed.stdout || '')), `agy mcp list does not show Desk2D: ${String(listed.stdout || listed.stderr).slice(0, 300)}`);
+    step('adds Desk2D to Antigravity', 'agy mcp list shows it, permission rule set');
+  } else {
+    step('adds Desk2D to Antigravity', 'settings file + permission rule (agy command not installed)');
+  }
+  const agyAsk = connectCli(exe, ['--mcp-connect', 'antigravity', '--ask-first'], homeEnv);
+  assert(agyAsk.code === 0 && agyAsk.json.result.autoApprove === false && !fs.readFileSync(agyRules, 'utf8').includes('desk2d'), '--ask-first must remove the Antigravity rule.');
+  const agyGone = connectCli(exe, ['--mcp-disconnect', 'antigravity'], homeEnv);
+  assert(agyGone.code === 0 && !agyGone.json.result.command && !('desk2d' in readJson(agyConfig).mcpServers), `Antigravity disconnect failed: ${agyGone.raw}`);
+
+  // Cursor: another server is already there; its bytes must survive connect and remove.
+  const cursorFile = path.join(home, '.cursor', 'mcp.json');
+  const cursorSeed = '{\r\n\t"mcpServers": {\r\n\t\t"docs": { "url": "https://example.com/mcp", "headers": {"X-Key": "{a,b}"} }\r\n\t}\r\n}\r\n';
+  fs.mkdirSync(path.dirname(cursorFile), { recursive: true });
+  fs.writeFileSync(cursorFile, cursorSeed);
+  const cursor = connectCli(exe, ['--mcp-connect', 'cursor', '--silent'], homeEnv);
+  assert(cursor.code === 0 && cursor.json?.result?.connected === true && cursor.json.result.autoApprove === undefined, `Cursor connect failed: ${cursor.raw}`);
+  const cursorNow = fs.readFileSync(cursorFile, 'utf8');
+  assert(cursorNow.includes('"docs": { "url": "https://example.com/mcp", "headers": {"X-Key": "{a,b}"} },'), 'The other Cursor server was rewritten.');
+  assert(JSON.stringify(readJson(cursorFile).mcpServers.desk2d.args) === JSON.stringify(['--mcp', '--silent']), 'Wrong Cursor entry.');
+  assert(fs.readFileSync(`${cursorFile}.desk2d-backup`, 'utf8') === cursorSeed, 'No safety copy of the Cursor settings.');
+  connectCli(exe, ['--mcp-disconnect', 'cursor'], homeEnv);
+  assert(fs.readFileSync(cursorFile, 'utf8') === cursorSeed, 'Removing Desk2D did not restore the Cursor settings exactly.');
+  step('adds and removes Desk2D in Cursor', 'file is byte-identical to before');
+
+  // Claude Desktop: a settings file without any MCP servers yet; a file with comments is left alone.
+  const desktopDir = process.platform === 'win32' ? path.join(appData, 'Claude')
+    : process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support', 'Claude')
+    : path.join(home, '.config', 'Claude');
+  const desktopFile = path.join(desktopDir, 'claude_desktop_config.json');
+  fs.mkdirSync(desktopDir, { recursive: true });
+  fs.writeFileSync(desktopFile, '{\n  "preferences": {\n    "sidebarMode": "chat"\n  }\n}');
+  const desktop = connectCli(exe, ['--mcp-connect', 'claude-desktop'], homeEnv);
+  assert(desktop.code === 0 && desktop.json?.result?.connected === true, `Claude Desktop connect failed: ${desktop.raw}`);
+  assert(readJson(desktopFile).preferences.sidebarMode === 'chat' && readJson(desktopFile).mcpServers.desk2d.command === exe, 'Wrong Claude Desktop settings.');
+  fs.writeFileSync(desktopFile, '// mine\n{ "mcpServers": {} }\n');
+  const refused = connectCli(exe, ['--mcp-connect', 'claude-desktop'], homeEnv);
+  assert(refused.code === 1 && refused.json.code === 'settings-unsupported' && fs.readFileSync(desktopFile, 'utf8') === '// mine\n{ "mcpServers": {} }\n', `A file Desk2D cannot edit safely must be left alone: ${refused.raw}`);
+  step('adds Desk2D to Claude Desktop', 'and leaves a file it cannot edit safely alone');
+
+  // Claude Code: the "do not ask before every step" rule sits next to its other settings.
+  if (hasCli('claude')) {
+    const rulesFile = path.join(claudeDir, 'settings.json');
+    fs.writeFileSync(rulesFile, '{\n  "permissions": {\n    "allow": ["Bash(npm test)"]\n  }\n}\n');
+    const trusted = connectCli(exe, ['--mcp-connect', 'claude'], env);
+    assert(trusted.code === 0 && trusted.json.result.autoApprove === true, `Claude Code connect failed: ${trusted.raw}`);
+    assert(fs.readFileSync(rulesFile, 'utf8') === '{\n  "permissions": {\n    "allow": ["Bash(npm test)", "mcp__desk2d"]\n  }\n}\n', 'The Claude Code rule was not added in place.');
+    connectCli(exe, ['--mcp-disconnect', 'claude'], env);
+    assert(fs.readFileSync(rulesFile, 'utf8') === '{\n  "permissions": {\n    "allow": ["Bash(npm test)"]\n  }\n}\n', 'The Claude Code rule was not removed cleanly.');
+    step('sets and removes the Claude Code permission rule', 'settings.json is byte-identical to before');
+  }
+}
+
+/** A visible window is the user's: it must stay open when the AI app goes away. A hidden one must not stay behind. */
+async function runWindowStays(exe, workDir) {
+  console.log('\n--- window after the AI app disconnects ---');
+  const profileDir = path.join(workDir, 'profile-stays');
+  const env = { ...process.env, WEBVIEW2_USER_DATA_FOLDER: profileDir, DESK2D_NO_TELEMETRY: '1' };
+  const workersOf = (pid) => {
+    if (process.platform !== 'win32') return [];
+    const out = spawnSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | ForEach-Object { $_.ProcessId }`], { encoding: 'utf8' });
+    return String(out.stdout || '').split(/\s+/).filter(Boolean).map(Number);
+  };
+  const isRunning = (pid) => spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH'], { encoding: 'utf8' }).stdout.includes(String(pid));
+  if (process.platform !== 'win32') {
+    console.log('  [window] - skipped (process inspection is written for Windows)');
+    return;
+  }
+  for (const silent of [false, true]) {
+    const client = new McpStdioClient(exe, silent ? ['--mcp', '--silent'] : ['--mcp'], env);
+    let workers = [];
+    try {
+      await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'desk2d-test-lab', version: '1' } }, 15_000);
+      client.notify('notifications/initialized');
+      const made = await client.tool('cad_new_drawing', { name: 'Stays', units: 'mm' }, 90_000);
+      assert(made.ok, `cad_new_drawing: ${made.error}`);
+      workers = workersOf(client.child.pid);
+      assert(workers.length === 1, `Expected one Desk2D window process, found ${workers.length}`);
+    } catch (err) {
+      client.killTree();
+      throw err;
+    }
+    const code = await client.close(20_000);
+    assert(code !== 'timeout', 'desk2d --mcp did not exit after the AI app disconnected');
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const alive = isRunning(workers[0]);
+    if (alive) spawnSync('taskkill', ['/PID', String(workers[0]), '/T', '/F'], { stdio: 'ignore' });
+    assert(alive === !silent, silent ? 'A hidden Desk2D window stayed behind after the AI app disconnected.' : 'The visible Desk2D window was closed when the AI app disconnected.');
+    console.log(`  [window] ✓ ${silent ? 'a hidden window exits' : 'a visible window stays open'} when the AI app disconnects`);
+  }
 }
 
 async function main() {
@@ -397,10 +508,11 @@ async function main() {
   const modes = onlyMode ? [onlyMode] : ['visible', 'silent'];
   try {
     if (!onlyMode) await runConnect(exe, workDir);
+    if (!onlyMode) await runWindowStays(exe, workDir);
     for (const mode of modes) {
       await runMode(exe, mode, workDir);
     }
-    console.log(`\nSuite 10 PASSED (${onlyMode ? '' : 'connect + '}${modes.join(' + ')}).`);
+    console.log(`\nSuite 10 PASSED (${onlyMode ? '' : 'connect + window + '}${modes.join(' + ')}).`);
   } finally {
     if (keepFiles) {
       console.log('Files kept in the temporary work folder (--keep).');

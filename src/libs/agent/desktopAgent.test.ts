@@ -7,7 +7,10 @@ import { autoDimensionDocument } from './autoDimension';
 import { createMcpDispatcher, JsonRpcResponse } from './mcpProtocol';
 import { AgentTabView, DesktopMcpStatus, startDesktopMcpHost } from './desktopMcpHost';
 import {
+  AGENT_APPROVAL_CLIENTS,
+  AGENT_CONNECT_ERROR_CODES,
   AGENT_EXAMPLE_PROMPTS,
+  AGENT_SETUP_GUIDE_URL,
   agentClientState,
   buildAgentCliCommand,
   buildAgentCodexToml,
@@ -15,6 +18,7 @@ import {
   buildAgentConnectPrompt,
   buildAgentLaunchArgs,
   buildAgentMcpJson,
+  localizeAgentConnectError,
   isSafeLaunchPath,
   parseAgentClientStatuses,
 } from './agentConnect';
@@ -797,6 +801,12 @@ describe('desktop MCP host — the engine inside an agent window', () => {
 
 describe('Connect AI Agent texts', () => {
   const exePath = 'C:\\Program Files\\Desk2D\\desk2d.exe';
+  /** A file of the repository as text (the project has no Node typings, so the module name is not a literal). */
+  const readRepoFile = async (fromRoot: string): Promise<string> => {
+    const fsModule = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsModule)) as { readFileSync: (file: URL, encoding: 'utf8') => string };
+    return readFileSync(new URL(`../../../${fromRoot}`, import.meta.url), 'utf8');
+  };
 
   it('builds the message, the CLI line and the JSON for the same launch', () => {
     expect(buildAgentLaunchArgs({})).toEqual(['--mcp']);
@@ -824,11 +834,68 @@ describe('Connect AI Agent texts', () => {
       // The two things a blind agent otherwise has to guess: every-folder scope and the `--` separator.
       expect(prompt).toContain('claude mcp add --scope user desk2d -- "');
       expect(prompt).toContain('codex mcp add desk2d -- "');
+      expect(prompt).toContain('agy mcp add desk2d -- "');
+      // The guide in the repository can be corrected without a new Desk2D release.
+      expect(prompt).toContain(AGENT_SETUP_GUIDE_URL);
       // Codex runs the agent's shell in a sandbox: the agent must not fall back to starting the exe itself.
       expect(prompt).toMatch(/sandbox|sandkasse/);
       expect(prompt).toMatch(/Do not start desk2d\.exe|Start ikke desk2d\.exe/);
     }
     expect(buildAgentConnectPrompt({ exePath }, 'da')).toMatch(/Forbind Desk2D/);
+    expect(buildAgentCliCommand('antigravity', { exePath })).toBe('agy mcp add desk2d -- "C:\\Program Files\\Desk2D\\desk2d.exe" --mcp');
+    expect(AGENT_SETUP_GUIDE_URL).toMatch(/^https:\/\/raw\.githubusercontent\.com\/owskov\/Desk2D\/main\/docs\/AI_AGENT_SETUP\.md$/);
+  });
+
+  it('keeps the setup guide for agents in step with what Connect does', async () => {
+    const guide = await readRepoFile('docs/AI_AGENT_SETUP.md');
+    for (const text of [
+      'claude mcp add --scope user desk2d -- "<exe>" --mcp',
+      'codex mcp add desk2d -- "<exe>" --mcp',
+      'agy mcp add desk2d -- "<exe>" --mcp',
+      'claude_desktop_config.json',
+      '~/.gemini/config/mcp_config.json',
+      '~/.cursor/mcp.json',
+      '"mcp__desk2d"',
+      '"mcp(desk2d/*)"',
+      'default_tools_approval_mode = "approve"',
+      '--mcp-connect <claude|claude-desktop|codex|antigravity|cursor>',
+    ]) {
+      expect(guide, text).toContain(text);
+    }
+    // No personal folders in a public file.
+    expect(guide).not.toMatch(/C:\\Users\\|\/Users\/[a-z]/i);
+  });
+
+  it('shows a failure of the desktop shell in the language of the dialog', async () => {
+    const locked = '[settings-locked] Cannot replace the settings file (is it read-only or open in another program?): Access is denied. (os error 5)';
+    expect(localizeAgentConnectError(locked, 'en', 'Codex')).toBe(
+      'Cannot replace the settings file (is it read-only or open in another program?): Access is denied. (os error 5)',
+    );
+    const da = localizeAgentConnectError(locked, 'da', 'Codex');
+    expect(da).toBe('Indstillingsfilen for Codex kunne ikke erstattes (adgang nægtet). Er den skrivebeskyttet eller åben i et andet program?');
+    expect(da).not.toMatch(/Cannot|denied|settings/);
+    expect(localizeAgentConnectError('[settings-write] Cannot write the settings file: x (os error 999)', 'da', 'Cursor')).toBe(
+      'Indstillingsfilen for Cursor kunne ikke skrives (systemfejl 999).',
+    );
+    expect(localizeAgentConnectError('[not-installed] Antigravity does not seem to be installed for this user.', 'da', 'Antigravity')).toBe(
+      'Antigravity ser ikke ud til at være installeret for denne bruger.',
+    );
+    // The AI app's own words are passed on, with a Danish lead-in.
+    expect(localizeAgentConnectError('[cli-failed] error: unknown option', 'da', 'Claude Code')).toBe('Claude Code afviste kommandoen: error: unknown option');
+    // Unknown or missing code: the message itself, never the bracket.
+    expect(localizeAgentConnectError('[brand-new] Something new', 'da', 'Codex')).toBe('Something new');
+    expect(localizeAgentConnectError('plain failure', 'da', 'Codex')).toBe('plain failure');
+
+    // Every failure the shell can produce has a Danish sentence.
+    const shell = await readRepoFile('src-tauri/src/mcp_connect.rs');
+    const codes = new Set<string>();
+    const failCall = /fail\("([a-z-]+)"/g;
+    for (let m = failCall.exec(shell); m; m = failCall.exec(shell)) codes.add(m[1]);
+    expect(codes.size).toBeGreaterThan(10);
+    for (const code of codes) {
+      expect(AGENT_CONNECT_ERROR_CODES, code).toContain(code);
+      expect(localizeAgentConnectError(`[${code}] English text`, 'da', 'Codex'), code).not.toBe('English text');
+    }
   });
 
   it('shows the right one-click state for each AI app', () => {
@@ -841,7 +908,7 @@ describe('Connect AI Agent texts', () => {
       'text',
     ]);
     expect(parseAgentClientStatuses('nonsense')).toEqual([]);
-    expect(cursor).toEqual({ id: 'cursor', name: 'Cursor', installed: false, command: undefined, args: [], connected: false });
+    expect(cursor).toEqual({ id: 'cursor', name: 'Cursor', installed: false, command: undefined, args: [], connected: false, autoApprove: undefined, verified: undefined });
 
     expect(agentClientState(codex, ['--mcp'])).toBe('connected');
     // The user switched to silent, or set a folder limit, after connecting: offer "Update".
@@ -849,13 +916,17 @@ describe('Connect AI Agent texts', () => {
     expect(agentClientState(codex, buildAgentLaunchArgs({ workspace: 'C:\\Jobs' }))).toBe('needs-update');
     expect(agentClientState(claude, ['--mcp'])).toBe('missing');
     expect(agentClientState(cursor, ['--mcp'])).toBe('not-installed');
-    // Codex reports whether it still asks before every step; Claude Code has no such setting here.
+    // The app reports whether it still asks before every step; apps without such a setting report nothing.
     expect(agentClientState({ ...codex, autoApprove: false }, ['--mcp'], true)).toBe('needs-update');
     expect(agentClientState({ ...codex, autoApprove: true }, ['--mcp'], true)).toBe('connected');
     expect(agentClientState({ ...codex, autoApprove: undefined }, ['--mcp'], true)).toBe('connected');
     expect(parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, autoApprove: true }])[0].autoApprove).toBe(true);
     expect(buildAgentCodexToml({ exePath, autoApprove: true })).toMatch(/\ndefault_tools_approval_mode = "approve"$/);
     expect(buildAgentCodexToml({ exePath })).not.toContain('approval');
+    expect(AGENT_APPROVAL_CLIENTS).toEqual(['claude', 'codex', 'antigravity']);
+    // Right after Connect the shell may add what the AI app's own command line says.
+    expect(parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, verified: false }])[0].verified).toBe(false);
+    expect(parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, verified: 'no' }])[0].verified).toBeUndefined();
     // Registered, but for another Desk2D installation.
     expect(agentClientState({ ...codex, connected: false }, ['--mcp'])).toBe('other');
   });
@@ -873,6 +944,9 @@ describe('Connect AI Agent texts', () => {
     for (const p of AGENT_EXAMPLE_PROMPTS) {
       expect(p.en.length).toBeGreaterThan(20);
       expect(p.da.length).toBeGreaterThan(20);
+      // An AI app that is not told to use Desk2D may write its own script and replace the originals.
+      expect(p.en, p.id).toContain('Desk2D');
+      expect(p.da, p.id).toContain('Desk2D');
     }
   });
 });

@@ -698,6 +698,33 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     relatedCommands: POWER_EDIT_TOOLS.map((t) => t.cmd),
   },
+  // Only in builds that include AI-agent (MCP) support; the clean v1 build drops the whole guide.
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true)
+    ? [
+        {
+          id: 'ai-agent-connect',
+          category: 'desktop-tips' as const,
+          categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
+          title: 'Connect an AI Agent — let Claude, Codex, Antigravity or Cursor work in Desk2D (AICONNECT)',
+          summary: 'Connect the AI app you already use to Desk2D on this computer, then ask it in plain words to make drawings ready for laser cutting, add dimensions or draw a part while you watch.',
+          keywords: ['ai', 'agent', 'ai agent', 'mcp', 'aiconnect', 'connect', 'forbind', 'claude', 'codex', 'antigravity', 'cursor', 't3', 'assistant', 'automation', 'batch', 'folder'],
+          steps: [
+            'Open File -> Connect AI Agent… or Tools -> AI Agent (or type AICONNECT / MCP). This needs the installed desktop app.',
+            'Choose whether Desk2D shows its window while the agent works or stays in the background, and whether the AI app may use Desk2D without asking you before every step.',
+            'Click Connect next to your AI app (Claude Code, Claude Desktop, Codex, Antigravity or Cursor). Desk2D adds itself to that app\'s settings and keeps a safety copy; Remove takes it out again.',
+            'Another AI app? Click Copy message and paste the message into that app: it adds Desk2D by itself.',
+            'Start a new chat in the AI app and ask for what you need, naming Desk2D — for example: Use Desk2D to make all drawings in the folder C:\\Jobs ready for cutting.',
+            'Desk2D opens when the agent starts working. Everything it does lands in the drawing as normal steps, so Ctrl+Z undoes them one by one.',
+          ],
+          tips: [
+            'Work on a whole folder is written to a new "desk2d-output" folder next to your files; originals are only replaced when you ask for it.',
+            'Use "Limit the agent to one folder" in the dialog when the agent should only read and write drawings in one place.',
+            'If the AI app writes its own script instead of using Desk2D, repeat the request and say "use Desk2D".',
+          ],
+          relatedCommands: ['AICONNECT'],
+        },
+      ]
+    : []),
 ];
 
 export const HELP_VIDEO_BASE_URL = 'https://desk2d.com/v';

@@ -4,15 +4,29 @@
 // this user, so no agent has to do it from its own shell. That matters because some AI apps run the
 // agent's shell in a sandbox that may neither change the app's MCP settings nor open a window.
 //
-//   Codex        edits `[mcp_servers.desk2d]` in `config.toml` (only that table is touched)
-//   Claude Code  runs its own `claude mcp add --scope user desk2d -- <exe> --mcp`
+//   Claude Code     runs its own `claude mcp add --scope user desk2d -- <exe> --mcp`
+//   Claude Desktop  adds `mcpServers.desk2d` to `claude_desktop_config.json`
+//   Codex           edits `[mcp_servers.desk2d]` in `config.toml` (only that table is touched)
+//   Antigravity     adds `mcpServers.desk2d` to `.gemini/config/mcp_config.json`
+//   Cursor          adds `mcpServers.desk2d` to `.cursor/mcp.json`
 //
-// The same thing is available without a window: `desk2d --mcp-connect <codex|claude>`,
-// `desk2d --mcp-disconnect <codex|claude>` and `desk2d --mcp-connect-status` print one JSON line.
-// `--ask-first` keeps the AI app's confirmation before every Desk2D tool call (Codex).
+// Settings files are edited as text: only Desk2D's own entry is added, replaced or removed, every
+// other byte stays, and one `<file>.desk2d-backup` copy is kept. Where the AI app has its own command
+// line (Codex, Antigravity), Desk2D asks it afterwards whether it sees the new entry (`verified`).
+//
+// "Do not ask before every step" (default on, `--ask-first` turns it off) sets the AI app's own
+// permission for the Desk2D server and nothing else:
+//   Codex        `default_tools_approval_mode = "approve"` in Desk2D's own table
+//   Claude Code  the rule `mcp__desk2d` in `permissions.allow` of its user `settings.json`
+//   Antigravity  the rule `mcp(desk2d/*)` in `permissions.allow` of `.gemini/antigravity-cli/settings.json`
+//
+// The same thing is available without a window: `desk2d --mcp-connect <app>`,
+// `desk2d --mcp-disconnect <app>` and `desk2d --mcp-connect-status` print one JSON line
+// (apps: claude, claude-desktop, codex, antigravity, cursor).
 
 use crate::mcp;
 use serde::Serialize;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -20,7 +34,41 @@ use std::time::{Duration, Instant};
 pub const SERVER_NAME: &str = "desk2d";
 const CLIENT_CODEX: &str = "codex";
 const CLIENT_CLAUDE: &str = "claude";
+const CLIENT_CLAUDE_DESKTOP: &str = "claude-desktop";
+const CLIENT_ANTIGRAVITY: &str = "antigravity";
+const CLIENT_CURSOR: &str = "cursor";
+/// The order of the rows in the dialog.
+const CLIENTS: &[&str] = &[CLIENT_CLAUDE, CLIENT_CLAUDE_DESKTOP, CLIENT_CODEX, CLIENT_ANTIGRAVITY, CLIENT_CURSOR];
 const CLI_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Every failure the user can see starts with a stable code in brackets (`[settings-locked] Cannot…`),
+/// so the dialog can show it in the user's language and the command line can report the code.
+fn fail(code: &str, message: impl std::fmt::Display) -> String {
+    format!("[{code}] {message}")
+}
+
+/// `[code] message` → `(Some(code), message)`.
+pub(crate) fn split_error_code(error: &str) -> (Option<&str>, &str) {
+    if let Some(rest) = error.strip_prefix('[') {
+        if let Some((code, message)) = rest.split_once("] ") {
+            if !code.is_empty() && code.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+                return (Some(code), message);
+            }
+        }
+    }
+    (None, error)
+}
+
+fn client_name(client: &str) -> &'static str {
+    match client {
+        CLIENT_CODEX => "Codex",
+        CLIENT_CLAUDE => "Claude Code",
+        CLIENT_CLAUDE_DESKTOP => "Claude Desktop",
+        CLIENT_ANTIGRAVITY => "Antigravity",
+        CLIENT_CURSOR => "Cursor",
+        _ => "The AI app",
+    }
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +87,10 @@ pub struct AgentClientStatus {
     /// no such setting that Desk2D manages.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_approve: Option<bool>,
+    /// Only right after "Connect": the AI app's own command line lists Desk2D (`true`) or does not
+    /// (`false`). `None`: the AI app has no command line Desk2D can ask, or it was not found.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verified: Option<bool>,
 }
 
 /// Everything the registration reads from the process, so tests can point it at a scratch folder.
@@ -47,6 +99,8 @@ pub struct ConnectEnv {
     pub home: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
     pub claude_config_dir: Option<PathBuf>,
+    /// `%APPDATA%` (Windows): where Claude Desktop keeps its settings.
+    pub appdata: Option<PathBuf>,
     pub path_dirs: Vec<PathBuf>,
     pub exe: PathBuf,
 }
@@ -58,6 +112,7 @@ impl ConnectEnv {
             home: dir("USERPROFILE").or_else(|| dir("HOME")),
             codex_home: dir("CODEX_HOME"),
             claude_config_dir: dir("CLAUDE_CONFIG_DIR"),
+            appdata: dir("APPDATA"),
             path_dirs: std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default(),
             exe: std::env::current_exe().unwrap_or_default(),
         }
@@ -68,8 +123,8 @@ impl ConnectEnv {
 pub struct ConnectOptions {
     pub silent: bool,
     pub workspace: Option<String>,
-    /// Let the AI app call Desk2D tools without a confirmation before every call (Codex:
-    /// `default_tools_approval_mode = "approve"`). Desk2D's own file guards stay in force.
+    /// Let the AI app call Desk2D tools without a confirmation before every call (see the list at the
+    /// top of this file). Desk2D's own file guards stay in force.
     pub auto_approve: bool,
 }
 
@@ -91,7 +146,7 @@ pub(crate) fn launch_args(opts: &ConnectOptions) -> Result<Vec<String>, String> 
     }
     if let Some(ws) = opts.workspace.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
         if !is_safe_launch_text(ws) || !Path::new(ws).is_absolute() {
-            return Err("The folder limit must be a full folder path without quotes or special characters.".to_string());
+            return Err(fail("folder-limit", "The folder limit must be a full folder path without quotes or special characters."));
         }
         args.push("--workspace".to_string());
         args.push(ws.to_string());
@@ -115,7 +170,7 @@ fn status(id: &str, name: &str, installed: bool, registered: Option<(String, Vec
         None => (None, Vec::new()),
     };
     let auto_approve = if command.is_some() { auto_approve } else { None };
-    AgentClientStatus { id: id.to_string(), name: name.to_string(), installed, command, args, connected, auto_approve }
+    AgentClientStatus { id: id.to_string(), name: name.to_string(), installed, command, args, connected, auto_approve, verified: None }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -188,7 +243,7 @@ const UNSUPPORTED_TOML: &str =
 /// The settings text without our server table (and its sub-tables such as `.env`).
 pub(crate) fn codex_toml_without_server(text: &str) -> Result<String, String> {
     if has_unsupported_definition(text) {
-        return Err(UNSUPPORTED_TOML.to_string());
+        return Err(fail("settings-unsupported", UNSUPPORTED_TOML));
     }
     let mut out = String::with_capacity(text.len());
     let mut skipping = false;
@@ -212,8 +267,8 @@ pub(crate) fn codex_toml_with_server(text: &str, command: &str, args: &[String],
         out.push_str(nl);
     }
     // A JSON string is also a valid TOML basic string.
-    let command_toml = serde_json::to_string(command).map_err(|e| e.to_string())?;
-    let args_toml = serde_json::to_string(args).map_err(|e| e.to_string())?;
+    let command_toml = serde_json::to_string(command).map_err(|e| fail("internal", e))?;
+    let args_toml = serde_json::to_string(args).map_err(|e| fail("internal", e))?;
     out.push_str(&format!("[mcp_servers.{SERVER_NAME}]{nl}command = {command_toml}{nl}args = {args_toml}{nl}"));
     if auto_approve {
         out.push_str(&format!("{CODEX_APPROVAL_KEY} = \"approve\"{nl}"));
@@ -295,6 +350,23 @@ fn codex_status(env: &ConnectEnv) -> AgentClientStatus {
     status(CLIENT_CODEX, "Codex", installed, codex_toml_server(&text), &env.exe, Some(codex_toml_auto_approve(&text)))
 }
 
+fn no_home() -> String {
+    fail("no-home", "Cannot find your user folder.")
+}
+
+fn not_installed(client: &str) -> String {
+    fail("not-installed", format!("{} does not seem to be installed for this user.", client_name(client)))
+}
+
+/// The settings file as text; a file that does not exist yet reads as empty.
+fn read_settings(path: &Path) -> Result<String, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(fail("settings-read", format!("Cannot read the settings file: {e}"))),
+    }
+}
+
 fn write_replacing(path: &Path, text: &str) -> Result<(), String> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if path.is_file() {
@@ -302,23 +374,19 @@ fn write_replacing(path: &Path, text: &str) -> Result<(), String> {
         let _ = std::fs::copy(path, path.with_file_name(format!("{name}.desk2d-backup")));
     }
     let tmp = path.with_file_name(format!("{name}.desk2d-tmp"));
-    std::fs::write(&tmp, text).map_err(|e| format!("Cannot write the settings file: {e}"))?;
+    std::fs::write(&tmp, text).map_err(|e| fail("settings-write", format!("Cannot write the settings file: {e}")))?;
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("Cannot replace the settings file (is it open in another program?): {e}")
+        fail("settings-locked", format!("Cannot replace the settings file (is it read-only or open in another program?): {e}"))
     })
 }
 
 fn codex_apply(env: &ConnectEnv, server: Option<(&[String], bool)>) -> Result<(), String> {
-    let path = codex_config_path(env).ok_or_else(|| "Cannot find your user folder.".to_string())?;
+    let path = codex_config_path(env).ok_or_else(no_home)?;
     if !path.parent().map(|d| d.is_dir()).unwrap_or(false) {
-        return Err("Codex does not seem to be installed for this user.".to_string());
+        return Err(not_installed(CLIENT_CODEX));
     }
-    let current = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("Cannot read the Codex settings file: {e}")),
-    };
+    let current = read_settings(&path)?;
     let next = match server {
         Some((args, auto_approve)) => codex_toml_with_server(&current, &env.exe.to_string_lossy(), args, auto_approve)?,
         None => {
@@ -338,22 +406,289 @@ fn codex_apply(env: &ConnectEnv, server: Option<(&[String], bool)>) -> Result<()
 }
 
 // ---------------------------------------------------------------------------------------------
-// Claude Code: its own CLI
+// JSON settings files (Antigravity, Cursor, Claude Desktop, permission rules): text edits
 // ---------------------------------------------------------------------------------------------
+//
+// The files belong to the AI app and its user, so Desk2D does not rewrite them: it finds the byte
+// range of its own entry and changes only that. Every edit is then proven: the edited text must
+// parse to exactly the document that was intended, otherwise nothing is written.
 
-fn find_claude_cli(env: &ConnectEnv) -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
-    let local_bin = env.home.as_ref().map(|h| h.join(".local").join("bin"));
-    env.path_dirs.iter().chain(local_bin.iter()).flat_map(|dir| names.iter().map(move |n| dir.join(n))).find(|p| p.is_file())
+const UNSUPPORTED_JSON: &str =
+    "This settings file is not in a form Desk2D can edit safely (it must be plain JSON). Add Desk2D by hand (see \"Set it up by hand instead\").";
+
+fn unsupported_json() -> String {
+    fail("settings-unsupported", UNSUPPORTED_JSON)
 }
 
-fn claude_json_path(env: &ConnectEnv) -> Option<PathBuf> {
-    env.claude_config_dir.clone().or_else(|| env.home.clone()).map(|d| d.join(".claude.json"))
+struct JsonMember {
+    key: String,
+    key_start: usize,
+    value_start: usize,
+    value_end: usize,
 }
 
-pub(crate) fn claude_json_server(text: &str) -> Option<(String, Vec<String>)> {
-    let root: serde_json::Value = serde_json::from_str(text).ok()?;
-    let server = root.get("mcpServers")?.get(SERVER_NAME)?;
+struct JsonStyle {
+    indent: String,
+    nl: &'static str,
+}
+
+fn json_style(text: &str) -> JsonStyle {
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    // The indentation of the first member that starts a line is one level.
+    let indent = text
+        .lines()
+        .find_map(|line| {
+            let ws: String = line.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+            (!ws.is_empty() && line[ws.len()..].starts_with('"')).then_some(ws)
+        })
+        .unwrap_or_else(|| "  ".to_string());
+    JsonStyle { indent, nl }
+}
+
+fn json_skip_ws(b: &[u8], mut i: usize) -> usize {
+    while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\r' | b'\n') {
+        i += 1;
+    }
+    i
+}
+
+/// Index after the closing quote of the string that opens at `start`.
+fn json_string_end(b: &[u8], start: usize) -> Option<usize> {
+    if b.get(start) != Some(&b'"') {
+        return None;
+    }
+    let mut i = start + 1;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 2,
+            b'"' => return Some(i + 1),
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// Index after the value that starts at `start`.
+fn json_value_end(b: &[u8], start: usize) -> Option<usize> {
+    match *b.get(start)? {
+        b'"' => json_string_end(b, start),
+        b'{' | b'[' => {
+            let mut depth = 0usize;
+            let mut i = start;
+            while i < b.len() {
+                match b[i] {
+                    b'"' => {
+                        i = json_string_end(b, i)?;
+                        continue;
+                    }
+                    b'{' | b'[' => depth += 1,
+                    b'}' | b']' => {
+                        depth = depth.checked_sub(1)?;
+                        if depth == 0 {
+                            return Some(i + 1);
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            None
+        }
+        _ => {
+            let mut i = start;
+            while i < b.len() && !matches!(b[i], b',' | b'}' | b']' | b' ' | b'\t' | b'\r' | b'\n') {
+                i += 1;
+            }
+            (i > start).then_some(i)
+        }
+    }
+}
+
+/// The members of the object that opens at `open`, and the index of its closing brace.
+fn json_members(text: &str, open: usize) -> Option<(Vec<JsonMember>, usize)> {
+    let b = text.as_bytes();
+    if b.get(open) != Some(&b'{') {
+        return None;
+    }
+    let mut members = Vec::new();
+    let mut i = json_skip_ws(b, open + 1);
+    if b.get(i) == Some(&b'}') {
+        return Some((members, i));
+    }
+    loop {
+        let key_start = i;
+        let key_end = json_string_end(b, i)?;
+        let key: String = serde_json::from_str(text.get(key_start..key_end)?).ok()?;
+        i = json_skip_ws(b, key_end);
+        if b.get(i) != Some(&b':') {
+            return None;
+        }
+        let value_start = json_skip_ws(b, i + 1);
+        let value_end = json_value_end(b, value_start)?;
+        members.push(JsonMember { key, key_start, value_start, value_end });
+        i = json_skip_ws(b, value_end);
+        match *b.get(i)? {
+            b',' => i = json_skip_ws(b, i + 1),
+            b'}' => return Some((members, i)),
+            _ => return None,
+        }
+    }
+}
+
+/// The `(start, end)` of every item of the array that opens at `open`, and the index of its closing bracket.
+fn json_items(text: &str, open: usize) -> Option<(Vec<(usize, usize)>, usize)> {
+    let b = text.as_bytes();
+    if b.get(open) != Some(&b'[') {
+        return None;
+    }
+    let mut items = Vec::new();
+    let mut i = json_skip_ws(b, open + 1);
+    if b.get(i) == Some(&b']') {
+        return Some((items, i));
+    }
+    loop {
+        let end = json_value_end(b, i)?;
+        items.push((i, end));
+        i = json_skip_ws(b, end);
+        match *b.get(i)? {
+            b',' => i = json_skip_ws(b, i + 1),
+            b']' => return Some((items, i)),
+            _ => return None,
+        }
+    }
+}
+
+/// `value` as text for a place that is `depth` containers deep.
+fn json_render(value: &Value, style: &JsonStyle, depth: usize) -> String {
+    let mut out = Vec::new();
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(style.indent.as_bytes());
+    let mut serializer = serde_json::Serializer::with_formatter(&mut out, formatter);
+    if value.serialize(&mut serializer).is_err() {
+        return "null".to_string();
+    }
+    String::from_utf8(out).unwrap_or_default().replace('\n', &format!("{}{}", style.nl, style.indent.repeat(depth)))
+}
+
+/// `item` added as the last entry of the container between `open` and `close` (`last_end`: end of its last entry).
+fn json_insert(text: &str, open: usize, close: usize, last_end: Option<usize>, item: &str, style: &JsonStyle, depth: usize, inline: bool) -> String {
+    let inner = format!("{}{}", style.nl, style.indent.repeat(depth + 1));
+    match last_end {
+        Some(end) if inline => format!("{}, {}{}", &text[..end], item, &text[end..]),
+        Some(end) => format!("{},{}{}{}", &text[..end], inner, item, &text[end..]),
+        None if inline => format!("{}{}{}", &text[..=open], item, &text[close..]),
+        None => format!("{}{}{}{}{}{}", &text[..=open], inner, item, style.nl, style.indent.repeat(depth), &text[close..]),
+    }
+}
+
+/// The text without entry `index` of a container (`spans`: start and end of each entry), commas kept right.
+fn json_remove(text: &str, open: usize, close: usize, spans: &[(usize, usize)], index: usize) -> String {
+    if index > 0 {
+        format!("{}{}", &text[..spans[index - 1].1], &text[spans[index].1..])
+    } else if spans.len() > 1 {
+        format!("{}{}", &text[..spans[0].0], &text[spans[1].0..])
+    } else {
+        format!("{}{}", &text[..=open], &text[close..])
+    }
+}
+
+/// An empty file counts as an empty JSON object; a byte-order mark stays where it is.
+fn json_base(text: &str) -> String {
+    if text.trim_start_matches('\u{feff}').trim().is_empty() {
+        format!("{}{{}}\n", if text.starts_with('\u{feff}') { "\u{feff}" } else { "" })
+    } else {
+        text.to_string()
+    }
+}
+
+fn json_parse(text: &str) -> Result<Value, String> {
+    match serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) {
+        Ok(value) if value.is_object() => Ok(value),
+        _ => Err(unsupported_json()),
+    }
+}
+
+fn json_root(text: &str) -> usize {
+    let bom = if text.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
+    json_skip_ws(text.as_bytes(), bom)
+}
+
+/// The edit is only accepted when the new text is exactly the intended document.
+fn json_proven(base: &str, edited: String, intend: impl FnOnce(&mut Value)) -> Result<String, String> {
+    let mut want = json_parse(base)?;
+    intend(&mut want);
+    match json_parse(&edited) {
+        Ok(got) if got == want => Ok(edited),
+        _ => Err(unsupported_json()),
+    }
+}
+
+/// Where a path of object keys ends in the text.
+enum JsonSpot {
+    /// The value exists: its byte range and how deep its container is.
+    Found { start: usize, end: usize, depth: usize },
+    /// Key number `at` of the path is missing in the object between `open` and `close`.
+    Missing { at: usize, open: usize, close: usize, last_end: Option<usize>, depth: usize },
+}
+
+fn json_locate(text: &str, path: &[&str]) -> Result<JsonSpot, String> {
+    let b = text.as_bytes();
+    let mut open = json_root(text);
+    for (at, key) in path.iter().enumerate() {
+        let (members, close) = json_members(text, open).ok_or_else(unsupported_json)?;
+        match members.iter().find(|m| m.key == *key) {
+            Some(m) if at + 1 == path.len() => return Ok(JsonSpot::Found { start: m.value_start, end: m.value_end, depth: at }),
+            Some(m) if b.get(m.value_start) == Some(&b'{') => open = m.value_start,
+            Some(_) => return Err(unsupported_json()),
+            None => return Ok(JsonSpot::Missing { at, open, close, last_end: members.last().map(|m| m.value_end), depth: at }),
+        }
+    }
+    Err(unsupported_json())
+}
+
+/// The text with `value` at the object path (objects on the way are created), everything else untouched.
+fn json_set(text: &str, path: &[&str], value: &Value) -> Result<String, String> {
+    let style = json_style(text);
+    match json_locate(text, path)? {
+        JsonSpot::Found { start, end, depth } => Ok(format!("{}{}{}", &text[..start], json_render(value, &style, depth + 1), &text[end..])),
+        JsonSpot::Missing { at, open, close, last_end, depth } => {
+            let mut tail = value.clone();
+            for key in path[at + 1..].iter().rev() {
+                let mut object = serde_json::Map::new();
+                object.insert((*key).to_string(), tail);
+                tail = Value::Object(object);
+            }
+            let key = serde_json::to_string(path[at]).map_err(|e| fail("internal", e))?;
+            let member = format!("{key}: {}", json_render(&tail, &style, depth + 1));
+            Ok(json_insert(text, open, close, last_end, &member, &style, depth, false))
+        }
+    }
+}
+
+/// The text without the member at the object path; unchanged when it is not there.
+fn json_unset(text: &str, path: &[&str]) -> Result<String, String> {
+    let Some((key, parents)) = path.split_last() else { return Ok(text.to_string()) };
+    let open = if parents.is_empty() {
+        json_root(text)
+    } else {
+        match json_locate(text, parents)? {
+            JsonSpot::Found { start, .. } if text.as_bytes().get(start) == Some(&b'{') => start,
+            _ => return Ok(text.to_string()),
+        }
+    };
+    let (members, close) = json_members(text, open).ok_or_else(unsupported_json)?;
+    let Some(index) = members.iter().position(|m| m.key == *key) else { return Ok(text.to_string()) };
+    let spans: Vec<(usize, usize)> = members.iter().map(|m| (m.key_start, m.value_end)).collect();
+    Ok(json_remove(text, open, close, &spans, index))
+}
+
+fn json_mcp_entry(root: &Value) -> Option<&Value> {
+    root.get("mcpServers")?.get(SERVER_NAME)
+}
+
+/// `(command, args)` of the Desk2D server in an `mcpServers` settings file, if it has one.
+pub(crate) fn json_server(text: &str) -> Option<(String, Vec<String>)> {
+    let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    let server = json_mcp_entry(&root)?;
     let command = server.get("command")?.as_str()?.to_string();
     let args = server
         .get("args")
@@ -363,25 +698,260 @@ pub(crate) fn claude_json_server(text: &str) -> Option<(String, Vec<String>)> {
     Some((command, args))
 }
 
-fn claude_status(env: &ConnectEnv) -> AgentClientStatus {
-    let installed = find_claude_cli(env).is_some();
-    let registered = claude_json_path(env).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| claude_json_server(&t));
-    status(CLIENT_CLAUDE, "Claude Code", installed, registered, &env.exe, None)
+/// The settings text with `mcpServers.desk2d` started by `command args`. Other fields the user or the AI
+/// app put on the entry (such as `env`) stay; an entry that was switched off is switched on again.
+pub(crate) fn json_with_server(text: &str, command: &str, args: &[String]) -> Result<String, String> {
+    let base = json_base(text);
+    let root = json_parse(&base)?;
+    if root.get("mcpServers").map(|s| !s.is_object()).unwrap_or(false) {
+        return Err(unsupported_json());
+    }
+    let mut entry = match json_mcp_entry(&root) {
+        Some(Value::Object(old)) => old.clone(),
+        _ => serde_json::Map::new(),
+    };
+    entry.insert("args".to_string(), Value::Array(args.iter().cloned().map(Value::String).collect()));
+    entry.insert("command".to_string(), Value::String(command.to_string()));
+    if entry.get("disabled") == Some(&Value::Bool(true)) {
+        entry.insert("disabled".to_string(), Value::Bool(false));
+    }
+    let entry = Value::Object(entry);
+    let edited = json_set(&base, &["mcpServers", SERVER_NAME], &entry)?;
+    json_proven(&base, edited, |want| want["mcpServers"][SERVER_NAME] = entry.clone())
 }
 
-/// Run the AI app's own CLI without a console window; `Err` carries its last words.
-fn run_cli(program: &Path, args: &[String], env: &ConnectEnv) -> Result<(), String> {
+/// The settings text without `mcpServers.desk2d`.
+pub(crate) fn json_without_server(text: &str) -> Result<String, String> {
+    if text.trim_start_matches('\u{feff}').trim().is_empty() {
+        return Ok(text.to_string());
+    }
+    let edited = json_unset(text, &["mcpServers", SERVER_NAME])?;
+    json_proven(text, edited, |want| {
+        if let Some(servers) = want.get_mut("mcpServers").and_then(Value::as_object_mut) {
+            servers.remove(SERVER_NAME);
+        }
+    })
+}
+
+fn json_allow_list(root: &Value) -> Vec<&str> {
+    root.get("permissions")
+        .and_then(|p| p.get("allow"))
+        .and_then(Value::as_array)
+        .map(|list| list.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default()
+}
+
+/// True when `permissions.allow` of a settings file holds one of `rules`.
+pub(crate) fn json_has_allow_rule(text: &str, rules: &[&str]) -> bool {
+    serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).map(|root| json_allow_list(&root).iter().any(|r| rules.contains(r))).unwrap_or(false)
+}
+
+/// The settings text with `rule` in `permissions.allow` (once).
+pub(crate) fn json_with_allow_rule(text: &str, rule: &str) -> Result<String, String> {
+    let base = json_base(text);
+    let root = json_parse(&base)?;
+    if json_allow_list(&root).contains(&rule) {
+        return Ok(text.to_string());
+    }
+    let style = json_style(&base);
+    let item = serde_json::to_string(rule).map_err(|e| fail("internal", e))?;
+    let edited = match json_locate(&base, &["permissions", "allow"])? {
+        JsonSpot::Found { start, end, depth } => {
+            let (items, close) = json_items(&base, start).ok_or_else(unsupported_json)?;
+            let inline = !base[start..end].contains('\n');
+            json_insert(&base, start, close, items.last().map(|i| i.1), &item, &style, depth + 1, inline)
+        }
+        JsonSpot::Missing { .. } => json_set(&base, &["permissions", "allow"], &Value::Array(vec![Value::String(rule.to_string())]))?,
+    };
+    json_proven(&base, edited, |want| {
+        let allow = &mut want["permissions"]["allow"];
+        match allow.as_array_mut() {
+            Some(list) => list.push(Value::String(rule.to_string())),
+            None => *allow = Value::Array(vec![Value::String(rule.to_string())]),
+        }
+    })
+}
+
+/// The settings text without any of `rules` in `permissions.allow`.
+pub(crate) fn json_without_allow_rules(text: &str, rules: &[&str]) -> Result<String, String> {
+    let mut current = text.to_string();
+    while json_has_allow_rule(&current, rules) {
+        let JsonSpot::Found { start, .. } = json_locate(&current, &["permissions", "allow"])? else { return Err(unsupported_json()) };
+        let (items, close) = json_items(&current, start).ok_or_else(unsupported_json)?;
+        let is_rule = |span: &(usize, usize)| serde_json::from_str::<String>(&current[span.0..span.1]).map(|s| rules.contains(&s.as_str())).unwrap_or(false);
+        let Some(index) = items.iter().position(is_rule) else { return Err(unsupported_json()) };
+        let removed = items.get(index).and_then(|span| serde_json::from_str::<String>(&current[span.0..span.1]).ok()).unwrap_or_default();
+        let edited = json_remove(&current, start, close, &items, index);
+        current = json_proven(&current, edited, |want| {
+            if let Some(list) = want["permissions"]["allow"].as_array_mut() {
+                if let Some(at) = list.iter().position(|v| v.as_str() == Some(removed.as_str())) {
+                    list.remove(at);
+                }
+            }
+        })?;
+    }
+    Ok(current)
+}
+
+/// Where Claude Desktop keeps `claude_desktop_config.json`.
+fn claude_desktop_dir(env: &ConnectEnv) -> Option<PathBuf> {
+    if cfg!(windows) {
+        env.appdata.as_ref().map(|d| d.join("Claude"))
+    } else if cfg!(target_os = "macos") {
+        env.home.as_ref().map(|h| h.join("Library").join("Application Support").join("Claude"))
+    } else {
+        env.home.as_ref().map(|h| h.join(".config").join("Claude"))
+    }
+}
+
+fn gemini_dir(env: &ConnectEnv) -> Option<PathBuf> {
+    env.home.as_ref().map(|h| h.join(".gemini"))
+}
+
+/// The `mcpServers` settings file of an AI app that is connected by editing that file.
+fn json_client_path(env: &ConnectEnv, client: &str) -> Option<PathBuf> {
+    match client {
+        CLIENT_ANTIGRAVITY => gemini_dir(env).map(|d| d.join("config").join("mcp_config.json")),
+        CLIENT_CURSOR => env.home.as_ref().map(|h| h.join(".cursor").join("mcp.json")),
+        CLIENT_CLAUDE_DESKTOP => claude_desktop_dir(env).map(|d| d.join("claude_desktop_config.json")),
+        _ => None,
+    }
+}
+
+fn json_client_installed(env: &ConnectEnv, client: &str) -> bool {
+    let is_dir = |dir: Option<PathBuf>| dir.map(|d| d.is_dir()).unwrap_or(false);
+    match client {
+        CLIENT_ANTIGRAVITY => {
+            is_dir(gemini_dir(env).map(|d| d.join("config"))) || is_dir(gemini_dir(env).map(|d| d.join("antigravity-cli"))) || find_cli(env, "agy").is_some()
+        }
+        CLIENT_CURSOR => is_dir(env.home.as_ref().map(|h| h.join(".cursor"))),
+        CLIENT_CLAUDE_DESKTOP => is_dir(claude_desktop_dir(env)),
+        _ => false,
+    }
+}
+
+fn json_client_status(env: &ConnectEnv, client: &str) -> AgentClientStatus {
+    let registered = json_client_path(env, client).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| json_server(&t));
+    status(client, client_name(client), json_client_installed(env, client), registered, &env.exe, approval_read(env, client))
+}
+
+fn json_client_apply(env: &ConnectEnv, client: &str, server: Option<&[String]>) -> Result<(), String> {
+    let path = json_client_path(env, client).ok_or_else(no_home)?;
+    if !json_client_installed(env, client) {
+        return Err(not_installed(client));
+    }
+    let current = read_settings(&path)?;
+    let next = match server {
+        Some(args) => json_with_server(&current, &env.exe.to_string_lossy(), args)?,
+        None => json_without_server(&current)?,
+    };
+    if next == current {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| fail("settings-write", format!("Cannot write the settings file: {e}")))?;
+    }
+    write_replacing(&path, &next)
+}
+
+// ---------------------------------------------------------------------------------------------
+// "Do not ask before every step": the AI app's own permission rule for the Desk2D server
+// ---------------------------------------------------------------------------------------------
+
+/// The settings file and the allow rules of an AI app whose permission Desk2D sets in a JSON file.
+/// The first rule is the one Desk2D writes; all of them count as "set" and are removed again.
+fn approval_rules(env: &ConnectEnv, client: &str) -> Option<(PathBuf, &'static [&'static str])> {
+    match client {
+        CLIENT_CLAUDE => {
+            let dir = env.claude_config_dir.clone().or_else(|| env.home.as_ref().map(|h| h.join(".claude")))?;
+            Some((dir.join("settings.json"), &["mcp__desk2d", "mcp__desk2d__*"]))
+        }
+        CLIENT_ANTIGRAVITY => Some((gemini_dir(env)?.join("antigravity-cli").join("settings.json"), &["mcp(desk2d/*)"])),
+        _ => None,
+    }
+}
+
+fn approval_read(env: &ConnectEnv, client: &str) -> Option<bool> {
+    let (path, rules) = approval_rules(env, client)?;
+    Some(std::fs::read_to_string(path).map(|text| json_has_allow_rule(&text, rules)).unwrap_or(false))
+}
+
+fn approval_apply(env: &ConnectEnv, client: &str, allow: bool) -> Result<(), String> {
+    let Some((path, rules)) = approval_rules(env, client) else { return Ok(()) };
+    let current = read_settings(&path)?;
+    let next = if allow {
+        if json_has_allow_rule(&current, rules) {
+            return Ok(());
+        }
+        json_with_allow_rule(&current, rules[0])?
+    } else {
+        json_without_allow_rules(&current, rules)?
+    };
+    if next == current {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| fail("settings-write", format!("Cannot write the settings file: {e}")))?;
+    }
+    write_replacing(&path, &next)
+}
+
+// ---------------------------------------------------------------------------------------------
+// The AI apps' own command lines
+// ---------------------------------------------------------------------------------------------
+
+fn find_cli(env: &ConnectEnv, base: &str) -> Option<PathBuf> {
+    let names: Vec<String> = if cfg!(windows) { vec![format!("{base}.exe"), format!("{base}.cmd")] } else { vec![base.to_string()] };
+    let local_bin = env.home.as_ref().map(|h| h.join(".local").join("bin"));
+    env.path_dirs.iter().chain(local_bin.iter()).flat_map(|dir| names.iter().map(move |n| dir.join(n))).find(|p| p.is_file())
+}
+
+fn claude_json_path(env: &ConnectEnv) -> Option<PathBuf> {
+    env.claude_config_dir.clone().or_else(|| env.home.clone()).map(|d| d.join(".claude.json"))
+}
+
+fn claude_status(env: &ConnectEnv) -> AgentClientStatus {
+    let installed = find_cli(env, "claude").is_some();
+    let registered = claude_json_path(env).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| json_server(&t));
+    status(CLIENT_CLAUDE, client_name(CLIENT_CLAUDE), installed, registered, &env.exe, approval_read(env, CLIENT_CLAUDE))
+}
+
+/// Run the AI app's own command line without a console window. `Ok` carries what it printed, `Err` its last words.
+fn run_cli(program: &Path, args: &[String], env: &ConnectEnv) -> Result<String, String> {
     let mut cmd = Command::new(program);
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // The same places this process reads, so a scratch profile is also the command line's profile.
     if let Some(dir) = &env.claude_config_dir {
         cmd.env("CLAUDE_CONFIG_DIR", dir);
+    }
+    if let Some(dir) = &env.codex_home {
+        cmd.env("CODEX_HOME", dir);
+    }
+    if let Some(dir) = &env.home {
+        cmd.env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, dir);
     }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut child = cmd.spawn().map_err(|e| format!("Cannot start {}: {e}", program.display()))?;
+    let mut child = cmd.spawn().map_err(|e| fail("cli-start", format!("Cannot start {}: {e}", program.display())))?;
+    // Read both pipes while the command runs, so a talkative command cannot block on a full pipe.
+    fn drain(pipe: Option<impl std::io::Read + Send + 'static>) -> std::sync::mpsc::Receiver<String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            if let Some(mut pipe) = pipe {
+                let mut bytes = Vec::new();
+                let _ = pipe.read_to_end(&mut bytes);
+                text = String::from_utf8_lossy(&bytes).into_owned();
+            }
+            let _ = tx.send(text);
+        });
+        rx
+    }
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
     let started = Instant::now();
     let exit = loop {
         match child.try_wait() {
@@ -389,41 +959,56 @@ fn run_cli(program: &Path, args: &[String], env: &ConnectEnv) -> Result<(), Stri
             Ok(None) if started.elapsed() > CLI_TIMEOUT => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("The AI app's command did not finish in time.".to_string());
+                return Err(fail("cli-timeout", "The AI app's command did not finish in time."));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(40)),
-            Err(e) => return Err(format!("Cannot wait for the AI app's command: {e}")),
+            Err(e) => return Err(fail("cli-wait", format!("Cannot wait for the AI app's command: {e}"))),
         }
     };
+    let wait = Duration::from_secs(5);
+    let out = stdout.recv_timeout(wait).unwrap_or_default();
     if exit.success() {
-        return Ok(());
+        return Ok(out);
     }
-    let mut text = String::new();
-    if let Some(mut stderr) = child.stderr.take() {
-        use std::io::Read;
-        let _ = stderr.read_to_string(&mut text);
-    }
+    let text = stderr.recv_timeout(wait).unwrap_or_default();
     let detail: String = text.trim().chars().take(300).collect();
-    Err(if detail.is_empty() { "The AI app's command failed.".to_string() } else { detail })
+    Err(fail("cli-failed", if detail.is_empty() { "The AI app's command failed.".to_string() } else { detail }))
 }
 
 fn claude_apply(env: &ConnectEnv, server: Option<&[String]>) -> Result<(), String> {
-    let cli = find_claude_cli(env).ok_or_else(|| "Claude Code does not seem to be installed for this user.".to_string())?;
+    let cli = find_cli(env, "claude").ok_or_else(|| not_installed(CLIENT_CLAUDE))?;
     let word = |s: &str| s.to_string();
     // Remove first so a changed mode or folder replaces the old entry; "not found" is fine.
     let removed = run_cli(&cli, &[word("mcp"), word("remove"), word("--scope"), word("user"), word(SERVER_NAME)], env);
     match server {
         None => {
             if claude_status(env).command.is_some() {
-                return removed;
+                return removed.map(|_| ());
             }
             Ok(())
         }
         Some(args) => {
             let mut add = vec![word("mcp"), word("add"), word("--scope"), word("user"), word(SERVER_NAME), word("--"), env.exe.to_string_lossy().into_owned()];
             add.extend(args.iter().cloned());
-            run_cli(&cli, &add, env)
+            run_cli(&cli, &add, env).map(|_| ())
         }
+    }
+}
+
+/// Ask the AI app's own command line whether it sees Desk2D. `None` when there is none to ask.
+fn verify(env: &ConnectEnv, client: &str) -> Option<bool> {
+    let word = |s: &str| s.to_string();
+    match client {
+        CLIENT_CODEX => {
+            let cli = find_cli(env, "codex")?;
+            Some(run_cli(&cli, &[word("mcp"), word("get"), word(SERVER_NAME)], env).is_ok())
+        }
+        CLIENT_ANTIGRAVITY => {
+            let cli = find_cli(env, "agy")?;
+            let listed = run_cli(&cli, &[word("mcp"), word("list")], env).map(|out| out.lines().any(|line| line.split_whitespace().next() == Some(SERVER_NAME)));
+            Some(listed.unwrap_or(false))
+        }
+        _ => None,
     }
 }
 
@@ -432,55 +1017,64 @@ fn claude_apply(env: &ConnectEnv, server: Option<&[String]>) -> Result<(), Strin
 // ---------------------------------------------------------------------------------------------
 
 pub fn statuses(env: &ConnectEnv) -> Vec<AgentClientStatus> {
-    vec![codex_status(env), claude_status(env)]
+    CLIENTS.iter().filter_map(|client| client_status(env, client).ok()).collect()
 }
 
 fn client_status(env: &ConnectEnv, client: &str) -> Result<AgentClientStatus, String> {
     match client {
         CLIENT_CODEX => Ok(codex_status(env)),
         CLIENT_CLAUDE => Ok(claude_status(env)),
-        other => Err(format!("Unknown AI app \"{other}\". Known: codex, claude.")),
+        CLIENT_CLAUDE_DESKTOP | CLIENT_ANTIGRAVITY | CLIENT_CURSOR => Ok(json_client_status(env, client)),
+        other => Err(fail("unknown-app", format!("Unknown AI app \"{other}\". Known: {}.", CLIENTS.join(", ")))),
     }
 }
 
 fn check_exe(env: &ConnectEnv) -> Result<(), String> {
     let exe = env.exe.to_string_lossy();
     if exe.is_empty() || !is_safe_launch_text(&exe) {
-        return Err("Desk2D is installed in a folder whose name cannot be used in an AI app's settings.".to_string());
+        return Err(fail("exe-path", "Desk2D is installed in a folder whose name cannot be used in an AI app's settings."));
     }
     Ok(())
 }
 
 pub fn connect(env: &ConnectEnv, client: &str, opts: &ConnectOptions) -> Result<AgentClientStatus, String> {
+    client_status(env, client)?;
     check_exe(env)?;
     let args = launch_args(opts)?;
     match client {
         CLIENT_CODEX => codex_apply(env, Some((&args, opts.auto_approve)))?,
         CLIENT_CLAUDE => claude_apply(env, Some(&args))?,
-        _ => {}
+        _ => json_client_apply(env, client, Some(&args))?,
     }
-    let after = client_status(env, client)?;
+    approval_apply(env, client, opts.auto_approve).map_err(|e| {
+        let detail = split_error_code(&e).1.to_string();
+        fail("approval-not-set", format!("Desk2D is connected, but the setting that stops {} asking before every step could not be changed: {detail}", client_name(client)))
+    })?;
+    let mut after = client_status(env, client)?;
     if !after.connected {
-        return Err(format!("{} did not keep the Desk2D entry. Add it by hand (see \"Set it up by hand instead\").", after.name));
+        return Err(fail("not-kept", format!("{} did not keep the Desk2D entry. Add it by hand (see \"Set it up by hand instead\").", after.name)));
     }
+    after.verified = verify(env, client);
     Ok(after)
 }
 
 pub fn disconnect(env: &ConnectEnv, client: &str) -> Result<AgentClientStatus, String> {
+    client_status(env, client)?;
     match client {
         CLIENT_CODEX => codex_apply(env, None)?,
         CLIENT_CLAUDE => claude_apply(env, None)?,
-        _ => {}
+        _ => json_client_apply(env, client, None)?,
     }
+    approval_apply(env, client, false)?;
     client_status(env, client)
 }
 
 fn ensure_available() -> Result<(), String> {
     if !mcp::mcp_compiled() {
-        return Err("This Desk2D build does not include AI agent (MCP) support.".to_string());
+        return Err(fail("no-mcp", "This Desk2D build does not include AI agent (MCP) support."));
     }
     if crate::is_running_as_msix_package() {
-        return Err("The Microsoft Store edition cannot be started by an AI app. Use the installer edition from desk2d.com.".to_string());
+        return Err(fail("store-edition", "The Microsoft Store edition cannot be started by an AI app. Use the installer edition from desk2d.com."));
     }
     Ok(())
 }
@@ -488,7 +1082,7 @@ fn ensure_available() -> Result<(), String> {
 #[tauri::command]
 pub async fn mcp_connect_status() -> Result<Vec<AgentClientStatus>, String> {
     ensure_available()?;
-    tauri::async_runtime::spawn_blocking(|| statuses(&ConnectEnv::from_process())).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(|| statuses(&ConnectEnv::from_process())).await.map_err(|e| fail("internal", e))
 }
 
 #[tauri::command]
@@ -497,13 +1091,13 @@ pub async fn mcp_connect_client(client: String, silent: bool, workspace: Option<
     let opts = ConnectOptions { silent, workspace, auto_approve: auto_approve.unwrap_or(true) };
     tauri::async_runtime::spawn_blocking(move || connect(&ConnectEnv::from_process(), &client, &opts))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| fail("internal", e))?
 }
 
 #[tauri::command]
 pub async fn mcp_disconnect_client(client: String) -> Result<AgentClientStatus, String> {
     ensure_available()?;
-    tauri::async_runtime::spawn_blocking(move || disconnect(&ConnectEnv::from_process(), &client)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || disconnect(&ConnectEnv::from_process(), &client)).await.map_err(|e| fail("internal", e))?
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -544,20 +1138,23 @@ where
 /// Run a connect command line: one JSON line on stdout, exit code 0 on success.
 pub fn run_connect_cli(cli: ConnectCli) -> i32 {
     let env = ConnectEnv::from_process();
-    let result: Result<serde_json::Value, String> = (|| {
+    let result: Result<Value, String> = (|| {
         if !mcp::mcp_compiled() {
-            return Err("This Desk2D build does not include AI agent (MCP) support.".to_string());
+            return Err(fail("no-mcp", "This Desk2D build does not include AI agent (MCP) support."));
         }
-        let one = |s: AgentClientStatus| serde_json::to_value(s).unwrap_or(serde_json::Value::Null);
+        let one = |s: AgentClientStatus| serde_json::to_value(s).unwrap_or(Value::Null);
         match &cli {
-            ConnectCli::Status => Ok(serde_json::to_value(statuses(&env)).unwrap_or(serde_json::Value::Null)),
+            ConnectCli::Status => Ok(serde_json::to_value(statuses(&env)).unwrap_or(Value::Null)),
             ConnectCli::Connect(client, opts) => connect(&env, client, opts).map(one),
             ConnectCli::Disconnect(client) => disconnect(&env, client).map(one),
         }
     })();
     let (line, code) = match result {
         Ok(value) => (serde_json::json!({ "ok": true, "result": value }), 0),
-        Err(error) => (serde_json::json!({ "ok": false, "error": error }), 1),
+        Err(error) => {
+            let (code, message) = split_error_code(&error);
+            (serde_json::json!({ "ok": false, "code": code.unwrap_or("error"), "error": message }), 1)
+        }
     };
     println!("{line}");
     code
@@ -586,7 +1183,7 @@ mod tests {
     }
 
     fn env_in(dir: &Path) -> ConnectEnv {
-        ConnectEnv { home: Some(dir.to_path_buf()), codex_home: Some(dir.join(".codex")), claude_config_dir: None, path_dirs: Vec::new(), exe: exe() }
+        ConnectEnv { home: Some(dir.to_path_buf()), codex_home: Some(dir.join(".codex")), claude_config_dir: None, appdata: None, path_dirs: Vec::new(), exe: exe() }
     }
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -692,16 +1289,16 @@ mod tests {
     #[test]
     fn reads_claude_code_registration_and_validates_options() {
         let json = r#"{"numStartups":3,"mcpServers":{"other":{"command":"x"},"desk2d":{"type":"stdio","command":"C:\\Program Files\\Desk2D\\desk2d.exe","args":["--mcp","--silent"],"env":{}}}}"#;
-        assert_eq!(claude_json_server(json), Some(("C:\\Program Files\\Desk2D\\desk2d.exe".to_string(), args(&["--mcp", "--silent"]))));
-        assert_eq!(claude_json_server("{\"mcpServers\":{}}"), None);
-        assert_eq!(claude_json_server("not json"), None);
+        assert_eq!(json_server(json), Some(("C:\\Program Files\\Desk2D\\desk2d.exe".to_string(), args(&["--mcp", "--silent"]))));
+        assert_eq!(json_server("{\"mcpServers\":{}}"), None);
+        assert_eq!(json_server("not json"), None);
 
         let dir = scratch();
         let env = env_in(&dir);
         let before = claude_status(&env);
         assert!(!before.installed && !before.connected, "no claude command in an empty PATH");
         assert!(connect(&env, "claude", &ConnectOptions::default()).unwrap_err().contains("Claude Code"));
-        assert!(connect(&env, "cursor", &ConnectOptions::default()).unwrap_err().contains("Unknown AI app"));
+        assert!(connect(&env, "notepad", &ConnectOptions::default()).unwrap_err().contains("Unknown AI app"));
         let _ = std::fs::remove_dir_all(&dir);
 
         assert_eq!(launch_args(&ConnectOptions::default()).unwrap(), args(&["--mcp"]));
@@ -726,5 +1323,184 @@ mod tests {
             Some(ConnectCli::Connect("codex".to_string(), ConnectOptions { silent: false, workspace: None, auto_approve: false }))
         );
         assert_eq!(parse_connect_cli(["--mcp-connect"]), Some(ConnectCli::Connect(String::new(), ConnectOptions::default())));
+    }
+
+    #[test]
+    fn adds_and_removes_the_server_in_a_json_settings_file_without_touching_the_rest() {
+        let exe = "C:\\Apps\\desk2d.exe";
+        // An empty file (Antigravity creates it that way) becomes a small, complete document.
+        let fresh = json_with_server("", exe, &args(&["--mcp"])).unwrap();
+        assert_eq!(fresh, "{\n  \"mcpServers\": {\n    \"desk2d\": {\n      \"args\": [\n        \"--mcp\"\n      ],\n      \"command\": \"C:\\\\Apps\\\\desk2d.exe\"\n    }\n  }\n}\n");
+        assert_eq!(json_server(&fresh), Some((exe.to_string(), args(&["--mcp"]))));
+        assert_eq!(json_without_server(&fresh).unwrap(), "{\n  \"mcpServers\": {}\n}\n");
+        assert_eq!(json_without_server("").unwrap(), "");
+
+        // A real-looking file: four-space indent, CRLF, an inline array, odd spacing, no final newline.
+        let existing = "{\r\n    \"theme\" : \"dark\",\r\n    \"mcpServers\": {\r\n        \"files\": { \"command\": \"npx\", \"args\": [\"-y\", \"server-filesystem\", \"C:\\\\Work {a}\"] },\r\n        \"notes\": {\"command\": \"node\"}\r\n    },\r\n    \"numbers\": [1, 2.50, 1e3]\r\n}";
+        let next = json_with_server(existing, exe, &args(&["--mcp", "--silent"])).unwrap();
+        let ours = ",\r\n        \"desk2d\": {\r\n            \"args\": [\r\n                \"--mcp\",\r\n                \"--silent\"\r\n            ],\r\n            \"command\": \"C:\\\\Apps\\\\desk2d.exe\"\r\n        }";
+        assert_eq!(next, existing.replacen("{\"command\": \"node\"}", &format!("{{\"command\": \"node\"}}{ours}"), 1), "only our member is added, in the file's own style");
+        assert_eq!(json_server(&next), Some((exe.to_string(), args(&["--mcp", "--silent"]))));
+        // Same request again: nothing changes. Removing gives the original back byte for byte.
+        assert_eq!(json_with_server(&next, exe, &args(&["--mcp", "--silent"])).unwrap(), next);
+        assert_eq!(json_without_server(&next).unwrap(), existing);
+
+        // No `mcpServers` yet (Claude Desktop with only preferences), with a byte-order mark.
+        let prefs = "\u{feff}{\n  \"preferences\": {\n    \"sidebar\": true\n  }\n}\n";
+        let added = json_with_server(prefs, exe, &args(&["--mcp"])).unwrap();
+        assert!(added.starts_with("\u{feff}{\n  \"preferences\": {\n    \"sidebar\": true\n  },\n  \"mcpServers\": {\n    \"desk2d\": {"));
+        assert_eq!(json_without_server(&added).unwrap(), "\u{feff}{\n  \"preferences\": {\n    \"sidebar\": true\n  },\n  \"mcpServers\": {}\n}\n");
+
+        // An old entry is replaced in place; what the user added to it stays and "disabled" is lifted.
+        let old = "{\n  \"mcpServers\": {\n    \"desk2d\": {\"command\": \"D:\\\\Old\\\\desk2d.exe\", \"args\": [\"--mcp\"], \"env\": {\"A\": \"1\"}, \"disabled\": true},\n    \"other\": {\"command\": \"x\"}\n  }\n}\n";
+        let replaced = json_with_server(old, exe, &args(&["--mcp"])).unwrap();
+        assert_eq!(json_server(&replaced), Some((exe.to_string(), args(&["--mcp"]))));
+        let root: Value = serde_json::from_str(&replaced).unwrap();
+        assert_eq!(root["mcpServers"]["desk2d"]["env"]["A"], "1");
+        assert_eq!(root["mcpServers"]["desk2d"]["disabled"], false);
+        assert!(replaced.ends_with(",\n    \"other\": {\"command\": \"x\"}\n  }\n}\n"), "the neighbour keeps its bytes");
+        assert_eq!(json_without_server(&replaced).unwrap(), "{\n  \"mcpServers\": {\n    \"other\": {\"command\": \"x\"}\n  }\n}\n");
+        // First of several members, and a one-line file.
+        assert_eq!(json_without_server("{\"mcpServers\":{\"desk2d\":{\"command\":\"x\"},\"b\":{}}}").unwrap(), "{\"mcpServers\":{\"b\":{}}}");
+        assert_eq!(json_server(&json_with_server("{\"mcpServers\":{\"b\":{}}}", exe, &args(&["--mcp"])).unwrap()), Some((exe.to_string(), args(&["--mcp"]))));
+    }
+
+    #[test]
+    fn refuses_json_it_cannot_edit_safely() {
+        for text in [
+            "// my servers\n{ \"mcpServers\": {} }\n",
+            "{ \"mcpServers\": { \"a\": {}, } }",
+            "{ \"mcpServers\": [] }",
+            "[]",
+            "{ \"mcpServers\": \"none\" }",
+            "{",
+        ] {
+            let error = json_with_server(text, "C:\\a.exe", &args(&["--mcp"])).unwrap_err();
+            assert_eq!(split_error_code(&error).0, Some("settings-unsupported"), "{text}");
+        }
+        assert!(json_without_server("// comment\n{}").is_err());
+        assert_eq!(json_server("// comment\n{}"), None);
+    }
+
+    #[test]
+    fn adds_and_removes_an_allow_rule_in_a_settings_file() {
+        let rule = "mcp__desk2d";
+        let fresh = json_with_allow_rule("", rule).unwrap();
+        assert_eq!(fresh, "{\n  \"permissions\": {\n    \"allow\": [\n      \"mcp__desk2d\"\n    ]\n  }\n}\n");
+        assert!(json_has_allow_rule(&fresh, &[rule]));
+        assert_eq!(json_with_allow_rule(&fresh, rule).unwrap(), fresh, "once is enough");
+        assert_eq!(json_without_allow_rules(&fresh, &[rule]).unwrap(), "{\n  \"permissions\": {\n    \"allow\": []\n  }\n}\n");
+
+        // An existing list on one line, and one over several lines: the file's own style is kept.
+        let inline = "{\n  \"model\": \"x\",\n  \"permissions\": {\n    \"allow\": [\"Bash(npm run test:*)\", \"Read(~/.zshrc)\"],\n    \"deny\": []\n  }\n}\n";
+        let added = json_with_allow_rule(inline, rule).unwrap();
+        assert_eq!(added, inline.replace("\"Read(~/.zshrc)\"]", "\"Read(~/.zshrc)\", \"mcp__desk2d\"]"));
+        assert_eq!(json_without_allow_rules(&added, &[rule, "mcp__desk2d__*"]).unwrap(), inline);
+        let lines = "{\n  \"permissions\": {\n    \"allow\": [\n      \"a\",\n      \"b\"\n    ]\n  }\n}\n";
+        let added = json_with_allow_rule(lines, "mcp(desk2d/*)").unwrap();
+        assert_eq!(added, lines.replace("\"b\"\n", "\"b\",\n      \"mcp(desk2d/*)\"\n"));
+        assert_eq!(json_without_allow_rules(&added, &["mcp(desk2d/*)"]).unwrap(), lines);
+
+        // Both spellings of the Claude Code rule count, and both go away.
+        let both = "{\"permissions\":{\"allow\":[\"mcp__desk2d__*\",\"x\",\"mcp__desk2d\"]}}";
+        assert!(json_has_allow_rule(both, &["mcp__desk2d", "mcp__desk2d__*"]));
+        assert_eq!(json_without_allow_rules(both, &["mcp__desk2d", "mcp__desk2d__*"]).unwrap(), "{\"permissions\":{\"allow\":[\"x\"]}}");
+        // Other settings without a permissions block; a rule for another server is not ours.
+        assert_eq!(json_with_allow_rule("{\n  \"theme\": \"dark\"\n}\n", rule).unwrap(), "{\n  \"theme\": \"dark\",\n  \"permissions\": {\n    \"allow\": [\n      \"mcp__desk2d\"\n    ]\n  }\n}\n");
+        assert!(!json_has_allow_rule("{\"permissions\":{\"allow\":[\"mcp__other\"]}}", &[rule]));
+        assert!(json_with_allow_rule("{\"permissions\":{\"allow\":\"all\"}}", rule).is_err());
+    }
+
+    #[test]
+    fn connects_antigravity_cursor_and_claude_desktop_in_real_files() {
+        let dir = scratch();
+        let mut env = env_in(&dir);
+        env.appdata = Some(dir.join("AppData"));
+        for client in ["antigravity", "cursor", "claude-desktop"] {
+            assert!(!client_status(&env, client).unwrap().installed, "{client}: nothing installed in an empty profile");
+            let error = connect(&env, client, &ConnectOptions::default()).unwrap_err();
+            assert_eq!(split_error_code(&error).0, Some("not-installed"), "{client}");
+        }
+        assert_eq!(statuses(&env).iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["claude", "claude-desktop", "codex", "antigravity", "cursor"]);
+
+        // Antigravity: the server file and its permission rule; both go away again on "Remove".
+        let gemini = dir.join(".gemini");
+        std::fs::create_dir_all(gemini.join("config")).unwrap();
+        std::fs::write(gemini.join("config").join("mcp_config.json"), "").unwrap();
+        let done = connect(&env, "antigravity", &ConnectOptions::default()).unwrap();
+        assert!(done.installed && done.connected && done.verified.is_none());
+        assert_eq!(done.auto_approve, Some(true));
+        assert_eq!(done.args, args(&["--mcp"]));
+        let rules = gemini.join("antigravity-cli").join("settings.json");
+        assert_eq!(std::fs::read_to_string(&rules).unwrap(), "{\n  \"permissions\": {\n    \"allow\": [\n      \"mcp(desk2d/*)\"\n    ]\n  }\n}\n");
+        let asking = connect(&env, "antigravity", &ConnectOptions { silent: true, workspace: None, auto_approve: false }).unwrap();
+        assert_eq!((asking.auto_approve, asking.args.clone()), (Some(false), args(&["--mcp", "--silent"])));
+        assert!(!std::fs::read_to_string(&rules).unwrap().contains("desk2d"));
+        let gone = disconnect(&env, "antigravity").unwrap();
+        assert!(!gone.connected && gone.command.is_none() && gone.auto_approve.is_none());
+        assert_eq!(std::fs::read_to_string(gemini.join("config").join("mcp_config.json")).unwrap(), "{\n  \"mcpServers\": {}\n}\n");
+
+        // Cursor: an existing file with another server keeps every byte of it.
+        let cursor = dir.join(".cursor");
+        std::fs::create_dir_all(&cursor).unwrap();
+        let before = "{\n  \"mcpServers\": {\n    \"docs\": { \"url\": \"https://example.com/mcp\" }\n  }\n}\n";
+        std::fs::write(cursor.join("mcp.json"), before).unwrap();
+        let done = connect(&env, "cursor", &ConnectOptions::default()).unwrap();
+        assert!(done.connected && done.auto_approve.is_none(), "Cursor has no permission setting Desk2D manages");
+        assert_eq!(std::fs::read_to_string(cursor.join("mcp.json.desk2d-backup")).unwrap(), before);
+        assert!(std::fs::read_to_string(cursor.join("mcp.json")).unwrap().starts_with("{\n  \"mcpServers\": {\n    \"docs\": { \"url\": \"https://example.com/mcp\" },\n    \"desk2d\": {"));
+        disconnect(&env, "cursor").unwrap();
+        assert_eq!(std::fs::read_to_string(cursor.join("mcp.json")).unwrap(), before);
+
+        // Claude Desktop: the settings folder decides; a broken file is left alone.
+        let claude_dir = claude_desktop_dir(&env).unwrap();
+        std::fs::create_dir_all(&claude_dir).unwrap();
+        let config = claude_dir.join("claude_desktop_config.json");
+        let done = connect(&env, "claude-desktop", &ConnectOptions::default()).unwrap();
+        assert!(done.connected);
+        assert_eq!(json_server(&std::fs::read_to_string(&config).unwrap()), Some((exe().to_string_lossy().into_owned(), args(&["--mcp"]))));
+        std::fs::write(&config, "{ broken").unwrap();
+        let error = connect(&env, "claude-desktop", &ConnectOptions::default()).unwrap_err();
+        assert_eq!(split_error_code(&error).0, Some("settings-unsupported"));
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), "{ broken");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sets_the_claude_code_permission_rule_next_to_its_settings() {
+        let dir = scratch();
+        let mut env = env_in(&dir);
+        env.claude_config_dir = Some(dir.join("claude"));
+        std::fs::create_dir_all(dir.join("claude")).unwrap();
+        let settings = dir.join("claude").join("settings.json");
+        assert_eq!(approval_read(&env, "claude"), Some(false));
+        approval_apply(&env, "claude", true).unwrap();
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{\n  \"permissions\": {\n    \"allow\": [\n      \"mcp__desk2d\"\n    ]\n  }\n}\n");
+        assert_eq!(approval_read(&env, "claude"), Some(true));
+        approval_apply(&env, "claude", true).unwrap();
+        assert_eq!(std::fs::read_to_string(&settings).unwrap().matches("mcp__desk2d").count(), 1);
+        approval_apply(&env, "claude", false).unwrap();
+        assert_eq!(approval_read(&env, "claude"), Some(false));
+        // Apps without such a file: nothing to do, nothing written.
+        assert_eq!(approval_read(&env, "cursor"), None);
+        approval_apply(&env, "cursor", true).unwrap();
+        approval_apply(&env, "codex", true).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failures_carry_a_code_for_the_dialog() {
+        assert_eq!(split_error_code("[settings-locked] Cannot replace the settings file: denied"), (Some("settings-locked"), "Cannot replace the settings file: denied"));
+        assert_eq!(split_error_code("plain text"), (None, "plain text"));
+        assert_eq!(split_error_code("[Not A Code] text"), (None, "[Not A Code] text"));
+        let dir = scratch();
+        let env = env_in(&dir);
+        for (client, code) in [("notepad", "unknown-app"), ("codex", "not-installed"), ("claude", "not-installed")] {
+            let error = connect(&env, client, &ConnectOptions::default()).unwrap_err();
+            assert_eq!(split_error_code(&error).0, Some(code), "{error}");
+        }
+        let error = launch_args(&ConnectOptions { silent: false, workspace: Some("relative".to_string()), auto_approve: true }).unwrap_err();
+        assert_eq!(split_error_code(&error).0, Some("folder-limit"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

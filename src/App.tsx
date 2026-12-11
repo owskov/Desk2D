@@ -5394,7 +5394,7 @@ export const App: React.FC = () => {
         recordUsageCommand(resolved, effectiveSource);
         emitAcceptedCliSpotlight('AICONNECT');
         setShowAgentConnect(true);
-        appendLogs(['> AICONNECT', 'Opened Connect AI Agent: copy the message into your AI app to let it work in Desk2D.']);
+        appendLogs(['> AICONNECT', 'Opened Connect AI Agent: press Connect next to your AI app (or copy the message into it) to let it work in Desk2D.']);
         return;
       }
       if (ENABLE_AI && resolved === 'AICHAT') {

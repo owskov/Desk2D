@@ -3,12 +3,16 @@
 Let an AI app on your own computer — T3 Code, Claude Code, Antigravity, Cursor, Codex, Claude Desktop
 or any other app that speaks the Model Context Protocol (MCP) — work in Desk2D for you:
 
-- *"In the folder C:\Jobs\Laser, make all drawings ready for laser cutting."*
-- *"Add dimensions to all drawings in C:\Jobs\Parts."*
-- *"Draw the part in this photo. I add the dimensions myself afterwards."*
+- *"Use Desk2D to make all drawings in the folder C:\Jobs\Laser ready for laser cutting."*
+- *"Use Desk2D to add dimensions to all drawings in C:\Jobs\Parts."*
+- *"Draw the part in this photo in Desk2D. I add the dimensions myself afterwards."*
 
 The AI app starts Desk2D itself. You can watch every step in the Desk2D window, or let it work
-silently in the background.
+in the background with the window hidden.
+
+Name Desk2D in your request. An AI app that is only told *"clean these files"* may write its own
+script instead, and such a script can replace your original files; Desk2D never does that unless you
+ask for it.
 
 > **Status:** experimental. AI-agent support is compiled into builds made with `VITE_ENABLE_MCP=true`
 > (or `VITE_ENABLE_AI=true`). The clean v1 release build does not contain it; there `desk2d --mcp`
@@ -18,19 +22,36 @@ silently in the background.
 
 1. Open the Desk2D desktop app and choose **File ▾ → Connect AI Agent…** (also **AI Agent** on the
    **Tools** tab; command `AICONNECT`, alias `MCP`).
-2. **Codex or Claude Code:** click **Connect** next to the app. Desk2D adds itself to the app's MCP
-   settings (Codex: one `[mcp_servers.desk2d]` table in `config.toml`, with a safety copy of the file
-   as it was; Claude Code: its own `claude mcp add --scope user`). **Remove** takes it out again.
-3. **Another AI app** (Cursor, Antigravity, T3 Code, …): click **Copy message** and paste the message
+2. **Claude Code, Claude Desktop, Codex, Antigravity or Cursor:** click **Connect** next to the app
+   (only the AI apps found on your computer are listed). Desk2D adds itself to that app's MCP
+   settings; **Remove** takes it out again. See the table below for what is changed.
+3. **Another AI app** (T3 Code, VS Code, Windsurf, …): click **Copy message** and paste the message
    into the AI app. It tells the agent to register an MCP server named `desk2d` that starts
-   `desk2d.exe --mcp`, using the app's own mechanism.
-4. Start a new chat in the AI app (restart the app once if Desk2D does not show up).
+   `desk2d.exe --mcp`, using the app's own mechanism, and points it at
+   [AI_AGENT_SETUP.md](AI_AGENT_SETUP.md) — the step-by-step guide for each AI app, which is kept
+   current in this repository so an agent can read the newest instructions itself.
+4. Start a new chat in the AI app (restart the app once if Desk2D does not show up; Claude Desktop
+   must be quit completely and started again).
 
-**Let the AI app use Desk2D without asking me before every step** is ticked by default. Codex
-otherwise asks for permission before each single Desk2D step (and its "Always allow" does not last);
-with the box ticked, **Connect** adds `default_tools_approval_mode = "approve"` to Desk2D's own table
-in Codex's settings. Untick it and press **Update** to get the questions back. Desk2D's own file
-protection is the same either way: nothing is replaced unless you ask for it.
+| AI app | What **Connect** changes | "Do not ask before every step" |
+| --- | --- | --- |
+| Claude Code | Runs its own `claude mcp add --scope user desk2d -- …` | Rule `mcp__desk2d` in `permissions.allow` of the user `settings.json` |
+| Claude Desktop | `mcpServers.desk2d` in `claude_desktop_config.json` | Not available: choose "Always allow" in Claude Desktop |
+| Codex | One `[mcp_servers.desk2d]` table in `config.toml` | `default_tools_approval_mode = "approve"` in that table |
+| Antigravity | `mcpServers.desk2d` in `.gemini/config/mcp_config.json` | Rule `mcp(desk2d/*)` in `permissions.allow` of `.gemini/antigravity-cli/settings.json` |
+| Cursor | `mcpServers.desk2d` in `.cursor/mcp.json` | Not available: approve in Cursor |
+
+Settings files are changed as text: only Desk2D's own entry is added, replaced or removed, every other
+byte of the file stays, and one safety copy (`<file>.desk2d-backup`) is kept. A file Desk2D cannot edit
+safely (for example one with comments in it) is left alone and you are told to add Desk2D by hand.
+For Codex and Antigravity, Desk2D then asks the app's own command line whether it lists Desk2D, and
+says so if it does not.
+
+**Let the AI app use Desk2D without asking me before every step** is ticked by default. Claude Code,
+Codex and Antigravity otherwise ask for permission before each single Desk2D step (in Codex,
+"Always allow" does not last). With the box ticked, **Connect** also sets the permission shown in
+the table; it covers the Desk2D server only. Untick it and press **Update** to get the questions
+back. Desk2D's own file protection is the same either way: nothing is replaced unless you ask for it.
 
 The buttons exist because not every agent can do this itself: some AI apps run the agent's shell in a
 sandbox that may not change the app's MCP settings.
@@ -41,6 +62,7 @@ one-line command and as JSON:
 ```text
 claude mcp add --scope user desk2d -- "C:\Program Files\Desk2D\desk2d.exe" --mcp
 codex mcp add desk2d -- "C:\Program Files\Desk2D\desk2d.exe" --mcp
+agy mcp add desk2d -- "C:\Program Files\Desk2D\desk2d.exe" --mcp
 ```
 
 ```json
@@ -65,14 +87,16 @@ normal undo steps, and a bar above the command line tells what the agent is doin
 You can keep working in the window. The agent always continues from what the window shows, and it
 is told when an edit cannot be applied (for example while the Block Editor is open).
 
-### Silent mode
+### In the background (silent mode)
 
-- Choose **Silent** in the dialog before copying (adds `--silent`): the window stays hidden.
-- Or just tell the agent *"work silently"* / *"show me what you are doing"* — it can hide and show
-  the window while it works (`cad_app_window`).
+- Choose **In the background** in the dialog before you connect (adds `--silent`): the window stays
+  hidden.
+- Or just tell the agent *"work in the background"* / *"show me what you are doing"* — it can hide
+  and show the window while it works (`cad_app_window`).
 
 A hidden Desk2D closes by itself when the AI app disconnects. A visible one stays open as a normal
-Desk2D window, so nothing you see is lost.
+Desk2D window, so nothing you see is lost — unless the AI app closes every program it started when
+its chat ends (Codex's one-shot `codex exec` does), so save what you want to keep.
 
 ## What the agent can do
 
@@ -120,10 +144,14 @@ The **Connect** buttons are also available without a window, for scripts and ins
 one JSON line and exits with 0 on success:
 
 ```text
-desk2d --mcp-connect <codex|claude> [--silent] [--workspace <folder>] [--ask-first]
-desk2d --mcp-disconnect <codex|claude>
+desk2d --mcp-connect <app> [--silent] [--workspace <folder>] [--ask-first]
+desk2d --mcp-disconnect <app>
 desk2d --mcp-connect-status
 ```
+
+`<app>` is `claude`, `claude-desktop`, `codex`, `antigravity` or `cursor`. `--ask-first` leaves the
+AI app's question before every Desk2D step in place. A failure prints
+`{"ok":false,"code":"…","error":"…"}`.
 
 ## Troubleshooting
 
@@ -135,8 +163,16 @@ desk2d --mcp-connect-status
   new name, or tell it explicitly to replace the file.
 - **The AI app asks for permission before every Desk2D step** — open Connect AI Agent, keep
   *Let the AI app use Desk2D without asking me before every step* ticked and press **Update** next to
-  Codex, then start a new chat. Every Desk2D tool also tells the AI app whether it only reads, edits the
-  open drawing (undoable) or can replace files, so apps that decide by themselves ask less.
+  the app (Claude Code, Codex, Antigravity), then start a new chat. In Claude Desktop and Cursor,
+  choose "Always allow" in the app itself. Every Desk2D tool also tells the AI app whether it only
+  reads, edits the open drawing (undoable) or can replace files, so apps that decide by themselves ask
+  less.
+- **The AI app wrote its own script instead of using Desk2D** (and changed your files in place) —
+  repeat the request and name Desk2D: *"Use Desk2D to …"*. The examples in the dialog all do.
+- **"Desk2D is now in the settings of …, but its own command line does not list Desk2D"** — the AI
+  app has probably changed where it keeps its MCP settings. Restart the app; if Desk2D is still
+  missing, use **Copy message** instead (the agent then reads the current steps from
+  [AI_AGENT_SETUP.md](AI_AGENT_SETUP.md)).
 - **The agent cannot see a folder** — check the folder limit (`--workspace`) in the AI app's MCP settings.
 - **"Desk2D could not open its window" / the agent says the window closes at once** — the agent started
   `desk2d.exe` from its own shell instead of letting the AI app start it. Some AI apps (for example the
@@ -150,7 +186,10 @@ desk2d --mcp-connect-status
   [mcp_servers.desk2d]
   command = "C:\\Program Files\\Desk2D\\desk2d.exe"
   args = ["--mcp"]
+  default_tools_approval_mode = "approve"
   ```
+
+  (Leave the last line out if Codex should ask before every Desk2D step.)
 
 ## For developers
 
@@ -159,6 +198,9 @@ desk2d --mcp-connect-status
   `desk2d --mcp-worker` on the first real call and pipes JSON-RPC lines to it.
 - The window runs the tool engine itself (`src/libs/agent/desktopMcpHost.ts`) against the open tab and
   reaches the disk only through the guarded commands in `src-tauri/src/mcp_worker.rs`.
+- The **Connect** buttons are `src-tauri/src/mcp_connect.rs`. When an AI app changes how it stores MCP
+  servers, update that file and [AI_AGENT_SETUP.md](AI_AGENT_SETUP.md) together; the setup guide
+  reaches agents at once, the buttons with the next Desk2D release.
 - After changing agent tools or prompts run `npm run build:mcp-manifest`
   (`src/libs/agent/mcpManifest.test.ts` fails when the manifest is stale).
 - End-to-end test against a real build:

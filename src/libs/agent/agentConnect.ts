@@ -16,6 +16,16 @@ export interface AgentLaunchOptions {
 
 export const AGENT_SERVER_NAME = 'desk2d';
 
+/**
+ * Step-by-step setup for every AI app, kept in the public repository so it can be corrected when an
+ * AI app changes how it adds MCP servers — without a new Desk2D release. The connect message points
+ * agents at it; it is plain text they can read, nothing they have to run.
+ */
+export const AGENT_SETUP_GUIDE_URL = 'https://raw.githubusercontent.com/owskov/Desk2D/main/docs/AI_AGENT_SETUP.md';
+
+/** AI apps where "Connect" can also switch off the question before every Desk2D step. */
+export const AGENT_APPROVAL_CLIENTS: readonly string[] = ['claude', 'codex', 'antigravity'];
+
 /** Characters that would break a JSON string, a quoted command line or a one-line prompt. */
 export function isSafeLaunchPath(path: string): boolean {
   return path.trim().length > 0 && !/["\r\n\t\0`$]/.test(path);
@@ -61,7 +71,7 @@ export function buildAgentCodexToml(options: AgentLaunchOptions): string {
   ].join('\n');
 }
 
-export type AgentCliClient = 'claude' | 'codex';
+export type AgentCliClient = 'claude' | 'codex' | 'antigravity';
 
 /** One AI app Desk2D can add itself to with one click (reported by the desktop shell). */
 export interface AgentClientStatus {
@@ -75,6 +85,8 @@ export interface AgentClientStatus {
   connected: boolean;
   /** The AI app is set to use Desk2D without asking before every step. Undefined: the app has no such setting. */
   autoApprove?: boolean;
+  /** Right after "Connect": the AI app's own command line lists Desk2D (true) or does not (false). */
+  verified?: boolean;
 }
 
 export type AgentClientState = 'not-installed' | 'missing' | 'connected' | 'needs-update' | 'other';
@@ -95,6 +107,7 @@ export function parseAgentClientStatuses(raw: unknown): AgentClientStatus[] {
       args: Array.isArray(r.args) ? r.args.filter((a): a is string => typeof a === 'string') : [],
       connected: r.connected === true,
       autoApprove: typeof r.autoApprove === 'boolean' ? r.autoApprove : undefined,
+      verified: typeof r.verified === 'boolean' ? r.verified : undefined,
     });
   }
   return out;
@@ -116,7 +129,61 @@ export function agentClientState(status: AgentClientStatus, expectedArgs: readon
  */
 export function buildAgentCliCommand(client: AgentCliClient, options: AgentLaunchOptions): string {
   const scope = client === 'claude' ? '--scope user ' : '';
-  return `${client} mcp add ${scope}${AGENT_SERVER_NAME} -- ${buildAgentCommandLine(options)}`;
+  const program = client === 'antigravity' ? 'agy' : client;
+  return `${program} mcp add ${scope}${AGENT_SERVER_NAME} -- ${buildAgentCommandLine(options)}`;
+}
+
+const DA_SYSTEM_ERRORS: Readonly<Record<string, string>> = {
+  '2': 'filen blev ikke fundet',
+  '3': 'stien blev ikke fundet',
+  '5': 'adgang nægtet',
+  '13': 'adgang nægtet',
+  '28': 'disken er fuld',
+  '32': 'filen bruges af et andet program',
+  '112': 'disken er fuld',
+};
+
+/** One Danish sentence per failure code of the desktop shell (`src-tauri/src/mcp_connect.rs`). */
+const DA_CONNECT_ERRORS: Readonly<Record<string, (app: string, message: string, detail: string) => string>> = {
+  'folder-limit': () => 'Mappebegrænsningen skal være en fuld mappesti uden anførselstegn eller specialtegn.',
+  'settings-unsupported': (app) =>
+    `Indstillingsfilen for ${app} har en form, Desk2D ikke kan ændre sikkert. Tilføj Desk2D manuelt (se "Sæt det op manuelt i stedet").`,
+  'settings-write': (app, _m, detail) => `Indstillingsfilen for ${app} kunne ikke skrives${detail}.`,
+  'settings-locked': (app, _m, detail) => `Indstillingsfilen for ${app} kunne ikke erstattes${detail}. Er den skrivebeskyttet eller åben i et andet program?`,
+  'settings-read': (app, _m, detail) => `Indstillingsfilen for ${app} kunne ikke læses${detail}.`,
+  'no-home': () => 'Din brugermappe blev ikke fundet.',
+  'not-installed': (app) => `${app} ser ikke ud til at være installeret for denne bruger.`,
+  'cli-start': (app, _m, detail) => `Kommandoen til ${app} kunne ikke startes${detail}.`,
+  'cli-timeout': (app) => `Kommandoen til ${app} blev ikke færdig i tide.`,
+  'cli-wait': (app, _m, detail) => `Kunne ikke vente på kommandoen til ${app}${detail}.`,
+  'cli-failed': (app, message) => `${app} afviste kommandoen: ${message}`,
+  'unknown-app': () => 'Ukendt AI-app.',
+  'exe-path': () => 'Desk2D ligger i en mappe, hvis navn ikke kan bruges i en AI-apps indstillinger.',
+  'not-kept': (app) => `${app} beholdt ikke Desk2D-posten. Tilføj den manuelt (se "Sæt det op manuelt i stedet").`,
+  'approval-not-set': (app, _m, detail) =>
+    `Desk2D er forbundet, men indstillingen, der får ${app} til ikke at spørge før hvert trin, kunne ikke ændres${detail}.`,
+  'no-mcp': () => 'Denne Desk2D-udgave har ikke AI-agent-understøttelse (MCP).',
+  'store-edition': () => 'Microsoft Store-udgaven kan ikke startes af en AI-app. Brug installer-udgaven fra desk2d.com.',
+  internal: (_app, message) => `Noget gik galt i Desk2D: ${message}`,
+};
+
+/** The failure codes that have a Danish text (kept in step with the desktop shell by a test). */
+export const AGENT_CONNECT_ERROR_CODES: readonly string[] = Object.keys(DA_CONNECT_ERRORS);
+
+/**
+ * A failure from the desktop shell (`[code] English message`) as a sentence in the user's language.
+ * The code never reaches the user; an unknown code falls back to the English message.
+ */
+export function localizeAgentConnectError(raw: string, lang: 'en' | 'da', appName: string): string {
+  const match = /^\[([a-z-]+)\] ([\s\S]*)$/.exec(raw);
+  const code = match ? match[1] : '';
+  const message = (match ? match[2] : raw).trim();
+  if (lang !== 'da') return message;
+  const text = DA_CONNECT_ERRORS[code];
+  if (!text) return message;
+  const os = /\(os error (\d+)\)/.exec(message);
+  const detail = os ? ` (${DA_SYSTEM_ERRORS[os[1]] ?? `systemfejl ${os[1]}`})` : '';
+  return text(appName, message, detail);
 }
 
 /**
@@ -137,10 +204,12 @@ export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: 'en' 
       'Færdige kommandoer, hvis appen har en af disse kommandolinjer:',
       `  Claude Code: ${buildAgentCliCommand('claude', options)}`,
       `  Codex: ${buildAgentCliCommand('codex', options)}`,
+      `  Antigravity: ${buildAgentCliCommand('antigravity', options)}`,
+      `Passer det ikke til denne app, så læs den aktuelle trin for trin-vejledning for hver AI-app (Claude, Codex, Antigravity, Cursor m.fl.): ${AGENT_SETUP_GUIDE_URL}`,
       'Kører din kommandolinje i en sandkasse, der ikke må ændre appens MCP-indstillinger, så bed mig godkende kommandoen, eller vis mig de præcise linjer, så jeg selv kan indsætte dem. Start ikke desk2d.exe fra din egen kommandolinje i stedet: fra en sandkasse kan Desk2D ikke åbne sit vindue.',
       '',
       options.silent
-        ? 'Desk2D behøver ikke at køre i forvejen: serveren svarer med det samme på værktøjslisten og arbejder uden vindue (lydløs tilstand).'
+        ? 'Desk2D behøver ikke at køre i forvejen: serveren svarer med det samme på værktøjslisten og arbejder uden vindue (i baggrunden).'
         : 'Desk2D behøver ikke at køre i forvejen: serveren svarer med det samme på værktøjslisten og åbner først et Desk2D-vindue, når et værktøj bruges første gang.',
       'Fortæl mig bagefter, om jeg skal starte en ny chat eller genstarte appen, før værktøjerne kan bruges. Kan du ikke se Desk2D-værktøjerne (fx cad_open og cad_batch) i denne chat, så sig det i stedet for at antage det — de kommer normalt først i en ny chat.',
     ].join('\n');
@@ -156,6 +225,8 @@ export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: 'en' 
     'Ready-made commands, if this app has one of these command lines:',
     `  Claude Code: ${buildAgentCliCommand('claude', options)}`,
     `  Codex: ${buildAgentCliCommand('codex', options)}`,
+    `  Antigravity: ${buildAgentCliCommand('antigravity', options)}`,
+    `If that does not fit this app, read the current step-by-step guide for each AI app (Claude, Codex, Antigravity, Cursor and others): ${AGENT_SETUP_GUIDE_URL}`,
     "If your shell runs in a sandbox that may not change this app's MCP settings, ask me to approve the command, or show me the exact lines so I can add them myself. Do not start desk2d.exe from your own shell instead: from a sandbox Desk2D cannot open its window.",
     '',
     options.silent
@@ -171,17 +242,20 @@ export interface AgentExamplePrompt {
   da: string;
 }
 
-/** What to ask once connected — the jobs the tools were built for. */
+/**
+ * What to ask once connected — the jobs the tools were built for. Each one names Desk2D: an AI app
+ * that is only told "clean these files" may write its own script and replace the originals instead.
+ */
 export const AGENT_EXAMPLE_PROMPTS: readonly AgentExamplePrompt[] = [
   {
     id: 'laser',
-    en: 'In the folder C:\\Jobs\\Laser, make all drawings ready for laser cutting.',
-    da: 'I mappen C:\\Jobs\\Laser skal du gøre alle tegninger klar til laserskæring.',
+    en: 'Use Desk2D to make all drawings in the folder C:\\Jobs\\Laser ready for laser cutting.',
+    da: 'Brug Desk2D til at gøre alle tegninger i mappen C:\\Jobs\\Laser klar til laserskæring.',
   },
   {
     id: 'dimension',
-    en: 'Add dimensions to all drawings in C:\\Jobs\\Parts.',
-    da: 'Lav målsætning på alle tegninger i C:\\Jobs\\Parts.',
+    en: 'Use Desk2D to add dimensions to all drawings in C:\\Jobs\\Parts.',
+    da: 'Brug Desk2D til at sætte mål på alle tegninger i C:\\Jobs\\Parts.',
   },
   {
     id: 'image',
@@ -190,7 +264,7 @@ export const AGENT_EXAMPLE_PROMPTS: readonly AgentExamplePrompt[] = [
   },
   {
     id: 'silent',
-    en: 'Work silently: keep the Desk2D window hidden while you do it.',
-    da: 'Arbejd lydløst: hold Desk2D-vinduet skjult imens.',
+    en: 'Work in the background: keep the Desk2D window hidden while you do it.',
+    da: 'Arbejd i baggrunden: hold Desk2D-vinduet skjult imens.',
   },
 ];

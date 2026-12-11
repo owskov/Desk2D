@@ -1396,10 +1396,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn
                       cmd="AICONNECT"
                       label={props.uiLang === 'da' ? 'AI-agent' : 'AI Agent'}
-                      icon="APPLOAD"
+                      icon="PLUGCONNECT"
                       large
                       onClick={props.onOpenAgentConnect}
-                      title="Connect a local AI agent — T3 Code, Claude Code, Antigravity, Cursor, Codex (AICONNECT / MCP)"
+                      title="Connect a local AI agent — Claude, Codex, Antigravity, Cursor, T3 Code (AICONNECT / MCP)"
                     />
                   )}
                   {aiEnabled && feat('automation_scripting') && (

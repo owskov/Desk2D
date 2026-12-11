@@ -573,7 +573,7 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'cad_list_files',
     description:
-      'List the drawings in a folder on the user\'s computer (.dxf, .dwg, .f2d, .dwt, .pdf, .svg, .ai and reference images). Use it first when the user points at a folder ("clean all files in C:\\Jobs\\Laser").',
+      'List the drawings in a folder on the user\'s computer (.dxf, .dwg, .f2d, .dwt, .pdf, .svg, .ai and reference images). Use it first when the user points at a folder of drawings ("clean all files in C:\\Jobs\\Laser"), then cad_batch for the work.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -591,7 +591,7 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'cad_laser_cleanup',
     description:
-      'Make the current drawing ready for laser / plasma / waterjet cutting with the same engine as the LASERCLEAN command: removes title block and frame, texts, dimensions, bend lines, centre lines, thread and countersink symbols, hatches, construction lines, duplicates and zero-length debris, then joins the cut contours. Reports what was removed and whether open contours remain. With exportPath it also writes a cutter-ready DXF (one cut layer, one colour).',
+      'Use this whenever a drawing must be made ready for laser / plasma / waterjet cutting (also when the user does not name Desk2D), instead of editing the file yourself. Same engine as the LASERCLEAN command: removes title block and frame, texts, dimensions, bend lines, centre lines, thread and countersink symbols, hatches, construction lines, duplicates and zero-length debris, then joins the cut contours. Reports what was removed and whether open contours remain. With exportPath it also writes a cutter-ready DXF (one cut layer, one colour).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -639,7 +639,7 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'cad_batch',
     description:
-      'Run the same steps on many drawing files in one call: open each file, run the steps, save the result to an output folder. Use this for "clean / prepare / dimension all files in this folder". Originals are never changed unless output.overwrite is true and the output path equals the source. Returns one result row per file.',
+      'Run the same steps on many drawing files in one call: open each file, run the steps, save the result to an output folder. This is the tool for "clean / prepare / dimension / convert all files in this folder" (also when the user does not name Desk2D) — do not write your own script for it. Originals are never changed unless output.overwrite is true and the output path equals the source. Returns one result row per file.',
     inputSchema: {
       type: 'object',
       properties: {

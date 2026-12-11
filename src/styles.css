@@ -608,6 +608,12 @@ html, body, #root {
   font-size: 11px;
   cursor: pointer;
 }
+/* When the top bar is full (1280 px window, Danish labels, update badge), the drawing picker narrows
+   before anything is pushed out: Settings, Help and Feedback always stay inside the window. */
+.cad-topbar-right .sample-select {
+  flex: 0 1 auto;
+  min-width: 44px;
+}
 
 /* Ribbon Strip — fixed height across all 7 tabs so workspace never jumps! */
 .cad-ribbon-strip {

@@ -262,6 +262,19 @@ struct FrontWorker {
     child: Child,
     stdin: ChildStdin,
     alive: Arc<AtomicBool>,
+    /// The window said it stays open as a normal Desk2D window after the AI app went away.
+    stays: Arc<AtomicBool>,
+}
+
+/// What the window writes when the AI app is gone and the user can see it: it stays open, so nothing
+/// the user sees is closed under them. A hidden window exits instead.
+pub(crate) const WINDOW_STAYS_OPEN_METHOD: &str = "desk2d/windowStaysOpen";
+/// How long the front waits for the window to exit or to say that it stays, before it is treated as stuck.
+const WORKER_RELEASE_WAIT: Duration = Duration::from_secs(10);
+
+/// True for the window's private "I stay open" line, which is never passed on to the AI app.
+pub(crate) fn is_window_stays_open(message: &Value) -> bool {
+    message.get("method").and_then(Value::as_str) == Some(WINDOW_STAYS_OPEN_METHOD)
 }
 
 struct Front {
@@ -317,6 +330,26 @@ impl Front {
         }
     }
 
+    /// The AI app went away. Closing the window's input lets it decide: a hidden window exits, a visible
+    /// one says that it stays open and is left alone. A window that does neither in time is stuck and is closed.
+    fn release_worker(&mut self) {
+        let Some(mut w) = self.worker.take() else { return };
+        drop(w.stdin);
+        let deadline = Instant::now() + WORKER_RELEASE_WAIT;
+        while Instant::now() < deadline {
+            if w.stays.load(Ordering::SeqCst) {
+                return;
+            }
+            match w.child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+                Err(_) => break,
+            }
+        }
+        let _ = w.child.kill();
+        let _ = w.child.wait();
+    }
+
     fn ensure_worker(&mut self) -> Result<(), String> {
         if self.worker_alive() {
             return Ok(());
@@ -367,6 +400,8 @@ impl Front {
         let out = self.out.clone();
         let pending = self.pending.clone();
         let alive_flag = alive.clone();
+        let stays = Arc::new(AtomicBool::new(false));
+        let stays_flag = stays.clone();
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             let mut answered = false;
@@ -379,6 +414,10 @@ impl Front {
                         }
                         answered = true;
                         if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
+                            if is_window_stays_open(&v) {
+                                stays_flag.store(true, Ordering::SeqCst);
+                                continue;
+                            }
                             let done = collect_response_ids(&v);
                             if !done.is_empty() {
                                 if let Ok(mut p) = pending.lock() {
@@ -405,7 +444,7 @@ impl Front {
             }
         });
 
-        self.worker = Some(FrontWorker { child, stdin, alive });
+        self.worker = Some(FrontWorker { child, stdin, alive, stays });
         Ok(())
     }
 
@@ -500,8 +539,7 @@ pub fn run_front(opts: McpCliOptions) -> i32 {
             }
         }
     }
-    // The AI app went away: closing the worker's stdin makes the Desk2D window exit by itself.
-    front.reap_worker();
+    front.release_worker();
     0
 }
 
@@ -859,6 +897,13 @@ mod tests {
             parse_mcp_cli(["--mcp", "--workspace", "--silent"]),
             McpCliMode::Front(McpCliOptions { silent: true, workspace: None, read_only: false })
         );
+    }
+
+    #[test]
+    fn the_stays_open_line_is_recognised_and_nothing_else_is() {
+        assert!(is_window_stays_open(&json!({ "jsonrpc": "2.0", "method": WINDOW_STAYS_OPEN_METHOD })));
+        assert!(!is_window_stays_open(&json!({ "jsonrpc": "2.0", "id": 1, "result": {} })));
+        assert!(!is_window_stays_open(&json!({ "jsonrpc": "2.0", "method": "notifications/progress" })));
     }
 
     #[test]
