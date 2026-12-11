@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Split Parts no longer shatters a perforated plate into hundreds of parts:**
-  - Plate outlines drawn from loose LINE/ARC entities now close when a straight edge line overshoots a corner (a T-junction), so the plate stays one part with all its holes instead of every hole becoming its own part. The same repair applies to Nesting contour extraction. Only the overshoot itself is cut off, so bend, etch or hatch lines that end on an outline do not split the part.
-  - A stacked two-line label (e.g. quantity over material) placed between two parts now stays together on the part it sits closest to, within the text search distance. Separate labels (e.g. two part numbers) and text inside blocks are left as they were.
+  - Plate outlines drawn from loose LINE/ARC entities now close when a straight edge line overshoots a corner (a T-junction), so the plate stays one part with all its holes instead of every hole becoming its own part. The same repair applies to Nesting contour extraction. Only the overshoot itself is cut off, so bend, etch or hatch lines that end on an outline do not split the part, stray lines touching an overshoot are ignored, and lines on dimension/centre/hatch/text layers are never used for the repair. An exploded dimension drawn on a cutting layer (e.g. layer 0) can still look like an overshooting outline.
+  - A stacked two-line label (e.g. quantity over material) placed between two parts now stays together on the part it sits closest to, within the text search distance. Separate labels (e.g. two part numbers, or labels that sit closer to their own parts than to each other), labels that would give a part a second name or material, and text inside blocks are left as they were.
 
 ## [1.0.0-beta.11] - 2026-12-09
 

@@ -3488,6 +3488,19 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       expect(analysis.parts.filter((p) => p.holeCount === 0 && p.entities.every((e) => e.type === 'circle'))).toHaveLength(0);
     });
 
+    it('ignores a stray line from the overshoot to a separate closed triangle and keeps the plate with its holes', () => {
+      const { doc, holes } = buildPerforatedPlate('mm');
+      addLine(doc, 566, 300, 580, 310);
+      addLine(doc, 580, 310, 590, 310);
+      addLine(doc, 590, 310, 585, 320);
+      addLine(doc, 585, 320, 580, 310);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts.find((p) => p.entityIds.includes(holes[0]))!;
+      expect(plate.holeCount).toBe(55);
+      expect(holes.every((h) => plate.entityIds.includes(h))).toBe(true);
+      expect(analysis.parts.filter((p) => p.holeCount === 0 && p.entities.every((e) => e.type === 'circle'))).toHaveLength(0);
+    });
+
     it('never cuts a closed outline into pieces at a bend line that ends on its edges', () => {
       const doc = createBlankDocument('Bend line', 'mm');
       const outline = [
@@ -3504,13 +3517,14 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     });
   });
 
-  it('keeps a stacked two-line callout together on the part it sits closest to', () => {
+  it.each(['S355', 'S335'])('keeps a stacked two-line callout together on the part it sits closest to (second line %s)', (second) => {
+    // 'S335' is not a known material grade, so the parser reads it as a bare code; the callout is still one label.
     const doc = createBlankDocument('Stacked callout between parts', 'mm');
     const arcPart = addRect(doc, 0, 300, 400, 200);
     const arcLabels = [addText(doc, 0, 540, '6 stk pl 10 mm', 'TEXT', 10), addText(doc, 0, 520, 'S235/335', 'TEXT', 10)];
     const bar = addRect(doc, 0, 0, 300, 40);
     // The top line is nearer the part above, the bottom line nearer the bar: the callout belongs to the bar.
-    const barLabels = [addText(doc, 50, 170, '3 stk Flad 15x75x685', 'TEXT', 10), addText(doc, 50, 150, 'S355', 'TEXT', 10)];
+    const barLabels = [addText(doc, 50, 170, '3 stk Flad 15x75x685', 'TEXT', 10), addText(doc, 50, 150, second, 'TEXT', 10)];
     const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
     const byGeometry = (id: string) => analysis.parts.find((p) => p.entityIds.includes(id))!;
     expect(byGeometry(arcPart).textIds.sort()).toEqual([...arcLabels].sort());
@@ -3566,6 +3580,35 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
       expect(textsOf(analysis, upper).sort()).toEqual([upperName, upperMaterial].sort());
       expect(textsOf(analysis, lower).sort()).toEqual([lowerName, lowerMaterial].sort());
+    });
+
+    it.each([false, true])('never moves a name that shares its line with a quantity onto an already named part (flipped: %s)', (flip) => {
+      const doc = createBlankDocument('Name with quantity', 'mm');
+      const y = (v: number) => (flip ? -v : v);
+      const upper = addRect(doc, 0, flip ? -240 : 200, 300, 40);
+      const lower = addRect(doc, 0, flip ? -140 : 100, 300, 40);
+      const upperName = addText(doc, 0, y(250), 'AX-101', 'TEXT', 10);
+      const upperMaterial = addText(doc, 0, y(180), 'S355', 'TEXT', 10);
+      const lowerName = addText(doc, 0, y(150), 'AX-102 3 stk', 'TEXT', 10);
+      const lowerMaterial = addText(doc, 0, y(80), 'S235 3mm', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, upper).sort()).toEqual([upperName, upperMaterial].sort());
+      expect(textsOf(analysis, lower).sort()).toEqual([lowerName, lowerMaterial].sort());
+      const lowerPart = analysis.parts.find((p) => p.entityIds.includes(lower))!;
+      expect(lowerPart.parsed.quantity).toBe(3);
+      // Name order is the parser's concern (it reads a name only from the first line); checked unflipped only.
+      if (!flip) expect(lowerPart.parsed.partName).toBe('AX-102');
+    });
+
+    it('keeps two labels apart when each sits closer to its own part than to the other label', () => {
+      const doc = createBlankDocument('Two close labels', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 60, 100, 10);
+      const upperLabel = addText(doc, 20, 40, 'Pos 1', 'TEXT', 10);
+      const lowerLabel = addText(doc, 20, 15, '3 stk S355', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
     });
 
     it('never moves a label beyond the configured text search distance', () => {

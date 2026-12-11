@@ -3858,9 +3858,10 @@ export function analyzeSplitParts(
   // 3b. Keep a stacked multi-line label together. A callout such as "3 stk Flad 15x75x685" over "S355"
   // placed between two parts can have its top line nearer the part above and its bottom line nearer the
   // part below; the label as a whole belongs to the part it is nearest to. Deliberately narrow: only
-  // spatially matched free text with the Smart parser, only a block sitting between exactly two parts on
-  // opposite sides, never when two lines carry the same kind of field (then they are separate labels),
-  // never adding a field the destination part already has, and never past the search distance.
+  // spatially matched free text with the Smart parser, only lines closer to each other than to their parts,
+  // only a block sitting between exactly two parts on opposite sides, never when two lines carry the same
+  // kind of field (then they are separate labels), never adding a field the destination part already has,
+  // and never past the search distance.
   if (workingClusters.length > 1 && texts.length > 1 && profile.textDirection === 'any' &&
     profile.parseMode === 'smart-auto') {
     const lineItems = texts.filter((t) =>
@@ -3877,6 +3878,8 @@ export function analyzeSplitParts(
         const refH = Math.max(1e-3, a.bbox.maxY - a.bbox.minY, b.bbox.maxY - b.bbox.minY);
         const vGap = Math.max(a.bbox.minY - b.bbox.maxY, b.bbox.minY - a.bbox.maxY, 0);
         if (vGap > refH * 2.2 || Math.abs(a.bbox.minX - b.bbox.minX) > refH) continue;
+        // Lines of one label sit closer to each other than to the parts; otherwise they are two labels.
+        if (!(vGap < (a.distanceToPart ?? 0) && vGap < (b.distanceToPart ?? 0))) continue;
         labelDsu.union(i, j);
       }
     }
@@ -3887,10 +3890,13 @@ export function analyzeSplitParts(
       if (block) block.push(lineItems[i]);
       else labelBlocks.set(root, [lineItems[i]]);
     }
-    // Field kinds a single label line carries. A bare identifier ("AX-101", "102") counts as a part name.
+    // Field kinds a single label line carries. Within one label block a parsed name counts only on a bare line
+    // ("AX-101", "102"): a description line such as "3 stk Flad 15x75x685" may sit over a code line. Towards
+    // the destination part any parsed name counts ("AX-102 3 stk"), so a part never receives a second name.
     const familyCache = new Map<string, Set<string>>();
-    const lineFamilies = (t: DetectedTextItem): Set<string> => {
-      const cached = familyCache.get(t.id);
+    const lineFamilies = (t: DetectedTextItem, anyParsedName: boolean): Set<string> => {
+      const key = `${anyParsedName ? 1 : 0}:${t.id}`;
+      const cached = familyCache.get(key);
       if (cached) return cached;
       const families = new Set<string>();
       if (QTY_PATTERNS.some((re) => re.test(t.cleanText))) families.add('qty');
@@ -3898,16 +3904,15 @@ export function analyzeSplitParts(
       if (THICKNESS_PATTERNS.some((re) => re.test(t.cleanText))) families.add('thickness');
       if (PART_NAME_PATTERNS.some((re) => re.test(t.cleanText))) families.add('name');
       const parsed = parsePartMetadataFromTexts([t], profile, 1, '\u0000');
-      if (!parsed.partName.startsWith('\u0000') && !parsed.material && !parsed.thickness && !parsed.quantityMatched) {
-        families.add('name');
-      }
-      familyCache.set(t.id, families);
+      const bare = !parsed.material && !parsed.thickness && !parsed.quantityMatched;
+      if (!parsed.partName.startsWith('\u0000') && (anyParsedName || bare)) families.add('name');
+      familyCache.set(key, families);
       return families;
     };
     const hasRepeatedFamily = (lines: readonly DetectedTextItem[]) => {
       const seen = new Set<string>();
       for (const t of lines) {
-        for (const f of lineFamilies(t)) {
+        for (const f of lineFamilies(t, false)) {
           if (seen.has(f)) return true;
           seen.add(f);
         }
@@ -3940,8 +3945,8 @@ export function analyzeSplitParts(
       // Never give the destination a second name/material/... it already has from another label.
       const blockIds = new Set(block.map((t) => t.id));
       const destinationOwn = (partTextMap.get(bestCl.id) ?? []).filter((t) => !blockIds.has(t.id));
-      const destinationFamilies = new Set(destinationOwn.flatMap((t) => [...lineFamilies(t)]));
-      if (moves.some((t) => [...lineFamilies(t)].some((f) => destinationFamilies.has(f)))) continue;
+      const destinationFamilies = new Set(destinationOwn.flatMap((t) => [...lineFamilies(t, true)]));
+      if (moves.some((t) => [...lineFamilies(t, true)].some((f) => destinationFamilies.has(f)))) continue;
       for (const t of moves) {
         const prevList = partTextMap.get(t.assignedPartId!);
         const prevIdx = prevList ? prevList.indexOf(t) : -1;

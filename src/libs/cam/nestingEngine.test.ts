@@ -2330,6 +2330,36 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       expect(extracted.parts[0].grossArea).toBeCloseTo(160 * 100 + 60 * 60, 6);
     });
 
+    it('ignores a stray line from the overshoot to a separate closed shape and keeps both parts', () => {
+      const doc = createBlankDocument('OvershootStrayToTriangle', 'mm');
+      const { line } = steppedPlate(doc);
+      doc.entities.push(line(166, 100, 180, 110), line(180, 110, 190, 110), line(190, 110, 185, 120), line(185, 120, 180, 110));
+      doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'circle', center: pt(50, 50), radius: 5 });
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      const areas = extracted.parts.map((p) => p.grossArea).sort((a, b) => b - a);
+      expect(areas).toHaveLength(2);
+      expect(areas[0]).toBeCloseTo(160 * 100 + 60 * 60, 6);
+      expect(areas[1]).toBeCloseTo(50, 6);
+      expect(extracted.parts.find((p) => p.grossArea > 1000)!.holes).toHaveLength(1);
+    });
+
+    it.each(['DIM', '0'])('does not close a phantom face from an exploded dimension on a closed part (layer %s)', (layer) => {
+      const doc = createBlankDocument('ExplodedDim', 'mm');
+      const line = (x1: number, y1: number, x2: number, y2: number, lyr = '0'): LineEntity => ({
+        ...makeBaseProps(doc), id: createId(), type: 'line', layer: lyr, p1: pt(x1, y1), p2: pt(x2, y2),
+      });
+      doc.entities.push(line(0, 0, 200, 0), line(200, 0, 200, 100), line(200, 100, 0, 100), line(0, 100, 0, 0));
+      doc.entities.push(line(0, 100, 0, 130, layer), line(200, 100, 200, 130, layer), line(0, 120, 200, 120, layer));
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      if (layer === 'DIM') {
+        expect(extracted.parts).toHaveLength(1);
+        expect(extracted.parts[0].grossArea).toBeCloseTo(200 * 100, 6);
+      } else {
+        // Known ambiguity: on a cutting layer this is topologically the same as an overshooting outline.
+        expect(extracted.parts.map((p) => p.grossArea).sort((a, b) => b - a)[0]).toBeCloseTo(200 * 100, 6);
+      }
+    });
+
     it('closes an overshooting outline that carries thousands of comb lines on its overshooting edge', () => {
       const doc = createBlankDocument('OvershootComb', 'mm');
       const { line } = steppedPlate(doc);

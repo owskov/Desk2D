@@ -2160,8 +2160,11 @@ function straightEdgePiece(parent: OpenChainEdge, rawPts: Point2D[], index: numb
  * Narrow by design:
  * - Only LINE / bulge-free open POLYLINE edges with a dangling end are split; edges whose ends are all
  *   connected never are.
- * - A T-point only counts when its source edge belongs to the connected structure (it survives spur pruning
- *   of the graph that includes every T-link), so a loose stray line touching an overshoot is ignored.
+ * - A T-point only counts when its source edge lies on a cycle of the graph that includes every T-link
+ *   (it is not a bridge), so a stray line touching an overshoot is ignored, even when its far end is
+ *   attached to other closed geometry.
+ * - Edges on non-cutting layers (DIM, CENTER, HATCH, TEXT, ...) take part in neither side of a repair, so an
+ *   exploded dimension whose extension lines start on a part's corners never closes a phantom face.
  * - Per dangling end only the nearest valid T-point is used, which cuts off exactly the overshoot; bend,
  *   etch or hatch lines ending on the outline never become internal bridges that cut a part into pieces.
  */
@@ -2213,7 +2216,7 @@ function splitDanglingTJunctions(
   const dangling: Array<{ p: Point2D; edgeIdx: number; endIdx: number }> = [];
   const hasDanglingEnd = new Uint8Array(edges.length);
   for (let ei = 0; ei < edges.length; ei++) {
-    if (isNearClosed(ei)) continue;
+    if (isNearClosed(ei) || NON_CUTTING_LAYER_RE.test(edges[ei].layer)) continue;
     for (const endIdx of [ei * 2, ei * 2 + 1]) {
       if (clusterSize[findEnd(endIdx)] === 1) {
         dangling.push({ p: ends[endIdx], edgeIdx: ei, endIdx });
@@ -2325,8 +2328,9 @@ function splitDanglingTJunctions(
   }
   if (tPointsByEdge.size === 0) return { edges: [...edges], parentOf };
 
-  // 3. Spur-prune the graph with every T-link in place. A T-point is valid only when the edge it comes from
-  // survives, i.e. it is part of the connected structure rather than a loose stray line.
+  // 3. Find the bridges of the graph with every T-link in place (iterative Tarjan on the multigraph). A
+  // T-point is valid only when the edge it comes from is not a bridge, i.e. it lies on a cycle and belongs to
+  // a closed structure rather than being a stray line (dangling, or only linking two separate shapes).
   const subU: number[] = [];
   const subV: number[] = [];
   const firstSub = new Int32Array(edges.length).fill(-1);
@@ -2343,34 +2347,58 @@ function splitDanglingTJunctions(
     }
   }
   const adjacency = new Map<number, number[]>();
-  const degree = new Map<number, number>();
   for (let si = 0; si < subU.length; si++) {
     for (const n of [subU[si], subV[si]]) {
       const list = adjacency.get(n);
       if (list) list.push(si);
       else adjacency.set(n, [si]);
-      degree.set(n, (degree.get(n) ?? 0) + 1);
     }
   }
-  const subAlive = new Uint8Array(subU.length).fill(1);
-  const queue: number[] = [];
-  for (const [n, d] of degree) if (d === 1) queue.push(n);
-  while (queue.length > 0) {
-    const n = queue.pop()!;
-    for (const si of adjacency.get(n) ?? []) {
-      if (!subAlive[si]) continue;
-      subAlive[si] = 0;
-      const other = subU[si] === n ? subV[si] : subU[si];
-      degree.set(n, degree.get(n)! - 1);
-      const od = degree.get(other)! - 1;
-      degree.set(other, od);
-      if (od === 1) queue.push(other);
+  const isBridge = new Uint8Array(subU.length);
+  const disc = new Int32Array(ends.length).fill(-1);
+  const low = new Int32Array(ends.length);
+  let time = 0;
+  const stackNode: number[] = [];
+  const stackParentSub: number[] = [];
+  const stackIter: number[] = [];
+  for (const root of adjacency.keys()) {
+    if (disc[root] >= 0) continue;
+    disc[root] = low[root] = time++;
+    stackNode.push(root);
+    stackParentSub.push(-1);
+    stackIter.push(0);
+    while (stackNode.length > 0) {
+      const top = stackNode.length - 1;
+      const n = stackNode[top];
+      const adj = adjacency.get(n)!;
+      if (stackIter[top] < adj.length) {
+        const si = adj[stackIter[top]++];
+        if (si === stackParentSub[top]) continue;
+        const other = subU[si] === n ? subV[si] : subU[si];
+        if (disc[other] < 0) {
+          disc[other] = low[other] = time++;
+          stackNode.push(other);
+          stackParentSub.push(si);
+          stackIter.push(0);
+        } else if (disc[other] < low[n]) {
+          low[n] = disc[other];
+        }
+      } else {
+        stackNode.pop();
+        stackIter.pop();
+        const parentSub = stackParentSub.pop()!;
+        if (stackNode.length > 0) {
+          const parent = stackNode[stackNode.length - 1];
+          if (low[n] < low[parent]) low[parent] = low[n];
+          if (low[n] > disc[parent]) isBridge[parentSub] = 1;
+        }
+      }
     }
   }
   const sourceAlive = (di: number): boolean => {
     const { edgeIdx, endIdx } = dangling[di];
     const si = endIdx === edgeIdx * 2 ? firstSub[edgeIdx] : lastSub[edgeIdx];
-    return si >= 0 && subAlive[si] === 1;
+    return si >= 0 && isBridge[si] === 0;
   };
 
   // 4. Split each target at the nearest valid T-point to each of its dangling ends.
