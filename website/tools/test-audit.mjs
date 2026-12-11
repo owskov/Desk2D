@@ -564,6 +564,10 @@ try {
             ok = false;
           }
         } else {
+          if (!h.includes('data-win-href="#download"') || !h.includes('data-mac-href="#download"') || !h.includes('data-linux-href="#download"') || /data-(win|mac|linux)-download=/.test(h)) {
+            console.log(`✖ live non-Store mode (${lang}): Hero OS CTA must route every OS to #download (same as topbar Download), never a direct binary`);
+            ok = false;
+          }
           if (h.includes('href="/dl/win-store"') || h.includes('data-store-fallback') || !h.includes(t.s7.recWinExeBtn)) {
             console.log(`✖ live non-Store mode (${lang}): leaked /dl/win-store or Store fallback, or missing .exe recommended CTA`);
             ok = false;
