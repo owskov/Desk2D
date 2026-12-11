@@ -19,5 +19,5 @@ export {
   type DxfParseStats,
   type ParseDxfAsyncOptions,
 } from './parser';
-export { writeDxf, writeDxfParts, summarizeDxfExportSimplifications, encodeDxfSpecialChars, type DxfExportVersion } from './writer';
+export { writeDxf, writeDxfBlob, writeDxfParts, summarizeDxfExportSimplifications, encodeDxfSpecialChars, type DxfExportVersion } from './writer';
 export { unsupportedDxfUnitsReason, unsupportedInsunitsReason, isFullEllipseSweep } from './declaredUnits';

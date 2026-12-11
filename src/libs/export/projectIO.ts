@@ -13,6 +13,7 @@ import {
   sanitizeCustomProperties,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
+import { SaveTooLargeError } from '@core/memoryGuard';
 
 function applySerializeMutants(doc: CadDocument): CadDocument {
   let outDoc = doc;
@@ -27,10 +28,15 @@ function applySerializeMutants(doc: CadDocument): CadDocument {
   return outDoc;
 }
 
-export function serializeProject(doc: CadDocument, compact = false): string {
+/**
+ * @param sourceFileName Autosave only: the drawing tab's file name (e.g. `Plan.dxf`), stored next to the
+ *   document so a restored tab keeps its name and save format. Older readers ignore the extra member.
+ */
+export function serializeProject(doc: CadDocument, compact = false, sourceFileName?: string): string {
   const payload = {
     format: 'Free2dCad',
     schemaVersion: 4,
+    ...(sourceFileName ? { sourceFileName } : {}),
     document: { ...applySerializeMutants(doc), modifiedAt: new Date().toISOString() },
   };
   return compact ? JSON.stringify(payload) : JSON.stringify(payload, null, 2);
@@ -60,11 +66,12 @@ function* entityArrayChunks(entities: readonly unknown[]): Generator<string, voi
  * emitted last) as a stream of bounded parts. Very large drawings serialize without one giant string,
  * which would otherwise double peak memory or exceed the engine's maximum string length.
  */
-export function* serializeProjectChunks(doc: CadDocument): Generator<string, void, void> {
+export function* serializeProjectChunks(doc: CadDocument, sourceFileName?: string): Generator<string, void, void> {
   const outDoc = applySerializeMutants(doc);
   const head = JSON.stringify({
     format: 'Free2dCad',
     schemaVersion: 4,
+    ...(sourceFileName ? { sourceFileName } : {}),
     document: { ...outDoc, modifiedAt: new Date().toISOString(), entities: undefined, blocks: undefined },
   });
   // `head` ends with the document's and the payload's closing braces; the document always has
@@ -88,41 +95,59 @@ export function* serializeProjectChunks(doc: CadDocument): Generator<string, voi
  * `{"format":"Free2dCadAutosaveMultiTab","schemaVersion":1,"docs":["<project json>", …]}`,
  * or the plain project JSON when there is a single document.
  */
-export function* serializeAutosaveChunks(docs: readonly CadDocument[]): Generator<string, void, void> {
+export function* serializeAutosaveChunks(
+  docs: readonly CadDocument[],
+  sourceFileNameOf: (doc: CadDocument) => string | undefined = () => undefined,
+): Generator<string, void, void> {
   if (docs.length === 1) {
-    yield* serializeProjectChunks(docs[0]);
+    yield* serializeProjectChunks(docs[0], sourceFileNameOf(docs[0]));
     return;
   }
   yield '{"format":"Free2dCadAutosaveMultiTab","schemaVersion":1,"docs":[';
   for (let d = 0; d < docs.length; d++) {
     yield d > 0 ? ',"' : '"';
     // JSON string escaping is per character, so escaping each part separately equals escaping the whole.
-    for (const part of serializeProjectChunks(docs[d])) yield JSON.stringify(part).slice(1, -1);
+    for (const part of serializeProjectChunks(docs[d], sourceFileNameOf(docs[d]))) yield JSON.stringify(part).slice(1, -1);
     yield '"';
   }
   yield ']}';
 }
 
+/** Characters of serialized text gathered before they move out of the JS heap into a Blob. */
+const BLOB_SPILL_CHARS = 4 << 20;
+
 /**
  * Collect serialized parts into a Blob, yielding to the event loop between slices so a huge autosave
- * never freezes the UI. Returns null when `isStale()` reports that a newer save superseded this one.
+ * never freezes the UI. Every few MB the gathered text moves into a Blob, so the whole file never sits in
+ * the JS heap next to the drawing. Returns null when `isStale()` reports that a newer save superseded this
+ * one; throws `SaveTooLargeError` when `isMemoryExhausted()` reports that memory is running out.
  */
 export async function collectChunksToBlob(
   chunks: Iterable<string>,
-  opts: { sliceMs?: number; isStale?: () => boolean; type?: string } = {},
+  opts: { sliceMs?: number; isStale?: () => boolean; type?: string; isMemoryExhausted?: () => boolean } = {},
 ): Promise<Blob | null> {
   const sliceMs = opts.sliceMs ?? 25;
-  const parts: string[] = [];
+  const blobs: Blob[] = [];
+  let batch: string[] = [];
+  let batchChars = 0;
   let sliceStart = Date.now();
   for (const part of chunks) {
-    parts.push(part);
+    batch.push(part);
+    batchChars += part.length;
+    if (batchChars >= BLOB_SPILL_CHARS) {
+      if (opts.isMemoryExhausted?.()) throw new SaveTooLargeError();
+      blobs.push(new Blob(batch));
+      batch = [];
+      batchChars = 0;
+    }
     if (Date.now() - sliceStart >= sliceMs) {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       if (opts.isStale?.()) return null;
       sliceStart = Date.now();
     }
   }
-  return new Blob(parts, { type: opts.type ?? 'application/json' });
+  if (batch.length > 0) blobs.push(new Blob(batch));
+  return new Blob(blobs, { type: opts.type ?? 'application/json' });
 }
 
 /** Drawings with at least this many entities (model space + blocks) are saved as compact chunked JSON. */
@@ -143,11 +168,17 @@ export function isLargeProject(doc: CadDocument): boolean {
  * drawings are written compact and in parts, because the indented text can exceed the engine's maximum
  * string length (the file still opens the same way).
  */
-export async function serializeProjectBlob(doc: CadDocument): Promise<Blob> {
+export async function serializeProjectBlob(
+  doc: CadDocument,
+  opts: { isMemoryExhausted?: () => boolean } = {},
+): Promise<Blob> {
   if (!isLargeProject(doc)) {
     return new Blob([serializeProject(doc)], { type: 'application/json' });
   }
-  const blob = await collectChunksToBlob(serializeProjectChunks(doc), { type: 'application/json' });
+  const blob = await collectChunksToBlob(serializeProjectChunks(doc), {
+    type: 'application/json',
+    isMemoryExhausted: opts.isMemoryExhausted,
+  });
   // Without `isStale` the collector never abandons the run.
   return blob as Blob;
 }
@@ -815,8 +846,28 @@ function isValidDrawingSettings(s: unknown): boolean {
   return true;
 }
 
+/**
+ * Autosave restore: the document plus the tab file name stored with it by `serializeProject` /
+ * `serializeProjectChunks` (only a plain file name is accepted; anything else is ignored).
+ */
+export function deserializeAutosaveProject(
+  jsonText: string,
+  fallbackName = 'Opened_Drawing',
+): { doc: CadDocument; sourceFileName?: string } {
+  const raw: unknown = JSON.parse(jsonText);
+  const doc = projectFromParsedJson(raw, fallbackName);
+  const name = isPlainObject(raw) ? raw.sourceFileName : undefined;
+  const sourceFileName =
+    typeof name === 'string' && name.length > 0 && name.length <= 255 && !/[\\/:*?"<>|\u0000-\u001f]/.test(name) ? name : undefined;
+  return sourceFileName ? { doc, sourceFileName } : { doc };
+}
+
 export function deserializeProject(jsonText: string, fallbackName = 'Opened_Drawing'): CadDocument {
-  const raw = JSON.parse(jsonText);
+  return projectFromParsedJson(JSON.parse(jsonText), fallbackName);
+}
+
+// `raw` is untrusted parsed JSON; every member is validated below before use.
+function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
   if (isPlainObject(raw) && raw.document !== undefined) {
     if (
       raw.schemaVersion !== undefined &&

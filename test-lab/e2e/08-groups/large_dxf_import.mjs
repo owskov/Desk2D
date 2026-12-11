@@ -53,14 +53,18 @@ export default {
       await recordStep('Large DXF import', 'File > Open (synthetic 80 MB DXF)', 'Progress banner + Cancel button', async () => {
         const canvasBefore = await page.locator('[data-testid="cad-viewport"]').boundingBox();
         await startOpen();
-        const canvasDuring = await page.locator('[data-testid="cad-viewport"]').boundingBox();
-        assert(canvasDuring.height === canvasBefore.height && canvasDuring.width === canvasBefore.width, 'The import banner resized the canvas (layout shift)');
-        assert(await banner.getAttribute('role') === 'status', 'Import banner is not announced as a status region');
-        const text = (await banner.textContent()) ?? '';
-        assert(/Opening "Synthetic large survey\.dxf"/.test(text) && /\d+ %/.test(text), `Banner does not name the file with a percentage: ${text}`);
-        const bar = banner.locator('[role="progressbar"]');
-        assert(await bar.count() === 1, 'Banner has no progressbar');
-        await page.locator('[data-testid="import-progress-cancel"]').click();
+        // One round trip: the parse is only cancellable for about a second on a fast machine, so read
+        // everything at once and click Cancel before the banner switches to "Preparing … for display".
+        const during = await page.evaluate(() => {
+          const b = document.querySelector('[data-testid="import-progress"]');
+          const r = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+          return { w: r.width, h: r.height, role: b?.getAttribute('role'), text: b?.textContent ?? '', bars: b?.querySelectorAll('[role="progressbar"]').length ?? 0 };
+        });
+        await page.locator('[data-testid="import-progress-cancel"]').click({ timeout: 5000 });
+        assert(during.h === canvasBefore.height && during.w === canvasBefore.width, 'The import banner resized the canvas (layout shift)');
+        assert(during.role === 'status', 'Import banner is not announced as a status region');
+        assert(/Opening "Synthetic large survey\.dxf"/.test(during.text) && /\d+ %/.test(during.text), `Banner does not name the file with a percentage: ${during.text}`);
+        assert(during.bars === 1, 'Banner has no progressbar');
         await banner.waitFor({ state: 'hidden', timeout: 10000 });
         const after = await summary();
         assert(after.entityCount === before.entityCount && after.tabCount === before.tabCount, `Cancel changed the drawing (${JSON.stringify(after)})`);
@@ -71,9 +75,10 @@ export default {
       await recordStep('Large DXF import', 'File > Open, then Esc', 'Esc cancels the import', async () => {
         await startOpen();
         await page.keyboard.press('Escape');
+        const bannerAtEsc = (await banner.textContent().catch(() => '')) ?? '';
         await banner.waitFor({ state: 'hidden', timeout: 10000 });
         const after = await summary();
-        assert(after.entityCount === before.entityCount && after.tabCount === before.tabCount, 'Esc changed the drawing');
+        assert(after.entityCount === before.entityCount && after.tabCount === before.tabCount, `Esc changed the drawing (banner at Esc: ${bannerAtEsc}; after: ${JSON.stringify(after)})`);
         return 'Esc stops the import, nothing changed';
       });
 

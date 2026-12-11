@@ -67,13 +67,18 @@ import {
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
 import { isFullEllipseSweep } from './declaredUnits';
+import { SaveTooLargeError } from '@core/memoryGuard';
 
+/** Per-file writer state shared by every builder of one DXF. */
 interface HandleSeq {
   next: bigint;
   maxIssued: bigint;
   reserved: Set<string>;
   used: Set<string>;
+  /** Set by `writeDxfBlob`: finished chunks move into Blobs right away instead of staying JS strings. */
+  spill?: { isMemoryExhausted?: () => boolean };
 }
+
 
 function normalizeValidDxfHandle(raw?: string): string | null {
   if (!raw) return null;
@@ -90,10 +95,12 @@ const DXF_BUILDER_FLUSH_LINES = 1 << 16;
 const HANDSEED_PLACEHOLDER = '\u0000HANDSEED\u0000';
 
 class DxfBuilder {
-  private chunks: string[] = [];
+  private chunks: Array<string | Blob> = [];
   private lines: string[] = [];
   private handleSeq: HandleSeq;
   private hasHandseed = false;
+  /** The pending lines hold the $HANDSEED placeholder: that chunk stays a string so it can be patched. */
+  private linesHaveHandseed = false;
 
   constructor(
     handleSeq: HandleSeq = { next: 0x10n, maxIssued: 0x10n, reserved: new Set<string>(), used: new Set<string>() },
@@ -108,8 +115,16 @@ class DxfBuilder {
 
   private flush(): void {
     if (this.lines.length === 0) return;
-    this.chunks.push(this.lines.join('\n'));
+    const text = this.lines.join('\n');
     this.lines = [];
+    const spill = this.handleSeq.spill;
+    if (spill && !this.linesHaveHandseed) {
+      if (spill.isMemoryExhausted?.()) throw new SaveTooLargeError();
+      this.chunks.push(new Blob([text]));
+    } else {
+      this.chunks.push(text);
+    }
+    this.linesHaveHandseed = false;
   }
 
   appendBuilder(other: DxfBuilder): void {
@@ -147,23 +162,39 @@ class DxfBuilder {
     this.pair(9, '$HANDSEED');
     this.lines.push('5', HANDSEED_PLACEHOLDER);
     this.hasHandseed = true;
+    this.linesHaveHandseed = true;
   }
 
-  /** The finished file as text parts (concatenated they are the DXF), without one giant string. */
-  toParts(): string[] {
+  /** The finished file as parts (concatenated they are the DXF); Blobs only when spilling. */
+  private finish(): Array<string | Blob> {
     this.flush();
     if (this.hasHandseed) {
       const maxVal = this.handleSeq.next > this.handleSeq.maxIssued ? this.handleSeq.next : this.handleSeq.maxIssued;
       const seed = (maxVal + 1n).toString(16).toUpperCase();
       // The HEADER comes first, so the first chunk holding the placeholder holds the real one.
-      const k = this.chunks.findIndex((c) => c.includes(HANDSEED_PLACEHOLDER));
-      if (k >= 0) this.chunks[k] = this.chunks[k].replace(HANDSEED_PLACEHOLDER, seed);
+      const k = this.chunks.findIndex((c) => typeof c === 'string' && c.includes(HANDSEED_PLACEHOLDER));
+      if (k >= 0) this.chunks[k] = (this.chunks[k] as string).replace(HANDSEED_PLACEHOLDER, seed);
       this.hasHandseed = false;
     }
-    const parts: string[] = [];
-    for (let i = 0; i < this.chunks.length; i++) parts.push(i > 0 ? `\n${this.chunks[i]}` : this.chunks[i]);
+    const parts: Array<string | Blob> = [];
+    for (let i = 0; i < this.chunks.length; i++) {
+      const c = this.chunks[i];
+      if (i === 0) parts.push(c);
+      else if (typeof c === 'string') parts.push(`\n${c}`);
+      else parts.push('\n', c);
+    }
     parts.push('\n');
     return parts;
+  }
+
+  /** The finished file as text parts (concatenated they are the DXF), without one giant string. */
+  toParts(): string[] {
+    return this.finish() as string[];
+  }
+
+  /** The finished file as one Blob (after `spill` most of it already lives outside the JS heap). */
+  toBlob(type: string): Blob {
+    return new Blob(this.finish(), { type });
   }
 
   toString(): string {
@@ -1943,7 +1974,23 @@ export function writeDxfParts(doc: CadDocument, options?: { version?: DxfExportV
   return buildDxfFile(doc, options).toParts();
 }
 
-function buildDxfFile(doc: CadDocument, options?: { version?: DxfExportVersion }): DxfBuilder {
+/**
+ * Same file as `writeDxf`, as a Blob. Every finished part moves into a Blob while writing, so the JS heap
+ * never holds the whole DXF next to the drawing; `isMemoryExhausted` (checked between parts) stops a
+ * write that would run out of memory with `SaveTooLargeError` instead of crashing the page.
+ */
+export function writeDxfBlob(
+  doc: CadDocument,
+  options?: { version?: DxfExportVersion; isMemoryExhausted?: () => boolean },
+): Blob {
+  return buildDxfFile(doc, options, { isMemoryExhausted: options?.isMemoryExhausted }).toBlob('application/dxf');
+}
+
+function buildDxfFile(
+  doc: CadDocument,
+  options?: { version?: DxfExportVersion },
+  spill?: HandleSeq['spill'],
+): DxfBuilder {
   const cleanCustomProps = sanitizeCustomProperties(doc.customProperties);
   const customPropEntries = Object.entries(cleanCustomProps);
   // $CUSTOMPROPERTYTAG / $CUSTOMPROPERTY were introduced in DXF R2004 (AC1018+); auto-upgrade default AC1015 -> AC1024 when custom properties are present
@@ -1961,7 +2008,13 @@ function buildDxfFile(doc: CadDocument, options?: { version?: DxfExportVersion }
   for (const lay of doc.layouts ?? []) reserveList(lay.paperEntities);
   for (const blk of Object.values(doc.blocks)) reserveList(blk.entities);
 
-  const handleSeq: HandleSeq = { next: 0x10n, maxIssued: 0x10n, reserved: reservedHandles, used: new Set<string>() };
+  const handleSeq: HandleSeq = {
+    next: 0x10n,
+    maxIssued: 0x10n,
+    reserved: reservedHandles,
+    used: new Set<string>(),
+    ...(spill ? { spill } : {}),
+  };
   const b = new DxfBuilder(handleSeq);
   const anonDimBlocks: AnonDimBlockSpec[] = [];
   const blockList = Object.values(doc.blocks);

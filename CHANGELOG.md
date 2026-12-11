@@ -10,12 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Very large DXF files no longer crash the app with "Out of Memory" (`fix/large-dxf-oom`):**
   - DXF import now streams the file in parts instead of holding the whole text and every group-code pair at once. On a 340 MB survey DXF, peak memory while opening dropped from ~4.8 GB to ~1.4 GB and opening is about twice as fast.
-  - Opening a DXF shows a progress banner with a **Cancel** button (Esc works from the moment the file is chosen); very large blocks are read in short steps, so the window no longer freezes for seconds before the banner appears. If a drawing needs more memory than the app can use, the import stops with a clear message (close other drawings or restart, then try again) instead of a crashed window.
+  - Opening a DXF shows a progress banner with a **Cancel** button (Esc works from the moment the file is chosen, and a Cancel that lands just as reading finishes is still honoured); very large blocks are read in short steps, so the window no longer freezes for seconds before the banner appears. If a drawing needs more memory than the app can use, the import stops with a clear message (close other drawings or restart, then try again) instead of a crashed window.
   - Closing a drawing tab now releases its memory right away; before, a closed drawing's scene index stayed cached, so opening and closing large files a few times ran out of memory.
   - Autosave of huge drawings is written in parts to IndexedDB, and the recovery check no longer loads every stored autosave into memory every 10 seconds (the main cause of the crash after the first edit).
   - Ctrl+A on hundreds of thousands of objects now takes well under a second (was about a minute).
-  - Saving files over 32 MiB in the desktop app sends raw bytes to the host (no base64 copy), lifting the old 128 MiB save limit to 1 GiB; very large drawings are saved as compact `.f2d`.
-  - The DXF writer builds the file in chunks (byte-identical output); writing a ~195 MB DXF now needs a fraction of the memory it did.
+  - Saving files over 32 MiB in the desktop app streams them to disk in 16 MiB parts (no base64 copy, written to a temp file and renamed only when complete), lifting the old 128 MiB save limit to 1 GiB. A ~700 MB DXF that crashed the desktop window on Ctrl+S now saves.
+  - The DXF writer and `.f2d` serializer build the file in chunks kept outside the JavaScript heap (byte-identical output), for Ctrl+S, Save As and the tab menu alike. If a drawing is still too large to save in the chosen format, or the file would exceed 1 GiB, a clear message says so (inside the Save As dialog, which stays open so another format can be chosen) and nothing is changed, instead of a crash or a raw "Invalid string length" error. Save As and tab-menu saves now wait for the result: a cancelled or failed save no longer marks the drawing as saved.
+  - A drawing restored from autosave keeps its original file name and format; before, a restored DXF became an untitled `.dwg` tab, and Ctrl+S then wrote a binary DWG.
 
 ## [1.0.0-beta.12] - 2026-12-11
 

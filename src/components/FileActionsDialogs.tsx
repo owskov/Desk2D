@@ -474,6 +474,10 @@ export interface SaveAsDialogProps {
   initialFormat: DefaultDrawingFormat;
   beditBlockName?: string | null;
   uiLang?: AppLanguage;
+  /** Why the last save failed (shown inside the dialog, which stays open so another format or name can be chosen). */
+  error?: string | null;
+  /** A save is being written: the Save button is disabled until it finishes. */
+  busy?: boolean;
   onClose: () => void;
   onConfirm: (baseName: string, format: SaveAsFormat, renameActiveTab: boolean) => void;
 }
@@ -534,6 +538,8 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   initialFormat,
   beditBlockName,
   uiLang = 'en',
+  error = null,
+  busy = false,
   onClose,
   onConfirm,
 }) => {
@@ -562,6 +568,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab);
   };
 
@@ -635,6 +642,12 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
                 </span>
               </label>
             )}
+
+            {error && (
+              <div className="file-action-notice" role="alert" data-testid="save-as-error" style={{ marginTop: 10 }}>
+                {error}
+              </div>
+            )}
           </div>
           <div className="modal-footer">
             <span className="file-action-preview-pill" title={safePreview}>
@@ -644,8 +657,8 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               <button type="button" className="btn-secondary" onClick={onClose}>
                 {da ? 'Annuller' : 'Cancel'}
               </button>
-              <button type="submit" className="btn-primary" data-testid="save-as-confirm-btn">
-                {da ? `Gem ${safePreview}` : `Save ${safePreview}`}
+              <button type="submit" className="btn-primary" data-testid="save-as-confirm-btn" disabled={busy} aria-busy={busy}>
+                {busy ? (da ? 'Gemmer …' : 'Saving …') : da ? `Gem ${safePreview}` : `Save ${safePreview}`}
               </button>
             </div>
           </div>

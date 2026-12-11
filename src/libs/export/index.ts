@@ -2,6 +2,7 @@ export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
 export { exportDocumentToPdf } from './pdfExporter';
 export {
   collectChunksToBlob,
+  deserializeAutosaveProject,
   deserializeProject,
   serializeAutosaveChunks,
   serializeProject,
@@ -110,6 +111,7 @@ export {
 export {
   sanitizeDrawingBaseName,
   deduplicateBatchFileNames,
+  serializeDrawingBlobForFormat,
   serializeDrawingForFormat,
   buildSaveAllArtifacts,
   buildSaveAllZip,

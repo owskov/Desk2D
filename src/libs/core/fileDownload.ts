@@ -6,12 +6,16 @@ export interface DownloadBlobResult {
   via: 'tauri' | 'browser';
   path?: string;
   error?: string;
+  /** Set when the file exceeds what the desktop app can save (`MAX_DESKTOP_SAVE_BYTES`); nothing was written. */
+  tooLargeBytes?: number;
 }
 
-/** Desktop saves above this size use the raw-binary `save_exported_file_raw` IPC command. */
+/** Desktop saves above this size are streamed to the host in raw-binary chunks (no base64 copy). */
 export const RAW_DESKTOP_SAVE_THRESHOLD_BYTES = 32 * 1024 * 1024;
-/** Largest file the desktop host accepts for a native save (mirrors `MAX_RAW_EXPORT_FILE_BYTES`). */
+/** Largest file the desktop host accepts for a native save (mirrors `MAX_STREAMED_EXPORT_FILE_BYTES`). */
 export const MAX_DESKTOP_SAVE_BYTES = 1024 * 1024 * 1024;
+/** Bytes per streamed chunk: the page holds one chunk at a time, never a full copy of the file. */
+export const DESKTOP_SAVE_CHUNK_BYTES = 16 * 1024 * 1024;
 
 /** Tauri v2 `invoke` also accepts a raw binary body plus request headers. */
 type RawTauriInvokeFn = (
@@ -22,6 +26,34 @@ type RawTauriInvokeFn = (
 
 function formatMiB(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(0);
+}
+
+async function streamBlobToDesktopSave(
+  invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>,
+  blob: Blob,
+  filename: string,
+): Promise<unknown> {
+  const begin = (await invoke('begin_streamed_export_save', { filename, totalBytes: blob.size })) as
+    | { cancelled?: boolean; token?: string }
+    | null
+    | undefined;
+  if (begin?.cancelled) return { saved: false, cancelled: true };
+  if (typeof begin?.token !== 'string') throw new Error('Desktop save did not start.');
+  const token = begin.token;
+  let written = false;
+  try {
+    for (let offset = 0; offset < blob.size; offset += DESKTOP_SAVE_CHUNK_BYTES) {
+      const chunk = new Uint8Array(await blob.slice(offset, offset + DESKTOP_SAVE_CHUNK_BYTES).arrayBuffer());
+      await (invoke as unknown as RawTauriInvokeFn)('append_streamed_export_save', chunk, {
+        headers: { 'x-desk2d-save-token': token },
+      });
+    }
+    written = true;
+  } finally {
+    // A failed write leaves the destination's previous contents untouched.
+    if (!written) await invoke('finish_streamed_export_save', { token, commit: false }).catch(() => undefined);
+  }
+  return invoke('finish_streamed_export_save', { token, commit: true });
 }
 
 /** Serialize native OS Save As dialogs so rapid multi-file calls never overlap. */
@@ -136,18 +168,17 @@ export async function downloadBlobFile(
             cancelled: false,
             via: 'tauri',
             error: `File is too large to save (${formatMiB(blob.size)} MiB; limit ${formatMiB(MAX_DESKTOP_SAVE_BYTES)} MiB).`,
+            tooLargeBytes: blob.size,
           };
         }
-        const bytes = await readBlobAsUint8Array(blob);
-        // Large drawings go as a raw binary IPC body: base64 text would triple memory and exceed the
-        // host's base64 payload cap (128 MiB).
-        const res = (bytes.length > RAW_DESKTOP_SAVE_THRESHOLD_BYTES
-          ? await (tauriInvoke as unknown as RawTauriInvokeFn)('save_exported_file_raw', bytes, {
-            headers: { 'x-desk2d-filename': encodeURIComponent(safeName) },
-          })
+        // Large drawings are streamed: the host asks for the destination, then receives raw-binary
+        // chunks read one at a time from the Blob. Base64 text would triple memory and exceed the
+        // host's base64 payload cap (128 MiB), and one whole-file body would keep extra full copies.
+        const res = (blob.size > RAW_DESKTOP_SAVE_THRESHOLD_BYTES
+          ? await streamBlobToDesktopSave(tauriInvoke, blob, safeName)
           : await tauriInvoke('save_exported_file', {
             filename: safeName,
-            dataBase64: uint8ArrayToBase64(bytes),
+            dataBase64: uint8ArrayToBase64(await readBlobAsUint8Array(blob)),
           })) as { saved?: boolean; cancelled?: boolean; path?: string } | null | undefined;
         if (res && typeof res === 'object') {
           if (res.cancelled) {

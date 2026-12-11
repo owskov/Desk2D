@@ -80,6 +80,7 @@ import {
   detachOwnAutosaveForRecovery,
   detachOwnLargeAutosaveIdb,
   basenameFromPath,
+  MAX_DESKTOP_SAVE_BYTES,
   DimStyle,
   documentBBox,
   downloadBlob,
@@ -196,9 +197,9 @@ import {
   parseDxfBytesWithStats,
   summarizeDxfExportSimplifications,
   writeDxf,
-  writeDxfParts,
+  writeDxfBlob,
 } from '@dxf/index';
-import { isJsHeapNearLimit } from '@core/memoryGuard';
+import { isJsHeapNearLimit, SaveTooLargeError } from '@core/memoryGuard';
 import { pruneDocumentSceneIndexCache } from '@core/spatialIndex';
 import {
   BatchExportFormat,
@@ -210,6 +211,7 @@ import {
   buildSaveAllZip,
   cloneDocumentForDuplicateTab,
   createETransmitPackage,
+  deserializeAutosaveProject,
   deserializeProject,
   deserializeTemplate,
   instantiateTemplateDocument,
@@ -221,6 +223,7 @@ import {
   parsePdfPagesForUnderlay,
   sanitizeDrawingBaseName,
   SaveAsFormat,
+  serializeDrawingBlobForFormat,
   serializeDrawingForFormat,
   collectChunksToBlob,
   serializeAutosaveChunks,
@@ -412,6 +415,38 @@ interface PlacementView {
 }
 
 const framedHistorySnapshots = new WeakMap<CadDocument, PlacementView>();
+
+/** Tab file name (e.g. `Plan.dxf`) of each document handed to autosave, stored with it so Restore keeps it. */
+const autosaveFileNameByDoc = new WeakMap<CadDocument, string>();
+const rememberAutosaveFileName = (doc: CadDocument, sourceFileName: string | undefined): CadDocument => {
+  if (sourceFileName) autosaveFileNameByDoc.set(doc, sourceFileName);
+  return doc;
+};
+const autosaveFileNameOf = (doc: CadDocument): string | undefined => autosaveFileNameByDoc.get(doc);
+const serializeAutosaveProject = (doc: CadDocument): string => serializeProject(doc, true, autosaveFileNameOf(doc));
+
+/** True for errors meaning the file was too large to write in memory (nothing was written). */
+const isSaveTooLargeError = (err: unknown): boolean => err instanceof SaveTooLargeError || err instanceof RangeError;
+/** Why a save did not write anything, in the UI language (the desktop size limit gets its own advice). */
+const saveFailedMessage = (
+  fileName: string,
+  res: { error?: string; tooLargeBytes?: number },
+  lang: AppLanguage,
+): string => {
+  if (res.tooLargeBytes !== undefined) {
+    const mib = Math.ceil(res.tooLargeBytes / (1024 * 1024));
+    const limit = Math.round(MAX_DESKTOP_SAVE_BYTES / (1024 * 1024));
+    const isF2d = /\.f2d$/i.test(fileName);
+    return lang === 'da'
+      ? `Kunne ikke gemme "${fileName}": filen ville fylde ${mib} MiB, mere end de ${limit} MiB som desktop-appen kan gemme. Intet blev ændret — ${isF2d ? 'gem som DXF (fylder normalt mindre), eller del tegningen op' : 'del tegningen op'}.`
+      : `Could not save "${fileName}": the file would be ${mib} MiB, more than the ${limit} MiB the desktop app can save. Nothing was changed — ${isF2d ? 'save as DXF (usually smaller), or split the drawing' : 'split the drawing'}.`;
+  }
+  return `Save error (${fileName}): ${res.error ?? 'Could not write file.'}`;
+};
+const saveTooLargeMessage = (fileName: string, lang: AppLanguage): string =>
+  lang === 'da'
+    ? `Kunne ikke gemme "${fileName}": tegningen er for stor til at gemme i dette format på denne enhed. Intet blev ændret. Luk andre åbne tegninger (eller genstart Desk2D), og prøv igen — eller gem i et andet format, eller del tegningen op.`
+    : `Could not save "${fileName}": the drawing is too large to save in this format on this device. Nothing was changed. Close other open drawings (or restart Desk2D) and try again — or save in another format, or split the drawing.`;
 
 function historySnapshot(doc: CadDocument, placementView?: PlacementView, camera = doc.camera): CadDocument {
   if (!placementView) return doc;
@@ -3284,7 +3319,7 @@ export const App: React.FC = () => {
         } else if (saveFormat === 'dxf') {
           const simplifications = summarizeDxfExportSimplifications(targetDoc, uiLang);
           isLossySave = simplifications.length > 0;
-          blobToSave = new Blob(writeDxfParts(targetDoc), { type: 'application/dxf' });
+          blobToSave = writeDxfBlob(targetDoc, { isMemoryExhausted: () => isJsHeapNearLimit() });
           saveLogs = [
             snapshotBedit
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
@@ -3296,7 +3331,7 @@ export const App: React.FC = () => {
               : []),
           ];
         } else {
-          blobToSave = await serializeProjectBlob(targetDoc);
+          blobToSave = await serializeProjectBlob(targetDoc, { isMemoryExhausted: () => isJsHeapNearLimit() });
           saveLogs = [
             snapshotBedit
               ? `Saved pre-BEDIT drawing "${savedName}". (Use BSAVE to commit pending block edits.)`
@@ -3304,12 +3339,14 @@ export const App: React.FC = () => {
           ];
         }
       } catch (err) {
-        // A RangeError here means the file text outgrew the engine's string/memory limits.
-        appendLogs([err instanceof RangeError
-          ? (uiLang === 'da'
-            ? `Kunne ikke gemme "${savedName}": tegningen er for stor til dette filformat på denne enhed. Intet blev ændret — prøv at gemme som .f2d, eller del tegningen op.`
-            : `Could not save "${savedName}": the drawing is too large for this file format on this device. Nothing was changed — try saving as .f2d, or split the drawing.`)
-          : `Save error (${savedName}): ${(err as Error).message}`]);
+        // The file text outgrew the engine's string limit or the memory the app can use.
+        if (isSaveTooLargeError(err)) {
+          const msg = saveTooLargeMessage(savedName, uiLang);
+          setFileNotice(msg);
+          appendLogs([msg]);
+        } else {
+          appendLogs([`Save error (${savedName}): ${(err as Error).message}`]);
+        }
         return false;
       }
 
@@ -3319,7 +3356,9 @@ export const App: React.FC = () => {
         return false;
       }
       if (!saveRes.saved) {
-        appendLogs([`Save error (${savedName}): ${saveRes.error ?? 'Could not write file.'}`]);
+        const msg = saveFailedMessage(savedName, saveRes, uiLang);
+        if (saveRes.tooLargeBytes !== undefined) setFileNotice(msg);
+        appendLogs([msg]);
         return false;
       }
       recordUsageFileExport(saveFormat);
@@ -3370,7 +3409,7 @@ export const App: React.FC = () => {
                 return t.beditSession.savedDoc;
               }
             }
-            return t.beditSession ? t.beditSession.savedDoc : t.doc;
+            return rememberAutosaveFileName(t.beditSession ? t.beditSession.savedDoc : t.doc, t.sourceFileName);
           });
         if (remainingDirtyDocs.length === 0) {
           releaseInstanceAutosave(instanceIdRef.current);
@@ -3382,13 +3421,13 @@ export const App: React.FC = () => {
             window.setTimeout(() => {
               const shrunk =
                 docsCopy.length === 1
-                  ? { docName: docsCopy[0].name, serialized: serializeProject(docsCopy[0], true) }
+                  ? { docName: docsCopy[0].name, serialized: serializeAutosaveProject(docsCopy[0]) }
                   : {
                       docName: `${docsCopy[0].name} (+${docsCopy.length - 1})`,
                       serialized: JSON.stringify({
                         format: 'Free2dCadAutosaveMultiTab',
                         schemaVersion: 1,
-                        docs: docsCopy.map((d) => serializeProject(d, true)),
+                        docs: docsCopy.map((d) => serializeAutosaveProject(d)),
                       }),
                     };
               void writeLargeAutosaveIdb(instanceIdRef.current, shrunk.docName, shrunk.serialized).then((ok) => {
@@ -3398,13 +3437,13 @@ export const App: React.FC = () => {
           } else {
             const shrunk =
               remainingDirtyDocs.length === 1
-                ? { docName: remainingDirtyDocs[0].name, serialized: serializeProject(remainingDirtyDocs[0], true) }
+                ? { docName: remainingDirtyDocs[0].name, serialized: serializeAutosaveProject(remainingDirtyDocs[0]) }
                 : {
                     docName: `${remainingDirtyDocs[0].name} (+${remainingDirtyDocs.length - 1})`,
                     serialized: JSON.stringify({
                       format: 'Free2dCadAutosaveMultiTab',
                       schemaVersion: 1,
-                      docs: remainingDirtyDocs.map((d) => serializeProject(d, true)),
+                      docs: remainingDirtyDocs.map((d) => serializeAutosaveProject(d)),
                     }),
                   };
             writeInstanceAutosave(instanceIdRef.current, shrunk.docName, shrunk.serialized);
@@ -3629,7 +3668,7 @@ export const App: React.FC = () => {
   const reconcileInstanceAutosaveForTabs = useCallback((nextTabs: ReadonlyArray<DocTabState>) => {
     const remainingDirtyDocs = nextTabs
       .filter((t) => t.dirty)
-      .map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc));
+      .map((t) => rememberAutosaveFileName(t.beditSession ? t.beditSession.savedDoc : t.doc, t.sourceFileName));
     const anyBeditDirty = nextTabs.some((t) => Boolean(t.beditSession?.dirty));
     if (remainingDirtyDocs.length === 0 && !anyBeditDirty) {
       releaseInstanceAutosave(instanceIdRef.current);
@@ -3640,13 +3679,13 @@ export const App: React.FC = () => {
       const heavyRemaining = remainingDirtyDocs.some((d) => isHeavyAutosaveDoc(d));
       const buildPayload = (docsCopy: CadDocument[]) =>
         docsCopy.length === 1
-          ? { docName: docsCopy[0].name, serialized: serializeProject(docsCopy[0], true) }
+          ? { docName: docsCopy[0].name, serialized: serializeAutosaveProject(docsCopy[0]) }
           : {
               docName: `${docsCopy[0].name} (+${docsCopy.length - 1})`,
               serialized: JSON.stringify({
                 format: 'Free2dCadAutosaveMultiTab',
                 schemaVersion: 1,
-                docs: docsCopy.map((d) => serializeProject(d, true)),
+                docs: docsCopy.map((d) => serializeAutosaveProject(d)),
               }),
             };
       if (heavyRemaining) {
@@ -3663,17 +3702,26 @@ export const App: React.FC = () => {
   }, []);
 
   const handleSaveTabByIndex = useCallback(
-    (tabIdx: number) => {
+    async (tabIdx: number) => {
       const targetTab = tabsRef.current[tabIdx];
       if (!targetTab) return;
       const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
       const saveFormat = resolveDrawingFileFormat(targetTab.sourceFileName, defaultDrawingFormat);
       try {
-        const serialized = serializeDrawingForFormat(targetDoc, saveFormat);
-        void downloadBlobWithUsage(
-          new Blob([serialized.bytes as unknown as BlobPart], { type: serialized.mimeType }),
-          serialized.fileName,
-        );
+        const serialized = await serializeDrawingBlobForFormat(targetDoc, saveFormat, undefined, {
+          isMemoryExhausted: () => isJsHeapNearLimit(),
+        });
+        const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName);
+        if (res.cancelled) {
+          appendLogs([`Save cancelled ("${serialized.fileName}").`]);
+          return;
+        }
+        if (!res.saved) {
+          const msg = saveFailedMessage(serialized.fileName, res, uiLang);
+          if (res.tooLargeBytes !== undefined) setFileNotice(msg);
+          appendLogs([msg]);
+          return;
+        }
         const nextTabs = tabsRef.current.map((t, i) =>
           i === tabIdx ? { ...t, dirty: false, sourceFileName: serialized.fileName } : t,
         );
@@ -3682,18 +3730,29 @@ export const App: React.FC = () => {
         appendLogs([
           targetTab.beditSession
             ? `Saved pre-BEDIT "${serialized.fileName}". (Use BSAVE to commit pending block edits.)`
-            : `Saved "${serialized.fileName}" (${serialized.bytes.length} bytes).`,
+            : `Saved "${serialized.fileName}" (${serialized.blob.size} bytes).`,
           ...(serialized.notices.length > 0 ? [`Save notice (${serialized.fileName}): ${serialized.notices.join('; ')}.`] : []),
         ]);
       } catch (err) {
-        appendLogs([`Save error (${targetDoc.name}): ${(err as Error).message}`]);
+        if (isSaveTooLargeError(err)) {
+          const msg = saveTooLargeMessage(formatDrawingFileName(targetDoc.name, saveFormat), uiLang);
+          setFileNotice(msg);
+          appendLogs([msg]);
+        } else {
+          appendLogs([`Save error (${targetDoc.name}): ${(err as Error).message}`]);
+        }
       }
     },
-    [defaultDrawingFormat, reconcileInstanceAutosaveForTabs, appendLogs],
+    [defaultDrawingFormat, reconcileInstanceAutosaveForTabs, appendLogs, uiLang],
   );
+
+  const [saveAsError, setSaveAsError] = useState<string | null>(null);
+  const [saveAsBusy, setSaveAsBusy] = useState(false);
+  const saveAsBusyRef = useRef(false);
 
   const handleOpenSaveAs = useCallback(
     (tabIdx?: number) => {
+      setSaveAsError(null);
       setFileActionTargetTabIdx(typeof tabIdx === 'number' ? tabIdx : safeIdx);
       openModal('saveAs');
     },
@@ -3701,7 +3760,7 @@ export const App: React.FC = () => {
   );
 
   const handleSaveAsConfirm = useCallback(
-    (baseName: string, format: SaveAsFormat, renameActiveTab: boolean) => {
+    async (baseName: string, format: SaveAsFormat, renameActiveTab: boolean) => {
       const targetIdx =
         fileActionTargetTabIdx !== null && fileActionTargetTabIdx >= 0 && fileActionTargetTabIdx < tabsRef.current.length
           ? fileActionTargetTabIdx
@@ -3712,12 +3771,26 @@ export const App: React.FC = () => {
         return;
       }
       const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
+      if (saveAsBusyRef.current) return;
+      saveAsBusyRef.current = true;
+      setSaveAsBusy(true);
+      setSaveAsError(null);
       try {
-        const serialized = serializeDrawingForFormat(targetDoc, format, baseName);
-        void downloadBlobWithUsage(
-          new Blob([serialized.bytes as unknown as BlobPart], { type: serialized.mimeType }),
-          serialized.fileName,
-        );
+        const serialized = await serializeDrawingBlobForFormat(targetDoc, format, baseName, {
+          isMemoryExhausted: () => isJsHeapNearLimit(),
+        });
+        const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName);
+        if (res.cancelled) {
+          appendLogs([`SAVEAS cancelled ("${serialized.fileName}").`]);
+          return;
+        }
+        if (!res.saved) {
+          // Keep the dialog open (showing why) so another format or name can be chosen.
+          const msg = saveFailedMessage(serialized.fileName, res, uiLang);
+          setSaveAsError(msg);
+          appendLogs([msg]);
+          return;
+        }
         const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
         if (isNativeEditable) {
           const nextTabs = tabsRef.current.map((t, i) => {
@@ -3739,16 +3812,26 @@ export const App: React.FC = () => {
           reconcileInstanceAutosaveForTabs(nextTabs);
         }
         appendLogs([
-          `SAVEAS: Saved "${serialized.fileName}" (${serialized.bytes.length} bytes).`,
+          `SAVEAS: Saved "${serialized.fileName}" (${serialized.blob.size} bytes).`,
           ...(serialized.notices.length > 0 ? [`SAVEAS notice: ${serialized.notices.join('; ')}.`] : []),
         ]);
         setDialog(null);
         setFileActionTargetTabIdx(null);
       } catch (err) {
-        appendLogs([`SAVEAS error: ${(err as Error).message}`]);
+        if (isSaveTooLargeError(err)) {
+          const msg = saveTooLargeMessage(`${sanitizeDrawingBaseName(baseName, 'Drawing1')}.${format}`, uiLang);
+          setSaveAsError(msg);
+          appendLogs([msg]);
+        } else {
+          setSaveAsError(uiLang === 'da' ? `Kunne ikke gemme: ${(err as Error).message}` : `Could not save: ${(err as Error).message}`);
+          appendLogs([`SAVEAS error: ${(err as Error).message}`]);
+        }
+      } finally {
+        saveAsBusyRef.current = false;
+        setSaveAsBusy(false);
       }
     },
-    [fileActionTargetTabIdx, safeIdx, reconcileInstanceAutosaveForTabs, appendLogs],
+    [fileActionTargetTabIdx, safeIdx, reconcileInstanceAutosaveForTabs, appendLogs, uiLang],
   );
 
   const handleSaveAll = useCallback(
@@ -6348,6 +6431,12 @@ export const App: React.FC = () => {
             if (e.key === 'Escape') controller.abort();
           };
           window.addEventListener('keydown', onImportKey, true);
+          // Cancel stays armed until the drawing is applied: a Cancel click or Esc queued behind the last
+          // parse step (the button is still on screen then) must not be ignored.
+          const disarmCancel = () => {
+            window.removeEventListener('keydown', onImportKey, true);
+            if (importAbortRef.current === controller) importAbortRef.current = null;
+          };
           let buf: ArrayBuffer;
           let dxfRes: Awaited<ReturnType<typeof parseDxfBytesAsync>> | null = null;
           try {
@@ -6364,12 +6453,14 @@ export const App: React.FC = () => {
                 },
               });
             }
+          } catch (err) {
+            disarmCancel();
+            throw err;
           } finally {
-            window.removeEventListener('keydown', onImportKey, true);
-            importAbortRef.current = null;
             window.clearTimeout(importBannerTimerRef.current);
           }
           if (!dxfRes) {
+            disarmCancel();
             // A binary DWG saved as .dxf: its decoder cannot report progress or cancel, so drop the banner.
             setImportProgress((cur) => (cur && cur.name === file.name ? null : cur));
             appendLogs([`Decoding binary DWG "${file.name}"...`]);
@@ -6391,6 +6482,8 @@ export const App: React.FC = () => {
                 setTimeout(resolve, 120);
               });
             }
+            disarmCancel();
+            if (controller.signal.aborted) throw new DxfImportCancelledError();
             opened = dxfRes.doc;
             sourceLayerCount = dxfRes.sourceLayerCount;
             const blockCount = Object.keys(opened.blocks).length;
@@ -6571,6 +6664,7 @@ export const App: React.FC = () => {
         dirty: boolean;
         editRevision: number;
         doc: CadDocument;
+        sourceFileName?: string;
         beditDraft: {
           savedDoc: CadDocument;
           blockName: string;
@@ -6595,6 +6689,7 @@ export const App: React.FC = () => {
         dirty: Boolean(t.dirty || t.beditSession?.dirty),
         editRevision: t.editRevision,
         doc: tDoc,
+        sourceFileName: t.sourceFileName,
         beditDraft: t.beditSession?.dirty
           ? {
               savedDoc: t.beditSession.savedDoc,
@@ -6627,13 +6722,13 @@ export const App: React.FC = () => {
               snap.beditDraft.editedBlocks,
               snap.beditDraft.fields,
             );
-            dirtyDocs.push(mergedBeditDoc);
+            dirtyDocs.push(rememberAutosaveFileName(mergedBeditDoc, snap.sourceFileName));
             continue;
           } catch {
             // Fall back to base savedDoc if block cycle prevents merge
           }
         }
-        dirtyDocs.push(snap.doc);
+        dirtyDocs.push(rememberAutosaveFileName(snap.doc, snap.sourceFileName));
       }
       if (extraDocs) {
         for (const d of extraDocs) dirtyDocs.push(d);
@@ -6648,12 +6743,12 @@ export const App: React.FC = () => {
       const dirtyDocs = collectDirtyAutosaveDocs(extraDocs);
       if (dirtyDocs.length === 0) return null;
       if (dirtyDocs.length === 1) {
-        return { docName: dirtyDocs[0].name, serialized: serializeProject(dirtyDocs[0], true) };
+        return { docName: dirtyDocs[0].name, serialized: serializeAutosaveProject(dirtyDocs[0]) };
       }
       const bundle = {
         format: 'Free2dCadAutosaveMultiTab',
         schemaVersion: 1,
-        docs: dirtyDocs.map((d) => serializeProject(d, true)),
+        docs: dirtyDocs.map((d) => serializeAutosaveProject(d)),
       };
       return {
         docName: `${dirtyDocs[0].name} (+${dirtyDocs.length - 1})`,
@@ -6718,8 +6813,8 @@ export const App: React.FC = () => {
           const docName = docs.length === 1 ? docs[0].name : `${docs[0].name} (+${docs.length - 1})`;
           heavyAutosaveBusyRef.current = true;
           const blobReady = immediate
-            ? Promise.resolve<Blob | null>(new Blob(Array.from(serializeAutosaveChunks(docs)), { type: 'application/json' }))
-            : collectChunksToBlob(serializeAutosaveChunks(docs));
+            ? Promise.resolve<Blob | null>(new Blob(Array.from(serializeAutosaveChunks(docs, autosaveFileNameOf)), { type: 'application/json' }))
+            : collectChunksToBlob(serializeAutosaveChunks(docs, autosaveFileNameOf));
           void blobReady
             .then((blob) => (blob ? writeLargeAutosaveIdb(instanceIdRef.current, docName, blob) : false))
             .catch(() => false)
@@ -7051,7 +7146,9 @@ export const App: React.FC = () => {
     const cw = canvas?.clientWidth || 900;
     const ch = canvas?.clientHeight || 600;
     const prepareDoc = (rawDoc: string, fallbackName: string): CadDocument => {
-      const d = deserializeProject(rawDoc, fallbackName);
+      const { doc: d, sourceFileName } = deserializeAutosaveProject(rawDoc, fallbackName);
+      // Keep the tab's original file name (and so its save format, e.g. .dxf) across the restore.
+      rememberAutosaveFileName(d, sourceFileName);
       // Validate display readiness (camera fit / entity bbox traversal) inside per-member salvage try/catch!
       d.camera = fitCameraForDoc(d, cw, ch);
       return d;
@@ -7142,7 +7239,7 @@ export const App: React.FC = () => {
       }
 
       const newTabs = restoredDocs.map((d) => {
-        const rt = makeFreshTab(d);
+        const rt = makeFreshTab(d, autosaveFileNameOf(d));
         rt.dirty = true;
         // Start restored tabs at editRevision = 1 so they are immediately tracked for durable autosave!
         rt.editRevision = 1;
@@ -10125,9 +10222,12 @@ export const App: React.FC = () => {
           (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.beditSession?.blockName ?? null
         }
         uiLang={uiLang}
+        error={saveAsError}
+        busy={saveAsBusy}
         onClose={() => {
           setDialog(null);
           setFileActionTargetTabIdx(null);
+          setSaveAsError(null);
         }}
         onConfirm={handleSaveAsConfirm}
       />

@@ -19,10 +19,10 @@ use tauri_plugin_updater::UpdaterExt;
 const MAX_OPEN_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// Maximum file size (128 MiB) accepted for native Save As exports from the frontend.
 const MAX_EXPORT_FILE_BYTES: usize = 128 * 1024 * 1024;
-/// Maximum file size (1 GiB) accepted for raw-binary native Save As exports (large drawings).
-const MAX_RAW_EXPORT_FILE_BYTES: usize = 1024 * 1024 * 1024;
-/// Request header carrying the percent-encoded suggested file name for raw-binary saves.
-const RAW_EXPORT_FILENAME_HEADER: &str = "x-desk2d-filename";
+/// Maximum file size (1 GiB) accepted for streamed native Save As exports (large drawings).
+const MAX_STREAMED_EXPORT_FILE_BYTES: usize = 1024 * 1024 * 1024;
+/// Request header naming the streamed save that a raw-binary chunk belongs to.
+const STREAMED_SAVE_TOKEN_HEADER: &str = "x-desk2d-save-token";
 
 static SAVE_TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -3186,8 +3186,17 @@ fn decode_base64_strict(input: &str, max_bytes: usize) -> Result<Vec<u8>, String
     Ok(out)
 }
 
-fn write_file_safe(target: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write;
+/// An export being written: a temporary file beside the destination (renamed over it on commit, so an
+/// existing drawing is never left truncated), or the destination itself when the folder forbids
+/// sibling temporary files and the destination does not exist yet.
+struct SaveSink {
+    file: std::fs::File,
+    tmp: Option<PathBuf>,
+    target: PathBuf,
+    written: usize,
+}
+
+fn open_save_sink(target: &std::path::Path) -> Result<SaveSink, String> {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     let parent = target
@@ -3199,7 +3208,6 @@ fn write_file_safe(target: &std::path::Path, bytes: &[u8]) -> Result<(), String>
     let existing_perms = std::fs::metadata(target).ok().map(|m| m.permissions());
 
     let pid = std::process::id();
-    let mut created: Option<(PathBuf, std::fs::File)> = None;
     let mut last_create_err: Option<std::io::Error> = None;
 
     for attempt in 0..16u32 {
@@ -3221,8 +3229,20 @@ fn write_file_safe(target: &std::path::Path, bytes: &[u8]) -> Result<(), String>
 
         match opts.open(&tmp_path) {
             Ok(file) => {
-                created = Some((tmp_path, file));
-                break;
+                #[cfg(unix)]
+                if let Some(perms) = existing_perms {
+                    if let Err(err) = file.set_permissions(perms) {
+                        drop(file);
+                        let _ = std::fs::remove_file(&tmp_path);
+                        return Err(format!("Failed to preserve file permissions: {err}"));
+                    }
+                }
+                return Ok(SaveSink {
+                    file,
+                    tmp: Some(tmp_path),
+                    target: target.to_path_buf(),
+                    written: 0,
+                });
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
                 last_create_err = Some(err);
@@ -3235,50 +3255,69 @@ fn write_file_safe(target: &std::path::Path, bytes: &[u8]) -> Result<(), String>
         }
     }
 
-    if let Some((tmp_path, mut file)) = created {
-        #[cfg(unix)]
-        if let Some(perms) = existing_perms {
-            if let Err(err) = file.set_permissions(perms) {
-                drop(file);
-                let _ = std::fs::remove_file(&tmp_path);
-                return Err(format!("Failed to preserve file permissions: {err}"));
-            }
-        }
-
-        if let Err(err) = file.write_all(bytes).and_then(|()| file.sync_all()) {
-            drop(file);
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(format!("Failed to write temporary export file: {err}"));
-        }
-        drop(file);
-
-        if let Err(err) = std::fs::rename(&tmp_path, target) {
-            let _ = std::fs::remove_file(&tmp_path);
-            return Err(format!(
-                "Failed to replace destination file without losing prior contents: {err}"
-            ));
-        }
-        return Ok(());
-    }
-
     // Only allow direct create_new write when the directory forbids sibling temp creation
     // AND the destination does not yet exist (never truncate an existing user drawing).
     if let Some(ref err) = last_create_err {
         if err.kind() == std::io::ErrorKind::PermissionDenied && !target.exists() {
-            let mut file = std::fs::OpenOptions::new()
+            let file = std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(target)
                 .map_err(|e| format!("Failed to create destination file: {e}"))?;
-            file.write_all(bytes)
-                .and_then(|()| file.sync_all())
-                .map_err(|e| format!("Failed to write destination file: {e}"))?;
-            return Ok(());
+            return Ok(SaveSink {
+                file,
+                tmp: None,
+                target: target.to_path_buf(),
+                written: 0,
+            });
         }
         return Err(format!("Failed to create temporary export file: {err}"));
     }
 
     Err("Failed to create unique temporary export file.".to_string())
+}
+
+fn write_save_sink(sink: &mut SaveSink, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    sink.file
+        .write_all(bytes)
+        .map_err(|e| format!("Failed to write export file: {e}"))?;
+    sink.written += bytes.len();
+    Ok(())
+}
+
+/// Remove whatever the unfinished export created; the destination's prior contents stay untouched.
+fn abort_save_sink(sink: SaveSink) {
+    let SaveSink { file, tmp, target, .. } = sink;
+    drop(file);
+    let _ = std::fs::remove_file(tmp.as_ref().unwrap_or(&target));
+}
+
+fn commit_save_sink(sink: SaveSink) -> Result<(), String> {
+    if let Err(err) = sink.file.sync_all() {
+        abort_save_sink(sink);
+        return Err(format!("Failed to write export file: {err}"));
+    }
+    let SaveSink { file, tmp, target, .. } = sink;
+    drop(file);
+    if let Some(tmp_path) = tmp {
+        if let Err(err) = std::fs::rename(&tmp_path, &target) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!(
+                "Failed to replace destination file without losing prior contents: {err}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn write_file_safe(target: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let mut sink = open_save_sink(target)?;
+    if let Err(err) = write_save_sink(&mut sink, bytes) {
+        abort_save_sink(sink);
+        return Err(err);
+    }
+    commit_save_sink(sink)
 }
 
 fn enqueue_opened_cad_paths(state: &PendingFilesState, paths: Vec<PathBuf>) -> usize {
@@ -3295,26 +3334,6 @@ fn enqueue_opened_cad_paths(state: &PendingFilesState, paths: Vec<PathBuf>) -> u
     count
 }
 
-/// Decode `%XX` escapes (as produced by JS `encodeURIComponent`) into a UTF-8 string.
-fn percent_decode_utf8(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
-            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
-                out.push((hi << 4) | lo);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 #[tauri::command]
 async fn save_exported_file(
     app: AppHandle,
@@ -3327,30 +3346,158 @@ async fn save_exported_file(
     save_bytes_with_dialog(app, window, safe_name, &bytes)
 }
 
-/// Raw-binary variant of `save_exported_file` for large drawings: the bytes travel as the IPC
-/// request body (no base64 text copy) and the suggested file name as a percent-encoded header.
+/// Streamed native saves of large drawings: `begin` asks for the destination, raw-binary chunks are
+/// appended (so the page never holds the file as one extra copy), and `finish` commits or discards.
+#[derive(Default)]
+struct StreamedSavesState {
+    next_token: AtomicU64,
+    saves: Mutex<std::collections::HashMap<u64, SaveSink>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamedSaveBegin {
+    pub cancelled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+fn pick_save_destination(app: &AppHandle, window: &WebviewWindow, safe_name: &str) -> Result<Option<PathBuf>, String> {
+    #[cfg(desktop)]
+    {
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_parent(window)
+            .set_file_name(safe_name);
+        if let Some((label, exts)) = export_filter_for_filename(safe_name) {
+            dialog = dialog.add_filter(label, exts);
+        }
+        let Some(picked) = dialog.blocking_save_file() else {
+            return Ok(None);
+        };
+        picked
+            .into_path()
+            .map(Some)
+            .map_err(|e| format!("Unsupported save destination: {e}"))
+    }
+
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, window, safe_name);
+        Err("Native file save dialog is only available on desktop.".to_string())
+    }
+}
+
 #[tauri::command]
-async fn save_exported_file_raw(
+async fn begin_streamed_export_save(
     app: AppHandle,
     window: WebviewWindow,
-    request: tauri::ipc::Request<'_>,
-) -> Result<DesktopSaveFileResult, String> {
-    let filename = request
-        .headers()
-        .get(RAW_EXPORT_FILENAME_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(percent_decode_utf8)
-        .unwrap_or_default();
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Expected a raw binary save payload.".to_string());
-    };
-    if bytes.len() > MAX_RAW_EXPORT_FILE_BYTES {
+    state: State<'_, StreamedSavesState>,
+    filename: String,
+    total_bytes: usize,
+) -> Result<StreamedSaveBegin, String> {
+    if total_bytes > MAX_STREAMED_EXPORT_FILE_BYTES {
         return Err(format!(
-            "Export payload exceeds maximum size ({MAX_RAW_EXPORT_FILE_BYTES} bytes)."
+            "Export payload exceeds maximum size ({MAX_STREAMED_EXPORT_FILE_BYTES} bytes)."
         ));
     }
     let safe_name = sanitize_export_filename(&filename);
-    save_bytes_with_dialog(app, window, safe_name, bytes)
+    let Some(dest) = pick_save_destination(&app, &window, &safe_name)? else {
+        return Ok(StreamedSaveBegin {
+            cancelled: true,
+            token: None,
+        });
+    };
+    let sink = open_save_sink(&dest)?;
+    let token = state.next_token.fetch_add(1, Ordering::Relaxed) + 1;
+    state
+        .saves
+        .lock()
+        .map_err(|_| "Save state is unavailable.".to_string())?
+        .insert(token, sink);
+    Ok(StreamedSaveBegin {
+        cancelled: false,
+        token: Some(token.to_string()),
+    })
+}
+
+fn streamed_save_token(request: &tauri::ipc::Request<'_>) -> Result<u64, String> {
+    request
+        .headers()
+        .get(STREAMED_SAVE_TOKEN_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .ok_or_else(|| "Missing or invalid save token.".to_string())
+}
+
+#[tauri::command]
+async fn append_streamed_export_save(
+    state: State<'_, StreamedSavesState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<usize, String> {
+    let token = streamed_save_token(&request)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected a raw binary save chunk.".to_string());
+    };
+    let mut saves = state
+        .saves
+        .lock()
+        .map_err(|_| "Save state is unavailable.".to_string())?;
+    let sink = saves
+        .get_mut(&token)
+        .ok_or_else(|| "Unknown or finished save.".to_string())?;
+    let result = if sink.written + bytes.len() > MAX_STREAMED_EXPORT_FILE_BYTES {
+        Err(format!(
+            "Export payload exceeds maximum size ({MAX_STREAMED_EXPORT_FILE_BYTES} bytes)."
+        ))
+    } else {
+        write_save_sink(sink, bytes)
+    };
+    match result {
+        Ok(()) => Ok(sink.written),
+        Err(err) => {
+            if let Some(failed) = saves.remove(&token) {
+                abort_save_sink(failed);
+            }
+            Err(err)
+        }
+    }
+}
+
+#[tauri::command]
+async fn finish_streamed_export_save(
+    state: State<'_, StreamedSavesState>,
+    token: String,
+    commit: bool,
+) -> Result<DesktopSaveFileResult, String> {
+    let token = token
+        .parse::<u64>()
+        .map_err(|_| "Missing or invalid save token.".to_string())?;
+    let sink = state
+        .saves
+        .lock()
+        .map_err(|_| "Save state is unavailable.".to_string())?
+        .remove(&token)
+        .ok_or_else(|| "Unknown or finished save.".to_string())?;
+    if !commit {
+        abort_save_sink(sink);
+        return Ok(DesktopSaveFileResult {
+            saved: false,
+            cancelled: false,
+            path: None,
+            bytes_written: 0,
+        });
+    }
+    let path = sink.target.to_string_lossy().into_owned();
+    let written = sink.written;
+    commit_save_sink(sink)?;
+    Ok(DesktopSaveFileResult {
+        saved: true,
+        cancelled: false,
+        path: Some(path),
+        bytes_written: written,
+    })
 }
 
 fn save_bytes_with_dialog(
@@ -3359,41 +3506,21 @@ fn save_bytes_with_dialog(
     safe_name: String,
     bytes: &[u8],
 ) -> Result<DesktopSaveFileResult, String> {
-    #[cfg(desktop)]
-    {
-        let mut dialog = app
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_file_name(&safe_name);
-        if let Some((label, exts)) = export_filter_for_filename(&safe_name) {
-            dialog = dialog.add_filter(label, exts);
-        }
-        let Some(picked) = dialog.blocking_save_file() else {
-            return Ok(DesktopSaveFileResult {
-                saved: false,
-                cancelled: true,
-                path: None,
-                bytes_written: 0,
-            });
-        };
-        let dest = picked
-            .into_path()
-            .map_err(|e| format!("Unsupported save destination: {e}"))?;
-        write_file_safe(&dest, bytes)?;
-        Ok(DesktopSaveFileResult {
-            saved: true,
-            cancelled: false,
-            path: Some(dest.to_string_lossy().into_owned()),
-            bytes_written: bytes.len(),
-        })
-    }
-
-    #[cfg(not(desktop))]
-    {
-        let _ = (app, window, safe_name, bytes);
-        Err("Native file save dialog is only available on desktop.".to_string())
-    }
+    let Some(dest) = pick_save_destination(&app, &window, &safe_name)? else {
+        return Ok(DesktopSaveFileResult {
+            saved: false,
+            cancelled: true,
+            path: None,
+            bytes_written: 0,
+        });
+    };
+    write_file_safe(&dest, bytes)?;
+    Ok(DesktopSaveFileResult {
+        saved: true,
+        cancelled: false,
+        path: Some(dest.to_string_lossy().into_owned()),
+        bytes_written: bytes.len(),
+    })
 }
 
 #[tauri::command]
@@ -3983,10 +4110,13 @@ pub fn run() {
             Ok(())
         })
         .manage(PendingFilesState(Mutex::new(initial_files)))
+        .manage(StreamedSavesState::default())
         .invoke_handler(tauri::generate_handler![
             take_pending_open_files,
             save_exported_file,
-            save_exported_file_raw,
+            begin_streamed_export_save,
+            append_streamed_export_save,
+            finish_streamed_export_save,
             get_file_association_status,
             set_file_associations,
             open_windows_default_apps,
@@ -4612,11 +4742,6 @@ mod tests {
         assert!(decode_base64_strict("YW=j", 1024).is_err());
         assert!(decode_base64_strict("RGVzazJEIENBRA==", 5).is_err());
 
-        assert_eq!(percent_decode_utf8("plan.dxf"), "plan.dxf");
-        assert_eq!(percent_decode_utf8("Tegning%20%C3%A6%C3%B8%C3%A5.dxf"), "Tegning æøå.dxf");
-        assert_eq!(percent_decode_utf8("100%"), "100%");
-        assert_eq!(percent_decode_utf8("a%zzb%4"), "a%zzb%4");
-
         let dir = std::env::temp_dir().join(format!("desk2d-save-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let dest = dir.join("exported.dxf");
@@ -4632,6 +4757,29 @@ mod tests {
 
         write_file_safe(&dest, b"0\nSECTION\n0\nEOF\n").expect("overwrite");
         assert_eq!(std::fs::read(&dest).expect("read 2"), b"0\nSECTION\n0\nEOF\n");
+
+        // Streamed save: chunks land in a temporary file; abort leaves the destination untouched,
+        // commit replaces it with exactly the written bytes and removes the temporary file.
+        let mut aborted = open_save_sink(&dest).expect("open sink");
+        write_save_sink(&mut aborted, b"partial").expect("chunk");
+        abort_save_sink(aborted);
+        assert_eq!(std::fs::read(&dest).expect("read 3"), b"0\nSECTION\n0\nEOF\n");
+        let mut streamed = open_save_sink(&dest).expect("open sink 2");
+        for chunk in [&b"0\nSECTION\n"[..], &b"2\nENTITIES\n"[..], &b"0\nENDSEC\n0\nEOF\n"[..]] {
+            write_save_sink(&mut streamed, chunk).expect("chunk");
+        }
+        assert_eq!(streamed.written, 36);
+        commit_save_sink(streamed).expect("commit");
+        assert_eq!(
+            std::fs::read(&dest).expect("read 4"),
+            b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n"
+        );
+        let leftovers = std::fs::read_dir(&dir)
+            .expect("list")
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".desk2d-save-"))
+            .count();
+        assert_eq!(leftovers, 0, "streamed save must not leave temporary files behind");
 
         #[cfg(unix)]
         {

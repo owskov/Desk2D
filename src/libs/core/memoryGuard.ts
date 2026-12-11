@@ -29,3 +29,11 @@ export function isJsHeapNearLimit(fraction = IMPORT_HEAP_STOP_FRACTION, perf?: u
   const usage = perf === undefined ? readJsHeapUsage() : readJsHeapUsage(perf);
   return usage !== null && usage.usedJSHeapSize > usage.jsHeapSizeLimit * fraction;
 }
+
+/** A save stopped because writing the file would exhaust the memory the app can use; nothing was written. */
+export class SaveTooLargeError extends Error {
+  constructor() {
+    super('The drawing is too large to save in this format on this device: it needs more memory than the app can use.');
+    this.name = 'SaveTooLargeError';
+  }
+}

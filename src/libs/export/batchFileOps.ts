@@ -9,10 +9,10 @@ import {
 } from '@core/index';
 import { summarizeDwgExportSimplifications, writeDwg } from '@dwg/writer';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
-import { summarizeDxfExportSimplifications, writeDxf } from '@dxf/writer';
+import { summarizeDxfExportSimplifications, writeDxf, writeDxfBlob } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
-import { deserializeProject, isLargeProject, serializeProject } from './projectIO';
+import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
 import { exportDocumentToSvg } from './svgExporter';
 import { exportTemplateDwt } from './templateIO';
 import { createZipArchive } from './zipPackager';
@@ -156,6 +156,57 @@ export function serializeDrawingForFormat(
     mimeType: 'application/json',
     format: 'f2d',
     notices: [],
+  };
+}
+
+/** A saved drawing file held as a Blob (see `serializeDrawingBlobForFormat`). */
+export interface SerializedDrawingBlob {
+  readonly fileName: string;
+  readonly blob: Blob;
+  readonly mimeType: string;
+  readonly format: SaveAsFormat;
+  readonly notices: string[];
+}
+
+/**
+ * Same files as `serializeDrawingForFormat`, as a Blob. DXF and .f2d are written in parts that leave the
+ * JS heap as they are made, so very large drawings save without one giant string (which can exceed the
+ * engine's string limit or the memory the app can use). `isMemoryExhausted` stops a save that would run
+ * out of memory with `SaveTooLargeError`; nothing is written then.
+ */
+export async function serializeDrawingBlobForFormat(
+  doc: CadDocument,
+  format: SaveAsFormat,
+  customBaseName?: string,
+  opts: { isMemoryExhausted?: () => boolean } = {},
+): Promise<SerializedDrawingBlob> {
+  const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
+  const named = baseName !== doc.name ? { ...doc, name: baseName } : doc;
+  if (format === 'dxf') {
+    return {
+      fileName: `${baseName}.dxf`,
+      blob: writeDxfBlob(named, { isMemoryExhausted: opts.isMemoryExhausted }),
+      mimeType: 'application/dxf',
+      format: 'dxf',
+      notices: summarizeDxfExportSimplifications(named),
+    };
+  }
+  if (format === 'f2d') {
+    return {
+      fileName: `${baseName}.f2d`,
+      blob: await serializeProjectBlob(named, { isMemoryExhausted: opts.isMemoryExhausted }),
+      mimeType: 'application/json',
+      format: 'f2d',
+      notices: [],
+    };
+  }
+  const file = serializeDrawingForFormat(doc, format, customBaseName);
+  return {
+    fileName: file.fileName,
+    blob: new Blob([file.bytes as unknown as BlobPart], { type: file.mimeType }),
+    mimeType: file.mimeType,
+    format: file.format,
+    notices: file.notices,
   };
 }
 

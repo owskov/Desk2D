@@ -1,13 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildLargeDxf } from '../../../test-lab/fixtures/synthetic-large-dxf.mjs';
 import { parseDxfWithStats } from '../dxf/parser';
-import { writeDxf, writeDxfParts } from '../dxf/writer';
+import { writeDxf, writeDxfBlob, writeDxfParts } from '../dxf/writer';
+import { SaveTooLargeError } from '../core/memoryGuard';
 import { createBlankDocument, type CadDocument, type CadEntity, type SplineEntity } from '../core/types';
 import { readAutosaveRawText } from '../core/instanceAutosave';
 import { getCachedSplineBBox, getCachedSplinePoints } from '../core/entityOps';
-import { downloadBlobFile, MAX_DESKTOP_SAVE_BYTES, RAW_DESKTOP_SAVE_THRESHOLD_BYTES } from '../core/fileDownload';
+import {
+  DESKTOP_SAVE_CHUNK_BYTES,
+  downloadBlobFile,
+  MAX_DESKTOP_SAVE_BYTES,
+  RAW_DESKTOP_SAVE_THRESHOLD_BYTES,
+} from '../core/fileDownload';
 import {
   collectChunksToBlob,
+  deserializeAutosaveProject,
   deserializeProject,
   isLargeProject,
   LARGE_PROJECT_SAVE_ENTITY_THRESHOLD,
@@ -16,7 +23,7 @@ import {
   serializeProjectBlob,
   serializeProjectChunks,
 } from './projectIO';
-import { serializeDrawingForFormat } from './batchFileOps';
+import { serializeDrawingBlobForFormat, serializeDrawingForFormat } from './batchFileOps';
 
 function syntheticDoc(seed: number): CadDocument {
   const doc = parseDxfWithStats(buildLargeDxf({ targetBytes: 300_000, seed }).text, `Synthetic ${seed}`).doc;
@@ -74,6 +81,29 @@ describe('chunked project serialization (large drawings)', () => {
     expect(bundle.format).toBe('Free2dCadAutosaveMultiTab');
     expect(bundle.schemaVersion).toBe(1);
     expect(bundle.docs.map((d: string) => JSON.parse(d))).toEqual([a, b].map((d) => JSON.parse(serializeProject(d, true))));
+  });
+
+  it('autosave keeps each tab file name so a restored .dxf tab stays .dxf', () => {
+    const a = syntheticDoc(6);
+    const b = syntheticDoc(7);
+    const names = new Map<CadDocument, string>([
+      [a, 'Survey plan.dxf'],
+      [b, 'Site.dwg'],
+    ]);
+    const single = deserializeAutosaveProject(serializeProject(a, true, 'Survey plan.dxf'), 'x');
+    expect(single.sourceFileName).toBe('Survey plan.dxf');
+    expect(single.doc.entities).toHaveLength(a.entities.length);
+    const chunked = deserializeAutosaveProject(Array.from(serializeAutosaveChunks([a], (d) => names.get(d))).join(''), 'x');
+    expect(chunked.sourceFileName).toBe('Survey plan.dxf');
+    const bundle = JSON.parse(Array.from(serializeAutosaveChunks([a, b], (d) => names.get(d))).join(''));
+    expect(bundle.docs.map((d: string) => deserializeAutosaveProject(d, 'x').sourceFileName)).toEqual(['Survey plan.dxf', 'Site.dwg']);
+    // The extra member does not change how the document itself loads, and old autosaves have no name.
+    expect(deserializeProject(serializeProject(a, true, 'Survey plan.dxf'), 'x').entities).toHaveLength(a.entities.length);
+    expect(deserializeAutosaveProject(serializeProject(a, true), 'x').sourceFileName).toBeUndefined();
+    // Anything that is not a plain file name is ignored.
+    for (const bad of ['..\\evil.dxf', 'a/b.dxf', 'C:x.dxf', '', 'x'.repeat(300)]) {
+      expect(deserializeAutosaveProject(serializeProject(a, true, bad), 'x').sourceFileName).toBeUndefined();
+    }
   });
 
   it('collectChunksToBlob joins the parts and gives up when a newer save supersedes it', async () => {
@@ -152,17 +182,59 @@ describe('spline extents without cached point arrays', () => {
 });
 
 describe('desktop save of large files', () => {
-  it('sends large files as a raw binary body instead of base64', async () => {
-    const invoke = vi.fn().mockResolvedValue({ saved: true, cancelled: false, path: 'out/big.dxf' });
-    const blob = new Blob([new Uint8Array(RAW_DESKTOP_SAVE_THRESHOLD_BYTES + 1)]);
-    const res = await downloadBlobFile(blob, 'Tegning æ.dxf', { win: { __TAURI_INTERNALS__: { invoke } } });
+  it('streams large files to the host in raw binary chunks instead of base64', async () => {
+    const size = RAW_DESKTOP_SAVE_THRESHOLD_BYTES + DESKTOP_SAVE_CHUNK_BYTES + 7;
+    const source = new Uint8Array(size);
+    for (let i = 0; i < size; i += 4099) source[i] = (i / 4099) & 0xff;
+    const received: Uint8Array[] = [];
+    const invoke = vi.fn(async (cmd: string, arg?: unknown, options?: { headers?: Record<string, string> }) => {
+      if (cmd === 'begin_streamed_export_save') return { cancelled: false, token: '7' };
+      if (cmd === 'append_streamed_export_save') {
+        expect(options).toEqual({ headers: { 'x-desk2d-save-token': '7' } });
+        received.push(arg as Uint8Array);
+        return received.reduce((n, c) => n + c.length, 0);
+      }
+      if (cmd === 'finish_streamed_export_save') return { saved: true, cancelled: false, path: 'out/big.dxf', bytesWritten: size };
+      throw new Error(`unexpected ${cmd}`);
+    });
+    const res = await downloadBlobFile(new Blob([source]), 'Tegning æ.dxf', { win: { __TAURI_INTERNALS__: { invoke } } });
     expect(res).toEqual({ saved: true, cancelled: false, via: 'tauri', path: 'out/big.dxf' });
-    expect(invoke).toHaveBeenCalledTimes(1);
-    const [cmd, body, options] = invoke.mock.calls[0];
-    expect(cmd).toBe('save_exported_file_raw');
-    expect(body).toBeInstanceOf(Uint8Array);
-    expect((body as Uint8Array).length).toBe(RAW_DESKTOP_SAVE_THRESHOLD_BYTES + 1);
-    expect(options).toEqual({ headers: { 'x-desk2d-filename': encodeURIComponent('Tegning æ.dxf') } });
+    expect(invoke.mock.calls[0]).toEqual(['begin_streamed_export_save', { filename: 'Tegning æ.dxf', totalBytes: size }]);
+    expect(invoke.mock.calls[invoke.mock.calls.length - 1]).toEqual(['finish_streamed_export_save', { token: '7', commit: true }]);
+    expect(received.every((c) => c.length <= DESKTOP_SAVE_CHUNK_BYTES)).toBe(true);
+    const joined = new Uint8Array(size);
+    let at = 0;
+    for (const c of received) {
+      joined.set(c, at);
+      at += c.length;
+    }
+    expect(at).toBe(size);
+    let firstDiff = -1;
+    for (let i = 0; i < size && firstDiff < 0; i++) if (joined[i] !== source[i]) firstDiff = i;
+    expect(firstDiff).toBe(-1);
+  });
+
+  it('a cancelled destination writes nothing, and a failed chunk discards the partial file', async () => {
+    const blob = new Blob([new Uint8Array(RAW_DESKTOP_SAVE_THRESHOLD_BYTES + 1)]);
+    const cancelInvoke = vi.fn(async () => ({ cancelled: true }));
+    expect(await downloadBlobFile(blob, 'a.dxf', { win: { __TAURI_INTERNALS__: { invoke: cancelInvoke } } })).toEqual({
+      saved: false,
+      cancelled: true,
+      via: 'tauri',
+    });
+    expect(cancelInvoke).toHaveBeenCalledTimes(1);
+
+    const calls: string[] = [];
+    const failInvoke = vi.fn(async (cmd: string, arg?: unknown) => {
+      calls.push(cmd === 'finish_streamed_export_save' ? `finish:${(arg as { commit: boolean }).commit}` : cmd);
+      if (cmd === 'begin_streamed_export_save') return { cancelled: false, token: '9' };
+      if (cmd === 'append_streamed_export_save') throw new Error('Failed to write export file: disk full');
+      return { saved: false, cancelled: false };
+    });
+    const res = await downloadBlobFile(blob, 'b.dxf', { win: { __TAURI_INTERNALS__: { invoke: failInvoke } } });
+    expect(res.saved).toBe(false);
+    expect(res.error).toMatch(/disk full/);
+    expect(calls).toEqual(['begin_streamed_export_save', 'append_streamed_export_save', 'finish:false']);
   });
 
   it('refuses files above the host limit with a clear message, without calling the host', async () => {
@@ -195,5 +267,37 @@ describe('DXF writing in parts (large drawings)', () => {
     }
     expect(BigInt(`0x${seed![1]}`)).toBeGreaterThan(maxHandle);
     expect(parseDxfWithStats(text, 'Many').doc.entities).toHaveLength(30_000);
+  });
+
+  it('writeDxfBlob writes the same bytes while moving finished parts out of the JS heap, and stops cleanly on low memory', async () => {
+    for (const doc of [manyLines(30_000), syntheticDoc(8)]) {
+      const blob = writeDxfBlob(doc);
+      expect(blob.type).toBe('application/dxf');
+      expect(await blob.text()).toBe(writeDxf(doc));
+    }
+    let checks = 0;
+    expect(() => writeDxfBlob(manyLines(30_000), { isMemoryExhausted: () => ++checks > 1 })).toThrow(SaveTooLargeError);
+    expect(checks).toBeGreaterThan(1);
+  });
+
+  it('Save As .dxf / .f2d write Blobs with the same content, and .f2d also stops cleanly on low memory', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-11T12:00:00Z'));
+    try {
+      const doc = syntheticDoc(9);
+      for (const format of ['dxf', 'f2d', 'svg'] as const) {
+        const asBytes = serializeDrawingForFormat(doc, format, 'Plan B');
+        const asBlob = await serializeDrawingBlobForFormat(doc, format, 'Plan B');
+        expect(asBlob.fileName).toBe(asBytes.fileName);
+        expect(asBlob.notices).toEqual(asBytes.notices);
+        expect(new Uint8Array(await asBlob.blob.arrayBuffer())).toEqual(asBytes.bytes);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    const big = manyLines(LARGE_PROJECT_SAVE_ENTITY_THRESHOLD);
+    await expect(serializeDrawingBlobForFormat(big, 'f2d', 'Big', { isMemoryExhausted: () => true })).rejects.toBeInstanceOf(SaveTooLargeError);
+    const f2d = await serializeDrawingBlobForFormat(big, 'f2d', 'Big');
+    expect(deserializeProject(await f2d.blob.text(), 'Big').entities).toHaveLength(big.entities.length);
   });
 });
