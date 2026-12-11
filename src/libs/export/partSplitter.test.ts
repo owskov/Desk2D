@@ -37,6 +37,7 @@ import {
   resolveSplitPartsForExport,
   serializeProject,
   type SplitManualOverrides,
+  type SplitPartUserEdit,
   validateSplitProfile,
   writeCustomSplitProfiles,
 } from './index';
@@ -3905,7 +3906,7 @@ describe('nearly closed plate outlines (B1: detected and offered, never silently
     analyzeSplitParts(d, createDefaultSplitProfile(), { overrides }).parts.map((p) => ({
       id: p.id,
       entityIds: p.entityIds,
-      bboxArea: (p.bbox.maxX - p.bbox.minX) * (p.bbox.maxY - p.bbox.minY),
+      bbox: p.bbox,
     }));
   const octagonPlate = () => {
     const { doc } = gapPlate(0.3);
@@ -3984,6 +3985,61 @@ describe('nearly closed plate outlines (B1: detected and offered, never silently
     expect(r.overrides.textAssignments).toEqual({ t1: joined.id });
     expect(r.partEdits[joined.id]).toEqual({ partName: 'Big' });
     expect(r.partEdits[secondId]).toEqual({ partName: 'Small' });
+  });
+
+  it('restores on Undo the merges and hole text assignments a Close gap joined into the plate (Sol R3)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const a = addCircle(doc, 300, 50, 10);
+    const b = addCircle(doc, 400, 50, 5);
+    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
+    const plate = split.parts.find((p) => p.openOutline)!;
+    const [P, H, A, B] = [plate.id, idOf(hole), idOf(a), idOf(b)];
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const roundTrip = (overrides: SplitManualOverrides, edits: Record<string, SplitPartUserEdit> = {}) => {
+      const c = remapSplitStateToRedetectedParts(spans(doc), spans(closed), overrides, edits);
+      return remapSplitStateToRedetectedParts(spans(closed), spans(doc), c.overrides, c.partEdits, overrides);
+    };
+
+    // A merge of the plate and its hole (one part once closed) comes back, with its name
+    const own = roundTrip({ mergedGroups: [[P, H]] }, { [`merged-${P}+${H}`]: { partName: 'Plate' } });
+    expect(own.overrides.mergedGroups).toEqual([[P, H]]);
+    expect(own.partEdits).toEqual({ [`merged-${P}+${H}`]: { partName: 'Plate' } });
+    expect(analyzeSplitParts(doc, createDefaultSplitProfile(), { overrides: own.overrides }).parts.some((p) => p.id === `merged-${P}+${H}`)).toBe(true);
+
+    // Two merges joined by the Close come apart again, each with its own name and texts
+    const two = roundTrip(
+      { mergedGroups: [[P, A], [H, B]], textAssignments: { t1: `merged-${H}+${B}` } },
+      { [`merged-${P}+${A}`]: { partName: 'Big' }, [`merged-${H}+${B}`]: { partName: 'Small' } },
+    );
+    expect(two.overrides.mergedGroups).toEqual([[P, A], [H, B]]);
+    expect(two.overrides.textAssignments).toEqual({ t1: `merged-${H}+${B}` });
+    expect(two.partEdits).toEqual({ [`merged-${P}+${A}`]: { partName: 'Big' }, [`merged-${H}+${B}`]: { partName: 'Small' } });
+
+    // A label assigned to the hole goes back to the hole, not to the plate
+    expect(roundTrip({ textAssignments: { label: H } }).overrides.textAssignments).toEqual({ label: H });
+  });
+
+  it('keeps a neighbour that held a stray plate line on its own id when the gap closes (Opus R3)', () => {
+    const doc = createBlankDocument('Neighbour', 'mm');
+    addLine(doc, 0, 0.3, 0, 50);
+    addLine(doc, 0, 50, 0, 100);
+    addLine(doc, 0, 100, 200, 100);
+    addLine(doc, 200, 100, 200, 0);
+    addLine(doc, 200, 0, 0, 0);
+    addCircle(doc, 100, 50, 10);
+    const q = [addLine(doc, -41, 30, -1, 30), addLine(doc, -1, 30, -1, 70), addLine(doc, -1, 70, -41, 70), addLine(doc, -41, 70, -41, 30)];
+    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const Q = split.parts.find((p) => p.entityIds.includes(q[0]))!;
+    const plate = split.parts.find((p) => p.openOutline)!;
+    expect(Q.entityIds.length).toBeGreaterThan(4);
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const r = remapSplitStateToRedetectedParts(spans(doc), spans(closed), { textAssignments: { t: Q.id }, mergedGroups: [] }, { [Q.id]: { partName: 'Q' } });
+    const closedQ = analyzeSplitParts(closed, createDefaultSplitProfile()).parts.find((p) => p.entityIds.includes(q[0]))!;
+    expect(closedQ.id).toBe(Q.id);
+    expect(r.partIdMap.get(Q.id)).toBe(Q.id);
+    expect(r.overrides.textAssignments).toEqual({ t: Q.id });
+    expect(r.partEdits).toEqual({ [Q.id]: { partName: 'Q' } });
   });
 
   it('says when the open contour is a slot inside a closed plate (Opus R1)', () => {

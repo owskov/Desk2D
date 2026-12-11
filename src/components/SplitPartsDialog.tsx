@@ -176,6 +176,14 @@ function formatFrameReason(frame: DetectedFrameCandidate, da: boolean): string {
   }
 }
 
+/** Same manual merges (Undo of a Close gap only restores the merges from before it when they were not changed since). */
+function sameMerges(a: SplitManualOverrides, b: SplitManualOverrides): boolean {
+  return JSON.stringify(a.mergedGroups ?? []) === JSON.stringify(b.mergedGroups ?? []);
+}
+function sameMergesAndTexts(a: SplitManualOverrides, b: SplitManualOverrides | null): boolean {
+  return b !== null && sameMerges(a, b) && JSON.stringify(a.textAssignments ?? {}) === JSON.stringify(b.textAssignments ?? {});
+}
+
 const LAYOUT_STORAGE_KEY = 'desk2d.splitParts.layout';
 const DEFAULT_MAP_SHARE = 0.58;
 const MIN_MAP_PX = 320;
@@ -286,6 +294,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // After closing (or undoing): the unmerged parts before the change (to move merges, text assignments and part edits
   // to the re-detected parts) and the parts to show
   const gapFollowUpRef = useRef<{
+    kind: 'close' | 'undo';
     /** Detection settings when the change was made: a follow-up never applies to parts detected under other settings. */
     profileKey: string;
     ready: (parts: readonly DetectedSplitPart[]) => boolean;
@@ -293,6 +302,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     showPartIds: string[];
   } | null>(null);
   const pendingFrameIdsRef = useRef<string[] | null>(null);
+  /**
+   * Merges and text assignments from before the first Close (since the last Undo), and as they were moved after the
+   * last Close: Undo restores them where the user has not changed them since (a merge of a plate and its hole, or a
+   * label assigned to a hole, cannot be read back from the closed plate).
+   */
+  const gapRestoreRef = useRef<{ before: SplitManualOverrides; after: SplitManualOverrides | null } | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -435,6 +450,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setGapLineIds([]);
     setGapUndo(null);
     gapFollowUpRef.current = null;
+    gapRestoreRef.current = null;
     focusCloseAllRef.current = false;
     setOverrides({});
     setPartEdits({});
@@ -475,7 +491,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     }).parts.map((p) => ({
       id: p.id,
       entityIds: p.entityIds,
-      bboxArea: (p.bbox.maxX - p.bbox.minX) * (p.bbox.maxY - p.bbox.minY),
+      bbox: p.bbox,
     }));
 
   const resolvedParts = useMemo(
@@ -855,7 +871,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       : (da
         ? `Lukket ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i tegningen — ${total === 1 ? 'den kommer' : 'de kommer'} med i eksporten (Ctrl+Z i tegningen fortryder også, når Split Parts er lukket).`
         : `Closed ${total} ${total === 1 ? 'gap' : 'gaps'} with straight ${total === 1 ? 'line' : 'lines'} in the drawing — ${total === 1 ? 'it is' : 'they are'} included in the export (Ctrl+Z in the drawing also undoes it once Split Parts is closed).`));
+    if (!(gapUndo && gapUndo.sourceId === sourceId)) gapRestoreRef.current = { before: overrides, after: null };
+    else if (gapRestoreRef.current && !sameMergesAndTexts(overrides, gapRestoreRef.current.after)) gapRestoreRef.current = null;
     gapFollowUpRef.current = {
+      kind: 'close',
       profileKey: analysisProfileKey,
       ready: (next) => next.some((p) => p.entityIds.some((id) => idSet.has(id))),
       partsBefore: unmergedPartsOf(workingDoc, scopedEntityIds),
@@ -902,6 +921,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const idSet = new Set(gapUndo.ids);
     const strip = (d: CadDocument): CadDocument => ({ ...d, entities: d.entities.filter((e) => !idSet.has(e.id)) });
     gapFollowUpRef.current = {
+      kind: 'undo',
       profileKey: analysisProfileKey,
       ready: (next) => !next.some((p) => p.entityIds.some((id) => idSet.has(id))),
       partsBefore: unmergedPartsOf(workingDoc, scopedEntityIds),
@@ -944,19 +964,38 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     if (!followUp) return;
     if (followUp.profileKey !== analysisProfileKey) {
       gapFollowUpRef.current = null;
+      focusCloseAllRef.current = false;
       return;
     }
     if (!followUp.ready(analysis.parts)) return;
     gapFollowUpRef.current = null;
+    // Undo: restore the merges (if unchanged since the Close) and each text assignment not changed since
+    const snapshot = gapRestoreRef.current;
+    let restore: Pick<SplitManualOverrides, 'mergedGroups' | 'textAssignments'> | undefined;
+    if (followUp.kind === 'undo') {
+      gapRestoreRef.current = null;
+      if (snapshot?.after) {
+        const texts: Record<string, string | null> = {};
+        for (const [textId, partId] of Object.entries(snapshot.before.textAssignments ?? {})) {
+          if ((overrides.textAssignments ?? {})[textId] === (snapshot.after.textAssignments ?? {})[textId]) texts[textId] = partId;
+        }
+        restore = {
+          mergedGroups: sameMerges(overrides, snapshot.after) ? snapshot.before.mergedGroups : undefined,
+          textAssignments: texts,
+        };
+      }
+    }
     const remap = remapSplitStateToRedetectedParts(
       followUp.partsBefore,
       unmergedPartsOf(workingDoc, scopedEntityIds),
       overrides,
       partEdits,
+      restore,
     );
-    if ((overrides.mergedGroups?.length ?? 0) > 0 || Object.keys(overrides.textAssignments ?? {}).length > 0) {
-      setOverrides(remap.overrides);
-    }
+    const keepsOverrides = (overrides.mergedGroups?.length ?? 0) > 0 || Object.keys(overrides.textAssignments ?? {}).length > 0 ||
+      (restore?.mergedGroups?.length ?? 0) > 0 || Object.keys(restore?.textAssignments ?? {}).length > 0;
+    if (keepsOverrides) setOverrides(remap.overrides);
+    if (followUp.kind === 'close' && gapRestoreRef.current) gapRestoreRef.current.after = keepsOverrides ? remap.overrides : overrides;
     setPartEdits(remap.partEdits);
     const mapId = (id: string) => remap.partIdMap.get(id) ?? id;
     setSelectedPartIds((prev) => new Set([...prev].map(mapId)));

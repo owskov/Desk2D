@@ -2143,8 +2143,8 @@ export function remapOverridesAfterMerge(
 export interface SplitPartEntities {
   id: string;
   entityIds: readonly string[];
-  /** Width × height of the part's bounding box: of the pieces of a plate, the outline spans the most. */
-  bboxArea?: number;
+  /** The part's bounding box: of the pieces a plate comes apart into, the outline's box holds the others. */
+  bbox?: BBox;
 }
 
 /**
@@ -2152,25 +2152,35 @@ export interface SplitPartEntities {
  * new ids: an open plate becomes a closed contour and its holes join it, or comes apart into outline and holes again.
  * Moves the user's merges, text assignments and part edits to the parts now holding the same entities. `before` /
  * `after` are the unmerged parts.
- * - A part that comes apart follows its outline (the piece spanning the largest box), never a hole drawn with more lines.
+ * - A part that comes apart into an outline and the pieces inside it follows the outline (the piece whose box holds
+ *   the others), never a hole drawn with more lines; otherwise it follows the piece holding most of its entities.
  * - Where several parts become one, only the edits of the part spanning the most (the plate, not a hole in it) carry
  *   over, and replace older ones kept for that id (the newest edits win). The others keep theirs, for when the parts
  *   come apart again: a hole switched off never switches the plate off.
  * - Merges that come to share a part are joined into one merge.
+ * - `restore` (Undo of a Close gap): the merges and text assignments from before the Close, for the parts as they are
+ *   again; restored merges replace the moved ones, restored text assignments overlay the moved ones.
  */
 export function remapSplitStateToRedetectedParts(
   before: readonly SplitPartEntities[],
   after: readonly SplitPartEntities[],
   overrides: SplitManualOverrides,
   partEdits: Readonly<Record<string, SplitPartUserEdit>>,
+  restore?: Pick<SplitManualOverrides, 'mergedGroups' | 'textAssignments'>,
 ): { overrides: SplitManualOverrides; partEdits: Record<string, SplitPartUserEdit>; partIdMap: Map<string, string> } {
   /** Box area first, entity count on a tie. */
   type Size = [number, number];
   const larger = (a: Size, b: Size) => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
+  const areaOf = (b: BBox | undefined) => (b ? (b.maxX - b.minX) * (b.maxY - b.minY) : 0);
+  const holds = (outer: BBox | undefined, inner: BBox | undefined) => {
+    if (!outer || !inner) return false;
+    const eps = 1e-9 * Math.max(1, outer.maxX - outer.minX, outer.maxY - outer.minY);
+    return outer.minX <= inner.minX + eps && outer.minY <= inner.minY + eps && outer.maxX >= inner.maxX - eps && outer.maxY >= inner.maxY - eps;
+  };
   const afterByEntity = new Map<string, string>();
-  const afterBox = new Map<string, number>();
+  const afterBox = new Map<string, BBox | undefined>();
   for (const part of after) {
-    afterBox.set(part.id, part.bboxArea ?? 0);
+    afterBox.set(part.id, part.bbox);
     for (const id of part.entityIds) afterByEntity.set(id, part.id);
   }
   const partIdMap = new Map<string, string>();
@@ -2181,13 +2191,18 @@ export function remapSplitStateToRedetectedParts(
       const target = afterByEntity.get(id);
       if (target) votes.set(target, (votes.get(target) ?? 0) + 1);
     }
+    const targets = [...votes.keys()];
+    const outer = targets.filter((t) => targets.every((o) => o === t || holds(afterBox.get(t), afterBox.get(o))));
     let best: string | undefined;
-    for (const [target, n] of votes) {
-      if (!best || larger([afterBox.get(target) ?? 0, n], [afterBox.get(best) ?? 0, votes.get(best) ?? 0])) best = target;
+    for (const target of outer.length > 0 ? outer : targets) {
+      const mine: Size = outer.length > 0 ? [areaOf(afterBox.get(target)), votes.get(target)!] : [votes.get(target)!, areaOf(afterBox.get(target))];
+      const theirs: Size | null = best === undefined ? null
+        : outer.length > 0 ? [areaOf(afterBox.get(best)), votes.get(best)!] : [votes.get(best)!, areaOf(afterBox.get(best))];
+      if (!theirs || larger(mine, theirs)) best = target;
     }
     if (best) {
       partIdMap.set(part.id, best);
-      size.set(part.id, [part.bboxArea ?? 0, part.entityIds.length]);
+      size.set(part.id, [areaOf(part.bbox), part.entityIds.length]);
     }
   }
 
@@ -2219,11 +2234,21 @@ export function remapSplitStateToRedetectedParts(
     if (list) list.push(id);
     else joined.set(find(id), [id]);
   }
-  const mergedGroups = [...joined.values()].filter((members) => members.length >= 2);
+  // Restored merges (Undo): a part that is a member of one maps to that merged part
+  const restoredMergeOf = new Map<string, string>();
+  for (const group of restore?.mergedGroups ?? []) for (const id of group) restoredMergeOf.set(id, `merged-${group.join('+')}`);
+  const mergedGroups = restore?.mergedGroups
+    ? restore.mergedGroups.map((group) => [...group])
+    : [...joined.values()].filter((members) => members.length >= 2);
+  for (const [oldId, newId] of partIdMap) {
+    const merged = restoredMergeOf.get(newId);
+    if (merged) partIdMap.set(oldId, merged);
+  }
   for (const { oldId, group, members } of moved) {
     if (members.length === 0) continue;
     const all = joined.get(find(members[0]))!;
-    partIdMap.set(oldId, all.length >= 2 ? `merged-${all.join('+')}` : all[0]);
+    const restored = all.map((id) => restoredMergeOf.get(id)).find(Boolean);
+    partIdMap.set(oldId, restored ?? (all.length >= 2 ? `merged-${all.join('+')}` : all[0]));
     size.set(oldId, group.reduce<Size>((sum, id) => {
       const s = size.get(id) ?? [0, 0];
       return [sum[0] + s[0], sum[1] + s[1]];
@@ -2234,6 +2259,7 @@ export function remapSplitStateToRedetectedParts(
   for (const [textId, partId] of Object.entries(overrides.textAssignments ?? {})) {
     textAssignments[textId] = partId === null ? null : (partIdMap.get(partId) ?? partId);
   }
+  Object.assign(textAssignments, restore?.textAssignments);
   // Per new part, the edits of the largest part that became it
   const heir = new Map<string, string>();
   for (const [oldId, newId] of partIdMap) {
@@ -2251,8 +2277,8 @@ export function remapSplitStateToRedetectedParts(
   return {
     overrides: {
       ...overrides,
-      mergedGroups: overrides.mergedGroups ? mergedGroups : undefined,
-      textAssignments: overrides.textAssignments ? textAssignments : undefined,
+      mergedGroups: overrides.mergedGroups || restore?.mergedGroups ? mergedGroups : undefined,
+      textAssignments: overrides.textAssignments || restore?.textAssignments ? textAssignments : undefined,
     },
     partEdits: nextEdits,
     partIdMap,
