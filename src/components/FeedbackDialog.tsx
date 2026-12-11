@@ -111,37 +111,38 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
   // Discard guard: Esc, a backdrop click or ✕ ask "Discard your feedback?" before throwing away typed input.
   // "Cancel" is the labelled, deliberate discard action and closes straight away (see feedbackDismissGuard.ts).
+  // While a report is being sent nothing would be lost, and closing would hide the result: those gestures wait.
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
+  const successBackRef = useRef<HTMLButtonElement>(null);
   const focusBeforeConfirmRef = useRef<HTMLElement | null>(null);
   const hasTypedInput =
     !submittedResult &&
     (description.trim() !== initialDescription.trim() || contactEmail.trim() !== '' || extraFiles.length > 0);
-  const dismissStateRef = useRef({ hasTypedInput, confirmDiscard });
+  const dismissStateRef = useRef({ hasTypedInput, confirmDiscard, submitting });
   useEffect(() => {
-    dismissStateRef.current = { hasTypedInput, confirmDiscard };
+    dismissStateRef.current = { hasTypedInput, confirmDiscard, submitting };
   });
   const keepEditing = useCallback(() => {
+    dismissStateRef.current = { ...dismissStateRef.current, confirmDiscard: false };
     setConfirmDiscard(false);
     const back = focusBeforeConfirmRef.current;
     focusBeforeConfirmRef.current = null;
     window.requestAnimationFrame(() => {
+      // The question was opened again meanwhile (fast repeated Esc): its own effect owns focus now.
+      if (dismissStateRef.current.confirmDiscard) return;
       const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
-      // Back to where the user was; if that control is gone or disabled (e.g. Send while sending), fall back to
-      // the description box or the first usable control so focus never drops to <body> behind the modal.
+      // Back to where the user was; if that control is gone or disabled, fall back to the description box or the
+      // first usable control (never the question's own buttons) so focus never drops to <body> behind the modal.
       const usable = (el: Element | null | undefined): el is HTMLElement =>
         el instanceof HTMLElement &&
         document.contains(el) &&
         !(el as HTMLButtonElement).disabled &&
         el.offsetParent !== null &&
-        !el.closest('[inert]');
+        !el.closest('[inert], .feedback-discard-layer');
       const fallback = card
-        ? [
-            card.querySelector('[data-testid="feedback-success-back"]'), // the report was sent meanwhile
-            card.querySelector('textarea'),
-            ...card.querySelectorAll<HTMLElement>('button, [href], input, select, textarea'),
-          ].find(usable)
+        ? [card.querySelector('textarea'), ...card.querySelectorAll<HTMLElement>('button, [href], input, select, textarea')].find(usable)
         : undefined;
       const target = usable(back) ? back : fallback;
       target?.focus();
@@ -153,6 +154,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       keepEditing(); // Esc on the confirmation keeps editing
       return true;
     }
+    if (st.submitting) return true; // "Sending…": stay open until the result is shown
     if (!st.hasTypedInput) return false;
     focusBeforeConfirmRef.current = document.activeElement as HTMLElement | null;
     dismissStateRef.current = { ...st, confirmDiscard: true };
@@ -160,14 +162,17 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     return true;
   }, [keepEditing]);
   useEffect(() => registerFeedbackDismissGuard(guardDismiss), [guardDismiss]);
-  // A send that finishes while the question is up: nothing is lost any more, so drop the question.
   const showDiscardConfirm = confirmDiscard && !submittedResult;
-  useEffect(() => {
-    if (submittedResult && confirmDiscard) keepEditing();
-  }, [submittedResult, confirmDiscard, keepEditing]);
   useEffect(() => {
     if (showDiscardConfirm) keepEditingRef.current?.focus();
   }, [showDiscardConfirm]);
+  // Report sent: drop any question and move focus to "Back to …" (the focused Send button has just unmounted).
+  useEffect(() => {
+    if (!submittedResult) return;
+    setConfirmDiscard(false);
+    const raf = window.requestAnimationFrame(() => successBackRef.current?.focus());
+    return () => window.cancelAnimationFrame(raf);
+  }, [submittedResult]);
   const requestDismiss = () => {
     if (!guardDismiss()) onClose();
   };
@@ -593,7 +598,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             )}
           </div>
           <div className="modal-footer">
-            <button type="button" className="btn-primary" data-testid="feedback-success-back" onClick={onClose}>
+            <button ref={successBackRef} type="button" className="btn-primary" data-testid="feedback-success-back" onClick={onClose}>
               {context ? `Back to ${context.toolLabel}` : 'Back to Drawing'}
             </button>
           </div>
@@ -900,7 +905,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       )}
 
       {showDiscardConfirm && (
-        <div className="feedback-discard-layer">
+        // A click on the question's text or padding must not pull focus off its buttons onto the dialog card.
+        <div
+          className="feedback-discard-layer"
+          onMouseDown={(e) => {
+            if (!(e.target as Element).closest('button')) e.preventDefault();
+          }}
+        >
           <div
             className="feedback-discard-card"
             role="alertdialog"

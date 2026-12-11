@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Contextual Feedback in tool dialogs (D2D-20261211-C98E74):** a small `⚑ Feedback` button in Nesting Studio, Split Parts, Batch File Studio (AI → Laser Studio, DXF Laser Cleanup, Engrave) and the DWG Compare result panel opens the feedback dialog on top of the tool, showing which tool it is about. The tool stays open with your work intact; the tool name is added to the report title and (privacy-safe, ID/label only) diagnostics. Inside the feedback dialog the tool name follows the dialog's language (e.g. "Feedback on Split Parts" also in Danish UI).
-- **Feedback discard guard:** once you have typed a description, an email or added attachments, Esc, a backdrop click or ✕ in the feedback dialog (global and in-tool) ask "Discard your feedback?" with *Keep editing* focused (Esc keeps editing); Cancel still discards at once and an empty dialog closes immediately.
+- **Feedback discard guard:** once you have typed a description, an email or added attachments, Esc, a backdrop click or ✕ in the feedback dialog (global and in-tool) ask "Discard your feedback?" with *Keep editing* focused (Esc keeps editing); Cancel still discards at once and an empty dialog closes immediately. While a report is being sent, Esc / backdrop / ✕ wait for the result, and focus then moves to *Back to …*.
 
 ## [1.0.0-beta.12] - 2026-12-11
 

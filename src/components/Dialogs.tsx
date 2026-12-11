@@ -357,6 +357,12 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
       if (items.length === 0) return;
       const first = items[0];
       const last = items[items.length - 1];
+      // Focus on the card itself (e.g. after clicking static text): Tab / Shift+Tab must still wrap inside.
+      if (document.activeElement === card) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+        return;
+      }
       if (e.shiftKey && document.activeElement === first) {
         e.preventDefault();
         last.focus();

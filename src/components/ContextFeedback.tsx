@@ -163,7 +163,7 @@ export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
         e.stopPropagation();
         // A click on the backdrop itself behaves like the normal Feedback dialog (with the discard guard).
         // preventDefault keeps the browser from moving focus to <body> (off "Keep editing" / the opener).
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && e.button === 0) {
           e.preventDefault();
           dismissContextFeedback();
         }

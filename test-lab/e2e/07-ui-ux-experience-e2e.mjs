@@ -1370,6 +1370,13 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           const inside = await page.evaluate(() => Boolean(document.querySelector('[data-testid="feedback-discard-confirm"]')?.contains(document.activeElement)));
           assert(inside, `${key} left the "Discard your feedback?" question in the global dialog`);
         }
+        // Clicking the question's own text must not move focus off its buttons (Shift+Tab escaped the modal before).
+        await page.locator('#feedback-discard-desc').click();
+        for (const key of ['Shift+Tab', 'Shift+Tab', 'Tab']) {
+          await page.keyboard.press(key);
+          const inside = await page.evaluate(() => Boolean(document.querySelector('[data-testid="feedback-discard-confirm"]')?.contains(document.activeElement)));
+          assert(inside, `${key} after clicking the question text left the "Discard your feedback?" question`);
+        }
         await page.keyboard.press('Escape');
         await confirm.waitFor({ state: 'detached', timeout: 2000 });
         assert((await page.locator('.modal-card').count()) === 1, 'Esc on the discard question closed the dialog');
@@ -1385,8 +1392,27 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.getByRole('button', { name: 'Cancel', exact: true }).click();
         await closed();
 
-        // Esc while "Sending…" asks; when the (mocked, local-only) send then succeeds the question goes away and the
-        // success view stays usable. Nothing leaves the machine: /api/feedback is answered by this route.
+        // Email only and attachment only also count as input; removing the last attachment makes the dialog empty again.
+        await open();
+        await page.getByPlaceholder(/name@example\.com/).fill('someone@example.invalid');
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ timeout: 2000 });
+        await page.getByTestId('feedback-discard-yes').click();
+        await closed();
+        await open();
+        await page.locator('.feedback-extra-row input[type="file"]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('synthetic note') });
+        await page.getByTestId('feedback-file-tag').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ timeout: 2000 });
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ state: 'detached', timeout: 2000 });
+        await page.getByRole('button', { name: 'Remove note.txt' }).click();
+        await page.getByTestId('feedback-file-tag').waitFor({ state: 'detached', timeout: 2000 });
+        await page.keyboard.press('Escape');
+        await closed();
+
+        // Esc / backdrop / ✕ while "Sending…" neither ask nor close (nothing would be lost); when the (mocked,
+        // local-only) send succeeds, focus moves to "Back to …". Nothing leaves the machine: this route answers it.
         await page.route('**/api/feedback**', async (route) => {
           await new Promise((r) => setTimeout(r, 700));
           await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"id":"TEST-0000","delivered":true}' });
@@ -1395,9 +1421,11 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.getByTestId('feedback-description').fill('Mocked send while asking.');
         await page.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
         await page.keyboard.press('Escape');
-        await confirm.waitFor({ timeout: 2000 });
+        await backdropClick();
+        await page.locator('.modal-card .modal-header button[aria-label="Close"]').click();
+        assert((await confirm.count()) === 0 && (await page.locator('.modal-card').count()) === 1,
+          'While sending, Esc/backdrop/✕ must neither ask nor close');
         await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
-        await confirm.waitFor({ state: 'detached', timeout: 2000 });
         await page.waitForFunction(() => {
           const card = document.querySelector('.modal-card');
           const a = document.activeElement;
@@ -1406,6 +1434,34 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           const st = await page.evaluate(() => ({ active: document.activeElement?.outerHTML.slice(0, 120), inert: Boolean(document.querySelector('.modal-card [inert]')) }));
           throw new Error(`After a send succeeds, focus must move to the success screen's Back button and nothing stay inert: ${JSON.stringify(st)} (${err.message})`);
         });
+        await page.keyboard.press('Escape');
+        await closed();
+
+        // Same in the in-tool layer (its own key/focus host): Send → Esc while sending → success → "Back to Nesting
+        // Studio" is focused; it returns to the tool, which is still open.
+        await submitCli(page, 'NEST');
+        await page.getByTestId('nest-apply-btn').waitFor({ timeout: 4000 });
+        await page.getByTestId('ctx-feedback-btn').click();
+        const layer = page.getByTestId('ctx-feedback-overlay');
+        // Fast repeated Esc (ask → keep editing → ask) must leave focus on Keep editing, never on Discard.
+        await layer.getByTestId('feedback-description').fill('Mocked send from Nesting.');
+        await page.evaluate(() => {
+          for (let i = 0; i < 3; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        });
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        assert((await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'feedback-discard-keep',
+          'Fast repeated Esc must leave focus on Keep editing');
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ state: 'detached', timeout: 2000 });
+        await layer.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+        await page.keyboard.press('Escape');
+        assert((await confirm.count()) === 0 && (await layer.count()) === 1, 'While sending, Esc must neither ask nor close the in-tool layer');
+        await layer.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'feedback-success-back'
+          && !document.querySelector('[data-testid="ctx-feedback-overlay"] [inert]'), null, { timeout: 2000 });
+        await page.keyboard.press('Enter');
+        await layer.waitFor({ state: 'detached', timeout: 3000 });
+        assert((await page.getByTestId('nest-apply-btn').count()) === 1, 'Nesting Studio must stay open after the in-tool feedback was sent');
         await page.keyboard.press('Escape');
         await closed();
         await page.unroute('**/api/feedback**');
