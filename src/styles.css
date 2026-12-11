@@ -7862,13 +7862,13 @@ html, body, #root {
 }
 /* Narrow map pane (divider dragged left): stack the close-up drawing above its details so nothing is clipped */
 @container split-map (max-width: 560px) {
-  .split-closeup {
+  /* Same height empty or filled, so focusing a part never shifts the map */
+  .modal-split-parts .split-closeup {
     height: clamp(220px, 36vh, 340px);
   }
   .split-closeup:not(.is-empty) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(70px, 38%) minmax(0, 1fr);
-    height: clamp(220px, 36vh, 340px);
   }
   .split-closeup-view {
     border-right: none;
@@ -8767,6 +8767,11 @@ html, body, #root {
 }
 .split-part-card {
   cursor: pointer;
+}
+/* Long cut lists: off-screen cards skip layout/paint (keeps the splitter and window resizes smooth) */
+.split-parts-list.is-long .split-part-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 170px;
 }
 .split-part-card.focused {
   border-color: var(--accent);

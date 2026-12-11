@@ -54,6 +54,8 @@ export type CloseUpKind = 'outer' | 'hole' | 'inner';
  * - open chains are inner lines (bend lines, engraving) — even when they run from edge to edge —
  *   unless they span the whole part in both directions (a broken outline), which stays outer.
  * If nothing qualifies as outer, the largest loop/chain is used as the outline.
+ * Inside an outline chain, a piece joining two junctions (3+ pieces meet) away from the part edge is a
+ * chord such as a bend line, so it is drawn as an inner line.
  */
 export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<PlainPoint>>, bbox: PlainBBox): CloseUpKind[] {
   const n = polylines.length;
@@ -147,12 +149,29 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
     }
   }
   if (!anyOuter && largestRoot !== null) compKind.set(largestRoot, 'outer');
+  const alongPartEdge = (pl: ReadonlyArray<PlainPoint>) =>
+    pl.every((p) => Math.abs(p.x - bbox.minX) <= tol) ||
+    pl.every((p) => Math.abs(p.x - bbox.maxX) <= tol) ||
+    pl.every((p) => Math.abs(p.y - bbox.minY) <= tol) ||
+    pl.every((p) => Math.abs(p.y - bbox.maxY) <= tol);
   for (let i = 0; i < n; i++) {
-    if (polylines[i].length < 2) {
+    const pl = polylines[i];
+    if (pl.length < 2) {
       kinds[i] = 'outer';
       continue;
     }
-    kinds[i] = compKind.get(rootOf(i)) ?? 'inner';
+    let kind = compKind.get(rootOf(i)) ?? 'inner';
+    // A chord across an outline drawn from separate pieces (typical bend line in a flat pattern):
+    // both ends sit on junctions of 3+ pieces and it does not run along the part's edge
+    if (
+      kind === 'outer' && !isClosed[i] &&
+      (openNodeDeg.get(keyOf(pl[0])) ?? 0) >= 3 &&
+      (openNodeDeg.get(keyOf(pl[pl.length - 1])) ?? 0) >= 3 &&
+      !alongPartEdge(pl)
+    ) {
+      kind = 'inner';
+    }
+    kinds[i] = kind;
   }
   return kinds;
 }

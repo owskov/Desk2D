@@ -13,6 +13,24 @@ describe('split parts close-up classification', () => {
     expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), [P(0, 50), P(100, 50)]], plate)).toEqual(['outer', 'inner']);
   });
 
+  it('keeps a bend line inner when the outline is separate lines split at the bend ends', () => {
+    // Flat pattern: outline of six LINE pieces split at y=50 on both sides, bend line joins those junctions
+    const outline = [
+      [P(0, 0), P(100, 0)], [P(100, 0), P(100, 50)], [P(100, 50), P(100, 100)],
+      [P(100, 100), P(0, 100)], [P(0, 100), P(0, 50)], [P(0, 50), P(0, 0)],
+    ];
+    expect(classifyCloseUpPolylines([...outline, [P(0, 50), P(100, 50)]], plate)).toEqual([...Array(6).fill('outer'), 'inner']);
+  });
+
+  it('keeps outline pieces between two bend lines as outline', () => {
+    const outline = [
+      [P(0, 0), P(100, 0)], [P(100, 0), P(100, 30)], [P(100, 30), P(100, 70)], [P(100, 70), P(100, 100)],
+      [P(100, 100), P(0, 100)], [P(0, 100), P(0, 70)], [P(0, 70), P(0, 30)], [P(0, 30), P(0, 0)],
+    ];
+    expect(classifyCloseUpPolylines([...outline, [P(0, 30), P(100, 30)], [P(0, 70), P(100, 70)]], plate))
+      .toEqual([...Array(8).fill('outer'), 'inner', 'inner']);
+  });
+
   it('marks closed loops strictly inside as holes', () => {
     expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), circle(50, 50, 8), rectLoop(10, 10, 20, 20)], plate))
       .toEqual(['outer', 'hole', 'hole']);

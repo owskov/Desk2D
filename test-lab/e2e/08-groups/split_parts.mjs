@@ -1265,6 +1265,13 @@ export default {
               screenW: screen.width, screenH: screen.height, top: screen.top, bottom: screen.bottom };
           }));
         const near = (a, b, tol) => Math.abs(a - b) <= tol;
+        const expectText = async (loc, re, msg) => {
+          for (let i = 0; i < 40; i++) {
+            if (re.test(await loc.innerText())) return;
+            await page.waitForTimeout(25);
+          }
+          assert(false, `${msg} (saw "${await loc.innerText()}")`);
+        };
 
         await settle();
         const overview = await readView();
@@ -1317,9 +1324,9 @@ export default {
         const mergeBtn = page.getByTestId('split-merge-btn');
         assert(/\(1\)/.test(await mergeBtn.innerText()), 'ArrowDown must keep the clicked row selected');
         await page.keyboard.press(' ');
-        assert(/\(2\)/.test(await mergeBtn.innerText()), 'Space must add the focused row to the merge selection');
+        await expectText(mergeBtn, /\(2\)/, 'Space must add the focused row to the merge selection');
         await page.keyboard.press(' ');
-        assert(/\(1\)/.test(await mergeBtn.innerText()), 'Space again must remove it');
+        await expectText(mergeBtn, /\(1\)/, 'Space again must remove it');
         await page.keyboard.press('ArrowUp');
         await settle();
         assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === tinyId, 'ArrowUp must return to the previous row');
@@ -1411,6 +1418,15 @@ export default {
           'All parts must restore the overview');
         assert(!(await chip.isVisible()) && await page.locator('.split-svg-part.dimmed').count() === 0 &&
           await page.getByTestId('split-map-focus-halo').count() === 0, 'The focus highlight must clear on All parts');
+        // Zooming by hand with no part in focus still offers the way back
+        await page.mouse.move(restored.left + restored.pxW / 2, restored.top + restored.pxH / 2);
+        await page.mouse.wheel(0, -240);
+        await settle();
+        await expectText(chip, /Zoomed in/, 'Manual zoom with no part in focus must show a "Zoomed in" chip');
+        assert(/Zoomed in/.test(await page.getByTestId('split-map-status').textContent()), 'Screen readers must hear "Zoomed in"');
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
+        assert(!(await chip.isVisible()), 'All parts must leave the zoomed-in state');
 
         // 7) Zoom to selected brings the still-selected part back; Fit all returns to the overview
         await page.getByTestId('split-zoom-selected-btn').click();
@@ -1421,6 +1437,18 @@ export default {
         await page.getByTestId('split-fit-all-btn').click();
         await settle();
         assert(near((await readView()).w, overview.w, overview.upp), 'Fit all must restore the overview');
+
+        // 7a) Ctrl-click a second row frames both; Ctrl-clicking one of them on the map un-frames the stale group
+        const flangeRowA = page.locator('.split-part-card', { hasText: '100.0×50.0' });
+        await flangeRowA.locator('.split-part-filename').click({ modifiers: ['Control'] });
+        await settle();
+        await expectText(chip, /2 selected parts/, 'Ctrl-clicking a second row must frame both selected parts');
+        const tinyIdx = (await tinyRow.getAttribute('data-testid')).replace('split-part-row-', '');
+        const tinyHit = await page.locator(`.split-svg-part[aria-label^="Part #${tinyIdx}:"] > rect`).first().boundingBox();
+        await page.mouse.click(tinyHit.x + tinyHit.width / 2, tinyHit.y + tinyHit.height / 2, { modifiers: ['Control'] });
+        await settle();
+        await expectText(page.getByTestId('split-merge-btn'), /\(1\)/, 'Ctrl-click on the map must deselect the part');
+        assert(!/2 selected parts/.test(await chip.innerText()), `The chip must not keep naming 2 parts after one is deselected ("${await chip.innerText()}")`);
 
         // 7b) From a fresh overview (no part in focus), double-clicking a part on the map frames it on the first try
         if (await page.getByTestId('split-show-all-btn').isVisible()) {
@@ -1483,6 +1511,15 @@ export default {
         const minMap = await page.evaluate(() => document.querySelector('.split-map-pane').getBoundingClientRect().width);
         assert(minMap >= 319 && minMap < after.map, 'Home on the splitter must shrink the map to its minimum');
         await settle();
+        // Narrow map: the close-up keeps its height from empty to filled, so the first click never shifts the map
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
+        const closeUpH = () => page.locator('.split-closeup').first().evaluate((el) => el.getBoundingClientRect().height);
+        const emptyH = await closeUpH();
+        await flangeRow.locator('.split-part-filename').click();
+        await settle();
+        const filledH = await closeUpH();
+        assert(near(emptyH, filledH, 1), `Close-up height must not change on first focus in a narrow map (${emptyH} -> ${filledH})`);
         const clipped = await closeUp.evaluate((panel) => {
           const box = panel.getBoundingClientRect();
           return [...panel.querySelectorAll('.split-closeup-meta dd, .split-closeup-meta code, .split-closeup-title')]
