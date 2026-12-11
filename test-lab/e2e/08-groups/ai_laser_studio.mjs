@@ -36,7 +36,7 @@ function readStoredZip(buf) {
   return files;
 }
 
-function buildSyntheticComplexAi(label = 'Art', { diffExtras = false, smoothOnly = false } = {}) {
+function buildSyntheticComplexAi(label = 'Art', { diffExtras = false, smoothOnly = false, smoothOpen = false } = {}) {
   const MM_TO_PT = 72 / 25.4;
   const pt = (mm) => (mm * MM_TO_PT).toFixed(4);
   // Optional extra synthetic geometry for the "Show changes" diff view: an exact duplicate of the plaque (double cut),
@@ -57,6 +57,8 @@ function buildSyntheticComplexAi(label = 'Art', { diffExtras = false, smoothOnly
     '0 0 0 RG 0.567 w',
     // Closed, irregular Bezier blob (not a circle): its curves are refitted as tangent arcs = "smoothed".
     `${pt(20)} ${pt(20)} m ${pt(40)} ${pt(8)} ${pt(62)} ${pt(28)} ${pt(60)} ${pt(45)} c ${pt(58)} ${pt(62)} ${pt(40)} ${pt(72)} ${pt(22)} ${pt(62)} c ${pt(6)} ${pt(52)} ${pt(4)} ${pt(32)} ${pt(20)} ${pt(20)} c h S`,
+    // Optional open inner stroke: kept on CUT it is a warning (▲), not a geometry change.
+    ...(smoothOpen ? [`${pt(25)} ${pt(40)} m ${pt(45)} ${pt(40)} l S`] : []),
     'EMC',
   ].join('\n');
   const stream = smoothOnly ? smoothStream : [
@@ -872,6 +874,39 @@ export default {
             (await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-path"][data-chg="smoothed"]').count()) === 0,
             'Hidden smoothed paths must disappear',
           );
+          // Council R6: the badge follows the same rule as the file-list status (import + cleanup warnings).
+          const badgeVsRow = () =>
+            page.evaluate(() => ({
+              badge: document.querySelector('[data-testid="ailaser-ready-badge"]')?.textContent || '',
+              status: document.querySelector('[data-testid="bfs-row"][aria-selected="true"]')?.getAttribute('data-status') || '',
+            }));
+          const bv1 = await badgeVsRow();
+          assert(bv1.status && (bv1.status === 'warning') === !/✓/.test(bv1.badge), `Badge must match the row status: ${JSON.stringify(bv1)}`);
+          // Council R6: smoothing + a warning (▲ is not a geometry change) still shows the smoothed paths, on a new file
+          // (the hide-click on the previous file does not carry over).
+          const openInsideL = page.locator('[data-testid="ailaser-open-inside"]');
+          await openInsideL.selectOption('keep-cut');
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'SmoothWarn.ai',
+            mimeType: 'application/illustrator',
+            buffer: buildSyntheticComplexAi('Art', { smoothOnly: true, smoothOpen: true }),
+          });
+          await page.waitForFunction(() => /\d\s*\/\s*3\b/.test(document.querySelector('[data-testid="bfs-preview"]')?.textContent || ''), null, { timeout: 8000 });
+          await page.locator('[data-testid="bfs-next"]').click();
+          await page.waitForFunction(
+            () => /SmoothWarn/.test(document.querySelector('[data-testid="bfs-preview"]')?.textContent || '') && document.querySelector('[data-testid="ailaser-chg-chip-warning"]'),
+            null,
+            { timeout: 8000 },
+          );
+          await ctx.waitRaf(page);
+          assert((await smoothChip.getAttribute('aria-pressed')) === 'true', 'Smoothing + warning: the Smoothed chip must start shown on a new file');
+          const bv2 = await badgeVsRow();
+          assert(bv2.status === 'warning' && /⚠/.test(bv2.badge) && !/✓/.test(bv2.badge), `Warning file: badge must warn like the row: ${JSON.stringify(bv2)}`);
+          await shot('ailaser-changes-smooth-warn');
+          await openInsideL.selectOption('score');
+          // Move keyboard focus off the dropdown (Esc on an open select belongs to the select) — like a user clicking Fit full.
+          await page.locator('[data-testid="ailaser-fit-full"]').click();
+          await ctx.waitRaf(page);
           await closeStudio();
           await themeToggle.click();
           await page.setViewportSize({ width: 1280, height: 720 });

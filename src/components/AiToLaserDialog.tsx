@@ -54,8 +54,10 @@ export interface AiToLaserDialogProps {
   onClose: () => void;
 }
 
-/** Floating islands in the Before view (dashed). */
-const ISLAND_COLOR = '#c084fc';
+/** Before-view problem marks: theme-aware CSS tokens shared by the drawing and its legend. */
+const ISLAND_COLOR = 'var(--ail-before-island, #c084fc)';
+const OPEN_END_COLOR = 'var(--ail-before-open, #ef4444)';
+const CROSSING_COLOR = 'var(--ail-before-crossing, #fb923c)';
 const beforeMarksCache = new WeakMap<AiLaserResult, { island: boolean; openEnds: boolean; crossings: boolean }>();
 /** Which explanatory marks the Before view draws for this result (computed once per result). */
 function getBeforeMarks(r: AiLaserResult): { island: boolean; openEnds: boolean; crossings: boolean } {
@@ -292,7 +294,8 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
     () =>
       paths.map((p, i) => {
         const isIslandTag = p.tag === 'island';
-        const stroke = isIslandTag ? ISLAND_COLOR : ROLE_COLORS[p.role];
+        // Island tags only exist in Before; the theme-aware colour goes through `style` (var() in an attribute is not portable).
+        const stroke = isIslandTag ? undefined : ROLE_COLORS[p.role];
         const strokeWidth = isIslandTag ? 2.2 : p.role === 'cut' ? 1.5 : p.role === 'ignore' ? 0.9 : 1.25;
         const dash = isIslandTag ? '5 3' : p.role === 'ignore' ? '3 3' : undefined;
         const opacity = p.role === 'ignore' ? 0.45 : 1;
@@ -303,6 +306,7 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
             data-role={p.role}
             data-tag={p.tag}
             stroke={stroke}
+            style={isIslandTag ? { stroke: ISLAND_COLOR } : undefined}
             strokeWidth={strokeWidth}
             strokeOpacity={opacity}
             strokeDasharray={dash}
@@ -410,7 +414,7 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
         {!thumb &&
           side === 'before' &&
           result.preview.beforeOpenEnds.slice(0, 120).map((pt, i) => (
-            <circle key={`bo-${i}`} cx={pt.x} cy={pt.y} r={dotR * 0.85} fill="#ef4444" data-testid="ailaser-before-open-end" />
+            <circle key={`bo-${i}`} cx={pt.x} cy={pt.y} r={dotR * 0.85} style={{ fill: OPEN_END_COLOR }} data-testid="ailaser-before-open-end" />
           ))}
         {!thumb &&
           side === 'before' &&
@@ -421,7 +425,7 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
               cy={pt.y}
               r={dotR * 1.4}
               fill="none"
-              stroke="#fb923c"
+              style={{ stroke: CROSSING_COLOR }}
               strokeWidth={2}
               vectorEffect="non-scaling-stroke"
               data-testid="ailaser-before-crossing"
@@ -481,8 +485,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   // "Show changes" overlay: on by default so Before vs After differences are visible at a glance (D2D-20261211-D8798D).
   const [showChanges, setShowChanges] = useState(true);
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<AiLaserChangeKind>>(DEFAULT_HIDDEN_KINDS);
-  // Smoothed paths start hidden — except on a file where smoothing is the ONLY change (else After looks unchanged,
-  // the original complaint), until the user toggles that chip themself.
+  // Smoothed paths start hidden — except on a file where smoothing is the ONLY geometry change (else After looks
+  // unchanged, the original complaint), until the user toggles that chip on this file.
   const [smoothedTouched, setSmoothedTouched] = useState(false);
   const hiddenNoSmoothed = useMemo<ReadonlySet<AiLaserChangeKind>>(() => {
     const next = new Set(hiddenKinds);
@@ -492,7 +496,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const hiddenFor = (res: AiLaserResult): ReadonlySet<AiLaserChangeKind> => {
     if (smoothedTouched || !hiddenKinds.has('smoothed')) return hiddenKinds;
     const c = res.preview.changeCounts;
-    return c.smoothed > 0 && AI_LASER_CHANGE_KINDS.every((k) => k === 'smoothed' || !c[k]) ? hiddenNoSmoothed : hiddenKinds;
+    // Warnings are not geometry changes: smoothing + a ▲ would still look unchanged otherwise (council R6).
+    return c.smoothed > 0 && AI_LASER_CHANGE_KINDS.every((k) => k === 'smoothed' || k === 'warning' || !c[k]) ? hiddenNoSmoothed : hiddenKinds;
   };
   // The focused result is held weakly so a replaced/removed result (heavy .ai files) can be garbage-collected.
   const [focus, setFocus] = useState<{ res: WeakRef<AiLaserResult>; key: string; idx: number; change: AiLaserChange } | null>(null);
@@ -500,9 +505,16 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const lastApiRef = useRef<BatchItemApi | null>(null);
   // Result of the file shown in the preview: a focus on any other (older / other file) result is dropped.
   const shownResRef = useRef<AiLaserResult | null>(null);
+  const shownItemIdRef = useRef<string | null>(null);
   const onSelectionChange = useCallback((item: BatchItem<AiLaserItemResult> | null) => {
     const res = item?.result?.res ?? null;
     shownResRef.current = res;
+    // The "smoothing-only → show it" default is per file: a choice made on one file does not carry over to the next
+    // (re-processing the same file keeps it).
+    if ((item?.id ?? null) !== shownItemIdRef.current) {
+      shownItemIdRef.current = item?.id ?? null;
+      setSmoothedTouched(false);
+    }
     setFocus((f) => (f && f.res.deref() !== res ? null : f));
   }, []);
   const setFit = (f: PreviewFit) => {
@@ -735,6 +747,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const groups = getChangeGroups(r);
       const counts = r.preview.changeCounts;
       const beforeMarks = getBeforeMarks(r);
+      // Import + processing warnings, exactly what drives the row status ("Check").
+      const hasWarnings = (item.warnings?.length ?? r.warnings.length) > 0;
       const totalChanges = AI_LASER_CHANGE_KINDS.reduce((acc, k) => acc + counts[k], 0);
       const warnList = groups.byKind.warning;
       const focusHere = focusOn(r);
@@ -762,16 +776,17 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       return (
         <div className="laser-details ailaser-details" data-testid="ailaser-details">
           <div className="ailaser-scorebar" data-testid="ailaser-scorebar">
-            {/* User-test R5: never "✓ Laser-ready" next to "N spots need attention" — warnings demote the badge. */}
-            <span className={`ailaser-badge ${r.ready && r.warnings.length === 0 ? 'ready' : 'warn'}`} data-testid="ailaser-ready-badge">
-              {r.ready && r.warnings.length === 0
+            {/* Same rule as the file-list status: ANY warning (import or processing) → no "✓". No count here — warning lines and
+                spots count different things (council R6); the summary below lists them. */}
+            <span className={`ailaser-badge ${r.ready && !hasWarnings ? 'ready' : 'warn'}`} data-testid="ailaser-ready-badge">
+              {r.ready && !hasWarnings
                 ? da
                   ? '✓ 100 % laserklar'
                   : '✓ Laser-ready'
                 : r.ready
                   ? da
-                    ? `⚠ Laserklar — tjek ${r.warnings.length} ${r.warnings.length === 1 ? 'advarsel' : 'advarsler'}`
-                    : `⚠ Laser-ready — check ${r.warnings.length} warning${r.warnings.length === 1 ? '' : 's'}`
+                    ? '⚠ Laserklar — tjek advarsler'
+                    : '⚠ Laser-ready — check warnings'
                   : da
                     ? '⚠ Tjek advarsler'
                     : '⚠ Check warnings'}
@@ -863,7 +878,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               <span className="laser-swatch" style={{ background: ROLE_COLORS.engrave }} /> ENGRAVE
             </span>
             <span className="laser-legend-item">
-              <span className="laser-swatch" style={{ background: ROLE_COLORS.ignore }} /> {da ? 'Ignoreret' : 'Ignored'}
+              {/* Drawn dashed in the preview, so the swatch is dashed too (user-test R6). */}
+              <span className="laser-swatch laser-swatch-dash" style={{ color: ROLE_COLORS.ignore }} /> {da ? 'Ignoreret' : 'Ignored'}
             </span>
             {/* User-test R5: explain every mark the Before view draws (only those present in this file). */}
             {beforeMarks.island && (
@@ -873,12 +889,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             )}
             {beforeMarks.openEnds && (
               <span className="laser-legend-item" data-testid="ailaser-before-legend-open">
-                <span className="laser-swatch-dot" style={{ background: '#ef4444' }} /> {da ? 'Åben ende' : 'Open end'}
+                <span className="laser-swatch-dot" style={{ background: OPEN_END_COLOR }} /> {da ? 'Åben ende' : 'Open end'}
               </span>
             )}
             {beforeMarks.crossings && (
               <span className="laser-legend-item" data-testid="ailaser-before-legend-crossing">
-                <span className="laser-swatch-ring" style={{ borderColor: '#fb923c' }} /> {da ? 'Krydsning' : 'Crossing'}
+                <span className="laser-swatch-ring" style={{ borderColor: CROSSING_COLOR }} /> {da ? 'Krydsning' : 'Crossing'}
               </span>
             )}
             {!showChanges && s.islandsBridged > 0 && (

@@ -7532,6 +7532,10 @@ html, body, #root {
   --ail-chg-smoothed: #b8a6ff;
   --ail-chg-warning: #ff5b3a;
   --ail-chg-focus: #ffffff;
+  /* Before-view problem marks (theme-aware, legend uses the same tokens). */
+  --ail-before-island: #c084fc;
+  --ail-before-open: #ef4444;
+  --ail-before-crossing: #fb923c;
 }
 [data-theme="light"] .bfs-modal[data-operation="ai-to-laser"] {
   --ail-chg-base: #5f6670;
@@ -7543,6 +7547,9 @@ html, body, #root {
   --ail-chg-smoothed: #5b36c9;
   --ail-chg-warning: #c22e0b;
   --ail-chg-focus: #111418;
+  --ail-before-island: #7e22ce;
+  --ail-before-open: #b91c1c;
+  --ail-before-crossing: #c2410c;
 }
 /* Unchanged geometry stays readable for orientation (≥ 3:1 against the canvas in both themes, WCAG 1.4.11). */
 .ailaser-dim path { stroke: var(--ail-chg-base); stroke-opacity: 0.75; stroke-width: 1px; stroke-dasharray: none; }

@@ -5674,7 +5674,7 @@ function entityToPreviewDRaw(e: CadEntity, tolMm: number, maxChars: number): str
           d += `L${fmtSvg(b.x)} ${fmtSvg(b.y)}`;
         }
       }
-      if (d.length + 1 > maxChars) return '';
+      if (d.length + (e.closed ? 1 : 0) > maxChars) return '';
       return e.closed ? `${d}Z` : d;
     }
     case 'ellipse': {

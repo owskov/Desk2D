@@ -298,6 +298,15 @@ describe('AI → Laser "Show changes" diff (D2D-20261211-D8798D)', () => {
   it('holds the size limit for analytic primitives too (council R5)', () => {
     const circle: CadEntity = { ...line(0, 0, 1, 1), type: 'circle', center: { x: 12.345, y: 67.891 }, radius: 25.5 } as unknown as CadEntity;
     const ln = line(0.123, 4.567, 89.012, 34.567);
+    // Open polylines need no closing "Z": a path that fits exactly is kept; a closed one needs room for the Z.
+    const openPl: PolylineEntity = { ...rect(0, 0, 10, 10), closed: false };
+    const openD = entityToPreviewD(openPl, 0.08);
+    expect(entityToPreviewD(openPl, 0.08, openD.length)).toBe(openD);
+    const closedPl = rect(0, 0, 10, 10);
+    const closedD = entityToPreviewD(closedPl, 0.08);
+    expect(closedD.endsWith('Z')).toBe(true);
+    expect(entityToPreviewD(closedPl, 0.08, closedD.length)).toBe(closedD);
+    expect(entityToPreviewD(closedPl, 0.08, closedD.length - 1)).toBe('');
     for (const e of [circle, ln]) {
       const full = entityToPreviewD(e, 0.08);
       expect(full.length).toBeGreaterThan(10);
