@@ -2243,8 +2243,9 @@ function splitDanglingTJunctionsOnCuttingEdges(
   for (let ei = 0; ei < edges.length; ei++) {
     if (isNearClosed(ei)) continue;
     for (const endIdx of [ei * 2, ei * 2 + 1]) {
-      if (clusterSize[findEnd(endIdx)] === 1) {
-        dangling.push({ p: ends[endIdx], edgeIdx: ei, endIdx });
+      const p = ends[endIdx];
+      if (clusterSize[findEnd(endIdx)] === 1 && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+        dangling.push({ p, edgeIdx: ei, endIdx });
         hasDanglingEnd[ei] = 1;
       }
     }
@@ -2252,11 +2253,12 @@ function splitDanglingTJunctionsOnCuttingEdges(
   if (dangling.length === 0) return { edges: [...edges], parentOf };
   const isTarget = (ei: number) => hasDanglingEnd[ei] === 1 && isStraightOpenEdge(edges[ei]);
 
-  // 2. Find every dangling point on the interior of a target. Uniform grid: each dangling point is registered
-  // in every cell its `tol` disk overlaps, and each target segment walks exactly the cells it crosses (grid
-  // DDA), testing the points it meets against that segment only. The cell follows the local point density
-  // (refined from the bounding box by the share of occupied cells, so a far-away outlier cannot inflate it) and
-  // grows with the total target length, so both the walk and the per-cell tests stay near linear.
+  // 2. Find every dangling point on the interior of a target with a two-level grid. Each dangling point is
+  // registered in every fine cell its `tol` disk overlaps; the fine cell follows the local point density
+  // (refined from the bounding box by the share of occupied cells, so a far-away outlier cannot inflate it). Each
+  // target segment walks the coarse cells it crosses (grid DDA; the coarse cell grows with the total target
+  // length, so the walk stays linear), clips itself to the extent of the points registered in each occupied
+  // coarse cell, and only there walks the fine cells, testing the points it meets against that segment only.
   let dMinX = Infinity, dMaxX = -Infinity, dMinY = Infinity, dMaxY = -Infinity;
   for (const { p } of dangling) {
     if (p.x < dMinX) dMinX = p.x;
@@ -2268,33 +2270,81 @@ function splitDanglingTJunctionsOnCuttingEdges(
   for (let ei = 0; ei < edges.length; ei++) {
     if (!isTarget(ei)) continue;
     const s = edges[ei].sampled;
-    for (let k = 1; k < s.length; k++) totalTargetLen += dist(s[k - 1], s[k]);
+    for (let k = 1; k < s.length; k++) {
+      const len = dist(s[k - 1], s[k]);
+      if (Number.isFinite(len)) totalTargetLen += len;
+    }
   }
-  const minCell = Math.max(4 * tol, totalTargetLen / 2e6);
+  const minFineCell = 4 * tol;
   let densityCell = Math.sqrt(((dMaxX - dMinX) * (dMaxY - dMinY)) / dangling.length);
-  for (let pass = 0; pass < 3 && densityCell > minCell; pass++) {
+  for (let pass = 0; pass < 4 && densityCell > minFineCell; pass++) {
     const occupied = new Set<string>();
     for (const { p } of dangling) occupied.add(`${Math.floor(p.x / densityCell)},${Math.floor(p.y / densityCell)}`);
     densityCell *= Math.sqrt(occupied.size / dangling.length);
   }
-  const gridCell = Math.max(minCell, densityCell);
-  // Numeric cell keys; a hash collision only adds candidates, which the exact distance test rejects.
+  const fineCell = Number.isFinite(densityCell) ? Math.max(minFineCell, densityCell) : minFineCell;
+  const coarseCell = Math.max(fineCell, totalTargetLen / 2e6);
+  // Numeric cell keys; a hash collision only adds candidates (or widens a box), never loses one.
   const cellKeyOf = (cx: number, cy: number) => cx * 1_000_003 + cy;
-  const dGrid = new Map<number, number[]>();
+  const fineGrid = new Map<number, number[]>();
+  const coarseBox = new Map<number, [number, number, number, number]>();
   dangling.forEach(({ p }, di) => {
-    const x0 = Math.floor((p.x - tol) / gridCell);
-    const x1 = Math.floor((p.x + tol) / gridCell);
-    const y0 = Math.floor((p.y - tol) / gridCell);
-    const y1 = Math.floor((p.y + tol) / gridCell);
-    for (let cx = x0; cx <= x1; cx++) {
-      for (let cy = y0; cy <= y1; cy++) {
+    const minX = p.x - tol, maxX = p.x + tol, minY = p.y - tol, maxY = p.y + tol;
+    for (let cx = Math.floor(minX / fineCell); cx <= Math.floor(maxX / fineCell); cx++) {
+      for (let cy = Math.floor(minY / fineCell); cy <= Math.floor(maxY / fineCell); cy++) {
         const k = cellKeyOf(cx, cy);
-        const list = dGrid.get(k);
+        const list = fineGrid.get(k);
         if (list) list.push(di);
-        else dGrid.set(k, [di]);
+        else fineGrid.set(k, [di]);
+      }
+    }
+    for (let cx = Math.floor(minX / coarseCell); cx <= Math.floor(maxX / coarseCell); cx++) {
+      for (let cy = Math.floor(minY / coarseCell); cy <= Math.floor(maxY / coarseCell); cy++) {
+        const k = cellKeyOf(cx, cy);
+        const box = coarseBox.get(k);
+        if (!box) coarseBox.set(k, [minX, minY, maxX, maxY]);
+        else {
+          if (minX < box[0]) box[0] = minX;
+          if (minY < box[1]) box[1] = minY;
+          if (maxX > box[2]) box[2] = maxX;
+          if (maxY > box[3]) box[3] = maxY;
+        }
       }
     }
   });
+  // Grid DDA over the part t ∈ [t0, t1] of the segment a + t·(dx, dy), reporting each cell with its t-range.
+  const walkCells = (
+    a: Point2D, dx: number, dy: number, t0: number, t1: number, size: number,
+    visit: (cx: number, cy: number, tIn: number, tOut: number) => void,
+  ) => {
+    let cx = Math.floor((a.x + t0 * dx) / size);
+    let cy = Math.floor((a.y + t0 * dy) / size);
+    const endCx = Math.floor((a.x + t1 * dx) / size);
+    const endCy = Math.floor((a.y + t1 * dy) / size);
+    const stepX = dx > 0 ? 1 : -1;
+    const stepY = dy > 0 ? 1 : -1;
+    const tDeltaX = dx !== 0 ? size / Math.abs(dx) : Infinity;
+    const tDeltaY = dy !== 0 ? size / Math.abs(dy) : Infinity;
+    let tMaxX = dx !== 0 ? ((cx + (dx > 0 ? 1 : 0)) * size - a.x) / dx : Infinity;
+    let tMaxY = dy !== 0 ? ((cy + (dy > 0 ? 1 : 0)) * size - a.y) / dy : Infinity;
+    const maxSteps = Math.abs(endCx - cx) + Math.abs(endCy - cy);
+    if (!Number.isFinite(maxSteps)) return;
+    let tIn = t0;
+    for (let step = 0; ; step++) {
+      visit(cx, cy, tIn, Math.min(tMaxX, tMaxY, t1));
+      if ((cx === endCx && cy === endCy) || !(step < maxSteps)) break;
+      if (tMaxX < tMaxY) {
+        tIn = tMaxX;
+        tMaxX += tDeltaX;
+        cx += stepX;
+      } else {
+        tIn = tMaxY;
+        tMaxY += tDeltaY;
+        cy += stepY;
+      }
+    }
+    if (cx !== endCx || cy !== endCy) visit(endCx, endCy, tIn, t1);
+  };
 
   type TPoint = { seg: number; t: number; di: number };
   const tPointsByEdge = new Map<number, TPoint[]>();
@@ -2310,9 +2360,9 @@ function splitDanglingTJunctionsOnCuttingEdges(
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const lenSq = dx * dx + dy * dy;
-      if (lenSq <= 1e-24) continue;
-      const testCell = (cx: number, cy: number) => {
-        const bucket = dGrid.get(cellKeyOf(cx, cy));
+      if (!(lenSq > 1e-24) || !Number.isFinite(lenSq)) continue;
+      const testFineCell = (fx: number, fy: number) => {
+        const bucket = fineGrid.get(cellKeyOf(fx, fy));
         if (!bucket) return;
         for (const di of bucket) {
           if (acceptedBy[di] === ei) continue;
@@ -2326,29 +2376,27 @@ function splitDanglingTJunctionsOnCuttingEdges(
           found.push({ seg: s, t, di });
         }
       };
-      let cx = Math.floor(a.x / gridCell);
-      let cy = Math.floor(a.y / gridCell);
-      const endCx = Math.floor(b.x / gridCell);
-      const endCy = Math.floor(b.y / gridCell);
-      const stepX = dx > 0 ? 1 : -1;
-      const stepY = dy > 0 ? 1 : -1;
-      const tDeltaX = dx !== 0 ? gridCell / Math.abs(dx) : Infinity;
-      const tDeltaY = dy !== 0 ? gridCell / Math.abs(dy) : Infinity;
-      let tMaxX = dx !== 0 ? ((cx + (dx > 0 ? 1 : 0)) * gridCell - a.x) / dx : Infinity;
-      let tMaxY = dy !== 0 ? ((cy + (dy > 0 ? 1 : 0)) * gridCell - a.y) / dy : Infinity;
-      const maxSteps = Math.abs(endCx - cx) + Math.abs(endCy - cy) + 1;
-      testCell(cx, cy);
-      for (let step = 0; step < maxSteps && (cx !== endCx || cy !== endCy); step++) {
-        if (tMaxX < tMaxY) {
-          tMaxX += tDeltaX;
-          cx += stepX;
-        } else {
-          tMaxY += tDeltaY;
-          cy += stepY;
-        }
-        testCell(cx, cy);
-      }
-      testCell(endCx, endCy);
+      walkCells(a, dx, dy, 0, 1, coarseCell, (cx, cy, tIn, tOut) => {
+        const box = coarseBox.get(cellKeyOf(cx, cy));
+        if (!box) return;
+        // Clip the part of the segment inside this coarse cell to the extent of its registered points.
+        let lo = tIn;
+        let hi = tOut;
+        if (dx !== 0) {
+          const ta = (box[0] - a.x) / dx;
+          const tb = (box[2] - a.x) / dx;
+          lo = Math.max(lo, Math.min(ta, tb));
+          hi = Math.min(hi, Math.max(ta, tb));
+        } else if (a.x < box[0] || a.x > box[2]) return;
+        if (dy !== 0) {
+          const ta = (box[1] - a.y) / dy;
+          const tb = (box[3] - a.y) / dy;
+          lo = Math.max(lo, Math.min(ta, tb));
+          hi = Math.min(hi, Math.max(ta, tb));
+        } else if (a.y < box[1] || a.y > box[3]) return;
+        if (lo > hi) return;
+        walkCells(a, dx, dy, lo, hi, fineCell, testFineCell);
+      });
     }
     if (found.length > 0) {
       found.sort((p, q) => p.seg - q.seg || p.t - q.t);

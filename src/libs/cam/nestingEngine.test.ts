@@ -2429,6 +2429,25 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       expect(elapsed).toBeLessThan(ciMs(1500));
     });
 
+    it('never hangs on lines with non-finite coordinates next to an overshooting outline', () => {
+      const doc = createBlankDocument('NonFiniteLines', 'mm');
+      const { line } = steppedPlate(doc);
+      doc.entities.push(line(Number.NaN, 0, 50, Number.NaN), line(10, 10, Number.POSITIVE_INFINITY, 10), line(166, 100, Number.NaN, 120));
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts.map((p) => Math.round(p.grossArea))).toEqual([160 * 100 + 60 * 60]);
+    });
+
+    it('stays fast for long, densely spaced parallel lines', () => {
+      const doc = createBlankDocument('LongDenseHatch', 'mm');
+      for (let i = 0; i < 20000; i++) {
+        doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.1, 0), p2: pt(i * 0.1, 20000) } as LineEntity);
+      }
+      const t0 = performance.now();
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts).toHaveLength(0);
+      expect(performance.now() - t0).toBeLessThan(ciMs(1500));
+    });
+
     it('stays fast for exploded hatch lines plus one far-away line', () => {
       const doc = createBlankDocument('HatchWithFarOutlier', 'mm');
       for (let i = 0; i < 10000; i++) {
