@@ -270,6 +270,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // Lines drawn by "Close gaps": kept in scope when splitting a selection, and offered for undo
   const [gapLineIds, setGapLineIds] = useState<string[]>([]);
   const [gapUndo, setGapUndo] = useState<{ sourceId: string; ids: string[]; text: string } | null>(null);
+  // Keyboard users keep their place: after Close the focus moves to the notice's Undo button
+  const gapUndoBtnRef = useRef<HTMLButtonElement>(null);
+  const focusGapUndoRef = useRef(false);
+  useEffect(() => {
+    if (!gapUndo || !focusGapUndoRef.current) return;
+    focusGapUndoRef.current = false;
+    gapUndoBtnRef.current?.focus();
+  }, [gapUndo]);
   // After closing (or undoing): part edits to carry over to the re-detected parts, and the parts to show
   const gapFollowUpRef = useRef<{
     ready: (parts: readonly DetectedSplitPart[]) => boolean;
@@ -783,8 +791,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const holes = part.openOutline?.enclosedPartIds.length ?? 0;
     const widest = Math.max(...gaps.map((gap) => gap.length));
     const what = gaps.length === 1
-      ? (da ? `åbning ${formatGapWidth(widest)}` : `gap ${formatGapWidth(widest)}`)
-      : (da ? `${gaps.length} åbninger, op til ${formatGapWidth(widest)}` : `${gaps.length} gaps, up to ${formatGapWidth(widest)}`);
+      ? (da ? `mellemrum ${formatGapWidth(widest)}` : `gap ${formatGapWidth(widest)}`)
+      : (da ? `${gaps.length} mellemrum, op til ${formatGapWidth(widest)}` : `${gaps.length} gaps, up to ${formatGapWidth(widest)}`);
     const effect = holes > 0
       ? (da
         ? `${holes} ${holes === 1 ? 'hul' : 'huller'} indeni eksporteres som ${holes === 1 ? 'separat emne' : 'separate emner'}`
@@ -808,11 +816,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const sourceId = activeSourceId;
     const text = activeExtDoc
       ? (da
-        ? `Lukkede ${n} ${n === 1 ? 'åbning' : 'åbninger'} med ${n === 1 ? 'en ret linje' : 'rette linjer'} i ${activeExtDoc.fileName} — de kommer med i eksporten.`
+        ? `Lukkede ${n} mellemrum med ${n === 1 ? 'en ret linje' : 'rette linjer'} i ${activeExtDoc.fileName} — de kommer med i eksporten.`
         : `Closed ${n} ${n === 1 ? 'gap' : 'gaps'} with straight ${n === 1 ? 'line' : 'lines'} in ${activeExtDoc.fileName} — ${n === 1 ? 'it is' : 'they are'} included in the export.`)
       : (da
-        ? `Lukkede ${n} ${n === 1 ? 'åbning' : 'åbninger'} med ${n === 1 ? 'en ret linje' : 'rette linjer'} i tegningen — de kommer med i eksporten (Ctrl+Z fortryder også).`
-        : `Closed ${n} ${n === 1 ? 'gap' : 'gaps'} with straight ${n === 1 ? 'line' : 'lines'} in the drawing — ${n === 1 ? 'it is' : 'they are'} included in the export (Ctrl+Z also undoes).`);
+        ? `Lukkede ${n} mellemrum med ${n === 1 ? 'en ret linje' : 'rette linjer'} i tegningen — de kommer med i eksporten (Ctrl+Z i tegningen fortryder også, når Split Parts er lukket).`
+        : `Closed ${n} ${n === 1 ? 'gap' : 'gaps'} with straight ${n === 1 ? 'line' : 'lines'} in the drawing — ${n === 1 ? 'it is' : 'they are'} included in the export (Ctrl+Z in the drawing also undoes it once Split Parts is closed).`);
     gapFollowUpRef.current = {
       ready: (next) => next.some((p) => p.entityIds.some((id) => idSet.has(id))),
       edits: withGaps.flatMap((p) => (partEdits[p.id] ? [{ entityId: p.openOutline!.gaps[0].entityIds[0], edit: partEdits[p.id] }] : [])),
@@ -820,6 +828,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     };
     const applied = () => {
       setStatusNotice(null);
+      focusGapUndoRef.current = true;
       setGapUndo({ sourceId, ids, text });
     };
     if (sourceId === 'active-selection') setGapLineIds((prev) => [...prev, ...ids]);
@@ -841,7 +850,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         setStatusNotice({
           level: 'error',
           text: da
-            ? 'Kunne ikke lukke åbningerne: Skift til Model Space uden aktiv Trace først.'
+            ? 'Kunne ikke lukke mellemrummene: Skift til Model Space uden aktiv Trace først.'
             : 'Could not close the gaps: Switch to Model Space with no active Trace overlay first.',
         });
       },
@@ -2068,15 +2077,15 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 <span>
                   ⚠{' '}
                   {da
-                    ? `${openOutlineParts.length} ${openOutlineParts.length === 1 ? 'emne har en åben kontur' : 'emner har åbne konturer'} (${openOutlineGapCount} ${openOutlineGapCount === 1 ? 'åbning' : 'åbninger'} på højst 0.5 mm)${openOutlineHoleCount > 0 ? ` — ${openOutlineHoleCount} ${openOutlineHoleCount === 1 ? 'hul' : 'huller'} indeni eksporteres som separate emner` : ''}.`
-                    : `${openOutlineParts.length} ${openOutlineParts.length === 1 ? 'part has an open outline' : 'parts have open outlines'} (${openOutlineGapCount} ${openOutlineGapCount === 1 ? 'gap' : 'gaps'} of at most 0.5 mm)${openOutlineHoleCount > 0 ? ` — ${openOutlineHoleCount} ${openOutlineHoleCount === 1 ? 'hole' : 'holes'} inside ${openOutlineHoleCount === 1 ? 'is' : 'are'} exported as separate parts` : ''}.`}
+                    ? `${openOutlineParts.length} ${openOutlineParts.length === 1 ? 'emne har en åben kontur' : 'emner har åbne konturer'} (${openOutlineGapCount} ${openOutlineGapCount === 1 ? 'mellemrum' : 'mellemrum'} på højst 0.5 mm)${openOutlineHoleCount > 0 ? ` — ${openOutlineHoleCount} ${openOutlineHoleCount === 1 ? 'hul' : 'huller'} indeni eksporteres som ${openOutlineHoleCount === 1 ? 'separat emne' : 'separate emner'}` : ''}.`
+                    : `${openOutlineParts.length} ${openOutlineParts.length === 1 ? 'part has an open outline' : 'parts have open outlines'} (${openOutlineGapCount} ${openOutlineGapCount === 1 ? 'gap' : 'gaps'} of at most 0.5 mm)${openOutlineHoleCount > 0 ? ` — ${openOutlineHoleCount} ${openOutlineHoleCount === 1 ? 'hole' : 'holes'} inside ${openOutlineHoleCount === 1 ? 'is' : 'are'} exported as ${openOutlineHoleCount === 1 ? 'a separate part' : 'separate parts'}` : ''}.`}
                 </span>
                 <button
                   type="button"
                   className="mini-btn"
                   data-testid="split-open-outline-show-btn"
                   onClick={showOpenOutlines}
-                  title={da ? 'Zoom kortet ind på åbningerne' : 'Zoom the map onto the gaps'}
+                  title={da ? 'Zoom kortet ind på mellemrummene' : 'Zoom the map onto the gaps'}
                 >
                   {da ? 'Vis' : 'Show'}
                 </button>
@@ -2086,17 +2095,17 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   data-testid="split-close-all-gaps-btn"
                   onClick={() => closeOutlineGapsOf(openOutlineParts)}
                   title={da
-                    ? 'Tegn en ret linje over hver viste åbning (på konturens lag), så hullerne hører til pladen. Kan fortrydes.'
+                    ? 'Tegn en ret linje over hvert vist mellemrum (på konturens lag), så hullerne hører til pladen. Kan fortrydes.'
                     : 'Draw a straight line across each gap shown (on the outline\'s layer) so the holes belong to the plate. Undoable.'}
                 >
-                  {da ? 'Luk alle åbninger' : 'Close all gaps'}
+                  {da ? 'Luk alle mellemrum' : 'Close all gaps'}
                 </button>
               </div>
             )}
             {gapUndo && gapUndo.sourceId === activeSourceId && (
               <div className="split-notice info split-gap-summary" role="status" data-testid="split-gaps-closed-notice">
                 <span>{gapUndo.text}</span>
-                <button type="button" className="mini-btn" data-testid="split-gaps-undo-btn" onClick={undoGapClose}>
+                <button type="button" ref={gapUndoBtnRef} className="mini-btn" data-testid="split-gaps-undo-btn" onClick={undoGapClose}>
                   {da ? 'Fortryd' : 'Undo'}
                 </button>
                 <button type="button" onClick={() => setGapUndo(null)} aria-label={da ? 'Luk besked' : 'Dismiss'}>×</button>
@@ -3109,7 +3118,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                     className="mini-btn"
                                     data-testid={`split-show-gap-btn-${item.part.index}`}
                                     onClick={() => frameMapOnGaps(item.part.id, item.part.openOutline?.gaps ?? [])}
-                                    title={da ? 'Zoom kortet ind på åbningen' : 'Zoom the map onto the gap'}
+                                    title={da ? 'Zoom kortet ind på mellemrummet' : 'Zoom the map onto the gap'}
                                   >
                                     {da ? 'Vis' : 'Show'}
                                   </button>
@@ -3119,10 +3128,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                     data-testid={`split-close-gaps-btn-${item.part.index}`}
                                     onClick={() => closeOutlineGapsOf([item.part])}
                                     title={da
-                                      ? 'Tegn en ret linje over åbningen (på konturens lag), så hullerne hører til pladen. Kan fortrydes.'
+                                      ? 'Tegn en ret linje over mellemrummet (på konturens lag), så hullerne hører til pladen. Kan fortrydes.'
                                       : 'Draw a straight line across the gap (on the outline\'s layer) so the holes belong to the plate. Undoable.'}
                                   >
-                                    {(item.part.openOutline?.gaps.length ?? 0) === 1 ? (da ? 'Luk åbning' : 'Close gap') : (da ? 'Luk åbninger' : 'Close gaps')}
+                                    {(item.part.openOutline?.gaps.length ?? 0) === 1 ? (da ? 'Luk mellemrum' : 'Close gap') : (da ? 'Luk mellemrummene' : 'Close gaps')}
                                   </button>
                                 </div>
                               )}

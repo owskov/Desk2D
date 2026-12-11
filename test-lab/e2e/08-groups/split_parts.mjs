@@ -1773,7 +1773,7 @@ export default {
         const summary = page.getByTestId('split-open-outline-summary');
         await summary.waitFor();
         const summaryText = await summary.innerText();
-        assert(/1 part has an open outline/.test(summaryText) && /1 hole inside is exported as separate parts/.test(summaryText),
+        assert(/1 part has an open outline/.test(summaryText) && /1 hole inside is exported as a separate part\./.test(summaryText),
           `The top summary must name the open outline and the hole it splits off (${summaryText})`);
         assert(/^3\s/.test(await page.getByTestId('split-part-count-pill').innerText()),
           'Detection alone changes nothing: the open plate, its hole and the closed plate are still 3 parts');
@@ -1794,6 +1794,8 @@ export default {
         // Close gap: one LINE across exactly the gap, the hole joins the plate, the warning goes away
         await warnings.first().getByRole('button', { name: 'Close gap' }).click();
         await page.getByTestId('split-gaps-closed-notice').waitFor();
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'split-gaps-undo-btn', null, { timeout: 3000 })
+          .catch(() => assert(false, 'After Close gap the keyboard focus must move to the Undo button'));
         await page.waitForFunction(() => /^2\s/.test(document.querySelector('[data-testid="split-part-count-pill"]')?.textContent ?? ''));
         assert(!(await summary.isVisible()) && await warnings.count() === 0, 'After closing, no open outline is reported');
         const added = (await getActiveDoc(page)).entities.filter((e) => e.type === 'line');
