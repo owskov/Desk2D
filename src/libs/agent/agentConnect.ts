@@ -59,6 +59,49 @@ export function buildAgentCodexToml(options: AgentLaunchOptions): string {
 
 export type AgentCliClient = 'claude' | 'codex';
 
+/** One AI app Desk2D can add itself to with one click (reported by the desktop shell). */
+export interface AgentClientStatus {
+  id: string;
+  name: string;
+  installed: boolean;
+  /** Launch command registered under the name "desk2d", if any. */
+  command?: string;
+  args: string[];
+  /** The registered command is this Desk2D. */
+  connected: boolean;
+}
+
+export type AgentClientState = 'not-installed' | 'missing' | 'connected' | 'needs-update' | 'other';
+
+/** Tolerant reader for the shell's answer: anything malformed is dropped rather than shown. */
+export function parseAgentClientStatuses(raw: unknown): AgentClientStatus[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AgentClientStatus[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    if (typeof r.id !== 'string' || typeof r.name !== 'string') continue;
+    out.push({
+      id: r.id,
+      name: r.name,
+      installed: r.installed === true,
+      command: typeof r.command === 'string' ? r.command : undefined,
+      args: Array.isArray(r.args) ? r.args.filter((a): a is string => typeof a === 'string') : [],
+      connected: r.connected === true,
+    });
+  }
+  return out;
+}
+
+/** What the dialog shows for one AI app, given the mode and folder currently chosen. */
+export function agentClientState(status: AgentClientStatus, expectedArgs: readonly string[]): AgentClientState {
+  if (!status.installed) return 'not-installed';
+  if (!status.command) return 'missing';
+  if (!status.connected) return 'other';
+  const same = status.args.length === expectedArgs.length && status.args.every((a, i) => a === expectedArgs[i]);
+  return same ? 'connected' : 'needs-update';
+}
+
 /**
  * One-line registration for AI apps that have a CLI. Claude Code registers per folder by default, so
  * it gets `--scope user` (every folder). The `--` matters: without it `--mcp` is read as the CLI's own flag.

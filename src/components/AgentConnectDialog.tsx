@@ -2,11 +2,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppLanguage, getManualDownloadSectionUrl, getTauriInvoke, openAllowedUpdateUrl } from '@core/index';
 import {
   AGENT_EXAMPLE_PROMPTS,
+  AgentClientStatus,
+  agentClientState,
   buildAgentCliCommand,
   buildAgentCodexToml,
   buildAgentConnectPrompt,
+  buildAgentLaunchArgs,
   buildAgentMcpJson,
   isSafeLaunchPath,
+  parseAgentClientStatuses,
 } from '../libs/agent/agentConnect';
 
 /** Status of a window that an AI app started (null in a normal Desk2D window). */
@@ -35,8 +39,24 @@ const TEXT = {
     title: 'Connect an AI agent',
     intro:
       'Let the AI app you already use — T3 Code, Claude Code, Antigravity, Cursor, Codex and others — work in Desk2D on this computer. It opens a Desk2D window when it starts working, so you can watch every step.',
-    step1: '1. Copy this message and paste it into your AI app',
-    step1Hint: 'Your AI app adds Desk2D by itself. You only do this once.',
+    step1: '1. Connect your AI app',
+    step1Hint: 'Desk2D adds itself to the AI app. You only do this once.',
+    clientConnect: 'Connect',
+    clientUpdate: 'Update',
+    clientUseThis: 'Use this Desk2D',
+    clientRemove: 'Remove',
+    clientBusy: 'Working…',
+    clientState: {
+      missing: 'Not connected',
+      connected: 'Connected ✓',
+      'needs-update': 'Connected with other settings than the ones chosen here',
+      other: 'Connected to another Desk2D installation',
+    },
+    clientDone: (name: string) => `Done. Start a new chat in ${name} and ask for what you need. If Desk2D is not there, restart ${name} once.`,
+    clientRemoved: (name: string) => `Desk2D is removed from ${name}.`,
+    clientNone: 'No AI app that Desk2D can connect by itself was found on this computer. Use the message below.',
+    otherTitle: 'Another AI app? Copy this message and paste it into it',
+    otherHint: 'For Cursor, Antigravity, T3 Code and others: the AI app adds Desk2D by itself.',
     copy: 'Copy message',
     copied: 'Copied ✓',
     copyFailed: 'Could not copy — select the text and press Ctrl+C.',
@@ -78,8 +98,24 @@ const TEXT = {
     title: 'Forbind AI-agent',
     intro:
       'Lad den AI-app, du allerede bruger — T3 Code, Claude Code, Antigravity, Cursor, Codex m.fl. — arbejde i Desk2D på denne computer. Den åbner et Desk2D-vindue, når den går i gang, så du kan følge med i hvert trin.',
-    step1: '1. Kopiér denne besked, og sæt den ind i din AI-app',
-    step1Hint: 'Din AI-app tilføjer selv Desk2D. Det skal kun gøres én gang.',
+    step1: '1. Forbind din AI-app',
+    step1Hint: 'Desk2D tilføjer selv sig til AI-appen. Det skal kun gøres én gang.',
+    clientConnect: 'Forbind',
+    clientUpdate: 'Opdatér',
+    clientUseThis: 'Brug denne Desk2D',
+    clientRemove: 'Fjern',
+    clientBusy: 'Arbejder…',
+    clientState: {
+      missing: 'Ikke forbundet',
+      connected: 'Forbundet ✓',
+      'needs-update': 'Forbundet med andre indstillinger end dem, der er valgt her',
+      other: 'Forbundet til en anden Desk2D-installation',
+    },
+    clientDone: (name: string) => `Færdig. Start en ny chat i ${name}, og bed om det, du skal have lavet. Er Desk2D der ikke, så genstart ${name} én gang.`,
+    clientRemoved: (name: string) => `Desk2D er fjernet fra ${name}.`,
+    clientNone: 'Der blev ikke fundet en AI-app på denne computer, som Desk2D selv kan forbinde til. Brug beskeden herunder.',
+    otherTitle: 'En anden AI-app? Kopiér denne besked, og sæt den ind i den',
+    otherHint: 'Til Cursor, Antigravity, T3 Code m.fl.: AI-appen tilføjer selv Desk2D.',
     copy: 'Kopiér besked',
     copied: 'Kopieret ✓',
     copyFailed: 'Kunne ikke kopiere — markér teksten, og tryk Ctrl+C.',
@@ -152,6 +188,9 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
   const [workspace, setWorkspace] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copyError, setCopyError] = useState(false);
+  const [clients, setClients] = useState<AgentClientStatus[] | null>(null);
+  const [busyClient, setBusyClient] = useState<string | null>(null);
+  const [clientNote, setClientNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
 
@@ -239,6 +278,55 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
   );
   const ready = Boolean(desktop && desktop.supported && !desktop.isStorePackage && isSafeLaunchPath(desktop.exePath));
   const prompt = ready ? buildAgentConnectPrompt(launch, lang) : '';
+  const expectedArgs = useMemo(() => buildAgentLaunchArgs(launch), [launch]);
+
+  // The AI apps Desk2D can add itself to (Codex, Claude Code) and whether it is already there.
+  useEffect(() => {
+    if (!ready) return;
+    const invoke = getTauriInvoke();
+    if (!invoke) return;
+    let cancelled = false;
+    invoke('mcp_connect_status')
+      .then((raw) => {
+        if (!cancelled) setClients(parseAgentClientStatuses(raw));
+      })
+      .catch(() => {
+        if (!cancelled) setClients([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready]);
+
+  const changeClient = useCallback(
+    async (client: AgentClientStatus, action: 'connect' | 'remove') => {
+      const invoke = getTauriInvoke();
+      if (!invoke || busyClient) return;
+      setBusyClient(client.id);
+      setClientNote(null);
+      try {
+        const raw =
+          action === 'connect'
+            ? await invoke('mcp_connect_client', { client: client.id, silent: launch.silent === true, workspace: launch.workspace || null })
+            : await invoke('mcp_disconnect_client', { client: client.id });
+        const [next] = parseAgentClientStatuses([raw]);
+        if (next) setClients((list) => (list ?? []).map((c) => (c.id === next.id ? next : c)));
+        setClientNote({ id: client.id, ok: true, text: action === 'connect' ? t.clientDone(client.name) : t.clientRemoved(client.name) });
+      } catch (err) {
+        setClientNote({ id: client.id, ok: false, text: typeof err === 'string' ? err : err instanceof Error ? err.message : String(err) });
+      } finally {
+        setBusyClient(null);
+      }
+    },
+    [busyClient, launch.silent, launch.workspace, t],
+  );
+  const installedClients = (clients ?? []).filter((c) => c.installed);
+  // The clicked button is disabled or replaced while Desk2D works; keep focus in the dialog so Esc and Tab still work.
+  useEffect(() => {
+    if (busyClient !== null) return;
+    const card = cardRef.current;
+    if (card && !card.contains(document.activeElement)) card.focus();
+  }, [busyClient, clients]);
   const openDownload = () => void openAllowedUpdateUrl(getManualDownloadSectionUrl(lang));
 
   return (
@@ -301,28 +389,6 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
               <section className="agent-connect-step">
                 <h4>{t.step1}</h4>
                 <p className="agent-connect-hint">{t.step1Hint}</p>
-                <textarea
-                  className="agent-connect-prompt"
-                  readOnly
-                  rows={8}
-                  value={prompt}
-                  aria-label={t.step1}
-                  data-testid="agent-connect-prompt"
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <div className="agent-connect-actions">
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() => void copy('prompt', prompt)}
-                    data-testid="agent-connect-copy"
-                  >
-                    {copiedKey === 'prompt' ? t.copied : t.copy}
-                  </button>
-                  <span className="agent-connect-live" role="status" aria-live="polite">
-                    {copyError ? t.copyFailed : copiedKey ? t.copied : ''}
-                  </span>
-                </div>
 
                 <fieldset className="agent-connect-mode">
                   <legend>{t.modeLegend}</legend>
@@ -336,6 +402,90 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                   </label>
                   <p className="agent-connect-hint">{t.modeHint}</p>
                 </fieldset>
+
+                {clients !== null && installedClients.length === 0 && (
+                  <p className="agent-connect-hint" data-testid="agent-connect-clients-none">
+                    {t.clientNone}
+                  </p>
+                )}
+                {installedClients.length > 0 && (
+                  <ul className="agent-connect-clients" data-testid="agent-connect-clients">
+                    {installedClients.map((client) => {
+                      const state = agentClientState(client, expectedArgs);
+                      if (state === 'not-installed') return null;
+                      const busy = busyClient === client.id;
+                      const note = clientNote && clientNote.id === client.id ? clientNote : null;
+                      return (
+                        <li key={client.id} className={`agent-connect-client agent-connect-client-${state}`} data-testid={`agent-connect-client-${client.id}`}>
+                          <div className="agent-connect-client-row">
+                            <span className="agent-connect-client-name">{client.name}</span>
+                            <span className="agent-connect-client-state" data-testid={`agent-connect-client-${client.id}-state`}>
+                              {busy ? t.clientBusy : t.clientState[state]}
+                            </span>
+                            <span className="agent-connect-client-buttons">
+                              {state !== 'connected' && (
+                                <button
+                                  type="button"
+                                  className="btn-primary"
+                                  disabled={busyClient !== null || !workspaceValid}
+                                  onClick={() => void changeClient(client, 'connect')}
+                                  data-testid={`agent-connect-client-${client.id}-connect`}
+                                >
+                                  {state === 'missing' ? t.clientConnect : state === 'other' ? t.clientUseThis : t.clientUpdate}
+                                </button>
+                              )}
+                              {state !== 'missing' && (
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  disabled={busyClient !== null}
+                                  onClick={() => void changeClient(client, 'remove')}
+                                  data-testid={`agent-connect-client-${client.id}-remove`}
+                                >
+                                  {t.clientRemove}
+                                </button>
+                              )}
+                            </span>
+                          </div>
+                          {note && (
+                            <p
+                              className={note.ok ? 'agent-connect-client-note' : 'agent-connect-error'}
+                              role={note.ok ? 'status' : 'alert'}
+                              data-testid={`agent-connect-client-${client.id}-note`}
+                            >
+                              {note.text}
+                            </p>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+
+                <h5 className="agent-connect-subtitle">{t.otherTitle}</h5>
+                <p className="agent-connect-hint">{t.otherHint}</p>
+                <textarea
+                  className="agent-connect-prompt"
+                  readOnly
+                  rows={6}
+                  value={prompt}
+                  aria-label={t.otherTitle}
+                  data-testid="agent-connect-prompt"
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <div className="agent-connect-actions">
+                  <button
+                    type="button"
+                    className={installedClients.length > 0 ? 'btn-secondary' : 'btn-primary'}
+                    onClick={() => void copy('prompt', prompt)}
+                    data-testid="agent-connect-copy"
+                  >
+                    {copiedKey === 'prompt' ? t.copied : t.copy}
+                  </button>
+                  <span className="agent-connect-live" role="status" aria-live="polite">
+                    {copyError ? t.copyFailed : copiedKey ? t.copied : ''}
+                  </span>
+                </div>
               </section>
 
               <section className="agent-connect-step">

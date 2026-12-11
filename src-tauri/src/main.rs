@@ -3,6 +3,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // `desk2d --mcp-connect <app>`: add Desk2D to an AI app's MCP settings. No window, no WebView.
+    if let Some(cli) = desk2d_lib::mcp_connect::parse_connect_cli(std::env::args_os().skip(1)) {
+        std::process::exit(desk2d_lib::mcp_connect::run_connect_cli(cli));
+    }
+
     // `desk2d --mcp`: stdio front for AI apps (Model Context Protocol). No window, no WebView.
     if let desk2d_lib::mcp::McpCliMode::Front(opts) = desk2d_lib::mcp::parse_mcp_cli(std::env::args_os().skip(1)) {
         std::process::exit(desk2d_lib::mcp::run_front(opts));

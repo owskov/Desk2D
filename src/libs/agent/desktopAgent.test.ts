@@ -8,6 +8,7 @@ import { createMcpDispatcher, JsonRpcResponse } from './mcpProtocol';
 import { AgentTabView, DesktopMcpStatus, startDesktopMcpHost } from './desktopMcpHost';
 import {
   AGENT_EXAMPLE_PROMPTS,
+  agentClientState,
   buildAgentCliCommand,
   buildAgentCodexToml,
   buildAgentCommandLine,
@@ -15,6 +16,7 @@ import {
   buildAgentLaunchArgs,
   buildAgentMcpJson,
   isSafeLaunchPath,
+  parseAgentClientStatuses,
 } from './agentConnect';
 
 /** An in-memory disk that behaves like the desktop app: existing files are only replaced with overwrite=true. */
@@ -827,6 +829,28 @@ describe('Connect AI Agent texts', () => {
       expect(prompt).toMatch(/Do not start desk2d\.exe|Start ikke desk2d\.exe/);
     }
     expect(buildAgentConnectPrompt({ exePath }, 'da')).toMatch(/Forbind Desk2D/);
+  });
+
+  it('shows the right one-click state for each AI app', () => {
+    const [codex, claude, cursor] = parseAgentClientStatuses([
+      { id: 'codex', name: 'Codex', installed: true, command: exePath, args: ['--mcp'], connected: true },
+      { id: 'claude', name: 'Claude Code', installed: true, args: [], connected: false },
+      { id: 'cursor', name: 'Cursor', installed: false, args: 'nope', connected: 'yes' },
+      { name: 'no id' },
+      null,
+      'text',
+    ]);
+    expect(parseAgentClientStatuses('nonsense')).toEqual([]);
+    expect(cursor).toEqual({ id: 'cursor', name: 'Cursor', installed: false, command: undefined, args: [], connected: false });
+
+    expect(agentClientState(codex, ['--mcp'])).toBe('connected');
+    // The user switched to silent, or set a folder limit, after connecting: offer "Update".
+    expect(agentClientState(codex, ['--mcp', '--silent'])).toBe('needs-update');
+    expect(agentClientState(codex, buildAgentLaunchArgs({ workspace: 'C:\\Jobs' }))).toBe('needs-update');
+    expect(agentClientState(claude, ['--mcp'])).toBe('missing');
+    expect(agentClientState(cursor, ['--mcp'])).toBe('not-installed');
+    // Registered, but for another Desk2D installation.
+    expect(agentClientState({ ...codex, connected: false }, ['--mcp'])).toBe('other');
   });
 
   it('never puts an unsafe path into a snippet', () => {

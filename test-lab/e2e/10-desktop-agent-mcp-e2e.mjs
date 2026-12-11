@@ -291,6 +291,100 @@ async function runMode(exe, mode, workDir) {
   return steps;
 }
 
+/** Run `desk2d --mcp-connect…` and return its one JSON line. */
+function connectCli(exe, args, env) {
+  const run = spawnSync(exe, args, { env, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const line = String(run.stdout || '').trim().split(/\r?\n/).filter(Boolean).pop() || '';
+  let json = null;
+  try {
+    json = JSON.parse(line);
+  } catch {
+    // reported by the caller's assert
+  }
+  return { code: run.status, json, raw: line || String(run.stderr || '').slice(0, 300) };
+}
+
+/** Is the AI app's own command line installed? (Used to let the app itself read what Desk2D wrote.) */
+function hasCli(name) {
+  const probe = spawnSync(process.platform === 'win32' ? 'where' : 'which', [name], { encoding: 'utf8' });
+  return probe.status === 0 && String(probe.stdout || '').trim().length > 0;
+}
+
+/**
+ * One-click connect: Desk2D writes its own registration into the AI apps' settings. Runs against
+ * scratch settings folders (CODEX_HOME / CLAUDE_CONFIG_DIR) so the real settings are never touched.
+ */
+async function runConnect(exe, workDir) {
+  console.log('\n--- one-click connect ---');
+  const step = (label, detail) => console.log(`  [connect] ✓ ${label}${detail ? ` — ${detail}` : ''}`);
+  const root = path.join(workDir, 'connect');
+  const codexHome = path.join(root, 'codex-home');
+  const claudeDir = path.join(root, 'claude-config');
+  fs.mkdirSync(root, { recursive: true });
+  fs.mkdirSync(claudeDir, { recursive: true });
+  const env = { ...process.env, CODEX_HOME: codexHome, CLAUDE_CONFIG_DIR: claudeDir, DESK2D_NO_TELEMETRY: '1' };
+
+  // 1. Codex not installed for this "user": an explained failure, not a silent success.
+  const missing = connectCli(exe, ['--mcp-connect', 'codex'], env);
+  assert(missing.code === 1 && missing.json?.ok === false && /Codex/.test(missing.json.error), `Expected an explained failure, got: ${missing.raw}`);
+  step('explains when the AI app is not installed', missing.json.error);
+
+  // 2. Codex installed with settings of its own: only our table is added.
+  fs.mkdirSync(codexHome, { recursive: true });
+  const configPath = path.join(codexHome, 'config.toml');
+  const seed = 'model = "test-model"\n\n[mcp_servers.other]\ncommand = \'C:\\Tools\\other.exe\'\nargs = []\n\n[features]\nkeep = true\n';
+  fs.writeFileSync(configPath, seed);
+  const before = connectCli(exe, ['--mcp-connect-status'], env);
+  const codexBefore = before.json?.result?.find((c) => c.id === 'codex');
+  assert(before.code === 0 && codexBefore?.installed === true && codexBefore.connected === false, `Unexpected status: ${before.raw}`);
+
+  const added = connectCli(exe, ['--mcp-connect', 'codex', '--silent'], env);
+  assert(added.code === 0 && added.json?.ok === true && added.json.result.connected === true, `Connect failed: ${added.raw}`);
+  assert(JSON.stringify(added.json.result.args) === JSON.stringify(['--mcp', '--silent']), `Wrong args: ${added.raw}`);
+  const written = fs.readFileSync(configPath, 'utf8');
+  assert(written.startsWith(seed.trimEnd()), 'The existing Codex settings were changed.');
+  assert((written.match(/\[mcp_servers\.desk2d\]/g) || []).length === 1, 'Expected exactly one desk2d table.');
+  assert(fs.readFileSync(`${configPath}.desk2d-backup`, 'utf8') === seed, 'No safety copy of the settings as they were.');
+  step('adds Desk2D to Codex without touching other settings', 'config.toml + safety copy');
+
+  if (hasCli('codex')) {
+    // Codex itself reads what Desk2D wrote.
+    const got = spawnSync('codex', ['mcp', 'get', 'desk2d'], { env, encoding: 'utf8', shell: true, timeout: 60000 });
+    const text = `${got.stdout || ''}${got.stderr || ''}`;
+    assert(got.status === 0 && text.includes(path.basename(exe)) && text.includes('--silent'), `Codex did not accept the entry: ${text.slice(0, 300)}`);
+    step('Codex reads the entry', 'codex mcp get desk2d');
+  } else {
+    console.log('  [connect] - skipped "Codex reads the entry" (codex command not installed)');
+  }
+
+  // 3. Connecting again with other options replaces the entry; removing restores the file.
+  const again = connectCli(exe, ['--mcp-connect', 'codex'], env);
+  assert(again.code === 0 && JSON.stringify(again.json.result.args) === JSON.stringify(['--mcp']), `Reconnect failed: ${again.raw}`);
+  assert((fs.readFileSync(configPath, 'utf8').match(/\[mcp_servers\.desk2d\]/g) || []).length === 1, 'Reconnect duplicated the table.');
+  const removed = connectCli(exe, ['--mcp-disconnect', 'codex'], env);
+  assert(removed.code === 0 && removed.json.result.connected === false, `Disconnect failed: ${removed.raw}`);
+  assert(fs.readFileSync(configPath, 'utf8') === seed, 'Removing Desk2D did not restore the Codex settings exactly.');
+  step('updates and removes the Codex entry cleanly', 'file is byte-identical to before');
+
+  // 4. Claude Code: through its own command, in a scratch settings folder.
+  if (hasCli('claude')) {
+    const claudeAdded = connectCli(exe, ['--mcp-connect', 'claude'], env);
+    assert(claudeAdded.code === 0 && claudeAdded.json?.result?.connected === true, `Claude Code connect failed: ${claudeAdded.raw}`);
+    const got = spawnSync('claude', ['mcp', 'get', 'desk2d'], { env, encoding: 'utf8', shell: true, timeout: 60000 });
+    const text = `${got.stdout || ''}${got.stderr || ''}`;
+    assert(text.includes(path.basename(exe)) && /user/i.test(text), `Claude Code does not list the entry: ${text.slice(0, 300)}`);
+    const claudeRemoved = connectCli(exe, ['--mcp-disconnect', 'claude'], env);
+    assert(claudeRemoved.code === 0 && claudeRemoved.json.result.connected === false && !claudeRemoved.json.result.command, `Claude Code disconnect failed: ${claudeRemoved.raw}`);
+    step('adds and removes Desk2D in Claude Code', 'claude mcp add/remove, user scope');
+  } else {
+    console.log('  [connect] - skipped Claude Code (claude command not installed)');
+  }
+
+  const unknown = connectCli(exe, ['--mcp-connect', 'nosuchapp'], env);
+  assert(unknown.code === 1 && /Unknown AI app/.test(unknown.json?.error || ''), `Expected "Unknown AI app", got: ${unknown.raw}`);
+  step('rejects an unknown AI app');
+}
+
 async function main() {
   assert(exeArg, 'Pass --exe <path to desk2d executable> or set DESK2D_EXE.');
   const exe = path.resolve(REPO_ROOT, exeArg);
@@ -299,10 +393,11 @@ async function main() {
   console.log('\n=== Suite 10: Desktop AI agent (local MCP) end-to-end ===');
   const modes = onlyMode ? [onlyMode] : ['visible', 'silent'];
   try {
+    if (!onlyMode) await runConnect(exe, workDir);
     for (const mode of modes) {
       await runMode(exe, mode, workDir);
     }
-    console.log(`\nSuite 10 PASSED (${modes.join(' + ')}).`);
+    console.log(`\nSuite 10 PASSED (${onlyMode ? '' : 'connect + '}${modes.join(' + ')}).`);
   } finally {
     if (keepFiles) {
       console.log('Files kept in the temporary work folder (--keep).');

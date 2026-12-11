@@ -17,11 +17,16 @@ silently in the background.
 ## 1. Connect (once)
 
 1. Open the Desk2D desktop app and click **⇄ AI Agent** in the top bar (command `AICONNECT`, alias `MCP`).
-2. Click **Copy message** and paste the message into your AI app.
+2. **Codex or Claude Code:** click **Connect** next to the app. Desk2D adds itself to the app's MCP
+   settings (Codex: one `[mcp_servers.desk2d]` table in `config.toml`, with a safety copy of the file
+   as it was; Claude Code: its own `claude mcp add --scope user`). **Remove** takes it out again.
+3. **Another AI app** (Cursor, Antigravity, T3 Code, …): click **Copy message** and paste the message
+   into the AI app. It tells the agent to register an MCP server named `desk2d` that starts
+   `desk2d.exe --mcp`, using the app's own mechanism.
+4. Start a new chat in the AI app (restart the app once if Desk2D does not show up).
 
-The message tells the agent to register an MCP server named `desk2d` that starts
-`desk2d.exe --mcp`. The agent uses the AI app's own mechanism, so the same message works everywhere.
-Restart the AI app or start a new chat if it asks you to.
+The buttons exist because not every agent can do this itself: some AI apps run the agent's shell in a
+sandbox that may not change the app's MCP settings.
 
 Prefer to do it by hand? The dialog's **Set it up by hand instead** section has the same thing as a
 one-line command and as JSON:
@@ -103,6 +108,15 @@ desk2d --mcp [--silent] [--read-only] [--workspace <folder>]
 | `--silent` | Start with the window hidden. |
 | `--read-only` | Refuse every file write. |
 | `--workspace <folder>` | Refuse every path outside this folder (also resolves relative paths). |
+
+The **Connect** buttons are also available without a window, for scripts and installers. Each prints
+one JSON line and exits with 0 on success:
+
+```text
+desk2d --mcp-connect <codex|claude> [--silent] [--workspace <folder>]
+desk2d --mcp-disconnect <codex|claude>
+desk2d --mcp-connect-status
+```
 
 ## Troubleshooting
 

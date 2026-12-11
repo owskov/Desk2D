@@ -3,6 +3,7 @@
 // with its own sessionStorage instanceId and isolated per-window autosave slot.
 
 pub mod mcp;
+pub mod mcp_connect;
 mod mcp_worker;
 
 use serde::Serialize;
@@ -3967,6 +3968,9 @@ pub fn run() {
             mcp_worker::mcp_read_file,
             mcp_worker::mcp_write_file,
             mcp_worker::mcp_list_dir,
+            mcp_connect::mcp_connect_status,
+            mcp_connect::mcp_connect_client,
+            mcp_connect::mcp_disconnect_client,
             take_pending_open_files,
             save_exported_file,
             get_file_association_status,
