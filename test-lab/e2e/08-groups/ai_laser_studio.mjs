@@ -659,7 +659,13 @@ export default {
             const p = document.querySelector('[data-testid="bfs-preview"]')?.getBoundingClientRect();
             const caps = [...document.querySelectorAll('[data-testid="bfs-before"] figcaption, [data-testid="bfs-after"] figcaption')];
             if (!p || caps.length === 0) return 'no captions';
-            const bad = caps.map((c) => c.getBoundingClientRect()).filter((r) => r.top < Math.max(p.top, 0) - 1 || r.bottom > Math.min(p.bottom, window.innerHeight) + 1);
+            // Hit-test: a caption tucked under the sticky Prev / Next bar counts as hidden.
+            const bad = caps.filter((c) => {
+              const r = c.getBoundingClientRect();
+              if (r.top < Math.max(p.top, 0) - 1 || r.bottom > Math.min(p.bottom, window.innerHeight) + 1) return true;
+              const hit = document.elementFromPoint(r.left + Math.min(8, r.width / 2), r.top + r.height / 2);
+              return !hit || !c.contains(hit);
+            });
             return bad.length ? `${bad.length} caption(s) hidden` : 'ok';
           });
           assert(capsVisible === 'ok', `Before/After captions must be visible after a summary click: ${capsVisible}`);

@@ -682,13 +682,16 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       if (canvas && pane) {
         const cr = canvas.getBoundingClientRect();
         const pr = pane.getBoundingClientRect();
-        const viewTop = Math.max(pr.top, 0);
+        // The sticky Prev / Next bar covers the top of the pane while scrolled (user-test R4: captions hidden under it).
+        const bar = pane.querySelector<HTMLElement>('.bfs-preview-bar');
+        const viewTop = Math.max(pr.top, 0) + (bar ? bar.getBoundingClientRect().height : 0);
         const viewBottom = Math.min(pr.bottom, window.innerHeight);
-        // Any part of the preview cut off (the focus box may sit in that part) → scroll it fully into view,
-        // as long as it fits in the visible pane.
-        const clipped = cr.top < viewTop - 1 || cr.bottom > viewBottom + 1;
-        // Taller than the pane (small window / browser zoom): align its top so the zoomed centre is as visible as possible.
-        if (cr.height > 0 && clipped) canvas.scrollIntoView({ block: cr.height <= viewBottom - viewTop ? 'nearest' : 'start' });
+        // Any part of the preview cut off (the focus box may sit in that part) → scroll it fully into view.
+        // Taller than the visible pane (small window / browser zoom): align its top so the zoomed centre is as visible as possible.
+        if (cr.height > 0 && (cr.top < viewTop - 1 || cr.bottom > viewBottom + 1)) {
+          const fits = cr.height <= viewBottom - viewTop;
+          pane.scrollTop += !fits || cr.top < viewTop ? cr.top - viewTop : cr.bottom - viewBottom;
+        }
       }
     },
     [clampPreviewPan],
