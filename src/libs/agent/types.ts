@@ -15,7 +15,13 @@ export type AgentToolName =
   | 'cad_query_entities'
   | 'cad_measure_and_check'
   | 'cad_render_preview'
-  | 'cad_get_ui_context';
+  | 'cad_get_ui_context'
+  | 'cad_list_files'
+  | 'cad_laser_cleanup'
+  | 'cad_auto_dimension'
+  | 'cad_batch'
+  | 'cad_close_drawing'
+  | 'cad_app_window';
 
 export interface AgentToolDefinition {
   name: AgentToolName;
@@ -64,9 +70,25 @@ export interface AgentHostIO {
   /** Read a binary file within the host workspace sandbox */
   readBinaryFile?: (filePath: string) => Promise<{ bytes: Uint8Array; resolvedPath: string }>;
   /** Write a UTF-8 text file within the host workspace sandbox */
-  writeTextFile?: (filePath: string, content: string) => Promise<{ resolvedPath: string; bytesWritten: number }>;
+  writeTextFile?: (
+    filePath: string,
+    content: string,
+    options?: AgentHostWriteOptions,
+  ) => Promise<{ resolvedPath: string; bytesWritten: number }>;
   /** Write a binary file within the host workspace sandbox */
-  writeBinaryFile?: (filePath: string, bytes: Uint8Array) => Promise<{ resolvedPath: string; bytesWritten: number }>;
+  writeBinaryFile?: (
+    filePath: string,
+    bytes: Uint8Array,
+    options?: AgentHostWriteOptions,
+  ) => Promise<{ resolvedPath: string; bytesWritten: number }>;
+  /** List the CAD-readable files of a folder (hosts with file access) */
+  listDirectory?: (dirPath: string, options: { recursive: boolean }) => Promise<AgentDirectoryListing>;
+  /** Show / hide the application window the agent works in (desktop app only) */
+  appWindow?: (action: 'show' | 'hide' | 'status') => Promise<{ visible: boolean; available: boolean }>;
+  /** Close the drawing the agent works in (desktop app: its tab). Resolves `closed: false` with a reason when refused. */
+  closeDrawing?: (sessionId: string, options: { discardChanges: boolean }) => Promise<{ closed: boolean; reason?: string }>;
+  /** Called once per finished file of a `cad_batch` run so a visible host can show progress */
+  onBatchProgress?: (info: AgentBatchProgress) => void | Promise<void>;
   /** Optional headless SVG -> PNG rasterizer (e.g. local Chromium/Edge on Windows) */
   rasterizeSvgToPng?: (svg: string, width: number, height: number) => Promise<Uint8Array | null>;
   /** Optional custom directory containing `libredwg-web.wasm` in Node.js hosts */
@@ -77,6 +99,38 @@ export interface AgentHostIO {
   getUiContext?: () => AgentUiContext | null;
   /** Optional host guard that blocks mutating tools when UI editing modes (TRACE/BEDIT/Paper Space) are active */
   getMutationBlockReason?: (sessionId: string) => string | null;
+}
+
+export interface AgentHostWriteOptions {
+  /**
+   * Replace an existing file. Hosts that protect originals (the desktop app) refuse to replace a file
+   * unless this is true; the sandboxed Node host keeps its own rules.
+   */
+  overwrite?: boolean;
+}
+
+export interface AgentDirectoryEntry {
+  path: string;
+  name: string;
+  isDir: boolean;
+  size: number;
+  modifiedMs?: number;
+}
+
+export interface AgentDirectoryListing {
+  path: string;
+  entries: AgentDirectoryEntry[];
+  truncated: boolean;
+}
+
+export interface AgentBatchProgress {
+  index: number;
+  total: number;
+  file: string;
+  ok: boolean;
+  summary: string;
+  /** The processed drawing (after all steps) — absent when the file failed to open. */
+  doc?: CadDocument;
 }
 
 export const FORBIDDEN_OBJECT_KEYS = new Set<string>(['__proto__', 'constructor', 'prototype']);
@@ -164,6 +218,11 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
         theme: { type: 'string', enum: ['light', 'dark'], description: 'SVG export theme (default "light").' },
         monochrome: { type: 'boolean', description: 'SVG/PDF monochrome output.' },
         layoutId: { type: 'string', description: 'Optional Paper Space layout ID for PDF export.' },
+        overwrite: {
+          type: 'boolean',
+          description:
+            'Replace an existing file at "path". Default false: the desktop app then refuses to touch an existing file, so originals stay safe. Pass true only when the user asked to replace the file.',
+        },
       },
       required: ['format'],
     },
@@ -505,6 +564,144 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   },
 ];
 
+/**
+ * Tools that exist only where an AI app drives the Desk2D desktop app itself (`desk2d --mcp`):
+ * whole-folder work on the user's disk, production clean-up, and control of the app window.
+ * The built-in AI chat and the Node MCP server keep the classic {@link AGENT_TOOLS}.
+ */
+export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
+  {
+    name: 'cad_list_files',
+    description:
+      'List the drawings in a folder on the user\'s computer (.dxf, .dwg, .f2d, .dwt, .pdf, .svg, .ai and reference images). Use it first when the user points at a folder ("clean all files in C:\\Jobs\\Laser").',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dir: { type: 'string', description: 'Full folder path, e.g. "C:\\Jobs\\Laser".' },
+        recursive: { type: 'boolean', description: 'Include sub-folders (default false).' },
+        extensions: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Only these extensions, e.g. ["dxf","dwg"]. Default: all CAD drawing formats.',
+        },
+      },
+      required: ['dir'],
+    },
+  },
+  {
+    name: 'cad_laser_cleanup',
+    description:
+      'Make the current drawing ready for laser / plasma / waterjet cutting with the same engine as the LASERCLEAN command: removes title block and frame, texts, dimensions, bend lines, centre lines, thread and countersink symbols, hatches, construction lines, duplicates and zero-length debris, then joins the cut contours. Reports what was removed and whether open contours remain. With exportPath it also writes a cutter-ready DXF (one cut layer, one colour).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sessionId: { type: 'string' },
+        profile: {
+          type: 'string',
+          enum: ['standard', 'names-only'],
+          description:
+            '"standard" (default): all rules incl. geometry heuristics. "names-only": conservative — only layer/block names, object types and linetypes decide.',
+        },
+        rules: {
+          type: 'object',
+          description:
+            'Switch single rules on/off: titleblock, text, dimension, bend, countersink, thread, centerline, hatch, construction, duplicates, tiny. Example: {"bend": false} keeps bend lines.',
+          additionalProperties: { type: 'boolean' },
+        },
+        removeLayers: { type: 'string', description: 'Extra layer-name patterns to remove (comma separated, * wildcard).' },
+        keepLayers: { type: 'string', description: 'Layers that hold cut geometry and must never be removed (comma separated, * wildcard).' },
+        joinToleranceMm: { type: 'number', minimum: 0, maximum: 10, description: 'Largest endpoint gap (mm) closed when joining contours (default 0.001).' },
+        apply: { type: 'boolean', description: 'Update the drawing with the cleaned result (default true). false = report only.' },
+        exportPath: { type: 'string', description: 'Optional full path of the cutter-ready .dxf to write.' },
+        dxfFormat: { type: 'string', enum: ['R12', 'R2000'], description: 'DXF version for exportPath (default from profile: R12 for "standard").' },
+        cutLayer: { type: 'string', description: 'Layer name in the exported DXF (default "CUT").' },
+        overwrite: { type: 'boolean', description: 'Replace an existing file at exportPath (default false).' },
+      },
+    },
+  },
+  {
+    name: 'cad_auto_dimension',
+    description:
+      'Add production dimensions to the current drawing automatically: overall width and height, one diameter per hole size (e.g. "4x ⌀10") and dimension chains through the hole centres. Text size is fitted to the part. Existing identical dimensions are not duplicated.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sessionId: { type: 'string' },
+        layer: { type: 'string', description: 'Layer for the dimensions (default "DIMENSIONS", created when missing).' },
+        overall: { type: 'boolean', description: 'Overall width and height (default true).' },
+        holes: { type: 'boolean', description: 'Hole diameters (default true).' },
+        holePositions: { type: 'boolean', description: 'Dimension chains through hole centres (default true).' },
+        replaceExisting: { type: 'boolean', description: 'Remove the dimensions already in the drawing first (default false).' },
+        textHeight: { type: 'number', exclusiveMinimum: 0, description: 'Dimension text height in drawing units (default: fitted to the part).' },
+      },
+    },
+  },
+  {
+    name: 'cad_batch',
+    description:
+      'Run the same steps on many drawing files in one call: open each file, run the steps, save the result to an output folder. Use this for "clean / prepare / dimension all files in this folder". Originals are never changed unless output.overwrite is true and the output path equals the source. Returns one result row per file.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dir: { type: 'string', description: 'Folder with the source drawings (alternative to "files").' },
+        recursive: { type: 'boolean', description: 'With "dir": include sub-folders (default false).' },
+        extensions: { type: 'array', items: { type: 'string' }, description: 'With "dir": only these extensions (default ["dxf","dwg","f2d"]).' },
+        files: { type: 'array', items: { type: 'string' }, maxItems: 500, description: 'Explicit full file paths (alternative to "dir").' },
+        steps: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 12,
+          description:
+            'Tools to run on every file, in order. Allowed: cad_laser_cleanup, cad_auto_dimension, cad_measure_and_check (audit fix / overkill apply), cad_run_script, cad_run_lisp, cad_manage_layers_blocks, cad_modify_entities, cad_add_entities.',
+          items: {
+            type: 'object',
+            properties: {
+              tool: { type: 'string' },
+              arguments: { type: 'object' },
+            },
+            required: ['tool'],
+          },
+        },
+        output: {
+          type: 'object',
+          properties: {
+            dir: { type: 'string', description: 'Output folder (default: "<source folder>\\desk2d-output").' },
+            format: { type: 'string', enum: ['dxf', 'dwg', 'f2d', 'svg', 'pdf'], description: 'Output format (default "dxf"). After a cad_laser_cleanup step, "dxf" is the cutter-ready DXF (one cut layer).' },
+            suffix: { type: 'string', description: 'Text added to each file name, e.g. "_laser" (default none).' },
+            overwrite: { type: 'boolean', description: 'Replace existing output files (default false).' },
+          },
+        },
+        stopOnError: { type: 'boolean', description: 'Stop at the first file that fails (default false: continue and report).' },
+      },
+      required: ['steps'],
+    },
+  },
+  {
+    name: 'cad_close_drawing',
+    description:
+      'Close the drawing you are working in (in the Desk2D window: its tab) when you are done with it, e.g. between files. Unsaved changes are kept unless discardChanges is true.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sessionId: { type: 'string' },
+        discardChanges: { type: 'boolean', description: 'Close even when the drawing has changes that were not saved or exported (default false).' },
+      },
+    },
+  },
+  {
+    name: 'cad_app_window',
+    description:
+      'Show or hide the Desk2D window while you work. "show" lets the user watch every step live; "hide" is silent mode (work continues in the background). "status" reports the current mode.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['show', 'hide', 'status'] },
+      },
+      required: ['action'],
+    },
+  },
+];
+
 export interface OpenAiToolSchema {
   type: 'function';
   function: {
@@ -513,6 +710,9 @@ export interface OpenAiToolSchema {
     parameters: Record<string, unknown>;
   };
 }
+
+/** Every tool of the desktop agent window: the classic set plus {@link DESKTOP_AGENT_TOOLS}. */
+export const DESKTOP_MCP_TOOLS: readonly AgentToolDefinition[] = [...AGENT_TOOLS, ...DESKTOP_AGENT_TOOLS];
 
 export interface ToOpenAiToolsOptions {
   filterNames?: readonly AgentToolName[];

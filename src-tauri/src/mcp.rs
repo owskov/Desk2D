@@ -1,0 +1,911 @@
+// Desk2D local AI-agent integration (Model Context Protocol) — GPL-3.0-or-later.
+//
+// One executable, two extra roles (no Node.js, no network port, no token):
+//
+//   desk2d.exe --mcp          "front": a tiny stdio JSON-RPC process that an AI app (T3 Code, Claude Code,
+//                              Antigravity, Cursor, Codex, ...) starts as an MCP server. It answers the
+//                              handshake and the tool list itself and starts NO window.
+//   desk2d.exe --mcp-worker   "worker": a normal Desk2D window started by the front on the first real tool
+//                              call. The drawing engine in the window executes the tools, so the user can
+//                              watch the agent work. With --silent the window stays hidden.
+//
+// The front and the worker talk over the worker's stdin/stdout pipes (one JSON message per line).
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Component, Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// Tool list, prompts and handshake text, generated from the TypeScript tool definitions
+/// (`npm run build:mcp-manifest`; `src/libs/agent/mcpManifest.test.ts` fails when it is stale).
+pub const MCP_MANIFEST_JSON: &str = include_str!("../mcp-manifest.json");
+
+/// True when the web bundle inside this executable was built with the agent engine
+/// (`VITE_ENABLE_MCP=true` or `VITE_ENABLE_AI=true`). Clean v1 builds answer every call with a clear error.
+pub fn mcp_compiled() -> bool {
+    matches!(option_env!("VITE_ENABLE_MCP"), Some("true")) || matches!(option_env!("VITE_ENABLE_AI"), Some("true"))
+}
+
+/// Longest accepted JSON-RPC line (64 MiB): inline drawings can be large, runaway input must not exhaust memory.
+const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
+/// Largest file the agent may read (64 MiB) or write (128 MiB).
+const MAX_AGENT_READ_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_AGENT_WRITE_BYTES: usize = 128 * 1024 * 1024;
+const MAX_LIST_ENTRIES: usize = 5000;
+const MAX_LIST_DEPTH: usize = 8;
+
+const READ_EXTENSIONS: &[&str] = &[
+    "f2d", "dwt", "dxf", "dwg", "pdf", "svg", "ai", "png", "jpg", "jpeg", "webp", "bmp", "gif", "scr", "lsp",
+    "txt", "csv", "json",
+];
+const WRITE_EXTENSIONS: &[&str] = &["f2d", "dxf", "dwg", "pdf", "svg", "png", "csv", "json", "txt"];
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct McpCliOptions {
+    /// Start the worker window hidden ("silent mode").
+    pub silent: bool,
+    /// Optional folder the agent is limited to. Without it, absolute paths anywhere are allowed.
+    pub workspace: Option<PathBuf>,
+    /// Forbid every disk write.
+    pub read_only: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum McpCliMode {
+    None,
+    Front(McpCliOptions),
+    Worker(McpCliOptions),
+}
+
+/// Parse the command line (without the program name). Only `--mcp` / `--mcp-worker` switch a mode on;
+/// every other argument keeps its normal meaning (e.g. a drawing path to open).
+pub fn parse_mcp_cli<I, S>(args: I) -> McpCliMode
+where
+    I: IntoIterator<Item = S>,
+    S: Into<std::ffi::OsString>,
+{
+    let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+    let mut front = false;
+    let mut worker = false;
+    let mut opts = McpCliOptions::default();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].to_string_lossy().as_ref() {
+            "--mcp" => front = true,
+            "--mcp-worker" => worker = true,
+            "--silent" | "--mcp-silent" => opts.silent = true,
+            "--read-only" => opts.read_only = true,
+            "--workspace" => {
+                if let Some(dir) = args.get(i + 1) {
+                    if !dir.to_string_lossy().starts_with("--") {
+                        opts.workspace = Some(PathBuf::from(dir));
+                        i += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if worker {
+        McpCliMode::Worker(opts)
+    } else if front {
+        McpCliMode::Front(opts)
+    } else {
+        McpCliMode::None
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Front: stdio JSON-RPC proxy
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, PartialEq)]
+pub enum LocalOutcome {
+    /// Answer directly, the worker is not needed.
+    Reply(Value),
+    /// A notification: nothing is sent back and nothing is forwarded.
+    NoReply,
+    /// Needs the drawing engine: forward to the worker (starting it if necessary).
+    Forward,
+    /// Forward when a worker already runs; otherwise answer with this (never start a window for it).
+    ForwardIfRunning(Value),
+}
+
+fn rpc_ok(id: &Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+fn rpc_err(id: &Value, code: i64, message: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+const NOT_COMPILED_MESSAGE: &str =
+    "This Desk2D build does not include AI agent (MCP) support. Install a Desk2D version with AI agent support from https://desk2d.com.";
+
+/// Decide what the front does with one incoming JSON-RPC message.
+pub fn front_local_outcome(msg: &Value, manifest: &Value, compiled: bool) -> LocalOutcome {
+    if msg.is_array() {
+        return LocalOutcome::Forward;
+    }
+    let Some(obj) = msg.as_object() else {
+        return LocalOutcome::Reply(rpc_err(&Value::Null, -32600, "Invalid JSON-RPC request object."));
+    };
+    let id = obj.get("id").cloned();
+    let method = obj.get("method").and_then(Value::as_str).unwrap_or("");
+    if method.is_empty() {
+        // A response from the client (e.g. to a server request we never send) or garbage: ignore quietly.
+        return match id {
+            Some(id) if obj.get("result").is_none() && obj.get("error").is_none() => {
+                LocalOutcome::Reply(rpc_err(&id, -32600, "Missing JSON-RPC method."))
+            }
+            _ => LocalOutcome::NoReply,
+        };
+    }
+    let Some(id) = id else {
+        return LocalOutcome::NoReply;
+    };
+    if method.starts_with("notifications/") {
+        return LocalOutcome::Reply(rpc_err(&id, -32601, "Notifications must not include a request id."));
+    }
+    match method {
+        "initialize" => {
+            let requested = obj
+                .get("params")
+                .and_then(|p| p.get("protocolVersion"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            let supported = manifest.get("protocolVersions").and_then(Value::as_array);
+            let is_supported = supported
+                .map(|list| list.iter().any(|v| v.as_str() == Some(requested)))
+                .unwrap_or(false);
+            let version = if is_supported {
+                requested.to_string()
+            } else {
+                manifest
+                    .get("defaultProtocolVersion")
+                    .and_then(Value::as_str)
+                    .unwrap_or("2025-03-26")
+                    .to_string()
+            };
+            LocalOutcome::Reply(rpc_ok(
+                &id,
+                json!({
+                    "protocolVersion": version,
+                    // The manifest carries a placeholder version; the app reports its own.
+                    "serverInfo": { "name": "desk2d", "version": env!("CARGO_PKG_VERSION") },
+                    "capabilities": manifest.get("capabilities").cloned().unwrap_or_else(|| json!({ "tools": { "listChanged": false } })),
+                    "instructions": if compiled {
+                        manifest.get("instructions").cloned().unwrap_or(Value::Null)
+                    } else {
+                        Value::String(NOT_COMPILED_MESSAGE.to_string())
+                    },
+                }),
+            ))
+        }
+        "ping" => LocalOutcome::Reply(rpc_ok(&id, json!({}))),
+        "tools/list" => LocalOutcome::Reply(rpc_ok(
+            &id,
+            json!({ "tools": if compiled { manifest.get("tools").cloned().unwrap_or_else(|| json!([])) } else { json!([]) } }),
+        )),
+        "prompts/list" => LocalOutcome::Reply(rpc_ok(
+            &id,
+            json!({ "prompts": if compiled { manifest.get("prompts").cloned().unwrap_or_else(|| json!([])) } else { json!([]) } }),
+        )),
+        "resources/templates/list" => LocalOutcome::Reply(rpc_ok(&id, json!({ "resourceTemplates": [] }))),
+        _ if !compiled => LocalOutcome::Reply(rpc_err(&id, -32601, NOT_COMPILED_MESSAGE)),
+        "resources/list" => LocalOutcome::ForwardIfRunning(rpc_ok(&id, json!({ "resources": [] }))),
+        _ => LocalOutcome::Forward,
+    }
+}
+
+/// Request ids inside one message (single request or batch) that expect an answer.
+fn collect_request_ids(msg: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut push = |v: &Value| {
+        if let Some(obj) = v.as_object() {
+            if obj.get("method").is_some() {
+                if let Some(id) = obj.get("id") {
+                    out.push(id.clone());
+                }
+            }
+        }
+    };
+    match msg {
+        Value::Array(items) => items.iter().for_each(&mut push),
+        other => push(other),
+    }
+    out
+}
+
+/// Ids answered by one worker output line (single response or batch).
+fn collect_response_ids(msg: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut push = |v: &Value| {
+        if let Some(obj) = v.as_object() {
+            if obj.get("method").is_none() {
+                if let Some(id) = obj.get("id") {
+                    out.push(id.clone());
+                }
+            }
+        }
+    };
+    match msg {
+        Value::Array(items) => items.iter().for_each(&mut push),
+        other => push(other),
+    }
+    out
+}
+
+type SharedOut = Arc<Mutex<std::io::Stdout>>;
+
+fn write_line(out: &SharedOut, line: &str) {
+    if let Ok(mut guard) = out.lock() {
+        let _ = guard.write_all(line.as_bytes());
+        let _ = guard.write_all(b"\n");
+        let _ = guard.flush();
+    }
+}
+
+fn write_value(out: &SharedOut, value: &Value) {
+    if let Ok(text) = serde_json::to_string(value) {
+        write_line(out, &text);
+    }
+}
+
+struct FrontWorker {
+    child: Child,
+    stdin: ChildStdin,
+    alive: Arc<AtomicBool>,
+}
+
+struct Front {
+    opts: McpCliOptions,
+    manifest: Value,
+    out: SharedOut,
+    pending: Arc<Mutex<Vec<Value>>>,
+    worker: Option<FrontWorker>,
+}
+
+const WORKER_GONE_MESSAGE: &str =
+    "The Desk2D window was closed before the request finished. Call the tool again to open a new Desk2D window.";
+
+impl Front {
+    fn worker_alive(&self) -> bool {
+        self.worker.as_ref().map(|w| w.alive.load(Ordering::SeqCst)).unwrap_or(false)
+    }
+
+    fn reap_worker(&mut self) {
+        if let Some(mut w) = self.worker.take() {
+            drop(w.stdin);
+            let _ = w.child.kill();
+            let _ = w.child.wait();
+        }
+    }
+
+    fn ensure_worker(&mut self) -> Result<(), String> {
+        if self.worker_alive() {
+            return Ok(());
+        }
+        self.reap_worker();
+        let exe = std::env::current_exe().map_err(|e| format!("Cannot locate the Desk2D executable: {e}"))?;
+        let mut cmd = Command::new(exe);
+        cmd.arg("--mcp-worker");
+        if self.opts.silent {
+            cmd.arg("--silent");
+        }
+        if self.opts.read_only {
+            cmd.arg("--read-only");
+        }
+        if let Some(ws) = &self.opts.workspace {
+            cmd.arg("--workspace").arg(ws);
+        }
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        let mut child = cmd.spawn().map_err(|e| format!("Cannot start the Desk2D window: {e}"))?;
+        let stdin = child.stdin.take().ok_or_else(|| "Cannot open the Desk2D window input pipe.".to_string())?;
+        let stdout = child.stdout.take().ok_or_else(|| "Cannot open the Desk2D window output pipe.".to_string())?;
+        let alive = Arc::new(AtomicBool::new(true));
+
+        let out = self.out.clone();
+        let pending = self.pending.clone();
+        let alive_flag = alive.clone();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                match read_bounded_line(&mut reader) {
+                    Ok(Some(line)) => {
+                        let trimmed = line.trim();
+                        if trimmed.is_empty() {
+                            continue;
+                        }
+                        if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
+                            let answered = collect_response_ids(&v);
+                            if !answered.is_empty() {
+                                if let Ok(mut p) = pending.lock() {
+                                    p.retain(|id| !answered.contains(id));
+                                }
+                            }
+                        }
+                        write_line(&out, trimmed);
+                    }
+                    Ok(None) | Err(_) => break,
+                }
+            }
+            alive_flag.store(false, Ordering::SeqCst);
+            let orphaned: Vec<Value> = pending.lock().map(|mut p| p.drain(..).collect()).unwrap_or_default();
+            for id in orphaned {
+                write_value(&out, &rpc_err(&id, -32000, WORKER_GONE_MESSAGE));
+            }
+        });
+
+        self.worker = Some(FrontWorker { child, stdin, alive });
+        Ok(())
+    }
+
+    fn fail_ids(&self, ids: &[Value], message: &str) {
+        if let Ok(mut p) = self.pending.lock() {
+            p.retain(|id| !ids.contains(id));
+        }
+        for id in ids {
+            write_value(&self.out, &rpc_err(id, -32000, message));
+        }
+    }
+
+    fn forward(&mut self, raw: &str, msg: &Value) {
+        let ids = collect_request_ids(msg);
+        if let Err(err) = self.ensure_worker() {
+            self.fail_ids(&ids, &err);
+            return;
+        }
+        if let Ok(mut p) = self.pending.lock() {
+            p.extend(ids.iter().cloned());
+        }
+        let ok = self
+            .worker
+            .as_mut()
+            .map(|w| w.stdin.write_all(raw.as_bytes()).and_then(|_| w.stdin.write_all(b"\n")).and_then(|_| w.stdin.flush()).is_ok())
+            .unwrap_or(false);
+        if !ok {
+            self.reap_worker();
+            self.fail_ids(&ids, WORKER_GONE_MESSAGE);
+        }
+    }
+
+    fn handle_line(&mut self, raw: &str) {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let msg: Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(err) => {
+                write_value(&self.out, &rpc_err(&Value::Null, -32700, &format!("JSON parse error: {err}")));
+                return;
+            }
+        };
+        match front_local_outcome(&msg, &self.manifest, mcp_compiled()) {
+            LocalOutcome::Reply(v) => write_value(&self.out, &v),
+            LocalOutcome::NoReply => {}
+            LocalOutcome::Forward => self.forward(trimmed, &msg),
+            LocalOutcome::ForwardIfRunning(fallback) => {
+                if self.worker_alive() {
+                    self.forward(trimmed, &msg);
+                } else {
+                    write_value(&self.out, &fallback);
+                }
+            }
+        }
+    }
+}
+
+/// Read one `\n`-terminated line (lossy UTF-8). `Ok(None)` = end of input.
+pub(crate) fn read_bounded_line<R: BufRead>(reader: &mut R) -> std::io::Result<Option<String>> {
+    let mut buf: Vec<u8> = Vec::new();
+    let n = reader.by_ref().take(MAX_LINE_BYTES as u64 + 1).read_until(b'\n', &mut buf)?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if buf.len() > MAX_LINE_BYTES {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "JSON-RPC line exceeds 64 MiB."));
+    }
+    Ok(Some(String::from_utf8_lossy(&buf).into_owned()))
+}
+
+/// Run the stdio front until the AI app closes our stdin. Returns the process exit code.
+pub fn run_front(opts: McpCliOptions) -> i32 {
+    let manifest: Value = serde_json::from_str(MCP_MANIFEST_JSON).unwrap_or_else(|_| json!({}));
+    let mut front = Front {
+        opts,
+        manifest,
+        out: Arc::new(Mutex::new(std::io::stdout())),
+        pending: Arc::new(Mutex::new(Vec::new())),
+        worker: None,
+    };
+    let stdin = std::io::stdin();
+    let mut reader = stdin.lock();
+    loop {
+        match read_bounded_line(&mut reader) {
+            Ok(Some(line)) => front.handle_line(&line),
+            Ok(None) => break,
+            Err(_) => {
+                write_value(&front.out, &rpc_err(&Value::Null, -32600, "JSON-RPC line exceeds 64 MiB."));
+                break;
+            }
+        }
+    }
+    // The AI app went away: closing the worker's stdin makes the Desk2D window exit by itself.
+    front.reap_worker();
+    0
+}
+
+// ---------------------------------------------------------------------------------------------
+// Worker: file access for the agent (the drawing engine itself runs in the window)
+// ---------------------------------------------------------------------------------------------
+
+fn has_reserved_windows_name(component: &str) -> bool {
+    let stem = component.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0')
+}
+
+/// Remove `.` and resolve `..` without touching the disk. `None` when `..` climbs above the root.
+fn normalize_lexical(path: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    let mut depth: usize = 0;
+    for comp in path.components() {
+        match comp {
+            Component::Prefix(_) | Component::RootDir => out.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if depth == 0 {
+                    return None;
+                }
+                out.pop();
+                depth -= 1;
+            }
+            Component::Normal(part) => {
+                out.push(part);
+                depth += 1;
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Canonical form of the deepest existing ancestor joined with the not-yet-existing rest.
+fn canonicalize_allow_missing(path: &Path) -> std::io::Result<PathBuf> {
+    let mut existing = path.to_path_buf();
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        match std::fs::canonicalize(&existing) {
+            Ok(canon) => {
+                let mut out = canon;
+                for part in rest.iter().rev() {
+                    out.push(part);
+                }
+                return Ok(out);
+            }
+            Err(err) => {
+                let Some(name) = existing.file_name().map(|n| n.to_os_string()) else {
+                    return Err(err);
+                };
+                rest.push(name);
+                if !existing.pop() {
+                    return Err(err);
+                }
+            }
+        }
+    }
+}
+
+fn extension_lower(path: &Path) -> String {
+    path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// Validate a path given by the agent. Absolute paths only (relative ones resolve inside `workspace`).
+pub fn resolve_agent_path(raw: &str, workspace: Option<&Path>) -> Result<PathBuf, String> {
+    let trimmed = raw.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return Err("Path is empty.".to_string());
+    }
+    if trimmed.contains('\0') {
+        return Err("Path contains an invalid character.".to_string());
+    }
+    if trimmed.starts_with("\\\\.\\") || trimmed.starts_with("\\\\?\\") || trimmed.starts_with("//./") || trimmed.starts_with("//?/") {
+        return Err("Device paths are not allowed.".to_string());
+    }
+    let given = PathBuf::from(trimmed);
+    let joined = if given.is_absolute() {
+        given
+    } else if let Some(ws) = workspace {
+        ws.join(given)
+    } else {
+        return Err(format!("\"{trimmed}\" is a relative path. Give the full path (for example C:\\Drawings\\part.dxf)."));
+    };
+    let normalized = normalize_lexical(&joined).ok_or_else(|| "Path climbs above the drive root.".to_string())?;
+    for comp in normalized.components() {
+        if let Component::Normal(part) = comp {
+            let text = part.to_string_lossy();
+            if has_reserved_windows_name(&text) {
+                return Err(format!("\"{text}\" is a reserved device name."));
+            }
+            if cfg!(windows) && (text.ends_with('.') || text.ends_with(' ')) {
+                return Err(format!("\"{text}\" ends with a dot or space, which Windows does not store reliably."));
+            }
+        }
+    }
+    if let Some(ws) = workspace {
+        let ws_canon = std::fs::canonicalize(ws).map_err(|_| "The --workspace folder does not exist.".to_string())?;
+        let target_canon = canonicalize_allow_missing(&normalized).map_err(|e| format!("Cannot resolve path: {e}"))?;
+        if !target_canon.starts_with(&ws_canon) {
+            return Err(format!(
+                "\"{}\" is outside the folder this agent connection is limited to ({}).",
+                normalized.display(),
+                ws.display()
+            ));
+        }
+    }
+    Ok(normalized)
+}
+
+fn display_path(path: &Path) -> String {
+    let text = path.to_string_lossy().into_owned();
+    // `canonicalize` on Windows yields verbatim paths; agents and users expect the plain form.
+    text.strip_prefix("\\\\?\\UNC\\")
+        .map(|rest| format!("\\\\{rest}"))
+        .or_else(|| text.strip_prefix("\\\\?\\").map(str::to_string))
+        .unwrap_or(text)
+}
+
+const B64_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+pub fn encode_base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(B64_ALPHABET[((n >> 18) & 63) as usize] as char);
+        out.push(B64_ALPHABET[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { B64_ALPHABET[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { B64_ALPHABET[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFileRead {
+    pub path: String,
+    pub base64: String,
+    pub bytes: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentFileWrite {
+    pub path: String,
+    pub bytes_written: usize,
+    pub replaced: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentDirEntry {
+    pub path: String,
+    pub name: String,
+    pub is_dir: bool,
+    pub size: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modified_ms: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentDirListing {
+    pub path: String,
+    pub entries: Vec<AgentDirEntry>,
+    pub truncated: bool,
+}
+
+pub fn agent_read_file(raw: &str, opts: &McpCliOptions) -> Result<AgentFileRead, String> {
+    let path = resolve_agent_path(raw, opts.workspace.as_deref())?;
+    let ext = extension_lower(&path);
+    if !READ_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(format!("Files of type \".{ext}\" cannot be read by the agent."));
+    }
+    let meta = std::fs::metadata(&path).map_err(|_| format!("File not found: {}", display_path(&path)))?;
+    if !meta.is_file() {
+        return Err(format!("Not a file: {}", display_path(&path)));
+    }
+    if meta.len() > MAX_AGENT_READ_BYTES {
+        return Err(format!("File is larger than 64 MiB: {}", display_path(&path)));
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    std::fs::File::open(&path)
+        .and_then(|f| f.take(MAX_AGENT_READ_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("Cannot read {}: {e}", display_path(&path)))?;
+    if bytes.len() as u64 > MAX_AGENT_READ_BYTES {
+        return Err(format!("File is larger than 64 MiB: {}", display_path(&path)));
+    }
+    Ok(AgentFileRead { path: display_path(&path), base64: encode_base64(&bytes), bytes: bytes.len() })
+}
+
+pub fn agent_write_file(
+    raw: &str,
+    bytes: &[u8],
+    overwrite: bool,
+    opts: &McpCliOptions,
+    write_file: impl Fn(&Path, &[u8]) -> Result<(), String>,
+) -> Result<AgentFileWrite, String> {
+    if opts.read_only {
+        return Err("This agent connection is read-only (--read-only): nothing is written to disk.".to_string());
+    }
+    if bytes.len() > MAX_AGENT_WRITE_BYTES {
+        return Err("Output is larger than 128 MiB.".to_string());
+    }
+    let path = resolve_agent_path(raw, opts.workspace.as_deref())?;
+    let ext = extension_lower(&path);
+    if !WRITE_EXTENSIONS.contains(&ext.as_str()) {
+        return Err(format!("Files of type \".{ext}\" cannot be written by the agent."));
+    }
+    let existing = std::fs::symlink_metadata(&path).ok();
+    if let Some(meta) = &existing {
+        if !meta.is_file() {
+            return Err(format!("{} exists and is not a regular file.", display_path(&path)));
+        }
+        if !overwrite {
+            return Err(format!(
+                "{} already exists. Choose another file name or folder, or pass overwrite=true when the user asked to replace this file.",
+                display_path(&path)
+            ));
+        }
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Cannot create folder {}: {e}", display_path(parent)))?;
+    }
+    write_file(&path, bytes)?;
+    Ok(AgentFileWrite { path: display_path(&path), bytes_written: bytes.len(), replaced: existing.is_some() })
+}
+
+pub fn agent_list_dir(raw: &str, recursive: bool, opts: &McpCliOptions) -> Result<AgentDirListing, String> {
+    let root = resolve_agent_path(raw, opts.workspace.as_deref())?;
+    let meta = std::fs::metadata(&root).map_err(|_| format!("Folder not found: {}", display_path(&root)))?;
+    if !meta.is_dir() {
+        return Err(format!("Not a folder: {}", display_path(&root)));
+    }
+    let mut entries: Vec<AgentDirEntry> = Vec::new();
+    let mut truncated = false;
+    let mut stack: Vec<(PathBuf, usize)> = vec![(root.clone(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(read) = std::fs::read_dir(&dir) else { continue };
+        let mut children: Vec<std::fs::DirEntry> = read.flatten().collect();
+        children.sort_by_key(|e| e.file_name().to_string_lossy().to_lowercase());
+        for child in children {
+            let Ok(file_type) = child.file_type() else { continue };
+            if file_type.is_symlink() {
+                continue;
+            }
+            let path = child.path();
+            let name = child.file_name().to_string_lossy().into_owned();
+            if file_type.is_dir() {
+                if recursive {
+                    if depth + 1 < MAX_LIST_DEPTH {
+                        stack.push((path, depth + 1));
+                    } else {
+                        truncated = true;
+                    }
+                } else {
+                    entries.push(AgentDirEntry { path: display_path(&path), name, is_dir: true, size: 0, modified_ms: None });
+                }
+                continue;
+            }
+            if !READ_EXTENSIONS.contains(&extension_lower(&path).as_str()) {
+                continue;
+            }
+            if entries.len() >= MAX_LIST_ENTRIES {
+                truncated = true;
+                break;
+            }
+            let child_meta = child.metadata().ok();
+            let modified_ms = child_meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64);
+            entries.push(AgentDirEntry {
+                path: display_path(&path),
+                name,
+                is_dir: false,
+                size: child_meta.map(|m| m.len()).unwrap_or(0),
+                modified_ms,
+            });
+        }
+        if entries.len() >= MAX_LIST_ENTRIES {
+            truncated = true;
+            break;
+        }
+    }
+    entries.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
+    Ok(AgentDirListing { path: display_path(&root), entries, truncated })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest() -> Value {
+        serde_json::from_str(MCP_MANIFEST_JSON).expect("mcp-manifest.json must be valid JSON")
+    }
+
+    #[test]
+    fn embedded_manifest_lists_tools_and_handshake() {
+        let m = manifest();
+        let tools = m.get("tools").and_then(Value::as_array).expect("tools array");
+        assert!(tools.len() >= 14, "expected the full tool list, got {}", tools.len());
+        for name in ["cad_open", "cad_save_or_export", "cad_laser_cleanup", "cad_batch", "cad_app_window"] {
+            assert!(tools.iter().any(|t| t.get("name").and_then(Value::as_str) == Some(name)), "missing tool {name}");
+        }
+        assert!(m.get("instructions").and_then(Value::as_str).map(|s| s.len() > 40).unwrap_or(false));
+        assert_eq!(m.get("serverInfo").and_then(|s| s.get("name")).and_then(Value::as_str), Some("desk2d"));
+    }
+
+    #[test]
+    fn cli_modes_are_detected() {
+        assert_eq!(parse_mcp_cli(Vec::<String>::new()), McpCliMode::None);
+        assert_eq!(parse_mcp_cli(["C:\\part.dxf"]), McpCliMode::None);
+        assert_eq!(parse_mcp_cli(["--silent"]), McpCliMode::None);
+        assert_eq!(parse_mcp_cli(["--mcp"]), McpCliMode::Front(McpCliOptions::default()));
+        assert_eq!(
+            parse_mcp_cli(["--mcp", "--silent", "--workspace", "C:\\Jobs", "--read-only"]),
+            McpCliMode::Front(McpCliOptions { silent: true, workspace: Some(PathBuf::from("C:\\Jobs")), read_only: true })
+        );
+        assert_eq!(
+            parse_mcp_cli(["--mcp-worker", "--mcp"]),
+            McpCliMode::Worker(McpCliOptions::default())
+        );
+        // A missing folder value never swallows the next flag.
+        assert_eq!(
+            parse_mcp_cli(["--mcp", "--workspace", "--silent"]),
+            McpCliMode::Front(McpCliOptions { silent: true, workspace: None, read_only: false })
+        );
+    }
+
+    #[test]
+    fn front_answers_handshake_without_a_window() {
+        let m = manifest();
+        let init = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } });
+        match front_local_outcome(&init, &m, true) {
+            LocalOutcome::Reply(v) => {
+                assert_eq!(v["id"], json!(1));
+                assert_eq!(v["result"]["protocolVersion"], json!("2025-06-18"));
+                assert_eq!(v["result"]["serverInfo"]["name"], json!("desk2d"));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        let unknown_version = json!({ "jsonrpc": "2.0", "id": "a", "method": "initialize", "params": { "protocolVersion": "1999-01-01" } });
+        match front_local_outcome(&unknown_version, &m, true) {
+            LocalOutcome::Reply(v) => assert_eq!(v["result"]["protocolVersion"], m["defaultProtocolVersion"]),
+            other => panic!("unexpected {other:?}"),
+        }
+        let list = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
+        match front_local_outcome(&list, &m, true) {
+            LocalOutcome::Reply(v) => assert!(v["result"]["tools"].as_array().unwrap().len() >= 14),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(
+            front_local_outcome(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), &m, true),
+            LocalOutcome::NoReply
+        );
+        assert_eq!(
+            front_local_outcome(&json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "cad_open" } }), &m, true),
+            LocalOutcome::Forward
+        );
+        assert!(matches!(
+            front_local_outcome(&json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/list" }), &m, true),
+            LocalOutcome::ForwardIfRunning(_)
+        ));
+        // A client response to nothing we asked is ignored, never answered.
+        assert_eq!(front_local_outcome(&json!({ "jsonrpc": "2.0", "id": 9, "result": {} }), &m, true), LocalOutcome::NoReply);
+    }
+
+    #[test]
+    fn build_without_agent_engine_explains_itself() {
+        let m = manifest();
+        match front_local_outcome(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }), &m, false) {
+            LocalOutcome::Reply(v) => assert_eq!(v["result"]["tools"], json!([])),
+            other => panic!("unexpected {other:?}"),
+        }
+        match front_local_outcome(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {} }), &m, false) {
+            LocalOutcome::Reply(v) => assert!(v["error"]["message"].as_str().unwrap().contains("does not include")),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn request_and_response_ids_are_tracked_for_batches() {
+        let batch = json!([
+            { "jsonrpc": "2.0", "id": 1, "method": "tools/call" },
+            { "jsonrpc": "2.0", "method": "notifications/progress" },
+            { "jsonrpc": "2.0", "id": "x", "method": "resources/read" }
+        ]);
+        assert_eq!(collect_request_ids(&batch), vec![json!(1), json!("x")]);
+        let responses = json!([{ "jsonrpc": "2.0", "id": 1, "result": {} }, { "jsonrpc": "2.0", "id": "x", "error": {} }]);
+        assert_eq!(collect_response_ids(&responses), vec![json!(1), json!("x")]);
+    }
+
+    #[test]
+    fn base64_matches_reference_vectors() {
+        assert_eq!(encode_base64(b""), "");
+        assert_eq!(encode_base64(b"f"), "Zg==");
+        assert_eq!(encode_base64(b"fo"), "Zm8=");
+        assert_eq!(encode_base64(b"foo"), "Zm9v");
+        assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(encode_base64(&[0xff, 0xfe, 0xfd]), "//79");
+    }
+
+    #[test]
+    fn agent_paths_are_validated() {
+        assert!(resolve_agent_path("", None).is_err());
+        assert!(resolve_agent_path("part.dxf", None).unwrap_err().contains("relative"));
+        assert!(resolve_agent_path("\\\\.\\PhysicalDrive0", None).is_err());
+        #[cfg(windows)]
+        {
+            assert_eq!(resolve_agent_path("C:\\Jobs\\.\\a\\..\\part.dxf", None).unwrap(), PathBuf::from("C:\\Jobs\\part.dxf"));
+            assert!(resolve_agent_path("C:\\Jobs\\NUL.dxf", None).is_err());
+            assert!(resolve_agent_path("C:\\Jobs\\com1", None).is_err());
+            assert!(resolve_agent_path("C:\\..\\..\\part.dxf", None).is_err());
+            assert!(resolve_agent_path("\"C:\\Jobs\\part.dxf\"", None).is_ok());
+        }
+    }
+
+    #[test]
+    fn workspace_limit_and_overwrite_guard_hold() {
+        let base = std::env::temp_dir().join(format!("desk2d-mcp-test-{}", std::process::id()));
+        let ws = base.join("ws");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(ws.join("a.dxf"), b"0\nEOF\n").unwrap();
+        std::fs::write(ws.join("notes.exe"), b"x").unwrap();
+        std::fs::write(outside.join("b.dxf"), b"0\nEOF\n").unwrap();
+        let opts = McpCliOptions { silent: false, workspace: Some(ws.clone()), read_only: false };
+        let plain_write = |p: &Path, b: &[u8]| std::fs::write(p, b).map_err(|e| e.to_string());
+
+        let read = agent_read_file("a.dxf", &opts).expect("relative path resolves inside the workspace");
+        assert_eq!(read.bytes, 6);
+        assert_eq!(read.base64, encode_base64(b"0\nEOF\n"));
+        assert!(agent_read_file(outside.join("b.dxf").to_str().unwrap(), &opts).unwrap_err().contains("outside"));
+        // Relative paths are written with the platform's own separator so the test holds on every OS.
+        let climb_out = Path::new("..").join("outside").join("b.dxf");
+        assert!(agent_read_file(climb_out.to_str().unwrap(), &opts).unwrap_err().contains("outside"));
+        assert!(agent_read_file("notes.exe", &opts).unwrap_err().contains("cannot be read"));
+
+        let listing = agent_list_dir(ws.to_str().unwrap(), true, &opts).unwrap();
+        assert_eq!(listing.entries.len(), 1, "only CAD-readable files are listed");
+        assert_eq!(listing.entries[0].name, "a.dxf");
+
+        let nested = Path::new("out").join("clean.dxf");
+        let new_file = agent_write_file(nested.to_str().unwrap(), b"new", false, &opts, plain_write).unwrap();
+        assert!(!new_file.replaced);
+        assert_eq!(std::fs::read(ws.join("out").join("clean.dxf")).unwrap(), b"new");
+        assert!(agent_write_file("a.dxf", b"x", false, &opts, plain_write).unwrap_err().contains("already exists"));
+        assert_eq!(std::fs::read(ws.join("a.dxf")).unwrap(), b"0\nEOF\n", "the original is untouched without overwrite");
+        assert!(agent_write_file("a.dxf", b"x", true, &opts, plain_write).unwrap().replaced);
+        assert!(agent_write_file("evil.exe", b"x", true, &opts, plain_write).unwrap_err().contains("cannot be written"));
+
+        let read_only = McpCliOptions { read_only: true, ..opts.clone() };
+        assert!(agent_write_file("ro.dxf", b"x", true, &read_only, plain_write).unwrap_err().contains("read-only"));
+        assert!(!ws.join("ro.dxf").exists());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

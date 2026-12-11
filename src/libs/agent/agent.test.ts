@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_TOOLS,
+  DESKTOP_AGENT_TOOLS,
+  DESKTOP_MCP_TOOLS,
   AgentSessionManager,
   executeAgentTool,
   extractEndpointOrigin,
@@ -20,6 +22,9 @@ import { createMcpDispatcher } from '../../../mcp-server/protocol';
 describe('Free2dCad Agent-API (14 Tools & Hardened Invariants)', () => {
   it('exposes all 14 tool schemas cleanly for both MCP and OpenAI formats', () => {
     expect(AGENT_TOOLS).toHaveLength(14);
+    // The desktop agent window adds its own tools; the built-in AI chat and Node server keep the 14.
+    expect(DESKTOP_MCP_TOOLS).toHaveLength(14 + DESKTOP_AGENT_TOOLS.length);
+    expect(new Set(DESKTOP_MCP_TOOLS.map((t) => t.name)).size).toBe(DESKTOP_MCP_TOOLS.length);
     const openAi = toOpenAiTools();
     expect(openAi).toHaveLength(14);
     const names = new Set(AGENT_TOOLS.map((t) => t.name));

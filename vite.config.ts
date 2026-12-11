@@ -119,6 +119,8 @@ function transformV2Headers(enableAi: boolean): Plugin {
 }
 
 const enableAiBuild = Boolean(process.env.VITEST) || process.env.VITE_ENABLE_AI === 'true';
+// Local AI-agent (MCP) support is part of every AI build and can be switched on alone with VITE_ENABLE_MCP=true.
+const enableMcpBuild = enableAiBuild || process.env.VITE_ENABLE_MCP === 'true';
 const enableTestHooks = !process.env.VITEST && process.env.VITE_TEST_HOOKS === 'true';
 const enableMutantHarness = !process.env.VITEST && process.env.VITE_MUTANT_HARNESS === 'true';
 if (enableMutantHarness && !enableTestHooks) {
@@ -179,6 +181,7 @@ export default defineConfig({
   base: './',
   define: {
     __FREE2DCAD_ENABLE_AI__: JSON.stringify(enableAiBuild),
+    __DESK2D_ENABLE_MCP__: JSON.stringify(enableMcpBuild),
     __FREE2DCAD_APP_VERSION__: JSON.stringify(appVersion),
     __FREE2DCAD_TEST_HOOKS__: JSON.stringify(enableTestHooks),
     __FREE2DCAD_MUTANT_HARNESS__: JSON.stringify(enableMutantHarness),

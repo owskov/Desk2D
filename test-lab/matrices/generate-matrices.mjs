@@ -21,14 +21,14 @@ const PAPER_SPACE_SUPPORTED = new Set([
   'ZOOM', 'PAN', 'REGEN', 'PLOT', 'PUBLISH', 'PAGESETUP', 'MVIEW', 'LAYOUT', 'SAVE', 'SAVEAS',
   'SAVEALL', 'EXPORTALLPDF', 'BATCHEXPORT', 'RENAMEDWG', 'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
   'OPEN', 'NEW', 'DXFOUT', 'DWGOUT', 'SVGOUT', 'PNGOUT', 'ETRANSMIT', 'HELP', 'FEEDBACK', 'OPTIONS', 'UNITS',
-  'LAYER', 'UNDO', 'REDO', 'AUDIT', 'PURGE', 'AICHAT',
+  'LAYER', 'UNDO', 'REDO', 'AUDIT', 'PURGE', 'AICHAT', 'AICONNECT',
 ]);
 
 const DIALOG_COMMANDS = new Set([
   'LAYER', 'OPTIONS', 'HELP', 'FEEDBACK', 'PLOT', 'PUBLISH', 'DWGCOMPARE', 'COUNT', 'DATAEXTRACTION',
   'SAVEAS', 'EXPORTALLPDF', 'BATCHEXPORT', 'RENAMEDWG',
   'PARAMETERS', 'XREF', 'BLOCK', 'INSERT', 'STYLE', 'DIMSTYLE', 'PAGESETUP', 'MVIEW',
-  'LAYOUT', 'UNITS', 'APPLOAD', 'SCRIPT', 'FIND', 'ALIASEDIT', 'TABLE', 'AICHAT', 'DEFAULTAPPS',
+  'LAYOUT', 'UNITS', 'APPLOAD', 'SCRIPT', 'FIND', 'ALIASEDIT', 'TABLE', 'AICHAT', 'AICONNECT', 'DEFAULTAPPS',
   'PDFIMPORT', 'IMAGEATTACH', 'ETRANSMIT', 'DATALINK', 'TRACE', 'BEDIT', 'WBLOCK',
   'TOOLPALETTES', 'GEOMCONSTRAINT', 'DIMCONSTRAINT', 'NEST', 'GCODEOUT', 'JSRUN', 'TOLERANCE',
   'MTEXT', 'VIEW', 'CAL', 'QSELECT', 'ARRAY',
@@ -56,7 +56,7 @@ export function parseCatalogFromSource() {
     const aliases = [...m[2].matchAll(/'([^']+)'/g)].map((a) => a[1]);
     const label = m[3];
     const category = m[4];
-    const v1Active = name !== 'AICHAT';
+    const v1Active = name !== 'AICHAT' && name !== 'AICONNECT';
     const v2Active = true;
     const isDialog = DIALOG_COMMANDS.has(name);
     const isRim = RIM_PICK_COMMANDS.has(name);
@@ -67,7 +67,7 @@ export function parseCatalogFromSource() {
     if (isRim) inputPaths.push('rim_pick');
 
     // Strictly hierarchical evidence-backed maturity:
-    // L0: Excluded from v1 clean build (e.g. v2-only AICHAT)
+    // L0: Excluded from v1 clean build (v2-only AICHAT and AICONNECT)
     // L1: CLI resolution verified in Suite 02 (2.7 full catalog sweep)
     // L2: UI/ARIA/WCAG/viewport verified in Suite 07 (`SUITE07_UI_VERIFIED_COMMANDS`)
     // L3: End-to-end real-user workflow verified in Suite 08 (`SUITE08_VERIFIED_COMMANDS`) AND satisfies L1+L2!
@@ -104,9 +104,11 @@ export function parseCatalogFromSource() {
 export function parseMcpToolsFromSource() {
   const src = fs.readFileSync(path.join(REPO_ROOT, 'src', 'libs', 'agent', 'toolExecutor.ts'), 'utf8');
   const names = [...new Set([...src.matchAll(/case\s+'(cad_[a-z0-9_]+)':/g)].map((m) => m[1]))];
+  // Tools that only the desktop agent window (`desk2d --mcp`) offers; the Node MCP server keeps the classic 14.
+  const desktopOnly = new Set(['cad_list_files', 'cad_laser_cleanup', 'cad_auto_dimension', 'cad_batch', 'cad_close_drawing', 'cad_app_window']);
   return names.map((name) => ({
     name,
-    transports: ['stdio', 'http'],
+    transports: desktopOnly.has(name) ? ['desktop'] : ['stdio', 'http'],
     testedInLiveBridge: ['cad_add_entities', 'cad_modify_entities', 'cad_get_ui_context', 'cad_undo_redo', 'cad_inspect_summary'].includes(name),
     requiresWorkspaceForDisk: ['cad_open', 'cad_save_or_export', 'cad_render_preview'].includes(name),
   }));

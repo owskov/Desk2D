@@ -118,6 +118,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
       'PDFIMPORT', 'PDFATTACH', 'PDFCLIP', 'SVGIMPORT', 'IMAGETRACE', 'IMPORTPOINTS',
       'IMAGECLIP', 'STDPART', 'GEAR',
+      // Connect a local AI app (only in builds with AI-agent support)
+      ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? ['AICONNECT'] : []),
     ],
     primaryCommands: [
       'LINE', 'PLINE', 'CIRCLE', 'MOVE', 'TRIM', 'OFFSET',

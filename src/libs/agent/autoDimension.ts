@@ -1,0 +1,340 @@
+import { BBox, isBBoxValid, Point2D } from '@geom/index';
+import { CadDocument, CadEntity, DimensionEntity, entityBBox, Layer, makeBaseProps } from '@core/index';
+
+/**
+ * Deterministic production dimensioning for a 2D part: overall size, hole diameters (grouped as
+ * "4x ⌀10") and optional hole positions as dimension chains. Used by the `cad_auto_dimension`
+ * agent tool, so a whole folder gets the same result without the agent placing every dimension.
+ */
+export interface AutoDimensionOptions {
+  /** Layer for the new dimensions (created when missing). Default "DIMENSIONS". */
+  layer?: string;
+  /** Overall width and height. Default true. */
+  overall?: boolean;
+  /** One diameter dimension per distinct hole size. Default true. */
+  holes?: boolean;
+  /** Dimension chains through the hole centres (top = X positions, right = Y positions). Default true. */
+  holePositions?: boolean;
+  /** Remove the dimensions already in the drawing first. Default false (existing ones are kept, duplicates skipped). */
+  replaceExisting?: boolean;
+  /** Dimension text height in drawing units. Default: fitted to the part size. */
+  textHeight?: number;
+}
+
+export interface AutoDimensionResult {
+  doc: CadDocument;
+  added: number;
+  removed: number;
+  skippedDuplicates: number;
+  overall: { width: number; height: number } | null;
+  holeGroups: Array<{ diameter: number; count: number }>;
+  notes: string[];
+}
+
+const GEOMETRY_TYPES = new Set<string>(['line', 'polyline', 'rect', 'circle', 'arc', 'ellipse', 'spline', 'insert']);
+const MAX_CHAIN_POSITIONS = 14;
+const NICE_TEXT_HEIGHTS = [0.5, 0.7, 1, 1.4, 1.8, 2.5, 3.5, 5, 7, 10, 14, 20, 28, 35, 50, 70, 100, 140, 200, 280, 350, 500];
+
+function layerUsable(doc: CadDocument, name: string): boolean {
+  const layer = doc.layers.find((l) => l.name === name);
+  return !layer || (layer.visible && !layer.frozen);
+}
+
+function fitTextHeight(size: number): number {
+  const target = size / 45;
+  let best = NICE_TEXT_HEIGHTS[0];
+  for (const h of NICE_TEXT_HEIGHTS) {
+    if (Math.abs(h - target) < Math.abs(best - target)) best = h;
+  }
+  return best;
+}
+
+/** Rendered width of one dimension-text character, as a share of the text height (digits in the UI and plot fonts). */
+const CHAR_WIDTH = 0.62;
+
+function labelWidth(value: number, precision: number, textHeight: number, prefixChars = 0): number {
+  const digits = Math.abs(value).toFixed(Math.max(0, Math.min(8, Math.round(precision) || 0))).length;
+  return (digits + prefixChars) * textHeight * CHAR_WIDTH;
+}
+
+/**
+ * How a chain of dimensions fits next to each other: 1 = one row, 2 = alternating on two rows,
+ * 0 = unreadable even on two rows.
+ */
+function chainRows(positions: readonly number[], precision: number, textHeight: number): 0 | 1 | 2 {
+  const centres: number[] = [];
+  const widths: number[] = [];
+  for (let i = 0; i + 1 < positions.length; i++) {
+    centres.push((positions[i] + positions[i + 1]) / 2);
+    widths.push(labelWidth(positions[i + 1] - positions[i], precision, textHeight));
+  }
+  const fits = (step: number): boolean => {
+    for (let i = 0; i + step < centres.length; i++) {
+      if (centres[i + step] - centres[i] < ((widths[i] + widths[i + step]) / 2) * 1.1) return false;
+    }
+    return true;
+  };
+  return fits(1) ? 1 : fits(2) ? 2 : 0;
+}
+
+function distinctSorted(values: readonly number[], tol: number): number[] {
+  const sorted = [...values].sort((a, b) => a - b);
+  const out: number[] = [];
+  for (const v of sorted) {
+    if (out.length === 0 || Math.abs(v - out[out.length - 1]) > tol) out.push(v);
+  }
+  return out;
+}
+
+function samePoint(a: Point2D, b: Point2D, tol: number): boolean {
+  return Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol;
+}
+
+function isDuplicate(existing: readonly DimensionEntity[], candidate: DimensionEntity, tol: number): boolean {
+  return existing.some(
+    (d) =>
+      d.dimType === candidate.dimType &&
+      ((samePoint(d.p1, candidate.p1, tol) && samePoint(d.p2, candidate.p2, tol)) ||
+        (candidate.dimType !== 'diameter' && samePoint(d.p1, candidate.p2, tol) && samePoint(d.p2, candidate.p1, tol)) ||
+        // A diameter dimension counts as the same when it sits on the same circle, whatever the rim point.
+        (candidate.dimType === 'diameter' &&
+          samePoint(d.p1, candidate.p1, tol) &&
+          Math.abs(Math.hypot(d.p2.x - d.p1.x, d.p2.y - d.p1.y) - Math.hypot(candidate.p2.x - candidate.p1.x, candidate.p2.y - candidate.p1.y)) <= tol)),
+  );
+}
+
+export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOptions = {}): AutoDimensionResult {
+  const notes: string[] = [];
+  const layerName = (options.layer ?? 'DIMENSIONS').trim().slice(0, 128) || 'DIMENSIONS';
+
+  const geometry = doc.entities.filter(
+    (e) => GEOMETRY_TYPES.has(e.type) && e.visible !== false && layerUsable(doc, e.layer),
+  );
+  let bbox: BBox | null = null;
+  for (const e of geometry) {
+    const b = entityBBox(e, doc);
+    if (!isBBoxValid(b)) continue;
+    bbox = bbox
+      ? { minX: Math.min(bbox.minX, b.minX), minY: Math.min(bbox.minY, b.minY), maxX: Math.max(bbox.maxX, b.maxX), maxY: Math.max(bbox.maxY, b.maxY) }
+      : { ...b };
+  }
+  const empty = (reason: string): AutoDimensionResult => ({
+    doc,
+    added: 0,
+    removed: 0,
+    skippedDuplicates: 0,
+    overall: null,
+    holeGroups: [],
+    notes: [reason],
+  });
+  if (!bbox) return empty('No visible geometry (lines, polylines, circles, arcs) to dimension.');
+  const width = bbox.maxX - bbox.minX;
+  const height = bbox.maxY - bbox.minY;
+  const size = Math.max(width, height);
+  if (!(size > 1e-9)) return empty('The geometry has no measurable size.');
+
+  let removed = 0;
+  let entities: CadEntity[] = doc.entities;
+  if (options.replaceExisting) {
+    entities = doc.entities.filter((e) => e.type !== 'dimension');
+    removed = doc.entities.length - entities.length;
+  }
+  const existingDims = entities.filter((e): e is DimensionEntity => e.type === 'dimension');
+  const tol = Math.max(size * 1e-6, 1e-9);
+
+  // Hole centres decide where the chains go and how large the text can be, so collect them first.
+  const circles = geometry.filter((e): e is Extract<CadEntity, { type: 'circle' }> => e.type === 'circle' && e.radius > tol);
+  const wantChains = options.holePositions !== false && circles.length > 0;
+  const xs = wantChains ? distinctSorted([bbox.minX, ...circles.map((c) => c.center.x), bbox.maxX], tol * 10) : [];
+  const ys = wantChains ? distinctSorted([bbox.minY, ...circles.map((c) => c.center.y), bbox.maxY], tol * 10) : [];
+  const xChainWanted = xs.length > 2 && xs.length <= MAX_CHAIN_POSITIONS;
+  const yChainWanted = ys.length > 2 && ys.length <= MAX_CHAIN_POSITIONS;
+  if (wantChains && xs.length > MAX_CHAIN_POSITIONS) notes.push(`Skipped the X position chain: ${xs.length} distinct hole positions would be unreadable.`);
+  if (wantChains && ys.length > MAX_CHAIN_POSITIONS) notes.push(`Skipped the Y position chain: ${ys.length} distinct hole positions would be unreadable.`);
+
+  let dimStyle = doc.dimStyle;
+  const wantedHeight =
+    typeof options.textHeight === 'number' && Number.isFinite(options.textHeight) && options.textHeight > 0
+      ? options.textHeight
+      : null;
+  const currentHeight = dimStyle.textHeight * (dimStyle.scale > 0 ? dimStyle.scale : 1);
+  const readable = currentHeight >= size / 100 && currentHeight <= size / 25;
+  if (wantedHeight !== null || !readable) {
+    let nextHeight = wantedHeight ?? fitTextHeight(size);
+    if (wantedHeight === null) {
+      // Prefer a (smaller) standard height at which the hole-position chains fit on one row.
+      const chainsFit = (h: number) =>
+        (!xChainWanted || chainRows(xs, dimStyle.precision, h) === 1) && (!yChainWanted || chainRows(ys, dimStyle.precision, h) === 1);
+      if (!chainsFit(nextHeight)) {
+        const smaller = NICE_TEXT_HEIGHTS.filter((h) => h < nextHeight && h >= size / 100).reverse();
+        const fitting = smaller.find(chainsFit);
+        if (fitting !== undefined) nextHeight = fitting;
+      }
+    }
+    dimStyle = { ...dimStyle, textHeight: nextHeight, arrowSize: nextHeight, extOffset: nextHeight * 0.25, extExtend: nextHeight * 0.5, scale: 1 };
+    notes.push(`Dimension text height set to ${nextHeight} ${doc.settings.units} so it is readable on a ${Number(size.toFixed(3))} ${doc.settings.units} part.`);
+  }
+  const textHeight = dimStyle.textHeight * (dimStyle.scale > 0 ? dimStyle.scale : 1);
+  const gap = textHeight * 4;
+  const rowStep = textHeight * 3.5;
+
+  // Dimension rows go outside everything already drawn near the part (part name, notes, older dimensions),
+  // but a title block far away must not push them off the sheet.
+  const clear: BBox = { ...bbox };
+  const nearbyAnnotations: BBox[] = [];
+  for (const e of entities) {
+    if (e.visible === false || !layerUsable(doc, e.layer) || GEOMETRY_TYPES.has(e.type)) continue;
+    const b = entityBBox(e, doc);
+    if (!isBBoxValid(b)) continue;
+    const reach = size * 0.6;
+    if (b.minX < bbox.minX - reach || b.maxX > bbox.maxX + reach || b.minY < bbox.minY - reach || b.maxY > bbox.maxY + reach) continue;
+    nearbyAnnotations.push(b);
+    clear.minX = Math.min(clear.minX, b.minX);
+    clear.minY = Math.min(clear.minY, b.minY);
+    clear.maxX = Math.max(clear.maxX, b.maxX);
+    clear.maxY = Math.max(clear.maxY, b.maxY);
+  }
+
+  let layers: Layer[] = doc.layers;
+  if (!layers.some((l) => l.name === layerName)) {
+    layers = [
+      ...layers,
+      { name: layerName, color: '#38bdf8', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
+    ];
+    notes.push(`Created layer "${layerName}".`);
+  } else {
+    const target = layers.find((l) => l.name === layerName)!;
+    if (target.locked || target.frozen || !target.visible) {
+      return empty(`Layer "${layerName}" is locked, frozen or hidden — unlock/show it or pass another layer.`);
+    }
+  }
+
+  const baseDoc: CadDocument = { ...doc, entities, layers, dimStyle };
+  const created: DimensionEntity[] = [];
+  let skippedDuplicates = 0;
+  const push = (dim: Omit<DimensionEntity, keyof ReturnType<typeof makeBaseProps>>): void => {
+    const candidate = { ...makeBaseProps(baseDoc), layer: layerName, ...dim } as DimensionEntity;
+    if (isDuplicate(existingDims, candidate, tol) || isDuplicate(created, candidate, tol)) {
+      skippedDuplicates++;
+      return;
+    }
+    created.push(candidate);
+  };
+
+  const holeGroups: Array<{ diameter: number; count: number }> = [];
+
+  // Layout as on a workshop drawing: position chains closest to the part (below and to the left),
+  // the overall size outside them, and the top / right side free for the hole callouts.
+  const xRows = xChainWanted ? chainRows(xs, dimStyle.precision, textHeight) : 0;
+  const yRows = yChainWanted ? chainRows(ys, dimStyle.precision, textHeight) : 0;
+  if (xChainWanted && xRows === 0) notes.push('Skipped the X position chain: the holes are too close together for readable dimensions at this text height.');
+  if (yChainWanted && yRows === 0) notes.push('Skipped the Y position chain: the holes are too close together for readable dimensions at this text height.');
+
+  for (let i = 0; xRows > 0 && i + 1 < xs.length; i++) {
+    push({
+      type: 'dimension',
+      dimType: 'linear',
+      p1: { x: xs[i], y: bbox.minY },
+      p2: { x: xs[i + 1], y: bbox.minY },
+      textPos: { x: (xs[i] + xs[i + 1]) / 2, y: clear.minY - gap - (xRows === 2 && i % 2 === 1 ? rowStep : 0) },
+      linearDir: 'horizontal',
+    });
+  }
+  for (let i = 0; yRows > 0 && i + 1 < ys.length; i++) {
+    push({
+      type: 'dimension',
+      dimType: 'linear',
+      p1: { x: bbox.minX, y: ys[i] },
+      p2: { x: bbox.minX, y: ys[i + 1] },
+      textPos: { x: clear.minX - gap - (yRows === 2 && i % 2 === 1 ? rowStep : 0), y: (ys[i] + ys[i + 1]) / 2 },
+      linearDir: 'vertical',
+    });
+  }
+
+  if (options.overall !== false) {
+    if (width > tol) {
+      push({
+        type: 'dimension',
+        dimType: 'linear',
+        p1: { x: bbox.minX, y: bbox.minY },
+        p2: { x: bbox.maxX, y: bbox.minY },
+        textPos: { x: (bbox.minX + bbox.maxX) / 2, y: clear.minY - gap - xRows * rowStep },
+        linearDir: 'horizontal',
+      });
+    }
+    if (height > tol) {
+      push({
+        type: 'dimension',
+        dimType: 'linear',
+        p1: { x: bbox.minX, y: bbox.minY },
+        p2: { x: bbox.minX, y: bbox.maxY },
+        textPos: { x: clear.minX - gap - yRows * rowStep, y: (bbox.minY + bbox.maxY) / 2 },
+        linearDir: 'vertical',
+      });
+    }
+  }
+
+  if (options.holes !== false && circles.length > 0) {
+    const groups = new Map<string, typeof circles>();
+    for (const c of circles) {
+      const key = (c.radius * 2).toFixed(3);
+      const list = groups.get(key);
+      if (list) list.push(c);
+      else groups.set(key, [c]);
+    }
+    const ordered = Array.from(groups.values()).sort((a, b) => a[0].radius - b[0].radius);
+    const diag = Math.SQRT1_2;
+    // Callouts keep clear of each other and of the texts already on the drawing.
+    const placed: BBox[] = [...nearbyAnnotations];
+    for (const group of ordered) {
+      // Label the top-right-most hole of each size: its leader points away from the part, where no dimension row is.
+      const anchor = [...group].sort((a, b) => b.center.x + b.center.y - (a.center.x + a.center.y))[0];
+      holeGroups.push({ diameter: Number((anchor.radius * 2).toFixed(6)), count: group.length });
+      const prefixChars = 1 + (group.length > 1 ? `${group.length}x `.length : 0);
+      const labelW = labelWidth(anchor.radius * 2, dimStyle.precision, textHeight, prefixChars);
+      let reach = anchor.radius + gap * 0.75;
+      // A hole near the top edge gets its text above the part instead of across the outline.
+      const toTop = bbox.maxY - anchor.center.y;
+      if (toTop < anchor.radius + textHeight * 5) reach = Math.max(reach, (toTop + textHeight * 1.2) / diag);
+      const boxAt = (r: number): BBox => {
+        const x = anchor.center.x + r * diag;
+        const y = anchor.center.y + r * diag;
+        return { minX: x - textHeight * 0.5, minY: y - textHeight, maxX: x + labelW + textHeight * 0.5, maxY: y + textHeight * 2 };
+      };
+      const collides = (b: BBox) => placed.some((o) => b.minX < o.maxX && b.maxX > o.minX && b.minY < o.maxY && b.maxY > o.minY);
+      for (let tries = 0; tries < 8 && collides(boxAt(reach)); tries++) reach += textHeight * 3;
+      placed.push(boxAt(reach));
+      push({
+        type: 'dimension',
+        dimType: 'diameter',
+        p1: { ...anchor.center },
+        p2: { x: anchor.center.x + anchor.radius * diag, y: anchor.center.y + anchor.radius * diag },
+        textPos: { x: anchor.center.x + reach * diag, y: anchor.center.y + reach * diag },
+        ...(group.length > 1 ? { textOverride: `${group.length}x <>` } : {}),
+      });
+    }
+  }
+
+  if (created.length === 0) {
+    notes.push(skippedDuplicates > 0 ? 'The drawing already has these dimensions — nothing added.' : 'Nothing to add.');
+    return {
+      doc: removed > 0 || dimStyle !== doc.dimStyle || layers !== doc.layers ? { ...doc, entities, layers, dimStyle } : doc,
+      added: 0,
+      removed,
+      skippedDuplicates,
+      overall: { width, height },
+      holeGroups,
+      notes,
+    };
+  }
+
+  return {
+    doc: { ...doc, entities: [...entities, ...created], layers, dimStyle },
+    added: created.length,
+    removed,
+    skippedDuplicates,
+    overall: { width, height },
+    holeGroups,
+    notes,
+  };
+}

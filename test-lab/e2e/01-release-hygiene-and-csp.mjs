@@ -41,7 +41,7 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
   await runner.test('1.1 Matrix completeness (full catalog v1/v2 parity & 14 MCP tools) & canonical oracle self-test', async () => {
     const val = validateMatricesAgainstSource();
     assert(val.ok, `Unmapped commands (${val.missingCmds.join(',')}) or MCP tools (${val.missingTools.join(',')})`);
-    assert(val.v1Count >= 195 && val.v2Count === val.v1Count + 1, `Expected v1Count>=195 & v2=v1+1 (AICHAT only), got ${val.v1Count}/${val.v2Count}`);
+    assert(val.v1Count >= 195 && val.v2Count === val.v1Count + 2, `Expected v1Count>=195 & v2=v1+2 (AICHAT + AICONNECT), got ${val.v1Count}/${val.v2Count}`);
     assert(val.mcpToolCount >= 14, `Expected >=14 MCP tools, got ${val.mcpToolCount}`);
 
     // Prove canonical oracle catches: (a) wrong geometry, (b) swapped DRAWORDER, (c) layer freeze drop, (d) dangling ref
@@ -308,7 +308,7 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
     ];
 
     const v1Js = readJsBundle(path.join(BUILDS, 'dist-v1'));
-    for (const m of ['AI & Voice Drafting Assistant', 'Ollama / OpenAI', 'Live MCP Co-pilot Bridge', 'AICHAT', 'sync-from-ui', 'new EventSource', 'EventSource.CLOSED', ...PROD_FORBIDDEN_TEST_MARKERS]) {
+    for (const m of ['AI & Voice Drafting Assistant', 'Ollama / OpenAI', 'Live MCP Co-pilot Bridge', 'AICHAT', 'AICONNECT', 'Connect AI Agent', 'mcp_next_request', 'sync-from-ui', 'new EventSource', 'EventSource.CLOSED', ...PROD_FORBIDDEN_TEST_MARKERS]) {
       assert(!v1Js.includes(m), `Forbidden marker "${m}" leaked into production dist-v1!`);
     }
     assert(!MUTANT_ID_RE.test(v1Js), `Mutant ID string leaked into production dist-v1: ${v1Js.match(MUTANT_ID_RE)?.[0]}`);

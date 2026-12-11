@@ -3,6 +3,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // `desk2d --mcp`: stdio front for AI apps (Model Context Protocol). No window, no WebView.
+    if let desk2d_lib::mcp::McpCliMode::Front(opts) = desk2d_lib::mcp::parse_mcp_cli(std::env::args_os().skip(1)) {
+        std::process::exit(desk2d_lib::mcp::run_front(opts));
+    }
+
     // On Windows RDS / Terminal Servers where the binary lives in read-only Program Files,
     // point WebView2 user-data storage to the current user's isolated %LOCALAPPDATA% folder
     // (unless an RDS administrator has already configured WEBVIEW2_USER_DATA_FOLDER).

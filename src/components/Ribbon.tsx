@@ -305,6 +305,10 @@ interface RibbonProps {
   showLayersPanel: boolean;
   showAiPanel: boolean;
   aiEnabled?: boolean;
+  /** Local AI-agent (MCP) support compiled in: shows "AI Agent" in the top bar. */
+  onOpenAgentConnect?: () => void;
+  /** This window is driven by an AI app right now. */
+  agentActive?: boolean;
   showPreviewFeatures?: boolean;
   hiddenRibbonTabs?: readonly RibbonTabId[];
   onUpdateHiddenRibbonTabs?: (hiddenTabs: RibbonTabId[]) => void;
@@ -357,6 +361,7 @@ interface RibbonProps {
 }
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
+const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
 
 export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const da = props.uiLang === 'da';
@@ -691,6 +696,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             ⚑ Feedback
           </RibbonHintButton>
         </div>
+        {COMPILE_ENABLE_MCP && props.onOpenAgentConnect && (
+          <RibbonHintButton
+            hintCmd="AICONNECT"
+            data-testid="ribbon-agent-connect"
+            className={`qat-btn qat-agent-btn ${props.agentActive ? 'active' : ''}`}
+            onClick={props.onOpenAgentConnect}
+            title="Connect a local AI agent — T3 Code, Claude Code, Antigravity, Cursor, Codex (AICONNECT / MCP)"
+            aria-label="Connect AI Agent"
+          >
+            ⇄ AI Agent
+          </RibbonHintButton>
+        )}
         {aiEnabled && (
           <RibbonHintButton
             hintCmd="AICHAT"

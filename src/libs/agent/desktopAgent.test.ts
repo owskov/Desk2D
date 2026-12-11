@@ -1,0 +1,836 @@
+import { describe, expect, it } from 'vitest';
+import { CadDocument, createBlankDocument, DimensionEntity } from '@core/index';
+import { AgentSessionManager } from './sessionManager';
+import { executeAgentTool } from './toolExecutor';
+import { AgentDirectoryEntry, AgentHostIO, AgentToolResult } from './types';
+import { autoDimensionDocument } from './autoDimension';
+import { createMcpDispatcher, JsonRpcResponse } from './mcpProtocol';
+import { AgentTabView, DesktopMcpStatus, startDesktopMcpHost } from './desktopMcpHost';
+import {
+  AGENT_EXAMPLE_PROMPTS,
+  buildAgentCliCommand,
+  buildAgentCommandLine,
+  buildAgentConnectPrompt,
+  buildAgentLaunchArgs,
+  buildAgentMcpJson,
+  isSafeLaunchPath,
+} from './agentConnect';
+
+/** An in-memory disk that behaves like the desktop app: existing files are only replaced with overwrite=true. */
+function makeDisk(initial: Record<string, string> = {}) {
+  const files = new Map<string, Uint8Array>();
+  const enc = new TextEncoder();
+  for (const [p, text] of Object.entries(initial)) files.set(p, enc.encode(text));
+  const writes: Array<{ path: string; overwrite: boolean }> = [];
+  const norm = (p: string) => p.replace(/\//g, '\\');
+  const write = async (filePath: string, bytes: Uint8Array, overwrite: boolean) => {
+    const p = norm(filePath);
+    if (files.has(p) && !overwrite) {
+      throw new Error(`"${p}" already exists. Pass overwrite=true to replace it, or write to a new name.`);
+    }
+    files.set(p, bytes);
+    writes.push({ path: p, overwrite });
+    return { resolvedPath: p, bytesWritten: bytes.length };
+  };
+  const io: AgentHostIO = {
+    async readBinaryFile(filePath) {
+      const bytes = files.get(norm(filePath));
+      if (!bytes) throw new Error(`File not found: ${filePath}`);
+      return { bytes, resolvedPath: norm(filePath) };
+    },
+    async readTextFile(filePath) {
+      const bytes = files.get(norm(filePath));
+      if (!bytes) throw new Error(`File not found: ${filePath}`);
+      return { content: new TextDecoder().decode(bytes), resolvedPath: norm(filePath) };
+    },
+    writeTextFile: (filePath, content, options) => write(filePath, enc.encode(content), options?.overwrite === true),
+    writeBinaryFile: (filePath, bytes, options) => write(filePath, bytes, options?.overwrite === true),
+    async listDirectory(dirPath, options) {
+      const dir = norm(dirPath).replace(/\\+$/, '');
+      const entries: AgentDirectoryEntry[] = [];
+      const seenDirs = new Set<string>();
+      for (const [p, bytes] of files) {
+        if (!p.startsWith(`${dir}\\`)) continue;
+        const rest = p.slice(dir.length + 1).split('\\');
+        if (rest.length === 1) {
+          entries.push({ path: p, name: rest[0], isDir: false, size: bytes.length });
+        } else {
+          const sub = `${dir}\\${rest[0]}`;
+          if (!seenDirs.has(sub)) {
+            seenDirs.add(sub);
+            entries.push({ path: sub, name: rest[0], isDir: true, size: 0 });
+          }
+          if (options.recursive) entries.push({ path: p, name: rest[rest.length - 1], isDir: false, size: bytes.length });
+        }
+      }
+      return { path: dir, entries, truncated: false };
+    },
+  };
+  return { io, files, writes, text: (p: string) => new TextDecoder().decode(files.get(p) ?? new Uint8Array()) };
+}
+
+/** A 200 x 100 plate with four ⌀10 holes and one ⌀20 hole, plus the clutter a workshop drawing carries. */
+const PLATE_ENTITIES = [
+  { type: 'rect', x: 0, y: 0, width: 200, height: 100, layer: 'PARTS' },
+  { type: 'circle', center: { x: 20, y: 20 }, radius: 5, layer: 'PARTS' },
+  { type: 'circle', center: { x: 180, y: 20 }, radius: 5, layer: 'PARTS' },
+  { type: 'circle', center: { x: 20, y: 80 }, radius: 5, layer: 'PARTS' },
+  { type: 'circle', center: { x: 180, y: 80 }, radius: 5, layer: 'PARTS' },
+  { type: 'circle', center: { x: 100, y: 50 }, radius: 10, layer: 'PARTS' },
+];
+const CLUTTER_ENTITIES = [
+  { type: 'text', position: { x: 100, y: 120 }, text: 'PLATE A - 3 mm S235', height: 8, layer: 'TEXT' },
+  {
+    type: 'dimension',
+    dimType: 'linear',
+    p1: { x: 0, y: 0 },
+    p2: { x: 200, y: 0 },
+    textPos: { x: 100, y: -25 },
+    layer: 'DIMENSIONS',
+  },
+];
+
+async function plateDxf(withClutter: boolean): Promise<string> {
+  const mgr = new AgentSessionManager();
+  await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Plate', units: 'mm' });
+  const added = await executeAgentTool(mgr, 'cad_add_entities', {
+    autoCreateLayers: true,
+    entities: withClutter ? [...PLATE_ENTITIES, ...CLUTTER_ENTITIES] : PLATE_ENTITIES,
+  });
+  expect(added.ok, added.error).toBe(true);
+  const exported = await executeAgentTool(mgr, 'cad_save_or_export', { format: 'dxf', returnInline: true });
+  expect(exported.ok, exported.error).toBe(true);
+  return String(exported.data?.content);
+}
+
+async function plateSession(withClutter: boolean): Promise<AgentSessionManager> {
+  const mgr = new AgentSessionManager();
+  await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Plate', units: 'mm' });
+  const added = await executeAgentTool(mgr, 'cad_add_entities', {
+    autoCreateLayers: true,
+    entities: withClutter ? [...PLATE_ENTITIES, ...CLUTTER_ENTITIES] : PLATE_ENTITIES,
+  });
+  expect(added.ok, added.error).toBe(true);
+  return mgr;
+}
+
+const dimsOf = (doc: CadDocument) => doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
+
+describe('autoDimensionDocument — production dimensions without placing each one by hand', () => {
+  it('adds overall size, grouped hole diameters and hole-position chains, and is idempotent', async () => {
+    const mgr = await plateSession(false);
+    const doc = mgr.getDocument();
+    const res = autoDimensionDocument(doc);
+
+    expect(res.overall).toEqual({ width: 200, height: 100 });
+    expect(res.holeGroups).toEqual([
+      { diameter: 10, count: 4 },
+      { diameter: 20, count: 1 },
+    ]);
+    const dims = dimsOf(res.doc);
+    expect(res.added).toBe(dims.length);
+    expect(dims.every((d) => d.layer === 'DIMENSIONS')).toBe(true);
+    expect(res.doc.layers.some((l) => l.name === 'DIMENSIONS')).toBe(true);
+    // The geometry itself is untouched.
+    expect(res.doc.entities.filter((e) => e.type !== 'dimension')).toEqual(doc.entities);
+
+    // Overall width and height are measured over the full part.
+    const linear = dims.filter((d) => d.dimType === 'linear');
+    const spans = linear.map((d) => Number(Math.hypot(d.p2.x - d.p1.x, d.p2.y - d.p1.y).toFixed(6)));
+    expect(spans).toContain(200);
+    expect(spans).toContain(100);
+
+    // One diameter per hole size; the count is in the text, the value stays live ("<>").
+    const diameters = dims.filter((d) => d.dimType === 'diameter');
+    expect(diameters).toHaveLength(2);
+    expect(diameters.map((d) => d.textOverride).sort()).toEqual([undefined, '4x <>'].sort());
+
+    // Hole positions: chains through the distinct centre coordinates (20, 100, 180 in X; 20, 50, 80 in Y).
+    expect(linear.length).toBeGreaterThan(2);
+
+    // A second run finds everything already there.
+    const again = autoDimensionDocument(res.doc);
+    expect(again.added).toBe(0);
+    expect(again.skippedDuplicates).toBe(res.added);
+    expect(again.doc).toBe(res.doc);
+  });
+
+  it('respects the switches, replaceExisting and an explicit text height', async () => {
+    const mgr = await plateSession(true);
+    const doc = mgr.getDocument();
+    expect(dimsOf(doc)).toHaveLength(1);
+
+    const overallOnly = autoDimensionDocument(doc, { holes: false, holePositions: false, textHeight: 7 });
+    // The drawing already has the overall width: only the height is new.
+    expect(overallOnly.added).toBe(1);
+    expect(overallOnly.skippedDuplicates).toBe(1);
+    expect(dimsOf(overallOnly.doc)).toHaveLength(2);
+    expect(overallOnly.doc.dimStyle.textHeight).toBe(7);
+    expect(overallOnly.doc.dimStyle.scale).toBe(1);
+    // Without an explicit height the text is fitted to the part (200 mm part -> 5 mm text family).
+    const fitted = autoDimensionDocument(doc, { holes: false, holePositions: false });
+    const fittedHeight = fitted.doc.dimStyle.textHeight * fitted.doc.dimStyle.scale;
+    expect(fittedHeight).toBeGreaterThanOrEqual(200 / 100);
+    expect(fittedHeight).toBeLessThanOrEqual(200 / 25);
+
+    const replaced = autoDimensionDocument(doc, { replaceExisting: true, holePositions: false });
+    expect(replaced.removed).toBe(1);
+    expect(dimsOf(replaced.doc)).toHaveLength(replaced.added);
+    expect(replaced.added).toBe(4); // width, height, 4x ⌀10, ⌀20
+  });
+
+  it('lays the dimensions out readably: chains nearest the part, overall size outside, nothing on top of each other', async () => {
+    const mgr = await plateSession(true); // has a part-name text above the plate and one old dimension below it
+    const doc = mgr.getDocument();
+    const res = autoDimensionDocument(doc, { replaceExisting: true });
+    const style = res.doc.dimStyle;
+    const h = style.textHeight * style.scale;
+    const dims = dimsOf(res.doc);
+    const horizontal = dims.filter((d) => d.dimType === 'linear' && d.linearDir === 'horizontal');
+    const vertical = dims.filter((d) => d.dimType === 'linear' && d.linearDir === 'vertical');
+    const span = (d: DimensionEntity) => Math.hypot(d.p2.x - d.p1.x, d.p2.y - d.p1.y);
+    // A rendered digit is about 0.62 text heights wide.
+    const textWidth = (d: DimensionEntity) => span(d).toFixed(style.precision).length * h * 0.62;
+    expect(h).toBe(5); // the 10 mm default would dwarf a 200 mm part
+
+    // The text height was fitted so every chain label fits inside its own segment.
+    for (const d of [...horizontal, ...vertical]) expect(textWidth(d), `label of ${span(d)}`).toBeLessThanOrEqual(span(d));
+
+    // Below the part: the chain row first, the overall width further out — never above, where the part name is.
+    const chainY = horizontal.filter((d) => span(d) < 200).map((d) => d.textPos.y);
+    const overallY = horizontal.find((d) => Math.abs(span(d) - 200) < 1e-6)!.textPos.y;
+    expect(new Set(chainY).size).toBe(1);
+    expect(chainY[0]).toBeLessThan(0);
+    expect(overallY).toBeLessThan(chainY[0] - 2 * h);
+    // Left of the part: same order.
+    const chainX = vertical.filter((d) => span(d) < 100).map((d) => d.textPos.x);
+    const overallX = vertical.find((d) => Math.abs(span(d) - 100) < 1e-6)!.textPos.x;
+    expect(new Set(chainX).size).toBe(1);
+    expect(overallX).toBeLessThan(chainX[0] - 2 * h);
+
+    // Hole callouts sit up-right of their hole and keep clear of each other.
+    const callouts = dims.filter((d) => d.dimType === 'diameter');
+    expect(callouts).toHaveLength(2);
+    for (const c of callouts) {
+      expect(c.textPos.x).toBeGreaterThan(c.p1.x);
+      expect(c.textPos.y).toBeGreaterThan(c.p1.y);
+    }
+    const [a, b] = callouts;
+    expect(Math.abs(a.textPos.y - b.textPos.y) >= 3 * h || Math.abs(a.textPos.x - b.textPos.x) >= 9 * h).toBe(true);
+  });
+
+  it('staggers a tight chain on two rows and skips one that cannot be read', async () => {
+    const holesAt = async (xsPos: number[], textHeight: number) => {
+      const mgr = new AgentSessionManager();
+      await executeAgentTool(mgr, 'cad_new_drawing', { units: 'mm' });
+      const added = await executeAgentTool(mgr, 'cad_add_entities', {
+        autoCreateLayers: true,
+        entities: [
+          { type: 'rect', x: 0, y: 0, width: 200, height: 100, layer: 'PARTS' },
+          ...xsPos.map((x) => ({ type: 'circle', center: { x, y: 50 }, radius: 2, layer: 'PARTS' })),
+        ],
+      });
+      expect(added.ok, added.error).toBe(true);
+      return autoDimensionDocument(mgr.getDocument(), { textHeight });
+    };
+    const rowsOf = (res: ReturnType<typeof autoDimensionDocument>) =>
+      new Set(
+        dimsOf(res.doc)
+          .filter((d) => d.dimType === 'linear' && d.linearDir === 'horizontal' && Math.hypot(d.p2.x - d.p1.x, d.p2.y - d.p1.y) < 200)
+          .map((d) => Number(d.textPos.y.toFixed(6))),
+      ).size;
+
+    // 25 mm steps with 10 mm text ("25.00" is ~31 mm wide): two alternating rows.
+    const staggered = await holesAt([25, 50, 75, 100, 125, 150, 175], 10);
+    expect(rowsOf(staggered)).toBe(2);
+    // The same holes with 5 mm text fit on one row.
+    expect(rowsOf(await holesAt([25, 50, 75, 100, 125, 150, 175], 5))).toBe(1);
+    // 6 mm steps with 10 mm text cannot be read on two rows either: no chain, and the reason is reported.
+    const skipped = await holesAt([90, 96, 102, 108], 10);
+    expect(rowsOf(skipped)).toBe(0);
+    expect(skipped.notes.join(' ')).toMatch(/Skipped the X position chain/);
+    expect(skipped.overall).toEqual({ width: 200, height: 100 });
+  });
+
+  it('explains itself on an empty drawing instead of failing silently', () => {
+    const res = autoDimensionDocument(createBlankDocument('Empty', 'mm'));
+    expect(res.added).toBe(0);
+    expect(res.overall).toBeNull();
+    expect(res.notes.join(' ')).toMatch(/No visible geometry/);
+  });
+});
+
+describe('desktop agent tools', () => {
+  it('cad_auto_dimension updates the drawing as one undo step and reports the holes', async () => {
+    const mgr = await plateSession(false);
+    const before = mgr.getDocument().entities.length;
+    const res = await executeAgentTool(mgr, 'cad_auto_dimension', {});
+    expect(res.ok, res.error).toBe(true);
+    expect(res.mutated).toBe(true);
+    expect(res.summary).toMatch(/Overall size 200 x 100 mm/);
+    expect(res.summary).toMatch(/4x ⌀10/);
+    expect(mgr.getDocument().entities.length).toBe(before + Number(res.data?.added));
+
+    await executeAgentTool(mgr, 'cad_undo_redo', { action: 'undo' });
+    expect(mgr.getDocument().entities.length).toBe(before);
+
+    const bad = await executeAgentTool(mgr, 'cad_auto_dimension', { textHeight: -1 });
+    expect(bad.ok).toBe(false);
+    const empty = new AgentSessionManager();
+    await executeAgentTool(empty, 'cad_new_drawing', {});
+    const none = await executeAgentTool(empty, 'cad_auto_dimension', {});
+    expect(none.ok).toBe(false);
+    expect(none.mutated).not.toBe(true);
+  });
+
+  it('cad_laser_cleanup removes text and dimensions, keeps the cut contours and writes a cutter-ready DXF', async () => {
+    const mgr = await plateSession(true);
+    const disk = makeDisk({ 'C:\\Jobs\\out\\taken.dxf': 'ORIGINAL' });
+
+    const report = await executeAgentTool(mgr, 'cad_laser_cleanup', { apply: false }, disk.io);
+    expect(report.ok, report.error).toBe(true);
+    expect(report.mutated).toBe(false);
+    expect(mgr.getDocument().entities.some((e) => e.type === 'text')).toBe(true);
+
+    const res = await executeAgentTool(mgr, 'cad_laser_cleanup', { exportPath: 'C:\\Jobs\\out\\plate.dxf' }, disk.io);
+    expect(res.ok, res.error).toBe(true);
+    expect(res.mutated).toBe(true);
+    expect(res.data?.removedTotal).toBe(2);
+    expect(res.data?.cutObjects).toBe(6);
+    expect(res.data?.closedContours).toBe(6);
+    expect(res.data?.openContours).toBe(0);
+    const doc = mgr.getDocument();
+    expect(doc.entities.some((e) => e.type === 'text' || e.type === 'dimension')).toBe(false);
+    expect(doc.entities).toHaveLength(6);
+
+    const dxf = disk.text('C:\\Jobs\\out\\plate.dxf');
+    expect(dxf).toMatch(/SECTION/);
+    expect(dxf).toMatch(/CUT/);
+    expect(dxf).not.toMatch(/PLATE A/);
+
+    // Undo restores the workshop drawing.
+    await executeAgentTool(mgr, 'cad_undo_redo', { action: 'undo' });
+    expect(mgr.getDocument().entities).toHaveLength(8);
+
+    // Existing files are only replaced on request, and only .dxf is accepted.
+    const taken = await executeAgentTool(mgr, 'cad_laser_cleanup', { exportPath: 'C:\\Jobs\\out\\taken.dxf' }, disk.io);
+    expect(taken.ok).toBe(false);
+    expect(taken.error).toMatch(/already exists/);
+    expect(disk.text('C:\\Jobs\\out\\taken.dxf')).toBe('ORIGINAL');
+    const wrongExt = await executeAgentTool(mgr, 'cad_laser_cleanup', { exportPath: 'C:\\Jobs\\out\\plate.svg' }, disk.io);
+    expect(wrongExt.ok).toBe(false);
+  });
+
+  it('cad_laser_cleanup refuses an empty drawing and a result without cut geometry', async () => {
+    const mgr = new AgentSessionManager();
+    await executeAgentTool(mgr, 'cad_new_drawing', {});
+    const empty = await executeAgentTool(mgr, 'cad_laser_cleanup', {});
+    expect(empty.ok).toBe(false);
+    expect(empty.summary).toMatch(/empty/i);
+
+    await executeAgentTool(mgr, 'cad_add_entities', {
+      autoCreateLayers: true,
+      entities: [{ type: 'text', position: { x: 0, y: 0 }, text: 'ONLY TEXT', height: 5, layer: 'TEXT' }],
+    });
+    const nothingLeft = await executeAgentTool(mgr, 'cad_laser_cleanup', {});
+    expect(nothingLeft.ok).toBe(false);
+    expect(nothingLeft.mutated).toBe(false);
+    expect(mgr.getDocument().entities).toHaveLength(1);
+  });
+
+  it('cad_list_files lists drawings, filters extensions and points at sub-folders', async () => {
+    const disk = makeDisk({
+      'C:\\Jobs\\a.dxf': 'x',
+      'C:\\Jobs\\b.DWG': 'x',
+      'C:\\Jobs\\notes.txt': 'x',
+      'C:\\Jobs\\sub\\c.dxf': 'x',
+    });
+    const flat = await executeAgentTool(new AgentSessionManager(), 'cad_list_files', { dir: 'C:\\Jobs' }, disk.io);
+    expect(flat.ok, flat.error).toBe(true);
+    const names = (flat.data?.files as Array<{ name: string }>).map((f) => f.name).sort();
+    expect(names).toEqual(['a.dxf', 'b.DWG']);
+    expect(flat.data?.folders).toEqual(['C:\\Jobs\\sub']);
+
+    const deep = await executeAgentTool(new AgentSessionManager(), 'cad_list_files', { dir: 'C:\\Jobs', recursive: true, extensions: ['.dxf'] }, disk.io);
+    expect((deep.data?.files as Array<{ name: string }>).map((f) => f.name).sort()).toEqual(['a.dxf', 'c.dxf']);
+
+    const emptyDir = await executeAgentTool(new AgentSessionManager(), 'cad_list_files', { dir: 'C:\\Jobs\\sub\\none' }, disk.io);
+    expect(emptyDir.ok).toBe(true);
+    expect(emptyDir.summary).toMatch(/No drawing files/);
+
+    const noHost = await executeAgentTool(new AgentSessionManager(), 'cad_list_files', { dir: 'C:\\Jobs' });
+    expect(noHost.ok).toBe(false);
+    const noDir = await executeAgentTool(new AgentSessionManager(), 'cad_list_files', {}, disk.io);
+    expect(noDir.ok).toBe(false);
+  });
+
+  it('cad_batch cleans a whole folder for the laser, leaves the originals alone and reports every file', async () => {
+    const dxf = await plateDxf(true);
+    const disk = makeDisk({
+      'C:\\Jobs\\plate-a.dxf': dxf,
+      'C:\\Jobs\\plate-b.dxf': dxf,
+      'C:\\Jobs\\broken.dxf': 'this is not a drawing',
+      'C:\\Jobs\\readme.txt': 'not a drawing',
+    });
+    const mgr = await plateSession(false);
+    const ownDocBefore = mgr.getDocument();
+    const progress: Array<{ index: number; total: number; ok: boolean; hasDoc: boolean }> = [];
+    const io: AgentHostIO = {
+      ...disk.io,
+      onDocumentMutated: () => {
+        throw new Error('a batch must never touch the drawing in the window');
+      },
+      onBatchProgress: (info) => {
+        progress.push({ index: info.index, total: info.total, ok: info.ok, hasDoc: Boolean(info.doc) });
+      },
+    };
+
+    const res = await executeAgentTool(mgr, 'cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }], output: { suffix: '_laser' } }, io);
+    expect(res.ok, res.error).toBe(true);
+    expect(res.mutated).toBe(false);
+    expect(res.data?.outputDir).toBe('C:\\Jobs\\desk2d-output');
+    expect(res.data?.total).toBe(3);
+    expect(res.data?.succeeded).toBe(2);
+    expect(res.data?.failed).toBe(1);
+    const rows = res.data?.results as Array<{ file: string; ok: boolean; output?: string; error?: string }>;
+    expect(rows.find((r) => r.file.endsWith('broken.dxf'))?.ok).toBe(false);
+    expect(rows.find((r) => r.file.endsWith('broken.dxf'))?.error).toBeTruthy();
+    expect(rows.find((r) => r.file.endsWith('plate-a.dxf'))?.output).toBe('C:\\Jobs\\desk2d-output\\plate-a_laser.dxf');
+
+    // Originals are byte-identical; the outputs are cutter-ready (no text).
+    expect(disk.text('C:\\Jobs\\plate-a.dxf')).toBe(dxf);
+    expect(disk.text('C:\\Jobs\\desk2d-output\\plate-a_laser.dxf')).not.toMatch(/PLATE A/);
+    expect(disk.text('C:\\Jobs\\desk2d-output\\plate-b_laser.dxf')).toMatch(/CUT/);
+    expect(disk.files.has('C:\\Jobs\\desk2d-output\\broken_laser.dxf')).toBe(false);
+    expect(mgr.getDocument()).toBe(ownDocBefore);
+    expect(progress).toHaveLength(3);
+    expect(progress.every((p) => p.total === 3)).toBe(true);
+
+    // Running it again never replaces the first results unless asked.
+    const second = await executeAgentTool(mgr, 'cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }], output: { suffix: '_laser' } }, io);
+    expect(second.ok).toBe(false);
+    expect((second.data?.results as Array<{ error?: string }>)[1].error).toMatch(/already exists/);
+    const third = await executeAgentTool(
+      mgr,
+      'cad_batch',
+      { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }], output: { suffix: '_laser', overwrite: true } },
+      io,
+    );
+    expect(third.data?.succeeded).toBe(2);
+  });
+
+  it('cad_batch dimensions explicit files into another format and validates its input', async () => {
+    const dxf = await plateDxf(false);
+    const disk = makeDisk({ 'C:\\Parts\\p1.dxf': dxf });
+    const mgr = new AgentSessionManager();
+
+    const res = await executeAgentTool(
+      mgr,
+      'cad_batch',
+      { files: ['C:\\Parts\\p1.dxf'], steps: [{ tool: 'cad_auto_dimension', arguments: { holePositions: false } }], output: { dir: 'C:\\Out', format: 'f2d' } },
+      disk.io,
+    );
+    expect(res.ok, res.error).toBe(true);
+    const saved = JSON.parse(disk.text('C:\\Out\\p1.f2d'));
+    const entities = (saved.document?.entities ?? saved.entities) as Array<{ type: string }>;
+    expect(entities.filter((e) => e.type === 'dimension')).toHaveLength(4);
+
+    const forbidden = await executeAgentTool(mgr, 'cad_batch', { files: ['C:\\Parts\\p1.dxf'], steps: [{ tool: 'cad_save_or_export' }] }, disk.io);
+    expect(forbidden.ok).toBe(false);
+    expect(forbidden.error).toMatch(/not allowed in a batch/);
+    const noSource = await executeAgentTool(mgr, 'cad_batch', { steps: [{ tool: 'cad_auto_dimension' }] }, disk.io);
+    expect(noSource.ok).toBe(false);
+    const badSuffix = await executeAgentTool(
+      mgr,
+      'cad_batch',
+      { files: ['C:\\Parts\\p1.dxf'], steps: [{ tool: 'cad_auto_dimension' }], output: { suffix: '..\\x' } },
+      disk.io,
+    );
+    expect(badSuffix.ok).toBe(false);
+    const emptyFolder = await executeAgentTool(mgr, 'cad_batch', { dir: 'C:\\Nothing', steps: [{ tool: 'cad_auto_dimension' }] }, disk.io);
+    expect(emptyFolder.ok).toBe(false);
+    expect(emptyFolder.summary).toMatch(/Nothing was done/);
+    const noFiles = await executeAgentTool(mgr, 'cad_batch', { files: ['C:\\Parts\\p1.dxf'], steps: [{ tool: 'cad_auto_dimension' }] });
+    expect(noFiles.ok).toBe(false);
+  });
+
+  it('cad_app_window and cad_close_drawing work without a window', async () => {
+    const mgr = await plateSession(false);
+    const win = await executeAgentTool(mgr, 'cad_app_window', { action: 'hide' });
+    expect(win.ok).toBe(true);
+    expect(win.data).toEqual({ available: false, visible: false });
+    const bad = await executeAgentTool(mgr, 'cad_app_window', { action: 'minimize' });
+    expect(bad.ok).toBe(false);
+
+    const closed = await executeAgentTool(mgr, 'cad_close_drawing', {});
+    expect(closed.ok).toBe(true);
+    expect(mgr.getDocument().entities).toHaveLength(0);
+  });
+});
+
+describe('MCP dispatcher: classic server vs desktop tools', () => {
+  const call = async (dispatch: ReturnType<typeof createMcpDispatcher>, method: string, params?: unknown) =>
+    (await dispatch({ jsonrpc: '2.0', id: 1, method, params })) as JsonRpcResponse;
+
+  it('keeps desktop-only tools out of the classic server and serves the new prompts', async () => {
+    const dispatch = createMcpDispatcher(new AgentSessionManager());
+    const list = await call(dispatch, 'tools/list');
+    const names = (list.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+    expect(names).toHaveLength(14);
+    expect(names).not.toContain('cad_batch');
+
+    const unlisted = await call(dispatch, 'tools/call', { name: 'cad_app_window', arguments: { action: 'status' } });
+    expect((unlisted.result as { isError: boolean }).isError).toBe(true);
+
+    const prompts = await call(dispatch, 'prompts/list');
+    const promptNames = (prompts.result as { prompts: Array<{ name: string }> }).prompts.map((p) => p.name);
+    expect(promptNames).toEqual(expect.arrayContaining(['laser-ready-folder', 'dimension-folder', 'draw-from-image']));
+    for (const [name, args, expected] of [
+      ['laser-ready-folder', { folder: 'C:\\Jobs\\Laser' }, /C:\\Jobs\\Laser[\s\S]*cad_batch/],
+      ['dimension-folder', { folder: 'C:\\Jobs\\Parts' }, /cad_auto_dimension/],
+      ['draw-from-image', { size: 'overall width 120 mm' }, /120 mm/],
+    ] as const) {
+      const got = await call(dispatch, 'prompts/get', { name, arguments: args });
+      expect(got.error, name).toBeUndefined();
+      const text = (got.result as { messages: Array<{ content: { text: string } }> }).messages.map((m) => m.content.text).join('\n');
+      expect(text, name).toMatch(expected);
+    }
+  });
+});
+
+describe('desktop MCP host — the engine inside an agent window', () => {
+  function makeWindow(options: { windowVisible?: boolean } = {}) {
+    let nextId = 1;
+    const blank = (name: string): AgentTabView => ({
+      tabId: `tab${nextId++}`,
+      doc: createBlankDocument(name, 'mm'),
+      editRevision: 0,
+      selectedIds: new Set<string>(),
+      mutationBlockReason: null,
+      dirty: false,
+      fileName: `${name}.dxf`,
+      isActive: true,
+    });
+    const tabs: AgentTabView[] = [blank('Drawing1')];
+    const state = {
+      tabs,
+      activeId: tabs[0].tabId,
+      logs: [] as string[],
+      statuses: [] as DesktopMcpStatus[],
+      applied: [] as Array<{ tabId: string; baseRevision: number; logSummary: string }>,
+      previews: [] as string[],
+      saved: [] as string[],
+      refuseApply: null as string | null,
+      visible: options.windowVisible ?? true,
+      sent: [] as string[],
+      requests: [] as Array<string | Error>,
+      waiting: null as null | ((value: string | null) => void),
+      rejectWaiting: null as null | ((err: Error) => void),
+    };
+    const disk = makeDisk();
+    const view = (t: AgentTabView): AgentTabView => ({ ...t, isActive: t.tabId === state.activeId });
+    const invoke = async (cmd: string, args?: Record<string, unknown>): Promise<unknown> => {
+      switch (cmd) {
+        case 'mcp_next_request': {
+          const next = state.requests.shift();
+          if (next instanceof Error) throw next;
+          if (next !== undefined) return next;
+          return new Promise<string | null>((resolve, reject) => {
+            state.waiting = resolve;
+            state.rejectWaiting = reject;
+          });
+        }
+        case 'mcp_send':
+          state.sent.push(String(args?.line));
+          return null;
+        case 'mcp_set_window_visible':
+          state.visible = args?.visible === true;
+          return state.visible;
+        case 'mcp_is_window_visible':
+          return state.visible;
+        case 'mcp_write_file': {
+          const bytes = Uint8Array.from(atob(String(args?.base64)), (c) => c.charCodeAt(0));
+          const res = await disk.io.writeBinaryFile!(String(args?.path), bytes, { overwrite: args?.overwrite === true });
+          return { path: res.resolvedPath, bytesWritten: res.bytesWritten, replaced: false };
+        }
+        case 'mcp_read_file': {
+          const res = await disk.io.readBinaryFile!(String(args?.path));
+          return { path: res.resolvedPath, base64: btoa(String.fromCharCode(...res.bytes)), bytes: res.bytes.length };
+        }
+        case 'mcp_list_dir':
+          return disk.io.listDirectory!(String(args?.path), { recursive: args?.recursive === true });
+        default:
+          throw new Error(`unexpected command ${cmd}`);
+      }
+    };
+    const host = startDesktopMcpHost({
+      invoke,
+      appVersion: '9.9.9',
+      windowVisible: state.visible,
+      getActiveTab: () => {
+        const t = tabs.find((x) => x.tabId === state.activeId);
+        return t ? view(t) : null;
+      },
+      getTab: (id) => {
+        const t = tabs.find((x) => x.tabId === id);
+        return t ? view(t) : null;
+      },
+      activateTab: (id) => {
+        state.activeId = id;
+      },
+      applyDocument: (req) => {
+        state.applied.push({ tabId: req.tabId, baseRevision: req.baseRevision, logSummary: req.logSummary });
+        if (state.refuseApply) return { applied: false, reason: state.refuseApply };
+        const t = tabs.find((x) => x.tabId === req.tabId);
+        if (!t) return { applied: false, reason: 'Original drawing tab was closed.' };
+        if (t.editRevision !== req.baseRevision) return { applied: false, reason: 'Drawing changed while AI was running.' };
+        t.doc = req.nextDoc;
+        t.editRevision += 1;
+        t.dirty = true;
+        return { applied: true, committedRevision: t.editRevision };
+      },
+      openTab: (doc, fileName) => {
+        const only = tabs.length === 1 ? tabs[0] : null;
+        const t: AgentTabView = { ...blank(doc.name), doc, fileName: fileName ?? `${doc.name}.dxf` };
+        if (only && !only.dirty && only.editRevision === 0 && only.doc.entities.length === 0) tabs.splice(0, 1, t);
+        else tabs.push(t);
+        state.activeId = t.tabId;
+        return { tabId: t.tabId, editRevision: t.editRevision };
+      },
+      closeTab: (id) => {
+        const idx = tabs.findIndex((x) => x.tabId === id);
+        if (idx < 0) return false;
+        tabs.splice(idx, 1);
+        if (tabs.length === 0) tabs.push(blank('Drawing1'));
+        state.activeId = tabs[Math.max(0, idx - 1)].tabId;
+        return true;
+      },
+      markTabSaved: (id, fileName) => {
+        const t = tabs.find((x) => x.tabId === id);
+        if (!t) return;
+        t.dirty = false;
+        t.fileName = fileName;
+        state.saved.push(fileName);
+      },
+      showBatchPreview: (_doc, fileName) => {
+        state.previews.push(fileName);
+      },
+      getVisibleBBox: () => null,
+      log: (lines) => state.logs.push(...lines),
+      onStatus: (s) => state.statuses.push(s),
+    });
+    let id = 100;
+    const tool = async (name: string, args: Record<string, unknown> = {}) => {
+      const resp = (await host.dispatchForTest({ jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } })) as JsonRpcResponse;
+      const result = resp.result as { isError: boolean; content: Array<{ type: string; text?: string; mimeType?: string }> };
+      return { isError: result.isError, payload: JSON.parse(result.content[0].text ?? '{}') as AgentToolResult, content: result.content };
+    };
+    return { host, state, tabs, disk, tool };
+  }
+
+  it('answers the handshake with the desktop tools', async () => {
+    const { host } = makeWindow();
+    const init = (await host.dispatchForTest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })) as JsonRpcResponse;
+    const info = init.result as { serverInfo: { name: string; version: string }; protocolVersion: string; instructions: string };
+    expect(info.serverInfo).toEqual({ name: 'desk2d', version: '9.9.9' });
+    expect(info.protocolVersion).toBe('2025-06-18');
+    expect(info.instructions).toMatch(/overwrite=true/);
+    const list = (await host.dispatchForTest({ jsonrpc: '2.0', id: 2, method: 'tools/list' })) as JsonRpcResponse;
+    const names = (list.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+    expect(names).toHaveLength(20);
+    expect(names).toEqual(expect.arrayContaining(['cad_batch', 'cad_app_window', 'cad_laser_cleanup']));
+    host.stop();
+  });
+
+  it('draws into the tab the user sees: every edit is applied on the revision the agent read', async () => {
+    const { host, state, tabs, tool } = makeWindow();
+
+    // The agent can draw straight into the open drawing.
+    const first = await tool('cad_add_entities', { autoCreateLayers: true, entities: [PLATE_ENTITIES[0]] });
+    expect(first.isError, first.payload.error).toBe(false);
+    expect(tabs[0].doc.entities).toHaveLength(1);
+    expect(state.applied).toEqual([{ tabId: tabs[0].tabId, baseRevision: 0, logSummary: expect.stringMatching(/^AI agent ▸ /) }]);
+
+    // The user edits by hand between two agent calls: the agent sees it and builds on it.
+    const manual = structuredClone(tabs[0].doc);
+    manual.entities = [...manual.entities, { ...manual.entities[0], id: 'manual-1' }];
+    tabs[0].doc = manual;
+    tabs[0].editRevision += 1;
+    const summary = await tool('cad_inspect_summary');
+    expect(JSON.stringify(summary.payload.data)).toMatch(/"entityCount":\s*2|"total":\s*2|"entities":\s*2/);
+    const second = await tool('cad_add_entities', { entities: [PLATE_ENTITIES[1]] });
+    expect(second.isError, second.payload.error).toBe(false);
+    expect(tabs[0].doc.entities).toHaveLength(3);
+    expect(tabs[0].doc.entities.some((e) => e.id === 'manual-1')).toBe(true);
+    expect(state.applied[1].baseRevision).toBe(2);
+
+    // The window refuses an edit (e.g. the block editor is open): the agent is told, nothing is lost.
+    state.refuseApply = 'Close the Block Editor first.';
+    const refused = await tool('cad_add_entities', { entities: [PLATE_ENTITIES[2]] });
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused.payload)).toMatch(/Close the Block Editor first/);
+    expect(tabs[0].doc.entities).toHaveLength(3);
+    state.refuseApply = null;
+    const retry = await tool('cad_add_entities', { entities: [PLATE_ENTITIES[2]] });
+    expect(retry.isError, retry.payload.error).toBe(false);
+    expect(tabs[0].doc.entities).toHaveLength(4);
+
+    expect(state.statuses.some((s) => s.state === 'working')).toBe(true);
+    expect(state.statuses[state.statuses.length - 1].state).toBe('connected');
+    expect(state.statuses[state.statuses.length - 1].calls).toBe(5);
+    host.stop();
+  });
+
+  it('opens new drawings as tabs, exports through the guarded file commands and closes tabs safely', async () => {
+    const { host, state, tabs, disk, tool } = makeWindow();
+    const created = await tool('cad_new_drawing', { name: 'Bracket', units: 'mm' });
+    expect(created.isError, created.payload.error).toBe(false);
+    expect(tabs).toHaveLength(1); // the untouched start drawing was replaced
+    expect(tabs[0].doc.name).toBe('Bracket');
+    expect(state.applied).toHaveLength(0);
+
+    await tool('cad_add_entities', { autoCreateLayers: true, entities: PLATE_ENTITIES });
+    expect(tabs[0].doc.entities).toHaveLength(6);
+
+    // Unsaved work is never closed by accident.
+    const keep = await tool('cad_close_drawing');
+    expect(keep.isError).toBe(true);
+    expect(keep.payload.summary).toMatch(/not saved/);
+    expect(tabs[0].doc.entities).toHaveLength(6);
+
+    // A picture or PDF of the drawing is an export, not a save: the tab stays unsaved work.
+    const pdf = await tool('cad_save_or_export', { format: 'pdf', path: 'C:\\Out\\bracket.pdf' });
+    expect(pdf.isError, pdf.payload.error).toBe(false);
+    expect(tabs[0].dirty).toBe(true);
+    expect(state.saved).toEqual([]);
+    expect((await tool('cad_close_drawing')).isError).toBe(true);
+    // Another session's file never marks the window's drawing as saved.
+    await tool('cad_new_drawing', { sessionId: 'side', name: 'Side' });
+    await tool('cad_save_or_export', { sessionId: 'side', format: 'dxf', path: 'C:\\Out\\side.dxf' });
+    expect(tabs[0].dirty).toBe(true);
+
+    const saved = await tool('cad_save_or_export', { format: 'dxf', path: 'C:\\Out\\bracket.dxf' });
+    expect(saved.isError, saved.payload.error).toBe(false);
+    expect(disk.text('C:\\Out\\bracket.dxf')).toMatch(/SECTION/);
+    // Saved as a drawing file: the tab is clean and carries the file name, so no recovery copy is left behind.
+    expect(tabs[0].dirty).toBe(false);
+    expect(tabs[0].fileName).toBe('bracket.dxf');
+    expect(state.saved).toEqual(['bracket.dxf']);
+    const again = await tool('cad_save_or_export', { format: 'dxf', path: 'C:\\Out\\bracket.dxf' });
+    expect(again.isError).toBe(true);
+    expect(JSON.stringify(again.payload)).toMatch(/already exists/);
+
+    const closed = await tool('cad_close_drawing');
+    expect(closed.isError, closed.payload.error).toBe(false);
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].doc.entities).toHaveLength(0);
+
+    // A file from disk opens as its own tab, named after the file.
+    const opened = await tool('cad_open', { path: 'C:\\Out\\bracket.dxf' });
+    expect(opened.isError, opened.payload.error).toBe(false);
+    expect(tabs[tabs.length - 1].fileName).toBe('bracket.dxf');
+    expect(tabs[tabs.length - 1].doc.entities).toHaveLength(6);
+    // Undo cannot pull the previous drawing into the newly opened one.
+    const undo = await tool('cad_undo_redo', { action: 'undo' });
+    expect(tabs[tabs.length - 1].doc.entities).toHaveLength(6);
+    expect(undo.payload.mutated).not.toBe(true);
+    host.stop();
+  });
+
+  it('shows and hides the window on request and previews batch files only when visible', async () => {
+    const { host, state, disk, tool } = makeWindow({ windowVisible: false });
+    const status = await tool('cad_app_window', { action: 'status' });
+    expect(status.payload.data).toEqual({ available: true, visible: false });
+
+    const dxf = await plateDxf(true);
+    disk.files.set('C:\\Jobs\\a.dxf', new TextEncoder().encode(dxf));
+    const silent = await tool('cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] });
+    expect(silent.isError, silent.payload.error).toBe(false);
+    expect(state.previews).toHaveLength(0);
+    expect(state.logs.join('\n')).toMatch(/Batch 1\/1: a\.dxf — done/);
+
+    const shown = await tool('cad_app_window', { action: 'show' });
+    expect(shown.payload.data).toEqual({ available: true, visible: true });
+    expect(state.visible).toBe(true);
+    const visible = await tool('cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }], output: { overwrite: true } });
+    expect(visible.isError, visible.payload.error).toBe(false);
+    expect(state.previews).toEqual(['a.dxf']);
+    expect(state.statuses[state.statuses.length - 1].windowVisible).toBe(true);
+    host.stop();
+  });
+
+  it('returns a PNG preview by default and SVG on request', async () => {
+    const { host, tool } = makeWindow();
+    await tool('cad_add_entities', { autoCreateLayers: true, entities: PLATE_ENTITIES });
+    const svg = await tool('cad_render_preview', { format: 'svg' });
+    expect(svg.isError, svg.payload.error).toBe(false);
+    expect(svg.content.some((c) => c.type === 'image' && c.mimeType === 'image/svg+xml')).toBe(true);
+    // No canvas in this test environment: the PNG request falls back without failing the call.
+    const png = await tool('cad_render_preview');
+    expect(png.isError, png.payload.error).toBe(false);
+    host.stop();
+  });
+
+  it('pumps requests from the AI app, answers each one and reports a disconnect', async () => {
+    const { host, state } = makeWindow();
+    await Promise.resolve();
+    state.requests.push(
+      JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'ping' }),
+      JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+      '{ not json',
+      new Error('The AI app disconnected.'),
+    );
+    state.waiting?.(null);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(state.sent).toHaveLength(2);
+    expect(JSON.parse(state.sent[0])).toEqual({ jsonrpc: '2.0', id: 7, result: {} });
+    expect(JSON.parse(state.sent[1]).error.code).toBe(-32700);
+    expect(state.statuses[state.statuses.length - 1].state).toBe('disconnected');
+    expect(state.logs.join('\n')).toMatch(/disconnected/i);
+    host.stop();
+  });
+});
+
+describe('Connect AI Agent texts', () => {
+  const exePath = 'C:\\Program Files\\Desk2D\\desk2d.exe';
+
+  it('builds the message, the CLI line and the JSON for the same launch', () => {
+    expect(buildAgentLaunchArgs({})).toEqual(['--mcp']);
+    expect(buildAgentLaunchArgs({ silent: true, workspace: ' C:\\Jobs\\Laser Parts ' })).toEqual(['--mcp', '--silent', '--workspace', 'C:\\Jobs\\Laser Parts']);
+    expect(buildAgentCommandLine({ exePath })).toBe('"C:\\Program Files\\Desk2D\\desk2d.exe" --mcp');
+    expect(buildAgentCommandLine({ exePath, silent: true, workspace: 'C:\\Jobs\\Laser Parts' })).toBe(
+      '"C:\\Program Files\\Desk2D\\desk2d.exe" --mcp --silent --workspace "C:\\Jobs\\Laser Parts"',
+    );
+    expect(buildAgentCliCommand('claude', { exePath })).toBe('claude mcp add desk2d -- "C:\\Program Files\\Desk2D\\desk2d.exe" --mcp');
+    expect(buildAgentCliCommand('codex', { exePath, silent: true })).toBe('codex mcp add desk2d -- "C:\\Program Files\\Desk2D\\desk2d.exe" --mcp --silent');
+
+    const json = JSON.parse(buildAgentMcpJson({ exePath, silent: true }));
+    expect(json).toEqual({ mcpServers: { desk2d: { command: exePath, args: ['--mcp', '--silent'] } } });
+
+    for (const lang of ['en', 'da'] as const) {
+      const prompt = buildAgentConnectPrompt({ exePath, silent: true }, lang);
+      expect(prompt).toContain(exePath);
+      expect(prompt).toContain('--mcp --silent');
+      expect(prompt).toContain('"desk2d"');
+      expect(prompt).toContain('cad_batch');
+    }
+    expect(buildAgentConnectPrompt({ exePath }, 'da')).toMatch(/Forbind Desk2D/);
+  });
+
+  it('never puts an unsafe path into a snippet', () => {
+    expect(isSafeLaunchPath(exePath)).toBe(true);
+    for (const bad of ['', '   ', 'C:\\a"b.exe', 'C:\\a\nb.exe', 'C:\\a`b.exe', 'C:\\$x\\d.exe']) {
+      expect(isSafeLaunchPath(bad), JSON.stringify(bad)).toBe(false);
+    }
+    expect(buildAgentLaunchArgs({ workspace: 'C:\\Jobs" --evil' })).toEqual(['--mcp']);
+  });
+
+  it('offers the jobs from the brief as ready-made prompts in both languages', () => {
+    expect(AGENT_EXAMPLE_PROMPTS.map((p) => p.id)).toEqual(['laser', 'dimension', 'image', 'silent']);
+    for (const p of AGENT_EXAMPLE_PROMPTS) {
+      expect(p.en.length).toBeGreaterThan(20);
+      expect(p.da.length).toBeGreaterThan(20);
+    }
+  });
+});
