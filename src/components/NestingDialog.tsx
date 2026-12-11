@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ContextFeedbackButton } from './ContextFeedback';
 import {
   CadDocument,
   CadUnit,
@@ -1652,6 +1653,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </button>
               )}
             </div>
+            <ContextFeedbackButton toolId="nesting" toolLabel="Nesting Studio" />
             <button
               type="button"
               className="icon-btn"

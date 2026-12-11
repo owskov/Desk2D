@@ -14,7 +14,9 @@ import {
   FeedbackCategory,
   FeedbackKind,
   FeedbackReportMeta,
+  FeedbackToolContext,
   formatBytes,
+  formatContextualFeedbackTitle,
   formatFeedbackSummaryMarkdown,
   formatUi,
   getDiagnosticErrors,
@@ -28,6 +30,7 @@ import {
   tUi,
 } from '@core/index';
 import { buildFeedbackZipBundle, dataUrlToPngBytes, FeedbackBundleExtraFile } from '@export/index';
+import { registerFeedbackDismissGuard } from './feedbackDismissGuard';
 
 interface AttachedExtraFile extends FeedbackBundleExtraFile {
   id: string;
@@ -57,6 +60,8 @@ export interface FeedbackDialogProps {
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onLog: (lines: string[]) => void;
   onClose: () => void;
+  /** Set when opened from a tool's own Feedback button: shown in the dialog, the report title and diagnostics. */
+  context?: FeedbackToolContext | null;
 }
 
 function defaultCategoryForKind(kind: FeedbackKind): FeedbackCategory {
@@ -86,6 +91,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   onDownloadBlob,
   onLog,
   onClose,
+  context = null,
 }) => {
   const [kind, setKind] = useState<FeedbackKind>(initialMode);
   const [category, setCategory] = useState<FeedbackCategory>(() => defaultCategoryForKind(initialMode));
@@ -119,6 +125,74 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
+
+  // Discard guard: Esc, a backdrop click or ✕ ask "Discard your feedback?" before throwing away typed input.
+  // "Cancel" is the labelled, deliberate discard action and closes straight away (see feedbackDismissGuard.ts).
+  // While a report is being sent nothing would be lost, and closing would hide the result: those gestures wait.
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const keepEditingRef = useRef<HTMLButtonElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const successBackRef = useRef<HTMLButtonElement>(null);
+  const focusBeforeConfirmRef = useRef<HTMLElement | null>(null);
+  const hasTypedInput =
+    !submittedResult &&
+    (description.trim() !== initialDescription.trim() || contactEmail.trim() !== '' || extraFiles.length > 0);
+  const dismissStateRef = useRef({ hasTypedInput, confirmDiscard, submitting });
+  useEffect(() => {
+    dismissStateRef.current = { hasTypedInput, confirmDiscard, submitting };
+  });
+  const keepEditing = useCallback(() => {
+    dismissStateRef.current = { ...dismissStateRef.current, confirmDiscard: false };
+    setConfirmDiscard(false);
+    const back = focusBeforeConfirmRef.current;
+    focusBeforeConfirmRef.current = null;
+    window.requestAnimationFrame(() => {
+      // The question was opened again meanwhile (fast repeated Esc): its own effect owns focus now.
+      if (dismissStateRef.current.confirmDiscard) return;
+      const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
+      // Back to where the user was; if that control is gone or disabled, fall back to the description box or the
+      // first usable control (never the question's own buttons) so focus never drops to <body> behind the modal.
+      const usable = (el: Element | null | undefined): el is HTMLElement =>
+        el instanceof HTMLElement &&
+        document.contains(el) &&
+        !(el as HTMLButtonElement).disabled &&
+        el.offsetParent !== null &&
+        !el.closest('[inert], .feedback-discard-layer');
+      const fallback = card
+        ? [card.querySelector('textarea'), ...card.querySelectorAll<HTMLElement>('button, [href], input, select, textarea')].find(usable)
+        : undefined;
+      const target = usable(back) ? back : fallback;
+      target?.focus();
+    });
+  }, []);
+  const guardDismiss = useCallback((): boolean => {
+    const st = dismissStateRef.current;
+    if (st.confirmDiscard) {
+      keepEditing(); // Esc on the confirmation keeps editing
+      return true;
+    }
+    if (st.submitting) return true; // "Sending…": stay open until the result is shown
+    if (!st.hasTypedInput) return false;
+    focusBeforeConfirmRef.current = document.activeElement as HTMLElement | null;
+    dismissStateRef.current = { ...st, confirmDiscard: true };
+    setConfirmDiscard(true);
+    return true;
+  }, [keepEditing]);
+  useEffect(() => registerFeedbackDismissGuard(guardDismiss), [guardDismiss]);
+  const showDiscardConfirm = confirmDiscard && !submittedResult;
+  useEffect(() => {
+    if (showDiscardConfirm) keepEditingRef.current?.focus();
+  }, [showDiscardConfirm]);
+  // Report sent: drop any question and move focus to "Back to …" (the focused Send button has just unmounted).
+  useEffect(() => {
+    if (!submittedResult) return;
+    setConfirmDiscard(false);
+    const raf = window.requestAnimationFrame(() => successBackRef.current?.focus());
+    return () => window.cancelAnimationFrame(raf);
+  }, [submittedResult]);
+  const requestDismiss = () => {
+    if (!guardDismiss()) onClose();
+  };
 
   const extraInputRef = useRef<HTMLInputElement>(null);
   const extraFilesRef = useRef<AttachedExtraFile[]>([]);
@@ -188,8 +262,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         // Format/size only (no bytes): while a file has just failed to open, describe that file (the recent
         // import error is about it); otherwise the active tab's original.
         sourceFile: failedOpenFile ?? sourceFile,
+        uiContext: context,
       }),
-    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile, failedOpenFile],
+    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile, failedOpenFile, context],
   );
 
   const drawingView = useMemo(
@@ -237,7 +312,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
   const buildBundle = () => {
     const cleanEmail = contactEmail.trim();
-    const title = deriveReportTitle(kind, category, description);
+    const title = formatContextualFeedbackTitle(context, deriveReportTitle(kind, category, description));
     const meta: FeedbackReportMeta = {
       kind,
       category,
@@ -248,6 +323,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       includeDiagnostics,
       attachedFiles: [],
       createdAt: new Date().toISOString(),
+      ...(context ? { context } : {}),
     };
     const bundle = buildFeedbackZipBundle({
       meta,
@@ -553,9 +629,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
   return (
     <>
-      <div className="modal-header">
-        <h3>Send Bug Report or Feature Request (FEEDBACK)</h3>
-        <button type="button" onClick={onClose} aria-label="Close">✕</button>
+      <div className="modal-header" ref={headerRef} inert={showDiscardConfirm || undefined}>
+        <h3 id="feedback-dialog-title">{context ? `Feedback on ${context.toolLabel}` : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
+        <button type="button" onClick={requestDismiss} aria-label="Close">✕</button>
       </div>
 
       {submittedResult ? (
@@ -597,14 +673,20 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             )}
           </div>
           <div className="modal-footer">
-            <button type="button" className="btn-primary" onClick={onClose}>
-              Back to Drawing
+            <button ref={successBackRef} type="button" className="btn-primary" data-testid="feedback-success-back" onClick={onClose}>
+              {context ? `Back to ${context.toolLabel}` : 'Back to Drawing'}
             </button>
           </div>
         </>
       ) : (
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} inert={showDiscardConfirm || undefined}>
           <div className="modal-body feedback-body">
+            {context && (
+              <p className="feedback-context-note" data-testid="feedback-context">
+                About: <strong>{context.toolLabel}</strong> — the report title starts with this tool&apos;s name. Your work there
+                stays open; Cancel discards this feedback and takes you back to it.
+              </p>
+            )}
             {/* Mode Switcher */}
             <div className="feedback-mode-row" role="tablist" aria-label="Report type">
               <button
@@ -967,6 +1049,36 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             </div>
           </div>
         </form>
+      )}
+
+      {showDiscardConfirm && (
+        // A click on the question's text or padding must not pull focus off its buttons onto the dialog card.
+        <div
+          className="feedback-discard-layer"
+          onMouseDown={(e) => {
+            if (!(e.target as Element).closest('button')) e.preventDefault();
+          }}
+        >
+          <div
+            className="feedback-discard-card"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="feedback-discard-title"
+            aria-describedby="feedback-discard-desc"
+            data-testid="feedback-discard-confirm"
+          >
+            <h4 id="feedback-discard-title">Discard your feedback?</h4>
+            <p id="feedback-discard-desc">What you have typed or attached will be lost.</p>
+            <div className="feedback-discard-actions">
+              <button type="button" className="btn-secondary" data-testid="feedback-discard-yes" onClick={onClose}>
+                Discard
+              </button>
+              <button ref={keepEditingRef} type="button" className="btn-primary" data-testid="feedback-discard-keep" onClick={keepEditing}>
+                Keep editing
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );

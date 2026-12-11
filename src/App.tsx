@@ -327,6 +327,8 @@ import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type MTextDraft } from './components/Dialogs';
+import { ContextFeedbackHost } from './components/ContextFeedback';
+import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -2793,6 +2795,7 @@ export const App: React.FC = () => {
   // Exporters (during BEDIT, always serialize savedDoc so the main drawing is never corrupted —
   // even when triggered via scripted `(command "SAVE")` / `.scr SAVE` / `DXFOUT` / `DWGOUT` / `SVGOUT`!)
   const exportableDoc = currentTab.beditSession ? currentTab.beditSession.savedDoc : doc;
+  const captureCanvasPngForFeedback = useCallback(() => canvasRef.current?.toDataURL('image/png') ?? null, []);
 
   const updateUndoMeta = useCallback(
     (undoMeta: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean }) => {
@@ -7373,6 +7376,11 @@ export const App: React.FC = () => {
       const dockedPanelOpen = dialog === 'parameters' || dialog === 'constraints';
       if (dialog && !dockedPanelOpen) {
         if (e.key === 'Escape') {
+          // Feedback with typed input asks "Discard your feedback?" first; Esc on that question keeps editing.
+          if (dialog === 'feedback' && interceptFeedbackDismiss()) {
+            e.preventDefault();
+            return;
+          }
           setDialog(null);
           setDialogTab(undefined);
           setFileActionTargetTabIdx(null);
@@ -7423,7 +7431,9 @@ export const App: React.FC = () => {
         target &&
           target.tagName === 'BUTTON' &&
           target.closest('.cad-header, .cad-ribbon') &&
-          !target.matches?.(':focus-visible'),
+          // data-d2d-pointer-focus: focus handed back after a mouse close (see Dialogs.tsx); the key press itself
+          // already makes the button :focus-visible.
+          (!target.matches?.(':focus-visible') || target.hasAttribute('data-d2d-pointer-focus')),
       );
       const onInteractiveControl =
         Boolean(
@@ -10279,6 +10289,25 @@ export const App: React.FC = () => {
         onConfirm={handleRenameDrawingConfirm}
       />
       <ConfirmDialog request={confirmRequest} onDismiss={() => setConfirmRequest(null)} />
+      {/* Feedback opened from a tool's own ⚑ Feedback button: stacks above the still-open tool (no work lost). */}
+      <ContextFeedbackHost
+        doc={exportableDoc}
+        selectedCount={selectedIds.size}
+        undoDepth={(currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack).length}
+        redoDepth={(currentTab.beditSession ? currentTab.beditSession.redoStack : currentTab.redoStack).length}
+        theme={theme}
+        defaultSaveFormat={defaultDrawingFormat}
+        activeCommand={activeCommand?.name ?? null}
+        // Same attachment wiring as the global Feedback dialog: this tab's own original file, a file that just
+        // failed to open (opt-in) and the EN/DA attachment labels.
+        sourceFile={currentTab.openedSourceFile ?? null}
+        failedOpenFile={failedOpenFile}
+        onFailedOpenReported={() => setFailedOpenFile(null)}
+        uiLang={uiLang}
+        onCaptureCanvasPng={captureCanvasPngForFeedback}
+        onDownloadBlob={(blob, filename) => downloadBlobWithUsage(blob, filename, filename, 'feedback')}
+        onLog={appendLogs}
+      />
       {appUpdate.status === 'installing' && (
         <div
           ref={installingShieldRef}

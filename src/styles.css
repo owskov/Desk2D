@@ -5338,6 +5338,77 @@ html, body, #root {
   color: var(--text-dim);
   line-height: 1.45;
 }
+
+/* Contextual "⚑ Feedback" in tool dialog headers: one small, quiet button; the dialog stacks above the tool. */
+.ctx-feedback-btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  margin-right: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-bright);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ctx-feedback-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+.modal-backdrop.ctx-feedback-backdrop {
+  z-index: 1150;
+}
+/* "Discard your feedback?" confirmation, layered inside the feedback card (form is inert meanwhile). */
+.modal-card.modal-feedback {
+  position: relative;
+}
+.feedback-discard-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(5, 8, 14, 0.6);
+}
+.feedback-discard-card {
+  width: min(360px, 100%);
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border-bright);
+  background: var(--bg-panel);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+.feedback-discard-card h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: var(--text-main);
+}
+.feedback-discard-card p {
+  margin: 0 0 14px;
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+.feedback-discard-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.feedback-context-note {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg-panel-alt);
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
 .feedback-error-banner {
   padding: 8px 10px;
   border-radius: 5px;

@@ -6,6 +6,7 @@
  * API documentation: `src/components/batch/README.md`. Pure model: `src/libs/batch/batchModel.ts`.
  */
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ContextFeedbackButton } from '../ContextFeedback';
 import type { AppLanguage } from '@core/index';
 import { createZipArchive } from '@export/index';
 import {
@@ -1930,6 +1931,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               {processingCount > 0 ? ` · ${da ? 'behandler' : 'processing'} ${summary.total - processingCount}/${summary.total}…` : ''}
             </span>
           </div>
+          <ContextFeedbackButton toolId={`batch:${operation.id}`} toolLabel={operation.title} da={da} />
           <button
             type="button"
             className="mini-btn"
