@@ -112,6 +112,24 @@ export default {
         await page.keyboard.press('Escape');
         await overlay.waitFor({ state: 'detached', timeout: 3000 });
         assert((await sheetW.inputValue()) === '777', 'Esc on feedback must leave Nesting Studio and its work intact');
+
+        // Backdrop click: empty closes at once; typed text asks first with Keep editing focused; Nesting stays open.
+        await openFeedbackFrom('Nesting Studio');
+        await page.mouse.click(8, 360);
+        await overlay.waitFor({ state: 'detached', timeout: 3000 });
+        await openFeedbackFrom('Nesting Studio');
+        await overlay.getByTestId('feedback-description').fill('Backdrop must not lose this.');
+        await page.mouse.click(8, 360);
+        await overlay.getByTestId('feedback-discard-confirm').waitFor({ timeout: 2000 });
+        await waitRaf(page);
+        assert((await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'feedback-discard-keep',
+          'Keep editing must keep focus after a backdrop click');
+        await overlay.getByTestId('feedback-discard-keep').click();
+        assert((await overlay.getByTestId('feedback-description').inputValue()) === 'Backdrop must not lose this.', 'Keep editing lost the text');
+        await page.mouse.click(8, 360);
+        await overlay.getByTestId('feedback-discard-yes').click();
+        await overlay.waitFor({ state: 'detached', timeout: 3000 });
+        assert((await sheetW.inputValue()) === '777', 'Backdrop dismiss must leave Nesting Studio and its work intact');
         await page.getByRole('button', { name: 'Close Nesting Studio' }).click();
         const discard = page.getByTestId('nest-discard-close-btn');
         if (await discard.count()) await discard.click();

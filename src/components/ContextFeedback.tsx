@@ -162,7 +162,11 @@ export const ContextFeedbackHost: React.FC<HostProps> = (props) => {
       onMouseDown={(e) => {
         e.stopPropagation();
         // A click on the backdrop itself behaves like the normal Feedback dialog (with the discard guard).
-        if (e.target === e.currentTarget) dismissContextFeedback();
+        // preventDefault keeps the browser from moving focus to <body> (off "Keep editing" / the opener).
+        if (e.target === e.currentTarget) {
+          e.preventDefault();
+          dismissContextFeedback();
+        }
       }}
       onClick={swallow}
       onDragEnter={blockDrop}

@@ -113,6 +113,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   // "Cancel" is the labelled, deliberate discard action and closes straight away (see feedbackDismissGuard.ts).
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const focusBeforeConfirmRef = useRef<HTMLElement | null>(null);
   const hasTypedInput =
     !submittedResult &&
@@ -126,7 +127,24 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     const back = focusBeforeConfirmRef.current;
     focusBeforeConfirmRef.current = null;
     window.requestAnimationFrame(() => {
-      if (back && document.contains(back)) back.focus();
+      const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
+      // Back to where the user was; if that control is gone or disabled (e.g. Send while sending), fall back to
+      // the description box or the first usable control so focus never drops to <body> behind the modal.
+      const usable = (el: Element | null | undefined): el is HTMLElement =>
+        el instanceof HTMLElement &&
+        document.contains(el) &&
+        !(el as HTMLButtonElement).disabled &&
+        el.offsetParent !== null &&
+        !el.closest('[inert]');
+      const fallback = card
+        ? [
+            card.querySelector('[data-testid="feedback-success-back"]'), // the report was sent meanwhile
+            card.querySelector('textarea'),
+            ...card.querySelectorAll<HTMLElement>('button, [href], input, select, textarea'),
+          ].find(usable)
+        : undefined;
+      const target = usable(back) ? back : fallback;
+      target?.focus();
     });
   }, []);
   const guardDismiss = useCallback((): boolean => {
@@ -142,9 +160,14 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     return true;
   }, [keepEditing]);
   useEffect(() => registerFeedbackDismissGuard(guardDismiss), [guardDismiss]);
+  // A send that finishes while the question is up: nothing is lost any more, so drop the question.
+  const showDiscardConfirm = confirmDiscard && !submittedResult;
   useEffect(() => {
-    if (confirmDiscard) keepEditingRef.current?.focus();
-  }, [confirmDiscard]);
+    if (submittedResult && confirmDiscard) keepEditing();
+  }, [submittedResult, confirmDiscard, keepEditing]);
+  useEffect(() => {
+    if (showDiscardConfirm) keepEditingRef.current?.focus();
+  }, [showDiscardConfirm]);
   const requestDismiss = () => {
     if (!guardDismiss()) onClose();
   };
@@ -526,7 +549,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
   return (
     <>
-      <div className="modal-header" inert={confirmDiscard || undefined}>
+      <div className="modal-header" ref={headerRef} inert={showDiscardConfirm || undefined}>
         <h3 id="feedback-dialog-title">{context ? `Feedback on ${context.toolLabel}` : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
         <button type="button" onClick={requestDismiss} aria-label="Close">✕</button>
       </div>
@@ -570,18 +593,18 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             )}
           </div>
           <div className="modal-footer">
-            <button type="button" className="btn-primary" onClick={onClose}>
+            <button type="button" className="btn-primary" data-testid="feedback-success-back" onClick={onClose}>
               {context ? `Back to ${context.toolLabel}` : 'Back to Drawing'}
             </button>
           </div>
         </>
       ) : (
-        <form onSubmit={handleSubmit} inert={confirmDiscard || undefined}>
+        <form onSubmit={handleSubmit} inert={showDiscardConfirm || undefined}>
           <div className="modal-body feedback-body">
             {context && (
               <p className="feedback-context-note" data-testid="feedback-context">
                 About: <strong>{context.toolLabel}</strong> — the report title starts with this tool&apos;s name. Your work there
-                stays open; Cancel takes you back to it.
+                stays open; Cancel discards this feedback and takes you back to it.
               </p>
             )}
             {/* Mode Switcher */}
@@ -876,7 +899,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         </form>
       )}
 
-      {confirmDiscard && (
+      {showDiscardConfirm && (
         <div className="feedback-discard-layer">
           <div
             className="feedback-discard-card"

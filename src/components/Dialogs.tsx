@@ -384,9 +384,13 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
       onMouseDown={
         docked || updateInstallLocked
           ? undefined
-          : () => {
+          : (e) => {
               // Feedback with typed input asks "Discard your feedback?" first (see feedbackDismissGuard.ts).
-              if (dialog === 'feedback' && interceptFeedbackDismiss()) return;
+              // preventDefault keeps the browser from moving focus to <body> after "Keep editing" was focused.
+              if (dialog === 'feedback' && interceptFeedbackDismiss()) {
+                e.preventDefault();
+                return;
+              }
               onClose();
             }
       }

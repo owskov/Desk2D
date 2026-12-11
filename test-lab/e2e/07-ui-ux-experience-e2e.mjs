@@ -1361,6 +1361,15 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
         await backdropClick();
         await confirm.waitFor({ timeout: 2000 });
+        // A mouse click must not drop focus to <body>: Keep editing stays focused and Tab/Shift+Tab stay in the question.
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        assert((await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'feedback-discard-keep',
+          'Keep editing must keep focus after a backdrop click');
+        for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+          await page.keyboard.press(key);
+          const inside = await page.evaluate(() => Boolean(document.querySelector('[data-testid="feedback-discard-confirm"]')?.contains(document.activeElement)));
+          assert(inside, `${key} left the "Discard your feedback?" question in the global dialog`);
+        }
         await page.keyboard.press('Escape');
         await confirm.waitFor({ state: 'detached', timeout: 2000 });
         assert((await page.locator('.modal-card').count()) === 1, 'Esc on the discard question closed the dialog');
@@ -1375,6 +1384,31 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.getByTestId('feedback-description').fill('Deliberately cancelled.');
         await page.getByRole('button', { name: 'Cancel', exact: true }).click();
         await closed();
+
+        // Esc while "Sending…" asks; when the (mocked, local-only) send then succeeds the question goes away and the
+        // success view stays usable. Nothing leaves the machine: /api/feedback is answered by this route.
+        await page.route('**/api/feedback**', async (route) => {
+          await new Promise((r) => setTimeout(r, 700));
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"id":"TEST-0000","delivered":true}' });
+        });
+        await open();
+        await page.getByTestId('feedback-description').fill('Mocked send while asking.');
+        await page.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ timeout: 2000 });
+        await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+        await confirm.waitFor({ state: 'detached', timeout: 2000 });
+        await page.waitForFunction(() => {
+          const card = document.querySelector('.modal-card');
+          const a = document.activeElement;
+          return Boolean(card && a?.getAttribute('data-testid') === 'feedback-success-back' && !card.querySelector('[inert]'));
+        }, null, { timeout: 2000 }).catch(async (err) => {
+          const st = await page.evaluate(() => ({ active: document.activeElement?.outerHTML.slice(0, 120), inert: Boolean(document.querySelector('.modal-card [inert]')) }));
+          throw new Error(`After a send succeeds, focus must move to the success screen's Back button and nothing stay inert: ${JSON.stringify(st)} (${err.message})`);
+        });
+        await page.keyboard.press('Escape');
+        await closed();
+        await page.unroute('**/api/feedback**');
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in discard guard test');
         return 'empty Esc/backdrop close; typed Esc/backdrop/✕ ask; Keep editing & Esc keep text; Discard & Cancel close';
       } finally {
