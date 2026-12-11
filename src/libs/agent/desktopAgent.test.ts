@@ -1985,6 +1985,10 @@ describe('Connect AI Agent texts', () => {
     expect(opened.workspace).toBe('C:\\My Jobs');
     expect(agentClientState(older, buildAgentLaunchArgs(opened))).toBe('connected');
     expect(describeAgentClientChoices(older, 'en')).toBe('visible window · only the folder C:\\My Jobs');
+    // A blank in front of the stored folder is not the same text for Desk2D: the row offers "Update", which repairs it.
+    const [blank] = parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, command: exePath, args: ['--mcp', '--workspace', ' C:\\My Jobs\\'], connected: true }]);
+    expect(blank.args).toEqual(['--mcp', '--workspace', ' C:\\My Jobs']);
+    expect(agentClientState(blank, buildAgentLaunchArgs({ workspace: launchChoicesFromClients([blank])!.workspace }))).toBe('needs-update');
     // A "--workspace" without a value is left as it is.
     expect(parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, args: ['--mcp', '--workspace'] }])[0].args).toEqual(['--mcp', '--workspace']);
   });

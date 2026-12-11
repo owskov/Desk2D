@@ -39,7 +39,11 @@ export function isSafeLaunchPath(path: string): boolean {
  * and a connection does not look changed because of how the folder was typed or passed on by a shell.
  */
 export function normalizeLaunchFolder(path: string): string {
-  const folder = path.trim();
+  return withoutTrailingSeparators(path.trim());
+}
+
+/** Only the separators at the end are cut; everything else stays as it was written. */
+function withoutTrailingSeparators(folder: string): string {
   const cut = folder.replace(/[\\/]+$/, '');
   if (cut.length === folder.length) return folder;
   return cut === '' || /^[A-Za-z]:$/.test(cut) ? folder.slice(0, cut.length + 1) : cut;
@@ -163,8 +167,10 @@ export function parseAgentClientStatuses(raw: unknown): AgentClientStatus[] {
     if (typeof r.id !== 'string' || typeof r.name !== 'string') continue;
     const args = Array.isArray(r.args) ? r.args.filter((a): a is string => typeof a === 'string') : [];
     // An entry written by hand or by an older Desk2D may end its folder limit with a separator: the same folder.
+    // Nothing else is tidied: Desk2D takes the stored text as it is, so a blank in front of it is a difference
+    // that the row must show (and "Update" then repairs).
     const folderAt = args.indexOf('--workspace') + 1;
-    if (folderAt > 0 && folderAt < args.length) args[folderAt] = normalizeLaunchFolder(args[folderAt]);
+    if (folderAt > 0 && folderAt < args.length) args[folderAt] = withoutTrailingSeparators(args[folderAt]);
     out.push({
       id: r.id,
       name: r.name,
