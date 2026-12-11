@@ -16,7 +16,8 @@ silently in the background.
 
 ## 1. Connect (once)
 
-1. Open the Desk2D desktop app and click **⇄ AI Agent** in the top bar (command `AICONNECT`, alias `MCP`).
+1. Open the Desk2D desktop app and choose **File ▾ → Connect AI Agent…** (also **AI Agent** on the
+   **Tools** tab; command `AICONNECT`, alias `MCP`).
 2. **Codex or Claude Code:** click **Connect** next to the app. Desk2D adds itself to the app's MCP
    settings (Codex: one `[mcp_servers.desk2d]` table in `config.toml`, with a safety copy of the file
    as it was; Claude Code: its own `claude mcp add --scope user`). **Remove** takes it out again.

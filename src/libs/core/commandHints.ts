@@ -221,7 +221,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
         ],
       }
     : {}),
-  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? { AICONNECT: [{ location: 'qat' as const }] } : {}),
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? { AICONNECT: [{ location: 'tools' as const }] } : {}),
 
   // Home — Draw
   LINE: [{ location: 'home' }],

@@ -863,7 +863,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       assert(
         agentLogs.toLowerCase().includes('unknown command') &&
           (await page.locator('[data-testid="agent-connect-dialog"]').count()) === 0 &&
-          (await page.locator('[data-testid="ribbon-agent-connect"]').count()) === 0,
+          (await page.locator('[data-ribbon-cmd="AICONNECT"], [data-testid="file-menu-agent-connect"]').count()) === 0,
         'AICONNECT must be unknown and render no Connect AI Agent UI in clean v1!',
       );
       assert(unknownFailures.length === 0, `Commands unexpectedly unknown in v1: ${unknownFailures.join(', ')}`);
@@ -882,9 +882,10 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         await waitForDesk2dReady(pageV2, { requireTestHooks: true });
         await submitCli(pageV2, 'AICHAT');
         await pageV2.locator('[data-testid="ai-panel"]').waitFor({ state: 'visible', timeout: 5000 });
-        // Connect AI Agent: the top-bar button opens a dialog that never dead-ends (the browser edition
-        // points to the desktop app) and closes on Escape.
-        await pageV2.locator('[data-testid="ribbon-agent-connect"]').click();
+        // Connect AI Agent: File menu → Connect AI Agent… opens a dialog that never dead-ends (the browser
+        // edition points to the desktop app) and closes on Escape. The same button sits on the Tools tab.
+        await pageV2.locator('[data-testid="ribbon-file-menu"]').click();
+        await pageV2.locator('[data-testid="file-menu-agent-connect"]').click();
         await pageV2.locator('[data-testid="agent-connect-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
         await pageV2.locator('[data-testid="agent-connect-download"]').waitFor({ state: 'visible', timeout: 5000 });
         assert(await pageV2.locator('[data-testid="agent-connect-download"]').isEnabled(), 'Connect AI Agent must offer an enabled way forward in the browser edition.');

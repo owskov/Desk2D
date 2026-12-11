@@ -305,10 +305,8 @@ interface RibbonProps {
   showLayersPanel: boolean;
   showAiPanel: boolean;
   aiEnabled?: boolean;
-  /** Local AI-agent (MCP) support compiled in: shows "AI Agent" in the top bar. */
+  /** Local AI-agent (MCP) support compiled in: shows "AI Agent" on the Tools tab and in the File menu. */
   onOpenAgentConnect?: () => void;
-  /** This window is driven by an AI app right now. */
-  agentActive?: boolean;
   showPreviewFeatures?: boolean;
   hiddenRibbonTabs?: readonly RibbonTabId[];
   onUpdateHiddenRibbonTabs?: (hiddenTabs: RibbonTabId[]) => void;
@@ -696,18 +694,6 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             ⚑ Feedback
           </RibbonHintButton>
         </div>
-        {COMPILE_ENABLE_MCP && props.onOpenAgentConnect && (
-          <RibbonHintButton
-            hintCmd="AICONNECT"
-            data-testid="ribbon-agent-connect"
-            className={`qat-btn qat-agent-btn ${props.agentActive ? 'active' : ''}`}
-            onClick={props.onOpenAgentConnect}
-            title="Connect a local AI agent — T3 Code, Claude Code, Antigravity, Cursor, Codex (AICONNECT / MCP)"
-            aria-label="Connect AI Agent"
-          >
-            ⇄ AI Agent
-          </RibbonHintButton>
-        )}
         {aiEnabled && (
           <RibbonHintButton
             hintCmd="AICHAT"
@@ -1403,9 +1389,19 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
         {activeTab === 'tools' && (
           <>
-            {(feat('automation_scripting') || feat('compare_data_qa') || feat('nesting_2d') || feat('split_parts') || feat('ai_laser_studio')) && (
+            {((COMPILE_ENABLE_MCP && props.onOpenAgentConnect) || feat('automation_scripting') || feat('compare_data_qa') || feat('nesting_2d') || feat('split_parts') || feat('ai_laser_studio')) && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
+                  {COMPILE_ENABLE_MCP && props.onOpenAgentConnect && (
+                    <ToolBtn
+                      cmd="AICONNECT"
+                      label={props.uiLang === 'da' ? 'AI-agent' : 'AI Agent'}
+                      icon="APPLOAD"
+                      large
+                      onClick={props.onOpenAgentConnect}
+                      title="Connect a local AI agent — T3 Code, Claude Code, Antigravity, Cursor, Codex (AICONNECT / MCP)"
+                    />
+                  )}
                   {aiEnabled && feat('automation_scripting') && (
                     <ToolBtn
                       cmd="AICHAT"
@@ -1648,6 +1644,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onExportSvg={props.onExportSvg}
         onExportPng={props.onExportPng}
         onExportETransmit={props.onExportETransmit}
+        onOpenAgentConnect={COMPILE_ENABLE_MCP ? props.onOpenAgentConnect : undefined}
         onOpenRename={props.onOpenRenameDrawing}
         onDuplicateTab={props.onDuplicateTab}
         onCloseActiveTab={props.onCloseActiveTab}

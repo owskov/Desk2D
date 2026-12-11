@@ -2966,18 +2966,7 @@ html, body, #root {
   background: var(--bg-active);
   border-color: var(--accent);
 }
-/* Connect AI Agent (local MCP): top-bar button, dialog and the activity bar of an agent window */
-.qat-agent-btn {
-  border-color: rgba(var(--accent-rgb), 0.45);
-  color: var(--accent);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.qat-agent-btn.active {
-  background: var(--bg-active);
-  border-color: var(--green);
-  color: var(--green);
-}
+/* Connect AI Agent (local MCP): dialog and the activity bar of an agent window */
 .modal-card.modal-agent-connect {
   width: 680px;
   max-width: 95vw;

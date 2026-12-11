@@ -7966,7 +7966,6 @@ export const App: React.FC = () => {
         showAiPanel={ENABLE_AI && showAiPanel}
         aiEnabled={ENABLE_AI}
         onOpenAgentConnect={ENABLE_MCP ? () => runCommandByName('AICONNECT') : undefined}
-        agentActive={ENABLE_MCP && agentStatus !== null && agentStatus.state !== 'disconnected'}
         showPreviewFeatures={showPreviewFeatures}
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}

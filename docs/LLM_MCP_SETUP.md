@@ -2,7 +2,7 @@
 
 > **Looking for the easy way?** With the Desk2D desktop app an AI app connects in one step and needs no
 > Node.js, port or token: see [Connect a local AI agent to Desk2D](AI_AGENT_CONNECT.md)
-> (**⇄ AI Agent** in the top bar, `desk2d --mcp`). This guide covers the Node MCP server, the Live
+> (**File ▾ → Connect AI Agent…**, `desk2d --mcp`). This guide covers the Node MCP server, the Live
 > Co-pilot Bridge and the headless CLI.
 
 Free2dCad v3.0.0 supports **local-first AI drafting** in three ways — with **zero extra runtime dependencies** and full compatibility with Windows Remote Desktop (RDS) multi-user hosts:
