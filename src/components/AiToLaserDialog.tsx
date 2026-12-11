@@ -54,6 +54,22 @@ export interface AiToLaserDialogProps {
   onClose: () => void;
 }
 
+/** Floating islands in the Before view (dashed). */
+const ISLAND_COLOR = '#c084fc';
+const beforeMarksCache = new WeakMap<AiLaserResult, { island: boolean; openEnds: boolean; crossings: boolean }>();
+/** Which explanatory marks the Before view draws for this result (computed once per result). */
+function getBeforeMarks(r: AiLaserResult): { island: boolean; openEnds: boolean; crossings: boolean } {
+  let m = beforeMarksCache.get(r);
+  if (!m) {
+    m = {
+      island: r.preview.before.some((p) => p.tag === 'island'),
+      openEnds: r.preview.beforeOpenEnds.length > 0,
+      crossings: r.preview.crossingPoints.length > 0,
+    };
+    beforeMarksCache.set(r, m);
+  }
+  return m;
+}
 const ROLE_COLORS: Record<AiLaserRole, string> = {
   cut: '#ef4444',
   score: '#38bdf8',
@@ -276,7 +292,7 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
     () =>
       paths.map((p, i) => {
         const isIslandTag = p.tag === 'island';
-        const stroke = isIslandTag ? '#c084fc' : ROLE_COLORS[p.role];
+        const stroke = isIslandTag ? ISLAND_COLOR : ROLE_COLORS[p.role];
         const strokeWidth = isIslandTag ? 2.2 : p.role === 'cut' ? 1.5 : p.role === 'ignore' ? 0.9 : 1.25;
         const dash = isIslandTag ? '5 3' : p.role === 'ignore' ? '3 3' : undefined;
         const opacity = p.role === 'ignore' ? 0.45 : 1;
@@ -465,6 +481,19 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   // "Show changes" overlay: on by default so Before vs After differences are visible at a glance (D2D-20261211-D8798D).
   const [showChanges, setShowChanges] = useState(true);
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<AiLaserChangeKind>>(DEFAULT_HIDDEN_KINDS);
+  // Smoothed paths start hidden — except on a file where smoothing is the ONLY change (else After looks unchanged,
+  // the original complaint), until the user toggles that chip themself.
+  const [smoothedTouched, setSmoothedTouched] = useState(false);
+  const hiddenNoSmoothed = useMemo<ReadonlySet<AiLaserChangeKind>>(() => {
+    const next = new Set(hiddenKinds);
+    next.delete('smoothed');
+    return next;
+  }, [hiddenKinds]);
+  const hiddenFor = (res: AiLaserResult): ReadonlySet<AiLaserChangeKind> => {
+    if (smoothedTouched || !hiddenKinds.has('smoothed')) return hiddenKinds;
+    const c = res.preview.changeCounts;
+    return c.smoothed > 0 && AI_LASER_CHANGE_KINDS.every((k) => k === 'smoothed' || !c[k]) ? hiddenNoSmoothed : hiddenKinds;
+  };
   // The focused result is held weakly so a replaced/removed result (heavy .ai files) can be garbage-collected.
   const [focus, setFocus] = useState<{ res: WeakRef<AiLaserResult>; key: string; idx: number; change: AiLaserChange } | null>(null);
   const focusOn = (res: AiLaserResult) => (focus && focus.res.deref() === res ? focus : null);
@@ -484,16 +513,22 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   // Stable view objects so the memoised previews only re-render when the overlay really changes.
   const plainView = useMemo<ChangeView>(() => ({ show: showChanges, hidden: hiddenKinds, focus: null }), [showChanges, hiddenKinds]);
   const focusView = useMemo<ChangeView | null>(() => (focus ? { ...plainView, focus: focus.change } : null), [plainView, focus]);
-  const changeViewFor = (res: AiLaserResult): ChangeView => (focusView && focusOn(res) ? focusView : plainView);
-  const toggleKind = (k: AiLaserChangeKind) => {
+  const smoothView = useMemo<ChangeView>(() => ({ show: showChanges, hidden: hiddenNoSmoothed, focus: null }), [showChanges, hiddenNoSmoothed]);
+  const smoothFocusView = useMemo<ChangeView | null>(() => (focus ? { ...smoothView, focus: focus.change } : null), [smoothView, focus]);
+  const changeViewFor = (res: AiLaserResult): ChangeView => {
+    const smooth = hiddenFor(res) !== hiddenKinds;
+    if (focusOn(res)) return (smooth ? smoothFocusView : focusView) ?? plainView;
+    return smooth ? smoothView : plainView;
+  };
+  const toggleKind = (k: AiLaserChangeKind, res: AiLaserResult) => {
+    const shownHidden = hiddenFor(res);
     // Hiding the category of the highlighted spot also clears that highlight.
-    if (!hiddenKinds.has(k) && focus?.change.kind === k) setFocus(null);
-    setHiddenKinds((prev) => {
-      const next = new Set(prev);
-      if (next.has(k)) next.delete(k);
-      else next.add(k);
-      return next;
-    });
+    if (!shownHidden.has(k) && focus?.change.kind === k) setFocus(null);
+    if (k === 'smoothed') setSmoothedTouched(true);
+    const next = new Set(hiddenKinds);
+    if (shownHidden.has(k)) next.delete(k);
+    else next.add(k);
+    setHiddenKinds(next);
   };
   /** Zoom the synchronized preview so a change fills about a quarter of the frame. */
   const zoomToChange = (res: AiLaserResult, c: AiLaserChange, api: BatchItemApi, fitMode: PreviewFit) => {
@@ -533,7 +568,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     // Keep only the location (not a removed outline's `d`), so a replaced result can be freed completely.
     setFocus({ res: new WeakRef(res), key, idx, change: { kind: c.kind, sub: c.sub, at: c.at, bbox: c.bbox } });
     setShowChanges(true);
-    if (hiddenKinds.has(c.kind)) toggleKind(c.kind);
+    if (hiddenFor(res).has(c.kind)) toggleKind(c.kind, res);
     // Decide by the spot itself (boxes are padded, so a spot ON the outer CUT contour must not switch the fit).
     const cutBox = res.preview.cutBBox;
     const outsideCut =
@@ -699,6 +734,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const effectiveOverrides = extractLayerOverrides(options.layerRoles, item.fields);
       const groups = getChangeGroups(r);
       const counts = r.preview.changeCounts;
+      const beforeMarks = getBeforeMarks(r);
       const totalChanges = AI_LASER_CHANGE_KINDS.reduce((acc, k) => acc + counts[k], 0);
       const warnList = groups.byKind.warning;
       const focusHere = focusOn(r);
@@ -726,14 +762,19 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       return (
         <div className="laser-details ailaser-details" data-testid="ailaser-details">
           <div className="ailaser-scorebar" data-testid="ailaser-scorebar">
-            <span className={`ailaser-badge ${r.ready ? 'ready' : 'warn'}`} data-testid="ailaser-ready-badge">
-              {r.ready
+            {/* User-test R5: never "✓ Laser-ready" next to "N spots need attention" — warnings demote the badge. */}
+            <span className={`ailaser-badge ${r.ready && r.warnings.length === 0 ? 'ready' : 'warn'}`} data-testid="ailaser-ready-badge">
+              {r.ready && r.warnings.length === 0
                 ? da
                   ? '✓ 100 % laserklar'
                   : '✓ Laser-ready'
-                : da
-                  ? '⚠ Tjek advarsler'
-                  : '⚠ Check warnings'}
+                : r.ready
+                  ? da
+                    ? `⚠ Laserklar — tjek ${r.warnings.length} ${r.warnings.length === 1 ? 'advarsel' : 'advarsler'}`
+                    : `⚠ Laser-ready — check ${r.warnings.length} warning${r.warnings.length === 1 ? '' : 's'}`
+                  : da
+                    ? '⚠ Tjek advarsler'
+                    : '⚠ Check warnings'}
             </span>
             <span>
               <b>{s.cutCount}</b> CUT · <b>{s.scoreCount}</b> SCORE · <b>{s.engraveCount}</b> ENGRAVE
@@ -824,6 +865,22 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             <span className="laser-legend-item">
               <span className="laser-swatch" style={{ background: ROLE_COLORS.ignore }} /> {da ? 'Ignoreret' : 'Ignored'}
             </span>
+            {/* User-test R5: explain every mark the Before view draws (only those present in this file). */}
+            {beforeMarks.island && (
+              <span className="laser-legend-item" data-testid="ailaser-before-legend-island">
+                <span className="laser-swatch laser-swatch-dash" style={{ color: ISLAND_COLOR }} /> {da ? 'Løs ø (før)' : 'Floating island (before)'}
+              </span>
+            )}
+            {beforeMarks.openEnds && (
+              <span className="laser-legend-item" data-testid="ailaser-before-legend-open">
+                <span className="laser-swatch-dot" style={{ background: '#ef4444' }} /> {da ? 'Åben ende' : 'Open end'}
+              </span>
+            )}
+            {beforeMarks.crossings && (
+              <span className="laser-legend-item" data-testid="ailaser-before-legend-crossing">
+                <span className="laser-swatch-ring" style={{ borderColor: '#fb923c' }} /> {da ? 'Krydsning' : 'Crossing'}
+              </span>
+            )}
             {!showChanges && s.islandsBridged > 0 && (
               <span className="laser-legend-item">
                 <span className="laser-swatch" style={{ background: '#2dd4bf' }} /> {da ? 'Stensil-broer' : 'Stencil bridges'}
@@ -862,14 +919,14 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                     key={k}
                     type="button"
                     className="ailaser-chg-chip"
-                    aria-pressed={!hiddenKinds.has(k)}
+                    aria-pressed={!hiddenFor(r).has(k)}
                     data-testid={`ailaser-chg-chip-${k}`}
                     title={
                       da
                         ? 'Antal steder (baner / konturer) i Efter-visningen — opsummeringen kan tælle segmenter eller buer. Klik for at vise / skjule.'
                         : 'Number of spots (paths / contours) in the After view — the summary may count segments or arcs. Click to show / hide.'
                     }
-                    onClick={() => toggleKind(k)}
+                    onClick={() => toggleKind(k, r)}
                   >
                     <ChangeGlyph kind={k} /> <span className="ailaser-chg-chip-label">{da ? CHANGE_LABELS[k].da : CHANGE_LABELS[k].en}</span>{' '}
                     <b>{counts[k]}</b>
@@ -948,7 +1005,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [da, fit, options.layerRoles, showChanges, hiddenKinds, focus],
+    [da, fit, options.layerRoles, showChanges, hiddenKinds, smoothedTouched, focus],
   );
 
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
@@ -1326,7 +1383,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configKey, outputKey, columns, process, renderDetails, options, fit, fitNonce, da, showChanges, hiddenKinds, focus],
+    [configKey, outputKey, columns, process, renderDetails, options, fit, fitNonce, da, showChanges, hiddenKinds, smoothedTouched, focus],
   );
 
   return (

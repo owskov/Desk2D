@@ -9465,3 +9465,8 @@ div.ribbon-smart-wide {
   gap: 4px;
   flex-shrink: 0;
 }
+
+/* AI → Laser: Before-view mark swatches (user-test R5 — every drawn mark is explained in the legend). */
+.laser-swatch-dash { width: 14px; height: 0; border-top: 2px dashed currentColor; background: none; border-radius: 0; }
+.laser-swatch-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.laser-swatch-ring { width: 7px; height: 7px; border-radius: 50%; border: 2px solid; display: inline-block; box-sizing: border-box; }

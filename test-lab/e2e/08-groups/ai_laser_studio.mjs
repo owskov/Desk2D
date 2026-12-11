@@ -36,7 +36,7 @@ function readStoredZip(buf) {
   return files;
 }
 
-function buildSyntheticComplexAi(label = 'Art', { diffExtras = false } = {}) {
+function buildSyntheticComplexAi(label = 'Art', { diffExtras = false, smoothOnly = false } = {}) {
   const MM_TO_PT = 72 / 25.4;
   const pt = (mm) => (mm * MM_TO_PT).toFixed(4);
   // Optional extra synthetic geometry for the "Show changes" diff view: an exact duplicate of the plaque (double cut),
@@ -51,7 +51,15 @@ function buildSyntheticComplexAi(label = 'Art', { diffExtras = false } = {}) {
         `${pt(138)} ${pt(30)} m ${pt(138)} ${pt(30 + k)} ${pt(130 + k)} ${pt(38)} ${pt(130)} ${pt(38)} c ${pt(130 - k)} ${pt(38)} ${pt(122)} ${pt(30 + k)} ${pt(122)} ${pt(30)} c ${pt(122)} ${pt(30 - k)} ${pt(130 - k)} ${pt(22)} ${pt(130)} ${pt(22)} c ${pt(130 + k)} ${pt(22)} ${pt(138)} ${pt(30 - k)} ${pt(138)} ${pt(30)} c h S`,
       ]
     : [];
-  const stream = [
+  // Council R5: a file whose ONLY change is curve smoothing (one clean 4-Bezier circle).
+  const smoothStream = [
+    '/OC /MC0 BDC',
+    '0 0 0 RG 0.567 w',
+    // Closed, irregular Bezier blob (not a circle): its curves are refitted as tangent arcs = "smoothed".
+    `${pt(20)} ${pt(20)} m ${pt(40)} ${pt(8)} ${pt(62)} ${pt(28)} ${pt(60)} ${pt(45)} c ${pt(58)} ${pt(62)} ${pt(40)} ${pt(72)} ${pt(22)} ${pt(62)} c ${pt(6)} ${pt(52)} ${pt(4)} ${pt(32)} ${pt(20)} ${pt(20)} c h S`,
+    'EMC',
+  ].join('\n');
+  const stream = smoothOnly ? smoothStream : [
     // Hidden draft OCG layer (must be skipped by default)
     '/OC /MC2 BDC',
     '0 0 1 RG 0.283 w',
@@ -409,6 +417,26 @@ export default {
             await ctx.waitRaf(page);
           };
           await openWithDemo();
+          // User-test R5: every mark drawn in Before is explained in the legend, and only marks that are drawn.
+          const beforeLegend = await page.evaluate(() => {
+            const before = document.querySelector('[data-testid="bfs-before"] svg');
+            const has = (sel) => Boolean(document.querySelector(sel));
+            return {
+              island: [Boolean(before?.querySelector('path[data-tag="island"]')), has('[data-testid="ailaser-before-legend-island"]')],
+              open: [Boolean(before?.querySelector('[data-testid="ailaser-before-open-end"]')), has('[data-testid="ailaser-before-legend-open"]')],
+              crossing: [Boolean(before?.querySelector('[data-testid="ailaser-before-crossing"]')), has('[data-testid="ailaser-before-legend-crossing"]')],
+            };
+          });
+          for (const [mark, [drawn, explained]] of Object.entries(beforeLegend)) {
+            assert(drawn === explained, `Before legend for "${mark}" must match what is drawn (drawn ${drawn}, legend ${explained})`);
+          }
+          assert(Object.values(beforeLegend).some(([drawn]) => drawn), `Demo file should draw at least one Before mark: ${JSON.stringify(beforeLegend)}`);
+          // User-test R5: no "✓ Laser-ready" next to warnings.
+          const badgeInfo = await page.evaluate(() => ({
+            badge: document.querySelector('[data-testid="ailaser-ready-badge"]')?.textContent || '',
+            warns: Number(document.querySelector('[data-testid="ailaser-chg-chip-warning"] b')?.textContent || 0),
+          }));
+          assert(!(badgeInfo.warns > 0 && /✓/.test(badgeInfo.badge)), `Badge must not say ✓ while spots need attention: ${JSON.stringify(badgeInfo)}`);
           const measureBaseContrast = () =>
             page.evaluate(() => {
             const el = document.querySelector('[data-testid="bfs-after"] .ailaser-dim path');
@@ -722,6 +750,8 @@ export default {
           await warnBtn.waitFor({ state: 'visible', timeout: 8000 });
           const warnChip = Number((await page.locator('[data-testid="ailaser-chg-chip-warning"] b').innerText()).trim());
           assert(warnChip >= 1, `Warning chip expected for an open CUT path, got ${warnChip}`);
+          const warnBadge = await page.locator('[data-testid="ailaser-ready-badge"]').innerText();
+          assert(/⚠/.test(warnBadge) && !/✓/.test(warnBadge), `With spots needing attention the badge must warn, got "${warnBadge}"`);
           const warnMarks = await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="warning"]').count();
           assert(warnMarks >= 2, `An open CUT path should be marked at both ends (▲), got ${warnMarks}`);
           await warnBtn.click();
@@ -771,6 +801,7 @@ export default {
           await ctx.waitRaf(page);
           await shot('ailaser-changes-zoom-gap');
 
+
           // 9. Light theme: theme-aware colours (different, still dashed) — via the real theme toggle.
           const darkRemoved = look.removedStroke;
           // Nothing was saved, so Esc asks "not saved?" — discard via the explicit button.
@@ -801,6 +832,46 @@ export default {
           const baseContrast = await measureBaseContrast();
           assert(baseContrast >= 3, `Unchanged geometry contrast in light theme should be >= 3:1, got ${baseContrast.toFixed(2)}`);
           await shot('ailaser-changes-light');
+          // On the demo file smoothing is one change among many → it starts hidden.
+          assert((await page.locator('[data-testid="ailaser-chg-chip-smoothed"]').getAttribute('aria-pressed')) === 'false', 'Smoothed starts hidden next to real fixes');
+          // Council R5 (fresh studio, default categories): when smoothing is the ONLY change, it is shown (else After looks unchanged — the original report).
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'SmoothOnly.ai',
+            mimeType: 'application/illustrator',
+            buffer: buildSyntheticComplexAi('Art', { smoothOnly: true }),
+          });
+          const smoothChip = page.locator('[data-testid="ailaser-chg-chip-smoothed"]');
+          // The new file is added as the 2nd row; open it like a user (Next ▶).
+          await page.waitForFunction(() => /\d\s*\/\s*2\b/.test(document.querySelector('[data-testid="bfs-preview"]')?.textContent || ''), null, { timeout: 8000 });
+          await page.locator('[data-testid="bfs-next"]').click();
+          await page.waitForFunction(
+            () =>
+              document.querySelector('[data-testid="ailaser-chg-chip-smoothed"]') &&
+              !document.querySelector('[data-testid="ailaser-chg-chip-removed"]') &&
+              !document.querySelector('[data-testid="ailaser-chg-chip-closed"]'),
+            null,
+            { timeout: 8000 },
+          ).catch(async () => {
+            const why = await page.evaluate(() => ({
+              legend: document.querySelector('[data-testid="ailaser-chg-legend"]')?.textContent,
+              title: document.querySelector('[data-testid="bfs-preview"]')?.textContent?.slice(0, 120),
+            }));
+            throw new Error(`Smoothing-only file not shown: ${JSON.stringify(why)}`);
+          });
+          await ctx.waitRaf(page);
+          assert((await smoothChip.getAttribute('aria-pressed')) === 'true', 'Smoothing-only file: the Smoothed chip must start shown');
+          assert(
+            (await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-path"][data-chg="smoothed"]').count()) >= 1,
+            'Smoothing-only file: smoothed paths must be highlighted in After',
+          );
+          await shot('ailaser-changes-smooth-only');
+          await smoothChip.click();
+          await ctx.waitRaf(page);
+          assert((await smoothChip.getAttribute('aria-pressed')) === 'false', 'Smoothed chip must hide on click');
+          assert(
+            (await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-path"][data-chg="smoothed"]').count()) === 0,
+            'Hidden smoothed paths must disappear',
+          );
           await closeStudio();
           await themeToggle.click();
           await page.setViewportSize({ width: 1280, height: 720 });

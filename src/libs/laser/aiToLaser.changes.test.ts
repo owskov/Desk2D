@@ -284,6 +284,28 @@ describe('AI → Laser "Show changes" diff (D2D-20261211-D8798D)', () => {
     expect(j.bbox.maxX - j.bbox.minX).toBeLessThan(60);
   });
 
+  it('anchors a room join where two pieces met, not on a corner a stray stem merely touches (council R5)', () => {
+    // Room = one open polyline (corner (0,0) is an interior vertex) + one closing line; a stray stem ends on (0,0).
+    const roomPl: PolylineEntity = { ...rect(0, 0, 1, 1), closed: false, vertices: [{ x: 100, y: 60 }, { x: 0, y: 60 }, { x: 0, y: 0 }, { x: 100, y: 0 }] };
+    const res = prepareAiForLaser(docWith([roomPl, line(100, 0, 100, 60), line(0, 0, -30, -30)]), getAiLaserPreset('auto'));
+    const joins = res.preview.changes.filter((c) => c.sub === 'join');
+    expect(joins).toHaveLength(1);
+    const real = [{ x: 100, y: 0 }, { x: 100, y: 60 }];
+    expect(real.some((p) => Math.hypot(joins[0].at.x - p.x, joins[0].at.y - p.y) < 0.2)).toBe(true);
+    expect(joins[0].bbox.maxX - joins[0].bbox.minX).toBeLessThan(40);
+  });
+
+  it('holds the size limit for analytic primitives too (council R5)', () => {
+    const circle: CadEntity = { ...line(0, 0, 1, 1), type: 'circle', center: { x: 12.345, y: 67.891 }, radius: 25.5 } as unknown as CadEntity;
+    const ln = line(0.123, 4.567, 89.012, 34.567);
+    for (const e of [circle, ln]) {
+      const full = entityToPreviewD(e, 0.08);
+      expect(full.length).toBeGreaterThan(10);
+      expect(entityToPreviewD(e, 0.08, full.length)).toBe(full);
+      expect(entityToPreviewD(e, 0.08, full.length - 1)).toBe('');
+    }
+  });
+
   it('stops serialising a dense spline outline at the size limit (council R4)', () => {
     // Few control points, but a large sampled outline: the limit must hold inside the serialiser.
     const spline: CadEntity = {

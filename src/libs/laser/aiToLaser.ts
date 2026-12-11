@@ -5591,6 +5591,12 @@ function estimatePreviewDChars(e: CadEntity): number {
  * path would exceed it, so a dense outline never allocates more than the remaining budget.
  */
 export function entityToPreviewD(e: CadEntity, tolMm = 0.08, maxChars = Infinity): string {
+  const d = entityToPreviewDRaw(e, tolMm, maxChars);
+  // Analytic primitives (line / circle / arc / ellipse) are short and built in one go; the limit still holds for them.
+  return d.length > maxChars ? '' : d;
+}
+
+function entityToPreviewDRaw(e: CadEntity, tolMm: number, maxChars: number): string {
   switch (e.type) {
     case 'line':
       return `M${fmtSvg(e.p1.x)} ${fmtSvg(e.p1.y)}L${fmtSvg(e.p2.x)} ${fmtSvg(e.p2.y)}`;
@@ -6381,33 +6387,49 @@ export function prepareAiForLaser(
           else endGrid.set(k, [p]);
         }
       }
-      const isInputEnd = (v: Point2D): boolean => {
+      // Number of input endpoints at `v` (stops at 2). Two = two pieces really met there; a single one can be a
+      // T-stem touching the outline of a neighbouring room (council R5), so it is only a fallback.
+      const inputEndsAt = (v: Point2D): number => {
         const cx = Math.floor(v.x / cell);
         const cy = Math.floor(v.y / cell);
+        let n = 0;
         for (let dx = -1; dx <= 1; dx++) {
           for (let dy = -1; dy <= 1; dy++) {
             const list = endGrid.get(`${cx + dx},${cy + dy}`);
-            if (list && list.some((p) => dist(p, v) <= jTol)) return true;
+            if (!list) continue;
+            for (const p of list) if (dist(p, v) <= jTol && ++n >= 2) return n;
           }
         }
-        return false;
+        return n;
       };
       for (const item of jRes.joined) {
         if (!jRes.joinedOutIds.has(item.entity.id)) continue;
         const e = item.entity;
         let at: Point2D | undefined;
+        let bbox: BBox | undefined;
         if (e.type === 'polyline' && e.vertices.length > 0) {
           const v = e.vertices;
           const from = e.closed ? 0 : 1;
           const to = e.closed ? v.length - 1 : v.length - 2;
-          for (let i = from; i <= to && !at; i++) if (isInputEnd(v[i])) at = { x: v[i].x, y: v[i].y };
+          let single = -1;
+          for (let i = from; i <= to && !at; i++) {
+            const n = inputEndsAt(v[i]);
+            if (n >= 2) at = { x: v[i].x, y: v[i].y };
+            else if (n === 1 && single < 0) single = i;
+          }
+          if (!at && single >= 0) at = { x: v[single].x, y: v[single].y };
           if (!at && e.closed) at = { x: v[0].x, y: v[0].y };
-        }
-        let bbox: BBox | undefined;
-        if (at) {
-          const eb = entityExactBBox(e, sampleTol);
-          const size = eb ? Math.max(eb.maxX - eb.minX, eb.maxY - eb.minY) : 0;
-          bbox = pointBox(at, Math.max(2, size * 0.15));
+          if (at) {
+            // Size from the vertex bounds (no exact bbox work just for the zoom box).
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+            for (const p of v) {
+              if (p.x < x0) x0 = p.x;
+              if (p.x > x1) x1 = p.x;
+              if (p.y < y0) y0 = p.y;
+              if (p.y > y1) y1 = p.y;
+            }
+            bbox = pointBox(at, Math.max(2, Math.max(x1 - x0, y1 - y0) * 0.15));
+          }
         }
         tagChange(e, { kind: 'closed', sub: 'join', item: true, at, bbox });
       }
