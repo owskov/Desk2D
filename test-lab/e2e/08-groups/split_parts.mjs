@@ -1461,6 +1461,14 @@ export default {
         await page.getByTestId('split-fit-all-btn').click();
         await settle();
         assert(near((await readView()).w, overview.w, overview.upp), 'Fit all must restore the overview');
+        // "+" then "−" lands back on the overview: no stale "Zoomed in" chip
+        await page.getByTestId('split-zoom-in-btn').click();
+        await settle();
+        await expectText(chip, /Zoomed in/, '"+" from the overview must show the "Zoomed in" chip');
+        await page.getByTestId('split-zoom-out-btn').click();
+        await settle();
+        assert(!(await chip.isVisible()) && near((await readView()).w, overview.w, overview.upp),
+          'Zooming back out to the overview must clear the "Zoomed in" chip');
 
         // 7a) Ctrl-click a second row frames both; Ctrl-clicking one of them on the map un-frames the stale group
         const flangeRowA = page.locator('.split-part-card', { hasText: '100.0×50.0' });

@@ -86,6 +86,31 @@ describe('split parts close-up classification', () => {
       .toEqual(Array(5).fill('outer'));
   });
 
+  it('keeps a line ending mid-way on an outline edge (T-junction) inner', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    const square = [L(0, 0, 100, 0), L(100, 0, 100, 100), L(100, 100, 0, 100), L(0, 100, 0, 0)];
+    expect(classifyCloseUpPolylines([...square, L(0, 0, 100, 50)], plate)).toEqual([...Array(4).fill('outer'), 'inner']);
+    // Reversed and reordered
+    expect(classifyCloseUpPolylines([L(100, 50, 0, 0), ...[...square].reverse()], plate)).toEqual(['inner', ...Array(4).fill('outer')]);
+    // With an explicit vertex on the outline where the line ends
+    const withVertex = [L(0, 0, 100, 0), [P(100, 0), P(100, 50), P(100, 100)], L(100, 100, 0, 100), L(0, 100, 0, 0)];
+    expect(classifyCloseUpPolylines([...withVertex, L(0, 0, 100, 50)], plate)).toEqual([...Array(4).fill('outer'), 'inner']);
+    // A short line hanging off the outline is an inner line too
+    expect(classifyCloseUpPolylines([...square, L(0, 50, 30, 50)], plate)).toEqual([...Array(4).fill('outer'), 'inner']);
+  });
+
+  it('keeps an outline edge drawn twice with different subdivision as outline', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    const square = [L(0, 0, 100, 0), L(100, 0, 100, 100), L(100, 100, 0, 100), L(0, 100, 0, 0)];
+    expect(classifyCloseUpPolylines([...square, [P(0, 0), P(50, 0), P(100, 0)]], plate)).toEqual(Array(5).fill('outer'));
+    expect(classifyCloseUpPolylines([...square, L(0, 0, 40, 0), L(0, 0, 100, 50)], plate)).toEqual([...Array(5).fill('outer'), 'inner']);
+  });
+
+  it('keeps a broken outline when the only closed loop is an edge notch', () => {
+    const broken = [P(0, 0), P(100, 0), P(100, 100), P(0, 100)];
+    expect(classifyCloseUpPolylines([broken, rectLoop(0, 40, 10, 60)], plate)).toEqual(['outer', 'outer']);
+  });
+
   it('marks closed loops strictly inside as holes', () => {
     expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), circle(50, 50, 8), rectLoop(10, 10, 20, 20)], plate))
       .toEqual(['outer', 'hole', 'hole']);

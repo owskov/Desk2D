@@ -590,6 +590,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       fontUnit: view.upp * 15,
       minUpp: fitAllView.upp / 20000,
       maxUpp: fitAllView.upp * 8,
+      fitAll: fitAllView,
     };
   }, [fitAllView, mapSize.h, mapSize.w, mapView]);
 
@@ -605,7 +606,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       viewRafRef.current = null;
       const v = pendingViewRef.current;
       pendingViewRef.current = null;
-      if (v) setMapView(v);
+      if (!v) return;
+      // Back at the overview (e.g. "+" then "−"): treat it as all parts, so no stale "Zoomed in" chip
+      const fit = mapGeomRef.current.fitAll;
+      const atOverview = Math.abs(v.upp - fit.upp) <= fit.upp * 0.005 &&
+        Math.abs(v.cx - fit.cx) <= fit.upp && Math.abs(v.cy - fit.cy) <= fit.upp;
+      setMapView(atOverview ? null : v);
     });
   }, [setFramedIds]);
 
