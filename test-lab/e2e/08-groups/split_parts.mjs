@@ -1715,6 +1715,24 @@ export default {
         assert(/\(0\)/.test(await page.getByTestId('split-merge-btn').innerText()), 'Reset must clear the selection');
         assert(!(await chip.isVisible()) || !/2 selected parts/.test(await chip.innerText()),
           'Reset must not leave the chip naming 2 selected parts');
+        // Merge two rows, then Unmerge: the status message must follow instead of still saying "Merged"
+        const waitText = async (loc, re, msg) => {
+          for (let i = 0; i < 80; i++) {
+            if (await loc.count() > 0 && re.test(await loc.first().innerText())) return;
+            await page.waitForTimeout(25);
+          }
+          assert(false, `${msg} (saw "${await loc.count() > 0 ? await loc.first().innerText() : ''}")`);
+        };
+        await cards.nth(1).locator('.split-dim-badge').click();
+        await cards.nth(2).locator('.split-dim-badge').click({ modifiers: ['Control'] });
+        await waitText(page.getByTestId('split-merge-btn'), /\(2\)/, 'Ctrl-click must select two rows to merge');
+        await page.getByTestId('split-merge-btn').click();
+        const notice = page.locator('.split-notice');
+        await waitText(notice, /Merged 2 parts/, 'Merge must report what it did');
+        await page.getByRole('button', { name: 'Unmerge' }).click();
+        await waitText(notice, /Unmerged: 2 parts/, 'Unmerge must replace the merge message');
+        assert(/\(0\)/.test(await page.getByTestId('split-merge-btn').innerText()) && await cards.count() === 45,
+          'Unmerge must restore the separate rows and clear the selection');
         await capture('35-long-list-end');
         await page.keyboard.press('Escape');
         if (await page.getByTestId('split-parts-dialog').isVisible()) await page.keyboard.press('Escape');

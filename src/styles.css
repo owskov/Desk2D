@@ -8013,7 +8013,6 @@ html, body, #root {
   text-align: center;
 }
 .split-closeup-view {
-  position: relative;
   min-width: 0;
   min-height: 0;
   background: var(--bg-canvas);

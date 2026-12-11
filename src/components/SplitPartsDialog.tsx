@@ -597,6 +597,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   const mapGeomRef = useRef(mapGeometry);
   mapGeomRef.current = mapGeometry;
+  // Nothing to zoom while no parts are detected (the map shows the empty state)
+  const hasPartsRef = useRef(false);
+  hasPartsRef.current = analysis.parts.length > 0;
 
   // Coalesce high-frequency pan/zoom updates into one React render per animation frame
   const scheduleMapView = useCallback((next: MapView) => {
@@ -623,6 +626,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   /** Zoom by `factor` (>1 = in) keeping the world point under canvas pixel (px, py) fixed. */
   const zoomMapAt = useCallback((factor: number, px: number, py: number) => {
+    if (!hasPartsRef.current) return;
     const g = mapGeomRef.current;
     const base = pendingViewRef.current ?? g.view;
     const w = g.vw / g.view.upp;
@@ -712,7 +716,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   }, [setFramedIds]);
 
   escapeStepRef.current = () => {
-    if (!focusedPartId && !mapView) return false;
+    // A focus id whose part no longer exists (e.g. after a detection change) is nothing to step back from
+    if (!(focusedPartId && partById.has(focusedPartId)) && !mapView) return false;
     showAllParts();
     return true;
   };
@@ -1070,6 +1075,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     selectionFollowsFocusRef.current = true;
     setFocusedPartId(null);
     setFramedIds(null);
+    setStatusNotice({
+      level: 'info',
+      text: da ? `Opdelt: ${toRemove.size} emner er separate filer igen.` : `Unmerged: ${toRemove.size} parts are separate files again.`,
+    });
   };
 
   const handleAssignText = (textId: string, targetPartId: string | null) => {
@@ -1883,6 +1892,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   type="button"
                   className="mini-btn"
                   data-testid="split-zoom-in-btn"
+                  disabled={analysis.parts.length === 0}
                   onClick={() => zoomMapAt(1.4, mapSize.w / 2, mapSize.h / 2)}
                   title={da ? 'Zoom ind' : 'Zoom In'}
                   aria-label={da ? 'Zoom ind' : 'Zoom In'}
@@ -1893,6 +1903,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   type="button"
                   className="mini-btn"
                   data-testid="split-zoom-out-btn"
+                  disabled={analysis.parts.length === 0}
                   onClick={() => zoomMapAt(1 / 1.4, mapSize.w / 2, mapSize.h / 2)}
                   title={da ? 'Zoom ud' : 'Zoom Out'}
                   aria-label={da ? 'Zoom ud' : 'Zoom Out'}
@@ -1916,7 +1927,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   type="button"
                   className="mini-btn"
                   data-testid="split-zoom-selected-btn"
-                  disabled={selectedPartIds.size === 0 && !focusedResolved}
+                  disabled={selectedCount === 0 && !focusedResolved}
                   onClick={() => {
                     if (selectedCount > 0) frameSelection();
                     else if (focusedResolved) frameMapOnParts([focusedResolved.part.id]);
@@ -1948,11 +1959,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   type="button"
                   className="mini-btn"
                   data-testid="split-merge-btn"
-                  disabled={selectedPartIds.size < 2}
+                  disabled={selectedCount < 2}
                   onClick={handleMergeSelected}
                   title={da ? 'Vælg 2+ emner (Ctrl/Shift-klik eller "Vælg"-knap) for at samle dem i én fil' : 'Select 2+ parts (Ctrl/Shift-click or Select button) to merge them into 1 file'}
                 >
-                  {da ? `Saml (${selectedPartIds.size})` : `Merge (${selectedPartIds.size})`}
+                  {da ? `Saml (${selectedCount})` : `Merge (${selectedCount})`}
                 </button>
                 {canUnmergeSelected && (
                   <button type="button" className="mini-btn" onClick={handleUnmergeSelected}>
