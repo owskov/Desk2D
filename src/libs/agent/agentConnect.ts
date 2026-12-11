@@ -10,6 +10,8 @@ export interface AgentLaunchOptions {
   silent?: boolean;
   /** Optional folder the agent is limited to. */
   workspace?: string;
+  /** The agent may open and look at files, but not write any (`--read-only`). */
+  readOnly?: boolean;
   /** Let the AI app call Desk2D tools without a confirmation before every call (where the app has such a setting). */
   autoApprove?: boolean;
 }
@@ -31,9 +33,10 @@ export function isSafeLaunchPath(path: string): boolean {
   return path.trim().length > 0 && !/["\r\n\t\0`$]/.test(path);
 }
 
-export function buildAgentLaunchArgs(options: Pick<AgentLaunchOptions, 'silent' | 'workspace'>): string[] {
+export function buildAgentLaunchArgs(options: Pick<AgentLaunchOptions, 'silent' | 'workspace' | 'readOnly'>): string[] {
   const args = ['--mcp'];
   if (options.silent) args.push('--silent');
+  if (options.readOnly) args.push('--read-only');
   const workspace = options.workspace?.trim();
   if (workspace && isSafeLaunchPath(workspace)) args.push('--workspace', workspace);
   return args;
@@ -82,7 +85,7 @@ export const AGENT_CODEX_TOOL_TIMEOUT_SECS = 600;
  */
 export function launchChoicesFromClients(
   clients: readonly AgentClientStatus[],
-): { silent: boolean; workspace: string; autoApprove: boolean | undefined } | null {
+): { silent: boolean; workspace: string; readOnly: boolean; autoApprove: boolean | undefined } | null {
   const first = clients.find((c) => c.connected);
   if (!first) return null;
   const at = first.args.indexOf('--workspace');
@@ -90,6 +93,9 @@ export function launchChoicesFromClients(
   return {
     silent: first.args.includes('--silent'),
     workspace: at >= 0 ? first.args[at + 1] ?? '' : '',
+    // A connection limited to reading stays that way: "Update" must never quietly make it writable.
+    // With several apps the strictest one decides, so the box is ticked when any of them is read-only.
+    readOnly: clients.some((c) => c.connected && c.args.includes('--read-only')),
     autoApprove: asked?.autoApprove,
   };
 }
@@ -154,6 +160,22 @@ export function buildAgentCliCommand(client: AgentCliClient, options: AgentLaunc
   const scope = client === 'claude' ? '--scope user ' : '';
   const program = client === 'antigravity' ? 'agy' : client;
   return `${program} mcp add ${scope}${AGENT_SERVER_NAME} -- ${buildAgentCommandLine(options)}`;
+}
+
+/**
+ * What an existing connection was made with, in the user's words ("hidden window · folder C:\Jobs ·
+ * read only"), so a row that offers "Update" says what would change.
+ */
+export function describeAgentClientChoices(client: AgentClientStatus, lang: 'en' | 'da'): string {
+  const da = lang === 'da';
+  const at = client.args.indexOf('--workspace');
+  const folder = at >= 0 ? client.args[at + 1] ?? '' : '';
+  const parts = [client.args.includes('--silent') ? (da ? 'skjult vindue' : 'hidden window') : da ? 'synligt vindue' : 'visible window'];
+  if (folder) parts.push(da ? `kun mappen ${folder}` : `only the folder ${folder}`);
+  if (client.args.includes('--read-only')) parts.push(da ? 'kun læsning' : 'read only');
+  if (client.autoApprove === true) parts.push(da ? 'uden at spørge før hvert trin' : 'without asking before every step');
+  if (client.autoApprove === false) parts.push(da ? 'spørger før hvert trin' : 'asks before every step');
+  return parts.join(' · ');
 }
 
 const DA_SYSTEM_ERRORS: Readonly<Record<string, string>> = {

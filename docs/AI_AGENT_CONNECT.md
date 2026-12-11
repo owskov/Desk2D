@@ -105,7 +105,8 @@ is told when an edit cannot be applied (for example while the Block Editor is op
 - Or just tell the agent *"work in the background"* / *"show me what you are doing"* — it can hide
   and show the window while it works (`cad_app_window`).
 
-A hidden Desk2D closes by itself when the AI app disconnects. A visible one stays open as a normal
+A hidden Desk2D closes by itself when the AI app disconnects (after the step it was working on, so a
+file is never left half written). A visible one stays open as a normal
 Desk2D window, so nothing you see is lost — unless the AI app closes every program it started when
 its chat ends (Codex's one-shot `codex exec` does), so save what you want to keep. Each chat that uses
 Desk2D gets its own window: close the ones you are done with.
@@ -117,7 +118,8 @@ after the file it is working on. The same happens when the AI app goes away in t
 what it asked for but Desk2D had not started yet is not started.
 
 While a folder job runs in a visible window, one tab shows the file that was just finished. If you
-start working in that tab, it is yours: the next file is shown in a new tab.
+start working in that tab, it is yours: the next file is shown in a new tab. And when you are working
+in another tab, the previews stay in the background: Desk2D does not switch tabs under you.
 
 ## What the agent can do
 
@@ -150,9 +152,10 @@ start working in that tab, it is yours: the next file is shown in a new tab.
 - A drawing in the window only counts as saved when the agent saved all of it (`.f2d`, or a
   `.dxf`/`.dwg` that can hold everything in it). After a laser clean-up export or a simplified save
   the tab stays "unsaved" and keeps its recovery copy.
-- **Limit the agent to one folder:** fill in *Limit the agent to one folder* in the dialog (adds
-  `--workspace <folder>`). Paths outside it are refused.
-- **Look, don't touch:** add `--read-only` to the arguments and nothing can be written to disk.
+- **Limit the agent to one folder:** fill in the folder under *Limit what the agent may do with files*
+  in the dialog (adds `--workspace <folder>`). Paths outside it are refused.
+- **Look, don't touch:** tick *Read only* in the same place (adds `--read-only`) and nothing can be
+  written to disk. A connection that was made read-only stays read-only when you press **Update**.
 - Everything runs on your computer, and the agent connection itself sends nothing anywhere. The
   Desk2D window is the normal app, so its anonymous daily usage counter (no IDs, no drawing content;
   Settings switches it off) works as it always does. What the AI app shares with its AI model is
@@ -175,13 +178,15 @@ The **Connect** buttons are also available without a window, for scripts and ins
 one JSON line and exits with 0 on success:
 
 ```text
-desk2d --mcp-connect <app> [--silent] [--workspace <folder>] [--ask-first]
+desk2d --mcp-connect <app> [--silent] [--read-only] [--workspace <folder>] [--ask-first]
 desk2d --mcp-disconnect <app>
 desk2d --mcp-connect-status
 ```
 
 `<app>` is `claude`, `claude-desktop`, `codex`, `antigravity` or `cursor`. `--ask-first` leaves the
-AI app's question before every Desk2D step in place. A failure prints
+AI app's question before every Desk2D step in place. The command stores exactly the choices it is
+given: run without `--read-only` or `--workspace` it removes such a limit from an existing
+connection. A failure prints
 `{"ok":false,"code":"…","error":"…"}`.
 
 On Windows, Desk2D is a window program: typed into a console, these commands print nothing there

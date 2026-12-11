@@ -2927,6 +2927,15 @@ export async function executeAgentTool(
           }
           const wanted = parseExtensionList(args.extensions, BATCH_DEFAULT_EXTENSIONS, 'extensions');
           const listing = await hostIO.listDirectory(args.dir.trim(), { recursive: args.recursive === true });
+          if (listing.truncated) {
+            // Never call a folder done when part of it was not even seen.
+            return {
+              ok: false,
+              mutated: false,
+              summary: `"${listing.path}" holds more files or deeper sub-folders than one listing covers, so not every drawing was found. Nothing was done.`,
+              error: 'Run cad_batch once per sub-folder (cad_list_files shows them), so no file is left out.',
+            };
+          }
           files = listing.entries.filter((e) => !e.isDir && wanted.has(fileExtensionLower(e.name))).map((e) => e.path);
           sourceDir = listing.path;
           if (files.length === 0) {
@@ -2941,7 +2950,7 @@ export async function executeAgentTool(
           throw new Error('Pass "dir" (a folder) or "files" (a list of file paths).');
         }
         if (files.length > BATCH_MAX_FILES) {
-          throw new Error(`${files.length} files is more than the ${BATCH_MAX_FILES} per call limit — split the batch (e.g. per sub-folder).`);
+          throw new Error(`${files.length} files is more than the ${BATCH_MAX_FILES} per call limit — run cad_batch once per sub-folder and leave output.dir out, so each sub-folder gets its own "desk2d-output" folder and equal file names cannot meet.`);
         }
         const outDir =
           typeof output.dir === 'string' && output.dir.trim()

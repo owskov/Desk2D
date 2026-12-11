@@ -19,6 +19,7 @@ import {
   buildAgentLaunchArgs,
   buildAgentMcpJson,
   localizeAgentConnectError,
+  describeAgentClientChoices,
   isSafeLaunchPath,
   launchChoicesFromClients,
   parseAgentClientStatuses,
@@ -589,6 +590,20 @@ describe('desktop agent tools', () => {
     }
   });
 
+  it('cad_batch refuses a folder whose listing is cut short instead of calling part of it done', async () => {
+    const dxf = await plateDxf(true);
+    const disk = makeDisk({ 'C:\\Deep\\top.dxf': dxf });
+    const cut: AgentHostIO = {
+      ...disk.io,
+      listDirectory: async (dirPath, options) => ({ ...(await disk.io.listDirectory!(dirPath, options)), truncated: true }),
+    };
+    const res = await executeAgentTool(new AgentSessionManager(), 'cad_batch', { dir: 'C:\\Deep', recursive: true, steps: [{ tool: 'cad_laser_cleanup' }] }, cut);
+    expect(res.ok).toBe(false);
+    expect(res.summary).toMatch(/not every drawing was found\. Nothing was done\./);
+    expect(res.error).toMatch(/once per sub-folder/);
+    expect(disk.writes).toEqual([]);
+  });
+
   it('cad_batch stops after the current file when the AI app no longer waits', async () => {
     const dxf = await plateDxf(true);
     const disk = makeDisk({ 'C:\\Jobs\\a.dxf': dxf, 'C:\\Jobs\\b.dxf': dxf, 'C:\\Jobs\\c.dxf': dxf });
@@ -696,6 +711,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       saved: [] as string[],
       refuseApply: null as string | null,
       onPreview: null as null | ((tab: AgentTabView) => void),
+      finished: 0,
       visible: options.windowVisible ?? true,
       sent: [] as string[],
       requests: [] as Array<string | Error>,
@@ -717,6 +733,9 @@ describe('desktop MCP host — the engine inside an agent window', () => {
         }
         case 'mcp_send':
           state.sent.push(String(args?.line));
+          return null;
+        case 'mcp_finished':
+          state.finished++;
           return null;
         case 'mcp_set_window_visible':
           state.visible = args?.visible === true;
@@ -787,14 +806,14 @@ describe('desktop MCP host — the engine inside an agent window', () => {
         t.fileName = fileName;
         state.saved.push(fileName);
       },
-      showBatchPreview: (doc, fileName, reuseTabId) => {
+      showBatchPreview: (doc, fileName, reuseTabId, activate) => {
         state.previews.push(fileName);
         const idx = reuseTabId ? tabs.findIndex((x) => x.tabId === reuseTabId) : -1;
         const shown: AgentTabView = { ...blank(doc.name), doc, fileName: `AI batch · ${fileName}` };
         if (idx >= 0) tabs.splice(idx, 1, { ...shown, tabId: tabs[idx].tabId });
         else tabs.push(shown);
         const tab = idx >= 0 ? tabs[idx] : shown;
-        state.activeId = tab.tabId;
+        if (activate) state.activeId = tab.tabId;
         state.onPreview?.(tab);
         return tab.tabId;
       },
@@ -1018,9 +1037,9 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     state.requests.push(
       // A folder job, the notice that the AI app gave up on it, and a call that was given up before it started.
       call(5, 'cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] }),
+      call(6, 'cad_new_drawing', { name: 'Never' }),
       JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 5, reason: 'timeout' } }),
       JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 6 } }),
-      call(6, 'cad_new_drawing', { name: 'Never' }),
       call(7, 'cad_app_window', { action: 'status' }),
     );
     state.waiting?.(null);
@@ -1067,6 +1086,61 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     const last = state.statuses[state.statuses.length - 1];
     expect(last.state).toBe('disconnected');
     expect(last.lastAction).toMatch(/disconnected/);
+    // The window is told once that everything that had started is done (a hidden one closes on that).
+    expect(state.finished).toBe(1);
+    host.stop();
+  });
+
+  it('does not start the rest of a batch of calls when the AI app disconnects during the first', async () => {
+    const { host, state, disk } = makeWindow();
+    const dxf = await plateDxf(true);
+    for (const name of ['a', 'b', 'c']) disk.files.set(`C:\\Jobs\\${name}.dxf`, new TextEncoder().encode(dxf));
+    await Promise.resolve();
+    const call = (id: number, name: string, args: Record<string, unknown>) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+    state.requests.push(
+      // Several calls in one message: a folder job, then a new drawing and a save.
+      JSON.stringify([
+        call(1, 'cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] }),
+        call(2, 'cad_new_drawing', { name: 'StartedAfterDisconnect' }),
+        call(3, 'cad_save_or_export', { format: 'dxf', path: 'C:\\Jobs\\late.dxf' }),
+      ]),
+      new Error('The AI app disconnected.'),
+    );
+    state.waiting?.(null);
+    for (let i = 0; i < 200 && state.finished === 0; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(state.finished).toBe(1);
+    expect(state.logs.join('\n')).toMatch(/Batch stopped: 1 of 3/);
+    expect(state.tabs.some((t) => t.doc.name === 'StartedAfterDisconnect')).toBe(false);
+    expect(disk.files.has('C:\\Jobs\\late.dxf')).toBe(false);
+    expect(state.sent).toEqual([]);
+    expect(state.statuses[state.statuses.length - 1].state).toBe('disconnected');
+    host.stop();
+  });
+
+  it('forgets a "no longer waiting" notice for a request that is not waiting or running', async () => {
+    const { host, state, disk } = makeWindow();
+    const dxf = await plateDxf(true);
+    for (const name of ['a', 'b']) disk.files.set(`C:\\Jobs\\${name}.dxf`, new TextEncoder().encode(dxf));
+    await Promise.resolve();
+    const cancel = (requestId: number) => JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId } });
+    const lines: string[] = [];
+    // Hundreds of late notices (for calls that are long done or never existed) …
+    for (let i = 0; i < 600; i++) lines.push(cancel(1000 + i));
+    // … then a request that reuses one of those numbers: it runs and is answered,
+    lines.push(JSON.stringify({ jsonrpc: '2.0', id: 1005, method: 'tools/call', params: { name: 'cad_app_window', arguments: { action: 'status' } } }));
+    // … and a folder job that really is given up while it runs still stops.
+    lines.push(JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'cad_batch', arguments: { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] } } }));
+    lines.push(cancel(7));
+    lines.push(JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'ping' }));
+    state.requests.push(...lines);
+    state.waiting?.(null);
+    for (let i = 0; i < 200 && state.sent.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(state.sent.map((line) => JSON.parse(line).id)).toEqual([1005, 8]);
+    // Given up while it waited behind the call before it, or after its first file: either way it did not go on.
+    expect(state.logs.join('\n')).toMatch(/Skipped cad_batch|Batch stopped: 1 of 2/);
+    expect(disk.files.has('C:\\Jobs\\desk2d-output\\b.dxf')).toBe(false);
     host.stop();
   });
 
@@ -1098,6 +1172,34 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       'AI batch · c.dxf',
       'AI batch · b.dxf',
     ]);
+    host.stop();
+  });
+
+  it('shows batch previews in the background while the user works in another tab', async () => {
+    const { host, state, tabs, disk, tool } = makeWindow();
+    const dxf = await plateDxf(true);
+    for (const name of ['a', 'b', 'c']) disk.files.set(`C:\\Jobs\\${name}.dxf`, new TextEncoder().encode(dxf));
+    // Nothing of the user's own is open: the previews come into view, one after the other in the same tab.
+    await tool('cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] });
+    const preview = tabs.find((t) => t.fileName === 'AI batch · c.dxf')!;
+    expect(state.activeId).toBe(preview.tabId);
+
+    // The user starts working in that preview: the next job's files open in a new tab, behind it.
+    preview.dirty = true;
+    preview.editRevision = 3;
+    await tool('cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }], output: { suffix: '_2' } });
+    expect(state.activeId).toBe(preview.tabId);
+    expect(tabs.filter((t) => t.fileName.startsWith('AI batch')).map((t) => t.fileName)).toEqual(['AI batch · c.dxf', 'AI batch · c.dxf']);
+    expect(tabs.find((t) => t.tabId === preview.tabId)!.editRevision).toBe(3);
+
+    // The same when the user works in a drawing of their own.
+    const own = tabs[0];
+    own.dirty = true;
+    own.editRevision = 1;
+    state.activeId = own.tabId;
+    await tool('cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }], output: { suffix: '_3' } });
+    expect(state.activeId).toBe(own.tabId);
+    expect(state.previews).toHaveLength(9);
     host.stop();
   });
 });
@@ -1245,9 +1347,30 @@ describe('Connect AI Agent texts', () => {
       { id: 'codex', name: 'Codex', installed: true, command: exePath, args: ['--mcp'], connected: true, autoApprove: false },
     ]);
     // The first connected app decides; "asks before every step" comes from an app that has such a setting.
-    expect(launchChoicesFromClients(clients)).toEqual({ silent: true, workspace: 'C:\\Jobs', autoApprove: false });
-    expect(launchChoicesFromClients([clients[2]])).toEqual({ silent: false, workspace: '', autoApprove: false });
-    expect(launchChoicesFromClients([clients[1]])).toEqual({ silent: true, workspace: 'C:\\Jobs', autoApprove: undefined });
+    expect(launchChoicesFromClients(clients)).toEqual({ silent: true, workspace: 'C:\\Jobs', readOnly: false, autoApprove: false });
+    expect(launchChoicesFromClients([clients[2]])).toEqual({ silent: false, workspace: '', readOnly: false, autoApprove: false });
+    expect(launchChoicesFromClients([clients[1]])).toEqual({ silent: true, workspace: 'C:\\Jobs', readOnly: false, autoApprove: undefined });
+
+    // A connection that was limited to reading stays limited: the dialog's own arguments for it are the
+    // same, so it shows "Connected" (not "Update"), and an update for another reason keeps --read-only.
+    const [limited] = parseAgentClientStatuses([
+      { id: 'cursor', name: 'Cursor', installed: true, command: exePath, args: ['--mcp', '--read-only'], connected: true },
+    ]);
+    const kept = launchChoicesFromClients([limited])!;
+    expect(kept.readOnly).toBe(true);
+    expect(buildAgentLaunchArgs(kept)).toEqual(['--mcp', '--read-only']);
+    expect(agentClientState(limited, buildAgentLaunchArgs(kept))).toBe('connected');
+    expect(buildAgentLaunchArgs({ ...kept, silent: true, workspace: 'C:\\Jobs' })).toEqual(['--mcp', '--silent', '--read-only', '--workspace', 'C:\\Jobs']);
+    expect(agentClientState(limited, buildAgentLaunchArgs({ ...kept, silent: true }))).toBe('needs-update');
+    expect(buildAgentCodexToml({ exePath, readOnly: true })).toContain('args = ["--mcp","--read-only"]');
+    // With several apps the strictest decides: read-only in any of them ticks the box for all.
+    expect(launchChoicesFromClients([clients[2], limited])!.readOnly).toBe(true);
+
+    // A row that offers "Update" says what the connection has now.
+    expect(describeAgentClientChoices(clients[1], 'en')).toBe('hidden window · only the folder C:\\Jobs');
+    expect(describeAgentClientChoices(clients[2], 'da')).toBe('synligt vindue · spørger før hvert trin');
+    expect(describeAgentClientChoices({ ...limited, autoApprove: true }, 'en')).toBe('visible window · read only · without asking before every step');
+    expect(describeAgentClientChoices(limited, 'da')).toBe('synligt vindue · kun læsning');
     // Nothing connected: the dialog keeps its defaults.
     expect(launchChoicesFromClients([clients[0]])).toBeNull();
     expect(launchChoicesFromClients([])).toBeNull();

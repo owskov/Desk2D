@@ -75,9 +75,10 @@ export interface DesktopMcpHostDeps {
   /**
    * Show the file a batch run just finished and return the tab it is shown in. `reuseTabId` is the
    * earlier preview tab when the user has not touched it; otherwise a new tab is opened, so a preview
-   * the user started working in is never replaced.
+   * the user started working in is never replaced. `activate` is false when the user is working in
+   * another tab: the preview is then shown in the background and the user stays where they are.
    */
-  showBatchPreview(doc: CadDocument, fileName: string, reuseTabId: string | null): string;
+  showBatchPreview(doc: CadDocument, fileName: string, reuseTabId: string | null, activate: boolean): string;
   getVisibleBBox(doc: CadDocument): BBox | null;
   log(lines: string[]): void;
   onStatus(status: DesktopMcpStatus): void;
@@ -155,6 +156,9 @@ async function rasterizeSvgInWindow(svg: string, width: number, height: number):
   }
 }
 
+/** Tools that never read or change the drawing in the window. */
+const OFF_WINDOW_TOOLS = new Set(['cad_batch', 'cad_list_files', 'cad_app_window']);
+
 const CLIENT_GONE_MESSAGE = 'The AI app disconnected. This window keeps working as a normal Desk2D window.';
 
 export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHandle {
@@ -167,7 +171,14 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   let lastAction = 'Waiting for the AI agent…';
   /** Requests the AI app no longer waits for (it timed out, or the user stopped it). */
   const cancelled = new Set<string>();
+  /** Requests that are waiting or running: only those can be cancelled, so `cancelled` cannot grow. */
+  const live = new Set<string>();
   const requestKeyOf = (id: unknown): string => JSON.stringify(id ?? null);
+  const requestKeysIn = (msg: unknown): string[] =>
+    (Array.isArray(msg) ? msg : [msg])
+      .map((item) => (item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined))
+      .filter((id) => id !== undefined)
+      .map(requestKeyOf);
   /** The AI app is gone: nothing it asked for is started any more, and a folder job stops after its current file. */
   let clientGone = false;
   /** The tab the last batch preview was shown in. */
@@ -286,7 +297,14 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
         // The same tab shows file after file, unless the user started working in it.
         const shown = previewTabId ? deps.getTab(previewTabId) : null;
         const untouched = shown !== null && !shown.dirty && shown.editRevision === 0 && !shown.mutationBlockReason;
-        previewTabId = deps.showBatchPreview(structuredClone(info.doc), baseName(info.file), untouched ? previewTabId : null);
+        const reuse = untouched ? previewTabId : null;
+        // Bring it into view only when the user is watching the previews or has nothing of their own open.
+        const active = deps.getActiveTab();
+        const watching =
+          active === null ||
+          active.tabId === reuse ||
+          (!active.dirty && active.editRevision === 0 && !active.mutationBlockReason && active.doc.entities.length === 0);
+        previewTabId = deps.showBatchPreview(structuredClone(info.doc), baseName(info.file), reuse, watching);
         // Let the window paint this file before the next one starts (never waits when nothing is painted).
         if (typeof document !== 'undefined' && document.visibilityState === 'visible' && typeof requestAnimationFrame === 'function') {
           await Promise.race([
@@ -373,7 +391,9 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       bound = tab ? { tabId: tab.tabId, syncedRevision: -1, exportedRevision: -1 } : null;
     }
     if (!tab || !bound) return null;
-    if (!tab.isActive && !OPENING_TOOLS.has(tool)) deps.activateTab(tab.tabId);
+    // Bring the agent's drawing into view for a call that works on it; a folder job, a file listing or
+    // a window question does not, so the user is not pulled away from the tab they are in.
+    if (!tab.isActive && !OPENING_TOOLS.has(tool) && !OFF_WINDOW_TOOLS.has(tool)) deps.activateTab(tab.tabId);
     if (bound.syncedRevision !== tab.editRevision) {
       const firstSync = bound.syncedRevision < 0;
       sessionMgr.setSessionDocument('default', tab.doc, {
@@ -399,6 +419,8 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   };
 
   const handleSingle = async (msg: unknown): Promise<JsonRpcResponse | null> => {
+    // Asked for by an AI app that has since disconnected (also the rest of a batch of calls): never started.
+    if (clientGone) return null;
     const req = msg as { method?: unknown; params?: { name?: unknown; arguments?: unknown } } | null;
     const isToolCall = Boolean(req) && typeof req === 'object' && req!.method === 'tools/call';
     if (!isToolCall) {
@@ -463,13 +485,20 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     // "I no longer wait for request N" is not queued: it must reach the call that is running or waiting.
     const note = msg as { method?: unknown; id?: unknown; params?: { requestId?: unknown } } | null;
     if (note && typeof note === 'object' && !Array.isArray(note) && note.method === 'notifications/cancelled' && note.id === undefined) {
-      if (note.params?.requestId !== undefined) {
-        if (cancelled.size >= 256) cancelled.clear();
-        cancelled.add(requestKeyOf(note.params.requestId));
-      }
+      const key = note.params?.requestId !== undefined ? requestKeyOf(note.params.requestId) : null;
+      if (key !== null && live.has(key)) cancelled.add(key);
       return Promise.resolve(null);
     }
-    const next = queue.then(() => handle(msg));
+    const keys = requestKeysIn(msg);
+    for (const key of keys) live.add(key);
+    const next = queue
+      .then(() => handle(msg))
+      .finally(() => {
+        for (const key of keys) {
+          live.delete(key);
+          cancelled.delete(key);
+        }
+      });
     queue = next.catch(() => undefined);
     return next;
   };
@@ -515,6 +544,9 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       clientGone = true;
       deps.log([`AI agent ▸ ${CLIENT_GONE_MESSAGE}`]);
       publish('disconnected');
+      // A hidden window closes itself now, but only once the call it was working on is done
+      // (so a file is never left half written).
+      void queue.then(() => deps.invoke('mcp_finished')).catch(() => undefined);
     }
   };
   void pump();

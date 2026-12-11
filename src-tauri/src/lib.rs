@@ -3962,6 +3962,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             mcp_worker::mcp_host_info,
             mcp_worker::mcp_next_request,
+            mcp_worker::mcp_finished,
             mcp_worker::mcp_send,
             mcp_worker::mcp_set_window_visible,
             mcp_worker::mcp_is_window_visible,

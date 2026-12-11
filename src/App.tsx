@@ -1486,7 +1486,7 @@ export const App: React.FC = () => {
         agentTabOpsRef.current.reconcileAutosave(remaining);
         return true;
       },
-      showBatchPreview: (previewDoc, fileName, reuseTabId) => {
+      showBatchPreview: (previewDoc, fileName, reuseTabId, activate) => {
         const { w, h } = canvasSize();
         const fitted = previewDoc.entities.length > 0 ? { ...previewDoc, camera: fitCameraForDoc(previewDoc, w, h) } : previewDoc;
         const fresh = makeFreshTab(fitted, `AI batch · ${fileName}`);
@@ -1496,9 +1496,13 @@ export const App: React.FC = () => {
         const tab: DocTabState = idx >= 0 ? { ...fresh, tabId: list[idx].tabId } : fresh;
         const next = idx >= 0 ? list.map((t, i) => (i === idx ? tab : t)) : [...list, tab];
         tabsRef.current = next;
-        activeTabIdRef.current = tab.tabId;
         setTabs(next);
-        setActiveTabIdx(idx >= 0 ? idx : next.length - 1);
+        // In the background when the user is working in another tab: they stay where they are.
+        if (activate) {
+          activeTabIdRef.current = tab.tabId;
+          setActiveTabIdx(idx >= 0 ? idx : next.length - 1);
+          clearAllCommands();
+        }
         return tab.tabId;
       },
       getVisibleBBox: getVisibleWorldBBox,
@@ -1532,7 +1536,7 @@ export const App: React.FC = () => {
           openTab: (d, name) => bridge().openTab(d, name),
           closeTab: (id) => bridge().closeTab(id),
           markTabSaved: (id, name) => bridge().markTabSaved(id, name),
-          showBatchPreview: (d, name, reuse) => bridge().showBatchPreview(d, name, reuse),
+          showBatchPreview: (d, name, reuse, activate) => bridge().showBatchPreview(d, name, reuse, activate),
           getVisibleBBox: (d) => bridge().getVisibleBBox(d),
           log: (lines) => bridge().log(lines),
           onStatus: (status) => bridge().onStatus(status),

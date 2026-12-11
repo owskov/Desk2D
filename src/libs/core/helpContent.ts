@@ -718,7 +718,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
           ],
           tips: [
             'Work on a whole folder is written to a new "desk2d-output" folder next to your files; an existing file is only replaced when the agent explicitly asks Desk2D to, which it is told to do only when you asked.',
-            'Use "Limit the agent to one folder" in the dialog when the agent should only read and write drawings in one place.',
+            'Use "Limit what the agent may do with files" in the dialog when the agent should only read and write drawings in one folder, or only look at files without saving any.',
             'If the AI app writes its own script instead of using Desk2D, repeat the request and say "use Desk2D".',
           ],
           relatedCommands: ['AICONNECT'],

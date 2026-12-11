@@ -40,8 +40,10 @@ Desk2D can add itself to Claude Code, Claude Desktop, Codex, Antigravity and Cur
 "<path of desk2d.exe>" --mcp-disconnect <app>
 ```
 
-Add `--silent` or `--workspace <folder>` to store those arguments, and `--ask-first` if the AI app
-should keep asking the user before every Desk2D step. Only Desk2D's own entry is changed, and one
+Add `--silent`, `--read-only` or `--workspace <folder>` to store those arguments, and `--ask-first`
+if the AI app should keep asking the user before every Desk2D step. The command stores exactly what
+it is given, so first read `--mcp-connect-status` and repeat the arguments the user's connection
+already has: never drop a `--read-only` or `--workspace` limit the user chose. Only Desk2D's own entry is changed, and one
 safety copy of the settings file (`<file>.desk2d-backup`) is kept.
 
 If your shell runs in a sandbox that may not write the AI app's settings, this command fails like any

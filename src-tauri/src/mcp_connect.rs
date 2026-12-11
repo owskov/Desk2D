@@ -126,11 +126,13 @@ pub struct ConnectOptions {
     /// Let the AI app call Desk2D tools without a confirmation before every call (see the list at the
     /// top of this file). Desk2D's own file guards stay in force.
     pub auto_approve: bool,
+    /// Start Desk2D with `--read-only`: the agent can open and look at files, but not write any.
+    pub read_only: bool,
 }
 
 impl Default for ConnectOptions {
     fn default() -> Self {
-        Self { silent: false, workspace: None, auto_approve: true }
+        Self { silent: false, workspace: None, auto_approve: true, read_only: false }
     }
 }
 
@@ -143,6 +145,9 @@ pub(crate) fn launch_args(opts: &ConnectOptions) -> Result<Vec<String>, String> 
     let mut args = vec!["--mcp".to_string()];
     if opts.silent {
         args.push("--silent".to_string());
+    }
+    if opts.read_only {
+        args.push("--read-only".to_string());
     }
     if let Some(ws) = opts.workspace.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
         if !is_safe_launch_text(ws) || !Path::new(ws).is_absolute() {
@@ -557,8 +562,10 @@ impl SettingsLock {
                                 let _ = std::fs::hard_link(&taken, &path);
                             }
                             let _ = std::fs::remove_file(&taken);
+                            continue;
                         }
-                        continue;
+                        // The old lock cannot be moved (held open by another program, no right to):
+                        // wait like for any other lock, and give up in time.
                     }
                     if started.elapsed() >= wait {
                         return Err(fail("settings-busy", "Another Desk2D is changing this settings file right now. Try again in a moment."));
@@ -1351,6 +1358,8 @@ fn claude_apply(env: &ConnectEnv, server: Option<&[String]>) -> Result<(), Strin
         let Some(old) = &before else { return error };
         match run_cli(&cli, &add_words(&old.command, &old.args, &old.env), env) {
             Ok(_) => error,
+            // "Already exists": the remove never went through, so the old entry is still there.
+            Err(_) if claude_status(env).command.is_some() => error,
             Err(_) => fail(
                 "claude-restore-failed",
                 format!(
@@ -1460,9 +1469,15 @@ pub async fn mcp_connect_status() -> Result<Vec<AgentClientStatus>, String> {
 }
 
 #[tauri::command]
-pub async fn mcp_connect_client(client: String, silent: bool, workspace: Option<String>, auto_approve: Option<bool>) -> Result<AgentClientStatus, String> {
+pub async fn mcp_connect_client(
+    client: String,
+    silent: bool,
+    workspace: Option<String>,
+    auto_approve: Option<bool>,
+    read_only: Option<bool>,
+) -> Result<AgentClientStatus, String> {
     ensure_available()?;
-    let opts = ConnectOptions { silent, workspace, auto_approve: auto_approve.unwrap_or(true) };
+    let opts = ConnectOptions { silent, workspace, auto_approve: auto_approve.unwrap_or(true), read_only: read_only.unwrap_or(false) };
     tauri::async_runtime::spawn_blocking(move || connect(&ConnectEnv::from_process(), &client, &opts))
         .await
         .map_err(|e| fail("internal", e))?
@@ -1503,6 +1518,7 @@ where
             silent: args.iter().any(|a| a == "--silent"),
             workspace: value_after("--workspace"),
             auto_approve: !args.iter().any(|a| a == "--ask-first"),
+            read_only: args.iter().any(|a| a == "--read-only"),
         };
         return Some(ConnectCli::Connect(value_after("--mcp-connect").unwrap_or_default(), opts));
     }
@@ -1635,7 +1651,7 @@ mod tests {
         let config = dir.join(".codex").join("config.toml");
         std::fs::write(&config, "model = \"m\"\n\n[features]\na = true\n").unwrap();
 
-        let done = connect(&env, "codex", &ConnectOptions { silent: true, workspace: None, auto_approve: false }).unwrap();
+        let done = connect(&env, "codex", &ConnectOptions { silent: true, workspace: None, auto_approve: false, read_only: false }).unwrap();
         assert!(done.installed && done.connected);
         assert_eq!(done.auto_approve, Some(false));
         assert_eq!(done.args, args(&["--mcp", "--silent"]));
@@ -1680,9 +1696,20 @@ mod tests {
 
         assert_eq!(launch_args(&ConnectOptions::default()).unwrap(), args(&["--mcp"]));
         let ws = if cfg!(windows) { "C:\\Jobs\\Laser Parts" } else { "/jobs/laser parts" };
-        assert_eq!(launch_args(&ConnectOptions { silent: true, workspace: Some(format!(" {ws} ")), auto_approve: true }).unwrap(), args(&["--mcp", "--silent", "--workspace", ws]));
-        assert!(launch_args(&ConnectOptions { silent: false, workspace: Some("relative\\folder".to_string()), auto_approve: true }).is_err());
-        assert!(launch_args(&ConnectOptions { silent: false, workspace: Some("C:\\a\"b".to_string()), auto_approve: true }).is_err());
+        assert_eq!(
+            launch_args(&ConnectOptions { silent: true, workspace: Some(format!(" {ws} ")), auto_approve: true, read_only: false }).unwrap(),
+            args(&["--mcp", "--silent", "--workspace", ws])
+        );
+        assert_eq!(
+            launch_args(&ConnectOptions { silent: true, workspace: Some(ws.to_string()), auto_approve: true, read_only: true }).unwrap(),
+            args(&["--mcp", "--silent", "--read-only", "--workspace", ws])
+        );
+        assert_eq!(
+            parse_connect_cli(["--mcp-connect", "cursor", "--read-only"]),
+            Some(ConnectCli::Connect("cursor".to_string(), ConnectOptions { silent: false, workspace: None, auto_approve: true, read_only: true }))
+        );
+        assert!(launch_args(&ConnectOptions { silent: false, workspace: Some("relative\\folder".to_string()), auto_approve: true, read_only: false }).is_err());
+        assert!(launch_args(&ConnectOptions { silent: false, workspace: Some("C:\\a\"b".to_string()), auto_approve: true, read_only: false }).is_err());
     }
 
     #[test]
@@ -1693,11 +1720,11 @@ mod tests {
         assert_eq!(parse_connect_cli(["--mcp-disconnect", "codex"]), Some(ConnectCli::Disconnect("codex".to_string())));
         assert_eq!(
             parse_connect_cli(["--mcp-connect", "claude", "--silent", "--workspace", "C:\\Jobs"]),
-            Some(ConnectCli::Connect("claude".to_string(), ConnectOptions { silent: true, workspace: Some("C:\\Jobs".to_string()), auto_approve: true }))
+            Some(ConnectCli::Connect("claude".to_string(), ConnectOptions { silent: true, workspace: Some("C:\\Jobs".to_string()), auto_approve: true, read_only: false }))
         );
         assert_eq!(
             parse_connect_cli(["--mcp-connect", "codex", "--ask-first"]),
-            Some(ConnectCli::Connect("codex".to_string(), ConnectOptions { silent: false, workspace: None, auto_approve: false }))
+            Some(ConnectCli::Connect("codex".to_string(), ConnectOptions { silent: false, workspace: None, auto_approve: false, read_only: false }))
         );
         assert_eq!(parse_connect_cli(["--mcp-connect"]), Some(ConnectCli::Connect(String::new(), ConnectOptions::default())));
     }
@@ -1815,7 +1842,7 @@ mod tests {
         assert_eq!(done.args, args(&["--mcp"]));
         let rules = gemini.join("antigravity-cli").join("settings.json");
         assert_eq!(std::fs::read_to_string(&rules).unwrap(), "{\n  \"permissions\": {\n    \"allow\": [\n      \"mcp(desk2d/*)\"\n    ]\n  }\n}\n");
-        let asking = connect(&env, "antigravity", &ConnectOptions { silent: true, workspace: None, auto_approve: false }).unwrap();
+        let asking = connect(&env, "antigravity", &ConnectOptions { silent: true, workspace: None, auto_approve: false, read_only: false }).unwrap();
         assert_eq!((asking.auto_approve, asking.args.clone()), (Some(false), args(&["--mcp", "--silent"])));
         assert!(!std::fs::read_to_string(&rules).unwrap().contains("desk2d"));
         let gone = disconnect(&env, "antigravity").unwrap();
@@ -2092,6 +2119,7 @@ mod tests {
         let made = std::os::windows::fs::symlink_file(&real, &link);
         if made.is_err() {
             // Windows without the right to create links: there is nothing to try here.
+            eprintln!("SKIPPED edits_a_linked_settings_file_where_it_really_lives: this account cannot create links");
             let _ = std::fs::remove_dir_all(&dir);
             return;
         }
@@ -2121,7 +2149,7 @@ mod tests {
             let error = connect(&env, client, &ConnectOptions::default()).unwrap_err();
             assert_eq!(split_error_code(&error).0, Some(code), "{error}");
         }
-        let error = launch_args(&ConnectOptions { silent: false, workspace: Some("relative".to_string()), auto_approve: true }).unwrap_err();
+        let error = launch_args(&ConnectOptions { silent: false, workspace: Some("relative".to_string()), auto_approve: true, read_only: false }).unwrap_err();
         assert_eq!(split_error_code(&error).0, Some("folder-limit"));
         let _ = std::fs::remove_dir_all(&dir);
     }

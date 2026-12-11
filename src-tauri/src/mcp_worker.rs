@@ -20,6 +20,29 @@ pub struct McpWorkerState {
     out: Mutex<std::io::Stdout>,
     /// False once the AI app that started us has gone away.
     connected: AtomicBool,
+    /// The engine in the window has asked for work at least once.
+    polled: AtomicBool,
+    /// The engine has told that nothing the AI app asked for is running any more (after the disconnect).
+    finished: AtomicBool,
+}
+
+/// How long a hidden window that is not working may take to say so before the front is told to leave it alone.
+const HIDDEN_EXIT_GRACE: Duration = Duration::from_millis(400);
+/// How long a hidden window may take to finish the call it was working on when the AI app went away.
+const HIDDEN_FINISH_WAIT: Duration = Duration::from_secs(120);
+
+/// Wait until `flag` is set, at most `limit`. True when it was set in time.
+fn wait_for_flag(flag: &AtomicBool, limit: Duration) -> bool {
+    let started = std::time::Instant::now();
+    loop {
+        if flag.load(Ordering::SeqCst) {
+            return true;
+        }
+        if started.elapsed() >= limit {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 impl McpWorkerState {
@@ -30,6 +53,8 @@ impl McpWorkerState {
             rx: Arc::new(Mutex::new(None)),
             out: Mutex::new(std::io::stdout()),
             connected: AtomicBool::new(false),
+            polled: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
         }
     }
 
@@ -43,6 +68,8 @@ impl McpWorkerState {
                 rx: Arc::new(Mutex::new(Some(rx))),
                 out: Mutex::new(std::io::stdout()),
                 connected: AtomicBool::new(true),
+                polled: AtomicBool::new(false),
+                finished: AtomicBool::new(false),
             },
             tx,
         )
@@ -50,8 +77,8 @@ impl McpWorkerState {
 }
 
 /// Read JSON-RPC lines from stdin on a background thread. When the AI app closes the pipe, a hidden
-/// (silent) worker exits; a visible window stays open as a normal Desk2D window so nothing the user
-/// sees is ever closed under them.
+/// (silent) worker exits — after the call it is working on, so a file is never left half written; a
+/// visible window stays open as a normal Desk2D window so nothing the user sees is ever closed under them.
 pub fn start_stdin_pump(app: AppHandle, tx: SyncSender<String>) {
     std::thread::spawn(move || {
         let stdin = std::io::stdin();
@@ -72,17 +99,29 @@ pub fn start_stdin_pump(app: AppHandle, tx: SyncSender<String>) {
             .get_webview_window("main")
             .and_then(|w| w.is_visible().ok())
             .unwrap_or(false);
-        if !visible {
-            app.exit(0);
+        // Tell the front that this window is on purpose still here, so it is not closed as "stuck".
+        let stays_for_now = |app: &AppHandle| {
+            if let Some(state) = app.try_state::<McpWorkerState>() {
+                if let Ok(mut out) = state.out.lock() {
+                    let line = format!("{{\"jsonrpc\":\"2.0\",\"method\":\"{}\"}}\n", mcp::WINDOW_STAYS_OPEN_METHOD);
+                    let _ = out.write_all(line.as_bytes()).and_then(|_| out.flush());
+                }
+            }
+        };
+        if visible {
+            stays_for_now(&app);
             return;
         }
-        // Tell the front that this window is on purpose still here, so it is not closed as "stuck".
+        // Hidden: exit, but let the engine finish the call it is in the middle of. It starts nothing new
+        // (see desktopMcpHost.ts) and says when it is done. An engine that never ran has nothing to finish,
+        // and one that does not answer in time is not waited for.
         if let Some(state) = app.try_state::<McpWorkerState>() {
-            if let Ok(mut out) = state.out.lock() {
-                let line = format!("{{\"jsonrpc\":\"2.0\",\"method\":\"{}\"}}\n", mcp::WINDOW_STAYS_OPEN_METHOD);
-                let _ = out.write_all(line.as_bytes()).and_then(|_| out.flush());
+            if state.polled.load(Ordering::SeqCst) && !wait_for_flag(&state.finished, HIDDEN_EXIT_GRACE) {
+                stays_for_now(&app);
+                wait_for_flag(&state.finished, HIDDEN_FINISH_WAIT);
             }
         }
+        app.exit(0);
     });
 }
 
@@ -118,6 +157,12 @@ pub fn mcp_host_info(state: State<'_, McpWorkerState>) -> McpHostInfo {
     }
 }
 
+/// The engine, after the AI app disconnected: everything it had started is done. A hidden window exits now.
+#[tauri::command]
+pub fn mcp_finished(state: State<'_, McpWorkerState>) {
+    state.finished.store(true, Ordering::SeqCst);
+}
+
 /// Long-poll for the next JSON-RPC line. `Ok(None)` after 20 s without work (the window asks again);
 /// an error once the AI app has disconnected.
 #[tauri::command]
@@ -125,6 +170,7 @@ pub async fn mcp_next_request(state: State<'_, McpWorkerState>) -> Result<Option
     if !state.worker {
         return Err("Not an AI-agent window.".to_string());
     }
+    state.polled.store(true, Ordering::SeqCst);
     let rx = state.rx.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let guard = rx.lock().map_err(|_| "Agent channel is unavailable.".to_string())?;
@@ -206,4 +252,31 @@ pub fn mcp_list_dir(state: State<'_, McpWorkerState>, path: String, recursive: b
         return Err("Not an AI-agent window.".to_string());
     }
     mcp::agent_list_dir(&path, recursive, &state.opts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hidden_window_waits_for_the_engine_but_not_for_ever() {
+        // Already done: no waiting at all.
+        let done = AtomicBool::new(true);
+        let started = std::time::Instant::now();
+        assert!(wait_for_flag(&done, Duration::from_secs(30)));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        // Done a moment later: seen.
+        let later = Arc::new(AtomicBool::new(false));
+        let setter = later.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            setter.store(true, Ordering::SeqCst);
+        });
+        assert!(wait_for_flag(&later, Duration::from_secs(30)));
+        // Never done: gives up at the limit.
+        let never = AtomicBool::new(false);
+        let started = std::time::Instant::now();
+        assert!(!wait_for_flag(&never, Duration::from_millis(80)));
+        assert!(started.elapsed() >= Duration::from_millis(80));
+    }
 }

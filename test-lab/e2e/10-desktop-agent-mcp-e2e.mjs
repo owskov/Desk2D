@@ -498,6 +498,59 @@ async function runWindowStays(exe, workDir) {
     assert(alive === !silent, silent ? 'A hidden Desk2D window stayed behind after the AI app disconnected.' : 'The visible Desk2D window was closed when the AI app disconnected.');
     console.log(`  [window] ✓ ${silent ? 'a hidden window exits' : 'a visible window stays open'} when the AI app disconnects`);
   }
+
+  // The AI app goes away in the middle of a hidden folder job: the file being written is finished,
+  // nothing more is started, and the window then closes by itself.
+  const jobDir = path.join(workDir, 'finish-job');
+  fs.mkdirSync(jobDir, { recursive: true });
+  const TOTAL = 400;
+  const client = new McpStdioClient(exe, ['--mcp', '--silent'], env);
+  let worker = 0;
+  try {
+    await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'desk2d-test-lab', version: '1' } }, 15_000);
+    client.notify('notifications/initialized');
+    assert((await client.tool('cad_new_drawing', { name: 'Seed', units: 'mm' }, 90_000)).ok, 'cad_new_drawing failed');
+    const drawn = await client.tool('cad_add_entities', {
+      autoCreateLayers: true,
+      entities: [
+        { type: 'rect', x: 0, y: 0, width: 120, height: 80, layer: 'PARTS' },
+        { type: 'circle', center: { x: 60, y: 40 }, radius: 12, layer: 'PARTS' },
+      ],
+    });
+    assert(drawn.ok, `cad_add_entities: ${drawn.error}`);
+    const seedPath = path.join(jobDir, 'p000.dxf');
+    const seeded = await client.tool('cad_save_or_export', { format: 'dxf', path: seedPath });
+    assert(seeded.ok, `cad_save_or_export: ${seeded.error}`);
+    for (let i = 1; i < TOTAL; i++) fs.copyFileSync(seedPath, path.join(jobDir, `p${String(i).padStart(3, '0')}.dxf`));
+    [worker] = workersOf(client.child.pid);
+    assert(worker, 'No Desk2D window process found.');
+    // Start the folder job without waiting for its answer, and leave as soon as the first result is on disk.
+    client.child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 9001, method: 'tools/call', params: { name: 'cad_batch', arguments: { dir: jobDir, steps: [{ tool: 'cad_laser_cleanup' }] } } })}\n`);
+    const outDir = path.join(jobDir, 'desk2d-output');
+    const started = Date.now();
+    while (!(fs.existsSync(outDir) && fs.readdirSync(outDir).length > 0)) {
+      assert(Date.now() - started < 60_000, 'The folder job wrote nothing within 60 s.');
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    client.child.stdin.end();
+    const gone = Date.now();
+    while (isRunning(worker)) {
+      assert(Date.now() - gone < 45_000, 'The hidden Desk2D window did not close after the AI app disconnected during a job.');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    const written = fs.readdirSync(outDir);
+    assert(written.length >= 1 && written.length < TOTAL, `Expected the job to stop early, found ${written.length} of ${TOTAL} results.`);
+    for (const name of written) {
+      const text = fs.readFileSync(path.join(outDir, name), 'utf8');
+      assert(/SECTION/.test(text) && /\bEOF\s*$/.test(text), `${name} was left half written.`);
+    }
+    assert(fs.readdirSync(jobDir).filter((n) => n.endsWith('.dxf')).length === TOTAL, 'An original went missing.');
+    console.log(`  [window] ✓ a hidden window finishes the file it is writing, starts no more, then exits — ${written.length} of ${TOTAL} results, all complete, closed after ${Math.round((Date.now() - gone) / 100) / 10} s`);
+  } catch (err) {
+    client.killTree();
+    if (worker && isRunning(worker)) spawnSync('taskkill', ['/PID', String(worker), '/T', '/F'], { stdio: 'ignore' });
+    throw err;
+  }
 }
 
 async function main() {

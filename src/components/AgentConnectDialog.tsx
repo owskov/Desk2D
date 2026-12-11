@@ -11,6 +11,7 @@ import {
   buildAgentLaunchArgs,
   buildAgentMcpJson,
   isSafeLaunchPath,
+  describeAgentClientChoices,
   launchChoicesFromClients,
   localizeAgentConnectError,
   parseAgentClientStatuses,
@@ -63,6 +64,7 @@ const TEXT = {
     clientUnverified: (name: string) =>
       `Desk2D is now in the settings of ${name}, but its own command line does not list Desk2D. Restart ${name}. If Desk2D is still missing, use the message below instead.`,
     clientRemoved: (name: string) => `Desk2D is removed from ${name}.`,
+    clientNow: (choices: string) => `Now: ${choices}. Update changes it to what is chosen above.`,
     clientNone: 'No AI app that Desk2D can connect by itself was found on this computer. Use the message below.',
     otherTitle: 'Another AI app? Copy this message and paste it into it',
     otherHint: 'For T3 Code, VS Code, Windsurf and others: the AI app adds Desk2D by itself.',
@@ -86,8 +88,10 @@ const TEXT = {
     manualAntigravity: 'Antigravity (terminal)',
     manualCodexToml: 'Codex app (add to config.toml in your .codex folder, then start a new chat)',
     manualJson: 'Cursor, Antigravity, Claude Desktop and others (MCP settings file)',
-    advanced: 'Limit the agent to one folder (optional)',
+    advanced: 'Limit what the agent may do with files (optional)',
     advancedHint: 'With a folder here, the agent can only read and write drawings inside it.',
+    folderLabel: 'Folder the agent is limited to',
+    readOnly: 'Read only: the agent may open and look at files, but not save or export any',
     folderPlaceholder: 'C:\\Jobs',
     folderInvalid: 'This folder path contains characters that cannot be used here.',
     copySnippet: 'Copy',
@@ -132,6 +136,7 @@ const TEXT = {
     clientUnverified: (name: string) =>
       `Desk2D står nu i indstillingerne for ${name}, men appens egen kommandolinje viser ikke Desk2D. Genstart ${name}. Mangler Desk2D stadig, så brug beskeden herunder i stedet.`,
     clientRemoved: (name: string) => `Desk2D er fjernet fra ${name}.`,
+    clientNow: (choices: string) => `Nu: ${choices}. Opdatér ændrer det til det, der er valgt ovenfor.`,
     clientNone: 'Der blev ikke fundet en AI-app på denne computer, som Desk2D selv kan forbinde til. Brug beskeden herunder.',
     otherTitle: 'En anden AI-app? Kopiér denne besked, og sæt den ind i den',
     otherHint: 'Til T3 Code, VS Code, Windsurf m.fl.: AI-appen tilføjer selv Desk2D.',
@@ -155,8 +160,10 @@ const TEXT = {
     manualAntigravity: 'Antigravity (terminal)',
     manualCodexToml: 'Codex-appen (indsæt i config.toml i din .codex-mappe, og start en ny chat)',
     manualJson: 'Cursor, Antigravity, Claude Desktop m.fl. (MCP-indstillingsfil)',
-    advanced: 'Begræns agenten til én mappe (valgfrit)',
+    advanced: 'Begræns, hvad agenten må med filer (valgfrit)',
     advancedHint: 'Med en mappe her kan agenten kun læse og skrive tegninger i den.',
+    folderLabel: 'Mappe, agenten er begrænset til',
+    readOnly: 'Kun læsning: agenten må åbne og se på filer, men ikke gemme eller eksportere nogen',
     folderPlaceholder: 'C:\\Jobs',
     folderInvalid: 'Mappestien indeholder tegn, der ikke kan bruges her.',
     copySnippet: 'Kopiér',
@@ -210,6 +217,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
   const [silent, setSilent] = useState(false);
   const [autoApprove, setAutoApprove] = useState(true);
   const [workspace, setWorkspace] = useState('');
+  const [readOnly, setReadOnly] = useState(false);
   const [folderOpen, setFolderOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copyError, setCopyError] = useState(false);
@@ -298,8 +306,8 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
   const workspaceTrimmed = workspace.trim();
   const workspaceValid = workspaceTrimmed === '' || isSafeLaunchPath(workspaceTrimmed);
   const launch = useMemo(
-    () => ({ exePath: desktop?.exePath ?? '', silent, workspace: workspaceValid ? workspaceTrimmed : '', autoApprove }),
-    [desktop?.exePath, silent, workspaceTrimmed, workspaceValid, autoApprove],
+    () => ({ exePath: desktop?.exePath ?? '', silent, workspace: workspaceValid ? workspaceTrimmed : '', readOnly, autoApprove }),
+    [desktop?.exePath, silent, workspaceTrimmed, workspaceValid, readOnly, autoApprove],
   );
   const ready = Boolean(desktop && desktop.supported && !desktop.isStorePackage && isSafeLaunchPath(desktop.exePath));
   const prompt = ready ? buildAgentConnectPrompt(launch, lang) : '';
@@ -321,7 +329,8 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
         if (inUse) {
           setSilent(inUse.silent);
           setWorkspace(inUse.workspace);
-          setFolderOpen(inUse.workspace !== '');
+          setReadOnly(inUse.readOnly);
+          setFolderOpen(inUse.workspace !== '' || inUse.readOnly);
           if (inUse.autoApprove !== undefined) setAutoApprove(inUse.autoApprove);
         }
       })
@@ -342,7 +351,13 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
       try {
         const raw =
           action === 'connect'
-            ? await invoke('mcp_connect_client', { client: client.id, silent: launch.silent === true, workspace: launch.workspace || null, autoApprove })
+            ? await invoke('mcp_connect_client', {
+                client: client.id,
+                silent: launch.silent === true,
+                workspace: launch.workspace || null,
+                autoApprove,
+                readOnly: launch.readOnly === true,
+              })
             : await invoke('mcp_disconnect_client', { client: client.id });
         const [next] = parseAgentClientStatuses([raw]);
         if (next) setClients((list) => (list ?? []).map((c) => (c.id === next.id ? next : c)));
@@ -367,7 +382,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
         setBusyClient(null);
       }
     },
-    [busyClient, launch.silent, launch.workspace, autoApprove, t, lang],
+    [busyClient, launch.silent, launch.workspace, launch.readOnly, autoApprove, t, lang],
   );
   const installedClients = (clients ?? []).filter((c) => c.installed);
   // The "do not ask" choice only means something for AI apps where Desk2D can set it.
@@ -472,12 +487,16 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                     value={workspace}
                     placeholder={t.folderPlaceholder}
                     spellCheck={false}
-                    aria-label={t.advanced}
+                    aria-label={t.folderLabel}
                     aria-invalid={!workspaceValid}
                     data-testid="agent-connect-workspace"
                     onChange={(e) => setWorkspace(e.target.value)}
                   />
                   {!workspaceValid && <p className="agent-connect-error" role="alert">{t.folderInvalid}</p>}
+                  <label className="agent-connect-check">
+                    <input type="checkbox" checked={readOnly} data-testid="agent-connect-readonly" onChange={(e) => setReadOnly(e.target.checked)} />
+                    <span>{t.readOnly}</span>
+                  </label>
                 </details>
 
                 {clients !== null && installedClients.length === 0 && (
@@ -524,6 +543,11 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                               )}
                             </span>
                           </div>
+                          {state === 'needs-update' && !busy && (
+                            <p className="agent-connect-hint" data-testid={`agent-connect-client-${client.id}-now`}>
+                              {t.clientNow(describeAgentClientChoices(client, lang))}
+                            </p>
+                          )}
                           {note && (
                             <p
                               className={note.ok ? 'agent-connect-client-note' : 'agent-connect-error'}
