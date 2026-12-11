@@ -404,6 +404,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setPartEdits({});
     setAutoFrozenOnly(false);
     setSelectedPartIds(new Set());
+    selectionFollowsFocusRef.current = true;
     setExpandedPartId(null);
     setReassigningTextId(null);
     setConfirmClosePending(false);
@@ -1025,6 +1026,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       };
     });
     setSelectedPartIds(new Set([newMergedId]));
+    selectionFollowsFocusRef.current = true;
     setFocusedPartId(newMergedId);
     setFramedIds(null);
     setStatusNotice({
@@ -1067,6 +1069,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       };
     });
     setSelectedPartIds(new Set());
+    selectionFollowsFocusRef.current = true;
     setFocusedPartId(null);
     setFramedIds(null);
   };
@@ -2123,6 +2126,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 e.stopPropagation();
                                 if (reassigningTextId) return;
                                 setSelectedPartIds(new Set([item.part.id]));
+                                selectionFollowsFocusRef.current = true;
                                 setFocusedPartId(item.part.id);
                                 frameMapOnParts([item.part.id]);
                               }}
@@ -2619,6 +2623,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 setOverrides({});
                                 setPartEdits({});
                                 setSelectedPartIds(new Set());
+                                selectionFollowsFocusRef.current = true;
                                 setFramedIds(null);
                                 setConfirmClosePending(false);
                               }}

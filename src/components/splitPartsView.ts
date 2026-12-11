@@ -204,43 +204,66 @@ function classifyOpenPieces(
     return found.id;
   };
 
-  // Vertex grid for near-linear splitting
-  const cell = Math.max(gapTol * 2, diagLen / 256, 1e-9);
-  const grid = new Map<string, PlainPoint[]>();
+  // Vertex grid for near-linear splitting: one point per canonical node (a fan of lines from one point,
+  // or stacked duplicates, adds one grid entry instead of thousands). Splits only need vertices within jt of
+  // a segment, so cells are ≥ 2·jt; cell ≥ diag/GRID_DIV and indices count from the local origin, so the
+  // numeric key (cx, cy each offset into 0..4095) is exact.
+  const GRID_DIV = 512;
+  const cell = Math.max(jt * 2, diagLen / GRID_DIV, 1e-9);
+  const cellKey = (cx: number, cy: number) => (cx + 4) * 4096 + (cy + 4);
+  const grid = new Map<number, PlainPoint[]>();
+  const inGrid = new Set<string>();
   for (const i of open) {
     for (const p of polylines[i]) {
-      const k = `${Math.floor((p.x - ox) / cell)},${Math.floor((p.y - oy) / cell)}`;
+      const node = keyOf(p);
+      if (inGrid.has(node)) continue;
+      inGrid.add(node);
+      const k = cellKey(Math.floor((p.x - ox) / cell), Math.floor((p.y - oy) / cell));
       const list = grid.get(k);
       if (list) list.push(p);
       else grid.set(k, [p]);
     }
   }
-  // Work budget for the vertex search: pathological input (e.g. tens of thousands of lines all crossing
-  // the part) degrades to fewer T-junction splits instead of freezing the dialog
-  let work = 0;
+  // Work budget for the vertex search (cells + vertices visited). Shared fairly: every segment may spend at
+  // least SEG_MIN_WORK (enough for any normal neighbourhood), so one dense curve can't starve the pieces after
+  // it; past HARD_CAP the search stops, so pathological input (tens of thousands of lines crossing the part)
+  // degrades to fewer T-junction splits instead of freezing the dialog.
   const WORK_BUDGET = 4e6;
+  const SEG_MIN_WORK = 1000;
+  const HARD_CAP = 1.2e7;
+  let work = 0;
+  let segWork = 0;
+  let segAllowance = 0;
+  /** Visit one grid cell; false once this segment's allowance is spent. */
+  const visitCell = (k: number, fn: (v: PlainPoint) => void): boolean => {
+    if (segWork >= segAllowance) return false;
+    const list = grid.get(k);
+    let m = 1;
+    if (list) {
+      const n = Math.min(list.length, Math.max(1, segAllowance - segWork));
+      for (let j = 0; j < n; j++) fn(list[j]);
+      m += n;
+    }
+    work += m;
+    segWork += m;
+    return true;
+  };
+  const seenCells = new Set<number>();
   /** Visit every vertex in the cells within one cell of segment a–b (cell ≥ 2·jt, so nothing near it is missed). */
   const visitNear = (a: PlainPoint, b: PlainPoint, fn: (v: PlainPoint) => void) => {
-    if (work > WORK_BUDGET) return;
+    if (segAllowance <= 0) return;
     const x0 = Math.floor((Math.min(a.x, b.x) - ox) / cell) - 1;
     const x1 = Math.floor((Math.max(a.x, b.x) - ox) / cell) + 1;
     const y0 = Math.floor((Math.min(a.y, b.y) - oy) / cell) - 1;
     const y1 = Math.floor((Math.max(a.y, b.y) - oy) / cell) + 1;
     if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 64) {
       for (let cx = x0; cx <= x1; cx++) {
-        for (let cy = y0; cy <= y1; cy++) {
-          const list = grid.get(`${cx},${cy}`);
-          work++;
-          if (list) {
-            work += list.length;
-            for (const v of list) fn(v);
-          }
-        }
+        for (let cy = y0; cy <= y1; cy++) if (!visitCell(cellKey(cx, cy), fn)) return;
       }
       return;
     }
     // Long diagonal: walk the cells along the segment only (half-cell steps, 3×3 around each)
-    const seen = new Set<string>();
+    seenCells.clear();
     const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (cell * 0.5));
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
@@ -248,15 +271,10 @@ function classifyOpenPieces(
       const cy = Math.floor((a.y + t * (b.y - a.y) - oy) / cell);
       for (let dx = -1; dx <= 1; dx++) {
         for (let dy = -1; dy <= 1; dy++) {
-          const k = `${cx + dx},${cy + dy}`;
-          if (seen.has(k)) continue;
-          seen.add(k);
-          const list = grid.get(k);
-          work++;
-          if (list) {
-            work += list.length;
-            for (const v of list) fn(v);
-          }
+          const k = cellKey(cx + dx, cy + dy);
+          if (seenCells.has(k)) continue;
+          seenCells.add(k);
+          if (!visitCell(k, fn)) return;
         }
       }
     }
@@ -272,7 +290,8 @@ function classifyOpenPieces(
     const k = ka < kb ? `${ka}#${kb}` : `${kb}#${ka}`;
     const existing = segByKey.get(k);
     if (existing) {
-      for (const pc of pieces) if (!existing.pieces.includes(pc)) existing.pieces.push(pc);
+      // Segments are added piece by piece, so a repeat of the same piece is always the last entry
+      for (const pc of pieces) if (existing.pieces[existing.pieces.length - 1] !== pc) existing.pieces.push(pc);
       return;
     }
     const seg: Seg = { ka, kb, a, b, pieces: [...pieces], len: Math.hypot(b.x - a.x, b.y - a.y) };
@@ -322,7 +341,18 @@ function classifyOpenPieces(
         const d = Math.hypot(q.x - p.x, q.y - p.y);
         if (d >= bestD || d > gapTol) continue;
         // Only along the end's own line (|cos| ≥ 0.5): closes gaps and overshoots, not side-by-side lines
-        if (d > jt && Math.abs(((q.x - p.x) * ux + (q.y - p.y) * uy) / d) < 0.5) continue;
+        if (d > jt && Math.abs(((q.x - p.x) * ux + (q.y - p.y) * uy) / d) < 0.5) {
+          // Two loose ends meeting (acute corner, tangent joint off sideways): ends that face or oppose each other
+          const o = looseEnds.find((e) => e.p !== p && Math.abs(e.p.x - q.x) <= jt && Math.abs(e.p.y - q.y) <= jt);
+          if (!o) continue;
+          const ol = Math.hypot(o.p.x - o.from.x, o.p.y - o.from.y);
+          if (ol === 0) continue;
+          const vx = (o.p.x - o.from.x) / ol;
+          const vy = (o.p.y - o.from.y) / ol;
+          const facing = ((q.x - p.x) * ux + (q.y - p.y) * uy) / d > 0.1 && ((p.x - q.x) * vx + (p.y - q.y) * vy) / d > 0.1;
+          const opposed = ux * vx + uy * vy < -0.5;
+          if (!facing && !opposed) continue;
+        }
         bestD = d;
         best = q;
       }
@@ -344,7 +374,8 @@ function classifyOpenPieces(
   }
 
   // Split each segment where a vertex lies on it (T-junctions, duplicates with different subdivision)
-  for (const r of raw) {
+  for (let ri = 0; ri < raw.length; ri++) {
+    const r = raw[ri];
     const { a, b } = r;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
@@ -356,6 +387,8 @@ function classifyOpenPieces(
       if (t <= 1e-9 || t >= 1 - 1e-9) return;
       if (Math.abs(a.x + t * dx - v.x) <= jt && Math.abs(a.y + t * dy - v.y) <= jt) cuts.push({ t, p: v });
     };
+    segWork = 0;
+    segAllowance = work >= HARD_CAP ? 0 : Math.max(SEG_MIN_WORK, (WORK_BUDGET - work) / (raw.length - ri));
     visitNear(a, b, test);
     for (const v of extraCuts) test(v);
     cuts.sort((u, w) => u.t - w.t);
@@ -369,6 +402,7 @@ function classifyOpenPieces(
   for (const [p, q] of connectors) addSeg(p, q, []);
 
   // Half-edge adjacency
+  const normAngle = (t: number) => (t <= -Math.PI ? Math.PI : t);
   type Half = { seg: number; angle: number; to: string; backAngle: number };
   const adj = new Map<string, Half[]>();
   const pos = new Map<string, PlainPoint>();
@@ -380,21 +414,23 @@ function classifyOpenPieces(
   segs.forEach((s, idx) => {
     if (!pos.has(s.ka)) pos.set(s.ka, s.a);
     if (!pos.has(s.kb)) pos.set(s.kb, s.b);
-    const fwd = Math.atan2(s.b.y - s.a.y, s.b.x - s.a.x);
-    const back = Math.atan2(s.a.y - s.b.y, s.a.x - s.b.x);
+    // Angles in (-π, π] (atan2 gives -π for a -0 y), so the sorted search in pick() sees one range
+    const fwd = normAngle(Math.atan2(s.b.y - s.a.y, s.b.x - s.a.x));
+    const back = normAngle(Math.atan2(s.a.y - s.b.y, s.a.x - s.b.x));
     link(s.ka, { seg: idx, angle: fwd, to: s.kb, backAngle: back });
     link(s.kb, { seg: idx, angle: back, to: s.ka, backAngle: fwd });
   });
 
-  const TAU = Math.PI * 2;
-  const ccw = (from: number, to: number) => {
-    let d = (to - from) % TAU;
-    if (d < 0) d += TAU;
-    return d <= 1e-12 ? TAU : d;
-  };
   type Group = { members: number[]; box: PlainBBox; passes: Map<number, number> };
   /** Walk the outer boundary of every connected group of allowed segments. */
   const walkGroups = (allowed: (seg: number) => boolean): Group[] => {
+    // Allowed half-edges per node, sorted by angle once per walk
+    const sortedAdj = new Map<string, Half[]>();
+    for (const [k, list] of adj) {
+      const usable = list.filter((h) => allowed(h.seg));
+      usable.sort((u, w) => u.angle - w.angle);
+      sortedAdj.set(k, usable);
+    }
     const seen = new Set<string>();
     const groups: Group[] = [];
     for (let s0 = 0; s0 < segs.length; s0++) {
@@ -419,21 +455,29 @@ function classifyOpenPieces(
           }
         }
       }
+      /**
+       * Smallest counter-clockwise turn from the arrival direction: the next half-edge after arrivedAngle in the
+       * angle-sorted list (binary search, so fans of thousands of lines at one point stay linear). Directions equal
+       * to the arrival (turn of 0) count as a full turn and come last; the edge we came in on only if it is the only one.
+       */
       const pick = (k: string, arrivedAngle: number, viaSeg: number): Half | null => {
-        const list = adj.get(k)!;
-        let usable = 0;
-        for (const h of list) if (allowed(h.seg)) usable++;
-        let best: Half | null = null;
-        let bestTurn = Infinity;
-        for (const h of list) {
-          if (!allowed(h.seg) || (h.seg === viaSeg && usable > 1)) continue;
-          const turn = ccw(arrivedAngle, h.angle);
-          if (turn < bestTurn) {
-            bestTurn = turn;
-            best = h;
-          }
+        const list = sortedAdj.get(k);
+        if (!list || list.length === 0) return null;
+        const n = list.length;
+        const target = arrivedAngle + 1e-12;
+        let lo = 0;
+        let hi = n;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (list[mid].angle > target) hi = mid;
+          else lo = mid + 1;
         }
-        return best;
+        for (let i = 0; i < n; i++) {
+          const h = list[(lo + i) % n];
+          if (h.seg === viaSeg && n > 1) continue;
+          return h;
+        }
+        return null;
       };
       const passes = new Map<number, number>();
       // Arrive at the lowest-left node "from the left", so the first step runs along the outside
