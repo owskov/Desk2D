@@ -5590,7 +5590,7 @@ function estimatePreviewDChars(e: CadEntity): number {
  * SVG path data for one entity. `maxChars`: hard size limit — serialisation stops (and returns '') as soon as the
  * path would exceed it, so a dense outline never allocates more than the remaining budget.
  */
-function entityToPreviewD(e: CadEntity, tolMm = 0.08, maxChars = Infinity): string {
+export function entityToPreviewD(e: CadEntity, tolMm = 0.08, maxChars = Infinity): string {
   switch (e.type) {
     case 'line':
       return `M${fmtSvg(e.p1.x)} ${fmtSvg(e.p1.y)}L${fmtSvg(e.p2.x)} ${fmtSvg(e.p2.y)}`;
@@ -5715,9 +5715,15 @@ function entityToPreviewD(e: CadEntity, tolMm = 0.08, maxChars = Infinity): stri
     default: {
       const sampled = sampleEntityPoints(e, tolMm);
       if (sampled.pts.length < 2) return '';
-      // Each sampled point costs at least ~4 chars ("Lx y"); bail before joining when even that cannot fit.
+      // Each sampled point costs at least ~4 chars ("Lx y"); bail early when even that cannot fit.
       if (sampled.pts.length * 4 > maxChars) return '';
-      const out = `M${sampled.pts.map((p) => `${fmtSvg(p.x)} ${fmtSvg(p.y)}`).join('L')}${sampled.closed ? 'Z' : ''}`;
+      // Built incrementally so the string never grows past the remaining budget.
+      let out = `M${fmtSvg(sampled.pts[0].x)} ${fmtSvg(sampled.pts[0].y)}`;
+      for (let i = 1; i < sampled.pts.length; i++) {
+        if (out.length > maxChars) return '';
+        out += `L${fmtSvg(sampled.pts[i].x)} ${fmtSvg(sampled.pts[i].y)}`;
+      }
+      if (sampled.closed) out += 'Z';
       return out.length > maxChars ? '' : out;
     }
   }
@@ -6228,7 +6234,16 @@ export function prepareAiForLaser(
   };
   const bboxCenter = (bb: BBox): Point2D => ({ x: (bb.minX + bb.maxX) / 2, y: (bb.minY + bb.maxY) / 2 });
   const pointBox = (p: Point2D, r: number): BBox => ({ minX: p.x - r, minY: p.y - r, maxX: p.x + r, maxY: p.y + r });
+  /** Past the per-reason cap only the exact count is kept — skip the (costly) bbox work entirely. */
+  const countIfCapped = (kind: AiLaserChangeKind, sub: AiLaserChangeSub): boolean => {
+    const key = `${kind}:${sub}`;
+    if ((changeStored.get(key) ?? 0) < AI_LASER_MAX_CHANGES_PER_SUB) return false;
+    changeCounts[kind]++;
+    cappedChanges.add(key);
+    return true;
+  };
   const pushRemoved = (e: CadEntity, sub: AiLaserChangeSub) => {
+    if (countIfCapped('removed', sub)) return;
     const bb = entityExactBBox(e, sampleTol);
     if (!bb) {
       changeCounts.removed++;
@@ -6245,6 +6260,7 @@ export function prepareAiForLaser(
     if (!prev) return;
     chgTags.delete(e);
     if (!prev.item) return;
+    if (countIfCapped(prev.kind, prev.sub)) return;
     const box = prev.bbox ?? fallbackBox ?? entityExactBBox(e, sampleTol);
     if (box) pushChange({ kind: prev.kind, sub: prev.sub, at: prev.at ?? bboxCenter(box), bbox: box });
     else changeCounts[prev.kind]++;
@@ -6349,12 +6365,51 @@ export function prepareAiForLaser(
     if (joinedSegments > 0) {
       // Only outputs that really join 2+ originals (same attribution as `joinedCount`): snapped double-cut copies,
       // standalone near-closed paths and re-assembled fragments of ONE original line are not join spots.
+      // Input endpoints = where separate pieces met. A joined output's first vertex that sits on one of them (and is not
+      // a free end of an open chain) is a real junction — the spot and a local zoom box go there.
+      const jTol = Math.max(options.joinToleranceMm, 1e-4);
+      const cell = jTol * 2;
+      const endGrid = new Map<string, Point2D[]>();
+      const cellKey = (x: number, y: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+      for (const c of cutOpen) {
+        const ep = entityEndpoints(c.entity);
+        if (!ep) continue;
+        for (const p of [ep.start, ep.end]) {
+          const k = cellKey(p.x, p.y);
+          const list = endGrid.get(k);
+          if (list) list.push(p);
+          else endGrid.set(k, [p]);
+        }
+      }
+      const isInputEnd = (v: Point2D): boolean => {
+        const cx = Math.floor(v.x / cell);
+        const cy = Math.floor(v.y / cell);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const list = endGrid.get(`${cx + dx},${cy + dy}`);
+            if (list && list.some((p) => dist(p, v) <= jTol)) return true;
+          }
+        }
+        return false;
+      };
       for (const item of jRes.joined) {
         if (!jRes.joinedOutIds.has(item.entity.id)) continue;
         const e = item.entity;
-        // Anchor the spot on the path (a junction vertex), not in the empty middle of the contour.
-        const at = e.type === 'polyline' && e.vertices.length > 0 ? { x: e.vertices[0].x, y: e.vertices[0].y } : undefined;
-        tagChange(e, { kind: 'closed', sub: 'join', item: true, at });
+        let at: Point2D | undefined;
+        if (e.type === 'polyline' && e.vertices.length > 0) {
+          const v = e.vertices;
+          const from = e.closed ? 0 : 1;
+          const to = e.closed ? v.length - 1 : v.length - 2;
+          for (let i = from; i <= to && !at; i++) if (isInputEnd(v[i])) at = { x: v[i].x, y: v[i].y };
+          if (!at && e.closed) at = { x: v[0].x, y: v[0].y };
+        }
+        let bbox: BBox | undefined;
+        if (at) {
+          const eb = entityExactBBox(e, sampleTol);
+          const size = eb ? Math.max(eb.maxX - eb.minX, eb.maxY - eb.minY) : 0;
+          bbox = pointBox(at, Math.max(2, size * 0.15));
+        }
+        tagChange(e, { kind: 'closed', sub: 'join', item: true, at, bbox });
       }
     }
     for (const item of jRes.joined) {
@@ -7167,11 +7222,9 @@ export function prepareAiForLaser(
                 narrowBridgesCount++;
                 // Anchor on the narrowest neck itself (probes run on `bridgedLoops`, already back in world mm), so
                 // "Needs attention" zooms right onto the narrowed bridge rather than the middle of the island.
-                if (neckAt) {
-                  pushChange({ kind: 'warning', sub: 'narrow-bridge', at: neckAt, bbox: pointBox(neckAt, reqW * 3) });
-                } else {
-                  changeCounts.warning++;
-                }
+                const neckSpot = neckAt ?? (placedBridges[0] ? { x: (placedBridges[0].a.x + placedBridges[0].b.x) * 0.5, y: (placedBridges[0].a.y + placedBridges[0].b.y) * 0.5 } : null);
+                if (neckSpot) pushChange({ kind: 'warning', sub: 'narrow-bridge', at: neckSpot, bbox: pointBox(neckSpot, reqW * 3) });
+                else pushChange({ kind: 'warning', sub: 'narrow-bridge', at: bboxCenter(hole.bbox), bbox: hole.bbox });
               }
               bridgePoints.push(...pendingBridgePts);
               for (const pb of placedBridges) {
@@ -7214,8 +7267,8 @@ export function prepareAiForLaser(
                   vertices: loop.map((p) => ({ x: p.x, y: p.y })),
                   closed: true,
                 };
-                // Highlight-only: the located items are the bridge tabs themselves (one per tab).
-                tagChange(bridgedEnt, { kind: 'bridge', sub: 'bridge', item: false });
+                // Not highlighted as a whole: a bridged room/island outline can be most of a drawing (user-test R4) —
+                // the change is the tabs themselves, located and marked one per tab above.
                 bridgeReplacements.push({ sourceLayer: hole.sourceLayer, entity: bridgedEnt });
               }
             }

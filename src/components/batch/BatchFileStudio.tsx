@@ -665,7 +665,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       // Region fills ~1/4 of the frame so the surrounding artwork stays visible for orientation; a larger region
       // (e.g. a long bridge tab) is still zoomed until it fills ~3/4 of the frame (max 3×), never left at 100 %.
       const zContext = Math.min(fitW / (regionW * 4), fitH / (regionH * 4));
-      const zFill = Math.min(3, fitW / (regionW * 1.35), fitH / (regionH * 1.35));
+      const zFill = Math.min(3, fitW / (regionW * 1.6), fitH / (regionH * 1.6));
       const z = Math.max(1, Math.min(40, Math.max(zContext, zFill)));
       const nextZoom = +z.toFixed(4);
       const clamped = clampPreviewPan(region.cx, region.cy, nextZoom);
@@ -675,7 +675,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       setPvZoom(nextZoom);
       setPvPan(clamped);
       // When the user scrolled the details below the previews (small screens), bring the previews back into view.
-      const canvas = sliderCanvasRef.current ?? afterCanvasRef.current ?? beforeCanvasRef.current;
+      // The whole compare block (Before / After labels + previews) is what the user needs to see.
+      const canvasEl = sliderCanvasRef.current ?? afterCanvasRef.current ?? beforeCanvasRef.current;
+      const canvas = (canvasEl?.closest('.bfs-compare-side, .bfs-compare-slider') as HTMLElement | null) ?? canvasEl;
       const pane = previewRef.current;
       if (canvas && pane) {
         const cr = canvas.getBoundingClientRect();
@@ -685,7 +687,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         // Any part of the preview cut off (the focus box may sit in that part) → scroll it fully into view,
         // as long as it fits in the visible pane.
         const clipped = cr.top < viewTop - 1 || cr.bottom > viewBottom + 1;
-        if (cr.height > 0 && clipped && cr.height <= viewBottom - viewTop) canvas.scrollIntoView({ block: 'nearest' });
+        // Taller than the pane (small window / browser zoom): align its top so the zoomed centre is as visible as possible.
+        if (cr.height > 0 && clipped) canvas.scrollIntoView({ block: cr.height <= viewBottom - viewTop ? 'nearest' : 'start' });
       }
     },
     [clampPreviewPan],

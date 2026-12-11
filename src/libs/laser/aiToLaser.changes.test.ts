@@ -5,6 +5,7 @@ import {
   AI_LASER_MAX_CHANGES_PER_SUB,
   AI_LASER_MAX_REMOVED_D_CHARS,
   AI_LASER_MAX_REMOVED_PATHS,
+  entityToPreviewD,
   getAiLaserPreset,
   prepareAiForLaser,
   type AiLaserChange,
@@ -153,8 +154,9 @@ describe('AI → Laser "Show changes" diff (D2D-20261211-D8798D)', () => {
     const tabs = bridged.preview.changes.filter((c) => c.kind === 'bridge');
     expect(tabs).toHaveLength(bridged.preview.bridgePoints.length);
     expect(bridged.preview.changeCounts.bridge).toBe(2);
-    // Rebuilt outlines around the tabs are highlighted without inflating the count.
-    expect(bridged.preview.after.filter((p) => p.chg === 'bridge').length).toBeGreaterThanOrEqual(1);
+    // User-test R4: the bridged outlines themselves are NOT painted (on a floor plan that was most of the drawing) —
+    // the tabs are the change, located one per tab.
+    expect(bridged.preview.after.filter((p) => p.chg === 'bridge')).toHaveLength(0);
   });
 
   it('keeps the merge spot when the merged contour is later rebuilt by stencil bridging', () => {
@@ -268,6 +270,43 @@ describe('AI → Laser "Show changes" diff (D2D-20261211-D8798D)', () => {
     const tabs = isl.preview.changes.filter((c) => c.kind === 'bridge');
     expect(tabs.length).toBeGreaterThanOrEqual(1);
     for (const t of tabs) expect(Math.min(t.bbox.maxX - t.bbox.minX, t.bbox.maxY - t.bbox.minY)).toBeLessThanOrEqual(6.01);
+  });
+
+  it('anchors the join spot of an open chain on a real junction, not a free end (council R4)', () => {
+    const chain = [line(0, 0, 50, 0), line(50, 0, 50, 40), line(50, 40, 100, 40)];
+    const res = prepareAiForLaser(docWith([rect(-10, -10, 130, 70), ...chain]), getAiLaserPreset('auto'));
+    const joins = res.preview.changes.filter((c) => c.sub === 'join');
+    expect(joins).toHaveLength(1);
+    const j = joins[0];
+    const atJunction = [{ x: 50, y: 0 }, { x: 50, y: 40 }].some((p) => Math.hypot(j.at.x - p.x, j.at.y - p.y) < 0.2);
+    expect(atJunction).toBe(true);
+    // Local zoom box around the junction (not the whole chain).
+    expect(j.bbox.maxX - j.bbox.minX).toBeLessThan(60);
+  });
+
+  it('stops serialising a dense spline outline at the size limit (council R4)', () => {
+    // Few control points, but a large sampled outline: the limit must hold inside the serialiser.
+    const spline: CadEntity = {
+      id: createId(),
+      type: 'spline',
+      layer: 'Art',
+      color: '#e6edf3',
+      linetype: 'CONTINUOUS',
+      lineweight: 0.1,
+      ltscale: 1,
+      visible: true,
+      closed: false,
+      mode: 'fit',
+      points: Array.from({ length: 200 }, (_, i) => ({ x: i * 0.4, y: i % 2 === 0 ? 0 : 30 })),
+    };
+    const full = entityToPreviewD(spline, 0.08);
+    expect(full.length).toBeGreaterThan(5000);
+    expect(entityToPreviewD(spline, 0.08, 5000)).toBe('');
+    expect(entityToPreviewD(spline, 0.08, full.length)).toBe(full);
+    // Polylines with bulges obey the same hard limit.
+    const wavy: PolylineEntity = { ...rect(0, 0, 1, 1), vertices: Array.from({ length: 300 }, (_, i) => ({ x: i, y: i % 2, bulge: 2 })) };
+    const fullW = entityToPreviewD(wavy, 0.08);
+    expect(entityToPreviewD(wavy, 0.08, Math.floor(fullW.length / 2))).toBe('');
   });
 
   it('locates a narrowed stencil bridge as a "needs attention" spot (council R2)', () => {

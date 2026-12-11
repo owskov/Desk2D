@@ -7572,9 +7572,9 @@ html, body, #root {
   display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 10px;
   border: 1px solid var(--border); background: var(--bg-panel); color: var(--text-main); font-size: 11px; cursor: pointer;
 }
-.ailaser-chg-chip[aria-pressed="false"] { opacity: 0.55; text-decoration: line-through; }
-/* Keep the count readable when a category is hidden (a struck-through "1" reads as "4"). */
-.ailaser-chg-chip[aria-pressed="false"] b { text-decoration: none; display: inline-block; }
+/* Hidden category: dimmed, dashed border and only the LABEL struck through — the count stays readable ("1" ≠ "4"). */
+.ailaser-chg-chip[aria-pressed="false"] { opacity: 0.6; border-style: dashed; }
+.ailaser-chg-chip[aria-pressed="false"] .ailaser-chg-chip-label { text-decoration: line-through; }
 .ailaser-chg-chip:focus-visible, .ailaser-note-btn:focus-visible, .ailaser-chg-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ailaser-chg-hint { font-size: 10.5px; }
 /* The summary lines are hidden in Full-Browser preview, so their hint is too. */

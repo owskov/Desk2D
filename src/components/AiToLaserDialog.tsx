@@ -338,6 +338,27 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
   const markerScale = { '--ail-mr': String(dotR * 1.35) } as React.CSSProperties;
   const focus = showChanges ? changes?.focus : null;
   const focusPad = focus ? Math.max(Math.min(viewW, viewH) * 0.05, (focus.bbox.maxX - focus.bbox.minX) * 0.15, (focus.bbox.maxY - focus.bbox.minY) * 0.15) : 0;
+  // The dashed box is kept inside the visible frame (a big spot never runs off the preview edges).
+  let focusRect: { x: number; y: number; w: number; h: number } | null = null;
+  if (focus) {
+    const insX = viewW * 0.015;
+    const insY = viewH * 0.015;
+    const worldTop = -viewY;
+    const worldBottom = -(viewY + viewH);
+    const x0 = Math.max(focus.bbox.minX - focusPad, viewX + insX);
+    const x1 = Math.min(focus.bbox.maxX + focusPad, viewX + viewW - insX);
+    const y0 = Math.max(focus.bbox.minY - focusPad, worldBottom + insY);
+    const y1 = Math.min(focus.bbox.maxY + focusPad, worldTop - insY);
+    focusRect =
+      x1 > x0 && y1 > y0
+        ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+        : {
+            x: focus.bbox.minX - focusPad,
+            y: focus.bbox.minY - focusPad,
+            w: focus.bbox.maxX - focus.bbox.minX + focusPad * 2,
+            h: focus.bbox.maxY - focus.bbox.minY + focusPad * 2,
+          };
+  }
 
   return (
     <svg
@@ -359,14 +380,14 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
             )}
           </g>
         )}
-        {focus && (
+        {focusRect && (
           <rect
             className="ailaser-chg-focus"
             data-testid="ailaser-chg-focus"
-            x={focus.bbox.minX - focusPad}
-            y={focus.bbox.minY - focusPad}
-            width={focus.bbox.maxX - focus.bbox.minX + focusPad * 2}
-            height={focus.bbox.maxY - focus.bbox.minY + focusPad * 2}
+            x={focusRect.x}
+            y={focusRect.y}
+            width={focusRect.w}
+            height={focusRect.h}
             vectorEffect="non-scaling-stroke"
           />
         )}
@@ -509,14 +530,14 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     }
     const idx = same && cur ? (cur.idx + 1) % list.length : 0;
     const c = list[idx];
-    setFocus({ res: new WeakRef(res), key, idx, change: c });
+    // Keep only the location (not a removed outline's `d`), so a replaced result can be freed completely.
+    setFocus({ res: new WeakRef(res), key, idx, change: { kind: c.kind, sub: c.sub, at: c.at, bbox: c.bbox } });
     setShowChanges(true);
     if (hiddenKinds.has(c.kind)) toggleKind(c.kind);
+    // Decide by the spot itself (boxes are padded, so a spot ON the outer CUT contour must not switch the fit).
     const cutBox = res.preview.cutBBox;
     const outsideCut =
-      fit === 'cut' &&
-      cutBox !== null &&
-      (c.bbox.minX < cutBox.minX || c.bbox.maxX > cutBox.maxX || c.bbox.minY < cutBox.minY || c.bbox.maxY > cutBox.maxY);
+      fit === 'cut' && cutBox !== null && (c.at.x < cutBox.minX || c.at.x > cutBox.maxX || c.at.y < cutBox.minY || c.at.y > cutBox.maxY);
     if (outsideCut) {
       pendingZoomRef.current = { res, change: c, api };
       setFitState('full');
@@ -782,6 +803,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                 {da ? 'Zoom på emne' : 'Fit cut'}
               </button>
             </span>
+            {showChanges && (
+              <span
+                className="laser-legend-item bfs-dim"
+                data-testid="ailaser-role-legend-note"
+                title={da ? 'Med "Vis ændringer" er uændret geometri grå i Efter; rollefarverne gælder Før-visningen.' : 'With "Show changes" on, unchanged geometry is grey in After; the role colours apply to the Before view.'}
+              >
+                {da ? 'Før:' : 'Before:'}
+              </span>
+            )}
             <span className="laser-legend-item">
               <span className="laser-swatch" style={{ background: ROLE_COLORS.cut }} /> CUT
             </span>
@@ -841,7 +871,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                     }
                     onClick={() => toggleKind(k)}
                   >
-                    <ChangeGlyph kind={k} /> {da ? CHANGE_LABELS[k].da : CHANGE_LABELS[k].en} <b>{counts[k]}</b>
+                    <ChangeGlyph kind={k} /> <span className="ailaser-chg-chip-label">{da ? CHANGE_LABELS[k].da : CHANGE_LABELS[k].en}</span>{' '}
+                    <b>{counts[k]}</b>
                   </button>
                 ))
               )}

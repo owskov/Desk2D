@@ -517,6 +517,20 @@ export default {
           await gapBtn.click();
           await ctx.waitRaf(page);
           await ctx.waitRaf(page);
+          // User-test R4: the dashed focus box must stay inside the visible frame (never run off the preview edges).
+          const focusInside = () =>
+            page.evaluate(() => {
+              const svg = document.querySelector('[data-testid="bfs-after"] svg');
+              const r = svg?.querySelector('[data-testid="ailaser-chg-focus"]');
+              if (!svg || !r) return 'missing';
+              const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+              const x = Number(r.getAttribute('x'));
+              const w = Number(r.getAttribute('width'));
+              const top = -(Number(r.getAttribute('y')) + Number(r.getAttribute('height')));
+              const bottom = -Number(r.getAttribute('y'));
+              const eps = 1e-6 * Math.max(vw, vh);
+              return x >= vx - eps && x + w <= vx + vw + eps && top >= vy - eps && bottom <= vy + vh + eps ? 'ok' : `out: rect ${x},${top} ${w}x${bottom - top} vs view ${vx},${vy} ${vw}x${vh}`;
+            });
           const z1 = await zoomPct();
           assert(z1 >= 300 && z1 <= 1200, `Clicking the micro-gap line should zoom in with context (300–1200%), got ${z1}%`);
           const focusGeom = await page.evaluate(() => {
@@ -535,6 +549,8 @@ export default {
           assert(!focusGeom.missing, `Focus box missing on ${focusGeom.missing}`);
           assert(focusGeom.before.vb === focusGeom.after.vb, 'Before/After must zoom in sync');
           assert(focusGeom.after.dx < 0.1 && focusGeom.after.dy < 0.1, `Focused change must be centred in the view: ${JSON.stringify(focusGeom)}`);
+          const inside1 = await focusInside();
+          assert(inside1 === 'ok', `Focus box must stay inside the preview (gap): ${inside1}`);
           assert(/Showing 1 \/ 1|Viser 1 \/ 1/.test(await page.locator('[data-testid="ailaser-chg-status"]').innerText()), 'Status live region must announce the focused change');
           const pxZoom = await markerPx();
           assert(pxZoom >= px100 * 0.5 && pxZoom <= px100 * 2, `Marker on-screen size must not explode with zoom: ${px100}px → ${pxZoom}px`);
@@ -636,6 +652,17 @@ export default {
             return r ? `${Math.round(Number(r.getAttribute('width')))}x${Math.round(Number(r.getAttribute('height')))}` : 'none';
           });
           assert(focusInfo !== 'none', `Clicking the lowest line should highlight its spot (zoom ${await zoomPct()}%, line "${lastText}")`);
+          const inside2 = await focusInside();
+          assert(inside2 === 'ok', `Focus box must stay inside the preview (lowest line): ${inside2}`);
+          // User-test R4: the "Before" / "After" captions come back into view too, not only the canvas.
+          const capsVisible = await page.evaluate(() => {
+            const p = document.querySelector('[data-testid="bfs-preview"]')?.getBoundingClientRect();
+            const caps = [...document.querySelectorAll('[data-testid="bfs-before"] figcaption, [data-testid="bfs-after"] figcaption')];
+            if (!p || caps.length === 0) return 'no captions';
+            const bad = caps.map((c) => c.getBoundingClientRect()).filter((r) => r.top < Math.max(p.top, 0) - 1 || r.bottom > Math.min(p.bottom, window.innerHeight) + 1);
+            return bad.length ? `${bad.length} caption(s) hidden` : 'ok';
+          });
+          assert(capsVisible === 'ok', `Before/After captions must be visible after a summary click: ${capsVisible}`);
           console.log(`[ailaser] lowest line "${lastText.slice(0, 40)}" → zoom ${await zoomPct()}%, focus ${focusInfo}`);
           assert(
             // User-test R3: even a partly cut-off preview (focus box possibly hidden) must come fully into view.
@@ -671,6 +698,13 @@ export default {
           await ctx.waitRaf(page);
           assert((await bridgeChip.getAttribute('aria-pressed')) === 'false', 'Bridge chip should toggle off');
           assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 0, 'Hidden category must disappear');
+          // User-test R4: only the label is struck through — a struck "1" read as "4".
+          const chipDeco = await bridgeChip.evaluate((el) => ({
+            label: getComputedStyle(el.querySelector('.ailaser-chg-chip-label')).textDecorationLine,
+            count: getComputedStyle(el.querySelector('b')).textDecorationLine,
+            own: getComputedStyle(el).textDecorationLine,
+          }));
+          assert(/line-through/.test(chipDeco.label) && !/line-through/.test(chipDeco.count) && !/line-through/.test(chipDeco.own), `Hidden chip: label struck, count readable: ${JSON.stringify(chipDeco)}`);
           await bridgeChip.click();
           await ctx.waitRaf(page);
           assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 2, 'Shown category must come back');
