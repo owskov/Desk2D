@@ -373,4 +373,18 @@ describe('findOpenOutlines (nearly closed outlines: detected and offered, never 
     // Took about 2.5 s when every outline cost a round of traces over the whole piece; now about 0.2 s
     expect(ms).toBeLessThan(1500);
   });
+
+  it.each([false, true])('offers the gap next to an arc whether it is drawn clockwise or not (clockwise: %s, Sol R5)', (clockwise) => {
+    const doc = createBlankDocument('D plate', 'mm');
+    doc.entities.push({
+      ...makeBaseProps(doc), id: createId(), type: 'arc', center: { x: 50, y: 50 }, radius: 50,
+      ...(clockwise ? { startAngle: -Math.PI / 2, endAngle: Math.PI / 2, clockwise: true } : { startAngle: Math.PI / 2, endAngle: Math.PI * 1.5 }),
+    } as CadEntity);
+    addLine(doc, 50, 100, 200, 100);
+    addLine(doc, 200, 100, 200, 0);
+    addLine(doc, 200, 0, 50.3, 0);
+    const outlines = detect(doc);
+    expect(outlines).toHaveLength(1);
+    expect(outlines[0].gaps.map((g) => Number(g.length.toFixed(2)))).toEqual([0.3]);
+  });
 });

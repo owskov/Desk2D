@@ -2161,14 +2161,15 @@ export interface SplitPartEntities {
  *   come apart again: a hole switched off never switches the plate off.
  * - Merges that come to share a part are joined into one merge.
  * - `restore` (Undo of a Close gap): the merges and text assignments from before the Close, for the parts as they are
- *   again; restored merges replace the moved ones, restored text assignments overlay the moved ones.
+ *   again. The merges are the restored ones plus `keepGroups` (merges made since the Close, in the current ids; they win
+ *   over a restored merge sharing a part); restored text assignments overlay the moved ones.
  */
 export function remapSplitStateToRedetectedParts(
   before: readonly SplitPartEntities[],
   after: readonly SplitPartEntities[],
   overrides: SplitManualOverrides,
   partEdits: Readonly<Record<string, SplitPartUserEdit>>,
-  restore?: Pick<SplitManualOverrides, 'mergedGroups' | 'textAssignments'>,
+  restore?: Pick<SplitManualOverrides, 'mergedGroups' | 'textAssignments'> & { keepGroups?: string[][] },
 ): { overrides: SplitManualOverrides; partEdits: Record<string, SplitPartUserEdit>; partIdMap: Map<string, string> } {
   /** Box area first, entity count on a tie. */
   type Size = [number, number];
@@ -2196,8 +2197,10 @@ export function remapSplitStateToRedetectedParts(
       if (target) votes.set(target, (votes.get(target) ?? 0) + 1);
     }
     const targets = [...votes.keys()];
-    const outer = targets.filter((t) => votes.get(t)! * 2 > (afterCount.get(t) ?? 0) &&
-      targets.every((o) => o === t || holds(afterBox.get(t), afterBox.get(o))));
+    // Pieces made mostly of this part's entities; one of them whose box holds the other such pieces is its outline (a
+    // neighbour's piece that took a few of its lines neither counts as nor blocks the outline)
+    const own = (t: string) => votes.get(t)! * 2 > (afterCount.get(t) ?? 0);
+    const outer = targets.filter((t) => own(t) && targets.every((o) => o === t || !own(o) || holds(afterBox.get(t), afterBox.get(o))));
     let best: string | undefined;
     for (const target of outer.length > 0 ? outer : targets) {
       const mine: Size = outer.length > 0 ? [areaOf(afterBox.get(target)), votes.get(target)!] : [votes.get(target)!, areaOf(afterBox.get(target))];
@@ -2239,22 +2242,27 @@ export function remapSplitStateToRedetectedParts(
     if (list) list.push(id);
     else joined.set(find(id), [id]);
   }
-  // Restored merges (Undo): a part that is a member of one maps to that merged part
-  const restoredMergeOf = new Map<string, string>();
-  for (const group of restore?.mergedGroups ?? []) for (const id of group) restoredMergeOf.set(id, `merged-${group.join('+')}`);
+  // Undo: the restored merges, and the merges made since the Close (moved to the re-detected parts; they win)
+  const kept = (restore?.keepGroups ?? [])
+    .map((group) => [...new Set(group.map((id) => partIdMap.get(id) ?? id))])
+    .filter((group) => group.length >= 2);
+  const keptIds = new Set(kept.flat());
   const mergedGroups = restore?.mergedGroups
-    ? restore.mergedGroups.map((group) => [...group])
+    ? [...restore.mergedGroups.filter((group) => !group.some((id) => keptIds.has(id))).map((group) => [...group]), ...kept]
     : [...joined.values()].filter((members) => members.length >= 2);
+  // A part that changed (closed into a plate, or come apart) and now lies in a merge maps to that merged part
+  const finalMergeOf = new Map<string, string>();
+  for (const group of mergedGroups) for (const id of group) finalMergeOf.set(id, `merged-${group.join('+')}`);
   for (const [oldId, newId] of partIdMap) {
-    const merged = restoredMergeOf.get(newId);
+    const merged = newId !== oldId ? finalMergeOf.get(newId) : undefined;
     if (merged) partIdMap.set(oldId, merged);
   }
-  // `members` are the raw re-detected ids (taken before the restored-merge rewrite above): an old merge goes to the
-  // restored merge holding any of them, else to the joined merge
+  // `members` are the raw re-detected ids (taken before the rewrite above): an old merge goes to the final merge holding
+  // any of them (restored, kept or joined), else to its single part
   for (const { oldId, group, members } of moved) {
     if (members.length === 0) continue;
     const all = joined.get(find(members[0]))!;
-    const restored = all.map((id) => restoredMergeOf.get(id)).find(Boolean);
+    const restored = all.map((id) => finalMergeOf.get(id)).find(Boolean);
     partIdMap.set(oldId, restored ?? (all.length >= 2 ? `merged-${all.join('+')}` : all[0]));
     size.set(oldId, group.reduce<Size>((sum, id) => {
       const s = size.get(id) ?? [0, 0];
@@ -2269,7 +2277,7 @@ export function remapSplitStateToRedetectedParts(
   // A restored text assignment only where its part exists again (a plain part, or a merge restored here); otherwise the
   // moved assignment stays, never a link to a part that is gone
   const afterIds = new Set(after.map((part) => part.id));
-  const restoredMergeIds = new Set(restoredMergeOf.values());
+  const restoredMergeIds = new Set(finalMergeOf.values());
   for (const [textId, partId] of Object.entries(restore?.textAssignments ?? {})) {
     if (partId === null || afterIds.has(partId) || restoredMergeIds.has(partId)) textAssignments[textId] = partId;
   }

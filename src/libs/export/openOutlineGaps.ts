@@ -176,10 +176,12 @@ export function findOpenOutlines(entities: readonly CadEntity[], doc: CadDocumen
   const endNode = (end: number) => edges[end >> 1].nodes[end & 1];
   const outward = (end: number): Point2D | null => {
     const ent = edges[end >> 1].ent;
-    // An arc leaves its ends along its true tangent (counter-clockwise from start to end), not along a sampled chord.
+    // An arc leaves its ends along its true tangent (from start to end the way it runs: counter-clockwise unless
+    // flagged clockwise), not along a sampled chord.
     if (ent.type === 'arc') {
       const a = end & 1 ? ent.endAngle : ent.startAngle;
-      return end & 1 ? { x: -Math.sin(a), y: Math.cos(a) } : { x: Math.sin(a), y: -Math.cos(a) };
+      const s = ent.clockwise ? -1 : 1;
+      return end & 1 ? { x: -s * Math.sin(a), y: s * Math.cos(a) } : { x: s * Math.sin(a), y: -s * Math.cos(a) };
     }
     const pts = edges[end >> 1].pts;
     const tip = end & 1 ? pts[pts.length - 1] : pts[0];
