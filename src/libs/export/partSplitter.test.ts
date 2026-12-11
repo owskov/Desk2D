@@ -3501,6 +3501,16 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       expect(analysis.parts.filter((p) => p.holeCount === 0 && p.entities.every((e) => e.type === 'circle'))).toHaveLength(0);
     });
 
+    it('keeps the plate outline when a dimension-layer line joins a stray line at the overshoot', () => {
+      const { doc, holes } = buildPerforatedPlate('mm');
+      addLine(doc, 566, 300, 580, 310);
+      const dim = addLine(doc, 580, 310, 560, 280);
+      (doc.entities.find((e) => e.id === dim) as { layer: string }).layer = 'DIM';
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts.find((p) => p.entityIds.includes(holes[0]))!;
+      expect(plate.holeCount).toBe(55);
+    });
+
     it('never cuts a closed outline into pieces at a bend line that ends on its edges', () => {
       const doc = createBlankDocument('Bend line', 'mm');
       const outline = [
@@ -3599,6 +3609,20 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       // Name order is the parser's concern (it reads a name only from the first line); checked unflipped only.
       if (!flip) expect(lowerPart.parsed.partName).toBe('AX-102');
     });
+
+    it.each([['AX-101 3 stk', 'AX-102 S355'], ['AX-101 S355', 'AX-102 3 stk']])(
+      'keeps two part codes that share their lines with other fields on their own parts (%s / %s)', (upperText, lowerText) => {
+        const doc = createBlankDocument('Two coded callouts', 'mm');
+        const upper = addRect(doc, 0, 300, 400, 200);
+        const lower = addRect(doc, 0, 0, 300, 40);
+        const upperLabel = addText(doc, 50, 170, upperText, 'TEXT', 10);
+        const lowerLabel = addText(doc, 50, 150, lowerText, 'TEXT', 10);
+        const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+        expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+        expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+        expect(analysis.parts.find((p) => p.entityIds.includes(upper))!.parsed.partName).toBe('AX-101');
+        expect(analysis.parts.find((p) => p.entityIds.includes(lower))!.parsed.partName).toBe('AX-102');
+      });
 
     it('keeps two labels apart when each sits closer to its own part than to the other label', () => {
       const doc = createBlankDocument('Two close labels', 'mm');

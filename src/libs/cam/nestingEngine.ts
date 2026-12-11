@@ -2163,12 +2163,37 @@ function straightEdgePiece(parent: OpenChainEdge, rawPts: Point2D[], index: numb
  * - A T-point only counts when its source edge lies on a cycle of the graph that includes every T-link
  *   (it is not a bridge), so a stray line touching an overshoot is ignored, even when its far end is
  *   attached to other closed geometry.
- * - Edges on non-cutting layers (DIM, CENTER, HATCH, TEXT, ...) take part in neither side of a repair, so an
- *   exploded dimension whose extension lines start on a part's corners never closes a phantom face.
+ * - Only the ends that do not themselves lie on another edge are overshoots; the stem of a T is never trimmed.
+ * - Edges on non-cutting layers (DIM, CENTER, HATCH, TEXT, ...) are left out of the repair entirely (they neither
+ *   join, block nor validate it), so an exploded dimension whose extension lines start on a part's corners never
+ *   closes a phantom face.
+ * - Known limit: two separate lines that form a small closed shape on an overshoot win over the real corner; the
+ *   outline then stays open (visible as unused edges) rather than being closed wrongly.
  * - Per dangling end only the nearest valid T-point is used, which cuts off exactly the overshoot; bend,
  *   etch or hatch lines ending on the outline never become internal bridges that cut a part into pieces.
  */
 function splitDanglingTJunctions(
+  edges: readonly OpenChainEdge[],
+  tol: number,
+): { edges: OpenChainEdge[]; parentOf: Map<OpenChainEdge, OpenChainEdge> } {
+  // Non-cutting edges neither join, block nor validate a repair; they pass through unchanged.
+  const cutting = edges.filter((e) => !NON_CUTTING_LAYER_RE.test(e.layer));
+  if (cutting.length === edges.length) return splitDanglingTJunctionsOnCuttingEdges(edges, tol);
+  const repaired = splitDanglingTJunctionsOnCuttingEdges(cutting, tol);
+  if (repaired.parentOf.size === 0) return { edges: [...edges], parentOf: repaired.parentOf };
+  const piecesOf = new Map<OpenChainEdge, OpenChainEdge[]>();
+  for (const piece of repaired.edges) {
+    const source = repaired.parentOf.get(piece) ?? piece;
+    const list = piecesOf.get(source);
+    if (list) list.push(piece);
+    else piecesOf.set(source, [piece]);
+  }
+  const out: OpenChainEdge[] = [];
+  for (const e of edges) out.push(...(piecesOf.get(e) ?? [e]));
+  return { edges: out, parentOf: repaired.parentOf };
+}
+
+function splitDanglingTJunctionsOnCuttingEdges(
   edges: readonly OpenChainEdge[],
   tol: number,
 ): { edges: OpenChainEdge[]; parentOf: Map<OpenChainEdge, OpenChainEdge> } {
@@ -2216,7 +2241,7 @@ function splitDanglingTJunctions(
   const dangling: Array<{ p: Point2D; edgeIdx: number; endIdx: number }> = [];
   const hasDanglingEnd = new Uint8Array(edges.length);
   for (let ei = 0; ei < edges.length; ei++) {
-    if (isNearClosed(ei) || NON_CUTTING_LAYER_RE.test(edges[ei].layer)) continue;
+    if (isNearClosed(ei)) continue;
     for (const endIdx of [ei * 2, ei * 2 + 1]) {
       if (clusterSize[findEnd(endIdx)] === 1) {
         dangling.push({ p: ends[endIdx], edgeIdx: ei, endIdx });
@@ -2401,7 +2426,16 @@ function splitDanglingTJunctions(
     return si >= 0 && isBridge[si] === 0;
   };
 
-  // 4. Split each target at the nearest valid T-point to each of its dangling ends.
+  // An end that is itself a valid T-point lies on another edge (the stem of a T), so it is not an overshoot;
+  // only the remaining dangling ends are trimmed. This keeps a bend line from becoming a closing edge when a
+  // side edge overshoots and the top/bottom edges end on it.
+  const isStemEnd = new Uint8Array(ends.length);
+  for (const list of tPointsByEdge.values()) {
+    for (const tp of list) if (sourceAlive(tp.di)) isStemEnd[dangling[tp.di].endIdx] = 1;
+  }
+  const isOvershootEnd = (endIdx: number) => clusterSize[findEnd(endIdx)] === 1 && isStemEnd[endIdx] === 0;
+
+  // 4. Split each target at the nearest valid T-point to each of its overshooting ends.
   const out: OpenChainEdge[] = [];
   for (let ei = 0; ei < edges.length; ei++) {
     const target = edges[ei];
@@ -2410,11 +2444,15 @@ function splitDanglingTJunctions(
       out.push(target);
       continue;
     }
-    const startDangling = clusterSize[findEnd(ei * 2)] === 1;
-    const endDangling = clusterSize[findEnd(ei * 2 + 1)] === 1;
+    const startDangling = isOvershootEnd(ei * 2);
+    const endDangling = isOvershootEnd(ei * 2 + 1);
     const splits: TPoint[] = [];
     if (startDangling) splits.push(valid[0]);
     if (endDangling && (!startDangling || valid.length > 1)) splits.push(valid[valid.length - 1]);
+    if (splits.length === 0) {
+      out.push(target);
+      continue;
+    }
     const pts = target.sampled;
     let current: Point2D[] = [pts[0]];
     let nextSeg = 1;

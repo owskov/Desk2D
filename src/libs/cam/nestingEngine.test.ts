@@ -2360,6 +2360,51 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       }
     });
 
+    it.each([false, true])('does not cut a part at a bend line when the side edge overshoots and the top/bottom end on it (mirrored: %s)', (mirror) => {
+      const doc = createBlankDocument('SideOvershootWithBend', 'mm');
+      const m = (x: number) => (mirror ? -x : x);
+      const line = (x1: number, y1: number, x2: number, y2: number): LineEntity => ({
+        ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(m(x1), y1), p2: pt(m(x2), y2),
+      });
+      doc.entities.push(line(0, 100, 200, 100), line(200, 100, 200, 0), line(200, 0, 0, 0), line(0, -10, 0, 110), line(80, 0, 80, 100));
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts.map((p) => Math.round(p.grossArea))).toEqual([20000]);
+    });
+
+    it('does not cut the stepped plate at a bend line when its left side overshoots too', () => {
+      const doc = createBlankDocument('SteppedSideOvershootWithBend', 'mm');
+      const { line, outline } = steppedPlate(doc);
+      doc.entities.splice(doc.entities.indexOf(outline[7]), 1);
+      doc.entities.push(line(0, -10, 0, 110), line(80, 0, 80, 100));
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts.map((p) => Math.round(p.grossArea))).toEqual([160 * 100 + 60 * 60]);
+    });
+
+    it('never lets a non-cutting-layer line validate a stray detour or block the real corner', () => {
+      const detour = createBlankDocument('DimDetour', 'mm');
+      const a = steppedPlate(detour);
+      detour.entities.push(a.line(166, 100, 180, 110), { ...a.line(180, 110, 160, 80), layer: 'DIM' });
+      const detourParts = extractNestableParts(detour, detour.entities.map((e) => e.id), { autoChainOpenContours: true }).parts;
+      expect(detourParts.map((p) => Math.round(p.grossArea))).toEqual([160 * 100 + 60 * 60]);
+
+      const blocker = createBlankDocument('DimAtCorner', 'mm');
+      const b = steppedPlate(blocker);
+      blocker.entities.push({ ...b.line(160, 100, 160, 120), layer: 'DIM' });
+      blocker.entities.push({ ...makeBaseProps(blocker), id: createId(), type: 'circle', center: pt(50, 50), radius: 5 });
+      const blockerParts = extractNestableParts(blocker, blocker.entities.map((e) => e.id), { autoChainOpenContours: true }).parts;
+      expect(blockerParts.map((p) => Math.round(p.grossArea))).toEqual([160 * 100 + 60 * 60]);
+      expect(blockerParts[0].holes).toHaveLength(1);
+    });
+
+    it('never closes the plate into a wrong shape when two lines form a small closed shape on the overshoot (known limit)', () => {
+      const doc = createBlankDocument('VOnOvershoot', 'mm');
+      const { line } = steppedPlate(doc);
+      doc.entities.push(line(164, 100, 167, 106), line(170, 100, 167, 106));
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      // Either the correct plate or an open outline (reported as unused edges), never a mis-shaped plate.
+      for (const part of extracted.parts) expect([160 * 100 + 60 * 60, 18].includes(Math.round(part.grossArea))).toBe(true);
+    });
+
     it('closes an overshooting outline that carries thousands of comb lines on its overshooting edge', () => {
       const doc = createBlankDocument('OvershootComb', 'mm');
       const { line } = steppedPlate(doc);

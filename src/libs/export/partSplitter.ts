@@ -3890,9 +3890,10 @@ export function analyzeSplitParts(
       if (block) block.push(lineItems[i]);
       else labelBlocks.set(root, [lineItems[i]]);
     }
-    // Field kinds a single label line carries. Within one label block a parsed name counts only on a bare line
-    // ("AX-101", "102"): a description line such as "3 stk Flad 15x75x685" may sit over a code line. Towards
-    // the destination part any parsed name counts ("AX-102 3 stk"), so a part never receives a second name.
+    // Field kinds a single label line carries. Within one label block a parsed name counts on a bare line
+    // ("AX-101", "102") or when it is a code with digits ("AX-102 3 stk"), but not a plain word sharing its line
+    // with other fields: a description line such as "3 stk Flad 15x75x685" may sit over a code line ("S335").
+    // Towards the destination part any parsed name counts, so a part never receives a second name.
     const familyCache = new Map<string, Set<string>>();
     const lineFamilies = (t: DetectedTextItem, anyParsedName: boolean): Set<string> => {
       const key = `${anyParsedName ? 1 : 0}:${t.id}`;
@@ -3905,7 +3906,9 @@ export function analyzeSplitParts(
       if (PART_NAME_PATTERNS.some((re) => re.test(t.cleanText))) families.add('name');
       const parsed = parsePartMetadataFromTexts([t], profile, 1, '\u0000');
       const bare = !parsed.material && !parsed.thickness && !parsed.quantityMatched;
-      if (!parsed.partName.startsWith('\u0000') && (anyParsedName || bare)) families.add('name');
+      if (!parsed.partName.startsWith('\u0000') && (anyParsedName || bare || /\d/.test(parsed.partName))) {
+        families.add('name');
+      }
       familyCache.set(key, families);
       return families;
     };
