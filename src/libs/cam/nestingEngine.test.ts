@@ -2415,11 +2415,12 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       for (const part of extracted.parts) expect(Math.round(part.grossArea)).toBe(90 * 100);
     });
 
-    it('stays fast when thousands of lines share one joint', () => {
+    it.each([0, 1e-5])('stays fast when thousands of lines share one joint (endpoint jitter %s)', (jitter) => {
       const doc = createBlankDocument('SharedJoint', 'mm');
       for (let i = 0; i < 20000; i++) {
         const a = (i / 20000) * Math.PI * 2;
-        doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(0, 0), p2: pt(1000 * Math.cos(a), 1000 * Math.sin(a)) } as LineEntity);
+        const p1 = pt(jitter * Math.cos(a), jitter * Math.sin(a));
+        doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1, p2: pt(1000 * Math.cos(a), 1000 * Math.sin(a)) } as LineEntity);
       }
       const t0 = performance.now();
       const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });

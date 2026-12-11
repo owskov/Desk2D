@@ -3893,7 +3893,7 @@ export function analyzeSplitParts(
     // Field kinds a single label line carries. Any name the Smart parser reads counts as a part name ("AX-101",
     // "AX-A 3 stk", "3 stk Flad 15x75x685"), except a bare structural-steel style grade ("S335", also an unknown
     // or mistyped one), which counts as a material: a description line over its grade line is one label.
-    const STEEL_GRADE_LIKE = /^S\d{3}[A-Z0-9+]*$/i;
+    const STEEL_GRADE_LIKE = /^S[2-9]\d{2}[A-Z0-9+]*$/i;
     const familyCache = new Map<string, Set<string>>();
     const lineFamilies = (t: DetectedTextItem): Set<string> => {
       const cached = familyCache.get(t.id);
@@ -3902,11 +3902,16 @@ export function analyzeSplitParts(
       if (QTY_PATTERNS.some((re) => re.test(t.cleanText))) families.add('qty');
       if (MATERIAL_PATTERNS.some((re) => re.test(t.cleanText))) families.add('material');
       if (THICKNESS_PATTERNS.some((re) => re.test(t.cleanText))) families.add('thickness');
+      const parsed = parsePartMetadataFromTexts([t], profile, 1, '\u0000');
+      // Fields the Smart parser derives (e.g. the thickness of "20x100x300") count as well.
+      if (parsed.quantityMatched) families.add('qty');
+      if (parsed.material) families.add('material');
+      if (parsed.thickness) families.add('thickness');
       if (STEEL_GRADE_LIKE.test(t.cleanText.trim())) {
         families.add('material');
       } else {
         if (PART_NAME_PATTERNS.some((re) => re.test(t.cleanText))) families.add('name');
-        if (!parsePartMetadataFromTexts([t], profile, 1, '\u0000').partName.startsWith('\u0000')) families.add('name');
+        if (!parsed.partName.startsWith('\u0000')) families.add('name');
       }
       familyCache.set(t.id, families);
       return families;

@@ -2202,54 +2202,40 @@ function splitDanglingTJunctionsOnCuttingEdges(
   const parentOf = new Map<OpenChainEdge, OpenChainEdge>();
   if (edges.length < 2 || !(tol > 0)) return { edges: [...edges], parentOf };
 
-  // 1. Cluster endpoints within `tol` into nodes (spatial hash + union-find).
+  // 1. Snap endpoints to nodes within `tol`, the same greedy way the face extraction below does: an endpoint
+  // joins the first existing node within `tol`, otherwise it starts a new one. Nodes stay `tol` apart, so each
+  // neighbourhood holds only a few of them and joints shared by thousands of (nearly) coinciding endpoints stay
+  // linear.
   const cell = Math.max(tol, 1e-9);
   const ends: Point2D[] = [];
   for (const e of edges) ends.push(e.start, e.end);
-  const endGrid = new Map<string, number[]>();
-  const endDsu = new Int32Array(ends.length);
-  for (let i = 0; i < ends.length; i++) endDsu[i] = i;
-  const findEnd = (x: number): number => {
-    while (endDsu[x] !== x) {
-      endDsu[x] = endDsu[endDsu[x]];
-      x = endDsu[x];
-    }
-    return x;
-  };
-  const clusterSize = new Int32Array(ends.length);
-  // Exactly coinciding endpoints join their first occurrence directly, so a joint shared by thousands of
-  // lines is not compared pairwise.
-  const firstAt = new Map<string, number>();
+  const nodePoints: Point2D[] = [];
+  const nodeGrid = new Map<string, number[]>();
+  const nodeOfEnd = new Int32Array(ends.length);
   ends.forEach((p, i) => {
-    const exactKey = `${p.x},${p.y}`;
-    const first = firstAt.get(exactKey);
-    if (first !== undefined) {
-      const ri = findEnd(i);
-      const rj = findEnd(first);
-      if (ri !== rj) endDsu[ri] = rj;
-      return;
-    }
-    firstAt.set(exactKey, i);
     const cx = Math.floor(p.x / cell);
     const cy = Math.floor(p.y / cell);
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
-        for (const j of endGrid.get(`${cx + dx},${cy + dy}`) ?? []) {
-          if (dist(ends[j], p) <= tol) {
-            const ri = findEnd(i);
-            const rj = findEnd(j);
-            if (ri !== rj) endDsu[ri] = rj;
+        for (const n of nodeGrid.get(`${cx + dx},${cy + dy}`) ?? []) {
+          if (dist(nodePoints[n], p) <= tol) {
+            nodeOfEnd[i] = n;
+            return;
           }
         }
       }
     }
+    nodeOfEnd[i] = nodePoints.length;
     const k = `${cx},${cy}`;
-    const list = endGrid.get(k);
-    if (list) list.push(i);
-    else endGrid.set(k, [i]);
+    const list = nodeGrid.get(k);
+    if (list) list.push(nodePoints.length);
+    else nodeGrid.set(k, [nodePoints.length]);
+    nodePoints.push(p);
   });
-  for (let i = 0; i < ends.length; i++) clusterSize[findEnd(i)]++;
-  const nodeOf = (endIdx: number) => findEnd(endIdx);
+  const findEnd = (endIdx: number): number => nodeOfEnd[endIdx];
+  const clusterSize = new Int32Array(ends.length);
+  for (let i = 0; i < ends.length; i++) clusterSize[nodeOfEnd[i]]++;
+  const nodeOf = findEnd;
   const isNearClosed = (ei: number) => dist(edges[ei].start, edges[ei].end) <= tol;
 
   const dangling: Array<{ p: Point2D; edgeIdx: number; endIdx: number }> = [];

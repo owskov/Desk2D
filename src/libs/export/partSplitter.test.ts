@@ -3553,6 +3553,23 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(byGeometry(arcPart).parsed.quantity).toBe(6);
   });
 
+  it('never regroups a callout onto a part whose own size chain already gives its thickness', () => {
+    const doc = createBlankDocument('Callout vs own size chain', 'mm');
+    const arcPart = addRect(doc, 0, 300, 400, 200);
+    addText(doc, 0, 540, '6 stk pl 10 mm', 'TEXT', 10);
+    addText(doc, 0, 520, 'S235/335', 'TEXT', 10);
+    const bar = addRect(doc, 0, 0, 300, 40);
+    const callout = addText(doc, 50, 170, '3 stk Flad 15x75x685', 'TEXT', 10);
+    addText(doc, 50, 150, 'S355', 'TEXT', 10);
+    const sizeChain = addText(doc, 50, 10, '20x100x300', 'TEXT', 10);
+    const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const byGeometry = (id: string) => analysis.parts.find((p) => p.entityIds.includes(id))!;
+    expect(byGeometry(bar).textIds).toContain(sizeChain);
+    expect(byGeometry(bar).textIds).not.toContain(callout);
+    expect(byGeometry(bar).parsed.thickness).toBe('20mm');
+    expect(byGeometry(arcPart).textIds).toContain(callout);
+  });
+
   describe('stacked-callout regrouping stays narrow', () => {
     const textsOf = (analysis: ReturnType<typeof analyzeSplitParts>, geometryId: string) =>
       analysis.parts.find((p) => p.entityIds.includes(geometryId))!.textIds;
