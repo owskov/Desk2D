@@ -1370,6 +1370,21 @@ export default {
         assert(/40\.0 × 50\.0/.test(await closeUp.innerText()), 'Zoom to selected must show the selected part in the close-up');
         assert(near((await readView()).cx, tiny.cx, (await readView()).w * 0.02), 'Zoom to selected must frame the selected part');
         await nextRow.focus();
+        // Two marked rows and the current row elsewhere: Zoom to selected frames both, and the close-up switches to one of them
+        await page.keyboard.press(' ');
+        await expectText(mergeBtn, /\(2\)/, 'Space must add the focused row to the merge selection');
+        await page.keyboard.press('ArrowDown');
+        await settle();
+        await page.getByTestId('split-zoom-selected-btn').click();
+        await settle();
+        await expectText(chip, /Viewing 2 selected parts/, 'Zoom to selected must frame both marked parts');
+        const idxOf = async (row) => (await row.getAttribute('data-testid')).replace('split-part-row-', '');
+        const closeUpIdx = (await closeUp.locator('.split-closeup-title .split-map-focus-swatch').innerText()).trim();
+        assert([await idxOf(tinyRow), await idxOf(nextRow)].includes(closeUpIdx),
+          `The close-up must show one of the framed parts, not part #${closeUpIdx}`);
+        await nextRow.focus();
+        await page.keyboard.press(' ');
+        await expectText(mergeBtn, /\(1\)/, 'Space must remove the row again');
         await page.keyboard.press('ArrowUp');
         await settle();
         assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === tinyId, 'ArrowUp must return to the previous row');

@@ -1470,6 +1470,19 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     : focusedPart && selectedPartIds.has(focusedPart.id)
       ? (da ? 'Valgt' : 'Selected')
       : (da ? 'Aktuel' : 'Current');
+  /**
+   * Zoom to selected: frame the selected parts. The current part (close-up, chip) must be one of them, so it moves to
+   * the selected part — or to the first selected part in list order when the current one is not selected.
+   */
+  const frameSelection = () => {
+    const ids = [...selectedPartIds].filter((id) => partById.has(id));
+    if (ids.length === 0) return;
+    if (!focusedPartId || !selectedPartIds.has(focusedPartId)) {
+      const first = resolvedParts.find((r) => selectedPartIds.has(r.part.id));
+      setFocusedPartId(first ? first.part.id : ids[0]);
+    }
+    frameMapOnParts(ids);
+  };
   const mapStatusText = framedGroupCount > 1
     ? `${da ? 'Viser' : 'Viewing'} ${framedGroupCount} ${da ? 'valgte emner' : 'selected parts'}`
     : showSelectionGroup
@@ -1918,10 +1931,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   data-testid="split-zoom-selected-btn"
                   disabled={selectedPartIds.size === 0 && !focusedResolved}
                   onClick={() => {
-                    const ids = [...selectedPartIds].filter((id) => partById.has(id));
-                    // One selected part: it also becomes the current part, so chip, close-up and map agree
-                    if (ids.length === 1) setFocusedPartId(ids[0]);
-                    frameMapOnParts(ids.length > 0 ? ids : focusedResolved ? [focusedResolved.part.id] : []);
+                    if (selectedCount > 0) frameSelection();
+                    else if (focusedResolved) frameMapOnParts([focusedResolved.part.id]);
                   }}
                   title={da ? 'Zoom til de valgte emner' : 'Zoom to the selected parts'}
                 >
@@ -2339,7 +2350,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         type="button"
                         className="mini-btn"
                         data-testid="split-zoom-group-btn"
-                        onClick={() => frameMapOnParts([...selectedPartIds].filter((id) => partById.has(id)))}
+                        onClick={frameSelection}
                         title={da ? 'Zoom kortet ind på de valgte emner' : 'Zoom the map onto the selected parts'}
                       >
                         {da ? 'Zoom til valgte' : 'Zoom to selected'}
