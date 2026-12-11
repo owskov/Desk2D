@@ -133,6 +133,21 @@ export function describeFeedbackFailedOpen(
 }
 
 /**
+ * Which file the diagnostics describe (format/size only, never bytes). While a file has just failed to open, the
+ * global report is usually about that failure, so it describes that file; otherwise the active tab's original.
+ * A report sent from inside a tool (contextual feedback) is about the drawing that tool works on, so it always
+ * describes the active tab's original — an earlier failed open stays offered as an opt-in attachment only.
+ */
+export function feedbackDiagnosticsSourceFile(input: {
+  fromTool: boolean;
+  sourceFile: CapturedSourceFile | null | undefined;
+  failedOpenFile: CapturedSourceFile | null | undefined;
+}): CapturedSourceFile | null {
+  if (input.fromTool) return input.sourceFile ?? null;
+  return input.failedOpenFile ?? input.sourceFile ?? null;
+}
+
+/**
  * Cheap pre-check: could this picked file be one of the captured files (same name, case-insensitive, and size)?
  * Name + size alone do NOT prove identity — confirm with {@link sameCapturedBytes} before treating it as a duplicate.
  */

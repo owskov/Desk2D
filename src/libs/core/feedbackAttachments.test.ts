@@ -4,6 +4,7 @@ import {
   describeFeedbackDrawingAttachments,
   describeFeedbackFailedOpen,
   enforceCapturedSourceBudget,
+  feedbackDiagnosticsSourceFile,
   feedbackFileExtension,
   mightBeCapturedSourceFile,
   sameCapturedBytes,
@@ -219,6 +220,16 @@ describe('feedback i18n keys', () => {
     expect(formatUi(UI_TRANSLATIONS.da['feedback.diag.commands'], { count: 3 })).toBe('3 kommandoer');
     expect(formatUi(UI_TRANSLATIONS.da['feedback.extra.pastedOne'], { name: 'a.png' })).toBe('Indsatte a.png');
     expect(UI_TRANSLATIONS.da['feedback.diag.detail']).not.toMatch(/kommandoer/);
+  });
+
+  it('diagnostics describe the failed-open file globally, but the active tab\'s original from inside a tool', () => {
+    const tab = dwg({ name: 'tab.dwg' });
+    const failed = dwg({ name: 'broken.dxf', mimeType: 'application/dxf' });
+    expect(feedbackDiagnosticsSourceFile({ fromTool: false, sourceFile: tab, failedOpenFile: failed })).toBe(failed);
+    expect(feedbackDiagnosticsSourceFile({ fromTool: false, sourceFile: tab, failedOpenFile: null })).toBe(tab);
+    expect(feedbackDiagnosticsSourceFile({ fromTool: true, sourceFile: tab, failedOpenFile: failed })).toBe(tab);
+    expect(feedbackDiagnosticsSourceFile({ fromTool: true, sourceFile: null, failedOpenFile: failed })).toBeNull();
+    expect(feedbackDiagnosticsSourceFile({ fromTool: false, sourceFile: undefined, failedOpenFile: undefined })).toBeNull();
   });
 
   it('formatUi fills placeholders and keeps unknown ones', () => {

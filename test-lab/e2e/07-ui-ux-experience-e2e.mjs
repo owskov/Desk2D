@@ -1227,8 +1227,14 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await submitCli(page, 'FEEDBACK');
         await page.getByTestId('feedback-description').waitFor({ timeout: 4000 });
       };
-      const closeFeedback = async (page) => {
+      // With an extra file attached, Esc first asks "Discard your feedback?" (discard guard, test 7.22): the caller
+      // says when that question is expected, and it must appear exactly then.
+      const closeFeedback = async (page, { expectDiscard = false } = {}) => {
         await page.keyboard.press('Escape');
+        if (expectDiscard) {
+          await page.getByTestId('feedback-discard-confirm').waitFor({ timeout: 3000 });
+          await page.getByTestId('feedback-discard-yes').click();
+        }
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
       };
 
@@ -1279,7 +1285,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.setInputFiles('.feedback-extra-row input[type="file"]', otherFile);
         await page.locator('[data-testid="feedback-file-tag"]').first().waitFor({ timeout: 4000 });
         assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 1, 'A different file should still attach as an extra file');
-        await closeFeedback(page);
+        await closeFeedback(page, { expectDiscard: true });
 
         // Multi-tab: each tab offers ONLY its own opened file (user-test R1 bug: a DXF tab was paired with a
         // DWG opened later in another tab; a blank tab offered another tab's DWG as "2 versions").
@@ -1406,6 +1412,67 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await daContext.close();
       }
       return { en: { legend: en?.legend, current: en?.currentLabel, original: en?.originalLabel }, da: { legend: da?.legend } };
+    });
+
+    // 7.24 Integration of 7.8 + 7.21: the in-tool Feedback layer gets the same attachments as the global dialog —
+    // the active tab's own original file ("2 versions"), the failed-open file (opt-in) and EN/DA labels.
+    await runner.test('7.24 Contextual Feedback attachments: tab original as 2 versions, failed-open file, Danish labels inside Nesting', async () => {
+      const fixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r12-ac1009-sample.dxf');
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      await ctx.addInitScript(() => { try { localStorage.setItem('desk2d_ui_language_v1', 'da'); } catch { /* ignore */ } });
+      const page = await ctx.newPage();
+      const guards = await attachDesk2dPageGuards(page);
+      try {
+        await page.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+        await waitForDesk2dReady(page, { requireTestHooks: true });
+        await page.setInputFiles('[data-testid="file-open-input"]', fixture);
+        await page.locator('.doc-tab.active', { hasText: 'r12-ac1009-sample.dxf' }).waitFor({ timeout: 15000 });
+        // A failed import keeps its file for a report; the DXF tab stays active.
+        await page.setInputFiles('[data-testid="file-open-input"]', {
+          name: 'broken-sample.dwg',
+          mimeType: 'application/octet-stream',
+          buffer: Buffer.from('This is not a DWG file. '.repeat(40)),
+        });
+        await page.locator('.doc-tab', { hasText: 'r12-ac1009-sample.dxf' }).click();
+        await submitCli(page, 'NEST');
+        await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
+        await page.locator('.modal-card [data-testid="ctx-feedback-btn"]').click();
+        const overlay = page.getByTestId('ctx-feedback-overlay');
+        await overlay.waitFor({ timeout: 3000 });
+        await overlay.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        await overlay.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 15000 });
+        const view = await page.evaluate(() => {
+          const ov = document.querySelector('[data-testid="ctx-feedback-overlay"]');
+          const card = ov?.querySelector('.modal-card');
+          const g = ov?.querySelector('[data-testid="feedback-drawing-group"]');
+          const code = (id) => ov?.querySelector(`[data-testid="${id}"]`)?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null;
+          return {
+            mode: g?.getAttribute('data-mode') ?? null,
+            legend: g?.querySelector('legend')?.textContent?.trim() ?? null,
+            original: code('feedback-opt-original'),
+            failed: code('feedback-opt-failed-open'),
+            failedChecked: ov?.querySelector('[data-testid="feedback-opt-failed-open"]')?.checked ?? null,
+            context: ov?.querySelector('[data-testid="feedback-context"]')?.textContent ?? '',
+            hOverflow: card ? card.scrollWidth > card.clientWidth + 1 : true,
+          };
+        });
+        assert(view.mode === 'two-versions' && view.legend === 'Din tegning — 2 versioner af samme tegning',
+          `In-tool Feedback should group the tab's drawing as 2 versions in Danish: ${JSON.stringify(view)}`);
+        assert(view.original === 'r12-ac1009-sample.dxf', `In-tool Feedback must offer the active tab's own original: ${JSON.stringify(view)}`);
+        assert(view.failed === 'broken-sample.dwg' && view.failedChecked === false,
+          `In-tool Feedback must offer the failed-open file, unticked: ${JSON.stringify(view)}`);
+        assert(/Nesting/.test(view.context) && !view.hOverflow, `Tool context note / fit at 1280x720: ${JSON.stringify(view)}`);
+        // Nothing typed: Esc closes only the feedback layer, the tool stays open.
+        await page.keyboard.press('Escape');
+        await overlay.waitFor({ state: 'detached', timeout: 3000 });
+        assert(await page.locator('[data-testid="nest-apply-btn"]').count() === 1, 'Nesting must stay open after closing its Feedback layer');
+        await page.keyboard.press('Escape');
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+          'Unexpected browser errors in contextual feedback attachment test');
+        return view;
+      } finally {
+        await ctx.close();
+      }
     });
 
     // 7.21 Contextual "⚑ Feedback" inside a tool dialog (D2D-20261211-C98E74): accessible button, stacked dialog with

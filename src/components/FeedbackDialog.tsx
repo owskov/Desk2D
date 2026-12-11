@@ -10,6 +10,7 @@ import {
   describeFeedbackDrawingAttachments,
   describeFeedbackFailedOpen,
   extractClipboardImageFiles,
+  feedbackDiagnosticsSourceFile,
   FEATURE_CATEGORIES,
   FeedbackCategory,
   FeedbackKind,
@@ -259,9 +260,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         theme,
         defaultSaveFormat,
         activeCommand,
-        // Format/size only (no bytes): while a file has just failed to open, describe that file (the recent
-        // import error is about it); otherwise the active tab's original.
-        sourceFile: failedOpenFile ?? sourceFile,
+        // Format/size only (no bytes): the failed-open file in the global dialog, the tab's original from a tool.
+        sourceFile: feedbackDiagnosticsSourceFile({ fromTool: Boolean(context), sourceFile, failedOpenFile }),
         uiContext: context,
       }),
     [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile, failedOpenFile, context],
