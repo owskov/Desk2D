@@ -56,6 +56,10 @@ class McpStdioClient {
         } catch {
           throw new Error(`Desk2D wrote a non-JSON line to stdout: ${line.slice(0, 200)}`);
         }
+        // Lines between the front and its window ("desk2d/windowReady", "desk2d/windowStaysOpen") are private.
+        if (typeof msg?.method === 'string' && msg.method.startsWith('desk2d/')) {
+          throw new Error(`A private Desk2D line reached the AI app: ${line.slice(0, 200)}`);
+        }
         const waiter = this.pending.get(msg.id);
         if (waiter) {
           this.pending.delete(msg.id);
