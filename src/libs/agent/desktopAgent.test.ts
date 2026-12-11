@@ -802,7 +802,7 @@ describe('Connect AI Agent texts', () => {
     expect(buildAgentCommandLine({ exePath, silent: true, workspace: 'C:\\Jobs\\Laser Parts' })).toBe(
       '"C:\\Program Files\\Desk2D\\desk2d.exe" --mcp --silent --workspace "C:\\Jobs\\Laser Parts"',
     );
-    expect(buildAgentCliCommand('claude', { exePath })).toBe('claude mcp add desk2d -- "C:\\Program Files\\Desk2D\\desk2d.exe" --mcp');
+    expect(buildAgentCliCommand('claude', { exePath })).toBe('claude mcp add --scope user desk2d -- "C:\\Program Files\\Desk2D\\desk2d.exe" --mcp');
     expect(buildAgentCliCommand('codex', { exePath, silent: true })).toBe('codex mcp add desk2d -- "C:\\Program Files\\Desk2D\\desk2d.exe" --mcp --silent');
 
     const json = JSON.parse(buildAgentMcpJson({ exePath, silent: true }));
@@ -814,6 +814,9 @@ describe('Connect AI Agent texts', () => {
       expect(prompt).toContain('--mcp --silent');
       expect(prompt).toContain('"desk2d"');
       expect(prompt).toContain('cad_batch');
+      // The two things a blind agent otherwise has to guess: every-folder scope and the `--` separator.
+      expect(prompt).toContain('claude mcp add --scope user desk2d -- "');
+      expect(prompt).toContain('codex mcp add desk2d -- "');
     }
     expect(buildAgentConnectPrompt({ exePath }, 'da')).toMatch(/Forbind Desk2D/);
   });

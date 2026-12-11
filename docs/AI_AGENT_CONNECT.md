@@ -27,7 +27,7 @@ Prefer to do it by hand? The dialog's **Set it up by hand instead** section has 
 one-line command and as JSON:
 
 ```text
-claude mcp add desk2d -- "C:\Program Files\Desk2D\desk2d.exe" --mcp
+claude mcp add --scope user desk2d -- "C:\Program Files\Desk2D\desk2d.exe" --mcp
 codex mcp add desk2d -- "C:\Program Files\Desk2D\desk2d.exe" --mcp
 ```
 

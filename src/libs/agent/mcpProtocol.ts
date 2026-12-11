@@ -41,7 +41,7 @@ const MCP_CAPABILITIES = {
 } as const;
 
 const DEFAULT_INSTRUCTIONS =
-  'Free2dCad 2D CAD MCP Server. Start by inspecting the active drawing with cad_inspect_summary or creating one with cad_new_drawing. Use cad_add_entities, cad_run_script, or cad_run_lisp for drafting, then visually verify with cad_render_preview.';
+  'Desk2D 2D CAD MCP Server. Start by inspecting the active drawing with cad_inspect_summary or creating one with cad_new_drawing. Use cad_add_entities, cad_run_script, or cad_run_lisp for drafting, then visually verify with cad_render_preview.';
 
 /**
  * Handshake text for the Desk2D desktop app (`desk2d --mcp`): what the agent drives, how files are
@@ -304,8 +304,8 @@ export function createMcpDispatcher(
             },
             {
               uri: `free2dcad://session/${encodeURIComponent(sid)}/document.f2d`,
-              name: `Full Free2dCad Project (${sid})`,
-              description: 'Lossless Free2dCad .f2d JSON project snapshot.',
+              name: `Full Desk2D Project (${sid})`,
+              description: 'Lossless Desk2D .f2d JSON project snapshot.',
               mimeType: 'application/json',
             },
           ]);
@@ -395,7 +395,7 @@ export function createMcpDispatcher(
                 ? promptArgs.requirements
                 : 'open studio with entrance door, windows, and workstation';
             return okResp(id, {
-              description: 'Draft a structured 2D architectural floor plan in Free2dCad.',
+              description: 'Draft a structured 2D architectural floor plan in Desk2D.',
               messages: [
                 {
                   role: 'user',

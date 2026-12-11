@@ -185,18 +185,18 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'cad_open',
     description:
-      'Open an existing 2D CAD drawing (.f2d, .dxf, .dwg, or .pdf) from a workspace file path (when host file access is enabled) or inline text/base64 content.',
+      'Open an existing 2D CAD drawing (.f2d, .dxf, .dwg, .svg, or .pdf) from a file path (when host file access is enabled) or inline text/base64 content.',
     inputSchema: {
       type: 'object',
       properties: {
         sessionId: { type: 'string', description: 'Optional session ID (defaults to "default").' },
-        path: { type: 'string', description: 'Workspace-relative or sandboxed path to .f2d/.dxf/.dwg/.pdf file.' },
+        path: { type: 'string', description: 'Path to a .f2d/.dxf/.dwg/.svg/.pdf file: a full path in the desktop app, a workspace-relative path in the sandboxed server.' },
         content: {
           type: 'string',
           description: 'Inline file content (UTF-8 JSON/DXF text, or base64 for binary .dwg/.pdf).',
         },
         encoding: { type: 'string', enum: ['utf8', 'base64'], description: 'Encoding for inline content.' },
-        format: { type: 'string', enum: ['f2d', 'dxf', 'dwg', 'pdf'], description: 'Format override when opening inline content.' },
+        format: { type: 'string', enum: ['f2d', 'dxf', 'dwg', 'svg', 'pdf'], description: 'Format override when opening inline content.' },
         name: { type: 'string', description: 'Optional display name when loading inline content.' },
       },
     },
@@ -554,7 +554,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'cad_get_ui_context',
     description:
-      'Get live context from the open Free2dCad user interface (selected entity IDs, active layer, camera/visible bounds, active space) for session "default" when running inside the app or connected via the Live Co-pilot Bridge. Named sessions always return headless session state.',
+      'Get live context from the open Desk2D user interface (selected entity IDs, active layer, camera/visible bounds, active space) for session "default" when running inside the app or connected via the Live Co-pilot Bridge. Named sessions always return headless session state.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -62,7 +62,7 @@
     },
     {
       "name": "cad_open",
-      "description": "Open an existing 2D CAD drawing (.f2d, .dxf, .dwg, or .pdf) from a workspace file path (when host file access is enabled) or inline text/base64 content.",
+      "description": "Open an existing 2D CAD drawing (.f2d, .dxf, .dwg, .svg, or .pdf) from a file path (when host file access is enabled) or inline text/base64 content.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -72,7 +72,7 @@
           },
           "path": {
             "type": "string",
-            "description": "Workspace-relative or sandboxed path to .f2d/.dxf/.dwg/.pdf file."
+            "description": "Path to a .f2d/.dxf/.dwg/.svg/.pdf file: a full path in the desktop app, a workspace-relative path in the sandboxed server."
           },
           "content": {
             "type": "string",
@@ -92,6 +92,7 @@
               "f2d",
               "dxf",
               "dwg",
+              "svg",
               "pdf"
             ],
             "description": "Format override when opening inline content."
@@ -1156,7 +1157,7 @@
     },
     {
       "name": "cad_get_ui_context",
-      "description": "Get live context from the open Free2dCad user interface (selected entity IDs, active layer, camera/visible bounds, active space) for session \"default\" when running inside the app or connected via the Live Co-pilot Bridge. Named sessions always return headless session state.",
+      "description": "Get live context from the open Desk2D user interface (selected entity IDs, active layer, camera/visible bounds, active space) for session \"default\" when running inside the app or connected via the Live Co-pilot Bridge. Named sessions always return headless session state.",
       "inputSchema": {
         "type": "object",
         "properties": {

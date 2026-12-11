@@ -47,9 +47,13 @@ export function buildAgentMcpJson(options: AgentLaunchOptions): string {
 
 export type AgentCliClient = 'claude' | 'codex';
 
-/** One-line registration for AI apps that have a CLI. */
+/**
+ * One-line registration for AI apps that have a CLI. Claude Code registers per folder by default, so
+ * it gets `--scope user` (every folder). The `--` matters: without it `--mcp` is read as the CLI's own flag.
+ */
 export function buildAgentCliCommand(client: AgentCliClient, options: AgentLaunchOptions): string {
-  return `${client} mcp add ${AGENT_SERVER_NAME} -- ${buildAgentCommandLine(options)}`;
+  const scope = client === 'claude' ? '--scope user ' : '';
+  return `${client} mcp add ${scope}${AGENT_SERVER_NAME} -- ${buildAgentCommandLine(options)}`;
 }
 
 /**
@@ -66,8 +70,15 @@ export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: 'en' 
       `  kommando: ${options.exePath}`,
       `  argumenter: ${args}`,
       '',
-      'Brug denne apps egen måde at tilføje MCP-servere på (dens kommandolinje eller dens MCP-indstillingsfil), og behold mine eksisterende servere.',
-      'Fortæl mig bagefter, om jeg skal genstarte appen eller starte en ny chat, og bekræft at Desk2D-værktøjerne (fx cad_open og cad_batch) er tilgængelige.',
+      'Brug denne apps egen måde at tilføje MCP-servere på (dens kommandolinje eller dens MCP-indstillingsfil). Tilføj den for alle mine mapper og projekter (brugerniveau), ikke kun den aktuelle mappe, og behold mine eksisterende servere.',
+      'Færdige kommandoer, hvis appen har en af disse kommandolinjer:',
+      `  Claude Code: ${buildAgentCliCommand('claude', options)}`,
+      `  Codex: ${buildAgentCliCommand('codex', options)}`,
+      '',
+      options.silent
+        ? 'Desk2D behøver ikke at køre i forvejen: serveren svarer med det samme på værktøjslisten og arbejder uden vindue (lydløs tilstand).'
+        : 'Desk2D behøver ikke at køre i forvejen: serveren svarer med det samme på værktøjslisten og åbner først et Desk2D-vindue, når et værktøj bruges første gang.',
+      'Fortæl mig bagefter, om jeg skal starte en ny chat eller genstarte appen, før værktøjerne kan bruges. Kan du ikke se Desk2D-værktøjerne (fx cad_open og cad_batch) i denne chat, så sig det i stedet for at antage det — de kommer normalt først i en ny chat.',
     ].join('\n');
   }
   return [
@@ -77,8 +88,15 @@ export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: 'en' 
     `  command: ${options.exePath}`,
     `  args: ${args}`,
     '',
-    "Use this app's own way of adding MCP servers (its command line or its MCP settings file) and keep my existing servers.",
-    'Afterwards tell me whether I must restart the app or start a new chat, and confirm that the Desk2D tools (for example cad_open and cad_batch) are available.',
+    "Use this app's own way of adding MCP servers (its command line or its MCP settings file). Add it for all my folders and projects (user level), not only the current folder, and keep my existing servers.",
+    'Ready-made commands, if this app has one of these command lines:',
+    `  Claude Code: ${buildAgentCliCommand('claude', options)}`,
+    `  Codex: ${buildAgentCliCommand('codex', options)}`,
+    '',
+    options.silent
+      ? 'Desk2D does not have to be running: the server answers the tool list at once and works without a window (silent mode).'
+      : 'Desk2D does not have to be running: the server answers the tool list at once and opens a Desk2D window only when a tool is first used.',
+    'Afterwards tell me whether I must start a new chat or restart the app before the tools can be used. If you cannot see the Desk2D tools (for example cad_open and cad_batch) in this chat, say so instead of assuming — they normally appear in the next new chat.',
   ].join('\n');
 }
 
