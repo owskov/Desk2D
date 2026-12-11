@@ -1471,6 +1471,105 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await context.close();
       }
     });
+
+    // 7.23 The global Feedback dialog returns focus to whatever opened it — mouse or keyboard — without breaking the
+    // CAD keyboard flow (typed letters still go to the command line); other dialogs keep the CAD-first rule.
+    await runner.test('7.23 Feedback returns focus to its trigger (mouse, keyboard, CLI), safe fallback, other dialogs unchanged', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+      try {
+        const fb = page.getByTestId('ribbon-feedback');
+        const closed = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const raf2 = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const active = () => page.evaluate(() => ({
+          id: document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName,
+          ring: Boolean(document.activeElement?.matches(':focus-visible')),
+        }));
+        const openByMouse = async () => {
+          await fb.click();
+          await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        };
+
+        // Mouse open → Cancel / ✕ / empty backdrop / Esc: focus back on ⚑ Feedback.
+        for (const how of ['Cancel', 'Close', 'backdrop', 'Escape']) {
+          await openByMouse();
+          if (how === 'backdrop') await page.mouse.click(8, 360);
+          else if (how === 'Escape') await page.keyboard.press('Escape');
+          else await page.locator('.modal-card').getByRole('button', { name: how, exact: true }).click();
+          await closed();
+          await raf2();
+          const a = await active();
+          assert(a.id === 'ribbon-feedback', `After ${how}, focus should return to ⚑ Feedback, got ${JSON.stringify(a)}`);
+          if (how !== 'Escape') assert(!a.ring, `After a mouse ${how}, ⚑ Feedback must not show a focus ring`);
+        }
+        // CAD flow intact after a mouse close: Enter is handled by the CAD Enter (repeat last command) path, not by
+        // activating the focused ⚑ button, and a typed letter goes to the command line.
+        await openByMouse();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        await page.evaluate(() => {
+          window.__d2dEnterSeen = null;
+          window.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.__d2dEnterSeen = { prevented: e.defaultPrevented }; }, { once: true });
+        });
+        await page.keyboard.press('Enter');
+        await raf2();
+        const enterSeen = await page.evaluate(() => window.__d2dEnterSeen);
+        assert(enterSeen?.prevented === true, `Enter after a mouse close must go to the CAD Enter handler, not the ⚑ button: ${JSON.stringify(enterSeen)}`);
+        if (await page.locator('.modal-card').count()) {
+          await page.keyboard.press('Escape');
+          await closed();
+        }
+        await openByMouse();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        await page.keyboard.press('z');
+        const cli = await page.evaluate(() => ({ id: document.activeElement?.getAttribute('data-testid'), v: document.querySelector('[data-testid="cli-input"]')?.value }));
+        assert(cli.id === 'cli-input' && cli.v === 'z', `Typed letter after closing Feedback must reach the command line: ${JSON.stringify(cli)}`);
+        await page.getByTestId('cli-input').fill('');
+        await page.keyboard.press('Escape');
+
+        // Keyboard open from ⚑ Feedback → Esc: focus back with a visible ring.
+        await fb.focus();
+        await page.keyboard.press('Enter');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        const kb = await active();
+        assert(kb.id === 'ribbon-feedback' && kb.ring, `Keyboard close should return a visible focus to ⚑ Feedback: ${JSON.stringify(kb)}`);
+
+        // Opened from the command line → focus back in the command line.
+        await submitCli(page, 'FEEDBACK');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        assert((await active()).id === 'cli-input', 'FEEDBACK typed in the command line should return focus there');
+
+        // Trigger no longer rendered → safe fallback: no error, focus not on the hidden button.
+        await openByMouse();
+        await page.evaluate(() => { document.querySelector('[data-testid="ribbon-feedback"]').style.display = 'none'; });
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        assert((await active()).id !== 'ribbon-feedback', 'Focus must not go to a hidden trigger');
+        await page.evaluate(() => { document.querySelector('[data-testid="ribbon-feedback"]').style.display = ''; });
+
+        // Other dialogs keep the CAD-first rule: a mouse-opened Help does not put focus back on the Ribbon button.
+        await page.getByTestId('ribbon-help').click();
+        await page.locator('.modal-card').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        assert((await active()).id !== 'ribbon-help', 'Mouse-opened Help must keep the CAD-first focus rule');
+
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in focus-return test');
+        return 'mouse (Cancel/✕/backdrop/Esc), keyboard and CLI openers get focus back; CLI typing intact; hidden trigger skipped; Help unchanged';
+      } finally {
+        await context.close();
+      }
+    });
   } finally {
     await browser.close();
     await srv.close();

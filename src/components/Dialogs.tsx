@@ -288,6 +288,32 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   const cardRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const openerWasKeyboardRef = useRef(false);
+  const openerDialogRef = useRef<string | null>(null);
+  // Feedback returns focus to the control that opened it however it was opened. By the time this effect runs the
+  // dialog has already focused its own first field, so remember (a) the element that handed focus to a modal and
+  // (b) the last clicked control — Ribbon/QAT buttons blur themselves after a mouse click so typed CAD commands
+  // reach the CLI, which leaves nothing focused to hand over.
+  const focusHandedToModalRef = useRef<{ el: HTMLElement; at: number } | null>(null);
+  const lastClickedControlRef = useRef<{ el: HTMLElement; at: number } | null>(null);
+  useEffect(() => {
+    const inModal = (el: Element | null) => Boolean(el?.closest?.('.modal-backdrop'));
+    const onClickCapture = (e: MouseEvent) => {
+      const el = (e.target as Element | null)?.closest?.<HTMLElement>('button, [role="button"], a[href]');
+      if (el && !inModal(el)) lastClickedControlRef.current = { el, at: performance.now() };
+    };
+    const onFocusOutCapture = (e: FocusEvent) => {
+      const from = e.target as HTMLElement | null;
+      if (from instanceof HTMLElement && !inModal(from) && inModal(e.relatedTarget as Element | null)) {
+        focusHandedToModalRef.current = { el: from, at: performance.now() };
+      }
+    };
+    document.addEventListener('click', onClickCapture, true);
+    document.addEventListener('focusout', onFocusOutCapture, true);
+    return () => {
+      document.removeEventListener('click', onClickCapture, true);
+      document.removeEventListener('focusout', onFocusOutCapture, true);
+    };
+  }, []);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
   // Note: dedicated studio dialogs mount their own modal backdrop/card directly in App.tsx.
@@ -305,15 +331,43 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     if (!isOwnedDialog) {
       const opener = openerRef.current;
       const restoreToHeaderBtn = Boolean(opener?.closest?.('.cad-header, .cad-ribbon'));
-      if (opener && document.contains(opener) && (!restoreToHeaderBtn || openerWasKeyboardRef.current)) {
+      // Feedback always returns focus to its trigger (WCAG). Other dialogs keep the CAD-first rule: a mouse-opened
+      // Ribbon/header button does not take focus back. After a mouse close the restored button is not
+      // :focus-visible, so App still sends typed commands to the CLI and Enter repeats the last command.
+      const alwaysReturn = openerDialogRef.current === 'feedback';
+      // A trigger that is gone, hidden, disabled or inert is skipped: focus stays where the app left it.
+      const usable =
+        opener !== null &&
+        document.contains(opener) &&
+        opener.getClientRects().length > 0 && // rendered (offsetParent is null for position: fixed)
+        !(opener as HTMLButtonElement).disabled &&
+        !opener.closest('[inert]');
+      if (usable && (alwaysReturn || !restoreToHeaderBtn || openerWasKeyboardRef.current)) {
         opener.focus();
+        if (alwaysReturn && restoreToHeaderBtn && !opener.matches(':focus-visible')) {
+          // Closed with the mouse: mark the button so App keeps the CAD keyboard contract (Enter/Space repeat the last
+          // command instead of re-clicking it). A key press makes the button :focus-visible, so App can't tell itself.
+          opener.setAttribute('data-d2d-pointer-focus', '');
+          opener.addEventListener('blur', () => opener.removeAttribute('data-d2d-pointer-focus'), { once: true });
+        }
       }
       openerRef.current = null;
       openerWasKeyboardRef.current = false;
+      openerDialogRef.current = null;
       return;
     }
     const active = document.activeElement as HTMLElement | null;
-    openerRef.current = active;
+    let opener = active;
+    if (dialog === 'feedback' && (!active || active === document.body || cardRef.current?.contains(active))) {
+      // The newest of the two signals from the last second wins; anything older is not this dialog's trigger.
+      const now = performance.now();
+      const candidates = [focusHandedToModalRef.current, lastClickedControlRef.current]
+        .filter((r): r is { el: HTMLElement; at: number } => Boolean(r && now - r.at < 1000 && document.contains(r.el)))
+        .sort((x, y) => y.at - x.at);
+      opener = candidates[0]?.el ?? null;
+    }
+    openerRef.current = opener;
+    openerDialogRef.current = dialog;
     openerWasKeyboardRef.current = Boolean(active?.matches?.(':focus-visible'));
     const card = cardRef.current;
     if (!card) return;
@@ -397,6 +451,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
                 e.preventDefault();
                 return;
               }
+              // Feedback hands focus back to its trigger on close; keep the click from then moving it to <body>.
+              if (dialog === 'feedback') e.preventDefault();
               onClose();
             }
       }

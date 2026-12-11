@@ -7200,7 +7200,9 @@ export const App: React.FC = () => {
         target &&
           target.tagName === 'BUTTON' &&
           target.closest('.cad-header, .cad-ribbon') &&
-          !target.matches?.(':focus-visible'),
+          // data-d2d-pointer-focus: focus handed back after a mouse close (see Dialogs.tsx); the key press itself
+          // already makes the button :focus-visible.
+          (!target.matches?.(':focus-visible') || target.hasAttribute('data-d2d-pointer-focus')),
       );
       const onInteractiveControl =
         Boolean(
