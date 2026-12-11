@@ -2167,8 +2167,10 @@ function straightEdgePiece(parent: OpenChainEdge, rawPts: Point2D[], index: numb
  * - Edges on non-cutting layers (DIM, CENTER, HATCH, TEXT, ...) are left out of the repair entirely (they neither
  *   join, block nor validate it), so an exploded dimension whose extension lines start on a part's corners never
  *   closes a phantom face.
- * - Known limit: two separate lines that form a small closed shape on an overshoot win over the real corner; the
- *   outline then stays open (visible as unused edges) rather than being closed wrongly.
+ * - The cut-off overshoot stubs are dropped from the graph.
+ * - Known limits (the outline then stays open, visible as unused edges, rather than being closed wrongly): two
+ *   separate lines that form a small closed shape on an overshoot win over the real corner, and parts that share
+ *   one long overshooting line are not separated from each other.
  * - Per dangling end only the nearest valid T-point is used, which cuts off exactly the overshoot; bend,
  *   etch or hatch lines ending on the outline never become internal bridges that cut a part into pieces.
  */
@@ -2215,7 +2217,19 @@ function splitDanglingTJunctionsOnCuttingEdges(
     return x;
   };
   const clusterSize = new Int32Array(ends.length);
+  // Exactly coinciding endpoints join their first occurrence directly, so a joint shared by thousands of
+  // lines is not compared pairwise.
+  const firstAt = new Map<string, number>();
   ends.forEach((p, i) => {
+    const exactKey = `${p.x},${p.y}`;
+    const first = firstAt.get(exactKey);
+    if (first !== undefined) {
+      const ri = findEnd(i);
+      const rj = findEnd(first);
+      if (ri !== rj) endDsu[ri] = rj;
+      return;
+    }
+    firstAt.set(exactKey, i);
     const cx = Math.floor(p.x / cell);
     const cy = Math.floor(p.y / cell);
     for (let dx = -1; dx <= 1; dx++) {
@@ -2254,8 +2268,9 @@ function splitDanglingTJunctionsOnCuttingEdges(
 
   // 2. Find every dangling point on the interior of a target. Uniform grid: each dangling point is registered
   // in every cell its `tol` disk overlaps, and each target segment walks exactly the cells it crosses (grid
-  // DDA), testing the points it meets against that segment only. The cell grows with the total target length,
-  // so the walk stays linear even for thousands of exploded hatch lines.
+  // DDA), testing the points it meets against that segment only. The cell follows the local point density
+  // (refined from the bounding box by the share of occupied cells, so a far-away outlier cannot inflate it) and
+  // grows with the total target length, so both the walk and the per-cell tests stay near linear.
   let dMinX = Infinity, dMaxX = -Infinity, dMinY = Infinity, dMaxY = -Infinity;
   for (const { p } of dangling) {
     if (p.x < dMinX) dMinX = p.x;
@@ -2269,11 +2284,14 @@ function splitDanglingTJunctionsOnCuttingEdges(
     const s = edges[ei].sampled;
     for (let k = 1; k < s.length; k++) totalTargetLen += dist(s[k - 1], s[k]);
   }
-  const gridCell = Math.max(
-    4 * tol,
-    Math.sqrt(((dMaxX - dMinX) * (dMaxY - dMinY)) / dangling.length),
-    totalTargetLen / 2e6,
-  );
+  const minCell = Math.max(4 * tol, totalTargetLen / 2e6);
+  let densityCell = Math.sqrt(((dMaxX - dMinX) * (dMaxY - dMinY)) / dangling.length);
+  for (let pass = 0; pass < 3 && densityCell > minCell; pass++) {
+    const occupied = new Set<string>();
+    for (const { p } of dangling) occupied.add(`${Math.floor(p.x / densityCell)},${Math.floor(p.y / densityCell)}`);
+    densityCell *= Math.sqrt(occupied.size / dangling.length);
+  }
+  const gridCell = Math.max(minCell, densityCell);
   // Numeric cell keys; a hash collision only adds candidates, which the exact distance test rejects.
   const cellKeyOf = (cx: number, cy: number) => cx * 1_000_003 + cy;
   const dGrid = new Map<number, number[]>();
@@ -2444,15 +2462,17 @@ function splitDanglingTJunctionsOnCuttingEdges(
       out.push(target);
       continue;
     }
-    const startDangling = isOvershootEnd(ei * 2);
-    const endDangling = isOvershootEnd(ei * 2 + 1);
+    const startSplit = isOvershootEnd(ei * 2);
+    const endSplit = isOvershootEnd(ei * 2 + 1) && (!startSplit || valid.length > 1);
     const splits: TPoint[] = [];
-    if (startDangling) splits.push(valid[0]);
-    if (endDangling && (!startDangling || valid.length > 1)) splits.push(valid[valid.length - 1]);
+    if (startSplit) splits.push(valid[0]);
+    if (endSplit) splits.push(valid[valid.length - 1]);
     if (splits.length === 0) {
       out.push(target);
       continue;
     }
+    // The cut-off overshoot stubs are dropped, so no other line (e.g. on a non-cutting layer) can close a new
+    // face through them.
     const pts = target.sampled;
     let current: Point2D[] = [pts[0]];
     let nextSeg = 1;
@@ -2461,15 +2481,20 @@ function splitDanglingTJunctionsOnCuttingEdges(
       const p = dangling[sp.di].p;
       for (; nextSeg <= sp.seg; nextSeg++) current.push(pts[nextSeg]);
       current.push(p);
+      const isStartStub = startSplit && pieceIdx === 0;
       const piece = straightEdgePiece(target, current, pieceIdx++);
-      parentOf.set(piece, target);
-      out.push(piece);
+      if (!isStartStub) {
+        parentOf.set(piece, target);
+        out.push(piece);
+      }
       current = [p];
     }
-    for (; nextSeg < pts.length; nextSeg++) current.push(pts[nextSeg]);
-    const last = straightEdgePiece(target, current, pieceIdx);
-    parentOf.set(last, target);
-    out.push(last);
+    if (!endSplit) {
+      for (; nextSeg < pts.length; nextSeg++) current.push(pts[nextSeg]);
+      const last = straightEdgePiece(target, current, pieceIdx);
+      parentOf.set(last, target);
+      out.push(last);
+    }
   }
   return { edges: out, parentOf };
 }

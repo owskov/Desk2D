@@ -2396,6 +2396,49 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       expect(blockerParts[0].holes).toHaveLength(1);
     });
 
+    it.each(['DIM', 'CENTER'])('never closes a phantom face through the cut-off overshoot with a %s line', (layer) => {
+      const doc = createBlankDocument('NonCuttingAtOvershootTip', 'mm');
+      const { line } = steppedPlate(doc);
+      doc.entities.push({ ...line(172, 100, 160, 80), layer });
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts.map((p) => Math.round(p.grossArea))).toEqual([160 * 100 + 60 * 60]);
+    });
+
+    it('never separates parts sharing one long overshooting base line into wrong shapes (known limit)', () => {
+      const doc = createBlankDocument('SharedOvershootingBase', 'mm');
+      const line = (x1: number, y1: number, x2: number, y2: number): LineEntity => ({
+        ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(x1, y1), p2: pt(x2, y2),
+      });
+      doc.entities.push(line(-10, 0, 210, 0), line(0, 0, 0, 100), line(0, 100, 90, 100), line(90, 100, 90, 0));
+      doc.entities.push(line(110, 0, 110, 100), line(110, 100, 200, 100), line(200, 100, 200, 0));
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      for (const part of extracted.parts) expect(Math.round(part.grossArea)).toBe(90 * 100);
+    });
+
+    it('stays fast when thousands of lines share one joint', () => {
+      const doc = createBlankDocument('SharedJoint', 'mm');
+      for (let i = 0; i < 20000; i++) {
+        const a = (i / 20000) * Math.PI * 2;
+        doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(0, 0), p2: pt(1000 * Math.cos(a), 1000 * Math.sin(a)) } as LineEntity);
+      }
+      const t0 = performance.now();
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      const elapsed = performance.now() - t0;
+      expect(extracted.parts).toHaveLength(0);
+      expect(elapsed).toBeLessThan(ciMs(1500));
+    });
+
+    it('stays fast for exploded hatch lines plus one far-away line', () => {
+      const doc = createBlankDocument('HatchWithFarOutlier', 'mm');
+      for (let i = 0; i < 10000; i++) {
+        doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) } as LineEntity);
+      }
+      doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(1e6, 1e6), p2: pt(1e6 + 10, 1e6) } as LineEntity);
+      const t0 = performance.now();
+      extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(performance.now() - t0).toBeLessThan(ciMs(1500));
+    });
+
     it('never closes the plate into a wrong shape when two lines form a small closed shape on the overshoot (known limit)', () => {
       const doc = createBlankDocument('VOnOvershoot', 'mm');
       const { line } = steppedPlate(doc);

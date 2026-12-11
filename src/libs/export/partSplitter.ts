@@ -3890,32 +3890,31 @@ export function analyzeSplitParts(
       if (block) block.push(lineItems[i]);
       else labelBlocks.set(root, [lineItems[i]]);
     }
-    // Field kinds a single label line carries. Within one label block a parsed name counts on a bare line
-    // ("AX-101", "102") or when it is a code with digits ("AX-102 3 stk"), but not a plain word sharing its line
-    // with other fields: a description line such as "3 stk Flad 15x75x685" may sit over a code line ("S335").
-    // Towards the destination part any parsed name counts, so a part never receives a second name.
+    // Field kinds a single label line carries. Any name the Smart parser reads counts as a part name ("AX-101",
+    // "AX-A 3 stk", "3 stk Flad 15x75x685"), except a bare structural-steel style grade ("S335", also an unknown
+    // or mistyped one), which counts as a material: a description line over its grade line is one label.
+    const STEEL_GRADE_LIKE = /^S\d{3}[A-Z0-9+]*$/i;
     const familyCache = new Map<string, Set<string>>();
-    const lineFamilies = (t: DetectedTextItem, anyParsedName: boolean): Set<string> => {
-      const key = `${anyParsedName ? 1 : 0}:${t.id}`;
-      const cached = familyCache.get(key);
+    const lineFamilies = (t: DetectedTextItem): Set<string> => {
+      const cached = familyCache.get(t.id);
       if (cached) return cached;
       const families = new Set<string>();
       if (QTY_PATTERNS.some((re) => re.test(t.cleanText))) families.add('qty');
       if (MATERIAL_PATTERNS.some((re) => re.test(t.cleanText))) families.add('material');
       if (THICKNESS_PATTERNS.some((re) => re.test(t.cleanText))) families.add('thickness');
-      if (PART_NAME_PATTERNS.some((re) => re.test(t.cleanText))) families.add('name');
-      const parsed = parsePartMetadataFromTexts([t], profile, 1, '\u0000');
-      const bare = !parsed.material && !parsed.thickness && !parsed.quantityMatched;
-      if (!parsed.partName.startsWith('\u0000') && (anyParsedName || bare || /\d/.test(parsed.partName))) {
-        families.add('name');
+      if (STEEL_GRADE_LIKE.test(t.cleanText.trim())) {
+        families.add('material');
+      } else {
+        if (PART_NAME_PATTERNS.some((re) => re.test(t.cleanText))) families.add('name');
+        if (!parsePartMetadataFromTexts([t], profile, 1, '\u0000').partName.startsWith('\u0000')) families.add('name');
       }
-      familyCache.set(key, families);
+      familyCache.set(t.id, families);
       return families;
     };
     const hasRepeatedFamily = (lines: readonly DetectedTextItem[]) => {
       const seen = new Set<string>();
       for (const t of lines) {
-        for (const f of lineFamilies(t, false)) {
+        for (const f of lineFamilies(t)) {
           if (seen.has(f)) return true;
           seen.add(f);
         }
@@ -3948,8 +3947,8 @@ export function analyzeSplitParts(
       // Never give the destination a second name/material/... it already has from another label.
       const blockIds = new Set(block.map((t) => t.id));
       const destinationOwn = (partTextMap.get(bestCl.id) ?? []).filter((t) => !blockIds.has(t.id));
-      const destinationFamilies = new Set(destinationOwn.flatMap((t) => [...lineFamilies(t, true)]));
-      if (moves.some((t) => [...lineFamilies(t, true)].some((f) => destinationFamilies.has(f)))) continue;
+      const destinationFamilies = new Set(destinationOwn.flatMap((t) => [...lineFamilies(t)]));
+      if (moves.some((t) => [...lineFamilies(t)].some((f) => destinationFamilies.has(f)))) continue;
       for (const t of moves) {
         const prevList = partTextMap.get(t.assignedPartId!);
         const prevIdx = prevList ? prevList.indexOf(t) : -1;
