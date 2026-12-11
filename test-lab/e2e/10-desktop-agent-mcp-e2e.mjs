@@ -476,6 +476,30 @@ async function runWindowStays(exe, workDir) {
     console.log('  [window] - skipped (process inspection is written for Windows)');
     return;
   }
+  // An AI app that only starts (handshake, listings, and questions Desk2D does not know) must not open a window:
+  // Codex asks "server/discover" before "initialize" in every session, also ones that never use Desk2D.
+  {
+    const client = new McpStdioClient(exe, ['--mcp'], env);
+    try {
+      const discover = await client.request('server/discover', { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } }, 15_000);
+      assert(discover.error?.code === -32601, `"server/discover" must be answered "method not found", got: ${JSON.stringify(discover).slice(0, 300)}`);
+      const init = await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'desk2d-test-lab', version: '1' } }, 15_000);
+      assert(init.result?.serverInfo?.name === 'desk2d', `initialize after an unknown method failed: ${JSON.stringify(init).slice(0, 300)}`);
+      client.notify('notifications/initialized');
+      for (const method of ['tools/list', 'prompts/list', 'resources/list', 'resources/templates/list', 'ping']) {
+        const answer = await client.request(method, undefined, 15_000);
+        assert(answer.result && !answer.error, `${method} failed: ${JSON.stringify(answer).slice(0, 300)}`);
+      }
+      const unknown = await client.request('logging/setLevel', { level: 'info' }, 15_000);
+      assert(unknown.error?.code === -32601, `An unknown method must be answered "method not found", got: ${JSON.stringify(unknown).slice(0, 300)}`);
+      await new Promise((r) => setTimeout(r, 1500));
+      const started = workersOf(client.child.pid);
+      assert(started.length === 0, `Starting an AI app opened a Desk2D window (${started.length} process) before any tool was called.`);
+      console.log('  [window] ✓ an AI app that only starts (unknown "server/discover", handshake, listings) opens no Desk2D window');
+    } finally {
+      client.killTree();
+    }
+  }
   for (const silent of [false, true]) {
     const client = new McpStdioClient(exe, silent ? ['--mcp', '--silent'] : ['--mcp'], env);
     let workers = [];
@@ -549,6 +573,35 @@ async function runWindowStays(exe, workDir) {
   } catch (err) {
     client.killTree();
     if (worker && isRunning(worker)) spawnSync('taskkill', ['/PID', String(worker), '/T', '/F'], { stdio: 'ignore' });
+    throw err;
+  }
+
+  // The Desk2D window is closed (or crashes) during the very first request of a connection: the AI app is told
+  // that the window was closed and to call again — not that Desk2D runs in a sandbox — and the next call works.
+  const early = new McpStdioClient(exe, ['--mcp', '--silent'], env);
+  try {
+    await early.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'desk2d-test-lab', version: '1' } }, 15_000);
+    early.notify('notifications/initialized');
+    const earlyOut = path.join(jobDir, 'closed-early');
+    const first = early.request('tools/call', { name: 'cad_batch', arguments: { dir: jobDir, steps: [{ tool: 'cad_laser_cleanup' }], output: { dir: earlyOut } } }, 120_000);
+    const started = Date.now();
+    while (!(fs.existsSync(earlyOut) && fs.readdirSync(earlyOut).length > 0)) {
+      assert(Date.now() - started < 60_000, 'The folder job wrote nothing within 60 s.');
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    const [earlyWorker] = workersOf(early.child.pid);
+    assert(earlyWorker, 'No Desk2D window process found.');
+    spawnSync('taskkill', ['/PID', String(earlyWorker), '/T', '/F'], { stdio: 'ignore' });
+    const answer = await first;
+    const said = answer.error?.message ?? JSON.stringify(answer).slice(0, 300);
+    assert(answer.error && /window was closed/.test(said) && /Call the tool again/.test(said), `A window closed during the first request was reported as: ${said}`);
+    assert(!/sandbox/.test(said), `A window closed during the first request was taken for a failed start: ${said}`);
+    const after = await early.tool('cad_list_files', { dir: jobDir }, 90_000);
+    assert(after.ok && after.data.fileCount === TOTAL, `The call after a closed window did not work: ${JSON.stringify(after).slice(0, 300)}`);
+    assert((await early.close(20_000)) !== 'timeout', 'desk2d --mcp did not exit after the AI app disconnected');
+    console.log('  [window] ✓ a window closed during the first request is reported as closed, and the next call opens a new one');
+  } catch (err) {
+    early.killTree();
     throw err;
   }
 }

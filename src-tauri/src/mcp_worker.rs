@@ -170,7 +170,14 @@ pub async fn mcp_next_request(state: State<'_, McpWorkerState>) -> Result<Option
     if !state.worker {
         return Err("Not an AI-agent window.".to_string());
     }
-    state.polled.store(true, Ordering::SeqCst);
+    if !state.polled.swap(true, Ordering::SeqCst) {
+        // The engine is up and asks for work for the first time: tell the front, so a window that is closed
+        // during its first request is not taken for one that never opened.
+        if let Ok(mut out) = state.out.lock() {
+            let line = format!("{{\"jsonrpc\":\"2.0\",\"method\":\"{}\"}}\n", mcp::WINDOW_READY_METHOD);
+            let _ = out.write_all(line.as_bytes()).and_then(|_| out.flush());
+        }
+    }
     let rx = state.rx.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let guard = rx.lock().map_err(|_| "Agent channel is unavailable.".to_string())?;

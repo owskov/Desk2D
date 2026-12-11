@@ -208,7 +208,11 @@ pub fn front_local_outcome(msg: &Value, manifest: &Value, compiled: bool) -> Loc
         "resources/templates/list" => LocalOutcome::Reply(rpc_ok(&id, json!({ "resourceTemplates": [] }))),
         _ if !compiled => LocalOutcome::Reply(rpc_err(&id, -32601, NOT_COMPILED_MESSAGE)),
         "resources/list" => LocalOutcome::ForwardIfRunning(rpc_ok(&id, json!({ "resources": [] }))),
-        _ => LocalOutcome::Forward,
+        // The only requests that need the drawing engine, and so a window.
+        "tools/call" | "resources/read" | "prompts/get" => LocalOutcome::Forward,
+        // A method the engine does not know either is answered here. AI apps probe with new methods when they
+        // start (Codex sends "server/discover" before "initialize"); that must never open a Desk2D window.
+        _ => LocalOutcome::Reply(rpc_err(&id, -32601, &format!("Method not found: \"{method}\"."))),
     }
 }
 
@@ -327,6 +331,16 @@ const WORKER_RELEASE_WAIT: Duration = Duration::from_secs(10);
 /// True for the window's private "I stay open" line, which is never passed on to the AI app.
 pub(crate) fn is_window_stays_open(message: &Value) -> bool {
     message.get("method").and_then(Value::as_str) == Some(WINDOW_STAYS_OPEN_METHOD)
+}
+
+/// The window's private "I am up and take requests" line. Without it, a window that is closed (or
+/// crashes) during its very first request would look like one that never opened, and the AI app
+/// would be told about a sandbox instead of being asked to call again.
+pub(crate) const WINDOW_READY_METHOD: &str = "desk2d/windowReady";
+
+/// True for the window's private "I am up" line, which is never passed on to the AI app.
+pub(crate) fn is_window_ready(message: &Value) -> bool {
+    message.get("method").and_then(Value::as_str) == Some(WINDOW_READY_METHOD)
 }
 
 struct Front {
@@ -477,6 +491,10 @@ impl Front {
                         if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
                             if is_window_stays_open(&v) {
                                 stays_flag.store(true, Ordering::SeqCst);
+                                continue;
+                            }
+                            if is_window_ready(&v) {
+                                // Counted above as "the window came up"; nothing for the AI app.
                                 continue;
                             }
                             let done = collect_response_ids(&v);
@@ -1119,6 +1137,11 @@ mod tests {
         assert!(is_window_stays_open(&json!({ "jsonrpc": "2.0", "method": WINDOW_STAYS_OPEN_METHOD })));
         assert!(!is_window_stays_open(&json!({ "jsonrpc": "2.0", "id": 1, "result": {} })));
         assert!(!is_window_stays_open(&json!({ "jsonrpc": "2.0", "method": "notifications/progress" })));
+        // The "I am up" line is a line of its own kind, and neither is taken for the other.
+        assert!(is_window_ready(&json!({ "jsonrpc": "2.0", "method": WINDOW_READY_METHOD })));
+        assert!(!is_window_ready(&json!({ "jsonrpc": "2.0", "method": WINDOW_STAYS_OPEN_METHOD })));
+        assert!(!is_window_stays_open(&json!({ "jsonrpc": "2.0", "method": WINDOW_READY_METHOD })));
+        assert!(!is_window_ready(&json!({ "jsonrpc": "2.0", "id": 1, "result": {} })));
     }
 
     #[test]
@@ -1155,6 +1178,21 @@ mod tests {
             front_local_outcome(&json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/list" }), &m, true),
             LocalOutcome::ForwardIfRunning(_)
         ));
+        for method in ["resources/read", "prompts/get"] {
+            assert_eq!(front_local_outcome(&json!({ "jsonrpc": "2.0", "id": 5, "method": method, "params": {} }), &m, true), LocalOutcome::Forward);
+        }
+        // A method nobody here knows is answered at once and never starts a window: Codex asks "server/discover"
+        // before "initialize" in every session, also sessions that have nothing to do with Desk2D.
+        for method in ["server/discover", "logging/setLevel", "completion/complete", "no/such/method"] {
+            match front_local_outcome(&json!({ "jsonrpc": "2.0", "id": 0, "method": method, "params": {} }), &m, true) {
+                LocalOutcome::Reply(v) => {
+                    assert_eq!(v["id"], json!(0));
+                    assert_eq!(v["error"]["code"], json!(-32601));
+                    assert!(v["error"]["message"].as_str().unwrap().contains(method));
+                }
+                other => panic!("{method}: unexpected {other:?}"),
+            }
+        }
         // A client response to nothing we asked is ignored, never answered.
         assert_eq!(front_local_outcome(&json!({ "jsonrpc": "2.0", "id": 9, "result": {} }), &m, true), LocalOutcome::NoReply);
         // "I no longer wait for request 3" goes to a running window (so a long job can stop), never anywhere else.
