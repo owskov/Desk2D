@@ -46,6 +46,11 @@ import {
   NESTING_SUPPORTED_EXT_LABEL,
   parseExternalCadFileForNesting,
 } from './nestingFileLoader';
+import {
+  fitViewToBBox,
+  polylinePointsAttr,
+  type MapView,
+} from './splitPartsView';
 
 export interface SplitPartsDialogProps {
   doc: CadDocument;
@@ -162,10 +167,60 @@ function formatFrameReason(frame: DetectedFrameCandidate, da: boolean): string {
   }
 }
 
+const LAYOUT_STORAGE_KEY = 'desk2d.splitParts.layout';
+const DEFAULT_MAP_SHARE = 0.58;
+const MIN_MAP_PX = 320;
+const MIN_LIST_PX = 400;
+const RESIZER_PX = 8;
+
+function readStoredLayout(): { mapShare: number; showCloseUp: boolean } {
+  const fallback = { mapShare: DEFAULT_MAP_SHARE, showCloseUp: true };
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as { mapShare?: unknown; showCloseUp?: unknown };
+    return {
+      mapShare:
+        typeof parsed.mapShare === 'number' && parsed.mapShare > 0.1 && parsed.mapShare < 0.9
+          ? parsed.mapShare
+          : fallback.mapShare,
+      showCloseUp: typeof parsed.showCloseUp === 'boolean' ? parsed.showCloseUp : fallback.showCloseUp,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+/** Allowed map share range so both the map and the parts list keep a usable minimum width. */
+function mapShareBounds(bodyWidth: number): { min: number; max: number } {
+  if (!(bodyWidth > 0)) return { min: 0.3, max: 0.75 };
+  const min = MIN_MAP_PX / bodyWidth;
+  const max = 1 - (MIN_LIST_PX + RESIZER_PX) / bodyWidth;
+  return min < max ? { min, max } : { min: 0.5, max: 0.5 };
+}
+
+/** Fields where Esc should only end typing (blur), never close the studio. */
+function isTextEntryElement(el: Element): boolean {
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (!(el instanceof HTMLInputElement)) return false;
+  return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(el.type);
+}
+
 function detectLightTheme(): boolean {
   if (typeof document === 'undefined') return false;
   return document.querySelector('.cad-app')?.getAttribute('data-theme') === 'light';
 }
+
+/**
+ * Re-renders `render()` only when one of `deps` changes. Keeps the heavy parts list out of the
+ * per-frame re-render while the map is panned, zoomed or the splitter is dragged.
+ */
+const RenderGate = React.memo(
+  function RenderGate({ render }: { render: () => React.ReactNode; deps: readonly unknown[] }) {
+    return <>{render()}</>;
+  },
+  (prev, next) => prev.deps.length === next.deps.length && prev.deps.every((d, i) => Object.is(d, next.deps[i])),
+);
 
 export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   doc,
@@ -235,13 +290,57 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     existingNames: string[];
   } | null>(null);
 
-  // Visual map viewport state
+  // Visual map viewport state. `mapView === null` means "fit all parts" (re-fits automatically on resize).
   const [showTextLinks, setShowTextLinks] = useState(true);
-  const [mapZoom, setMapZoom] = useState(1);
-  const mapZoomRef = useRef(mapZoom);
-  mapZoomRef.current = mapZoom;
-  const [mapPan, setMapPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const [mapSize, setMapSize] = useState<{ w: number; h: number }>({ w: 640, h: 480 });
+  const [mapView, setMapView] = useState<MapView | null>(null);
+  const [isPanning, setIsPanning] = useState(false);
+  const panDragRef = useRef<{ pointerId: number; startX: number; startY: number; view: MapView; moved: boolean } | null>(null);
+  const pendingViewRef = useRef<MapView | null>(null);
+  const viewRafRef = useRef<number | null>(null);
+  // Parts the view is currently framed on; re-framed when the canvas resizes until the user pans/zooms by hand
+  const framedIdsRef = useRef<string[] | null>(null);
+  // A selection made by a plain click follows ↑/↓ (single-select list); one built with Space/Ctrl stays put
+  const selectionFollowsFocusRef = useRef(true);
+  const [framedIds, setFramedIdsState] = useState<string[] | null>(null);
+  const setFramedIds = useCallback((ids: string[] | null) => {
+    const cur = framedIdsRef.current;
+    if (cur === ids) return;
+    // Same parts again (e.g. re-framing on resize): keep the old array so nothing re-renders
+    if (cur && ids && cur.length === ids.length && cur.every((id, i) => id === ids[i])) return;
+    framedIdsRef.current = ids;
+    setFramedIdsState(ids);
+  }, []);
+  // The part the user is looking at (list row, keyboard navigation or map click) — framed and highlighted on the map
+  const [focusedPartId, setFocusedPartId] = useState<string | null>(null);
+
+  // Studio layout: resizable map/list split + close-up panel (per-viewer convenience, remembered locally)
+  const initialLayout = useMemo(() => readStoredLayout(), []);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [mapShare, setMapShare] = useState(initialLayout.mapShare);
+  const [bodyWidth, setBodyWidth] = useState(0);
+  const [isResizing, setIsResizing] = useState(false);
+  // Splitter drags are coalesced to one layout update per animation frame
+  const pendingShareRef = useRef<number | null>(null);
+  const shareRafRef = useRef<number | null>(null);
+  const flushPendingShare = useCallback(() => {
+    if (shareRafRef.current !== null) {
+      cancelAnimationFrame(shareRafRef.current);
+      shareRafRef.current = null;
+    }
+    if (pendingShareRef.current !== null) {
+      setMapShare(pendingShareRef.current);
+      pendingShareRef.current = null;
+    }
+  }, []);
+  const endResize = useCallback(() => {
+    flushPendingShare();
+    setIsResizing(false);
+  }, [flushPendingShare]);
+  useEffect(() => () => {
+    if (shareRafRef.current !== null) cancelAnimationFrame(shareRafRef.current);
+  }, []);
+  const [showCloseUp, setShowCloseUp] = useState(initialLayout.showCloseUp);
 
   // Resolve active working document & scope
   const activeExtDoc = useMemo(
@@ -303,14 +402,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setPartEdits({});
     setAutoFrozenOnly(false);
     setSelectedPartIds(new Set());
+    selectionFollowsFocusRef.current = true;
     setExpandedPartId(null);
     setReassigningTextId(null);
     setConfirmClosePending(false);
     setConfirmCleanPending(false);
     setPendingFolderSave(null);
-    setMapZoom(1);
-    setMapPan({ x: 0, y: 0 });
-  }, []);
+    setFramedIds(null);
+    setMapView(null);
+    setFocusedPartId(null);
+  }, [setFramedIds]);
 
   // Memoize geometry/text analysis ONLY on detection/association/parsing profile fields
   // (typing in Tab 3 filename/freeField templates NEVER re-runs geometry extraction!)
@@ -385,6 +486,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       }
 
       if (e.key === 'Escape') {
+        if (e.isComposing) return;
         e.preventDefault();
         e.stopPropagation();
         if (reassigningTextId) {
@@ -403,6 +505,15 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           setConfirmClosePending(false);
           return;
         }
+        // Step back one level at a time: leave a text field first, then the zoomed/part view, then close
+        const active = document.activeElement as HTMLElement | null;
+        if (active && cardRef.current?.contains(active) && isTextEntryElement(active)) {
+          const row = active.closest<HTMLElement>('.split-part-card');
+          active.blur();
+          (row ?? cardRef.current)?.focus({ preventScroll: true });
+          return;
+        }
+        if (escapeStepRef.current()) return;
         requestClose();
       }
     };
@@ -410,37 +521,128 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [confirmCleanPending, confirmClosePending, pendingFolderSave, reassigningTextId, requestClose]);
 
+  // Esc while zoomed in or with a part in focus returns to the overview of all parts (set after the map helpers exist)
+  const escapeStepRef = useRef<() => boolean>(() => false);
+
+  // Track the real map canvas size so the SVG viewBox always matches its aspect ratio (no letterboxing,
+  // exact pixel <-> world mapping for zoom-to-part, wheel-zoom-to-cursor and drag-pan).
+  useEffect(() => {
+    const el = mapCanvasRef.current;
+    if (!el) return;
+    const update = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      setMapSize((prev) =>
+        Math.abs(prev.w - r.width) < 0.5 && Math.abs(prev.h - r.height) < 0.5 ? prev : { w: r.width, h: r.height },
+      );
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const update = () => setBodyWidth(el.getBoundingClientRect().width);
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const shareBounds = mapShareBounds(bodyWidth);
+  const effectiveMapShare = Math.max(shareBounds.min, Math.min(shareBounds.max, mapShare));
+
+  useEffect(() => {
+    if (isResizing) return;
+    try {
+      window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ mapShare, showCloseUp }));
+    } catch {
+      // Storage unavailable (private mode / blocked): layout simply is not remembered
+    }
+  }, [isResizing, mapShare, showCloseUp]);
+
+  // Fit-all view of every detected part/frame/text, and zoom limits relative to it
+  const fitAllView = useMemo(
+    () => fitViewToBBox(analysis.worldBBox, mapSize.w, mapSize.h, Math.max(16, Math.min(mapSize.w, mapSize.h) * 0.05)),
+    [analysis.worldBBox, mapSize.h, mapSize.w],
+  );
+
   // Visual SVG map viewBox computation
   const mapGeometry = useMemo(() => {
-    const wb = analysis.worldBBox;
-    const w = Math.max(1e-3, wb.maxX - wb.minX);
-    const h = Math.max(1e-3, wb.maxY - wb.minY);
-    const pad = Math.max(w, h) * 0.12;
-    const baseW = w + pad * 2;
-    const baseH = h + pad * 2;
-    const cx = (wb.minX + wb.maxX) / 2;
-    const cy = (wb.minY + wb.maxY) / 2;
-    const vw = baseW / mapZoom;
-    const vh = baseH / mapZoom;
-    const vx = cx - vw / 2 - mapPan.x;
-    const vy = -(cy + vh / 2) - mapPan.y;
-    const strokeUnit = Math.max(vw, vh) * 0.0032;
-    const fontUnit = Math.max(vw, vh) * 0.022;
+    const view = mapView ?? fitAllView;
+    const vw = mapSize.w * view.upp;
+    const vh = mapSize.h * view.upp;
+    const vx = view.cx - vw / 2;
+    const vy = -view.cy - vh / 2;
     return {
-      viewBox: `${vx.toFixed(3)} ${vy.toFixed(3)} ${vw.toFixed(3)} ${vh.toFixed(3)}`,
+      viewBox: `${vx} ${vy} ${vw} ${vh}`,
+      view,
       vx,
       vy,
       vw,
       vh,
-      strokeUnit,
-      fontUnit,
+      // Constant on-screen badge/label sizes (px) regardless of zoom; strokes use vector-effect="non-scaling-stroke"
+      // so pan/zoom never rewrites per-polyline stroke attributes
+      fontUnit: view.upp * 15,
+      minUpp: fitAllView.upp / 20000,
+      maxUpp: fitAllView.upp * 8,
+      fitAll: fitAllView,
     };
-  }, [analysis.worldBBox, mapPan.x, mapPan.y, mapZoom]);
+  }, [fitAllView, mapSize.h, mapSize.w, mapView]);
 
   const mapGeomRef = useRef(mapGeometry);
   mapGeomRef.current = mapGeometry;
+  // Nothing to zoom while no parts are detected (the map shows the empty state)
+  const hasPartsRef = useRef(false);
+  hasPartsRef.current = analysis.parts.length > 0;
 
-  // Non-passive wheel listener for smooth cursor-centered zoom on the SVG map
+  // Coalesce high-frequency pan/zoom updates into one React render per animation frame
+  const scheduleMapView = useCallback((next: MapView) => {
+    setFramedIds(null);
+    pendingViewRef.current = next;
+    if (viewRafRef.current !== null) return;
+    viewRafRef.current = requestAnimationFrame(() => {
+      viewRafRef.current = null;
+      const v = pendingViewRef.current;
+      pendingViewRef.current = null;
+      if (!v) return;
+      // Exactly back at the overview (e.g. "+" then "−"): treat it as all parts, so no stale "Zoomed in" chip.
+      // The tolerance only absorbs floating-point error, so slow wheel/trackpad zoom still leaves the overview.
+      const fit = mapGeomRef.current.fitAll;
+      const atOverview = Math.abs(v.upp - fit.upp) <= fit.upp * 1e-6 &&
+        Math.abs(v.cx - fit.cx) <= fit.upp * 1e-3 && Math.abs(v.cy - fit.cy) <= fit.upp * 1e-3;
+      setMapView(atOverview ? null : v);
+    });
+  }, [setFramedIds]);
+
+  useEffect(() => () => {
+    if (viewRafRef.current !== null) cancelAnimationFrame(viewRafRef.current);
+  }, []);
+
+  /** Zoom by `factor` (>1 = in) keeping the world point under canvas pixel (px, py) fixed. */
+  const zoomMapAt = useCallback((factor: number, px: number, py: number) => {
+    if (!hasPartsRef.current) return;
+    const g = mapGeomRef.current;
+    const base = pendingViewRef.current ?? g.view;
+    const w = g.vw / g.view.upp;
+    const h = g.vh / g.view.upp;
+    const nextUpp = Math.max(g.minUpp, Math.min(g.maxUpp, base.upp / factor));
+    if (Math.abs(nextUpp - base.upp) <= base.upp * 1e-9) return;
+    const wx = base.cx + (px - w / 2) * base.upp;
+    const wy = base.cy - (py - h / 2) * base.upp;
+    scheduleMapView({
+      cx: wx - (px - w / 2) * nextUpp,
+      cy: wy + (py - h / 2) * nextUpp,
+      upp: nextUpp,
+    });
+  }, [scheduleMapView]);
+
+  // Non-passive wheel listener for smooth cursor-centered zoom on the SVG map (trackpad-friendly, proportional to delta)
   useEffect(() => {
     const el = mapCanvasRef.current;
     if (!el) return;
@@ -448,25 +650,88 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       e.preventDefault();
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-      const nx = (e.clientX - rect.left) / rect.width - 0.5;
-      const ny = (e.clientY - rect.top) / rect.height - 0.5;
-      const g = mapGeomRef.current;
-      const prevZoom = mapZoomRef.current;
-      const nextZoom = Math.max(0.25, Math.min(24, prevZoom * factor));
-      const actualFactor = nextZoom / prevZoom;
-      if (Math.abs(actualFactor - 1) > 1e-6) {
-        mapZoomRef.current = nextZoom;
-        setMapZoom(nextZoom);
-        setMapPan((p) => ({
-          x: p.x - nx * g.vw * (1 - 1 / actualFactor),
-          y: p.y - ny * g.vh * (1 - 1 / actualFactor),
-        }));
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rect.height : 1;
+      const delta = Math.max(-240, Math.min(240, e.deltaY * unit));
+      zoomMapAt(Math.exp(-delta * 0.0018), e.clientX - rect.left, e.clientY - rect.top);
+      // Zooming mid-drag: continue the pan from the zoomed view instead of snapping back on the next move
+      const drag = panDragRef.current;
+      if (drag && pendingViewRef.current) {
+        drag.view = pendingViewRef.current;
+        drag.startX = e.clientX;
+        drag.startY = e.clientY;
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, []);
+  }, [zoomMapAt]);
+
+  const partById = useMemo(() => {
+    const m = new Map<string, (typeof analysis.parts)[number]>();
+    for (const p of analysis.parts) m.set(p.id, p);
+    return m;
+  }, [analysis.parts]);
+
+  /** Frame the map on the union bbox of the given parts, leaving generous context around them. */
+  const frameMapOnParts = useCallback((ids: Iterable<string>) => {
+    const idList = Array.from(ids);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const id of idList) {
+      const p = partById.get(id);
+      if (!p) continue;
+      if (p.bbox.minX < minX) minX = p.bbox.minX;
+      if (p.bbox.minY < minY) minY = p.bbox.minY;
+      if (p.bbox.maxX > maxX) maxX = p.bbox.maxX;
+      if (p.bbox.maxY > maxY) maxY = p.bbox.maxY;
+    }
+    if (!Number.isFinite(minX)) return;
+    const g = mapGeomRef.current;
+    const w = g.vw / g.view.upp;
+    const h = g.vh / g.view.upp;
+    // Reserve a strip at the top for the "Viewing part" chip so it never covers the framed part
+    const chipStrip = 44;
+    const margin = Math.max(32, Math.min(w, h - chipStrip) * 0.16);
+    const fitted = fitViewToBBox({ minX, minY, maxX, maxY }, w, Math.max(32, h - chipStrip), margin);
+    const upp = Math.max(g.minUpp, Math.min(g.maxUpp, fitted.upp));
+    pendingViewRef.current = null;
+    setFramedIds(idList.filter((id) => partById.has(id)));
+    setMapView({ cx: fitted.cx, cy: fitted.cy + (chipStrip / 2) * upp, upp });
+  }, [partById, setFramedIds]);
+
+  // Keep a framed part fully in view when the canvas changes size (close-up panel opening, splitter drag, window resize)
+  useEffect(() => {
+    if (framedIdsRef.current) frameMapOnParts(framedIdsRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapSize.h, mapSize.w]);
+
+  const showAllParts = useCallback(() => {
+    pendingViewRef.current = null;
+    panDragRef.current = null;
+    setIsPanning(false);
+    setFramedIds(null);
+    setFocusedPartId(null);
+    setMapView(null);
+  }, [setFramedIds]);
+
+  escapeStepRef.current = () => {
+    // A focus id whose part no longer exists (e.g. after a detection change) is nothing to step back from
+    if (!(focusedPartId && partById.has(focusedPartId)) && !mapView) return false;
+    showAllParts();
+    return true;
+  };
+
+  // Pre-built SVG point strings per part: pan/zoom only changes the viewBox, never rebuilds geometry strings
+  const partPointAttrs = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const p of analysis.parts) {
+      const arr: string[] = [];
+      for (const pl of p.previewPolylines) arr.push(pl.length < 2 ? '' : polylinePointsAttr(pl));
+      m.set(p.id, arr);
+    }
+    return m;
+  }, [analysis.parts]);
 
   // Load external CAD files (drag-and-drop or file picker)
   const loadExternalFiles = useCallback(async (files: File[]) => {
@@ -605,12 +870,19 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   // Interactive part selection + scroll card into view
   const togglePartSelection = (partId: string, additive: boolean, scrollToCard = false) => {
+    const wasSelected = selectedPartIds.has(partId);
+    selectionFollowsFocusRef.current = !additive;
     setSelectedPartIds((prev) => {
       const next = new Set(additive ? prev : []);
       if (next.has(partId)) next.delete(partId);
       else next.add(partId);
       return next;
     });
+    // Clicking a part on the map makes it the focused part (highlight + list row) without moving the view.
+    // Ctrl-click to deselect only clears the focus if it was that part.
+    setFocusedPartId((cur) => (additive && wasSelected ? (cur === partId ? null : cur) : partId));
+    // A framed group no longer matches the selection once a part leaves it (or the selection is replaced)
+    if ((framedIdsRef.current?.length ?? 0) > 1 && !(additive && !wasSelected)) setFramedIds(null);
     if (scrollToCard) {
       setActiveTab('parts');
       setExpandedPartId(partId);
@@ -618,6 +890,90 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         partCardRefs.current.get(partId)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       });
     }
+  };
+
+  /** Swatch button / Space: add or remove a part from the merge selection without moving the map or the focus. */
+  const toggleMergeSelection = (partId: string) => {
+    const framed = framedIdsRef.current;
+    if (framed && framed.length > 1 && selectedPartIds.has(partId) && framed.includes(partId)) setFramedIds(null);
+    selectionFollowsFocusRef.current = false;
+    setSelectedPartIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(partId)) next.delete(partId);
+      else next.add(partId);
+      return next;
+    });
+  };
+
+  /**
+   * List row / keyboard navigation: select the part, make it the focused part and zoom the map onto it.
+   * Ctrl/Shift/Cmd-click adds or removes the row from the merge selection and frames the whole selection.
+   */
+  const focusPartFromList = (partId: string, additive: boolean) => {
+    selectionFollowsFocusRef.current = !additive;
+    let nextSel: Set<string>;
+    if (additive) {
+      nextSel = new Set(selectedPartIds);
+      if (nextSel.has(partId)) nextSel.delete(partId);
+      else nextSel.add(partId);
+    } else {
+      nextSel = new Set([partId]);
+    }
+    setSelectedPartIds(nextSel);
+    if (additive && !nextSel.has(partId)) {
+      setFocusedPartId(null);
+      if (nextSel.size > 0) frameMapOnParts(nextSel);
+      else setFramedIds(null);
+      return;
+    }
+    setFocusedPartId(partId);
+    frameMapOnParts(additive && nextSel.size > 1 ? nextSel : [partId]);
+  };
+
+  /** Arrow/Home/End keys on a focused list row move to the neighbouring row and zoom the map along. */
+  const handlePartRowKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, rowIdx: number, partId: string) => {
+    if (e.target !== e.currentTarget) return;
+    let nextIdx = -1;
+    switch (e.key) {
+      case 'ArrowDown':
+        nextIdx = Math.min(resolvedParts.length - 1, rowIdx + 1);
+        break;
+      case 'ArrowUp':
+        nextIdx = Math.max(0, rowIdx - 1);
+        break;
+      case 'Home':
+        nextIdx = 0;
+        break;
+      case 'End':
+        nextIdx = resolvedParts.length - 1;
+        break;
+      case 'Enter':
+        e.preventDefault();
+        setFocusedPartId(partId);
+        frameMapOnParts([partId]);
+        return;
+      case ' ':
+        e.preventDefault();
+        setFocusedPartId(partId);
+        // First Space after a plain click marks the row for merging (keeps it selected, stops it following ↑/↓);
+        // after that Space toggles rows in and out of the merge selection
+        if (selectionFollowsFocusRef.current && selectedPartIds.has(partId)) selectionFollowsFocusRef.current = false;
+        else toggleMergeSelection(partId);
+        return;
+      default:
+        return;
+    }
+    e.preventDefault();
+    const next = resolvedParts[nextIdx];
+    if (!next) return;
+    // Arrow keys move the focused part (and the map). A plain-click selection moves along, so the highlight,
+    // the chip and "Zoom to selected" agree; a merge selection built with Space/Ctrl is kept.
+    if (selectionFollowsFocusRef.current) setSelectedPartIds(new Set([next.part.id]));
+    setFocusedPartId(next.part.id);
+    frameMapOnParts([next.part.id]);
+    const node = partCardRefs.current.get(next.part.id);
+    node?.focus({ preventScroll: true });
+    node?.scrollIntoView({ block: 'nearest' });
   };
 
   // Interactive part merge / unmerge (preserving manual text assignments!)
@@ -673,6 +1029,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       };
     });
     setSelectedPartIds(new Set([newMergedId]));
+    selectionFollowsFocusRef.current = true;
+    setFocusedPartId(newMergedId);
+    setFramedIds(null);
     setStatusNotice({
       level: 'info',
       text: da ? `Samlede ${ids.length} emner til 1 fil.` : `Merged ${ids.length} parts into 1 output file.`,
@@ -713,6 +1072,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       };
     });
     setSelectedPartIds(new Set());
+    selectionFollowsFocusRef.current = true;
+    setFocusedPartId(null);
+    setFramedIds(null);
+    setStatusNotice({
+      level: 'info',
+      text: da ? `Opdelt: ${toRemove.size} emner er separate filer igen.` : `Unmerged: ${toRemove.size} parts are separate files again.`,
+    });
   };
 
   const handleAssignText = (textId: string, targetPartId: string | null) => {
@@ -1086,6 +1452,79 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     return m;
   }, [analysis.parts]);
 
+  // The focused part (stale ids after merge/unmerge/source switch simply resolve to "none")
+  const focusedRowIdx = focusedPartId ? resolvedParts.findIndex((r) => r.part.id === focusedPartId) : -1;
+  const focusedResolved = focusedRowIdx >= 0 ? resolvedParts[focusedRowIdx] : null;
+  const focusedColor = focusedRowIdx >= 0 ? partPalette[focusedRowIdx % partPalette.length] : partPalette[0];
+  const focusedPart = focusedResolved?.part ?? null;
+  const framedGroupCount = framedIds ? framedIds.filter((id) => partById.has(id)).length : 0;
+  const isZoomedIn = mapView !== null;
+  // Manual view with nothing in focus: say what changed (zoomed in/out, or only panned at overview scale)
+  const zoomLabel = mapView === null || Math.abs(mapView.upp - fitAllView.upp) <= fitAllView.upp * 1e-6
+    ? (da ? 'Panoreret' : 'Panned')
+    : mapView.upp > fitAllView.upp
+      ? (da ? 'Zoomet ud' : 'Zoomed out')
+      : (da ? 'Zoomet ind' : 'Zoomed in');
+  const isFocusedFramed = Boolean(focusedPart && framedGroupCount === 1 && framedIds?.[0] === focusedPart.id);
+  let selectedCount = 0;
+  for (const id of selectedPartIds) if (partById.has(id)) selectedCount++;
+  // 2+ parts selected but not framed together (e.g. Ctrl-clicks on the map): name the selection, not one part —
+  // unless the map is framing the current part, then "Viewing <part>" is what the map shows
+  const showSelectionGroup = framedGroupCount <= 1 && selectedCount > 1 && !isFocusedFramed;
+  // The focused part is not necessarily selected (arrow keys after Space-marking): call it "Current" then
+  const focusedWord = isFocusedFramed
+    ? (da ? 'Viser' : 'Viewing')
+    : focusedPart && selectedPartIds.has(focusedPart.id)
+      ? (da ? 'Valgt' : 'Selected')
+      : (da ? 'Aktuel' : 'Current');
+  /**
+   * Zoom to selected: frame the selected parts. The current part (close-up, chip) must be one of them, so it moves to
+   * the selected part — or to the first selected part in list order when the current one is not selected.
+   */
+  const frameSelection = () => {
+    const ids = [...selectedPartIds].filter((id) => partById.has(id));
+    if (ids.length === 0) return;
+    if (!focusedPartId || !selectedPartIds.has(focusedPartId)) {
+      const first = resolvedParts.find((r) => selectedPartIds.has(r.part.id));
+      setFocusedPartId(first ? first.part.id : ids[0]);
+    }
+    frameMapOnParts(ids);
+  };
+  const mapStatusText = framedGroupCount > 1
+    ? `${da ? 'Viser' : 'Viewing'} ${framedGroupCount} ${da ? 'valgte emner' : 'selected parts'}`
+    : showSelectionGroup
+      ? `${selectedCount} ${da ? 'valgte emner' : 'selected parts'}`
+      : focusedResolved
+        ? `${focusedWord} ${focusedResolved.partName}`
+        : isZoomedIn
+          ? zoomLabel
+          : (da ? 'Viser alle emner' : 'Showing all parts');
+
+  // Close-up of the focused part: its lines exactly as drawn (display only; hole count comes from the part detection)
+  const closeUp = useMemo(() => {
+    if (!focusedPart || !showCloseUp) return null;
+    const b = focusedPart.bbox;
+    const w = Math.max(1e-6, b.maxX - b.minX);
+    const h = Math.max(1e-6, b.maxY - b.minY);
+    const pad = Math.max(w, h) * 0.08;
+    return {
+      viewBox: `${b.minX - pad} ${-b.maxY - pad} ${w + pad * 2} ${h + pad * 2}`,
+      lines: (partPointAttrs.get(focusedPart.id) ?? []).filter((pts) => pts.length > 0),
+    };
+  }, [focusedPart, partPointAttrs, showCloseUp]);
+  // Everything the parts list can show or act on — deliberately excluding map view / layout state
+  // (mapView, mapSize, isPanning, mapShare, bodyWidth, isResizing, framedIds), which change every frame.
+  // The list handlers reach the map through refs (mapGeomRef, framedIdsRef), so they never go stale.
+  const partsTabGateDeps = [
+    doc, selectedIds, uiLang, onDownloadBinary, onDownloadText, onOpenDocsAsTabs, onApplyCleanupToActiveDoc, onLog, onClose,
+    externalDocs, activeSourceId, statusNotice, isDragOver, customProfiles, profile, selectedProfileId, saveProfileName,
+    showSaveProfileRow, activeTab, overrides, partEdits, autoFrozenOnly, selectedPartIds, expandedPartId, reassigningTextId,
+    showUnassignedDrawer, confirmClosePending, confirmCleanPending, pendingFolderSave, showTextLinks, focusedPartId, showCloseUp,
+    analysis, resolvedParts, enabledParts, unassignedTexts, hasUnsavedOverrides, canUnmergeSelected,
+  ];
+  // Map layer: same as the list plus what the drawn markers depend on (badge/pill size follows the zoom level)
+  const mapLayerGateDeps = [...partsTabGateDeps, mapGeometry.fontUnit, partPointAttrs, partIndexById];
+
   // Live preview of freeFieldTemplate on Part #1 for Tab 3 (honors frozen raw/remainder after cleanup)
   const freeFieldPreview = useMemo(() => {
     const sample = resolvedParts[0];
@@ -1440,15 +1879,62 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         )}
 
         {/* Main 2-Column Body */}
-        <div className="modal-body split-body">
+        <div
+          ref={bodyRef}
+          className={`modal-body split-body${isResizing ? ' is-resizing' : ''}`}
+          style={{ ['--split-map-share' as string]: `${(effectiveMapShare * 100).toFixed(2)}%` } as React.CSSProperties}
+        >
           {/* LEFT PANE: Interactive Visual Drawing Map */}
           <div className="split-map-pane">
             <div className="split-map-toolbar">
               <div className="split-map-tools-left">
-                <button type="button" className="mini-btn" onClick={() => setMapZoom((z) => Math.min(24, z * 1.25))} title={da ? 'Zoom ind' : 'Zoom In'}>+</button>
-                <button type="button" className="mini-btn" onClick={() => setMapZoom((z) => Math.max(0.25, z / 1.25))} title={da ? 'Zoom ud' : 'Zoom Out'}>−</button>
-                <button type="button" className="mini-btn" onClick={() => { setMapZoom(1); setMapPan({ x: 0, y: 0 }); }} title={da ? 'Tilpas visning' : 'Fit All'}>
-                  {da ? 'Tilpas' : 'Fit'}
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-zoom-in-btn"
+                  disabled={analysis.parts.length === 0}
+                  onClick={() => zoomMapAt(1.4, mapSize.w / 2, mapSize.h / 2)}
+                  title={da ? 'Zoom ind' : 'Zoom In'}
+                  aria-label={da ? 'Zoom ind' : 'Zoom In'}
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-zoom-out-btn"
+                  disabled={analysis.parts.length === 0}
+                  onClick={() => zoomMapAt(1 / 1.4, mapSize.w / 2, mapSize.h / 2)}
+                  title={da ? 'Zoom ud' : 'Zoom Out'}
+                  aria-label={da ? 'Zoom ud' : 'Zoom Out'}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-fit-all-btn"
+                  onClick={() => {
+                    pendingViewRef.current = null;
+                    setFramedIds(null);
+                    setMapView(null);
+                  }}
+                  title={da ? 'Vis alle emner' : 'Fit all parts'}
+                >
+                  {da ? 'Vis alle' : 'Fit all'}
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-zoom-selected-btn"
+                  disabled={selectedCount === 0 && !focusedResolved}
+                  onClick={() => {
+                    if (selectedCount > 0) frameSelection();
+                    else if (focusedResolved) frameMapOnParts([focusedResolved.part.id]);
+                  }}
+                  title={da ? 'Zoom til de valgte emner' : 'Zoom to the selected parts'}
+                >
+                  {da ? 'Zoom til valgte' : 'Zoom to selected'}
                 </button>
                 <label className="split-inline-check">
                   <input
@@ -1458,17 +1944,26 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   />
                   <span>{da ? 'Tekst-koblinger' : 'Text links'}</span>
                 </label>
+                <label className="split-inline-check">
+                  <input
+                    type="checkbox"
+                    data-testid="split-closeup-toggle"
+                    checked={showCloseUp}
+                    onChange={(e) => setShowCloseUp(e.target.checked)}
+                  />
+                  <span>{da ? 'Nærbillede' : 'Close-up'}</span>
+                </label>
               </div>
               <div className="split-map-tools-right">
                 <button
                   type="button"
                   className="mini-btn"
                   data-testid="split-merge-btn"
-                  disabled={selectedPartIds.size < 2}
+                  disabled={selectedCount < 2}
                   onClick={handleMergeSelected}
                   title={da ? 'Vælg 2+ emner (Ctrl/Shift-klik eller "Vælg"-knap) for at samle dem i én fil' : 'Select 2+ parts (Ctrl/Shift-click or Select button) to merge them into 1 file'}
                 >
-                  {da ? `Saml (${selectedPartIds.size})` : `Merge (${selectedPartIds.size})`}
+                  {da ? `Saml (${selectedCount})` : `Merge (${selectedCount})`}
                 </button>
                 {canUnmergeSelected && (
                   <button type="button" className="mini-btn" onClick={handleUnmergeSelected}>
@@ -1502,26 +1997,64 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
             <div
               ref={mapCanvasRef}
-              className="split-map-canvas"
+              className={`split-map-canvas${isPanning ? ' is-panning' : ''}`}
+              data-testid="split-map-canvas"
               onMouseDown={(e) => {
-                const onBackground = e.target === e.currentTarget || (e.target as Element).tagName.toLowerCase() === 'svg';
+                // Suppress the browser's middle-click autoscroll so middle-drag pans the map
+                if (e.button === 1) e.preventDefault();
+              }}
+              onAuxClick={(e) => e.preventDefault()}
+              onPointerDown={(e) => {
+                if (analysis.parts.length === 0) return;
+                const target = e.target as Element;
+                const onBackground =
+                  target === e.currentTarget ||
+                  target.tagName.toLowerCase() === 'svg' ||
+                  Boolean(target.closest?.('.split-svg-frame'));
                 if (e.button === 1 || (e.button === 0 && (e.altKey || onBackground))) {
                   e.preventDefault();
-                  panDragRef.current = { startX: e.clientX, startY: e.clientY, origX: mapPan.x, origY: mapPan.y };
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                  panDragRef.current = {
+                    pointerId: e.pointerId,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    view: pendingViewRef.current ?? mapGeometry.view,
+                    moved: false,
+                  };
+                  setIsPanning(true);
                 }
               }}
-              onMouseMove={(e) => {
-                if (!panDragRef.current) return;
-                const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-                const dx = ((e.clientX - panDragRef.current.startX) / Math.max(1, rect.width)) * mapGeometry.vw;
-                const dy = ((e.clientY - panDragRef.current.startY) / Math.max(1, rect.height)) * mapGeometry.vh;
-                setMapPan({ x: panDragRef.current.origX + dx, y: panDragRef.current.origY + dy });
+              onPointerMove={(e) => {
+                const drag = panDragRef.current;
+                if (!drag || drag.pointerId !== e.pointerId) return;
+                if (e.buttons === 0) {
+                  // The button was released outside our knowledge (lost capture, Alt-Tab): stop panning
+                  panDragRef.current = null;
+                  setIsPanning(false);
+                  return;
+                }
+                // Ignore sub-3px jitter so a plain click never counts as a pan
+                if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 3) return;
+                drag.moved = true;
+                scheduleMapView({
+                  cx: drag.view.cx - (e.clientX - drag.startX) * drag.view.upp,
+                  cy: drag.view.cy + (e.clientY - drag.startY) * drag.view.upp,
+                  upp: drag.view.upp,
+                });
               }}
-              onMouseUp={() => {
+              onPointerUp={(e) => {
+                if (panDragRef.current?.pointerId !== e.pointerId) return;
                 panDragRef.current = null;
+                setIsPanning(false);
+                e.currentTarget.releasePointerCapture?.(e.pointerId);
               }}
-              onMouseLeave={() => {
+              onPointerCancel={() => {
                 panDragRef.current = null;
+                setIsPanning(false);
+              }}
+              onLostPointerCapture={() => {
+                panDragRef.current = null;
+                setIsPanning(false);
               }}
             >
               {analysis.parts.length === 0 ? (
@@ -1564,184 +2097,386 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   role="img"
                   aria-label={da ? 'Interaktivt kort over fundne emner og tekster' : 'Interactive map of detected parts and texts'}
                 >
-                  {/* Enclosing border frames */}
-                  {analysis.frames.map((frame) => (
-                    <g key={frame.id} className="split-svg-frame">
-                      <title>{formatFrameReason(frame, da)}</title>
-                      <rect
-                        x={frame.bbox.minX}
-                        y={-frame.bbox.maxY}
-                        width={Math.max(1e-3, frame.bbox.maxX - frame.bbox.minX)}
-                        height={Math.max(1e-3, frame.bbox.maxY - frame.bbox.minY)}
-                        fill="none"
-                        stroke={frame.ignored ? '#64748b' : partPalette[0]}
-                        strokeWidth={mapGeometry.strokeUnit * 1.1}
-                        strokeDasharray={`${mapGeometry.strokeUnit * 4} ${mapGeometry.strokeUnit * 3}`}
-                      />
-                    </g>
-                  ))}
-
-                  {/* Parts */}
-                  {resolvedParts.map((item, idx) => {
-                    const color = partPalette[idx % partPalette.length];
-                    const isSel = selectedPartIds.has(item.part.id);
-                    const b = item.part.bbox;
-                    const cx = (b.minX + b.maxX) / 2;
-                    const cy = -(b.minY + b.maxY) / 2;
-                    return (
-                      <g
-                        key={item.part.id}
-                        tabIndex={0}
-                        role="button"
-                        aria-label={`${da ? 'Emne' : 'Part'} #${item.part.index}: ${item.partName}`}
-                        aria-pressed={isSel}
-                        className={`split-svg-part${isSel ? ' selected' : ''}${!item.enabled ? ' disabled' : ''}`}
-                        style={{ cursor: reassigningTextId ? 'crosshair' : 'pointer' }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (reassigningTextId) {
-                            handleAssignText(reassigningTextId, item.part.id);
-                            return;
-                          }
-                          togglePartSelection(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey, true);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            if (reassigningTextId) {
-                              handleAssignText(reassigningTextId, item.part.id);
-                            } else {
-                              togglePartSelection(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey, true);
-                            }
-                          }
-                        }}
-                      >
-                        <title>
-                          {`#${item.part.index} ${item.partName} (${item.part.width.toFixed(1)}×${item.part.height.toFixed(1)} ${workingDoc.settings.units})`}
-                        </title>
-                        <rect
-                          x={b.minX}
-                          y={-b.maxY}
-                          width={Math.max(1e-3, b.maxX - b.minX)}
-                          height={Math.max(1e-3, b.maxY - b.minY)}
-                          fill={color}
-                          fillOpacity={isSel ? 0.2 : item.enabled ? 0.08 : 0.02}
-                          stroke={color}
-                          strokeOpacity={isSel ? 1 : item.enabled ? 0.5 : 0.22}
-                          strokeWidth={isSel ? mapGeometry.strokeUnit * 2.1 : mapGeometry.strokeUnit * 0.75}
-                          strokeDasharray={isSel ? undefined : `${mapGeometry.strokeUnit * 2} ${mapGeometry.strokeUnit * 2}`}
-                        />
-                        {item.part.previewPolylines.map((pl, pi) => {
-                          if (pl.length < 2) return null;
-                          const ptsAttr = pl.map((p) => `${p.x.toFixed(2)},${(-p.y).toFixed(2)}`).join(' ');
-                          return (
-                            <polyline
-                              key={pi}
-                              points={ptsAttr}
+                  {/* Frames, parts and text markers: skipped while panning (only the viewBox changes) */}
+                  <RenderGate
+                    // Reads new state here? Add it to mapLayerGateDeps (or partsTabGateDeps), or it renders stale.
+                    deps={mapLayerGateDeps}
+                    render={() => (
+                      <>
+                        {/* Enclosing border frames */}
+                        {analysis.frames.map((frame) => (
+                          <g key={frame.id} className="split-svg-frame">
+                            <title>{formatFrameReason(frame, da)}</title>
+                            <rect
+                              x={frame.bbox.minX}
+                              y={-frame.bbox.maxY}
+                              width={Math.max(1e-3, frame.bbox.maxX - frame.bbox.minX)}
+                              height={Math.max(1e-3, frame.bbox.maxY - frame.bbox.minY)}
                               fill="none"
-                              stroke={color}
-                              strokeOpacity={item.enabled ? 1 : 0.35}
-                              strokeWidth={isSel ? mapGeometry.strokeUnit * 2.1 : mapGeometry.strokeUnit * 1.35}
+                              stroke={frame.ignored ? '#64748b' : partPalette[0]}
+                              strokeWidth={1.8}
+                              strokeDasharray="6.4 4.8"
+                              vectorEffect="non-scaling-stroke"
                             />
+                          </g>
+                        ))}
+
+                        {/* Parts */}
+                        {resolvedParts.map((item, idx) => {
+                          const color = partPalette[idx % partPalette.length];
+                          const isSel = selectedPartIds.has(item.part.id);
+                          const isFocused = focusedResolved?.part.id === item.part.id;
+                          const isDimmed = Boolean(focusedResolved) && !isFocused && !isSel;
+                          const pointAttrs = partPointAttrs.get(item.part.id);
+                          const b = item.part.bbox;
+                          const cx = (b.minX + b.maxX) / 2;
+                          const cy = -(b.minY + b.maxY) / 2;
+                          return (
+                            <g
+                              key={item.part.id}
+                              tabIndex={0}
+                              role="button"
+                              aria-label={`${da ? 'Emne' : 'Part'} #${item.part.index}: ${item.partName}`}
+                              aria-pressed={isSel}
+                              data-focused={isFocused ? 'true' : undefined}
+                              className={`split-svg-part${isSel ? ' selected' : ''}${isFocused ? ' focused' : ''}${isDimmed ? ' dimmed' : ''}${!item.enabled ? ' disabled' : ''}`}
+                              style={{ cursor: reassigningTextId ? 'crosshair' : 'pointer' }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (reassigningTextId) {
+                                  handleAssignText(reassigningTextId, item.part.id);
+                                  return;
+                                }
+                                togglePartSelection(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey, true);
+                              }}
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                if (reassigningTextId) return;
+                                setSelectedPartIds(new Set([item.part.id]));
+                                selectionFollowsFocusRef.current = true;
+                                setFocusedPartId(item.part.id);
+                                frameMapOnParts([item.part.id]);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  if (reassigningTextId) {
+                                    handleAssignText(reassigningTextId, item.part.id);
+                                  } else {
+                                    togglePartSelection(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey, true);
+                                  }
+                                }
+                              }}
+                            >
+                              <title>
+                                {`#${item.part.index} ${item.partName} (${item.part.width.toFixed(1)}×${item.part.height.toFixed(1)} ${workingDoc.settings.units})`}
+                              </title>
+                              <rect
+                                x={b.minX}
+                                y={-b.maxY}
+                                width={Math.max(1e-3, b.maxX - b.minX)}
+                                height={Math.max(1e-3, b.maxY - b.minY)}
+                                fill={color}
+                                fillOpacity={isFocused ? 0.07 : isSel ? 0.2 : item.enabled ? 0.08 : 0.02}
+                                stroke={color}
+                                strokeOpacity={isFocused ? 0 : isSel ? 1 : item.enabled ? 0.5 : 0.22}
+                                strokeWidth={isSel ? 3.4 : 1.2}
+                                strokeDasharray={isSel ? undefined : '3.2 3.2'}
+                                vectorEffect="non-scaling-stroke"
+                              />
+                              {pointAttrs?.map((ptsAttr, pi) => {
+                                if (!ptsAttr) return null;
+                                return (
+                                  <polyline
+                                    key={pi}
+                                    points={ptsAttr}
+                                    fill="none"
+                                    stroke={color}
+                                    strokeOpacity={item.enabled ? 1 : 0.35}
+                                    strokeWidth={isSel ? 3.4 : 2.2}
+                                    vectorEffect="non-scaling-stroke"
+                                  />
+                                );
+                              })}
+                              {/* Numbered part badge */}
+                              <circle
+                                cx={cx}
+                                cy={cy}
+                                r={mapGeometry.fontUnit * 0.78}
+                                fill={isSel ? color : badgeBg}
+                                stroke={color}
+                                strokeWidth={1.9}
+                                vectorEffect="non-scaling-stroke"
+                              />
+                              <text
+                                x={cx}
+                                y={cy}
+                                textAnchor="middle"
+                                dominantBaseline="central"
+                                fill={isSel ? (isLightTheme ? '#ffffff' : '#0c0f13') : color}
+                                fontSize={mapGeometry.fontUnit * 0.72}
+                                fontWeight="700"
+                                fontFamily="monospace"
+                              >
+                                {item.part.index}
+                              </text>
+                            </g>
                           );
                         })}
-                        {/* Numbered part badge */}
-                        <circle
-                          cx={cx}
-                          cy={cy}
-                          r={mapGeometry.fontUnit * 0.78}
-                          fill={isSel ? color : badgeBg}
-                          stroke={color}
-                          strokeWidth={mapGeometry.strokeUnit * 1.2}
-                        />
-                        <text
-                          x={cx}
-                          y={cy}
-                          textAnchor="middle"
-                          dominantBaseline="central"
-                          fill={isSel ? (isLightTheme ? '#ffffff' : '#0c0f13') : color}
-                          fontSize={mapGeometry.fontUnit * 0.72}
-                          fontWeight="700"
-                          fontFamily="monospace"
-                        >
-                          {item.part.index}
-                        </text>
-                      </g>
-                    );
-                  })}
 
-                  {/* Text links & clickable text markers */}
-                  {showTextLinks &&
-                    analysis.texts.map((t) => {
-                      const pIdx = t.assignedPartId ? partIndexById.get(t.assignedPartId) : undefined;
-                      const part = pIdx !== undefined ? analysis.parts[pIdx] : undefined;
-                      const color = pIdx !== undefined ? partPalette[pIdx % partPalette.length] : unassignedColor;
-                      const tx = t.anchor.x;
-                      const ty = -t.anchor.y;
-                      const isPickingThis = reassigningTextId === t.id;
-                      const pCx = part ? (part.bbox.minX + part.bbox.maxX) / 2 : tx;
-                      const pCy = part ? -(part.bbox.minY + part.bbox.maxY) / 2 : ty;
-                      const firstLine = t.cleanText.split('\n')[0];
-                      const previewShort = firstLine.length > 18 ? `${firstLine.slice(0, 17)}…` : firstLine;
-                      const pillW = Math.max(mapGeometry.fontUnit * 2.1, previewShort.length * mapGeometry.fontUnit * 0.38 + mapGeometry.fontUnit * 0.7);
-                      return (
-                        <g
-                          key={t.id}
-                          tabIndex={0}
-                          role="button"
-                          aria-label={`${da ? 'Tekst' : 'Text'}: ${t.cleanText}`}
-                          style={{ cursor: 'pointer' }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setReassigningTextId((cur) => (cur === t.id ? null : t.id));
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setReassigningTextId((cur) => (cur === t.id ? null : t.id));
-                            }
-                          }}
-                        >
-                          <title>{t.cleanText}</title>
-                          {part && (
-                            <line
-                              x1={tx}
-                              y1={ty}
-                              x2={pCx}
-                              y2={pCy}
-                              stroke={color}
-                              strokeOpacity={0.75}
-                              strokeWidth={mapGeometry.strokeUnit * 0.95}
-                              strokeDasharray={`${mapGeometry.strokeUnit * 2.5} ${mapGeometry.strokeUnit * 2}`}
-                            />
-                          )}
-                          <rect
-                            x={tx - mapGeometry.fontUnit * 0.45}
-                            y={ty - mapGeometry.fontUnit * 0.48}
-                            width={pillW}
-                            height={mapGeometry.fontUnit * 0.98}
-                            rx={mapGeometry.fontUnit * 0.22}
-                            fill={isPickingThis ? unassignedColor : badgeBg}
-                            stroke={color}
-                            strokeWidth={mapGeometry.strokeUnit * (isPickingThis ? 1.8 : 1)}
-                          />
-                          <text
-                            x={tx - mapGeometry.fontUnit * 0.16}
-                            y={ty + mapGeometry.fontUnit * 0.03}
-                            dominantBaseline="central"
-                            fill={isPickingThis ? '#0c0f13' : color}
-                            fontSize={mapGeometry.fontUnit * 0.56}
-                            fontWeight="600"
-                            fontFamily="monospace"
-                          >
-                            {previewShort}
-                          </text>
-                        </g>
-                      );
-                    })}
+                        {/* Text links & clickable text markers */}
+                        {showTextLinks &&
+                          analysis.texts.map((t) => {
+                            const pIdx = t.assignedPartId ? partIndexById.get(t.assignedPartId) : undefined;
+                            const part = pIdx !== undefined ? analysis.parts[pIdx] : undefined;
+                            const color = pIdx !== undefined ? partPalette[pIdx % partPalette.length] : unassignedColor;
+                            const tx = t.anchor.x;
+                            const ty = -t.anchor.y;
+                            const isPickingThis = reassigningTextId === t.id;
+                            const pCx = part ? (part.bbox.minX + part.bbox.maxX) / 2 : tx;
+                            const pCy = part ? -(part.bbox.minY + part.bbox.maxY) / 2 : ty;
+                            const firstLine = t.cleanText.split('\n')[0];
+                            const previewShort = firstLine.length > 18 ? `${firstLine.slice(0, 17)}…` : firstLine;
+                            const pillW = Math.max(mapGeometry.fontUnit * 2.1, previewShort.length * mapGeometry.fontUnit * 0.38 + mapGeometry.fontUnit * 0.7);
+                            return (
+                              <g
+                                key={t.id}
+                                tabIndex={0}
+                                role="button"
+                                aria-label={`${da ? 'Tekst' : 'Text'}: ${t.cleanText}`}
+                                style={{ cursor: 'pointer' }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setReassigningTextId((cur) => (cur === t.id ? null : t.id));
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    setReassigningTextId((cur) => (cur === t.id ? null : t.id));
+                                  }
+                                }}
+                              >
+                                <title>{t.cleanText}</title>
+                                {part && (
+                                  <line
+                                    x1={tx}
+                                    y1={ty}
+                                    x2={pCx}
+                                    y2={pCy}
+                                    stroke={color}
+                                    strokeOpacity={0.75}
+                                    strokeWidth={1.5}
+                                    strokeDasharray="4 3.2"
+                                    vectorEffect="non-scaling-stroke"
+                                    // The link line ends at the part's centre: it must never steal clicks meant for the part
+                                    pointerEvents="none"
+                                  />
+                                )}
+                                <rect
+                                  x={tx - mapGeometry.fontUnit * 0.45}
+                                  y={ty - mapGeometry.fontUnit * 0.48}
+                                  width={pillW}
+                                  height={mapGeometry.fontUnit * 0.98}
+                                  rx={mapGeometry.fontUnit * 0.22}
+                                  fill={isPickingThis ? unassignedColor : badgeBg}
+                                  stroke={color}
+                                  strokeWidth={isPickingThis ? 2.9 : 1.6}
+                                  vectorEffect="non-scaling-stroke"
+                                />
+                                <text
+                                  x={tx - mapGeometry.fontUnit * 0.16}
+                                  y={ty + mapGeometry.fontUnit * 0.03}
+                                  dominantBaseline="central"
+                                  fill={isPickingThis ? '#0c0f13' : color}
+                                  fontSize={mapGeometry.fontUnit * 0.56}
+                                  fontWeight="600"
+                                  fontFamily="monospace"
+                                >
+                                  {previewShort}
+                                </text>
+                              </g>
+                            );
+                          })}
+                      </>
+                    )}
+                  />
+
+                  {/* Focus halo around the part being inspected (drawn on top, never intercepts clicks) */}
+                  {focusedResolved && (() => {
+                    const b = focusedResolved.part.bbox;
+                    const pad = mapGeometry.view.upp * 10;
+                    return (
+                      <rect
+                        key={focusedResolved.part.id}
+                        className="split-svg-focus-halo"
+                        data-testid="split-map-focus-halo"
+                        x={b.minX - pad}
+                        y={-b.maxY - pad}
+                        width={Math.max(1e-6, b.maxX - b.minX) + pad * 2}
+                        height={Math.max(1e-6, b.maxY - b.minY) + pad * 2}
+                        rx={mapGeometry.view.upp * 6}
+                        fill="none"
+                        stroke={focusedColor}
+                        strokeWidth={2.5}
+                        strokeDasharray="8 5"
+                        vectorEffect="non-scaling-stroke"
+                        pointerEvents="none"
+                      />
+                    );
+                  })()}
                 </svg>
               )}
+
+              {/* Persistent live region so screen readers hear what the map now shows */}
+              <span className="split-sr-only" role="status" aria-live="polite" data-testid="split-map-status">
+                {mapStatusText}
+              </span>
+
+              {/* Chip naming what the map shows (framed group, framed part, or the selected part) with a way back */}
+              {(framedGroupCount > 1 || showSelectionGroup || focusedResolved || isZoomedIn) && (
+                <div className="split-map-focus-chip" data-testid="split-map-focus-chip">
+                  {framedGroupCount > 1 ? (
+                    <span className="split-map-focus-label">
+                      {da ? 'Viser' : 'Viewing'} <strong>{framedGroupCount} {da ? 'valgte emner' : 'selected parts'}</strong>
+                    </span>
+                  ) : showSelectionGroup ? (
+                    <>
+                      <span className="split-map-focus-label">
+                        <strong>{selectedCount} {da ? 'valgte emner' : 'selected parts'}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        data-testid="split-zoom-group-btn"
+                        onClick={frameSelection}
+                        title={da ? 'Zoom kortet ind på de valgte emner' : 'Zoom the map onto the selected parts'}
+                      >
+                        {da ? 'Zoom til valgte' : 'Zoom to selected'}
+                      </button>
+                    </>
+                  ) : focusedResolved ? (
+                    <>
+                      <span className="split-map-focus-swatch" style={{ background: focusedColor, color: isLightTheme ? '#ffffff' : '#0c0f13' }} aria-hidden="true">
+                        {focusedResolved.part.index}
+                      </span>
+                      <span className="split-map-focus-label">
+                        {focusedWord} <strong>{focusedResolved.partName}</strong>
+                        <span className="split-map-focus-dim">
+                          {' · '}
+                          {focusedResolved.part.width.toFixed(1)}×{focusedResolved.part.height.toFixed(1)} {workingDoc.settings.units}
+                        </span>
+                      </span>
+                      {!isFocusedFramed && (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          data-testid="split-zoom-focused-btn"
+                          onClick={() => frameMapOnParts([focusedResolved.part.id])}
+                          title={da ? 'Zoom kortet ind på dette emne' : 'Zoom the map onto this part'}
+                        >
+                          {da ? 'Zoom til emne' : 'Zoom to part'}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span className="split-map-focus-label">{zoomLabel}</span>
+                  )}
+                  {/* Only a selection label on the overview: there is nothing to go back from */}
+                  {(focusedResolved || isZoomedIn || framedGroupCount > 0) && (
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      data-testid="split-show-all-btn"
+                      onClick={showAllParts}
+                      title={da ? 'Tilbage til oversigten over alle emner (Esc)' : 'Back to the overview of all parts (Esc)'}
+                    >
+                      ← {da ? 'Alle emner' : 'All parts'}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
+
+            {/* Close-up preview of the focused part */}
+            {showCloseUp && analysis.parts.length > 0 && (
+              focusedResolved && closeUp ? (
+                <section
+                  className="split-closeup"
+                  data-testid="split-closeup"
+                  aria-label={da ? `Nærbillede af emne #${focusedResolved.part.index}` : `Close-up of part #${focusedResolved.part.index}`}
+                >
+                  <div className="split-closeup-view">
+                    <svg
+                      className="split-closeup-svg"
+                      data-testid="split-closeup-svg"
+                      viewBox={closeUp.viewBox}
+                      preserveAspectRatio="xMidYMid meet"
+                      role="img"
+                      aria-label={da
+                        ? `Tegning af ${focusedResolved.partName}, ${focusedResolved.part.holeCount} ${focusedResolved.part.holeCount === 1 ? 'hul' : 'huller'}`
+                        : `Drawing of ${focusedResolved.partName}, ${focusedResolved.part.holeCount} ${focusedResolved.part.holeCount === 1 ? 'hole' : 'holes'}`}
+                    >
+                      {closeUp.lines.map((pts, i) => (
+                        <polyline
+                          key={i}
+                          className="split-closeup-line"
+                          points={pts}
+                          fill="none"
+                          stroke={focusedColor}
+                          strokeWidth={1.8}
+                          vectorEffect="non-scaling-stroke"
+                          strokeLinejoin="round"
+                        />
+                      ))}
+                    </svg>
+                  </div>
+                  <div className="split-closeup-meta">
+                    <div className="split-closeup-title">
+                      <span
+                        className="split-map-focus-swatch"
+                        style={{ background: focusedColor, color: isLightTheme ? '#ffffff' : '#0c0f13' }}
+                        aria-hidden="true"
+                      >
+                        {focusedResolved.part.index}
+                      </span>
+                      <span title={focusedResolved.partName}>{focusedResolved.partName}</span>
+                    </div>
+                    <dl className="split-closeup-facts">
+                      <dt>{da ? 'Mål' : 'Size'}</dt>
+                      <dd>
+                        {focusedResolved.part.width.toFixed(1)} × {focusedResolved.part.height.toFixed(1)} {workingDoc.settings.units}
+                      </dd>
+                      <dt>{da ? 'Huller' : 'Holes'}</dt>
+                      <dd data-testid="split-closeup-holes">{focusedResolved.part.holeCount}</dd>
+                      <dt>{da ? 'Materiale' : 'Material'}</dt>
+                      <dd>{[focusedResolved.material, focusedResolved.thickness].filter(Boolean).join(' · ') || '—'}</dd>
+                      <dt>{da ? 'Antal' : 'Qty'}</dt>
+                      <dd>{focusedResolved.quantity}</dd>
+                      <dt>{da ? 'Fil' : 'File'}</dt>
+                      <dd><code>{focusedResolved.fileName}</code></dd>
+                    </dl>
+                    {focusedResolved.matchedTexts.length === 0 ? (
+                      <div className="split-muted">{da ? 'Ingen tekst tilknyttet.' : 'No matched text.'}</div>
+                    ) : (
+                      <ul className="split-closeup-texts" aria-label={da ? 'Tilknyttede tekster' : 'Matched texts'}>
+                        {focusedResolved.matchedTexts.map((t) => (
+                          <li key={t.id}>
+                            <span className="split-text-tag">{formatMatchReasonLabel(t.matchReason, da)}</span>
+                            <code>{t.cleanText}</code>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </section>
+              ) : (
+                <div className="split-closeup is-empty" data-testid="split-closeup-empty">
+                  {da
+                    ? 'Klik på en række eller et emne på kortet for at se et nærbillede af tegningen med mål, huller og tekster.'
+                    : 'Click a row or a part on the map to see a close-up of its drawing with size, holes and texts.'}
+                </div>
+              )
+            )}
 
             {/* Frame toggles AND map interaction tip (both always visible!) */}
             <div className="split-map-footer">
@@ -1777,13 +2512,73 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   ))}
                 </div>
               )}
-              <span className="split-map-hint">
+              <span
+                className="split-map-hint"
+                title={da
+                  ? 'Klik på en række for at zoome til emnet (↑/↓ skifter, mellemrum vælger til samling) · Dobbeltklik et emne for zoom · Esc går tilbage til alle emner · Rul for zoom · Træk baggrund eller midterknap for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
+                  : 'Click a row to zoom to that part (↑/↓ to step, Space to pick for merge) · Double-click a part to zoom · Esc returns to all parts · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
+              >
                 {da
-                  ? 'Tip: Rul for zoom · Træk baggrund for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
-                  : 'Tip: Scroll to zoom · Drag background to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
+                  ? 'Tip: Klik på en række for at zoome til emnet (↑/↓ skifter, mellemrum vælger til samling) · Dobbeltklik et emne for zoom · Esc går tilbage til alle emner · Rul for zoom · Træk baggrund eller midterknap for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
+                  : 'Tip: Click a row to zoom to that part (↑/↓ to step, Space to pick for merge) · Double-click a part to zoom · Esc returns to all parts · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
               </span>
             </div>
           </div>
+
+          {/* Draggable splitter between map and parts list (mouse drag, arrow keys, double-click resets) */}
+          <div
+            className={`split-resizer${isResizing ? ' is-dragging' : ''}`}
+            data-testid="split-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={da ? 'Justér bredden af kort og emneliste' : 'Resize map and parts list'}
+            aria-valuemin={Math.round(shareBounds.min * 100)}
+            aria-valuemax={Math.round(shareBounds.max * 100)}
+            aria-valuenow={Math.round(effectiveMapShare * 100)}
+            tabIndex={0}
+            title={da ? 'Træk for at ændre bredden · dobbeltklik nulstiller' : 'Drag to resize · double-click to reset'}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              setIsResizing(true);
+            }}
+            onPointerMove={(e) => {
+              if (!isResizing || !bodyRef.current) return;
+              if (e.buttons === 0) {
+                endResize();
+                return;
+              }
+              const r = bodyRef.current.getBoundingClientRect();
+              if (r.width <= 0) return;
+              const bounds = mapShareBounds(r.width);
+              pendingShareRef.current = Math.max(bounds.min, Math.min(bounds.max, (e.clientX - r.left) / r.width));
+              if (shareRafRef.current === null) {
+                shareRafRef.current = requestAnimationFrame(() => {
+                  shareRafRef.current = null;
+                  if (pendingShareRef.current !== null) setMapShare(pendingShareRef.current);
+                  pendingShareRef.current = null;
+                });
+              }
+            }}
+            onPointerUp={(e) => {
+              endResize();
+              e.currentTarget.releasePointerCapture?.(e.pointerId);
+            }}
+            onPointerCancel={endResize}
+            onLostPointerCapture={endResize}
+            onDoubleClick={() => setMapShare(DEFAULT_MAP_SHARE)}
+            onKeyDown={(e) => {
+              let next: number | null = null;
+              if (e.key === 'ArrowLeft') next = effectiveMapShare - 0.03;
+              else if (e.key === 'ArrowRight') next = effectiveMapShare + 0.03;
+              else if (e.key === 'Home') next = shareBounds.min;
+              else if (e.key === 'End') next = shareBounds.max;
+              if (next === null) return;
+              e.preventDefault();
+              setMapShare(Math.max(shareBounds.min, Math.min(shareBounds.max, next)));
+            }}
+          />
 
           {/* RIGHT PANE: Tabbed Workbench */}
           <div className="split-work-pane">
@@ -1823,356 +2618,383 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             <div className="split-tab-content">
               {/* TAB 1: PARTS & METADATA */}
               {activeTab === 'parts' && (
-                <div className="split-parts-panel">
-                  <div className="split-quick-bar">
-                    <div className="split-quick-checks">
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        onClick={() => {
-                          setAutoFrozenOnly(false);
-                          const next: Record<string, SplitPartUserEdit> = { ...partEdits };
-                          for (const p of analysis.parts) next[p.id] = { ...(next[p.id] ?? {}), enabled: true };
-                          setPartEdits(next);
-                        }}
-                      >
-                        {da ? 'Alle' : 'All'}
-                      </button>
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        onClick={() => {
-                          setAutoFrozenOnly(false);
-                          const next: Record<string, SplitPartUserEdit> = { ...partEdits };
-                          for (const p of analysis.parts) next[p.id] = { ...(next[p.id] ?? {}), enabled: false };
-                          setPartEdits(next);
-                        }}
-                      >
-                        {da ? 'Ingen' : 'None'}
-                      </button>
-                      {hasUnsavedOverrides && (
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          onClick={() => {
-                            setAutoFrozenOnly(false);
-                            setOverrides({});
-                            setPartEdits({});
-                            setSelectedPartIds(new Set());
-                            setConfirmClosePending(false);
-                          }}
-                          title={da ? 'Nulstil manuelle rettelser, sammenlægninger og tekstkoblinger' : 'Reset all manual edits, merges, and text reassignments'}
-                        >
-                          ↺ {da ? 'Nulstil' : 'Reset'}
-                        </button>
-                      )}
-                      {unassignedTexts.length > 0 && (
-                        <button
-                          type="button"
-                          className="mini-btn split-sheet-notes-btn"
-                          aria-controls="split-sheet-notes"
-                          onClick={() => {
-                            setShowUnassignedDrawer(true);
-                            sheetNotesButtonRef.current?.scrollIntoView({ block: 'start' });
-                            sheetNotesButtonRef.current?.focus({ preventScroll: true });
-                          }}
-                        >
-                          {da ? `Arknoter (${unassignedTexts.length})` : `Sheet Notes (${unassignedTexts.length})`}
-                        </button>
-                      )}
-                    </div>
-                    <label className="split-quick-action">
-                      <span>{da ? 'Tekst:' : 'Text:'}</span>
-                      <select
-                        data-testid="split-quick-text-action"
-                        value={profile.textAction}
-                        onChange={(e) => updateProfile({ textAction: e.target.value as SplitTextAction })}
-                      >
-                        <option value="move-to-property">
-                          {da ? `Slet & flyt til "${profile.freeFieldName || 'PartInfo'}"` : `Delete & move to "${profile.freeFieldName || 'PartInfo'}"`}
-                        </option>
-                        <option value="delete-only">
-                          {da ? 'Slet tekst helt (kun geometri)' : 'Delete text completely (geometry only)'}
-                        </option>
-                        <option value="move-to-layer">
-                          {da ? `Flyt tekst til lag "${profile.targetTextLayer}"` : `Move text to layer "${profile.targetTextLayer}"`}
-                        </option>
-                        <option value="keep">
-                          {da ? 'Behold tekst i tegningen' : 'Keep text in geometry'}
-                        </option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="split-parts-list" data-testid="split-parts-list">
-                    {resolvedParts.map((item, idx) => {
-                      const color = partPalette[idx % partPalette.length];
-                      const isSelected = selectedPartIds.has(item.part.id);
-                      const isExpanded = expandedPartId === item.part.id;
-                      const edit = partEdits[item.part.id];
-                      // Bind raw draft strings while typing so spaces & backspacing work seamlessly!
-                      const rawPartName = edit?.partName !== undefined ? edit.partName : item.part.parsed.partName;
-                      const rawMaterial = edit?.material !== undefined ? edit.material : item.part.parsed.material;
-                      const rawThickness = edit?.thickness !== undefined ? edit.thickness : item.part.parsed.thickness;
-                      const rawQty = edit?.quantityDraft !== undefined ? edit.quantityDraft : String(item.quantity);
-                      const rawFreeField = edit?.freeFieldValue !== undefined ? edit.freeFieldValue : item.freeFieldValue;
-                      const freeRows = Math.min(3, Math.max(1, rawFreeField.split('\n').length));
-                      const isDeleteOnly = item.textAction === 'delete-only';
-
-                      return (
-                        <div
-                          key={item.part.id}
-                          ref={(node) => {
-                            if (node) partCardRefs.current.set(item.part.id, node);
-                            else partCardRefs.current.delete(item.part.id);
-                          }}
-                          className={`split-part-card${isSelected ? ' selected' : ''}${!item.enabled ? ' disabled' : ''}`}
-                          data-testid={`split-part-row-${item.part.index}`}
-                          onClick={(e) => {
-                            if ((e.target as HTMLElement).closest('input, select, button, textarea')) return;
-                            togglePartSelection(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey, false);
-                          }}
-                        >
-                          <div className="split-part-card-top">
-                            <input
-                              type="checkbox"
-                              checked={item.enabled}
-                              aria-label={`${da ? 'Medtag emne' : 'Include part'} ${item.part.index}`}
-                              onChange={(e) => updatePartEdit(item.part.id, { enabled: e.target.checked })}
-                            />
-                            <button
-                              type="button"
-                              className={`split-swatch-btn${isSelected ? ' selected' : ''}`}
-                              style={{ background: color }}
-                              aria-pressed={isSelected}
-                              title={da ? 'Vælg/fravælg til sammenlægning (Merge)' : 'Toggle selection for Merge'}
-                              onClick={() => togglePartSelection(item.part.id, true, false)}
-                            >
-                              {item.part.index}
-                            </button>
-                            <input
-                              type="text"
-                              className="split-input-name"
-                              aria-label={`${da ? 'Emnenavn' : 'Part name'} ${item.part.index}`}
-                              value={rawPartName}
-                              onChange={(e) => updatePartEdit(item.part.id, { partName: e.target.value })}
-                              onBlur={() => {
-                                if (edit?.partName !== undefined) {
-                                  const cleaned = edit.partName.trim();
-                                  updatePartEdit(item.part.id, {
-                                    partName: cleaned || `Part_${String(item.part.index).padStart(2, '0')}`,
-                                  });
-                                }
-                              }}
-                              placeholder={da ? 'Emnenavn' : 'Part name'}
-                            />
-                            <span className="split-dim-badge" title={da ? 'Mål (B × H)' : 'Bounding box size'}>
-                              {item.part.width.toFixed(1)}×{item.part.height.toFixed(1)} {workingDoc.settings.units}
-                              {item.part.holeCount > 0 ? ` · ${item.part.holeCount}h` : ''}
-                            </span>
+                <RenderGate
+                  // Reads new state here? Add it to partsTabGateDeps, or the list renders stale.
+                  deps={partsTabGateDeps}
+                  render={() => (
+                    <div className="split-parts-panel">
+                      <div className="split-quick-bar">
+                        <div className="split-quick-checks">
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => {
+                              setAutoFrozenOnly(false);
+                              const next: Record<string, SplitPartUserEdit> = { ...partEdits };
+                              for (const p of analysis.parts) next[p.id] = { ...(next[p.id] ?? {}), enabled: true };
+                              setPartEdits(next);
+                            }}
+                          >
+                            {da ? 'Alle' : 'All'}
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => {
+                              setAutoFrozenOnly(false);
+                              const next: Record<string, SplitPartUserEdit> = { ...partEdits };
+                              for (const p of analysis.parts) next[p.id] = { ...(next[p.id] ?? {}), enabled: false };
+                              setPartEdits(next);
+                            }}
+                          >
+                            {da ? 'Ingen' : 'None'}
+                          </button>
+                          {hasUnsavedOverrides && (
                             <button
                               type="button"
                               className="mini-btn"
-                              onClick={() => setExpandedPartId(isExpanded ? null : item.part.id)}
-                              title={da ? 'Vis tilknyttede tekster og egenskaber' : 'Show matched texts & properties'}
+                              onClick={() => {
+                                setAutoFrozenOnly(false);
+                                setOverrides({});
+                                setPartEdits({});
+                                setSelectedPartIds(new Set());
+                                selectionFollowsFocusRef.current = true;
+                                setFramedIds(null);
+                                setConfirmClosePending(false);
+                              }}
+                              title={da ? 'Nulstil manuelle rettelser, sammenlægninger og tekstkoblinger' : 'Reset all manual edits, merges, and text reassignments'}
                             >
-                              {item.matchedTexts.length} {da ? 'tekst' : 'txt'} {isExpanded ? '▾' : '▸'}
+                              ↺ {da ? 'Nulstil' : 'Reset'}
                             </button>
-                          </div>
-
-                          <div className="split-part-fields">
-                            <label>
-                              <span>{da ? 'Materiale' : 'Material'}</span>
-                              <input
-                                type="text"
-                                value={rawMaterial}
-                                placeholder="S235 / 304 / Alu"
-                                onChange={(e) => updatePartEdit(item.part.id, { material: e.target.value })}
-                                onBlur={() => {
-                                  if (edit?.material !== undefined) {
-                                    updatePartEdit(item.part.id, { material: edit.material.trim() });
-                                  }
-                                }}
-                              />
-                            </label>
-                            <label className="narrow">
-                              <span>{da ? 'Tykkelse' : 'Thick.'}</span>
-                              <input
-                                type="text"
-                                value={rawThickness}
-                                placeholder="5mm"
-                                onChange={(e) => updatePartEdit(item.part.id, { thickness: e.target.value })}
-                                onBlur={() => {
-                                  if (edit?.thickness !== undefined) {
-                                    updatePartEdit(item.part.id, { thickness: edit.thickness.trim() });
-                                  }
-                                }}
-                              />
-                            </label>
-                            <label className="tiny">
-                              <span>{da ? 'Antal' : 'Qty'}</span>
-                              <input
-                                type="number"
-                                min={1}
-                                max={99999}
-                                value={rawQty}
-                                onChange={(e) => {
-                                  const raw = e.target.value;
-                                  const parsed = parseInt(raw, 10);
-                                  updatePartEdit(item.part.id, {
-                                    quantityDraft: raw,
-                                    ...(Number.isFinite(parsed) && parsed >= 1 ? { quantity: parsed } : {}),
-                                  });
-                                }}
-                                onBlur={() => {
-                                  const parsed = parseInt(rawQty, 10);
-                                  const valid = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
-                                  updatePartEdit(item.part.id, { quantity: valid, quantityDraft: undefined });
-                                }}
-                              />
-                            </label>
-                          </div>
-
-                          {isDeleteOnly ? (
-                            <div className="split-muted" style={{ fontSize: 11 }}>
-                              {da
-                                ? 'Tekst slettes helt — intet frit egenskabsfelt skrives.'
-                                : 'Text deleted completely — no custom property field written.'}
-                            </div>
-                          ) : (
-                            <div className="split-part-free-row">
-                              <label>
-                                <span>{profile.freeFieldName.trim() || 'PartInfo'}</span>
-                                <textarea
-                                  rows={freeRows}
-                                  data-testid={`split-part-freefield-${item.part.index}`}
-                                  value={rawFreeField}
-                                  placeholder={da ? 'Frit egenskabsfelt…' : 'Free property field…'}
-                                  onChange={(e) => updatePartEdit(item.part.id, { freeFieldValue: e.target.value })}
-                                />
-                              </label>
-                            </div>
                           )}
+                          {unassignedTexts.length > 0 && (
+                            <button
+                              type="button"
+                              className="mini-btn split-sheet-notes-btn"
+                              aria-controls="split-sheet-notes"
+                              onClick={() => {
+                                setShowUnassignedDrawer(true);
+                                sheetNotesButtonRef.current?.scrollIntoView({ block: 'start' });
+                                sheetNotesButtonRef.current?.focus({ preventScroll: true });
+                              }}
+                            >
+                              {da ? `Arknoter (${unassignedTexts.length})` : `Sheet Notes (${unassignedTexts.length})`}
+                            </button>
+                          )}
+                        </div>
+                        <label className="split-quick-action">
+                          <span>{da ? 'Tekst:' : 'Text:'}</span>
+                          <select
+                            data-testid="split-quick-text-action"
+                            value={profile.textAction}
+                            onChange={(e) => updateProfile({ textAction: e.target.value as SplitTextAction })}
+                          >
+                            <option value="move-to-property">
+                              {da ? `Slet & flyt til "${profile.freeFieldName || 'PartInfo'}"` : `Delete & move to "${profile.freeFieldName || 'PartInfo'}"`}
+                            </option>
+                            <option value="delete-only">
+                              {da ? 'Slet tekst helt (kun geometri)' : 'Delete text completely (geometry only)'}
+                            </option>
+                            <option value="move-to-layer">
+                              {da ? `Flyt tekst til lag "${profile.targetTextLayer}"` : `Move text to layer "${profile.targetTextLayer}"`}
+                            </option>
+                            <option value="keep">
+                              {da ? 'Behold tekst i tegningen' : 'Keep text in geometry'}
+                            </option>
+                          </select>
+                        </label>
+                      </div>
 
-                          <div className="split-part-filename" title={item.fileName}>
-                            <span>→</span>
-                            <code>{item.fileName}</code>
-                          </div>
+                      <span id="split-rows-keyboard-hint" className="split-sr-only">
+                        {da
+                          ? 'Pil op/ned skifter emne og zoomer kortet, Enter zoomer, Mellemrum markerer til sammenlægning, Esc viser alle emner.'
+                          : 'Up/Down arrows move between parts and zoom the map, Enter zooms, Space marks for merging, Esc shows all parts.'}
+                      </span>
+                      <div className={`split-parts-list${resolvedParts.length > 40 ? ' is-long' : ''}`} data-testid="split-parts-list">
+                        {resolvedParts.map((item, idx) => {
+                          const color = partPalette[idx % partPalette.length];
+                          const isSelected = selectedPartIds.has(item.part.id);
+                          const isRowFocused = focusedRowIdx === idx;
+                          const isExpanded = expandedPartId === item.part.id;
+                          const edit = partEdits[item.part.id];
+                          // Bind raw draft strings while typing so spaces & backspacing work seamlessly!
+                          const rawPartName = edit?.partName !== undefined ? edit.partName : item.part.parsed.partName;
+                          const rawMaterial = edit?.material !== undefined ? edit.material : item.part.parsed.material;
+                          const rawThickness = edit?.thickness !== undefined ? edit.thickness : item.part.parsed.thickness;
+                          const rawQty = edit?.quantityDraft !== undefined ? edit.quantityDraft : String(item.quantity);
+                          const rawFreeField = edit?.freeFieldValue !== undefined ? edit.freeFieldValue : item.freeFieldValue;
+                          const freeRows = Math.min(3, Math.max(1, rawFreeField.split('\n').length));
+                          const isDeleteOnly = item.textAction === 'delete-only';
 
-                          {isExpanded && (
-                            <div className="split-part-expanded">
-                              <div className="split-expanded-row">
-                                <span>{da ? 'Teksthandling for dette emne:' : 'Text action override:'}</span>
-                                <select
-                                  value={partEdits[item.part.id]?.textActionOverride ?? 'default'}
-                                  onChange={(e) =>
-                                    updatePartEdit(item.part.id, {
-                                      textActionOverride: e.target.value as SplitPartUserEdit['textActionOverride'],
-                                    })
-                                  }
+                          return (
+                            <div
+                              key={item.part.id}
+                              ref={(node) => {
+                                if (node) partCardRefs.current.set(item.part.id, node);
+                                else partCardRefs.current.delete(item.part.id);
+                              }}
+                              className={`split-part-card${isSelected ? ' selected' : ''}${isRowFocused ? ' focused' : ''}${!item.enabled ? ' disabled' : ''}`}
+                              data-testid={`split-part-row-${item.part.index}`}
+                              role="group"
+                              aria-label={`${da ? 'Emne' : 'Part'} #${item.part.index}: ${item.partName}`}
+                              aria-current={isRowFocused ? 'true' : undefined}
+                              aria-describedby="split-rows-keyboard-hint"
+                              tabIndex={isRowFocused || (focusedRowIdx < 0 && idx === 0) ? 0 : -1}
+                              onKeyDown={(e) => handlePartRowKeyDown(e, idx, item.part.id)}
+                              onFocusCapture={(e) => {
+                                // Editing a field makes this the close-up part (buttons and checkboxes don't)
+                                const t = e.target as Element;
+                                if ((isTextEntryElement(t) || t instanceof HTMLSelectElement) && focusedPartId !== item.part.id) {
+                                  setFocusedPartId(item.part.id);
+                                }
+                              }}
+                              onClick={(e) => {
+                                if ((e.target as HTMLElement).closest('input, select, button, textarea, label')) return;
+                                focusPartFromList(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey);
+                              }}
+                            >
+                              <div className="split-part-card-top">
+                                <input
+                                  type="checkbox"
+                                  checked={item.enabled}
+                                  aria-label={`${da ? 'Medtag emne' : 'Include part'} ${item.part.index}`}
+                                  onChange={(e) => updatePartEdit(item.part.id, { enabled: e.target.checked })}
+                                />
+                                <button
+                                  type="button"
+                                  className={`split-swatch-btn${isSelected ? ' selected' : ''}`}
+                                  style={{ background: color }}
+                                  aria-pressed={isSelected}
+                                  title={da ? 'Vælg/fravælg til sammenlægning (Merge)' : 'Toggle selection for Merge'}
+                                  onClick={() => toggleMergeSelection(item.part.id)}
                                 >
-                                  <option value="default">
-                                    {da
-                                      ? `Standard (${formatTextActionLabel(profile.textAction, true)})`
-                                      : `Default (${formatTextActionLabel(profile.textAction, false)})`}
-                                  </option>
-                                  <option value="move-to-property">{formatTextActionLabel('move-to-property', da)}</option>
-                                  <option value="delete-only">{formatTextActionLabel('delete-only', da)}</option>
-                                  <option value="move-to-layer">{formatTextActionLabel('move-to-layer', da)}</option>
-                                  <option value="keep">{formatTextActionLabel('keep', da)}</option>
-                                </select>
+                                  {item.part.index}
+                                </button>
+                                <input
+                                  type="text"
+                                  className="split-input-name"
+                                  aria-label={`${da ? 'Emnenavn' : 'Part name'} ${item.part.index}`}
+                                  value={rawPartName}
+                                  onChange={(e) => updatePartEdit(item.part.id, { partName: e.target.value })}
+                                  onBlur={() => {
+                                    if (edit?.partName !== undefined) {
+                                      const cleaned = edit.partName.trim();
+                                      updatePartEdit(item.part.id, {
+                                        partName: cleaned || `Part_${String(item.part.index).padStart(2, '0')}`,
+                                      });
+                                    }
+                                  }}
+                                  placeholder={da ? 'Emnenavn' : 'Part name'}
+                                />
+                                <span className="split-dim-badge" title={da ? 'Mål (B × H)' : 'Bounding box size'}>
+                                  {item.part.width.toFixed(1)}×{item.part.height.toFixed(1)} {workingDoc.settings.units}
+                                  {item.part.holeCount > 0 ? ` · ${item.part.holeCount}h` : ''}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="mini-btn"
+                                  onClick={() => setExpandedPartId(isExpanded ? null : item.part.id)}
+                                  title={da ? 'Vis tilknyttede tekster og egenskaber' : 'Show matched texts & properties'}
+                                >
+                                  {item.matchedTexts.length} {da ? 'tekst' : 'txt'} {isExpanded ? '▾' : '▸'}
+                                </button>
                               </div>
-                              {item.matchedTexts.length === 0 ? (
-                                <div className="split-muted">
-                                  {da ? 'Ingen tekst tilknyttet dette emne.' : 'No text matched to this part.'}
+
+                              <div className="split-part-fields">
+                                <label>
+                                  <span>{da ? 'Materiale' : 'Material'}</span>
+                                  <input
+                                    type="text"
+                                    value={rawMaterial}
+                                    placeholder="S235 / 304 / Alu"
+                                    onChange={(e) => updatePartEdit(item.part.id, { material: e.target.value })}
+                                    onBlur={() => {
+                                      if (edit?.material !== undefined) {
+                                        updatePartEdit(item.part.id, { material: edit.material.trim() });
+                                      }
+                                    }}
+                                  />
+                                </label>
+                                <label className="narrow">
+                                  <span>{da ? 'Tykkelse' : 'Thick.'}</span>
+                                  <input
+                                    type="text"
+                                    value={rawThickness}
+                                    placeholder="5mm"
+                                    onChange={(e) => updatePartEdit(item.part.id, { thickness: e.target.value })}
+                                    onBlur={() => {
+                                      if (edit?.thickness !== undefined) {
+                                        updatePartEdit(item.part.id, { thickness: edit.thickness.trim() });
+                                      }
+                                    }}
+                                  />
+                                </label>
+                                <label className="tiny">
+                                  <span>{da ? 'Antal' : 'Qty'}</span>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={99999}
+                                    value={rawQty}
+                                    onChange={(e) => {
+                                      const raw = e.target.value;
+                                      const parsed = parseInt(raw, 10);
+                                      updatePartEdit(item.part.id, {
+                                        quantityDraft: raw,
+                                        ...(Number.isFinite(parsed) && parsed >= 1 ? { quantity: parsed } : {}),
+                                      });
+                                    }}
+                                    onBlur={() => {
+                                      const parsed = parseInt(rawQty, 10);
+                                      const valid = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+                                      updatePartEdit(item.part.id, { quantity: valid, quantityDraft: undefined });
+                                    }}
+                                  />
+                                </label>
+                              </div>
+
+                              {isDeleteOnly ? (
+                                <div className="split-muted" style={{ fontSize: 11 }}>
+                                  {da
+                                    ? 'Tekst slettes helt — intet frit egenskabsfelt skrives.'
+                                    : 'Text deleted completely — no custom property field written.'}
                                 </div>
                               ) : (
-                                <div className="split-matched-texts">
-                                  {item.matchedTexts.map((t) => (
-                                    <div key={t.id} className="split-text-item-row">
-                                      <span className="split-text-tag">{formatMatchReasonLabel(t.matchReason, da)}</span>
-                                      <span className="split-text-body" title={t.cleanText}>{t.cleanText}</span>
-                                      <select
-                                        aria-label={`${da ? 'Flyt tekst' : 'Reassign text'} ${t.cleanText}`}
-                                        value={item.part.id}
-                                        onChange={(e) =>
-                                          handleAssignText(t.id, e.target.value === '__UNASSIGN__' ? null : e.target.value)
-                                        }
-                                      >
-                                        <option value="__UNASSIGN__">{da ? '— Fjern kobling —' : '— Unassign —'}</option>
-                                        {analysis.parts.map((p) => (
-                                          <option key={p.id} value={p.id}>
-                                            #{p.index} {partEdits[p.id]?.partName ?? p.parsed.partName}
-                                          </option>
-                                        ))}
-                                      </select>
+                                <div className="split-part-free-row">
+                                  <label>
+                                    <span>{profile.freeFieldName.trim() || 'PartInfo'}</span>
+                                    <textarea
+                                      rows={freeRows}
+                                      data-testid={`split-part-freefield-${item.part.index}`}
+                                      value={rawFreeField}
+                                      placeholder={da ? 'Frit egenskabsfelt…' : 'Free property field…'}
+                                      onChange={(e) => updatePartEdit(item.part.id, { freeFieldValue: e.target.value })}
+                                    />
+                                  </label>
+                                </div>
+                              )}
+
+                              <div className="split-part-filename" title={item.fileName}>
+                                <span>→</span>
+                                <code>{item.fileName}</code>
+                              </div>
+
+                              {isExpanded && (
+                                <div className="split-part-expanded">
+                                  <div className="split-expanded-row">
+                                    <span>{da ? 'Teksthandling for dette emne:' : 'Text action override:'}</span>
+                                    <select
+                                      value={partEdits[item.part.id]?.textActionOverride ?? 'default'}
+                                      onChange={(e) =>
+                                        updatePartEdit(item.part.id, {
+                                          textActionOverride: e.target.value as SplitPartUserEdit['textActionOverride'],
+                                        })
+                                      }
+                                    >
+                                      <option value="default">
+                                        {da
+                                          ? `Standard (${formatTextActionLabel(profile.textAction, true)})`
+                                          : `Default (${formatTextActionLabel(profile.textAction, false)})`}
+                                      </option>
+                                      <option value="move-to-property">{formatTextActionLabel('move-to-property', da)}</option>
+                                      <option value="delete-only">{formatTextActionLabel('delete-only', da)}</option>
+                                      <option value="move-to-layer">{formatTextActionLabel('move-to-layer', da)}</option>
+                                      <option value="keep">{formatTextActionLabel('keep', da)}</option>
+                                    </select>
+                                  </div>
+                                  {item.matchedTexts.length === 0 ? (
+                                    <div className="split-muted">
+                                      {da ? 'Ingen tekst tilknyttet dette emne.' : 'No text matched to this part.'}
                                     </div>
-                                  ))}
+                                  ) : (
+                                    <div className="split-matched-texts">
+                                      {item.matchedTexts.map((t) => (
+                                        <div key={t.id} className="split-text-item-row">
+                                          <span className="split-text-tag">{formatMatchReasonLabel(t.matchReason, da)}</span>
+                                          <span className="split-text-body" title={t.cleanText}>{t.cleanText}</span>
+                                          <select
+                                            aria-label={`${da ? 'Flyt tekst' : 'Reassign text'} ${t.cleanText}`}
+                                            value={item.part.id}
+                                            onChange={(e) =>
+                                              handleAssignText(t.id, e.target.value === '__UNASSIGN__' ? null : e.target.value)
+                                            }
+                                          >
+                                            <option value="__UNASSIGN__">{da ? '— Fjern kobling —' : '— Unassign —'}</option>
+                                            {analysis.parts.map((p) => (
+                                              <option key={p.id} value={p.id}>
+                                                #{p.index} {partEdits[p.id]?.partName ?? p.parsed.partName}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+                          );
+                        })}
+                      </div>
 
-                  {/* Unassigned / Global Texts Drawer with 1-click "Apply to All" */}
-                  {unassignedTexts.length > 0 && (
-                    <div className="split-unassigned-box" id="split-sheet-notes">
-                      <button
-                        ref={sheetNotesButtonRef}
-                        type="button"
-                        className="split-unassigned-hdr"
-                        aria-expanded={showUnassignedDrawer}
-                        onClick={() => setShowUnassignedDrawer((v) => !v)}
-                      >
-                        <span>
-                          {da
-                            ? `Ikke-tilknyttede tekster / arknoter (${unassignedTexts.length})`
-                            : `Unassigned Texts / Sheet Notes (${unassignedTexts.length})`}
-                        </span>
-                        <span>{showUnassignedDrawer ? '▾' : '▸'}</span>
-                      </button>
-                      {showUnassignedDrawer && (
-                        <div className="split-unassigned-list">
-                          {unassignedTexts.map((t) => (
-                            <div key={t.id} className="split-text-item-row split-text-item-unassigned">
-                              <span className="split-text-tag warn">{t.layer}</span>
-                              <span className="split-text-body" title={t.cleanText}>{t.cleanText}</span>
-                              <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                                {analysis.parts.length > 0 && (
-                                  <button
-                                    type="button"
-                                    className="mini-btn"
-                                    title={da ? 'Anvend materiale/tykkelse/note fra denne arknote på alle emner' : 'Apply material/thickness/note from this sheet note to all parts'}
-                                    onClick={() => handleApplySheetNoteToAll(t)}
-                                  >
-                                    {da ? 'Alle' : 'All'}
-                                  </button>
-                                )}
-                                <select
-                                  aria-label={`${da ? 'Tilknyt tekst' : 'Assign unassigned text'} ${t.cleanText}`}
-                                  value="__UNASSIGN__"
-                                  onChange={(e) =>
-                                    handleAssignText(t.id, e.target.value === '__UNASSIGN__' ? null : e.target.value)
-                                  }
-                                >
-                                  <option value="__UNASSIGN__">{da ? 'Ignoreret (arknote)' : 'Ignored (sheet note)'}</option>
-                                  {analysis.parts.map((p) => (
-                                    <option key={p.id} value={p.id}>
-                                      → #{p.index} {partEdits[p.id]?.partName ?? p.parsed.partName}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
+                      {/* Unassigned / Global Texts Drawer with 1-click "Apply to All" */}
+                      {unassignedTexts.length > 0 && (
+                        <div className="split-unassigned-box" id="split-sheet-notes">
+                          <button
+                            ref={sheetNotesButtonRef}
+                            type="button"
+                            className="split-unassigned-hdr"
+                            aria-expanded={showUnassignedDrawer}
+                            onClick={() => setShowUnassignedDrawer((v) => !v)}
+                          >
+                            <span>
+                              {da
+                                ? `Ikke-tilknyttede tekster / arknoter (${unassignedTexts.length})`
+                                : `Unassigned Texts / Sheet Notes (${unassignedTexts.length})`}
+                            </span>
+                            <span>{showUnassignedDrawer ? '▾' : '▸'}</span>
+                          </button>
+                          {showUnassignedDrawer && (
+                            <div className="split-unassigned-list">
+                              {unassignedTexts.map((t) => (
+                                <div key={t.id} className="split-text-item-row split-text-item-unassigned">
+                                  <span className="split-text-tag warn">{t.layer}</span>
+                                  <span className="split-text-body" title={t.cleanText}>{t.cleanText}</span>
+                                  <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                                    {analysis.parts.length > 0 && (
+                                      <button
+                                        type="button"
+                                        className="mini-btn"
+                                        title={da ? 'Anvend materiale/tykkelse/note fra denne arknote på alle emner' : 'Apply material/thickness/note from this sheet note to all parts'}
+                                        onClick={() => handleApplySheetNoteToAll(t)}
+                                      >
+                                        {da ? 'Alle' : 'All'}
+                                      </button>
+                                    )}
+                                    <select
+                                      aria-label={`${da ? 'Tilknyt tekst' : 'Assign unassigned text'} ${t.cleanText}`}
+                                      value="__UNASSIGN__"
+                                      onChange={(e) =>
+                                        handleAssignText(t.id, e.target.value === '__UNASSIGN__' ? null : e.target.value)
+                                      }
+                                    >
+                                      <option value="__UNASSIGN__">{da ? 'Ignoreret (arknote)' : 'Ignored (sheet note)'}</option>
+                                      {analysis.parts.map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          → #{p.index} {partEdits[p.id]?.partName ?? p.parsed.partName}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                </div>
+                              ))}
                             </div>
-                          ))}
+                          )}
                         </div>
                       )}
                     </div>
                   )}
-                </div>
+                />
               )}
 
               {/* TAB 2: DETECTION & CUSTOMER RULES */}
