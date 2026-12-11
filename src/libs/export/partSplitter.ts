@@ -3974,9 +3974,10 @@ export function analyzeSplitParts(
         const d = bboxDistance(t.bbox, bestCl.bbox);
         return d > effectiveSearchDistance || isCloserToUnselectedNeighbour(t, bestCl, d);
       })) continue;
-      // Never give the destination a second name/material/... it already has from another label.
+      // Never give the destination a second name/material/... it already has from another label. A text the user
+      // moved there by hand does not count: moving one label by hand must never push another label to a third part.
       const blockIds = new Set(block.map((t) => t.id));
-      const destinationOwn = (partTextMap.get(bestCl.id) ?? []).filter((t) => !blockIds.has(t.id));
+      const destinationOwn = (partTextMap.get(bestCl.id) ?? []).filter((t) => !blockIds.has(t.id) && t.matchReason !== 'manual');
       const destinationFamilies = new Set(destinationOwn.flatMap((t) => [...lineFamilies(t)]));
       if (moves.some((t) => [...lineFamilies(t)].some((f) => destinationFamilies.has(f)))) continue;
       for (const t of moves) {

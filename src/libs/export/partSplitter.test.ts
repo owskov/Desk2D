@@ -3601,6 +3601,26 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(byGeometry(arcPart).parsed.quantity).toBe(6);
   });
 
+  it('moving another label onto the bar by hand never pushes the bar\'s own callout to the part above (user-test R2)', () => {
+    const doc = createBlankDocument('Manual move keeps the stacked callout', 'mm');
+    const arcPart = addRect(doc, 0, 300, 400, 200);
+    const arcLabels = [addText(doc, 0, 540, '6 stk pl 10 mm', 'TEXT', 10), addText(doc, 0, 520, 'S235', 'TEXT', 10)];
+    const bar = addRect(doc, 0, 0, 300, 40);
+    const barLabels = [addText(doc, 50, 170, '3 stk Flad 10x115x685', 'TEXT', 10), addText(doc, 50, 150, 'S355', 'TEXT', 10)];
+    const otherBar = addRect(doc, 600, 0, 300, 40);
+    const otherTop = addText(doc, 650, 70, '3 stk Flad 15x75x685', 'TEXT', 10);
+    addText(doc, 650, 50, 'S355', 'TEXT', 10);
+    const profile = createDefaultSplitProfile();
+    const auto = analyzeSplitParts(doc, profile);
+    const barId = auto.parts.find((p) => p.entityIds.includes(bar))!.id;
+    expect(auto.parts.find((p) => p.id === barId)!.textIds.sort()).toEqual([...barLabels].sort());
+    const moved = analyzeSplitParts(doc, profile, { overrides: { textAssignments: { [otherTop]: barId } } });
+    const byGeometry = (id: string) => moved.parts.find((p) => p.entityIds.includes(id))!;
+    expect(byGeometry(bar).textIds.sort()).toEqual([...barLabels, otherTop].sort());
+    expect(byGeometry(arcPart).textIds.sort()).toEqual([...arcLabels].sort());
+    expect(byGeometry(otherBar).textIds).not.toContain(otherTop);
+  });
+
   it('never regroups a callout onto a part whose own size chain already gives its thickness', () => {
     const doc = createBlankDocument('Callout vs own size chain', 'mm');
     const arcPart = addRect(doc, 0, 300, 400, 200);
