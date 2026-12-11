@@ -1386,9 +1386,9 @@ export function startCommand(
     case 'QSELECT':
       return { nextState: null, openDialog: 'qselect' };
     case 'LAYER':
-      return { nextState: null, togglePanel: 'layers' };
+      return { nextState: null, togglePanel: 'layers', logs: ['Layer Properties Manager opened.'] };
     case 'PROPERTIES':
-      return { nextState: null, togglePanel: 'properties' };
+      return { nextState: null, togglePanel: 'properties', logs: ['Properties Inspector opened.'] };
     case 'UNITS':
     case 'OPTIONS':
       return { nextState: null, openDialog: 'units' };
