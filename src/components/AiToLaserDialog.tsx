@@ -82,7 +82,8 @@ const CHANGE_LABELS: Record<AiLaserChangeKind, { en: string; da: string }> = {
 
 /** Smoothing usually touches almost every curve, so it starts hidden to keep the real fixes readable. */
 const DEFAULT_HIDDEN_KINDS: ReadonlySet<AiLaserChangeKind> = new Set<AiLaserChangeKind>(['smoothed']);
-const MAX_DRAWN_MARKERS_PER_KIND = 300;
+/** Drawn markers per kind + reason (the focused spot is always drawn on top). */
+const MAX_DRAWN_MARKERS_PER_REASON = 300;
 const CHANGE_DRAW_RANK: Record<AiLaserChangeKind, number> = {
   smoothed: 0,
   closed: 1,
@@ -238,11 +239,12 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
   const markerNodes = useMemo(() => {
     const out: React.ReactNode[] = [];
     if (!overlayOn) return out;
-    const drawn: Partial<Record<AiLaserChangeKind, number>> = {};
-    const add = (kind: AiLaserChangeKind, x: number, y: number, key: string) => {
-      const n = drawn[kind] ?? 0;
-      if (n >= MAX_DRAWN_MARKERS_PER_KIND) return;
-      drawn[kind] = n + 1;
+    const drawn = new Map<string, number>();
+    const add = (kind: AiLaserChangeKind, reason: string, x: number, y: number, key: string) => {
+      const budgetKey = `${kind}:${reason}`;
+      const n = drawn.get(budgetKey) ?? 0;
+      if (n >= MAX_DRAWN_MARKERS_PER_REASON) return;
+      drawn.set(budgetKey, n + 1);
       out.push(
         <g key={key} transform={`translate(${x} ${y})`}>
           {changeMarker(kind, 0, 0, 1, key)}
@@ -253,11 +255,11 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
       const c = result.preview.changes[i];
       // Open CUT paths are marked at both ends below (one change item per path, two ends).
       if (c.kind === 'smoothed' || hidden.has(c.kind) || c.sub === 'open') continue;
-      add(c.kind, c.at.x, c.at.y, `m${i}`);
+      add(c.kind, c.sub, c.at.x, c.at.y, `m${i}`);
     }
     if (!hidden.has('warning')) {
       const ends = result.preview.afterOpenEnds;
-      for (let i = 0; i < ends.length; i++) add('warning', ends[i].x, ends[i].y, `o${i}`);
+      for (let i = 0; i < ends.length; i++) add('warning', 'open-end', ends[i].x, ends[i].y, `o${i}`);
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -341,9 +343,12 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
       <g transform="scale(1,-1)" fill="none" strokeLinejoin="round" strokeLinecap="round">
         <g className={overlayOn ? 'ailaser-dim' : undefined}>{pathNodes}</g>
         {changedPathNodes}
-        {markerNodes.length > 0 && (
+        {(markerNodes.length > 0 || (overlayOn && focus)) && (
           <g className="ailaser-chg-marks" style={markerScale}>
             {markerNodes}
+            {overlayOn && focus && focus.sub !== 'open' && focus.kind !== 'smoothed' && (
+              <g transform={`translate(${focus.at.x} ${focus.at.y})`}>{changeMarker(focus.kind, 0, 0, 1, 'focus-mark', false)}</g>
+            )}
           </g>
         )}
         {focus && (
@@ -435,6 +440,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const [focus, setFocus] = useState<{ res: WeakRef<AiLaserResult>; key: string; idx: number; change: AiLaserChange } | null>(null);
   const focusOn = (res: AiLaserResult) => (focus && focus.res.deref() === res ? focus : null);
   const lastApiRef = useRef<BatchItemApi | null>(null);
+  // Result of the file shown in the preview: a focus on any other (older / other file) result is dropped.
+  const shownResRef = useRef<AiLaserResult | null>(null);
+  const onSelectionChange = useCallback((item: BatchItem<AiLaserItemResult> | null) => {
+    const res = item?.result?.res ?? null;
+    shownResRef.current = res;
+    setFocus((f) => (f && f.res.deref() !== res ? null : f));
+  }, []);
   const setFit = (f: PreviewFit) => {
     setFitState(f);
     setFitNonce((n) => n + 1);
@@ -805,7 +817,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                     className="ailaser-chg-chip"
                     aria-pressed={!hiddenKinds.has(k)}
                     data-testid={`ailaser-chg-chip-${k}`}
-                    title={da ? 'Vis / skjul i Efter-visningen' : 'Show / hide in the After view'}
+                    title={
+                      da
+                        ? 'Antal steder (baner / konturer) i Efter-visningen — opsummeringen kan tælle segmenter eller buer. Klik for at vise / skjule.'
+                        : 'Number of spots (paths / contours) in the After view — the summary may count segments or arcs. Click to show / hide.'
+                    }
                     onClick={() => toggleKind(k)}
                   >
                     <ChangeGlyph kind={k} /> {da ? CHANGE_LABELS[k].da : CHANGE_LABELS[k].en} <b>{counts[k]}</b>
@@ -920,7 +936,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       previewResetKey: `${fit}:${fitNonce}`,
       // Esc first clears a highlighted spot (and its zoom) before it leaves full-screen or closes the studio.
       onEscape: () => {
-        if (!focus) return false;
+        if (!focus || focus.res.deref() !== shownResRef.current) return false;
         setFocus(null);
         lastApiRef.current?.resetPreview?.();
         return true;
@@ -1268,6 +1284,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   return (
     <BatchFileStudio<AiLaserItemResult>
       operation={operation}
+      onSelectionChange={onSelectionChange}
       initialSources={initialSources}
       uiLang={uiLang}
       onClose={onClose}

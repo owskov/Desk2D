@@ -575,24 +575,61 @@ export default {
           assert((await studio.getAttribute('data-preview-expanded')) === 'false', 'Esc should leave Full-Browser preview first');
 
           // User-test R2: at 1280x720, clicking a line further down brings the previews back into view.
+          // Shorter window so the summary really scrolls the previews away (precondition checked below).
+          await page.setViewportSize({ width: 1280, height: 600 });
+          await ctx.waitRaf(page);
+          const visibleFrac = () =>
+            page.evaluate(() => {
+              const c = document.querySelector('[data-testid="bfs-after"] svg')?.getBoundingClientRect();
+              const p = document.querySelector('[data-testid="bfs-preview"]')?.getBoundingClientRect();
+              if (!c || !p || c.height <= 0) return 0;
+              return Math.max(0, Math.min(c.bottom, p.bottom, window.innerHeight) - Math.max(c.top, p.top, 0)) / c.height;
+            });
           const lastLine = page.locator('[data-testid^="ailaser-note-zoom-"]').last();
-          await lastLine.scrollIntoViewIfNeeded();
           await page.evaluate(() => {
             const pane = document.querySelector('[data-testid="bfs-preview"]');
             if (pane) pane.scrollTop = pane.scrollHeight;
           });
+          await lastLine.scrollIntoViewIfNeeded();
+          const beforeClick = await visibleFrac();
           await lastLine.click();
           await ctx.waitRaf(page);
-          const afterVisible = await page.evaluate(() => {
-            const c = document.querySelector('[data-testid="bfs-after"] svg')?.getBoundingClientRect();
-            const p = document.querySelector('[data-testid="bfs-preview"]')?.getBoundingClientRect();
-            if (!c || !p) return 0;
-            return (Math.min(c.bottom, p.bottom, window.innerHeight) - Math.max(c.top, p.top, 0)) / c.height;
+          await ctx.waitRaf(page);
+          const afterVisible = await visibleFrac();
+          await shot('ailaser-changes-scroll-back');
+          const lastText = await lastLine.innerText();
+          const focusInfo = await page.evaluate(() => {
+            const r = document.querySelector('[data-testid="bfs-after"] [data-testid="ailaser-chg-focus"]');
+            return r ? `${Math.round(Number(r.getAttribute('width')))}x${Math.round(Number(r.getAttribute('height')))}` : 'none';
           });
-          assert(afterVisible >= 0.5, `After preview should be scrolled back into view when a line is clicked (visible ${afterVisible.toFixed(2)})`);
+          assert(focusInfo !== 'none', `Clicking the lowest line should highlight its spot (zoom ${await zoomPct()}%, line "${lastText}")`);
+          console.log(`[ailaser] lowest line "${lastText.slice(0, 40)}" → zoom ${await zoomPct()}%, focus ${focusInfo}`);
+          assert(
+            beforeClick < 0.5 && afterVisible >= 0.5,
+            `After preview should be scrolled back into view when a lower line is clicked (visible before ${beforeClick.toFixed(2)}, after ${afterVisible.toFixed(2)})`,
+          );
+          await page.setViewportSize({ width: 1280, height: 720 });
+          await ctx.waitRaf(page);
           await page.keyboard.press('Escape');
           await ctx.waitRaf(page);
           assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'Esc should clear the focus');
+
+          // Council R2: a focus on an older result (options changed → reprocessed) must not swallow Esc.
+          await page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="bridge"]').click();
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-focus"]').count()) === 1, 'Focus box expected after clicking the bridge line');
+          const bridgeCountSel2 = page.locator('[data-testid="ailaser-bridge-count"]');
+          await bridgeCountSel2.selectOption('1');
+          await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').length === 1, null, { timeout: 8000 });
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'Reprocessing must drop the old focus box');
+          await page.keyboard.press('Escape');
+          const staleConfirm = page.locator('[data-testid="bfs-confirm-discard"]');
+          await staleConfirm.waitFor({ state: 'visible', timeout: 3000 });
+          // "Keep working": Esc on the question closes it without discarding.
+          await page.keyboard.press('Escape');
+          await staleConfirm.waitFor({ state: 'detached', timeout: 3000 });
+          await bridgeCountSel2.selectOption('2');
+          await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').length === 2, null, { timeout: 8000 });
 
           // 6. Legend chip hides / shows a category.
           const bridgeChip = page.locator('[data-testid="ailaser-chg-chip-bridge"]');

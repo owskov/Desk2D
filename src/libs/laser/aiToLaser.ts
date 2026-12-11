@@ -316,6 +316,7 @@ export type AiLaserChangeSub =
   | 'island'
   | 'self-x-left'
   | 'thin-web'
+  | 'narrow-bridge'
   | 'tiny';
 
 /** One located change (in output mm coordinates, Y up). Computed once per processing run. */
@@ -344,7 +345,7 @@ export const AI_LASER_MAX_CHANGES_PER_SUB = 400;
 /** Max removed-path outlines kept for drawing. */
 export const AI_LASER_MAX_REMOVED_PATHS = 250;
 /** Total size budget (characters of SVG path data) for removed-path outlines; past it only the marker is kept. */
-export const AI_LASER_MAX_REMOVED_D_CHARS = 1_500_000;
+export const AI_LASER_MAX_REMOVED_D_CHARS = 400_000;
 
 export interface AiLaserPreview {
   bbox: { minX: number; minY: number; maxX: number; maxY: number } | null;
@@ -5553,6 +5554,13 @@ function fmtSvg(n: number): string {
   return Number.isFinite(n) ? String(Math.round(n * 1e6) / 1e6) : '0';
 }
 
+/** Conservative upper estimate of `entityToPreviewD` length, computed without building the string. */
+function estimatePreviewDChars(e: CadEntity): number {
+  if (e.type === 'polyline') return 64 + e.vertices.length * 48;
+  if (e.type === 'spline') return 64 + e.points.length * 160;
+  return 256;
+}
+
 function entityToPreviewD(e: CadEntity, tolMm = 0.08): string {
   switch (e.type) {
     case 'line':
@@ -6165,12 +6173,18 @@ export function prepareAiForLaser(
     }
     changeStored.set(key, stored + 1);
     let d: string | undefined;
-    if (removedEntity && removedPathsStored < AI_LASER_MAX_REMOVED_PATHS && removedDChars < AI_LASER_MAX_REMOVED_D_CHARS) {
+    if (
+      removedEntity &&
+      removedPathsStored < AI_LASER_MAX_REMOVED_PATHS &&
+      // Estimate first, so an outline that cannot fit is never serialised at all (no allocation spike on dense files).
+      removedDChars + estimatePreviewDChars(removedEntity) <= AI_LASER_MAX_REMOVED_D_CHARS
+    ) {
       d = entityToPreviewD(removedEntity, previewTol) || undefined;
-      if (d && removedDChars + d.length > AI_LASER_MAX_REMOVED_D_CHARS) d = undefined;
       if (d) {
-        removedPathsStored++;
+        // Counted even when dropped, so repeated oversized outlines exhaust the budget instead of re-serialising.
         removedDChars += d.length;
+        if (removedDChars > AI_LASER_MAX_REMOVED_D_CHARS) d = undefined;
+        else removedPathsStored++;
       }
     }
     changeList.push(d ? { ...c, d } : c);
@@ -6209,6 +6223,8 @@ export function prepareAiForLaser(
       }
       return;
     }
+    // A different change on the same entity: emit the earlier one first so its spot is kept. The same kind+sub
+    // again (never happens today) intentionally keeps a single spot for the entity.
     if (prev && (prev.kind !== t.kind || prev.sub !== t.sub)) retireTag(e);
     chgTags.set(e, t);
   };
@@ -6294,9 +6310,15 @@ export function prepareAiForLaser(
     joinedSegKinds = jRes.joinedSegKinds;
     const stillOpen: Array<{ entity: CadEntity; sourceLayer: string }> = [];
     if (joinedSegments > 0) {
-      const inputRefs = new Set<CadEntity>(cutOpen.map((c) => c.entity));
+      // Only outputs with a NEW id were built from joined segments; snapped double-cut copies and standalone
+      // near-closed paths keep their input id and must not show up as fake join spots.
+      const inputIds = new Set<string>(cutOpen.map((c) => c.entity.id));
       for (const item of jRes.joined) {
-        if (!inputRefs.has(item.entity)) tagChange(item.entity, { kind: 'closed', sub: 'join', item: true });
+        if (inputIds.has(item.entity.id)) continue;
+        const e = item.entity;
+        // Anchor the spot on the path (a junction vertex), not in the empty middle of the contour.
+        const at = e.type === 'polyline' && e.vertices.length > 0 ? { x: e.vertices[0].x, y: e.vertices[0].y } : undefined;
+        tagChange(e, { kind: 'closed', sub: 'join', item: true, at });
       }
     }
     for (const item of jRes.joined) {
@@ -7096,6 +7118,16 @@ export function prepareAiForLaser(
               }
               if (Number.isFinite(minNeck) && minNeck < reqW * 0.75) {
                 narrowBridgesCount++;
+                // Locate the narrowed bridge(s) so "Needs attention" can zoom to them.
+                let nb: BBox | null = null;
+                for (const pb of placedBridges) {
+                  const pr = Math.max(reqW, Math.hypot(pb.b.x - pb.a.x, pb.b.y - pb.a.y) * 0.5) * 1.5;
+                  const mid = { x: (pb.a.x + pb.b.x) * 0.5, y: (pb.a.y + pb.b.y) * 0.5 };
+                  const box = pointBox(mid, pr);
+                  nb = nb ? { minX: Math.min(nb.minX, box.minX), minY: Math.min(nb.minY, box.minY), maxX: Math.max(nb.maxX, box.maxX), maxY: Math.max(nb.maxY, box.maxY) } : box;
+                }
+                if (nb) pushChange({ kind: 'warning', sub: 'narrow-bridge', at: bboxCenter(nb), bbox: nb });
+                else changeCounts.warning++;
               }
               bridgePoints.push(...pendingBridgePts);
               for (const pb of placedBridges) {
