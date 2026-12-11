@@ -1329,7 +1329,7 @@ export default {
         assert(await tinyRow.getAttribute('aria-current') === 'true', 'The clicked row must be marked as current');
         const closeUp = page.getByTestId('split-closeup');
         assert(await closeUp.isVisible() && /40\.0 × 50\.0/.test(await closeUp.innerText()) &&
-          /Lasche/.test(await closeUp.innerText()) && await closeUp.locator('.split-closeup-outer').count() >= 1,
+          /Lasche/.test(await closeUp.innerText()) && await closeUp.locator('.split-closeup-line').count() >= 1,
           'The close-up must show the selected part outline, size and matched text');
         await capture('30-zoom-row-selected');
 
@@ -1573,8 +1573,10 @@ export default {
         // 8) The close-up shows holes: pick the flange with one bolt hole
         await flangeRow.locator('.split-part-filename').click();
         await settle();
-        assert(await closeUp.locator('.split-closeup-hole').count() === 1 &&
-          await page.getByTestId('split-closeup-holes').innerText() === '1', 'The close-up must draw and count the bolt hole');
+        assert(await closeUp.locator('.split-closeup-line').count() >= 2 &&
+          await page.getByTestId('split-closeup-holes').innerText() === '1' &&
+          /1 hole\b/.test(await page.getByTestId('split-closeup-svg').getAttribute('aria-label')),
+        'The close-up must draw the flange with its bolt hole and count the hole');
         await capture('32-closeup-hole');
 
         // The numbered swatch only toggles merge membership: the map and the "Viewing" chip stay on the flange

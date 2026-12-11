@@ -47,10 +47,8 @@ import {
   parseExternalCadFileForNesting,
 } from './nestingFileLoader';
 import {
-  classifyCloseUpPolylines,
   fitViewToBBox,
   polylinePointsAttr,
-  type CloseUpKind,
   type MapView,
 } from './splitPartsView';
 
@@ -1493,28 +1491,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           ? zoomLabel
           : (da ? 'Viser alle emner' : 'Showing all parts');
 
-  // Close-up geometry of the focused part (computed once per focused part, not per pan/zoom frame)
+  // Close-up of the focused part: its lines exactly as drawn (display only; hole count comes from the part detection)
   const closeUp = useMemo(() => {
-    // Only classify when the close-up panel is actually shown
     if (!focusedPart || !showCloseUp) return null;
     const b = focusedPart.bbox;
     const w = Math.max(1e-6, b.maxX - b.minX);
     const h = Math.max(1e-6, b.maxY - b.minY);
     const pad = Math.max(w, h) * 0.08;
-    const kinds = classifyCloseUpPolylines(focusedPart.previewPolylines, b);
-    const attrs = partPointAttrs.get(focusedPart.id) ?? [];
-    const shapes: Array<{ points: string; kind: CloseUpKind }> = [];
-    for (let i = 0; i < attrs.length; i++) {
-      if (attrs[i]) shapes.push({ points: attrs[i], kind: kinds[i] ?? 'line' });
-    }
     return {
       viewBox: `${b.minX - pad} ${-b.maxY - pad} ${w + pad * 2} ${h + pad * 2}`,
-      shapes,
-      outerShapes: shapes.filter((sh) => sh.kind === 'outer').length,
-      holeShapes: shapes.filter((sh) => sh.kind === 'hole').length,
-      innerShapes: shapes.filter((sh) => sh.kind === 'inner').length,
-      // The outline could not be traced: the close-up shows the lines as drawn instead of guessing
-      untraced: shapes.some((sh) => sh.kind === 'line'),
+      lines: (partPointAttrs.get(focusedPart.id) ?? []).filter((pts) => pts.length > 0),
     };
   }, [focusedPart, partPointAttrs, showCloseUp]);
   // Everything the parts list can show or act on — deliberately excluding map view / layout state
@@ -1529,8 +1515,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   ];
   // Map layer: same as the list plus what the drawn markers depend on (badge/pill size follows the zoom level)
   const mapLayerGateDeps = [...partsTabGateDeps, mapGeometry.fontUnit, partPointAttrs, partIndexById];
-  const holeColor = isLightTheme ? '#b45309' : '#fbbf24';
-  const innerLineColor = isLightTheme ? '#475569' : '#94a3b8';
 
   // Live preview of freeFieldTemplate on Part #1 for Tab 3 (honors frozen raw/remainder after cleanup)
   const freeFieldPreview = useMemo(() => {
@@ -2418,38 +2402,22 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       preserveAspectRatio="xMidYMid meet"
                       role="img"
                       aria-label={da
-                        ? `Kontur af ${focusedResolved.partName}, ${focusedResolved.part.holeCount} ${focusedResolved.part.holeCount === 1 ? 'hul' : 'huller'}${closeUp.untraced ? ', konturen kunne ikke spores – linjer vist som tegnet' : ''}`
-                        : `Outline of ${focusedResolved.partName}, ${focusedResolved.part.holeCount} ${focusedResolved.part.holeCount === 1 ? 'hole' : 'holes'}${closeUp.untraced ? ', outline could not be traced – lines shown as drawn' : ''}`}
+                        ? `Tegning af ${focusedResolved.partName}, ${focusedResolved.part.holeCount} ${focusedResolved.part.holeCount === 1 ? 'hul' : 'huller'}`
+                        : `Drawing of ${focusedResolved.partName}, ${focusedResolved.part.holeCount} ${focusedResolved.part.holeCount === 1 ? 'hole' : 'holes'}`}
                     >
-                      {closeUp.shapes.map((sh, i) => (
+                      {closeUp.lines.map((pts, i) => (
                         <polyline
                           key={i}
-                          className={`split-closeup-${sh.kind}`}
-                          points={sh.points}
-                          fill={sh.kind === 'hole' ? holeColor : 'none'}
-                          fillOpacity={sh.kind === 'hole' ? 0.18 : undefined}
-                          stroke={sh.kind === 'outer' || sh.kind === 'line' ? focusedColor : sh.kind === 'hole' ? holeColor : innerLineColor}
-                          strokeWidth={sh.kind === 'outer' ? 2.2 : 1.6}
-                          strokeDasharray={sh.kind === 'inner' ? '5 3' : undefined}
+                          className="split-closeup-line"
+                          points={pts}
+                          fill="none"
+                          stroke={focusedColor}
+                          strokeWidth={1.8}
                           vectorEffect="non-scaling-stroke"
                           strokeLinejoin="round"
                         />
                       ))}
                     </svg>
-                    <span className="split-closeup-size" aria-hidden="true">
-                      {focusedResolved.part.width.toFixed(1)} × {focusedResolved.part.height.toFixed(1)} {workingDoc.settings.units}
-                    </span>
-                    <span className="split-closeup-legend" aria-hidden="true">
-                      {closeUp.untraced && (
-                        <span data-testid="split-closeup-untraced">
-                          <i style={{ background: focusedColor }} />
-                          {da ? 'Linjer som tegnet (konturen kunne ikke spores)' : 'Lines as drawn (outline could not be traced)'}
-                        </span>
-                      )}
-                      {closeUp.outerShapes > 0 && <span><i style={{ background: focusedColor }} />{da ? 'Kontur' : 'Outline'}</span>}
-                      {closeUp.holeShapes > 0 && <span><i style={{ background: holeColor }} />{da ? 'Huller' : 'Holes'}</span>}
-                      {closeUp.innerShapes > 0 && <span><i style={{ background: innerLineColor }} />{da ? 'Indre linjer' : 'Inner lines'}</span>}
-                    </span>
                   </div>
                   <div className="split-closeup-meta">
                     <div className="split-closeup-title">
@@ -2493,8 +2461,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               ) : (
                 <div className="split-closeup is-empty" data-testid="split-closeup-empty">
                   {da
-                    ? 'Klik på en række eller et emne på kortet for at se et nærbillede med kontur, huller og tekster.'
-                    : 'Click a row or a part on the map to see a close-up with outline, holes and texts.'}
+                    ? 'Klik på en række eller et emne på kortet for at se et nærbillede af tegningen med mål, huller og tekster.'
+                    : 'Click a row or a part on the map to see a close-up of its drawing with size, holes and texts.'}
                 </div>
               )
             )}
