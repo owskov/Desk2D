@@ -7857,6 +7857,29 @@ html, body, #root {
   min-height: 0;
   min-width: 0;
   background: var(--bg-canvas);
+  container: split-map / inline-size;
+}
+/* Narrow map pane (divider dragged left): stack the close-up drawing above its details so nothing is clipped */
+@container split-map (max-width: 560px) {
+  .split-closeup:not(.is-empty) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(70px, 38%) minmax(0, 1fr);
+    height: clamp(220px, 36vh, 340px);
+  }
+  .split-closeup-view {
+    border-right: none;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .split-map-hint {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+.split-part-card-top .mini-btn {
+  flex: none;
+  white-space: nowrap;
 }
 .split-map-toolbar {
   display: flex;
@@ -7962,7 +7985,7 @@ html, body, #root {
 .split-closeup {
   flex: none;
   display: grid;
-  grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.15fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   height: clamp(140px, 24vh, 300px);
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-panel);

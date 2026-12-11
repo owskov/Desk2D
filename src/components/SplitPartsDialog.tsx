@@ -269,6 +269,13 @@ function classifyCloseUpPolylines(
   return kinds;
 }
 
+/** Fields where Esc should only end typing (blur), never close the studio. */
+function isTextEntryElement(el: Element): boolean {
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (!(el instanceof HTMLInputElement)) return false;
+  return !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(el.type);
+}
+
 function detectLightTheme(): boolean {
   if (typeof document === 'undefined') return false;
   return document.querySelector('.cad-app')?.getAttribute('data-theme') === 'light';
@@ -352,6 +359,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const viewRafRef = useRef<number | null>(null);
   // Parts the view is currently framed on; re-framed when the canvas resizes until the user pans/zooms by hand
   const framedIdsRef = useRef<string[] | null>(null);
+  const [framedIds, setFramedIdsState] = useState<string[] | null>(null);
+  const setFramedIds = useCallback((ids: string[] | null) => {
+    if (framedIdsRef.current === ids) return;
+    framedIdsRef.current = ids;
+    setFramedIdsState(ids);
+  }, []);
   // The part the user is looking at (list row, keyboard navigation or map click) — framed and highlighted on the map
   const [focusedPartId, setFocusedPartId] = useState<string | null>(null);
 
@@ -428,10 +441,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setConfirmClosePending(false);
     setConfirmCleanPending(false);
     setPendingFolderSave(null);
-    framedIdsRef.current = null;
+    setFramedIds(null);
     setMapView(null);
     setFocusedPartId(null);
-  }, []);
+  }, [setFramedIds]);
 
   // Memoize geometry/text analysis ONLY on detection/association/parsing profile fields
   // (typing in Tab 3 filename/freeField templates NEVER re-runs geometry extraction!)
@@ -524,12 +537,24 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           setConfirmClosePending(false);
           return;
         }
+        // Step back one level at a time: leave a text field first, then the zoomed/part view, then close
+        const active = document.activeElement as HTMLElement | null;
+        if (active && cardRef.current?.contains(active) && isTextEntryElement(active)) {
+          const row = active.closest<HTMLElement>('.split-part-card');
+          active.blur();
+          (row ?? cardRef.current)?.focus({ preventScroll: true });
+          return;
+        }
+        if (escapeStepRef.current()) return;
         requestClose();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [confirmCleanPending, confirmClosePending, pendingFolderSave, reassigningTextId, requestClose]);
+
+  // Esc while zoomed in or with a part in focus returns to the overview of all parts (set after the map helpers exist)
+  const escapeStepRef = useRef<() => boolean>(() => false);
 
   // Track the real map canvas size so the SVG viewBox always matches its aspect ratio (no letterboxing,
   // exact pixel <-> world mapping for zoom-to-part, wheel-zoom-to-cursor and drag-pan).
@@ -606,7 +631,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   // Coalesce high-frequency pan/zoom updates into one React render per animation frame
   const scheduleMapView = useCallback((next: MapView) => {
-    framedIdsRef.current = null;
+    setFramedIds(null);
     pendingViewRef.current = next;
     if (viewRafRef.current !== null) return;
     viewRafRef.current = requestAnimationFrame(() => {
@@ -615,7 +640,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       pendingViewRef.current = null;
       if (v) setMapView(v);
     });
-  }, []);
+  }, [setFramedIds]);
 
   useEffect(() => () => {
     if (viewRafRef.current !== null) cancelAnimationFrame(viewRafRef.current);
@@ -685,9 +710,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const fitted = fitViewToBBox({ minX, minY, maxX, maxY }, w, Math.max(32, h - chipStrip), margin);
     const upp = Math.max(g.minUpp, Math.min(g.maxUpp, fitted.upp));
     pendingViewRef.current = null;
-    framedIdsRef.current = idList;
+    setFramedIds(idList.filter((id) => partById.has(id)));
     setMapView({ cx: fitted.cx, cy: fitted.cy + (chipStrip / 2) * upp, upp });
-  }, [partById]);
+  }, [partById, setFramedIds]);
 
   // Keep a framed part fully in view when the canvas changes size (close-up panel opening, splitter drag, window resize)
   useEffect(() => {
@@ -697,10 +722,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   const showAllParts = useCallback(() => {
     pendingViewRef.current = null;
-    framedIdsRef.current = null;
+    setFramedIds(null);
     setFocusedPartId(null);
     setMapView(null);
-  }, []);
+  }, [setFramedIds]);
+
+  escapeStepRef.current = () => {
+    if (!focusedPartId && !mapView) return false;
+    showAllParts();
+    return true;
+  };
 
   // Pre-built SVG point strings per part: pan/zoom only changes the viewBox, never rebuilds geometry strings
   const partPointAttrs = useMemo(() => {
@@ -868,6 +899,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     }
   };
 
+  /** Swatch button / Space: add or remove a part from the merge selection without moving the map or the focus. */
+  const toggleMergeSelection = (partId: string) => {
+    setSelectedPartIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(partId)) next.delete(partId);
+      else next.add(partId);
+      return next;
+    });
+  };
+
   /**
    * List row / keyboard navigation: select the part, make it the focused part and zoom the map onto it.
    * Ctrl/Shift/Cmd-click adds or removes the row from the merge selection and frames the whole selection.
@@ -910,11 +951,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         break;
       case 'Enter':
         e.preventDefault();
-        focusPartFromList(partId, false);
+        setFocusedPartId(partId);
+        frameMapOnParts([partId]);
         return;
       case ' ':
         e.preventDefault();
-        focusPartFromList(partId, true);
+        setFocusedPartId(partId);
+        toggleMergeSelection(partId);
         return;
       default:
         return;
@@ -922,7 +965,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     e.preventDefault();
     const next = resolvedParts[nextIdx];
     if (!next) return;
-    focusPartFromList(next.part.id, false);
+    // Arrow keys move the focused part (and the map) but keep the merge selection built with Space
+    setFocusedPartId(next.part.id);
+    frameMapOnParts([next.part.id]);
     const node = partCardRefs.current.get(next.part.id);
     node?.focus({ preventScroll: true });
     node?.scrollIntoView({ block: 'nearest' });
@@ -1400,6 +1445,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const focusedResolved = focusedRowIdx >= 0 ? resolvedParts[focusedRowIdx] : null;
   const focusedColor = focusedRowIdx >= 0 ? partPalette[focusedRowIdx % partPalette.length] : partPalette[0];
   const focusedPart = focusedResolved?.part ?? null;
+  const framedGroupCount = framedIds?.length ?? 0;
+  const isFocusedFramed = Boolean(focusedPart && framedGroupCount === 1 && framedIds?.[0] === focusedPart.id);
 
   // Close-up geometry of the focused part (computed once per focused part, not per pan/zoom frame)
   const closeUp = useMemo(() => {
@@ -1813,7 +1860,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   data-testid="split-fit-all-btn"
                   onClick={() => {
                     pendingViewRef.current = null;
-                    framedIdsRef.current = null;
+                    setFramedIds(null);
                     setMapView(null);
                   }}
                   title={da ? 'Vis alle emner' : 'Fit all parts'}
@@ -2187,25 +2234,44 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 </svg>
               )}
 
-              {/* "Viewing part N" chip with a one-click way back to the whole sheet */}
-              {focusedResolved && (
+              {/* Chip naming what the map shows (framed group, framed part, or the selected part) with a way back */}
+              {(framedGroupCount > 1 || focusedResolved) && (
                 <div className="split-map-focus-chip" data-testid="split-map-focus-chip">
-                  <span className="split-map-focus-swatch" style={{ background: focusedColor, color: isLightTheme ? '#ffffff' : '#0c0f13' }} aria-hidden="true">
-                    {focusedResolved.part.index}
-                  </span>
-                  <span className="split-map-focus-label" role="status">
-                    {da ? 'Viser' : 'Viewing'} <strong>{focusedResolved.partName}</strong>
-                    <span className="split-map-focus-dim">
-                      {' · '}
-                      {focusedResolved.part.width.toFixed(1)}×{focusedResolved.part.height.toFixed(1)} {workingDoc.settings.units}
+                  {framedGroupCount > 1 ? (
+                    <span className="split-map-focus-label" role="status">
+                      {da ? 'Viser' : 'Viewing'} <strong>{framedGroupCount} {da ? 'valgte emner' : 'selected parts'}</strong>
                     </span>
-                  </span>
+                  ) : focusedResolved ? (
+                    <>
+                      <span className="split-map-focus-swatch" style={{ background: focusedColor, color: isLightTheme ? '#ffffff' : '#0c0f13' }} aria-hidden="true">
+                        {focusedResolved.part.index}
+                      </span>
+                      <span className="split-map-focus-label" role="status">
+                        {isFocusedFramed ? (da ? 'Viser' : 'Viewing') : (da ? 'Valgt' : 'Selected')} <strong>{focusedResolved.partName}</strong>
+                        <span className="split-map-focus-dim">
+                          {' · '}
+                          {focusedResolved.part.width.toFixed(1)}×{focusedResolved.part.height.toFixed(1)} {workingDoc.settings.units}
+                        </span>
+                      </span>
+                      {!isFocusedFramed && (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          data-testid="split-zoom-focused-btn"
+                          onClick={() => frameMapOnParts([focusedResolved.part.id])}
+                          title={da ? 'Zoom kortet ind på dette emne' : 'Zoom the map onto this part'}
+                        >
+                          {da ? 'Zoom til emne' : 'Zoom to part'}
+                        </button>
+                      )}
+                    </>
+                  ) : null}
                   <button
                     type="button"
                     className="mini-btn"
                     data-testid="split-show-all-btn"
                     onClick={showAllParts}
-                    title={da ? 'Tilbage til oversigten over alle emner' : 'Back to the overview of all parts'}
+                    title={da ? 'Tilbage til oversigten over alle emner (Esc)' : 'Back to the overview of all parts (Esc)'}
                   >
                     ← {da ? 'Alle emner' : 'All parts'}
                   </button>
@@ -2338,10 +2404,15 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   ))}
                 </div>
               )}
-              <span className="split-map-hint">
+              <span
+                className="split-map-hint"
+                title={da
+                  ? 'Klik på en række for at zoome til emnet (↑/↓ skifter, mellemrum vælger til samling) · Dobbeltklik et emne for zoom · Esc går tilbage til alle emner · Rul for zoom · Træk baggrund eller midterknap for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
+                  : 'Click a row to zoom to that part (↑/↓ to step, Space to pick for merge) · Double-click a part to zoom · Esc returns to all parts · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
+              >
                 {da
-                  ? 'Tip: Klik på en række for at zoome til emnet (↑/↓ skifter) · Dobbeltklik et emne for zoom · Rul for zoom · Træk baggrund eller midterknap for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
-                  : 'Tip: Click a row to zoom to that part (↑/↓ to step) · Double-click a part to zoom · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
+                  ? 'Tip: Klik på en række for at zoome til emnet (↑/↓ skifter, mellemrum vælger til samling) · Dobbeltklik et emne for zoom · Esc går tilbage til alle emner · Rul for zoom · Træk baggrund eller midterknap for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
+                  : 'Tip: Click a row to zoom to that part (↑/↓ to step, Space to pick for merge) · Double-click a part to zoom · Esc returns to all parts · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
               </span>
             </div>
           </div>
@@ -2538,6 +2609,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           aria-current={isRowFocused ? 'true' : undefined}
                           tabIndex={isRowFocused || (focusedRowIdx < 0 && idx === 0) ? 0 : -1}
                           onKeyDown={(e) => handlePartRowKeyDown(e, idx, item.part.id)}
+                          onFocusCapture={(e) => {
+                            // Editing a field makes this the close-up part (buttons and checkboxes don't)
+                            const t = e.target as Element;
+                            if ((isTextEntryElement(t) || t instanceof HTMLSelectElement) && focusedPartId !== item.part.id) {
+                              setFocusedPartId(item.part.id);
+                            }
+                          }}
                           onClick={(e) => {
                             if ((e.target as HTMLElement).closest('input, select, button, textarea, label')) return;
                             focusPartFromList(item.part.id, e.ctrlKey || e.metaKey || e.shiftKey);
@@ -2556,7 +2634,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                               style={{ background: color }}
                               aria-pressed={isSelected}
                               title={da ? 'Vælg/fravælg til sammenlægning (Merge)' : 'Toggle selection for Merge'}
-                              onClick={() => togglePartSelection(item.part.id, true, false)}
+                              onClick={() => toggleMergeSelection(item.part.id)}
                             >
                               {item.part.index}
                             </button>

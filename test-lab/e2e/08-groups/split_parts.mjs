@@ -1312,6 +1312,13 @@ export default {
         const nextBox = await partBox(nextRow);
         const stepped = await readView();
         await framedOk(stepped, nextBox, 'ArrowDown: the next part');
+        // Space adds the focused row to the merge selection; arrow keys keep that selection
+        const mergeBtn = page.getByTestId('split-merge-btn');
+        assert(/\(1\)/.test(await mergeBtn.innerText()), 'ArrowDown must keep the clicked row selected');
+        await page.keyboard.press(' ');
+        assert(/\(2\)/.test(await mergeBtn.innerText()), 'Space must add the focused row to the merge selection');
+        await page.keyboard.press(' ');
+        assert(/\(1\)/.test(await mergeBtn.innerText()), 'Space again must remove it');
         await page.keyboard.press('ArrowUp');
         await settle();
         assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === tinyId, 'ArrowUp must return to the previous row');
@@ -1393,6 +1400,16 @@ export default {
           await page.getByTestId('split-closeup-holes').innerText() === '1', 'The close-up must draw and count the bolt hole');
         await capture('32-closeup-hole');
 
+        // The numbered swatch only toggles merge membership: the map and the "Viewing" chip stay on the flange
+        const flangeView = await readView();
+        const flangeChip = await chip.innerText();
+        await page.locator('.split-part-card', { hasText: '40.0×50.0' }).locator('.split-swatch-btn').click();
+        await settle();
+        assert(await chip.innerText() === flangeChip && near((await readView()).cx, flangeView.cx, flangeView.upp),
+          'The merge swatch must not change what the map shows');
+        assert(/\(2\)/.test(await page.getByTestId('split-merge-btn').innerText()), 'The swatch must add the part to the merge selection');
+        await page.locator('.split-part-card', { hasText: '40.0×50.0' }).locator('.split-swatch-btn').click();
+
         // 9) Drag the splitter: the map gets wider, the parts list keeps a usable width, the map re-fits
         const resizer = page.getByTestId('split-resizer');
         const before = await page.evaluate(() => ({
@@ -1417,11 +1434,29 @@ export default {
         await page.keyboard.press('Home');
         const minMap = await page.evaluate(() => document.querySelector('.split-map-pane').getBoundingClientRect().width);
         assert(minMap >= 319 && minMap < after.map, 'Home on the splitter must shrink the map to its minimum');
+        await settle();
+        const clipped = await closeUp.evaluate((panel) => {
+          const box = panel.getBoundingClientRect();
+          return [...panel.querySelectorAll('.split-closeup-meta dd, .split-closeup-meta code, .split-closeup-title')]
+            .filter((el) => el.getBoundingClientRect().right > box.right + 1).map((el) => el.textContent);
+        });
+        assert(clipped.length === 0, `The close-up must not clip details at the narrowest map width: ${clipped.join(', ')}`);
+        await capture('33b-closeup-narrow');
         await resizer.dblclick();
         await settle();
         const reset = await page.evaluate(() => document.querySelector('.split-map-pane').getBoundingClientRect().width);
         assert(near(reset, before.map, 3), 'Double-clicking the splitter must restore the default split');
         await capture('33-closeup-layout');
+
+        // 10) Esc steps back: leave a text field, then return to all parts, then close the studio
+        const flangeName = page.locator('.split-part-card', { hasText: '100.0×50.0' }).locator('.split-input-name');
+        await flangeName.click();
+        await page.keyboard.press('Escape');
+        assert(await page.getByTestId('split-parts-dialog').isVisible() &&
+          !(await flangeName.evaluate((el) => document.activeElement === el)), 'Esc in a text field must only leave the field');
+        await page.keyboard.press('Escape');
+        assert(await page.getByTestId('split-parts-dialog').isVisible() && !(await chip.isVisible()),
+          'Esc with a part in view must return to all parts');
 
         await page.keyboard.press('Escape');
         await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
