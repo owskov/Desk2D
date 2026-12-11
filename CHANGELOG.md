@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Contextual Feedback in tool dialogs (D2D-20261211-C98E74):** a small `⚑ Feedback` button in Nesting Studio, Split Parts, Batch File Studio (AI → Laser Studio, DXF Laser Cleanup, Engrave) and the DWG Compare result panel opens the feedback dialog on top of the tool, showing which tool it is about. The tool stays open with your work intact; the tool name is added to the report title and (privacy-safe, ID/label only) diagnostics.
+
 ## [1.0.0-beta.12] - 2026-12-11
 
 Unified Web (`/app/`) and Cross-Platform Desktop release (`.exe`, `.msi`, Microsoft Store `.msix` `0.99.12.0`, Portable ZIP, Universal macOS `.dmg`, Linux `.deb`/`.AppImage`) — delivering the **UX Wave 0–2 & Dockable Side Panels** workspace overhaul, graduating **Styles & Spell Check (`annotation_styles_qa`)** to Core UI, and launching the dedicated **`/trades/` & `/da/trades/`** showcase on `desk2d.com`.

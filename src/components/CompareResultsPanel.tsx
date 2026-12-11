@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ContextFeedbackButton } from './ContextFeedback';
 import type { Point2D } from '@geom/index';
 import {
   CadDocument,
@@ -293,6 +294,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
     <div ref={panelRef} className="compare-results-panel" data-testid="compare-results-panel" role="region" aria-label="DWG Compare result" onMouseDown={(e) => e.stopPropagation()}>
       <div className="compare-results-head">
         <strong>DWG Compare</strong>
+        <ContextFeedbackButton toolId="compare" toolLabel="DWG Compare" />
         <button type="button" className="cmd-cancel-x" aria-label="Clear compare result" title="Clear overlay" onClick={() => { onChangeSession(null); onLog(['DWGCOMPARE: Cleared comparison overlay.']); }}>✕</button>
       </div>
       <div className="compare-results-names">

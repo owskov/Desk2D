@@ -11,7 +11,9 @@ import {
   FeedbackCategory,
   FeedbackKind,
   FeedbackReportMeta,
+  FeedbackToolContext,
   formatBytes,
+  formatContextualFeedbackTitle,
   formatFeedbackSummaryMarkdown,
   getDiagnosticErrors,
   guessPreviewImageMime,
@@ -44,6 +46,8 @@ export interface FeedbackDialogProps {
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onLog: (lines: string[]) => void;
   onClose: () => void;
+  /** Set when opened from a tool's own Feedback button: shown in the dialog, the report title and diagnostics. */
+  context?: FeedbackToolContext | null;
 }
 
 function defaultCategoryForKind(kind: FeedbackKind): FeedbackCategory {
@@ -70,6 +74,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   onDownloadBlob,
   onLog,
   onClose,
+  context = null,
 }) => {
   const [kind, setKind] = useState<FeedbackKind>(initialMode);
   const [category, setCategory] = useState<FeedbackCategory>(() => defaultCategoryForKind(initialMode));
@@ -169,8 +174,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         defaultSaveFormat,
         activeCommand,
         sourceFile,
+        uiContext: context,
       }),
-    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile],
+    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile, context],
   );
 
   // Switch category & diagnostics default smoothly when toggling Bug <-> Feature
@@ -211,7 +217,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
   const buildBundle = () => {
     const cleanEmail = contactEmail.trim();
-    const title = deriveReportTitle(kind, category, description);
+    const title = formatContextualFeedbackTitle(context, deriveReportTitle(kind, category, description));
     const meta: FeedbackReportMeta = {
       kind,
       category,
@@ -222,6 +228,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       includeDiagnostics,
       attachedFiles: [],
       createdAt: new Date().toISOString(),
+      ...(context ? { context } : {}),
     };
     const bundle = buildFeedbackZipBundle({
       meta,
@@ -479,7 +486,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   return (
     <>
       <div className="modal-header">
-        <h3>Send Bug Report or Feature Request (FEEDBACK)</h3>
+        <h3 id="feedback-dialog-title">{context ? `Feedback on ${context.toolLabel}` : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
         <button type="button" onClick={onClose} aria-label="Close">✕</button>
       </div>
 
@@ -523,13 +530,19 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           </div>
           <div className="modal-footer">
             <button type="button" className="btn-primary" onClick={onClose}>
-              Back to Drawing
+              {context ? `Back to ${context.toolLabel}` : 'Back to Drawing'}
             </button>
           </div>
         </>
       ) : (
         <form onSubmit={handleSubmit}>
           <div className="modal-body feedback-body">
+            {context && (
+              <p className="feedback-context-note" data-testid="feedback-context">
+                About: <strong>{context.toolLabel}</strong> — the report title starts with this tool&apos;s name. Your work in{' '}
+                {context.toolLabel} stays open; Cancel takes you back to it.
+              </p>
+            )}
             {/* Mode Switcher */}
             <div className="feedback-mode-row" role="tablist" aria-label="Report type">
               <button

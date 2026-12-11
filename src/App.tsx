@@ -324,6 +324,7 @@ import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type MTextDraft } from './components/Dialogs';
+import { ContextFeedbackHost } from './components/ContextFeedback';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -2574,6 +2575,7 @@ export const App: React.FC = () => {
   // Exporters (during BEDIT, always serialize savedDoc so the main drawing is never corrupted —
   // even when triggered via scripted `(command "SAVE")` / `.scr SAVE` / `DXFOUT` / `DWGOUT` / `SVGOUT`!)
   const exportableDoc = currentTab.beditSession ? currentTab.beditSession.savedDoc : doc;
+  const captureCanvasPngForFeedback = useCallback(() => canvasRef.current?.toDataURL('image/png') ?? null, []);
 
   const updateUndoMeta = useCallback(
     (undoMeta: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean }) => {
@@ -10015,6 +10017,20 @@ export const App: React.FC = () => {
         onConfirm={handleRenameDrawingConfirm}
       />
       <ConfirmDialog request={confirmRequest} onDismiss={() => setConfirmRequest(null)} />
+      {/* Feedback opened from a tool's own ⚑ Feedback button: stacks above the still-open tool (no work lost). */}
+      <ContextFeedbackHost
+        doc={exportableDoc}
+        selectedCount={selectedIds.size}
+        undoDepth={(currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack).length}
+        redoDepth={(currentTab.beditSession ? currentTab.beditSession.redoStack : currentTab.redoStack).length}
+        theme={theme}
+        defaultSaveFormat={defaultDrawingFormat}
+        activeCommand={activeCommand?.name ?? null}
+        sourceFile={lastOpenedSourceFile}
+        onCaptureCanvasPng={captureCanvasPngForFeedback}
+        onDownloadBlob={(blob, filename) => downloadBlobWithUsage(blob, filename, filename, 'feedback')}
+        onLog={appendLogs}
+      />
       {appUpdate.status === 'installing' && (
         <div
           ref={installingShieldRef}

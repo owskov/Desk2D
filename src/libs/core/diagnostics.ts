@@ -450,6 +450,43 @@ export interface DiagnosticSnapshot {
   };
   recentCommands: DiagnosticCommandEntry[];
   recentErrors: DiagnosticErrorEntry[];
+  /** Which tool dialog the report was opened from (UI metadata only — never drawing content). */
+  uiContext?: FeedbackToolContext;
+}
+
+/**
+ * Privacy-safe context for a report opened from a tool's own Feedback button (e.g. Split Parts).
+ * Only a stable tool id and its visible UI name — never file names, drawing text or geometry.
+ */
+export interface FeedbackToolContext {
+  toolId: string;
+  toolLabel: string;
+}
+
+const MAX_TOOL_ID_CHARS = 48;
+const MAX_TOOL_LABEL_CHARS = 60;
+
+/** Normalise a tool context to a short, safe id + label; returns null when nothing usable remains. */
+export function sanitizeFeedbackToolContext(ctx: Partial<FeedbackToolContext> | null | undefined): FeedbackToolContext | null {
+  if (!ctx) return null;
+  const toolId = String(ctx.toolId ?? '')
+    .replace(/[^A-Za-z0-9:_-]/g, '')
+    .slice(0, MAX_TOOL_ID_CHARS);
+  // Strip control/format characters and markdown-significant brackets, then collapse whitespace.
+  const toolLabel = truncateInline(
+    String(ctx.toolLabel ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e`<>[\]]/g, ' '),
+    MAX_TOOL_LABEL_CHARS,
+  );
+  if (!toolId || !toolLabel) return null;
+  return { toolId, toolLabel };
+}
+
+/** Report title for a tool-context report: "<Tool>: <derived title>" (bounded like other titles). */
+export function formatContextualFeedbackTitle(context: FeedbackToolContext | null | undefined, baseTitle: string): string {
+  const safe = sanitizeFeedbackToolContext(context);
+  const base = truncateInline(baseTitle, 90);
+  if (!safe) return base;
+  return truncateInline(`${safe.toolLabel}: ${base}`, 90);
 }
 
 export interface FeedbackReportMeta {
@@ -462,6 +499,8 @@ export interface FeedbackReportMeta {
   includeDiagnostics: boolean;
   attachedFiles: Array<{ name: string; size: number; kind: 'current-drawing' | 'original-file' | 'screenshot' | 'extra' | 'bundle' }>;
   createdAt: string;
+  /** Set when the report was opened from a tool's Feedback button. */
+  context?: FeedbackToolContext;
 }
 
 export interface FeedbackSubmitResult {
@@ -682,8 +721,10 @@ export function collectDiagnosticSnapshot(opts: {
   defaultSaveFormat: DefaultDrawingFormat;
   activeCommand: string | null;
   sourceFile?: CapturedSourceFile | null;
+  uiContext?: FeedbackToolContext | null;
 }): DiagnosticSnapshot {
   const { doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile } = opts;
+  const uiContext = sanitizeFeedbackToolContext(opts.uiContext);
   const entityCountsByType: Record<string, number> = {};
   let xrefCount = 0;
   let imageCount = 0;
@@ -745,6 +786,7 @@ export function collectDiagnosticSnapshot(opts: {
     },
     recentCommands: getDiagnosticCommands(),
     recentErrors: getDiagnosticErrors(),
+    ...(uiContext ? { uiContext } : {}),
   };
 }
 
@@ -759,6 +801,8 @@ export function formatFeedbackSummaryMarkdown(
   lines.push(`- **Type:** ${meta.kind}`);
   lines.push(`- **Category:** ${meta.category}`);
   lines.push(`- **Source:** ${meta.source}`);
+  const ctx = sanitizeFeedbackToolContext(meta.context);
+  if (ctx) lines.push(`- **Opened from:** ${ctx.toolLabel} (\`${ctx.toolId}\`)`);
   lines.push(`- **Submitted:** ${meta.createdAt}`);
   if (meta.contactEmail) lines.push(`- **Contact:** ${meta.contactEmail}`);
   lines.push('');

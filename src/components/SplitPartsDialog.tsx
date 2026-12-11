@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ContextFeedbackButton } from './ContextFeedback';
 import {
   AppLanguage,
   CadDocument,
@@ -1253,6 +1254,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             >
               + {da ? 'Indlæs fil…' : 'Load File…'}
             </button>
+            <ContextFeedbackButton toolId="splitParts" toolLabel={da ? 'Opdel emner' : 'Split Parts'} da={da} />
             <button type="button" className="dock-close" onClick={requestClose} aria-label={da ? 'Luk' : 'Close'}>
               ✕
             </button>

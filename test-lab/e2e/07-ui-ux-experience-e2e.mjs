@@ -1196,6 +1196,86 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await context.close();
       }
     });
+
+    // 7.8 Contextual "⚑ Feedback" inside a tool dialog (D2D-20261211-C98E74): accessible button, stacked dialog with
+    // ARIA + focus trap, fits 1280x720 & 1920x1080, AA contrast in both themes, and Esc order overlay -> tool.
+    await runner.test('7.8 Contextual tool Feedback: accessible name, stacked aria-modal dialog, Tab trap, fit, contrast & Esc order', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+      try {
+        const themeToggle = page.getByTitle('Toggle Dark/Light Canvas Theme');
+        const contrastFailures = [];
+        const checks = [];
+        for (const [width, height] of [[1280, 720], [1920, 1080]]) {
+          await page.setViewportSize({ width, height });
+          for (const theme of ['dark', 'light']) {
+            await submitCli(page, 'NEST');
+            await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
+            const btn = page.locator('.modal-card [data-testid="ctx-feedback-btn"]');
+            assert((await btn.count()) === 1, 'Nesting Studio header must show exactly one contextual Feedback button');
+            const name = (await btn.getAttribute('aria-label')) || '';
+            assert(/^Feedback on Nesting Studio$/.test(name) && /Feedback/.test(await btn.innerText()), `Feedback button accessible name: "${name}"`);
+            assert((await btn.getAttribute('aria-haspopup')) === 'dialog', 'Feedback button must announce that it opens a dialog');
+            const btnContrast = await auditModalContrast(page, theme, [{ name: 'ctx_feedback_btn', sel: '.modal-card [data-testid="ctx-feedback-btn"]', min: 4.5 }]);
+            contrastFailures.push(...btnContrast.failures);
+
+            await btn.focus();
+            await page.keyboard.press('Enter');
+            const overlay = page.getByTestId('ctx-feedback-overlay');
+            await overlay.waitFor({ timeout: 3000 });
+            const state = await page.evaluate(() => {
+              const ov = document.querySelector('[data-testid="ctx-feedback-overlay"]');
+              const card = ov?.querySelector('.modal-card');
+              const r = card?.getBoundingClientRect();
+              const titleId = card?.getAttribute('aria-labelledby');
+              const nestCards = Array.from(document.querySelectorAll('.modal-card')).filter((c) => !ov?.contains(c));
+              const top = r ? document.elementFromPoint(r.left + r.width / 2, r.top + 12) : null;
+              return {
+                role: card?.getAttribute('role'),
+                ariaModal: card?.getAttribute('aria-modal'),
+                title: titleId ? document.getElementById(titleId)?.textContent : null,
+                focusInside: Boolean(card?.contains(document.activeElement)),
+                activeTestId: document.activeElement?.getAttribute('data-testid'),
+                onTop: Boolean(top && card?.contains(top)),
+                fits: r ? r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 : false,
+                toolStillMounted: nestCards.length === 1 && Boolean(document.querySelector('[data-testid="nest-apply-btn"]')),
+                contextText: card?.querySelector('[data-testid="feedback-context"]')?.textContent || '',
+              };
+            });
+            assert(state.role === 'dialog' && state.ariaModal === 'true', `Context feedback dialog ARIA: ${JSON.stringify(state)}`);
+            assert(state.title === 'Feedback on Nesting Studio', `Dialog must be labelled by its "Feedback on <tool>" title, got "${state.title}"`);
+            assert(state.focusInside && state.activeTestId === 'feedback-description', `Focus must start in the description box: ${JSON.stringify(state)}`);
+            assert(state.onTop && state.fits, `Context feedback must sit on top and fit ${width}x${height}: ${JSON.stringify(state)}`);
+            assert(state.toolStillMounted, 'Nesting Studio must stay mounted (no lost work) under the feedback dialog');
+            assert(/Nesting Studio/.test(state.contextText), `Dialog must show the tool context, got "${state.contextText}"`);
+            const ovContrast = await auditModalContrast(page, theme, [{ name: 'feedback_context_note', sel: '[data-testid="feedback-context"]', min: 4.5 }]);
+            contrastFailures.push(...ovContrast.failures);
+
+            // Tab / Shift+Tab never leave the feedback dialog (the tool's own focus trap must not steal focus).
+            for (let i = 0; i < 40; i++) await page.keyboard.press('Tab');
+            for (let i = 0; i < 7; i++) await page.keyboard.press('Shift+Tab');
+            const trapped = await page.evaluate(() => Boolean(document.querySelector('[data-testid="ctx-feedback-overlay"] .modal-card')?.contains(document.activeElement)));
+            assert(trapped, 'Tab focus escaped the contextual feedback dialog');
+
+            // Esc #1 closes only the feedback dialog; focus returns to the tool's Feedback button.
+            await page.keyboard.press('Escape');
+            await overlay.waitFor({ state: 'detached', timeout: 3000 });
+            await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'ctx-feedback-btn', null, { timeout: 2000 });
+            assert((await page.locator('[data-testid="nest-apply-btn"]').count()) === 1, 'Esc on the feedback dialog must not close Nesting Studio');
+            // Esc #2 closes the tool as usual.
+            await page.keyboard.press('Escape');
+            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+            checks.push(`${width}x${height}/${theme}`);
+            await themeToggle.click();
+          }
+        }
+        assert(contrastFailures.length === 0, `Contextual feedback contrast failures: ${contrastFailures.join('; ')}`);
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+          'Unexpected browser errors in contextual feedback audit');
+        return { checks };
+      } finally {
+        await context.close();
+      }
+    });
   } finally {
     await browser.close();
     await srv.close();
