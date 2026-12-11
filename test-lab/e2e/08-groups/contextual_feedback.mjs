@@ -200,7 +200,7 @@ export default {
           mode: document.querySelector('[data-testid="feedback-drawing-group"]')?.getAttribute('data-mode') ?? null,
           original: document.querySelector('[data-testid="feedback-opt-original"]')?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
         }));
-        assert(group.original !== 'TabDrawing.dxf', `A part split from OtherPlate.dxf must not offer TabDrawing.dxf as its original: ${JSON.stringify(group)}`);
+        assert(group.mode === 'single' && group.original === null, `A part split from OtherPlate.dxf must offer no original file (never TabDrawing.dxf): ${JSON.stringify(group)}`);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         return `Note names OtherPlate.dxf; its parts as tabs offer ${group.original ?? 'no original'} (mode ${group.mode})`;
