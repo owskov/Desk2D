@@ -3501,6 +3501,38 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       expect(analysis.parts.filter((p) => p.holeCount === 0 && p.entities.every((e) => e.type === 'circle'))).toHaveLength(0);
     });
 
+    it('leaves the cut-off overshoot out of the part geometry, its size and the exported part file', () => {
+      const doc = createBlankDocument('Side overshoot', 'mm');
+      addLine(doc, 0, 100, 200, 100);
+      addLine(doc, 200, 100, 200, 0);
+      addLine(doc, 200, 0, 0, 0);
+      const side = addLine(doc, 0, -10, 0, 110);
+      const profile = createDefaultSplitProfile();
+      const analysis = analyzeSplitParts(doc, profile);
+      expect(analysis.parts).toHaveLength(1);
+      const part = analysis.parts[0];
+      expect(part.bbox).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+      const trimmedSide = part.entities.find((e) => e.id === side) as { p1: { x: number; y: number }; p2: { x: number; y: number } };
+      expect([trimmedSide.p1, trimmedSide.p2]).toEqual([{ x: 0, y: 0 }, { x: 0, y: 100 }]);
+      // The source drawing itself is not changed.
+      expect((doc.entities.find((e) => e.id === side) as { p1: { y: number } }).p1.y).toBe(-10);
+      const out = buildSplitPartDocument(doc, resolveSplitPartsForExport(doc, analysis, profile)[0], profile);
+      const outBox = out.entities.filter((e) => e.type === 'line').reduce((b, e) => {
+        const bb = entityBBox(e, out);
+        return { minY: Math.min(b.minY, bb.minY), maxY: Math.max(b.maxY, bb.maxY) };
+      }, { minY: Infinity, maxY: -Infinity });
+      expect(outBox.maxY - outBox.minY).toBeCloseTo(100, 9);
+    });
+
+    it('cuts the overshoot off the perforated plate edges in the part geometry', () => {
+      const { doc, outline } = buildPerforatedPlate('mm');
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts[0];
+      const xs = plate.entities.filter((e) => outline.includes(e.id) && e.type === 'line')
+        .flatMap((e) => [(e as { p1: { x: number } }).p1.x, (e as { p2: { x: number } }).p2.x]);
+      expect(xs).not.toContain(572);
+    });
+
     it('never makes a phantom part from a dimension-layer line between the overshoot tip and the corner', () => {
       const { doc, holes } = buildPerforatedPlate('mm');
       const dim = addLine(doc, 572, 300, 560, 280);

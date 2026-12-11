@@ -2448,6 +2448,28 @@ describe('True-Shape 2D Nesting Engine (nestingEngine.ts)', () => {
       expect(performance.now() - t0).toBeLessThan(ciMs(1500));
     });
 
+    it('stays fast for exploded hatch lines plus one extremely far-away junk line', () => {
+      const doc = createBlankDocument('HatchWithJunkOutlier', 'mm');
+      for (let i = 0; i < 10000; i++) {
+        doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(i * 0.5, 0), p2: pt(i * 0.5, 100) } as LineEntity);
+      }
+      doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'line', p1: pt(1e15, 1e15), p2: pt(1e15 + 1e3, 1e15) } as LineEntity);
+      const t0 = performance.now();
+      extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(performance.now() - t0).toBeLessThan(ciMs(1500));
+    });
+
+    it('reports the kept span of each source line whose overshoot was cut off', () => {
+      const doc = createBlankDocument('TrimmedSources', 'mm');
+      const { outline } = steppedPlate(doc);
+      const extracted = extractNestableParts(doc, doc.entities.map((e) => e.id), { autoChainOpenContours: true });
+      expect(extracted.parts).toHaveLength(1);
+      expect(extracted.parts[0].trimmedSourceGeometry).toEqual({
+        [outline[0].id]: [pt(0, 100), pt(160, 100)],
+        [outline[6].id]: [pt(160, 0), pt(0, 0)],
+      });
+    });
+
     it('stays fast for exploded hatch lines plus one far-away line', () => {
       const doc = createBlankDocument('HatchWithFarOutlier', 'mm');
       for (let i = 0; i < 10000; i++) {

@@ -116,6 +116,8 @@ export interface ExtractedNestHole {
   area: number;
   curvePad: number;
   entities: CadEntity[];
+  /** Source LINE / open POLYLINE ids whose drafting overshoot was cut off to close the contour, with the kept points. */
+  trimmedSourceGeometry?: Record<string, Point2D[]>;
 }
 
 export interface ExtractedNestPart {
@@ -135,6 +137,11 @@ export interface ExtractedNestPart {
   holes: ExtractedNestHole[];
   /** Exact CAD entities making up the outer contour (transformed rigidly on placement). */
   outerEntities: CadEntity[];
+  /**
+   * Source LINE / open POLYLINE ids (outer + holes) whose drafting overshoot was cut off to close the contour,
+   * with the points of the part that is kept.
+   */
+  trimmedSourceGeometry?: Record<string, Point2D[]>;
   /** Width and height of the unrotated conservative bounding box. */
   width: number;
   height: number;
@@ -2125,6 +2132,8 @@ interface RawExtractedLoop {
   holeCurvePad?: number;
   exactCircle?: { center: Point2D; radius: number };
   entities: CadEntity[];
+  /** Source LINE / open POLYLINE ids whose overshoot was cut off, with the kept points. */
+  trimmedSourceGeometry?: Record<string, Point2D[]>;
 }
 
 /**
@@ -2170,14 +2179,22 @@ function straightEdgePiece(parent: OpenChainEdge, rawPts: Point2D[], index: numb
  * - The cut-off overshoot stubs are dropped from the graph.
  * - Known limits (the outline then stays open, visible as unused edges, rather than being closed wrongly): two
  *   separate lines that form a small closed shape on an overshoot win over the real corner, and parts that share
- *   one long overshooting line are not separated from each other.
+ *   one long overshooting line are not separated from each other; another line ending exactly at a T-corner makes
+ *   that stem end look connected, so the overshoot there is not repaired.
  * - Per dangling end only the nearest valid T-point is used, which cuts off exactly the overshoot; bend,
  *   etch or hatch lines ending on the outline never become internal bridges that cut a part into pieces.
  */
+interface TJunctionRepair {
+  edges: OpenChainEdge[];
+  parentOf: Map<OpenChainEdge, OpenChainEdge>;
+  /** Source edges whose overshoot was cut off, with the points of the part that is kept. */
+  trimmed?: Map<OpenChainEdge, Point2D[]>;
+}
+
 function splitDanglingTJunctions(
   edges: readonly OpenChainEdge[],
   tol: number,
-): { edges: OpenChainEdge[]; parentOf: Map<OpenChainEdge, OpenChainEdge> } {
+): TJunctionRepair {
   // Non-cutting edges neither join, block nor validate a repair; they pass through unchanged.
   const cutting = edges.filter((e) => !NON_CUTTING_LAYER_RE.test(e.layer));
   if (cutting.length === edges.length) return splitDanglingTJunctionsOnCuttingEdges(edges, tol);
@@ -2192,13 +2209,13 @@ function splitDanglingTJunctions(
   }
   const out: OpenChainEdge[] = [];
   for (const e of edges) out.push(...(piecesOf.get(e) ?? [e]));
-  return { edges: out, parentOf: repaired.parentOf };
+  return { edges: out, parentOf: repaired.parentOf, trimmed: repaired.trimmed };
 }
 
 function splitDanglingTJunctionsOnCuttingEdges(
   edges: readonly OpenChainEdge[],
   tol: number,
-): { edges: OpenChainEdge[]; parentOf: Map<OpenChainEdge, OpenChainEdge> } {
+): TJunctionRepair {
   const parentOf = new Map<OpenChainEdge, OpenChainEdge>();
   if (edges.length < 2 || !(tol > 0)) return { edges: [...edges], parentOf };
 
@@ -2277,10 +2294,13 @@ function splitDanglingTJunctionsOnCuttingEdges(
   }
   const minFineCell = 4 * tol;
   let densityCell = Math.sqrt(((dMaxX - dMinX) * (dMaxY - dMinY)) / dangling.length);
-  for (let pass = 0; pass < 4 && densityCell > minFineCell; pass++) {
+  // Refine until the cell stops shrinking noticeably (each pass is linear; far-away junk needs a few more).
+  for (let pass = 0; pass < 64 && densityCell > minFineCell; pass++) {
     const occupied = new Set<string>();
     for (const { p } of dangling) occupied.add(`${Math.floor(p.x / densityCell)},${Math.floor(p.y / densityCell)}`);
-    densityCell *= Math.sqrt(occupied.size / dangling.length);
+    const shrink = Math.sqrt(occupied.size / dangling.length);
+    densityCell *= shrink;
+    if (shrink > 0.7) break;
   }
   const fineCell = Number.isFinite(densityCell) ? Math.max(minFineCell, densityCell) : minFineCell;
   const coarseCell = Math.max(fineCell, totalTargetLen / 2e6);
@@ -2489,6 +2509,7 @@ function splitDanglingTJunctionsOnCuttingEdges(
 
   // 4. Split each target at the nearest valid T-point to each of its overshooting ends.
   const out: OpenChainEdge[] = [];
+  const trimmed = new Map<OpenChainEdge, Point2D[]>();
   for (let ei = 0; ei < edges.length; ei++) {
     const target = edges[ei];
     const valid = (tPointsByEdge.get(ei) ?? []).filter((tp) => sourceAlive(tp.di));
@@ -2511,6 +2532,7 @@ function splitDanglingTJunctionsOnCuttingEdges(
     let current: Point2D[] = [pts[0]];
     let nextSeg = 1;
     let pieceIdx = 0;
+    const kept: Point2D[] = [];
     for (const sp of splits) {
       const p = dangling[sp.di].p;
       for (; nextSeg <= sp.seg; nextSeg++) current.push(pts[nextSeg]);
@@ -2520,6 +2542,7 @@ function splitDanglingTJunctionsOnCuttingEdges(
       if (!isStartStub) {
         parentOf.set(piece, target);
         out.push(piece);
+        for (const q of current) if (kept.length === 0 || dist(kept[kept.length - 1], q) > 1e-12) kept.push(q);
       }
       current = [p];
     }
@@ -2528,9 +2551,11 @@ function splitDanglingTJunctionsOnCuttingEdges(
       const last = straightEdgePiece(target, current, pieceIdx);
       parentOf.set(last, target);
       out.push(last);
+      for (const q of current) if (kept.length === 0 || dist(kept[kept.length - 1], q) > 1e-12) kept.push(q);
     }
+    if (kept.length >= 2) trimmed.set(target, kept);
   }
-  return { edges: out, parentOf };
+  return { edges: out, parentOf, trimmed };
 }
 
 /**
@@ -2858,9 +2883,15 @@ function chainOpenEdgesIntoLoops(
     const srcIds = new Set<string>();
     let maxPad = 0;
 
+    let trimmedSourceGeometry: Record<string, Point2D[]> | undefined;
     for (const h of cycle) {
       const ue = uEdges[h.edgeIdx];
       srcIds.add(ue.edge.sourceEntityId);
+      const keptPts = repaired.trimmed?.get(toSource(ue.edge));
+      if (keptPts) {
+        trimmedSourceGeometry = trimmedSourceGeometry ?? {};
+        trimmedSourceGeometry[ue.edge.sourceEntityId] = keptPts;
+      }
       if (ue.edge.curvePad > maxPad) maxPad = ue.edge.curvePad;
       const segPts = h.forward ? ue.edge.sampled : [...ue.edge.sampled].reverse();
       for (let k = 0; k < segPts.length - 1; k++) rawPts.push(segPts[k]);
@@ -2902,6 +2933,7 @@ function chainOpenEdgesIntoLoops(
       area: sArea,
       curvePad: maxPad,
       entities: [polyEnt],
+      trimmedSourceGeometry,
     });
   }
 
@@ -3292,6 +3324,7 @@ export function extractNestableParts(
         area: rawLoops[i].area,
         curvePad: rawLoops[i].holeCurvePad ?? rawLoops[i].curvePad,
         entities: rawLoops[i].entities,
+        trimmedSourceGeometry: rawLoops[i].trimmedSourceGeometry,
       });
       holesByParent.set(p, list);
     }
@@ -3334,6 +3367,10 @@ export function extractNestableParts(
       : bboxSize(loop.meta.bbox);
     const srcIds = new Set<string>(loop.sourceEntityIds);
     for (const h of holes) for (const sid of h.sourceEntityIds) srcIds.add(sid);
+    let trimmedSourceGeometry = loop.trimmedSourceGeometry;
+    for (const h of holes) {
+      if (h.trimmedSourceGeometry) trimmedSourceGeometry = { ...trimmedSourceGeometry, ...h.trimmedSourceGeometry };
+    }
 
     parts.push({
       id: loop.id,
@@ -3345,6 +3382,7 @@ export function extractNestableParts(
       outerPolygon: loop.collisionPolygon ?? loop.polygon,
       holes,
       outerEntities: loop.entities,
+      trimmedSourceGeometry,
       width: sz.width,
       height: sz.height,
       grossArea: loop.exactCircle ? Math.PI * loop.exactCircle.radius * loop.exactCircle.radius : loop.area,

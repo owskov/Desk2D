@@ -775,6 +775,16 @@ function distanceToContour(point: Point2D, outline: readonly Point2D[]): number 
     distPointToSegment(point, vertex, outline[(index + 1) % outline.length])), Infinity);
 }
 
+/** A LINE / bulge-free open POLYLINE shortened to the span kept after cutting off a drafting overshoot. */
+function withTrimmedOvershoot(entity: CadEntity, kept: readonly Point2D[] | undefined): CadEntity {
+  if (!kept || kept.length < 2) return entity;
+  if (entity.type === 'line') return { ...entity, p1: { ...kept[0] }, p2: { ...kept[kept.length - 1] } };
+  if (entity.type === 'polyline' && !entity.closed && entity.vertices.every((v) => !v.bulge)) {
+    return { ...entity, vertices: kept.map((q) => ({ x: q.x, y: q.y })) };
+  }
+  return entity;
+}
+
 function labelTouchesContour(text: DetectedTextItem, bbox: BBox, outline: readonly Point2D[]): boolean {
   const anchor = text.origin ?? text.anchor;
   const margin = 4 * (text.lineHeight ?? 0);
@@ -3240,7 +3250,8 @@ export function analyzeSplitParts(
           const orig = workingEntById.get(sid);
           if (orig) {
             partEntityIds.push(orig.id);
-            partEntities.push(orig);
+            // A drafting overshoot cut off to close the outline is left out of the part, as in Nesting.
+            partEntities.push(withTrimmedOvershoot(orig, lp.trimmedSourceGeometry?.[sid]));
             const srcIns = insertOriginByEntityId.get(orig.id);
             if (srcIns) insertIds.add(srcIns);
           }
