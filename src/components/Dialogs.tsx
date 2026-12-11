@@ -270,6 +270,9 @@ interface DialogsProps {
   theme?: 'dark' | 'light';
   activeCommandName?: string | null;
   lastOpenedSourceFile?: CapturedSourceFile | null;
+  /** The most recent file whose import failed (offered as an opt-in feedback attachment). */
+  failedOpenFile?: CapturedSourceFile | null;
+  onFailedOpenReported?: () => void;
   onCaptureCanvasPng?: () => string | null;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
 }
@@ -613,6 +616,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             defaultSaveFormat={props.defaultDrawingFormat}
             activeCommand={props.activeCommandName ?? null}
             sourceFile={props.lastOpenedSourceFile ?? null}
+            failedOpenFile={props.failedOpenFile ?? null}
+            onFailedOpenReported={props.onFailedOpenReported}
             uiLang={props.uiLang ?? 'en'}
             onCaptureCanvasPng={props.onCaptureCanvasPng ?? (() => null)}
             onDownloadBlob={props.onDownloadBlob}

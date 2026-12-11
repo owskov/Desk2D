@@ -4882,6 +4882,8 @@ html, body, #root {
 }
 .feedback-drawing-hint.is-recommended::before {
   content: '★ ';
+  /* Decorative: empty alt text so screen readers do not announce "black star" (ignored where unsupported) */
+  content: '★ ' / '';
   color: var(--accent);
 }
 .feedback-shot-preview {

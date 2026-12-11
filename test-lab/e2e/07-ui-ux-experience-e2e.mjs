@@ -1199,7 +1199,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
     // 7.8 Feedback dialog: the current drawing (.f2d) and the original opened file are presented as
     // 2 versions of ONE drawing (user report D2D-20261211-4F76B5), EN + DA, no duplicate attach.
-    await runner.test('7.8 Feedback attachments: one "Your drawing" group (current vs original), EN/DA, no double-attach of the open file', async () => {
+    await runner.test('7.8 Feedback attachments: one "Your drawing" group (current vs original), EN/DA, per-tab originals, failed-open file, byte-checked no double-attach', async () => {
       const fixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r12-ac1009-sample.dxf');
       const otherFile = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r09-ac1004-entities.dxf');
       const dwgFixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dwg', 'r14-ac1014-example.dwg');
@@ -1247,7 +1247,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
         // EN — opened DXF → 2 versions of the same drawing, grouped, distinct labels
         await page.setInputFiles('[data-testid="file-open-input"]', fixture);
-        await page.waitForTimeout(800);
+        await page.locator('.doc-tab.active', { hasText: 'r12-ac1009-sample.dxf' }).waitFor({ timeout: 15000 });
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
         en = await readGroup(page);
@@ -1260,8 +1260,18 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           `Original option needs its linked recommendation hint: ${JSON.stringify(en)}`);
         assert(!en.hOverflow, 'Feedback dialog overflows horizontally at 1280x720');
 
-        // Re-attaching the open drawing via "+ Attach another file" ticks the original instead of duplicating it
+        // Council R1: a DIFFERENT file with the same name and size is NOT the open drawing — it must attach as an extra file
         assert(!(await page.getByTestId('feedback-opt-original').isChecked()), 'Original file must stay opt-in (unchecked by default)');
+        const lookAlike = Buffer.from(fs.readFileSync(fixture));
+        lookAlike[Math.floor(lookAlike.length / 2)] ^= 0x01;
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', { name: 'r12-ac1009-sample.dxf', mimeType: 'application/dxf', buffer: lookAlike });
+        await page.locator('[data-testid="feedback-file-tag"]').first().waitFor({ timeout: 4000 });
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 1, 'Same name + size but different bytes must attach as an extra file');
+        assert(!(await page.getByTestId('feedback-opt-original').isChecked()), 'A look-alike file must not tick "original file"');
+        await page.locator('[data-testid="feedback-file-tag"] button').first().click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="feedback-file-tag"]').length === 0, null, { timeout: 3000 });
+
+        // Re-attaching the open drawing via "+ Attach another file" ticks the original instead of duplicating it
         await page.setInputFiles('.feedback-extra-row input[type="file"]', fixture);
         await page.getByTestId('feedback-paste-notice').waitFor({ timeout: 4000 });
         assert(await page.getByTestId('feedback-opt-original').isChecked(), 'Same-file attach should tick "original file"');
@@ -1294,6 +1304,40 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         assert(blankTab.mode === 'single' && blankTab.originalLabel === null,
           `A new blank tab must not offer another tab's opened file: ${JSON.stringify(blankTab)}`);
         await closeFeedback(page);
+
+        // Council R1: a file whose import FAILS has no tab — it must still be offered (opt-in) as its own option
+        const tabsBeforeFail = await page.locator('.doc-tab').count();
+        await page.setInputFiles('[data-testid="file-open-input"]', {
+          name: 'broken-sample.dwg',
+          mimeType: 'application/octet-stream',
+          buffer: Buffer.from('This is not a DWG file. '.repeat(40)),
+        });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 15000 });
+        const failedRow = await page.evaluate(() => {
+          const input = document.querySelector('[data-testid="feedback-opt-failed-open"]');
+          const g = document.querySelector('[data-testid="feedback-drawing-group"]');
+          return {
+            file: input?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
+            label: input?.closest('label')?.querySelector('strong')?.textContent?.trim() ?? null,
+            checked: input?.checked ?? null,
+            inDrawingGroup: Boolean(input && g?.contains(input)),
+            hint: document.querySelector('[data-testid="feedback-failed-open-hint"]')?.textContent?.trim() ?? null,
+          };
+        });
+        assert(failedRow.file === 'broken-sample.dwg' && failedRow.label === 'The file that failed to open',
+          `Failed import should be offered as "The file that failed to open": ${JSON.stringify(failedRow)}`);
+        assert(failedRow.checked === false && !failedRow.inDrawingGroup && /reproduce the import error/i.test(failedRow.hint ?? ''),
+          `Failed-open option must be opt-in, outside "Your drawing", with a hint: ${JSON.stringify(failedRow)}`);
+        assert(await page.locator('.doc-tab').count() === tabsBeforeFail, 'A failed import must not create a tab');
+        await closeFeedback(page);
+        // The next successful open clears it
+        await page.setInputFiles('[data-testid="file-open-input"]', otherFile);
+        await page.locator('.doc-tab.active', { hasText: 'r09-ac1004-entities.dxf' }).waitFor({ timeout: 15000 });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        assert(await page.getByTestId('feedback-opt-failed-open').count() === 0, 'A later successful open should clear the failed-file option');
+        await closeFeedback(page);
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
           'Unexpected browser errors in feedback attachment audit (EN)');
       } finally {
@@ -1310,7 +1354,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await daPage.goto(srv.baseUrl + '/', { waitUntil: 'load' });
         await waitForDesk2dReady(daPage, { requireTestHooks: true });
         await daPage.setInputFiles('[data-testid="file-open-input"]', fixture);
-        await daPage.waitForTimeout(1200);
+        await daPage.locator('.doc-tab.active', { hasText: 'r12-ac1009-sample.dxf' }).waitFor({ timeout: 15000 });
         await openFeedback(daPage);
         await daPage.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
         da = await readGroup(daPage);

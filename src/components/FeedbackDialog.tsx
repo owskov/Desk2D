@@ -8,6 +8,7 @@ import {
   DefaultDrawingFormat,
   deriveReportTitle,
   describeFeedbackDrawingAttachments,
+  describeFeedbackFailedOpen,
   extractClipboardImageFiles,
   FEATURE_CATEGORIES,
   FeedbackCategory,
@@ -18,10 +19,11 @@ import {
   formatUi,
   getDiagnosticErrors,
   guessPreviewImageMime,
-  isSameAsOpenedSourceFile,
+  mightBeCapturedSourceFile,
   MAX_FEEDBACK_EXTRA_FILES,
   MAX_FEEDBACK_UPLOAD_BYTES,
   readClipboardImagesViaAsyncApi,
+  sameCapturedBytes,
   submitFeedbackMultipart,
   tUi,
 } from '@core/index';
@@ -45,6 +47,10 @@ export interface FeedbackDialogProps {
   defaultSaveFormat: DefaultDrawingFormat;
   activeCommand: string | null;
   sourceFile: CapturedSourceFile | null;
+  /** The most recent file that failed to open (no tab holds it); offered as its own opt-in attachment. */
+  failedOpenFile?: CapturedSourceFile | null;
+  /** Called after a report that included the failed file was sent, so it is not offered again. */
+  onFailedOpenReported?: () => void;
   /** UI language for the attachments section (EN/DA). */
   uiLang?: AppLanguage;
   onCaptureCanvasPng: () => string | null;
@@ -73,6 +79,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   defaultSaveFormat,
   activeCommand,
   sourceFile,
+  failedOpenFile = null,
+  onFailedOpenReported,
   uiLang = 'en',
   onCaptureCanvasPng,
   onDownloadBlob,
@@ -88,6 +96,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   const [includeDiagnostics, setIncludeDiagnostics] = useState<boolean>(initialMode === 'bug');
   const [includeCurrentDrawing, setIncludeCurrentDrawing] = useState<boolean>(false);
   const [includeOriginalFile, setIncludeOriginalFile] = useState<boolean>(false);
+  const [includeFailedOpen, setIncludeFailedOpen] = useState<boolean>(false);
   const [includeScreenshot, setIncludeScreenshot] = useState<boolean>(false);
   const [screenshotDataUrl, setScreenshotDataUrl] = useState<string | null>(null);
   const [screenshotBytes, setScreenshotBytes] = useState<Uint8Array | null>(null);
@@ -157,13 +166,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     }
   }, []);
 
-  const showTransientPasteNotice = useCallback((msg: string) => {
+  const showTransientPasteNotice = useCallback((msg: string, durationMs = 4000) => {
     setPasteNotice(msg);
     if (pasteNoticeTimerRef.current) clearTimeout(pasteNoticeTimerRef.current);
     pasteNoticeTimerRef.current = setTimeout(() => {
       if (mountedRef.current) setPasteNotice(null);
       pasteNoticeTimerRef.current = null;
-    }, 4000);
+    }, durationMs);
   }, []);
 
   const diagnostics = useMemo(
@@ -176,9 +185,10 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         theme,
         defaultSaveFormat,
         activeCommand,
-        sourceFile,
+        // Format/size only (no bytes): the active tab's file, else the file that just failed to open.
+        sourceFile: sourceFile ?? failedOpenFile,
       }),
-    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile],
+    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile, failedOpenFile],
   );
 
   // Switch category & diagnostics default smoothly when toggling Bug <-> Feature
@@ -212,10 +222,11 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     if (includeDiagnostics) total += JSON.stringify(diagnostics).length;
     if (includeCurrentDrawing) total += Math.max(1500, doc.entities.length * 220);
     if (includeOriginalFile && sourceFile?.bytes) total += sourceFile.bytes.length;
+    if (includeFailedOpen && failedOpenFile?.bytes) total += failedOpenFile.bytes.length;
     if (includeScreenshot && screenshotBytes) total += screenshotBytes.length;
     for (const f of extraFiles) total += f.bytes.length;
     return total;
-  }, [diagnostics, doc.entities.length, extraFiles, includeCurrentDrawing, includeDiagnostics, includeOriginalFile, includeScreenshot, screenshotBytes, sourceFile]);
+  }, [diagnostics, doc.entities.length, extraFiles, failedOpenFile, includeCurrentDrawing, includeDiagnostics, includeFailedOpen, includeOriginalFile, includeScreenshot, screenshotBytes, sourceFile]);
 
   const buildBundle = () => {
     const cleanEmail = contactEmail.trim();
@@ -236,6 +247,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       diagnostics: includeDiagnostics ? diagnostics : null,
       currentDoc: includeCurrentDrawing ? doc : null,
       originalSourceFile: includeOriginalFile ? sourceFile : null,
+      failedOpenFile: includeFailedOpen ? failedOpenFile : null,
       screenshotPngBytes: includeScreenshot ? screenshotBytes : null,
       extraFiles,
     });
@@ -252,14 +264,25 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       let currentBytes = extraFilesRef.current.reduce((sum, f) => sum + f.bytes.length, 0);
       let firstErr: string | null = null;
       let sameAsOpenName: string | null = null;
+      let sameAsFailedName: string | null = null;
       const tr = (key: string, vars: Record<string, string | number>) => formatUi(tUi(key, uiLang), vars);
       const limit = formatBytes(MAX_FEEDBACK_UPLOAD_BYTES);
 
       for (const file of list) {
-        // The open drawing is offered as "The original file you opened" — never attach it twice.
-        if (isSameAsOpenedSourceFile(file, sourceFile)) {
-          sameAsOpenName ??= file.name;
-          continue;
+        // The open drawing (or the file that failed to open) is already offered above — never attach it twice.
+        // Name + size is only a pre-filter; the bytes must match exactly (another file can share both).
+        let preRead: Uint8Array | null = null;
+        if (mightBeCapturedSourceFile(file, sourceFile) || mightBeCapturedSourceFile(file, failedOpenFile)) {
+          preRead = new Uint8Array(await file.arrayBuffer());
+          if (!mountedRef.current) return;
+          if (sameCapturedBytes(preRead, sourceFile)) {
+            sameAsOpenName ??= file.name;
+            continue;
+          }
+          if (sameCapturedBytes(preRead, failedOpenFile)) {
+            sameAsFailedName ??= file.name;
+            continue;
+          }
         }
         if (currentCount + added.length >= MAX_FEEDBACK_EXTRA_FILES) {
           firstErr ??= tr('feedback.extra.errMax', { max: MAX_FEEDBACK_EXTRA_FILES });
@@ -277,7 +300,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           firstErr ??= tr('feedback.extra.errTotal', { limit });
           continue;
         }
-        const bytes = new Uint8Array(await file.arrayBuffer());
+        const bytes = preRead ?? new Uint8Array(await file.arrayBuffer());
         if (!mountedRef.current) return;
         const previewUrl = createImagePreviewUrl(bytes, file.name, file.type);
         currentBytes += bytes.length;
@@ -295,9 +318,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         return;
       }
 
+      // Long notices that change what will be sent stay up longer than a paste confirmation.
       if (sameAsOpenName) {
         setIncludeOriginalFile(true);
-        showTransientPasteNotice(tr('feedback.extra.sameAsOpen', { name: sameAsOpenName }));
+        showTransientPasteNotice(tr('feedback.extra.sameAsOpen', { name: sameAsOpenName }), 10000);
+      } else if (sameAsFailedName) {
+        setIncludeFailedOpen(true);
+        showTransientPasteNotice(tr('feedback.extra.sameAsFailed', { name: sameAsFailedName }), 10000);
       }
 
       if (added.length > 0) {
@@ -332,7 +359,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       }
       if (firstErr) setErrorMsg(firstErr);
     },
-    [createImagePreviewUrl, revokeImagePreviewUrl, showTransientPasteNotice, sourceFile, uiLang],
+    [createImagePreviewUrl, revokeImagePreviewUrl, showTransientPasteNotice, sourceFile, failedOpenFile, uiLang],
   );
 
   const handleRemoveExtraFile = useCallback(
@@ -471,6 +498,10 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           fileCount: bundle.includedFiles.length,
           warning: res.warning,
         });
+        // The failed file has been delivered with this report — stop offering it.
+        if (includeFailedOpen && failedOpenFile?.bytes && !res.partial && !res.fallbackRequired) {
+          onFailedOpenReported?.();
+        }
         if (res.partial || res.fallbackRequired) {
           setFallbackState({
             message: res.warning || 'Your report text was received, but attachments could not be archived — save the ZIP bundle below.',
@@ -503,6 +534,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     sourceFile,
     lang: uiLang,
   });
+  const failedOpenView = describeFeedbackFailedOpen(failedOpenFile, uiLang);
 
   return (
     <>
@@ -654,6 +686,33 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 </span>
               </label>
 
+              {/* A file that failed to open has no tab, so it is offered on its own (not as a "version" of this drawing). */}
+              {failedOpenFile && failedOpenView && (
+                <label className="feedback-check-row feedback-failed-open-row">
+                  <input
+                    type="checkbox"
+                    data-testid="feedback-opt-failed-open"
+                    disabled={!failedOpenView.available}
+                    checked={includeFailedOpen && failedOpenView.available}
+                    onChange={(e) => setIncludeFailedOpen(e.target.checked)}
+                    aria-describedby="feedback-failed-open-hint"
+                  />
+                  <span>
+                    <strong>{failedOpenView.label}</strong>{' '}
+                    <span className="feedback-file-meta">
+                      (<code>{failedOpenView.fileName}</code> · {formatBytes(failedOpenFile.size)})
+                    </span>
+                    <span
+                      id="feedback-failed-open-hint"
+                      className={`feedback-drawing-hint${failedOpenView.available ? ' is-recommended' : ''}`}
+                      data-testid="feedback-failed-open-hint"
+                    >
+                      {failedOpenView.hint}
+                    </span>
+                  </span>
+                </label>
+              )}
+
               {/* One drawing, up to two versions: what Desk2D shows now (.f2d) and the untouched original file. */}
               <fieldset
                 className="feedback-drawing-group"
@@ -772,7 +831,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                   </button>
                 </div>
                 <div className="feedback-paste-hint" id="feedback-extra-not-open" data-testid="feedback-extra-not-open">
-                  {t('feedback.extra.notOpenDrawing')}
+                  {drawingView.extraHint}
                 </div>
                 <div className="feedback-paste-hint">
                   {t('feedback.extra.tipBefore')} <kbd>Ctrl+V</kbd>{' '}

@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { CapturedSourceFile } from './diagnostics';
 import {
   describeFeedbackDrawingAttachments,
+  describeFeedbackFailedOpen,
+  enforceCapturedSourceBudget,
   feedbackFileExtension,
-  isSameAsOpenedSourceFile,
+  mightBeCapturedSourceFile,
+  sameCapturedBytes,
 } from './feedbackAttachments';
 import { formatUi, UI_TRANSLATIONS } from './i18n';
 
@@ -80,16 +83,100 @@ describe('feedbackFileExtension', () => {
   });
 });
 
-describe('isSameAsOpenedSourceFile (guard against attaching the open drawing twice)', () => {
-  it('matches the opened file by name (case-insensitive) and size', () => {
-    expect(isSameAsOpenedSourceFile({ name: 'PLATE 12 X 40.DWG', size: 94_208 }, dwg())).toBe(true);
+describe('duplicate guard: name+size pre-filter, bytes decide (council R1)', () => {
+  it('pre-filters by name (case-insensitive) and size, only when bytes were kept', () => {
+    expect(mightBeCapturedSourceFile({ name: 'PLATE 12 X 40.DWG', size: 94_208 }, dwg())).toBe(true);
+    expect(mightBeCapturedSourceFile({ name: 'other.dwg', size: 94_208 }, dwg())).toBe(false);
+    expect(mightBeCapturedSourceFile({ name: 'plate 12 x 40.dwg', size: 1 }, dwg())).toBe(false);
+    expect(mightBeCapturedSourceFile({ name: 'plate 12 x 40.dwg', size: 94_208 }, dwg({ bytes: null }))).toBe(false);
+    expect(mightBeCapturedSourceFile({ name: 'plate 12 x 40.dwg', size: 94_208 }, null)).toBe(false);
   });
 
-  it('does not match a different file, a different size, or when the original bytes are unavailable', () => {
-    expect(isSameAsOpenedSourceFile({ name: 'other.dwg', size: 94_208 }, dwg())).toBe(false);
-    expect(isSameAsOpenedSourceFile({ name: 'plate 12 x 40.dwg', size: 1 }, dwg())).toBe(false);
-    expect(isSameAsOpenedSourceFile({ name: 'plate 12 x 40.dwg', size: 94_208 }, dwg({ bytes: null }))).toBe(false);
-    expect(isSameAsOpenedSourceFile({ name: 'plate 12 x 40.dwg', size: 94_208 }, null)).toBe(false);
+  it('treats a same-name, same-size file with DIFFERENT bytes as a different file', () => {
+    const captured = dwg({ size: 3, bytes: new Uint8Array([1, 2, 3]) });
+    expect(mightBeCapturedSourceFile({ name: captured.name, size: 3 }, captured)).toBe(true);
+    expect(sameCapturedBytes(new Uint8Array([1, 2, 4]), captured)).toBe(false);
+    expect(sameCapturedBytes(new Uint8Array([1, 2]), captured)).toBe(false);
+  });
+
+  it('confirms an identical file byte-for-byte', () => {
+    expect(sameCapturedBytes(new Uint8Array([1, 2, 3]), dwg())).toBe(true);
+    expect(sameCapturedBytes(new Uint8Array([1, 2, 3]), dwg({ bytes: null }))).toBe(false);
+  });
+});
+
+describe('original file states (council R1)', () => {
+  it('labels a split part as split FROM the original, not "2 versions of the same drawing"', () => {
+    const v = describeFeedbackDrawingAttachments({ docName: 'part-1', entityCount: 4, sourceFile: dwg({ relation: 'split-from' }) });
+    expect(v.mode).toBe('split-from');
+    expect(v.heading).not.toMatch(/2 versions/);
+    expect(v.heading).toMatch(/split from the file you opened/);
+    expect(v.originalLabel).toBe('The original file this part was split from (unchanged DWG)');
+    expect(v.currentLabel).toBe('This part as it looks in Desk2D now');
+  });
+
+  it('gives an opened .f2d a distinct original label', () => {
+    const v = describeFeedbackDrawingAttachments({ docName: 'Plan', entityCount: 2, sourceFile: dwg({ name: 'Plan.f2d' }) });
+    expect(v.originalLabel).toBe('The saved file you opened (as it was before your edits)');
+    expect(v.originalLabel).not.toBe(v.currentLabel);
+  });
+
+  it('explains a too-large original in the UI language and points to manual attach', () => {
+    const big = dwg({ size: 13 * 1024 * 1024, bytes: null, unavailableReason: 'too-large', truncatedReason: 'English reason' });
+    const en = describeFeedbackDrawingAttachments({ docName: 'x', entityCount: 1, sourceFile: big });
+    expect(en.originalAvailable).toBe(false);
+    expect(en.originalHint).toMatch(/Too large to keep automatically \(13\.00 MB\).*Attach another file/);
+    expect(en.extraHint).toMatch(/original file you opened/);
+    expect(en.extraHint).not.toMatch(/For other files only/);
+    const da = describeFeedbackDrawingAttachments({ docName: 'x', entityCount: 1, sourceFile: big, lang: 'da' });
+    expect(da.originalHint).toMatch(/For stor til at blive gemt automatisk/);
+    expect(da.extraHint).toMatch(/den originale fil, du åbnede/);
+  });
+
+  it('keeps "other files only" when the original can be attached', () => {
+    const v = describeFeedbackDrawingAttachments({ docName: 'x', entityCount: 1, sourceFile: dwg() });
+    expect(v.extraHint).toMatch(/For other files only/);
+  });
+
+  it('describes the file that failed to open as its own option', () => {
+    expect(describeFeedbackFailedOpen(null)).toBeNull();
+    const v = describeFeedbackFailedOpen(dwg({ name: 'broken.dwg' }), 'da');
+    expect(v).toEqual({
+      fileName: 'broken.dwg',
+      label: 'Filen, der ikke kunne åbnes',
+      hint: 'Anbefales — så kan vi genskabe importfejlen.',
+      available: true,
+    });
+  });
+});
+
+describe('enforceCapturedSourceBudget (council R1: memory grows with tabs)', () => {
+  const tab = (bytes: Uint8Array | null, capturedAt: string) => ({
+    openedSourceFile: dwg({ bytes, size: bytes?.length ?? 0, capturedAt }),
+  });
+
+  it('returns the same array when under budget', () => {
+    const tabs = [tab(new Uint8Array(10), 'a'), tab(new Uint8Array(10), 'b')];
+    expect(enforceCapturedSourceBudget(tabs, 1, 100)).toBe(tabs);
+  });
+
+  it('releases the oldest captures first and never the kept tab', () => {
+    const tabs = [tab(new Uint8Array(40), '2026-01-01'), tab(new Uint8Array(40), '2026-01-02'), tab(new Uint8Array(40), '2026-01-03')];
+    const out = enforceCapturedSourceBudget(tabs, 0, 90);
+    expect(out[0].openedSourceFile?.bytes).not.toBeNull(); // kept (active) even though oldest
+    expect(out[1].openedSourceFile?.bytes).toBeNull();
+    expect(out[1].openedSourceFile?.unavailableReason).toBe('memory-budget');
+    expect(out[2].openedSourceFile?.bytes).not.toBeNull();
+  });
+
+  it('counts a buffer shared by split parts once and releases it from every tab', () => {
+    const shared = new Uint8Array(50);
+    const tabs = [tab(shared, '2026-01-01'), tab(shared, '2026-01-01'), tab(new Uint8Array(50), '2026-01-02')];
+    expect(enforceCapturedSourceBudget(tabs, 2, 100)).toBe(tabs);
+    const out = enforceCapturedSourceBudget(tabs, 2, 60);
+    expect(out[0].openedSourceFile?.bytes).toBeNull();
+    expect(out[1].openedSourceFile?.bytes).toBeNull();
+    expect(out[2].openedSourceFile?.bytes).toBe(tabs[2].openedSourceFile?.bytes);
   });
 });
 

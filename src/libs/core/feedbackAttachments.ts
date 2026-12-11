@@ -1,4 +1,4 @@
-import type { CapturedSourceFile } from './diagnostics';
+import { type CapturedSourceFile, formatBytes, MAX_CAPTURED_SOURCE_BYTES, MAX_FEEDBACK_UPLOAD_BYTES } from './diagnostics';
 import { type AppLanguage, formatUi, tUi } from './i18n';
 
 /**
@@ -10,10 +10,13 @@ import { type AppLanguage, formatUi, tUi } from './i18n';
  * groups them under one heading and explains the difference in plain words.
  */
 export interface FeedbackDrawingAttachmentView {
-  /** 'two-versions' when an original source file was captured, else 'single'. */
-  mode: 'single' | 'two-versions';
+  /**
+   * 'single': no original file; 'two-versions': the tab was opened from the original file;
+   * 'split-from': the tab is a part split out of the original file (not the same drawing).
+   */
+  mode: 'single' | 'two-versions' | 'split-from';
   heading: string;
-  /** Short line under the heading (only for 'two-versions'). */
+  /** Short line under the heading (not for 'single'). */
   intro: string | null;
   currentFileName: string;
   currentLabel: string;
@@ -22,15 +25,29 @@ export interface FeedbackDrawingAttachmentView {
   /** Upper-case extension of the original file, e.g. "DWG"; null when unknown. */
   originalExt: string | null;
   originalLabel: string | null;
-  /** Recommendation shown under the original file option. */
+  /** Recommendation (or why it is unavailable) shown under the original file option. */
   originalHint: string | null;
   /** True when the original bytes are kept in memory and can be attached. */
   originalAvailable: boolean;
+  /** Line under "+ Attach another file": other files only, or how to add an original that was not kept. */
+  extraHint: string;
 }
 
 export function feedbackFileExtension(name: string): string | null {
   const m = /\.([a-z0-9]{1,8})$/i.exec(name.trim());
   return m ? m[1].toUpperCase() : null;
+}
+
+/** Localized reason why a captured file's bytes are not available. */
+function unavailableHint(src: CapturedSourceFile, lang: AppLanguage): string {
+  if (src.unavailableReason === 'too-large') {
+    return formatUi(tUi('feedback.drawing.originalTooLarge', lang), {
+      size: formatBytes(src.size),
+      limit: formatBytes(MAX_FEEDBACK_UPLOAD_BYTES),
+    });
+  }
+  if (src.unavailableReason === 'memory-budget') return tUi('feedback.drawing.originalReleased', lang);
+  return src.truncatedReason || tUi('feedback.drawing.originalUnavailable', lang);
 }
 
 export function describeFeedbackDrawingAttachments(input: {
@@ -58,40 +75,124 @@ export function describeFeedbackDrawingAttachments(input: {
       originalLabel: null,
       originalHint: null,
       originalAvailable: false,
+      extraHint: tUi('feedback.extra.notOpenDrawing', lang),
     };
   }
 
   const ext = feedbackFileExtension(src.name);
+  const extWord = ext ?? tUi('feedback.drawing.fileWord', lang);
   const originalAvailable = Boolean(src.bytes);
+  const split = src.relation === 'split-from';
+  let originalLabel: string;
+  if (split) originalLabel = formatUi(tUi('feedback.drawing.originalSplit', lang), { ext: extWord });
+  // An opened .f2d has the same name as the current drawing — say how it differs.
+  else if (ext === 'F2D') originalLabel = tUi('feedback.drawing.originalF2d', lang);
+  else originalLabel = formatUi(tUi('feedback.drawing.original', lang), { ext: extWord });
+
   return {
-    mode: 'two-versions',
-    heading: tUi('feedback.drawing.headingTwo', lang),
-    intro: tUi('feedback.drawing.introTwo', lang),
+    mode: split ? 'split-from' : 'two-versions',
+    heading: tUi(split ? 'feedback.drawing.headingSplit' : 'feedback.drawing.headingTwo', lang),
+    intro: tUi(split ? 'feedback.drawing.introSplit' : 'feedback.drawing.introTwo', lang),
     currentFileName,
-    currentLabel: tUi('feedback.drawing.current', lang),
+    currentLabel: tUi(split ? 'feedback.drawing.currentPart' : 'feedback.drawing.current', lang),
     currentDetail,
     originalFileName: src.name,
     originalExt: ext,
-    originalLabel: formatUi(tUi('feedback.drawing.original', lang), { ext: ext ?? tUi('feedback.drawing.fileWord', lang) }),
-    originalHint: originalAvailable
-      ? tUi('feedback.drawing.originalHint', lang)
-      : src.truncatedReason || tUi('feedback.drawing.originalUnavailable', lang),
+    originalLabel,
+    originalHint: originalAvailable ? tUi('feedback.drawing.originalHint', lang) : unavailableHint(src, lang),
     originalAvailable,
+    extraHint: tUi(originalAvailable ? 'feedback.extra.notOpenDrawing' : 'feedback.extra.addOriginalManually', lang),
+  };
+}
+
+/** View model for "The file that failed to open" (an import that threw, so no tab holds it). */
+export interface FeedbackFailedOpenView {
+  fileName: string;
+  label: string;
+  hint: string;
+  available: boolean;
+}
+
+export function describeFeedbackFailedOpen(
+  failed: CapturedSourceFile | null | undefined,
+  lang: AppLanguage = 'en',
+): FeedbackFailedOpenView | null {
+  if (!failed) return null;
+  const available = Boolean(failed.bytes);
+  return {
+    fileName: failed.name,
+    label: tUi('feedback.failedOpen.label', lang),
+    hint: available ? tUi('feedback.failedOpen.hint', lang) : unavailableHint(failed, lang),
+    available,
   };
 }
 
 /**
- * True when a file the user is about to add as an "extra file" is the very file
- * that is already open (same name and size as the captured original). Used to
- * steer the user to the "original file" option instead of attaching it twice.
+ * Cheap pre-check: could this picked file be one of the captured files (same name, case-insensitive, and size)?
+ * Name + size alone do NOT prove identity — confirm with {@link sameCapturedBytes} before treating it as a duplicate.
  */
-export function isSameAsOpenedSourceFile(
+export function mightBeCapturedSourceFile(
   file: { name: string; size: number },
-  sourceFile: CapturedSourceFile | null | undefined,
+  captured: CapturedSourceFile | null | undefined,
 ): boolean {
-  if (!sourceFile || !sourceFile.bytes) return false;
-  return (
-    file.name.trim().toLowerCase() === sourceFile.name.trim().toLowerCase() &&
-    file.size === sourceFile.size
-  );
+  if (!captured || !captured.bytes) return false;
+  return file.name.trim().toLowerCase() === captured.name.trim().toLowerCase() && file.size === captured.size;
+}
+
+/** True only when the picked bytes are byte-for-byte identical to the captured file. */
+export function sameCapturedBytes(bytes: Uint8Array, captured: CapturedSourceFile | null | undefined): boolean {
+  const ref = captured?.bytes;
+  if (!ref || ref.length !== bytes.length) return false;
+  for (let i = 0; i < ref.length; i++) {
+    if (ref[i] !== bytes[i]) return false;
+  }
+  return true;
+}
+
+/** Total memory budget for original files kept per tab (4 × the per-file capture cap). */
+export const MAX_CAPTURED_SOURCE_TOTAL_BYTES = 4 * MAX_CAPTURED_SOURCE_BYTES;
+
+/**
+ * Keeps the opened-file bytes held by tabs under a total budget. Shared buffers (split parts reuse their
+ * parent's bytes) count once. The oldest captures are released first (bytes → null with a reason the
+ * feedback dialog explains); the tab at `keepIdx` is never released. Returns the same array when nothing changes.
+ */
+export function enforceCapturedSourceBudget<T extends { openedSourceFile?: CapturedSourceFile | null }>(
+  tabs: T[],
+  keepIdx: number,
+  maxTotal: number = MAX_CAPTURED_SOURCE_TOTAL_BYTES,
+): T[] {
+  const keep = tabs[keepIdx]?.openedSourceFile?.bytes ?? null;
+  const buffers = new Map<Uint8Array, string>();
+  for (const t of tabs) {
+    const f = t.openedSourceFile;
+    if (f?.bytes && !buffers.has(f.bytes)) buffers.set(f.bytes, f.capturedAt);
+  }
+  let total = 0;
+  for (const b of buffers.keys()) total += b.length;
+  if (total <= maxTotal) return tabs;
+
+  const candidates = [...buffers.entries()]
+    .filter(([b]) => b !== keep)
+    .sort((a, b) => a[1].localeCompare(b[1]));
+  const release = new Set<Uint8Array>();
+  for (const [b] of candidates) {
+    if (total <= maxTotal) break;
+    release.add(b);
+    total -= b.length;
+  }
+  if (release.size === 0) return tabs;
+  return tabs.map((t) => {
+    const f = t.openedSourceFile;
+    if (!f?.bytes || !release.has(f.bytes)) return t;
+    return {
+      ...t,
+      openedSourceFile: {
+        ...f,
+        bytes: null,
+        unavailableReason: 'memory-budget' as const,
+        truncatedReason: 'Released to keep memory use low (many opened files)',
+      },
+    };
+  });
 }
