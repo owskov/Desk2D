@@ -206,20 +206,35 @@ describe('split parts close-up classification', () => {
     expect(kinds[0]).toBe('outer');
   });
 
-  it('closes acute corners and sideways tangent joints where both ends stop short', () => {
+  it('closes acute corners where both ends stop short of the tip (any angle)', () => {
     const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
-    // 30° tip at (1000, 0): both edges stop 3 short of the apex, bend chord across
-    const tan = Math.tan(Math.PI / 6);
-    const tri = { minX: 0, minY: 0, maxX: 1000, maxY: 1000 * tan };
-    const ux = Math.cos(Math.PI / 6);
-    const uy = Math.sin(Math.PI / 6);
-    const kinds = classifyCloseUpPolylines([
-      L(0, 0, 997, 0),
-      [P(1000 - 3 * ux, 3 * uy), P(0, 1000 * tan)],
-      L(0, 1000 * tan, 0, 0),
-      L(500, 0, 500, 500 * tan),
-    ], tri);
-    expect(kinds).toEqual(['outer', 'outer', 'outer', 'inner']);
+    // Tip at (1000, 0): both edges stop 3 short of the apex, bend chord across
+    for (const deg of [5, 10, 30, 59]) {
+      const a = (deg * Math.PI) / 180;
+      const tan = Math.tan(a);
+      const tri = { minX: 0, minY: 0, maxX: 1000, maxY: 1000 * tan };
+      const kinds = classifyCloseUpPolylines([
+        L(0, 0, 997, 0),
+        [P(1000 - 3 * Math.cos(a), 3 * Math.sin(a)), P(0, 1000 * tan)],
+        L(0, 1000 * tan, 0, 0),
+        L(500, 0, 500, 500 * tan),
+      ], tri);
+      expect(kinds, `${deg}° tip`).toEqual(['outer', 'outer', 'outer', 'inner']);
+    }
+  });
+
+  it('keeps a T-junction when a nearby point of the same node comes first', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    const lines = [
+      L(99.984, 20.016, 90, 40), // short stroke ending next to the T point
+      L(0, 0, 120, 24), // slanted outline edge
+      L(100, 20, 100, 120), // right edge starts exactly on it
+      L(100, 120, 0, 120),
+      L(0, 120, 0, 0),
+      L(0, 60, 100, 60), // bend line
+    ];
+    expect(classifyCloseUpPolylines(lines, { minX: 0, minY: 0, maxX: 120, maxY: 120 }))
+      .toEqual(['inner', 'outer', 'outer', 'outer', 'outer', 'inner']);
   });
 
   it('does not let one dense curve starve the outline after it of T-junction splits', () => {
@@ -235,6 +250,24 @@ describe('split parts close-up classification', () => {
     const kinds = classifyCloseUpPolylines([...ring, ...outline, L(300, 0, 300, 500)], { minX: 0, minY: 0, maxX: 1020, maxY: 500 });
     expect(kinds.slice(N)).toEqual([...Array(6).fill('outer'), 'inner']);
     expect(kinds.slice(0, N).every((k) => k === 'hole')).toBe(true);
+  });
+
+  it('lets a long outline edge listed first reach its far T-junction despite thousands of later lines', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    // Bottom line overshoots the right edge (T corner); bend line; 150 exploded 32-line circles after it
+    const outline = [L(0, 0, 1020, 0), L(1000, 0, 1000, 1000), L(1000, 1000, 0, 1000), L(0, 1000, 0, 0)];
+    const holes: Array<Array<{ x: number; y: number }>> = [];
+    for (let h = 0; h < 150; h++) {
+      const cx = 100 + (h % 15) * 55;
+      const cy = 150 + Math.floor(h / 15) * 75;
+      for (let i = 0; i < 32; i++) {
+        const a0 = (i / 32) * Math.PI * 2;
+        const a1 = ((i + 1) / 32) * Math.PI * 2;
+        holes.push(L(cx + 10 * Math.cos(a0), cy + 10 * Math.sin(a0), cx + 10 * Math.cos(a1), cy + 10 * Math.sin(a1)));
+      }
+    }
+    const kinds = classifyCloseUpPolylines([...outline, L(500, 0, 500, 1000), ...holes], { minX: 0, minY: 0, maxX: 1020, maxY: 1000 });
+    expect(kinds.slice(0, 5)).toEqual([...Array(4).fill('outer'), 'inner']);
   });
 
   it('marks closed loops strictly inside as holes', () => {

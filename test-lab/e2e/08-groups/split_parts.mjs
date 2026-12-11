@@ -1363,6 +1363,13 @@ export default {
         await page.keyboard.press(' ');
         await expectText(mergeBtn, /\(1\)/, 'Space again must remove a marked row');
         assert(await isSel(tinyRow) && !(await isSel(nextRow)), 'Only the row added with Space must stay selected');
+        // Zoom to selected with the marked row elsewhere: map, chip and close-up all switch to the selected part
+        await page.getByTestId('split-zoom-selected-btn').click();
+        await settle();
+        await expectText(chip, /Viewing/, 'Zoom to selected must make the chip say "Viewing"');
+        assert(/40\.0 × 50\.0/.test(await closeUp.innerText()), 'Zoom to selected must show the selected part in the close-up');
+        assert(near((await readView()).cx, tiny.cx, (await readView()).w * 0.02), 'Zoom to selected must frame the selected part');
+        await nextRow.focus();
         await page.keyboard.press('ArrowUp');
         await settle();
         assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === tinyId, 'ArrowUp must return to the previous row');
@@ -1384,8 +1391,9 @@ export default {
         await page.mouse.move(homeView.left + homeView.pxW / 2, homeView.top + homeView.pxH / 2);
         await page.mouse.wheel(0, 400);
         await settle();
-        assert(/Selected/.test(await page.getByTestId('split-map-focus-chip').innerText()) &&
-          await page.getByTestId('split-zoom-focused-btn').isVisible(), 'After manual zoom the chip must say "Selected" and offer Zoom to part');
+        // The first row is not in the merge selection (kept with Space), so the chip calls it "Current"
+        assert(/(Selected|Current) /.test(await page.getByTestId('split-map-focus-chip').innerText()) &&
+          await page.getByTestId('split-zoom-focused-btn').isVisible(), 'After manual zoom the chip must name the part and offer Zoom to part');
         await page.getByTestId(rowIds[0]).focus();
         await page.keyboard.press('Enter');
         await settle();
@@ -1473,6 +1481,10 @@ export default {
         await page.getByTestId('split-fit-all-btn').click();
         await settle();
         assert(near((await readView()).w, overview.w, overview.upp), 'Fit all must restore the overview');
+        // Zoom to selected made that part the current one (Fit all keeps it); All parts clears it for the zoom-chip checks
+        await expectText(chip, /Selected/, 'Zoom to selected must make the selected part the current one');
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
         // "+" then "−" lands back on the overview: no stale "Zoomed in" chip
         await page.getByTestId('split-zoom-in-btn').click();
         await settle();
@@ -1500,16 +1512,30 @@ export default {
         await settle();
 
         // 7a) Ctrl-click a second row frames both; Ctrl-clicking one of them on the map un-frames the stale group
+        // (page.mouse.click ignores a `modifiers` option, so map Ctrl-clicks hold Control on the keyboard)
         const flangeRowA = page.locator('.split-part-card', { hasText: '100.0×50.0' });
         await flangeRowA.locator('.split-part-filename').click({ modifiers: ['Control'] });
         await settle();
         await expectText(chip, /2 selected parts/, 'Ctrl-clicking a second row must frame both selected parts');
         const tinyIdx = (await tinyRow.getAttribute('data-testid')).replace('split-part-row-', '');
         const tinyHit = await page.locator(`.split-svg-part[aria-label^="Part #${tinyIdx}:"] > rect`).first().boundingBox();
-        await page.mouse.click(tinyHit.x + tinyHit.width / 2, tinyHit.y + tinyHit.height / 2, { modifiers: ['Control'] });
+        await page.keyboard.down('Control');
+        await page.mouse.click(tinyHit.x + tinyHit.width / 2, tinyHit.y + tinyHit.height / 2);
+        await page.keyboard.up('Control');
         await settle();
         await expectText(page.getByTestId('split-merge-btn'), /\(1\)/, 'Ctrl-click on the map must deselect the part');
         assert(!/2 selected parts/.test(await chip.innerText()), `The chip must not keep naming 2 parts after one is deselected ("${await chip.innerText()}")`);
+        // Ctrl-clicking it on the map again (after the double-click interval): the chip names both selected parts
+        await page.waitForTimeout(700);
+        await page.keyboard.down('Control');
+        await page.mouse.click(tinyHit.x + tinyHit.width / 2, tinyHit.y + tinyHit.height / 2);
+        await page.keyboard.up('Control');
+        await settle();
+        await expectText(page.getByTestId('split-merge-btn'), /\(2\)/, 'Ctrl-click on the map must select the part again');
+        await expectText(chip, /2 selected parts/, 'Ctrl-clicking a second part on the map must name both selected parts');
+        await page.getByTestId('split-zoom-group-btn').click();
+        await settle();
+        await expectText(chip, /Viewing 2 selected parts/, 'Zoom to selected in the chip must frame both parts');
 
         // 7b) From a fresh overview (no part in focus), double-clicking a part on the map frames it on the first try
         if (await page.getByTestId('split-show-all-btn').isVisible()) {

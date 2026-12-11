@@ -204,8 +204,9 @@ function classifyOpenPieces(
     return found.id;
   };
 
-  // Vertex grid for near-linear splitting: one point per canonical node (a fan of lines from one point,
-  // or stacked duplicates, adds one grid entry instead of thousands). Splits only need vertices within jt of
+  // Vertex grid for near-linear splitting: one entry per distinct coordinate (a fan of lines from one point,
+  // or stacked duplicates, adds one grid entry instead of thousands; near-but-distinct members of a node all
+  // stay, since any of them may be the one lying exactly on a segment). Splits only need vertices within jt of
   // a segment, so cells are ≥ 2·jt; cell ≥ diag/GRID_DIV and indices count from the local origin, so the
   // numeric key (cx, cy each offset into 0..4095) is exact.
   const GRID_DIV = 512;
@@ -215,9 +216,9 @@ function classifyOpenPieces(
   const inGrid = new Set<string>();
   for (const i of open) {
     for (const p of polylines[i]) {
-      const node = keyOf(p);
-      if (inGrid.has(node)) continue;
-      inGrid.add(node);
+      const coord = `${p.x},${p.y}`;
+      if (inGrid.has(coord)) continue;
+      inGrid.add(coord);
       const k = cellKey(Math.floor((p.x - ox) / cell), Math.floor((p.y - oy) / cell));
       const list = grid.get(k);
       if (list) list.push(p);
@@ -351,7 +352,18 @@ function classifyOpenPieces(
           const vy = (o.p.y - o.from.y) / ol;
           const facing = ((q.x - p.x) * ux + (q.y - p.y) * uy) / d > 0.1 && ((p.x - q.x) * vx + (p.y - q.y) * vy) / d > 0.1;
           const opposed = ux * vx + uy * vy < -0.5;
-          if (!facing && !opposed) continue;
+          // Rays straight ahead of both ends meet close by: a tip of any angle (5°, 10° …). Parallel ends pointing
+          // the same way ("=", parallel bend lines) never meet; skewed strokes meet far beyond the gap.
+          let converging = false;
+          const det = ux * vy - uy * vx;
+          if (Math.abs(det) > 1e-9) {
+            const wx = o.p.x - p.x;
+            const wy = o.p.y - p.y;
+            const sa = (wx * vy - wy * vx) / det;
+            const sb = (wx * uy - wy * ux) / det;
+            converging = sa > -jt && sb > -jt && sa <= gapTol * 2 && sb <= gapTol * 2;
+          }
+          if (!facing && !opposed && !converging) continue;
         }
         bestD = d;
         best = q;
@@ -388,7 +400,9 @@ function classifyOpenPieces(
       if (Math.abs(a.x + t * dx - v.x) <= jt && Math.abs(a.y + t * dy - v.y) <= jt) cuts.push({ t, p: v });
     };
     segWork = 0;
-    segAllowance = work >= HARD_CAP ? 0 : Math.max(SEG_MIN_WORK, (WORK_BUDGET - work) / (raw.length - ri));
+    // The minimum always covers the segment's own cell walk (a long outline edge listed first must reach its far end)
+    const ownCells = 3 * Math.ceil(Math.sqrt(len2) / cell) + 9;
+    segAllowance = work >= HARD_CAP ? 0 : Math.max(SEG_MIN_WORK + ownCells, (WORK_BUDGET - work) / (raw.length - ri));
     visitNear(a, b, test);
     for (const v of extraCuts) test(v);
     cuts.sort((u, w) => u.t - w.t);

@@ -1459,13 +1459,26 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       ? (da ? 'Zoomet ud' : 'Zoomed out')
       : (da ? 'Zoomet ind' : 'Zoomed in');
   const isFocusedFramed = Boolean(focusedPart && framedGroupCount === 1 && framedIds?.[0] === focusedPart.id);
+  let selectedCount = 0;
+  for (const id of selectedPartIds) if (partById.has(id)) selectedCount++;
+  // 2+ parts selected but not framed together (e.g. Ctrl-clicks on the map): name the selection, not one part —
+  // unless the map is framing the current part, then "Viewing <part>" is what the map shows
+  const showSelectionGroup = framedGroupCount <= 1 && selectedCount > 1 && !isFocusedFramed;
+  // The focused part is not necessarily selected (arrow keys after Space-marking): call it "Current" then
+  const focusedWord = isFocusedFramed
+    ? (da ? 'Viser' : 'Viewing')
+    : focusedPart && selectedPartIds.has(focusedPart.id)
+      ? (da ? 'Valgt' : 'Selected')
+      : (da ? 'Aktuel' : 'Current');
   const mapStatusText = framedGroupCount > 1
     ? `${da ? 'Viser' : 'Viewing'} ${framedGroupCount} ${da ? 'valgte emner' : 'selected parts'}`
-    : focusedResolved
-      ? `${isFocusedFramed ? (da ? 'Viser' : 'Viewing') : (da ? 'Valgt' : 'Selected')} ${focusedResolved.partName}`
-      : isZoomedIn
-        ? zoomLabel
-        : (da ? 'Viser alle emner' : 'Showing all parts');
+    : showSelectionGroup
+      ? `${selectedCount} ${da ? 'valgte emner' : 'selected parts'}`
+      : focusedResolved
+        ? `${focusedWord} ${focusedResolved.partName}`
+        : isZoomedIn
+          ? zoomLabel
+          : (da ? 'Viser alle emner' : 'Showing all parts');
 
   // Close-up geometry of the focused part (computed once per focused part, not per pan/zoom frame)
   const closeUp = useMemo(() => {
@@ -1904,7 +1917,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   className="mini-btn"
                   data-testid="split-zoom-selected-btn"
                   disabled={selectedPartIds.size === 0 && !focusedResolved}
-                  onClick={() => frameMapOnParts(selectedPartIds.size > 0 ? selectedPartIds : focusedResolved ? [focusedResolved.part.id] : [])}
+                  onClick={() => {
+                    const ids = [...selectedPartIds].filter((id) => partById.has(id));
+                    // One selected part: it also becomes the current part, so chip, close-up and map agree
+                    if (ids.length === 1) setFocusedPartId(ids[0]);
+                    frameMapOnParts(ids.length > 0 ? ids : focusedResolved ? [focusedResolved.part.id] : []);
+                  }}
                   title={da ? 'Zoom til de valgte emner' : 'Zoom to the selected parts'}
                 >
                   {da ? 'Zoom til valgte' : 'Zoom to selected'}
@@ -2306,19 +2324,34 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               </span>
 
               {/* Chip naming what the map shows (framed group, framed part, or the selected part) with a way back */}
-              {(framedGroupCount > 1 || focusedResolved || isZoomedIn) && (
+              {(framedGroupCount > 1 || showSelectionGroup || focusedResolved || isZoomedIn) && (
                 <div className="split-map-focus-chip" data-testid="split-map-focus-chip">
                   {framedGroupCount > 1 ? (
                     <span className="split-map-focus-label">
                       {da ? 'Viser' : 'Viewing'} <strong>{framedGroupCount} {da ? 'valgte emner' : 'selected parts'}</strong>
                     </span>
+                  ) : showSelectionGroup ? (
+                    <>
+                      <span className="split-map-focus-label">
+                        <strong>{selectedCount} {da ? 'valgte emner' : 'selected parts'}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        data-testid="split-zoom-group-btn"
+                        onClick={() => frameMapOnParts([...selectedPartIds].filter((id) => partById.has(id)))}
+                        title={da ? 'Zoom kortet ind på de valgte emner' : 'Zoom the map onto the selected parts'}
+                      >
+                        {da ? 'Zoom til valgte' : 'Zoom to selected'}
+                      </button>
+                    </>
                   ) : focusedResolved ? (
                     <>
                       <span className="split-map-focus-swatch" style={{ background: focusedColor, color: isLightTheme ? '#ffffff' : '#0c0f13' }} aria-hidden="true">
                         {focusedResolved.part.index}
                       </span>
                       <span className="split-map-focus-label">
-                        {isFocusedFramed ? (da ? 'Viser' : 'Viewing') : (da ? 'Valgt' : 'Selected')} <strong>{focusedResolved.partName}</strong>
+                        {focusedWord} <strong>{focusedResolved.partName}</strong>
                         <span className="split-map-focus-dim">
                           {' · '}
                           {focusedResolved.part.width.toFixed(1)}×{focusedResolved.part.height.toFixed(1)} {workingDoc.settings.units}
