@@ -91,6 +91,14 @@ pub struct AgentClientStatus {
     /// (`false`). `None`: the AI app has no command line Desk2D can ask, or it was not found.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verified: Option<bool>,
+    /// The entry is there but switched off in the AI app's settings (`enabled = false` / `"disabled": true`):
+    /// the AI app does not start Desk2D until it is switched on again, which "Connect" does.
+    #[serde(skip_serializing_if = "is_false")]
+    pub disabled: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Everything the registration reads from the process, so tests can point it at a scratch folder.
@@ -175,7 +183,7 @@ fn status(id: &str, name: &str, installed: bool, registered: Option<(String, Vec
         None => (None, Vec::new()),
     };
     let auto_approve = if command.is_some() { auto_approve } else { None };
-    AgentClientStatus { id: id.to_string(), name: name.to_string(), installed, command, args, connected, auto_approve, verified: None }
+    AgentClientStatus { id: id.to_string(), name: name.to_string(), installed, command, args, connected, auto_approve, verified: None, disabled: false }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -484,6 +492,11 @@ pub(crate) fn codex_toml_auto_approve(text: &str) -> bool {
     toml_parse(text).ok().as_ref().and_then(toml_entry).and_then(|e| e.get(CODEX_APPROVAL_KEY)).and_then(toml::Value::as_str) == Some("approve")
 }
 
+/// True when our server table is switched off (`enabled = false`): Codex then does not start Desk2D.
+pub(crate) fn codex_toml_disabled(text: &str) -> bool {
+    toml_parse(text).ok().as_ref().and_then(toml_entry).and_then(|e| e.get("enabled")).and_then(toml::Value::as_bool) == Some(false)
+}
+
 /// `(command, args)` of the registered Desk2D server, if the settings have one.
 pub(crate) fn codex_toml_server(text: &str) -> Option<(String, Vec<String>)> {
     let root = toml_parse(text).ok()?;
@@ -501,7 +514,9 @@ fn codex_status(env: &ConnectEnv) -> AgentClientStatus {
     let path = codex_config_path(env);
     let installed = path.as_ref().and_then(|p| p.parent()).map(|d| d.is_dir()).unwrap_or(false);
     let text = path.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-    status(CLIENT_CODEX, "Codex", installed, codex_toml_server(&text), &env.exe, Some(codex_toml_auto_approve(&text)))
+    let mut found = status(CLIENT_CODEX, "Codex", installed, codex_toml_server(&text), &env.exe, Some(codex_toml_auto_approve(&text)));
+    found.disabled = found.command.is_some() && codex_toml_disabled(&text);
+    found
 }
 
 fn no_home() -> String {
@@ -993,6 +1008,17 @@ fn json_mcp_entry(root: &Value) -> Option<&Value> {
     root.get("mcpServers")?.get(SERVER_NAME)
 }
 
+/// True when the Desk2D server in an `mcpServers` settings file is switched off (`"disabled": true`).
+pub(crate) fn json_server_disabled(text: &str) -> bool {
+    serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}'))
+        .ok()
+        .as_ref()
+        .and_then(json_mcp_entry)
+        .and_then(|server| server.get("disabled"))
+        .and_then(Value::as_bool)
+        == Some(true)
+}
+
 /// `(command, args)` of the Desk2D server in an `mcpServers` settings file, if it has one.
 pub(crate) fn json_server(text: &str) -> Option<(String, Vec<String>)> {
     let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
@@ -1139,8 +1165,10 @@ fn json_client_installed(env: &ConnectEnv, client: &str) -> bool {
 }
 
 fn json_client_status(env: &ConnectEnv, client: &str) -> AgentClientStatus {
-    let registered = json_client_path(env, client).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| json_server(&t));
-    status(client, client_name(client), json_client_installed(env, client), registered, &env.exe, approval_read(env, client))
+    let text = json_client_path(env, client).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let mut found = status(client, client_name(client), json_client_installed(env, client), json_server(&text), &env.exe, approval_read(env, client));
+    found.disabled = found.command.is_some() && json_server_disabled(&text);
+    found
 }
 
 fn json_client_apply(env: &ConnectEnv, client: &str, server: Option<&[String]>) -> Result<(), String> {
@@ -1673,6 +1701,19 @@ mod tests {
         assert_eq!(trusted.auto_approve, Some(true));
         assert_eq!(std::fs::read_to_string(&config).unwrap().matches("default_tools_approval_mode").count(), 1);
 
+        // Switched off in Codex's own settings: still this Desk2D, but Codex does not start it. The status says so,
+        // and connecting again switches it on.
+        assert!(!trusted.disabled && !serde_json::to_string(&trusted).unwrap().contains("disabled"));
+        let on = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(&config, on.replacen("[mcp_servers.desk2d]\n", "[mcp_servers.desk2d]\nenabled = false\n", 1)).unwrap();
+        let off = codex_status(&env);
+        assert!(off.connected && off.disabled);
+        assert_eq!(serde_json::to_value(&off).unwrap()["disabled"], true);
+        assert!(!codex_status(&elsewhere).connected && codex_status(&elsewhere).disabled, "also when it is another installation's entry");
+        let back = connect(&env, "codex", &ConnectOptions::default()).unwrap();
+        assert!(back.connected && !back.disabled);
+        assert!(!std::fs::read_to_string(&config).unwrap().contains("enabled = false"));
+
         let gone = disconnect(&env, "codex").unwrap();
         assert!(!gone.connected && gone.command.is_none() && gone.auto_approve.is_none());
         assert_eq!(std::fs::read_to_string(&config).unwrap(), "model = \"m\"\n\n[features]\na = true\n");
@@ -1868,6 +1909,15 @@ mod tests {
         assert!(done.connected && done.auto_approve.is_none(), "Cursor has no permission setting Desk2D manages");
         assert_eq!(std::fs::read_to_string(cursor.join("mcp.json.desk2d-backup")).unwrap(), before);
         assert!(std::fs::read_to_string(cursor.join("mcp.json")).unwrap().starts_with("{\n  \"mcpServers\": {\n    \"docs\": { \"url\": \"https://example.com/mcp\" },\n    \"desk2d\": {"));
+        // Switched off in the AI app (as Cursor and others write it): reported, and lifted by connecting again.
+        assert!(!done.disabled);
+        let on = std::fs::read_to_string(cursor.join("mcp.json")).unwrap();
+        std::fs::write(cursor.join("mcp.json"), on.replacen("\"desk2d\": {", "\"desk2d\": {\n      \"disabled\": true,", 1)).unwrap();
+        let off = client_status(&env, "cursor").unwrap();
+        assert!(off.connected && off.disabled);
+        assert_eq!(serde_json::to_value(&off).unwrap()["disabled"], true);
+        let back = connect(&env, "cursor", &ConnectOptions::default()).unwrap();
+        assert!(back.connected && !back.disabled);
         disconnect(&env, "cursor").unwrap();
         assert_eq!(std::fs::read_to_string(cursor.join("mcp.json")).unwrap(), before);
 

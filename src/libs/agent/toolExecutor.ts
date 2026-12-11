@@ -2873,10 +2873,12 @@ export async function executeAgentTool(
           sessionMgr.setSessionDocument(sessionId, res.doc, { recordUndo: true });
         }
         if (res.added === 0 && res.removed === 0) {
+          // What must be checked is said once, marked as such, like in the summary of a run that added something.
+          const plainNotes = res.notes.filter((note) => !res.warnings.includes(note));
           return await notifyIfMutated({
             ok: res.overall !== null,
             mutated: changed,
-            summary: `Auto dimension: nothing added. ${res.notes.join(' ')}`.trim(),
+            summary: `Auto dimension: nothing added. ${plainNotes.join(' ')}`.trim() + (res.warnings.length > 0 ? ` Check: ${res.warnings.join(' ')}` : ''),
             ...(res.overall === null ? { error: res.notes.join(' ') || 'Nothing to dimension.' } : {}),
             data: { added: 0, notes: res.notes, ...(res.warnings.length > 0 ? { warnings: res.warnings } : {}) },
           });

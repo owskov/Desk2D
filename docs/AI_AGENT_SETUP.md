@@ -48,6 +48,11 @@ the status shows `"autoApprove": false` for that app (the user chose to be asked
 step). Only Desk2D's own entry is changed, and one safety copy of the settings file
 (`<file>.desk2d-backup`) is kept.
 
+When the status shows `"disabled": true` for an app, Desk2D's entry is there but switched off in
+that app's own settings (`enabled = false` in Codex, `"disabled": true` in an `mcpServers` file),
+so the app does not start Desk2D. `--mcp-connect <app>` switches it on again; ask the user first,
+because they may have switched it off on purpose.
+
 If your shell runs in a sandbox that may not write the AI app's settings, this command fails like any
 other: ask the user to click **Connect** in Desk2D instead.
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CadDocument, CadEntity, createBlankDocument, DimensionEntity } from '@core/index';
+import { calloutCount } from './autoDimension';
 import { AgentSessionManager } from './sessionManager';
 import { executeAgentTool } from './toolExecutor';
 import { AgentDirectoryEntry, AgentHostIO, AgentToolResult } from './types';
@@ -18,6 +19,7 @@ import {
   buildAgentConnectPrompt,
   buildAgentLaunchArgs,
   buildAgentMcpJson,
+  buildAgentSetupTexts,
   localizeAgentConnectError,
   describeAgentClientChoices,
   isSafeLaunchPath,
@@ -383,6 +385,12 @@ describe('desktop agent tools', () => {
       'The drawing already has a hole callout for 2 x ⌀10, but there are 3 holes of that size. Nothing was changed there: correct the callout, or run again with replaceExisting=true to renew all dimensions.',
     ]);
     expect(second.summary).toMatch(/Check: The drawing already has a hole callout for 2 x ⌀10/);
+    // When that is all there is to say, the summary does not also claim that the dimensions are in place.
+    const holesOnly = await executeAgentTool(mgr, 'cad_auto_dimension', { overall: false, holePositions: false });
+    expect(holesOnly.summary).toBe(`Auto dimension: nothing added. Check: ${(second.data?.warnings as string[])[0]}`);
+    expect(holesOnly.data?.notes).toEqual(second.data?.warnings);
+    const everything = await executeAgentTool(mgr, 'cad_auto_dimension', {});
+    expect(everything.summary).toBe(`Auto dimension: nothing added. The other dimensions are already in the drawing. Check: ${(second.data?.warnings as string[])[0]}`);
     // The old callout is kept and no second, contradicting one is put next to it.
     expect(callouts().map((d) => d.textOverride)).toEqual(['2x <>']);
 
@@ -408,6 +416,84 @@ describe('desktop agent tools', () => {
     const kept = autoDimensionDocument(single, { overall: false, holePositions: false });
     expect(kept.warnings).toEqual([]);
     expect(kept.added).toBe(0);
+    expect(kept.notes).toEqual(['The drawing already has these dimensions — nothing added.']);
+  });
+
+  it('cad_auto_dimension reads a hole count however the callout writes it, and sees a callout that belongs to a block', async () => {
+    expect(calloutCount(undefined)).toBe(1);
+    expect(calloutCount('<>')).toBe(1);
+    expect(calloutCount('⌀10 H7')).toBe(1);
+    for (const [text, count] of [
+      ['2x <>', 2],
+      ['6×<>', 6],
+      ['(3 x) <>', 3],
+      ['<> 4X', 4],
+      ['4x ⌀10 THRU', 4],
+      ['{\\H2.5x;\\A1;4x <>}', 4],
+      ['<>\\P2 PL', 2],
+      ['<> 2 HOLES', 2],
+      ['⌀10 (4 PLACES)', 4],
+      ['2 huller', 2],
+    ] as const) {
+      expect(calloutCount(text), text).toBe(count);
+    }
+    // A number of its own that cannot be told from a count: not guessed.
+    for (const text of ['M8x1.25', '2x10', '<> x4', '0x <>']) expect(calloutCount(text), text).toBeNull();
+
+    const mgr = new AgentSessionManager();
+    await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Library part', units: 'mm' });
+    await executeAgentTool(mgr, 'cad_add_entities', {
+      autoCreateLayers: true,
+      entities: [
+        { type: 'rect', x: 0, y: 0, width: 100, height: 50, layer: 'PARTS' },
+        { type: 'circle', center: { x: 20, y: 25 }, radius: 5, layer: 'PARTS' },
+        { type: 'circle', center: { x: 80, y: 25 }, radius: 5, layer: 'PARTS' },
+        { type: 'circle', center: { x: 50, y: 25 }, radius: 5, layer: 'PARTS' },
+      ],
+    });
+    const holesOnly = { overall: false, holePositions: false } as const;
+    const withCallout = autoDimensionDocument(mgr.getDocument(), holesOnly).doc;
+    const callout = dimsOf(withCallout).find((d) => d.dimType === 'diameter')!;
+    expect(callout.textOverride).toBe('3x <>');
+    const reworded = (text: string): CadDocument => ({ ...withCallout, entities: withCallout.entities.map((e) => (e.id === callout.id ? { ...callout, textOverride: text } : e)) });
+    // The count is the same, only written as an imported drawing writes it: complete, nothing to check.
+    for (const text of ['{\\A1;3x <>}', '<> (3 PLACES)', 'M10x1.5']) {
+      const res = autoDimensionDocument(reworded(text), holesOnly);
+      expect([res.added, res.warnings], text).toEqual([0, []]);
+    }
+    expect(autoDimensionDocument(reworded('<> 2 HOLES'), holesOnly).warnings[0]).toMatch(/for 2 x ⌀10, but there are 3 holes/);
+
+    // Two of the holes and their "2x" callout are one block (a library part that carries its own dimension).
+    const blocked = await executeAgentTool(mgr, 'cad_manage_layers_blocks', {
+      action: 'create_block',
+      blockName: 'PAIR',
+      entityIds: mgr.getDocument().entities.filter((e) => e.type === 'circle' && e.center.x !== 50).map((e) => e.id),
+      removeOriginals: true,
+    });
+    expect(blocked.ok, blocked.error).toBe(true);
+    const base = mgr.getDocument();
+    const blockDoc = (move: number, third: boolean): CadDocument => ({
+      ...base,
+      layers: withCallout.layers,
+      dimStyle: withCallout.dimStyle,
+      blocks: { ...base.blocks, PAIR: { ...base.blocks.PAIR, entities: [...base.blocks.PAIR.entities, { ...callout, id: 'pair-callout', textOverride: '2x <>' }] } },
+      entities: base.entities
+        .filter((e) => third || e.type !== 'circle')
+        .map((e) => (e.type === 'insert' ? { ...e, position: { x: e.position.x, y: e.position.y + move } } : e.type === 'circle' ? { ...e, center: { x: 50, y: 25 + move } } : e)),
+    });
+    // The callout in the block says what is true: no second callout at the top level, also where the block was moved to.
+    for (const move of [0, 10]) {
+      const res = autoDimensionDocument(blockDoc(move, false), holesOnly);
+      expect(res.holeGroups).toEqual([{ diameter: 10, count: 2 }]);
+      expect([res.added, res.warnings, res.skippedDuplicates], `moved ${move}`).toEqual([0, [], 1]);
+    }
+    // A third hole of that size outside the block: reported, with the place to correct it.
+    const warning =
+      'The drawing already has a hole callout for 2 x ⌀10 (inside block "PAIR"), but there are 3 holes of that size. ' +
+      'Nothing was changed there: correct the callout in the block (replaceExisting does not renew a dimension that belongs to a block).';
+    expect(autoDimensionDocument(blockDoc(0, true), holesOnly).warnings).toEqual([warning]);
+    const renewed = autoDimensionDocument(blockDoc(0, true), { ...holesOnly, replaceExisting: true });
+    expect([renewed.added, renewed.warnings]).toEqual([0, [warning]]);
   });
 
   it('cad_auto_dimension updates the drawing as one undo step and reports the holes', async () => {
@@ -1664,6 +1750,41 @@ describe('Connect AI Agent texts', () => {
     expect(parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, verified: 'no' }])[0].verified).toBeUndefined();
     // Registered, but for another Desk2D installation.
     expect(agentClientState({ ...codex, connected: false }, ['--mcp'])).toBe('other');
+  });
+
+  it('does not call an entry that is switched off in the AI app "connected"', () => {
+    // What the desktop shell reports for `enabled = false` (Codex) or `"disabled": true` (Cursor and others).
+    const [off, on, odd] = parseAgentClientStatuses([
+      { id: 'codex', name: 'Codex', installed: true, command: exePath, args: ['--mcp'], connected: true, autoApprove: true, disabled: true },
+      { id: 'cursor', name: 'Cursor', installed: true, command: exePath, args: ['--mcp'], connected: true },
+      { id: 'claude', name: 'Claude Code', installed: true, command: exePath, args: ['--mcp'], connected: true, disabled: 'yes' },
+    ]);
+    expect([off.disabled, on.disabled, odd.disabled]).toEqual([true, undefined, undefined]);
+    // The same choices as in the dialog, and still not "Connected ✓": the row offers "Update", which switches it on.
+    expect(agentClientState(off, ['--mcp'], true)).toBe('needs-update');
+    expect(agentClientState(on, ['--mcp'], true)).toBe('connected');
+    expect(agentClientState({ ...off, disabled: false }, ['--mcp'], true)).toBe('connected');
+    // Another installation's entry stays "another installation"; the dialog still opens with its choices.
+    expect(agentClientState({ ...off, connected: false }, ['--mcp'], true)).toBe('other');
+    expect(launchChoicesFromClients([{ ...off, args: ['--mcp', '--read-only'] }])?.readOnly).toBe(true);
+  });
+
+  it('offers no setup text to copy while the folder limit cannot be used', () => {
+    // A folder limit that fits: every text carries it.
+    const limited = buildAgentSetupTexts({ exePath, workspace: '  C:\\Jobs\\Parts  ', readOnly: true }, 'en')!;
+    expect(limited.prompt).toBe(buildAgentConnectPrompt({ exePath, workspace: 'C:\\Jobs\\Parts', readOnly: true }, 'en'));
+    expect(Object.keys(limited.snippets)).toEqual(['claude', 'codex', 'antigravity', 'codex-toml', 'json']);
+    for (const text of [limited.prompt, ...Object.values(limited.snippets)]) {
+      expect(text.replace(/\\\\/g, '\\')).toContain('C:\\Jobs\\Parts');
+      expect(text).toContain('--read-only');
+    }
+    // No limit typed: the texts are there, without one.
+    expect(buildAgentSetupTexts({ exePath, workspace: '   ' }, 'da')!.snippets.json).toBe(buildAgentMcpJson({ exePath }));
+    // A folder the launch line cannot carry: nothing to copy, in the message or by hand, instead of a text without the limit.
+    for (const bad of ['C:\\Jobs\\$Parts', 'C:\\Jobs"x', 'C:\\Jobs`x']) {
+      expect(buildAgentSetupTexts({ exePath, workspace: bad, readOnly: true }, 'en'), bad).toBeNull();
+      expect(buildAgentSetupTexts({ exePath, workspace: bad }, 'da'), bad).toBeNull();
+    }
   });
 
   it('opens the dialog with the choices an existing connection was made with', () => {

@@ -5,11 +5,8 @@ import {
   AGENT_EXAMPLE_PROMPTS,
   AgentClientStatus,
   agentClientState,
-  buildAgentCliCommand,
-  buildAgentCodexToml,
-  buildAgentConnectPrompt,
   buildAgentLaunchArgs,
-  buildAgentMcpJson,
+  buildAgentSetupTexts,
   isSafeLaunchPath,
   describeAgentClientChoices,
   launchChoicesFromClients,
@@ -66,6 +63,9 @@ const TEXT = {
     clientRemoved: (name: string) => `Desk2D is removed from ${name}.`,
     clientNow: (choices: string) => `Now: ${choices}. Update changes it to what is chosen above.`,
     clientNowOther: (choices: string) => `Now: ${choices}. "Use this Desk2D" changes it to this installation and to what is chosen above.`,
+    clientStateOff: 'Switched off in the AI app',
+    clientOff: (name: string, button: string) => `Desk2D is switched off in the settings of ${name}, so ${name} does not start it. ${button} switches it on again.`,
+    setupBlocked: 'Correct or clear the folder limit above first. Until then no setup text is shown here, because it would leave the limit out.',
     clientNone: 'No AI app that Desk2D can connect by itself was found on this computer. Use the message below.',
     otherTitle: 'Another AI app? Copy this message and paste it into it',
     otherHint: 'For T3 Code, VS Code, Windsurf and others: the AI app adds Desk2D by itself.',
@@ -139,6 +139,9 @@ const TEXT = {
     clientRemoved: (name: string) => `Desk2D er fjernet fra ${name}.`,
     clientNow: (choices: string) => `Nu: ${choices}. Opdatér ændrer det til det, der er valgt ovenfor.`,
     clientNowOther: (choices: string) => `Nu: ${choices}. "Brug denne Desk2D" skifter til denne installation og til det, der er valgt ovenfor.`,
+    clientStateOff: 'Slået fra i AI-appen',
+    clientOff: (name: string, button: string) => `Desk2D er slået fra i indstillingerne for ${name}, så ${name} starter den ikke. ${button} slår den til igen.`,
+    setupBlocked: 'Ret eller ryd mappebegrænsningen ovenfor først. Indtil da vises ingen opsætningstekst her, fordi den ville udelade begrænsningen.',
     clientNone: 'Der blev ikke fundet en AI-app på denne computer, som Desk2D selv kan forbinde til. Brug beskeden herunder.',
     otherTitle: 'En anden AI-app? Kopiér denne besked, og sæt den ind i den',
     otherHint: 'Til T3 Code, VS Code, Windsurf m.fl.: AI-appen tilføjer selv Desk2D.',
@@ -312,7 +315,11 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
     [desktop?.exePath, silent, workspaceTrimmed, workspaceValid, readOnly, autoApprove],
   );
   const ready = Boolean(desktop && desktop.supported && !desktop.isStorePackage && isSafeLaunchPath(desktop.exePath));
-  const prompt = ready ? buildAgentConnectPrompt(launch, lang) : '';
+  // Null while the folder limit typed above cannot be used: no setup text then, so none can be copied without the limit.
+  const setup = useMemo(
+    () => (ready ? buildAgentSetupTexts({ ...launch, workspace: workspaceTrimmed }, lang) : null),
+    [ready, launch, workspaceTrimmed, lang],
+  );
   const expectedArgs = useMemo(() => buildAgentLaunchArgs(launch), [launch]);
 
   // The AI apps Desk2D can add itself to (Codex, Claude Code) and whether it is already there.
@@ -511,6 +518,9 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                     {installedClients.map((client) => {
                       const state = agentClientState(client, expectedArgs, autoApprove);
                       if (state === 'not-installed') return null;
+                      // Switched off in the AI app's own settings: say so, and say which button switches it on.
+                      const off = client.disabled === true && (state === 'needs-update' || state === 'other');
+                      const differs = state === 'other' || agentClientState({ ...client, disabled: false }, expectedArgs, autoApprove) === 'needs-update';
                       const busy = busyClient === client.id;
                       const note = clientNote && clientNote.id === client.id ? clientNote : null;
                       return (
@@ -518,7 +528,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                           <div className="agent-connect-client-row">
                             <span className="agent-connect-client-name">{client.name}</span>
                             <span className="agent-connect-client-state" data-testid={`agent-connect-client-${client.id}-state`}>
-                              {busy ? t.clientBusy : t.clientState[state]}
+                              {busy ? t.clientBusy : off && state === 'needs-update' ? t.clientStateOff : t.clientState[state]}
                             </span>
                             <span className="agent-connect-client-buttons">
                               {state !== 'connected' && (
@@ -547,7 +557,8 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                           </div>
                           {(state === 'needs-update' || state === 'other') && !busy && (
                             <p className="agent-connect-hint" data-testid={`agent-connect-client-${client.id}-now`}>
-                              {(state === 'other' ? t.clientNowOther : t.clientNow)(describeAgentClientChoices(client, lang))}
+                              {off && `${t.clientOff(client.name, state === 'other' ? `"${t.clientUseThis}"` : t.clientUpdate)} `}
+                              {differs && (state === 'other' ? t.clientNowOther : t.clientNow)(describeAgentClientChoices(client, lang))}
                             </p>
                           )}
                           {note && (
@@ -567,20 +578,27 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
 
                 <h5 className="agent-connect-subtitle">{t.otherTitle}</h5>
                 <p className="agent-connect-hint">{t.otherHint}</p>
-                <textarea
-                  className="agent-connect-prompt"
-                  readOnly
-                  rows={6}
-                  value={prompt}
-                  aria-label={t.otherTitle}
-                  data-testid="agent-connect-prompt"
-                  onFocus={(e) => e.currentTarget.select()}
-                />
+                {setup ? (
+                  <textarea
+                    className="agent-connect-prompt"
+                    readOnly
+                    rows={6}
+                    value={setup.prompt}
+                    aria-label={t.otherTitle}
+                    data-testid="agent-connect-prompt"
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                ) : (
+                  <p className="agent-connect-error" data-testid="agent-connect-setup-blocked">
+                    {t.setupBlocked}
+                  </p>
+                )}
                 <div className="agent-connect-actions">
                   <button
                     type="button"
                     className={installedClients.length > 0 ? 'btn-secondary' : 'btn-primary'}
-                    onClick={() => void copy('prompt', prompt)}
+                    disabled={!setup}
+                    onClick={() => setup && void copy('prompt', setup.prompt)}
                     data-testid="agent-connect-copy"
                   >
                     {copiedKey === 'prompt' ? t.copied : t.copy}
@@ -615,25 +633,36 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
 
               <details className="agent-connect-details" data-testid="agent-connect-manual">
                 <summary>{t.manual}</summary>
-                {(
-                  [
-                    ['claude', t.manualClaude, buildAgentCliCommand('claude', launch)],
-                    ['codex', t.manualCodex, buildAgentCliCommand('codex', launch)],
-                    ['antigravity', t.manualAntigravity, buildAgentCliCommand('antigravity', launch)],
-                    ['codex-toml', t.manualCodexToml, buildAgentCodexToml(launch)],
-                    ['json', t.manualJson, buildAgentMcpJson(launch)],
-                  ] as const
-                ).map(([key, label, snippet]) => (
-                  <div className="agent-connect-snippet" key={key}>
-                    <div className="agent-connect-snippet-head">
-                      <span>{label}</span>
-                      <button type="button" className="btn-secondary" onClick={() => void copy(`snip-${key}`, snippet)} data-testid={`agent-connect-copy-${key}`}>
-                        {copiedKey === `snip-${key}` ? t.copied : t.copySnippet}
-                      </button>
+                {!setup && (
+                  <p className="agent-connect-error" data-testid="agent-connect-manual-blocked">
+                    {t.setupBlocked}
+                  </p>
+                )}
+                {setup &&
+                  (
+                    [
+                      ['claude', t.manualClaude],
+                      ['codex', t.manualCodex],
+                      ['antigravity', t.manualAntigravity],
+                      ['codex-toml', t.manualCodexToml],
+                      ['json', t.manualJson],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <div className="agent-connect-snippet" key={key}>
+                      <div className="agent-connect-snippet-head">
+                        <span>{label}</span>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => void copy(`snip-${key}`, setup.snippets[key])}
+                          data-testid={`agent-connect-copy-${key}`}
+                        >
+                          {copiedKey === `snip-${key}` ? t.copied : t.copySnippet}
+                        </button>
+                      </div>
+                      <pre data-testid={`agent-connect-snippet-${key}`}>{setup.snippets[key]}</pre>
                     </div>
-                    <pre data-testid={`agent-connect-snippet-${key}`}>{snippet}</pre>
-                  </div>
-                ))}
+                  ))}
               </details>
             </>
           )}

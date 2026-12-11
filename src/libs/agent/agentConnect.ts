@@ -123,6 +123,8 @@ export interface AgentClientStatus {
   autoApprove?: boolean;
   /** Right after "Connect": the AI app's own command line lists Desk2D (true) or does not (false). */
   verified?: boolean;
+  /** The entry is switched off in the AI app's own settings: the app does not start Desk2D until "Connect" switches it on. */
+  disabled?: boolean;
 }
 
 export type AgentClientState = 'not-installed' | 'missing' | 'connected' | 'needs-update' | 'other';
@@ -144,6 +146,7 @@ export function parseAgentClientStatuses(raw: unknown): AgentClientStatus[] {
       connected: r.connected === true,
       autoApprove: typeof r.autoApprove === 'boolean' ? r.autoApprove : undefined,
       verified: typeof r.verified === 'boolean' ? r.verified : undefined,
+      disabled: r.disabled === true ? true : undefined,
     });
   }
   return out;
@@ -154,6 +157,8 @@ export function agentClientState(status: AgentClientStatus, expectedArgs: readon
   if (!status.installed) return 'not-installed';
   if (!status.command) return 'missing';
   if (!status.connected) return 'other';
+  // Switched off in the AI app: it is not in use, whatever it was set up with. "Update" switches it on.
+  if (status.disabled) return 'needs-update';
   const sameArgs = status.args.length === expectedArgs.length && status.args.every((a, i) => a === expectedArgs[i]);
   const sameApproval = status.autoApprove === undefined || expectedAutoApprove === undefined || status.autoApprove === expectedAutoApprove;
   return sameArgs && sameApproval ? 'connected' : 'needs-update';
@@ -295,6 +300,35 @@ export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: 'en' 
       : 'Desk2D does not have to be running: the server answers the tool list at once and opens a Desk2D window only when a tool is first used.',
     'Afterwards tell me whether I must start a new chat or restart the app before the tools can be used. If you cannot see the Desk2D tools (for example cad_open and cad_batch) in this chat, say so instead of assuming — they normally appear in the next new chat.',
   ].join('\n');
+}
+
+export type AgentSnippetKey = 'claude' | 'codex' | 'antigravity' | 'codex-toml' | 'json';
+
+/** Every setup text the dialog offers to copy: the message for another AI app and the lines for doing it by hand. */
+export interface AgentSetupTexts {
+  prompt: string;
+  snippets: Record<AgentSnippetKey, string>;
+}
+
+/**
+ * The setup texts for the choices made in the dialog, or `null` while the folder limit typed there
+ * cannot be used. A text without the limit would look complete and quietly give the agent every
+ * folder, so nothing is offered to copy until the folder is corrected or cleared.
+ */
+export function buildAgentSetupTexts(options: AgentLaunchOptions, lang: 'en' | 'da' = 'en'): AgentSetupTexts | null {
+  const folder = options.workspace?.trim() ?? '';
+  if (folder !== '' && !isSafeLaunchPath(folder)) return null;
+  const launch = { ...options, workspace: folder };
+  return {
+    prompt: buildAgentConnectPrompt(launch, lang),
+    snippets: {
+      claude: buildAgentCliCommand('claude', launch),
+      codex: buildAgentCliCommand('codex', launch),
+      antigravity: buildAgentCliCommand('antigravity', launch),
+      'codex-toml': buildAgentCodexToml(launch),
+      json: buildAgentMcpJson(launch),
+    },
+  };
 }
 
 export interface AgentExamplePrompt {

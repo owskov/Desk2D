@@ -129,7 +129,7 @@ in another tab, the previews stay in the background: Desk2D does not switch tabs
 | `cad_open`, `cad_new_drawing`, `cad_close_drawing` | Open `.dxf` / `.dwg` / `.f2d` / `.pdf` / `.svg`, start a new drawing, close a tab. |
 | `cad_batch` | Run the same steps on every file in a folder and save the results to an output folder. |
 | `cad_laser_cleanup` | The `LASERCLEAN` engine: remove title block, texts, dimensions, bend and centre lines, duplicates …, join the cut contours, write a cutter-ready DXF. |
-| `cad_auto_dimension` | Overall size, one diameter per hole size (`4x ⌀10`) and hole-position chains, with text fitted to the part. Holes inside blocks count too. Dimensions already in the drawing are kept; a hole callout whose count no longer fits is reported, not silently kept. |
+| `cad_auto_dimension` | Overall size, one diameter per hole size (`4x ⌀10`) and hole-position chains, with text fitted to the part. Holes inside blocks count too. Dimensions already in the drawing are kept; a hole callout whose count no longer fits is reported, not silently kept (also one that belongs to a block; the count is read as `4x`, `(4x)`, `4 HOLES` or `4 PLACES`, and a text it cannot read for sure is left alone). |
 | `cad_add_entities`, `cad_modify_entities`, `cad_manage_layers_blocks` | Draw and edit. |
 | `cad_run_script`, `cad_run_lisp` | Run Desk2D commands and CAD LISP. |
 | `cad_inspect_summary`, `cad_query_entities`, `cad_measure_and_check`, `cad_get_ui_context` | Read the drawing, measure, audit, see what you have selected. |
@@ -167,7 +167,9 @@ in another tab, the previews stay in the background: Desk2D does not switch tabs
   written to disk (a folder job says so at once instead of working through the files first). The
   dialog opens with the limits your AI apps already have, also when their entry points at another
   Desk2D installation, so **Update** and **Use this Desk2D** keep them; a row that differs from what
-  is chosen shows what it has now.
+  is chosen shows what it has now. While the folder typed as limit cannot be used (it contains a
+  character such as `$` or a quote), the dialog shows no message or lines to copy: they would leave
+  the limit out.
 - Everything runs on your computer, and the agent connection itself sends nothing anywhere. The
   Desk2D window is the normal app, so its anonymous daily usage counter (no IDs, no drawing content;
   Settings switches it off) works as it always does. What the AI app shares with its AI model is
@@ -199,7 +201,8 @@ desk2d --mcp-connect-status
 AI app's question before every Desk2D step in place. The command stores exactly the choices it is
 given: run without `--read-only` or `--workspace` it removes such a limit from an existing
 connection, and run without `--ask-first` it switches the question before every step off
-(`--mcp-connect-status` shows `"autoApprove": false` for an app that asks). A failure prints
+(`--mcp-connect-status` shows `"autoApprove": false` for an app that asks, and `"disabled": true`
+for an entry that is switched off in the AI app's own settings; connecting switches it on). A failure prints
 `{"ok":false,"code":"…","error":"…"}`.
 
 On Windows, Desk2D is a window program: typed into a console, these commands print nothing there
@@ -232,6 +235,8 @@ that capture the output get it as usual.
   missing, use **Copy message** instead (the agent then reads the current steps from
   [AI_AGENT_SETUP.md](AI_AGENT_SETUP.md)).
 - **The agent cannot see a folder** — check the folder limit (`--workspace`) in the AI app's MCP settings.
+- **The row says "Switched off in the AI app"** — Desk2D is in the AI app's settings, but switched off
+  there, so the app does not start it. **Update** switches it on again.
 - **"Desk2D could not open its window" / the agent says the window closes at once** — the agent started
   `desk2d.exe` from its own shell instead of letting the AI app start it. Some AI apps (for example the
   Codex app on Windows) run the agent's shell in a sandbox as another Windows user: from there Desk2D

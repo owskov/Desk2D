@@ -101,11 +101,27 @@ function isCalloutOn(d: DimensionEntity, hole: { center: Point2D; radius: number
   return samePoint(mid, hole.center, tol) && Math.abs(span - hole.radius * 2) <= tol;
 }
 
-/** How many holes a callout speaks for: "4x <>" is four, a plain diameter is one. */
-function calloutCount(d: DimensionEntity): number {
-  const match = /^\s*(\d{1,4})\s*[x×]/i.exec(d.textOverride ?? '');
-  const count = match ? Number(match[1]) : 1;
-  return count > 0 ? count : 1;
+/** "4x <>", "(4 x) ⌀10", "⌀10 4X": a number, then x, and no further number right after it (that would be a size such as 8x1.25). */
+const COUNT_TIMES = /(?:^|[\s([,;:])(\d{1,4})\s*[x×](?!\s*\d)/i;
+/** "2 HOLES", "⌀10 (2 PLACES)", "2 PL", "2 huller", "2 stk". */
+const COUNT_WORD = /(?:^|[\s([,;:])(\d{1,4})\s*(?:holes?|places?|plcs?|pl|huller|hul|stk)(?![a-zæøå])/i;
+/** A number next to an x that is not one of the above: a count written another way, or a size. */
+const COUNT_UNCLEAR = /\d\s*[x×]|[x×]\s*\d/i;
+
+/**
+ * How many holes a callout speaks for: "4x <>" is four, a plain diameter is one. `null` when the text
+ * has a number of its own that cannot be told from a count (a thread such as "M8x1.25", "2x10"):
+ * the caller then takes the callout as right instead of reporting a difference it cannot be sure of.
+ */
+export function calloutCount(textOverride: string | undefined): number | null {
+  // Formatting codes of imported multi-line text (\A1; {\H2.5x;...} \P) are not part of the wording.
+  const text = (textOverride ?? '')
+    .replace(/\\[ACcFfHQSTWp][^;\\{}]*;/g, ' ')
+    .replace(/\\[A-Za-z~]/g, ' ')
+    .replace(/[{}]/g, ' ');
+  const match = COUNT_TIMES.exec(text) ?? COUNT_WORD.exec(text);
+  if (match) return Number(match[1]) > 0 ? Number(match[1]) : null;
+  return COUNT_UNCLEAR.test(text) ? null : 1;
 }
 
 function isDuplicate(existing: readonly DimensionEntity[], candidate: DimensionEntity, tol: number): boolean {
@@ -167,6 +183,8 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   type Circle = Extract<CadEntity, { type: 'circle' }>;
   const warnings: string[] = [];
   const circles: Circle[] = [];
+  // Hole callouts that belong to a block, resolved to where they are shown, with the block reference they came in with.
+  const blockCallouts = new Map<DimensionEntity, string>();
   const missingBlocks = new Set<string>();
   const stretchedBlocks = new Map<string, number>();
   // A circle keeps its id when a block reference is resolved, also when unequal scaling (of the reference
@@ -192,6 +210,8 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       onUnresolvedBlock: (ins) => missingBlocks.add(ins.blockName),
     });
     for (const part of parts) {
+      // Like the drawing's own dimensions, a callout in a block counts whether or not its layer is shown.
+      if (part.type === 'dimension' && part.dimType === 'diameter') blockCallouts.set(part, e.blockName);
       if (part.visible === false || !layerUsable(doc, part.layer)) continue;
       if (part.type === 'circle' && part.radius > tol) circles.push(part);
       // A circle that unequal X/Y scale has made oval is no longer round: it has no diameter.
@@ -359,14 +379,22 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       // Callouts already on holes of this size speak for a number of holes ("2x", or one each). When that
       // number is right they are kept as they are; when it is not, a second callout would only contradict
       // the first, so the old one stays and the difference is reported.
-      const present = existingDims.filter((d) => group.some((hole) => isCalloutOn(d, hole, tol * 10)));
+      // A callout that belongs to a block counts too: it is on the drawing, and replaceExisting does not renew it.
+      const present = [...existingDims, ...blockCallouts.keys()].filter((d) => group.some((hole) => isCalloutOn(d, hole, tol * 10)));
       if (present.length > 0) {
-        const covered = present.reduce((sum, d) => sum + calloutCount(d), 0);
+        const counts = present.map((d) => calloutCount(d.textOverride));
+        // A count that cannot be read for sure is taken as right: a wrong "does not fit" would be worse than none.
+        const covered = counts.includes(null) ? group.length : counts.reduce<number>((sum, n) => sum + (n ?? 0), 0);
         if (covered === group.length) skippedDuplicates++;
         else {
+          const inBlocks = Array.from(new Set(present.map((d) => blockCallouts.get(d)).filter((name): name is string => name !== undefined)));
           warn(
-            `The drawing already has ${present.length === 1 ? 'a hole callout' : `${present.length} hole callouts`} for ${covered} x ⌀${Number(diameter.toFixed(3))}, ` +
-              `but there ${group.length === 1 ? 'is 1 hole' : `are ${group.length} holes`} of that size. Nothing was changed there: correct the callout, or run again with replaceExisting=true to renew all dimensions.`,
+            `The drawing already has ${present.length === 1 ? 'a hole callout' : `${present.length} hole callouts`} for ${covered} x ⌀${Number(diameter.toFixed(3))}` +
+              (inBlocks.length > 0 ? ` (inside block ${inBlocks.map((name) => `"${name}"`).join(', ')})` : '') +
+              `, but there ${group.length === 1 ? 'is 1 hole' : `are ${group.length} holes`} of that size. Nothing was changed there: ` +
+              (inBlocks.length > 0
+                ? 'correct the callout in the block (replaceExisting does not renew a dimension that belongs to a block).'
+                : 'correct the callout, or run again with replaceExisting=true to renew all dimensions.'),
           );
         }
         continue;
@@ -397,7 +425,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   }
 
   if (created.length === 0) {
-    notes.push(skippedDuplicates > 0 ? 'The drawing already has these dimensions — nothing added.' : 'Nothing to add.');
+    // With something to check, the notes must not also say that all is in place.
+    if (skippedDuplicates > 0) notes.push(warnings.length > 0 ? 'The other dimensions are already in the drawing.' : 'The drawing already has these dimensions — nothing added.');
+    else if (warnings.length === 0) notes.push('Nothing to add.');
     return {
       doc: removed > 0 || dimStyle !== doc.dimStyle || layers !== doc.layers ? { ...doc, entities, layers, dimStyle } : doc,
       added: 0,
