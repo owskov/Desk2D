@@ -1618,6 +1618,26 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         assert((await active()).id === 'cli-input', `A hidden trigger must fall back to the command line, got ${JSON.stringify(await active())}`);
         await page.evaluate(() => { document.querySelector('[data-testid="ribbon-feedback"]').style.display = ''; });
         await page.keyboard.press('Escape');
+        // Same for a trigger that is visibility:hidden or disabled (focus() would silently fail on both).
+        for (const how of ['visibility', 'disabled']) {
+          await openByMouse();
+          await page.evaluate((h) => {
+            const b = document.querySelector('[data-testid="ribbon-feedback"]');
+            if (h === 'visibility') b.style.visibility = 'hidden';
+            else b.disabled = true;
+          }, how);
+          await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+          await closed();
+          await raf2();
+          const got = await active();
+          await page.evaluate(() => {
+            const b = document.querySelector('[data-testid="ribbon-feedback"]');
+            b.style.visibility = '';
+            b.disabled = false;
+          });
+          assert(got.id === 'cli-input', `A ${how} trigger must fall back to the command line, got ${JSON.stringify(got)}`);
+          await page.keyboard.press('Escape');
+        }
 
         // Opened from inside Help ("⚑ Report Bug / Feature"): the real trigger is gone with Help, and the recent
         // ribbon click opened Help, not Feedback — so focus falls back to the command line, not to a stale control.
@@ -1628,6 +1648,38 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await closed();
         await raf2();
         assert((await active()).id === 'cli-input', `Feedback opened from Help must fall back to the command line, got ${JSON.stringify(await active())}`);
+        await page.keyboard.press('Escape');
+
+        // Stale evidence: keyboard-open ⚑ → close, then at once open Feedback from a notice button that removes itself
+        // (like the error banner's "Review & send…"). The gone button was the trigger → command line, not the old ⚑.
+        await page.evaluate(() => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = 'Review & send…';
+          b.setAttribute('data-testid', 'd2d-test-notice-btn');
+          b.style.cssText = 'position:fixed;left:420px;top:320px;z-index:99999';
+          b.addEventListener('click', () => {
+            b.remove();
+            const cli = document.querySelector('input.cli-input');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(cli, 'FEEDBACK');
+            cli.dispatchEvent(new Event('input', { bubbles: true }));
+            cli.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+          });
+          document.body.appendChild(b);
+        });
+        await fb.focus();
+        await page.keyboard.press('Enter');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        await page.getByTestId('d2d-test-notice-btn').click();
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        const afterNotice = await active();
+        assert(afterNotice.id === 'cli-input', `Feedback opened from a vanished notice button must fall back to the command line, got ${JSON.stringify(afterNotice)}`);
+        await page.getByTestId('cli-input').fill('');
         await page.keyboard.press('Escape');
 
         // ⚑ clicked while the non-modal docked Parameters panel is open: the click is this Feedback's trigger.
@@ -1648,6 +1700,15 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await closed();
         await raf2();
         assert((await active()).id !== 'ribbon-help', 'Mouse-opened Help must keep the CAD-first focus rule');
+        // …and a keyboard-opened Help still gets focus back on its button, with a visible ring (unchanged).
+        await page.getByTestId('ribbon-help').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('.modal-card').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        const helpKb = await active();
+        assert(helpKb.id === 'ribbon-help' && helpKb.ring, `Keyboard-opened Help should return focus to its button: ${JSON.stringify(helpKb)}`);
 
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in focus-return test');
         return 'mouse (Cancel/✕/backdrop/Esc), keyboard and CLI openers get focus back; CLI typing intact; hidden trigger skipped; Help unchanged';

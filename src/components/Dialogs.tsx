@@ -375,7 +375,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         document.contains(el) &&
         el.getClientRects().length > 0 && // rendered (offsetParent is null for position: fixed)
         !el.matches(':disabled') && // also covers a disabled <fieldset> ancestor
-        window.getComputedStyle(el).visibility !== 'hidden' &&
+        !['hidden', 'collapse'].includes(window.getComputedStyle(el).visibility) &&
         !el.closest('[inert]');
       let restored = false;
       if (isUsable(opener) && (alwaysReturn || !restoreToHeaderBtn || openerWasKeyboardRef.current)) {
@@ -393,6 +393,9 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
       openerWasKeyboardRef.current = false;
       openerWasPointerRef.current = false;
       openerDialogRef.current = null;
+      // Signals belong to one opening: a later opening must never reuse this one's evidence.
+      focusHandedToModalRef.current = null;
+      lastClickedControlRef.current = null;
       return;
     }
     const active = document.activeElement as HTMLElement | null;
@@ -406,14 +409,17 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
       // The newest signal from the last second wins — and after a switch only one newer than the previous dialog's
       // opening (the click that opened Help did not open this Feedback; clicks inside a modal are never recorded).
       const notBefore = switchedFromDialog ? openedAtRef.current : -Infinity;
+      // The newest signal is the trigger even if it has just unmounted (e.g. a notice's "Review & send…" button):
+      // then there is no trigger to return to and close falls back to the CLI — never to an older signal.
       const candidates = [focusHandedToModalRef.current, lastClickedControlRef.current]
         .filter((r): r is { el: HTMLElement; at: number; pointer?: boolean } =>
-          Boolean(r && openedAt - r.at < 1000 && r.at > notBefore && document.contains(r.el)),
+          Boolean(r && openedAt - r.at < 1000 && r.at > notBefore),
         )
         .sort((x, y) => y.at - x.at);
       if (candidates.length > 0) {
-        opener = candidates[0].el;
-        pointerOpen = candidates.some((c) => c.el === opener && c.pointer);
+        const newest = candidates[0].el;
+        opener = document.contains(newest) ? newest : null;
+        pointerOpen = candidates.some((c) => c.el === newest && c.pointer);
       } else if (switchedFromDialog) {
         // Keep the previous dialog's own trigger if it is a real control outside the modals, else none (→ CLI).
         const prev = openerRef.current;
