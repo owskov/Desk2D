@@ -317,6 +317,56 @@ function customerSheetDxf(frameLayer, {
   return Buffer.from(lines.join('\n') + '\n');
 }
 
+// Bar-stock sheet like a real angle-iron cut list: five long bars plus two tiny parts that are
+// barely visible when the whole sheet is fitted (D2D-20261211-1741E0: "zoom to the selected row").
+function barStockSheetDxf() {
+  const rect = (x1, y1, x2, y2) => [
+    0, 'LWPOLYLINE', 8, '0', 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
+  ];
+  const text = (x, y, value) => [0, 'TEXT', 8, 'LABELS', 10, x, 20, y, 40, 20, 1, value];
+  const bars = [1000, 1800, 2400, 3000, 3600].flatMap((length, index) => [
+    ...rect(0, -300 * index, length, -300 * index + 40),
+    ...text(0, -300 * index - 60, `Pos ${index + 1} Vinkel S235 5mm ${index + 2} stk`),
+  ]);
+  const lines = [
+    0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 2,
+    0, 'LAYER', 2, '0', 70, 0, 62, 7, 6, 'CONTINUOUS',
+    0, 'LAYER', 2, 'LABELS', 70, 0, 62, 7, 6, 'CONTINUOUS',
+    0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES',
+    ...bars,
+    ...rect(0, -1500, 40, -1450), ...text(0, -1540, 'Pos 6 Lasche S235 5mm 8 stk'),
+    ...rect(400, -1500, 500, -1450), 0, 'CIRCLE', 8, '0', 10, 450, 20, -1475, 40, 8,
+    ...text(400, -1540, 'Pos 7 Flange S235 5mm 4 stk'),
+    0, 'ENDSEC', 0, 'EOF',
+  ];
+  return Buffer.from(lines.join('\n') + '\n');
+}
+
+/** Synthetic 45-plate sheet (long parts list) — no customer data. */
+function longPlateSheetDxf(count = 45) {
+  const rect = (x1, y1, x2, y2) => [
+    0, 'LWPOLYLINE', 8, '0', 90, 4, 70, 1, 10, x1, 20, y1, 10, x2, 20, y1, 10, x2, 20, y2, 10, x1, 20, y2,
+  ];
+  const entities = [];
+  for (let i = 0; i < count; i++) {
+    const x = (i % 9) * 260;
+    const y = -Math.floor(i / 9) * 220;
+    entities.push(...rect(x, y, x + 120 + (i % 3) * 40, y + 80));
+    entities.push(0, 'TEXT', 8, 'LABELS', 10, x, 20, y - 30, 40, 12, 1, `Pos ${201 + i} Plate S355 5mm ${(i % 9) + 1} stk`);
+  }
+  const lines = [
+    0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 2,
+    0, 'LAYER', 2, '0', 70, 0, 62, 7, 6, 'CONTINUOUS',
+    0, 'LAYER', 2, 'LABELS', 70, 0, 62, 7, 6, 'CONTINUOUS',
+    0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES',
+    ...entities,
+    0, 'ENDSEC', 0, 'EOF',
+  ];
+  return Buffer.from(lines.join('\n') + '\n');
+}
+
 export default {
   id: 'split_parts',
   title: 'Split Parts Studio: Preview Ribbon, Verb/Noun-First, Exact ZIP/DXF/BOM Disk Verification, Open Tabs, DWG Safeguard, Cleanup & Undo',
@@ -324,7 +374,7 @@ export default {
   async run(ctx) {
     // Open with Preview enabled (enablePreview: true) since Split Parts is a Preview feature gated behind Settings -> Show Preview Features.
     const width = Number(process.env.SPLIT_PARTS_VIEWPORT) || 1280;
-    const height = width >= 1920 ? 1080 : 720;
+    const height = width >= 2560 ? 1440 : width >= 1920 ? 1080 : 720;
     const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: true, viewport: { width, height } });
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
     const capture = async (label) => {
@@ -1201,11 +1251,500 @@ export default {
         return 'Part files and BOM use the local label. All margin annotations survive confirmed cleanup.';
       });
 
+      // Step: D2D-20261211-1741E0 — click a list row to zoom onto that part, step rows with the keyboard,
+      // pan (middle mouse + background drag), wheel-zoom toward the cursor, then go back to all parts.
+      await recordStep('Split Parts Studio', 'Click part row -> map zooms to part -> ↑/↓ -> pan -> wheel zoom -> All parts',
+        'Selected row framed on the map with a way back', async () => {
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'Bar Stock.dxf', mimeType: 'application/dxf', buffer: barStockSheetDxf(),
+        });
+        await page.getByText(/^Opened "Bar Stock\.dxf"/).last().waitFor({ state: 'attached' });
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Split Parts$/i);
+        await page.getByTestId('split-parts-dialog').waitFor();
+        const countText = await page.getByTestId('split-part-count-pill').innerText();
+        assert(/^7\s/.test(countText), `Expected 7 bar-stock parts, got "${countText}"`);
+        const studio = await page.locator('.modal-split-parts').evaluate((card) => {
+          const r = card.getBoundingClientRect();
+          return { w: r.width, h: r.height, vw: window.innerWidth, vh: window.innerHeight, left: r.left, top: r.top,
+            scrollW: document.documentElement.scrollWidth };
+        });
+        assert(studio.w >= studio.vw - 30 && studio.h >= studio.vh - 30 && studio.left >= 0 && studio.top >= 0 &&
+          studio.scrollW <= studio.vw, `Split Parts must use the whole workspace without overflow: ${JSON.stringify(studio)}`);
+        assert(await page.getByTestId('split-closeup-empty').isVisible(), 'The close-up must explain how to pick a part');
+
+        const readView = () => page.locator('.split-map-svg').evaluate((svg) => {
+          const [x, y, w, h] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+          const r = svg.getBoundingClientRect();
+          return { x, y, w, h, cx: x + w / 2, cy: y + h / 2, upp: w / r.width, left: r.left, top: r.top, pxW: r.width, pxH: r.height };
+        });
+        // Two frames for React, then let ResizeObserver-driven layout (close-up panel, splitter) settle too
+        const settle = async () => { await waitRaf(page); await page.waitForTimeout(60); await waitRaf(page); await waitRaf(page); };
+        const partBox = (row) => row.getAttribute('data-testid').then((id) => page
+          .locator(`.split-svg-part[aria-label^="Part #${id.replace('split-part-row-', '')}:"] > rect`).first()
+          .evaluate((rect) => {
+            const n = (k) => Number(rect.getAttribute(k));
+            const screen = rect.getBoundingClientRect();
+            return { cx: n('x') + n('width') / 2, cy: n('y') + n('height') / 2, w: n('width'), h: n('height'),
+              screenW: screen.width, screenH: screen.height, top: screen.top, bottom: screen.bottom };
+          }));
+        const near = (a, b, tol) => Math.abs(a - b) <= tol;
+        const expectText = async (loc, re, msg) => {
+          for (let i = 0; i < 40; i++) {
+            if (re.test(await loc.innerText())) return;
+            await page.waitForTimeout(25);
+          }
+          assert(false, `${msg} (saw "${await loc.innerText()}")`);
+        };
+
+        await settle();
+        const overview = await readView();
+        assert(overview.pxW > 0 && near(overview.w / overview.h, overview.pxW / overview.pxH, 0.01),
+          `The map viewBox must match the canvas aspect ratio (whole canvas used, no letterboxing): ${JSON.stringify(overview)}`);
+        const tinyRow = page.locator('.split-part-card', { hasText: '40.0×50.0' });
+        const tinyBefore = await partBox(tinyRow);
+        assert(tinyBefore.screenH < 30, `The tiny part should be hard to see in the overview (${tinyBefore.screenH}px)`);
+        await capture('29-zoom-overview');
+
+        // 1) Click the row (on its size badge, like a user scanning the list) -> the map frames that part
+        await tinyRow.locator('.split-dim-badge').click();
+        await settle();
+        const zoomed = await readView();
+        const tiny = await partBox(tinyRow);
+        assert(zoomed.w < overview.w / 10, `Row click must zoom in strongly (viewBox ${overview.w.toFixed(0)} -> ${zoomed.w.toFixed(0)})`);
+        // Framed: centred horizontally, vertically centred in the area below the "Viewing" chip
+        const framedOk = async (view, box, label) => {
+          const chipBottom = await page.getByTestId('split-map-focus-chip').evaluate((el) => el.getBoundingClientRect().bottom);
+          assert(near(view.cx, box.cx, view.w * 0.02) && box.top >= chipBottom && box.bottom <= view.top + view.pxH &&
+            near((box.top + box.bottom) / 2, (chipBottom + view.top + view.pxH) / 2, view.pxH * 0.08),
+            `${label} must be framed below the chip (${JSON.stringify({ box, chipBottom, top: view.top, h: view.pxH })})`);
+        };
+        await framedOk(zoomed, tiny, 'The selected part');
+        assert(tiny.screenH >= zoomed.pxH * 0.3 && tiny.screenH <= zoomed.pxH,
+          `The selected part must fill a clear share of the map (${tiny.screenH.toFixed(0)} of ${zoomed.pxH.toFixed(0)}px)`);
+        const chip = page.getByTestId('split-map-focus-chip');
+        assert(await chip.isVisible() && /40\.0×50\.0/.test(await chip.innerText()), 'A visible chip must name the part being viewed');
+        assert(await page.getByTestId('split-map-focus-halo').count() === 1, 'The selected part must get a highlight halo');
+        assert(await page.locator('.split-svg-part.dimmed').count() === 6, 'The other parts must be dimmed');
+        assert(await tinyRow.getAttribute('aria-current') === 'true', 'The clicked row must be marked as current');
+        const closeUp = page.getByTestId('split-closeup');
+        assert(await closeUp.isVisible() && /40\.0 × 50\.0/.test(await closeUp.innerText()) &&
+          /Lasche/.test(await closeUp.innerText()) && await closeUp.locator('.split-closeup-line').count() >= 1,
+          'The close-up must show the selected part outline, size and matched text');
+        await capture('30-zoom-row-selected');
+
+        // 2) Keyboard row navigation follows along on the map
+        assert(await tinyRow.evaluate((row) => document.activeElement === row), 'The clicked row must take keyboard focus');
+        const tinyId = await tinyRow.getAttribute('data-testid');
+        await page.keyboard.press('ArrowDown');
+        await settle();
+        const nextId = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+        assert(nextId && nextId !== tinyId && nextId.startsWith('split-part-row-'), `ArrowDown must move focus to the next row (${nextId})`);
+        const nextRow = page.getByTestId(nextId);
+        const nextBox = await partBox(nextRow);
+        const stepped = await readView();
+        await framedOk(stepped, nextBox, 'ArrowDown: the next part');
+        // A plain-click selection follows the arrow keys, so the row highlight, the chip and "Zoom to selected" agree
+        const mergeBtn = page.getByTestId('split-merge-btn');
+        const isSel = async (row) => /(^|\s)selected(\s|$)/.test((await row.getAttribute('class')) ?? '');
+        assert(/\(1\)/.test(await mergeBtn.innerText()) && await isSel(nextRow) && !(await isSel(tinyRow)),
+          'ArrowDown after a plain click must move the selection to the next row');
+        // The first Space marks the row for merging; arrows then keep the selection and Space adds/removes rows
+        await page.keyboard.press(' ');
+        await settle();
+        assert(/\(1\)/.test(await mergeBtn.innerText()) && await isSel(nextRow), 'The first Space must keep the focused row marked');
+        await page.keyboard.press('ArrowUp');
+        await settle();
+        assert(await isSel(nextRow) && !(await isSel(tinyRow)), 'Arrow keys must keep a selection built with Space');
+        await page.keyboard.press(' ');
+        await expectText(mergeBtn, /\(2\)/, 'Space must add the focused row to the merge selection');
+        await page.keyboard.press('ArrowDown');
+        await settle();
+        await page.keyboard.press(' ');
+        await expectText(mergeBtn, /\(1\)/, 'Space again must remove a marked row');
+        assert(await isSel(tinyRow) && !(await isSel(nextRow)), 'Only the row added with Space must stay selected');
+        // Zoom to selected with the marked row elsewhere: map, chip and close-up all switch to the selected part
+        await page.getByTestId('split-zoom-selected-btn').click();
+        await settle();
+        await expectText(chip, /Viewing/, 'Zoom to selected must make the chip say "Viewing"');
+        assert(/40\.0 × 50\.0/.test(await closeUp.innerText()), 'Zoom to selected must show the selected part in the close-up');
+        assert(near((await readView()).cx, tiny.cx, (await readView()).w * 0.02), 'Zoom to selected must frame the selected part');
+        await nextRow.focus();
+        // Two marked rows and the current row elsewhere: Zoom to selected frames both, and the close-up switches to one of them
+        await page.keyboard.press(' ');
+        await expectText(mergeBtn, /\(2\)/, 'Space must add the focused row to the merge selection');
+        await page.keyboard.press('ArrowDown');
+        await settle();
+        await page.getByTestId('split-zoom-selected-btn').click();
+        await settle();
+        await expectText(chip, /Viewing 2 selected parts/, 'Zoom to selected must frame both marked parts');
+        const idxOf = async (row) => (await row.getAttribute('data-testid')).replace('split-part-row-', '');
+        const closeUpIdx = (await closeUp.locator('.split-closeup-title .split-map-focus-swatch').innerText()).trim();
+        assert([await idxOf(tinyRow), await idxOf(nextRow)].includes(closeUpIdx),
+          `The close-up must show one of the framed parts, not part #${closeUpIdx}`);
+        await nextRow.focus();
+        await page.keyboard.press(' ');
+        await expectText(mergeBtn, /\(1\)/, 'Space must remove the row again');
+        await page.keyboard.press('ArrowUp');
+        await settle();
+        assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === tinyId, 'ArrowUp must return to the previous row');
+        let back = await readView();
+        assert(near(back.cx, tiny.cx, back.w * 0.02), 'ArrowUp must frame the previous part again');
+        const rowIds = await page.locator('.split-part-card').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')));
+        await page.keyboard.press('End');
+        await settle();
+        assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === rowIds[rowIds.length - 1],
+          'End must move to the last row');
+        await framedOk(await readView(), await partBox(page.getByTestId(rowIds[rowIds.length - 1])), 'End: the last part');
+        await page.keyboard.press('Home');
+        await settle();
+        assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === rowIds[0], 'Home must move to the first row');
+        const firstBox = await partBox(page.getByTestId(rowIds[0]));
+        await framedOk(await readView(), firstBox, 'Home: the first part');
+        // Zoom out by hand: the chip switches to "Selected" with a way to frame it again; Enter re-frames it
+        const homeView = await readView();
+        await page.mouse.move(homeView.left + homeView.pxW / 2, homeView.top + homeView.pxH / 2);
+        await page.mouse.wheel(0, 400);
+        await settle();
+        // The first row is not in the merge selection (kept with Space), so the chip calls it "Current"
+        assert(/(Selected|Current) /.test(await page.getByTestId('split-map-focus-chip').innerText()) &&
+          await page.getByTestId('split-zoom-focused-btn').isVisible(), 'After manual zoom the chip must name the part and offer Zoom to part');
+        await page.getByTestId(rowIds[0]).focus();
+        await page.keyboard.press('Enter');
+        await settle();
+        await framedOk(await readView(), firstBox, 'Enter: the focused part');
+        // Back to the tiny part for the pan checks
+        await tinyRow.locator('.split-dim-badge').click();
+        await settle();
+        back = await readView();
+        assert(near(back.cx, tiny.cx, back.w * 0.02), 'Clicking the row again must frame it again');
+
+        // 3) Middle-mouse drag pans the map by exactly the mouse distance
+        const startX = back.left + back.pxW / 2;
+        const startY = back.top + back.pxH / 2;
+        await page.mouse.move(startX, startY);
+        await page.mouse.down({ button: 'middle' });
+        await page.mouse.move(startX + 120, startY + 60, { steps: 6 });
+        await page.mouse.up({ button: 'middle' });
+        await settle();
+        const panned = await readView();
+        assert(near(panned.x, back.x - 120 * back.upp, back.upp * 2) && near(panned.y, back.y - 60 * back.upp, back.upp * 2) &&
+          near(panned.w, back.w, back.w * 1e-6), 'Middle-drag must pan the map by the mouse distance without zooming');
+        assert(/Selected/.test(await page.getByTestId('split-map-focus-chip').innerText()) &&
+          await page.getByTestId('split-zoom-focused-btn').isVisible(), 'After panning away the chip must say "Selected", not "Viewing"');
+
+        // 4) Left-drag on empty background pans too
+        const bg = await page.locator('.split-map-svg').evaluate((svg) => {
+          const r = svg.getBoundingClientRect();
+          for (const fx of [0.08, 0.92, 0.5, 0.2, 0.8]) {
+            for (const fy of [0.9, 0.1, 0.75, 0.3]) {
+              const x = r.left + r.width * fx;
+              const y = r.top + r.height * fy;
+              if (document.elementFromPoint(x, y) === svg) return { x, y };
+            }
+          }
+          return null;
+        });
+        assert(bg, 'Expected an empty background spot on the map');
+        await page.mouse.move(bg.x, bg.y);
+        await page.mouse.down();
+        await page.mouse.move(bg.x - 80, bg.y - 40, { steps: 6 });
+        await page.mouse.up();
+        await settle();
+        const dragged = await readView();
+        assert(near(dragged.x, panned.x + 80 * panned.upp, panned.upp * 2) && near(dragged.y, panned.y + 40 * panned.upp, panned.upp * 2),
+          'Background drag must pan the map');
+
+        // 5) Wheel zoom keeps the point under the cursor fixed
+        const cursorX = dragged.left + dragged.pxW * 0.3;
+        const cursorY = dragged.top + dragged.pxH * 0.6;
+        const worldX = dragged.x + (cursorX - dragged.left) * dragged.upp;
+        const worldY = dragged.y + (cursorY - dragged.top) * dragged.upp;
+        await page.mouse.move(cursorX, cursorY);
+        await page.mouse.wheel(0, -240);
+        await settle();
+        const wheeled = await readView();
+        assert(wheeled.w < dragged.w * 0.9, 'Wheel up must zoom in');
+        assert(near(wheeled.x + (cursorX - wheeled.left) * wheeled.upp, worldX, wheeled.upp * 2) &&
+          near(wheeled.y + (cursorY - wheeled.top) * wheeled.upp, worldY, wheeled.upp * 2), 'Wheel zoom must zoom toward the cursor');
+        await capture('31-zoom-panned');
+
+        // 6) One click back to the whole sheet
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
+        const restored = await readView();
+        assert(near(restored.x, overview.x, overview.upp) && near(restored.w, overview.w, overview.upp),
+          'All parts must restore the overview');
+        assert(!(await chip.isVisible()) && await page.locator('.split-svg-part.dimmed').count() === 0 &&
+          await page.getByTestId('split-map-focus-halo').count() === 0, 'The focus highlight must clear on All parts');
+        // Zooming by hand with no part in focus still offers the way back
+        await page.mouse.move(restored.left + restored.pxW / 2, restored.top + restored.pxH / 2);
+        await page.mouse.wheel(0, -240);
+        await settle();
+        await expectText(chip, /Zoomed in/, 'Manual zoom with no part in focus must show a "Zoomed in" chip');
+        assert(/Zoomed in/.test(await page.getByTestId('split-map-status').textContent()), 'Screen readers must hear "Zoomed in"');
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
+        assert(!(await chip.isVisible()), 'All parts must leave the zoomed-in state');
+
+        // 7) Zoom to selected brings the still-selected part back; Fit all returns to the overview
+        await page.getByTestId('split-zoom-selected-btn').click();
+        await settle();
+        const reselected = await readView();
+        assert(reselected.w < overview.w / 10 && near(reselected.cx, tiny.cx, reselected.w * 0.02),
+          'Zoom to selected must frame the selected part');
+        await page.getByTestId('split-fit-all-btn').click();
+        await settle();
+        assert(near((await readView()).w, overview.w, overview.upp), 'Fit all must restore the overview');
+        // Zoom to selected made that part the current one (Fit all keeps it); All parts clears it for the zoom-chip checks
+        await expectText(chip, /Selected/, 'Zoom to selected must make the selected part the current one');
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
+        // "+" then "−" lands back on the overview: no stale "Zoomed in" chip
+        await page.getByTestId('split-zoom-in-btn').click();
+        await settle();
+        await expectText(chip, /Zoomed in/, '"+" from the overview must show the "Zoomed in" chip');
+        await page.getByTestId('split-zoom-out-btn').click();
+        await settle();
+        assert(!(await chip.isVisible()) && near((await readView()).w, overview.w, overview.upp),
+          'Zooming back out to the overview must clear the "Zoomed in" chip');
+        // "−" from the overview zooms out past it: the chip must say so
+        await page.getByTestId('split-zoom-out-btn').click();
+        await settle();
+        await expectText(chip, /Zoomed out/, '"−" from the overview must show a "Zoomed out" chip, not "Zoomed in"');
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
+        // Panning at overview scale is neither zoomed in nor out
+        const ov = await readView();
+        await page.mouse.move(ov.left + ov.pxW / 2, ov.top + ov.pxH / 2);
+        await page.mouse.down({ button: 'middle' });
+        await page.mouse.move(ov.left + ov.pxW / 2 + 60, ov.top + ov.pxH / 2 + 30, { steps: 4 });
+        await page.mouse.up({ button: 'middle' });
+        await settle();
+        await expectText(chip, /Panned/, 'Panning from the overview must show a "Panned" chip, not "Zoomed in"');
+        assert(/Panned/.test(await page.getByTestId('split-map-status').textContent()), 'Screen readers must hear "Panned"');
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
+
+        // 7a) Ctrl-click a second row frames both; Ctrl-clicking one of them on the map un-frames the stale group
+        // (page.mouse.click ignores a `modifiers` option, so map Ctrl-clicks hold Control on the keyboard)
+        const flangeRowA = page.locator('.split-part-card', { hasText: '100.0×50.0' });
+        await flangeRowA.locator('.split-part-filename').click({ modifiers: ['Control'] });
+        await settle();
+        await expectText(chip, /2 selected parts/, 'Ctrl-clicking a second row must frame both selected parts');
+        const tinyIdx = (await tinyRow.getAttribute('data-testid')).replace('split-part-row-', '');
+        const tinyHit = await page.locator(`.split-svg-part[aria-label^="Part #${tinyIdx}:"] > rect`).first().boundingBox();
+        await page.keyboard.down('Control');
+        await page.mouse.click(tinyHit.x + tinyHit.width / 2, tinyHit.y + tinyHit.height / 2);
+        await page.keyboard.up('Control');
+        await settle();
+        await expectText(page.getByTestId('split-merge-btn'), /\(1\)/, 'Ctrl-click on the map must deselect the part');
+        assert(!/2 selected parts/.test(await chip.innerText()), `The chip must not keep naming 2 parts after one is deselected ("${await chip.innerText()}")`);
+        // Ctrl-clicking it on the map again (after the double-click interval): the chip names both selected parts
+        await page.waitForTimeout(700);
+        await page.keyboard.down('Control');
+        await page.mouse.click(tinyHit.x + tinyHit.width / 2, tinyHit.y + tinyHit.height / 2);
+        await page.keyboard.up('Control');
+        await settle();
+        await expectText(page.getByTestId('split-merge-btn'), /\(2\)/, 'Ctrl-click on the map must select the part again');
+        await expectText(chip, /2 selected parts/, 'Ctrl-clicking a second part on the map must name both selected parts');
+        await page.getByTestId('split-zoom-group-btn').click();
+        await settle();
+        await expectText(chip, /Viewing 2 selected parts/, 'Zoom to selected in the chip must frame both parts');
+
+        // 7b) From a fresh overview (no part in focus), double-clicking a part on the map frames it on the first try
+        if (await page.getByTestId('split-show-all-btn').isVisible()) {
+          await page.getByTestId('split-show-all-btn').click();
+          await settle();
+        }
+        assert(await page.getByTestId('split-closeup-empty').isVisible(), 'The overview must start without a part in the close-up');
+        const flangeRow = page.locator('.split-part-card', { hasText: '100.0×50.0' });
+        const flangeIdx = (await flangeRow.getAttribute('data-testid')).replace('split-part-row-', '');
+        const flangeHit = await page.locator(`.split-svg-part[aria-label^="Part #${flangeIdx}:"] > rect`).first().boundingBox();
+        await page.mouse.dblclick(flangeHit.x + flangeHit.width / 2, flangeHit.y + flangeHit.height / 2);
+        await settle();
+        assert(!(await page.locator('.split-reassign-banner').isVisible()), 'Double-clicking a part must not start text reassignment');
+        await settle();
+        const dbl = await readView();
+        const flangeBox = await partBox(flangeRow);
+        assert(dbl.w < overview.w / 5, `Double-click from the overview must zoom in on the first try (${overview.w.toFixed(0)} -> ${dbl.w.toFixed(0)})`);
+        await framedOk(dbl, flangeBox, 'Double-click: the flange');
+
+        // 8) The close-up shows holes: pick the flange with one bolt hole
+        await flangeRow.locator('.split-part-filename').click();
+        await settle();
+        assert(await closeUp.locator('.split-closeup-line').count() >= 2 &&
+          await page.getByTestId('split-closeup-holes').innerText() === '1' &&
+          /1 hole\b/.test(await page.getByTestId('split-closeup-svg').getAttribute('aria-label')),
+        'The close-up must draw the flange with its bolt hole and count the hole');
+        await capture('32-closeup-hole');
+
+        // The numbered swatch only toggles merge membership: the map and the "Viewing" chip stay on the flange
+        const flangeView = await readView();
+        const flangeChip = await chip.innerText();
+        await page.locator('.split-part-card', { hasText: '40.0×50.0' }).locator('.split-swatch-btn').click();
+        await settle();
+        assert(await chip.innerText() === flangeChip && near((await readView()).cx, flangeView.cx, flangeView.upp),
+          'The merge swatch must not change what the map shows');
+        assert(/\(2\)/.test(await page.getByTestId('split-merge-btn').innerText()), 'The swatch must add the part to the merge selection');
+        await page.locator('.split-part-card', { hasText: '40.0×50.0' }).locator('.split-swatch-btn').click();
+
+        // 9) Drag the splitter: the map gets wider, the parts list keeps a usable width, the map re-fits
+        const resizer = page.getByTestId('split-resizer');
+        const before = await page.evaluate(() => ({
+          map: document.querySelector('.split-map-pane').getBoundingClientRect().width,
+          list: document.querySelector('.split-work-pane').getBoundingClientRect().width,
+        }));
+        const handle = await resizer.boundingBox();
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(handle.x + handle.width / 2 + 150, handle.y + handle.height / 2, { steps: 8 });
+        await page.mouse.up();
+        await settle();
+        const after = await page.evaluate(() => ({
+          map: document.querySelector('.split-map-pane').getBoundingClientRect().width,
+          list: document.querySelector('.split-work-pane').getBoundingClientRect().width,
+        }));
+        assert(after.map > before.map + 60 && after.list >= 399 && after.list < before.list,
+          `Dragging the splitter must resize the panes (${JSON.stringify({ before, after })})`);
+        const widened = await readView();
+        assert(near(widened.w / widened.h, widened.pxW / widened.pxH, 0.01), 'The map must keep filling its canvas after a resize');
+        await framedOk(widened, await partBox(flangeRow), 'After resizing the panes the flange');
+        await resizer.focus();
+        await page.keyboard.press('Home');
+        const minMap = await page.evaluate(() => document.querySelector('.split-map-pane').getBoundingClientRect().width);
+        assert(minMap >= 319 && minMap < after.map, 'Home on the splitter must shrink the map to its minimum');
+        await settle();
+        // Narrow map: the close-up keeps its height from empty to filled, so the first click never shifts the map
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
+        const closeUpH = () => page.locator('.split-closeup').first().evaluate((el) => el.getBoundingClientRect().height);
+        const emptyH = await closeUpH();
+        await flangeRow.locator('.split-part-filename').click();
+        await settle();
+        const filledH = await closeUpH();
+        assert(near(emptyH, filledH, 1), `Close-up height must not change on first focus in a narrow map (${emptyH} -> ${filledH})`);
+        const clipped = await closeUp.evaluate((panel) => {
+          const box = panel.getBoundingClientRect();
+          return [...panel.querySelectorAll('.split-closeup-meta dd, .split-closeup-meta code, .split-closeup-title')]
+            .filter((el) => el.getBoundingClientRect().right > box.right + 1).map((el) => el.textContent);
+        });
+        assert(clipped.length === 0, `The close-up must not clip details at the narrowest map width: ${clipped.join(', ')}`);
+        const metaFit = await closeUp.evaluate((panel) => {
+          const meta = panel.querySelector('.split-closeup-meta');
+          return { metaBottom: meta.getBoundingClientRect().bottom, panelBottom: panel.getBoundingClientRect().bottom };
+        });
+        assert(metaFit.metaBottom <= metaFit.panelBottom + 1,
+          `The close-up details must scroll inside the panel instead of being cut off: ${JSON.stringify(metaFit)}`);
+        await capture('33b-closeup-narrow');
+        await resizer.dblclick();
+        await settle();
+        const reset = await page.evaluate(() => document.querySelector('.split-map-pane').getBoundingClientRect().width);
+        assert(near(reset, before.map, 3), 'Double-clicking the splitter must restore the default split');
+        await capture('33-closeup-layout');
+
+        // 10) Esc steps back: leave a text field, then return to all parts, then close the studio
+        const flangeName = page.locator('.split-part-card', { hasText: '100.0×50.0' }).locator('.split-input-name');
+        await flangeName.click();
+        await page.keyboard.press('Escape');
+        assert(await page.getByTestId('split-parts-dialog').isVisible() &&
+          !(await flangeName.evaluate((el) => document.activeElement === el)), 'Esc in a text field must only leave the field');
+        await page.keyboard.press('Escape');
+        assert(await page.getByTestId('split-parts-dialog').isVisible() && !(await chip.isVisible()),
+          'Esc with a part in view must return to all parts');
+        await settle();
+        const escView = await readView();
+        assert(near(escView.w, overview.w, overview.upp * 2) && near(escView.x, overview.x, overview.upp * 2),
+          'Esc must return the map to the overview of all parts');
+
+        // 11) Narrow window (stacked layout): the map keeps a usable height and still frames the clicked part
+        const fullViewport = page.viewportSize();
+        await page.setViewportSize({ width: 820, height: 1000 });
+        await settle();
+        await tinyRow.locator('.split-dim-badge').click();
+        await settle();
+        const narrow = await readView();
+        assert(narrow.pxH >= 140 && narrow.pxW > 300, `The stacked map must stay usable (${narrow.pxW}x${narrow.pxH})`);
+        const narrowTiny = await partBox(tinyRow);
+        assert(narrowTiny.top >= narrow.top && narrowTiny.bottom <= narrow.top + narrow.pxH,
+          'The clicked part must be visible in the stacked map');
+        await capture('34-narrow-stacked');
+        await page.setViewportSize(fullViewport);
+        await settle();
+        await page.keyboard.press('Escape');
+
+        await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return `Row click zoomed ${Math.round(overview.w / zoomed.w)}x onto the 40×50 part, ↑/↓ followed, pan/wheel exact, All parts restored`;
+      });
+
+      // Step: long cut list — End reaches the last row (scrolled into view and framed); Reset clears a framed group
+      await recordStep('Split Parts Studio', 'Long list: End -> last row in view + framed; Ctrl group -> Reset clears it',
+        'Keyboard navigation and Reset stay consistent on a 45-part sheet', async () => {
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'Plate Sheet 45.dxf', mimeType: 'application/dxf', buffer: longPlateSheetDxf(45),
+        });
+        await page.getByText(/^Opened "Plate Sheet 45\.dxf"/).last().waitFor({ state: 'attached' });
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Split Parts$/i);
+        await page.getByTestId('split-parts-dialog').waitFor();
+        assert(/^45\s/.test(await page.getByTestId('split-part-count-pill').innerText()), 'Expected 45 plates');
+        const cards = page.locator('.split-part-card');
+        await cards.first().locator('.split-dim-badge').click();
+        await page.keyboard.press('End');
+        await waitRaf(page);
+        await page.waitForTimeout(450); // smooth scroll
+        const end = await page.evaluate(() => {
+          const row = document.activeElement;
+          const list = document.querySelector('[data-testid="split-parts-list"]').getBoundingClientRect();
+          const r = row.getBoundingClientRect();
+          return { id: row.getAttribute('data-testid'), inView: r.top >= list.top - 1 && r.bottom <= list.bottom + 1,
+            chip: document.querySelector('[data-testid="split-map-focus-chip"]')?.textContent ?? '' };
+        });
+        const lastId = await cards.last().getAttribute('data-testid');
+        assert(end.id === lastId && end.inView, `End must move to the last row and scroll it into view (${JSON.stringify(end)})`);
+        assert(/Viewing/.test(end.chip) && /245/.test(end.chip), `The map must frame the last part (${end.chip})`);
+
+        // Ctrl-click a second row -> 2 parts framed; edit a name -> Reset clears selection and the framed group
+        await cards.nth(43).locator('.split-dim-badge').click({ modifiers: ['Control'] });
+        const chip = page.getByTestId('split-map-focus-chip');
+        await chip.getByText(/2 selected parts/).waitFor();
+        await cards.first().locator('.split-input-name').fill('Renamed plate');
+        await page.getByRole('button', { name: /Reset/ }).click();
+        await waitRaf(page);
+        assert(/\(0\)/.test(await page.getByTestId('split-merge-btn').innerText()), 'Reset must clear the selection');
+        assert(!(await chip.isVisible()) || !/2 selected parts/.test(await chip.innerText()),
+          'Reset must not leave the chip naming 2 selected parts');
+        // Merge two rows, then Unmerge: the status message must follow instead of still saying "Merged"
+        const waitText = async (loc, re, msg) => {
+          for (let i = 0; i < 80; i++) {
+            if (await loc.count() > 0 && re.test(await loc.first().innerText())) return;
+            await page.waitForTimeout(25);
+          }
+          assert(false, `${msg} (saw "${await loc.count() > 0 ? await loc.first().innerText() : ''}")`);
+        };
+        await cards.nth(1).locator('.split-dim-badge').click();
+        await cards.nth(2).locator('.split-dim-badge').click({ modifiers: ['Control'] });
+        await waitText(page.getByTestId('split-merge-btn'), /\(2\)/, 'Ctrl-click must select two rows to merge');
+        await page.getByTestId('split-merge-btn').click();
+        const notice = page.locator('.split-notice');
+        await waitText(notice, /Merged 2 parts/, 'Merge must report what it did');
+        await page.getByRole('button', { name: 'Unmerge' }).click();
+        await waitText(notice, /Unmerged: 2 parts/, 'Unmerge must replace the merge message');
+        assert(/\(0\)/.test(await page.getByTestId('split-merge-btn').innerText()) && await cards.count() === 45,
+          'Unmerge must restore the separate rows and clear the selection');
+        await capture('35-long-list-end');
+        await page.keyboard.press('Escape');
+        if (await page.getByTestId('split-parts-dialog').isVisible()) await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        return `End reached ${lastId} on a 45-part list; Reset cleared the framed group`;
+      });
+
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 22, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 24, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }
