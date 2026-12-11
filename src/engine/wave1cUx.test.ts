@@ -68,19 +68,19 @@ describe('Wave 1C UX — Spell workshop dictionary, modeless Styles/Spell & anno
     expect(isToolPanelId('spell')).toBe(true);
   });
 
-  it('splits annotation_styles_qa cleanly out of advanced_annotate_gdt with ownerApproved=false pending sign-off', () => {
+  it('graduates annotation_styles_qa out of advanced_annotate_gdt into default Core UI', () => {
     const spec = FEATURE_REGISTRY.find((g) => g.id === 'annotation_styles_qa');
     expect(spec).toBeDefined();
     expect(spec?.commands).toEqual(['STYLE', 'DIMSTYLE', 'SPELL']);
     expect(spec?.primaryCommands).toEqual(['STYLE', 'DIMSTYLE', 'SPELL']);
     expect(spec?.ribbonTabs).toEqual(['annotate']);
     expect(spec?.l3TestLabVerified).toBe(true);
-    expect(spec?.ownerApproved).toBe(false);
+    expect(spec?.ownerApproved).toBe(true);
+    expect(spec?.approvedAt).toBe('2026-12-11');
     expect(getFeatureForCommand('STYLE').id).toBe('annotation_styles_qa');
     expect(getFeatureForCommand('DIMSTYLE').id).toBe('annotation_styles_qa');
     expect(getFeatureForCommand('SPELL').id).toBe('annotation_styles_qa');
-    // Stays in Preview until owner sign-off flips ownerApproved to true
-    expect(isFeatureEnabled('annotation_styles_qa', false)).toBe(false);
+    expect(isFeatureEnabled('annotation_styles_qa', false)).toBe(true);
     expect(isFeatureEnabled('annotation_styles_qa', true)).toBe(true);
   });
 });
