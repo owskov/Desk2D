@@ -130,7 +130,8 @@ export function calloutCount(textOverride: string | undefined): number | null {
     .replace(/[{}]/g, ' ');
   const match = COUNT_TIMES.exec(text) ?? COUNT_WORD.exec(text) ?? COUNT_DASH.exec(text);
   if (match) return Number(match[1]) > 0 ? Number(match[1]) : null;
-  return COUNT_UNCLEAR.test(text) ? null : 1;
+  // The diameter itself ("Ø 10", "%%c 10.5") is not a number of its own.
+  return COUNT_UNCLEAR.test(text.replace(/(?:[⌀Øø]|%%c)\s*\d+(?:[.,]\d+)?/gi, ' ')) ? null : 1;
 }
 
 function isDuplicate(existing: readonly DimensionEntity[], candidate: DimensionEntity, tol: number): boolean {

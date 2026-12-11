@@ -451,9 +451,9 @@ describe('desktop agent tools', () => {
     for (const text of ['M8x1.25', '2x10', '<> x4', '0x <>']) expect(calloutCount(text), text).toBeNull();
     // "Typical": one callout for every hole of that size, without a number to compare.
     for (const text of ['<> TYP', '<> (TYP 4)', '⌀10 TYPICAL', '<> EQ SP', '<> typ.']) expect(calloutCount(text), text).toBeNull();
-    for (const text of ['<> TYPE A', '⌀10 EQUIPMENT', '<> THRU', '⌀10.5 H7', '<> +0.1']) expect(calloutCount(text), text).toBe(1);
+    for (const text of ['<> TYPE A', '⌀10 EQUIPMENT', '<> THRU', '⌀10.5 H7', '<> +0.1', 'Ø 10', '%%c 10', '⌀ 12 THRU', 'Ø 10,5 H7']) expect(calloutCount(text), text).toBe(1);
     // A number that is something else (a depth), or a count in words: not taken for "one hole".
-    for (const text of ['<> DEEP 10 - ⌀6', '<> DP 5', '<> FOUR HOLES', '<> (SEE NOTE 3)']) expect(calloutCount(text), text).toBeNull();
+    for (const text of ['<> DEEP 10 - ⌀6', '<> DP 5', '<> FOUR HOLES', '<> (SEE NOTE 3)', 'Ø 10 DP 5']) expect(calloutCount(text), text).toBeNull();
 
     const mgr = new AgentSessionManager();
     await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Library part', units: 'mm' });
@@ -477,6 +477,8 @@ describe('desktop agent tools', () => {
       expect([res.added, res.warnings], text).toEqual([0, []]);
     }
     expect(autoDimensionDocument(reworded('<> 2 HOLES'), holesOnly).warnings[0]).toMatch(/for 2 x ⌀10, but there are 3 holes/);
+    // A plain diameter written with a blank after its sign is one hole, so the two holes without a callout are reported.
+    expect(autoDimensionDocument(reworded('Ø 10'), holesOnly).warnings[0]).toMatch(/for 1 x ⌀10, but there are 3 holes/);
 
     // Two of the holes and their "2x" callout are one block (a library part that carries its own dimension).
     const blocked = await executeAgentTool(mgr, 'cad_manage_layers_blocks', {
@@ -1975,6 +1977,16 @@ describe('Connect AI Agent texts', () => {
     expect(buildAgentLaunchArgs({ workspace: 'C:\\My Jobs\\' })).toEqual(['--mcp', '--workspace', 'C:\\My Jobs']);
     const [stored] = parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, command: exePath, args: ['--mcp', '--workspace', 'C:\\My Jobs'], connected: true }]);
     expect(agentClientState(stored, buildAgentLaunchArgs({ workspace: 'C:\\My Jobs\\' }))).toBe('connected');
+    // An entry that was stored with the separator (by hand, or by an older Desk2D) is the same connection: the dialog
+    // opens with the folder, shows the row as connected and does not offer an "Update" that would change nothing.
+    const [older] = parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, command: exePath, args: ['--mcp', '--workspace', 'C:\\My Jobs\\'], connected: true }]);
+    expect(older.args).toEqual(['--mcp', '--workspace', 'C:\\My Jobs']);
+    const opened = launchChoicesFromClients([older])!;
+    expect(opened.workspace).toBe('C:\\My Jobs');
+    expect(agentClientState(older, buildAgentLaunchArgs(opened))).toBe('connected');
+    expect(describeAgentClientChoices(older, 'en')).toBe('visible window · only the folder C:\\My Jobs');
+    // A "--workspace" without a value is left as it is.
+    expect(parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, args: ['--mcp', '--workspace'] }])[0].args).toEqual(['--mcp', '--workspace']);
   });
 
   it('never puts an unsafe path into a snippet', () => {

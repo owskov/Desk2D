@@ -161,12 +161,16 @@ export function parseAgentClientStatuses(raw: unknown): AgentClientStatus[] {
     if (!item || typeof item !== 'object') continue;
     const r = item as Record<string, unknown>;
     if (typeof r.id !== 'string' || typeof r.name !== 'string') continue;
+    const args = Array.isArray(r.args) ? r.args.filter((a): a is string => typeof a === 'string') : [];
+    // An entry written by hand or by an older Desk2D may end its folder limit with a separator: the same folder.
+    const folderAt = args.indexOf('--workspace') + 1;
+    if (folderAt > 0 && folderAt < args.length) args[folderAt] = normalizeLaunchFolder(args[folderAt]);
     out.push({
       id: r.id,
       name: r.name,
       installed: r.installed === true,
       command: typeof r.command === 'string' ? r.command : undefined,
-      args: Array.isArray(r.args) ? r.args.filter((a): a is string => typeof a === 'string') : [],
+      args,
       connected: r.connected === true,
       autoApprove: typeof r.autoApprove === 'boolean' ? r.autoApprove : undefined,
       verified: typeof r.verified === 'boolean' ? r.verified : undefined,
