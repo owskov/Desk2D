@@ -83,13 +83,15 @@ describe('split parts close-up classification', () => {
     expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), ...strokes], plate)).toEqual(['outer', 'inner', 'inner', 'inner', 'inner']);
   });
 
-  it('handles huge absolute coordinates', () => {
+  it('handles huge absolute coordinates and broken (NaN) points', () => {
     for (const o of [1e12, -1e15]) {
       const kinds = classifyCloseUpPolylines([...rectLines(o, o, o + 100, o + 100), circle(o + 50, o + 50, 10)], box(o, o, o + 100, o + 100));
       expect(kinds).toEqual(['outer', 'outer', 'outer', 'outer', 'hole']);
     }
     // Beyond float precision the shape collapses; it must still return promptly
     expect(classifyCloseUpPolylines([...rectLines(1e18, 1e18, 1e18 + 100, 1e18 + 100)], box(1e18, 1e18, 1e18 + 100, 1e18 + 100))).toHaveLength(4);
+    const broken = Array.from({ length: 5000 }, () => [P(NaN, NaN), P(NaN, 1)]);
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), ...broken], plate)[0]).toBe('outer');
   });
 
   it('stays fast on thousands of crossing lines, a fan of lines and a plate with thousands of holes', () => {

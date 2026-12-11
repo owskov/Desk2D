@@ -102,14 +102,17 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
 
   const endA = new Int32Array(n).fill(-1);
   const endB = new Int32Array(n).fill(-1);
-  const isLoopPiece = new Uint8Array(n); // 1 = closed polyline, 2 = part of a closed group of open pieces
+  const isClosed = new Uint8Array(n); // a closed polyline (ends meet)
   for (let i = 0; i < n; i++) {
     const pl = polylines[i];
     if (pl.length < 2) continue;
+    const f = pl[0];
+    const l = pl[pl.length - 1];
+    if (!Number.isFinite(f.x + f.y + l.x + l.y)) continue; // broken coordinates join nothing
     const a = nodeOf(pl[0]);
     const b = nodeOf(pl[pl.length - 1]);
     if (a === b) {
-      if (pl.length >= 3) isLoopPiece[i] = 1;
+      if (pl.length >= 3) isClosed[i] = 1;
       continue; // a zero-length line joins nothing
     }
     endA[i] = a;
@@ -186,7 +189,7 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
     if (loop.area > len[0] * tol * 0.5) loops.push(loop);
   };
   for (let i = 0; i < n; i++) {
-    if (isLoopPiece[i] !== 1) continue;
+    if (!isClosed[i]) continue;
     const pl = polylines[i];
     len[0] = 0;
     const s = pieceArea(i, 1) + (pl[pl.length - 1].x - ox) * (pl[0].y - oy) - (pl[0].x - ox) * (pl[pl.length - 1].y - oy);
@@ -225,7 +228,6 @@ export function classifyCloseUpPolylines(polylines: ReadonlyArray<ReadonlyArray<
       for (const j of pieces) alive[j] = 0;
       continue;
     }
-    for (const j of pieces) isLoopPiece[j] = 2;
     keepIfArea(newLoop(pieces), twiceArea);
   }
   // A group that branched may still have unvisited alive pieces; they were never part of a clean walk
