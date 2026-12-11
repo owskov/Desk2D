@@ -607,10 +607,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       const v = pendingViewRef.current;
       pendingViewRef.current = null;
       if (!v) return;
-      // Back at the overview (e.g. "+" then "−"): treat it as all parts, so no stale "Zoomed in" chip
+      // Exactly back at the overview (e.g. "+" then "−"): treat it as all parts, so no stale "Zoomed in" chip.
+      // The tolerance only absorbs floating-point error, so slow wheel/trackpad zoom still leaves the overview.
       const fit = mapGeomRef.current.fitAll;
-      const atOverview = Math.abs(v.upp - fit.upp) <= fit.upp * 0.005 &&
-        Math.abs(v.cx - fit.cx) <= fit.upp && Math.abs(v.cy - fit.cy) <= fit.upp;
+      const atOverview = Math.abs(v.upp - fit.upp) <= fit.upp * 1e-6 &&
+        Math.abs(v.cx - fit.cx) <= fit.upp * 1e-3 && Math.abs(v.cy - fit.cy) <= fit.upp * 1e-3;
       setMapView(atOverview ? null : v);
     });
   }, [setFramedIds]);
@@ -1438,18 +1439,23 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const focusedPart = focusedResolved?.part ?? null;
   const framedGroupCount = framedIds ? framedIds.filter((id) => partById.has(id)).length : 0;
   const isZoomedIn = mapView !== null;
+  // Manual zoom with nothing in focus: say which way, so zooming out past the overview isn't called "Zoomed in"
+  const zoomLabel = mapView !== null && mapView.upp > fitAllView.upp
+    ? (da ? 'Zoomet ud' : 'Zoomed out')
+    : (da ? 'Zoomet ind' : 'Zoomed in');
   const isFocusedFramed = Boolean(focusedPart && framedGroupCount === 1 && framedIds?.[0] === focusedPart.id);
   const mapStatusText = framedGroupCount > 1
     ? `${da ? 'Viser' : 'Viewing'} ${framedGroupCount} ${da ? 'valgte emner' : 'selected parts'}`
     : focusedResolved
       ? `${isFocusedFramed ? (da ? 'Viser' : 'Viewing') : (da ? 'Valgt' : 'Selected')} ${focusedResolved.partName}`
       : isZoomedIn
-        ? (da ? 'Zoomet ind' : 'Zoomed in')
+        ? zoomLabel
         : (da ? 'Viser alle emner' : 'Showing all parts');
 
   // Close-up geometry of the focused part (computed once per focused part, not per pan/zoom frame)
   const closeUp = useMemo(() => {
-    if (!focusedPart) return null;
+    // Only classify when the close-up panel is actually shown
+    if (!focusedPart || !showCloseUp) return null;
     const b = focusedPart.bbox;
     const w = Math.max(1e-6, b.maxX - b.minX);
     const h = Math.max(1e-6, b.maxY - b.minY);
@@ -1466,7 +1472,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       holeShapes: shapes.filter((sh) => sh.kind === 'hole').length,
       innerShapes: shapes.filter((sh) => sh.kind === 'inner').length,
     };
-  }, [focusedPart, partPointAttrs]);
+  }, [focusedPart, partPointAttrs, showCloseUp]);
   // Everything the parts list can show or act on — deliberately excluding map view / layout state
   // (mapView, mapSize, isPanning, mapShare, bodyWidth, isResizing, framedIds), which change every frame.
   // The list handlers reach the map through refs (mapGeomRef, framedIdsRef), so they never go stale.
@@ -2315,7 +2321,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       )}
                     </>
                   ) : (
-                    <span className="split-map-focus-label">{da ? 'Zoomet ind' : 'Zoomed in'}</span>
+                    <span className="split-map-focus-label">{zoomLabel}</span>
                   )}
                   <button
                     type="button"

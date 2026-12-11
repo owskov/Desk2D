@@ -1469,6 +1469,12 @@ export default {
         await settle();
         assert(!(await chip.isVisible()) && near((await readView()).w, overview.w, overview.upp),
           'Zooming back out to the overview must clear the "Zoomed in" chip');
+        // "−" from the overview zooms out past it: the chip must say so
+        await page.getByTestId('split-zoom-out-btn').click();
+        await settle();
+        await expectText(chip, /Zoomed out/, '"−" from the overview must show a "Zoomed out" chip, not "Zoomed in"');
+        await page.getByTestId('split-show-all-btn').click();
+        await settle();
 
         // 7a) Ctrl-click a second row frames both; Ctrl-clicking one of them on the map un-frames the stale group
         const flangeRowA = page.locator('.split-part-card', { hasText: '100.0×50.0' });

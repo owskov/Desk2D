@@ -111,6 +111,47 @@ describe('split parts close-up classification', () => {
     expect(classifyCloseUpPolylines([broken, rectLoop(0, 40, 10, 60)], plate)).toEqual(['outer', 'outer']);
   });
 
+  it('closes small outline gaps so a bend line stays inner', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    for (const gap of [0.001, 0.01, 0.5]) {
+      expect(classifyCloseUpPolylines([L(0, 0, 100, 0), L(100, 0, 100, 100), L(100, 100, 0, 100), L(0, 100, 0, gap), L(50, 0, 50, 100)], plate))
+        .toEqual([...Array(4).fill('outer'), 'inner']);
+    }
+    // A broken outline drawn as one polyline plus a bend line
+    expect(classifyCloseUpPolylines([[P(0, 0.3), P(0, 0), P(100, 0), P(100, 100), P(0, 100), P(0, 0.6)], L(50, 0, 50, 100)], plate))
+      .toEqual(['outer', 'inner']);
+    // Endpoints a hair apart (different snap cells, well inside the tolerance)
+    expect(classifyCloseUpPolylines([L(0, 0, 100, 0), L(100, 0.000072125, 100, 100), L(100, 100, 0, 100), L(0, 100, 0, 0), L(0, 0, 100, 50)], plate))
+      .toEqual([...Array(4).fill('outer'), 'inner']);
+  });
+
+  it('keeps a hole a hole when a line ties it to the outline', () => {
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    const hole = [L(30, 30, 70, 30), L(70, 30, 70, 70), L(70, 70, 30, 70), L(30, 70, 30, 30)];
+    expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), ...hole, L(0, 50, 30, 50)], plate))
+      .toEqual(['outer', 'hole', 'hole', 'hole', 'hole', 'inner']);
+    const square = [L(0, 0, 100, 0), L(100, 0, 100, 100), L(100, 100, 0, 100), L(0, 100, 0, 0)];
+    expect(classifyCloseUpPolylines([...square, ...hole, L(0, 50, 30, 50)], plate))
+      .toEqual([...Array(4).fill('outer'), 'hole', 'hole', 'hole', 'hole', 'inner']);
+  });
+
+  it('stays correct and fast on dense outlines', () => {
+    const dense = Array.from({ length: 2202 }, (_, i) => P((i * 100) / 2201, 0));
+    const L = (a: number, b: number, c: number, d: number) => [P(a, b), P(c, d)];
+    expect(classifyCloseUpPolylines([dense, L(100, 0, 100, 100), L(100, 100, 0, 100), L(0, 100, 0, 0), [P(0, 0), P(50.01, 0), P(100, 0)]], plate))
+      .toEqual(Array(5).fill('outer'));
+    const N = 20000;
+    const circleLines = Array.from({ length: N }, (_, i) => {
+      const a0 = (i / N) * Math.PI * 2;
+      const a1 = ((i + 1) / N) * Math.PI * 2;
+      return [P(50 + 50 * Math.cos(a0), 50 + 50 * Math.sin(a0)), P(50 + 50 * Math.cos(a1), 50 + 50 * Math.sin(a1))];
+    });
+    const t0 = performance.now();
+    const kinds = classifyCloseUpPolylines(circleLines, plate);
+    expect(performance.now() - t0).toBeLessThan(1500);
+    expect(kinds.every((k) => k === 'outer')).toBe(true);
+  });
+
   it('marks closed loops strictly inside as holes', () => {
     expect(classifyCloseUpPolylines([rectLoop(0, 0, 100, 100), circle(50, 50, 8), rectLoop(10, 10, 20, 20)], plate))
       .toEqual(['outer', 'hole', 'hole']);
