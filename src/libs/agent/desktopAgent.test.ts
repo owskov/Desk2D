@@ -849,6 +849,13 @@ describe('Connect AI Agent texts', () => {
     expect(agentClientState(codex, buildAgentLaunchArgs({ workspace: 'C:\\Jobs' }))).toBe('needs-update');
     expect(agentClientState(claude, ['--mcp'])).toBe('missing');
     expect(agentClientState(cursor, ['--mcp'])).toBe('not-installed');
+    // Codex reports whether it still asks before every step; Claude Code has no such setting here.
+    expect(agentClientState({ ...codex, autoApprove: false }, ['--mcp'], true)).toBe('needs-update');
+    expect(agentClientState({ ...codex, autoApprove: true }, ['--mcp'], true)).toBe('connected');
+    expect(agentClientState({ ...codex, autoApprove: undefined }, ['--mcp'], true)).toBe('connected');
+    expect(parseAgentClientStatuses([{ id: 'codex', name: 'Codex', installed: true, autoApprove: true }])[0].autoApprove).toBe(true);
+    expect(buildAgentCodexToml({ exePath, autoApprove: true })).toMatch(/\ndefault_tools_approval_mode = "approve"$/);
+    expect(buildAgentCodexToml({ exePath })).not.toContain('approval');
     // Registered, but for another Desk2D installation.
     expect(agentClientState({ ...codex, connected: false }, ['--mcp'])).toBe('other');
   });

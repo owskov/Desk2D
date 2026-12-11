@@ -64,6 +64,9 @@ const TEXT = {
     modeVisible: 'Show Desk2D so I can watch (recommended)',
     modeSilent: 'Silent — keep the Desk2D window hidden',
     modeHint: 'You can also just tell the agent "work silently" or "show Desk2D" at any time.',
+    autoApprove: 'Let the AI app use Desk2D without asking me before every step',
+    autoApproveHint:
+      'Applies to Codex, which otherwise asks before each Desk2D step. Your files stay protected: nothing is replaced unless you ask for it.',
     step2: '2. Then ask for what you need',
     step2Hint: 'Examples — click one to copy it, then change the folder:',
     filesNote:
@@ -123,6 +126,9 @@ const TEXT = {
     modeVisible: 'Vis Desk2D, så jeg kan følge med (anbefalet)',
     modeSilent: 'Lydløs — hold Desk2D-vinduet skjult',
     modeHint: 'Du kan også bare sige "arbejd lydløst" eller "vis Desk2D" til agenten undervejs.',
+    autoApprove: 'Lad AI-appen bruge Desk2D uden at spørge mig før hvert trin',
+    autoApproveHint:
+      'Gælder Codex, som ellers spørger før hvert Desk2D-trin. Dine filer er stadig beskyttet: intet bliver erstattet, medmindre du beder om det.',
     step2: '2. Bed derefter om det, du skal have lavet',
     step2Hint: 'Eksempler — klik på et for at kopiere det, og ret mappen:',
     filesNote:
@@ -185,6 +191,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
   const t = TEXT[lang];
   const [info, setInfo] = useState<AgentHostInfo | null | 'web'>(null);
   const [silent, setSilent] = useState(false);
+  const [autoApprove, setAutoApprove] = useState(true);
   const [workspace, setWorkspace] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copyError, setCopyError] = useState(false);
@@ -273,8 +280,8 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
   const workspaceTrimmed = workspace.trim();
   const workspaceValid = workspaceTrimmed === '' || isSafeLaunchPath(workspaceTrimmed);
   const launch = useMemo(
-    () => ({ exePath: desktop?.exePath ?? '', silent, workspace: workspaceValid ? workspaceTrimmed : '' }),
-    [desktop?.exePath, silent, workspaceTrimmed, workspaceValid],
+    () => ({ exePath: desktop?.exePath ?? '', silent, workspace: workspaceValid ? workspaceTrimmed : '', autoApprove }),
+    [desktop?.exePath, silent, workspaceTrimmed, workspaceValid, autoApprove],
   );
   const ready = Boolean(desktop && desktop.supported && !desktop.isStorePackage && isSafeLaunchPath(desktop.exePath));
   const prompt = ready ? buildAgentConnectPrompt(launch, lang) : '';
@@ -307,7 +314,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
       try {
         const raw =
           action === 'connect'
-            ? await invoke('mcp_connect_client', { client: client.id, silent: launch.silent === true, workspace: launch.workspace || null })
+            ? await invoke('mcp_connect_client', { client: client.id, silent: launch.silent === true, workspace: launch.workspace || null, autoApprove })
             : await invoke('mcp_disconnect_client', { client: client.id });
         const [next] = parseAgentClientStatuses([raw]);
         if (next) setClients((list) => (list ?? []).map((c) => (c.id === next.id ? next : c)));
@@ -318,7 +325,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
         setBusyClient(null);
       }
     },
-    [busyClient, launch.silent, launch.workspace, t],
+    [busyClient, launch.silent, launch.workspace, autoApprove, t],
   );
   const installedClients = (clients ?? []).filter((c) => c.installed);
   // The clicked button is disabled or replaced while Desk2D works; keep focus in the dialog so Esc and Tab still work.
@@ -403,6 +410,14 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                   <p className="agent-connect-hint">{t.modeHint}</p>
                 </fieldset>
 
+                <label className="agent-connect-check">
+                  <input type="checkbox" checked={autoApprove} onChange={(e) => setAutoApprove(e.target.checked)} data-testid="agent-connect-auto-approve" />
+                  <span>
+                    {t.autoApprove}
+                    <span className="agent-connect-hint">{t.autoApproveHint}</span>
+                  </span>
+                </label>
+
                 {clients !== null && installedClients.length === 0 && (
                   <p className="agent-connect-hint" data-testid="agent-connect-clients-none">
                     {t.clientNone}
@@ -411,7 +426,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                 {installedClients.length > 0 && (
                   <ul className="agent-connect-clients" data-testid="agent-connect-clients">
                     {installedClients.map((client) => {
-                      const state = agentClientState(client, expectedArgs);
+                      const state = agentClientState(client, expectedArgs, autoApprove);
                       if (state === 'not-installed') return null;
                       const busy = busyClient === client.id;
                       const note = clientNote && clientNote.id === client.id ? clientNote : null;

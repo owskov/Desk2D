@@ -3051,6 +3051,24 @@ html, body, #root {
 .agent-connect-mode .agent-connect-hint {
   flex-basis: 100%;
 }
+.modal-body label.agent-connect-check {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-main);
+  cursor: pointer;
+}
+.agent-connect-check input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.agent-connect-check .agent-connect-hint {
+  display: block;
+}
 .agent-connect-clients {
   display: flex;
   flex-direction: column;

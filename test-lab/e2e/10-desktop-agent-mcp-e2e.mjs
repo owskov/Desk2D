@@ -345,6 +345,8 @@ async function runConnect(exe, workDir) {
   assert(written.startsWith(seed.trimEnd()), 'The existing Codex settings were changed.');
   assert((written.match(/\[mcp_servers\.desk2d\]/g) || []).length === 1, 'Expected exactly one desk2d table.');
   assert(fs.readFileSync(`${configPath}.desk2d-backup`, 'utf8') === seed, 'No safety copy of the settings as they were.');
+  // By default Codex is told not to ask before every Desk2D tool call; --ask-first keeps the question.
+  assert(added.json.result.autoApprove === true && /default_tools_approval_mode = "approve"/.test(written), 'Expected the no-question setting by default.');
   step('adds Desk2D to Codex without touching other settings', 'config.toml + safety copy');
 
   if (hasCli('codex')) {
@@ -358,8 +360,9 @@ async function runConnect(exe, workDir) {
   }
 
   // 3. Connecting again with other options replaces the entry; removing restores the file.
-  const again = connectCli(exe, ['--mcp-connect', 'codex'], env);
+  const again = connectCli(exe, ['--mcp-connect', 'codex', '--ask-first'], env);
   assert(again.code === 0 && JSON.stringify(again.json.result.args) === JSON.stringify(['--mcp']), `Reconnect failed: ${again.raw}`);
+  assert(again.json.result.autoApprove === false && !/default_tools_approval_mode/.test(fs.readFileSync(configPath, 'utf8')), '--ask-first must leave the question on.');
   assert((fs.readFileSync(configPath, 'utf8').match(/\[mcp_servers\.desk2d\]/g) || []).length === 1, 'Reconnect duplicated the table.');
   const removed = connectCli(exe, ['--mcp-disconnect', 'codex'], env);
   assert(removed.code === 0 && removed.json.result.connected === false, `Disconnect failed: ${removed.raw}`);

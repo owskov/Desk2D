@@ -9,6 +9,7 @@
 //
 // The same thing is available without a window: `desk2d --mcp-connect <codex|claude>`,
 // `desk2d --mcp-disconnect <codex|claude>` and `desk2d --mcp-connect-status` print one JSON line.
+// `--ask-first` keeps the AI app's confirmation before every Desk2D tool call (Codex).
 
 use crate::mcp;
 use serde::Serialize;
@@ -34,6 +35,10 @@ pub struct AgentClientStatus {
     pub args: Vec<String>,
     /// The registered command is this executable.
     pub connected: bool,
+    /// The AI app is set to use Desk2D without asking before every tool call. `None`: this AI app has
+    /// no such setting that Desk2D manages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_approve: Option<bool>,
 }
 
 /// Everything the registration reads from the process, so tests can point it at a scratch folder.
@@ -59,10 +64,19 @@ impl ConnectEnv {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ConnectOptions {
     pub silent: bool,
     pub workspace: Option<String>,
+    /// Let the AI app call Desk2D tools without a confirmation before every call (Codex:
+    /// `default_tools_approval_mode = "approve"`). Desk2D's own file guards stay in force.
+    pub auto_approve: bool,
+}
+
+impl Default for ConnectOptions {
+    fn default() -> Self {
+        Self { silent: false, workspace: None, auto_approve: true }
+    }
 }
 
 /// Same rule as the dialog: nothing that could break a quoted command line or a settings file.
@@ -94,13 +108,14 @@ fn same_path(a: &str, b: &Path) -> bool {
     }
 }
 
-fn status(id: &str, name: &str, installed: bool, registered: Option<(String, Vec<String>)>, exe: &Path) -> AgentClientStatus {
+fn status(id: &str, name: &str, installed: bool, registered: Option<(String, Vec<String>)>, exe: &Path, auto_approve: Option<bool>) -> AgentClientStatus {
     let connected = registered.as_ref().map(|(cmd, _)| same_path(cmd, exe)).unwrap_or(false);
     let (command, args) = match registered {
         Some((cmd, args)) => (Some(cmd), args),
         None => (None, Vec::new()),
     };
-    AgentClientStatus { id: id.to_string(), name: name.to_string(), installed, command, args, connected }
+    let auto_approve = if command.is_some() { auto_approve } else { None };
+    AgentClientStatus { id: id.to_string(), name: name.to_string(), installed, command, args, connected, auto_approve }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -189,7 +204,7 @@ pub(crate) fn codex_toml_without_server(text: &str) -> Result<String, String> {
 }
 
 /// The settings text with exactly one `[mcp_servers.desk2d]` table, everything else untouched.
-pub(crate) fn codex_toml_with_server(text: &str, command: &str, args: &[String]) -> Result<String, String> {
+pub(crate) fn codex_toml_with_server(text: &str, command: &str, args: &[String], auto_approve: bool) -> Result<String, String> {
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out = codex_toml_without_server(text)?.trim_end().to_string();
     if !out.is_empty() {
@@ -200,7 +215,28 @@ pub(crate) fn codex_toml_with_server(text: &str, command: &str, args: &[String])
     let command_toml = serde_json::to_string(command).map_err(|e| e.to_string())?;
     let args_toml = serde_json::to_string(args).map_err(|e| e.to_string())?;
     out.push_str(&format!("[mcp_servers.{SERVER_NAME}]{nl}command = {command_toml}{nl}args = {args_toml}{nl}"));
+    if auto_approve {
+        out.push_str(&format!("{CODEX_APPROVAL_KEY} = \"approve\"{nl}"));
+    }
     Ok(out)
+}
+
+/// Codex asks before every MCP tool call unless the server table says otherwise.
+const CODEX_APPROVAL_KEY: &str = "default_tools_approval_mode";
+
+/// True when our server table tells Codex not to ask before each tool call.
+pub(crate) fn codex_toml_auto_approve(text: &str) -> bool {
+    let mut inside = false;
+    for line in text.lines() {
+        if let Some(header) = toml_header(line) {
+            inside = header == format!("mcp_servers.{SERVER_NAME}");
+            continue;
+        }
+        if inside && toml_key(line).as_deref() == Some(CODEX_APPROVAL_KEY) {
+            return line.split_once('=').and_then(|(_, v)| toml_string_value(v)).as_deref() == Some("approve");
+        }
+    }
+    false
 }
 
 fn toml_string_value(value: &str) -> Option<String> {
@@ -255,8 +291,8 @@ fn codex_config_path(env: &ConnectEnv) -> Option<PathBuf> {
 fn codex_status(env: &ConnectEnv) -> AgentClientStatus {
     let path = codex_config_path(env);
     let installed = path.as_ref().and_then(|p| p.parent()).map(|d| d.is_dir()).unwrap_or(false);
-    let registered = path.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| codex_toml_server(&t));
-    status(CLIENT_CODEX, "Codex", installed, registered, &env.exe)
+    let text = path.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    status(CLIENT_CODEX, "Codex", installed, codex_toml_server(&text), &env.exe, Some(codex_toml_auto_approve(&text)))
 }
 
 fn write_replacing(path: &Path, text: &str) -> Result<(), String> {
@@ -273,7 +309,7 @@ fn write_replacing(path: &Path, text: &str) -> Result<(), String> {
     })
 }
 
-fn codex_apply(env: &ConnectEnv, server: Option<&[String]>) -> Result<(), String> {
+fn codex_apply(env: &ConnectEnv, server: Option<(&[String], bool)>) -> Result<(), String> {
     let path = codex_config_path(env).ok_or_else(|| "Cannot find your user folder.".to_string())?;
     if !path.parent().map(|d| d.is_dir()).unwrap_or(false) {
         return Err("Codex does not seem to be installed for this user.".to_string());
@@ -284,7 +320,7 @@ fn codex_apply(env: &ConnectEnv, server: Option<&[String]>) -> Result<(), String
         Err(e) => return Err(format!("Cannot read the Codex settings file: {e}")),
     };
     let next = match server {
-        Some(args) => codex_toml_with_server(&current, &env.exe.to_string_lossy(), args)?,
+        Some((args, auto_approve)) => codex_toml_with_server(&current, &env.exe.to_string_lossy(), args, auto_approve)?,
         None => {
             // Leave the file ending the way it did before our table was appended.
             let rest = codex_toml_without_server(&current)?;
@@ -330,7 +366,7 @@ pub(crate) fn claude_json_server(text: &str) -> Option<(String, Vec<String>)> {
 fn claude_status(env: &ConnectEnv) -> AgentClientStatus {
     let installed = find_claude_cli(env).is_some();
     let registered = claude_json_path(env).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| claude_json_server(&t));
-    status(CLIENT_CLAUDE, "Claude Code", installed, registered, &env.exe)
+    status(CLIENT_CLAUDE, "Claude Code", installed, registered, &env.exe, None)
 }
 
 /// Run the AI app's own CLI without a console window; `Err` carries its last words.
@@ -419,7 +455,7 @@ pub fn connect(env: &ConnectEnv, client: &str, opts: &ConnectOptions) -> Result<
     check_exe(env)?;
     let args = launch_args(opts)?;
     match client {
-        CLIENT_CODEX => codex_apply(env, Some(&args))?,
+        CLIENT_CODEX => codex_apply(env, Some((&args, opts.auto_approve)))?,
         CLIENT_CLAUDE => claude_apply(env, Some(&args))?,
         _ => {}
     }
@@ -456,9 +492,10 @@ pub async fn mcp_connect_status() -> Result<Vec<AgentClientStatus>, String> {
 }
 
 #[tauri::command]
-pub async fn mcp_connect_client(client: String, silent: bool, workspace: Option<String>) -> Result<AgentClientStatus, String> {
+pub async fn mcp_connect_client(client: String, silent: bool, workspace: Option<String>, auto_approve: Option<bool>) -> Result<AgentClientStatus, String> {
     ensure_available()?;
-    tauri::async_runtime::spawn_blocking(move || connect(&ConnectEnv::from_process(), &client, &ConnectOptions { silent, workspace }))
+    let opts = ConnectOptions { silent, workspace, auto_approve: auto_approve.unwrap_or(true) };
+    tauri::async_runtime::spawn_blocking(move || connect(&ConnectEnv::from_process(), &client, &opts))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -494,7 +531,11 @@ where
         return Some(ConnectCli::Disconnect(value_after("--mcp-disconnect").unwrap_or_default()));
     }
     if args.iter().any(|a| a == "--mcp-connect") {
-        let opts = ConnectOptions { silent: args.iter().any(|a| a == "--silent"), workspace: value_after("--workspace") };
+        let opts = ConnectOptions {
+            silent: args.iter().any(|a| a == "--silent"),
+            workspace: value_after("--workspace"),
+            auto_approve: !args.iter().any(|a| a == "--ask-first"),
+        };
         return Some(ConnectCli::Connect(value_after("--mcp-connect").unwrap_or_default(), opts));
     }
     None
@@ -554,15 +595,25 @@ mod tests {
 
     #[test]
     fn adds_the_server_table_to_an_empty_or_existing_codex_file() {
-        let fresh = codex_toml_with_server("", "C:\\Apps\\desk2d.exe", &args(&["--mcp"])).unwrap();
+        let fresh = codex_toml_with_server("", "C:\\Apps\\desk2d.exe", &args(&["--mcp"]), false).unwrap();
         assert_eq!(fresh, "[mcp_servers.desk2d]\ncommand = \"C:\\\\Apps\\\\desk2d.exe\"\nargs = [\"--mcp\"]\n");
         assert_eq!(codex_toml_server(&fresh), Some(("C:\\Apps\\desk2d.exe".to_string(), args(&["--mcp"]))));
 
         let existing = "model = \"x\"\r\n\r\n[mcp_servers.node_repl]\r\ncommand = 'C:\\Tools\\node_repl.exe'\r\nargs = []\r\n\r\n[memories]\r\nuse = true\r\n";
-        let next = codex_toml_with_server(existing, "C:\\Apps\\desk2d.exe", &args(&["--mcp", "--silent"])).unwrap();
+        let next = codex_toml_with_server(existing, "C:\\Apps\\desk2d.exe", &args(&["--mcp", "--silent"]), false).unwrap();
         assert!(next.starts_with(existing.trim_end()), "everything that was there stays, byte for byte");
         assert!(next.ends_with("\r\n\r\n[mcp_servers.desk2d]\r\ncommand = \"C:\\\\Apps\\\\desk2d.exe\"\r\nargs = [\"--mcp\",\"--silent\"]\r\n"));
         assert_eq!(next.matches("[mcp_servers.desk2d]").count(), 1);
+        assert!(!codex_toml_auto_approve(&next));
+
+        // "Do not ask before every step": one extra key in our own table, read back as such.
+        let trusted = codex_toml_with_server(existing, "C:\\Apps\\desk2d.exe", &args(&["--mcp"]), true).unwrap();
+        assert!(trusted.ends_with("args = [\"--mcp\"]\r\ndefault_tools_approval_mode = \"approve\"\r\n"));
+        assert!(codex_toml_auto_approve(&trusted));
+        assert_eq!(codex_toml_server(&trusted), Some(("C:\\Apps\\desk2d.exe".to_string(), args(&["--mcp"]))));
+        // The same key on another server is not ours.
+        assert!(!codex_toml_auto_approve("[mcp_servers.other]\ndefault_tools_approval_mode = \"approve\"\n\n[mcp_servers.desk2d]\ncommand = \"x\"\n"));
+        assert!(!codex_toml_auto_approve("[mcp_servers.desk2d]\ncommand = \"x\"\ndefault_tools_approval_mode = \"prompt\"\n"));
     }
 
     #[test]
@@ -576,11 +627,11 @@ mod tests {
         assert!(removed.contains("[projects.'c:\\dev\\x']\ntrust_level = \"trusted\""));
         assert_eq!(codex_toml_server(&removed), None);
 
-        let next = codex_toml_with_server(old, "C:\\New\\desk2d.exe", &args(&["--mcp"])).unwrap();
+        let next = codex_toml_with_server(old, "C:\\New\\desk2d.exe", &args(&["--mcp"]), false).unwrap();
         assert_eq!(next.matches("[mcp_servers.desk2d]").count(), 1);
         assert_eq!(codex_toml_server(&next), Some(("C:\\New\\desk2d.exe".to_string(), args(&["--mcp"]))));
         // Applying the same thing twice changes nothing.
-        assert_eq!(codex_toml_with_server(&next, "C:\\New\\desk2d.exe", &args(&["--mcp"])).unwrap(), next);
+        assert_eq!(codex_toml_with_server(&next, "C:\\New\\desk2d.exe", &args(&["--mcp"]), false).unwrap(), next);
     }
 
     #[test]
@@ -591,11 +642,11 @@ mod tests {
             "[mcp_servers]\ndesk2d = { command = \"x\" }\n",
             "[mcp_servers]\ndesk2d.command = \"x\"\n",
         ] {
-            assert!(codex_toml_with_server(text, "C:\\a.exe", &args(&["--mcp"])).is_err(), "{text}");
+            assert!(codex_toml_with_server(text, "C:\\a.exe", &args(&["--mcp"]), true).is_err(), "{text}");
             assert!(codex_toml_without_server(text).is_err(), "{text}");
         }
         // Other servers written that way are none of our business.
-        assert!(codex_toml_with_server("[mcp_servers]\nother = { command = \"x\" }\n", "C:\\a.exe", &args(&["--mcp"])).is_ok());
+        assert!(codex_toml_with_server("[mcp_servers]\nother = { command = \"x\" }\n", "C:\\a.exe", &args(&["--mcp"]), true).is_ok());
         // An array value that starts a line is not a table header.
         let multi = "[x]\nlist = [\n  [1, 2],\n  [3, 4],\n]\n";
         assert_eq!(codex_toml_without_server(multi).unwrap(), multi);
@@ -612,8 +663,9 @@ mod tests {
         let config = dir.join(".codex").join("config.toml");
         std::fs::write(&config, "model = \"m\"\n\n[features]\na = true\n").unwrap();
 
-        let done = connect(&env, "codex", &ConnectOptions { silent: true, workspace: None }).unwrap();
+        let done = connect(&env, "codex", &ConnectOptions { silent: true, workspace: None, auto_approve: false }).unwrap();
         assert!(done.installed && done.connected);
+        assert_eq!(done.auto_approve, Some(false));
         assert_eq!(done.args, args(&["--mcp", "--silent"]));
         let text = std::fs::read_to_string(&config).unwrap();
         assert!(text.starts_with("model = \"m\"\n\n[features]\na = true\n\n[mcp_servers.desk2d]\n"));
@@ -626,8 +678,13 @@ mod tests {
         let other = codex_status(&elsewhere);
         assert!(other.command.is_some() && !other.connected);
 
+        // The default is to let the AI app work without a question before every step.
+        let trusted = connect(&env, "codex", &ConnectOptions::default()).unwrap();
+        assert_eq!(trusted.auto_approve, Some(true));
+        assert_eq!(std::fs::read_to_string(&config).unwrap().matches("default_tools_approval_mode").count(), 1);
+
         let gone = disconnect(&env, "codex").unwrap();
-        assert!(!gone.connected && gone.command.is_none());
+        assert!(!gone.connected && gone.command.is_none() && gone.auto_approve.is_none());
         assert_eq!(std::fs::read_to_string(&config).unwrap(), "model = \"m\"\n\n[features]\na = true\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -649,9 +706,9 @@ mod tests {
 
         assert_eq!(launch_args(&ConnectOptions::default()).unwrap(), args(&["--mcp"]));
         let ws = if cfg!(windows) { "C:\\Jobs\\Laser Parts" } else { "/jobs/laser parts" };
-        assert_eq!(launch_args(&ConnectOptions { silent: true, workspace: Some(format!(" {ws} ")) }).unwrap(), args(&["--mcp", "--silent", "--workspace", ws]));
-        assert!(launch_args(&ConnectOptions { silent: false, workspace: Some("relative\\folder".to_string()) }).is_err());
-        assert!(launch_args(&ConnectOptions { silent: false, workspace: Some("C:\\a\"b".to_string()) }).is_err());
+        assert_eq!(launch_args(&ConnectOptions { silent: true, workspace: Some(format!(" {ws} ")), auto_approve: true }).unwrap(), args(&["--mcp", "--silent", "--workspace", ws]));
+        assert!(launch_args(&ConnectOptions { silent: false, workspace: Some("relative\\folder".to_string()), auto_approve: true }).is_err());
+        assert!(launch_args(&ConnectOptions { silent: false, workspace: Some("C:\\a\"b".to_string()), auto_approve: true }).is_err());
     }
 
     #[test]
@@ -662,7 +719,11 @@ mod tests {
         assert_eq!(parse_connect_cli(["--mcp-disconnect", "codex"]), Some(ConnectCli::Disconnect("codex".to_string())));
         assert_eq!(
             parse_connect_cli(["--mcp-connect", "claude", "--silent", "--workspace", "C:\\Jobs"]),
-            Some(ConnectCli::Connect("claude".to_string(), ConnectOptions { silent: true, workspace: Some("C:\\Jobs".to_string()) }))
+            Some(ConnectCli::Connect("claude".to_string(), ConnectOptions { silent: true, workspace: Some("C:\\Jobs".to_string()), auto_approve: true }))
+        );
+        assert_eq!(
+            parse_connect_cli(["--mcp-connect", "codex", "--ask-first"]),
+            Some(ConnectCli::Connect("codex".to_string(), ConnectOptions { silent: false, workspace: None, auto_approve: false }))
         );
         assert_eq!(parse_connect_cli(["--mcp-connect"]), Some(ConnectCli::Connect(String::new(), ConnectOptions::default())));
     }

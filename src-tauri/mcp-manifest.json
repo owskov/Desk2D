@@ -58,6 +58,12 @@
             "description": "Starter template (default \"blank\")."
           }
         }
+      },
+      "annotations": {
+        "title": "New drawing",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -102,6 +108,12 @@
             "description": "Optional display name when loading inline content."
           }
         }
+      },
+      "annotations": {
+        "title": "Open drawing",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -156,6 +168,12 @@
         "required": [
           "format"
         ]
+      },
+      "annotations": {
+        "title": "Save or export drawing",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
       }
     },
     {
@@ -184,6 +202,12 @@
         "required": [
           "action"
         ]
+      },
+      "annotations": {
+        "title": "Undo / redo",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -203,6 +227,12 @@
         "required": [
           "script"
         ]
+      },
+      "annotations": {
+        "title": "Run command script",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
       }
     },
     {
@@ -222,6 +252,12 @@
         "required": [
           "code"
         ]
+      },
+      "annotations": {
+        "title": "Run LISP",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
       }
     },
     {
@@ -582,6 +618,12 @@
         "required": [
           "entities"
         ]
+      },
+      "annotations": {
+        "title": "Draw entities",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -718,6 +760,12 @@
           "ids",
           "action"
         ]
+      },
+      "annotations": {
+        "title": "Modify entities",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -855,6 +903,12 @@
         "required": [
           "action"
         ]
+      },
+      "annotations": {
+        "title": "Layers and blocks",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -867,6 +921,12 @@
             "type": "string"
           }
         }
+      },
+      "annotations": {
+        "title": "Drawing summary",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -935,6 +995,12 @@
             "description": "Default 0."
           }
         }
+      },
+      "annotations": {
+        "title": "Find entities",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1070,6 +1136,12 @@
         "required": [
           "mode"
         ]
+      },
+      "annotations": {
+        "title": "Measure and check",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1153,6 +1225,12 @@
             "description": "Default \"svg\". Falls back to SVG if PNG rasterizer is unavailable."
           }
         }
+      },
+      "annotations": {
+        "title": "Preview image",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1165,6 +1243,12 @@
             "type": "string"
           }
         }
+      },
+      "annotations": {
+        "title": "Selection and view",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1192,6 +1276,12 @@
         "required": [
           "dir"
         ]
+      },
+      "annotations": {
+        "title": "List drawing files",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1257,6 +1347,12 @@
             "description": "Replace an existing file at exportPath (default false)."
           }
         }
+      },
+      "annotations": {
+        "title": "Laser cleanup",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
       }
     },
     {
@@ -1294,6 +1390,12 @@
             "description": "Dimension text height in drawing units (default: fitted to the part)."
           }
         }
+      },
+      "annotations": {
+        "title": "Auto-dimension",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     },
     {
@@ -1381,6 +1483,12 @@
         "required": [
           "steps"
         ]
+      },
+      "annotations": {
+        "title": "Batch over files",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
       }
     },
     {
@@ -1397,6 +1505,12 @@
             "description": "Close even when the drawing has changes that were not saved or exported (default false)."
           }
         }
+      },
+      "annotations": {
+        "title": "Close drawing",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
       }
     },
     {
@@ -1417,6 +1531,12 @@
         "required": [
           "action"
         ]
+      },
+      "annotations": {
+        "title": "Show or hide Desk2D",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     }
   ],

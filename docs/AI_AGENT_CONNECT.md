@@ -26,6 +26,12 @@ silently in the background.
    `desk2d.exe --mcp`, using the app's own mechanism.
 4. Start a new chat in the AI app (restart the app once if Desk2D does not show up).
 
+**Let the AI app use Desk2D without asking me before every step** is ticked by default. Codex
+otherwise asks for permission before each single Desk2D step (and its "Always allow" does not last);
+with the box ticked, **Connect** adds `default_tools_approval_mode = "approve"` to Desk2D's own table
+in Codex's settings. Untick it and press **Update** to get the questions back. Desk2D's own file
+protection is the same either way: nothing is replaced unless you ask for it.
+
 The buttons exist because not every agent can do this itself: some AI apps run the agent's shell in a
 sandbox that may not change the app's MCP settings.
 
@@ -114,7 +120,7 @@ The **Connect** buttons are also available without a window, for scripts and ins
 one JSON line and exits with 0 on success:
 
 ```text
-desk2d --mcp-connect <codex|claude> [--silent] [--workspace <folder>]
+desk2d --mcp-connect <codex|claude> [--silent] [--workspace <folder>] [--ask-first]
 desk2d --mcp-disconnect <codex|claude>
 desk2d --mcp-connect-status
 ```
@@ -127,6 +133,10 @@ desk2d --mcp-connect-status
   it reliably. Use the installer edition from desk2d.com for AI agents.
 - **The agent says a file already exists** — that is the overwrite protection. Ask it to save under a
   new name, or tell it explicitly to replace the file.
+- **The AI app asks for permission before every Desk2D step** — open Connect AI Agent, keep
+  *Let the AI app use Desk2D without asking me before every step* ticked and press **Update** next to
+  Codex, then start a new chat. Every Desk2D tool also tells the AI app whether it only reads, edits the
+  open drawing (undoable) or can replace files, so apps that decide by themselves ask less.
 - **The agent cannot see a folder** — check the folder limit (`--workspace`) in the AI app's MCP settings.
 - **"Desk2D could not open its window" / the agent says the window closes at once** — the agent started
   `desk2d.exe` from its own shell instead of letting the AI app start it. Some AI apps (for example the

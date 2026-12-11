@@ -56,13 +56,67 @@ export const DESK2D_DESKTOP_INSTRUCTIONS = [
   'Units are millimetres unless the drawing says otherwise. Angles are degrees. After changes, tell the user briefly what you did and where the files are.',
 ].join('\n');
 
+/** MCP tool annotations: what an AI app may assume about a tool when it decides whether to ask the user first. */
+export interface McpToolAnnotations {
+  title: string;
+  /** The tool changes nothing: neither the drawing nor any file. */
+  readOnlyHint: boolean;
+  /** The tool can remove or replace something that cannot be brought back with undo (files, unsaved work). */
+  destructiveHint: boolean;
+  /** Desk2D works on this computer only: no tool reaches out to the internet. */
+  openWorldHint: false;
+}
+
+const reads = (title: string): McpToolAnnotations => ({ title, readOnlyHint: true, destructiveHint: false, openWorldHint: false });
+/** Changes the open drawing only: every step can be undone and nothing on disk is touched. */
+const edits = (title: string): McpToolAnnotations => ({ title, readOnlyHint: false, destructiveHint: false, openWorldHint: false });
+/** Writes files (and can replace one with overwrite=true), discards unsaved work or runs free-form commands. */
+const writes = (title: string): McpToolAnnotations => ({ title, readOnlyHint: false, destructiveHint: true, openWorldHint: false });
+
+/** One entry per tool of the classic and the desktop server (`mcpManifest.test.ts` fails when one is missing). */
+export const MCP_TOOL_ANNOTATIONS: Readonly<Record<string, McpToolAnnotations>> = {
+  cad_new_drawing: edits('New drawing'),
+  cad_open: edits('Open drawing'),
+  cad_save_or_export: writes('Save or export drawing'),
+  cad_undo_redo: edits('Undo / redo'),
+  cad_run_script: writes('Run command script'),
+  cad_run_lisp: writes('Run LISP'),
+  cad_add_entities: edits('Draw entities'),
+  cad_modify_entities: edits('Modify entities'),
+  cad_manage_layers_blocks: edits('Layers and blocks'),
+  cad_inspect_summary: reads('Drawing summary'),
+  cad_query_entities: reads('Find entities'),
+  cad_measure_and_check: edits('Measure and check'),
+  cad_render_preview: reads('Preview image'),
+  cad_get_ui_context: reads('Selection and view'),
+  cad_list_files: reads('List drawing files'),
+  cad_laser_cleanup: writes('Laser cleanup'),
+  cad_auto_dimension: edits('Auto-dimension'),
+  cad_batch: writes('Batch over files'),
+  cad_close_drawing: writes('Close drawing'),
+  cad_app_window: edits('Show or hide Desk2D'),
+};
+
+export interface McpToolListing {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations?: McpToolAnnotations;
+}
+
+/** A tool as it is listed to an AI app. */
+export function describeMcpTool(tool: AgentToolDefinition): McpToolListing {
+  const annotations = MCP_TOOL_ANNOTATIONS[tool.name];
+  return { name: tool.name, description: tool.description, inputSchema: tool.inputSchema, ...(annotations ? { annotations } : {}) };
+}
+
 export interface McpManifest {
   serverInfo: { name: string; version: string };
   protocolVersions: readonly string[];
   defaultProtocolVersion: string;
   capabilities: typeof MCP_CAPABILITIES;
   instructions: string;
-  tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>;
+  tools: McpToolListing[];
   prompts: readonly McpPromptDefinition[];
 }
 
@@ -82,7 +136,7 @@ export function buildMcpManifest(meta: {
     defaultProtocolVersion: MCP_DEFAULT_PROTOCOL_VERSION,
     capabilities: MCP_CAPABILITIES,
     instructions: meta.instructions ?? DEFAULT_INSTRUCTIONS,
-    tools: (meta.tools ?? AGENT_TOOLS).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
+    tools: (meta.tools ?? AGENT_TOOLS).map(describeMcpTool),
     prompts: MCP_PROMPTS,
   };
 }
@@ -223,11 +277,7 @@ export function createMcpDispatcher(
 
         case 'tools/list':
           return okResp(id, {
-            tools: tools.map((t) => ({
-              name: t.name,
-              description: t.description,
-              inputSchema: t.inputSchema,
-            })),
+            tools: tools.map(describeMcpTool),
           });
 
         case 'tools/call': {

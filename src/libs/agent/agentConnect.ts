@@ -10,6 +10,8 @@ export interface AgentLaunchOptions {
   silent?: boolean;
   /** Optional folder the agent is limited to. */
   workspace?: string;
+  /** Let the AI app call Desk2D tools without a confirmation before every call (where the app has such a setting). */
+  autoApprove?: boolean;
 }
 
 export const AGENT_SERVER_NAME = 'desk2d';
@@ -54,6 +56,8 @@ export function buildAgentCodexToml(options: AgentLaunchOptions): string {
     `[mcp_servers.${AGENT_SERVER_NAME}]`,
     `command = ${JSON.stringify(options.exePath)}`,
     `args = ${JSON.stringify(buildAgentLaunchArgs(options))}`,
+    // Without this Codex asks before every single Desk2D tool call.
+    ...(options.autoApprove ? ['default_tools_approval_mode = "approve"'] : []),
   ].join('\n');
 }
 
@@ -69,6 +73,8 @@ export interface AgentClientStatus {
   args: string[];
   /** The registered command is this Desk2D. */
   connected: boolean;
+  /** The AI app is set to use Desk2D without asking before every step. Undefined: the app has no such setting. */
+  autoApprove?: boolean;
 }
 
 export type AgentClientState = 'not-installed' | 'missing' | 'connected' | 'needs-update' | 'other';
@@ -88,18 +94,20 @@ export function parseAgentClientStatuses(raw: unknown): AgentClientStatus[] {
       command: typeof r.command === 'string' ? r.command : undefined,
       args: Array.isArray(r.args) ? r.args.filter((a): a is string => typeof a === 'string') : [],
       connected: r.connected === true,
+      autoApprove: typeof r.autoApprove === 'boolean' ? r.autoApprove : undefined,
     });
   }
   return out;
 }
 
 /** What the dialog shows for one AI app, given the mode and folder currently chosen. */
-export function agentClientState(status: AgentClientStatus, expectedArgs: readonly string[]): AgentClientState {
+export function agentClientState(status: AgentClientStatus, expectedArgs: readonly string[], expectedAutoApprove?: boolean): AgentClientState {
   if (!status.installed) return 'not-installed';
   if (!status.command) return 'missing';
   if (!status.connected) return 'other';
-  const same = status.args.length === expectedArgs.length && status.args.every((a, i) => a === expectedArgs[i]);
-  return same ? 'connected' : 'needs-update';
+  const sameArgs = status.args.length === expectedArgs.length && status.args.every((a, i) => a === expectedArgs[i]);
+  const sameApproval = status.autoApprove === undefined || expectedAutoApprove === undefined || status.autoApprove === expectedAutoApprove;
+  return sameArgs && sameApproval ? 'connected' : 'needs-update';
 }
 
 /**
