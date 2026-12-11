@@ -46,6 +46,12 @@ const DASHED_MIN_EVEN_GAPS = 3;
 const STRAIGHT_ON_COS = Math.cos((12 * Math.PI) / 180);
 /** Neighbourhoods with more loose ends than this are skipped (dense hatch-like junk). */
 const MAX_NEIGHBOURS = 64;
+/**
+ * Work cap per piece of connected lines, in entities traced (a trace per candidate gap per round). The first round
+ * always runs; later rounds only while they fit. A backstop for huge connected linework: there it can leave an outline
+ * unreported (a missing warning, never a change).
+ */
+const PIECE_TRACE_BUDGET = 1_000_000;
 
 const UNIT_TO_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 
@@ -348,29 +354,53 @@ export function findOpenOutlines(entities: readonly CadEntity[], doc: CadDocumen
     const accepted: Bridge[] = [];
     let loops = traceLoops(drawn).map((part) => part.outerPolygon);
     let current = Math.max(0, ...loops.map(areaOf));
+    let work = drawn.length;
     for (let round = 0; round < MAX_NEIGHBOURS; round++) {
-      // Growing the largest outline wins (largest first); otherwise the nearest gap closing an outline apart from all.
-      let best: { c: Bridge; area: number; grows: boolean; loops: Point2D[][] } | null = null;
+      const open = pending.filter((c) => !used.has(c.a) && !(c.b >= 0 && used.has(c.b))).length;
+      const cost = open * (drawn.length + accepted.length + 1);
+      if (round > 0 && work + cost > PIECE_TRACE_BUDGET) break;
+      work += cost;
+      // Growing the largest outline wins (largest first). Otherwise every gap closing an outline apart from all loops
+      // (nearest first, and apart from each other) is taken in one round: two plates drawn on common lines.
+      let best: { c: Bridge; area: number; loops: Point2D[][] } | null = null;
+      const separate: Array<{ c: Bridge; rings: Point2D[][] }> = [];
       for (const c of pending) {
         if (used.has(c.a) || (c.b >= 0 && used.has(c.b))) continue;
         const id = `${BRIDGE_PREFIX}${accepted.length}`;
         const parts = traceLoops([...drawn, ...[...accepted, c].map(tempLine)]);
         const area = Math.max(0, ...parts.map((part) => areaOf(part.outerPolygon)));
-        const grows = area > current * (1 + 1e-6) + tol * tol;
-        const separate = !grows && parts.some((part) => part.sourceEntityIds.includes(id) &&
-          areaOf(part.outerPolygon) > tol * tol && loops.every((ring) => apart(part.outerPolygon, ring)));
-        if (!grows && !separate) continue;
-        const better = !best ||
-          (grows && (!best.grows || area > best.area * (1 + 1e-9) || (area >= best.area * (1 - 1e-9) && c.d < best.c.d))) ||
-          (!grows && !best.grows && c.d < best.c.d);
-        if (better) best = { c, area, grows, loops: parts.map((part) => part.outerPolygon) };
+        if (area > current * (1 + 1e-6) + tol * tol) {
+          if (!best || area > best.area * (1 + 1e-9) || (area >= best.area * (1 - 1e-9) && c.d < best.c.d)) {
+            best = { c, area, loops: parts.map((part) => part.outerPolygon) };
+          }
+          continue;
+        }
+        const rings = parts.filter((part) => part.sourceEntityIds.includes(id) && areaOf(part.outerPolygon) > tol * tol)
+          .map((part) => part.outerPolygon);
+        if (rings.length > 0 && rings.every((ring) => loops.every((other) => apart(ring, other)))) separate.push({ c, rings });
       }
-      if (!best) break;
-      accepted.push(best.c);
-      used.add(best.c.a);
-      if (best.c.b >= 0) used.add(best.c.b);
-      current = Math.max(current, best.area);
-      loops = best.loops;
+      const take = (c: Bridge) => {
+        accepted.push(c);
+        used.add(c.a);
+        if (c.b >= 0) used.add(c.b);
+      };
+      if (best) {
+        take(best.c);
+        current = Math.max(current, best.area);
+        loops = best.loops;
+        continue;
+      }
+      if (separate.length === 0) break;
+      separate.sort((x, y) => x.c.d - y.c.d);
+      const taken: Point2D[][] = [];
+      for (const { c, rings } of separate) {
+        if (used.has(c.a) || (c.b >= 0 && used.has(c.b))) continue;
+        if (!rings.every((ring) => taken.every((other) => apart(ring, other)))) continue;
+        take(c);
+        taken.push(...rings);
+      }
+      loops = traceLoops([...drawn, ...accepted.map(tempLine)]).map((part) => part.outerPolygon);
+      current = Math.max(current, ...loops.map(areaOf));
     }
     bridges.push(...accepted);
   }

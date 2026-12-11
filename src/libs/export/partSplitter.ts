@@ -2139,18 +2139,24 @@ export function remapOverridesAfterMerge(
   };
 }
 
-/** A detected part as its id and the drawing entities it holds (for following parts across a re-detection). */
+/** A detected part as its id, the drawing entities it holds and its extent (for following parts across a re-detection). */
 export interface SplitPartEntities {
   id: string;
   entityIds: readonly string[];
+  /** Width × height of the part's bounding box: of the pieces of a plate, the outline spans the most. */
+  bboxArea?: number;
 }
 
 /**
  * After the drawing changed under Split Parts (closing lines drawn across outline gaps, or taken out again), parts get
- * new ids: an open plate becomes a closed contour and its holes join it. Moves the user's merges, text assignments and
- * part edits to the parts now holding the same entities. `before` / `after` are the unmerged parts. Where several parts
- * become one, the edits of the part with the most entities carry over; the moved edits replace older ones kept for that
- * id (the newest edits win).
+ * new ids: an open plate becomes a closed contour and its holes join it, or comes apart into outline and holes again.
+ * Moves the user's merges, text assignments and part edits to the parts now holding the same entities. `before` /
+ * `after` are the unmerged parts.
+ * - A part that comes apart follows its outline (the piece spanning the largest box), never a hole drawn with more lines.
+ * - Where several parts become one, only the edits of the part spanning the most (the plate, not a hole in it) carry
+ *   over, and replace older ones kept for that id (the newest edits win). The others keep theirs, for when the parts
+ *   come apart again: a hole switched off never switches the plate off.
+ * - Merges that come to share a part are joined into one merge.
  */
 export function remapSplitStateToRedetectedParts(
   before: readonly SplitPartEntities[],
@@ -2158,10 +2164,17 @@ export function remapSplitStateToRedetectedParts(
   overrides: SplitManualOverrides,
   partEdits: Readonly<Record<string, SplitPartUserEdit>>,
 ): { overrides: SplitManualOverrides; partEdits: Record<string, SplitPartUserEdit>; partIdMap: Map<string, string> } {
+  /** Box area first, entity count on a tie. */
+  type Size = [number, number];
+  const larger = (a: Size, b: Size) => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
   const afterByEntity = new Map<string, string>();
-  for (const part of after) for (const id of part.entityIds) afterByEntity.set(id, part.id);
+  const afterBox = new Map<string, number>();
+  for (const part of after) {
+    afterBox.set(part.id, part.bboxArea ?? 0);
+    for (const id of part.entityIds) afterByEntity.set(id, part.id);
+  }
   const partIdMap = new Map<string, string>();
-  const weight = new Map<string, number>();
+  const size = new Map<string, Size>();
   for (const part of before) {
     const votes = new Map<string, number>();
     for (const id of part.entityIds) {
@@ -2169,37 +2182,70 @@ export function remapSplitStateToRedetectedParts(
       if (target) votes.set(target, (votes.get(target) ?? 0) + 1);
     }
     let best: string | undefined;
-    for (const [target, n] of votes) if (!best || n > (votes.get(best) ?? 0)) best = target;
+    for (const [target, n] of votes) {
+      if (!best || larger([afterBox.get(target) ?? 0, n], [afterBox.get(best) ?? 0, votes.get(best) ?? 0])) best = target;
+    }
     if (best) {
       partIdMap.set(part.id, best);
-      weight.set(part.id, part.entityIds.length);
+      size.set(part.id, [part.bboxArea ?? 0, part.entityIds.length]);
     }
   }
-  const mergedGroups: string[][] = [];
-  for (const group of overrides.mergedGroups ?? []) {
-    const members = [...new Set(group.map((id) => partIdMap.get(id) ?? id))];
-    const oldId = `merged-${group.join('+')}`;
-    if (members.length >= 2) {
-      mergedGroups.push(members);
-      partIdMap.set(oldId, `merged-${members.join('+')}`);
-    } else if (members.length === 1) {
-      partIdMap.set(oldId, members[0]);
+
+  // Merges: move the members, then join merges that now share a part (a part is merged at most once)
+  const root = new Map<string, string>();
+  const find = (id: string): string => {
+    let r = id;
+    while (root.get(r) !== r) r = root.get(r)!;
+    root.set(id, r);
+    return r;
+  };
+  const moved = (overrides.mergedGroups ?? []).map((group) => ({
+    oldId: `merged-${group.join('+')}`,
+    group,
+    members: [...new Set(group.map((id) => partIdMap.get(id) ?? id))],
+  }));
+  const seen: string[] = [];
+  for (const { members } of moved) {
+    for (const id of members) {
+      if (root.has(id)) continue;
+      root.set(id, id);
+      seen.push(id);
     }
-    weight.set(oldId, group.reduce((sum, id) => sum + (weight.get(id) ?? 0), 0));
+    for (let i = 1; i < members.length; i++) root.set(find(members[i]), find(members[0]));
   }
+  const joined = new Map<string, string[]>();
+  for (const id of seen) {
+    const list = joined.get(find(id));
+    if (list) list.push(id);
+    else joined.set(find(id), [id]);
+  }
+  const mergedGroups = [...joined.values()].filter((members) => members.length >= 2);
+  for (const { oldId, group, members } of moved) {
+    if (members.length === 0) continue;
+    const all = joined.get(find(members[0]))!;
+    partIdMap.set(oldId, all.length >= 2 ? `merged-${all.join('+')}` : all[0]);
+    size.set(oldId, group.reduce<Size>((sum, id) => {
+      const s = size.get(id) ?? [0, 0];
+      return [sum[0] + s[0], sum[1] + s[1]];
+    }, [0, 0]));
+  }
+
   const textAssignments: Record<string, string | null> = {};
   for (const [textId, partId] of Object.entries(overrides.textAssignments ?? {})) {
     textAssignments[textId] = partId === null ? null : (partIdMap.get(partId) ?? partId);
   }
+  // Per new part, the edits of the largest part that became it
+  const heir = new Map<string, string>();
+  for (const [oldId, newId] of partIdMap) {
+    if (newId === oldId) continue;
+    const prior = heir.get(newId);
+    if (!prior || larger(size.get(oldId) ?? [0, 0], size.get(prior) ?? [0, 0])) heir.set(newId, oldId);
+  }
   const nextEdits: Record<string, SplitPartUserEdit> = { ...partEdits };
-  const movedFrom = new Map<string, string>();
-  for (const [oldId, edit] of Object.entries(partEdits)) {
-    const newId = partIdMap.get(oldId);
-    if (!newId || newId === oldId) continue;
+  for (const [newId, oldId] of heir) {
+    const edit = partEdits[oldId];
+    if (!edit) continue;
     delete nextEdits[oldId];
-    const prior = movedFrom.get(newId);
-    if (prior && (weight.get(prior) ?? 0) >= (weight.get(oldId) ?? 0)) continue;
-    movedFrom.set(newId, oldId);
     nextEdits[newId] = edit;
   }
   return {

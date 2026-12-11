@@ -275,6 +275,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // Keyboard users keep their place: after Close the focus moves to the notice's Undo button
   const gapUndoBtnRef = useRef<HTMLButtonElement>(null);
   const focusGapUndoRef = useRef(false);
+  // After Undo the Undo button goes away: focus moves to "Close all gaps" once the gaps are reported again
+  const closeAllGapsBtnRef = useRef<HTMLButtonElement>(null);
+  const focusCloseAllRef = useRef(false);
   useEffect(() => {
     if (!gapUndo || !focusGapUndoRef.current) return;
     focusGapUndoRef.current = false;
@@ -283,6 +286,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // After closing (or undoing): the unmerged parts before the change (to move merges, text assignments and part edits
   // to the re-detected parts) and the parts to show
   const gapFollowUpRef = useRef<{
+    /** Detection settings when the change was made: a follow-up never applies to parts detected under other settings. */
+    profileKey: string;
     ready: (parts: readonly DetectedSplitPart[]) => boolean;
     partsBefore: SplitPartEntities[];
     showPartIds: string[];
@@ -430,6 +435,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setGapLineIds([]);
     setGapUndo(null);
     gapFollowUpRef.current = null;
+    focusCloseAllRef.current = false;
     setOverrides({});
     setPartEdits({});
     setAutoFrozenOnly(false);
@@ -463,7 +469,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
   /** The detected parts of a drawing without the user's merges (to follow parts across a re-detection). */
   const unmergedPartsOf = (d: CadDocument, scope: readonly string[] | undefined): SplitPartEntities[] =>
-    analyzeSplitParts(d, analysisProfileRef.current, { entityIds: scope }).parts.map((p) => ({ id: p.id, entityIds: p.entityIds }));
+    analyzeSplitParts(d, analysisProfileRef.current, {
+      entityIds: scope,
+      overrides: overrides.frameIgnoreOverrides ? { frameIgnoreOverrides: overrides.frameIgnoreOverrides } : undefined,
+    }).parts.map((p) => ({
+      id: p.id,
+      entityIds: p.entityIds,
+      bboxArea: (p.bbox.maxX - p.bbox.minX) * (p.bbox.maxY - p.bbox.minY),
+    }));
 
   const resolvedParts = useMemo(
     () => resolveSplitPartsForExport(workingDoc, analysis, profile, partEdits),
@@ -721,6 +734,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       if (p.bbox.minY < minY) minY = p.bbox.minY;
       if (p.bbox.maxX > maxX) maxX = p.bbox.maxX;
       if (p.bbox.maxY > maxY) maxY = p.bbox.maxY;
+      for (const gap of p.openOutline?.gaps ?? []) {
+        for (const q of [gap.from, gap.to]) {
+          minX = Math.min(minX, q.x);
+          minY = Math.min(minY, q.y);
+          maxX = Math.max(maxX, q.x);
+          maxY = Math.max(maxY, q.y);
+        }
+      }
     }
     if (!Number.isFinite(minX)) return;
     const g = mapGeomRef.current;
@@ -829,12 +850,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     // Undo takes out every line closed here since the last undo, so the notice counts them all
     const describeClosed = (total: number) => (fileName
       ? (da
-        ? `Lukkede ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i ${fileName} — de kommer med i eksporten.`
+        ? `Lukket ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i ${fileName} — ${total === 1 ? 'den kommer' : 'de kommer'} med i eksporten.`
         : `Closed ${total} ${total === 1 ? 'gap' : 'gaps'} with straight ${total === 1 ? 'line' : 'lines'} in ${fileName} — ${total === 1 ? 'it is' : 'they are'} included in the export.`)
       : (da
-        ? `Lukkede ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i tegningen — de kommer med i eksporten (Ctrl+Z i tegningen fortryder også, når Split Parts er lukket).`
+        ? `Lukket ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i tegningen — ${total === 1 ? 'den kommer' : 'de kommer'} med i eksporten (Ctrl+Z i tegningen fortryder også, når Split Parts er lukket).`
         : `Closed ${total} ${total === 1 ? 'gap' : 'gaps'} with straight ${total === 1 ? 'line' : 'lines'} in the drawing — ${total === 1 ? 'it is' : 'they are'} included in the export (Ctrl+Z in the drawing also undoes it once Split Parts is closed).`));
     gapFollowUpRef.current = {
+      profileKey: analysisProfileKey,
       ready: (next) => next.some((p) => p.entityIds.some((id) => idSet.has(id))),
       partsBefore: unmergedPartsOf(workingDoc, scopedEntityIds),
       showPartIds: withGaps.map((p) => p.id),
@@ -880,11 +902,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const idSet = new Set(gapUndo.ids);
     const strip = (d: CadDocument): CadDocument => ({ ...d, entities: d.entities.filter((e) => !idSet.has(e.id)) });
     gapFollowUpRef.current = {
+      profileKey: analysisProfileKey,
       ready: (next) => !next.some((p) => p.entityIds.some((id) => idSet.has(id))),
       partsBefore: unmergedPartsOf(workingDoc, scopedEntityIds),
       showPartIds: analysis.parts.filter((p) => p.entityIds.some((id) => idSet.has(id))).map((p) => p.id),
     };
     const done = () => {
+      focusCloseAllRef.current = document.activeElement === gapUndoBtnRef.current;
       setGapUndo(null);
       setGapLineIds((prev) => prev.filter((id) => !idSet.has(id)));
     };
@@ -917,7 +941,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // re-detected parts (an open plate gets a new id when it closes), then show the changed parts
   useEffect(() => {
     const followUp = gapFollowUpRef.current;
-    if (!followUp || !followUp.ready(analysis.parts)) return;
+    if (!followUp) return;
+    if (followUp.profileKey !== analysisProfileKey) {
+      gapFollowUpRef.current = null;
+      return;
+    }
+    if (!followUp.ready(analysis.parts)) return;
     gapFollowUpRef.current = null;
     const remap = remapSplitStateToRedetectedParts(
       followUp.partsBefore,
@@ -931,6 +960,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setPartEdits(remap.partEdits);
     const mapId = (id: string) => remap.partIdMap.get(id) ?? id;
     setSelectedPartIds((prev) => new Set([...prev].map(mapId)));
+    setExpandedPartId((prev) => (prev ? mapId(prev) : prev));
     const shown = [...new Set(followUp.showPartIds.map(mapId))];
     if (shown.length > 0) {
       setFocusedPartId(shown[0]);
@@ -938,6 +968,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [analysis]);
+  useEffect(() => {
+    if (!focusCloseAllRef.current || gapFollowUpRef.current) return;
+    focusCloseAllRef.current = false;
+    closeAllGapsBtnRef.current?.focus();
+  });
   // Frame the changed parts once they are on the map (after a remapped merge the merged part is detected one pass later)
   useEffect(() => {
     const ids = pendingFrameIdsRef.current;
@@ -2112,6 +2147,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 </button>
                 <button
                   type="button"
+                  ref={closeAllGapsBtnRef}
                   className="mini-btn"
                   data-testid="split-close-all-gaps-btn"
                   onClick={() => closeOutlineGapsOf(openOutlineParts)}

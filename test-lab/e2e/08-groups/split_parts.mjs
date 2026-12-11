@@ -1825,9 +1825,13 @@ export default {
         await page.getByTestId('split-tab-parts').click();
 
         // Undo in the dialog takes the line out again and the warning returns
-        await page.getByTestId('split-gaps-undo-btn').click();
+        await page.getByTestId('split-gaps-undo-btn').focus();
+        await page.keyboard.press('Enter');
         await summary.waitFor();
         assert(await countLines() === 4, 'Undo must remove the closing line');
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'split-close-all-gaps-btn', null, { timeout: 3000 })
+          .catch(() => assert(false, 'After Undo the keyboard focus must move to "Close all gaps"'));
+        assert(await plateCard.locator('.split-input-name').inputValue() === 'Gap plate A', 'After Undo the name stays with the re-opened plate');
         // Close all, then leave the dialog: the app's Undo (Ctrl+Z) also removes it
         await page.getByTestId('split-close-all-gaps-btn').click();
         await page.getByTestId('split-gaps-closed-notice').waitFor();

@@ -349,4 +349,28 @@ describe('findOpenOutlines (nearly closed outlines: detected and offered, never 
     expect([line.p1, line.p2].sort((a, b) => a.y - b.y)).toEqual([{ x: 0, y: 0 }, { x: 0, y: 0.3 }]);
     expect(detect(closed)).toEqual([]);
   });
+
+  it('finds every gapped outline on one large piece of connected lines, without re-tracing it per outline (Opus R2)', () => {
+    // A 30 × 30 grid of LINEs with 30 small U plates drawn on its top edge, each 0.3 mm short of the grid corner
+    const doc = createBlankDocument('Grid', 'mm');
+    const n = 30;
+    for (let i = 0; i <= n; i++) {
+      for (let j = 0; j < n; j++) {
+        addLine(doc, j * 10, i * 10, (j + 1) * 10, i * 10);
+        addLine(doc, i * 10, j * 10, i * 10, (j + 1) * 10);
+      }
+    }
+    for (let k = 0; k < n; k++) {
+      addLine(doc, k * 10, 300, k * 10, 305);
+      addLine(doc, k * 10, 305, k * 10 + 10, 305);
+      addLine(doc, k * 10 + 10, 305, k * 10 + 10, 300.3);
+    }
+    const t0 = performance.now();
+    const outlines = detect(doc);
+    const ms = performance.now() - t0;
+    expect(outlines).toHaveLength(n);
+    expect(outlines.every((o) => o.gaps.length === 1 && Math.abs(o.gaps[0].length - 0.3) < 1e-9)).toBe(true);
+    // Took about 2.5 s when every outline cost a round of traces over the whole piece; now about 0.2 s
+    expect(ms).toBeLessThan(1500);
+  });
 });
