@@ -320,6 +320,8 @@ import {
   type ApplyAgentDocumentRequest,
   type ApplyAgentDocumentResult,
 } from './components/AiAssistantPanel';
+import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentConnectDialog';
+import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
@@ -360,6 +362,16 @@ interface BeditTabSession {
 
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 const ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
+const ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
+/**
+ * The engine of an AI-agent window (`desk2d --mcp-worker`) is started once per page; it reaches the
+ * current React state through this bridge, which every render refreshes.
+ */
+type AgentWindowBridge = Omit<DesktopMcpHostDeps, 'invoke' | 'appVersion' | 'windowVisible'> & {
+  /** Swap the untouched start drawing for an empty one before the agent starts. */
+  prepareAgentWindow(): void;
+};
+const agentWindowBridge: { current: AgentWindowBridge | null; started: boolean } = { current: null, started: false };
 const APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FREE2DCAD_APP_VERSION__ : '1.0.0';
 
 interface DocTabState {
@@ -1539,6 +1551,181 @@ export const App: React.FC = () => {
     },
     [appendLogs, getTabMutationBlockReason],
   );
+
+  // ── Local AI agent (MCP): a window started by an AI app through `desk2d --mcp` ────────────────────
+  const [showAgentConnect, setShowAgentConnect] = useState(false);
+  const [agentStatus, setAgentStatus] = useState<AgentWindowStatus | null>(null);
+  const activeTabIdRef = useRef(currentTab.tabId);
+  activeTabIdRef.current = currentTab.tabId;
+  // Tab operations that are defined further down; the agent bridge reaches them through this ref.
+  const agentTabOpsRef = useRef<{
+    closeTab: (idx: number) => void;
+    reconcileAutosave: (tabs: ReadonlyArray<DocTabState>) => void;
+  }>({ closeTab: () => undefined, reconcileAutosave: () => undefined });
+  if (ENABLE_MCP) {
+    const toAgentTabView = (tab: DocTabState): AgentTabView => ({
+      tabId: tab.tabId,
+      // During BEDIT the isolated block canvas is never the drawing the agent sees.
+      doc: tab.beditSession ? tab.beditSession.savedDoc : tab.doc,
+      editRevision: tab.editRevision,
+      selectedIds: tab.beditSession ? EMPTY_ID_SET : tab.selectedIds,
+      mutationBlockReason: getTabMutationBlockReason(tab),
+      dirty: Boolean(tab.dirty || tab.beditSession?.dirty),
+      fileName: tab.sourceFileName ?? formatDrawingFileName(tab.doc.name, defaultDrawingFormat),
+      isActive: tab.tabId === activeTabIdRef.current,
+    });
+    const canvasSize = () => ({
+      w: canvasRef.current?.clientWidth || 900,
+      h: canvasRef.current?.clientHeight || 600,
+    });
+    agentWindowBridge.current = {
+      getActiveTab: () => {
+        const tab = tabsRef.current.find((t) => t.tabId === activeTabIdRef.current) ?? tabsRef.current[0];
+        return tab ? toAgentTabView(tab) : null;
+      },
+      getTab: (tabId) => {
+        const tab = tabsRef.current.find((t) => t.tabId === tabId);
+        return tab ? toAgentTabView(tab) : null;
+      },
+      activateTab: (tabId) => {
+        const idx = tabsRef.current.findIndex((t) => t.tabId === tabId);
+        if (idx < 0) return;
+        activeTabIdRef.current = tabId;
+        setActiveTabIdx(idx);
+      },
+      applyDocument: (req) => {
+        const res = handleApplyAgentDocument({ ...req, source: 'ai' });
+        if (!res.applied) return res;
+        // Bring the result into view when the agent drew outside what the window shows.
+        const tab = tabsRef.current.find((t) => t.tabId === req.tabId);
+        if (tab) {
+          const bb = documentBBox(tab.doc);
+          const visible = getVisibleWorldBBox(tab.doc);
+          const outside =
+            isBBoxValid(bb) &&
+            (!visible || bb.minX < visible.minX || bb.maxX > visible.maxX || bb.minY < visible.minY || bb.maxY > visible.maxY);
+          if (outside) {
+            const { w, h } = canvasSize();
+            const camera = fitCameraForDoc(tab.doc, w, h);
+            const withCamera = (t: DocTabState): DocTabState =>
+              t.tabId === req.tabId ? { ...t, doc: { ...t.doc, camera } } : t;
+            tabsRef.current = tabsRef.current.map(withCamera);
+            setTabs((prev) => prev.map(withCamera));
+          }
+        }
+        return res;
+      },
+      openTab: (newDoc, fileName) => {
+        const { w, h } = canvasSize();
+        const fitted = newDoc.entities.length > 0 ? { ...newDoc, camera: fitCameraForDoc(newDoc, w, h) } : newDoc;
+        const fresh = makeFreshTab(fitted, fileName ?? formatDrawingFileName(fitted.name, defaultDrawingFormat));
+        // An untouched empty start drawing is replaced, exactly like opening a file into a new window.
+        const place = (list: DocTabState[]): DocTabState[] => {
+          const only = list.length === 1 ? list[0] : null;
+          const untouched = only && !only.dirty && only.editRevision === 0 && only.doc.entities.length === 0 && !only.beditSession;
+          return untouched ? [fresh] : [...list, fresh];
+        };
+        tabsRef.current = place(tabsRef.current);
+        activeTabIdRef.current = fresh.tabId;
+        setTabs((prev) => {
+          const next = place(prev);
+          setActiveTabIdx(next.length - 1);
+          return next;
+        });
+        clearAllCommands();
+        return { tabId: fresh.tabId, editRevision: fresh.editRevision };
+      },
+      markTabSaved: (tabId, fileName) => {
+        // The agent wrote this drawing to disk: it is no longer unsaved work (and needs no crash-recovery copy).
+        if (!tabsRef.current.some((t) => t.tabId === tabId && !t.beditSession)) return;
+        const nextTabs = tabsRef.current.map((t) => (t.tabId === tabId ? { ...t, dirty: false, sourceFileName: fileName } : t));
+        tabsRef.current = nextTabs;
+        setTabs(nextTabs);
+        agentTabOpsRef.current.reconcileAutosave(nextTabs);
+      },
+      prepareAgentWindow: () => {
+        // An agent window starts on an empty drawing, not on the sample the app normally opens with.
+        const only = tabsRef.current.length === 1 ? tabsRef.current[0] : null;
+        if (!only || only.dirty || only.editRevision !== 0 || only.beditSession) return;
+        const blank = createBlankDocument('Drawing1', 'mm');
+        const fresh = makeFreshTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat));
+        tabsRef.current = [fresh];
+        activeTabIdRef.current = fresh.tabId;
+        setTabs([fresh]);
+        setActiveTabIdx(0);
+        appendLogs(['AI agent ▸ Connected. This window shows what your AI app does in Desk2D — you can keep working in it.']);
+      },
+      closeTab: (tabId) => {
+        const idx = tabsRef.current.findIndex((t) => t.tabId === tabId);
+        if (idx < 0) return false;
+        const remaining = tabsRef.current.filter((t) => t.tabId !== tabId);
+        agentTabOpsRef.current.closeTab(idx);
+        // The agent closed it on purpose: no crash-recovery copy of that tab may stay behind
+        // (a silent agent window ends without the normal window-close clean-up).
+        agentTabOpsRef.current.reconcileAutosave(remaining);
+        return true;
+      },
+      showBatchPreview: (previewDoc, fileName, reuseTabId, activate) => {
+        const { w, h } = canvasSize();
+        const fitted = previewDoc.entities.length > 0 ? { ...previewDoc, camera: fitCameraForDoc(previewDoc, w, h) } : previewDoc;
+        const fresh = makeFreshTab(fitted, `AI batch · ${fileName}`);
+        // Only an earlier preview nobody worked in is replaced; anything the user touched keeps its tab.
+        const list = tabsRef.current;
+        const idx = reuseTabId ? list.findIndex((t) => t.tabId === reuseTabId && !t.dirty && t.editRevision === 0 && !t.beditSession) : -1;
+        const tab: DocTabState = idx >= 0 ? { ...fresh, tabId: list[idx].tabId } : fresh;
+        const next = idx >= 0 ? list.map((t, i) => (i === idx ? tab : t)) : [...list, tab];
+        tabsRef.current = next;
+        setTabs(next);
+        // In the background when the user is working in another tab: they stay where they are.
+        if (activate) {
+          activeTabIdRef.current = tab.tabId;
+          setActiveTabIdx(idx >= 0 ? idx : next.length - 1);
+          clearAllCommands();
+        }
+        return tab.tabId;
+      },
+      getVisibleBBox: getVisibleWorldBBox,
+      log: appendLogs,
+      onStatus: setAgentStatus,
+    };
+  }
+  useEffect(() => {
+    if (!ENABLE_MCP || agentWindowBridge.started) return;
+    const invoke = getTauriInvoke();
+    if (!invoke) return;
+    agentWindowBridge.started = true;
+    void (async () => {
+      try {
+        const info = (await invoke('mcp_host_info')) as { worker?: boolean; supported?: boolean; silent?: boolean; readOnly?: boolean } | null;
+        if (!info?.worker || !info.supported) return;
+        const { startDesktopMcpHost } = await import('./libs/agent/desktopMcpHost');
+        const bridge = () => {
+          if (!agentWindowBridge.current) throw new Error('Desk2D is still starting.');
+          return agentWindowBridge.current;
+        };
+        bridge().prepareAgentWindow();
+        startDesktopMcpHost({
+          invoke,
+          appVersion: APP_VERSION,
+          windowVisible: info.silent !== true,
+          readOnly: info.readOnly === true,
+          getActiveTab: () => bridge().getActiveTab(),
+          getTab: (id) => bridge().getTab(id),
+          activateTab: (id) => bridge().activateTab(id),
+          applyDocument: (req) => bridge().applyDocument(req),
+          openTab: (d, name) => bridge().openTab(d, name),
+          closeTab: (id) => bridge().closeTab(id),
+          markTabSaved: (id, name) => bridge().markTabSaved(id, name),
+          showBatchPreview: (d, name, reuse, activate) => bridge().showBatchPreview(d, name, reuse, activate),
+          getVisibleBBox: (d) => bridge().getVisibleBBox(d),
+          log: (lines) => bridge().log(lines),
+          onStatus: (status) => bridge().onStatus(status),
+        });
+      } catch {
+        // Older desktop shell without the agent commands: this stays a normal Desk2D window.
+      }
+    })();
+  }, []);
 
   // Auto-scroll newly opened / active drawing tab into view (including after window resizes!)
   useEffect(() => {
@@ -5373,7 +5560,7 @@ export const App: React.FC = () => {
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
-        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI ? ['AICHAT'] : []),
+        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
         // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
@@ -5396,6 +5583,13 @@ export const App: React.FC = () => {
         openModal('update');
         void checkForAppUpdates({ manual: true });
         appendLogs([`> ${upper}`, 'Opened Desk2D Software Update dialog and checked for updates.']);
+        return;
+      }
+      if (ENABLE_MCP && resolved === 'AICONNECT') {
+        recordUsageCommand(resolved, effectiveSource);
+        emitAcceptedCliSpotlight('AICONNECT');
+        setShowAgentConnect(true);
+        appendLogs(['> AICONNECT', 'Opened Connect AI Agent: press Connect next to your AI app (or copy the message into it) to let it work in Desk2D.']);
         return;
       }
       if (ENABLE_AI && resolved === 'AICHAT') {
@@ -7608,6 +7802,7 @@ export const App: React.FC = () => {
     appendLogs([`Closed ${closedTabs.length} saved tab(s).`]);
   };
 
+  agentTabOpsRef.current = { closeTab: executeCloseTab, reconcileAutosave: reconcileInstanceAutosaveForTabs };
   closeTabActionsRef.current = {
     closeActive: () => closeTab(safeIdx),
     closeOthers: () => requestCloseOtherTabs(safeIdx),
@@ -7965,6 +8160,7 @@ export const App: React.FC = () => {
         showLayersPanel={showLayersPanel}
         showAiPanel={ENABLE_AI && showAiPanel}
         aiEnabled={ENABLE_AI}
+        onOpenAgentConnect={ENABLE_MCP ? () => runCommandByName('AICONNECT') : undefined}
         showPreviewFeatures={showPreviewFeatures}
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
@@ -8804,6 +9000,31 @@ export const App: React.FC = () => {
           />
         )}
       </div>
+
+      {ENABLE_MCP && agentStatus && (
+        <div
+          className={`agent-activity-bar agent-activity-${agentStatus.state}`}
+          role="status"
+          aria-live="polite"
+          data-testid="agent-activity-bar"
+        >
+          <span className="agent-activity-dot" aria-hidden="true" />
+          <strong>
+            {agentStatus.state === 'disconnected'
+              ? uiLang === 'da' ? 'AI-agent afbrudt' : 'AI agent disconnected'
+              : agentStatus.state === 'working'
+                ? uiLang === 'da' ? 'AI-agent arbejder' : 'AI agent working'
+                : uiLang === 'da' ? 'AI-agent forbundet' : 'AI agent connected'}
+          </strong>
+          <span className="agent-activity-text">{agentStatus.lastAction}</span>
+          <button type="button" className="agent-activity-btn" onClick={() => setShowAgentConnect(true)}>
+            {uiLang === 'da' ? 'Detaljer' : 'Details'}
+          </button>
+        </div>
+      )}
+      {ENABLE_MCP && showAgentConnect && (
+        <AgentConnectDialog uiLang={uiLang} agentStatus={agentStatus} onClose={() => setShowAgentConnect(false)} />
+      )}
 
       {/* Interactive Command Line */}
       <CommandBar

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-11T07:47:55.576Z",
-  "totalTools": 14,
+  "generatedAt": "2026-12-11T17:17:53.599Z",
+  "totalTools": 20,
   "protocolMethods": [
     "initialize",
     "ping",
@@ -136,6 +136,54 @@
         "http"
       ],
       "testedInLiveBridge": true,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_list_files",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_laser_cleanup",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_auto_dimension",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_batch",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_close_drawing",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_app_window",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
       "requiresWorkspaceForDisk": false
     }
   ]

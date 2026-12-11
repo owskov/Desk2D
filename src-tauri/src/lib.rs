@@ -2,6 +2,10 @@
 // Multi-instance friendly: each launched process runs an independent CAD window
 // with its own sessionStorage instanceId and isolated per-window autosave slot.
 
+pub mod mcp;
+pub mod mcp_connect;
+mod mcp_worker;
+
 use serde::Serialize;
 use std::io::Read;
 use std::path::PathBuf;
@@ -3897,10 +3901,39 @@ pub fn run() {
         .filter(|p| is_supported_cad_file(p) && p.is_file())
         .collect();
 
+    // `desk2d --mcp-worker`: this window is driven by an AI app through stdin/stdout (see `mcp.rs`).
+    let mcp_mode = mcp::parse_mcp_cli(std::env::args_os().skip(1));
+    let (mcp_state, mcp_tx) = match mcp_mode {
+        // A build without the agent engine never becomes an agent window (and never opens its file commands).
+        mcp::McpCliMode::Worker(opts) if mcp::mcp_compiled() => {
+            let (state, tx) = mcp_worker::McpWorkerState::worker(opts);
+            (state, Some(tx))
+        }
+        _ => (mcp_worker::McpWorkerState::inactive(), None),
+    };
+    let mcp_start_hidden = mcp_state.worker && mcp_state.opts.silent;
+
     let app = tauri::Builder::default()
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_dialog::init())?;
+
+            // The main window is declared with `"create": false` so a silent agent window can be born
+            // hidden (no flash). Every other start creates it exactly as the configuration says.
+            #[cfg(desktop)]
+            {
+                let main_cfg = app.config().app.windows.iter().find(|w| w.label == "main").cloned();
+                if let Some(cfg) = main_cfg {
+                    if app.get_webview_window("main").is_none() {
+                        let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?;
+                        let builder = if mcp_start_hidden { builder.visible(false) } else { builder };
+                        builder.build()?;
+                    }
+                }
+            }
+            if let Some(tx) = mcp_tx {
+                mcp_worker::start_stdin_pump(app.handle().clone(), tx);
+            }
 
             let mut updater_configured = app
                 .config()
@@ -3925,7 +3958,22 @@ pub fn run() {
             Ok(())
         })
         .manage(PendingFilesState(Mutex::new(initial_files)))
+        .manage(mcp_state)
         .invoke_handler(tauri::generate_handler![
+            mcp_worker::mcp_host_info,
+            mcp_worker::mcp_next_request,
+            mcp_worker::mcp_finished,
+            mcp_worker::mcp_send,
+            mcp_worker::mcp_set_window_visible,
+            mcp_worker::mcp_is_window_visible,
+            mcp_worker::mcp_read_file,
+            mcp_worker::mcp_write_file,
+            mcp_worker::mcp_list_dir,
+            mcp_worker::mcp_resolve_path,
+            mcp_worker::mcp_real_path,
+            mcp_connect::mcp_connect_status,
+            mcp_connect::mcp_connect_client,
+            mcp_connect::mcp_disconnect_client,
             take_pending_open_files,
             save_exported_file,
             get_file_association_status,

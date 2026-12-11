@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-11T07:47:55.575Z",
+  "generatedAt": "2026-12-11T17:17:53.598Z",
   "totals": {
-    "declared": 292,
+    "declared": 293,
     "v1Active": 291,
-    "v2Active": 292,
+    "v2Active": 293,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -16,10 +16,10 @@
       "layers": 16,
       "file": 34,
       "parametric": 24,
-      "express": 20
+      "express": 21
     },
     "byMaturity": {
-      "L0": 1,
+      "L0": 2,
       "L1": 236,
       "L2": 32,
       "L3": 23
@@ -6040,6 +6040,36 @@
         "ASSISTANT"
       ],
       "label": "AI & Voice Assistant",
+      "category": "express",
+      "v1Active": false,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L0",
+        "l1Engine": false,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "AICONNECT",
+      "aliases": [
+        "MCP",
+        "MCPCONNECT",
+        "AGENT"
+      ],
+      "label": "Connect AI Agent",
       "category": "express",
       "v1Active": false,
       "v2Active": true,
