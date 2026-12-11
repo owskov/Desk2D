@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlankDocument, createId, type CadDocument, type CadEntity, type PolylineEntity } from '@core/index';
 import {
   AI_LASER_CHANGE_KINDS,
-  AI_LASER_MAX_CHANGES_PER_KIND,
+  AI_LASER_MAX_CHANGES_PER_SUB,
   AI_LASER_MAX_REMOVED_PATHS,
   getAiLaserPreset,
   prepareAiForLaser,
@@ -194,8 +194,57 @@ describe('AI → Laser "Show changes" diff (D2D-20261211-D8798D)', () => {
     expect(Object.values(clean.preview.changeCounts).every((n) => n === 0)).toBe(true);
   });
 
-  it('caps stored items per kind on huge files while keeping exact counts', () => {
-    const n = AI_LASER_MAX_CHANGES_PER_KIND + 60;
+  it('keeps the join spot when the joined contour is then closed by the micro-gap step (council R1)', () => {
+    // Loose segments that join into a NEARLY closed square (0.15 mm gap) — the common .ai case.
+    const loose = [line(60, 10, 80, 10), line(80, 10, 80, 30), line(80, 30, 60, 30), line(60, 30, 60, 10.15)];
+    const res = prepareAiForLaser(docWith([rect(0, 0, 100, 80), ...loose]), getAiLaserPreset('auto'));
+    const joinIdx = res.notes.findIndex((n) => /Joined/i.test(n));
+    const gapIdx = res.notes.findIndex((n) => /micro-gap/i.test(n));
+    expect(joinIdx).toBeGreaterThanOrEqual(0);
+    expect(gapIdx).toBeGreaterThanOrEqual(0);
+    const subsOf = (i: number) => res.noteLinks[i]!.subs as string[];
+    const joinSpots = res.preview.changes.filter((c) => subsOf(joinIdx).includes(c.sub));
+    const gapSpots = res.preview.changes.filter((c) => subsOf(gapIdx).includes(c.sub));
+    // Both summary lines stay clickable and point at the square.
+    expect(joinSpots.length).toBeGreaterThanOrEqual(1);
+    expect(gapSpots).toHaveLength(1);
+    expect(joinSpots.every((c) => inside(c, 59, 9, 81, 31))).toBe(true);
+    expect(inside(gapSpots[0], 59, 9, 61, 11)).toBe(true);
+  });
+
+  it('caps per reason, so a busy reason never crowds out another line of the same kind', () => {
+    const n = AI_LASER_MAX_CHANGES_PER_SUB + 30;
+    const entities: CadEntity[] = [rect(-20, -20, 600, 200)];
+    for (let i = 0; i < n; i++) {
+      // Nearly closed small squares → one micro-gap ("closed:gap") each.
+      const x = (i % 40) * 12;
+      const y = Math.floor(i / 40) * 12;
+      entities.push({
+        ...rect(x, y, 8, 8),
+        closed: false,
+        vertices: [
+          { x, y },
+          { x: x + 8, y },
+          { x: x + 8, y: y + 8 },
+          { x, y: y + 8 },
+          { x, y: y + 0.2 },
+        ],
+      } as PolylineEntity);
+    }
+    // One extra contour built from loose segments → a "closed:join" item of the same kind.
+    entities.push(line(500, 150, 540, 150), line(540, 150, 540, 170), line(540, 170, 500, 170), line(500, 170, 500, 150));
+    const res = prepareAiForLaser(docWith(entities), { ...getAiLaserPreset('auto'), curveMode: 'exact' });
+    const gaps = res.preview.changes.filter((c) => c.sub === 'gap');
+    const joins = res.preview.changes.filter((c) => c.sub === 'join');
+    expect(gaps).toHaveLength(AI_LASER_MAX_CHANGES_PER_SUB);
+    expect(joins.length).toBeGreaterThanOrEqual(1);
+    expect(res.preview.cappedChanges).toContain('closed:gap');
+    expect(res.preview.cappedChanges).not.toContain('closed:join');
+    expect(res.preview.changeCounts.closed).toBeGreaterThanOrEqual(n + 1);
+  });
+
+  it('caps stored items per kind + reason on huge files while keeping exact counts', () => {
+    const n = AI_LASER_MAX_CHANGES_PER_SUB + 60;
     const entities: CadEntity[] = [];
     for (let i = 0; i < n; i++) {
       const x = (i % 40) * 12;
@@ -206,7 +255,8 @@ describe('AI → Laser "Show changes" diff (D2D-20261211-D8798D)', () => {
     expect(res.stats.duplicatesRemoved).toBe(n);
     expect(res.preview.changeCounts.removed).toBe(n);
     const removed = res.preview.changes.filter((c) => c.kind === 'removed');
-    expect(removed).toHaveLength(AI_LASER_MAX_CHANGES_PER_KIND);
+    expect(removed).toHaveLength(AI_LASER_MAX_CHANGES_PER_SUB);
     expect(removed.filter((c) => c.d).length).toBe(AI_LASER_MAX_REMOVED_PATHS);
+    expect(res.preview.cappedChanges).toEqual(['removed:duplicate']);
   });
 });

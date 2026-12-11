@@ -336,10 +336,15 @@ export interface AiLaserNoteLink {
   subs: AiLaserChangeSub[];
 }
 
-/** Max located items kept per change kind (counts stay exact) — bounds memory on huge .ai files. */
-export const AI_LASER_MAX_CHANGES_PER_KIND = 400;
+/**
+ * Max located items kept per change kind AND reason (`sub`), so one busy reason (e.g. hundreds of micro-gaps)
+ * never crowds out another summary line of the same kind. Counts stay exact — bounds memory on huge .ai files.
+ */
+export const AI_LASER_MAX_CHANGES_PER_SUB = 400;
 /** Max removed-path outlines kept for drawing. */
 export const AI_LASER_MAX_REMOVED_PATHS = 250;
+/** Total size budget (characters of SVG path data) for removed-path outlines; past it only the marker is kept. */
+export const AI_LASER_MAX_REMOVED_D_CHARS = 1_500_000;
 
 export interface AiLaserPreview {
   bbox: { minX: number; minY: number; maxX: number; maxY: number } | null;
@@ -353,10 +358,12 @@ export interface AiLaserPreview {
   crossingPoints: Point2D[];
   thinWebPoints: Point2D[];
   bridgePoints: Point2D[];
-  /** Located changes for the "Show changes" overlay (capped per kind, see `changeCounts` for exact totals). */
+  /** Located changes for the "Show changes" overlay (capped per kind + reason, see `changeCounts` for exact totals). */
   changes: AiLaserChange[];
   /** Exact number of changes per kind (not capped). */
   changeCounts: Record<AiLaserChangeKind, number>;
+  /** `kind:sub` keys whose located items were capped (more spots exist than `changes` holds). */
+  cappedChanges: string[];
 }
 
 export interface AiLaserResult {
@@ -6143,17 +6150,28 @@ export function prepareAiForLaser(
     smoothed: 0,
     warning: 0,
   };
-  const changeStored: Record<AiLaserChangeKind, number> = { ...changeCounts };
+  const changeStored = new Map<string, number>();
+  const cappedChanges = new Set<string>();
   let removedPathsStored = 0;
+  let removedDChars = 0;
   const previewTol = Math.max(0.08, sampleTol * 2);
   const pushChange = (c: Omit<AiLaserChange, 'd'>, removedEntity?: CadEntity) => {
     changeCounts[c.kind]++;
-    if (changeStored[c.kind] >= AI_LASER_MAX_CHANGES_PER_KIND) return;
-    changeStored[c.kind]++;
+    const key = `${c.kind}:${c.sub}`;
+    const stored = changeStored.get(key) ?? 0;
+    if (stored >= AI_LASER_MAX_CHANGES_PER_SUB) {
+      cappedChanges.add(key);
+      return;
+    }
+    changeStored.set(key, stored + 1);
     let d: string | undefined;
-    if (removedEntity && removedPathsStored < AI_LASER_MAX_REMOVED_PATHS) {
+    if (removedEntity && removedPathsStored < AI_LASER_MAX_REMOVED_PATHS && removedDChars < AI_LASER_MAX_REMOVED_D_CHARS) {
       d = entityToPreviewD(removedEntity, previewTol) || undefined;
-      if (d) removedPathsStored++;
+      if (d && removedDChars + d.length > AI_LASER_MAX_REMOVED_D_CHARS) d = undefined;
+      if (d) {
+        removedPathsStored++;
+        removedDChars += d.length;
+      }
     }
     changeList.push(d ? { ...c, d } : c);
   };
@@ -6194,11 +6212,14 @@ export function prepareAiForLaser(
     if (prev && (prev.kind !== t.kind || prev.sub !== t.sub)) retireTag(e);
     chgTags.set(e, t);
   };
-  /** Carry tags across steps that rebuild an entity object (curve fitting, role styling). */
+  /** Move tags across steps that rebuild an entity object (curve fitting, role styling). */
   const carryTag = (from: CadEntity, to: CadEntity) => {
     if (from === to) return;
     const t = chgTags.get(from);
-    if (t) chgTags.set(to, t);
+    if (t) {
+      chgTags.delete(from);
+      chgTags.set(to, t);
+    }
     if (smoothedEntities.has(from)) smoothedEntities.add(to);
   };
 
@@ -6502,6 +6523,7 @@ export function prepareAiForLaser(
         const gapAt = ep ? { x: (ep.start.x + ep.end.x) / 2, y: (ep.start.y + ep.end.y) / 2 } : undefined;
         const gapBox = ep && gapAt ? pointBox(gapAt, Math.max(gap, 0.25) * 2) : undefined;
         const e = item.entity;
+        retireTag(e);
         if (e.type === 'polyline') {
           const verts = e.vertices.slice();
           if (verts.length > 3 && dist(verts[0], verts[verts.length - 1]) <= 0.05) verts.pop();
@@ -6642,6 +6664,7 @@ export function prepareAiForLaser(
       } else if (action === 'expand-slot') {
         const w = item.entity.lineweight >= 0.4 ? item.entity.lineweight : options.expandSlotWidthMm;
         const slot = expandOpenStrokeToSlot(item.entity, w, curveSampleTol);
+        retireTag(item.entity);
         if (slot) {
           curvedSourceIds.add(slot.id);
           cutClosed.push({ entity: slot, sourceLayer: item.sourceLayer });
@@ -6651,6 +6674,7 @@ export function prepareAiForLaser(
       } else if (action === 'ignore') {
         ignoredCount++;
         openIgnored++;
+        retireTag(item.entity);
         pushRemoved(item.entity, 'ignored');
       } else {
         remainingOpenCut.push(item);
@@ -7372,6 +7396,7 @@ export function prepareAiForLaser(
     verticesAfter += countEntityVertices(e);
     const d = entityToPreviewD(e, previewTol);
     const tag = chgTags.get(e);
+    if (tag) chgTags.delete(e);
     const smooth = smoothedEntities.has(e);
     const openEnds = role === 'cut' && !isEntityClosed(e) ? entityEndpoints(e) : null;
     if (openEnds) afterOpenEnds.push(openEnds.start, openEnds.end);
@@ -7400,6 +7425,15 @@ export function prepareAiForLaser(
   for (const e of optEngrave) pushAfter(e, 'engrave');
   for (const e of optScore) pushAfter(e, 'score');
   for (const e of cutEntities) pushAfter(e, 'cut');
+  // Safety net: a located change whose entity was replaced by a step that did not carry its tag still gets its spot,
+  // so a summary line never ends up unclickable.
+  for (const [e, t] of chgTags) {
+    if (!t.item) continue;
+    const box = t.bbox ?? entityExactBBox(e, sampleTol);
+    if (box) pushChange({ kind: t.kind, sub: t.sub, at: t.at ?? bboxCenter(box), bbox: box });
+    else changeCounts[t.kind]++;
+  }
+  chgTags.clear();
 
   // 12. Warnings & Notes (localized EN / DA with proper singular/plural)
   const pl = (n: number, en1: string, enN: string, da1: string, daN: string) =>
@@ -7689,6 +7723,7 @@ export function prepareAiForLaser(
       bridgePoints,
       changes: changeList,
       changeCounts,
+      cappedChanges: [...cappedChanges],
     },
   };
 }

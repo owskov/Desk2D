@@ -40,12 +40,14 @@ function buildSyntheticComplexAi(label = 'Art', { diffExtras = false } = {}) {
   const MM_TO_PT = 72 / 25.4;
   const pt = (mm) => (mm * MM_TO_PT).toFixed(4);
   // Optional extra synthetic geometry for the "Show changes" diff view: an exact duplicate of the plaque (double cut),
-  // a 0.2 mm micro-gap square, and a 4-Bezier circle (smoothed to arcs).
+  // a 0.2 mm micro-gap square, a 4-Bezier circle (smoothed to arcs) and an open stroke far outside every CUT contour
+  // (routed to SCORE, outside the "Fit cut" frame).
   const k = 0.5523 * 8;
   const extras = diffExtras
     ? [
         `${pt(10)} ${pt(10)} ${pt(90)} ${pt(70)} re S`,
         `${pt(120)} ${pt(60)} m ${pt(140)} ${pt(60)} l ${pt(140)} ${pt(75)} l ${pt(120)} ${pt(75)} l ${pt(120)} ${pt(60.2)} l S`,
+        `${pt(160)} ${pt(120)} m ${pt(176)} ${pt(120)} l S`,
         `${pt(138)} ${pt(30)} m ${pt(138)} ${pt(30 + k)} ${pt(130 + k)} ${pt(38)} ${pt(130)} ${pt(38)} c ${pt(130 - k)} ${pt(38)} ${pt(122)} ${pt(30 + k)} ${pt(122)} ${pt(30)} c ${pt(122)} ${pt(30 - k)} ${pt(130 - k)} ${pt(22)} ${pt(130)} ${pt(22)} c ${pt(130 + k)} ${pt(22)} ${pt(138)} ${pt(30 - k)} ${pt(138)} ${pt(30)} c h S`,
       ]
     : [];
@@ -464,6 +466,15 @@ export default {
             return out;
           });
           assert(markers.removed === 'path' && markers.closed === 'circle' && markers.bridge === 'rect', `Distinct marker shapes expected per kind: ${JSON.stringify(markers)}`);
+          // Council R1: markers are scaled with the zoom via CSS (not rebuilt) — their on-screen size must stay readable.
+          const markerPx = () =>
+            page.evaluate(() => {
+              const m = document.querySelector('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="closed"]');
+              const r = m?.getBoundingClientRect();
+              return r ? Math.round(r.width) : -1;
+            });
+          const px100 = await markerPx();
+          assert(px100 >= 4 && px100 <= 40, `Change marker should be a readable size at 100%, got ${px100}px`);
           await shot('ailaser-changes-overview');
 
           // 3. Clicking a summary line zooms to that spot (Before + After in sync) and marks it with a focus box.
@@ -492,6 +503,8 @@ export default {
           assert(focusGeom.before.vb === focusGeom.after.vb, 'Before/After must zoom in sync');
           assert(focusGeom.after.dx < 0.1 && focusGeom.after.dy < 0.1, `Focused change must be centred in the view: ${JSON.stringify(focusGeom)}`);
           assert(/Showing 1 \/ 1|Viser 1 \/ 1/.test(await page.locator('[data-testid="ailaser-chg-status"]').innerText()), 'Status live region must announce the focused change');
+          const pxZoom = await markerPx();
+          assert(pxZoom >= px100 * 0.5 && pxZoom <= px100 * 2, `Marker on-screen size must not explode with zoom: ${px100}px → ${pxZoom}px`);
           await shot('ailaser-changes-zoom-gap');
 
           // User-test R1: "Fit full" resets the zoom even when it is already the active fit mode, and clears the focus box.
@@ -524,14 +537,62 @@ export default {
           await ctx.waitRaf(page);
           assert(/SCORE/.test(await page.locator('[data-testid="ailaser-chg-status"]').innerText()), 'Enter on a summary line should focus its change');
 
+          // Council R1: in "Fit cut", a spot outside the CUT frame switches to "Fit full" and is still zoomed into view.
+          await page.locator('[data-testid="ailaser-fit-cut"]').click();
+          await ctx.waitRaf(page);
+          const outsideBtn = page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="relayered"]').filter({ hasText: /outside closed CUT|uden omgivende/i });
+          assert((await outsideBtn.count()) === 1, 'Expected a clickable "routed to SCORE (outside CUT)" line');
+          await outsideBtn.click();
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
+          const outside = await page.evaluate(() => {
+            const svg = document.querySelector('[data-testid="bfs-after"] svg');
+            const rect = svg?.querySelector('[data-testid="ailaser-chg-focus"]');
+            if (!svg || !rect) return null;
+            const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+            const cx = Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2;
+            const cy = -(Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')) / 2);
+            return { inView: cx >= vx && cx <= vx + vw && cy >= vy && cy <= vy + vh, full: document.querySelector('[data-testid="ailaser-fit-full"]')?.getAttribute('aria-pressed') };
+          });
+          assert(outside && outside.inView, `Spot outside the CUT frame must be zoomed into view: ${JSON.stringify(outside)}`);
+          assert(outside.full === 'true', `Clicking a spot outside the CUT frame should switch to Fit full: ${JSON.stringify(outside)}`);
+          assert((await zoomPct()) > 100, 'Outside spot should be zoomed in');
+
           // User-test R1: in Full-Browser preview the summary lines are hidden, so their "click a line" hint must be too.
           await page.locator('[data-testid="bfs-preview-expand"]').click();
           await ctx.waitRaf(page);
           assert(!(await page.locator('.ailaser-chg-hint').isVisible()), 'Summary hint must be hidden in Full-Browser preview');
           assert(await page.locator('[data-testid="ailaser-chg-legend"]').isVisible(), 'Changes legend should stay visible in Full-Browser preview');
+          // User-test R2 / council R1: Esc first clears the highlighted spot (and its zoom), then leaves full-screen.
+          assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-focus"]').count()) === 1, 'Focus box expected before Esc');
+          await page.keyboard.press('Escape');
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'First Esc should clear the focus box');
+          assert((await zoomPct()) === 100, `First Esc should reset the zoom, got ${await zoomPct()}%`);
+          assert((await studio.getAttribute('data-preview-expanded')) === 'true', 'First Esc must not leave Full-Browser preview while a spot is focused');
           await page.keyboard.press('Escape');
           await ctx.waitRaf(page);
           assert((await studio.getAttribute('data-preview-expanded')) === 'false', 'Esc should leave Full-Browser preview first');
+
+          // User-test R2: at 1280x720, clicking a line further down brings the previews back into view.
+          const lastLine = page.locator('[data-testid^="ailaser-note-zoom-"]').last();
+          await lastLine.scrollIntoViewIfNeeded();
+          await page.evaluate(() => {
+            const pane = document.querySelector('[data-testid="bfs-preview"]');
+            if (pane) pane.scrollTop = pane.scrollHeight;
+          });
+          await lastLine.click();
+          await ctx.waitRaf(page);
+          const afterVisible = await page.evaluate(() => {
+            const c = document.querySelector('[data-testid="bfs-after"] svg')?.getBoundingClientRect();
+            const p = document.querySelector('[data-testid="bfs-preview"]')?.getBoundingClientRect();
+            if (!c || !p) return 0;
+            return (Math.min(c.bottom, p.bottom, window.innerHeight) - Math.max(c.top, p.top, 0)) / c.height;
+          });
+          assert(afterVisible >= 0.5, `After preview should be scrolled back into view when a line is clicked (visible ${afterVisible.toFixed(2)})`);
+          await page.keyboard.press('Escape');
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'Esc should clear the focus');
 
           // 6. Legend chip hides / shows a category.
           const bridgeChip = page.locator('[data-testid="ailaser-chg-chip-bridge"]');
@@ -578,6 +639,12 @@ export default {
           const darkRemoved = look.removedStroke;
           // Nothing was saved, so Esc asks "not saved?" — discard via the explicit button.
           const closeStudio = async () => {
+            // A highlighted spot takes the first Esc (clears focus + zoom); the next Esc asks to close.
+            if ((await page.locator('[data-testid="ailaser-chg-focus"]').count()) > 0) {
+              await page.keyboard.press('Escape');
+              await ctx.waitRaf(page);
+              assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'Esc should clear the focus before closing');
+            }
             await page.keyboard.press('Escape');
             const confirm = page.locator('[data-testid="bfs-confirm-discard"]');
             await confirm.waitFor({ state: 'visible', timeout: 3000 });

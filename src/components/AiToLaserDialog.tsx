@@ -3,7 +3,7 @@
  * active Desk2D drawings into 100% laser-cut-ready multi-layer DXF/SVG files (CUT / SCORE /
  * ENGRAVE) without losing detail. Built on the shared BatchFileStudio (single file or batch).
  */
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppLanguage, CadDocument } from '@core/index';
 import {
   BatchFileStudio,
@@ -76,7 +76,7 @@ const CHANGE_LABELS: Record<AiLaserChangeKind, { en: string; da: string }> = {
   relayered: { en: 'Moved to SCORE / ENGRAVE', da: 'Flyttet til SCORE / ENGRAVE' },
   repaired: { en: 'Repaired / merged', da: 'Rettet / fusioneret' },
   bridge: { en: 'Bridges (tabs)', da: 'Broer (tabs)' },
-  smoothed: { en: 'Smoothed curves', da: 'Glattede kurver' },
+  smoothed: { en: 'Smoothed paths', da: 'Glattede baner' },
   warning: { en: 'Needs attention', da: 'Kræver opmærksomhed' },
 };
 
@@ -123,7 +123,7 @@ function changeMarker(kind: AiLaserChangeKind, x: number, y: number, r: number, 
     case 'warning':
       // Y is flipped by the parent group, so the apex at +r points up on screen.
       return (
-        <path key={key} className={cls} data-kind={kind} data-testid={testId} d={`M${x} ${y + r * 1.15}L${x + r} ${y - r * 0.7}L${x - r} ${y - r * 0.7}Z`} vectorEffect="non-scaling-stroke" />
+        <path key={key} className={cls} data-kind={kind} data-testid={testId} d={`M${x} ${y + r * 0.95}L${x + r * 1.05} ${y - r * 0.95}L${x - r * 1.05} ${y - r * 0.95}Z`} vectorEffect="non-scaling-stroke" />
       );
     default:
       return null;
@@ -146,6 +146,8 @@ function ChangeGlyph({ kind }: { kind: AiLaserChangeKind | 'unchanged' }): React
 interface ChangeGroups {
   byKind: Record<AiLaserChangeKind, AiLaserChange[]>;
   byNote: AiLaserChange[][];
+  /** Per summary key (`warn`, `n<i>`): more spots exist than were kept (shown as "n+"). */
+  capped: Set<string>;
 }
 const changeGroupCache = new WeakMap<AiLaserResult, ChangeGroups>();
 function getChangeGroups(r: AiLaserResult): ChangeGroups {
@@ -154,7 +156,13 @@ function getChangeGroups(r: AiLaserResult): ChangeGroups {
   const byKind = Object.fromEntries(AI_LASER_CHANGE_KINDS.map((k) => [k, [] as AiLaserChange[]])) as Record<AiLaserChangeKind, AiLaserChange[]>;
   for (const c of r.preview.changes) byKind[c.kind].push(c);
   const byNote = r.noteLinks.map((link) => (link ? byKind[link.kind].filter((c) => link.subs.includes(c.sub)) : []));
-  const groups = { byKind, byNote };
+  const cappedKeys = new Set(r.preview.cappedChanges);
+  const capped = new Set<string>();
+  if (r.preview.cappedChanges.some((k) => k.startsWith('warning:'))) capped.add('warn');
+  r.noteLinks.forEach((link, i) => {
+    if (link && link.subs.some((sub) => cappedKeys.has(`${link.kind}:${sub}`))) capped.add(`n${i}`);
+  });
+  const groups = { byKind, byNote, capped };
   changeGroupCache.set(r, groups);
   return groups;
 }
@@ -227,6 +235,33 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overlayOn, paths, result, hiddenKey]);
+  const markerNodes = useMemo(() => {
+    const out: React.ReactNode[] = [];
+    if (!overlayOn) return out;
+    const drawn: Partial<Record<AiLaserChangeKind, number>> = {};
+    const add = (kind: AiLaserChangeKind, x: number, y: number, key: string) => {
+      const n = drawn[kind] ?? 0;
+      if (n >= MAX_DRAWN_MARKERS_PER_KIND) return;
+      drawn[kind] = n + 1;
+      out.push(
+        <g key={key} transform={`translate(${x} ${y})`}>
+          {changeMarker(kind, 0, 0, 1, key)}
+        </g>,
+      );
+    };
+    for (let i = 0; i < result.preview.changes.length; i++) {
+      const c = result.preview.changes[i];
+      // Open CUT paths are marked at both ends below (one change item per path, two ends).
+      if (c.kind === 'smoothed' || hidden.has(c.kind) || c.sub === 'open') continue;
+      add(c.kind, c.at.x, c.at.y, `m${i}`);
+    }
+    if (!hidden.has('warning')) {
+      const ends = result.preview.afterOpenEnds;
+      for (let i = 0; i < ends.length; i++) add('warning', ends[i].x, ends[i].y, `o${i}`);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlayOn, result, hiddenKey]);
   const pathNodes = useMemo(
     () =>
       paths.map((p, i) => {
@@ -289,19 +324,8 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
         ? 'Laserklar geometri (CUT / SCORE / ENGRAVE)'
         : 'Laser-ready geometry (CUT / SCORE / ENGRAVE)';
 
-  const markerNodes: React.ReactNode[] = [];
-  if (overlayOn) {
-    const drawn: Partial<Record<AiLaserChangeKind, number>> = {};
-    const mr = dotR * 1.35;
-    for (let i = 0; i < result.preview.changes.length; i++) {
-      const c = result.preview.changes[i];
-      if (c.kind === 'smoothed' || hidden.has(c.kind)) continue;
-      const n = drawn[c.kind] ?? 0;
-      if (n >= MAX_DRAWN_MARKERS_PER_KIND) continue;
-      drawn[c.kind] = n + 1;
-      markerNodes.push(changeMarker(c.kind, c.at.x, c.at.y, mr, `m${i}`));
-    }
-  }
+  // Marker size follows the zoom through a CSS variable, so the (memoised) marker list is never rebuilt on zoom/pan.
+  const markerScale = { '--ail-mr': String(dotR * 1.35) } as React.CSSProperties;
   const focus = showChanges ? changes?.focus : null;
   const focusPad = focus ? Math.max(Math.min(viewW, viewH) * 0.05, (focus.bbox.maxX - focus.bbox.minX) * 0.15, (focus.bbox.maxY - focus.bbox.minY) * 0.15) : 0;
 
@@ -317,7 +341,11 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
       <g transform="scale(1,-1)" fill="none" strokeLinejoin="round" strokeLinecap="round">
         <g className={overlayOn ? 'ailaser-dim' : undefined}>{pathNodes}</g>
         {changedPathNodes}
-        {markerNodes.length > 0 && <g className="ailaser-chg-marks">{markerNodes}</g>}
+        {markerNodes.length > 0 && (
+          <g className="ailaser-chg-marks" style={markerScale}>
+            {markerNodes}
+          </g>
+        )}
         {focus && (
           <rect
             className="ailaser-chg-focus"
@@ -403,17 +431,19 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   // "Show changes" overlay: on by default so Before vs After differences are visible at a glance (D2D-20261211-D8798D).
   const [showChanges, setShowChanges] = useState(true);
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<AiLaserChangeKind>>(DEFAULT_HIDDEN_KINDS);
-  const [focus, setFocus] = useState<{ res: AiLaserResult; key: string; idx: number; change: AiLaserChange } | null>(null);
+  // The focused result is held weakly so a replaced/removed result (heavy .ai files) can be garbage-collected.
+  const [focus, setFocus] = useState<{ res: WeakRef<AiLaserResult>; key: string; idx: number; change: AiLaserChange } | null>(null);
+  const focusOn = (res: AiLaserResult) => (focus && focus.res.deref() === res ? focus : null);
+  const lastApiRef = useRef<BatchItemApi | null>(null);
   const setFit = (f: PreviewFit) => {
     setFitState(f);
     setFitNonce((n) => n + 1);
     setFocus(null);
   };
-  const changeViewFor = (res: AiLaserResult): ChangeView => ({
-    show: showChanges,
-    hidden: hiddenKinds,
-    focus: focus && focus.res === res ? focus.change : null,
-  });
+  // Stable view objects so the memoised previews only re-render when the overlay really changes.
+  const plainView = useMemo<ChangeView>(() => ({ show: showChanges, hidden: hiddenKinds, focus: null }), [showChanges, hiddenKinds]);
+  const focusView = useMemo<ChangeView | null>(() => (focus ? { ...plainView, focus: focus.change } : null), [plainView, focus]);
+  const changeViewFor = (res: AiLaserResult): ChangeView => (focusView && focusOn(res) ? focusView : plainView);
   const toggleKind = (k: AiLaserChangeKind) =>
     setHiddenKinds((prev) => {
       const next = new Set(prev);
@@ -421,31 +451,56 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       else next.add(k);
       return next;
     });
+  /** Zoom the synchronized preview so a change fills about a quarter of the frame. */
+  const zoomToChange = (res: AiLaserResult, c: AiLaserChange, api: BatchItemApi, fitMode: PreviewFit) => {
+    const fr = previewFrame(res, fitMode);
+    if (!fr || !api.focusPreview) return;
+    api.focusPreview({
+      cx: ((c.bbox.minX + c.bbox.maxX) / 2 - fr.cx) / fr.baseW,
+      cy: ((c.bbox.minY + c.bbox.maxY) / 2 - fr.cy) / fr.baseH,
+      // Never zoom closer than ~3 % of the artwork, so a tiny gap still shows its surroundings.
+      w: Math.max(c.bbox.maxX - c.bbox.minX, Math.max(fr.baseW, fr.baseH) * 0.03) / fr.baseW,
+      h: Math.max(c.bbox.maxY - c.bbox.minY, Math.max(fr.baseW, fr.baseH) * 0.03) / fr.baseH,
+    });
+  };
+  // A spot outside the CUT frame cannot be reached in "Fit cut": switch to "Fit full" and zoom after the frame changed.
+  const pendingZoomRef = useRef<{ res: AiLaserResult; change: AiLaserChange; api: BatchItemApi } | null>(null);
+  useEffect(() => {
+    const p = pendingZoomRef.current;
+    if (!p) return;
+    pendingZoomRef.current = null;
+    zoomToChange(p.res, p.change, p.api, fit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fit, fitNonce]);
   /** Zoom to the next spot of a summary line (cycles on repeated clicks). */
   const goToChange = (res: AiLaserResult, key: string, list: readonly AiLaserChange[], api: BatchItemApi) => {
     if (list.length === 0) return;
-    const fr = previewFrame(res, fit);
-    const same = focus && focus.res === res && focus.key === key;
+    lastApiRef.current = api;
+    const cur = focusOn(res);
+    const same = cur !== null && cur.key === key;
     // Clicking the active line of a single spot again clears the focus and fits the whole drawing.
     if (same && list.length === 1) {
       setFocus(null);
-      if (fr && api.focusPreview) api.focusPreview({ cx: 0, cy: 0, w: 1, h: 1 });
+      api.resetPreview?.();
       return;
     }
-    const idx = same && focus ? (focus.idx + 1) % list.length : 0;
+    const idx = same && cur ? (cur.idx + 1) % list.length : 0;
     const c = list[idx];
-    setFocus({ res, key, idx, change: c });
+    setFocus({ res: new WeakRef(res), key, idx, change: c });
     setShowChanges(true);
     if (hiddenKinds.has(c.kind)) toggleKind(c.kind);
-    if (fr && api.focusPreview) {
-      api.focusPreview({
-        cx: ((c.bbox.minX + c.bbox.maxX) / 2 - fr.cx) / fr.baseW,
-        cy: ((c.bbox.minY + c.bbox.maxY) / 2 - fr.cy) / fr.baseH,
-        // Never zoom closer than ~3 % of the artwork, so a tiny gap still shows its surroundings.
-        w: Math.max(c.bbox.maxX - c.bbox.minX, Math.max(fr.baseW, fr.baseH) * 0.03) / fr.baseW,
-        h: Math.max(c.bbox.maxY - c.bbox.minY, Math.max(fr.baseW, fr.baseH) * 0.03) / fr.baseH,
-      });
+    const cutBox = res.preview.cutBBox;
+    const outsideCut =
+      fit === 'cut' &&
+      cutBox !== null &&
+      (c.bbox.minX < cutBox.minX || c.bbox.maxX > cutBox.maxX || c.bbox.minY < cutBox.minY || c.bbox.maxY > cutBox.maxY);
+    if (outsideCut) {
+      pendingZoomRef.current = { res, change: c, api };
+      setFitState('full');
+      setFitNonce((n) => n + 1);
+      return;
     }
+    zoomToChange(res, c, api, fit);
   };
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
 
@@ -602,7 +657,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const counts = r.preview.changeCounts;
       const totalChanges = AI_LASER_CHANGE_KINDS.reduce((acc, k) => acc + counts[k], 0);
       const warnList = groups.byKind.warning;
-      const focusHere = focus && focus.res === r ? focus : null;
+      const focusHere = focusOn(r);
       const focusList = (key: string): readonly AiLaserChange[] =>
         key === 'warn' ? warnList : (groups.byNote[Number(key.slice(1))] ?? []);
       const noteButton = (key: string, kind: AiLaserChangeKind, text: string, list: readonly AiLaserChange[]) => {
@@ -619,7 +674,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             <ChangeGlyph kind={kind} />
             <span className="ailaser-note-text">{text}</span>
             <span className="ailaser-note-pos">
-              {active && focusHere ? `${focusHere.idx + 1}/${list.length} ›` : da ? 'Vis ›' : 'Show ›'}
+              {active && focusHere ? `${focusHere.idx + 1}/${list.length}${groups.capped.has(key) ? '+' : ''} ›` : da ? 'Vis ›' : 'Show ›'}
             </span>
           </button>
         );
@@ -822,7 +877,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
 
           <span className="ailaser-sr-only" role="status" aria-live="polite" data-testid="ailaser-chg-status">
             {focusHere
-              ? `${da ? 'Viser' : 'Showing'} ${focusHere.idx + 1} / ${focusList(focusHere.key).length}: ${da ? CHANGE_LABELS[focusHere.change.kind].da : CHANGE_LABELS[focusHere.change.kind].en}`
+              ? `${da ? 'Viser' : 'Showing'} ${focusHere.idx + 1} / ${focusList(focusHere.key).length}${groups.capped.has(focusHere.key) ? '+' : ''}: ${da ? CHANGE_LABELS[focusHere.change.kind].da : CHANGE_LABELS[focusHere.change.kind].en}`
               : ''}
           </span>
         </div>
@@ -863,6 +918,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       quietAddSuccess: true,
       previewZoomPan: true,
       previewResetKey: `${fit}:${fitNonce}`,
+      // Esc first clears a highlighted spot (and its zoom) before it leaves full-screen or closes the studio.
+      onEscape: () => {
+        if (!focus) return false;
+        setFocus(null);
+        lastApiRef.current?.resetPreview?.();
+        return true;
+      },
       getPreviewSize: (item) => {
         if (!item.result) return null;
         const r = item.result.res;

@@ -572,7 +572,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Open Tools → AI → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.',
       'Compare Before and After side by side or with the swipe slider. Show changes (on by default) greys out everything that stayed the same in After and highlights only what changed — removed double cuts (dashed, ✕), closed gaps and joined segments (○), paths moved to SCORE/ENGRAVE (◇), repaired or merged contours (□), added bridge tabs (■) and spots that still need attention (▲) — each with its own colour, line style and symbol. Click a legend chip to hide or show a category; turn Show changes off for the normal CUT/SCORE/ENGRAVE colours.',
-      'Click any line in the change summary (for example "Removed 1 duplicate…") to zoom Before and After to exactly where it happened; click it again to jump to the next spot (1/3, 2/3 …).',
+      'Click any line in the change summary (for example "Removed 1 duplicate…") to zoom Before and After to exactly where it happened; click it again to jump to the next spot (1/3, 2/3 …). Press Esc or Fit full to clear the highlighted spot and zoom out.',
       'Inspect the scoreboard (Open cuts, Crossings, Islands, Fitted arcs, Nodes, Size in mm) and override any Illustrator layer role directly (Auto / CUT / SCORE / ENGRAVE / Ignore).',
       'Choose a preset (Auto Cut + Score, Cut Only, or Preserve Exact Curves), adjust bridge width, gap tolerance, curve tolerance (default 0.03 mm), or optional target width in mm.',
       'Click Apply to Drawing to replace the active canvas with clean CUT/SCORE/ENGRAVE layers in one Undo step (Ctrl+Z), or click Save to export laser-ready DXF R12, DXF R2000, or 1:1 mm SVG (single file or batch ZIP + CSV/JSON report).',
@@ -581,7 +581,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Internal open strokes inside closed shapes (decorative details, veins, fold lines) are automatically routed to SCORE so zero fine detail is lost while CUT stays 100% closed.',
       'Floating inner islands (depth ≥ 2 inside a cutout hole) are automatically anchored with crisp opposing stencil bridges (tabs) so nothing falls out during cutting.',
       'Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.',
-      'Smoothed curves usually touch almost every path, so that category starts hidden in Show changes — click its chip to see which curves were refitted.',
+      'Smoothed paths (curves refitted as arcs) usually touch almost every path, so that category starts hidden in Show changes — click its chip to see which curves were refitted.',
     ],
     relatedCommands: ['AILASER', 'AIIMPORT', 'LASERCLEAN', 'NEST', 'DXFOUT', 'SVGOUT'],
   },

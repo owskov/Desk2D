@@ -61,6 +61,8 @@ export interface BatchItemApi {
    * Region in fractions of `getPreviewSize`: centre offset from the artwork centre (`cx` right, `cy` up) and size.
    */
   focusPreview?: (region: { cx: number; cy: number; w: number; h: number }) => void;
+  /** Reset the synchronized preview to 100 % (requires `previewZoomPan`). */
+  resetPreview?: () => void;
 }
 
 export interface BatchRuleToggle<R> {
@@ -125,6 +127,11 @@ export interface BatchOperation<R> {
   getPreviewSize?: (item: BatchItem<R>) => { width: number; height: number } | null;
   /** Changing this key resets preview zoom/pan (e.g. switching Fit full / Fit cut). */
   previewResetKey?: string;
+  /**
+   * Optional: Esc is offered to the operation first (after open prompts) so it can clear its own transient state
+   * (e.g. a highlighted spot) before Esc leaves full-screen or closes the studio. Return true when consumed.
+   */
+  onEscape?: () => boolean;
   /** Optional rules the user may force on/off per file (exceptions). */
   rules?: readonly BatchRuleToggle<R>[];
   /** Any change re-processes every item (e.g. a JSON of the active profile). */
@@ -322,6 +329,8 @@ function effectiveCanSave<R>(op: BatchOperation<R>): (item: BatchItem<R>) => boo
 
 export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactElement {
   const { operation, onClose, onDownload, onLog } = props;
+  const operationRef = useRef(operation);
+  operationRef.current = operation;
   const da = props.uiLang === 'da';
   const titleId = useId();
   const STATUS_LABEL = da ? STATUS_LABEL_DA : STATUS_LABEL_EN;
@@ -662,6 +671,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       st.panY = clamped.y;
       setPvZoom(nextZoom);
       setPvPan(clamped);
+      // When the user scrolled the details below the previews (small screens), bring the previews back into view.
+      const canvas = sliderCanvasRef.current ?? afterCanvasRef.current ?? beforeCanvasRef.current;
+      const pane = previewRef.current;
+      if (canvas && pane) {
+        const cr = canvas.getBoundingClientRect();
+        const pr = pane.getBoundingClientRect();
+        const visibleH = Math.min(cr.bottom, pr.bottom, window.innerHeight) - Math.max(cr.top, pr.top, 0);
+        if (cr.height > 0 && visibleH < cr.height * 0.5) canvas.scrollIntoView({ block: 'nearest' });
+      }
     },
     [clampPreviewPan],
   );
@@ -1059,6 +1077,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     setFields: (patch, opts) => setFields(id, patch, opts),
     itemCount: items.length,
     focusPreview: zoomPanEnabled ? focusPreview : undefined,
+    resetPreview: zoomPanEnabled ? resetPreviewZoom : undefined,
   });
 
   const setOverride = (item: BatchItem<R>, ruleId: string, value: boolean | undefined) => {
@@ -1512,6 +1531,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           setConfirmClose(false);
           return;
         }
+        if (operationRef.current.onEscape?.()) return;
         // Esc in Full-Browser Preview returns to the split studio first without discarding or closing.
         if (previewExpanded) {
           setPreviewExpanded(false);
