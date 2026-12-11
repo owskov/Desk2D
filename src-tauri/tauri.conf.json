@@ -85,10 +85,12 @@
       "wix": {
         "language": "en-US",
         "fragmentPaths": [
-          "./wix/nsis-conflict-guard.wxs"
+          "./wix/nsis-conflict-guard.wxs",
+          "./wix/cad-file-associations.wxs"
         ],
         "componentGroupRefs": [
-          "Desk2DNsisConflictGuard"
+          "Desk2DNsisConflictGuard",
+          "Desk2DCadFileAssociations"
         ]
       }
     },

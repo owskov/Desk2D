@@ -7,6 +7,8 @@ export type AppUpdateMode = 'notify' | 'auto' | 'off';
 export const DEFAULT_DRAWING_FORMAT_STORAGE_KEY = 'free2dcad_default_drawing_format_v1';
 export const DEFAULT_DRAWING_FORMAT_FALLBACK: DefaultDrawingFormat = 'dwg';
 export const DEFAULT_APP_PROMPT_SUPPRESSED_KEY = 'free2dcad_suppress_default_app_prompt_v1';
+/** Last file-type selection the user applied (local only; never sent anywhere). */
+export const FILE_ASSOC_SELECTION_STORAGE_KEY = 'desk2d_file_assoc_selection_v1';
 export const SHOW_PREVIEW_FEATURES_STORAGE_KEY = 'desk2d_show_preview_features_v1';
 export const COMMAND_LEARNING_HINTS_STORAGE_KEY = 'desk2d_command_learning_hints_v1';
 export const APP_UPDATE_MODE_STORAGE_KEY = 'desk2d_app_update_mode_v1';
@@ -37,6 +39,10 @@ export interface FileAssociationItem {
   isDefault: boolean;
   currentHandler: string;
   userChoiceLocked: boolean;
+  /** Friendly name of the program that currently opens this type (from the desktop host, optional). */
+  currentHandlerName?: string;
+  /** `false` when this install type cannot offer Desk2D for the type (older Microsoft Store package). */
+  available: boolean;
 }
 
 export interface FileAssociationStatusResponse {
@@ -49,6 +55,12 @@ export interface FileAssociationStatusResponse {
   lockedExtensions?: string[];
   openedWindowsSettings?: boolean;
   installerDeclined?: boolean;
+  /** Desktop install type reported by the host: "msix" (Microsoft Store), "nsis", "msi", … */
+  installKind?: string;
+  /** Desk2D cannot register types itself; the user must choose Desk2D in Windows Settings (Store/MSIX). */
+  settingsOnly?: boolean;
+  /** Selected types this install type cannot offer at all (see `FileAssociationItem.available`). */
+  unavailableExtensions?: string[];
 }
 
 export interface PreferenceStorageLike {
@@ -134,6 +146,42 @@ export function readSuppressDefaultAppPrompt(storage?: PreferenceStorageLike | n
     return raw === '1' || raw === 'true';
   } catch {
     return false;
+  }
+}
+
+/**
+ * File types the user last chose to open in Desk2D (`null` = never applied a selection). Used so the
+ * Default App dialog and the startup prompt respect a type the user deliberately handed back.
+ */
+export function readFileAssocSelection(storage?: PreferenceStorageLike | null): CadAssociationExt[] | null {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return null;
+  try {
+    const raw = store.getItem(FILE_ASSOC_SELECTION_STORAGE_KEY);
+    if (raw === null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const allowed = new Set<string>(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext));
+    return parsed.filter((e): e is CadAssociationExt => typeof e === 'string' && allowed.has(e));
+  } catch {
+    return null;
+  }
+}
+
+export function writeFileAssocSelection(
+  extensions: readonly string[],
+  storage?: PreferenceStorageLike | null,
+): void {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  if (!store) return;
+  const allowed = new Set<string>(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext));
+  try {
+    store.setItem(
+      FILE_ASSOC_SELECTION_STORAGE_KEY,
+      JSON.stringify(Array.from(new Set(extensions.filter((e) => allowed.has(e))))),
+    );
+  } catch {
+    // Ignore storage quota / privacy mode errors
   }
 }
 
@@ -473,18 +521,268 @@ export function _resetUsageCounterPreferenceMemoryForTest(): void {
  * Decide whether the startup Default App prompt should be displayed.
  * Keeps prompting on every startup until EITHER:
  * 1) The user explicitly ticked "Don't ask again" (`suppressed === true`), OR
- * 2) Free2dCad is already the active default app for every supported CAD extension.
+ * 2) Desk2D is already the active default app for every CAD extension this install can offer.
  * Only prompts when the desktop OS association bridge is available (`status.supported === true`).
+ * Microsoft Store builds only prompt when another program owns a type: a type with no recorded handler
+ * usually opens in Desk2D already (it is the only app offering it).
  */
 export function shouldPromptForDefaultApps(
   status: FileAssociationStatusResponse | null | undefined,
   suppressed: boolean,
+  /** Last applied selection (`readFileAssocSelection`); types left out on purpose never trigger the prompt. */
+  wantedExts?: readonly string[] | null,
 ): boolean {
   if (suppressed) return false;
   if (!status || !status.supported || status.installerDeclined || !Array.isArray(status.items) || status.items.length === 0) {
     return false;
   }
-  return status.items.some((item) => !item.isDefault);
+  const wanted = wantedExts ? new Set(wantedExts) : null;
+  return status.items.some(
+    (item) =>
+      (!wanted || wanted.has(item.ext)) &&
+      item.available !== false &&
+      !item.isDefault &&
+      // Store builds: a type with no recorded handler usually opens in Desk2D already (it is the only app
+      // offering it), so only nag when another program actually owns the type.
+      !(status.settingsOnly && !(item.currentHandler || '').trim()),
+  );
+}
+
+/**
+ * Types that open in Desk2D now but did not at the previous status (e.g. chosen in Windows Settings while the user had
+ * edited the ticks). They are added to BOTH the ticks and the baseline: the user's choice is already done, so it must not
+ * show up as a pending change or a hand-back.
+ */
+export function newlyDesk2DTypes(
+  before: ReadonlySet<string> | null,
+  items: readonly FileAssociationItem[],
+): CadAssociationExt[] {
+  if (!before) return [];
+  return items.filter((it) => it.available !== false && it.isDefault && !before.has(it.ext)).map((it) => it.ext);
+}
+
+/**
+ * Types that opened in Desk2D at the previous status but no longer do (e.g. a type Windows kept in Desk2D that the user then
+ * moved to another program in Windows Settings). A result naming such a type as "still in Desk2D" is outdated.
+ */
+export function leftDesk2DTypes(
+  before: ReadonlySet<string> | null,
+  items: readonly FileAssociationItem[],
+): CadAssociationExt[] {
+  if (!before) return [];
+  return items.filter((it) => before.has(it.ext) && !(it.available !== false && it.isDefault)).map((it) => it.ext);
+}
+
+/** Sorted selection key with extra types merged in. */
+export function selectionKeyWith(key: string, extra: readonly string[]): string {
+  const set = new Set(key ? key.split(',') : []);
+  for (const e of extra) set.add(e);
+  return Array.from(set).sort().join(',');
+}
+
+/** Derived state of Settings → "Windows Default App & File Associations" (pure, unit-tested). */
+export interface SettingsFileAssocView {
+  /** Ticked types not yet opening in Desk2D (needs "Set as default"). */
+  adds: number;
+  /** Types opening in Desk2D that the user unticked (hand back). */
+  releases: number;
+  /** Something to apply: a type to add or hand back, or a selection that differs from the saved choice
+   *  (e.g. unticking a type Windows has not confirmed yet). */
+  hasChanges: boolean;
+  /** Primary button label. */
+  applyLabel: 'Set as default' | 'Apply changes';
+  /** The same selection was applied already and only hand-backs remain (Windows kept its own choice). */
+  onlyStuckReleases: boolean;
+  /** Types still opening in Desk2D after this selection was applied (only Windows Settings can change them). */
+  keptAfterApply: CadAssociationExt[];
+  /** Types the user still has to confirm in Windows Settings. Store builds: every offerable type not in Desk2D. */
+  pendingExts: CadAssociationExt[];
+  desk2DExts: CadAssociationExt[];
+  /** Everything wanted opens in Desk2D: stale guidance is hidden and a green banner is shown. */
+  allSet: boolean;
+}
+
+export function settingsFileAssocView(
+  status: FileAssociationStatusResponse | null | undefined,
+  selected: ReadonlySet<string>,
+  lastAppliedKey: string | null,
+  /** Sorted key of the selection Settings started from (saved choice + types in Desk2D), or the last applied one. */
+  baselineKey: string | null = null,
+): SettingsFileAssocView {
+  const offerable = (status?.items ?? []).filter((it) => it.available !== false);
+  const settingsOnly = Boolean(status?.settingsOnly);
+  const selectionKey = Array.from(selected).sort().join(',');
+  const adds = offerable.filter((it) => selected.has(it.ext) && !it.isDefault).length;
+  const releases = offerable.filter((it) => it.isDefault && !selected.has(it.ext)).length;
+  const selectionChanged = !settingsOnly && baselineKey !== null && selectionKey !== baselineKey;
+  const hasChanges = adds + releases > 0 || selectionChanged;
+  const appliedThis = lastAppliedKey === selectionKey;
+  const keptExts = offerable.filter((it) => it.isDefault && !selected.has(it.ext)).map((it) => it.ext);
+  const keptAfterApply = appliedThis ? keptExts : [];
+  // Store builds cannot tick/apply: like the dialog, every offerable type counts as wanted there.
+  const pendingExts = offerable
+    .filter((it) => (settingsOnly || selected.has(it.ext)) && !it.isDefault)
+    .map((it) => it.ext);
+  const desk2DExts = offerable.filter((it) => it.isDefault).map((it) => it.ext);
+  const allSet =
+    Boolean(status?.supported) &&
+    desk2DExts.length > 0 &&
+    pendingExts.length === 0 &&
+    keptAfterApply.length === 0 &&
+    (settingsOnly || !hasChanges);
+  return {
+    adds,
+    releases,
+    hasChanges,
+    applyLabel: adds > 0 && releases === 0 ? 'Set as default' : 'Apply changes',
+    onlyStuckReleases: appliedThis && adds === 0 && releases > 0,
+    keptAfterApply,
+    pendingExts,
+    desk2DExts,
+    allSet,
+  };
+}
+
+const KNOWN_HANDLER_NAMES: Record<string, string> = {
+  dwgviewr: 'DWG TrueView',
+  acad: 'AutoCAD',
+  acadlt: 'AutoCAD LT',
+  notepad: 'Notepad',
+  'notepad++': 'Notepad++',
+  freecad: 'FreeCAD',
+  librecad: 'LibreCAD',
+  draftsight: 'DraftSight',
+  desk2d: 'Desk2D',
+};
+
+/**
+ * Human-readable name of the program that currently opens a file type.
+ * Prefers the host-provided name, maps well-known CAD viewers (e.g. `dwgviewr.9128.409` → "DWG TrueView"),
+ * and never returns raw packaged-app ProgIDs such as `AppXk2…`.
+ */
+export function friendlyFileHandlerName(item: Pick<FileAssociationItem, 'currentHandler' | 'currentHandlerName'>): string {
+  const raw = (item.currentHandlerName || item.currentHandler || '').trim();
+  if (!raw) return '';
+  const head = raw.split(/[.\\/ ]/)[0]?.toLowerCase() ?? '';
+  if (KNOWN_HANDLER_NAMES[head]) return KNOWN_HANDLER_NAMES[head];
+  if (KNOWN_HANDLER_NAMES[raw.toLowerCase()]) return KNOWN_HANDLER_NAMES[raw.toLowerCase()];
+  if (/^appx[a-z0-9]{8,}$/i.test(raw)) return 'a Microsoft Store app';
+  return raw;
+}
+
+export type FileAssociationBadgeTone = 'ok' | 'warn' | 'muted';
+
+/** Status badge shown next to each file type in the Default App dialog and Settings. */
+export function describeFileAssociationItem(item: FileAssociationItem): {
+  tone: FileAssociationBadgeTone;
+  text: string;
+  title: string;
+} {
+  if (item.isDefault) {
+    return { tone: 'ok', text: '✓ Opens in Desk2D', title: `${item.ext} files open in Desk2D.` };
+  }
+  if (item.available === false) {
+    return {
+      tone: 'muted',
+      text: 'Not in this Store version',
+      title: `This Microsoft Store version of Desk2D cannot be chosen for ${item.ext} yet — it arrives with the next Microsoft Store update. Until then open ${item.ext} files with File → Open inside Desk2D.`,
+    };
+  }
+  const handler = friendlyFileHandlerName(item);
+  if (handler) {
+    return {
+      tone: 'warn',
+      text: `Opens in ${handler}`,
+      title: `${item.ext} files currently open in ${handler}${item.currentHandler && item.currentHandler !== handler ? ` (${item.currentHandler})` : ''}.`,
+    };
+  }
+  return { tone: 'muted', text: 'No default app', title: `No program is set to open ${item.ext} files.` };
+}
+
+/**
+ * One clear, actionable sentence after the user applied file associations (or after a refresh),
+ * telling what happened and exactly what to click next.
+ */
+export function describeFileAssociationOutcome(
+  status: FileAssociationStatusResponse,
+  selected: readonly string[],
+  /** Status before the apply: lets the message name types that were handed back to another program. */
+  previous?: FileAssociationStatusResponse | null,
+): string {
+  const sel = new Set(selected.map((e) => e.toLowerCase()));
+  const items = status.items.filter((it) => sel.has(it.ext));
+  const unavailable = new Set(
+    (status.unavailableExtensions ?? items.filter((it) => it.available === false).map((it) => it.ext)).map((e) =>
+      e.toLowerCase(),
+    ),
+  );
+  const done = items.filter((it) => it.isDefault).map((it) => it.ext);
+  // Unticked types that still open in Desk2D: Windows kept the user's own choice (UserChoice).
+  const stillDesk2D = status.items
+    .filter((it) => !sel.has(it.ext) && it.available !== false && it.isDefault)
+    .map((it) => it.ext);
+  const pending = items.filter((it) => !it.isDefault && !unavailable.has(it.ext)).map((it) => it.ext);
+  const parts: string[] = [];
+  if (pending.length > 0) {
+    const opened = status.openedWindowsSettings === true;
+    const where = opened
+      ? 'In the Windows Settings window that just opened'
+      : 'Click "Open Windows Settings", then';
+    const lead = status.settingsOnly
+      ? ''
+      : `Desk2D is registered for ${pending.join(', ')}. Windows asks you to confirm the change yourself. `;
+    parts.push(
+      `${lead}${where}: ${
+        pending.length === 1
+          ? `click ${pending[0]}, choose Desk2D, then click "Set default".`
+          : `for ${pending.slice(0, -1).join(', ')} and ${pending[pending.length - 1]} one at a time, click the type, choose Desk2D, then click "Set default".`
+      } Come back here — the status updates automatically.`,
+    );
+  } else if (done.length > 0) {
+    parts.push(`Done — ${done.join(', ')} ${done.length === 1 ? 'opens' : 'open'} in Desk2D.`);
+  }
+  if (unavailable.size > 0) {
+    const list = Array.from(unavailable).join(', ');
+    parts.push(
+      `${list}: this Microsoft Store version of Desk2D can't be chosen for these yet — it arrives with the next Microsoft Store update. Until then open them with File → Open in Desk2D.`,
+    );
+  }
+  const wasDesk2D = new Set((previous?.items ?? []).filter((it) => it.isDefault).map((it) => it.ext));
+  const handedBack = status.items.filter(
+    (it) => wasDesk2D.has(it.ext) && !sel.has(it.ext) && !it.isDefault && it.available !== false,
+  );
+  if (selected.length === 0 && (handedBack.length > 0 || previous)) {
+    parts.push('No file types selected — Desk2D no longer sets itself as the default for CAD files.');
+  }
+  if (handedBack.length > 0) {
+    // One sentence per program (".f2d and .dwt no longer open in Desk2D …"), not one per type.
+    const byProgram = new Map<string, string[]>();
+    for (const it of handedBack) {
+      const name = friendlyFileHandlerName(it);
+      byProgram.set(name, [...(byProgram.get(name) ?? []), it.ext]);
+    }
+    const andList = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+    parts.push(
+      Array.from(byProgram, ([name, exts]) => {
+        const one = exts.length === 1;
+        return name
+          ? `${andList(exts)} ${one ? 'opens' : 'open'} in ${name} again.`
+          : `${andList(exts)} no longer ${one ? 'opens' : 'open'} in Desk2D (no default app now).`;
+      }).join(' '),
+    );
+  }
+  if (stillDesk2D.length > 0) {
+    const list = stillDesk2D.join(', ');
+    parts.push(
+      `Windows still opens ${list} in Desk2D (chosen in Windows Settings, or set for all users by the installer) — only Windows Settings can change that: click "Open Windows Settings", type ${list} under "Set a default for a file type" and choose another program.`,
+    );
+  }
+  if (parts.length === 0) {
+    return selected.length === 0
+      ? 'No file types selected — Desk2D no longer sets itself as the default for CAD files.'
+      : 'Restored previous Windows default apps for all CAD file types.';
+  }
+  return parts.join(' ');
 }
 
 /** Normalize raw JSON returned from `/__file-associations` or Tauri IPC into a strictly typed response object. */
@@ -512,6 +810,10 @@ export function normalizeFileAssociationStatus(raw: unknown): FileAssociationSta
         isDefault: Boolean(rec.isDefault),
         currentHandler: typeof rec.currentHandler === 'string' ? rec.currentHandler : '',
         userChoiceLocked: Boolean(rec.userChoiceLocked),
+        ...(typeof rec.currentHandlerName === 'string' && rec.currentHandlerName
+          ? { currentHandlerName: rec.currentHandlerName }
+          : {}),
+        available: rec.available !== false,
       });
     }
   }
@@ -532,6 +834,13 @@ export function normalizeFileAssociationStatus(raw: unknown): FileAssociationSta
       : {}),
     ...(typeof obj.installerDeclined === 'boolean'
       ? { installerDeclined: obj.installerDeclined }
+      : {}),
+    ...(typeof obj.installKind === 'string' && obj.installKind ? { installKind: obj.installKind } : {}),
+    ...(obj.settingsOnly === true ? { settingsOnly: true } : {}),
+    ...(Array.isArray(obj.unavailableExtensions)
+      ? {
+          unavailableExtensions: obj.unavailableExtensions.filter((v): v is string => typeof v === 'string'),
+        }
       : {}),
   };
 }

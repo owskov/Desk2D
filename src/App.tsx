@@ -124,6 +124,7 @@ import {
   MAX_CAPTURED_SOURCE_BYTES,
   NamedView,
   normalizeFileAssociationStatus,
+  describeFileAssociationOutcome,
   OsnapModes,
   pickBestEntity,
   restoreLayerState,
@@ -138,6 +139,8 @@ import {
   readLiveInstances,
   readShowPreviewFeatures,
   readSuppressDefaultAppPrompt,
+  readFileAssocSelection,
+  writeFileAssocSelection,
   RibbonTabId,
   readUpdateTelemetryConsent,
   readUsageCounterEnabled,
@@ -892,6 +895,8 @@ export const App: React.FC = () => {
   const [usageCounterEnabled, setUsageCounterEnabled] = useState<boolean>(() => readUsageCounterEnabled());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
   const [fileAssocStatus, setFileAssocStatus] = useState<FileAssociationStatusResponse | null>(null);
+  const fileAssocStatusRef = useRef<FileAssociationStatusResponse | null>(null);
+  fileAssocStatusRef.current = fileAssocStatus;
   const [fileAssocLoading, setFileAssocLoading] = useState<boolean>(false);
   const [fileAssocBusy, setFileAssocBusy] = useState<boolean>(false);
   const [fileAssocMessage, setFileAssocMessage] = useState<string | null>(null);
@@ -3314,17 +3319,10 @@ export const App: React.FC = () => {
           rawPayload = await res.json();
         }
         const parsed = normalizeFileAssociationStatus(rawPayload);
+        const previous = fileAssocStatusRef.current;
         setFileAssocStatus(parsed);
-        const activeList = parsed.items.filter((it) => it.isDefault).map((it) => it.ext);
-        const lockedList = parsed.lockedExtensions ?? [];
-        let msg: string;
-        if (lockedList.length > 0) {
-          msg = `Registered ${lockedList.join(', ')} in Windows. Confirm Desk2D in Windows Default Apps, then click Refresh.`;
-        } else if (activeList.length > 0) {
-          msg = `Desk2D is now the default app for: ${activeList.join(', ')}.`;
-        } else {
-          msg = 'Restored previous Windows default apps for all CAD file types.';
-        }
+        if (parsed.supported) writeFileAssocSelection(extensions);
+        const msg = describeFileAssociationOutcome(parsed, extensions, previous);
         setFileAssocMessage(msg);
         appendLogs([`DEFAULTAPPS: ${msg}`]);
         return parsed;
@@ -3340,25 +3338,41 @@ export const App: React.FC = () => {
     [appendLogs],
   );
 
-  const openWindowsDefaultApps = useCallback(() => {
+  /**
+   * `keptExts`: unticked types Windows still opens in Desk2D — open the generic Default apps page (its
+   * "Set a default for a file type" search) so the user can pick another program; `pendingExts` (ticked types still
+   * waiting for the user's confirmation) are named in the same guidance.
+   */
+  const openWindowsDefaultApps = useCallback((keptExts?: readonly string[], pendingExts?: readonly string[]) => {
+    const kept = (keptExts ?? []).filter(Boolean);
+    const pend = kept.length > 0 ? (pendingExts ?? []).filter(Boolean) : [];
+    const keptSteps =
+      (pend.length > 0 ? `type ${pend.join(', ')}, choose Desk2D and click "Set default"; then ` : '') +
+      `type ${kept.join(', ')} and choose the program you want`;
+    const OPENED_DEFAULT_APPS_MSG =
+      kept.length > 0
+        ? `Windows Settings is open on Default apps: under "Set a default for a file type" ${keptSteps}. Come back here — the status updates automatically.`
+        : 'Windows Settings is open on the Default apps page: click a file type that lists Desk2D, choose Desk2D, then click "Set default". Come back here — the status updates automatically.';
+    const OPEN_DEFAULT_APPS_FAILED_MSG =
+      kept.length > 0
+        ? `Could not open Windows Settings automatically. Open Start → Settings → Apps → Default apps; under "Set a default for a file type" ${keptSteps}.`
+        : 'Could not open Windows Settings automatically. Open Start → Settings → Apps → Default apps, search for Desk2D, and choose it for each file type.';
     const tauriInvoke = getTauriInvoke();
     if (tauriInvoke) {
-      void tauriInvoke('open_windows_default_apps')
+      void tauriInvoke('open_windows_default_apps', { generic: kept.length > 0 })
         .then((opened) => {
           if (opened) {
-            setFileAssocMessage(
-              'Opened Windows Default Apps — select Desk2D for your preferred extensions, then click Refresh.',
-            );
+            setFileAssocMessage(OPENED_DEFAULT_APPS_MSG);
             appendLogs(['DEFAULTAPPS: Opened Windows Settings -> Default Apps.']);
           } else {
             setFileAssocMessage(
-              'Could not launch Windows Settings automatically. Open Windows Settings -> Apps -> Default apps -> Desk2D.',
+              OPEN_DEFAULT_APPS_FAILED_MSG,
             );
           }
         })
         .catch(() => {
           setFileAssocMessage(
-            'Could not launch Windows Settings automatically. Open Windows Settings -> Apps -> Default apps -> Desk2D.',
+            OPEN_DEFAULT_APPS_FAILED_MSG,
           );
         });
       return;
@@ -3371,14 +3385,16 @@ export const App: React.FC = () => {
       .then((r) => {
         if (r.ok) {
           setFileAssocMessage(
-            'Opened Windows Default Apps — select Desk2D for your preferred extensions, then click Refresh.',
+            kept.length > 0
+              ? `Windows Settings is open. Go back to the main Apps → Default apps page; under "Set a default for a file type" ${keptSteps}.`
+              : OPENED_DEFAULT_APPS_MSG,
           );
           appendLogs(['DEFAULTAPPS: Opened Windows Settings -> Default Apps.']);
         }
       })
       .catch(() => {
         setFileAssocMessage(
-          'Could not launch Windows Settings automatically. Open Windows Settings -> Apps -> Default apps -> Desk2D.',
+          OPEN_DEFAULT_APPS_FAILED_MSG,
         );
       });
   }, [appendLogs]);
@@ -3402,7 +3418,7 @@ export const App: React.FC = () => {
     if (startupAssocCheckedRef.current) return;
     startupAssocCheckedRef.current = true;
     void fetchFileAssociations().then((status) => {
-      if (shouldPromptForDefaultApps(status, readSuppressDefaultAppPrompt())) {
+      if (shouldPromptForDefaultApps(status, readSuppressDefaultAppPrompt(), readFileAssocSelection())) {
         setFileAssocMessage(null);
         setDialog((cur) => (cur === null ? 'defaultApps' : cur));
       }
@@ -3416,6 +3432,19 @@ export const App: React.FC = () => {
       void fetchFileAssociations();
     }
   }, [dialog, fetchFileAssociations]);
+
+  // Re-check when the user comes back from Windows Settings, so the badges turn green without
+  // hunting for a Refresh button (verify-afterwards step of the Default App flow).
+  useEffect(() => {
+    if (dialog !== 'units' && dialog !== 'defaultApps') return;
+    // Browser builds have no Windows file-type registration to re-check.
+    if (fileAssocStatus && !fileAssocStatus.supported) return;
+    const onFocus = () => {
+      void fetchFileAssociations();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [dialog, fetchFileAssociations, fileAssocStatus]);
 
   /** Record export format and optional workflow completion ONLY when the download/native save actually succeeded. */
   const downloadBlobWithUsage = useCallback(

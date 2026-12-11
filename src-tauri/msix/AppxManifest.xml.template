@@ -51,6 +51,32 @@
           Square310x310Logo="Assets\LargeTile.png" />
       </uap:VisualElements>
       <Extensions>
+        <!--
+          .dwg / .dxf MUST be declared here: a packaged (MSIX) app can only appear in Windows
+          "Open with" and Settings -> Default apps for file types its manifest declares. Registry
+          writes from inside the package are virtualized and invisible to Explorer. Declaring a
+          type never changes the user's current default; Windows only offers Desk2D as a choice.
+        -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="desk2d_dwg">
+            <uap:DisplayName>Binary 2D CAD Drawing (.dwg)</uap:DisplayName>
+            <uap:Logo>Assets\StoreLogo.png</uap:Logo>
+            <uap:InfoTip>Open .dwg drawings in Desk2D</uap:InfoTip>
+            <uap:SupportedFileTypes>
+              <uap:FileType ContentType="image/vnd.dwg">.dwg</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="desk2d_dxf">
+            <uap:DisplayName>ASCII DXF 2D Drawing (.dxf)</uap:DisplayName>
+            <uap:Logo>Assets\StoreLogo.png</uap:Logo>
+            <uap:InfoTip>Open .dxf drawings in Desk2D</uap:InfoTip>
+            <uap:SupportedFileTypes>
+              <uap:FileType ContentType="image/vnd.dxf">.dxf</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
         <uap:Extension Category="windows.fileTypeAssociation">
           <uap:FileTypeAssociation Name="desk2d_f2d">
             <uap:DisplayName>Desk2D Drawing</uap:DisplayName>
