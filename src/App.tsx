@@ -9745,7 +9745,7 @@ export const App: React.FC = () => {
             setActiveTabIdx(nextFirstIdx);
             clearAllCommands();
           }}
-          onApplyCleanupToActiveDoc={(updater, logMsg, onOutcome) => {
+          onApplyCleanupToActiveDoc={(updater, logMsg, onOutcome, options) => {
             if (doc.activeTraceId || doc.activeSpace !== 'model') {
               appendLogs(['SPLITPARTS: Active drawing cleanup requires Model Space with no active Trace overlay.']);
               onOutcome?.(false);
@@ -9754,7 +9754,7 @@ export const App: React.FC = () => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
                 if (applied) {
-                  recordUsageWorkflowDone('splitParts');
+                  if (options?.recordUsage !== false) recordUsageWorkflowDone('splitParts');
                   appendLogs([logMsg]);
                 }
                 onOutcome?.(applied);

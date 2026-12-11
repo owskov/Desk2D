@@ -16,6 +16,7 @@ import {
   countSplitCleanupTargets,
   createDefaultSplitProfile,
   getSplitAnalysisProfileKey,
+  outlineGapLines,
   parsePartMetadataFromTexts,
   previewSplitCleanupTexts,
   readCustomSplitProfiles,
@@ -27,7 +28,9 @@ import {
   writeCustomSplitProfiles,
   type BrowserDirectoryHandle,
   type DetectedFrameCandidate,
+  type DetectedSplitPart,
   type DetectedTextItem,
+  type OutlineGap,
   type ResolvedSplitPartForExport,
   type SplitBatchExportOutput,
   type SplitCustomerProfile,
@@ -63,12 +66,16 @@ export interface SplitPartsDialogProps {
     updater: (d: CadDocument) => CadDocument,
     logMsg: string,
     onOutcome?: (applied: boolean) => void,
+    /** `recordUsage: false` for edits that do not finish the Split Parts workflow (closing outline gaps). */
+    options?: { recordUsage?: boolean },
   ) => void;
   onLog: (lines: string[]) => void;
   onClose: () => void;
 }
 
 type StudioTab = 'parts' | 'rules' | 'export';
+
+const UNIT_TO_MM_FOR_GAPS: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 
 // Theme-aware high-contrast part palettes (>= 4.5:1 on both Dark #0c0f13 and Light #ffffff canvases)
 const PART_COLORS_DARK = [
@@ -239,6 +246,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const partPalette = isLightTheme ? PART_COLORS_LIGHT : PART_COLORS_DARK;
   const badgeBg = isLightTheme ? 'rgba(255, 255, 255, 0.94)' : 'rgba(15, 23, 42, 0.92)';
   const unassignedColor = isLightTheme ? '#b45309' : '#fbbf24';
+  const gapColor = isLightTheme ? '#dc2626' : '#f87171';
 
   // Dialog focus management (W3C modal dialog pattern)
   const cardRef = useRef<HTMLDivElement>(null);
@@ -259,6 +267,15 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     selectedIds.size > 0 ? 'active-selection' : 'active-all',
   );
   const [statusNotice, setStatusNotice] = useState<{ level: 'info' | 'warn' | 'error'; text: string } | null>(null);
+  // Lines drawn by "Close gaps": kept in scope when splitting a selection, and offered for undo
+  const [gapLineIds, setGapLineIds] = useState<string[]>([]);
+  const [gapUndo, setGapUndo] = useState<{ sourceId: string; ids: string[]; text: string } | null>(null);
+  // After closing (or undoing): part edits to carry over to the re-detected parts, and the parts to show
+  const gapFollowUpRef = useRef<{
+    ready: (parts: readonly DetectedSplitPart[]) => boolean;
+    edits: Array<{ entityId: string; edit: SplitPartUserEdit }>;
+    showEntityIds: string[];
+  } | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -351,10 +368,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const scopedEntityIds = useMemo(() => {
     if (activeExtDoc) return undefined;
     if (activeSourceId === 'active-selection' && selectedIds.size > 0) {
-      return [...selectedIds];
+      return [...selectedIds, ...gapLineIds];
     }
     return undefined;
-  }, [activeExtDoc, activeSourceId, selectedIds]);
+  }, [activeExtDoc, activeSourceId, gapLineIds, selectedIds]);
 
   const allProfiles = useMemo(
     () => [...BUILTIN_SPLIT_PROFILES, ...customProfiles],
@@ -398,6 +415,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // Reset overrides when switching source document
   const switchSource = useCallback((nextId: string) => {
     setActiveSourceId(nextId);
+    setGapLineIds([]);
+    setGapUndo(null);
+    gapFollowUpRef.current = null;
     setOverrides({});
     setPartEdits({});
     setAutoFrozenOnly(false);
@@ -714,6 +734,195 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setFocusedPartId(null);
     setMapView(null);
   }, [setFramedIds]);
+
+  /** Frame the map closely on the given gaps of a part (with some of the outline around them) and show that part. */
+  const frameMapOnGaps = useCallback((partId: string, gaps: readonly OutlineGap[]) => {
+    const part = partById.get(partId);
+    if (!part || gaps.length === 0) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const gap of gaps) {
+      for (const p of [gap.from, gap.to]) {
+        minX = Math.min(minX, p.x);
+        minY = Math.min(minY, p.y);
+        maxX = Math.max(maxX, p.x);
+        maxY = Math.max(maxY, p.y);
+      }
+    }
+    const span = Math.max(part.bbox.maxX - part.bbox.minX, part.bbox.maxY - part.bbox.minY);
+    const context = Math.max(span * 0.04, ...gaps.map((gap) => gap.length * 30));
+    const g = mapGeomRef.current;
+    const w = g.vw / g.view.upp;
+    const h = g.vh / g.view.upp;
+    const chipStrip = 44;
+    const fitted = fitViewToBBox(
+      { minX: minX - context, minY: minY - context, maxX: maxX + context, maxY: maxY + context },
+      w,
+      Math.max(32, h - chipStrip),
+      24,
+    );
+    const upp = Math.max(g.minUpp, Math.min(g.maxUpp, fitted.upp));
+    pendingViewRef.current = null;
+    setFramedIds(null);
+    setFocusedPartId(partId);
+    setMapView({ cx: fitted.cx, cy: fitted.cy + (chipStrip / 2) * upp, upp });
+  }, [partById, setFramedIds]);
+
+  const gapUnitsToMm = UNIT_TO_MM_FOR_GAPS[workingDoc.settings.units] ?? 1;
+  const formatGapWidth = (len: number) => {
+    const units = workingDoc.settings.units;
+    return units === 'mm'
+      ? `${len.toFixed(2)} mm`
+      : `${len.toFixed(units === 'm' ? 5 : 4)} ${units} (${(len * gapUnitsToMm).toFixed(2)} mm)`;
+  };
+  /** Per-part warning: how wide the gaps are and what happens to the holes inside while the outline is open. */
+  const describeOpenOutline = (part: DetectedSplitPart): string => {
+    const gaps = part.openOutline?.gaps ?? [];
+    const holes = part.openOutline?.enclosedPartIds.length ?? 0;
+    const widest = Math.max(...gaps.map((gap) => gap.length));
+    const what = gaps.length === 1
+      ? (da ? `åbning ${formatGapWidth(widest)}` : `gap ${formatGapWidth(widest)}`)
+      : (da ? `${gaps.length} åbninger, op til ${formatGapWidth(widest)}` : `${gaps.length} gaps, up to ${formatGapWidth(widest)}`);
+    const effect = holes > 0
+      ? (da
+        ? `${holes} ${holes === 1 ? 'hul' : 'huller'} indeni eksporteres som ${holes === 1 ? 'separat emne' : 'separate emner'}`
+        : `${holes} ${holes === 1 ? 'hole' : 'holes'} inside ${holes === 1 ? 'is' : 'are'} exported as ${holes === 1 ? 'a separate part' : 'separate parts'}`)
+      : (da ? 'ikke en lukket skærekontur' : 'not a closed cutting contour');
+    return da ? `Kontur ikke lukket (${what}) — ${effect}` : `Outline not closed (${what}) — ${effect}`;
+  };
+
+  /**
+   * "Close gaps": draws a straight LINE across exactly the reported gaps of these parts (on the outline's layer), in the
+   * active drawing (undoable) or in the loaded file. Detection then runs again and the holes belong to the plate.
+   */
+  const closeOutlineGapsOf = (parts: readonly DetectedSplitPart[]) => {
+    const withGaps = parts.filter((p) => p.openOutline && p.openOutline.gaps.length > 0);
+    const gaps = withGaps.flatMap((p) => p.openOutline?.gaps ?? []);
+    if (gaps.length === 0) return;
+    const lines = outlineGapLines(workingDoc, gaps);
+    const ids = lines.map((l) => l.id);
+    const idSet = new Set(ids);
+    const n = ids.length;
+    const sourceId = activeSourceId;
+    const text = activeExtDoc
+      ? (da
+        ? `Lukkede ${n} ${n === 1 ? 'åbning' : 'åbninger'} med ${n === 1 ? 'en ret linje' : 'rette linjer'} i ${activeExtDoc.fileName} — de kommer med i eksporten.`
+        : `Closed ${n} ${n === 1 ? 'gap' : 'gaps'} with straight ${n === 1 ? 'line' : 'lines'} in ${activeExtDoc.fileName} — ${n === 1 ? 'it is' : 'they are'} included in the export.`)
+      : (da
+        ? `Lukkede ${n} ${n === 1 ? 'åbning' : 'åbninger'} med ${n === 1 ? 'en ret linje' : 'rette linjer'} i tegningen — de kommer med i eksporten (Ctrl+Z fortryder også).`
+        : `Closed ${n} ${n === 1 ? 'gap' : 'gaps'} with straight ${n === 1 ? 'line' : 'lines'} in the drawing — ${n === 1 ? 'it is' : 'they are'} included in the export (Ctrl+Z also undoes).`);
+    gapFollowUpRef.current = {
+      ready: (next) => next.some((p) => p.entityIds.some((id) => idSet.has(id))),
+      edits: withGaps.flatMap((p) => (partEdits[p.id] ? [{ entityId: p.openOutline!.gaps[0].entityIds[0], edit: partEdits[p.id] }] : [])),
+      showEntityIds: withGaps.map((p) => p.openOutline!.gaps[0].entityIds[0]),
+    };
+    const applied = () => {
+      setStatusNotice(null);
+      setGapUndo({ sourceId, ids, text });
+    };
+    if (sourceId === 'active-selection') setGapLineIds((prev) => [...prev, ...ids]);
+    if (activeExtDoc) {
+      setExternalDocs((prev) => prev.map((x) => (x.id === activeExtDoc.id ? { ...x, doc: { ...x.doc, entities: [...x.doc.entities, ...lines] } } : x)));
+      applied();
+      return;
+    }
+    onApplyCleanupToActiveDoc(
+      (cur) => (cur.entities.some((e) => idSet.has(e.id)) ? cur : { ...cur, entities: [...cur.entities, ...lines] }),
+      `SPLITPARTS: Closed ${n} outline gap(s) with straight line(s).`,
+      (ok) => {
+        if (ok) {
+          applied();
+          return;
+        }
+        gapFollowUpRef.current = null;
+        setGapLineIds((prev) => prev.filter((id) => !idSet.has(id)));
+        setStatusNotice({
+          level: 'error',
+          text: da
+            ? 'Kunne ikke lukke åbningerne: Skift til Model Space uden aktiv Trace først.'
+            : 'Could not close the gaps: Switch to Model Space with no active Trace overlay first.',
+        });
+      },
+      { recordUsage: false },
+    );
+  };
+
+  /** Takes the closing lines of the last "Close gaps" out again. */
+  const undoGapClose = () => {
+    if (!gapUndo) return;
+    const idSet = new Set(gapUndo.ids);
+    const strip = (d: CadDocument): CadDocument => ({ ...d, entities: d.entities.filter((e) => !idSet.has(e.id)) });
+    const keepAnchor = (p: DetectedSplitPart) => p.entityIds.find((id) => !idSet.has(id));
+    const closedParts = analysis.parts.filter((p) => p.entityIds.some((id) => idSet.has(id)));
+    gapFollowUpRef.current = {
+      ready: (next) => !next.some((p) => p.entityIds.some((id) => idSet.has(id))),
+      edits: closedParts.flatMap((p) => {
+        const anchor = keepAnchor(p);
+        return anchor && partEdits[p.id] ? [{ entityId: anchor, edit: partEdits[p.id] }] : [];
+      }),
+      showEntityIds: closedParts.map(keepAnchor).filter((id): id is string => Boolean(id)),
+    };
+    const done = () => {
+      setGapUndo(null);
+      setGapLineIds((prev) => prev.filter((id) => !idSet.has(id)));
+    };
+    if (activeExtDoc) {
+      setExternalDocs((prev) => prev.map((x) => (x.id === activeExtDoc.id ? { ...x, doc: strip(x.doc) } : x)));
+      done();
+      return;
+    }
+    onApplyCleanupToActiveDoc(
+      strip,
+      `SPLITPARTS: Removed ${idSet.size} outline gap closing line(s).`,
+      (ok) => {
+        if (ok) {
+          done();
+          return;
+        }
+        gapFollowUpRef.current = null;
+        setStatusNotice({
+          level: 'error',
+          text: da
+            ? 'Kunne ikke fortryde: Skift til Model Space uden aktiv Trace først (eller brug Ctrl+Z).'
+            : 'Could not undo: Switch to Model Space with no active Trace overlay first (or use Ctrl+Z).',
+        });
+      },
+      { recordUsage: false },
+    );
+  };
+
+  // Once detection has run on the changed drawing: carry part edits over to the re-detected parts and show them
+  useEffect(() => {
+    const followUp = gapFollowUpRef.current;
+    if (!followUp || !followUp.ready(analysis.parts)) return;
+    gapFollowUpRef.current = null;
+    const ownerOf = (entityId: string) => analysis.parts.find((p) => p.entityIds.includes(entityId));
+    if (followUp.edits.length > 0) {
+      setPartEdits((prev) => {
+        const next = { ...prev };
+        for (const { entityId, edit } of followUp.edits) {
+          const owner = ownerOf(entityId);
+          if (owner && !next[owner.id]) next[owner.id] = edit;
+        }
+        return next;
+      });
+    }
+    const shown = [...new Set(followUp.showEntityIds.map((id) => ownerOf(id)?.id).filter((id): id is string => Boolean(id)))];
+    if (shown.length > 0) {
+      setFocusedPartId(shown[0]);
+      frameMapOnParts(shown);
+    }
+  }, [analysis, frameMapOnParts]);
+
+  const openOutlineParts = analysis.parts.filter((p) => p.openOutline);
+  const openOutlineGapCount = openOutlineParts.reduce((sum, p) => sum + (p.openOutline?.gaps.length ?? 0), 0);
+  const openOutlineHoleCount = openOutlineParts.reduce((sum, p) => sum + (p.openOutline?.enclosedPartIds.length ?? 0), 0);
+  const showOpenOutlines = () => {
+    if (openOutlineParts.length === 1) frameMapOnGaps(openOutlineParts[0].id, openOutlineParts[0].openOutline?.gaps ?? []);
+    else frameMapOnParts(openOutlineParts.map((p) => p.id));
+  };
 
   escapeStepRef.current = () => {
     // A focus id whose part no longer exists (e.g. after a detection change) is nothing to step back from
@@ -1510,6 +1719,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     return {
       viewBox: `${b.minX - pad} ${-b.maxY - pad} ${w + pad * 2} ${h + pad * 2}`,
       lines: (partPointAttrs.get(focusedPart.id) ?? []).filter((pts) => pts.length > 0),
+      gapRing: Math.max(w, h) * 0.035,
     };
   }, [focusedPart, partPointAttrs, showCloseUp]);
   // Everything the parts list can show or act on — deliberately excluding map view / layout state
@@ -1520,7 +1730,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     externalDocs, activeSourceId, statusNotice, isDragOver, customProfiles, profile, selectedProfileId, saveProfileName,
     showSaveProfileRow, activeTab, overrides, partEdits, autoFrozenOnly, selectedPartIds, expandedPartId, reassigningTextId,
     showUnassignedDrawer, confirmClosePending, confirmCleanPending, pendingFolderSave, showTextLinks, focusedPartId, showCloseUp,
-    analysis, resolvedParts, enabledParts, unassignedTexts, hasUnsavedOverrides, canUnmergeSelected,
+    analysis, resolvedParts, enabledParts, unassignedTexts, hasUnsavedOverrides, canUnmergeSelected, gapUndo,
   ];
   // Map layer: same as the list plus what the drawn markers depend on (badge/pill size follows the zoom level)
   const mapLayerGateDeps = [...partsTabGateDeps, mapGeometry.fontUnit, partPointAttrs, partIndexById];
@@ -1794,7 +2004,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         )}
 
         {/* Source Selector & Notice Strip */}
-        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || cleanupPreview.blockedByPropertyLimit) && (
+        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || openOutlineParts.length > 0 || (gapUndo && gapUndo.sourceId === activeSourceId) || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || cleanupPreview.blockedByPropertyLimit) && (
           <div className="split-subbar">
             <div className="split-source-chips">
               <button
@@ -1851,6 +2061,45 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 >
                   {da ? 'Skift til Auto' : 'Switch to Auto'}
                 </button>
+              </div>
+            )}
+            {openOutlineParts.length > 0 && (
+              <div className="split-notice warn split-gap-summary" role="alert" data-testid="split-open-outline-summary">
+                <span>
+                  ⚠{' '}
+                  {da
+                    ? `${openOutlineParts.length} ${openOutlineParts.length === 1 ? 'emne har en åben kontur' : 'emner har åbne konturer'} (${openOutlineGapCount} ${openOutlineGapCount === 1 ? 'åbning' : 'åbninger'} på højst 0.5 mm)${openOutlineHoleCount > 0 ? ` — ${openOutlineHoleCount} ${openOutlineHoleCount === 1 ? 'hul' : 'huller'} indeni eksporteres som separate emner` : ''}.`
+                    : `${openOutlineParts.length} ${openOutlineParts.length === 1 ? 'part has an open outline' : 'parts have open outlines'} (${openOutlineGapCount} ${openOutlineGapCount === 1 ? 'gap' : 'gaps'} of at most 0.5 mm)${openOutlineHoleCount > 0 ? ` — ${openOutlineHoleCount} ${openOutlineHoleCount === 1 ? 'hole' : 'holes'} inside ${openOutlineHoleCount === 1 ? 'is' : 'are'} exported as separate parts` : ''}.`}
+                </span>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-open-outline-show-btn"
+                  onClick={showOpenOutlines}
+                  title={da ? 'Zoom kortet ind på åbningerne' : 'Zoom the map onto the gaps'}
+                >
+                  {da ? 'Vis' : 'Show'}
+                </button>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="split-close-all-gaps-btn"
+                  onClick={() => closeOutlineGapsOf(openOutlineParts)}
+                  title={da
+                    ? 'Tegn en ret linje over hver viste åbning (på konturens lag), så hullerne hører til pladen. Kan fortrydes.'
+                    : 'Draw a straight line across each gap shown (on the outline\'s layer) so the holes belong to the plate. Undoable.'}
+                >
+                  {da ? 'Luk alle åbninger' : 'Close all gaps'}
+                </button>
+              </div>
+            )}
+            {gapUndo && gapUndo.sourceId === activeSourceId && (
+              <div className="split-notice info split-gap-summary" role="status" data-testid="split-gaps-closed-notice">
+                <span>{gapUndo.text}</span>
+                <button type="button" className="mini-btn" data-testid="split-gaps-undo-btn" onClick={undoGapClose}>
+                  {da ? 'Fortryd' : 'Undo'}
+                </button>
+                <button type="button" onClick={() => setGapUndo(null)} aria-label={da ? 'Luk besked' : 'Dismiss'}>×</button>
               </div>
             )}
             {statusNotice && (
@@ -2224,6 +2473,30 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           );
                         })}
 
+                        {/* Open-outline gaps, on top of the parts: a ring that keeps its size at any zoom, and the gap itself */}
+                        {resolvedParts.flatMap((item) => (item.part.openOutline?.gaps ?? []).map((gap) => (
+                          <g key={`${item.part.id}:${gap.id}`} className="split-svg-gap" data-testid="split-gap-marker" pointerEvents="none">
+                            <circle
+                              cx={(gap.from.x + gap.to.x) / 2}
+                              cy={-(gap.from.y + gap.to.y) / 2}
+                              r={mapGeometry.fontUnit * 0.7}
+                              fill="none"
+                              stroke={gapColor}
+                              strokeWidth={2.4}
+                              vectorEffect="non-scaling-stroke"
+                            />
+                            <line
+                              x1={gap.from.x}
+                              y1={-gap.from.y}
+                              x2={gap.to.x}
+                              y2={-gap.to.y}
+                              stroke={gapColor}
+                              strokeWidth={3.2}
+                              vectorEffect="non-scaling-stroke"
+                            />
+                          </g>
+                        )))}
+
                         {/* Text links & clickable text markers */}
                         {showTextLinks &&
                           analysis.texts.map((t) => {
@@ -2428,6 +2701,28 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           strokeLinejoin="round"
                         />
                       ))}
+                      {(focusedResolved.part.openOutline?.gaps ?? []).map((gap) => (
+                        <g key={gap.id} data-testid="split-closeup-gap-marker">
+                          <circle
+                            cx={(gap.from.x + gap.to.x) / 2}
+                            cy={-(gap.from.y + gap.to.y) / 2}
+                            r={closeUp.gapRing}
+                            fill="none"
+                            stroke={gapColor}
+                            strokeWidth={2.2}
+                            vectorEffect="non-scaling-stroke"
+                          />
+                          <line
+                            x1={gap.from.x}
+                            y1={-gap.from.y}
+                            x2={gap.to.x}
+                            y2={-gap.to.y}
+                            stroke={gapColor}
+                            strokeWidth={3.2}
+                            vectorEffect="non-scaling-stroke"
+                          />
+                        </g>
+                      ))}
                     </svg>
                   </div>
                   <div className="split-closeup-meta">
@@ -2448,6 +2743,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       </dd>
                       <dt>{da ? 'Huller' : 'Holes'}</dt>
                       <dd data-testid="split-closeup-holes">{focusedResolved.part.holeCount}</dd>
+                      {focusedResolved.part.openOutline && (
+                        <>
+                          <dt>{da ? 'Kontur' : 'Outline'}</dt>
+                          <dd className="split-closeup-open" data-testid="split-closeup-outline">⚠ {describeOpenOutline(focusedResolved.part)}</dd>
+                        </>
+                      )}
                       <dt>{da ? 'Materiale' : 'Material'}</dt>
                       <dd>{[focusedResolved.material, focusedResolved.thickness].filter(Boolean).join(' · ') || '—'}</dd>
                       <dt>{da ? 'Antal' : 'Qty'}</dt>
@@ -2799,6 +3100,32 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                   {item.matchedTexts.length} {da ? 'tekst' : 'txt'} {isExpanded ? '▾' : '▸'}
                                 </button>
                               </div>
+
+                              {item.part.openOutline && (
+                                <div className="split-gap-warning" role="note" data-testid={`split-gap-warning-${item.part.index}`}>
+                                  <span>⚠ {describeOpenOutline(item.part)}</span>
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    data-testid={`split-show-gap-btn-${item.part.index}`}
+                                    onClick={() => frameMapOnGaps(item.part.id, item.part.openOutline?.gaps ?? [])}
+                                    title={da ? 'Zoom kortet ind på åbningen' : 'Zoom the map onto the gap'}
+                                  >
+                                    {da ? 'Vis' : 'Show'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mini-btn"
+                                    data-testid={`split-close-gaps-btn-${item.part.index}`}
+                                    onClick={() => closeOutlineGapsOf([item.part])}
+                                    title={da
+                                      ? 'Tegn en ret linje over åbningen (på konturens lag), så hullerne hører til pladen. Kan fortrydes.'
+                                      : 'Draw a straight line across the gap (on the outline\'s layer) so the holes belong to the plate. Undoable.'}
+                                  >
+                                    {(item.part.openOutline?.gaps.length ?? 0) === 1 ? (da ? 'Luk åbning' : 'Close gap') : (da ? 'Luk åbninger' : 'Close gaps')}
+                                  </button>
+                                </div>
+                              )}
 
                               <div className="split-part-fields">
                                 <label>

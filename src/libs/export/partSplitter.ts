@@ -44,6 +44,7 @@ import {
   type SerializedDrawingFile,
 } from './batchFileOps';
 import { createZipArchive } from './zipPackager';
+import { findOpenOutlines, type OutlineGap } from './openOutlineGaps';
 
 // ============================================================================
 // Public Types
@@ -236,6 +237,17 @@ export interface DetectedSplitPart {
   contourShape?: string;
   restoredContourKey?: string;
   mergedFromIds?: string[];
+  /**
+   * Set when drawn lines of this part stop small gaps short of closing an outline: holes inside it may then be exported
+   * as separate parts. Nothing is closed on its own; `closeOutlineGaps` draws the closing lines once the user confirms.
+   */
+  openOutline?: SplitOpenOutline;
+}
+
+export interface SplitOpenOutline {
+  gaps: OutlineGap[];
+  /** Parts lying inside the outline the gaps would close (holes exported as separate parts while it is open). */
+  enclosedPartIds: string[];
 }
 
 export interface SplitLayerStat {
@@ -1955,6 +1967,80 @@ interface WorkingPartCluster {
   /** Hole polygons strictly inside outerPolygon (used so text inside a cutout is NOT treated as inside the outer part). */
   holePolygons?: Point2D[][];
   mergedFromIds?: string[];
+  /** Gaps keeping drawn lines of this cluster from closing an outline (see `findOpenOutlines`). */
+  outlineGaps?: OutlineGap[];
+  /** Clusters inside the outline those gaps would close. */
+  enclosedClusterIds?: string[];
+}
+
+/**
+ * Whether merging makes `inner` a hole of `outer`: `inner` is a closed contour (open geometry such as a bend or etch
+ * line is never a hole) lying wholly inside or on `outer`'s outline and outside its holes, checked along every edge
+ * (so a contour passing out through a concave notch does not count). Without an outline polygon on `outer` (open or
+ * proximity geometry) its bounding box decides.
+ */
+function clusterEnclosesCluster(outer: WorkingPartCluster, inner: WorkingPartCluster): boolean {
+  const ring = inner.outerPolygon;
+  if (!ring || ring.length < 3) return false;
+  if (!bboxContainsBBox(outer.bbox, inner.bbox)) return false;
+  const ob = outer.bbox;
+  const ib = inner.bbox;
+  if ((ib.maxX - ib.minX) * (ib.maxY - ib.minY) >= (ob.maxX - ob.minX) * (ob.maxY - ob.minY)) return false;
+  const outline = outer.outerPolygon;
+  if (!outline) return true;
+  const holes = outer.holePolygons ?? [];
+  return ring.every((p1, index) => edgeStaysInside(p1, ring[(index + 1) % ring.length], outline, holes));
+}
+
+/**
+ * Whether the segment p1–p2 stays inside or on `outline` and out of every hole: the segment is cut at every point
+ * where it meets a boundary (crossings, boundary vertices, collinear overlaps), and each piece in between is
+ * classified by its midpoint, so a segment passing out through a notch is caught wherever the boundary has vertices.
+ */
+function edgeStaysInside(p1: Point2D, p2: Point2D, outline: readonly Point2D[], holes: readonly Point2D[][]): boolean {
+  const rx = p2.x - p1.x;
+  const ry = p2.y - p1.y;
+  const rr = rx * rx + ry * ry;
+  const ts = [0, 1];
+  if (rr > 0) {
+    const eps = 1e-9;
+    const minX = Math.min(p1.x, p2.x), maxX = Math.max(p1.x, p2.x);
+    const minY = Math.min(p1.y, p2.y), maxY = Math.max(p1.y, p2.y);
+    for (const boundary of [outline, ...holes]) {
+      for (let j = 0; j < boundary.length; j++) {
+        const q1 = boundary[j];
+        const q2 = boundary[(j + 1) % boundary.length];
+        if (Math.max(q1.x, q2.x) < minX || Math.min(q1.x, q2.x) > maxX ||
+          Math.max(q1.y, q2.y) < minY || Math.min(q1.y, q2.y) > maxY) continue;
+        const sx = q2.x - q1.x;
+        const sy = q2.y - q1.y;
+        const wx = q1.x - p1.x;
+        const wy = q1.y - p1.y;
+        const denom = rx * sy - ry * sx;
+        const scale = Math.sqrt(rr * (sx * sx + sy * sy));
+        if (Math.abs(denom) <= eps * scale) {
+          // Parallel: collinear overlaps add the boundary edge's end points as cuts.
+          if (Math.abs(wx * ry - wy * rx) > eps * rr) continue;
+          for (const q of [q1, q2]) {
+            const t = ((q.x - p1.x) * rx + (q.y - p1.y) * ry) / rr;
+            if (t > 0 && t < 1) ts.push(t);
+          }
+          continue;
+        }
+        const t = (wx * sy - wy * sx) / denom;
+        const u = (wx * ry - wy * rx) / denom;
+        if (t > 0 && t < 1 && u >= -eps && u <= 1 + eps) ts.push(t);
+      }
+    }
+  }
+  ts.sort((a, b) => a - b);
+  for (let k = 1; k < ts.length; k++) {
+    if (ts[k] - ts[k - 1] <= 1e-12) continue;
+    const t = (ts[k] + ts[k - 1]) / 2;
+    const m = { x: p1.x + rx * t, y: p1.y + ry * t };
+    if (!pointInsideOrOnPolygon(m, outline) || holes.some((hole) => pointInPolygon(m, hole))) return false;
+  }
+  return pointInsideOrOnPolygon(p1, outline) && !holes.some((hole) => pointInPolygon(p1, hole));
 }
 
 /** O(N log N) sweep-and-prune proximity clustering along X with Y overlap check. */
@@ -3348,6 +3434,33 @@ export function analyzeSplitParts(
         ...buildProximityClusters(workingDoc, leftover, effectiveGap, 'open', insertOriginByEntityId),
       );
     }
+
+    // Outlines a few small gaps keep from closing: reported on the part holding their lines, with the parts (holes) that
+    // lie inside, so the user can close them explicitly. Geometry is never changed here. Lines inside blocks are left
+    // out: a closing line cannot be drawn into the block from here.
+    if (profile.autoChainOpenContours) {
+      const outlines = findOpenOutlines(geoEntities.filter((e) => !insertOriginByEntityId.has(e.id)), workingDoc);
+      if (outlines.length > 0) {
+        const clusterByEntity = new Map<string, WorkingPartCluster>();
+        for (const cl of workingClusters) for (const id of cl.entityIds) clusterByEntity.set(id, cl);
+        for (const outline of outlines) {
+          const votes = new Map<WorkingPartCluster, number>();
+          for (const id of outline.entityIds) {
+            const cl = clusterByEntity.get(id);
+            if (cl) votes.set(cl, (votes.get(cl) ?? 0) + 1);
+          }
+          let owner: WorkingPartCluster | undefined;
+          for (const [cl, n] of votes) if (!owner || n > (votes.get(owner) ?? 0)) owner = cl;
+          if (!owner) continue;
+          const outlineArea = Math.abs(polygonArea(outline.closedPolygon));
+          const enclosed = workingClusters.filter((cl) => cl !== owner && !votes.has(cl) && cl.outerPolygon &&
+            cl.area < outlineArea && bboxContainsBBox(outline.bbox, cl.bbox, effectiveGap) &&
+            cl.outerPolygon.every((pt) => pointInsideOrOnPolygon(pt, outline.closedPolygon)));
+          owner.outlineGaps = [...(owner.outlineGaps ?? []), ...outline.gaps];
+          owner.enclosedClusterIds = [...new Set([...(owner.enclosedClusterIds ?? []), ...enclosed.map((cl) => cl.id)])];
+        }
+      }
+    }
   }
 
   // Optionally attach overlapping DIMENSION entities to their owning part when keepDimensions is enabled
@@ -3420,11 +3533,14 @@ export function analyzeSplitParts(
       const seenE = new Set<string>();
       let area = 0;
       let holeCount = 0;
+      const outlineGaps: OutlineGap[] = [];
+      const enclosedClusterIds = new Set<string>();
       for (const m of validMembers) {
+        outlineGaps.push(...(m.outlineGaps ?? []));
+        for (const id of m.enclosedClusterIds ?? []) enclosedClusterIds.add(id);
         consumed.add(m.id);
         mergeBBox(bb, m.bbox);
         area += m.area;
-        holeCount += m.holeCount;
         for (const insId of m.sourceInsertIds) sourceInsertIds.add(insId);
         for (let i = 0; i < m.entities.length; i++) {
           const eid = m.entityIds[i] ?? m.entities[i].id;
@@ -3433,6 +3549,15 @@ export function analyzeSplitParts(
           entityIds.push(eid);
           entities.push(m.entities[i]);
         }
+      }
+      // A member lying inside another member's outline lies within its (gross) area already. Inside an odd number of
+      // members it is cut as a hole of the merged part, and its own holes become islands; inside an even number it is
+      // an island within such a hole and keeps its holes.
+      for (const inner of validMembers) {
+        let depth = 0;
+        for (const outer of validMembers) if (outer !== inner && clusterEnclosesCluster(outer, inner)) depth++;
+        if (depth > 0) area -= inner.area;
+        holeCount += depth % 2 === 1 ? 1 : inner.holeCount;
       }
       const memberIds = validMembers.map((m) => m.id);
       nextClusters.push({
@@ -3444,6 +3569,8 @@ export function analyzeSplitParts(
         area,
         holeCount,
         mergedFromIds: memberIds,
+        outlineGaps: outlineGaps.length > 0 ? outlineGaps : undefined,
+        enclosedClusterIds: outlineGaps.length > 0 ? [...enclosedClusterIds].filter((id) => !memberIds.includes(id)) : undefined,
       });
     }
 
@@ -4096,6 +4223,9 @@ export function analyzeSplitParts(
       contourShape: cl.contourShape,
       restoredContourKey: cl.restoredContourKey,
       mergedFromIds: cl.mergedFromIds,
+      openOutline: cl.outlineGaps && cl.outlineGaps.length > 0
+        ? { gaps: cl.outlineGaps, enclosedPartIds: (cl.enclosedClusterIds ?? []).filter((id) => partClusterById.has(id)) }
+        : undefined,
     };
   });
 

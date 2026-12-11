@@ -165,4 +165,6 @@ export {
   type ResolvedSplitPartForExport,
   type SplitExportArtifact,
   type SplitBatchExportOutput,
+  type SplitOpenOutline,
 } from './partSplitter';
+export { closeOutlineGaps, findOpenOutlines, outlineGapLines, OUTLINE_GAP_MAX_MM, type OpenOutline, type OutlineGap } from './openOutlineGaps';

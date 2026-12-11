@@ -46,6 +46,11 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 const NON_CUTTING_LAYER_RE =
   /^(DEFPOINTS|DIMENSIONS?|DIMS?|CENTER|CENTERLINES?|HATCH|TEXT|ANNOT(ATION)?|NOTES?|TITLEBLOCK|VIEWPORTS?|CONSTRUCTION|GRID)$/i;
 
+/** Whether a layer name marks non-cutting linework (dimensions, centre lines, hatch, text, construction). */
+export function isNonCuttingLayer(name: string): boolean {
+  return NON_CUTTING_LAYER_RE.test(name);
+}
+
 export type NestQuality = 'fast' | 'balanced' | 'high';
 export type NestGravity = 'bottom-left' | 'left-bottom';
 export type NestPlacementMode = 'next-to-drawing' | 'origin' | 'replace-originals';

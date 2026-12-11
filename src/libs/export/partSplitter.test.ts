@@ -19,6 +19,7 @@ import {
   buildSplitPartDocument,
   buildSplitPartsExportBatch,
   cleanCadAnnotationText,
+  closeOutlineGaps,
   compileSafeUserRegex,
   countSplitCleanupTargets,
   createDefaultSplitProfile,
@@ -3761,5 +3762,197 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
       expect(byInsert(upperInsert).parsed.material).toBe('S355');
       expect(byInsert(upperInsert).parsed.partName).not.toBe('101');
     });
+  });
+});
+
+describe('nearly closed plate outlines (B1: detected and offered, never silently changed; B3: merged holes)', () => {
+  const addLine = (doc: CadDocument, x1: number, y1: number, x2: number, y2: number, layer = '0'): string => {
+    const id = createId();
+    doc.entities.push({ ...makeBaseProps(doc), id, layer, type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } });
+    return id;
+  };
+  /** 200x100 plate from four LINEs with one hole; `gap` opens the outline at the bottom-left corner. */
+  const gapPlate = (gap: number) => {
+    const doc = createBlankDocument('Gap plate', 'mm');
+    addLine(doc, 0, 0, 200, 0);
+    addLine(doc, 200, 0, 200, 100);
+    addLine(doc, 200, 100, 0, 100);
+    addLine(doc, 0, 100, 0, gap);
+    const hole = addCircle(doc, 100, 50, 10);
+    return { doc, hole };
+  };
+  const exportOf = (doc: CadDocument, analysis: ReturnType<typeof analyzeSplitParts>, index = 0) => {
+    const profile = createDefaultSplitProfile();
+    return buildSplitPartDocument(doc, resolveSplitPartsForExport(doc, analysis, profile)[index], profile);
+  };
+
+  it.each([0.06, 0.2, 0.4])('reports a %d mm corner gap with the hole it would hold, and changes nothing', (gap) => {
+    const { doc, hole } = gapPlate(gap);
+    const before = JSON.stringify(doc.entities);
+    const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+    expect(JSON.stringify(doc.entities)).toBe(before);
+    // Still split as drawn: the plate outline and its hole as separate parts.
+    expect(analysis.parts).toHaveLength(2);
+    const plate = analysis.parts.find((p) => p.openOutline);
+    const holePart = analysis.parts.find((p) => p.entityIds.includes(hole));
+    expect(plate?.openOutline?.gaps.map((g) => g.length)).toEqual([expect.closeTo(gap, 6)]);
+    expect(plate?.openOutline?.enclosedPartIds).toEqual([holePart?.id]);
+    expect(holePart?.openOutline).toBeUndefined();
+  });
+
+  it('after the user closes the gaps the hole belongs to the plate and the export holds the closing line', () => {
+    const { doc, hole } = gapPlate(0.2);
+    const profile = createDefaultSplitProfile();
+    const plate = analyzeSplitParts(doc, profile).parts.find((p) => p.openOutline);
+    const { doc: closed, addedIds } = closeOutlineGaps(doc, plate!.openOutline!.gaps);
+    expect(addedIds).toHaveLength(1);
+    const analysis = analyzeSplitParts(closed, profile);
+    expect(analysis.parts).toHaveLength(1);
+    expect(analysis.parts[0].holeCount).toBe(1);
+    expect(analysis.parts[0].entityIds).toEqual(expect.arrayContaining([hole, addedIds[0]]));
+    expect(analysis.parts[0].openOutline).toBeUndefined();
+    const out = exportOf(closed, analysis);
+    expect(out.entities.filter((e) => e.type === 'circle')).toHaveLength(1);
+    expect(out.entities.filter((e) => e.type === 'line')).toHaveLength(5);
+    const dxf = writeDxf(out);
+    const lines = parseDxf(dxf).entities.filter((e) => e.type === 'line');
+    expect(lines.some((e) => e.type === 'line' && [e.p1, e.p2].some((p) => Math.abs(p.x) < 1e-9 && Math.abs(p.y - 0.2) < 1e-9)
+      && [e.p1, e.p2].some((p) => Math.abs(p.x) < 1e-9 && Math.abs(p.y) < 1e-9))).toBe(true);
+  });
+
+  it('reports nothing for closed plates, real openings or strokes inside a closed plate', () => {
+    const doc = createBlankDocument('Closed', 'mm');
+    addRect(doc, 0, 0, 200, 100);
+    addCircle(doc, 50, 50, 10);
+    addLine(doc, 300, 0, 500, 0);
+    addLine(doc, 500, 0, 500, 100);
+    addLine(doc, 500, 100, 300, 100);
+    addLine(doc, 300, 100, 300, 0);
+    addLine(doc, 300, 0, 399.9, 49.95);
+    addLine(doc, 500, 100, 400.1, 50.05);
+    addCircle(doc, 350, 75, 5);
+    const { doc: opening } = gapPlate(1);
+    for (const d of [doc, opening]) {
+      expect(analyzeSplitParts(d, createDefaultSplitProfile()).parts.every((p) => !p.openOutline)).toBe(true);
+    }
+  });
+
+  it('reports nothing when contour chaining is off', () => {
+    const { doc } = gapPlate(0.2);
+    const analysis = analyzeSplitParts(doc, { ...createDefaultSplitProfile(), autoChainOpenContours: false });
+    expect(analysis.parts.every((p) => !p.openOutline)).toBe(true);
+  });
+
+  it('keeps the report on a merged part, without the parts merged into it', () => {
+    const { doc } = gapPlate(0.2);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts).toHaveLength(1);
+    expect(merged.parts[0].openOutline?.gaps).toHaveLength(1);
+    expect(merged.parts[0].openOutline?.enclosedPartIds).toEqual([]);
+    expect(merged.parts[0].holeCount).toBe(1);
+  });
+
+  it('counts a merged-in part that lies inside the other part as a hole (B3)', () => {
+    const { doc, hole } = gapPlate(1);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(2);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts).toHaveLength(1);
+    expect(merged.parts[0].entityIds).toContain(hole);
+    expect(merged.parts[0].holeCount).toBe(exportOf(doc, merged).entities.filter((e) => e.type === 'circle').length);
+    // The hole adds no material: the merged area is the plate's own (outline) area, as for an unsplit plate.
+    expect(merged.parts[0].area).toBeCloseTo(Math.max(...split.parts.map((p) => p.area)), 6);
+  });
+
+  it('turns the grouped hole of a merged-in hole part into an island (B3)', () => {
+    const doc = createBlankDocument('GroupedIsland', 'mm');
+    addLine(doc, 1, 0, 200, 0);
+    addLine(doc, 200, 0, 200, 100);
+    addLine(doc, 200, 100, 0, 100);
+    addLine(doc, 0, 100, 0, 0);
+    addRect(doc, 60, 20, 80, 60);
+    addRect(doc, 90, 40, 20, 20);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(2);
+    expect(split.parts.map((p) => p.holeCount).sort()).toEqual([0, 1]);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts).toHaveLength(1);
+    expect(merged.parts[0].holeCount).toBe(1);
+  });
+
+  it('counts an island inside a merged-in hole as no hole (B3)', () => {
+    const doc = createBlankDocument('Island', 'mm');
+    addRect(doc, 0, 0, 200, 100);
+    addRect(doc, 60, 20, 80, 60);
+    addRect(doc, 90, 40, 20, 20);
+    const profile = { ...createDefaultSplitProfile(), groupHoles: false };
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(3);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts).toHaveLength(1);
+    expect(merged.parts[0].holeCount).toBe(1);
+    expect(merged.parts[0].area).toBeCloseTo(20000, 6);
+  });
+
+  it('never counts merged-in open geometry (a bend line) as a hole (B3)', () => {
+    const { doc } = gapPlate(1);
+    addLine(doc, 150, 10, 150, 90);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(3);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts).toHaveLength(1);
+    expect(merged.parts[0].holeCount).toBe(exportOf(doc, merged).entities.filter((e) => e.type === 'circle').length);
+  });
+
+  it('never counts a merged-in contour that crosses a concave outline as a hole (B3)', () => {
+    const doc = createBlankDocument('U outline', 'mm');
+    doc.entities.push({
+      ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true,
+      vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 80, y: 100 },
+        { x: 80, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 100 }, { x: 0, y: 100 }],
+    });
+    addCircle(doc, 75, 60, 8);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(2);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts[0].holeCount).toBe(0);
+  });
+
+  it.each(['plain', 'extra vertices where the rectangle crosses'])('never counts a merged-in contour through a narrow notch as a hole (%s, B3)', (variant) => {
+    const doc = createBlankDocument('Notch', 'mm');
+    const extra = variant !== 'plain';
+    doc.entities.push({
+      ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true,
+      vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 30, y: 100 },
+        ...(extra ? [{ x: 30, y: 60 }, { x: 30, y: 40 }] : []),
+        { x: 30, y: 20 }, { x: 20, y: 20 },
+        ...(extra ? [{ x: 20, y: 40 }, { x: 20, y: 60 }] : []),
+        { x: 20, y: 100 }, { x: 0, y: 100 }],
+    });
+    addRect(doc, 10, 40, 80, 20);
+    const profile = { ...createDefaultSplitProfile(), groupHoles: false };
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(2);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts[0].holeCount).toBe(0);
+  });
+
+  it('keeps adding the hole counts of side-by-side merged parts (B3)', () => {
+    const doc = createBlankDocument('Side by side', 'mm');
+    addRect(doc, 0, 0, 100, 100);
+    addCircle(doc, 50, 50, 10);
+    addRect(doc, 200, 0, 100, 100);
+    addCircle(doc, 250, 50, 10);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(2);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts[0].holeCount).toBe(2);
   });
 });

@@ -680,6 +680,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'When you open a split DXF or F2D file back in Desk2D with nothing selected, its free custom property fields appear in the Properties Inspector under Custom Properties.',
       'Use Save as Customer Profile and Export/Import JSON to standardize splitting rules across different customers.',
       'Drag the divider between the map and the parts list (or focus it and use ←/→) to give the map more room; double-click it to reset. Untick Close-up to hide the close-up panel.',
+      'A part marked "Outline not closed (gap …)" has lines that stop up to 0.5 mm short of closing, so holes inside it are split off as separate parts. Click Show to zoom to the gap, then Close gap (or Close all gaps at the top) to draw a straight line across exactly that gap: the holes join the plate and the line is exported. Undo (or Ctrl+Z) removes it again. Nothing is closed unless you click.',
       'For laser cutting, drop the exported part DXF files into Laser Clean (LASERCLEAN) to strip title blocks, dimensions, bend lines and symbols — with a list, notes and before/after review for all parts at once.',
     ],
     relatedCommands: ['SPLITPARTS', 'LASERCLEAN', 'NEST', 'BATCHEXPORT', 'DXFOUT', 'PROPERTIES'],

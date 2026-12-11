@@ -367,6 +367,25 @@ function longPlateSheetDxf(count = 45) {
   return Buffer.from(lines.join('\n') + '\n');
 }
 
+/** Synthetic sheet: a plate drawn as four LINEs whose corner stops 0.2 mm short, with a hole, next to a closed plate. */
+function gapPlateSheetDxf() {
+  const line = (x1, y1, x2, y2) => [0, 'LINE', 8, '0', 10, x1, 20, y1, 11, x2, 21, y2];
+  const lines = [
+    0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1015', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 2,
+    0, 'LAYER', 2, '0', 70, 0, 62, 7, 6, 'CONTINUOUS',
+    0, 'LAYER', 2, 'LABELS', 70, 0, 62, 7, 6, 'CONTINUOUS',
+    0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES',
+    ...line(0, 0, 200, 0), ...line(200, 0, 200, 100), ...line(200, 100, 0, 100), ...line(0, 100, 0, 0.2),
+    0, 'CIRCLE', 8, '0', 10, 100, 20, 50, 40, 10,
+    0, 'TEXT', 8, 'LABELS', 10, 0, 20, -30, 40, 12, 1, 'Pos 8 Plade S235 5mm 2 stk',
+    0, 'LWPOLYLINE', 8, '0', 90, 4, 70, 1, 10, 300, 20, 0, 10, 420, 20, 0, 10, 420, 20, 80, 10, 300, 20, 80,
+    0, 'TEXT', 8, 'LABELS', 10, 300, 20, -30, 40, 12, 1, 'Pos 9 Lasche S235 5mm 4 stk',
+    0, 'ENDSEC', 0, 'EOF',
+  ];
+  return Buffer.from(lines.join('\n') + '\n');
+}
+
 export default {
   id: 'split_parts',
   title: 'Split Parts Studio: Preview Ribbon, Verb/Noun-First, Exact ZIP/DXF/BOM Disk Verification, Open Tabs, DWG Safeguard, Cleanup & Undo',
@@ -1740,11 +1759,86 @@ export default {
         return `End reached ${lastId} on a 45-part list; Reset cleared the framed group`;
       });
 
+      await recordStep('Split Parts Studio', 'Plate with a 0.2 mm corner gap: warning -> Show -> Close gap -> export -> Undo',
+        'Open outlines are reported, never closed silently; one click closes them visibly and undoably', async () => {
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'Gap Plate Sheet.dxf', mimeType: 'application/dxf', buffer: gapPlateSheetDxf(),
+        });
+        await page.getByText(/^Opened "Gap Plate Sheet\.dxf"/).last().waitFor({ state: 'attached' });
+        const countLines = async () => (await getActiveDoc(page)).entities.filter((e) => e.type === 'line').length;
+        assert(await countLines() === 4, 'The drawing starts with the four outline LINEs');
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Split Parts$/i);
+        await page.getByTestId('split-parts-dialog').waitFor();
+        const summary = page.getByTestId('split-open-outline-summary');
+        await summary.waitFor();
+        const summaryText = await summary.innerText();
+        assert(/1 part has an open outline/.test(summaryText) && /1 hole inside is exported as separate parts/.test(summaryText),
+          `The top summary must name the open outline and the hole it splits off (${summaryText})`);
+        assert(/^3\s/.test(await page.getByTestId('split-part-count-pill').innerText()),
+          'Detection alone changes nothing: the open plate, its hole and the closed plate are still 3 parts');
+        assert(await countLines() === 4, 'Detection must never add lines to the drawing');
+        const warnings = page.locator('[data-testid^="split-gap-warning-"]');
+        assert(await warnings.count() === 1, 'Exactly one part (the gapped plate) carries the warning; the closed plate none');
+        const warningText = await warnings.first().innerText();
+        assert(/Outline not closed \(gap 0\.20 mm\)/.test(warningText), `The part warning must give the gap width (${warningText})`);
+        assert(await page.getByTestId('split-gap-marker').count() === 1, 'The map marks the one gap');
+
+        // Show: the map zooms in on the gap and the close-up marks it
+        await warnings.first().getByRole('button', { name: 'Show' }).click();
+        await waitRaf(page);
+        await page.getByTestId('split-closeup-gap-marker').first().waitFor();
+        assert(/Outline not closed/.test(await page.getByTestId('split-closeup-outline').innerText()), 'The close-up names the open outline');
+        await capture('36-gap-warning');
+
+        // Close gap: one LINE across exactly the gap, the hole joins the plate, the warning goes away
+        await warnings.first().getByRole('button', { name: 'Close gap' }).click();
+        await page.getByTestId('split-gaps-closed-notice').waitFor();
+        await page.waitForFunction(() => /^2\s/.test(document.querySelector('[data-testid="split-part-count-pill"]')?.textContent ?? ''));
+        assert(!(await summary.isVisible()) && await warnings.count() === 0, 'After closing, no open outline is reported');
+        const added = (await getActiveDoc(page)).entities.filter((e) => e.type === 'line');
+        assert(added.length === 5 && added.some((e) => Math.abs(e.p1.x) < 1e-9 && Math.abs(e.p2.x) < 1e-9 &&
+          Math.abs(Math.min(e.p1.y, e.p2.y)) < 1e-9 && Math.abs(Math.max(e.p1.y, e.p2.y) - 0.2) < 1e-9),
+        'Exactly one straight LINE from (0, 0.2) to (0, 0) is added to the drawing');
+        const plateCard = page.locator('.split-part-card').filter({ hasText: '200.0×100.0' });
+        assert(/· 1h/.test(await plateCard.locator('.split-dim-badge').innerText()), 'The plate now holds its hole');
+        await capture('37-gap-closed');
+
+        // The export holds the closing line and the hole in the plate's DXF
+        await page.getByTestId('split-tab-export').click();
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 15000 }),
+          page.getByTestId('split-export-zip-btn').click(),
+        ]);
+        const zip = parseZipBuffer(fs.readFileSync(await download.path()));
+        const plates = [...zip.keys()].filter((name) => name.endsWith('.dxf'))
+          .map((name) => inspectExportedDxf(zip.get(name).toString('utf8')));
+        assert(plates.length === 2 && plates.some((d) => d.entityCounts.LINE === 5 && d.circles.length === 1),
+          `The plate DXF must hold its 4 drawn lines, the closing line and the hole (${JSON.stringify(plates.map((d) => d.entityCounts))})`);
+        await page.getByTestId('split-tab-parts').click();
+
+        // Undo in the dialog takes the line out again and the warning returns
+        await page.getByTestId('split-gaps-undo-btn').click();
+        await summary.waitFor();
+        assert(await countLines() === 4, 'Undo must remove the closing line');
+        // Close all, then leave the dialog: the app's Undo (Ctrl+Z) also removes it
+        await page.getByTestId('split-close-all-gaps-btn').click();
+        await page.getByTestId('split-gaps-closed-notice').waitFor();
+        assert(await countLines() === 5, 'Close all gaps adds the closing line');
+        await page.keyboard.press('Escape');
+        if (await page.getByTestId('split-parts-dialog').isVisible()) await page.keyboard.press('Escape');
+        await page.getByTestId('split-parts-dialog').waitFor({ state: 'hidden' });
+        await page.keyboard.press('Control+z');
+        for (let i = 0; i < 40 && await countLines() !== 4; i++) await page.waitForTimeout(25);
+        assert(await countLines() === 4, 'Ctrl+Z must undo the closing line');
+        return 'The 0.2 mm gap was reported (summary, card, map, close-up), closed by one click into the export, and undone';
+      });
+
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Page/console errors during Split Parts workflow: ${JSON.stringify(guards.telemetry)}`,
       );
-      return { ok: true, steps: 24, commands: ['SPLITPARTS'] };
+      return { ok: true, steps: 25, commands: ['SPLITPARTS'] };
     } finally {
       await context.close();
     }
