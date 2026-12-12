@@ -10,8 +10,8 @@ Desk2D follows **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** and **Keep a 
 
 ## Microsoft Store
 
-The Microsoft Store workflow runs after a successful release tag push for releases
-after `v1.0.0-beta.16`. Keep the tag at the tip of `main` until submission. The
+The Microsoft Store workflow runs after a successful release tag push starting
+with `v1.0.0-beta.16`. Keep the tag at the tip of `main` until submission. The
 workflow checks the published MSIX against GitHub's asset digest, SHA256SUMS,
 the expected publisher, identity, architecture and version. It submits a new
 x64 package for certification using the existing immediate publication policy.
@@ -21,7 +21,8 @@ Add optional `storeNotesEn` and `storeNotesDa` fields to the latest entry in
 `website/content/releases.json` for Store-specific release notes. Otherwise the
 listing points to the localized changelog and identifies the version.
 
-Manual runs are read-only. They verify the published Store configuration and
+Manual runs are read-only. They report the status of any pending submission,
+verify the published Store configuration and check
 the public MSIX selected by the rolling updater. Run the offline tests with
 `python -B -m unittest discover -s scripts -p test_microsoft_store.py`.
 If submission fails, inspect the existing submission before retrying. Manage
