@@ -30,6 +30,8 @@ export default {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-large-dxf-'));
     const dxfPath = path.join(tmp, 'Synthetic large survey.dxf');
     const { expected } = await writeSyntheticDxf(dxfPath, 80_000_000);
+    const secondPath = path.join(tmp, 'Second survey.dxf');
+    fs.copyFileSync(dxfPath, secondPath);
     const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
     const banner = page.locator('[data-testid="import-progress"]');
     const summary = () => page.evaluate(() => {
@@ -102,6 +104,32 @@ export default {
         const after = await summary();
         assert(after.entityCount === before.entityCount && after.tabCount === before.tabCount, 'Early Esc changed the drawing');
         return 'Esc pressed before the banner appears still cancels, nothing changed';
+      });
+
+      await recordStep('Large DXF import', 'Open a second large DXF while the first is read, Cancel the second', 'Each import keeps its own banner and Cancel', async () => {
+        // The first import finishing (its "Preparing" banner, then its clean-up) used to take the banner, and with
+        // it the only Cancel button, away from the second import that was still being read.
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+        let secondBannerText = '';
+        try {
+          await startOpen();
+          await page.setInputFiles('[data-testid="file-open-input"]', secondPath);
+          await page.waitForFunction(() => /Opened "Synthetic large survey\.dxf"/.test(Array.from(document.querySelectorAll('.cli-log-line')).map((e) => e.textContent).join('\n')), null, { timeout: 120000 });
+          const secondBanner = page.locator('[data-testid="import-progress"]', { hasText: 'Opening "Second survey.dxf"' });
+          await secondBanner.waitFor({ state: 'visible', timeout: 30000 });
+          secondBannerText = (await secondBanner.textContent()) ?? '';
+          await secondBanner.locator('[data-testid="import-progress-cancel"]').click({ timeout: 5000 });
+        } finally {
+          await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        }
+        await page.waitForFunction(() => /Opening "Second survey\.dxf" cancelled — nothing was changed\./.test(Array.from(document.querySelectorAll('.cli-log-line')).map((e) => e.textContent).join('\n')), null, { timeout: 30000 });
+        await banner.waitFor({ state: 'hidden', timeout: 10000 });
+        const after = await summary();
+        assert(after.tabCount === before.tabCount + 1, `Expected only the first drawing to open (tabs ${before.tabCount} → ${after.tabCount})`);
+        // Close the first drawing again so the next steps start from the same state.
+        await page.keyboard.press('Alt+w');
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount === n, before.tabCount, { timeout: 30000 });
+        return `after the first import opened, the second one's banner came back (${secondBannerText.trim()}) and its Cancel cancelled only the second import`;
       });
 
       await recordStep('Large DXF import', 'File > Open, wait', 'Full open lands every object', async () => {

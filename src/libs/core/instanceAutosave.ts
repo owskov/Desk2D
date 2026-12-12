@@ -918,14 +918,25 @@ function bumpAutosaveGeneration(instanceId: string): void {
   autosaveGenerations.set(instanceId, autosaveGeneration(instanceId) + 1);
 }
 
-/** Runs `op` after every earlier queued IndexedDB operation on the same slot has settled. */
-export function enqueueAutosaveIdbOp<T>(instanceId: string, op: () => Promise<T>): Promise<T> {
+/**
+ * Runs `op` once every earlier queued IndexedDB operation on the same slot has created its transaction (it
+ * calls `txCreated`) or settled. IndexedDB runs read/write transactions on one store in creation order, so
+ * this keeps call order without making a last write (e.g. on pagehide) wait for a large earlier one to commit.
+ */
+export function enqueueAutosaveIdbOp<T>(instanceId: string, op: (txCreated: () => void) => Promise<T>): Promise<T> {
   const prev = autosaveIdbQueues.get(instanceId) ?? Promise.resolve();
-  const result = prev.then(op);
-  const tail = result.then(
-    () => undefined,
-    () => undefined,
-  );
+  let markCreated: () => void = () => {};
+  const created = new Promise<void>((resolve) => {
+    markCreated = resolve;
+  });
+  const result = prev.then(() => op(markCreated));
+  const tail = Promise.race([
+    created,
+    result.then(
+      () => undefined,
+      () => undefined,
+    ),
+  ]);
   autosaveIdbQueues.set(instanceId, tail);
   void tail.then(() => {
     if (autosaveIdbQueues.get(instanceId) === tail) autosaveIdbQueues.delete(instanceId);
@@ -940,7 +951,7 @@ export function writeLargeAutosaveIdb(
   nowMs = Date.now(),
 ): Promise<boolean> {
   bumpAutosaveGeneration(instanceId);
-  return enqueueAutosaveIdbOp(instanceId, () => writeLargeAutosaveIdbNow(instanceId, docName, raw, nowMs));
+  return enqueueAutosaveIdbOp(instanceId, (txCreated) => writeLargeAutosaveIdbNow(instanceId, docName, raw, nowMs, txCreated));
 }
 
 async function writeLargeAutosaveIdbNow(
@@ -948,6 +959,7 @@ async function writeLargeAutosaveIdbNow(
   docName: string,
   raw: string | Blob,
   nowMs: number,
+  txCreated: () => void,
 ): Promise<boolean> {
   const db = await openAutosaveIdb();
   if (!db) return false;
@@ -958,6 +970,7 @@ async function writeLargeAutosaveIdbNow(
       const tx = db.transaction(IDB_STORE, 'readwrite');
       const store = tx.objectStore(IDB_STORE);
       store.put({ id: instanceId, name: docName, raw: payload, updatedAt: nowMs } satisfies IdBAutosaveRecord);
+      txCreated();
 
       // Prune oldest inactive IDB recovery slots beyond MAX_INACTIVE_AUTOSAVE_SLOTS
       const getAllReq = store.getAll();
@@ -994,18 +1007,83 @@ async function writeLargeAutosaveIdbNow(
   }
 }
 
-export function deleteLargeAutosaveIdb(instanceId: string): Promise<void> {
-  bumpAutosaveGeneration(instanceId);
-  return enqueueAutosaveIdbOp(instanceId, () => deleteLargeAutosaveIdbNow(instanceId));
+/**
+ * Outcome of one background recovery-copy write:
+ * - `written`: stored, and still the newest copy;
+ * - `abandoned`: a newer write, release or delete happened while it was prepared, so it was not written
+ *   (whatever overtook it may hold older content: check again);
+ * - `superseded`: stored, but something newer followed (leave that one alone);
+ * - `failed`: preparing or storing failed.
+ */
+export type LargeAutosaveWriteOutcome = 'written' | 'abandoned' | 'superseded' | 'failed';
+
+/**
+ * One background write of this window's recovery copy whose content is prepared asynchronously (serialized
+ * in time slices). `prepare` gets `isStale` to stop early once a newer write, release or delete happened;
+ * an older snapshot is then never written, and a copy that is no longer the newest is never reported as
+ * `written` (so the caller does not clear the newer copy or mark edits as saved).
+ */
+export async function runLargeAutosaveIdbWrite(
+  instanceId: string,
+  docName: string,
+  prepare: (isStale: () => boolean) => Promise<Blob | string | null>,
+  write: (instanceId: string, docName: string, raw: string | Blob) => Promise<boolean> = writeLargeAutosaveIdb,
+): Promise<LargeAutosaveWriteOutcome> {
+  const startGen = autosaveGeneration(instanceId);
+  const isStale = () => autosaveGeneration(instanceId) !== startGen;
+  let raw: Blob | string | null;
+  try {
+    raw = await prepare(isStale);
+  } catch {
+    return 'failed';
+  }
+  if (isStale()) return 'abandoned';
+  if (raw === null) return 'failed';
+  const written = write(instanceId, docName, raw);
+  const writeGen = autosaveGeneration(instanceId);
+  let ok: boolean;
+  try {
+    ok = await written;
+  } catch {
+    return 'failed';
+  }
+  if (!ok) return 'failed';
+  return autosaveGeneration(instanceId) === writeGen ? 'written' : 'superseded';
 }
 
-async function deleteLargeAutosaveIdbNow(instanceId: string): Promise<void> {
+/**
+ * Writes a recovery copy that is prepared from the next tick on (so the caller, e.g. a save, returns first),
+ * unless a newer write, release or delete of this window's copy happens before it is stored: its content would
+ * then be older than what is stored. `onWritten` runs only once it is stored and still the newest copy.
+ */
+export function scheduleLargeAutosaveIdbWrite(
+  instanceId: string,
+  docName: string,
+  prepare: (isStale: () => boolean) => Promise<Blob | string | null>,
+  onWritten?: () => void,
+): void {
+  const scheduledGen = autosaveGeneration(instanceId);
+  setTimeout(() => {
+    if (autosaveGeneration(instanceId) !== scheduledGen) return;
+    void runLargeAutosaveIdbWrite(instanceId, docName, prepare).then((outcome) => {
+      if (outcome === 'written') onWritten?.();
+    });
+  }, 0);
+}
+
+export function deleteLargeAutosaveIdb(instanceId: string): Promise<void> {
+  bumpAutosaveGeneration(instanceId);
+  return enqueueAutosaveIdbOp(instanceId, (txCreated) => deleteLargeAutosaveIdbNow(instanceId, txCreated));
+}
+
+async function deleteLargeAutosaveIdbNow(instanceId: string, txCreated: () => void): Promise<void> {
   const db = await openAutosaveIdb();
   if (!db) return;
   try {
     await new Promise<void>((resolve) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
       tx.objectStore(IDB_STORE).delete(instanceId);
+      txCreated();
       tx.oncomplete = () => {
         db.close();
         resolve();

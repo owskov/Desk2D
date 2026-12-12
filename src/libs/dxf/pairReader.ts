@@ -75,6 +75,7 @@ export class DxfPairReader {
   private buf: string;
   private pos = 0;
   private crPos = UNKNOWN;
+  private nlPos = UNKNOWN;
   private sourceDone: boolean;
   private finalLineEmitted = false;
   private ls = 0;
@@ -212,7 +213,10 @@ export class DxfPairReader {
       const buf = this.buf;
       const len = buf.length;
       const i = this.pos;
-      const nl = buf.indexOf('\n', i);
+      // Both positions are cached (including "none left in this buffer"): searching again for every line
+      // would rescan the rest of the buffer each time in files that only use the other line ending.
+      if (this.nlPos === UNKNOWN || (this.nlPos >= 0 && this.nlPos < i)) this.nlPos = buf.indexOf('\n', i);
+      const nl = this.nlPos;
       if (this.crPos === UNKNOWN || (this.crPos >= 0 && this.crPos < i)) this.crPos = buf.indexOf('\r', i);
       const cr = this.crPos;
       if (cr >= 0 && (nl < 0 || cr < nl)) {
@@ -254,5 +258,6 @@ export class DxfPairReader {
     this.buf = this.pos < this.buf.length ? this.buf.slice(this.pos) + chunk : chunk;
     this.pos = 0;
     this.crPos = UNKNOWN;
+    this.nlPos = UNKNOWN;
   }
 }

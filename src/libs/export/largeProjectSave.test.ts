@@ -16,6 +16,8 @@ import {
   enqueueAutosaveIdbOp,
   readAutosaveRawText,
   releaseInstanceAutosave,
+  runLargeAutosaveIdbWrite,
+  scheduleLargeAutosaveIdbWrite,
   writeInstanceAutosave,
   writeLargeAutosaveIdb,
 } from '../core/instanceAutosave';
@@ -364,7 +366,29 @@ describe('a just-read huge drawing is only shown when there is memory left to sh
     expect(await hasHeapRoomToApplyImport({ perf: stillFull, invoke: async () => true, sleep: noSleep })).toBe(false);
     expect(await hasHeapRoomToApplyImport({ perf: stillFull, invoke: null })).toBe(false);
   });
+  it('never refuses a small file because other open drawings fill the heap', async () => {
+    const invoke = vi.fn(async () => true);
+    const full = perfAt(IMPORT_APPLY_HEAP_FRACTION + 0.05); // ~600 MB of a 4 GB heap still free
+    expect(await hasHeapRoomToApplyImport({ fileBytes: 10_000, perf: full, invoke, sleep: noSleep })).toBe(true);
+    expect(invoke).not.toHaveBeenCalled();
+    // A file of the size of the customer's (hundreds of MB) is still refused.
+    expect(await hasHeapRoomToApplyImport({ fileBytes: 340e6, perf: full, invoke: null })).toBe(false);
+  });
 });
+
+/** A minimal in-memory localStorage stand-in. */
+function memStore() {
+  const mem = new Map<string, string>();
+  return {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+    key: (i: number) => [...mem.keys()][i] ?? null,
+    get length() {
+      return mem.size;
+    },
+  };
+}
 
 describe('recovery copies of one window stay in order', () => {
   it('IndexedDB operations of a slot run in call order even when an earlier one is slower', async () => {
@@ -381,6 +405,21 @@ describe('recovery copies of one window stay in order', () => {
     await expect(failing).rejects.toThrow('quota');
     expect(await Promise.all([slow, fast, other])).toEqual(['slow write', 'delete', 'other window']);
     expect(order).toEqual(['other window', 'slow write', 'failing write', 'delete']);
+  });
+  it('a later operation only waits until the earlier one has created its transaction, not until it commits', async () => {
+    const order: string[] = [];
+    const bigWrite = enqueueAutosaveIdbOp('commit-test', async (txCreated) => {
+      order.push('big write: transaction created');
+      txCreated();
+      await new Promise((resolve) => setTimeout(resolve, 30)); // a large put still committing
+      order.push('big write: committed');
+    });
+    const lastWrite = enqueueAutosaveIdbOp('commit-test', async (txCreated) => {
+      order.push('pagehide write: transaction created');
+      txCreated();
+    });
+    await Promise.all([bigWrite, lastWrite]);
+    expect(order).toEqual(['big write: transaction created', 'pagehide write: transaction created', 'big write: committed']);
   });
   it('every write, release or delete of the copy bumps its generation, so a slower save can see it is stale', async () => {
     const mem = new Map<string, string>();
@@ -412,6 +451,74 @@ describe('recovery copies of one window stay in order', () => {
     await Promise.all([write, del]);
     expect(bumped()).toBe(false);
   });
+  it('a background autosave overtaken while it serializes is abandoned, and never reported as the newest copy', async () => {
+    const id = 'overtake-test';
+    const writes: string[] = [];
+    const write = async (_id: string, _name: string, raw: string | Blob) => {
+      writes.push(String(raw));
+      return true;
+    };
+    // Nothing newer: written and reported as the newest copy (the caller may clear the small copy).
+    expect(await runLargeAutosaveIdbWrite(id, 'A', async () => 'rev 1', write)).toBe('written');
+    // A newer autosave lands while this one serializes in time slices: it stops and writes nothing.
+    let sawStale = false;
+    const overtaken = await runLargeAutosaveIdbWrite(
+      id,
+      'A',
+      async (isStale) => {
+        writeInstanceAutosave(id, 'A', '{"rev":3}', memStore());
+        sawStale = isStale();
+        return 'rev 2';
+      },
+      write,
+    );
+    expect([overtaken, sawStale]).toEqual(['abandoned', true]);
+    // A save releases the copy meanwhile: same.
+    expect(
+      await runLargeAutosaveIdbWrite(id, 'A', async () => (releaseInstanceAutosave(id, memStore()), 'rev 4'), write),
+    ).toBe('abandoned');
+    // Written, but a newer write follows before it completes: it must not count as the newest copy.
+    expect(
+      await runLargeAutosaveIdbWrite(id, 'A', async () => 'rev 5', async (...args) => {
+        await write(...args);
+        void writeLargeAutosaveIdb(id, 'A', '{"rev":6}');
+        return true;
+      }),
+    ).toBe('superseded');
+    // Storing fails, or serializing throws.
+    expect(await runLargeAutosaveIdbWrite(id, 'A', async () => 'rev 7', async () => false)).toBe('failed');
+    expect(
+      await runLargeAutosaveIdbWrite(id, 'A', async () => {
+        throw new RangeError('Invalid string length');
+      }, write),
+    ).toBe('failed');
+    expect(writes).toEqual(['rev 1', 'rev 5']);
+  });
+  it('a recovery copy scheduled after a save is skipped when a newer write or delete lands before it runs', async () => {
+    vi.useFakeTimers();
+    try {
+      const id = 'scheduled-rewrite-test';
+      const build = vi.fn(async () => '{"rev":1}');
+      // Overtaken by a newer autosave write.
+      scheduleLargeAutosaveIdbWrite(id, 'B', build);
+      void writeLargeAutosaveIdb(id, 'B', '{"rev":2}');
+      await vi.runAllTimersAsync();
+      expect(build).not.toHaveBeenCalled();
+      // Overtaken by a delete (e.g. every drawing was saved meanwhile).
+      scheduleLargeAutosaveIdbWrite(id, 'B', build);
+      void deleteLargeAutosaveIdb(id);
+      await vi.runAllTimersAsync();
+      expect(build).not.toHaveBeenCalled();
+      // Nothing newer: it is prepared and written, which itself bumps the generation.
+      const before = autosaveGeneration(id);
+      scheduleLargeAutosaveIdbWrite(id, 'B', build);
+      await vi.runAllTimersAsync();
+      expect(build).toHaveBeenCalledTimes(1);
+      expect(autosaveGeneration(id)).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('which save errors mean "too large to save"', () => {
@@ -419,6 +526,7 @@ describe('which save errors mean "too large to save"', () => {
     expect(isSaveTooLargeError(new SaveTooLargeError())).toBe(true);
     expect(isSaveTooLargeError(new RangeError('Invalid string length'))).toBe(true);
     expect(isSaveTooLargeError(new RangeError('Invalid array length'))).toBe(true);
+    expect(isSaveTooLargeError(new RangeError('Invalid typed array length: 4294967296'))).toBe(true);
     expect(isSaveTooLargeError(new RangeError('Array buffer allocation failed'))).toBe(true);
     expect(isSaveTooLargeError(new RangeError('Maximum call stack size exceeded'))).toBe(false);
     expect(isSaveTooLargeError(new Error('Invalid string length'))).toBe(false);

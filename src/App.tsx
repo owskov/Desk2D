@@ -186,7 +186,8 @@ import {
   writeHiddenRibbonTabs,
   writeInstanceAutosave,
   writeLargeAutosaveIdb,
-  autosaveGeneration,
+  scheduleLargeAutosaveIdbWrite,
+  runLargeAutosaveIdbWrite,
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
   COMMAND_CATALOG,
@@ -431,6 +432,16 @@ const rememberAutosaveFileName = (doc: CadDocument, sourceFileName: string | und
   return doc;
 };
 const autosaveFileNameOf = (doc: CadDocument): string | undefined => autosaveFileNameByDoc.get(doc);
+/** The recovery-copy name of one or more drawings. */
+const autosaveDocsName = (docs: CadDocument[]): string =>
+  docs.length === 1 ? docs[0].name : `${docs[0].name} (+${docs.length - 1})`;
+/** Serializes drawings for a recovery copy in time slices, in parts moved out of the JS heap (huge drawings). */
+const prepareAutosaveBlob =
+  (docs: CadDocument[]) =>
+  (isStale: () => boolean): Promise<Blob | null> =>
+    collectChunksToBlob(serializeAutosaveChunks(docs, autosaveFileNameOf), { isStale });
+/** Identifies each file import, so overlapping imports keep their own progress banner. */
+let importSeq = 0;
 const serializeAutosaveProject = (doc: CadDocument): string => serializeProject(doc, true, autosaveFileNameOf(doc));
 
 /** The log line for a too-large save, keeping the engine's own wording for diagnostics. */
@@ -3339,8 +3350,9 @@ export const App: React.FC = () => {
   const handleSaveProject = useCallback(
     async (overrideDoc?: CadDocument, keepDirty = false, forceFormat?: DefaultDrawingFormat): Promise<boolean> => {
       const savedTabId = currentTab.tabId;
-      const snapshotDoc = currentTab.doc;
       const snapshotBedit = currentTab.beditSession;
+      // Edits bump editRevision (as autosave trusts); view-only changes such as zoom replace `doc` without one.
+      const snapshotRev = currentTab.editRevision;
       const targetDoc = snapshotBedit
         ? snapshotBedit.savedDoc
         : isCadDoc(overrideDoc)
@@ -3424,7 +3436,7 @@ export const App: React.FC = () => {
       const latestTabs = tabsRef.current;
       const latestIdx = latestTabs.findIndex((t) => t.tabId === savedTabId);
       const latestTab = latestIdx >= 0 ? latestTabs[latestIdx] : null;
-      const editedDuringDialog = Boolean(latestTab && latestTab.doc !== snapshotDoc);
+      const editedDuringDialog = Boolean(latestTab && latestTab.editRevision !== snapshotRev);
       const keepDirtyEffective =
         keepDirty || isLossySave || editedDuringDialog || Boolean(latestTab?.beditSession?.dirty ?? snapshotBedit?.dirty);
 
@@ -3468,26 +3480,12 @@ export const App: React.FC = () => {
           const heavyRemaining = remainingDirtyDocs.some((d) => isHeavyAutosaveDoc(d));
           if (heavyRemaining) {
             const docsCopy = remainingDirtyDocs;
-            window.setTimeout(() => {
-              const shrunk =
-                docsCopy.length === 1
-                  ? { docName: docsCopy[0].name, serialized: serializeAutosaveProject(docsCopy[0]) }
-                  : {
-                      docName: `${docsCopy[0].name} (+${docsCopy.length - 1})`,
-                      serialized: JSON.stringify({
-                        format: 'Free2dCadAutosaveMultiTab',
-                        schemaVersion: 1,
-                        docs: docsCopy.map((d) => serializeAutosaveProject(d)),
-                      }),
-                    };
-              const instanceId = instanceIdRef.current;
-              const written = writeLargeAutosaveIdb(instanceId, shrunk.docName, shrunk.serialized);
-              const writeGen = autosaveGeneration(instanceId);
-              void written.then((ok) => {
-                // Clear the small copy only if nothing newer was autosaved meanwhile.
-                if (ok && autosaveGeneration(instanceId) === writeGen) releaseInstanceAutosave(instanceId);
-              });
-            }, 0);
+            const instanceId = instanceIdRef.current;
+            // Built on the next tick; skipped if a newer autosave (or a release) lands first. The small copy is
+            // cleared only once this one is stored and still the newest.
+            scheduleLargeAutosaveIdbWrite(instanceId, autosaveDocsName(docsCopy), prepareAutosaveBlob(docsCopy), () =>
+              releaseInstanceAutosave(instanceId),
+            );
           } else {
             const shrunk =
               remainingDirtyDocs.length === 1
@@ -3744,10 +3742,12 @@ export const App: React.FC = () => {
             };
       if (heavyRemaining) {
         releaseInstanceAutosave(instanceIdRef.current);
-        window.setTimeout(() => {
-          const shrunk = buildPayload(remainingDirtyDocs);
-          void writeLargeAutosaveIdb(instanceIdRef.current, shrunk.docName, shrunk.serialized);
-        }, 0);
+        // Skipped if a newer autosave lands before it runs (its content would be older).
+        scheduleLargeAutosaveIdbWrite(
+          instanceIdRef.current,
+          autosaveDocsName(remainingDirtyDocs),
+          prepareAutosaveBlob(remainingDirtyDocs),
+        );
       } else {
         const shrunk = buildPayload(remainingDirtyDocs);
         writeInstanceAutosave(instanceIdRef.current, shrunk.docName, shrunk.serialized);
@@ -3764,8 +3764,8 @@ export const App: React.FC = () => {
       // The save awaits (serializing, native dialog, streaming): tabs may be closed or edited meanwhile, so the
       // result is applied to the same tab by id, and only marks it saved if it still shows what was written.
       const savedTabId = targetTab.tabId;
-      const snapshotDoc = targetTab.doc;
-      const snapshotBedit = targetTab.beditSession;
+      // Edits bump editRevision; view-only changes (zoom, pan) replace `doc` without one and must not count.
+      const snapshotRev = targetTab.editRevision;
       try {
         await freeMemoryBeforeLargeSave();
         const serialized = await serializeDrawingBlobForFormat(targetDoc, saveFormat, undefined, {
@@ -3782,12 +3782,16 @@ export const App: React.FC = () => {
           appendLogs([msg]);
           return;
         }
+        // Keep the name picked in the desktop Save dialog (as Ctrl+S does) when it has the same format.
+        const pickedBase = res.path ? basenameFromPath(res.path) : '';
+        const confirmedName =
+          pickedBase && resolveDrawingFileFormat(pickedBase, saveFormat) === saveFormat ? pickedBase : serialized.fileName;
         const nextTabs = tabsRef.current.map((t) =>
           t.tabId === savedTabId
             ? {
                 ...t,
-                dirty: t.doc === snapshotDoc && t.beditSession === snapshotBedit ? false : t.dirty,
-                sourceFileName: serialized.fileName,
+                dirty: t.editRevision === snapshotRev ? false : t.dirty,
+                sourceFileName: confirmedName,
               }
             : t,
         );
@@ -3795,9 +3799,9 @@ export const App: React.FC = () => {
         reconcileInstanceAutosaveForTabs(nextTabs);
         appendLogs([
           targetTab.beditSession
-            ? `Saved pre-BEDIT "${serialized.fileName}". (Use BSAVE to commit pending block edits.)`
-            : `Saved "${serialized.fileName}" (${serialized.blob.size} bytes).`,
-          ...(serialized.notices.length > 0 ? [`Save notice (${serialized.fileName}): ${serialized.notices.join('; ')}.`] : []),
+            ? `Saved pre-BEDIT "${confirmedName}". (Use BSAVE to commit pending block edits.)`
+            : `Saved "${confirmedName}" (${serialized.blob.size} bytes).`,
+          ...(serialized.notices.length > 0 ? [`Save notice (${confirmedName}): ${serialized.notices.join('; ')}.`] : []),
         ]);
       } catch (err) {
         if (isSaveTooLargeError(err)) {
@@ -3815,9 +3819,12 @@ export const App: React.FC = () => {
   const [saveAsError, setSaveAsError] = useState<string | null>(null);
   const [saveAsBusy, setSaveAsBusy] = useState(false);
   const saveAsBusyRef = useRef(false);
+  /** Counts Save As dialog openings: a save that finishes late only touches the dialog it was started from. */
+  const saveAsOpenSeqRef = useRef(0);
 
   const handleOpenSaveAs = useCallback(
     (tabIdx?: number) => {
+      saveAsOpenSeqRef.current += 1;
       setSaveAsError(null);
       setFileActionTargetTabIdx(typeof tabIdx === 'number' ? tabIdx : safeIdx);
       openModal('saveAs');
@@ -3838,8 +3845,15 @@ export const App: React.FC = () => {
       }
       const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
       const savedTabId = targetTab.tabId;
-      const snapshotDoc = targetTab.doc;
-      const snapshotBedit = targetTab.beditSession;
+      const snapshotRev = targetTab.editRevision;
+      const openSeq = saveAsOpenSeqRef.current;
+      // False once the user closed this dialog (and maybe opened another one, e.g. for another tab).
+      const isOwnDialogOpen = () => dialogRef.current === 'saveAs' && saveAsOpenSeqRef.current === openSeq;
+      // A failure goes into this dialog while it is open, otherwise to a notice the user will see.
+      const reportSaveAsFailure = (msg: string) => {
+        if (isOwnDialogOpen()) setSaveAsError(msg);
+        else setFileNotice(msg);
+      };
       if (saveAsBusyRef.current) return;
       saveAsBusyRef.current = true;
       setSaveAsBusy(true);
@@ -3857,8 +3871,7 @@ export const App: React.FC = () => {
         if (!res.saved) {
           // Keep the dialog open (showing why) so another format or name can be chosen.
           const msg = saveFailedMessage(serialized.fileName, res, uiLang);
-          setSaveAsError(msg);
-          if (dialogRef.current !== 'saveAs') setFileNotice(msg);
+          reportSaveAsFailure(msg);
           appendLogs([msg]);
           return;
         }
@@ -3866,7 +3879,7 @@ export const App: React.FC = () => {
         if (isNativeEditable) {
           const nextTabs = tabsRef.current.map((t) => {
             if (t.tabId !== savedTabId) return t;
-            const stillCurrent = t.doc === snapshotDoc && t.beditSession === snapshotBedit;
+            const stillCurrent = t.editRevision === snapshotRev;
             const nextDoc = renameActiveTab ? { ...t.doc, name: baseName } : t.doc;
             const nextBedit =
               renameActiveTab && t.beditSession
@@ -3887,18 +3900,18 @@ export const App: React.FC = () => {
           `SAVEAS: Saved "${serialized.fileName}" (${serialized.blob.size} bytes).`,
           ...(serialized.notices.length > 0 ? [`SAVEAS notice: ${serialized.notices.join('; ')}.`] : []),
         ]);
-        // Close only the Save As dialog: the user may have dismissed it and opened another one meanwhile.
-        setDialog((d) => (d === 'saveAs' ? null : d));
-        setFileActionTargetTabIdx(null);
+        // Close only this Save As dialog: the user may have dismissed it and opened another one meanwhile.
+        if (isOwnDialogOpen()) {
+          setDialog(null);
+          setFileActionTargetTabIdx(null);
+        }
       } catch (err) {
         const msg = isSaveTooLargeError(err)
           ? saveTooLargeMessage(`${sanitizeDrawingBaseName(baseName, 'Drawing1')}.${format}`, uiLang)
           : uiLang === 'da'
             ? `Kunne ikke gemme: ${(err as Error).message}`
             : `Could not save: ${(err as Error).message}`;
-        setSaveAsError(msg);
-        // If the dialog was dismissed while saving, show the failure where the user will see it.
-        if (dialogRef.current !== 'saveAs') setFileNotice(msg);
+        reportSaveAsFailure(msg);
         appendLogs([isSaveTooLargeError(err) ? saveTooLargeLogLine(msg, err) : `SAVEAS error: ${(err as Error).message}`]);
       } finally {
         saveAsBusyRef.current = false;
@@ -4199,8 +4212,17 @@ export const App: React.FC = () => {
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
   /** Large-file import progress (DXF streams in slices so the UI stays responsive and can cancel). */
-  const [importProgress, setImportProgress] = useState<{ name: string; percent: number; preparing: boolean } | null>(null);
-  const importAbortRef = useRef<AbortController | null>(null);
+  /**
+   * Large-file import banner. It belongs to one import (`id`) and its Cancel aborts that import's own
+   * `controller`: imports can overlap, and one finishing must not take another one's banner or Cancel away.
+   */
+  const [importProgress, setImportProgress] = useState<{
+    id: number;
+    name: string;
+    percent: number;
+    preparing: boolean;
+    controller: AbortController;
+  } | null>(null);
   useEffect(() => (fileNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined), [fileNotice]);
 
   const handleExportWBlock = useCallback((req?: WBlockRequest) => {
@@ -6402,9 +6424,9 @@ export const App: React.FC = () => {
   const loadImportedFile = useCallback(
     async (file: File) => {
       if (getAppUpdateState().status === 'installing') return;
-      // Imports can overlap (a second Open or a drop while a large DXF is read): each one only clears the
-      // Cancel controller and banner timer it set up itself.
-      let ownImportController: AbortController | null = null;
+      // Imports can overlap (a second Open or a drop while a large DXF is read): each one only touches its
+      // own banner (by id) and banner timer.
+      const importId = ++importSeq;
       let ownBannerTimer: number | undefined;
       try {
         const lower = file.name.toLowerCase();
@@ -6492,14 +6514,13 @@ export const App: React.FC = () => {
           // Cancel (Esc or the banner button) and the delayed progress banner are armed before the file is
           // read, so a large drawing can be cancelled from the moment it was chosen.
           const controller = new AbortController();
-          ownImportController = controller;
-          importAbortRef.current = controller;
+          const showBanner = (percent: number, preparing: boolean) => ({ id: importId, name: file.name, percent, preparing, controller });
           // Only imports that take noticeable time show the progress banner (no flash for normal files).
           let percent = 0;
           let bannerShown = false;
           ownBannerTimer = window.setTimeout(() => {
             bannerShown = true;
-            setImportProgress({ name: file.name, percent, preparing: false });
+            setImportProgress(showBanner(percent, false));
           }, IMPORT_BANNER_DELAY_MS);
           const onImportKey = (e: KeyboardEvent) => {
             if (e.key === 'Escape') controller.abort();
@@ -6509,7 +6530,6 @@ export const App: React.FC = () => {
           // parse step (the button is still on screen then) must not be ignored.
           const disarmCancel = () => {
             window.removeEventListener('keydown', onImportKey, true);
-            if (importAbortRef.current === controller) importAbortRef.current = null;
           };
           let buf: ArrayBuffer;
           let dxfRes: Awaited<ReturnType<typeof parseDxfBytesAsync>> | null = null;
@@ -6524,12 +6544,13 @@ export const App: React.FC = () => {
                 relieveMemory: () => relieveJsHeap(),
                 onProgress: (fraction) => {
                   percent = Math.round(fraction * 100);
-                  setImportProgress((cur) => (cur && cur.name === file.name ? { ...cur, percent } : cur));
+                  // Also brings this import's banner back if another import that finished took it away.
+                  if (bannerShown) setImportProgress((cur) => (!cur || cur.id === importId ? showBanner(percent, false) : cur));
                 },
               });
               // The read drawing still has to be laid out, rendered and indexed: stop here, with the clear
               // message, rather than in the renderer's "Out of Memory" page while it is shown.
-              if (!(await hasHeapRoomToApplyImport())) {
+              if (!(await hasHeapRoomToApplyImport({ fileBytes: file.size }))) {
                 if (controller.signal.aborted) throw new DxfImportCancelledError();
                 throw new DxfImportTooLargeError(file.name);
               }
@@ -6543,7 +6564,7 @@ export const App: React.FC = () => {
           if (!dxfRes) {
             disarmCancel();
             // A binary DWG saved as .dxf: its decoder cannot report progress or cancel, so drop the banner.
-            setImportProgress((cur) => (cur && cur.name === file.name ? null : cur));
+            setImportProgress((cur) => (cur && cur.id === importId ? null : cur));
             appendLogs([`Decoding binary DWG "${file.name}"...`]);
             const result = await parseDwg(buf, file.name);
             opened = result.doc;
@@ -6559,7 +6580,7 @@ export const App: React.FC = () => {
               // fit/first-render work of a very large drawing. Otherwise React may commit it inside that
               // long task, and the frozen screen keeps showing "100 %" with a Cancel button that no longer
               // works (a click on it would then land on the panel underneath once the banner goes away).
-              flushSync(() => setImportProgress({ name: file.name, percent: 100, preparing: true }));
+              flushSync(() => setImportProgress(showBanner(100, true)));
               await new Promise<void>((resolve) => {
                 // rAF does not fire in a hidden/minimised window: the timeout keeps the import moving.
                 requestAnimationFrame(() => setTimeout(resolve, 0));
@@ -6652,11 +6673,10 @@ export const App: React.FC = () => {
         recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
         appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
       } finally {
-        if (ownImportController && importAbortRef.current === ownImportController) importAbortRef.current = null;
         window.clearTimeout(ownBannerTimer);
         // Keep "preparing" visible until the opened drawing has painted its first frame.
         requestAnimationFrame(() =>
-          requestAnimationFrame(() => setImportProgress((cur) => (cur && cur.name === file.name ? null : cur))),
+          requestAnimationFrame(() => setImportProgress((cur) => (cur && cur.id === importId ? null : cur))),
         );
       }
     },
@@ -6899,28 +6919,23 @@ export const App: React.FC = () => {
           // A time-sliced run can be overtaken (a newer autosave, an immediate flush, a save or close that
           // releases the copy). Then it must neither write its older snapshot nor clear the newer copy.
           const instanceId = instanceIdRef.current;
-          const startGen = autosaveGeneration(instanceId);
-          let writeGen = -1;
-          const blobReady = immediate
-            ? Promise.resolve<Blob | null>(new Blob(Array.from(serializeAutosaveChunks(docs, autosaveFileNameOf)), { type: 'application/json' }))
-            : collectChunksToBlob(serializeAutosaveChunks(docs, autosaveFileNameOf), {
-                isStale: () => autosaveGeneration(instanceId) !== startGen,
-              });
-          void blobReady
-            .then((blob) => {
-              if (!blob || autosaveGeneration(instanceId) !== startGen) return false;
-              const written = writeLargeAutosaveIdb(instanceId, docName, blob);
-              writeGen = autosaveGeneration(instanceId);
-              return written;
-            })
-            .catch(() => false)
-            .then((ok) => {
+          void runLargeAutosaveIdbWrite(instanceId, docName, (isStale) =>
+            immediate
+              ? Promise.resolve(new Blob(Array.from(serializeAutosaveChunks(docs, autosaveFileNameOf)), { type: 'application/json' }))
+              : collectChunksToBlob(serializeAutosaveChunks(docs, autosaveFileNameOf), { isStale }),
+          )
+            .catch(() => 'failed' as const)
+            .then((outcome) => {
               heavyAutosaveBusyRef.current = false;
               if (heavyAutosavePendingRef.current) {
                 heavyAutosavePendingRef.current = false;
                 window.setTimeout(runAsyncIdbSave, 0);
+              } else if (outcome === 'abandoned') {
+                // What overtook this run may hold older content (e.g. the copy rewritten after saving another
+                // tab): check again, so the latest edits still reach the recovery copy.
+                window.setTimeout(() => writeAutosaveIfNewer(), 0);
               }
-              if (ok && autosaveGeneration(instanceId) === writeGen) {
+              if (outcome === 'written') {
                 // Only clear any previous localStorage slot AFTER IndexedDB confirms the newer copy
                 releaseInstanceAutosave(instanceId);
                 for (const [id, rev] of snapshotRevs.entries()) {
@@ -7015,9 +7030,7 @@ export const App: React.FC = () => {
           for (const [id, snap] of tabSnapshotsRef.current.entries()) {
             if (snap.dirty) writtenRevs.set(id, snap.editRevision);
           }
-          const written = writeLargeAutosaveIdb(instanceId, built.docName, built.serialized);
-          const writeGen = autosaveGeneration(instanceId);
-          if ((await written) && autosaveGeneration(instanceId) === writeGen) {
+          if ((await runLargeAutosaveIdbWrite(instanceId, built.docName, async () => built.serialized)) === 'written') {
             releaseInstanceAutosave(instanceId);
             for (const [id, rev] of writtenRevs) {
               if (rev > (savedRevisionsRef.current.get(id) ?? 0)) savedRevisionsRef.current.set(id, rev);
@@ -9207,7 +9220,7 @@ export const App: React.FC = () => {
                       type="button"
                       className="sw-update-banner__btn"
                       data-testid="import-progress-cancel"
-                      onClick={() => importAbortRef.current?.abort()}
+                      onClick={() => importProgress.controller.abort()}
                     >
                       {uiLang === 'da' ? 'Annullér' : 'Cancel'}
                     </button>

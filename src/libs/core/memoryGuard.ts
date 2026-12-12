@@ -72,14 +72,22 @@ export async function relieveJsHeap(
  * the third open 300 MB synthetic DXF ends its parse at ~64 % (garbage included) and opens fine.
  */
 export const IMPORT_APPLY_HEAP_FRACTION = 0.8;
+/** A just-read file is "small" when this many times its size still fits in the free heap. */
+const SMALL_IMPORT_HEADROOM_FACTOR = 4;
 
 /**
  * Whether a drawing that has just been read can be shown without risking the renderer's "Out of Memory"
  * page: true below IMPORT_APPLY_HEAP_FRACTION, otherwise after freeing garbage (desktop) brings it below.
+ * A small file (`fileBytes` well within the heap that is still free) is never refused: showing it cannot be
+ * what runs the app out of memory, even when other open drawings already use most of it.
  */
 export async function hasHeapRoomToApplyImport(
-  opts: { perf?: unknown; invoke?: HostInvoke | null; sleep?: (ms: number) => Promise<void> } = {},
+  opts: { fileBytes?: number; perf?: unknown; invoke?: HostInvoke | null; sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<boolean> {
+  const usage = opts.perf === undefined ? readJsHeapUsage() : readJsHeapUsage(opts.perf);
+  if (!usage) return true;
+  const free = usage.jsHeapSizeLimit * 0.95 - usage.usedJSHeapSize;
+  if (opts.fileBytes !== undefined && opts.fileBytes * SMALL_IMPORT_HEADROOM_FACTOR < free) return true;
   const over = () => isJsHeapNearLimit(IMPORT_APPLY_HEAP_FRACTION, opts.perf);
   if (!over()) return true;
   return relieveJsHeap(over, { invoke: opts.invoke, sleep: opts.sleep });
@@ -94,7 +102,7 @@ export class SaveTooLargeError extends Error {
 }
 
 /** RangeErrors V8 raises when a string, array or buffer outgrows what the engine can allocate. */
-const ENGINE_SIZE_LIMIT_MESSAGE = /Invalid string length|Invalid array length|Array buffer allocation failed|out of memory/i;
+const ENGINE_SIZE_LIMIT_MESSAGE = /Invalid string length|Invalid (typed )?array length|Array buffer allocation failed|out of memory/i;
 /**
  * True for errors meaning the file was too large to write in memory (nothing was written). Other
  * RangeErrors (e.g. a stack overflow from deeply nested blocks) are real errors and are reported as such.

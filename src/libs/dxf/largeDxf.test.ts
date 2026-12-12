@@ -102,6 +102,24 @@ describe('DxfPairReader keeps the legacy tokenizer semantics', () => {
     }
   });
 
+  it('CR-only files are read as fast as LF files (no rescan of the buffer per line)', () => {
+    // One 4 MB buffer, as the streaming decoder hands over: a per-line search for the missing line ending
+    // used to make this quadratic (about a minute for CR-only, blocking Cancel).
+    const lf = buildLargeDxf({ targetBytes: 4_000_000, seed: 5 }).text.replace(/\r\n/g, '\n');
+    const cr = lf.replace(/\n/g, '\r');
+    const time = (text: string): number => {
+      const t0 = performance.now();
+      const reader = new DxfPairReader(text);
+      while (reader.next()) {
+        // drain
+      }
+      return performance.now() - t0;
+    };
+    const lfMs = time(lf);
+    const crMs = time(cr);
+    expect(crMs).toBeLessThan(lfMs * 4 + ciMs(300));
+  });
+
   it('counts sections and reports comments while streaming', () => {
     const reader = new DxfPairReader('999\nhello\n0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n');
     const comments: string[] = [];
