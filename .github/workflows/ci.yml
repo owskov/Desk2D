@@ -92,6 +92,15 @@ jobs:
           npm --prefix website run build
           npm --prefix website run test:audit
 
+      - name: Check UI workflows in Edge before tagging a release (Windows)
+        if: runner.os == 'Windows' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          node test-lab/scripts/build-profiles.mjs --profiles v1-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:lab:ux
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Smoke-test Windows desktop launchers (App & Web)
         if: runner.os == 'Windows'
         shell: pwsh

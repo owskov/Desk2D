@@ -1203,6 +1203,14 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       const fixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r12-ac1009-sample.dxf');
       const otherFile = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r09-ac1004-entities.dxf');
       const dwgFixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dwg', 'r14-ac1014-example.dwg');
+      const waitForDrawing = async (target, name) => {
+        try {
+          await target.locator('.doc-tab.active', { hasText: name }).waitFor({ timeout: 15000 });
+        } catch (err) {
+          const log = await target.locator('.cli-history .cli-log-line').allTextContents();
+          throw new Error(`Opening ${name}: ${log.slice(-3).join(' | ')} — ${err.message}`);
+        }
+      };
       const readGroup = (page) => page.evaluate(() => {
         const g = document.querySelector('[data-testid="feedback-drawing-group"]');
         const card = document.querySelector('.modal-card');
@@ -1253,7 +1261,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
         // EN — opened DXF → 2 versions of the same drawing, grouped, distinct labels
         await page.setInputFiles('[data-testid="file-open-input"]', fixture);
-        await page.locator('.doc-tab.active', { hasText: 'r12-ac1009-sample.dxf' }).waitFor({ timeout: 15000 });
+        await waitForDrawing(page, 'r12-ac1009-sample.dxf');
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
         en = await readGroup(page);
@@ -1290,7 +1298,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         // Multi-tab: each tab offers ONLY its own opened file (user-test R1 bug: a DXF tab was paired with a
         // DWG opened later in another tab; a blank tab offered another tab's DWG as "2 versions").
         await page.setInputFiles('[data-testid="file-open-input"]', dwgFixture);
-        await page.locator('.doc-tab.active', { hasText: 'r14-ac1014-example.dwg' }).waitFor({ timeout: 15000 });
+        await waitForDrawing(page, 'r14-ac1014-example.dwg');
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
         const dwgTab = await readGroup(page);
@@ -1318,8 +1326,11 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           mimeType: 'application/octet-stream',
           buffer: Buffer.from('This is not a DWG file. '.repeat(40)),
         });
+        // setInputFiles only dispatches the change event. Wait for the asynchronous reader to finish.
+        await page.locator('.cli-history .cli-log-line', { hasText: 'Error opening "broken-sample.dwg"' }).first()
+          .waitFor({ state: 'attached', timeout: 15000 });
         await openFeedback(page);
-        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 15000 });
+        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 8000 });
         const failedRow = await page.evaluate(() => {
           const input = document.querySelector('[data-testid="feedback-opt-failed-open"]');
           const g = document.querySelector('[data-testid="feedback-drawing-group"]');
@@ -1354,7 +1365,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await closeFeedback(page);
         // The next successful open clears it
         await page.setInputFiles('[data-testid="file-open-input"]', otherFile);
-        await page.locator('.doc-tab.active', { hasText: 'r09-ac1004-entities.dxf' }).waitFor({ timeout: 15000 });
+        await waitForDrawing(page, 'r09-ac1004-entities.dxf');
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
         assert(await page.getByTestId('feedback-opt-failed-open').count() === 0, 'A later successful open should clear the failed-file option');
@@ -1366,8 +1377,11 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           mimeType: 'application/pdf',
           buffer: Buffer.from('%PDF-1.4 this is not a real PDF '.repeat(20)),
         });
+        // setInputFiles only dispatches the change event. Wait for the asynchronous reader to finish.
+        await page.locator('.cli-history .cli-log-line', { hasText: 'PDFIMPORT error:' }).first()
+          .waitFor({ state: 'attached', timeout: 15000 });
         await openFeedback(page);
-        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 15000 });
+        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 8000 });
         assert((await page.locator('[data-testid="feedback-opt-failed-open"]').locator('xpath=ancestor::label//code').textContent())?.trim() === 'broken-sample.pdf',
           'A failed Import PDF should be offered as the file that failed to open');
         await closeFeedback(page);
@@ -1396,7 +1410,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await daPage.goto(srv.baseUrl + '/', { waitUntil: 'load' });
         await waitForDesk2dReady(daPage, { requireTestHooks: true });
         await daPage.setInputFiles('[data-testid="file-open-input"]', fixture);
-        await daPage.locator('.doc-tab.active', { hasText: 'r12-ac1009-sample.dxf' }).waitFor({ timeout: 15000 });
+        await waitForDrawing(daPage, 'r12-ac1009-sample.dxf');
         await openFeedback(daPage);
         await daPage.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
         da = await readGroup(daPage);
