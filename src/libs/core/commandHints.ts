@@ -53,6 +53,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   ARCTEXT: 'ArcText',
   MATCHPROP: 'MatchProp',
   DIMLINEAR: 'DimLinear',
+  SMARTDIM: 'Smart Dimension',
   DIMALIGNED: 'DimAligned',
   DIMANGULAR: 'DimAngular',
   DIMRADIUS: 'DimRadius',
@@ -266,6 +267,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   // Home — Annotate / Layers & Blocks / Utilities
   TEXT: [{ location: 'home' }, { location: 'annotate' }],
   DIMLINEAR: [{ location: 'home' }, { location: 'annotate' }],
+  SMARTDIM: [{ location: 'annotate' }],
   LEADER: [{ location: 'home' }, { location: 'annotate' }],
   TABLE: [
     { location: 'home', feature: 'advanced_annotate_gdt' },

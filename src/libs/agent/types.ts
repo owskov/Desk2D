@@ -703,12 +703,17 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'cad_auto_dimension',
     description:
-      'Add production dimensions to the current drawing automatically: overall width and height, one diameter per hole size (e.g. "4x ⌀10") and dimension chains through the hole centres. Text size is fitted to the part. Existing identical dimensions are not duplicated.',
+      'Smart Dimension for one flat part in model space. Adds editable overall and round-hole dimensions. Inspect quality, warnings and the final preview. Other features, references and tolerances require review.',
     inputSchema: {
       type: 'object',
       properties: {
         sessionId: { type: 'string' },
         layer: { type: 'string', description: 'Layer for the dimensions (default "DIMENSIONS", created when missing).' },
+        strategy: { type: 'string', enum: ['auto', 'baseline', 'chain'], description: 'Hole positions from lower-left extents (baseline) or previous centre (chain). Auto chooses by spacing and count.' },
+        planOnly: { type: 'boolean', description: 'Report the proposed additions and layout checks without changing the drawing.' },
+        centerMarks: { type: 'boolean', description: 'Mark every dimensioned round hole on the CENTER layer, including grouped holes.' },
+        symmetryAxes: { type: 'boolean', description: 'Draw verified horizontal and vertical part symmetry axes on CENTER.' },
+        preview: { type: 'boolean', description: 'Request a full PNG after applying to a paired desktop window.' },
         overall: { type: 'boolean', description: 'Overall width and height (default true).' },
         holes: { type: 'boolean', description: 'Hole diameters (default true).' },
         holePositions: { type: 'boolean', description: 'Dimension chains through hole centres (default true).' },

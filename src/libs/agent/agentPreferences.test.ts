@@ -50,7 +50,10 @@ describe('local assistant preferences', () => {
     expect(mgr.getDocument().dimStyle).toMatchObject({ precision: 3, textHeight: 3.5 });
     expect(mgr.getDocument().entities.filter(e => e.layer === 'MEASURES')).toHaveLength(2);
     expect((await dimensions({ holes: true, precision: 1 })).data?.added).toBe(1);
-    expect(mgr.getDocument().dimStyle.precision).toBe(1);
+    const doc = mgr.getDocument();
+    expect(doc.dimStyle.precision).toBe(3);
+    const diameter = doc.entities.find(e => e.type === 'dimension' && e.dimType === 'diameter');
+    expect(diameter?.type === 'dimension' && doc.dimStyles?.find(s => s.name === diameter.styleName)?.precision).toBe(1);
   });
   it.each(['LINE','CIRCLE','ARC','PLINE','RECTANG','POLYGON','COPY','MOVE','ROTATE','SCALE'])('renders a distinct second demonstration step for %s', name => {
     const [a,b] = sampleFrames(name);

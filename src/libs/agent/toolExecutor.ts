@@ -2960,7 +2960,8 @@ export async function executeAgentTool(
         if (!session) {
           return { ok: false, summary: `Session "${sessionId}" not found.`, error: `Session "${sessionId}" does not exist.` };
         }
-        for (const key of ['overall', 'holes', 'holePositions', 'replaceExisting'] as const) {
+        if (args.strategy !== undefined && (typeof args.strategy !== 'string' || !['auto', 'baseline', 'chain'].includes(args.strategy))) throw new Error('Choose auto, baseline or chain.');
+        for (const key of ['overall', 'holes', 'holePositions', 'replaceExisting', 'planOnly', 'preview', 'centerMarks', 'symmetryAxes'] as const) {
           if (args[key] !== undefined && typeof args[key] !== 'boolean') throw new Error(`${key} must be true or false.`);
         }
         if (
@@ -2972,6 +2973,9 @@ export async function executeAgentTool(
         if (args.precision !== undefined && (typeof args.precision !== 'number' || !Number.isInteger(args.precision) || args.precision < 0 || args.precision > 8))
           throw new Error('precision must be an integer from 0 to 8.');
         const res = autoDimensionDocument(session.doc, {
+          strategy: (args.strategy ?? 'auto') as 'auto' | 'baseline' | 'chain',
+          centerMarks: args.centerMarks as boolean | undefined,
+          symmetryAxes: args.symmetryAxes as boolean | undefined,
           precision: args.precision as number | undefined,
           layer: args.layer !== undefined ? parseSafeName(args.layer, 'layer') : undefined,
           overall: args.overall as boolean | undefined,
@@ -2980,11 +2984,17 @@ export async function executeAgentTool(
           replaceExisting: args.replaceExisting as boolean | undefined,
           textHeight: args.textHeight as number | undefined,
         });
+        if (args.planOnly === true) {
+          return { ok: !!res.overall, mutated: false,
+            summary: res.overall ? `Proposed ${res.added} dimensions. No changes applied. ${res.warnings.join(' ')}` : res.notes.join(' '),
+            data: { proposed: res.added, proposedCenterLines: res.centerLinesAdded ?? 0, removed: res.removed, overall: res.overall, holeGroups: res.holeGroups,
+              quality: res.quality, warnings: res.warnings, notes: res.notes } };
+        }
         const changed = res.doc !== session.doc;
         if (changed) {
           sessionMgr.setSessionDocument(sessionId, res.doc, { recordUndo: true });
         }
-        if (res.added === 0 && res.removed === 0) {
+        if (res.added === 0 && !res.centerLinesAdded && res.removed === 0) {
           // What must be checked is said once, marked as such, like in the summary of a run that added something.
           const plainNotes = res.notes.filter((note) => !res.warnings.includes(note));
           return await notifyIfMutated({
@@ -2992,7 +3002,7 @@ export async function executeAgentTool(
             mutated: changed,
             summary: `Auto dimension: nothing added. ${plainNotes.join(' ')}`.trim() + (res.warnings.length > 0 ? ` Check: ${res.warnings.join(' ')}` : ''),
             ...(res.overall === null ? { error: res.notes.join(' ') || 'Nothing to dimension.' } : {}),
-            data: { added: 0, notes: res.notes, ...(res.warnings.length > 0 ? { warnings: res.warnings } : {}) },
+            data: { added: 0, quality: res.quality, notes: res.notes, ...(res.warnings.length > 0 ? { warnings: res.warnings } : {}) },
           });
         }
         const holeText =
@@ -3004,6 +3014,7 @@ export async function executeAgentTool(
           mutated: changed,
           summary:
             `Auto dimension: added ${res.added} dimension(s)` +
+            (res.centerLinesAdded ? `, ${res.centerLinesAdded} centre line(s)` : '') +
             (res.removed > 0 ? `, replaced ${res.removed} existing` : '') +
             (res.overall ? `. Overall size ${Number(res.overall.width.toFixed(3))} x ${Number(res.overall.height.toFixed(3))} ${session.doc.settings.units}.` : '.') +
             holeText +
@@ -3014,6 +3025,8 @@ export async function executeAgentTool(
             skippedDuplicates: res.skippedDuplicates,
             ...(res.overall ? { overall: res.overall } : {}),
             holeGroups: res.holeGroups,
+            centerLinesAdded: res.centerLinesAdded ?? 0,
+            quality: res.quality,
             ...(res.notes.length > 0 ? { notes: res.notes } : {}),
             ...(res.warnings.length > 0 ? { warnings: res.warnings } : {}),
           },

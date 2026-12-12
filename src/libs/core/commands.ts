@@ -186,6 +186,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'DIMSPACE', aliases: ['DSP'], label: 'Dim Space', category: 'annotate', description: 'Evenly space selected parallel linear dimensions' },
   { name: 'DIMBREAK', aliases: ['DBR'], label: 'Dim Break', category: 'annotate', description: 'Add visual break gap on selected dimension' },
   { name: 'DIMINSPECT', aliases: ['DIN'], label: 'Dim Inspect', category: 'annotate', description: 'Add inspection tolerance capsule to selected dimension' },
+  { name: 'SMARTDIM', aliases: [], label: 'Smart Dimension', category: 'annotate', description: 'Preview overall size and hole dimensions for one flat part' },
   { name: 'QDIM', aliases: ['QD'], label: 'Quick Dimension', category: 'annotate', description: 'Automatically generate chained dimensions for selected geometry' },
   { name: 'TOLERANCE', aliases: ['TOL'], label: 'GD&T Tolerance', category: 'annotate', description: 'Insert ISO/ASME GD&T Feature Control Frame' },
   { name: 'MLEADERALIGN', aliases: ['MLA'], label: 'Align Leaders', category: 'annotate', description: 'Align text endpoints of selected leaders vertically' },

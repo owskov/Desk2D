@@ -558,7 +558,8 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
         if (deps.paired && call.applied && illustration && !warnings.has(bound.tabId)) {
           recordReview(bound.tabId, bound.syncedRevision, 'missing');
         }
-        if (deps.paired && call.applied && batch?.preview === true) {
+        const partPreview = tool === 'cad_auto_dimension' && (args as { preview?: boolean })?.preview === true;
+        if (deps.paired && call.applied && (batch?.preview === true || partPreview)) {
           const revision = bound.syncedRevision;
           try {
             const rendered = await dispatch({ jsonrpc: '2.0', id: rawId, method: 'tools/call', params: {

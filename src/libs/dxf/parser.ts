@@ -1826,6 +1826,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           ...dimExtra,
           type: 'dimension',
           dimType: 'diameter',
+          ...(num(40, 0) > 0 ? { diameterLeader: true } : {}),
           p1: center,
           p2: pt15,
           textPos: hasCode(11) ? { x: num(11), y: num(21) } : pt15,

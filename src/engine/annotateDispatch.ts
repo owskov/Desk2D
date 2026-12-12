@@ -2,6 +2,7 @@
 import { Point2D } from '@geom/index';
 import { CadDocument } from '@core/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { smartDimInput } from './smartDim';
 import {
   computeArcTextPreview,
   computeMleaderAlignPreview,
@@ -41,6 +42,7 @@ export function tryHandleAnnotatePoint(state: ActiveCommandState, worldPt: Point
 }
 
 export function tryHandleAnnotateInput(state: ActiveCommandState, rawInput: string, doc: CadDocument, cursorWorld: Point2D | null): CommandActionResult | null {
+  if (state.name === 'SMARTDIM' && state.step === 0) return smartDimInput(state, rawInput, doc);
   if (state.name === PLACE_ENTITIES_CMD) return handlePlaceEntitiesInput(state, rawInput, doc, cursorWorld);
   if (state.name === 'QDIM' && state.step === 1) return handleQdimInput(state, rawInput, doc, cursorWorld);
   if (state.name === 'DIMINSPECT' && state.step === 1) return handleDimInspectInput(state, rawInput, doc);
@@ -53,6 +55,7 @@ export function tryHandleAnnotateInput(state: ActiveCommandState, rawInput: stri
 
 /** Previews that do not depend on the cursor, shown even while the mouse is off the canvas. */
 export function tryComputeCursorFreeAnnotatePreview(state: ActiveCommandState, doc: CadDocument): CommandPreview | null {
+  if (state.name === 'SMARTDIM' && state.step === 0) return computeDimAutoSpacePreview(state);
   if (state.name === 'ARCTEXT') return computeArcTextPreview(state, doc);
   if (state.name === 'STROKEFONT' && state.step === 1) return computeStrokeFontPreview(state, doc);
   if (state.name === 'DIMAUTOSPACE' && state.step === 0) return computeDimAutoSpacePreview(state);
@@ -60,6 +63,7 @@ export function tryComputeCursorFreeAnnotatePreview(state: ActiveCommandState, d
 }
 
 export function tryComputeAnnotatePreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview | null {
+  if (state.name === 'SMARTDIM' && state.step === 0) return computeDimAutoSpacePreview(state);
   if (state.name === PLACE_ENTITIES_CMD) return computePlaceEntitiesPreview(state, cursor, doc);
   if (state.name === 'QDIM' && state.step === 1) return computeQdimPreview(state, cursor, doc);
   if (state.name === 'MLEADERALIGN' && state.step === 1) return computeMleaderAlignPreview(state, cursor, doc);

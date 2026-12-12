@@ -765,6 +765,51 @@ async function runWorkflow(ctx, page) {
 
   for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
     await page.setViewportSize(viewport);
+    await recordStep(`Smart Dimension ${viewport.width}`, 'Annotate → Smart Dimension', 'Preview, scope, undo', async () => {
+      await startBlankViaRibbon(page);
+      await watchRenderedText();
+      await cli('RECTANG', '0,0', '160,80');
+      for (const center of ['20,20','140,20','20,60','140,60']) await cli('CIRCLE', center, '5');
+      await cli('ZOOM', 'W', '-80,-60', '230,140');
+      await annotate();
+      await clickRibbonTool(page, /^Smart Dimension$/i);
+      await waitForCommand(page, 'SMARTDIM');
+      await clickChip(page, /^Baseline$/i);
+      assert(!(await ents('dimension')).length, 'Preview modified the part');
+      await screenshot('SmartDim-preview');
+      await clickChip(page, /^Apply$/i);
+      await waitForNoCommand(page);
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+      const made = await ents('dimension');
+      assert(made.length === 7 && made.filter(d => d.dimType === 'diameter').length === 1, 'Expected 2 overall, 4 positions and 1 grouped diameter');
+      assert((await ents('line')).filter(l => l.layer === 'CENTER').length === 10, 'Expected four centre crosses and two symmetry axes');
+      assert((await renderedText()).some(t => t.label.includes('4x')), 'Grouped diameter not drawn');
+      await screenshot('SmartDim-applied');
+      await page.keyboard.press('Control+Z');
+      await waitRaf(page);
+      assert(!(await ents('dimension')).length, 'Smart Dimension did not undo in one step');
+      assert(!(await ents('line')).some(l => l.layer === 'CENTER'), 'Undo left centre lines behind');
+      await clickRibbonTool(page, /^Smart Dimension$/i);
+      await clickChip(page, /^Pick part$/i);
+      await clickWorld(80, 0);
+      await clickChip(page, /^Done$/i);
+      await clickChip(page, /^Chain$/i);
+      await clickChip(page, /^Apply$/i);
+      await waitForNoCommand(page);
+      assert((await ents('dimension')).length === 2, 'Pick part measured unselected holes');
+      assert(!(await ents('line')).some(l => l.layer === 'CENTER'), 'Inferred symmetry despite a partial selection');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+Z');
+      await waitRaf(page);
+      await clickWorld(80, 0);
+      await clickRibbonTool(page, /^Smart Dimension$/i);
+      await waitForCommand(page, 'SMARTDIM');
+      await page.keyboard.press('Escape');
+      await waitForNoCommand(page);
+      assert(!(await ents('dimension')).length, 'Esc modified the drawing');
+      return 'Editable plate dimensions, grouped diameter, preview, Escape and Undo';
+    });
     await recordStep(`Automatic dimensions and GD&T builder ${viewport.width}`, 'Ribbon Annotate -> Auto Space / Dim Break / GD&T Tol', 'Menus, canvas result, Undo/Redo', async () => {
       await startBlankViaRibbon(page);
       await watchRenderedText();

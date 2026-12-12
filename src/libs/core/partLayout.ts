@@ -1,0 +1,164 @@
+import { bboxIntersects, isBBoxValid, segmentIntersectsRect, type BBox, type Point2D } from '@geom/index';
+import type { CadDocument, DimensionEntity } from './types';
+import { computeDimensionGeometry, computeDimensionTextPos, computeDimensionTicks, entityBBox, entityMatchesBox, resolveDimStyle, wrapDimLabel } from './entityOps';
+import { dimensionStrokeSegments } from './dimensionBreaks';
+import { isEntityVisible } from './colors';
+
+export type PartStrategy = 'auto' | 'chain' | 'baseline';
+export interface PartQuality {
+  strategy: PartStrategy;
+  adjusted: number;
+  missingPositions: string[];
+  unresolved: string[];
+  reviewRequired: boolean;
+  symmetryAxes?: string[];
+  markedHoles?: number;
+}
+
+type Segment = [Point2D, Point2D];
+const crosses = ([a, b]: Segment, box: BBox) => segmentIntersectsRect(a, b, box.minX, box.minY, box.maxX, box.maxY);
+
+// Canvas and PDF use a centred alphabetic baseline. Use the actual canvas font when
+// available, with conservative fallbacks for headless DXF and PDF generation.
+function measureLabels() {
+  const ctx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+  if (ctx) ctx.font = '600 105px "Inter", "Segoe UI", Arial, sans-serif';
+  const cache = new Map<string, number>();
+  return (label: string) => {
+    let width = cache.get(label);
+    if (width === undefined) {
+      width = Math.max(label.length * 0.62, ctx ? ctx.measureText(label).width / 100 : label.length * 0.72);
+      cache.set(label, width);
+    }
+    return width;
+  };
+}
+
+export function dimensionLabelBox(doc: CadDocument, d: DimensionEntity, width = measureLabels()): BBox {
+  const g = computeDimensionGeometry(d, doc);
+  const style = resolveDimStyle(d, doc);
+  const scale = d.dimScale ?? style.scale;
+  const h = style.textHeight * scale;
+  const lines = wrapDimLabel(g.label, (style.multilineWrapWidth || 0) * scale, h);
+  const w = lines.reduce((max, line) => Math.max(max, width(line)), 1) * h;
+  const p = computeDimensionTextPos(g, h);
+  const c = Math.cos(g.textAngle), s = Math.sin(g.textAngle);
+  const x = p.x - s * 0.36 * h, y = p.y + c * 0.36 * h;
+  const halfWidth = w / 2 + h * 0.2, halfHeight = (0.72 + (lines.length - 1) * 0.64) * h;
+  const dx = Math.abs(c) * halfWidth + Math.abs(s) * halfHeight;
+  const dy = Math.abs(c) * halfHeight + Math.abs(s) * halfWidth;
+  return { minX: x - dx, maxX: x + dx, minY: y - dy, maxY: y + dy };
+}
+
+function strokes(doc: CadDocument, d: DimensionEntity) {
+  const g = computeDimensionGeometry(d, doc);
+  const segments = dimensionStrokeSegments(d, g, doc);
+  for (const tick of computeDimensionTicks(d, g, doc)) {
+    if (tick.kind === 'archtick') {
+      segments.push([tick.p1, tick.p2]);
+      if (tick.ext) segments.push(tick.ext);
+    } else {
+      const points = tick.kind === 'arrow' ? tick.triangle : tick.loop;
+      points.forEach((p, i) => segments.push([p, points[(i + 1) % points.length]]));
+    }
+  }
+  return segments;
+}
+
+/** Place new annotations only. Short spans go inside, overall dimensions outside.
+ * Candidates are bounded. Unresolved collisions remain explicit in the report. */
+export function layoutPartDimensions(doc: CadDocument, part: BBox, created: DimensionEntity[],
+  strategy: PartStrategy, missingPositions: string[], h: number): PartQuality {
+  const width = measureLabels();
+  const labels: BBox[] = [];
+  const lines: Segment[] = [];
+  const obstacles: { box: BBox; hits: (box: BBox) => boolean }[] = [];
+  const unresolved: string[] = [];
+  let adjusted = 0;
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc)) continue;
+    if (e.type === 'dimension') {
+      labels.push(dimensionLabelBox(doc, e, width));
+      lines.push(...strokes(doc, e));
+    } else {
+      const box = entityBBox(e, doc);
+      if (!isBBoxValid(box)) continue;
+      if (['text', 'mtext', 'arctext', 'leader', 'table', 'tolerance'].includes(e.type)) labels.push(box);
+      else obstacles.push({ box, hits: b => entityMatchesBox(e, b, true, doc) });
+    }
+  }
+
+  function conflict(box: BBox, segments: Segment[]) {
+    return labels.some(other => bboxIntersects(box, other) || segments.some(s => crosses(s, other))) ||
+      lines.some(s => crosses(s, box)) ||
+      obstacles.some(o => bboxIntersects(o.box, box) && o.hits(box));
+  }
+  const pending = [...created].sort((a, b) => Number(a.dimType === 'diameter') - Number(b.dimType === 'diameter') ||
+    computeDimensionGeometry(a, doc).value - computeDimensionGeometry(b, doc).value);
+  const depths = { left: 0, right: 0, top: 0, bottom: 0 };
+  for (const d of pending) {
+    const candidates: { pos: Point2D; cost: number; side?: keyof typeof depths; depth?: number }[] = [];
+    if (d.dimType === 'diameter') {
+      d.diameterLeader = true;
+      const r = Math.hypot(d.p2.x - d.p1.x, d.p2.y - d.p1.y);
+      for (const [i, angle] of [45, 135, 315, 225, 65, 115, 295, 245].entries()) {
+        const c = Math.cos(angle * Math.PI / 180), s = Math.sin(angle * Math.PI / 180);
+        const edge = Math.min(((c > 0 ? part.maxX : part.minX) - d.p1.x) / c,
+          ((s > 0 ? part.maxY : part.minY) - d.p1.y) / s);
+        for (let step = 0; step < 8; step++) {
+          const reach = Math.max(r + 2 * h, edge) + (2.5 + step * 2) * h;
+          candidates.push({ pos: { x: d.p1.x + reach * c, y: d.p1.y + reach * s }, cost: reach + i * h * 0.2 });
+        }
+      }
+    } else {
+      const horizontal = d.linearDir === 'horizontal';
+      const overall = horizontal ? Math.abs(d.p2.x - d.p1.x) >= part.maxX - part.minX :
+        Math.abs(d.p2.y - d.p1.y) >= part.maxY - part.minY;
+      for (const flip of [false, true]) {
+        const side = horizontal ? flip ? 'top' : 'bottom' : flip ? 'right' : 'left';
+        const edge = horizontal ? flip ? part.maxY : part.minY : flip ? part.maxX : part.minX;
+        const depth = Math.max(4 * h, overall || strategy === 'baseline' ||
+          (strategy === 'auto' && (horizontal ? d.p1.x === part.minX : d.p1.y === part.minY))
+          ? depths[side] + h * 3 : 0);
+        for (let row = 0; row < 16; row++) {
+          const distance = depth + row * 3 * h;
+          const offset = edge + (flip ? distance : -distance);
+          const pos = horizontal ? { x: d.textPos.x, y: offset } : { x: offset, y: d.textPos.y };
+          candidates.push({ pos, side, depth: distance, cost: distance + (flip ? 8 * h : 0) });
+        }
+      }
+    }
+    candidates.sort((a, b) => a.cost - b.cost);
+    const initial = d.textPos;
+    const originalA = d.p1, originalB = d.p2;
+    function place(candidate: typeof candidates[number]) {
+      d.textPos = candidate.pos;
+      if (!candidate.side) return;
+      const horizontal = d.linearDir === 'horizontal';
+      const axis = horizontal ? 'x' : 'y';
+      const normal = horizontal ? 'y' : 'x';
+      const edge = candidate.side === 'top' || candidate.side === 'right'
+        ? (horizontal ? part.maxY : part.maxX) : (horizontal ? part.minY : part.minX);
+      // Overall extensions should start on the facing edge, never run along both sides of the part.
+      d.p1 = originalA[axis] === (horizontal ? part.minX : part.minY) ? { ...originalA, [normal]: edge } : originalA;
+      d.p2 = originalB[axis] === (horizontal ? part.maxX : part.maxY) ? { ...originalB, [normal]: edge } : originalB;
+    }
+    let chosen = candidates[0];
+    let found = false;
+    for (const candidate of candidates) {
+      place(candidate);
+      const box = dimensionLabelBox(doc, d, width);
+      if (bboxIntersects(part, box) || conflict(box, strokes(doc, d))) continue;
+      chosen = candidate;
+      found = true;
+      break;
+    }
+    place(chosen);
+    if (chosen.side) depths[chosen.side] = Math.max(depths[chosen.side], chosen.depth!);
+    if (!found) unresolved.push(d.id);
+    if (initial.x !== d.textPos.x || initial.y !== d.textPos.y) adjusted++;
+    labels.push(dimensionLabelBox(doc, d, width));
+    lines.push(...strokes(doc, d));
+  }
+  return { strategy, adjusted, missingPositions, unresolved, reviewRequired: !!(missingPositions.length || unresolved.length) };
+}

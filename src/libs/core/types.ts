@@ -544,6 +544,8 @@ export interface DimensionEntity extends BaseEntity {
   ordinateAxis?: 'x' | 'y';
   textOverride?: string;
   dimScale?: number;
+  /** Draw the diameter's radial extension to its external label. */
+  diameterLeader?: boolean;
   styleName?: string;
   /** Jog center / bend point for DIMJOGGED / DIMJOGLINE */
   jogPoint?: Point2D;

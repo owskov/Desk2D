@@ -674,7 +674,10 @@ describe('desktop agent tools', () => {
     expect(res.mutated).toBe(true);
     expect(res.summary).toMatch(/Overall size 200 x 100 mm/);
     expect(res.summary).toMatch(/4x ⌀10/);
-    expect(mgr.getDocument().entities.length).toBe(before + Number(res.data?.added));
+    const centers = mgr.getDocument().entities.filter(e => e.layer === 'CENTER' && e.type === 'line');
+    expect(centers).toHaveLength(10); // Four crosses, plus both symmetry axes through the central hole.
+    expect(res.data?.centerLinesAdded).toBe(centers.length);
+    expect(mgr.getDocument().entities.length).toBe(before + Number(res.data?.added) + centers.length);
 
     await executeAgentTool(mgr, 'cad_undo_redo', { action: 'undo' });
     expect(mgr.getDocument().entities.length).toBe(before);

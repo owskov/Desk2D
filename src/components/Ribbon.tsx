@@ -1013,6 +1013,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
+                <ToolBtn cmd="SMARTDIM" label="Smart Dimension" icon="DIMLINEAR" large />
                 <ToolBtn cmd="DIMLINEAR" label="Linear" large />
                 <ToolBtn cmd="DIMALIGNED" label="Aligned" large />
                 <ToolBtn cmd="DIMANGULAR" label="Angular" large />

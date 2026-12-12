@@ -1909,6 +1909,8 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument)
       dimLineEnd: dEnd,
       textPoint: dim.textPos,
       textAngle: 0,
+      ...(dim.dimType === 'diameter' && dim.diameterLeader && dist(dim.p1, dim.textPos) > r
+        ? { ext1Start: dEnd, ext1End: dim.textPos } : {}),
       ...(jogPath ? { jogPath } : {}),
     };
   }

@@ -99,7 +99,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       // Annotate
       'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS',
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
-      'CENTERMARK', 'CENTERLINE', 'LEADER', 'FIND',
+      'CENTERMARK', 'CENTERLINE', 'LEADER', 'FIND', 'SMARTDIM',
       // Basic Blocks
       'BLOCK', 'INSERT',
       // Inquiry & View

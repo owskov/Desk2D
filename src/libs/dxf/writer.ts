@@ -1490,6 +1490,7 @@ function writeEntity(
         b.pair(15, g.dimLineEnd.x);
         b.pair(25, g.dimLineEnd.y);
         b.pair(35, 0);
+        if (e.diameterLeader) b.pair(40, Math.hypot(g.textPoint.x - g.dimLineEnd.x, g.textPoint.y - g.dimLineEnd.y));
       } else if (e.dimType === 'radius') {
         // AutoCAD DXF kind 4: group 10 = center, group 15 = rim point
         b.pair(10, e.p1.x);

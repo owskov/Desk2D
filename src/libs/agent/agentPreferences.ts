@@ -14,11 +14,14 @@ export interface DraftProfile {
   overall: boolean;
   holes: boolean;
   holePositions: boolean;
+  centerMarks?: boolean;
+  symmetryAxes?: boolean;
+  strategy?: 'auto' | 'baseline' | 'chain';
   instructions: string;
 }
 export function blankProfile(): DraftProfile {
   return { name: '', standards: [], references: '', units: 'drawing', layer: '', textHeight: '', precision: '',
-    overall: true, holes: true, holePositions: true, instructions: '' };
+    overall: true, holes: true, holePositions: true, centerMarks: true, symmetryAxes: true, strategy: 'auto', instructions: '' };
 }
 export const playbackModes = ['instant', 'live', 'demo', 'silent'] as const;
 export type PlaybackMode = typeof playbackModes[number];
@@ -50,6 +53,8 @@ function parseProfile(value: unknown): DraftProfile[] {
     precision: /^[0-8]$/.test(str('precision', 2)) ? str('precision', 1) : '',
     standards: standards.filter(s => Array.isArray(x.standards) && x.standards.includes(s)),
     overall: x.overall !== false, holes: x.holes !== false, holePositions: x.holePositions !== false,
+    centerMarks: x.centerMarks !== false, symmetryAxes: x.symmetryAxes !== false,
+    strategy: x.strategy === 'baseline' || x.strategy === 'chain' ? x.strategy : 'auto',
   };
   return profileError(p) ? [] : [p];
 }
@@ -76,7 +81,8 @@ export function currentProfile(prefs = readPreferences()) {
   return prefs.profiles.find(p => p.name === prefs.active);
 }
 export function dimensionDefaults(p: DraftProfile) {
-  return { overall: p.overall, holes: p.holes, holePositions: p.holePositions,
+  return { overall: p.overall, holes: p.holes, holePositions: p.holePositions, strategy: p.strategy ?? 'auto',
+    ...(p.centerMarks === false ? { centerMarks: false } : {}), ...(p.symmetryAxes === false ? { symmetryAxes: false } : {}),
     ...(p.layer ? { layer: p.layer } : {}), ...(p.textHeight ? { textHeight: Number(p.textHeight) } : {}),
     ...(p.precision ? { precision: Number(p.precision) } : {}) };
 }

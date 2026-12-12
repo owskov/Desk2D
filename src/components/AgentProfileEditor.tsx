@@ -30,14 +30,21 @@ export function AgentProfileEditor({ initial, existing, t, done }: {
       <small>{t('Normerne vejleder agenten. Vedhæft den relevante tekst for at kontrollere konkrete krav.','Standards guide the agent. Attach the relevant text to check specific requirements.')}</small>
     </fieldset>
     <fieldset><legend>{t('Automatisk målsætning','Automatic dimensioning')}</legend>
-      {(['overall','holes','holePositions'] as const).map((field,i) => <label key={field}><input type="checkbox" checked={p[field]}
-        onChange={e => update({ [field]:e.target.checked })}/> {[t('Hovedmål','Overall size'), t('Huldiametre','Hole diameters'), t('Hulplaceringer','Hole positions')][i]}</label>)}
+      <label>{t('Målmetode for huller','Hole positioning')}<select value={p.strategy ?? 'auto'}
+        onChange={e => update({ strategy: e.target.value as DraftProfile['strategy'] })}>
+        <option value="auto">{t('Automatisk','Automatic')}</option>
+        <option value="baseline">{t('Fra venstre og nederste kant','Baseline from left and bottom')}</option>
+        <option value="chain">{t('Kædemål','Chain dimensions')}</option>
+      </select></label>
+      {(['overall','holes','holePositions','centerMarks','symmetryAxes'] as const).map((field,i) => <label key={field}><input type="checkbox" checked={p[field] !== false}
+        onChange={e => update({ [field]:e.target.checked })}/> {[t('Hovedmål','Overall size'), t('Huldiametre','Hole diameters'), t('Hulplaceringer','Hole positions'),
+          t('Centerkryds ved hulmål','Centre marks for hole dimensions'), t('Bekræftede symmetriakser','Verified symmetry axes')][i]}</label>)}
       <label>{t('Mållag','Dimension layer')}<input data-testid="local-profile-layer" placeholder="DIMENSIONS" maxLength={80} value={p.layer} onChange={e => update({ layer: e.target.value })}/></label>
       <label>{t('Teksthøjde i tegningsenheder','Text height in drawing units')}<input inputMode="decimal" maxLength={16} placeholder="Auto" value={p.textHeight}
         onChange={e => update({ textHeight: e.target.value.replace(',', '.') })}/></label>
       <label>{t('Decimaler i målstilen','Dimension style decimals')}<select value={p.precision} onChange={e => update({ precision: e.target.value })}>
         <option value="">{t('Behold','Keep existing')}</option>{Array.from({ length: 9 }, (_, i) => <option key={i}>{i}</option>)}</select></label>
-      <small>{t('Højde og decimaler påvirker tegningens målstil, også eksisterende mål.','Height and decimals affect the drawing style, including existing dimensions.')}</small>
+      <small>{t('Højde og decimaler gælder nye mål. Eksisterende mål beholder deres stil.','Height and decimals apply to new dimensions. Existing dimensions keep their style.')}</small>
     </fieldset>
     <label>{t('Foretrukne enheder','Preferred units')}<select value={p.units} onChange={e => update({ units: e.target.value as DraftProfile['units'] })}>
       <option value="drawing">{t('Følg tegningen','Follow drawing')}</option>{['mm','cm','m','in','ft'].map(u => <option key={u}>{u}</option>)}</select></label>

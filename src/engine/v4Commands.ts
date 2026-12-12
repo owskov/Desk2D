@@ -46,6 +46,7 @@ import {
   nestParts2D,
 } from '@cam/index';
 import { handleWorksheetPoint, startDimAutoSpace, startStrokeFont, startTcount, startWorksheet } from './annotateDataFlows';
+import { startSmartDim } from './smartDim';
 import {
   autoNumberWireNets,
   connectBlockPinsWithWire,
@@ -443,6 +444,8 @@ export function tryStartV4Command(
     }
 
     // --- FR-020: Auto-Space Colliding Dimensions ---
+    case 'SMARTDIM':
+      return startSmartDim(doc, selectedIds);
     case 'DIMAUTOSPACE':
       return startDimAutoSpace(doc, selectedIds);
 
