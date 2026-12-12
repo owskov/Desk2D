@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Ctrl+A on hundreds of thousands of objects now takes well under a second (was about a minute).
   - Saving files over 32 MiB in the desktop app streams them to disk in 16 MiB parts (no base64 copy, written to a temp file and renamed only when complete), lifting the old 128 MiB save limit to 1 GiB. A ~700 MB DXF that crashed the desktop window on Ctrl+S now saves.
   - The DXF writer and `.f2d` serializer build the file in chunks kept outside the JavaScript heap (byte-identical output), for Ctrl+S, Save As and the tab menu alike. If a drawing is still too large to save in the chosen format, or the file would exceed 1 GiB, a clear message says so (inside the Save As dialog, which stays open so another format can be chosen) and nothing is changed, instead of a crash or a raw "Invalid string length" error. Save As and tab-menu saves now wait for the result: a cancelled or failed save no longer marks the drawing as saved.
+  - Editing a huge drawing no longer doubles its memory: the scene index kept for the undo snapshot is dropped once cached indexes exceed a size budget (undo then rebuilds it; ordinary drawings keep fast undo), and the desktop app reclaims unused memory before a large save. A ~750 MB drawing that could not be saved in any format after one edit now saves.
   - A drawing restored from autosave keeps its original file name and format; before, a restored DXF became an untitled `.dwg` tab, and Ctrl+S then wrote a binary DWG.
 
 ## [1.0.0-beta.12] - 2026-12-11

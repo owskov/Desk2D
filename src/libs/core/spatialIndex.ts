@@ -143,6 +143,13 @@ export interface DocumentSceneIndex {
 }
 
 export const SCENE_INDEX_LRU_MAX = 8;
+/**
+ * Upper bound on the expanded leaves held by all cached indexes together. A huge drawing's index costs
+ * hundreds of MB, and every edit leaves the previous one cached for the undo snapshot, so one edit could
+ * double that and leave too little memory to save. Past this budget the oldest indexes are dropped (an undo
+ * then rebuilds its index); ordinary drawings keep several cached indexes for fast undo.
+ */
+export const SCENE_INDEX_LRU_LEAF_BUDGET = 3_000_000;
 
 interface SceneIndexLruEntry {
   index: DocumentSceneIndex;
@@ -241,6 +248,11 @@ export function getOrCreateDocumentSceneIndex(
   });
   if (sceneIndexLru.length > SCENE_INDEX_LRU_MAX) {
     sceneIndexLru.shift();
+  }
+  let leaves = 0;
+  for (const slot of sceneIndexLru) leaves += slot.index.totalExpandedLeaves;
+  while (sceneIndexLru.length > 1 && leaves > SCENE_INDEX_LRU_LEAF_BUDGET) {
+    leaves -= sceneIndexLru.shift()!.index.totalExpandedLeaves;
   }
   return built;
 }

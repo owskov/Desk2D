@@ -12,6 +12,9 @@ import {
   clearDocumentSceneIndexCache,
   computeLayerVisSignature,
   getDocumentSceneIndexCacheSize,
+  getOrCreateDocumentSceneIndex,
+  SCENE_INDEX_LRU_LEAF_BUDGET,
+  type DocumentSceneIndex,
   pruneDocumentSceneIndexCache,
   SCENE_INDEX_LRU_MAX,
 } from './spatialIndex';
@@ -299,6 +302,36 @@ describe('DocumentSceneIndex bounded LRU cache', () => {
     expect(getDocumentSceneIndexCacheSize()).toBe(SCENE_INDEX_LRU_MAX);
     // docs[0] must survive eviction because it was promoted!
     expect(getDocumentSceneIndex(docs[0])).toBe(firstIdx);
+  });
+
+  it('keeps cached indexes within a leaf budget, so an edit of a huge drawing does not double its index memory', () => {
+    const fakeIndex = (leaves: number) => (d: CadDocument, layerVisSig: string): DocumentSceneIndex =>
+      ({
+        entitiesRef: d.entities,
+        entitiesLen: d.entities.length,
+        firstEnt: d.entities[0],
+        lastEnt: d.entities[d.entities.length - 1],
+        blocksRef: d.blocks,
+        blockCount: Object.keys(d.blocks).length,
+        layerVisSig,
+        totalExpandedLeaves: leaves,
+      }) as unknown as DocumentSceneIndex;
+    const huge = Math.ceil(SCENE_INDEX_LRU_LEAF_BUDGET * 0.6);
+    const before = makeSimpleDoc(1);
+    const afterEdit: CadDocument = { ...before, entities: [...before.entities] };
+    const beforeIdx = getOrCreateDocumentSceneIndex(before, fakeIndex(huge));
+    const afterIdx = getOrCreateDocumentSceneIndex(afterEdit, fakeIndex(huge));
+    // Two huge indexes exceed the budget: only the newest (the drawing on screen) stays cached.
+    expect(getDocumentSceneIndexCacheSize()).toBe(1);
+    expect(getOrCreateDocumentSceneIndex(afterEdit, fakeIndex(huge))).toBe(afterIdx);
+    expect(getOrCreateDocumentSceneIndex(before, fakeIndex(huge))).not.toBe(beforeIdx); // undo rebuilds
+    // A single index larger than the budget is still cached; small ones keep several entries (fast undo).
+    clearDocumentSceneIndexCache();
+    getOrCreateDocumentSceneIndex(before, fakeIndex(SCENE_INDEX_LRU_LEAF_BUDGET * 2));
+    expect(getDocumentSceneIndexCacheSize()).toBe(1);
+    clearDocumentSceneIndexCache();
+    for (let i = 1; i <= 4; i++) getOrCreateDocumentSceneIndex(makeSimpleDoc(i), fakeIndex(Math.floor(SCENE_INDEX_LRU_LEAF_BUDGET / 5)));
+    expect(getDocumentSceneIndexCacheSize()).toBe(4);
   });
 
   it('prunes indexes of documents that are no longer live (closed drawing tabs) and keeps live ones', () => {

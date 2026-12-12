@@ -444,6 +444,14 @@ const saveFailedMessage = (
   }
   return `Save error (${fileName}): ${res.error ?? 'Could not write file.'}`;
 };
+/**
+ * Before saving a large drawing on the desktop, reclaim unreachable memory (e.g. the scene index of the
+ * pre-edit snapshot) so writing the file has room; V8 may otherwise keep that garbage for minutes.
+ */
+const freeMemoryBeforeLargeSave = async (): Promise<void> => {
+  if (isJsHeapNearLimit(0.5)) await relieveJsHeap(() => isJsHeapNearLimit(0.5), { maxWaitMs: 1500 });
+};
+
 const saveTooLargeMessage = (fileName: string, lang: AppLanguage): string =>
   lang === 'da'
     ? `Kunne ikke gemme "${fileName}": tegningen er for stor til at gemme i dette format på denne enhed. Intet blev ændret. Luk andre åbne tegninger (eller genstart Desk2D), og prøv igen — eller gem i et andet format, eller del tegningen op.`
@@ -3310,6 +3318,7 @@ export const App: React.FC = () => {
       let isLossySave = false;
       let blobToSave: Blob;
       try {
+        await freeMemoryBeforeLargeSave();
         if (saveFormat === 'dwg') {
           const dwgBytes = writeDwg(targetDoc);
           const simplifications = summarizeDwgExportSimplifications(targetDoc);
@@ -3715,6 +3724,7 @@ export const App: React.FC = () => {
       const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
       const saveFormat = resolveDrawingFileFormat(targetTab.sourceFileName, defaultDrawingFormat);
       try {
+        await freeMemoryBeforeLargeSave();
         const serialized = await serializeDrawingBlobForFormat(targetDoc, saveFormat, undefined, {
           isMemoryExhausted: () => isJsHeapNearLimit(),
         });
@@ -3783,6 +3793,7 @@ export const App: React.FC = () => {
       setSaveAsBusy(true);
       setSaveAsError(null);
       try {
+        await freeMemoryBeforeLargeSave();
         const serialized = await serializeDrawingBlobForFormat(targetDoc, format, baseName, {
           isMemoryExhausted: () => isJsHeapNearLimit(),
         });
