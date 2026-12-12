@@ -170,6 +170,7 @@ export {
   remapSplitStateToRedetectedParts,
   sameSplitGapDialogState,
   splitGapUndoOf,
+  splitGapUndoPartIds,
   type SplitGapCloseStep,
   type SplitGapDialogState,
 } from './partSplitter';

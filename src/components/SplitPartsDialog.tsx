@@ -25,6 +25,7 @@ import {
   remapOverridesAfterMerge,
   remapSplitStateToRedetectedParts,
   splitGapUndoOf,
+  splitGapUndoPartIds,
   type SplitGapCloseStep,
   type SplitGapDialogState,
   renderSplitTemplate,
@@ -304,8 +305,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     showPartIds: string[];
     /** The Close's lines (its Undo step records the state it left). */
     lineIds?: readonly string[];
-    /** Undo: the merges as they were (to follow the selection to the re-opened parts). */
+    /** Undo: the merges as they were and as put back (to follow the selection to the re-opened parts). */
     overridesAtUndo?: SplitManualOverrides;
+    restoredOverrides?: SplitManualOverrides;
   } | null>(null);
   const pendingFrameIdsRef = useRef<string[] | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -864,7 +866,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const n = ids.length;
     const sourceId = activeSourceId;
     // Undo of this Close puts back exactly this state (the drawing is then as it is now)
-    const before: SplitGapDialogState = { overrides, partEdits };
+    const before: SplitGapDialogState = { overrides, partEdits, profile, profileId: selectedProfileId };
     gapFollowUpRef.current = {
       kind: 'close',
       profileKey: analysisProfileKey,
@@ -921,22 +923,29 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const undoGapClose = () => {
     const sourceId = activeSourceId;
     const steps = gapUndo[sourceId] ?? [];
-    const plan = splitGapUndoOf(steps, { overrides, partEdits });
+    const plan = splitGapUndoOf(steps, { overrides, partEdits, profile, profileId: selectedProfileId });
     if (!plan) return;
+    const restoredProfile = plan.restore.profile;
     const idSet = new Set(plan.lineIds);
     const strip = (d: CadDocument): CadDocument => ({ ...d, entities: d.entities.filter((e) => !idSet.has(e.id)) });
     gapFollowUpRef.current = {
       kind: 'undo',
-      profileKey: analysisProfileKey,
+      // Undo puts the profile from before the Close back: the re-opened parts are detected with it
+      profileKey: restoredProfile ? getSplitAnalysisProfileKey(restoredProfile) : analysisProfileKey,
       ready: (next) => !next.some((p) => p.entityIds.some((id) => idSet.has(id))),
       partsBefore: unmergedPartsOf(workingDoc, scopedEntityIds),
       showPartIds: analysis.parts.filter((p) => p.entityIds.some((id) => idSet.has(id))).map((p) => p.id),
       overridesAtUndo: overrides,
+      restoredOverrides: plan.restore.overrides,
     };
     const done = () => {
       focusCloseAllRef.current = steps.length <= 1 && document.activeElement === gapUndoBtnRef.current;
       setOverrides(plan.restore.overrides);
       setPartEdits({ ...plan.restore.partEdits });
+      if (restoredProfile) {
+        setProfile(restoredProfile);
+        if (plan.restore.profileId) setSelectedProfileId(plan.restore.profileId);
+      }
       setGapUndo((prev) => {
         const next = { ...prev };
         const rest = (next[sourceId] ?? []).slice(0, -1);
@@ -977,40 +986,47 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   useEffect(() => {
     const followUp = gapFollowUpRef.current;
     if (!followUp) return;
+    // The state a Close left, for its Undo to tell whether anything was changed since
+    const recordAfter = (lineIds: readonly string[], after: SplitGapDialogState) => {
+      gapAfterRef.current = { lineIds, after };
+      setGapUndo((prev) => {
+        const key = Object.keys(prev).find((k) => prev[k].some((s) => s.lineIds === lineIds));
+        if (!key) return prev;
+        return { ...prev, [key]: prev[key].map((s) => (s.lineIds === lineIds ? { ...s, after } : s)) };
+      });
+    };
     if (followUp.profileKey !== analysisProfileKey) {
       gapFollowUpRef.current = null;
       focusCloseAllRef.current = false;
+      // Settings changed before the re-detection came in: nothing was moved, so the state now is what the Close left
+      if (followUp.kind === 'close' && followUp.lineIds) recordAfter(followUp.lineIds, { overrides, partEdits, profile, profileId: selectedProfileId });
       return;
     }
     if (!followUp.ready(analysis.parts)) return;
     gapFollowUpRef.current = null;
-    const isUndo = followUp.kind === 'undo';
-    const remap = remapSplitStateToRedetectedParts(
-      followUp.partsBefore,
-      unmergedPartsOf(workingDoc, scopedEntityIds),
-      isUndo ? (followUp.overridesAtUndo ?? {}) : overrides,
-      isUndo ? {} : partEdits,
-    );
-    if (!isUndo) {
+    const partsNow = unmergedPartsOf(workingDoc, scopedEntityIds);
+    let mapIds: (id: string) => string[];
+    if (followUp.kind === 'undo') {
+      // The state from before the Close is back: only the selection, the open card and the parts shown follow
+      mapIds = splitGapUndoPartIds(followUp.partsBefore, partsNow, followUp.overridesAtUndo ?? {}, followUp.restoredOverrides ?? {});
+    } else {
+      const remap = remapSplitStateToRedetectedParts(followUp.partsBefore, partsNow, overrides, partEdits);
+      mapIds = (id) => [remap.partIdMap.get(id) ?? id];
       const keepsOverrides = (overrides.mergedGroups?.length ?? 0) > 0 || Object.keys(overrides.textAssignments ?? {}).length > 0;
       if (keepsOverrides) setOverrides(remap.overrides);
       setPartEdits(remap.partEdits);
-      // The state this Close left: its Undo says whether anything was changed since
-      const after: SplitGapDialogState = { overrides: keepsOverrides ? remap.overrides : overrides, partEdits: remap.partEdits };
-      const lineIds = followUp.lineIds;
-      if (lineIds) {
-        gapAfterRef.current = { lineIds, after };
-        setGapUndo((prev) => {
-          const key = Object.keys(prev).find((k) => prev[k].some((s) => s.lineIds === lineIds));
-          if (!key) return prev;
-          return { ...prev, [key]: prev[key].map((s) => (s.lineIds === lineIds ? { ...s, after } : s)) };
+      if (followUp.lineIds) {
+        recordAfter(followUp.lineIds, {
+          overrides: keepsOverrides ? remap.overrides : overrides,
+          partEdits: remap.partEdits,
+          profile,
+          profileId: selectedProfileId,
         });
       }
     }
-    const mapId = (id: string) => remap.partIdMap.get(id) ?? id;
-    setSelectedPartIds((prev) => new Set([...prev].map(mapId)));
-    setExpandedPartId((prev) => (prev ? mapId(prev) : prev));
-    const shown = [...new Set(followUp.showPartIds.map(mapId))];
+    setSelectedPartIds((prev) => new Set([...prev].flatMap(mapIds)));
+    setExpandedPartId((prev) => (prev ? mapIds(prev)[0] : prev));
+    const shown = [...new Set(followUp.showPartIds.flatMap(mapIds))];
     if (shown.length > 0) {
       setFocusedPartId(shown[0]);
       pendingFrameIdsRef.current = shown;
@@ -1031,8 +1047,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   }, [frameMapOnParts, partById]);
 
   // The "Closed … gaps" notice of this source: what its Undo takes out, and whether it also reverts later changes
-  const gapUndoSteps = gapUndo[activeSourceId] ?? [];
-  const gapUndoPlan = splitGapUndoOf(gapUndoSteps, { overrides, partEdits });
+  const gapUndoSteps = useMemo(() => gapUndo[activeSourceId] ?? [], [gapUndo, activeSourceId]);
+  const gapUndoPlan = useMemo(
+    () => splitGapUndoOf(gapUndoSteps, { overrides, partEdits, profile, profileId: selectedProfileId }),
+    [gapUndoSteps, overrides, partEdits, profile, selectedProfileId],
+  );
   const gapUndoText = (() => {
     if (!gapUndoPlan) return '';
     const total = gapUndoSteps.reduce((sum, s) => sum + s.lineIds.length, 0);

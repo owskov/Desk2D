@@ -34,6 +34,7 @@ import {
   remapSplitStateToRedetectedParts,
   sameSplitGapDialogState,
   splitGapUndoOf,
+  splitGapUndoPartIds,
   type SplitGapCloseStep,
   type SplitGapDialogState,
   renderSplitFileNameStem,
@@ -4203,9 +4204,55 @@ describe('nearly closed plate outlines (B1: detected and offered, never silently
     const plan = splitGapUndoOf([first.step], changed)!;
     expect(plan.revertsLaterChanges).toBe(true);
     expect(plan.restore).toEqual(s0);
-    // A step whose re-detection never came in (settings changed meanwhile) also warns
-    expect(splitGapUndoOf([{ ...first.step, after: null }], first.after)!.revertsLaterChanges).toBe(true);
+    // Before the Close's re-detection came in nothing can have been changed yet
+    expect(splitGapUndoOf([{ ...first.step, after: null }], first.after)!.revertsLaterChanges).toBe(false);
     expect(splitGapUndoOf([], s0)).toBeNull();
+  });
+
+  it('follows the selection and the parts shown to parts that exist once Undo put the earlier merges back (Opus R8)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const o = addCircle(doc, 300, 50, 10);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
+    const plate = split.parts.find((p) => p.openOutline)!;
+    const [P, H, O] = [plate.id, idOf(hole), idOf(o)];
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const C = analyzeSplitParts(closed, profile).parts.find((p) => p.entityIds.includes(plate.entityIds[0]))!.id;
+    const existsAfterUndo = (restored: SplitManualOverrides, ids: string[]) => {
+      const parts = new Set(analyzeSplitParts(doc, profile, { overrides: restored }).parts.map((p) => p.id));
+      return ids.length > 0 && ids.every((id) => parts.has(id));
+    };
+    // A: plate and hole merged before the Close (one part once closed); Undo puts the merge back
+    const a = { mergedGroups: [[P, H]] };
+    const atUndoA = remapSplitStateToRedetectedParts(spans(doc), spans(closed), a, {}).overrides;
+    const mapA = splitGapUndoPartIds(spans(closed), spans(doc), atUndoA, a);
+    expect(mapA(C)).toEqual([`merged-${P}+${H}`]);
+    expect(existsAfterUndo(a, mapA(C))).toBe(true);
+    // B: the closed plate merged with O after the Close; Undo reverts that merge
+    const atUndoB = { mergedGroups: [[C, O]] };
+    const mapB = splitGapUndoPartIds(spans(closed), spans(doc), atUndoB, {});
+    expect(mapB(`merged-${C}+${O}`)).toEqual([P, O]);
+    expect(existsAfterUndo({}, mapB(`merged-${C}+${O}`))).toBe(true);
+    expect(mapB(O)).toEqual([O]);
+  });
+
+  it('puts the detection settings from before the Close back on Undo, so the restored names land on parts that exist (Sol R8)', () => {
+    const { doc } = gapPlate(0.3);
+    const profile = createDefaultSplitProfile();
+    const plate = analyzeSplitParts(doc, profile).parts.find((p) => p.openOutline)!;
+    const before: SplitGapDialogState = { overrides: {}, partEdits: { [plate.id]: { partName: 'P-before-close' } }, profile, profileId: 'default' };
+    const { doc: closed, addedIds } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const c = remapSplitStateToRedetectedParts(spans(doc), spans(closed), before.overrides, before.partEdits);
+    const after: SplitGapDialogState = { overrides: c.overrides, partEdits: c.partEdits, profile, profileId: 'default' };
+    // The user switches detection to proximity clusters after the Close
+    const proximity = { ...profile, detectionMode: 'proximity-clusters' as const };
+    const plan = splitGapUndoOf([{ lineIds: addedIds, before, after }], { ...after, profile: proximity })!;
+    expect(plan.revertsLaterChanges).toBe(true);
+    expect(plan.restore.profile).toBe(profile);
+    const reopened = analyzeSplitParts(doc, plan.restore.profile!);
+    expect(reopened.parts.some((p) => p.id === plate.id)).toBe(true);
+    expect(resolveSplitPartsForExport(doc, reopened, plan.restore.profile!, plan.restore.partEdits).some((r) => r.partName === 'P-before-close')).toBe(true);
   });
 
   it('compares Undo states regardless of key order and of empty versus missing lists', () => {

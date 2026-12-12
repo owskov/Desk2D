@@ -2289,11 +2289,14 @@ export function remapSplitStateToRedetectedParts(
 
 /**
  * The Split Parts state a "Close gaps" can be undone back to: the user's merges, text assignments and settings
- * (`overrides`) and their per-part edits (names, quantities, parts switched off).
+ * (`overrides`), their per-part edits (names, quantities, parts switched off), and the profile in use (its detection
+ * settings make the part ids the rest is keyed by).
  */
 export interface SplitGapDialogState {
   overrides: SplitManualOverrides;
   partEdits: Readonly<Record<string, SplitPartUserEdit>>;
+  profile?: SplitCustomerProfile;
+  profileId?: string;
 }
 
 /** One "Close gaps": the closing lines it drew, the state just before it, and the state it left (null until re-detected). */
@@ -2317,15 +2320,16 @@ function canonicalState(value: unknown): string {
   return `{${keys.sort().map((key) => `${JSON.stringify(key)}:${canonicalState(record[key])}`).join(',')}}`;
 }
 
-/** The same merges, text assignments, settings and part edits (empty and missing count as the same). */
+/** The same merges, text assignments, settings, part edits and profile (empty and missing count as the same). */
 export function sameSplitGapDialogState(a: SplitGapDialogState, b: SplitGapDialogState): boolean {
-  return canonicalState(a.overrides) === canonicalState(b.overrides) && canonicalState(a.partEdits) === canonicalState(b.partEdits);
+  return canonicalState(a.overrides) === canonicalState(b.overrides) && canonicalState(a.partEdits) === canonicalState(b.partEdits) &&
+    canonicalState(a.profile ?? null) === canonicalState(b.profile ?? null) && (a.profileId ?? null) === (b.profileId ?? null);
 }
 
 /**
- * Undo of the last "Close gaps": takes out its closing lines and puts back exactly the state from just before it (the
- * drawing is then as it was, so every part id in that state exists again; nothing is guessed back from the closed
- * plate). Like any step-by-step Undo it also reverts what was changed after that Close; `revertsLaterChanges` says so
+ * Undo of the last "Close gaps": takes out its closing lines and puts back exactly the state from just before it,
+ * profile included (the drawing and the detection settings are then as they were, so every part id in that state exists
+ * again; nothing is guessed back from the closed plate). Like any step-by-step Undo it also reverts what was changed after that Close; `revertsLaterChanges` says so
  * up front, so the dialog can tell the user before they click.
  */
 export function splitGapUndoOf(
@@ -2337,8 +2341,31 @@ export function splitGapUndoOf(
   return {
     lineIds: step.lineIds,
     restore: step.before,
-    revertsLaterChanges: !step.after || !sameSplitGapDialogState(step.after, current),
+    // Until the Close's re-detection came in there is nothing to compare with (nothing can have been changed yet)
+    revertsLaterChanges: step.after !== null && !sameSplitGapDialogState(step.after, current),
   };
+}
+
+/**
+ * After an Undo of "Close gaps" put back `restored`: where each part id from before the Undo is now (for the selection,
+ * the open card and the parts to show). A merge at the Undo click comes apart into its members, each member follows its
+ * entities to the re-opened parts, and a part that lies in a restored merge maps to that merge. `before` / `after` are
+ * the unmerged parts.
+ */
+export function splitGapUndoPartIds(
+  before: readonly SplitPartEntities[],
+  after: readonly SplitPartEntities[],
+  overridesAtUndo: SplitManualOverrides,
+  restored: SplitManualOverrides,
+): (id: string) => string[] {
+  const { partIdMap } = remapSplitStateToRedetectedParts(before, after, {}, {});
+  const groupsAtUndo = new Map<string, readonly string[]>((overridesAtUndo.mergedGroups ?? []).map((group) => [`merged-${group.join('+')}`, group]));
+  const restoredMergeOf = new Map<string, string>();
+  for (const group of restored.mergedGroups ?? []) for (const id of group) restoredMergeOf.set(id, `merged-${group.join('+')}`);
+  return (id) => [...new Set((groupsAtUndo.get(id) ?? [id]).map((member) => {
+    const reopened = partIdMap.get(member) ?? member;
+    return restoredMergeOf.get(reopened) ?? reopened;
+  }))];
 }
 
 /**
