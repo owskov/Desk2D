@@ -783,7 +783,22 @@ export interface OpenAiToolSchema {
 }
 
 /** Every tool of the desktop agent window: the classic set plus {@link DESKTOP_AGENT_TOOLS}. */
-export const DESKTOP_MCP_TOOLS: readonly AgentToolDefinition[] = [...AGENT_TOOLS, ...DESKTOP_AGENT_TOOLS];
+export const DESKTOP_MCP_TOOLS: readonly AgentToolDefinition[] = [
+  ...AGENT_TOOLS.map(tool => tool.name !== 'cad_inspect_summary' ? tool : {
+    ...tool,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        ...(tool.inputSchema.properties as Record<string, unknown>),
+        visualReview: {
+          type: 'string', enum: ['clear', 'issues'],
+          description: 'Only after visually inspecting a full PNG of the latest window drawing. Report whether text, dimensions and layout are legible or have unresolved issues.',
+        },
+      },
+    },
+  }),
+  ...DESKTOP_AGENT_TOOLS,
+];
 
 export interface ToOpenAiToolsOptions {
   filterNames?: readonly AgentToolName[];

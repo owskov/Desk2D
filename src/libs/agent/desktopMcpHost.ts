@@ -4,6 +4,7 @@ import { summarizeDxfExportSimplifications } from '@dxf/index';
 import { summarizeDwgExportSimplifications } from '@dwg/index';
 import { currentProfile, guideAllows, guidanceTools, type DraftProfile } from './agentPreferences';
 import { AgentSessionManager } from './sessionManager';
+import { affectsLayout, REVIEW_INSTRUCTIONS, type LayoutWarning } from './layoutReview';
 import { base64ToBytes, bytesToBase64 } from './toolExecutor';
 import {
   AgentBatchProgress,
@@ -44,6 +45,7 @@ export interface AgentApplyResult {
 }
 
 export interface DesktopMcpStatus {
+  layoutWarning?: LayoutWarning;
   state: 'connected' | 'working' | 'disconnected';
   /** Short text of the last finished step. */
   lastAction: string;
@@ -52,6 +54,7 @@ export interface DesktopMcpStatus {
 }
 
 export interface DesktopMcpHostDeps {
+  onLayoutReview?(tabId: string, revision: number, warning?: LayoutWarning): void;
   profile?: DraftProfile | null;
   guide?: boolean;
   guideCommand?(name: string, mode: 'point' | 'prepare' | 'demo', stillCurrent: () => boolean): Promise<string>;
@@ -178,6 +181,13 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   let windowVisible = deps.windowVisible;
   let calls = 0;
   let lastAction = 'Waiting for the AI agent…';
+  const warnings = new Map<string, LayoutWarning>();
+  let preview: { tabId: string; revision: number } | undefined;
+  const recordReview = (tabId: string, revision: number, warning?: LayoutWarning) => {
+    if (warning) warnings.set(tabId, warning);
+    else warnings.delete(tabId);
+    deps.onLayoutReview?.(tabId, revision, warning);
+  };
   /** Requests the AI app no longer waits for (it timed out, or the user stopped it). */
   const cancelled = new Set<string>();
   /** Requests that are waiting or running: only those can be cancelled, so `cancelled` cannot grow. */
@@ -210,7 +220,8 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
 
   const publish = (state: DesktopMcpStatus['state']) => {
     if (clientGone) lastAction = CLIENT_GONE_MESSAGE;
-    deps.onStatus({ state: clientGone ? 'disconnected' : state, lastAction, windowVisible, calls });
+    const layoutWarning = bound ? warnings.get(bound.tabId) : undefined;
+    deps.onStatus({ state: clientGone ? 'disconnected' : state, lastAction, windowVisible, calls, layoutWarning });
   };
 
   const boundTab = (): AgentTabView | null => (bound ? deps.getTab(bound.tabId) : null);
@@ -393,6 +404,8 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
         throw new Error(res.reason ?? 'Desk2D could not apply the change to the open drawing.');
       }
       bound.syncedRevision = res.committedRevision;
+      preview = undefined;
+      if (affectsLayout(call.baseDoc, snapshot, call.tool)) recordReview(bound.tabId, res.committedRevision, 'missing');
       pin = capture();
       call.applied = true;
     },
@@ -483,6 +496,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       return (await dispatch(msg)) as JsonRpcResponse | null;
     }
     const tool = typeof req!.params?.name === 'string' ? req!.params.name : '';
+    if (tool === 'cad_render_preview' && req!.params?.arguments === undefined) req!.params!.arguments = {};
     const args = req!.params?.arguments;
     if (deps.guide && !guideAllows(tool, args)) {
       const id = (req as { id?: JsonRpcResponse['id'] }).id;
@@ -510,12 +524,30 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       if (isDefaultSession(args)) {
         call.baseDoc = syncFromWindow(tool);
       }
+      const review = tool === 'cad_inspect_summary' ? (args as { visualReview?: unknown } | null)?.visualReview : undefined;
+      if (review !== undefined && (!call.baseDoc || !bound || !preview ||
+          preview.tabId !== bound.tabId || preview.revision !== bound.syncedRevision ||
+          (review !== 'clear' && review !== 'issues'))) {
+        return { jsonrpc: '2.0', id: rawId as JsonRpcResponse['id'], error: { code: -32602,
+          message: 'Visual review requires a full PNG of the current revision. ' + REVIEW_INSTRUCTIONS } };
+      }
       // Agents cannot look at SVG: give them a PNG unless they asked for SVG.
       if (tool === 'cad_render_preview' && args && typeof args === 'object' && (args as { format?: unknown }).format === undefined) {
         (args as { format?: string }).format = 'png';
       }
       const resp = (await dispatch(msg)) as JsonRpcResponse | null;
       const summary = summaryOf(resp);
+      if (summary?.ok && current() && call.baseDoc && bound && boundTab()?.editRevision === bound.syncedRevision) {
+        const content = (resp!.result as { content: { type: string; mimeType?: string; text?: string; data?: string }[] }).content;
+        if (tool === 'cad_render_preview' && !(args as { bbox?: unknown }).bbox &&
+            content.some(item => item.type === 'image' && item.mimeType === 'image/png' && item.data)) {
+          preview = { tabId: bound.tabId, revision: bound.syncedRevision };
+        }
+        if (review !== undefined) recordReview(bound.tabId, bound.syncedRevision, review === 'issues' ? 'issues' : undefined);
+        if (call.applied && !OPENING_TOOLS.has(tool) && warnings.has(bound.tabId)) {
+          content.push({ type: 'text', text: REVIEW_INSTRUCTIONS });
+        }
+      }
       if (summary?.ok) settleExport();
       if (summary) {
         lastAction = summary.text.length > 160 ? `${summary.text.slice(0, 159)}…` : summary.text;

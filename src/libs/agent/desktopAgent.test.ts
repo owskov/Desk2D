@@ -1554,6 +1554,23 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     host.stop();
   });
 
+  it('requests a visual review for annotations, never for a plain rectangle or a read-only preview', async () => {
+    const { host, tool, state } = makeWindow();
+    await tool('cad_add_entities', { entities: [{ type: 'rect', x: 0, y: 0, width: 40, height: 20 }] });
+    expect(state.statuses.at(-1)?.layoutWarning).toBeUndefined();
+    await tool('cad_nest', { sheetWidth: 200, sheetHeight: 100 });
+    expect(state.statuses.at(-1)?.layoutWarning).toBeUndefined();
+    const result = await tool('cad_auto_dimension');
+    expect(result.content.some(c => c.text?.includes('visualReview'))).toBe(true);
+    await tool('cad_render_preview', { format: 'svg' });
+    await tool('cad_inspect_summary');
+    expect(state.statuses.at(-1)?.layoutWarning).toBe('missing');
+    const response = await host.dispatchForTest({ jsonrpc: '2.0', id: 8, method: 'tools/call',
+      params: { name: 'cad_inspect_summary', arguments: { visualReview: 'clear' } } });
+    expect(response).toMatchObject({ error: { code: -32602 } });
+    host.stop();
+  });
+
   it('returns a PNG preview by default and SVG on request', async () => {
     const { host, tool } = makeWindow();
     await tool('cad_add_entities', { autoCreateLayers: true, entities: PLATE_ENTITIES });

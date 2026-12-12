@@ -29,8 +29,10 @@ data returned by tools. A locally installed client can still use an online model
 
 1. Choose the drawing and select any parts of interest. In **Settings**, leave the model blank for the CLI default,
    or enter a model ID your account supports. Antigravity uses the effort built into the model ID.
-2. Ask for a change. For example, “Measure the selected parts and list open contours.” Attach a
-   PNG, JPEG or WebP to trace a sketch. Check scale and dimensions before fabrication.
+2. Ask for a change. For example, “Measure the selected parts and list open contours.” Use **Image +**
+   or take a screen snip (Win+Shift+S), click the message field and paste (Ctrl+V). Check the thumbnail
+   before sending. A new image replaces the previous one. Use **Remove image** to discard it.
+   PNG, JPEG and WebP up to 20 MB are supported. Check scale and dimensions before fabrication.
 3. For folder jobs use **Pick folder**. File access through Desk2D is off initially. Enable
    **Allow new files in folder** to export. The panel refuses overwrites. These controls apply to
    the Desk2D tools. Review the permissions of your AI client separately.
@@ -42,6 +44,13 @@ data returned by tools. A locally installed client can still use an online model
 Chat history is kept in the panel for the current drawing and client. A short text history is
 included with the next request. Reattach images as needed. **New chat** clears the panel.
 For the external workflow below, the installed AI app manages its own chat history.
+
+After edits to text, dimensions or layout, Desk2D asks the agent to inspect a full drawing PNG
+and report any overlaps. The selected provider can receive that image. Desk2D shows a warning
+if the report is missing or the agent reports issues. **Prepare review** drafts a follow-up
+question for you to send. A cropped preview alone or a preview from before the last edit cannot
+confirm a review. This tracks the agent's report for the open drawing, not individual batch files.
+Review the result yourself before fabrication. An agent can overlook collisions.
 
 ### Access in the side panel
 

@@ -101,6 +101,47 @@ try {
   await until(async () => (await ui('install').textContent()) !== '…');
   if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') });
   assert.equal(await ui('access').inputValue(), 'drawing');
+  const message = ui('message');
+  const thumbnail = ui('chat').locator('.local-attachment img');
+  const paste = (kind, width = 64) => message.evaluate((el, { kind, width }) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'plain text');
+    if (kind !== 'text') {
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = 30;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, width, 30);
+      ctx.strokeRect(4, 4, width - 8, 22);
+      const data = atob(canvas.toDataURL().split(',')[1]);
+      const bytes = Uint8Array.from(data, c => c.charCodeAt(0));
+      clipboardData.items.add(new File([bytes], 'clip.png', { type: kind }));
+    }
+    return el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, { kind, width });
+  await message.fill('Keep this draft');
+  assert.equal(await paste('text'), true);
+  assert.equal(await paste('image/png'), false);
+  await until(() => thumbnail.evaluate(img => img.naturalWidth === 64));
+  if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') + '-paste.png' });
+  assert.equal(await paste('image/png', 2200), false);
+  await until(() => thumbnail.evaluate(img => img.naturalWidth === 1100));
+  assert.equal(await paste('image/gif'), false);
+  await ui('chat').getByRole('alert').waitFor();
+  assert.equal(await thumbnail.evaluate(img => img.naturalWidth), 1100);
+  await thumbnail.click();
+  await thumbnail.waitFor({ state: 'detached' });
+  if (process.argv.includes('--local-clipboard-image')) {
+    // Explicit local-only check. Never screenshot, log, or send the clipboard contents.
+    assert.ok(!arg('--providers') && !arg('--web') && !arg('--full'));
+    await message.press('Control+v');
+    await until(() => thumbnail.evaluate(img => img.naturalWidth > 0));
+    await thumbnail.click();
+    await thumbnail.waitFor({ state: 'detached' });
+    console.log('PASS native Ctrl+V image and removal');
+  }
+  assert.equal(await message.inputValue(), 'Keep this draft');
+  await ui('chat').getByRole('button', { name: /^(New chat|Ny chat)$/ }).click();
+  console.log('PASS paste image, replace, downscale, invalid format, remove, preserve text');
   await ui('access').selectOption('web');
   await ui('access-confirm').waitFor();
   await ui('access-save').click();
@@ -152,10 +193,37 @@ try {
     assert.equal((await tool('cad_split_parts')).parts.length, 1);
     assert.ok((await call('cad_save_or_export', { path: 'blocked.dxf', format: 'dxf' })).result.isError);
     const { total } = await tool('cad_commands');
+    await tool('cad_render_preview');
+    await tool('cad_inspect_summary', { visualReview: 'clear' });
     assert.equal((await tool('cad_auto_dimension')).added, 2);
     assert.equal((await tool('cad_query_entities', { layer: 'SAMPLE_DIMS' })).entities.length, 2);
+    const confirm = () => call('cad_inspect_summary', { visualReview: 'clear' });
+    assert.ok((await confirm()).error);
+    await tool('cad_render_preview', { bbox: { minX: 0, minY: 0, maxX: 10, maxY: 10 } });
+    assert.ok((await confirm()).error);
     console.log('PASS paired drawing, stop, preview, scoped files, commands', total);
   });
+  await ui('layout-warning').waitFor();
+  assert.match(await ui('layout-warning').innerText(), /missing|mangler/i);
+  if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') + '-warning.png' });
+  await ui('layout-warning').getByRole('button').click();
+  assert.match(await message.inputValue(), /overlap/);
+  await message.fill('');
+  await pair(async (tool, call) => {
+    const full = await call('cad_render_preview', { width: 1800, height: 1200, showGrid: false, showAxes: false, showScaleBar: false });
+    const png = full.result.content.find(c => c.mimeType === 'image/png');
+    assert.ok(png?.data);
+    if (arg('--panel-shot')) fs.writeFileSync(arg('--panel-shot') + '-drawing.png', Buffer.from(png.data, 'base64'));
+    await tool('cad_inspect_summary', { visualReview: 'issues' });
+  });
+  await ui('layout-warning').waitFor();
+  assert.match(await ui('layout-warning').innerText(), /issues|problemer/i);
+  await pair(async tool => {
+    await tool('cad_render_preview');
+    await tool('cad_inspect_summary', { visualReview: 'clear' });
+  });
+  await ui('layout-warning').waitFor({ state: 'detached' });
+  console.log('PASS visual review, full PNG required, unresolved issues and fresh review');
   const undo = ui('chat').getByRole('button', { name: /^(Undo|Fortryd)$/ });
   await undo.click();
   await pair(async tool => assert.equal((await tool('cad_inspect_summary')).entityCount, 1));

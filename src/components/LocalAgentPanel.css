@@ -48,6 +48,8 @@
 .local-image { position: relative; text-align: center; overflow: hidden; }
 .local-image input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .local-image:focus-within { outline: 2px solid var(--focus); }
+.local-attachment { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.local-attachment img { max-width: 45%; object-fit: contain; }
 .local-chat button.local-primary { background: var(--accent); color: var(--text-on-accent); min-width: 84px; font-weight: 600; }
 .local-chat button.local-primary:enabled:hover { background: var(--accent-strong); color: var(--text-on-strong); }
 .local-chat footer button { background: transparent; color: var(--accent); border: none; }

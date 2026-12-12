@@ -5,6 +5,8 @@ import { currentProfile, levels, PREFERENCE_KEY, readPreferences, suggestAccess,
 import { AgentProfileEditor } from './AgentProfileEditor';
 import { AgentLibrary, referenceText } from './AgentLibrary';
 import { AgentMessage } from './AgentMessage';
+import { extractClipboardImageFiles } from '../libs/core/feedbackClipboard';
+import type { LayoutWarning } from '../libs/agent/layoutReview';
 import './LocalAgentPanel.css';
 
 interface Props {
@@ -91,11 +93,41 @@ export default function LocalAgentPanel(p: Props) {
   const [steps, setSteps] = useState(0);
   const [missingSource, warnSource] = useState(false);
   const [edit, setEdit] = useState('');
+  const [reviews, setReviews] = useState(new Map<string, { revision: number; warning: LayoutWarning }>());
   const session = useRef<ReturnType<typeof startLocalSession> | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const tab = p.bridge.getActiveTab();
+  const review = tab && reviews.get(tab.tabId);
+  const warning = review && review.revision === tab?.editRevision ? review.warning : undefined;
   const context = useRef(tab?.tabId);
   const locked = busy || loading;
+  const attachImage = async (file: File) => {
+    if (locked) return;
+    setLoading(true);
+    setError('');
+    setRequest(undefined);
+    const sameDrawing = () => p.bridge.getActiveTab()?.tabId === tab?.tabId;
+    try {
+      const png = await scaleImage(file);
+      if (sameDrawing()) setImage(png);
+    } catch {
+      if (sameDrawing()) setError(t('Billedet kunne ikke læses. Brug PNG, JPG eller WebP på højst 20 MB.',
+        'Could not read the image. Use PNG, JPG or WebP up to 20 MB.'));
+    } finally { setLoading(false); }
+  };
+  const pasteImage = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = extractClipboardImageFiles(e.clipboardData);
+    if (!files.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (loading) {
+      setError(t('Vent på vedhæftningen, og indsæt igen.', 'Wait for the attachment, then paste again.'));
+    } else if (files.length > 1) {
+      setError(t('Indsæt ét billede ad gangen.', 'Paste one image at a time.'));
+    } else {
+      void attachImage(files[0]);
+    }
+  };
   const reset = () => {
     warnSource(false); setNativeFolder(false); setLibrary(false); setUrl(''); setReference(''); setChatAccess(undefined); setPending(undefined); setRequest(undefined); setRetry('');
     setImage(undefined); setMessages([]); setQuestion(''); setStatus(''); setError(''); setEdit('');
@@ -159,7 +191,18 @@ export default function LocalAgentPanel(p: Props) {
     setNativeFolder(false);
     const history = messages.filter(m => m.role !== 'action').map(m => m.role + ': ' + m.text);
     session.current = startLocalSession({
-      invoke: p.invoke, version: p.version, bridge: p.bridge, folder, writable,
+      invoke: p.invoke, version: p.version, folder, writable,
+      bridge: {
+        ...p.bridge,
+        onLayoutReview(id, revision, warning) {
+          setReviews(previous => {
+            const next = new Map(previous);
+            if (warning) next.set(id, { revision, warning });
+            else next.delete(id);
+            return next;
+          });
+        },
+      },
       profile,
       turn: share ? null : { provider, access: level, guide, nativeFolder: level === 'full' && nativeFolder && !!folder && writable, model: model.trim(), effort, image: image ?? null,
         prompt: buildPrompt(question.trim(), history, folder, writable, level, profile, guide, reference) },
@@ -368,22 +411,30 @@ export default function LocalAgentPanel(p: Props) {
         <button onClick={() => permit(false)}>{t('Afvis', 'Deny')}</button>
         <button onClick={() => permit(true)}>{t('Tillad', 'Allow')}</button></div>}
       {error && <div role="alert">{error}</div>}
+      {warning && !busy && <div className="agent-notice" role="alert" data-testid="local-layout-warning">
+        {warning === 'issues'
+          ? t('Agenten fandt problemer med layoutet. Kontrollér tekst og mål.', 'The agent reported layout issues. Check text and dimensions.')
+          : t('Visuel kontrol mangler. Tekst og mål kan overlappe.', 'Visual review missing. Text and dimensions may overlap.')}
+        <button disabled={locked || !!question.trim() || !!pending || !!request} onClick={() => setQuestion(t(
+          'Kontrollér layoutet visuelt for overlap mellem tekst, mål og konturer. Vis mig problemerne uden at ændre tegningen.',
+          'Visually inspect the layout for overlaps between text, dimensions and outlines. Report issues without changing the drawing.'
+        ))}>{t('Forbered kontrol', 'Prepare review')}</button>
+      </div>}
       {status && <small role="status">{steps > 0 && busy ? steps + ' · ' : ''}{status}</small>}
-      {image && <button disabled={locked} onClick={() => setImage(undefined)}><img height="44" src={'data:image/png;base64,' + image} alt="" /> {t('Fjern billede', 'Remove image')} ×</button>}
+      {image && <button className="local-attachment" disabled={locked} onClick={() => setImage(undefined)}><img height="44" src={'data:image/png;base64,' + image} alt="" /> {t('Fjern billede', 'Remove image')} ×</button>}
       {reference && <details className="agent-notice" open><summary>{t('Tekst sendes én gang','Text shared once')} · {reference.length} {t('tegn','characters')}</summary>
         <small>{t('Kontrollér uddraget før afsendelse. PDF-tabeller og symboler kan mangle.', 'Review before sending. PDF tables and symbols may be missing.')}</small>
         <textarea value={reference} rows={5} maxLength={12500} onChange={e => setReference(e.target.value)}/>
         <button onClick={() => setReference('')}>{t('Fjern','Remove')}</button></details>}
       {!busy && <textarea data-testid="local-message" rows={3} maxLength={14000} value={question} onChange={e => { setRequest(undefined); setQuestion(e.target.value); }}
-        placeholder={t('Hvad skal jeg gøre på tegningen?', 'What should I do in this drawing?')}
+        onPaste={pasteImage}
+        placeholder={t('Skriv en besked, eller indsæt et skærmklip (Ctrl+V)', 'Type a message or paste a screenshot (Ctrl+V)')}
         onKeyDown={e => { if (!pending && !request && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(false); } }} />}
       <div className="local-row">
         <label className="local-image">{t('Billede', 'Image')} +
           <input type="file" accept="image/png,image/jpeg,image/webp" disabled={locked} onChange={e => {
             const file = e.target.files?.[0]; e.target.value = '';
-            if (!file) return;
-            setLoading(true); setError('');
-            void scaleImage(file).then(setImage).catch(e => setError(String(e))).finally(() => setLoading(false));
+            if (file) void attachImage(file);
           }} />
         </label>
         <label className="local-image" title="PDF, TXT, MD, CSV">PDF +

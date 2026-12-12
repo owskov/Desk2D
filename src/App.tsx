@@ -9116,6 +9116,9 @@ export const App: React.FC = () => {
                 ? uiLang === 'da' ? 'AI-agent arbejder' : 'AI agent working'
                 : uiLang === 'da' ? 'AI-agent forbundet' : 'AI agent connected'}
           </strong>
+          {agentStatus.layoutWarning && <strong role="alert">{agentStatus.layoutWarning === 'issues'
+            ? uiLang === 'da' ? 'Layoutproblemer fundet' : 'Layout issues reported'
+            : uiLang === 'da' ? 'Visuel kontrol mangler' : 'Visual review missing'}</strong>}
           <span className="agent-activity-text">{agentStatus.lastAction}</span>
           <button type="button" className="agent-activity-btn" onClick={() => setShowAgentConnect(true)}>
             {uiLang === 'da' ? 'Detaljer' : 'Details'}
