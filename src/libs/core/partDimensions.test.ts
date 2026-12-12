@@ -94,6 +94,19 @@ describe('Smart Dimension: synthetic DXF plates', () => {
     expect(locked.quality?.markedHoles).toBe(0);
   });
 
+  it('keeps a downward diameter leader out of its own label, including after DXF export', () => {
+    const doc = plate(160, 80);
+    doc.entities.pop();
+    const result = autoDimensionDocument(doc, { strategy: 'auto' });
+    for (const drawing of [result.doc, parseDxf(writeDxf(result.doc))]) {
+      const diameter = dims(drawing).find(d => d.dimType === 'diameter')!;
+      const g = computeDimensionGeometry(diameter, drawing);
+      expect(diameter.textPos.y).toBeLessThan(diameter.p1.y);
+      expect(g.ext1End!.y).toBeGreaterThan(dimensionLabelBox(drawing, diameter).maxY);
+      expect(g.ext1Start!.y).toBeGreaterThan(g.ext1End!.y);
+    }
+  });
+
   it('distinguishes an outer circle from holes and preserves a manually drawn dimension', () => {
     const doc = plate(120, 80);
     doc.entities = [{ ...makeBaseProps(doc), type: 'circle', center: { x: 0, y: 0 }, radius: 25 }];

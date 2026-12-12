@@ -1901,6 +1901,17 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument)
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, prefix));
     const dStart = dim.dimType === 'diameter' ? rim2 : dim.dimType === 'jogged' && dim.jogPoint ? dim.jogPoint : dim.p1;
     const dEnd = rim1;
+    // The label sits above textPos. A downward leader must stop above the
+    // lettering, otherwise it runs through its own diameter value.
+    let leaderEnd: Point2D | undefined;
+    if (dim.dimType === 'diameter' && dim.diameterLeader && dist(dim.p1, dim.textPos) > r) {
+      const h = ds.textHeight * sc;
+      const rows = wrapDimLabel(label, (ds.multilineWrapWidth || 0) * sc, h);
+      const verticalGap = (Math.sin(ang) < 0 ? 1.65 : 0.1) + (rows.length - 1) * 0.65;
+      const sideGap = rows.reduce((longest, row) => Math.max(longest, row.length), 1) * 0.45 + 0.25;
+      const gap = h * Math.min(verticalGap / Math.abs(Math.sin(ang)), sideGap / Math.abs(Math.cos(ang)));
+      if (dist(dEnd, dim.textPos) > gap) leaderEnd = polarPoint(dim.textPos, gap, ang + Math.PI);
+    }
     const jogPath = dim.dimType === 'jogged' && dim.jogPoint ? computeJoggedRadiusPath(dim, ds.arrowSize * sc) : undefined;
     return {
       value: val,
@@ -1909,8 +1920,7 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument)
       dimLineEnd: dEnd,
       textPoint: dim.textPos,
       textAngle: 0,
-      ...(dim.dimType === 'diameter' && dim.diameterLeader && dist(dim.p1, dim.textPos) > r
-        ? { ext1Start: dEnd, ext1End: dim.textPos } : {}),
+      ...(leaderEnd ? { ext1Start: dEnd, ext1End: leaderEnd } : {}),
       ...(jogPath ? { jogPath } : {}),
     };
   }

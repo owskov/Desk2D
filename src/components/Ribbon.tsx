@@ -1016,9 +1016,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="SMARTDIM" label="Smart Dimension" icon="DIMLINEAR" large />
                 <ToolBtn cmd="DIMLINEAR" label="Linear" large />
                 <ToolBtn cmd="DIMALIGNED" label="Aligned" large />
-                <ToolBtn cmd="DIMANGULAR" label="Angular" large />
-                <ToolBtn cmd="DIMRADIUS" label="Radius" large />
-                <ToolBtn cmd="DIMDIAMETER" label="Diameter" large />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DIMANGULAR" label="Angular" />
+                  <ToolBtn cmd="DIMRADIUS" label="Radius" />
+                  <ToolBtn cmd="DIMDIAMETER" label="Diameter" />
+                </div>
                 <div className="ribbon-col">
                   {feat('advanced_annotate_gdt') && <ToolBtn cmd="QDIM" label="QuickDim" icon="DIMLINEAR" />}
                   <ToolBtn cmd="DIMARC" label="Arc Len" icon="ARC" />

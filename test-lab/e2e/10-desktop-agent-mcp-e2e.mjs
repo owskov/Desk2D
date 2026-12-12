@@ -249,6 +249,8 @@ async function runMode(exe, mode, workDir) {
     const project = JSON.parse(fs.readFileSync(path.join(dimDir, 'plate-a_laser.f2d'), 'utf8'));
     const entities = project.document?.entities ?? project.entities ?? [];
     const dimCount = entities.filter((e) => e.type === 'dimension').length;
+    const centres = entities.filter(e => e.layer === 'CENTER' && e.type === 'line' && e.linetype === 'CENTER');
+    assert(centres.length === 10, 'Batch lost the four centre crosses or the two axes through the middle hole');
     assert(dimCount >= 4, `Expected >=4 dimensions in the dimensioned drawing, got ${dimCount}`);
     step('dimensions a set of drawings', `${dimCount} dimensions per drawing`);
 
@@ -257,8 +259,14 @@ async function runMode(exe, mode, workDir) {
     assert(opened.ok, `cad_open: ${opened.error}`);
     const cleaned = await client.tool('cad_laser_cleanup', {});
     assert(cleaned.ok && cleaned.data.removedTotal === 2 && cleaned.data.openContours === 0, `cad_laser_cleanup: ${JSON.stringify(cleaned).slice(0, 300)}`);
-    const dimensioned = await client.tool('cad_auto_dimension', {});
+    const plan = await client.tool('cad_auto_dimension', { planOnly: true, strategy: 'baseline' });
+    assert(plan.ok && !plan.mutated && plan.data.proposedCenterLines === 10, 'Invalid centre line preview');
+    const dimensioned = await client.tool('cad_auto_dimension', { strategy: 'baseline' });
     assert(dimensioned.ok && dimensioned.data.added >= 4, `cad_auto_dimension: ${JSON.stringify(dimensioned).slice(0, 300)}`);
+    assert(dimensioned.data.added === plan.data.proposed && dimensioned.data.quality?.markedHoles === 5 &&
+      dimensioned.data.quality?.symmetryAxes?.length === 2, 'Committed dimensions differ from the Smart Dimension plan');
+    const repeated = await client.tool('cad_auto_dimension', { strategy: 'baseline' });
+    assert(repeated.ok && !repeated.mutated && repeated.data.added === 0, 'Repeating Smart Dimension changed the drawing');
     const undone = await client.tool('cad_undo_redo', { action: 'undo' });
     assert(undone.ok, `cad_undo_redo: ${undone.error}`);
     const summary = await client.tool('cad_inspect_summary');

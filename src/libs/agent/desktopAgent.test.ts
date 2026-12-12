@@ -1729,6 +1729,21 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     host.stop();
   });
 
+  it('only applies a paired part plan once and keeps missing visual checks visible', async () => {
+    const { host, tool, state, tabs } = makeWindow({ paired: true });
+    await tool('cad_add_entities', { autoCreateLayers: true, entities: PLATE_ENTITIES });
+    const before = tabs[0].editRevision;
+    const plan = await tool('cad_auto_dimension', { planOnly: true, strategy: 'chain' });
+    expect(plan.payload.ok).toBe(true);
+    expect(tabs[0].editRevision).toBe(before);
+    const result = await tool('cad_auto_dimension', { preview: true, strategy: 'chain' });
+    expect(result.payload.ok).toBe(true);
+    expect(result.content.some(c => c.text?.includes('Do not redraw'))).toBe(true);
+    expect(tabs[0].editRevision).toBe(before + 1);
+    expect(state.statuses.at(-1)?.layoutWarning).toBe('missing');
+    host.stop();
+  });
+
   it('keeps an illustration unreviewed when the inline PNG cannot be rendered', async () => {
     const { host, tool, state, tabs } = makeWindow({ paired: true });
     const result = await tool('cad_add_entities', { preview: true, entities: [
