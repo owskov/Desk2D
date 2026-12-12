@@ -104,8 +104,16 @@ export function parseCatalogFromSource() {
 export function parseMcpToolsFromSource() {
   const src = fs.readFileSync(path.join(REPO_ROOT, 'src', 'libs', 'agent', 'toolExecutor.ts'), 'utf8');
   const names = [...new Set([...src.matchAll(/case\s+'(cad_[a-z0-9_]+)':/g)].map((m) => m[1]))];
-  // Tools that only the desktop agent window (`desk2d --mcp`) offers; the Node MCP server keeps the classic 14.
-  const desktopOnly = new Set(['cad_list_files', 'cad_laser_cleanup', 'cad_auto_dimension', 'cad_batch', 'cad_close_drawing', 'cad_app_window']);
+  // Window pairing runs in the native host, outside the JS executor switch.
+  const definitions = fs.readFileSync(path.join(REPO_ROOT, 'src', 'libs', 'agent', 'types.ts'), 'utf8');
+  const desktopList = definitions.match(/export const DESKTOP_AGENT_TOOLS:[^=]*= \[([\s\S]*?)\n\];/);
+  if (!desktopList) throw new Error('Cannot read desktop MCP tool definitions');
+  const desktopOnly = new Set([...desktopList[1].matchAll(/name: '(cad_[a-z0-9_]+)'/g)].map((m) => m[1]));
+  for (const name of desktopOnly) {
+    if (names.includes(name)) continue;
+    if (name !== 'cad_attach_window') throw new Error(`No JS executor case for desktop tool: ${name}`);
+    names.push(name);
+  }
   return names.map((name) => ({
     name,
     transports: desktopOnly.has(name) ? ['desktop'] : ['stdio', 'http'],
@@ -158,8 +166,8 @@ export function validateMatricesAgainstSource() {
   const mappedCmds = new Set(cmdMatrix.commands.map((c) => c.canonicalName));
   const missingCmds = liveCmds.filter((c) => !mappedCmds.has(c.canonicalName)).map((c) => c.canonicalName);
 
-  const mappedTools = new Set(mcpMatrix.tools.map((t) => t.name));
-  const missingTools = liveTools.filter((t) => !mappedTools.has(t.name)).map((t) => t.name);
+  const mappedTools = new Map(mcpMatrix.tools.map((t) => [t.name, t.transports]));
+  const missingTools = liveTools.filter((t) => mappedTools.get(t.name)?.join(',') !== t.transports.join(',')).map((t) => t.name);
 
   // Enforce strict L0/L1 -> L2 -> L3 hierarchy & exact sync across ALL 4 maturity fields with Suite 07/08 evidence sets!
   const maturityErrors = [];

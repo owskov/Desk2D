@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T17:17:53.598Z",
+  "generatedAt": "2026-12-12T10:37:39.416Z",
   "totals": {
     "declared": 293,
     "v1Active": 291,
@@ -6039,7 +6039,7 @@
         "VOICE",
         "ASSISTANT"
       ],
-      "label": "AI & Voice Assistant",
+      "label": "AI Chat",
       "category": "express",
       "v1Active": false,
       "v2Active": true,

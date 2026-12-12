@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-11T17:17:53.599Z",
-  "totalTools": 20,
+  "generatedAt": "2026-12-12T10:37:39.416Z",
+  "totalTools": 25,
   "protocolMethods": [
     "initialize",
     "ping",
@@ -12,6 +12,38 @@
     "prompts/get"
   ],
   "tools": [
+    {
+      "name": "cad_commands",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_start_command",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_nest",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_split_parts",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
     {
       "name": "cad_new_drawing",
       "transports": [
@@ -180,6 +212,14 @@
     },
     {
       "name": "cad_app_window",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_attach_window",
       "transports": [
         "desktop"
       ],
