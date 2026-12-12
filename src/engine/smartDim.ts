@@ -1,8 +1,26 @@
-import { autoDimensionDocument } from '../libs/core/partDimensions';
+import { autoDimensionDocument, type AutoDimensionResult } from '../libs/core/partDimensions';
 import type { PartStrategy } from '../libs/core/partLayout';
-import { resolveDimStyle, type CadDocument } from '@core/index';
+import { entityBBox, resolveDimStyle, type CadDocument } from '@core/index';
+import { bboxUnion, isBBoxValid } from '@geom/index';
 import { createVerbFirstPickState } from './annotatePlacement';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
+
+// Include the outline even if some dimensions were already present. Fitting the
+// entire drawing here would shrink a selected part amongst unrelated objects.
+function fitPart(plan: AutoDimensionResult, preview: boolean): CommandActionResult['zoomAction'] {
+  let box = plan.partBounds;
+  if (!box) return;
+  const first = plan.doc.entities.length - plan.added - (plan.centerLinesAdded ?? 0);
+  for (let i = first; i < plan.doc.entities.length; i++) {
+    const b = entityBBox(plan.doc.entities[i], plan.doc);
+    if (isBBoxValid(b)) box = bboxUnion(box, b);
+  }
+  // The prompt floats over the top of the canvas. At laptop widths the command
+  // options can wrap and reduce its height after the first zoom has run.
+  const height = box.maxY - box.minY;
+  return { window: [{ x: box.minX, y: box.minY - (preview ? height * 0.11 : 0) },
+    { x: box.maxX, y: box.maxY + (preview ? height * 0.18 : 0) }], onlyIfClipped: true };
+}
 
 export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strategy: PartStrategy = 'auto'): CommandActionResult {
   const selection = ids.size ? ids : undefined;
@@ -17,15 +35,18 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
   }
   const ghost = plan.doc.entities.slice(-count).map(e => e.type === 'dimension'
     ? { ...e, dimScale: resolveDimStyle(e, plan.doc).textHeight * resolveDimStyle(e, plan.doc).scale / doc.dimStyle.textHeight } : e);
-  const scope = selection ? `${selection.size} selected` : 'all visible geometry';
+  const scope = selection ? `${selection.size} selected` : 'all visible';
   return {
     logs: plan.warnings,
+    zoomAction: fitPart(plan, true),
     nextState: {
       name: 'SMARTDIM', step: 0, mode: strategy, points: [], entityIds: [...ids], pendingEntities: ghost,
-      prompt: `Smart Dimension · ${scope} · ${strategy} · ${plan.added} dimensions · ${plan.centerLinesAdded ?? 0} centre lines. ${plan.warnings[0] ?? 'Check the preview.'}`,
+      prompt: `Preview · ${scope} · ${strategy} · ${plan.added} dimensions · ${plan.centerLinesAdded ?? 0} centre lines` +
+        (plan.warnings[0] ? ` · ${plan.warnings[0]}` : ''),
       options: [
         { label: 'Apply', keyword: 'APPLY' },
         { label: 'Pick part', keyword: 'PICK' },
+        { label: 'Auto', keyword: 'AUTO' },
         { label: 'Baseline', keyword: 'BASELINE' },
         { label: 'Chain', keyword: 'CHAIN' },
         { label: 'Cancel', keyword: 'CANCEL' },
@@ -42,13 +63,13 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
   if (keyword === 'BASELINE' || keyword === 'CHAIN' || keyword === 'AUTO') {
     return startSmartDim(doc, ids, keyword.toLowerCase() as PartStrategy);
   }
-  if (keyword !== 'APPLY') return { nextState: state, logs: ['Choose Apply, Pick part, Baseline, Chain or Cancel.'] };
+  if (keyword !== 'APPLY') return { nextState: state, logs: ['Choose Apply, Pick part, Auto, Baseline, Chain or Cancel.'] };
   const result = autoDimensionDocument(doc, { strategy: state.mode as PartStrategy, selection: ids.size ? ids : undefined });
   const count = result.added + (result.centerLinesAdded ?? 0);
   if (!count) return { nextState: null, logs: result.notes };
   return {
-    nextState: null, executed: true, pushUndo: true, zoomAction: 'extents',
-    selection: new Set(result.doc.entities.slice(-count).map(e => e.id)),
+    nextState: null, executed: true, pushUndo: true, zoomAction: fitPart(result, false),
+    selection: new Set(),
     docPatch: d => ({ ...d, entities: result.doc.entities, layers: result.doc.layers, dimStyle: result.doc.dimStyle,
       dimStyles: result.doc.dimStyles }),
     logs: [`Smart Dimension: ${result.added} dimensions, ${result.centerLinesAdded ?? 0} centre lines. Check references and other features. Ctrl+Z undoes.`, ...result.warnings],

@@ -770,26 +770,59 @@ async function runWorkflow(ctx, page) {
       await watchRenderedText();
       await cli('RECTANG', '0,0', '160,80');
       for (const center of ['20,20','140,20','20,60','140,60']) await cli('CIRCLE', center, '5');
-      await cli('ZOOM', 'W', '-80,-60', '230,140');
+      // Start as with a freshly opened DXF, before there is room for dimension rows.
+      await cli('ZOOM', 'E');
       await annotate();
       await clickRibbonTool(page, /^Smart Dimension$/i);
       await waitForCommand(page, 'SMARTDIM');
+      await waitRaf(page);
+      const previewFits = async () => {
+        await screenshot('SmartDim-fit');
+        const view = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        const left = await worldToPagePoint(page, -39, 40);
+        const bottom = await worldToPagePoint(page, 80, -37);
+        const top = await worldToPagePoint(page, 140, 90);
+        assert(left.x >= view.x && bottom.y <= view.y + view.height && top.y >= view.y + 44,
+          'Smart Dimension preview clips the outer dimensions or hides the diameter under the prompt ' +
+          JSON.stringify({ view, left, bottom, top }));
+      };
+      await previewFits();
       await clickChip(page, /^Baseline$/i);
+      await clickChip(page, /^Auto$/i);
+      await clickChip(page, /^Baseline$/i);
+      await waitRaf(page);
+      await previewFits();
       assert(!(await ents('dimension')).length, 'Preview modified the part');
       await screenshot('SmartDim-preview');
       await clickChip(page, /^Apply$/i);
       await waitForNoCommand(page);
-      await page.keyboard.press('Escape');
       await waitRaf(page);
       const made = await ents('dimension');
       assert(made.length === 7 && made.filter(d => d.dimType === 'diameter').length === 1, 'Expected 2 overall, 4 positions and 1 grouped diameter');
       assert((await ents('line')).filter(l => l.layer === 'CENTER').length === 10, 'Expected four centre crosses and two symmetry axes');
       assert((await renderedText()).some(t => t.label.includes('4x')), 'Grouped diameter not drawn');
       await screenshot('SmartDim-applied');
+      await clickRibbonTool(page, /^Smart Dimension$/i);
+      await waitForNoCommand(page);
+      assert((await ents('dimension')).length === 7 && (await lastLogs()).includes('nothing added'),
+        'Immediately repeating Smart Dimension should report the existing dimensions');
       await page.keyboard.press('Control+Z');
       await waitRaf(page);
       assert(!(await ents('dimension')).length, 'Smart Dimension did not undo in one step');
       assert(!(await ents('line')).some(l => l.layer === 'CENTER'), 'Undo left centre lines behind');
+      await cli('ZOOM', 'E');
+      await clickRibbonTool(page, /^Smart Dimension$/i);
+      await clickChip(page, /^Pick part$/i);
+      await clickWorld(80, 0);
+      await clickWorld(25, 20);
+      await clickWorld(25, 60);
+      await clickChip(page, /^Done$/i);
+      await waitRaf(page);
+      assert((await lastLogs()).includes('Other geometry overlaps the selection'), 'Missing partial selection warning');
+      await previewFits();
+      await screenshot('SmartDim-partial');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
       await clickRibbonTool(page, /^Smart Dimension$/i);
       await clickChip(page, /^Pick part$/i);
       await clickWorld(80, 0);

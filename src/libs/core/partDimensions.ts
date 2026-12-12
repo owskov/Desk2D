@@ -32,6 +32,7 @@ export interface AutoDimensionOptions {
 }
 
 export interface AutoDimensionResult {
+  partBounds?: BBox;
   quality?: PartQuality;
   centerLinesAdded?: number;
   doc: CadDocument;
@@ -570,6 +571,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
 
   return {
     quality,
+    partBounds: bbox,
     doc: { ...baseDoc, entities: [...baseDoc.entities, ...created] },
     centerLinesAdded: lines.length,
     added: created.length,
