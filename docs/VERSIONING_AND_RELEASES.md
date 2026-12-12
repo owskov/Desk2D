@@ -8,6 +8,31 @@ Desk2D follows **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** and **Keep a 
 - `scripts/package-v1-release.ps1` automatically reads the version from `package.json` unless `-Version` is explicitly overridden.
 - Note: `.f2d` document schema version (`3.0.0` in `src/libs/core/types.ts`) is intentionally decoupled from the app release version so saved `.f2d` files remain forward/backward compatible across app releases.
 
+## Microsoft Store
+
+The Microsoft Store workflow runs after a successful release tag push for releases
+after `v1.0.0-beta.16`. Keep the tag at the tip of `main` until submission. The
+workflow checks the published MSIX against GitHub's asset digest, SHA256SUMS,
+the expected publisher, identity, architecture and version. It submits a new
+x64 package for certification using the existing immediate publication policy.
+Microsoft still performs certification. An existing draft stops the workflow.
+
+Add optional `storeNotesEn` and `storeNotesDa` fields to the latest entry in
+`website/content/releases.json` for Store-specific release notes. Otherwise the
+listing points to the localized changelog and identifies the version.
+
+Manual runs are read-only. They verify the published Store configuration and
+the public MSIX selected by the rolling updater. Run the offline tests with
+`python -B -m unittest discover -s scripts -p test_microsoft_store.py`.
+If submission fails, inspect the existing submission before retrying. Manage
+API-created drafts through the [Store submission API](https://learn.microsoft.com/en-us/windows/uwp/monetize/manage-app-submissions).
+The workflow never deletes a draft or retries a commit.
+
+Restrict the `microsoft-store` GitHub environment to the `main` branch. Its Entra
+federation requires the exact GitHub environment subject and the environment
+secrets `MS_STORE_CLIENT_ID` and `MS_STORE_TENANT_ID`. Keep the existing repository
+variables `MSIX_IDENTITY_NAME` and `MSIX_PUBLISHER` in sync with Partner Center.
+
 ## Version Policy
 - **PATCH (`1.0.1`):** Bug fixes, DWG/DXF import edge cases, rendering/snap fixes, documentation updates.
 - **MINOR (`1.1.0`):** Backward-compatible 2D CAD commands, UI enhancements, performance improvements.
