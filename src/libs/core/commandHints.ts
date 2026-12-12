@@ -135,7 +135,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   SECTIONSTYLE: 'SectionStyle',
   APPLOAD: 'AppLoad',
   JSRUN: 'JsRun',
-  ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) ? { AICHAT: 'AIChat' } : {}),
+  ...(((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) || (typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__)) ? { AICHAT: 'AIChat' } : {}),
   ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? { AICONNECT: 'AIConnect' } : {}),
   ALIASEDIT: 'AliasEdit',
   TXTEXP: 'TxtExp',
@@ -213,7 +213,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   OPTIONS: [{ location: 'qat' }],
   HELP: [{ location: 'qat' }],
   FEEDBACK: [{ location: 'qat' }],
-  ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true)
+  ...(((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) || (typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__))
     ? {
         AICHAT: [
           { location: 'qat', requiresAi: true },

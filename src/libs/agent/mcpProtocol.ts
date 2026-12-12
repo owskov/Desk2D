@@ -54,6 +54,7 @@ export const DESK2D_DESKTOP_INSTRUCTIONS = [
   'Many files ("all files in this folder"): use ONE cad_batch call with the steps to run; it writes to "<folder>\\desk2d-output" by default and returns a row per file. Report the failed files and the ones with warnings to the user.',
   'Laser / plasma / waterjet ready: cad_laser_cleanup (removes title block, texts, dimensions, bend and centre lines, duplicates; joins contours; reports open contours). Dimensioning: cad_auto_dimension (overall size, hole diameters, hole positions).',
   'Drawing from a photo or sketch: look at the image yourself, then cad_new_drawing and cad_add_entities / cad_run_script with real sizes in mm (estimate proportions when no size is given and say so). Check your work with cad_render_preview before you finish.',
+  'Use cad_commands to discover commands and syntax. cad_nest arranges parts on sheets, cad_split_parts separates parts and exports them. To operate on the selected objects inspect cad_get_ui_context then pass useSelection where supported. cad_start_command only hands an interactive step to the user. If the user supplies a window pairing code call cad_attach_window first and stop if it fails.',
   'Units are millimetres unless the drawing says otherwise. Angles are degrees. After changes, tell the user briefly what you did and where the files are.',
 ].join('\n');
 
@@ -95,6 +96,11 @@ export const MCP_TOOL_ANNOTATIONS: Readonly<Record<string, McpToolAnnotations>> 
   cad_auto_dimension: edits('Auto-dimension'),
   cad_batch: writes('Batch over files'),
   cad_close_drawing: writes('Close drawing'),
+  cad_attach_window: edits('Pair with an open drawing'),
+  cad_commands: reads('Find CAD commands'),
+  cad_start_command: writes('Request an interactive command'),
+  cad_nest: edits('Nest parts on sheets'),
+  cad_split_parts: writes('Split parts and export'),
   cad_app_window: edits('Show or hide Desk2D'),
 };
 

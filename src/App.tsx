@@ -369,6 +369,8 @@ interface BeditTabSession {
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 const ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
+const LocalAgentPanel = ENABLE_MCP ? React.lazy(() => import('./components/LocalAgentPanel')) : null;
+const LOCAL_CHAT = ENABLE_MCP && Boolean(getTauriInvoke());
 /**
  * The engine of an AI-agent window (`desk2d --mcp-worker`) is started once per page; it reaches the
  * current React state through this bridge, which every render refreshes.
@@ -967,6 +969,7 @@ export const App: React.FC = () => {
         sidePanelLayout.layers.open
       : true,
   );
+  const [legacyChat, setLegacyChat] = useState(false);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string } | null>(null);
   const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
@@ -1618,6 +1621,11 @@ export const App: React.FC = () => {
       h: canvasRef.current?.clientHeight || 600,
     });
     agentWindowBridge.current = {
+      startCommand: async (name, stillCurrent) => {
+        const accepted = await getTauriInvoke()?.('local_confirm', { name });
+        if (!accepted || !stillCurrent() || !runCommandByNameRef.current) throw new Error('Command declined or drawing changed.');
+        runCommandByNameRef.current(name);
+      },
       getActiveTab: () => {
         const tab = tabsRef.current.find((t) => t.tabId === activeTabIdRef.current) ?? tabsRef.current[0];
         return tab ? toAgentTabView(tab) : null;
@@ -1748,6 +1756,7 @@ export const App: React.FC = () => {
           appVersion: APP_VERSION,
           windowVisible: info.silent !== true,
           readOnly: info.readOnly === true,
+          startCommand: (name, current) => bridge().startCommand!(name, current),
           getActiveTab: () => bridge().getActiveTab(),
           getTab: (id) => bridge().getTab(id),
           activateTab: (id) => bridge().activateTab(id),
@@ -5641,7 +5650,7 @@ export const App: React.FC = () => {
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
-        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT'] : []),
+        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
         // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
@@ -5673,11 +5682,11 @@ export const App: React.FC = () => {
         appendLogs(['> AICONNECT', 'Opened Connect AI Agent: press Connect next to your AI app (or copy the message into it) to let it work in Desk2D.']);
         return;
       }
-      if (ENABLE_AI && resolved === 'AICHAT') {
+      if ((ENABLE_AI || LOCAL_CHAT) && resolved === 'AICHAT') {
         recordUsageCommand(resolved, effectiveSource);
         emitAcceptedCliSpotlight('AICHAT');
         openAiPanel();
-        appendLogs(['> AICHAT', 'Opened AI & Voice Drafting Assistant panel.']);
+        appendLogs(['> AICHAT', 'Opened AI Chat.']);
         return;
       }
       if (doc.activeSpace !== 'model' && !paperSpaceSafe && !(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M14_PAPER_SPACE_ALLOW_DRAW'))) {
@@ -8235,8 +8244,8 @@ export const App: React.FC = () => {
         activeSaveFormat={activeSaveFormat}
         showPropsPanel={showPropsPanel}
         showLayersPanel={showLayersPanel}
-        showAiPanel={ENABLE_AI && showAiPanel}
-        aiEnabled={ENABLE_AI}
+        showAiPanel={(ENABLE_AI || LOCAL_CHAT) && showAiPanel}
+        aiEnabled={ENABLE_AI || LOCAL_CHAT}
         onOpenAgentConnect={ENABLE_MCP ? () => runCommandByName('AICONNECT') : undefined}
         showPreviewFeatures={showPreviewFeatures}
         hiddenRibbonTabs={hiddenRibbonTabs}
@@ -9047,10 +9056,19 @@ export const App: React.FC = () => {
           />
         )}
 
+        {ENABLE_MCP && LOCAL_CHAT && LocalAgentPanel && agentWindowBridge.current && (
+          <React.Suspense fallback={null}>
+            <LocalAgentPanel hidden={!showAiPanel || legacyChat} lang={uiLang} version={APP_VERSION}
+              bridge={agentWindowBridge.current} invoke={getTauriInvoke()!}
+              onUndo={() => handleUndo(true)} onClose={() => setShowAiPanel(false)}
+              onConnect={() => setShowAgentConnect(true)}
+              onLegacy={ENABLE_AI ? () => setLegacyChat(true) : undefined} />
+          </React.Suspense>
+        )}
         {/* Keep AiAssistantPanel mounted while hidden in AI builds; completely tree-shaken out of v1 builds (ENABLE_AI = false) */}
         {ENABLE_AI && (
           <AiAssistantPanel
-            hidden={!showAiPanel}
+            hidden={!showAiPanel || (LOCAL_CHAT && !legacyChat)}
             activeTabId={currentTab.tabId}
             activeTabRevision={currentTab.editRevision}
             tabCount={tabs.length}
@@ -9073,7 +9091,7 @@ export const App: React.FC = () => {
             }}
             onLog={appendLogs}
             onTestBridgeState={TEST_HOOKS_ENABLED ? updateTestBridgeState : undefined}
-            onClose={() => setShowAiPanel(false)}
+            onClose={() => { setShowAiPanel(false); setLegacyChat(false); }}
           />
         )}
       </div>
@@ -9112,7 +9130,7 @@ export const App: React.FC = () => {
         uiLang={uiLang}
         showPreviewFeatures={showPreviewFeatures}
         hiddenRibbonTabs={hiddenRibbonTabs}
-        aiEnabled={ENABLE_AI}
+        aiEnabled={ENABLE_AI || LOCAL_CHAT}
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
         notice={(fileNotice || (errorReportOffer && dialog !== 'feedback')) && (

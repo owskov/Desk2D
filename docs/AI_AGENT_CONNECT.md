@@ -18,6 +18,40 @@ ask for it.
 > (or `VITE_ENABLE_AI=true`). The clean v1 release build does not contain it; there `desk2d --mcp`
 > answers with a clear "this build does not include AI agent support" message.
 
+## Chat inside Desk2D
+
+Open **✦ AI** on the top bar or type `AICHAT` in a normal desktop window. Choose **Codex**,
+**Claude Code** or **Antigravity**. Install the provider's CLI (`codex`, `claude` or `agy`) first.
+Use **Login** to start its official sign-in, finish there and click **Refresh**. The client handles
+authentication and any usage limits or charges. Desk2D has no separate account and needs no API
+key for this workflow. The AI provider can receive prompts, attached images and drawing or file
+data returned by tools. A locally installed client can still use an online model.
+
+1. Choose the drawing and select any parts of interest. Leave the model blank for the CLI default,
+   or enter a model ID your account supports. Antigravity uses the effort built into the model ID.
+2. Ask for a change. For example, “Measure the selected parts and list open contours.” Attach a
+   PNG, JPEG or WebP to trace a sketch. Check scale and dimensions before fabrication.
+3. For folder jobs use **Pick folder**. File access through Desk2D is off initially. Enable
+   **Allow new files in folder** to export. The panel refuses overwrites. These controls apply to
+   the Desk2D tools. Review the permissions of your AI client separately.
+4. Watch the steps, approve any interactive hand-off, or use **Stop**. Closing the panel stops
+   sharing. Editing the drawing yourself or changing the selection or tab interrupts subsequent
+   drawing calls. Start a fresh request to continue. **Undo** reverts the latest drawing edit.
+   Ctrl+Z can undo earlier steps. Neither removes exported files.
+
+Chat history is kept in the panel for the current drawing and client. A short text history is
+included with the next request. Reattach images as needed. **New chat** clears the panel.
+For the external workflow below, the installed AI app manages its own chat history.
+
+## Share an existing drawing with an external client
+
+After connecting the AI app below, open **✦ AI → Share with agent** in the drawing window.
+Paste the message into a trusted local client. The first call should be `cad_attach_window`
+with the one-time code, followed by `cad_get_ui_context`. The code allows drawing edits and
+expires after five minutes if unused. The temporary listener is on loopback only and accepts
+one connection. **Stop** ends it. After a disconnect, share again before using that MCP session.
+The shared window stays visible. Use a separate `--silent` session for unattended jobs.
+
 ## 1. Connect (once)
 
 1. Open the Desk2D desktop app and choose **File ▾ → Connect AI Agent…** (also **AI Agent** on the
@@ -95,7 +129,7 @@ agy mcp add desk2d -- "C:\Program Files\Desk2D\desk2d.exe" --mcp
 }
 ```
 
-Nothing else is needed: no Node.js, no server to keep running, no port and no token.
+This independent stdio workflow needs no Node.js, persistent server, listening port or pairing code.
 
 ## 2. Ask
 
@@ -133,13 +167,18 @@ in another tab, the previews stay in the background: Desk2D does not switch tabs
 
 | Tool | Use |
 | --- | --- |
+| `cad_attach_window` | Pair with an explicitly shared desktop drawing. |
+| `cad_commands` | Search the command catalog by name, alias or category. Follow nextOffset to page through results. |
+| `cad_start_command` | Ask the user to start a command or dialog. A hand-off still requires manual completion. |
+| `cad_nest` | Preview sheet layouts and optionally apply them beside the originals in one undo step. |
+| `cad_split_parts` | Inspect parts or write individual DXFs and an optional CSV to a new destination. |
 | `cad_list_files` | List the drawings in a folder. |
 | `cad_open`, `cad_new_drawing`, `cad_close_drawing` | Open `.dxf` / `.dwg` / `.f2d` / `.pdf` / `.svg`, start a new drawing, close a tab. |
 | `cad_batch` | Run the same steps on every file in a folder and save the results to an output folder. |
 | `cad_laser_cleanup` | The `LASERCLEAN` engine: remove title block, texts, dimensions, bend and centre lines, duplicates …, join the cut contours, write a cutter-ready DXF. |
 | `cad_auto_dimension` | Overall size, one diameter per hole size (`4x ⌀10`) and hole-position chains, with text fitted to the part. Holes inside blocks count too. Dimensions already in the drawing are kept; a hole callout whose count no longer fits is reported, not silently kept (also one that belongs to a block; the count is read as `4x`, `(4x)`, `4-⌀10`, `4 HOLES`, `4 PLACES` or `4 OFF`, and a text it cannot read for sure, such as `M8x1.25`, `⌀10 TYP` or `<> DP 5`, is left alone). |
 | `cad_add_entities`, `cad_modify_entities`, `cad_manage_layers_blocks` | Draw and edit. |
-| `cad_run_script`, `cad_run_lisp` | Run Desk2D commands and CAD LISP. |
+| `cad_run_script`, `cad_run_lisp` | Run Desk2D commands and CAD LISP. Scripts support preview and the current selection. |
 | `cad_inspect_summary`, `cad_query_entities`, `cad_measure_and_check`, `cad_get_ui_context` | Read the drawing, measure, audit, see what you have selected. |
 | `cad_render_preview` | A PNG picture of the drawing so the agent can check its own work. |
 | `cad_save_or_export` | Save as `.dxf`, `.dwg`, `.f2d`, `.svg` or `.pdf`. |
@@ -273,6 +312,14 @@ that capture the output get it as usual.
   dialog, or add the line by hand.
 
 ## For developers
+
+- Run `npm run test:lab:local-chat -- --exe <path>` on Windows with an MCP build. The default
+  checks use a synthetic drawing and temporary WebView2 profile. Add
+  `--providers codex,claude,antigravity` to send real test prompts using installed clients.
+  Add `--image` to check a synthetic sketch and verify the radius read from its label.
+  This can consume quota. Login stays with the client. The panel uses a temporary per-turn MCP
+  configuration, separate from the registration managed by Connect AI Agent.
+
 
 - `desk2d --mcp` is a small Rust front (`src-tauri/src/mcp.rs`). It answers the handshake, `tools/list`
   and `prompts/list` from the embedded `src-tauri/mcp-manifest.json`, starts the window as

@@ -718,8 +718,11 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
           categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
           title: 'Connect an AI Agent — let Claude, Codex, Antigravity or Cursor work in Desk2D (AICONNECT)',
           summary: 'Connect the AI app you already use to Desk2D on this computer, then ask it in plain words to make drawings ready for laser cutting, add dimensions or draw a part while you watch.',
-          keywords: ['ai', 'agent', 'ai agent', 'mcp', 'aiconnect', 'connect', 'forbind', 'claude', 'codex', 'antigravity', 'cursor', 't3', 'assistant', 'automation', 'batch', 'folder'],
+          keywords: ['ai', 'agent', 'ai agent', 'mcp', 'aichat', 'aiconnect', 'connect', 'forbind', 'claude', 'codex', 'antigravity', 'cursor', 't3', 'assistant', 'automation', 'batch', 'folder'],
           steps: [
+            'To chat here, open AI on the top bar or type AICHAT. Install Codex, Claude Code or the Antigravity CLI, use Login and then Refresh. Your provider can receive prompts, images and drawing data.',
+            'Select parts or attach a sketch. Pick a folder only when needed and allow new files for exports. Use Stop to end the task.',
+            'To share this drawing with a connected local client, choose Share with agent and paste the one-time message into that client.',
             'Open File -> Connect AI Agent… or Tools -> AI Agent (or type AICONNECT / MCP). This needs the installed desktop app.',
             'Choose whether Desk2D shows its window while the agent works or stays in the background, and whether the AI app may use Desk2D without asking you before every step.',
             'Click Connect next to your AI app (Claude Code, Claude Desktop, Codex, Antigravity or Cursor). Desk2D adds itself to that app\'s settings and keeps a safety copy; Remove takes it out again.',
@@ -733,7 +736,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
             'Use "Limit what the agent may do with files" in the dialog when the agent should only read and write drawings in one folder, or only look at files without saving any.',
             'If the AI app writes its own script instead of using Desk2D, repeat the request and say "use Desk2D".',
           ],
-          relatedCommands: ['AICONNECT'],
+          relatedCommands: ['AICONNECT', 'AICHAT'],
         },
       ]
     : []),

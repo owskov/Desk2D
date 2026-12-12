@@ -372,7 +372,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const tabCustomizeBtnRef = useRef<HTMLButtonElement>(null);
   const tabMenuRef = useRef<HTMLDivElement>(null);
   const { doc, activeCommand, onRunCommand } = props;
-  const aiEnabled = COMPILE_ENABLE_AI && props.aiEnabled !== false;
+  const aiEnabled = (COMPILE_ENABLE_AI && props.aiEnabled !== false) || (COMPILE_ENABLE_MCP && props.aiEnabled === true);
   const showPreview = props.showPreviewFeatures === true;
   const hiddenRibbonTabs = props.hiddenRibbonTabs ?? [];
   const availableTabs = useMemo(() => getVisibleRibbonTabs(showPreview), [showPreview]);
@@ -701,8 +701,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-ai"
             className={`qat-btn qat-ai-btn ${props.showAiPanel ? 'active' : ''}`}
             onClick={props.onToggleAiPanel}
-            title="AI & Voice Drafting Assistant (AICHAT / AI / VOICE)"
-            aria-label="AI and Voice Drafting Assistant"
+            title="AI Chat (AICHAT)"
+            aria-label="AI Chat"
           >
             ✦ AI
           </RibbonHintButton>
@@ -1405,7 +1405,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       title="Connect a local AI agent — Claude, Codex, Antigravity, Cursor, T3 Code (AICONNECT / MCP)"
                     />
                   )}
-                  {aiEnabled && feat('automation_scripting') && (
+                  {aiEnabled && (COMPILE_ENABLE_MCP || feat('automation_scripting')) && (
                     <ToolBtn
                       cmd="AICHAT"
                       label="AI & Voice"
@@ -1413,7 +1413,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       large
                       suppressHintOnClick={props.showAiPanel}
                       onClick={props.onToggleAiPanel}
-                      title="AI & Voice Assistant + Live MCP Co-pilot Bridge (AICHAT / AI / VOICE)"
+                      title="AI Chat (AICHAT)"
                     />
                   )}
                   {feat('automation_scripting') && (

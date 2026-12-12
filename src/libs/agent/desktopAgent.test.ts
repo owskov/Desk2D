@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CadDocument, CadEntity, createBlankDocument, DimensionEntity } from '@core/index';
+import { COMMAND_CATALOG } from '../core/commands';
 import { calloutCount } from './autoDimension';
 import { AgentSessionManager } from './sessionManager';
 import { executeAgentTool } from './toolExecutor';
@@ -1135,7 +1136,7 @@ describe('MCP dispatcher: classic server vs desktop tools', () => {
 });
 
 describe('desktop MCP host — the engine inside an agent window', () => {
-  function makeWindow(options: { windowVisible?: boolean } = {}) {
+  function makeWindow(options: { windowVisible?: boolean; paired?: boolean; startCommand?: (cmd: string) => Promise<void> } = {}) {
     let nextId = 1;
     const blank = (name: string): AgentTabView => ({
       tabId: `tab${nextId++}`,
@@ -1213,6 +1214,8 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       invoke,
       appVersion: '9.9.9',
       windowVisible: state.visible,
+      paired: options.paired,
+      startCommand: options.startCommand,
       getActiveTab: () => {
         const t = tabs.find((x) => x.tabId === state.activeId);
         return t ? view(t) : null;
@@ -1282,6 +1285,86 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     return { host, state, tabs, disk, tool };
   }
 
+  it('discovers and dry-runs every catalog command through desktop MCP without changing the drawing', async () => {
+    const { tool, tabs, state } = makeWindow();
+    const seen: string[] = [];
+    for (let offset = 0; offset < COMMAND_CATALOG.length; offset += 25) {
+      const page = await tool('cad_commands', { offset });
+      const { commands } = page.payload.data as { commands: { name: string }[] };
+      seen.push(...commands.map(c => c.name));
+    }
+    expect(seen).toEqual(COMMAND_CATALOG.map(c => c.name));
+    for (const name of seen) {
+      const lookup = await tool('cad_commands', { query: name });
+      expect(lookup.payload.data, name).toMatchObject({ commands: expect.arrayContaining([expect.objectContaining({ name })]) });
+      const trial = await tool('cad_run_script', { script: name, preview: true });
+      // Some commands need more arguments or a dialog, and must give an actionable error.
+      expect(trial.payload.summary.length, name).toBeGreaterThan(0);
+      expect(trial.payload.mutated, name).not.toBe(true);
+    }
+    expect(state.applied).toEqual([]);
+    expect(tabs[0].editRevision).toBe(0);
+  });
+
+  it('previews, nests and splits actual geometry with no overwrite', async () => {
+    const { tool, tabs, disk } = makeWindow();
+    await tool('cad_add_entities', { autoCreateLayers: true, entities: [PLATE_ENTITIES[0]] });
+    const options = { sheetWidth: 1000, sheetHeight: 500 };
+    expect((await tool('cad_nest', options)).payload.data).toMatchObject({ placedCount: 1 });
+    expect(tabs[0].editRevision).toBe(1);
+    expect((await tool('cad_split_parts')).payload.ok).toBe(true);
+    expect(disk.writes).toHaveLength(0);
+    const output = { outputDir: 'out', bom: true };
+    const split = await tool('cad_split_parts', output);
+    expect(split.payload.ok, split.payload.error).toBe(true);
+    expect(disk.writes).toHaveLength(2);
+    expect((await tool('cad_split_parts', output)).payload.ok).toBe(false);
+    expect((await tool('cad_nest', { ...options, apply: true })).payload.mutated).toBe(true);
+    expect(tabs[0].editRevision).toBe(2);
+    expect(tabs[0].doc.entities.length).toBeGreaterThan(1);
+  });
+
+  it('passes selected geometry to scripts and hands dialogs off only in visible windows', async () => {
+    const startCommand = vi.fn(async () => {});
+    const { tool, tabs } = makeWindow({ startCommand });
+    await tool('cad_add_entities', { autoCreateLayers: true, entities: PLATE_ENTITIES.slice(0, 2) });
+    const move = { script: 'MOVE 0,0 10,0', useSelection: true };
+    expect((await tool('cad_run_script', move)).isError).toBe(true);
+    const [first, second] = tabs[0].doc.entities;
+    tabs[0].selectedIds = new Set([first.id]);
+    expect((await tool('cad_run_script', move)).payload.mutated).toBe(true);
+    expect(tabs[0].doc.entities[0]).not.toEqual(first);
+    expect(tabs[0].doc.entities[1]).toEqual(second);
+    expect((await tool('cad_start_command', { name: 'SPLITPARTS' })).payload.data).toEqual({ handoff: true, completed: false });
+    expect((await makeWindow({ startCommand, windowVisible: false }).tool('cad_start_command', { name: 'LINE' })).isError).toBe(true);
+    expect(startCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['edit', 'selection', 'switch'])('pins paired drawing before the first tool and rejects a manual %s', async reason => {
+    const { host, tabs, state } = makeWindow({ paired: true });
+    if (reason === 'edit') tabs[0].editRevision++;
+    if (reason === 'selection') tabs[0].selectedIds = new Set(['manual']);
+    if (reason === 'switch') state.activeId = 'other';
+    const msg = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'cad_new_drawing' } };
+    expect(await host.dispatchForTest(msg)).toMatchObject({ error: { code: -32000 } });
+    expect(await host.dispatchForTest({ ...msg, method: 'resources/read' })).toMatchObject({ error: { code: -32000 } });
+    expect(tabs[0].tabId).toBe('tab1');
+  });
+
+  it('tracks own edits, blocks closing the shared view and cancels queued edits on stop', async () => {
+    const { host, tool, tabs } = makeWindow({ paired: true });
+    const add = { autoCreateLayers: true, entities: [PLATE_ENTITIES[0]] };
+    expect((await tool('cad_add_entities', add)).payload.ok).toBe(true);
+    expect((await tool('cad_get_ui_context')).payload.ok).toBe(true);
+    expect((await tool('cad_close_drawing', { discardChanges: true })).isError).toBe(true);
+    const named = { name: 'cad_add_entities', arguments: { ...add, sessionId: 'invisible' } };
+    expect(await host.dispatchForTest({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: named })).toMatchObject({ error: { code: -32602 } });
+    const queued = host.dispatchForTest({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'cad_add_entities', arguments: add } });
+    host.stop();
+    expect(await queued).toBeNull();
+    expect(tabs[0].doc.entities).toHaveLength(1);
+  });
+
   it('answers the handshake with the desktop tools', async () => {
     const { host } = makeWindow();
     const init = (await host.dispatchForTest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })) as JsonRpcResponse;
@@ -1291,7 +1374,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     expect(info.instructions).toMatch(/overwrite=true/);
     const list = (await host.dispatchForTest({ jsonrpc: '2.0', id: 2, method: 'tools/list' })) as JsonRpcResponse;
     const names = (list.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
-    expect(names).toHaveLength(20);
+    expect(names).toHaveLength(25);
     expect(names).toEqual(expect.arrayContaining(['cad_batch', 'cad_app_window', 'cad_laser_cleanup']));
     host.stop();
   });

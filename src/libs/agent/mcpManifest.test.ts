@@ -20,7 +20,7 @@ describe('desktop MCP manifest (what `desk2d --mcp` answers before a window exis
       expect(tool.annotations?.openWorldHint, tool.name).toBe(false);
       expect(tool.annotations?.readOnlyHint && tool.annotations?.destructiveHint, tool.name).toBe(false);
     }
-    for (const name of ['cad_inspect_summary', 'cad_query_entities', 'cad_render_preview', 'cad_get_ui_context', 'cad_list_files']) {
+    for (const name of ['cad_commands', 'cad_inspect_summary', 'cad_query_entities', 'cad_render_preview', 'cad_get_ui_context', 'cad_list_files']) {
       expect(byName.get(name)?.annotations?.readOnlyHint, name).toBe(true);
     }
     // Anything that takes overwrite / discardChanges, or runs free-form commands, must not be advertised as harmless.
@@ -28,7 +28,7 @@ describe('desktop MCP manifest (what `desk2d --mcp` answers before a window exis
       const props = Object.keys((tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {});
       // `overwrite` next to a file path replaces a file; on its own it redefines a block inside the drawing (undoable).
       const writesFiles = props.some((key) => ['path', 'exportPath', 'output'].includes(key));
-      const risky = (props.includes('overwrite') && writesFiles) || props.includes('discardChanges') || props.includes('script') || props.includes('code');
+      const risky = (props.includes('overwrite') && writesFiles) || props.includes('discardChanges') || props.includes('script') || (props.includes('code') && tool.name !== 'cad_attach_window'); // pairing code, not executable code
       if (risky) expect(byName.get(tool.name)?.annotations?.destructiveHint, tool.name).toBe(true);
       if (byName.get(tool.name)?.annotations?.readOnlyHint) {
         expect(props.some((key) => ['path', 'exportPath', 'apply', 'fix', 'output'].includes(key)), `${tool.name} is marked read-only`).toBe(false);

@@ -5,6 +5,7 @@
 pub mod mcp;
 pub mod mcp_connect;
 mod mcp_worker;
+mod local_agent;
 
 use serde::Serialize;
 use std::io::Read;
@@ -4314,7 +4315,19 @@ pub fn run() {
         })
         .manage(PendingFilesState(Mutex::new(initial_files)))
         .manage(mcp_state)
+        .manage(local_agent::LocalAgent::default())
         .invoke_handler(tauri::generate_handler![
+            local_agent::local_start,
+            local_agent::local_next,
+            local_agent::local_reply,
+            local_agent::local_end,
+            local_agent::local_file,
+            local_agent::local_folder,
+            local_agent::local_clients,
+            local_agent::local_prompt,
+            local_agent::local_login,
+            local_agent::local_confirm,
+            local_agent::local_permission,
             mcp_worker::mcp_host_info,
             mcp_worker::mcp_next_request,
             mcp_worker::mcp_finished,

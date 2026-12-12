@@ -21,7 +21,8 @@ export type AgentToolName =
   | 'cad_auto_dimension'
   | 'cad_batch'
   | 'cad_close_drawing'
-  | 'cad_app_window';
+  | 'cad_app_window'
+  | 'cad_commands' | 'cad_start_command' | 'cad_nest' | 'cad_split_parts' | 'cad_attach_window';
 
 export interface AgentToolDefinition {
   name: AgentToolName;
@@ -107,6 +108,8 @@ export interface AgentHostIO {
   dwgWasmDir?: string;
   /** Optional hook called whenever a tool mutates the active document (for Live Co-pilot Bridge) */
   onDocumentMutated?: (sessionId: string, doc: CadDocument, summary: string) => void | Promise<void>;
+  /** Request a confirmed interactive hand-off in a visible desktop window. */
+  startCommand?: (name: string) => Promise<void>;
   /** Optional provider of live UI context from a connected browser window or built-in AI panel */
   getUiContext?: () => AgentUiContext | null;
   /** Optional host guard that blocks mutating tools when UI editing modes (TRACE/BEDIT/Paper Space) are active */
@@ -267,6 +270,8 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       properties: {
         sessionId: { type: 'string' },
         script: { type: 'string', description: 'Multi-line .scr command script.' },
+        useSelection: { type: 'boolean', description: 'Use the current window selection as PICKFIRST. Fails when empty.' },
+        preview: { type: 'boolean', description: 'Test on a copy, do not commit.' },
       },
       required: ['script'],
     },
@@ -587,7 +592,41 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
  * whole-folder work on the user's disk, production clean-up, and control of the app window.
  * The built-in AI chat and the Node MCP server keep the classic {@link AGENT_TOOLS}.
  */
+const scopeFields = {
+  ids: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Explicit source entity IDs. Default: whole model.' },
+  useSelection: { type: 'boolean', description: 'Only the current selection. Never falls back to all.' },
+};
+
 export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
+  {
+    name: 'cad_commands',
+    description: 'Find built-in CAD commands by name, alias, keyword or category. Returns syntax hints, routes and examples. Use cad_run_script for coordinates, cad_start_command for an interactive hand-off.',
+    inputSchema: { type: 'object', properties: { query: { type: 'string' }, offset: { type: 'integer', minimum: 0 } } },
+  },
+  {
+    name: 'cad_start_command',
+    description: 'Offer a registered command or dialog to the user on the visible canvas. Requires local confirmation. The user completes it, so never report this as a completed edit.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+  },
+  {
+    name: 'cad_nest',
+    description: 'Pack closed parts with holes onto sheets in drawing units. Preview by default. Set apply=true to add the layout beside the originals in one undo step. Check skipped and unplaced parts.',
+    inputSchema: { type: 'object', properties: {
+      ...scopeFields, sheetWidth: { type: 'number', exclusiveMinimum: 0 }, sheetHeight: { type: 'number', exclusiveMinimum: 0 },
+      spacing: { type: 'number', minimum: 0 }, margin: { type: 'number', minimum: 0 },
+      allowRotation: { type: 'boolean' }, apply: { type: 'boolean' },
+    }, required: ['sheetWidth', 'sheetHeight'] },
+  },
+  {
+    name: 'cad_split_parts',
+    description: 'Detect individual parts, names, materials and quantities. Without outputDir only list parts. With outputDir write separate DXF drawings and optional CSV, never overwrite. Verify failed and skipped entries.',
+    inputSchema: { type: 'object', properties: { ...scopeFields, outputDir: { type: 'string' }, bom: { type: 'boolean' } } },
+  },
+  {
+    name: 'cad_attach_window',
+    description: 'Connect this MCP session to an existing Desk2D drawing using the one-time pairing code from its AI panel. Only on explicit user request. A failed attachment must never redirect edits to another window.',
+    inputSchema: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'] },
+  },
   {
     name: 'cad_list_files',
     description:

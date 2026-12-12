@@ -32,6 +32,7 @@
     "test:lab:ux": "node test-lab/e2e/07-ui-ux-experience-e2e.mjs",
     "test:lab:workflows": "node test-lab/e2e/08-cad-workflows-e2e.mjs",
     "test:lab:webkit": "node test-lab/e2e/09-webkit-platform-e2e.mjs",
+    "test:lab:local-chat": "node test-lab/e2e/11-local-chat-e2e.mjs",
     "test:lab:desktop-agent": "node test-lab/e2e/10-desktop-agent-mcp-e2e.mjs",
     "test:lab:hunt": "node test-lab/corpus/batch-hunter.mjs",
     "test:lab:triage": "node test-lab/corpus/triage-promote.mjs",

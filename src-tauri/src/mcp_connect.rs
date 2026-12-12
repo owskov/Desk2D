@@ -1240,7 +1240,7 @@ fn approval_apply(env: &ConnectEnv, client: &str, allow: bool) -> Result<(), Str
 // The AI apps' own command lines
 // ---------------------------------------------------------------------------------------------
 
-fn find_cli(env: &ConnectEnv, base: &str) -> Option<PathBuf> {
+pub(crate) fn find_cli(env: &ConnectEnv, base: &str) -> Option<PathBuf> {
     let names: Vec<String> = if cfg!(windows) { vec![format!("{base}.exe"), format!("{base}.cmd")] } else { vec![base.to_string()] };
     let local_bin = env.home.as_ref().map(|h| h.join(".local").join("bin"));
     env.path_dirs.iter().chain(local_bin.iter()).flat_map(|dir| names.iter().map(move |n| dir.join(n))).find(|p| p.is_file())
@@ -1257,7 +1257,7 @@ fn claude_status(env: &ConnectEnv) -> AgentClientStatus {
 }
 
 /// Run the AI app's own command line without a console window. `Ok` carries what it printed, `Err` its last words.
-fn run_cli(program: &Path, args: &[String], env: &ConnectEnv) -> Result<String, String> {
+pub(crate) fn run_cli(program: &Path, args: &[String], env: &ConnectEnv) -> Result<String, String> {
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // The same places this process reads, so a scratch profile is also the command line's profile.

@@ -1143,6 +1143,7 @@ function buildLaserProfileFromArgs(args: Record<string, unknown>): LaserCleanupP
 
 function isMutatingToolCall(toolName: string, args: Record<string, unknown>): boolean {
   if (toolName === 'cad_laser_cleanup') return args.apply !== false;
+  if (toolName === 'cad_nest') return args.apply === true;
   if (toolName === 'cad_auto_dimension') return true;
   if (
     toolName === 'cad_new_drawing' ||
@@ -1216,6 +1217,15 @@ export async function executeAgentTool(
 
   try {
     switch (toolName) {
+      case 'cad_commands':
+      case 'cad_start_command':
+      case 'cad_nest':
+      case 'cad_split_parts': {
+        const { runWorkshopTool } = await import('./workshopTools');
+        const result = await runWorkshopTool(toolName, args, sessionMgr.getDocument(sessionId), hostIO, joinFilePath);
+        if (result.doc) sessionMgr.setSessionDocument(sessionId, result.doc, { recordUndo: true });
+        return await notifyIfMutated(result.reply);
+      }
       case 'cad_new_drawing': {
         let template: 'blank' | 'floorplan' | 'flange' = 'blank';
         if (args.template !== undefined) {
@@ -1460,7 +1470,15 @@ export async function executeAgentTool(
         const beforeCount = baseDoc.entities.length;
         const beforeIds = new Set(baseDoc.entities.map((e) => e.id));
 
-        const res = runCadScript(args.script, baseDoc, undefined, baseLispEnv);
+        const selected = args.useSelection === true && sessionId === 'default' ? hostIO?.getUiContext?.()?.selectedIds : undefined;
+        if (args.useSelection === true && !selected?.length) throw new Error('Select objects in the drawing first.');
+        const res = runCadScript(args.script, args.preview === true ? structuredClone(baseDoc) : baseDoc, undefined,
+          args.preview === true ? structuredClone(baseLispEnv) : baseLispEnv, selected);
+        if (res.requestedActions?.length) throw new Error('This command requires a host action. Use cad_save_or_export or cad_start_command. No changes were applied.');
+        if (args.preview === true) return {
+          ok: !res.error, summary: res.error || 'Script preview only. No changes applied.', mutated: false, error: res.error,
+          data: { commandsExecuted: res.commandsExecuted, logs: res.logs.slice(-25), entityCountAfter: res.doc.entities.length },
+        };
         if (res.error) {
           return {
             ok: false,

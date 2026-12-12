@@ -57,6 +57,9 @@ export interface DesktopMcpHostDeps {
   windowVisible: boolean;
   /** The connection was made with `--read-only`: the shell refuses every file write. */
   readOnly?: boolean;
+  /** A shared normal window is pinned to the user's drawing and selection. */
+  paired?: boolean;
+  startCommand?(name: string, stillCurrent: () => boolean): Promise<void>;
   getActiveTab(): AgentTabView | null;
   getTab(tabId: string): AgentTabView | null;
   activateTab(tabId: string): void;
@@ -186,6 +189,21 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   /** The tab the last batch preview was shown in. */
   let previewTabId: string | null = null;
 
+  const capture = () => {
+    const tab = deps.paired ? deps.getActiveTab() : null;
+    return tab && { id: tab.tabId, revision: tab.editRevision, ids: new Set(tab.selectedIds), blocked: tab.mutationBlockReason };
+  };
+  let pin = capture();
+  const matches = () => {
+    if (!deps.paired) return true;
+    const tab = deps.getActiveTab();
+    return !!tab && !!pin && pin.id === tab.tabId && pin.revision === tab.editRevision &&
+      pin.blocked === tab.mutationBlockReason && pin.ids.size === tab.selectedIds.size &&
+      Array.from(pin.ids).every(id => tab.selectedIds.has(id));
+  };
+  const changed = 'The shared drawing or selection changed. Stop and start a new request on the intended drawing.';
+  const current = () => !clientGone && !stopped && matches() && !(call?.requestKey && cancelled.has(call.requestKey));
+
   const publish = (state: DesktopMcpStatus['state']) => {
     if (clientGone) lastAction = CLIENT_GONE_MESSAGE;
     deps.onStatus({ state: clientGone ? 'disconnected' : state, lastAction, windowVisible, calls });
@@ -229,6 +247,8 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   };
 
   const writeBytes = async (filePath: string, bytes: Uint8Array, options?: AgentHostWriteOptions) => {
+    if (deps.paired && !current()) throw new Error(changed);
+    if (deps.paired && options?.overwrite) throw new Error('Choose a new file name. Shared drawings cannot overwrite files.');
     const res = await invokeFile<{ path: string; bytesWritten: number }>('mcp_write_file', {
       path: filePath,
       base64: bytesToBase64(bytes),
@@ -257,7 +277,16 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     readOnly: deps.readOnly === true,
     rasterizeSvgToPng: rasterizeSvgInWindow,
 
+    async startCommand(name) {
+      if (!windowVisible || !deps.startCommand || !current()) throw new Error('A visible and current Desk2D window is required.');
+      await deps.startCommand(name, current);
+    },
+
     async appWindow(action) {
+      if (deps.paired) {
+        if (action === 'hide') throw new Error('Use --silent in a separate window. Shared windows stay visible.');
+        return { visible: true, available: true };
+      }
       // A failed read is neither silent mode nor proof that the previous state still applies.
       try {
         const visible = action === 'status'
@@ -274,6 +303,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
 
     async closeDrawing(sessionId, options) {
       if (sessionId !== 'default') return { closed: true };
+      if (deps.paired) return { closed: false, reason: 'Close shared drawings manually.' };
       const tab = boundTab();
       if (!tab || !bound) {
         bound = null;
@@ -295,7 +325,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       lastAction = `Batch ${info.index + 1}/${info.total}: ${baseName(info.file)} — ${info.ok ? 'done' : 'failed'}`;
       deps.log([`AI agent ▸ ${lastAction}${info.ok ? '' : ` (${info.summary})`}`]);
       publish('working');
-      if (windowVisible && info.doc) {
+      if (!deps.paired && windowVisible && info.doc) {
         // The same tab shows file after file, unless the user started working in it.
         const shown = previewTabId ? deps.getTab(previewTabId) : null;
         const untouched = shown !== null && !shown.dirty && shown.editRevision === 0 && !shown.mutationBlockReason;
@@ -317,10 +347,11 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       }
     },
 
-    isCancelled: () => clientGone || Boolean(call?.requestKey && cancelled.has(call.requestKey)),
+    isCancelled: () => !current(),
 
     onDocumentMutated(sessionId, doc, summary) {
       if (sessionId !== 'default' || !call) return;
+      if (!current()) throw new Error(changed);
       const snapshot = structuredClone(doc);
       if (OPENING_TOOLS.has(call.tool)) {
         const session = sessionMgr.getExistingSession('default');
@@ -332,6 +363,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
           session.redoStack = [];
         }
         bound = { tabId: opened.tabId, syncedRevision: opened.editRevision, exportedRevision: opened.editRevision };
+        pin = capture();
         call.applied = true;
         deps.log([`AI agent ▸ ${summary}`]);
         return;
@@ -352,6 +384,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
         throw new Error(res.reason ?? 'Desk2D could not apply the change to the open drawing.');
       }
       bound.syncedRevision = res.committedRevision;
+      pin = capture();
       call.applied = true;
     },
 
@@ -428,6 +461,13 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     if (clientGone) return null;
     const req = msg as { method?: unknown; params?: { name?: unknown; arguments?: unknown } } | null;
     const isToolCall = Boolean(req) && typeof req === 'object' && req!.method === 'tools/call';
+    if ((isToolCall || req?.method === 'resources/read' || req?.method === 'resources/list') && !matches()) {
+      const id = (req as { id?: JsonRpcResponse['id'] }).id;
+      if (id === undefined) return null;
+      lastAction = changed;
+      publish('connected');
+      return { jsonrpc: '2.0', id, error: { code: -32000, message: changed } };
+    }
     if (!isToolCall) {
       // A resource shows the drawing as it is in the window now, also after the user edited it by hand.
       if (req && typeof req === 'object' && (req.method === 'resources/read' || req.method === 'resources/list')) syncFromWindow(null);
@@ -435,6 +475,11 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     }
     const tool = typeof req!.params?.name === 'string' ? req!.params.name : '';
     const args = req!.params?.arguments;
+    if (deps.paired && !isDefaultSession(args)) {
+      const id = (req as { id?: JsonRpcResponse['id'] }).id;
+      if (id === undefined) return null;
+      return { jsonrpc: '2.0', id, error: { code: -32602, message: 'For the shared drawing omit sessionId or use default.' } };
+    }
     const rawId = (req as { id?: unknown }).id;
     const requestKey = rawId === undefined ? null : requestKeyOf(rawId);
     if (requestKey && cancelled.delete(requestKey)) {
@@ -561,6 +606,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   return {
     stop() {
       stopped = true;
+      clientGone = true;
     },
     dispatchForTest: enqueue,
   };

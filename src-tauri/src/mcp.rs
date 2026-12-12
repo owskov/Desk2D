@@ -343,11 +343,96 @@ pub(crate) fn is_window_ready(message: &Value) -> bool {
     message.get("method").and_then(Value::as_str) == Some(WINDOW_READY_METHOD)
 }
 
+// A paired session stays on this connection, even if its window goes away.
+struct PairedWindow {
+    socket: std::net::TcpStream,
+    waiting: Arc<WaitingCalls>,
+}
+
+impl PairedWindow {
+    fn connect(code: &str, opts: &McpCliOptions, out: SharedOut) -> Result<Self, &'static str> {
+        let error = "Pairing failed. Open the AI panel and request a new code.";
+        let (port, key) = code.trim().split_once(':').ok_or(error)?;
+        let port = port.parse::<u16>().map_err(|_| error)?;
+        if port < 1024 || key.len() != 32 || !key.bytes().all(|v| v.is_ascii_hexdigit()) {
+            return Err(error);
+        }
+        let mut socket = std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).map_err(|_| error)?;
+        socket
+            .set_read_timeout(Some(std::time::Duration::from_secs(8)))
+            .map_err(|_| error)?;
+        socket
+            .set_write_timeout(Some(std::time::Duration::from_secs(10)))
+            .map_err(|_| error)?;
+        let hello = json!({"key":key, "readOnly":opts.read_only, "workspace":opts.workspace});
+        writeln!(socket, "{hello}").map_err(|_| error)?;
+        let mut reader = std::io::BufReader::new(socket.try_clone().map_err(|_| error)?);
+        if read_bounded_line(&mut reader).ok().flatten().as_deref().map(str::trim) != Some("ok") {
+            return Err(error);
+        }
+        // On Windows a cloned socket can retain its original timeout. The reader,
+        // not the writer, may be idle for minutes while the model thinks.
+        reader.get_ref().set_read_timeout(None).map_err(|_| error)?;
+        let waiting = Arc::new(WaitingCalls::new());
+        let replies = waiting.clone();
+        std::thread::spawn(move || {
+            while let Ok(Some(line)) = read_bounded_line(&mut reader) {
+                let Ok(response) = serde_json::from_str::<Value>(&line) else {
+                    break;
+                };
+                let ids = collect_response_ids(&response);
+                if ids.is_empty() {
+                    break;
+                }
+                replies.forget(&ids);
+                write_line(&out, line.trim());
+            }
+            for id in replies.close() {
+                write_value(
+                    &out,
+                    &rpc_err(
+                        &id,
+                        -32000,
+                        "The paired drawing disconnected. No other drawing will be used.",
+                    ),
+                );
+            }
+        });
+        Ok(Self { socket, waiting })
+    }
+
+    fn forward(&mut self, line: &str, msg: &Value, out: &SharedOut) {
+        let ids = collect_request_ids(msg);
+        if msg["method"] == CANCELLED_METHOD {
+            self.waiting.forget(&[msg["params"]["requestId"].clone()]);
+        }
+        if !self.waiting.add(&ids) {
+            for id in ids {
+                write_value(out, &rpc_err(&id, -32000, "The paired drawing is no longer available."));
+            }
+        } else if writeln!(self.socket, "{line}").is_err() {
+            let _ = self.socket.shutdown(std::net::Shutdown::Both);
+            for id in still_waiting(&self.waiting, &ids) {
+                write_value(out, &rpc_err(&id, -32000, "The paired drawing is no longer available."));
+            }
+        }
+    }
+}
+
+impl Drop for PairedWindow {
+    fn drop(&mut self) {
+        let _ = self.socket.shutdown(std::net::Shutdown::Both);
+    }
+}
+
 struct Front {
     opts: McpCliOptions,
     manifest: Value,
     out: SharedOut,
     worker: Option<FrontWorker>,
+    paired: Option<PairedWindow>,
+    require_pair: bool,
+    pairing_failed: bool,
 }
 
 const WORKER_GONE_MESSAGE: &str =
@@ -570,7 +655,78 @@ impl Front {
                 return;
             }
         };
-        match front_local_outcome(&msg, &self.manifest, mcp_compiled()) {
+        let attaching = |item: &Value| item["method"] == "tools/call" && item["params"]["name"] == "cad_attach_window";
+        if mcp_compiled() && msg.as_array().is_some_and(|batch| batch.iter().any(attaching)) {
+            self.require_pair = true;
+            self.pairing_failed = true;
+            self.fail_ids(
+                &collect_request_ids(&msg),
+                "Send cad_attach_window by itself before other drawing calls.",
+            );
+            return;
+        }
+        if mcp_compiled() && attaching(&msg) {
+            if msg.get("id").is_none() {
+                return;
+            }
+            let code = msg["params"]["arguments"]["code"].as_str().unwrap_or("");
+            let id = &msg["id"];
+            self.require_pair = true;
+            let busy = self.worker.as_ref().is_some_and(|worker| {
+                worker
+                    .waiting
+                    .ids
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|ids| !ids.is_empty())
+            });
+            let live = self
+                .paired
+                .as_ref()
+                .is_some_and(|link| link.waiting.ids.lock().unwrap().is_some());
+            let result = if live || busy {
+                Err("Stop the previous share or wait for the pending operation before pairing.")
+            } else {
+                PairedWindow::connect(code, &self.opts, self.out.clone()).map(|link| {
+                    self.release_worker();
+                    self.paired = Some(link);
+                })
+            };
+            self.pairing_failed = result.is_err();
+            let summary = result
+                .as_ref()
+                .err()
+                .copied()
+                .unwrap_or("Paired. Call cad_get_ui_context to check the selected drawing.");
+            let text = json!({"ok":result.is_ok(),"summary":summary}).to_string();
+            write_value(
+                &self.out,
+                &rpc_ok(
+                    id,
+                    json!({"content":[{"type":"text","text":text}],"isError":result.is_err()}),
+                ),
+            );
+            return;
+        }
+        let action = front_local_outcome(&msg, &self.manifest, mcp_compiled());
+        if self.require_pair
+            && matches!(
+                action,
+                LocalOutcome::Forward | LocalOutcome::NotifyIfRunning | LocalOutcome::ForwardIfRunning(_)
+            )
+        {
+            if let Some(link) = self.paired.as_mut().filter(|_| !self.pairing_failed) {
+                link.forward(trimmed, &msg, &self.out);
+            } else {
+                self.fail_ids(
+                    &collect_request_ids(&msg),
+                    "No paired drawing. Pair again before using tools.",
+                );
+            }
+            return;
+        }
+        match action {
             LocalOutcome::Reply(v) => write_value(&self.out, &v),
             LocalOutcome::NoReply => {}
             LocalOutcome::NotifyIfRunning => {
@@ -617,7 +773,20 @@ pub fn run_front(opts: McpCliOptions) -> i32 {
         manifest,
         out: Arc::new(Mutex::new(std::io::stdout())),
         worker: None,
+        paired: None,
+        require_pair: false,
+        pairing_failed: false,
     };
+    if let Some(code) = std::env::var_os("DESK2D_PAIR") {
+        front.require_pair = true;
+        if !mcp_compiled() {
+            return 1;
+        }
+        match PairedWindow::connect(&code.to_string_lossy(), &front.opts, front.out.clone()) {
+            Ok(link) => front.paired = Some(link),
+            Err(_) => return 1,
+        }
+    }
     let stdin = std::io::stdin();
     let mut reader = stdin.lock();
     loop {
