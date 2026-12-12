@@ -1868,7 +1868,18 @@ export default {
         await page.getByTestId('split-close-all-gaps-btn').click();
         await page.getByTestId('split-gaps-closed-notice').waitFor();
         assert(await countLines() === 5, 'Close all gaps adds the closing line');
-        // Switching the profile preset is a new starting point: Undo is unavailable and says why (Ctrl+Z still works)
+        // Saving the settings as a new profile preset is a new starting point: Undo is unavailable, looks disabled and
+        // says why (Ctrl+Z still works); switching to another preset keeps it so
+        await page.getByTestId('split-tab-rules').click();
+        await page.getByRole('button', { name: 'Save as Customer Profile…', exact: true }).click();
+        await page.getByTestId('split-profile-name-input').fill('Gap test preset');
+        await page.getByTestId('split-profile-name-input').press('Enter');
+        await page.getByTestId('split-tab-parts').click();
+        await page.getByTestId('split-gaps-undo-unavailable').waitFor({ timeout: 3000 })
+          .catch(() => assert(false, 'After saving a profile preset the notice must say that Undo is not available and why'));
+        assert(await page.getByTestId('split-gaps-undo-btn').isDisabled(), 'After saving a profile preset the Undo button is disabled');
+        assert(await page.getByTestId('split-gaps-undo-btn').evaluate((b) => getComputedStyle(b).cursor) === 'not-allowed',
+          'The unavailable Undo button looks disabled');
         await page.getByTestId('split-profile-select').selectOption('builtin-proximity-open');
         await page.getByTestId('split-gaps-undo-unavailable').waitFor({ timeout: 3000 })
           .catch(() => assert(false, 'After a profile switch the notice must say that Undo is not available and why'));

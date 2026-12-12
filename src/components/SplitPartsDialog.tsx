@@ -287,8 +287,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
    */
   const [gapUndo, setGapUndo] = useState<Record<string, SplitGapCloseStep[]>>({});
   /**
-   * Sources whose dialog Undo a profile switch ended (a new starting point: the closing lines stay, Ctrl+Z in the drawing
-   * still removes them). Their notice stays, with Undo unavailable and saying why; the next Close starts afresh.
+   * Sources whose dialog Undo a profile change ended: selecting, saving (as new or over an existing preset), importing or
+   * deleting a profile preset is a new starting point (the closing lines stay, Ctrl+Z in the drawing still removes them).
+   * Their notice stays, with Undo unavailable and saying why; the next Close starts afresh.
    */
   const [gapUndoEnded, setGapUndoEnded] = useState<Record<string, true>>({});
   const endGapUndoForProfileSwitch = () => {
@@ -1220,6 +1221,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       : [...customProfiles, saved];
     setCustomProfiles(next);
     writeCustomSplitProfiles(next);
+    endGapUndoForProfileSwitch();
     setSelectedProfileId(saved.id);
     setProfile(cloneProfile(saved));
     setSaveProfileName('');

@@ -9001,9 +9001,18 @@ html, body, #root {
   color: var(--text-main);
   font-size: 11px;
 }
-.split-gap-summary .mini-btn:hover,
-.split-gap-warning .mini-btn:hover {
+.split-gap-summary .mini-btn:hover:not(:disabled),
+.split-gap-warning .mini-btn:hover:not(:disabled) {
   background: var(--bg-hover);
+}
+/* Unavailable (e.g. Undo after a profile change): flat and muted like the app's other disabled buttons, text kept readable */
+.split-gap-summary .mini-btn:disabled,
+.split-gap-warning .mini-btn:disabled {
+  cursor: not-allowed;
+  background: transparent;
+  border-color: var(--border);
+  border-style: dashed;
+  color: var(--text-muted);
 }
 .split-closeup-facts dd.split-closeup-open {
   color: var(--amber);
