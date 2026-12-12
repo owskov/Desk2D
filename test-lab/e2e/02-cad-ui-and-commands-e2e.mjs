@@ -35,6 +35,60 @@ import { PACKS_DIR, verifyPackFixtureHash } from '../fixtures/producer.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILDS = path.join(LAB_ROOT, '.builds');
 
+/** Exercise the real dialog with deterministic, isolated shell replies. Suite 10 covers the native shell. */
+export async function checkAgentSetupDialog(page) {
+  await page.evaluate(() => {
+    const exePath = 'C:\\Apps\\Desk2D.exe';
+    const codex = { id: 'codex', name: 'Codex', installed: true, connected: false, args: [] };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (value) => { window.copiedAgentText = value; },
+    } });
+    window.__TAURI_INTERNALS__ = {
+      async invoke(command, opts) {
+        if (command === 'mcp_host_info') return { supported: true, exePath };
+        if (command === 'mcp_connect_status') return new Promise((resolve) => {
+          window.finishAgentScan = () => resolve([codex]);
+        });
+        if (command === 'mcp_connect_client') {
+          return { ...codex, command: exePath, connected: true, verified: false,
+            args: ['--mcp', '--read-only', '--workspace', opts.workspace] };
+        }
+        throw new Error('Unexpected shell call: ' + command);
+      },
+    };
+  });
+  const control = (id) => page.getByTestId('agent-connect-' + id);
+  await page.getByTestId('ribbon-file-menu').click();
+  await page.getByTestId('file-menu-agent-connect').click();
+  await page.waitForFunction(() => !!window.finishAgentScan);
+  assert(!(await control('copy').count()), 'Setup text must wait for existing folder limits');
+  await page.evaluate(() => window.finishAgentScan());
+  await control('dialog').locator('summary').first().click();
+  await control('workspace').fill('relative');
+  assert(await control('copy').isDisabled() && await control('client-codex-connect').isDisabled(), 'Relative folder accepted');
+  await control('workspace').fill('D:\\Test parts');
+  await control('readonly').check();
+  assert(!(await control('example-laser').count()) && !(await control('example-dimension').count()), 'Write jobs offered in read-only mode');
+  await control('example-list').click();
+  assert((await page.evaluate(() => window.copiedAgentText)).includes('D:\\Test parts'), 'Wrong folder in example');
+  await control('client-codex-connect').click();
+  await control('client-codex-note').waitFor();
+  assert(await control('dialog').locator('.agent-connect-client-unverified').count() === 1, 'Failed CLI verification shown as connected');
+  await control('check').click();
+  const probe = await page.evaluate(() => window.copiedAgentText);
+  assert(probe.includes('cad_app_window') && probe.includes('"status"'), 'Missing window probe');
+  // A blocked clipboard must leave both a selectable message and working modal keyboard controls.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new Error('Clipboard unavailable'); };
+    document.execCommand = () => false;
+  });
+  await control('check').click();
+  await control('dialog').locator('textarea[readonly]').filter({ hasText: 'cad_app_window' }).waitFor();
+  assert(await control('dialog').evaluate((el) => el.contains(document.activeElement)), 'Copy fallback lost dialog focus');
+  await page.keyboard.press('Escape');
+  await control('dialog').waitFor({ state: 'detached' });
+}
+
 /**
  * Pure eviction-proof handler-response detector for the 225-command sweep (`2.7`).
  * Immune to 10-line `lastLogs` ring-buffer eviction: an echo-only `> CMD` that pushes an
@@ -906,6 +960,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         assert(await pageV2.locator('[data-testid="agent-connect-download"]').isEnabled(), 'Connect AI Agent must offer an enabled way forward in the browser edition.');
         await pageV2.keyboard.press('Escape');
         await pageV2.locator('[data-testid="agent-connect-dialog"]').waitFor({ state: 'detached', timeout: 5000 });
+        await checkAgentSetupDialog(pageV2);
       } finally {
         await ctxV2.close();
         await srvV2Test.close();

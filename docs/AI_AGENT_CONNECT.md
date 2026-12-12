@@ -32,6 +32,14 @@ ask for it.
    current in this repository so an agent can read the newest instructions itself.
 4. Start a new chat in the AI app (restart the app once if Desk2D does not show up; Claude Desktop
    must be quit completely and started again).
+5. To test the connection, choose **Copy connection test** in Desk2D and paste it into that new chat.
+   The agent should call `cad_app_window` with `action: "status"` and report whether the window is
+   visible or hidden. This starts the agent window without opening a drawing. **Configured** means
+   the settings match. Only a successful tool call demonstrates that this chat can use Desk2D.
+
+Enter a full folder path to limit file access through Desk2D. Other tools in the AI app may have
+their own access. When **Read only** is selected, the examples offer a file listing in place of
+folder jobs, which always write their results to disk.
 
 | AI app | What **Connect** changes | "Do not ask before every step" |
 | --- | --- | --- |

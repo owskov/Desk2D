@@ -33,6 +33,15 @@ export function isSafeLaunchPath(path: string): boolean {
   return path.trim().length > 0 && !/["\r\n\t\0`$]/.test(path);
 }
 
+/** Match the desktop shell's absolute path requirement before offering any setup text. */
+export function isValidAgentFolder(folder: string, exePath: string): boolean {
+  const path = folder.trim();
+  if (!path) return true;
+  if (!isSafeLaunchPath(path)) return false;
+  if (exePath.startsWith('/') && !exePath.startsWith('//')) return path.startsWith('/');
+  return /^[a-z]:[\\/]/i.test(path) || /^[\\/]{2}[^\\/]+[\\/][^\\/]+/.test(path);
+}
+
 /**
  * The folder limit as it is stored: without the separators at its end (a root such as `C:\` or `/`
  * keeps its one). The desktop shell stores it the same way, so `C:\Jobs\` and `C:\Jobs` are one value
@@ -155,7 +164,7 @@ export interface AgentClientStatus {
   disabled?: boolean;
 }
 
-export type AgentClientState = 'not-installed' | 'missing' | 'connected' | 'needs-update' | 'other';
+export type AgentClientState = 'not-installed' | 'missing' | 'connected' | 'unverified' | 'needs-update' | 'other';
 
 /** Tolerant reader for the shell's answer: anything malformed is dropped rather than shown. */
 export function parseAgentClientStatuses(raw: unknown): AgentClientStatus[] {
@@ -195,7 +204,8 @@ export function agentClientState(status: AgentClientStatus, expectedArgs: readon
   if (status.disabled) return 'needs-update';
   const sameArgs = status.args.length === expectedArgs.length && status.args.every((a, i) => a === expectedArgs[i]);
   const sameApproval = status.autoApprove === undefined || expectedAutoApprove === undefined || status.autoApprove === expectedAutoApprove;
-  return sameArgs && sameApproval ? 'connected' : 'needs-update';
+  if (!sameArgs || !sameApproval) return 'needs-update';
+  return status.verified === false ? 'unverified' : 'connected';
 }
 
 /**
@@ -300,7 +310,7 @@ export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: 'en' 
       `  kommando: ${options.exePath}`,
       `  argumenter: ${args}`,
       '',
-      'Brug denne apps egen måde at tilføje MCP-servere på (dens kommandolinje eller dens MCP-indstillingsfil). Tilføj den for alle mine mapper og projekter (brugerniveau), ikke kun den aktuelle mappe, og behold mine eksisterende servere.',
+      'I T3 Code skal du bruge det indbyggede værktøj til MCP-servere uden at redigere en indstillingsfil. Bed mig bagefter starte en ny tråd. I andre apps skal du bruge appens egen MCP-opsætning. Tilføj Desk2D på brugerniveau, og behold mine eksisterende servere.',
       'Færdige kommandoer, hvis appen har en af disse kommandolinjer:',
       `  Claude Code: ${buildAgentCliCommand('claude', options)}`,
       `  Codex: ${buildAgentCliCommand('codex', options)}`,
@@ -321,7 +331,7 @@ export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: 'en' 
     `  command: ${options.exePath}`,
     `  args: ${args}`,
     '',
-    "Use this app's own way of adding MCP servers (its command line or its MCP settings file). Add it for all my folders and projects (user level), not only the current folder, and keep my existing servers.",
+    "In T3 Code use the built-in MCP server tool, without editing a settings file. Tell me to start a new thread afterwards. In other apps use the app's own MCP setup. Add Desk2D at user level for all folders and projects, and keep my existing servers.",
     'Ready-made commands, if this app has one of these command lines:',
     `  Claude Code: ${buildAgentCliCommand('claude', options)}`,
     `  Codex: ${buildAgentCliCommand('codex', options)}`,
@@ -351,7 +361,7 @@ export interface AgentSetupTexts {
  */
 export function buildAgentSetupTexts(options: AgentLaunchOptions, lang: 'en' | 'da' = 'en'): AgentSetupTexts | null {
   const folder = options.workspace?.trim() ?? '';
-  if (folder !== '' && !isSafeLaunchPath(folder)) return null;
+  if (!isValidAgentFolder(folder, options.exePath)) return null;
   const launch = { ...options, workspace: folder };
   return {
     prompt: buildAgentConnectPrompt(launch, lang),
@@ -370,6 +380,11 @@ export interface AgentExamplePrompt {
   en: string;
   da: string;
 }
+
+export const AGENT_CONNECTION_CHECK = {
+  en: 'Call only the Desk2D MCP tool cad_app_window with action "status". Tell me whether the window is visible or hidden. If the tool is missing or fails, report that. Do not open or change any files.',
+  da: 'Kald kun Desk2D-værktøjet cad_app_window via MCP med action "status". Fortæl mig, om vinduet er synligt eller skjult. Sig til, hvis værktøjet mangler eller fejler. Åbn eller ændr ingen filer.',
+};
 
 /**
  * What to ask once connected — the jobs the tools were built for. Each one names Desk2D: an AI app
@@ -397,3 +412,25 @@ export const AGENT_EXAMPLE_PROMPTS: readonly AgentExamplePrompt[] = [
     da: 'Arbejd i baggrunden: hold Desk2D-vinduet skjult imens.',
   },
 ];
+
+/** Batch jobs always write files. Offer inspection instead on a read-only connection. */
+export function agentExamples(readOnly: boolean, workspace: string, lang: 'en' | 'da') {
+  const folder = normalizeLaunchFolder(workspace);
+  const sample = lang === 'da' ? 'den mappe, jeg angiver' : 'the folder I specify';
+  const destination = folder ? `"${folder}"` : sample;
+  const examples = AGENT_EXAMPLE_PROMPTS
+    .filter(({ id }) => !readOnly || (id !== 'laser' && id !== 'dimension'))
+    .map((ex) => ({
+      id: ex.id,
+      text: folder ? ex[lang].replace(/C:\\Jobs\\(?:Laser|Parts)/, () => destination) : ex[lang],
+    }));
+  if (readOnly) {
+    examples.unshift({
+      id: 'list',
+      text: lang === 'da'
+        ? `Brug Desk2D til at vise tegningerne i ${destination}. Gem eller eksportér ingen filer.`
+        : `Use Desk2D to list the drawings in ${destination}. Do not save or export any files.`,
+    });
+  }
+  return examples;
+}

@@ -725,7 +725,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
             'Click Connect next to your AI app (Claude Code, Claude Desktop, Codex, Antigravity or Cursor). Desk2D adds itself to that app\'s settings and keeps a safety copy; Remove takes it out again.',
             'Another AI app? Click Copy message and paste the message into that app: it adds Desk2D by itself.',
             'Start a new chat in the AI app and ask for what you need, naming Desk2D — for example: Use Desk2D to make all drawings in the folder C:\\Jobs ready for cutting.',
-            'Desk2D opens when the agent starts working. Everything it does lands in the drawing as normal steps, so Ctrl+Z undoes them one by one.',
+            'To check the connection, paste the message from Copy connection test into a new chat. The agent should report whether its Desk2D window is visible or hidden.',
+            'Use Ctrl+Z to undo edits to the open drawing. This does not undo file exports or folder jobs.',
           ],
           tips: [
             'Work on a whole folder is written to a new "desk2d-output" folder next to your files; an existing file is only replaced when the agent explicitly asks Desk2D to, which it is told to do only when you asked.',

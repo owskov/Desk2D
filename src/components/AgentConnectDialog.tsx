@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppLanguage, getManualDownloadSectionUrl, getTauriInvoke, openAllowedUpdateUrl } from '@core/index';
 import {
   AGENT_APPROVAL_CLIENTS,
-  AGENT_EXAMPLE_PROMPTS,
+  AGENT_CONNECTION_CHECK,
+  agentExamples,
   AgentClientStatus,
   agentClientState,
   buildAgentLaunchArgs,
   buildAgentSetupTexts,
   isSafeLaunchPath,
+  isValidAgentFolder,
   describeAgentClientChoices,
   launchChoicesFromClients,
   localizeAgentConnectError,
@@ -49,9 +51,10 @@ const TEXT = {
     clientBusy: 'Working…',
     clientState: {
       missing: 'Not connected',
-      connected: 'Connected ✓',
-      'needs-update': 'Connected with other settings than the ones chosen here',
-      other: 'Connected to another Desk2D installation',
+      connected: 'Configured',
+      unverified: 'Saved, but the AI app could not confirm it',
+      'needs-update': 'Configured with different settings',
+      other: 'Configured for another Desk2D installation',
     },
     clientDone: (name: string) => `Done. Start a new chat in ${name} and ask for what you need. If Desk2D is not there, restart ${name} once.`,
     clientDoneBy: {
@@ -66,7 +69,11 @@ const TEXT = {
     clientStateOff: 'Switched off in the AI app',
     clientOff: (name: string, button: string) => `Desk2D is switched off in the settings of ${name}, so ${name} does not start it. ${button} switches it on again.`,
     setupBlocked: 'Correct or clear the folder limit above first. Until then no setup text is shown here, because it would leave the limit out.',
+    clientLoading: 'Checking AI app settings…',
+    clientError: 'Could not read the AI app settings. Close this dialog and try again. Check your folder and read-only choices before copying any setup text.',
     clientNone: 'No AI app that Desk2D can connect by itself was found on this computer. Use the message below.',
+    check: 'Copy connection test',
+    checkHint: 'Paste the test into a new chat in your AI app. It starts Desk2D and asks whether its window is visible or hidden. It does not need a drawing.',
     otherTitle: 'Another AI app? Copy this message and paste it into it',
     otherHint: 'For T3 Code, VS Code, Windsurf and others: the AI app adds Desk2D by itself.',
     copy: 'Copy message',
@@ -90,11 +97,12 @@ const TEXT = {
     manualCodexToml: 'Codex app (add to config.toml in your .codex folder, then start a new chat)',
     manualJson: 'Cursor, Antigravity, Claude Desktop and others (MCP settings file)',
     advanced: 'Limit what the agent may do with files (optional)',
-    advancedHint: 'With a folder here, the agent can only read and write drawings inside it.',
+    advancedHint: 'Limits file access through Desk2D only. Your AI app may have other tools that can access files.',
     folderLabel: 'Folder the agent is limited to',
     readOnly: 'Read only: the agent may open and look at files, but not save or export any',
     folderPlaceholder: 'C:\\Jobs',
-    folderInvalid: 'This folder path contains characters that cannot be used here.',
+    folderInvalid: 'Enter a full folder path without quotes, backticks or dollar signs, or clear the field.',
+    filesReadOnly: 'Read only is selected. Desk2D file exports and folder jobs require write access.',
     copySnippet: 'Copy',
     close: 'Close',
     loading: 'Looking for Desk2D on this computer…',
@@ -110,7 +118,7 @@ const TEXT = {
     workerTitle: 'This window is connected to an AI agent',
     workerDisconnected: 'The AI app has disconnected',
     workerCalls: (n: number) => `${n} step${n === 1 ? '' : 's'} so far`,
-    workerHint: 'Everything the agent does lands in the drawing as normal steps — Ctrl+Z undoes them one by one.',
+    workerHint: 'Ctrl+Z undoes edits in the drawing. Exports and files saved by folder jobs stay on disk.',
   },
   da: {
     title: 'Forbind AI-agent',
@@ -125,9 +133,10 @@ const TEXT = {
     clientBusy: 'Arbejder…',
     clientState: {
       missing: 'Ikke forbundet',
-      connected: 'Forbundet ✓',
-      'needs-update': 'Forbundet med andre indstillinger end dem, der er valgt her',
-      other: 'Forbundet til en anden Desk2D-installation',
+      connected: 'Opsat',
+      unverified: 'Gemt, men AI-appen kunne ikke bekræfte opsætningen',
+      'needs-update': 'Opsat med andre indstillinger',
+      other: 'Opsat til en anden Desk2D-installation',
     },
     clientDone: (name: string) => `Færdig. Start en ny chat i ${name}, og bed om det, du skal have lavet. Er Desk2D der ikke, så genstart ${name} én gang.`,
     clientDoneBy: {
@@ -142,7 +151,11 @@ const TEXT = {
     clientStateOff: 'Slået fra i AI-appen',
     clientOff: (name: string, button: string) => `Desk2D er slået fra i indstillingerne for ${name}, så ${name} starter den ikke. ${button} slår den til igen.`,
     setupBlocked: 'Ret eller ryd mappebegrænsningen ovenfor først. Indtil da vises ingen opsætningstekst her, fordi den ville udelade begrænsningen.',
+    clientLoading: 'Tjekker AI-apps og deres indstillinger…',
+    clientError: 'Kunne ikke læse indstillingerne i dine AI-apps. Luk dialogen, og prøv igen. Tjek mappe og kun læsning, før du kopierer opsætningen.',
     clientNone: 'Der blev ikke fundet en AI-app på denne computer, som Desk2D selv kan forbinde til. Brug beskeden herunder.',
+    check: 'Kopiér forbindelsestest',
+    checkHint: 'Indsæt testen i en ny chat i din AI-app. Den starter Desk2D og spørger, om vinduet er synligt eller skjult. Du behøver ingen tegning.',
     otherTitle: 'En anden AI-app? Kopiér denne besked, og sæt den ind i den',
     otherHint: 'Til T3 Code, VS Code, Windsurf m.fl.: AI-appen tilføjer selv Desk2D.',
     copy: 'Kopiér besked',
@@ -166,11 +179,12 @@ const TEXT = {
     manualCodexToml: 'Codex-appen (indsæt i config.toml i din .codex-mappe, og start en ny chat)',
     manualJson: 'Cursor, Antigravity, Claude Desktop m.fl. (MCP-indstillingsfil)',
     advanced: 'Begræns, hvad agenten må med filer (valgfrit)',
-    advancedHint: 'Med en mappe her kan agenten kun læse og skrive tegninger i den.',
+    advancedHint: 'Begrænsningen gælder kun filadgang via Desk2D. Din AI-app kan have andre værktøjer med adgang til filer.',
     folderLabel: 'Mappe, agenten er begrænset til',
     readOnly: 'Kun læsning: agenten må åbne og se på filer, men ikke gemme eller eksportere nogen',
     folderPlaceholder: 'C:\\Jobs',
-    folderInvalid: 'Mappestien indeholder tegn, der ikke kan bruges her.',
+    folderInvalid: 'Angiv den fulde sti til mappen uden tegnene ", ` eller $, eller ryd feltet.',
+    filesReadOnly: 'Du har valgt kun læsning. Eksport og mappejob i Desk2D kræver skriveadgang.',
     copySnippet: 'Kopiér',
     close: 'Luk',
     loading: 'Finder Desk2D på denne computer…',
@@ -186,7 +200,7 @@ const TEXT = {
     workerTitle: 'Dette vindue er forbundet til en AI-agent',
     workerDisconnected: 'AI-appen har afbrudt forbindelsen',
     workerCalls: (n: number) => `${n} trin indtil nu`,
-    workerHint: 'Alt, agenten laver, lander i tegningen som almindelige trin — Ctrl+Z fortryder dem ét ad gangen.',
+    workerHint: 'Ctrl+Z fortryder ændringer i tegningen. Eksporter og filer fra mappejob bliver liggende på disken.',
   },
 } as const;
 
@@ -200,16 +214,21 @@ async function copyText(text: string): Promise<boolean> {
     // fall through to the selection fallback
   }
   try {
+    const previous = document.activeElement;
     const area = document.createElement('textarea');
     area.value = text;
     area.setAttribute('readonly', '');
     area.style.position = 'fixed';
     area.style.opacity = '0';
     document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(area);
-    return ok;
+    try {
+      area.select();
+      return document.execCommand('copy');
+    } finally {
+      area.remove();
+      // Selecting the fallback moves focus outside the modal. Keep Escape and Tab working.
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    }
   } catch {
     return false;
   }
@@ -225,8 +244,9 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
   const [readOnly, setReadOnly] = useState(false);
   const [folderOpen, setFolderOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [copyError, setCopyError] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [clients, setClients] = useState<AgentClientStatus[] | null>(null);
+  const [statusFailed, setStatusFailed] = useState(false);
   const [busyClient, setBusyClient] = useState<string | null>(null);
   const [clientNote, setClientNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -298,7 +318,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
 
   const copy = useCallback(async (key: string, text: string) => {
     const ok = await copyText(text);
-    setCopyError(!ok);
+    setCopyError(ok ? null : key);
     setCopiedKey(ok ? key : null);
   }, []);
   useEffect(() => {
@@ -309,7 +329,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
 
   const desktop = info !== null && info !== 'web' ? info : null;
   const workspaceTrimmed = workspace.trim();
-  const workspaceValid = workspaceTrimmed === '' || isSafeLaunchPath(workspaceTrimmed);
+  const workspaceValid = isValidAgentFolder(workspaceTrimmed, desktop?.exePath ?? '');
   const launch = useMemo(
     () => ({ exePath: desktop?.exePath ?? '', silent, workspace: workspaceValid ? workspaceTrimmed : '', readOnly, autoApprove }),
     [desktop?.exePath, silent, workspaceTrimmed, workspaceValid, readOnly, autoApprove],
@@ -331,7 +351,9 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
     invoke('mcp_connect_status')
       .then((raw) => {
         if (cancelled) return;
+        if (!Array.isArray(raw)) throw new Error('Invalid client status');
         const list = parseAgentClientStatuses(raw);
+        if (list.length !== raw.length) throw new Error('Incomplete client status');
         setClients(list);
         // Open showing the choices an existing connection was made with, not the defaults.
         const inUse = launchChoicesFromClients(list);
@@ -344,7 +366,10 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
         }
       })
       .catch(() => {
-        if (!cancelled) setClients([]);
+        if (!cancelled) {
+          setStatusFailed(true);
+          setClients([]);
+        }
       });
     return () => {
       cancelled = true;
@@ -369,10 +394,13 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
               })
             : await invoke('mcp_disconnect_client', { client: client.id });
         const [next] = parseAgentClientStatuses([raw]);
-        if (next) setClients((list) => (list ?? []).map((c) => (c.id === next.id ? next : c)));
+        if (!next || next.id !== client.id || (action === 'remove' ? next.command || next.connected : !next.connected || next.disabled)) {
+          throw new Error(t.clientError);
+        }
+        setClients((list) => (list ?? []).map((c) => (c.id === next.id ? next : c)));
         if (action === 'remove') {
           setClientNote({ id: client.id, ok: true, text: t.clientRemoved(client.name) });
-        } else if (next?.verified === false) {
+        } else if (next.verified === false) {
           // Written, but the AI app's own command line does not see it: say so instead of "Done".
           setClientNote({ id: client.id, ok: false, text: t.clientUnverified(client.name) });
         } else {
@@ -459,13 +487,15 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
             </div>
           )}
 
-          {ready && (
+          {ready && clients === null && <p role="status">{t.clientLoading}</p>}
+          {ready && clients !== null && (
             <>
               <section className="agent-connect-step">
                 <h4>{t.step1}</h4>
                 <p className="agent-connect-hint">{t.step1Hint}</p>
 
-                <fieldset className="agent-connect-mode">
+                {statusFailed && <p className="agent-connect-error" role="alert">{t.clientError}</p>}
+                <fieldset className="agent-connect-mode" disabled={busyClient !== null}>
                   <legend>{t.modeLegend}</legend>
                   <label>
                     <input type="radio" name="agent-connect-mode" checked={!silent} onChange={() => setSilent(false)} data-testid="agent-connect-visible" />
@@ -480,7 +510,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
 
                 {approvalApplies && (
                   <label className="agent-connect-check">
-                    <input type="checkbox" checked={autoApprove} onChange={(e) => setAutoApprove(e.target.checked)} data-testid="agent-connect-auto-approve" />
+                    <input type="checkbox" disabled={busyClient !== null} checked={autoApprove} onChange={(e) => setAutoApprove(e.target.checked)} data-testid="agent-connect-auto-approve" />
                     <span>
                       {t.autoApprove}
                       <span className="agent-connect-hint">{t.autoApproveHint}</span>
@@ -494,6 +524,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                   <input
                     type="text"
                     value={workspace}
+                    disabled={busyClient !== null}
                     placeholder={t.folderPlaceholder}
                     spellCheck={false}
                     aria-label={t.folderLabel}
@@ -503,12 +534,12 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                   />
                   {!workspaceValid && <p className="agent-connect-error" role="alert">{t.folderInvalid}</p>}
                   <label className="agent-connect-check">
-                    <input type="checkbox" checked={readOnly} data-testid="agent-connect-readonly" onChange={(e) => setReadOnly(e.target.checked)} />
+                    <input type="checkbox" disabled={busyClient !== null} checked={readOnly} data-testid="agent-connect-readonly" onChange={(e) => setReadOnly(e.target.checked)} />
                     <span>{t.readOnly}</span>
                   </label>
                 </details>
 
-                {clients !== null && installedClients.length === 0 && (
+                {!statusFailed && installedClients.length === 0 && (
                   <p className="agent-connect-hint" data-testid="agent-connect-clients-none">
                     {t.clientNone}
                   </p>
@@ -576,6 +607,19 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                   </ul>
                 )}
 
+                <p className="agent-connect-hint">{t.checkHint}</p>
+                <div className="agent-connect-actions">
+                  <button type="button" className="btn-secondary" data-testid="agent-connect-check"
+                    onClick={() => void copy('check', AGENT_CONNECTION_CHECK[lang])}>
+                    {copiedKey === 'check' ? t.copied : t.check}
+                  </button>
+                </div>
+                {copyError === 'check' && (
+                  <>
+                    <p role="alert" className="agent-connect-error">{t.copyFailed}</p>
+                    <textarea readOnly aria-label={t.check} className="agent-connect-prompt" value={AGENT_CONNECTION_CHECK[lang]} onFocus={(e) => e.currentTarget.select()} />
+                  </>
+                )}
                 <h5 className="agent-connect-subtitle">{t.otherTitle}</h5>
                 <p className="agent-connect-hint">{t.otherHint}</p>
                 {setup ? (
@@ -604,7 +648,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                     {copiedKey === 'prompt' ? t.copied : t.copy}
                   </button>
                   <span className="agent-connect-live" role="status" aria-live="polite">
-                    {copyError ? t.copyFailed : copiedKey ? t.copied : ''}
+                    {copyError && copyError !== 'check' ? t.copyFailed : copiedKey === 'prompt' ? t.copied : ''}
                   </span>
                 </div>
               </section>
@@ -613,22 +657,22 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                 <h4>{t.step2}</h4>
                 <p className="agent-connect-hint">{t.step2Hint}</p>
                 <ul className="agent-connect-examples">
-                  {AGENT_EXAMPLE_PROMPTS.map((ex) => (
+                  {agentExamples(readOnly, workspaceValid ? workspaceTrimmed : '', lang).map((ex) => (
                     <li key={ex.id}>
                       <button
                         type="button"
                         className="agent-connect-example"
-                        onClick={() => void copy(`ex-${ex.id}`, ex[lang])}
+                        onClick={() => void copy(`ex-${ex.id}`, ex.text)}
                         data-testid={`agent-connect-example-${ex.id}`}
                         title={t.copySnippet}
                       >
-                        <span>{ex[lang]}</span>
+                        <span>{ex.text}</span>
                         <span className="agent-connect-example-copy">{copiedKey === `ex-${ex.id}` ? t.copied : t.copySnippet}</span>
                       </button>
                     </li>
                   ))}
                 </ul>
-                <p className="agent-connect-hint">{t.filesNote}</p>
+                <p className="agent-connect-hint">{readOnly ? t.filesReadOnly : t.filesNote}</p>
               </section>
 
               <details className="agent-connect-details" data-testid="agent-connect-manual">

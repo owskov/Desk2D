@@ -223,12 +223,13 @@ pub fn mcp_set_window_visible(app: AppHandle, state: State<'_, McpWorkerState>, 
     } else {
         win.hide().map_err(|e| e.to_string())?;
     }
-    Ok(win.is_visible().unwrap_or(visible))
+    win.is_visible().map_err(|e| format!("Could not confirm Desk2D window visibility: {e}"))
 }
 
 #[tauri::command]
-pub fn mcp_is_window_visible(app: AppHandle) -> bool {
-    app.get_webview_window("main").and_then(|w| w.is_visible().ok()).unwrap_or(false)
+pub fn mcp_is_window_visible(app: AppHandle) -> Result<bool, String> {
+    let win = app.get_webview_window("main").ok_or_else(|| "Desk2D window is not available.".to_string())?;
+    win.is_visible().map_err(|e| format!("Could not read Desk2D window visibility: {e}"))
 }
 
 #[tauri::command(async)]

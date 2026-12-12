@@ -258,20 +258,17 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     rasterizeSvgToPng: rasterizeSvgInWindow,
 
     async appWindow(action) {
-      if (action !== 'status') {
-        try {
-          windowVisible = Boolean(await deps.invoke('mcp_set_window_visible', { visible: action === 'show' }));
-        } catch (err) {
-          throw toError(err);
-        }
-        publish('working');
-      } else {
-        try {
-          windowVisible = Boolean(await deps.invoke('mcp_is_window_visible'));
-        } catch {
-          // keep the last known state
-        }
+      // A failed read is neither silent mode nor proof that the previous state still applies.
+      try {
+        const visible = action === 'status'
+          ? await deps.invoke('mcp_is_window_visible')
+          : await deps.invoke('mcp_set_window_visible', { visible: action === 'show' });
+        if (typeof visible !== 'boolean') throw new Error('Desk2D could not confirm the window state.');
+        windowVisible = visible;
+      } catch (err) {
+        throw toError(err);
       }
+      if (action !== 'status') publish('working');
       return { visible: windowVisible, available: true };
     },
 

@@ -9,6 +9,8 @@ import { createMcpDispatcher, JsonRpcResponse } from './mcpProtocol';
 import { AgentTabView, DesktopMcpStatus, startDesktopMcpHost } from './desktopMcpHost';
 import {
   AGENT_APPROVAL_CLIENTS,
+  AGENT_CONNECTION_CHECK,
+  agentExamples,
   AGENT_CONNECT_ERROR_CODES,
   AGENT_EXAMPLE_PROMPTS,
   AGENT_SETUP_GUIDE_URL,
@@ -1158,6 +1160,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       onPreview: null as null | ((tab: AgentTabView) => void),
       finished: 0,
       visible: options.windowVisible ?? true,
+      visibilityError: false,
       sent: [] as string[],
       requests: [] as Array<string | Error>,
       waiting: null as null | ((value: string | null) => void),
@@ -1186,6 +1189,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
           state.visible = args?.visible === true;
           return state.visible;
         case 'mcp_is_window_visible':
+          if (state.visibilityError) throw 'Could not read Desk2D window visibility';
           return state.visible;
         case 'mcp_write_file': {
           const bytes = Uint8Array.from(atob(String(args?.base64)), (c) => c.charCodeAt(0));
@@ -1416,6 +1420,18 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     expect(whole.isError, whole.payload.error).toBe(false);
     expect(tabs[0].dirty).toBe(false);
     expect(state.saved).toEqual(['with-leader.f2d']);
+    host.stop();
+  });
+
+  it('reports a failed visibility check and recovers without repeating a stale window state', async () => {
+    const { host, state, tool } = makeWindow({ windowVisible: true });
+    state.visibilityError = true;
+    const failed = await tool('cad_app_window', { action: 'status' });
+    expect(failed.isError).toBe(true);
+    expect(failed.payload.error).toMatch(/window visibility/);
+    state.visibilityError = false;
+    state.visible = false;
+    expect((await tool('cad_app_window', { action: 'status' })).payload.data).toEqual({ available: true, visible: false });
     host.stop();
   });
 
@@ -1707,6 +1723,8 @@ describe('Connect AI Agent texts', () => {
       expect(prompt).toContain('--mcp --silent');
       expect(prompt).toContain('"desk2d"');
       expect(prompt).toContain('cad_batch');
+      expect(prompt).toContain('T3 Code');
+      expect(prompt).toMatch(/new thread|ny tråd/);
       // The two things a blind agent otherwise has to guess: every-folder scope and the `--` separator.
       expect(prompt).toContain('claude mcp add --scope user desk2d -- "');
       expect(prompt).toContain('codex mcp add desk2d -- "');
@@ -1789,6 +1807,9 @@ describe('Connect AI Agent texts', () => {
     expect(cursor).toEqual({ id: 'cursor', name: 'Cursor', installed: false, command: undefined, args: [], connected: false, autoApprove: undefined, verified: undefined });
 
     expect(agentClientState(codex, ['--mcp'])).toBe('connected');
+    expect(agentClientState({ ...codex, verified: false }, ['--mcp'])).toBe('unverified');
+    expect(agentClientState({ ...codex, verified: true }, ['--mcp'])).toBe('connected');
+    expect(agentClientState({ ...codex, verified: false, disabled: true }, ['--mcp'])).toBe('needs-update');
     // The user switched to silent, or set a folder limit, after connecting: offer "Update".
     expect(agentClientState(codex, ['--mcp', '--silent'])).toBe('needs-update');
     expect(agentClientState(codex, buildAgentLaunchArgs({ workspace: 'C:\\Jobs' }))).toBe('needs-update');
@@ -1840,9 +1861,28 @@ describe('Connect AI Agent texts', () => {
     // No limit typed: the texts are there, without one.
     expect(buildAgentSetupTexts({ exePath, workspace: '   ' }, 'da')!.snippets.json).toBe(buildAgentMcpJson({ exePath }));
     // A folder the launch line cannot carry: nothing to copy, in the message or by hand, instead of a text without the limit.
-    for (const bad of ['C:\\Jobs\\$Parts', 'C:\\Jobs"x', 'C:\\Jobs`x']) {
+    for (const bad of ['C:\\Jobs\\$Parts', 'C:\\Jobs"x', 'C:\\Jobs`x', 'Jobs\\Parts', 'C:Parts', '\\Parts', '/tmp', '\\\\nas']) {
       expect(buildAgentSetupTexts({ exePath, workspace: bad, readOnly: true }, 'en'), bad).toBeNull();
       expect(buildAgentSetupTexts({ exePath, workspace: bad }, 'da'), bad).toBeNull();
+    }
+    expect(buildAgentSetupTexts({ exePath: '/opt/desk2d', workspace: '/jobs/parts' })).not.toBeNull();
+    expect(buildAgentSetupTexts({ exePath: '/opt/desk2d', workspace: 'jobs/parts' })).toBeNull();
+    expect(buildAgentSetupTexts({ exePath, workspace: '\\\\nas\\jobs' })).not.toBeNull();
+  });
+
+  it('offers a window probe and only jobs that match the selected file access', () => {
+    for (const lang of ['da', 'en'] as const) {
+      expect(AGENT_CONNECTION_CHECK[lang]).toContain('cad_app_window');
+      expect(AGENT_CONNECTION_CHECK[lang]).toContain('"status"');
+      const folder = 'D:\\Nye dele & Æ';
+      const read = agentExamples(true, folder, lang);
+      expect(read.map((ex) => ex.id)).toEqual(['list', 'image', 'silent']);
+      expect(read[0].text).toContain(folder);
+      const jobs = agentExamples(false, folder, lang).slice(0, 2);
+      for (const job of jobs) {
+        expect(job.text).toContain(folder);
+        expect(job.text).not.toContain('C:\\Jobs');
+      }
     }
   });
 
