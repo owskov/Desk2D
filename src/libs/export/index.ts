@@ -2,6 +2,8 @@ export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
 export { exportDocumentToPdf } from './pdfExporter';
 export {
   collectChunksToBlob,
+  collectChunksToBlobNow,
+  MAX_REOPENABLE_TEXT_CHARS,
   deserializeAutosaveProject,
   deserializeProject,
   serializeAutosaveChunks,

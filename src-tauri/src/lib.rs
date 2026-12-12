@@ -3363,7 +3363,8 @@ struct StreamedSave {
 
 impl StreamedSavesState {
     /// Discard unfinished saves (all, or those of one window) and their temporary files. A page that reloads
-    /// or crashes mid-save can never finish its save; the destination keeps its previous contents.
+    /// or crashes mid-save can never finish its save; the destination keeps its previous contents. Runs when
+    /// a page starts loading in that window, when the window is destroyed, on exit, and before a new save.
     fn abort_unfinished(&self, window: Option<&str>) {
         let Ok(mut saves) = self.saves.lock() else {
             return;
@@ -4198,6 +4199,15 @@ pub fn run() {
         })
         .manage(PendingFilesState(Mutex::new(initial_files)))
         .manage(StreamedSavesState::default())
+        // A page that (re)loads can never finish a streamed save its previous page started: discard those
+        // sessions (and their temporary files) right away instead of when the window closes.
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                if let Some(state) = webview.try_state::<StreamedSavesState>() {
+                    state.abort_unfinished(Some(webview.label()));
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             take_pending_open_files,
             save_exported_file,

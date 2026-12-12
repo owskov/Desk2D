@@ -13,6 +13,8 @@
  *   reloads, new edits, or explicit saves never destroy an unrecovered drawing.
  */
 
+import { SaveTooLargeError } from './memoryGuard';
+
 export const LEGACY_AUTOSAVE_KEY = 'free2dcad_autosave_v2';
 export const INSTANCE_ID_SESSION_KEY = 'free2dcad_instance_id_v1';
 export const AUTOSAVE_INDEX_KEY = 'free2dcad_autosave_index_v3';
@@ -1013,9 +1015,10 @@ async function writeLargeAutosaveIdbNow(
  * - `abandoned`: a newer write, release or delete happened while it was prepared, so it was not written
  *   (whatever overtook it may hold older content: check again);
  * - `superseded`: stored, but something newer followed (leave that one alone);
- * - `failed`: preparing or storing failed.
+ * - `too-large`: the copy would be too large to restore (preparing threw `SaveTooLargeError`);
+ * - `failed`: preparing or storing failed otherwise.
  */
-export type LargeAutosaveWriteOutcome = 'written' | 'abandoned' | 'superseded' | 'failed';
+export type LargeAutosaveWriteOutcome = 'written' | 'abandoned' | 'superseded' | 'too-large' | 'failed';
 
 /**
  * One background write of this window's recovery copy whose content is prepared asynchronously (serialized
@@ -1034,8 +1037,8 @@ export async function runLargeAutosaveIdbWrite(
   let raw: Blob | string | null;
   try {
     raw = await prepare(isStale);
-  } catch {
-    return 'failed';
+  } catch (err) {
+    return err instanceof SaveTooLargeError ? 'too-large' : 'failed';
   }
   if (isStale()) return 'abandoned';
   if (raw === null) return 'failed';
@@ -1055,6 +1058,8 @@ export async function runLargeAutosaveIdbWrite(
  * Writes a recovery copy that is prepared from the next tick on (so the caller, e.g. a save, returns first),
  * unless a newer write, release or delete of this window's copy happens before it is stored: its content would
  * then be older than what is stored. `onWritten` runs only once it is stored and still the newest copy.
+ * Scheduling it also invalidates any background write still being prepared (its snapshot is from before the
+ * save that schedules this): that one reports `abandoned` instead of overwriting or outliving this copy.
  */
 export function scheduleLargeAutosaveIdbWrite(
   instanceId: string,
@@ -1062,6 +1067,7 @@ export function scheduleLargeAutosaveIdbWrite(
   prepare: (isStale: () => boolean) => Promise<Blob | string | null>,
   onWritten?: () => void,
 ): void {
+  bumpAutosaveGeneration(instanceId);
   const scheduledGen = autosaveGeneration(instanceId);
   setTimeout(() => {
     if (autosaveGeneration(instanceId) !== scheduledGen) return;

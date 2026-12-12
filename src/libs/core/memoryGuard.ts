@@ -74,20 +74,41 @@ export async function relieveJsHeap(
 export const IMPORT_APPLY_HEAP_FRACTION = 0.8;
 /** A just-read file is "small" when this many times its size still fits in the free heap. */
 const SMALL_IMPORT_HEADROOM_FACTOR = 4;
+/** Files above this size always go through the threshold (and garbage-collection) check. */
+export const SMALL_IMPORT_MAX_BYTES = 32 * 1024 * 1024;
+/**
+ * Generous heap cost of one expanded scene leaf (object, bounds, index entries). Measured: a 300 MB
+ * synthetic DXF with ~1.1 M objects shows at ~1 GB of heap including the drawing itself (~1 KB per object).
+ */
+const SCENE_LEAF_BYTES_ESTIMATE = 2048;
 
 /**
  * Whether a drawing that has just been read can be shown without risking the renderer's "Out of Memory"
  * page: true below IMPORT_APPLY_HEAP_FRACTION, otherwise after freeing garbage (desktop) brings it below.
- * A small file (`fileBytes` well within the heap that is still free) is never refused: showing it cannot be
- * what runs the app out of memory, even when other open drawings already use most of it.
+ * A small drawing is never refused: when both its file (`fileBytes`) and the scene it expands to
+ * (`sceneLeaves`, block references included) fit comfortably in the heap that is still free, showing it
+ * cannot be what runs the app out of memory, even when other open drawings already use most of it.
  */
 export async function hasHeapRoomToApplyImport(
-  opts: { fileBytes?: number; perf?: unknown; invoke?: HostInvoke | null; sleep?: (ms: number) => Promise<void> } = {},
+  opts: {
+    fileBytes?: number;
+    sceneLeaves?: number;
+    perf?: unknown;
+    invoke?: HostInvoke | null;
+    sleep?: (ms: number) => Promise<void>;
+  } = {},
 ): Promise<boolean> {
   const usage = opts.perf === undefined ? readJsHeapUsage() : readJsHeapUsage(opts.perf);
   if (!usage) return true;
   const free = usage.jsHeapSizeLimit * 0.95 - usage.usedJSHeapSize;
-  if (opts.fileBytes !== undefined && opts.fileBytes * SMALL_IMPORT_HEADROOM_FACTOR < free) return true;
+  if (
+    opts.fileBytes !== undefined &&
+    opts.fileBytes <= SMALL_IMPORT_MAX_BYTES &&
+    opts.sceneLeaves !== undefined &&
+    opts.fileBytes * SMALL_IMPORT_HEADROOM_FACTOR + opts.sceneLeaves * SCENE_LEAF_BYTES_ESTIMATE < free
+  ) {
+    return true;
+  }
   const over = () => isJsHeapNearLimit(IMPORT_APPLY_HEAP_FRACTION, opts.perf);
   if (!over()) return true;
   return relieveJsHeap(over, { invoke: opts.invoke, sleep: opts.sleep });

@@ -209,7 +209,8 @@ import {
   readJsHeapUsage,
   relieveJsHeap,
 } from '@core/memoryGuard';
-import { pruneDocumentSceneIndexCache } from '@core/spatialIndex';
+import { estimateExpandedLeaves, pruneDocumentSceneIndexCache } from '@core/spatialIndex';
+import { tabStateAfterSave } from '@core/tabSaveState';
 import {
   BatchExportFormat,
   BatchPdfConfig,
@@ -235,6 +236,8 @@ import {
   serializeDrawingBlobForFormat,
   serializeDrawingForFormat,
   collectChunksToBlob,
+  collectChunksToBlobNow,
+  MAX_REOPENABLE_TEXT_CHARS,
   serializeAutosaveChunks,
   serializeProjectBlob,
   serializeProject,
@@ -432,6 +435,8 @@ const rememberAutosaveFileName = (doc: CadDocument, sourceFileName: string | und
   return doc;
 };
 const autosaveFileNameOf = (doc: CadDocument): string | undefined => autosaveFileNameByDoc.get(doc);
+/** True when a picked file name ends in a drawing extension (a bare name would lose the tab's format). */
+const hasDrawingExtension = (name: string): boolean => /\.(dxf|dwg|f2d|json)$/i.test(name);
 /** The recovery-copy name of one or more drawings. */
 const autosaveDocsName = (docs: CadDocument[]): string =>
   docs.length === 1 ? docs[0].name : `${docs[0].name} (+${docs.length - 1})`;
@@ -439,7 +444,7 @@ const autosaveDocsName = (docs: CadDocument[]): string =>
 const prepareAutosaveBlob =
   (docs: CadDocument[]) =>
   (isStale: () => boolean): Promise<Blob | null> =>
-    collectChunksToBlob(serializeAutosaveChunks(docs, autosaveFileNameOf), { isStale });
+    collectChunksToBlob(serializeAutosaveChunks(docs, autosaveFileNameOf), { isStale, maxChars: MAX_REOPENABLE_TEXT_CHARS });
 /** Identifies each file import, so overlapping imports keep their own progress banner. */
 let importSeq = 0;
 const serializeAutosaveProject = (doc: CadDocument): string => serializeProject(doc, true, autosaveFileNameOf(doc));
@@ -3353,6 +3358,7 @@ export const App: React.FC = () => {
       const snapshotBedit = currentTab.beditSession;
       // Edits bump editRevision (as autosave trusts); view-only changes such as zoom replace `doc` without one.
       const snapshotRev = currentTab.editRevision;
+      const snapshotSourceFileName = currentTab.sourceFileName;
       const targetDoc = snapshotBedit
         ? snapshotBedit.savedDoc
         : isCadDoc(overrideDoc)
@@ -3428,7 +3434,7 @@ export const App: React.FC = () => {
 
       const pickedBase = saveRes.path ? basenameFromPath(saveRes.path) : '';
       const confirmedName =
-        pickedBase && resolveDrawingFileFormat(pickedBase, saveFormat) === saveFormat ? pickedBase : savedName;
+        pickedBase && hasDrawingExtension(pickedBase) && resolveDrawingFileFormat(pickedBase, saveFormat) === saveFormat ? pickedBase : savedName;
       if (confirmedName !== savedName) {
         saveLogs = saveLogs.map((line) => line.replace(`"${savedName}"`, `"${confirmedName}"`));
       }
@@ -3445,7 +3451,9 @@ export const App: React.FC = () => {
           ? {
               ...tab,
               dirty: keepDirtyEffective,
-              sourceFileName: confirmedName,
+              // A rename while the save ran (RENAMEDWG) wins over the name this save used.
+              sourceFileName: tabStateAfterSave(tab, { editRevision: snapshotRev, sourceFileName: snapshotSourceFileName }, confirmedName)
+                .sourceFileName,
             }
           : tab,
       );
@@ -3766,6 +3774,7 @@ export const App: React.FC = () => {
       const savedTabId = targetTab.tabId;
       // Edits bump editRevision; view-only changes (zoom, pan) replace `doc` without one and must not count.
       const snapshotRev = targetTab.editRevision;
+      const snapshotSourceFileName = targetTab.sourceFileName;
       try {
         await freeMemoryBeforeLargeSave();
         const serialized = await serializeDrawingBlobForFormat(targetDoc, saveFormat, undefined, {
@@ -3785,13 +3794,12 @@ export const App: React.FC = () => {
         // Keep the name picked in the desktop Save dialog (as Ctrl+S does) when it has the same format.
         const pickedBase = res.path ? basenameFromPath(res.path) : '';
         const confirmedName =
-          pickedBase && resolveDrawingFileFormat(pickedBase, saveFormat) === saveFormat ? pickedBase : serialized.fileName;
+          pickedBase && hasDrawingExtension(pickedBase) && resolveDrawingFileFormat(pickedBase, saveFormat) === saveFormat ? pickedBase : serialized.fileName;
         const nextTabs = tabsRef.current.map((t) =>
           t.tabId === savedTabId
             ? {
                 ...t,
-                dirty: t.editRevision === snapshotRev ? false : t.dirty,
-                sourceFileName: confirmedName,
+                ...tabStateAfterSave(t, { editRevision: snapshotRev, sourceFileName: snapshotSourceFileName }, confirmedName),
               }
             : t,
         );
@@ -3846,6 +3854,7 @@ export const App: React.FC = () => {
       const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
       const savedTabId = targetTab.tabId;
       const snapshotRev = targetTab.editRevision;
+      const snapshotSourceFileName = targetTab.sourceFileName;
       const openSeq = saveAsOpenSeqRef.current;
       // False once the user closed this dialog (and maybe opened another one, e.g. for another tab).
       const isOwnDialogOpen = () => dialogRef.current === 'saveAs' && saveAsOpenSeqRef.current === openSeq;
@@ -3880,9 +3889,11 @@ export const App: React.FC = () => {
           const nextTabs = tabsRef.current.map((t) => {
             if (t.tabId !== savedTabId) return t;
             const stillCurrent = t.editRevision === snapshotRev;
-            const nextDoc = renameActiveTab ? { ...t.doc, name: baseName } : t.doc;
+            // A rename while the save ran (RENAMEDWG) wins over the name chosen here.
+            const applyRename = renameActiveTab && t.sourceFileName === snapshotSourceFileName;
+            const nextDoc = applyRename ? { ...t.doc, name: baseName } : t.doc;
             const nextBedit =
-              renameActiveTab && t.beditSession
+              applyRename && t.beditSession
                 ? { ...t.beditSession, savedDoc: { ...t.beditSession.savedDoc, name: baseName } }
                 : t.beditSession;
             return {
@@ -3890,7 +3901,7 @@ export const App: React.FC = () => {
               doc: nextDoc,
               beditSession: nextBedit,
               dirty: stillCurrent ? false : t.dirty,
-              sourceFileName: renameActiveTab ? serialized.fileName : t.sourceFileName,
+              sourceFileName: applyRename ? serialized.fileName : t.sourceFileName,
             };
           });
           setTabs(nextTabs);
@@ -4174,6 +4185,8 @@ export const App: React.FC = () => {
               : t.beditSession,
             sourceFileName: nextFileName,
             dirty: true,
+            // A rename is an edit: a save running meanwhile must not mark it saved, and autosave picks it up.
+            editRevision: t.editRevision + 1,
           };
         }),
       );
@@ -4223,6 +4236,8 @@ export const App: React.FC = () => {
     preparing: boolean;
     controller: AbortController;
   } | null>(null);
+  const importProgressRef = useRef(importProgress);
+  importProgressRef.current = importProgress;
   useEffect(() => (fileNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined), [fileNotice]);
 
   const handleExportWBlock = useCallback((req?: WBlockRequest) => {
@@ -6523,7 +6538,11 @@ export const App: React.FC = () => {
             setImportProgress(showBanner(percent, false));
           }, IMPORT_BANNER_DELAY_MS);
           const onImportKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') controller.abort();
+            if (e.key !== 'Escape') return;
+            // With imports overlapping, Esc cancels the one whose banner is shown (or any, before a banner is up).
+            const shown = importProgressRef.current;
+            if (shown && shown.id !== importId) return;
+            controller.abort();
           };
           window.addEventListener('keydown', onImportKey, true);
           // Cancel stays armed until the drawing is applied: a Cancel click or Esc queued behind the last
@@ -6550,7 +6569,8 @@ export const App: React.FC = () => {
               });
               // The read drawing still has to be laid out, rendered and indexed: stop here, with the clear
               // message, rather than in the renderer's "Out of Memory" page while it is shown.
-              if (!(await hasHeapRoomToApplyImport({ fileBytes: file.size }))) {
+              const sceneLeaves = estimateExpandedLeaves(dxfRes.doc, 5_000_000);
+              if (!(await hasHeapRoomToApplyImport({ fileBytes: file.size, sceneLeaves }))) {
                 if (controller.signal.aborted) throw new DxfImportCancelledError();
                 throw new DxfImportTooLargeError(file.name);
               }
@@ -6921,8 +6941,8 @@ export const App: React.FC = () => {
           const instanceId = instanceIdRef.current;
           void runLargeAutosaveIdbWrite(instanceId, docName, (isStale) =>
             immediate
-              ? Promise.resolve(new Blob(Array.from(serializeAutosaveChunks(docs, autosaveFileNameOf)), { type: 'application/json' }))
-              : collectChunksToBlob(serializeAutosaveChunks(docs, autosaveFileNameOf), { isStale }),
+              ? Promise.resolve(collectChunksToBlobNow(serializeAutosaveChunks(docs, autosaveFileNameOf), { maxChars: MAX_REOPENABLE_TEXT_CHARS }))
+              : prepareAutosaveBlob(docs)(isStale),
           )
             .catch(() => 'failed' as const)
             .then((outcome) => {
@@ -6930,6 +6950,11 @@ export const App: React.FC = () => {
               if (heavyAutosavePendingRef.current) {
                 heavyAutosavePendingRef.current = false;
                 window.setTimeout(runAsyncIdbSave, 0);
+              } else if (outcome === 'too-large' && !quotaWarnedRef.current) {
+                quotaWarnedRef.current = true;
+                appendLogs([
+                  'Autosave warning: this drawing is too large for a recovery copy on this device (it could not be restored) — please save manually (SAVE / Ctrl+S, e.g. as DXF).',
+                ]);
               } else if (outcome === 'abandoned') {
                 // What overtook this run may hold older content (e.g. the copy rewritten after saving another
                 // tab): check again, so the latest edits still reach the recovery copy.

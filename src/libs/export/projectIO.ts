@@ -113,6 +113,15 @@ export function* serializeAutosaveChunks(
   yield ']}';
 }
 
+/**
+ * Largest `.f2d` / autosave text the app can open again. Reading one back takes the whole file as one
+ * string (`File.text()` + `JSON.parse`), and the engine's maximum string length is 2^29 − 24 characters
+ * (~537 M). Writing in parts could produce a bigger file that saves fine but never opens, so such files are
+ * refused like any other too-large save. Measured: the 340 MB survey DXF becomes ~300 M characters, a 300 MB
+ * synthetic DXF ~447 M.
+ */
+export const MAX_REOPENABLE_TEXT_CHARS = 500_000_000;
+
 /** Characters of serialized text gathered before they move out of the JS heap into a Blob. */
 const BLOB_SPILL_CHARS = 4 << 20;
 
@@ -120,18 +129,23 @@ const BLOB_SPILL_CHARS = 4 << 20;
  * Collect serialized parts into a Blob, yielding to the event loop between slices so a huge autosave
  * never freezes the UI. Every few MB the gathered text moves into a Blob, so the whole file never sits in
  * the JS heap next to the drawing. Returns null when `isStale()` reports that a newer save superseded this
- * one; throws `SaveTooLargeError` when `isMemoryExhausted()` reports that memory is running out.
+ * one; throws `SaveTooLargeError` when `isMemoryExhausted()` reports that memory is running out, or when
+ * the text grows past `maxChars` (a file the app could not open again).
  */
 export async function collectChunksToBlob(
   chunks: Iterable<string>,
-  opts: { sliceMs?: number; isStale?: () => boolean; type?: string; isMemoryExhausted?: () => boolean } = {},
+  opts: { sliceMs?: number; isStale?: () => boolean; type?: string; isMemoryExhausted?: () => boolean; maxChars?: number } = {},
 ): Promise<Blob | null> {
   const sliceMs = opts.sliceMs ?? 25;
+  const maxChars = opts.maxChars ?? Number.POSITIVE_INFINITY;
   const blobs: Blob[] = [];
   let batch: string[] = [];
   let batchChars = 0;
+  let totalChars = 0;
   let sliceStart = Date.now();
   for (const part of chunks) {
+    totalChars += part.length;
+    if (totalChars > maxChars) throw new SaveTooLargeError();
     batch.push(part);
     batchChars += part.length;
     if (batchChars >= BLOB_SPILL_CHARS) {
@@ -148,6 +162,22 @@ export async function collectChunksToBlob(
   }
   if (batch.length > 0) blobs.push(new Blob(batch));
   return new Blob(blobs, { type: opts.type ?? 'application/json' });
+}
+
+/**
+ * Same as `collectChunksToBlob` in one go (no time slices), for writes that cannot wait (pagehide). Throws
+ * `SaveTooLargeError` past `maxChars`.
+ */
+export function collectChunksToBlobNow(chunks: Iterable<string>, opts: { maxChars?: number; type?: string } = {}): Blob {
+  const maxChars = opts.maxChars ?? Number.POSITIVE_INFINITY;
+  const parts: string[] = [];
+  let totalChars = 0;
+  for (const part of chunks) {
+    totalChars += part.length;
+    if (totalChars > maxChars) throw new SaveTooLargeError();
+    parts.push(part);
+  }
+  return new Blob(parts, { type: opts.type ?? 'application/json' });
 }
 
 /** Drawings with at least this many entities (model space + blocks) are saved as compact chunked JSON. */
@@ -170,7 +200,7 @@ export function isLargeProject(doc: CadDocument): boolean {
  */
 export async function serializeProjectBlob(
   doc: CadDocument,
-  opts: { isMemoryExhausted?: () => boolean } = {},
+  opts: { isMemoryExhausted?: () => boolean; maxChars?: number } = {},
 ): Promise<Blob> {
   if (!isLargeProject(doc)) {
     return new Blob([serializeProject(doc)], { type: 'application/json' });
@@ -178,6 +208,7 @@ export async function serializeProjectBlob(
   const blob = await collectChunksToBlob(serializeProjectChunks(doc), {
     type: 'application/json',
     isMemoryExhausted: opts.isMemoryExhausted,
+    maxChars: opts.maxChars ?? MAX_REOPENABLE_TEXT_CHARS,
   });
   // Without `isStale` the collector never abandons the run.
   return blob as Blob;

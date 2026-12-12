@@ -195,6 +195,37 @@ export function pruneDocumentSceneIndexCache(liveEntityArrays: ReadonlySet<CadDo
   return removed;
 }
 
+/**
+ * How many leaves the scene index of `doc` will expand to (every INSERT counts the objects of its block,
+ * nested blocks included), stopping at `cap`. A small file can still expand to a huge scene through
+ * repeated or nested block references; this measures that without building the index.
+ */
+export function estimateExpandedLeaves(doc: CadDocument, cap = Number.POSITIVE_INFINITY): number {
+  const perBlock = new Map<string, number>();
+  const inProgress = new Set<string>();
+  const blockLeaves = (name: string): number => {
+    const known = perBlock.get(name);
+    if (known !== undefined) return known;
+    const block = doc.blocks?.[name];
+    if (!block || !Array.isArray(block.entities) || inProgress.has(name)) return 0; // missing or cyclic
+    inProgress.add(name);
+    let n = 0;
+    for (const e of block.entities) {
+      n += e.type === 'insert' ? blockLeaves(e.blockName) : 1;
+      if (n >= cap) break;
+    }
+    inProgress.delete(name);
+    perBlock.set(name, Math.min(n, cap));
+    return Math.min(n, cap);
+  };
+  let total = 0;
+  for (const e of doc.entities) {
+    total += e.type === 'insert' ? blockLeaves(e.blockName) : 1;
+    if (total >= cap) return cap;
+  }
+  return total;
+}
+
 export function getDocumentSceneIndexCacheSize(): number {
   return sceneIndexLru.length;
 }

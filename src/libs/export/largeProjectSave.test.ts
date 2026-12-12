@@ -8,6 +8,7 @@ import {
   isSaveTooLargeError,
   relieveJsHeap,
   SaveTooLargeError,
+  SMALL_IMPORT_MAX_BYTES,
 } from '../core/memoryGuard';
 import { createBlankDocument, type CadDocument, type CadEntity, type SplineEntity } from '../core/types';
 import {
@@ -22,6 +23,8 @@ import {
   writeLargeAutosaveIdb,
 } from '../core/instanceAutosave';
 import { getCachedSplineBBox, getCachedSplinePoints } from '../core/entityOps';
+import { estimateExpandedLeaves } from '../core/spatialIndex';
+import { tabStateAfterSave } from '../core/tabSaveState';
 import {
   DESKTOP_SAVE_CHUNK_BYTES,
   downloadBlobFile,
@@ -30,10 +33,12 @@ import {
 } from '../core/fileDownload';
 import {
   collectChunksToBlob,
+  collectChunksToBlobNow,
   deserializeAutosaveProject,
   deserializeProject,
   isLargeProject,
   LARGE_PROJECT_SAVE_ENTITY_THRESHOLD,
+  MAX_REOPENABLE_TEXT_CHARS,
   serializeAutosaveChunks,
   serializeProject,
   serializeProjectBlob,
@@ -120,6 +125,25 @@ describe('chunked project serialization (large drawings)', () => {
     for (const bad of ['..\\evil.dxf', 'a/b.dxf', 'C:x.dxf', '', 'x'.repeat(300)]) {
       expect(deserializeAutosaveProject(serializeProject(a, true, bad), 'x').sourceFileName).toBeUndefined();
     }
+  });
+
+  it('refuses .f2d and autosave text the app could not open again (one string past the engine limit)', async () => {
+    // Reading back takes the whole file as one string; the engine limit is 2^29 - 24 characters.
+    expect(MAX_REOPENABLE_TEXT_CHARS).toBeLessThan(2 ** 29 - 24);
+    const parts = Array.from(serializeProjectChunks(syntheticDoc(4)));
+    const total = parts.join('').length;
+    await expect(collectChunksToBlob(parts, { maxChars: total - 1 })).rejects.toBeInstanceOf(SaveTooLargeError);
+    expect(await (await collectChunksToBlob(parts, { maxChars: total }))!.text()).toBe(parts.join(''));
+    expect(() => collectChunksToBlobNow(parts, { maxChars: total - 1 })).toThrow(SaveTooLargeError);
+    expect(await collectChunksToBlobNow(parts, { maxChars: total }).text()).toBe(parts.join(''));
+    // A large drawing's .f2d past the limit is refused (the Save As dialog then says so; nothing is marked saved).
+    const big = manyLines(LARGE_PROJECT_SAVE_ENTITY_THRESHOLD);
+    expect(isLargeProject(big)).toBe(true);
+    await expect(serializeProjectBlob(big, { maxChars: 1000 })).rejects.toBeInstanceOf(SaveTooLargeError);
+    // An autosave past the limit is reported as too large: never "written", so nothing is marked as saved.
+    expect(
+      await runLargeAutosaveIdbWrite('too-large-test', 'Big', () => collectChunksToBlob(parts, { maxChars: total - 1 }), async () => true),
+    ).toBe('too-large');
   });
 
   it('collectChunksToBlob joins the parts and gives up when a newer save supersedes it', async () => {
@@ -345,6 +369,11 @@ describe('relieveJsHeap asks the desktop host for a garbage collection before an
   });
 });
 
+/** A plain LINE for guard tests. */
+function line(id: string, x1: number, y1: number, x2: number, y2: number): CadEntity {
+  return { id, type: 'line', layer: '0', start: { x: x1, y: y1 }, end: { x: x2, y: y2 } } as unknown as CadEntity;
+}
+
 describe('a just-read huge drawing is only shown when there is memory left to show it', () => {
   const noSleep = async () => {};
   const perfAt = (share: number) => ({ memory: { usedJSHeapSize: share * 4e9, jsHeapSizeLimit: 4e9 } });
@@ -366,13 +395,39 @@ describe('a just-read huge drawing is only shown when there is memory left to sh
     expect(await hasHeapRoomToApplyImport({ perf: stillFull, invoke: async () => true, sleep: noSleep })).toBe(false);
     expect(await hasHeapRoomToApplyImport({ perf: stillFull, invoke: null })).toBe(false);
   });
-  it('never refuses a small file because other open drawings fill the heap', async () => {
+  it('never refuses a small, simple drawing because other open drawings fill the heap', async () => {
     const invoke = vi.fn(async () => true);
     const full = perfAt(IMPORT_APPLY_HEAP_FRACTION + 0.05); // ~600 MB of a 4 GB heap still free
-    expect(await hasHeapRoomToApplyImport({ fileBytes: 10_000, perf: full, invoke, sleep: noSleep })).toBe(true);
+    const simple = createBlankDocument('Simple', 'mm');
+    simple.entities = [line('a', 0, 0, 1, 1), line('b', 1, 1, 2, 2)];
+    const simpleLeaves = estimateExpandedLeaves(simple);
+    expect(simpleLeaves).toBe(2);
+    expect(await hasHeapRoomToApplyImport({ fileBytes: 10_000, sceneLeaves: simpleLeaves, perf: full, invoke, sleep: noSleep })).toBe(true);
     expect(invoke).not.toHaveBeenCalled();
     // A file of the size of the customer's (hundreds of MB) is still refused.
-    expect(await hasHeapRoomToApplyImport({ fileBytes: 340e6, perf: full, invoke: null })).toBe(false);
+    expect(await hasHeapRoomToApplyImport({ fileBytes: 340e6, sceneLeaves: 400_000, perf: full, invoke: null })).toBe(false);
+    // The shortcut is for small files only: one byte past the cap goes through the normal check.
+    expect(await hasHeapRoomToApplyImport({ fileBytes: SMALL_IMPORT_MAX_BYTES, sceneLeaves: 2, perf: full, invoke: null })).toBe(true);
+    expect(await hasHeapRoomToApplyImport({ fileBytes: SMALL_IMPORT_MAX_BYTES + 1, sceneLeaves: 2, perf: full, invoke: null })).toBe(false);
+    // Without the scene size the small-file shortcut is not taken.
+    expect(await hasHeapRoomToApplyImport({ fileBytes: 10_000, perf: full, invoke: null })).toBe(false);
+  });
+  it('a small file whose nested block references expand to a huge scene is not waved through', async () => {
+    // 100 inserts of a block holding 100 inserts of a block of 100 lines: a few KB of DXF, 1 M leaves.
+    const compact = createBlankDocument('Compact', 'mm');
+    const lines = Array.from({ length: 100 }, (_, i) => line(`l${i}`, i, 0, i, 1));
+    const ins = (id: string, blockName: string) => ({ ...line(id, 0, 0, 0, 0), type: 'insert', blockName, position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 }) as unknown as CadEntity;
+    compact.blocks = {
+      ROW: { name: 'ROW', basePoint: { x: 0, y: 0 }, entities: lines },
+      GRID: { name: 'GRID', basePoint: { x: 0, y: 0 }, entities: Array.from({ length: 100 }, (_, i) => ins(`r${i}`, 'ROW')) },
+      LOOP: { name: 'LOOP', basePoint: { x: 0, y: 0 }, entities: [ins('self', 'LOOP'), line('x', 0, 0, 1, 1)] },
+    } as unknown as CadDocument['blocks'];
+    compact.entities = [...Array.from({ length: 100 }, (_, i) => ins(`g${i}`, 'GRID')), ins('cyc', 'LOOP'), ins('missing', 'NOPE')];
+    expect(estimateExpandedLeaves(compact)).toBe(1_000_001); // a cyclic block counts its own objects once, a missing one none
+    expect(estimateExpandedLeaves(compact, 50_000)).toBe(50_000);
+    const full = perfAt(IMPORT_APPLY_HEAP_FRACTION + 0.05);
+    const sceneLeaves = estimateExpandedLeaves(compact, 5_000_000);
+    expect(await hasHeapRoomToApplyImport({ fileBytes: 20_000, sceneLeaves, perf: full, invoke: null })).toBe(false);
   });
 });
 
@@ -509,12 +564,21 @@ describe('recovery copies of one window stay in order', () => {
       void deleteLargeAutosaveIdb(id);
       await vi.runAllTimersAsync();
       expect(build).not.toHaveBeenCalled();
-      // Nothing newer: it is prepared and written, which itself bumps the generation.
+      // Nothing newer: it is prepared and written (scheduling and writing each bump the generation).
       const before = autosaveGeneration(id);
       scheduleLargeAutosaveIdbWrite(id, 'B', build);
       await vi.runAllTimersAsync();
       expect(build).toHaveBeenCalledTimes(1);
-      expect(autosaveGeneration(id)).toBe(before + 1);
+      expect(autosaveGeneration(id)).toBe(before + 2);
+      // A background autosave that started before the save (its snapshot still has the saved drawing as
+      // unsaved) does not survive the save: it is abandoned, not reported as the newest copy.
+      let releaseRun: (raw: string) => void = () => {};
+      const inFlight = runLargeAutosaveIdbWrite(id, 'A+B', () => new Promise<string>((resolve) => (releaseRun = resolve)), async () => true);
+      scheduleLargeAutosaveIdbWrite(id, 'B', build);
+      releaseRun('{"before save":true}');
+      expect(await inFlight).toBe('abandoned');
+      await vi.runAllTimersAsync();
+      expect(build).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
@@ -531,5 +595,28 @@ describe('which save errors mean "too large to save"', () => {
     expect(isSaveTooLargeError(new RangeError('Maximum call stack size exceeded'))).toBe(false);
     expect(isSaveTooLargeError(new Error('Invalid string length'))).toBe(false);
     expect(isSaveTooLargeError(new Error('disk full'))).toBe(false);
+  });
+});
+
+describe('what a save that finishes late may change on its tab', () => {
+  const snapshot = { editRevision: 5, sourceFileName: 'Survey.dxf' };
+  it('clears the unsaved mark and takes the saved name when nothing happened meanwhile', () => {
+    expect(tabStateAfterSave({ dirty: true, editRevision: 5, sourceFileName: 'Survey.dxf' }, snapshot, 'Picked.dxf')).toEqual({
+      dirty: false,
+      sourceFileName: 'Picked.dxf',
+    });
+  });
+  it('keeps the tab unsaved after an edit, and keeps a rename (RENAMEDWG bumps editRevision) made meanwhile', () => {
+    expect(tabStateAfterSave({ dirty: true, editRevision: 6, sourceFileName: 'Survey.dxf' }, snapshot, 'Survey.dxf')).toEqual({
+      dirty: true,
+      sourceFileName: 'Survey.dxf',
+    });
+    expect(tabStateAfterSave({ dirty: true, editRevision: 6, sourceFileName: 'Renamed.dxf' }, snapshot, 'Survey.dxf')).toEqual({
+      dirty: true,
+      sourceFileName: 'Renamed.dxf',
+    });
+  });
+  it('a zoom or pan meanwhile (no edit) does not keep the tab unsaved', () => {
+    expect(tabStateAfterSave({ dirty: true, editRevision: 5, sourceFileName: 'Survey.dxf' }, snapshot, 'Survey.dxf').dirty).toBe(false);
   });
 });
