@@ -8,6 +8,7 @@ import { autoDimensionDocument } from './partDimensions';
 import { dimensionLabelBox } from './partLayout';
 import { AgentSessionManager } from '../agent/sessionManager';
 import { executeAgentTool } from '../agent/toolExecutor';
+import { smartDimInput, startSmartDim } from '../../engine/smartDim';
 
 const dims = (doc: CadDocument) => doc.entities.filter((d): d is DimensionEntity => d.type === 'dimension');
 function plate(width: number, height: number, offset = 0, diameter = 10) {
@@ -21,6 +22,51 @@ function plate(width: number, height: number, offset = 0, diameter = 10) {
 }
 
 describe('Smart Dimension: synthetic DXF plates', () => {
+  it('keeps the existing selection when entering Pick part, including a second time', () => {
+    const doc = plate(160, 80);
+    const ids = new Set([doc.entities[0].id]);
+    const preview = startSmartDim(doc, ids).nextState!;
+    const pick = smartDimInput(preview, 'PICK', doc);
+    expect(pick.nextState?.entityIds).toEqual([...ids]);
+    expect(pick.selection).toEqual(ids);
+  });
+
+  it.each([false, true])('avoids a second set of position dimensions after changing strategy (centre hole %s)', middle => {
+    const doc = plate(120, 80);
+    if (middle) doc.entities.push({ ...makeBaseProps(doc), type: 'circle', center: { x: 60, y: 40 }, radius: 8 });
+    for (const strategy of ['chain','baseline'] as const) {
+      const made = autoDimensionDocument(doc, { strategy }).doc;
+      for (const d of [made, parseDxf(writeDxf(made))]) {
+        for (const next of ['auto','baseline','chain'] as const) {
+          expect(autoDimensionDocument(d, { strategy: next }).added).toBe(0);
+        }
+        // Leave the position chain disconnected from the datum. Only its missing link should be added.
+        const partial = { ...d, entities: d.entities.filter(e => e.type !== 'dimension' ||
+          e.dimType !== 'linear' || Math.abs(computeDimensionGeometry(e, d).value - 20) > 1e-6) };
+        expect(autoDimensionDocument(partial, { strategy: 'auto' }).added).toBe(1);
+      }
+    }
+  });
+
+  it('does not paint solid dimension extensions over the centre axes, including in DXF', () => {
+    const doc = plate(120, 80);
+    doc.entities.push({ ...makeBaseProps(doc), type: 'circle', center: { x: 60, y: 40 }, radius: 8 });
+    for (const strategy of ['chain', 'baseline'] as const) {
+      const made = autoDimensionDocument(doc, { strategy }).doc;
+      for (const d of [made, parseDxf(writeDxf(made))]) {
+        let checked = 0;
+        for (const dim of dims(d).filter(e => e.dimType === 'linear')) {
+          const g = computeDimensionGeometry(dim, d);
+          for (const p of [g.ext1Start!, g.ext2Start!]) {
+            if (Math.abs(p.x - 60) < 1e-6) { checked++; expect(p.y < 0 || p.y > 80).toBe(true); }
+            if (Math.abs(p.y - 40) < 1e-6) { checked++; expect(p.x < 0 || p.x > 120).toBe(true); }
+          }
+        }
+        expect(checked).toBeGreaterThanOrEqual(2);
+      }
+    }
+  });
+
   for (const w of [90, 150, 300, 600]) for (const h of [60, 120, 200]) for (const strategy of ['baseline','chain'] as const) {
     it(`${w} x ${h} – ${strategy}`, () => {
       const source = plate(w, h, -35);

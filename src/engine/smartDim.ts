@@ -22,6 +22,12 @@ function fitPart(plan: AutoDimensionResult, preview: boolean): CommandActionResu
     { x: box.maxX, y: box.maxY + (preview ? height * 0.18 : 0) }], onlyIfClipped: true };
 }
 
+function pickPart(ids: readonly string[] = [], note?: string): CommandActionResult {
+  const pick = createVerbFirstPickState('SMARTDIM', 'one part including its holes', note, ids);
+  if (pick.nextState) pick.nextState.prompt = 'Click objects or draw a box around the outline and holes, then choose Done.';
+  return pick;
+}
+
 export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strategy: PartStrategy = 'auto'): CommandActionResult {
   const selection = ids.size ? ids : undefined;
   const plan = autoDimensionDocument(doc, { strategy, selection });
@@ -29,9 +35,10 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
   if (!count) {
     const message = plan.notes.join(' ');
     if (!plan.overall && doc.activeSpace === 'model') {
-      return createVerbFirstPickState('SMARTDIM', 'one part including its holes', message);
+      return pickPart([...ids], message);
     }
-    return { nextState: null, logs: [`Smart Dimension: ${message}`] };
+    const tip = plan.skippedDuplicates ? ' To change method, undo Smart Dimension first (Ctrl+Z if it was your last edit).' : '';
+    return { nextState: null, logs: [`Smart Dimension: ${message}${tip}`] };
   }
   const ghost = plan.doc.entities.slice(-count).map(e => e.type === 'dimension'
     ? { ...e, dimScale: resolveDimStyle(e, plan.doc).textHeight * resolveDimStyle(e, plan.doc).scale / doc.dimStyle.textHeight } : e);
@@ -46,9 +53,9 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
       options: [
         { label: 'Apply', keyword: 'APPLY' },
         { label: 'Pick part', keyword: 'PICK' },
-        { label: 'Auto', keyword: 'AUTO' },
-        { label: 'Baseline', keyword: 'BASELINE' },
-        { label: 'Chain', keyword: 'CHAIN' },
+        { label: 'Auto', keyword: 'AUTO', pressed: strategy === 'auto' },
+        { label: 'Baseline', keyword: 'BASELINE', pressed: strategy === 'baseline' },
+        { label: 'Chain', keyword: 'CHAIN', pressed: strategy === 'chain' },
         { label: 'Cancel', keyword: 'CANCEL' },
       ],
     },
@@ -59,7 +66,7 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
   const keyword = input.trim().toUpperCase();
   const ids = new Set(state.entityIds);
   if (keyword === 'CANCEL') return { nextState: null, logs: ['Smart Dimension cancelled.'] };
-  if (keyword === 'PICK') return createVerbFirstPickState('SMARTDIM', 'one part including its holes');
+  if (keyword === 'PICK') return pickPart(state.entityIds);
   if (keyword === 'BASELINE' || keyword === 'CHAIN' || keyword === 'AUTO') {
     return startSmartDim(doc, ids, keyword.toLowerCase() as PartStrategy);
   }

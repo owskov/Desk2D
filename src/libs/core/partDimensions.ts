@@ -358,19 +358,23 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   const baseDoc: CadDocument = { ...doc, entities, layers, dimStyles, dimStyle: separateStyle ? doc.dimStyle : dimStyle };
   const created: DimensionEntity[] = [];
   let skippedDuplicates = 0;
+  // A span on a different part can have the same projected coordinates.
+  const spans = (horizontal: boolean) => existingDims.filter(d => {
+    if (d.dimType !== 'linear' ||
+        Math.abs(Math.sin(effectiveLinearRotation(d) - (horizontal ? 0 : Math.PI / 2))) > 1e-8) return false;
+    const within = (p: Point2D) => horizontal
+      ? p.y >= bbox!.minY - tol && p.y <= bbox!.maxY + tol
+      : p.x >= bbox!.minX - tol && p.x <= bbox!.maxX + tol;
+    return within(d.p1) && within(d.p2);
+  });
+  const existing = { x: smart ? spans(true) : [], y: smart ? spans(false) : [] };
   const push = (dim: Omit<DimensionEntity, keyof ReturnType<typeof makeBaseProps>>): void => {
     const candidate = { ...makeBaseProps(baseDoc), layer: layerName, ...dim } as DimensionEntity;
     if (separateStyle) candidate.styleName = dimStyle.name;
-    const sameSpan = smart && candidate.dimType === 'linear' && existingDims.some(d => {
-      if (d.dimType !== 'linear' || Math.abs(Math.sin(effectiveLinearRotation(d) - effectiveLinearRotation(candidate))) > 1e-8) return false;
-      const axis = candidate.linearDir === 'vertical' ? 'y' : 'x';
-      const cross = axis === 'y' ? 'x' : 'y';
-      const within = (p: Point2D) => p[cross] >= (axis === 'x' ? bbox!.minY : bbox!.minX) - tol &&
-        p[cross] <= (axis === 'x' ? bbox!.maxY : bbox!.maxX) + tol;
-      return within(d.p1) && within(d.p2) &&
+    const axis = candidate.linearDir === 'vertical' ? 'y' : 'x';
+    const sameSpan = smart && candidate.dimType === 'linear' && existing[axis].some(d =>
         Math.abs(Math.min(d.p1[axis], d.p2[axis]) - candidate.p1[axis]) <= tol &&
-        Math.abs(Math.max(d.p1[axis], d.p2[axis]) - candidate.p2[axis]) <= tol;
-    });
+        Math.abs(Math.max(d.p1[axis], d.p2[axis]) - candidate.p2[axis]) <= tol);
     if (sameSpan || isDuplicate(existingDims, candidate, tol) || isDuplicate(created, candidate, tol)) {
       skippedDuplicates++;
       return;
@@ -397,12 +401,27 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
         continue;
       }
       const horizontal = axis === 'X';
+      // Chain and baseline describe the same positions with different spans.
+      // Join known coordinates, then add only links between disconnected groups.
+      // The list is bounded by MAX_CHAIN_POSITIONS, including the two edges.
+      const groups = positions.map((_, i) => i);
+      const join = (a: number, b: number) => {
+        if (a < 0 || b < 0 || groups[a] === groups[b]) return false;
+        const old = groups[b];
+        for (let j = 0; j < groups.length; j++) if (groups[j] === old) groups[j] = groups[a];
+        return true;
+      };
+      const key = horizontal ? 'x' : 'y';
+      const index = (p: Point2D) => positions.findIndex(v => Math.abs(v - p[key]) <= tol * 10);
+      for (const d of existing[key]) join(index(d.p1), index(d.p2));
+      if (options.overall !== false && !circularBlank && positions.length > 1) join(0, positions.length - 1);
       const edge = horizontal ? bbox.minY : bbox.minX;
       const origin = (v: number) => horizontal ? { x: v, y: edge } : { x: edge, y: v };
       const center = (v: number) => circles.find(c => Math.abs((horizontal ? c.center.x : c.center.y) - v) <= tol * 10)!.center;
       // Do not close a chain with a redundant distance to the far edge.
       for (let i = 1; i < positions.length - 1; i++) {
         const from = baseline ? 0 : i - 1;
+        if (!join(from, i)) { skippedDuplicates++; continue; }
         const mid = (positions[from] + positions[i]) / 2;
         const offset = gap + rowStep * (baseline ? i - 1 : (rows === 2 ? (i - 1) % 2 : 0));
         push({ type: 'dimension', dimType: 'linear', linearDir: horizontal ? 'horizontal' : 'vertical',
@@ -533,7 +552,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   const partial = smart && options.selection && doc.entities.some(e =>
     !options.selection!.has(e.id) && GEOMETRY_TYPES.has(e.type) && e.visible !== false &&
     layerUsable(doc, e.layer) && !isCenterLine(e, doc) && bboxIntersects(bbox!, entityBBox(e, doc)));
-  if (partial) warn('Other geometry overlaps the selection. Select the outline and all holes together to verify symmetry.');
+  if (partial) warn('Partly selected. Include the outline and all holes to verify symmetry.');
   if (smart && existingDims.some(d => d.visible === false || !layerUsable(doc, d.layer) ||
       doc.layers.some(l => l.name === d.layer && l.printable === false))) {
     warn('Hidden or non-printing dimensions were preserved. Check which measurements will appear on the sheet.');

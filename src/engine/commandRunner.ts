@@ -2779,6 +2779,10 @@ export function handleCommandPoint(
       };
     }
     const hit = pickEntityAt(doc, worldPt, pickTol);
+    if (!hit && state.name === 'SMARTDIM') {
+      return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
+        prompt: 'Click the opposite corner to select objects fully inside the box.' } };
+    }
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
     if (isEntityLocked(hit, doc)) {
       return { nextState: state, logs: [`${state.name}: Object is on a locked layer.`] };

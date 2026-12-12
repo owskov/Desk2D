@@ -479,7 +479,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           onKeyDown={handleKeyDown}
           placeholder={
             activeCommand
-              ? isObjectPickStep(activeCommand)
+              ? isObjectPickStep(activeCommand) || activeCommand.name === 'SMARTDIM'
                 ? undefined
                 : isCommandTextStep(activeCommand)
                   ? uiLang === 'da'

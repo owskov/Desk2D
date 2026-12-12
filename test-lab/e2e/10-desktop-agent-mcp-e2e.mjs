@@ -267,6 +267,8 @@ async function runMode(exe, mode, workDir) {
       dimensioned.data.quality?.symmetryAxes?.length === 2, 'Committed dimensions differ from the Smart Dimension plan');
     const repeated = await client.tool('cad_auto_dimension', { strategy: 'baseline' });
     assert(repeated.ok && !repeated.mutated && repeated.data.added === 0, 'Repeating Smart Dimension changed the drawing');
+    const switched = await client.tool('cad_auto_dimension', { strategy: 'chain' });
+    assert(switched.ok && !switched.mutated && switched.data.added === 0, 'Chain duplicated existing baseline dimensions');
     const undone = await client.tool('cad_undo_redo', { action: 'undo' });
     assert(undone.ok, `cad_undo_redo: ${undone.error}`);
     const summary = await client.tool('cad_inspect_summary');

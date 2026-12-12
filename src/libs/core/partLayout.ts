@@ -3,6 +3,7 @@ import type { CadDocument, DimensionEntity } from './types';
 import { computeDimensionGeometry, computeDimensionTextPos, computeDimensionTicks, entityBBox, entityMatchesBox, resolveDimStyle, wrapDimLabel } from './entityOps';
 import { dimensionStrokeSegments } from './dimensionBreaks';
 import { isEntityVisible } from './colors';
+import { isCenterLine } from './partCenters';
 
 export type PartStrategy = 'auto' | 'chain' | 'baseline';
 export interface PartQuality {
@@ -74,6 +75,9 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
   const lines: Segment[] = [];
   const obstacles: { box: BBox; hits: (box: BBox) => boolean }[] = [];
   const unresolved: string[] = [];
+  const mid = { x: (part.minX + part.maxX) / 2, y: (part.minY + part.maxY) / 2 };
+  const tol = Math.max(1, part.maxX - part.minX, part.maxY - part.minY) * 1e-8;
+  const throughAxis = { x: false, y: false };
   let adjusted = 0;
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc)) continue;
@@ -83,6 +87,12 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
     } else {
       const box = entityBBox(e, doc);
       if (!isBBoxValid(box)) continue;
+      if (isCenterLine(e, doc) && doc.layers.find(l => l.name === e.layer)?.printable !== false) {
+        if (Math.abs(box.minX - mid.x) <= tol && Math.abs(box.maxX - mid.x) <= tol &&
+            box.minY <= part.minY && box.maxY >= part.maxY) throughAxis.x = true;
+        if (Math.abs(box.minY - mid.y) <= tol && Math.abs(box.maxY - mid.y) <= tol &&
+            box.minX <= part.minX && box.maxX >= part.maxX) throughAxis.y = true;
+      }
       if (['text', 'mtext', 'arctext', 'leader', 'table', 'tolerance'].includes(e.type)) labels.push(box);
       else obstacles.push({ box, hits: b => entityMatchesBox(e, b, true, doc) });
     }
@@ -139,9 +149,11 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
       const normal = horizontal ? 'y' : 'x';
       const edge = candidate.side === 'top' || candidate.side === 'right'
         ? (horizontal ? part.maxY : part.maxX) : (horizontal ? part.minY : part.minX);
-      // Overall extensions should start on the facing edge, never run along both sides of the part.
-      d.p1 = originalA[axis] === (horizontal ? part.minX : part.minY) ? { ...originalA, [normal]: edge } : originalA;
-      d.p2 = originalB[axis] === (horizontal ? part.maxX : part.maxY) ? { ...originalB, [normal]: edge } : originalB;
+      // Start on the facing edge when the axis already leads from the hole to
+      // that edge. Keep its dash pattern visible in the editor, PDF and DXF.
+      const onAxis = (p: Point2D) => throughAxis[axis] && Math.abs(p[axis] - mid[axis]) <= tol;
+      d.p1 = originalA[axis] === (horizontal ? part.minX : part.minY) || onAxis(originalA) ? { ...originalA, [normal]: edge } : originalA;
+      d.p2 = originalB[axis] === (horizontal ? part.maxX : part.maxY) || onAxis(originalB) ? { ...originalB, [normal]: edge } : originalB;
     }
     let chosen = candidates[0];
     let found = false;
