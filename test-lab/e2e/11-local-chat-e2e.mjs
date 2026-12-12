@@ -1,6 +1,7 @@
 /**
  * Native WebView2 + stdio, synthetic geometry only. Provider runs are explicit opt-ins:
  * --providers codex,claude,antigravity sends a synthetic prompt via the installed clients.
+ * --layout-model <id> opts in to a real Codex visual repair on synthetic labels.
  * Never log the connection code, account details, or the provider's raw transcript.
  */
 import assert from 'node:assert/strict';
@@ -30,6 +31,25 @@ async function until(check, timeout = 30000) {
   throw new Error('Timed out: ' + String(check).slice(0, 100));
 }
 const ui = id => page.getByTestId('local-' + id);
+async function checkComposer(label) {
+  const bounds = await ui('chat').evaluate(panel => {
+    const box = selector => panel.querySelector(selector).getBoundingClientRect();
+    const { top, bottom, left, right } = panel.getBoundingClientRect();
+    const inside = selector => {
+      const rect = box(selector);
+      return rect.width > 0 && rect.height > 0 && rect.top >= top - 1 && rect.bottom <= bottom + 1 &&
+        rect.left >= left - 1 && rect.right <= right + 1;
+    };
+    return {
+      send: inside('[data-testid=local-send]'),
+      message: inside('[data-testid=local-message]'),
+      model: inside('[data-testid=local-model]'),
+      header: inside('header'),
+      space: box('[role=log]').height >= 88,
+    };
+  });
+  for (const [part, ok] of Object.entries(bounds)) assert.ok(ok, label + ': ' + part + ' not fully visible');
+}
 // Catch stale handshake timeouts on either cloned Windows socket.
 let idle = Number(arg('--idle-ms') || 10500);
 async function pair(check) {
@@ -99,6 +119,29 @@ try {
   assert.equal(fs.readFileSync(path.join(scope, 'test.txt'), 'utf8'), 'synthetic');
   console.log('PASS native folder scope, read-only and overwrite refusal');
   await until(async () => (await ui('install').textContent()) !== '…');
+  const originalSize = await page.evaluate(() => ({width: innerWidth, height: innerHeight}));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await checkComposer('Opening chat');
+  assert.equal(await ui('chat').getByRole('combobox', { name: 'Model', exact: true }).count(), 1, 'Visible model menu');
+  const model = ui('model');
+  const catalog = await model.locator('option').evaluateAll(options => options.map(o => o.value));
+  const listed = arg('--layout-model') || catalog.find(value => value && value !== '__manual__');
+  if (listed) {
+    assert.ok(catalog.includes(listed), 'Requested layout model missing from CLI catalog');
+    await model.selectOption(listed);
+    await ui('message').press('Escape');
+    await page.getByTestId('ribbon-ai').click();
+    assert.equal(await model.inputValue(), listed);
+    console.log('PASS model catalog and saved selection');
+  }
+  await model.selectOption('__manual__');
+  await ui('model-id').fill('synthetic-model');
+  await model.selectOption('');
+  assert.equal(await ui('model-id').count(), 0);
+  assert.equal(await model.inputValue(), '');
+  await ui('settings').click();
+  await checkComposer('Settings');
+  await ui('settings').click();
   if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') });
   assert.equal(await ui('access').inputValue(), 'drawing');
   const message = ui('message');
@@ -122,6 +165,10 @@ try {
   assert.equal(await paste('text'), true);
   assert.equal(await paste('image/png'), false);
   await until(() => thumbnail.evaluate(img => img.naturalWidth === 64));
+  for (const [width, height] of [[1280,720],[1366,768],[1600,900],[1920,1080],[1280,800]]) {
+    await page.setViewportSize({ width, height });
+    await checkComposer('Image ' + width + 'x' + height);
+  }
   if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') + '-paste.png' });
   assert.equal(await paste('image/png', 2200), false);
   await until(() => thumbnail.evaluate(img => img.naturalWidth === 1100));
@@ -132,7 +179,7 @@ try {
   await thumbnail.waitFor({ state: 'detached' });
   if (process.argv.includes('--local-clipboard-image')) {
     // Explicit local-only check. Never screenshot, log, or send the clipboard contents.
-    assert.ok(!arg('--providers') && !arg('--web') && !arg('--full'));
+    assert.ok(!arg('--providers') && !arg('--web') && !arg('--full') && !arg('--guide') && !arg('--layout-model'));
     await message.press('Control+v');
     await until(() => thumbnail.evaluate(img => img.naturalWidth > 0));
     await thumbnail.click();
@@ -161,8 +208,12 @@ try {
   await ui('profile-name').fill('Example');
   await ui('profile-layer').fill('SAMPLE_DIMS');
   await ui('profile-editor').getByText('ISO 129-1', { exact: true }).click();
+  await ui('profile-editor').getByLabel(/Preferred units|Foretrukne enheder/).selectOption('mm');
   if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') + '-profile.png' });
   await ui('profile-save').click();
+  await ui('chat').getByRole('button', { name: /^(New chat|Ny chat)$/ }).click();
+  assert.equal(await ui('profile').inputValue(), 'Example');
+  assert.match(await ui('chat').innerText(), /ISO 129-1 · SAMPLE_DIMS · mm/);
   await ui('message').press('Escape');
   await page.getByTestId('ribbon-ai').click();
   assert.equal(await ui('profile').inputValue(), 'Example');
@@ -188,6 +239,7 @@ try {
     assert.equal((await tool('cad_inspect_summary')).entityCount, 1);
     const preferences = (await tool('cad_get_ui_context')).draftingProfile;
     assert.equal(preferences.layer, 'SAMPLE_DIMS');
+    assert.equal(preferences.units, 'mm');
     assert.deepEqual(preferences.standards, ['ISO 129-1']);
     assert.equal((await tool('cad_nest', { sheetWidth: 200, sheetHeight: 100 })).placedCount, 1);
     assert.equal((await tool('cad_split_parts')).parts.length, 1);
@@ -205,6 +257,12 @@ try {
   });
   await ui('layout-warning').waitFor();
   assert.match(await ui('layout-warning').innerText(), /missing|mangler/i);
+  await checkComposer('Layout warning');
+  const activity = ui('chat').locator('details.local-activity').last();
+  assert.equal(await activity.evaluate(el => el.open), false);
+  await activity.locator('summary').click();
+  assert.ok(await activity.locator('[data-role=action]').first().isVisible());
+  await activity.locator('summary').click();
   if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') + '-warning.png' });
   await ui('layout-warning').getByRole('button').click();
   assert.match(await message.inputValue(), /overlap/);
@@ -231,6 +289,55 @@ try {
   await pair(async tool => assert.equal((await tool('cad_inspect_summary')).entityCount, 0));
   console.log('PASS native undo + re-pair');
   await ui('profile').selectOption('');
+  if (arg('--layout-model')) {
+    const target = arg('--layout-model');
+    assert.equal(await ui('client').inputValue(), 'codex');
+    await model.selectOption(target);
+    await ui('chat').getByRole('button', { name: /^(New chat|Ny chat)$/ }).click();
+    const capture = async (call, label) => {
+      if (!arg('--panel-shot')) return;
+      const preview = await call('cad_render_preview', { width: 900, height: 600, showGrid: false, showAxes: false, showScaleBar: false });
+      const image = preview.result.content.find(c => c.mimeType === 'image/png');
+      fs.writeFileSync(arg('--panel-shot') + '-' + label + '.png', Buffer.from(image.data, 'base64'));
+    };
+    let original;
+    await pair(async (tool, call) => {
+      await tool('cad_add_entities', { entities: [
+        { type: 'rect', x: 0, y: 0, width: 70, height: 40 },
+        { type: 'text', position: { x: 5, y: 50 }, text: 'TOP VIEW', height: 4 },
+        { type: 'text', position: { x: 5, y: 50 }, text: 'PLATE A', height: 4 },
+        { type: 'dimension', dimType: 'linear', p1: {x: 0, y: 0}, p2: {x: 70, y: 0}, textPos: {x: 35, y: -15} },
+      ] });
+      original = (await tool('cad_query_entities')).entities.filter(e => e.type !== 'text').map(e => e.geometry);
+      await capture(call, 'before');
+    });
+    await ui('layout-warning').waitFor();
+    assert.equal(await model.inputValue(), target);
+    await message.fill('Ret tekstoverlappet i den aktuelle tegning ved kun at flytte en af de to tekster. Begge skal være læselige over rektanglet med mindst 10 mm mellem grundlinjerne. Bevar ordlyd, teksthøjde, geometri og mål. Gem ingen filer. Svar kort.');
+    await ui('send').click();
+    await ui('stop').waitFor();
+    await until(async () => await ui('send').isVisible(), 150000);
+    await ui('chat').locator('[data-role=agent]').last().waitFor();
+    if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') + '-reply.png' });
+    const clipped = await ui('chat').locator('[data-role=agent]').last().evaluate(reply =>
+      Math.round(reply.getBoundingClientRect().bottom - reply.closest('[role=log]').getBoundingClientRect().bottom));
+    const reviewed = !(await ui('chat').getByRole('alert').count());
+    const replied = await ui('chat').locator('[data-role=agent]').count();
+    await pair(async (tool, call) => {
+      await capture(call, 'after');
+      const { entities } = await tool('cad_query_entities');
+      assert.deepEqual(entities.filter(e => e.type !== 'text').map(e => e.geometry), original);
+      const labels = entities.filter(e => e.type === 'text').map(e => e.geometry);
+      assert.deepEqual(labels.map(e => e.text).sort(), ['PLATE A','TOP VIEW']);
+      assert.ok(labels.every(e => e.height === 4 && e.position.y > 40));
+      assert.ok(Math.abs(labels[0].position.y - labels[1].position.y) >= 10, 'Text overlap not resolved');
+    });
+    assert.ok(replied && reviewed, 'Missing reply or visual review, or unresolved issues');
+    assert.ok(clipped <= 1, 'Last line of final reply clipped by ' + clipped + 'px');
+    console.log('PASS real Codex layout repair and confirmed visual review', target);
+    await pair(async tool => { await tool('cad_new_drawing', { name: 'Synthetic' }); });
+  }
+  await page.setViewportSize(originalSize);
   for (const provider of ['codex', 'claude', 'antigravity']) {
     if (await ui('client').inputValue() !== provider) await ui('client').selectOption(provider);
     await until(async () => (await ui('install').textContent()) !== '…');

@@ -22,13 +22,14 @@ ask for it.
 
 Open **✦ AI** on the top bar or type `AICHAT` in a normal desktop window. Choose **Codex**,
 **Claude Code** or **Antigravity**. Install the provider's CLI (`codex`, `claude` or `agy`) first.
-Use **Login** to start its official sign-in, finish there and click **Refresh**. The client handles
+Use **Settings → Login** to start its official sign-in, finish there and click **Refresh**. The client handles
 authentication and any usage limits or charges. Desk2D has no separate account and needs no API
 key for this workflow. The AI provider can receive prompts, attached images and drawing or file
 data returned by tools. A locally installed client can still use an online model.
 
-1. Choose the drawing and select any parts of interest. In **Settings**, leave the model blank for the CLI default,
-   or enter a model ID your account supports. Antigravity uses the effort built into the model ID.
+1. Choose the drawing and select any parts of interest. Next to the AI client, select **Default model**
+   to use the CLI default, choose a listed model, or use **Enter model ID…** for another model your
+   account supports. Effort is in **Settings**. Antigravity uses the effort built into the model ID.
 2. Ask for a change. For example, “Measure the selected parts and list open contours.” Use **Image +**
    or take a screen snip (Win+Shift+S), click the message field and paste (Ctrl+V). Check the thumbnail
    before sending. A new image replaces the previous one. Use **Remove image** to discard it.
@@ -36,7 +37,7 @@ data returned by tools. A locally installed client can still use an online model
 3. For folder jobs use **Pick folder**. File access through Desk2D is off initially. Enable
    **Allow new files in folder** to export. The panel refuses overwrites. These controls apply to
    the Desk2D tools. Review the permissions of your AI client separately.
-4. Watch the steps, approve any interactive hand-off, or use **Stop**. Closing the panel stops
+4. Expand **Activity** to inspect tool calls, approve any interactive hand-off, or use **Stop**. Closing the panel stops
    sharing. Editing the drawing yourself or changing the selection or tab interrupts subsequent
    drawing calls. Start a fresh request to continue. **Undo** reverts the latest drawing edit.
    Ctrl+Z can undo earlier steps. Neither removes exported files.
@@ -348,6 +349,8 @@ that capture the output get it as usual.
   checks use a synthetic drawing and temporary WebView2 profile. Add
   `--providers codex,claude,antigravity` to send real test prompts using installed clients.
   Add `--image` to check a synthetic sketch and verify the radius read from its label.
+  Add `--layout-model <id>` to test a real Codex repair of overlapping labels with a listed model.
+  The test checks the final positions, preserved geometry and dimensions, and the visual review.
   This can consume quota. Login stays with the client. The panel uses a temporary per-turn MCP
   configuration, separate from the registration managed by Connect AI Agent.
 
