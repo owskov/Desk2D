@@ -75,9 +75,8 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
   const lines: Segment[] = [];
   const obstacles: { box: BBox; hits: (box: BBox) => boolean }[] = [];
   const unresolved: string[] = [];
-  const mid = { x: (part.minX + part.maxX) / 2, y: (part.minY + part.maxY) / 2 };
   const tol = Math.max(1, part.maxX - part.minX, part.maxY - part.minY) * 1e-8;
-  const throughAxis = { x: false, y: false };
+  const marks: BBox[] = [];
   let adjusted = 0;
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc)) continue;
@@ -88,14 +87,29 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
       const box = entityBBox(e, doc);
       if (!isBBoxValid(box)) continue;
       if (isCenterLine(e, doc) && doc.layers.find(l => l.name === e.layer)?.printable !== false) {
-        if (Math.abs(box.minX - mid.x) <= tol && Math.abs(box.maxX - mid.x) <= tol &&
-            box.minY <= part.minY && box.maxY >= part.maxY) throughAxis.x = true;
-        if (Math.abs(box.minY - mid.y) <= tol && Math.abs(box.maxY - mid.y) <= tol &&
-            box.minX <= part.minX && box.maxX >= part.maxX) throughAxis.y = true;
+        marks.push(box);
       }
       if (['text', 'mtext', 'arctext', 'leader', 'table', 'tolerance'].includes(e.type)) labels.push(box);
       else obstacles.push({ box, hits: b => entityMatchesBox(e, b, true, doc) });
     }
+  }
+
+  // Use the visible tip of the centre mark as the extension origin, so the
+  // normal extension gap clears it. Stop at the part edge for a through axis.
+  function origins(p: Point2D, horizontal: boolean) {
+    const v = horizontal ? p.y : p.x;
+    let low = v, high = v;
+    for (const b of marks) {
+      if (horizontal ? Math.abs(b.minX - p.x) > tol || Math.abs(b.maxX - p.x) > tol
+        : Math.abs(b.minY - p.y) > tol || Math.abs(b.maxY - p.y) > tol) continue;
+      const a = horizontal ? b.minY : b.minX;
+      const z = horizontal ? b.maxY : b.maxX;
+      if (a > v + tol || z < v - tol) continue;
+      low = Math.min(low, a);
+      high = Math.max(high, z);
+    }
+    return { low: Math.max(low, horizontal ? part.minY : part.minX),
+      high: Math.min(high, horizontal ? part.maxY : part.maxX) };
   }
 
   function conflict(box: BBox, segments: Segment[]) {
@@ -141,19 +155,18 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
     candidates.sort((a, b) => a.cost - b.cost);
     const initial = d.textPos;
     const originalA = d.p1, originalB = d.p2;
+    const horizontal = d.linearDir === 'horizontal';
+    const a = d.dimType === 'linear' && origins(originalA, horizontal);
+    const b = d.dimType === 'linear' && origins(originalB, horizontal);
     function place(candidate: typeof candidates[number]) {
       d.textPos = candidate.pos;
-      if (!candidate.side) return;
-      const horizontal = d.linearDir === 'horizontal';
+      if (!candidate.side || !a || !b) return;
       const axis = horizontal ? 'x' : 'y';
       const normal = horizontal ? 'y' : 'x';
-      const edge = candidate.side === 'top' || candidate.side === 'right'
-        ? (horizontal ? part.maxY : part.maxX) : (horizontal ? part.minY : part.minX);
-      // Start on the facing edge when the axis already leads from the hole to
-      // that edge. Keep its dash pattern visible in the editor, PDF and DXF.
-      const onAxis = (p: Point2D) => throughAxis[axis] && Math.abs(p[axis] - mid[axis]) <= tol;
-      d.p1 = originalA[axis] === (horizontal ? part.minX : part.minY) || onAxis(originalA) ? { ...originalA, [normal]: edge } : originalA;
-      d.p2 = originalB[axis] === (horizontal ? part.maxX : part.maxY) || onAxis(originalB) ? { ...originalB, [normal]: edge } : originalB;
+      const side = candidate.side === 'top' || candidate.side === 'right' ? 'high' : 'low';
+      const edge = side === 'high' ? (horizontal ? part.maxY : part.maxX) : (horizontal ? part.minY : part.minX);
+      d.p1 = { ...originalA, [normal]: originalA[axis] === (horizontal ? part.minX : part.minY) ? edge : a[side] };
+      d.p2 = { ...originalB, [normal]: originalB[axis] === (horizontal ? part.maxX : part.maxY) ? edge : b[side] };
     }
     let chosen = candidates[0];
     let found = false;

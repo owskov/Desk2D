@@ -13,6 +13,7 @@ import { getLayerMap, isEntityLocked, isEntityVisible } from './colors';
 import { enforcePure2DDocument, diagnoseHatchBoundaryLeaks, selectZeroLengthEntities } from './v4ModifyOps';
 import { resolveDimensionCollisions } from './v4BlockAndDataOps';
 import { cloneEntitySetWithRemap } from './modifyOps';
+import { hasCenterPattern } from './partCenters';
 
 /** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
 export function localeCsvSeparator(): ',' | ';' {
@@ -301,8 +302,11 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
   const dbIds = dbIssues.map((i) => i.entityId).filter((v): v is string => Boolean(v));
   const zIds = findZDriftEntityIds(doc);
   const liveZ = zIds.length > 0 && hasLiveZ(doc, zIds);
-  const leakPts = diagnoseHatchBoundaryLeaks(doc, 1e-3);
-  const leakIds = entitiesTouchingPoints(doc, leakPts, 1e-3);
+  // Construction marks neither open nor close a cut contour. Keep continuous
+  // lines in the check even if a drawing happens to name their layer CENTER.
+  const outlines = { ...doc, entities: doc.entities.filter(e => !hasCenterPattern(e, doc)) };
+  const leakPts = diagnoseHatchBoundaryLeaks(outlines, 1e-3);
+  const leakIds = entitiesTouchingPoints(outlines, leakPts, 1e-3);
   const dimRes = resolveDimensionCollisions(doc, undefined, (d) => !isEntityLocked(d, doc));
   const dimIds = [
     ...dimRes.doc.entities.filter((e, i) => e !== doc.entities[i]).map((e) => e.id),

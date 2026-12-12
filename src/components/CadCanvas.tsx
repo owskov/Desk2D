@@ -676,13 +676,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // A drag-box started in a "select objects" step of a command (released on the canvas → handleMouseUp).
   const commandBoxRef = useRef(false);
+  const startingPartWindow = activeCommand?.name === 'SMARTDIM' &&
+    (activeCommand.mode === 'SELECT_W' || activeCommand.mode === 'SELECT_C') && !activeCommand.points.length;
   useEffect(() => {
     // The command ended or moved on (Enter, Esc, chip) while a drag-box was open: drop the box.
-    if (commandBoxRef.current && activeCommand?.mode !== 'SELECT') {
+    if (commandBoxRef.current && activeCommand?.mode !== 'SELECT' && !startingPartWindow) {
       commandBoxRef.current = false;
       setSelectionBox(null);
     }
-  }, [activeCommand]);
+  }, [activeCommand, startingPartWindow]);
 
   // Clear stuck PowerTrim drag if mouseup occurs outside the canvas
   useEffect(() => {
@@ -1504,7 +1506,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Selection box drag update
     if (selectionBox) {
       const startSp = paneWorldToScreen(selectionBox.startWorld, pane);
-      const crossing = sp.x < startSp.x;
+      const crossing = startingPartWindow ? activeCommand.mode === 'SELECT_C' : sp.x < startSp.x;
       setSelectionBox({ ...selectionBox, endWorld: wp, crossing });
       onCursorMove(wp);
       return;
@@ -1771,7 +1773,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         commandBoxRef.current = false;
         setSelectionBox(null);
       }
-      if (activeCommand.mode === 'SELECT' && isObjectPickStep(activeCommand) && !findEntityAtWorld(wp, paneCam.zoom)) {
+      if (startingPartWindow || (activeCommand.mode === 'SELECT' && isObjectPickStep(activeCommand) && !findEntityAtWorld(wp, paneCam.zoom))) {
         // Empty spot in a "select objects" step: drag = window/crossing box (like plain selection), plain click = normal pick.
         commandBoxRef.current = true;
         setSelectionBox({ startWorld: wp, endWorld: wp, crossing: false });
@@ -1976,7 +1978,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       commitLiveCamera();
       return;
     }
-    if (selectionBox && e.button === 0 && activeCommand?.mode === 'SELECT' && commandBoxRef.current) {
+    if (selectionBox && e.button === 0 && (activeCommand?.mode === 'SELECT' || startingPartWindow) && commandBoxRef.current) {
       commandBoxRef.current = false;
       const sp = getLocalScreenPt(e);
       const pane = getActivePane();

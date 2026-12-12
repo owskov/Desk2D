@@ -2751,13 +2751,14 @@ export function handleCommandPoint(
   // Window / Crossing chosen from the option chips (or typed W / C): two clicks on the canvas give the box.
   if (state.mode === 'SELECT_W' || state.mode === 'SELECT_C') {
     const isCrossing = state.mode === 'SELECT_C';
-    if (state.points.length === 0) {
+    const dragEnd = state.name === 'SMARTDIM' && !state.points.length ? pointMeta?.selectBoxTo : undefined;
+    if (state.points.length === 0 && !dragEnd) {
       return {
         nextState: { ...state, points: [worldPt], prompt: `${state.name} (${isCrossing ? 'Crossing' : 'Window'}) Specify opposite corner:` },
       };
     }
     const set = new Set(state.entityIds ?? []);
-    for (const id of boxSelectIds(doc, state.points[0], worldPt, isCrossing)) set.add(id);
+    for (const id of boxSelectIds(doc, state.points[0] ?? worldPt, dragEnd ?? worldPt, isCrossing)) set.add(id);
     const arr = Array.from(set);
     return {
       nextState: { ...state, mode: 'SELECT', points: [], basePoint: null, entityIds: arr, prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
@@ -5455,6 +5456,11 @@ function handleCommandInputInner(
 
   // Verb-noun selection completion on Enter / DONE, plus AutoCAD ALL / Last / Previous / Window / Crossing / typed x,y picks!
   if (state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C') {
+    // The selection chips remain available while placing the window. Finish
+    // the current selection or restart the box instead of parsing a keyword as XY.
+    if (state.name === 'SMARTDIM' && state.mode !== 'SELECT' && /^(?:ALL|DONE|D|W|WINDOW|C|CROSSING)?$/.test(upper)) {
+      state = { ...state, mode: 'SELECT', points: [], basePoint: null };
+    }
     if (state.mode === 'SELECT_W' || state.mode === 'SELECT_C') {
       const isCrossing = state.mode === 'SELECT_C';
       const boxPt = parseCadInput(trimmed, state.points[0] ?? state.basePoint, cursorWorld, doc.ucs);
@@ -5581,6 +5587,10 @@ function handleCommandInputInner(
       }
       const minNeeded = state.name === 'JOIN' ? 2 : 1;
       if (chosen.size < minNeeded) {
+        if (state.name === 'SMARTDIM') {
+          const prompt = 'Select the part outline and holes, or choose All. Then choose Done.';
+          return { nextState: { ...state, prompt }, logs: [prompt] };
+        }
         return {
           nextState: null,
           logs: [`${state.name}: Cancelled (select at least ${minNeeded} object${minNeeded > 1 ? 's' : ''}).`],

@@ -24,8 +24,15 @@ function fitPart(plan: AutoDimensionResult, preview: boolean): CommandActionResu
 
 function pickPart(ids: readonly string[] = [], note?: string): CommandActionResult {
   const pick = createVerbFirstPickState('SMARTDIM', 'one part including its holes', note, ids);
-  if (pick.nextState) pick.nextState.prompt = 'Click objects or draw a box around the outline and holes, then choose Done.';
+  if (pick.nextState) pick.nextState.prompt = note
+    ? note + ' Choose Done after selecting.'
+    : 'Click objects or draw a box around the outline and holes, then choose Done.';
   return pick;
+}
+
+function counts(plan: AutoDimensionResult, separator: string) {
+  const lines = plan.centerLinesAdded ?? 0;
+  return `${plan.added} dimension${plan.added === 1 ? '' : 's'}${separator}${lines} centre line${lines === 1 ? '' : 's'}`;
 }
 
 export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strategy: PartStrategy = 'auto'): CommandActionResult {
@@ -48,7 +55,7 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
     zoomAction: fitPart(plan, true),
     nextState: {
       name: 'SMARTDIM', step: 0, mode: strategy, points: [], entityIds: [...ids], pendingEntities: ghost,
-      prompt: `Preview · ${scope} · ${strategy} · ${plan.added} dimensions · ${plan.centerLinesAdded ?? 0} centre lines` +
+      prompt: `Preview · ${scope} · ${strategy} · ${counts(plan, ' · ')}` +
         (plan.warnings[0] ? ` · ${plan.warnings[0]}` : ''),
       options: [
         { label: 'Apply', keyword: 'APPLY' },
@@ -70,7 +77,7 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
   if (keyword === 'BASELINE' || keyword === 'CHAIN' || keyword === 'AUTO') {
     return startSmartDim(doc, ids, keyword.toLowerCase() as PartStrategy);
   }
-  if (keyword !== 'APPLY') return { nextState: state, logs: ['Choose Apply, Pick part, Auto, Baseline, Chain or Cancel.'] };
+  if (keyword && keyword !== 'APPLY') return { nextState: state, logs: ['Choose Apply, Pick part, Auto, Baseline, Chain or Cancel.'] };
   const result = autoDimensionDocument(doc, { strategy: state.mode as PartStrategy, selection: ids.size ? ids : undefined });
   const count = result.added + (result.centerLinesAdded ?? 0);
   if (!count) return { nextState: null, logs: result.notes };
@@ -79,6 +86,6 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
     selection: new Set(),
     docPatch: d => ({ ...d, entities: result.doc.entities, layers: result.doc.layers, dimStyle: result.doc.dimStyle,
       dimStyles: result.doc.dimStyles }),
-    logs: [`Smart Dimension: ${result.added} dimensions, ${result.centerLinesAdded ?? 0} centre lines. Check references and other features. Ctrl+Z undoes.`, ...result.warnings],
+    logs: [`Smart Dimension: ${counts(result, ', ')}. Check references and other features. Ctrl+Z undoes.`, ...result.warnings],
   };
 }

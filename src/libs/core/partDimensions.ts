@@ -1,4 +1,4 @@
-import { BBox, bboxIntersects, isBBoxValid, Point2D } from '@geom/index';
+import { BBox, bboxIntersects, bboxUnion, isBBoxValid, Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, DimensionEntity, Layer } from './types';
 import { effectiveLinearRotation, entityBBox, makeBaseProps, resolveInsertEntities } from './entityOps';
 import { layoutPartDimensions, type PartQuality, type PartStrategy } from './partLayout';
@@ -184,12 +184,12 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       layerUsable(doc, e.layer) && !isCenterLine(e, doc),
   );
   let bbox: BBox | null = null;
+  let profile: BBox | undefined;
   for (const e of geometry) {
     const b = entityBBox(e, doc);
     if (!isBBoxValid(b)) continue;
-    bbox = bbox
-      ? { minX: Math.min(bbox.minX, b.minX), minY: Math.min(bbox.minY, b.minY), maxX: Math.max(bbox.maxX, b.maxX), maxY: Math.max(bbox.maxY, b.maxY) }
-      : { ...b };
+    bbox = bbox ? bboxUnion(bbox, b) : { ...b };
+    if (smart && e.type !== 'circle' && e.type !== 'insert') profile = profile ? bboxUnion(profile, b) : b;
   }
   if (!bbox) return empty('No visible geometry (lines, polylines, circles, arcs) to dimension.');
   const width = bbox.maxX - bbox.minX;
@@ -243,6 +243,10 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       // Like the drawing's own dimensions, a callout in a block counts whether or not its layer is shown.
       if (part.type === 'dimension' && part.dimType === 'diameter') blockCallouts.set(part, e.blockName);
       if (part.visible === false || !layerUsable(doc, part.layer)) continue;
+      if (smart && part.type !== 'circle' && GEOMETRY_TYPES.has(part.type) && !isCenterLine(part, doc)) {
+        const b = entityBBox(part, doc);
+        if (isBBoxValid(b)) profile = profile ? bboxUnion(profile, b) : b;
+      }
       if (part.type === 'circle' && part.radius > tol) circles.push(part);
       // A circle that unequal X/Y scale has made oval is no longer round: it has no diameter.
       else if (part.type === 'ellipse' && isBlockCircle(part.id)) stretchedBlocks.set(e.blockName, (stretchedBlocks.get(e.blockName) ?? 0) + 1);
@@ -264,7 +268,26 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     // A circular blank is not itself a hole. Keep its diameter but omit a fictitious centre chain.
     const outer = circles.find(c => Math.abs(c.radius * 2 - width) <= tol && Math.abs(width - height) <= tol &&
       Math.abs(c.center.x - bbox!.minX - c.radius) <= tol && Math.abs(c.center.y - bbox!.minY - c.radius) <= tol);
-    if (outer && geometry.every(e => e.type === 'circle')) {
+    const needsEdges = options.overall !== false || options.holePositions !== false;
+    if (profile && needsEdges && options.selection && (profile.minX > bbox.minX + tol || profile.maxX < bbox.maxX - tol ||
+        profile.minY > bbox.minY + tol || profile.maxY < bbox.maxY - tol)) {
+      return empty('Select the complete part outline around the holes before dimensioning.');
+    }
+    if (!profile && needsEdges) {
+      // The bounds of a hole pattern are not datum edges. A round blank is
+      // only a possible reference if it actually contains the other circles.
+      const encloses = outer && circles.every(c =>
+        Math.hypot(c.center.x - outer.center.x, c.center.y - outer.center.y) + c.radius <= outer.radius + tol);
+      const outsideSelection = options.selection && doc.entities.some(e => {
+        if (options.selection!.has(e.id) || !GEOMETRY_TYPES.has(e.type) || e.visible === false ||
+            !layerUsable(doc, e.layer) || isCenterLine(e, doc)) return false;
+        const b = entityBBox(e, doc);
+        return isBBoxValid(b) && b.minX <= bbox!.minX + tol && b.maxX >= bbox!.maxX - tol &&
+          b.minY <= bbox!.minY + tol && b.maxY >= bbox!.maxY - tol;
+      });
+      if (!outer || !encloses || outsideSelection) {
+        return empty('Only holes selected. Add the part outline to measure its size and locate the holes.');
+      }
       circles.splice(circles.indexOf(outer), 1);
       circularBlank = outer;
       notes.push('Circular outline: check the intended centre reference.');

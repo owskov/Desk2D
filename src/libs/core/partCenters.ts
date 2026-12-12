@@ -1,16 +1,19 @@
 import { arcSweepCCW, polarPoint, type BBox, type CurvePrimitive, type Point2D } from '@geom/index';
 import { entityToPrimitives, makeBaseProps } from './entityOps';
-import { isEntityVisible } from './colors';
+import { getLayer, isEntityVisible } from './colors';
 import type { CadDocument, CadEntity, CircleEntity, LineEntity } from './types';
 
 type Axis = 'horizontal' | 'vertical';
 
+export function hasCenterPattern(e: CadEntity, doc: CadDocument): boolean {
+  if (e.type !== 'line') return false;
+  const lt = e.linetype === 'BYLAYER' ? getLayer(doc, e.layer)?.linetype : e.linetype;
+  return /^CENTER(2|X2)?$/i.test(lt ?? '');
+}
+
 /** Construction lines are annotations, including after a DXF round trip. */
 export function isCenterLine(e: CadEntity, doc: CadDocument): e is LineEntity {
-  if (e.type !== 'line') return false;
-  const layer = doc.layers.find(l => l.name === e.layer);
-  const lt = e.linetype === 'BYLAYER' ? layer?.linetype : e.linetype;
-  return /^CENTER(2|X2)?$/i.test(lt ?? '') || /^(CENTER|CENTRE|CENTERLINES?|AKSER?)$/i.test(e.layer);
+  return e.type === 'line' && (hasCenterPattern(e, doc) || /^(CENTER|CENTRE|CENTERLINES?|AKSER?)$/i.test(e.layer));
 }
 
 /** Compare the full multiset of primitives under reflection. Arc midpoints distinguish

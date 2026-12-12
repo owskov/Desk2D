@@ -9,6 +9,8 @@ import { dimensionLabelBox } from './partLayout';
 import { AgentSessionManager } from '../agent/sessionManager';
 import { executeAgentTool } from '../agent/toolExecutor';
 import { smartDimInput, startSmartDim } from '../../engine/smartDim';
+import { handleCommandInput, handleCommandPoint } from '../../engine/commandRunner';
+import { runPreExportCheck } from './compareDataQa';
 
 const dims = (doc: CadDocument) => doc.entities.filter((d): d is DimensionEntity => d.type === 'dimension');
 function plate(width: number, height: number, offset = 0, diameter = 10) {
@@ -22,6 +24,100 @@ function plate(width: number, height: number, offset = 0, diameter = 10) {
 }
 
 describe('Smart Dimension: synthetic DXF plates', () => {
+  it('requires the outline before using hole positions as part dimensions', () => {
+    const doc = plate(160, 80);
+    for (const holes of [doc.entities.slice(1, 2), doc.entities.slice(1)]) {
+      const selection = new Set(holes.map(e => e.id));
+      const plan = autoDimensionDocument(doc, { strategy: 'auto', selection });
+      expect(plan.overall).toBeNull();
+      expect(plan.doc).toBe(doc);
+      const pick = startSmartDim(doc, selection).nextState!;
+      expect(pick.mode).toBe('SELECT');
+      expect(pick.prompt).toMatch(/outline/i);
+      expect(pick.entityIds).toEqual([...selection]);
+      expect(pick.pendingEntities).toBeUndefined();
+      const complete = handleCommandPoint(pick, {x: 80, y: 0}, doc, 0.1).nextState!;
+      const preview = handleCommandInput(complete, 'DONE', doc, null, 0.1).nextState!;
+      expect(preview.mode).toBe('auto');
+      const applied = smartDimInput(preview, 'APPLY', doc).docPatch!(doc);
+      const values = dims(applied).map(e => Number(computeDimensionGeometry(e, applied).value.toFixed(6)));
+      expect(values).toEqual(expect.arrayContaining([160, 80, 10]));
+    }
+  });
+
+  it('does not use a partial edge plus holes as the outline of an exploded plate', () => {
+    const doc = plate(120,80);
+    doc.entities.shift();
+    const corners = [{x:0,y:0},{x:120,y:0},{x:120,y:80},{x:0,y:80}];
+    corners.forEach((p1,i) => doc.entities.push({ ...makeBaseProps(doc), type: 'line', p1, p2: corners[(i+1)%4] }));
+    const selection = new Set(doc.entities.slice(0,5).map(e => e.id));
+    const plan = () => autoDimensionDocument(doc, { strategy:'auto', selection });
+    expect(plan().overall).toBeNull();
+    for (const e of doc.entities) selection.add(e.id);
+    expect(plan().overall).toEqual({width:120, height:80});
+  });
+
+  it('never infers an outline around several separate circles in a raw file', async () => {
+    const doc = plate(120, 80);
+    doc.entities.shift();
+    const mgr = new AgentSessionManager();
+    mgr.setSessionDocument('default', doc, { resetHistory: true });
+    for (const planOnly of [true, false]) {
+      const result = await executeAgentTool(mgr, 'cad_auto_dimension', { planOnly });
+      expect(result.ok).toBe(false);
+      expect(result.summary).toMatch(/outline/i);
+      expect(mgr.getDocument().entities).toEqual(doc.entities);
+    }
+  });
+
+  it('accepts Done, Enter, All and drag while Window is awaiting either corner', () => {
+    const doc = plate(120, 80);
+    const input = (s: Parameters<typeof handleCommandInput>[0], key: string) =>
+      handleCommandInput(s, key, doc, null, 0.1).nextState!;
+    const pick = input(startSmartDim(doc, new Set()).nextState!, 'PICK');
+    const window = input(pick, 'W');
+    for (const state of [window, handleCommandPoint(window, {x:-10, y:-10}, doc, 0.1).nextState!]) {
+      for (const key of ['DONE', '']) {
+        expect(input(state, key).mode).toBe('SELECT');
+        expect(input({...state, entityIds: [doc.entities[0].id]}, key).mode).toBe('auto');
+      }
+      const all = input(state, 'ALL');
+      expect(all.mode).toBe('SELECT');
+      expect(all.points).toEqual([]);
+      expect(all.entityIds).toHaveLength(5);
+    }
+    const drag = handleCommandPoint(window, {x:-10,y:-10}, doc, 0.1, {selectBoxTo: {x:130,y:90}});
+    expect(drag.selection?.size).toBe(5);
+    expect(drag.nextState?.mode).toBe('SELECT');
+  });
+
+  it('keeps centre marks out of the open contour report without hiding a loose cut', () => {
+    const made = autoDimensionDocument(plate(120,80), {strategy: 'auto'}).doc;
+    for (const doc of [made, parseDxf(writeDxf(made))]) {
+      const loose = () => runPreExportCheck(doc).find(c => c.key === 'openEnds')!;
+      expect(loose().count).toBe(0);
+      const cut = { ...makeBaseProps(doc), type: 'line' as const, layer: 'CENTER', linetype: 'CONTINUOUS' as const,
+        p1: {x:4,y:4}, p2: {x:31,y:9} };
+      doc.entities.push(cut);
+      expect(loose().count).toBe(2);
+      expect(loose().entityIds).toEqual([cut.id]);
+    }
+  });
+
+  it('starts extension strokes beyond the centre marks, including after DXF export', () => {
+    const made = autoDimensionDocument(plate(120,80), {strategy: 'chain'}).doc;
+    for (const doc of [made, parseDxf(writeDxf(made))]) {
+      for (const d of dims(doc).filter(e => e.dimType === 'linear')) {
+        const g = computeDimensionGeometry(d, doc);
+        for (const p of [g.ext1Start!, g.ext2Start!]) {
+          for (const hole of doc.entities) if (hole.type === 'circle') {
+            expect(Math.hypot(p.x - hole.center.x, p.y - hole.center.y)).toBeGreaterThan(hole.radius);
+          }
+        }
+      }
+    }
+  });
+
   it('keeps the existing selection when entering Pick part, including a second time', () => {
     const doc = plate(160, 80);
     const ids = new Set([doc.entities[0].id]);
