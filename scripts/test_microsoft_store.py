@@ -9,7 +9,7 @@ from zipfile import ZipFile
 import microsoft_store as store
 
 
-TAG = "v1.0.0-beta.17"
+TAG = "v1.0.0-beta.16"
 NAME = f"Desk2D-{TAG}-win-x64.msix"
 NOTES = {"da": "Ny udgave", "en": "New release"}
 
@@ -26,7 +26,7 @@ class StoreTest(unittest.TestCase):
         }
         self.published = {
             "id": "1", "status": "Published", "targetPublishMode": "Immediate",
-            "applicationPackages": [{"architecture": "x64", "version": "0.99.16.0",
+            "applicationPackages": [{"architecture": "x64", "version": "0.99.12.0",
                                      "fileName": "previous.msix", "fileStatus": "Uploaded"}],
             "listings": {lang: {"baseListing": {"title": "Desk2D"}} for lang in ("da", "en", "en-us")},
             "notesForCertification": "Keep this", "pricing": {"test": True},
@@ -45,11 +45,14 @@ class StoreTest(unittest.TestCase):
                 candidate(**change)
 
     def test_manual_versions(self):
-        for tag in ("v1.0.0-beta.12", "v1.0.0-beta.16", "v1.0.0-beta.016", "v1.0.0-rc.17"):
+        for tag in ("v1.0.0-beta.12", "v1.0.0-beta.15", "v1.0.0-beta.016", "v1.0.0-rc.17"):
             run = dict(self.run, head_branch=tag)
             with self.subTest(tag=tag), self.assertRaises(RuntimeError):
                 store.release_tag({"workflow_run": run}, "org/repo", "abc", tag[1:])
-        self.assertEqual(store.msix_version(TAG), (0, 99, 17, 0))
+        self.assertEqual(store.msix_version(TAG), (0, 99, 16, 0))
+        future = dict(self.run, head_branch="v1.0.0-beta.17")
+        self.assertEqual(store.release_tag({"workflow_run": future}, "org/repo", "abc", "1.0.0-beta.17"),
+                         future["head_branch"])
         self.assertEqual(store.msix_version("v1.0.0"), (1, 0, 0, 0))
         self.assertEqual(store.msix_version("v1.2.0-beta.3"), (1, 1, 9003, 0))
 
@@ -60,15 +63,15 @@ class StoreTest(unittest.TestCase):
             with ZipFile(data, "w") as archive:
                 archive.writestr("AppxManifest.xml", f"<Package><Identity {identity}/></Package>")
             store.verify_package(data.getvalue(), store.msix_version(TAG))
-        identity = 'Name="test" Publisher="CN=test" ProcessorArchitecture="x64" Version="0.99.17.0"'
+        identity = 'Name="test" Publisher="CN=test" ProcessorArchitecture="x64" Version="0.99.16.0"'
         verify(identity)
-        for field in ('"test"', "CN=test", "x64", "0.99.17.0"):
+        for field in ('"test"', "CN=test", "x64", "0.99.16.0"):
             with self.subTest(field=field), self.assertRaises(RuntimeError):
                 verify(identity.replace(field, '"wrong"' if field.startswith('"') else "wrong"))
 
     def test_protect_pending_and_incompatible_packages(self):
         api = Mock()
-        for field, value in (("architecture", "arm64"), ("version", "0.99.17.0"),
+        for field, value in (("architecture", "arm64"), ("version", "0.99.16.0"),
                              ("version", "1.0.0.0"), ("fileStatus", "PendingUpload")):
             published = deepcopy(self.published)
             published["applicationPackages"][0][field] = value
@@ -77,6 +80,9 @@ class StoreTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             store.publish(api, {"pendingApplicationSubmission": {"id": "9"}}, self.published,
                           TAG, NAME, b"", NOTES)
+        with self.assertRaises(RuntimeError):
+            store.publish(api, self.app, self.published, "v1.0.0-beta.15",
+                          "Desk2D-v1.0.0-beta.15-win-x64.msix", b"", NOTES)
         api.assert_not_called()
 
     @patch.object(store, "upload")
@@ -130,6 +136,21 @@ class StoreTest(unittest.TestCase):
         client.assert_called_once_with(writable=False)
         self.assertEqual(client.return_value.call_count, 2)
         download.assert_called_once_with("v1.0.0-beta.12")
+
+    @patch.object(store.subprocess, "check_output", return_value=b'{"version":"1.0.0-beta.16"}')
+    @patch.object(store, "download")
+    @patch.object(store, "store_client")
+    @patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "workflow_dispatch",
+                            "GITHUB_REPOSITORY": "org/repo", "MSIX_IDENTITY_NAME": "test"})
+    def test_monitor_does_not_resubmit(self, client, download, _):
+        app = dict(id=store.PRODUCT, packageIdentityName="test",
+                   lastPublishedApplicationSubmission={"id": "1"}, pendingApplicationSubmission={"id": "2"})
+        client.return_value.side_effect = [app, self.published, {"status": "Certification"}]
+        store.main()
+        client.assert_called_once_with(writable=False)
+        client.return_value.assert_called_with("/submissions/2/status")
+        self.assertEqual(client.return_value.call_count, 3)
+        download.assert_called_once_with(TAG)
 
     @patch.object(store.subprocess, "check_output", return_value="test")
     def test_read_only_client(self, _):

@@ -17,6 +17,7 @@ import zipfile
 RESOURCE = "https://manage.devcenter.microsoft.com"
 PRODUCT = "9PDX50LBDZB5"
 APP = f"{RESOURCE}/v1.0/my/applications/{PRODUCT}"
+FIRST_AUTOMATIC_MSIX = (0, 99, 16, 0)
 
 
 def require(condition, message):
@@ -83,8 +84,8 @@ def release_tag(event, repo, sha, version):
     require(run["path"] == ".github/workflows/release.yml" and run["event"] == "push"
             and run["conclusion"] == "success" and run["head_repository"]["full_name"] == repo
             and run["head_sha"] == sha, "Expected a successful release of the main commit")
-    require(tag == "v" + version and msix_version(tag) > (0, 99, 16, 0),
-            "Automatic Store submission starts after beta.16")
+    require(tag == "v" + version and msix_version(tag) >= FIRST_AUTOMATIC_MSIX,
+            "Expected the current release starting with beta.16")
     return tag
 
 
@@ -168,7 +169,7 @@ def upload(url, name, data):
 
 def publish(api, app, published, tag, name, data, notes):
     version = msix_version(tag)
-    require(version > (0, 99, 16, 0) and name == f"Desk2D-{tag}-win-x64.msix", "Protected release")
+    require(version >= FIRST_AUTOMATIC_MSIX and name == f"Desk2D-{tag}-win-x64.msix", "Protected release")
     require(not app.get("pendingApplicationSubmission") and published["status"] == "Published",
             "Existing submission or unpublished changes. Review Partner Center.")
     previous = check_submission(published, version)
@@ -200,7 +201,13 @@ def publish(api, app, published, tag, name, data, notes):
 def main():
     require(os.environ["GITHUB_REF"] == "refs/heads/main", "Main branch required")
     if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
-        _, published = current(store_client(writable=False))
+        api = store_client(writable=False)
+        app, published = current(api)
+        pending = app.get("pendingApplicationSubmission")
+        if pending:
+            require(re.fullmatch(r"[0-9]+", pending["id"]), "Invalid pending submission ID")
+            status = api("/submissions/" + pending["id"] + "/status")
+            print("Pending Store submission status:", status["status"])
         check_submission(published)
         rolling = json.loads(subprocess.check_output(["gh", "release", "download", "updater-latest",
                              "-p", "latest.json", "-O", "-", "--repo", os.environ["GITHUB_REPOSITORY"]]))
