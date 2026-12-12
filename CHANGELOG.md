@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.14] - 2026-12-12
+
+### Fixed
+- Windows Save and Save As start in the source folder of each dropped drawing. Desk2D waits for the file write before marking a drawing as saved.
+- Overkill recognises matching polyline contours. CAD tools accept coordinate pairs and improve dimension placement.
+
+### Changed
+- The Windows x64 setup EXE includes the local AI assistant. The MSI, Store, portable ZIP, browser, macOS and Linux editions retain the standard build.
+- Choose which open drawings share a chat. Paste screenshots without a caption, follow live progress, check for missing visual reviews and undo a turn. Confirm a folder path from a message for one request to work on copies.
+
 ### Added
-- **Desktop AI assistant (experimental builds)** adds Desk2D Only, Web and Full Agent access, one-turn permission choices, named drafting profiles, an opt-in reference library, clickable sources and guided ribbon, command bar and sample demonstrations.
+- **Desktop AI assistant (Windows setup EXE)** adds Desk2D Only, Web and Full Agent access, one-turn permission choices, named drafting profiles, an opt-in reference library, clickable sources and guided ribbon, command bar and sample demonstrations.
 - **Connect a local AI agent (experimental, builds with `VITE_ENABLE_MCP=true` / `VITE_ENABLE_AI=true` only):**
   - **AI Chat** (`AICHAT`) in the desktop side panel uses locally installed Codex, Claude Code and Antigravity clients. Share an open drawing with a connected agent using a one-time code. The panel supports image references, optional folder access, live CAD steps, Stop and Undo.
   - Desktop MCP adds command search, interactive hand-off, sheet nesting, separate DXF part exports, script previews and selection input.
@@ -29,9 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `cad_auto_dimension` also measures holes that lie inside blocks (moved, turned, scaled, nested) and warns about what it cannot measure (a missing block, circles stretched by unequal scale, also of a block inside a block) and about an existing hole callout whose count no longer fits the drawing (`2x ⌀10` with three holes). A folder job recognises its output folder however the path is written (`.`/`..`, relative to the folder limit), and says how many earlier results and file-system links it left out, in every portion's answer. Private files of an interrupted write are cleaned up.
   - An entry that is switched off in the AI app's own settings is no longer shown as "Connected ✓": the row says so and **Update** switches it on (`--mcp-connect-status` reports `"disabled": true`). While the folder limit typed in the dialog cannot be used, the dialog shows no message or lines to copy instead of ones without the limit. `cad_auto_dimension` also sees a hole callout that belongs to a block, reads its count however it is written (`(4x)`, `4 HOLES`, imported formatting codes) and no longer says "already has these dimensions" next to a count that does not fit; `4-<>` is read as a count and a "TYP" callout is left alone. The command lines offered for copying put a folder with characters such as `&`, `;` or `(` in quotes, and a folder limit is stored without a separator at its end. A folder job whose output folder is named through a folder link (junction) to a folder below the listed one no longer processes its own earlier results. A Desk2D window that is closed during the first request of a connection is reported as closed ("call the tool again") instead of as a failed start in a sandbox. Starting an AI app no longer opens a Desk2D window: a start-up question Desk2D does not know (Codex asks `server/discover` in every session) is answered at once instead of being passed to a new window.
   - New agent tools for whole-folder production work: `cad_list_files`, `cad_batch`, `cad_laser_cleanup` (the `LASERCLEAN` engine, cutter-ready DXF), `cad_auto_dimension` (overall size, grouped hole diameters, hole-position chains), `cad_close_drawing` and `cad_app_window` (show / hide the window while working).
-  - See [`docs/AI_AGENT_CONNECT.md`](docs/AI_AGENT_CONNECT.md). The clean v1 release build is unchanged and contains none of this.
+  - See [`docs/AI_AGENT_CONNECT.md`](docs/AI_AGENT_CONNECT.md). The standard build keeps local AI disabled.
 
 ## [1.0.0-beta.13] - 2026-12-12
+
+Publication was cancelled. These changes first shipped in beta.14.
 
 ### Added
 - **F1 Help** now shows direct YouTube links with red play icons, tutorial titles and durations even when a guide is collapsed. Videos stay above the steps when the guide opens.

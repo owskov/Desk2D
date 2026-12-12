@@ -14,9 +14,9 @@ Name Desk2D in your request. An AI app that is only told *"clean these files"* m
 script instead, and such a script can replace your original files; Desk2D never does that unless you
 ask for it.
 
-> **Status:** experimental. AI-agent support is compiled into builds made with `VITE_ENABLE_MCP=true`
-> (or `VITE_ENABLE_AI=true`). The clean v1 release build does not contain it; there `desk2d --mcp`
-> answers with a clear "this build does not include AI agent support" message.
+> **Windows beta.14** includes local AI in the [Windows x64 setup EXE](https://desk2d.com/dl/win-setup).
+> The MSI, Store, portable ZIP, browser, macOS and Linux editions ship without the local agent.
+> For a source build, set `VITE_ENABLE_MCP=true` when building both the frontend and Tauri binary.
 
 ## Chat inside Desk2D
 

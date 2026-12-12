@@ -2,16 +2,30 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
-      "version": "1.0.0-beta.13",
+      "version": "1.0.0-beta.14",
       "date": "2026-12-12",
       "status": "released",
-      "headlineEn": "Video guides in F1 Help and a new Split Parts workspace",
-      "headlineDa": "Videoguider i F1-hjælpen og nyt arbejdsområde til Opdel emner",
-      "headlinePreEn": "Video guides and Split Parts improvements (in preparation)",
-      "headlinePreDa": "Videoguider og forbedringer til Opdel emner (under klargøring)",
-      "summaryEn": "Open a video directly from the guide list, review parts and gaps before export, and see exactly what changed during laser cleanup.",
-      "summaryDa": "Åbn en video direkte fra listen over vejledninger, kontrollér emner og åbne konturer før eksport, og se præcis, hvad der blev ændret under klargøring til laserskæring.",
+      "headlineEn": "Local AI in the Windows installer, video guides and Split Parts",
+      "headlineDa": "Lokal AI i Windows-installeren, videoguider og Opdel emner",
+      "headlinePreEn": "Local AI for Windows and video guides (in preparation)",
+      "headlinePreDa": "Lokal AI til Windows og videoguider (under klargøring)",
+      "summaryEn": "Chat with your AI client in the Windows setup EXE edition, open videos from F1 Help and inspect parts before export.",
+      "summaryDa": "Brug din AI-klient i Windows-udgaven fra EXE-installeren, åbn videoer fra F1-hjælpen og kontrollér emner før eksport.",
       "highlights": [
+        {
+          "tagEn": "AI Chat for Windows",
+          "tagDa": "AI-chat til Windows",
+          "commands": [],
+          "en": "The Windows setup EXE adds optional chat with Codex, Claude Code or Antigravity and external MCP clients. Share chat across drawings, paste screenshots and create dimensioned copies in a folder. The selected provider can receive drawing data.",
+          "da": "Windows-installeren (EXE) giver valgfri chat med Codex, Claude Code eller Antigravity og tilslutning af eksterne MCP-klienter. Del en chat mellem tegninger, indsæt skærmklip og lav målsatte kopier i en mappe. Den valgte udbyder kan modtage tegningsdata."
+        },
+        {
+          "tagEn": "Saving drawings",
+          "tagDa": "Gem tegninger",
+          "commands": ["SAVE"],
+          "en": "When you drop a drawing into Desk2D on Windows, Save starts in its original folder. Desk2D waits for the file to finish saving.",
+          "da": "Når du trækker en tegning ind i Desk2D på Windows, åbner Gem i tegningens oprindelige mappe. Desk2D venter, til filen er skrevet færdig."
+        },
         {
           "tagEn": "Video guides",
           "tagDa": "Videoguider",
