@@ -5501,7 +5501,8 @@ function handleCommandInputInner(
         nextState: {
           ...state,
           entityIds: allIds,
-          prompt: `${state.name} ${allIds.length} object(s) selected — click more or press Enter:`,
+          prompt: state.name === 'SMARTDIM' ? `${allIds.length} selected. Choose Done or press Enter.` :
+            `${state.name} ${allIds.length} object(s) selected — click more or press Enter:`,
         },
         selection: new Set(allIds),
         logs: [`${state.name}: Selected all ${allIds.length} unlocked visible object(s). Press Enter to continue.`],

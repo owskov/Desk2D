@@ -789,9 +789,9 @@ async function runWorkflow(ctx, page) {
       await previewFits();
       const activeMethod = () => page.locator('.cli-opt-chip[aria-pressed="true"]').allTextContents();
       assert((await activeMethod()).includes('Auto'), 'Initial Auto strategy is not highlighted');
-      await clickChip(page, /^Baseline$/i);
+      await clickChip(page, /^From datum$/i);
       await clickChip(page, /^Auto$/i);
-      const method = viewport.width === 1280 ? 'Chain' : 'Baseline';
+      const method = viewport.width === 1280 ? 'Chain' : 'From datum';
       await clickChip(page, new RegExp('^' + method + '$', 'i'));
       assert((await activeMethod()).includes(method), 'Selected strategy is not highlighted');
       await waitRaf(page);

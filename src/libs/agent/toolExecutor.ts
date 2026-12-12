@@ -2985,8 +2985,8 @@ export async function executeAgentTool(
           textHeight: args.textHeight as number | undefined,
         });
         if (args.planOnly === true) {
-          return { ok: !!res.overall, mutated: false,
-            summary: res.overall ? `Proposed ${res.added} dimensions. No changes applied. ${res.warnings.join(' ')}` : res.notes.join(' '),
+          return { ok: !!res.partBounds, mutated: false,
+            summary: res.partBounds ? `Proposed ${res.added} dimensions. No changes applied. ${res.warnings.join(' ')}` : res.notes.join(' '),
             data: { proposed: res.added, proposedCenterLines: res.centerLinesAdded ?? 0, removed: res.removed, overall: res.overall, holeGroups: res.holeGroups,
               quality: res.quality, warnings: res.warnings, notes: res.notes } };
         }
@@ -2998,16 +2998,16 @@ export async function executeAgentTool(
           // What must be checked is said once, marked as such, like in the summary of a run that added something.
           const plainNotes = res.notes.filter((note) => !res.warnings.includes(note));
           return await notifyIfMutated({
-            ok: res.overall !== null,
+            ok: !!res.partBounds,
             mutated: changed,
             summary: `Auto dimension: nothing added. ${plainNotes.join(' ')}`.trim() + (res.warnings.length > 0 ? ` Check: ${res.warnings.join(' ')}` : ''),
-            ...(res.overall === null ? { error: res.notes.join(' ') || 'Nothing to dimension.' } : {}),
+            ...(!res.partBounds ? { error: res.notes.join(' ') || 'Nothing to dimension.' } : {}),
             data: { added: 0, quality: res.quality, notes: res.notes, ...(res.warnings.length > 0 ? { warnings: res.warnings } : {}) },
           });
         }
         const holeText =
           res.holeGroups.length > 0
-            ? ` Holes: ${res.holeGroups.map((g) => `${g.count}x ⌀${Number(g.diameter.toFixed(3))}`).join(', ')}.`
+            ? ` Holes: ${res.holeGroups.map((g) => `${g.count}x ⌀${g.diameter}`).join(', ')}.`
             : '';
         return await notifyIfMutated({
           ok: true,

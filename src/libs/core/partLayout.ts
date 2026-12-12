@@ -3,7 +3,7 @@ import type { CadDocument, DimensionEntity } from './types';
 import { computeDimensionGeometry, computeDimensionTextPos, computeDimensionTicks, entityBBox, entityMatchesBox, resolveDimStyle, wrapDimLabel } from './entityOps';
 import { dimensionStrokeSegments } from './dimensionBreaks';
 import { isEntityVisible } from './colors';
-import { isCenterLine } from './partCenters';
+import { isCenterLine, mergeSpans } from './partCenters';
 
 export type PartStrategy = 'auto' | 'chain' | 'baseline';
 export interface PartQuality {
@@ -99,11 +99,13 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
   function origins(p: Point2D, horizontal: boolean) {
     const v = horizontal ? p.y : p.x;
     let low = v, high = v;
+    const aligned: [number,number][] = [];
     for (const b of marks) {
       if (horizontal ? Math.abs(b.minX - p.x) > tol || Math.abs(b.maxX - p.x) > tol
         : Math.abs(b.minY - p.y) > tol || Math.abs(b.maxY - p.y) > tol) continue;
-      const a = horizontal ? b.minY : b.minX;
-      const z = horizontal ? b.maxY : b.maxX;
+      aligned.push(horizontal ? [b.minY,b.maxY] : [b.minX,b.maxX]);
+    }
+    for (const [a,z] of mergeSpans(aligned,tol)) {
       if (a > v + tol || z < v - tol) continue;
       low = Math.min(low, a);
       high = Math.max(high, z);

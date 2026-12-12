@@ -4,6 +4,18 @@ import { getLayer, isEntityVisible } from './colors';
 import type { CadDocument, CadEntity, CircleEntity, LineEntity } from './types';
 
 type Axis = 'horizontal' | 'vertical';
+type Span = [number, number];
+
+/** Combine touching fragments before subtracting existing centre marks. */
+export function mergeSpans(spans: Span[], tolerance: number): Span[] {
+  const merged: Span[] = [];
+  for (const [a,b] of spans.sort((x,y) => x[0]-y[0])) {
+    const last = merged[merged.length-1];
+    if (last && a <= last[1]+tolerance) last[1] = Math.max(last[1],b);
+    else merged.push([a,b]);
+  }
+  return merged;
+}
 
 export function hasCenterPattern(e: CadEntity, doc: CadDocument): boolean {
   if (e.type !== 'line') return false;
@@ -71,19 +83,14 @@ export function planCenters(doc: CadDocument, geometry: CadEntity[], box: BBox, 
     warn('Enable printing, show and unlock the CENTER layer to add centre marks and symmetry axes.');
     return { lines, verified, layer, marked: 0 };
   }
-  const existing = doc.entities.filter((e): e is LineEntity => isCenterLine(e, doc) && isEntityVisible(e, doc));
-  const covered = new Map<string, [number, number][]>();
+  const existing = doc.entities.filter((e): e is LineEntity => isCenterLine(e, doc) && isEntityVisible(e, doc) &&
+    getLayer(doc,e.layer)?.printable !== false);
+  const coverage = new Map<string, {axis: Axis; at: number; existing: Span[]; requested: Span[]}>();
   function interval(axis: Axis, at: number, from: number, to: number, draw: boolean) {
     const key = axis + Math.round(at / tolerance);
-    const spans = covered.get(key) ?? [];
-    if (spans.some(([a,b]) => a <= from + tolerance && b >= to - tolerance)) return;
-    if (draw) {
-      const xy = (v: number) => axis === 'horizontal' ? { x: v, y: at } : { x: at, y: v };
-      lines.push({ ...makeBaseProps(doc), type: 'line', layer: layer?.name ?? 'CENTER', linetype: 'CENTER',
-        lineweight: -1, p1: xy(from), p2: xy(to) });
-    }
-    spans.push([from, to]);
-    covered.set(key, spans);
+    const row = coverage.get(key) ?? {axis, at, existing: [] as Span[], requested: [] as Span[]};
+    (draw ? row.requested : row.existing).push([from,to]);
+    coverage.set(key,row);
   }
   for (const { p1: a, p2: b } of existing) {
     if (Math.abs(a.x - b.x) < tolerance) interval('vertical', a.x, Math.min(a.y,b.y), Math.max(a.y,b.y), false);
@@ -92,10 +99,32 @@ export function planCenters(doc: CadDocument, geometry: CadEntity[], box: BBox, 
   const margin = 1.4 * height;
   if (verified.includes('horizontal')) interval('horizontal', (box.minY + box.maxY) / 2, box.minX - margin, box.maxX + margin, true);
   if (verified.includes('vertical')) interval('vertical', (box.minX + box.maxX) / 2, box.minY - margin, box.maxY + margin, true);
-  if (marks) for (const { center: p, radius } of [...circles].sort((a,b) => b.radius - a.radius)) {
+  if (marks) for (const { center: p, radius } of circles) {
     const r = radius + Math.min(height * 0.6, radius * 0.3);
     interval('horizontal', p.y, p.x - r, p.x + r, true);
     interval('vertical', p.x, p.y - r, p.y + r, true);
+  }
+  for (const {axis,at,existing,requested} of coverage.values()) {
+    if (!requested.length) continue;
+    const spans = mergeSpans(existing,tolerance);
+    const xy = (v: number) => axis === 'horizontal' ? { x: v, y: at } : { x: at, y: v };
+    const add = (a: number, b: number) => {
+      if (b-a <= tolerance) return;
+      lines.push({ ...makeBaseProps(doc), type: 'line', layer: layer?.name ?? 'CENTER', linetype: 'CENTER',
+        lineweight: -1, p1: xy(a), p2: xy(b) });
+    };
+    let i = 0;
+    for (const [from,to] of mergeSpans(requested,tolerance)) {
+      let cursor = from;
+      while (i < spans.length && spans[i][0] < to) {
+        const [a,b] = spans[i];
+        add(cursor,a);
+        cursor = Math.max(cursor,b);
+        if (b >= to) break;
+        i++;
+      }
+      add(cursor,to);
+    }
   }
   return { lines, verified, layer, marked: marks ? circles.length : 0 };
 }

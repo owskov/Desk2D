@@ -11,15 +11,21 @@ function fitPart(plan: AutoDimensionResult, preview: boolean): CommandActionResu
   let box = plan.partBounds;
   if (!box) return;
   const first = plan.doc.entities.length - plan.added - (plan.centerLinesAdded ?? 0);
+  let tinyText = false;
   for (let i = first; i < plan.doc.entities.length; i++) {
-    const b = entityBBox(plan.doc.entities[i], plan.doc);
+    const e = plan.doc.entities[i];
+    if (e.type === 'dimension') {
+      const style = resolveDimStyle(e, plan.doc);
+      if (style.textHeight * style.scale * plan.doc.camera.zoom < 9) tinyText = true;
+    }
+    const b = entityBBox(e, plan.doc);
     if (isBBoxValid(b)) box = bboxUnion(box, b);
   }
   // The prompt floats over the top of the canvas. At laptop widths the command
   // options can wrap and reduce its height after the first zoom has run.
   const height = box.maxY - box.minY;
   return { window: [{ x: box.minX, y: box.minY - (preview ? height * 0.11 : 0) },
-    { x: box.maxX, y: box.maxY + (preview ? height * 0.18 : 0) }], onlyIfClipped: true };
+    { x: box.maxX, y: box.maxY + (preview ? height * 0.18 : 0) }], onlyIfClipped: !tinyText };
 }
 
 function pickPart(ids: readonly string[] = [], note?: string): CommandActionResult {
@@ -41,7 +47,7 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
   const count = plan.added + (plan.centerLinesAdded ?? 0);
   if (!count) {
     const message = plan.notes.join(' ');
-    if (!plan.overall && doc.activeSpace === 'model') {
+    if (plan.canReselect) {
       return pickPart([...ids], message);
     }
     const tip = plan.skippedDuplicates ? ' To change method, undo Smart Dimension first (Ctrl+Z if it was your last edit).' : '';
@@ -61,7 +67,7 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
         { label: 'Apply', keyword: 'APPLY' },
         { label: 'Pick part', keyword: 'PICK' },
         { label: 'Auto', keyword: 'AUTO', pressed: strategy === 'auto' },
-        { label: 'Baseline', keyword: 'BASELINE', pressed: strategy === 'baseline' },
+        { label: 'From datum', keyword: 'BASELINE', pressed: strategy === 'baseline' },
         { label: 'Chain', keyword: 'CHAIN', pressed: strategy === 'chain' },
         { label: 'Cancel', keyword: 'CANCEL' },
       ],
@@ -77,7 +83,7 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
   if (keyword === 'BASELINE' || keyword === 'CHAIN' || keyword === 'AUTO') {
     return startSmartDim(doc, ids, keyword.toLowerCase() as PartStrategy);
   }
-  if (keyword && keyword !== 'APPLY') return { nextState: state, logs: ['Choose Apply, Pick part, Auto, Baseline, Chain or Cancel.'] };
+  if (keyword && keyword !== 'APPLY') return { nextState: state, logs: ['Choose Apply, Pick part, Auto, From datum (Baseline), Chain or Cancel.'] };
   const result = autoDimensionDocument(doc, { strategy: state.mode as PartStrategy, selection: ids.size ? ids : undefined });
   const count = result.added + (result.centerLinesAdded ?? 0);
   if (!count) return { nextState: null, logs: result.notes };

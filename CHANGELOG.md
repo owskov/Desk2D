@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Smart Dimension on the Annotate ribbon previews editable overall dimensions, hole positions, grouped diameters, centre marks and verified horizontal or vertical symmetry axes for a single flat part.
+
+### Changed
+- The desktop MCP tool `cad_auto_dimension` now defaults to Smart Dimension in individual and batch jobs. Use `planOnly` to check the proposal and warnings before applying it. The tool works in model space with up to 50,000 expanded objects. Centre marks and symmetry axes can be disabled independently.
+
 ## [1.0.0-beta.16] - 2026-12-12
 
 ### Changed
