@@ -894,6 +894,35 @@ async function runWorkflow(ctx, page) {
       await page.keyboard.press('Escape');
       await waitForNoCommand(page);
       assert(!(await ents('dimension')).length, 'Esc modified the drawing');
+      // The visible outline covers an extra DXF segment. A click on the top
+      // edge selects the entire polyline without picking that hidden copy.
+      await cli('LINE', '20,0', '140,0', '');
+      await page.keyboard.press('Escape');
+      for (const preselect of [false,true]) {
+        if (!preselect) {
+          await clickRibbonTool(page, /^Smart Dimension$/i);
+          await clickChip(page, /^Pick part$/i);
+        }
+        await clickWorld(80,80);
+        for (const x of [25,145]) for (const y of [20,60]) await clickWorld(x,y);
+        if (preselect) await clickRibbonTool(page, /^Smart Dimension$/i);
+        else await clickChip(page, /^Done$/i);
+        await waitRaf(page);
+        await screenshot(preselect ? 'SmartDim-overlap-preselected' : 'SmartDim-overlap-picked');
+        await clickChip(page, /^Apply$/i);
+        await waitForNoCommand(page);
+        const centers = (await ents('line')).filter(l => l.layer === 'CENTER');
+        assert((await ents('dimension')).length === 7 && centers.length === 10,
+          'An unpicked duplicate must not suppress the two axes or four crosses');
+        await clickRibbonTool(page, /^Smart Dimension$/i);
+        await waitForNoCommand(page);
+        assert((await lastLogs()).toLowerCase().includes('nothing added'), 'Repeat should explain that nothing was added');
+        await page.keyboard.press('Control+Z');
+        await waitRaf(page);
+        assert(!(await ents('dimension')).length && (await ents('line')).length === 1,
+          'Undo should keep the original overlapping edge only');
+        await page.keyboard.press('Escape');
+      }
       return 'Editable plate dimensions, grouped diameter, preview, Escape and Undo';
     });
     await recordStep(`Automatic dimensions and GD&T builder ${viewport.width}`, 'Ribbon Annotate -> Auto Space / Dim Break / GD&T Tol', 'Menus, canvas result, Undo/Redo', async () => {

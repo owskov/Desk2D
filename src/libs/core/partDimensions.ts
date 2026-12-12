@@ -4,7 +4,7 @@ import { effectiveLinearRotation, entityBBox, entityMatchesBox, makeBaseProps, r
 import { layoutPartDimensions, type PartQuality, type PartStrategy } from './partLayout';
 import { isCenterGeometry, isCenterLine, planCenters } from './partCenters';
 import { estimateExpandedLeaves } from './spatialIndex';
-import { insideBlank, inspectProfile, overlappingHoles, recogniseRoundFeatures } from './partReferences';
+import { insideBlank, inspectProfile, overlappingHoles, recogniseRoundFeatures, selectionCoverage } from './partReferences';
 import { getLayer } from './colors';
 
 /**
@@ -264,6 +264,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   const existingDims = entities.filter((e): e is DimensionEntity => e.type === 'dimension');
   const allDims = [...existingDims, ...blockCallouts.keys()];
   const tol = Math.max(size * 1e-6, 1e-9);
+  const alreadySelected = unselected.length ? selectionCoverage(doc,geometry,bbox,Math.max(1e-8,size*1e-8)) : undefined;
 
   // Hole centres decide where the chains go and how large the text can be, so collect them first.
   // A hole drawn inside a block counts like one drawn directly: the block reference is resolved to
@@ -295,7 +296,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       const outsideSelection = unselected.some(e => {
         const b = entityBBox(e, doc);
         return isBBoxValid(b) && b.minX <= bbox!.minX + tol && b.maxX >= bbox!.maxX - tol &&
-          b.minY <= bbox!.minY + tol && b.maxY >= bbox!.maxY - tol;
+          b.minY <= bbox!.minY + tol && b.maxY >= bbox!.maxY - tol && !alreadySelected?.(e);
       });
       if ((!outer || !encloses || outsideSelection) && needsEdges) {
         if (profile) return empty('Check the circular outline and select one complete part with its holes.', true);
@@ -632,13 +633,15 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     }
   }
 
-  const omitted = unselected.filter(e => entityMatchesBox(e,bbox!,true,doc));
+  const nearby = recogniseRoundFeatures(doc,unselected.filter(e => entityMatchesBox(e,bbox!,true,doc)),1e-8);
+  const omitted = alreadySelected ? nearby.filter(e => !alreadySelected(e)) : nearby;
   const partial = omitted.length > 0;
   if (partial) {
-    const count = recogniseRoundFeatures(doc,omitted,1e-8).filter(e => e.type === 'circle').length;
+    const count = omitted.filter(e => e.type === 'circle').length;
     warn(count ? `Partly selected. Up to ${count} hole${count === 1 ? '' : 's'} omitted. Check which circles belong to the part.`
       : 'Partly selected. Counts and positions cover the selection only. Include the outline and all holes to verify symmetry.');
   }
+  if (omitted.length < nearby.length) warn('Duplicate edges or circles counted once. Check overlaps with OVERKILL.');
   if (smart && existingDims.some(d => d.visible === false || !layerUsable(doc, d.layer) ||
       doc.layers.some(l => l.name === d.layer && l.printable === false))) {
     warn('Hidden or non-printing dimensions were preserved. Check which measurements will appear on the sheet.');

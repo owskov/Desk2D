@@ -50,7 +50,8 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
     if (plan.canReselect) {
       return pickPart([...ids], message);
     }
-    const tip = plan.skippedDuplicates ? ' To change method, undo Smart Dimension first (Ctrl+Z if it was your last edit).' : '';
+    const tip = plan.skippedDuplicates ? (plan.warnings.length ? ' Nothing added.' : '') +
+      ' To change method, undo Smart Dimension first (Ctrl+Z if it was your last edit).' : '';
     return { nextState: null, logs: [`Smart Dimension: ${message}${tip}`] };
   }
   const ghost = plan.doc.entities.slice(-count);

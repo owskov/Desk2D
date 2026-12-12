@@ -119,22 +119,29 @@ type Vertex = Point2D & {id: number; incident: Set<Link>};
 type Link = {a: Vertex; b: Vertex; arc?: Arc};
 type Segment = Extract<CurvePrimitive, {kind: 'segment'}>;
 
+function lineSpan(segment: Segment, box: BBox, tol: number) {
+  let {p1:a,p2:b} = segment;
+  const axis = Math.abs(b.x-a.x) >= Math.abs(b.y-a.y) ? 'x' : 'y';
+  const other = axis === 'x' ? 'y' : 'x';
+  if (a[axis] > b[axis]) [a,b] = [b,a];
+  if (b[axis]-a[axis] <= tol) return;
+  const slope = (b[other]-a[other])/(b[axis]-a[axis]);
+  // Work relative to the part, even for survey coordinates far from zero.
+  const x = a.x-box.minX, y = a.y-box.minY;
+  const intercept = axis==='x' ? y-slope*x : x-slope*y;
+  const key = [axis,Math.round(slope*1e10),Math.round(intercept/tol)].join(',');
+  return {key,axis,a,b} as const;
+}
+
 /** Use the same physical spans for containment and reflection. Keep adjacent
  * endpoints in the profile graph for connectivity. For reflection the split
  * positions along a straight side are immaterial. Never edit a DXF primitive. */
 export function segmentCoverage(input: Segment[], box: BBox, tol: number, mergeTouching = false) {
   const groups = new Map<string, Segment[]>();
   for (const segment of input) {
-    let {p1:a,p2:b} = segment;
-    const axis = Math.abs(b.x-a.x) >= Math.abs(b.y-a.y) ? 'x' : 'y';
-    const other = axis === 'x' ? 'y' : 'x';
-    if (a[axis] > b[axis]) [a,b] = [b,a];
-    if (b[axis]-a[axis] <= tol) continue;
-    const slope = (b[other]-a[other])/(b[axis]-a[axis]);
-    // Work relative to the part, even for survey coordinates far from zero.
-    const x = a.x-box.minX, y = a.y-box.minY;
-    const intercept = axis==='x' ? y-slope*x : x-slope*y;
-    const key = [axis,Math.round(slope*1e10),Math.round(intercept/tol)].join(',');
+    const span = lineSpan(segment,box,tol);
+    if (!span) continue;
+    const {key,a,b} = span;
     const group = groups.get(key) ?? [];
     group.push({kind:'segment',p1:a,p2:b});
     groups.set(key,group);
@@ -144,6 +151,7 @@ export function segmentCoverage(input: Segment[], box: BBox, tol: number, mergeT
   for (const [key,group] of groups) {
     const axis = key[0] === 'x' ? 'x' : 'y';
     group.sort((p,q)=>p.p1[axis]-q.p1[axis]);
+    let written = 0;
     let current = group[0];
     for (let i=1;i<group.length;i++) {
       const next = group[i];
@@ -152,13 +160,63 @@ export function segmentCoverage(input: Segment[], box: BBox, tol: number, mergeT
         if (gap < -tol) duplicates = true;
         if (next.p2[axis] > current.p2[axis]) current.p2 = next.p2;
       } else {
-        spans.push(current);
+        group[written++] = current;
         current = next;
       }
     }
-    spans.push(current);
+    group[written++] = current;
+    group.length = written;
+    for (const span of group) spans.push(span);
   }
-  return {spans,duplicates};
+  function covers(segment: Segment) {
+    const span = lineSpan(segment,box,tol);
+    if (!span) return false;
+    const {key,axis,a,b} = span;
+    const group = groups.get(key);
+    if (!group) return false;
+    // Find the last merged interval beginning at or before this segment.
+    let lo = 0, hi = group.length;
+    while (lo < hi) {
+      const mid = (lo+hi) >>> 1;
+      if (group[mid].p1[axis] <= a[axis]+tol) lo = mid+1;
+      else hi = mid;
+    }
+    return lo > 0 && group[lo-1].p2[axis] >= b[axis]-tol;
+  }
+  return {spans,duplicates,covers};
+}
+
+/** Click selection can reach only the uppermost of coincident entities.
+ * Require coverage of every primitive before ignoring an unpicked copy. */
+export function selectionCoverage(doc: CadDocument, selected: CadEntity[], box: BBox, tol: number) {
+  const segments: Segment[] = [];
+  const round = new Set<string>();
+  const roundKey = (c: Extract<CurvePrimitive,{kind:'arc'|'circle'}>) => {
+    const values = [c.center.x-box.minX,c.center.y-box.minY,c.radius];
+    if (c.kind === 'arc') {
+      const start = c.clockwise ? c.endAngle : c.startAngle;
+      const end = c.clockwise ? c.startAngle : c.endAngle;
+      for (const angle of [start,end,start+arcSweepCCW(start,end)/2]) {
+        values.push(c.radius*Math.cos(angle),c.radius*Math.sin(angle));
+      }
+    }
+    return values.map(v=>Math.round(v/tol)).join(',');
+  };
+  const supported = (e: CadEntity) => e.type==='line' || e.type==='polyline' || e.type==='circle' || e.type==='arc';
+  for (const e of selected) {
+    if (!supported(e)) continue;
+    for (const c of entityToPrimitives(e,doc)) {
+      if (c.kind==='segment') segments.push(c);
+      else if (c.kind==='arc' || c.kind==='circle') round.add(roundKey(c));
+    }
+  }
+  const lines = segmentCoverage(segments,box,tol,true);
+  return (e: CadEntity) => {
+    if (!supported(e)) return false;
+    const pieces = entityToPrimitives(e,doc);
+    return pieces.length>0 && pieces.every(c => c.kind==='segment' ? lines.covers(c) :
+      (c.kind==='circle' || c.kind==='arc') && round.has(roundKey(c)));
+  };
 }
 
 /** Build a measurement-only graph. Overplotted lines must not invert the

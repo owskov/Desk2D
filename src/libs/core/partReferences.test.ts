@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parseDxf, writeDxf } from '../dxf';
 import { computeDimensionGeometry, makeBaseProps, resolveDimStyle } from './entityOps';
 import { autoDimensionDocument as dimension } from './partDimensions';
-import { startSmartDim } from '../../engine/smartDim';
+import { smartDimInput, startSmartDim } from '../../engine/smartDim';
+import { handleCommandInput, handleCommandPoint } from '../../engine/commandRunner';
 import { AgentSessionManager } from '../agent/sessionManager';
 import { executeAgentTool } from '../agent/toolExecutor';
 import { createBlankDocument, type CadDocument, type DimensionEntity } from './types';
@@ -31,6 +32,71 @@ describe('Smart Dimension references and preservation', () => {
   const angle = polygon([0,0],[160,0],[160,40],[100,40],[100,80],[0,80]);
   const four = holes.map(([x,y])=>circle(x,y));
   const overlap = entity('LINE',10,20,20,0,11,140,21,0);
+  const outline = polygon([0,0],[160,0],[160,80],[0,80]);
+  it.each([
+    ['unpicked overlap', [outline], [overlap]],
+    ['unpicked exploded copy', [outline], plate],
+    ['unpicked polyline copy', plate, [outline]],
+    ['unpicked edge spanning a split', [polygon([0,0],[60,0],[160,0],[160,80],[0,80])], [overlap]],
+    ['unpicked duplicate hole', [outline], [circle(20,20)]],
+    ['unpicked split circle', [outline], [arc(20,20,0,180),arc(20,20,180,360)]],
+  ] as const)('keeps verified axes after preselection with %s', (_,edges,extra) => {
+    const doc = raw([...edges,...four,...extra]);
+    const selection = new Set(doc.entities.slice(0,edges.length+4).map(e=>e.id));
+    const r = dimension(doc,{...auto,selection});
+    expect(r.quality?.symmetryAxes).toEqual(['horizontal','vertical']);
+    expect(r.centerLinesAdded).toBe(10);
+    expect(r.warnings.join(' ')).not.toMatch(/partly selected/i);
+    expect(r.warnings.join(' ')).toMatch(/overlap|duplicate/i);
+    const preview = startSmartDim(doc,selection).nextState!;
+    expect(preview.prompt).toContain('7 dimensions · 10 centre lines');
+    const applied = smartDimInput(preview,'APPLY',doc);
+    expect(applied.pushUndo).toBe(true);
+    const after = applied.docPatch!(doc);
+    expect(after.entities).toHaveLength(doc.entities.length+17);
+    expect(dimension(after,{...auto,selection}).doc).toBe(after);
+    expect(startSmartDim(after,selection).logs?.join(' ')).toMatch(/nothing added/i);
+  });
+  it('handles Pick part and Done after clicks on the visible outline and four holes', () => {
+    const doc = raw([outline,...four,overlap]);
+    let pick = smartDimInput(startSmartDim(doc,new Set()).nextState!,'PICK',doc).nextState!;
+    for (const [x,y] of [[80,80],[25,20],[25,60],[145,20],[145,60]]) {
+      pick = handleCommandPoint(pick,{x,y},doc,0.1).nextState!;
+    }
+    expect(pick.entityIds).toHaveLength(5);
+    const preview = handleCommandInput(pick,'DONE',doc,null,0.1).nextState!;
+    expect(preview.prompt).toContain('7 dimensions · 10 centre lines');
+    expect(preview.prompt).not.toMatch(/partly selected/i);
+  });
+  it('gives real omissions priority over the duplicate warning in the preview', () => {
+    const doc = raw([outline,...four,overlap]);
+    const selection = new Set(doc.entities.slice(0,3).map(e=>e.id));
+    const preview = startSmartDim(doc,selection).nextState!;
+    expect(preview.prompt).toContain('2 holes omitted');
+    expect(preview.prompt).toContain('4 centre lines');
+  });
+  it('recognises an unpicked copy of a circular blank but not a larger outline', () => {
+    const doc = raw([circle(0,0,60),circle(-40,0),circle(40,0),circle(0,0,60)]);
+    const selection = new Set(doc.entities.slice(0,3).map(e=>e.id));
+    const r = dimension(doc,{...auto,selection});
+    expect(r.quality?.symmetryAxes).toEqual(['horizontal','vertical']);
+    const last = doc.entities[3];
+    if (last.type==='circle') last.radius = 65;
+    expect(dimension(doc,{...auto,selection}).doc).toBe(doc);
+  });
+  it.each([
+    ['parallel mark',entity('LINE',10,20,20,.001,11,140,21,.001)],
+    ['partially coincident polyline',entity('LWPOLYLINE',90,3,70,0,10,20,20,0,10,120,20,0,10,120,20,20)],
+    ['extra hole',circle(40,40)],
+    ['same centre with a different radius',circle(20,20,8)],
+  ] as const)('still detects an omitted %s next to a hidden duplicate', (_,extra) => {
+    const doc = raw([outline,...four,overlap,extra]);
+    const selection = new Set(doc.entities.slice(0,5).map(e=>e.id));
+    const r = dimension(doc,{...auto,selection});
+    expect(r.quality?.symmetryAxes).toEqual([]);
+    expect(r.centerLinesAdded).toBe(8);
+    expect(r.warnings.join(' ')).toMatch(/partly selected/i);
+  });
   it.each([
     ['partial overlay', [overlap]],
     ['reversed overlay', [entity('LINE',10,145,20,0,11,12,21,0)]],
