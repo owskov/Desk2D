@@ -2,16 +2,23 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
-      "version": "1.0.0-beta.14",
+      "version": "1.0.0-beta.15",
       "date": "2026-12-12",
       "status": "released",
-      "headlineEn": "Local AI in the Windows installer, video guides and Split Parts",
-      "headlineDa": "Lokal AI i Windows-installeren, videoguider og Opdel emner",
+      "headlineEn": "Large DXF files and local AI for Windows",
+      "headlineDa": "Store DXF-filer og lokal AI til Windows",
       "headlinePreEn": "Local AI for Windows and video guides (in preparation)",
       "headlinePreDa": "Lokal AI til Windows og videoguider (under klargøring)",
-      "summaryEn": "Chat with your AI client in the Windows setup EXE edition, open videos from F1 Help and inspect parts before export.",
-      "summaryDa": "Brug din AI-klient i Windows-udgaven fra EXE-installeren, åbn videoer fra F1-hjælpen og kontrollér emner før eksport.",
+      "summaryEn": "Open large DXF files with less memory. Chat with your AI client in the Windows setup EXE edition, open videos from F1 Help and inspect parts before export.",
+      "summaryDa": "Åbn store DXF-filer med mindre hukommelse. Brug din AI-klient i Windows-udgaven fra EXE-installeren, åbn videoer fra F1-hjælpen og kontrollér emner før eksport.",
       "highlights": [
+        {
+          "tagEn": "Large DXF files",
+          "tagDa": "Store DXF-filer",
+          "commands": ["OPEN", "SAVE"],
+          "en": "Track progress and cancel during DXF import. Closing a drawing frees memory for the next one. The desktop app saves large files in chunks and checks that the write finished.",
+          "da": "Følg indlæsningen af DXF-filer, og afbryd med Esc. Når du lukker en tegning, frigøres hukommelse til den næste. Skrivebordsappen gemmer store filer i mindre dele og kontrollerer, at hele filen er skrevet."
+        },
         {
           "tagEn": "AI Chat for Windows",
           "tagDa": "AI-chat til Windows",

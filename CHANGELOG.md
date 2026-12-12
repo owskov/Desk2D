@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.15] - 2026-12-12
+
 ### Fixed
-- **Very large DXF files no longer crash the app with "Out of Memory" (`fix/large-dxf-oom`):**
+- **Lower memory use when opening, editing and saving large DXF files:**
   - DXF import now streams the file in parts instead of holding the whole text and every group-code pair at once. On a 340 MB real-world DXF, peak memory while opening dropped from ~4.8 GB to ~1.4 GB and opening is about twice as fast.
   - Opening a DXF shows a progress banner with a **Cancel** button (Esc works from the moment the file is chosen, and a Cancel that lands just as reading finishes is still honoured; the banner switches to "Preparing … for display", without Cancel, before the final screen build, so the window never sits frozen showing a Cancel button that no longer works); very large blocks are read in short steps, so the window no longer freezes for seconds before the banner appears. If a drawing needs more memory than the app can use, the import stops with a clear message (close other drawings or restart, then try again) instead of a crashed window.
   - Closing a drawing tab now releases its memory right away; before, a closed drawing's scene index stayed cached, so opening and closing large files a few times ran out of memory. In the desktop app the memory of a closed large drawing is also reclaimed right away (and once more before an import would stop for lack of memory), so re-opening a huge file straight after closing one no longer fails with "too large".
@@ -28,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - In the desktop app, a streamed save whose page reloads or closes mid-save no longer leaves a temporary file behind (it is removed as soon as the page starts loading again), and a save that did not receive every byte it announced is discarded instead of replacing the file. Only real engine size limits are reported as "too large to save"; other errors keep their own message.
 
 ## [1.0.0-beta.14] - 2026-12-12
+
+Publication was cancelled. These changes first shipped in beta.15.
 
 ### Fixed
 - Windows Save and Save As start in the source folder of each dropped drawing. Desk2D waits for the file write before marking a drawing as saved.
@@ -63,7 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.0.0-beta.13] - 2026-12-12
 
-Publication was cancelled. These changes first shipped in beta.14.
+Publication was cancelled. These changes first shipped in beta.15.
 
 ### Added
 - **F1 Help** now shows direct YouTube links with red play icons, tutorial titles and durations even when a guide is collapsed. Videos stay above the steps when the guide opens.

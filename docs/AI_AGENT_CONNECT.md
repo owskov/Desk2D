@@ -14,7 +14,7 @@ Name Desk2D in your request. An AI app that is only told *"clean these files"* m
 script instead, and such a script can replace your original files; Desk2D never does that unless you
 ask for it.
 
-> **Windows beta.14** includes local AI in the [Windows x64 setup EXE](https://desk2d.com/dl/win-setup).
+> **Windows beta.15** includes local AI in the [Windows x64 setup EXE](https://desk2d.com/dl/win-setup).
 > The MSI, Store, portable ZIP, browser, macOS and Linux editions ship without the local agent.
 > For a source build, set `VITE_ENABLE_MCP=true` when building both the frontend and Tauri binary.
 
