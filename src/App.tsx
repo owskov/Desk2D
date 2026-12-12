@@ -84,6 +84,8 @@ import {
   DimStyle,
   documentBBox,
   downloadBlob,
+  fileSaveOrigin,
+  type SaveOrigin,
   DrawingSettings,
   DwgCompareResult,
   enterBlockEditorSession,
@@ -387,6 +389,7 @@ interface DocTabState {
   doc: CadDocument;
   /** Original opened/saved filename including extension (e.g. `Plan.dwg`, `Plan.dxf`, `Plan.f2d`). */
   sourceFileName?: string;
+  saveOrigin?: SaveOrigin;
   /**
    * The untouched file this tab was opened from (bytes kept for opt-in feedback attachment).
    * Bound to the tab so the feedback dialog never pairs one tab's drawing with another tab's file.
@@ -559,6 +562,7 @@ function makeFreshTab(
   doc: CadDocument,
   sourceFileName?: string,
   openedSourceFile: CapturedSourceFile | null = null,
+  saveOrigin?: SaveOrigin,
 ): DocTabState {
   // LISP files the user chose to "load in every drawing" (definitions only; the drawing is never changed).
   // Preview group: only active while Scripts & Macros is enabled, so it can always be managed in the UI.
@@ -569,6 +573,7 @@ function makeFreshTab(
     tabId: createId('tab'),
     doc,
     sourceFileName,
+    saveOrigin,
     openedSourceFile,
     undoStack: [],
     redoStack: [],
@@ -3483,8 +3488,8 @@ export const App: React.FC = () => {
 
   /** Record export format and optional workflow completion ONLY when the download/native save actually succeeded. */
   const downloadBlobWithUsage = useCallback(
-    async (blob: Blob, filename: string, formatHint?: string, workflowId?: UsageWorkflowId | string | null) => {
-      const res = await downloadBlob(blob, filename);
+    async (blob: Blob, filename: string, formatHint?: string, workflowId?: UsageWorkflowId | string | null, origin?: SaveOrigin) => {
+      const res = await downloadBlob(blob, filename, origin);
       if (res.saved) {
         recordUsageFileExport(formatHint ?? filename);
         if (workflowId) recordUsageWorkflowDone(workflowId);
@@ -3506,7 +3511,8 @@ export const App: React.FC = () => {
           ? overrideDoc
           : exportableDoc;
       const saveFormat = forceFormat ?? resolveDrawingFileFormat(currentTab.sourceFileName, defaultDrawingFormat);
-      const savedName = formatDrawingFileName(targetDoc.name, saveFormat);
+      const savedName = currentTab.sourceFileName?.toLowerCase().endsWith('.' + saveFormat)
+        ? currentTab.sourceFileName : formatDrawingFileName(targetDoc.name, saveFormat);
       let saveLogs: string[];
       let isLossySave = false;
       let blobToSave: Blob;
@@ -3553,7 +3559,7 @@ export const App: React.FC = () => {
         return false;
       }
 
-      const saveRes = await downloadBlob(blobToSave, savedName);
+      const saveRes = await downloadBlob(blobToSave, savedName, currentTab.saveOrigin);
       if (saveRes.cancelled) {
         appendLogs([`Save cancelled ("${savedName}").`]);
         return false;
@@ -3660,6 +3666,7 @@ export const App: React.FC = () => {
       currentTab.doc,
       currentTab.beditSession,
       currentTab.sourceFileName,
+      currentTab.saveOrigin,
       defaultDrawingFormat,
       appendLogs,
       uiLang,
@@ -3907,20 +3914,24 @@ export const App: React.FC = () => {
       const action = baseName === undefined ? 'Save' : 'SAVEAS';
       try {
         const file = serializeDrawingForFormat(target.beditSession?.savedDoc ?? target.doc, format, baseName);
+        const suggested = baseName === undefined && target.sourceFileName?.toLowerCase().endsWith('.' + format)
+          ? target.sourceFileName : file.fileName;
+        const origin = baseName !== undefined && !renameTab && target.saveOrigin
+          ? { ...target.saveOrigin, copy: true } : target.saveOrigin;
         const result = await downloadBlobWithUsage(
           new Blob([file.bytes as unknown as BlobPart], { type: file.mimeType }),
-          file.fileName,
+          suggested, format, undefined, origin,
         );
         if (result.cancelled) {
-          appendLogs([`${action} cancelled ("${file.fileName}").`]);
+          appendLogs([`${action} cancelled ("${suggested}").`]);
           return;
         }
         if (!result.saved) {
-          appendLogs([`${action} error (${file.fileName}): ${result.error ?? 'Could not write file.'}`]);
+          appendLogs([`${action} error (${suggested}): ${result.error ?? 'Could not write file.'}`]);
           return;
         }
 
-        const name = basenameFromPath(result.path ?? '') || file.fileName;
+        const name = basenameFromPath(result.path ?? '') || suggested;
         const editable = format === 'dwg' || format === 'dxf' || format === 'f2d';
         const latest = tabsRef.current;
         const current = latest.find((tab) => tab.tabId === target.tabId);
@@ -4013,6 +4024,7 @@ export const App: React.FC = () => {
           const res = await downloadBlob(
             new Blob([single.bytes as unknown as BlobPart], { type: single.mimeType }),
             single.fileName,
+            currentTabs[single.tabIndex]?.saveOrigin,
           );
           if (res.cancelled) {
             appendLogs([`SAVEALL cancelled ("${single.fileName}").`]);
@@ -4560,7 +4572,7 @@ export const App: React.FC = () => {
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const handleImportPdfFile = useCallback(
-    async (file: File, openedSource: CapturedSourceFile | null = null): Promise<boolean> => {
+    async (file: File, openedSource: CapturedSourceFile | null = null, origin?: SaveOrigin): Promise<boolean> => {
       if (getAppUpdateState().status === 'installing') return true;
       try {
         appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
@@ -4569,7 +4581,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource, origin)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -4588,7 +4600,7 @@ export const App: React.FC = () => {
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const handleImportAiFile = useCallback(
-    async (file: File, openedSource: CapturedSourceFile | null = null): Promise<boolean> => {
+    async (file: File, openedSource: CapturedSourceFile | null = null, origin?: SaveOrigin): Promise<boolean> => {
       if (getAppUpdateState().status === 'installing') return true;
       try {
         appendLogs([`AIIMPORT: Extracting vector paths, curves & layers from "${file.name}"...`]);
@@ -4597,7 +4609,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource, origin)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -6503,7 +6515,7 @@ export const App: React.FC = () => {
 
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
   const loadImportedFile = useCallback(
-    async (file: File) => {
+    async (file: File, origin = fileSaveOrigin(file)) => {
       if (getAppUpdateState().status === 'installing') return;
       // Keep the untouched opened file with the tab it creates (opt-in feedback attachment), or — when the
       // import throws — as the "file that failed to open" so a bug report can still include it.
@@ -6516,12 +6528,12 @@ export const App: React.FC = () => {
           return;
         }
         if (lower.endsWith('.pdf')) {
-          const ok = await handleImportPdfFile(file, openedSource);
+          const ok = await handleImportPdfFile(file, openedSource, origin);
           setFailedOpenFile(ok ? null : openedSource);
           return;
         }
         if (lower.endsWith('.ai')) {
-          const ok = await handleImportAiFile(file, openedSource);
+          const ok = await handleImportAiFile(file, openedSource, origin);
           setFailedOpenFile(ok ? null : openedSource);
           return;
         }
@@ -6534,7 +6546,7 @@ export const App: React.FC = () => {
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
           setTabs((prev) => {
-            const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
+            const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource, origin)], prev.length);
             setActiveTabIdx(next.length - 1);
             return next;
           });
@@ -6631,7 +6643,7 @@ export const App: React.FC = () => {
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
-          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(opened, file.name, openedSource)], prev.length);
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(opened, file.name, openedSource, origin)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -8049,7 +8061,11 @@ export const App: React.FC = () => {
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
-        const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer);
+        const origins = new Map<File, SaveOrigin>();
+        const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer, (file, item) => {
+          const origin = fileSaveOrigin(file, item);
+          if (origin) origins.set(file, origin);
+        });
         if (skippedDirectories.length > 0) {
           appendLogs([
             `Skipped dropped folder(s): ${skippedDirectories.join(', ')} — drop individual .DWG, .DXF, .F2D, .DWT, .PDF, .SVG, or image files.`,
@@ -8058,7 +8074,7 @@ export const App: React.FC = () => {
         if (files.length > 0) {
           void (async () => {
             for (const file of files) {
-              await loadImportedFile(file);
+              await loadImportedFile(file, origins.get(file));
             }
           })();
         }
@@ -10261,7 +10277,7 @@ export const App: React.FC = () => {
       />
       <SaveAsDialog
         open={dialog === 'saveAs'}
-        initialName={saveAsTab?.doc.name ?? doc.name}
+        initialName={saveAsTab?.sourceFileName ?? saveAsTab?.doc.name ?? doc.name}
         initialFormat={resolveDrawingFileFormat(saveAsTab?.sourceFileName, defaultDrawingFormat)}
         beditBlockName={saveAsTab?.beditSession?.blockName ?? null}
         desktop={Boolean(getTauriInvoke())}

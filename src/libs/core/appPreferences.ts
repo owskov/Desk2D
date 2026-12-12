@@ -858,6 +858,7 @@ export function getTauriInvoke(win?: unknown): TauriInvokeFn | null {
 
 export interface DataTransferItemLike {
   kind?: string;
+  getAsFileSystemHandle?: () => Promise<FileSystemHandle | null>;
   getAsFile?: () => File | null;
   webkitGetAsEntry?: () => { isDirectory?: boolean; name?: string } | null;
 }
@@ -888,7 +889,7 @@ export function hasFileDragPayload(dt: DataTransferLike | null | undefined): boo
  * Extract all dropped `File` objects from an HTML5 `DataTransfer` (including WebView2/Explorer drops).
  * Uses `items` first so dropped folders can be detected and skipped cleanly, falling back to `files`.
  */
-export function extractDroppedFiles(dt: DataTransferLike | null | undefined): {
+export function extractDroppedFiles(dt: DataTransferLike | null | undefined, onFile?: (file: File, item: DataTransferItemLike) => void): {
   files: File[];
   skippedDirectories: string[];
 } {
@@ -910,7 +911,10 @@ export function extractDroppedFiles(dt: DataTransferLike | null | undefined): {
         // Ignore environments without webkitGetAsEntry support
       }
       const f = typeof item.getAsFile === 'function' ? item.getAsFile() : null;
-      if (f) files.push(f);
+      if (f) {
+        files.push(f);
+        onFile?.(f, item);
+      }
     }
   }
 

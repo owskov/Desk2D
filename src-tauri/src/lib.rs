@@ -6,6 +6,7 @@ pub mod mcp;
 pub mod mcp_connect;
 mod mcp_worker;
 mod local_agent;
+mod save_origin;
 
 use serde::Serialize;
 use std::io::Read;
@@ -3657,6 +3658,8 @@ async fn save_exported_file(
     window: WebviewWindow,
     filename: String,
     data_base64: String,
+    origin_id: Option<String>,
+    save_copy: Option<bool>,
 ) -> Result<DesktopSaveFileResult, String> {
     let safe_name = sanitize_export_filename(&filename);
     let bytes = decode_base64_strict(&data_base64, MAX_EXPORT_FILE_BYTES)?;
@@ -3668,6 +3671,10 @@ async fn save_exported_file(
             .file()
             .set_parent(&window)
             .set_file_name(&safe_name);
+        let origins = app.state::<save_origin::SaveOrigins>();
+        if let Some(dir) = origin_id.as_deref().and_then(|id| origins.directory(id)) {
+            dialog = dialog.set_directory(dir);
+        }
         if let Some((label, exts)) = export_filter_for_filename(&safe_name) {
             dialog = dialog.add_filter(label, exts);
         }
@@ -3683,6 +3690,9 @@ async fn save_exported_file(
             .into_path()
             .map_err(|e| format!("Unsupported save destination: {e}"))?;
         write_file_safe(&dest, &bytes)?;
+        if let Some(id) = origin_id.as_deref().filter(|_| save_copy != Some(true)) {
+            origins.remember(id, &dest);
+        }
         Ok(DesktopSaveFileResult {
             saved: true,
             cancelled: false,
@@ -4283,7 +4293,9 @@ pub fn run() {
                     if app.get_webview_window("main").is_none() {
                         let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?;
                         let builder = if mcp_start_hidden { builder.visible(false) } else { builder };
-                        builder.build()?;
+                        let _main_window = builder.build()?;
+                        #[cfg(windows)]
+                        save_origin::install(&_main_window);
                     }
                 }
             }
@@ -4314,6 +4326,7 @@ pub fn run() {
             Ok(())
         })
         .manage(PendingFilesState(Mutex::new(initial_files)))
+        .manage(save_origin::SaveOrigins::default())
         .manage(mcp_state)
         .manage(local_agent::LocalAgent::default())
         .invoke_handler(tauri::generate_handler![
