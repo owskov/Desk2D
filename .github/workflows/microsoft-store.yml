@@ -1,6 +1,10 @@
 name: Microsoft Store
 
 on:
+  workflow_run:
+    workflows: ['Release Desk2D (Windows, macOS & Linux + GPL Source)']
+    types: [completed]
+  # Manual runs only read Partner Center and check the public package.
   workflow_dispatch:
 
 permissions: {}
@@ -11,7 +15,13 @@ concurrency:
 
 jobs:
   store:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch != 'v1.0.0-beta.16'))
     runs-on: ubuntu-latest
     environment: microsoft-store
     timeout-minutes: 15
@@ -21,14 +31,19 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Test release and submission guards
+        run: python3 -B -m unittest discover -s scripts -p test_microsoft_store.py
       - name: Sign in with the GitHub environment identity
         uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: ${{ secrets.MS_STORE_CLIENT_ID }}
           tenant-id: ${{ secrets.MS_STORE_TENANT_ID }}
           allow-no-subscriptions: true
-      - name: Check Partner Center access (read only)
+      - name: Verify package and process release (manual runs are read only)
         env:
+          GH_TOKEN: ${{ github.token }}
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
         run: python3 -I scripts/microsoft_store.py
