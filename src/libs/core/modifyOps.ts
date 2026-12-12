@@ -2077,6 +2077,67 @@ export function lengthenEntity(
   return null;
 }
 
+/** Shared winding- and start-independent key. Destructive cleanup keeps even tiny arc differences. */
+export function polylineGeometryKey(e: PolylineEntity, tol: number, exactBulges = false): string {
+  const q = (n: number) => tol > 0 ? Math.round(n / tol) : n;
+  const verts = e.vertices;
+  const fmtV = (v: PolylineVertex) => `${q(v.x)},${q(v.y)},${exactBulges ? (v.bulge ?? 0) : Math.round((v.bulge ?? 0) * 10000)}`;
+  if (!e.closed || verts.length < 2) {
+    // Open polyline: canonicalize forward vs reversed direction (flipping bulges accurately!)
+    const fwd = verts.map(fmtV).join('|');
+    const revVerts: PolylineVertex[] = verts.map((_, idx) => {
+      const origIdx = verts.length - 1 - idx;
+      const prevOrig = origIdx > 0 ? verts[origIdx - 1] : undefined;
+      return { x: verts[origIdx].x, y: verts[origIdx].y, bulge: prevOrig ? -(prevOrig.bulge ?? 0) : 0 };
+    });
+    const rev = revVerts.map(fmtV).join('|');
+    return `P:0:${fwd <= rev ? fwd : rev}`;
+  }
+  // Closed polyline: deduplicate closing vertex, then find lexicographically smallest across ALL cyclic shifts AND reversed winding!
+  const ring: PolylineVertex[] =
+    verts.length > 2 && dist(verts[0], verts[verts.length - 1]) <= tol
+      ? verts.slice(0, -1)
+      : verts;
+  const m = ring.length;
+  const revRing: PolylineVertex[] = ring.map((_, idx) => {
+    const origIdx = (m - idx) % m;
+    const prevOrigIdx = (origIdx - 1 + m) % m;
+    return { x: ring[origIdx].x, y: ring[origIdx].y, bulge: -(ring[prevOrigIdx].bulge ?? 0) };
+  });
+  // Booth's O(n) lexicographically minimal cyclic rotation algorithm
+  const boothMinRotation = (tokens: readonly string[]): number => {
+    const n = tokens.length;
+    if (n <= 1) return 0;
+    const f = new Int32Array(2 * n);
+    f.fill(-1);
+    let k = 0;
+    for (let j = 1; j < 2 * n; j++) {
+      const sj = tokens[j % n];
+      let i = f[j - k - 1];
+      while (i !== -1 && sj !== tokens[(k + i + 1) % n]) {
+        if (sj < tokens[(k + i + 1) % n]) k = j - i - 1;
+        i = f[i];
+      }
+      if (sj !== tokens[(k + i + 1) % n]) {
+        if (sj < tokens[k % n]) k = j;
+        f[j - k] = -1;
+      } else {
+        f[j - k] = i + 1;
+      }
+    }
+    return k % n;
+  };
+  const minCyclic = (arr: readonly PolylineVertex[]): string => {
+    const tokens = arr.map(fmtV);
+    const start = boothMinRotation(tokens);
+    if (start === 0) return tokens.join('|');
+    return [...tokens.slice(start), ...tokens.slice(0, start)].join('|');
+  };
+  const f = minCyclic(ring);
+  const r = minCyclic(revRing);
+  return `P:1:${f <= r ? f : r}`;
+}
+
 /** AutoCAD OVERKILL: Remove duplicate overlapping entities & merge collinear lines (respects locked layers & visual properties!) */
 export function overkillDocument(
   doc: CadDocument,
@@ -2094,6 +2155,7 @@ export function overkillDocument(
   const kept: CadEntity[] = [];
   const removedEntities: CadEntity[] = [];
   const mergedIdSet = new Set<string>();
+  const polylines = new Set<string>();
   const hasScope = Boolean(scopeIds && scopeIds.size > 0);
   const inScope = (id: string) => !hasScope || scopeIds!.has(id);
 
@@ -2107,6 +2169,25 @@ export function overkillDocument(
     // Never delete or modify entities outside requested scope or on locked layers!
     if (!inScope(e.id) || isEntityLocked(e, doc)) {
       kept.push(e);
+      continue;
+    }
+
+    // RECTANG creates a closed polyline. Keep the first matching contour in scope,
+    // and leave associated parts, groups and generated toolpaths alone.
+    if (e.type === 'polyline' && e.vertices.length >= 2 && isEntityVisible(e, doc) &&
+        !e.slotMeta && !e.cutListMeta && !e.arrayMeta && !e.camKerf && !e.groupId &&
+        !e.nestedOutput && !e.engravingStroke && !e.url) {
+      const style = JSON.stringify([e.layer, e.color, e.colorAci, e.colorTrueColor, e.linetype,
+        e.lineweight, e.ltscale, e.width ?? 0, e.transparency, e.annotative, e.plotStyleName,
+        e.sectionStyleId, e.importedZ]);
+      const key = style + polylineGeometryKey(e, tol, true);
+      if (polylines.has(key)) {
+        removedCount++;
+        removedEntities.push(e);
+      } else {
+        polylines.add(key);
+        kept.push(e);
+      }
       continue;
     }
 

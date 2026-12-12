@@ -18,6 +18,26 @@ import { classifyWorkspaceTier } from '../hooks/useWorkspaceLayout';
 import { isToolPanelId } from '../components/ToolDock';
 
 describe('Wave 1A UX core engine & helpers', () => {
+  it('OVERKILL keeps one rectangle even when its twin starts on another corner or runs backwards', () => {
+    const doc = createBlankDocument('Rectangles');
+    const vertices = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 20 }, { x: 0, y: 20 }];
+    const rect = { ...makeBaseProps(doc), type: 'polyline' as const, closed: true, vertices, id: 'original' };
+    doc.entities = [
+      rect, { ...rect, id: 'copy' },
+      { ...rect, id: 'reverse', vertices: [vertices[1], vertices[0], vertices[3], vertices[2]] },
+      { ...rect, id: 'open', closed: false }, { ...rect, id: 'wide', width: 1 },
+      { ...rect, id: 'arc', vertices: [{ ...vertices[0], bulge: 0.1 }, ...vertices.slice(1)] },
+      { ...rect, id: 'styled', ltscale: 2 }, { ...rect, id: 'part', cutListMeta: { partName: 'Panel' } },
+    ];
+    const scoped = overkillDocument(doc, 1e-3, new Set(['copy', 'reverse']));
+    expect(scoped.removedEntities.map(e => e.id)).toEqual(['reverse']);
+    const result = startCommand('OVERKILL', doc, new Set());
+    expect(result.outcome?.removedEntities?.map(e => e.id)).toEqual(['copy', 'reverse']);
+    const next = result.docPatch!(doc);
+    expect(next.entities).toEqual([rect, ...doc.entities.slice(3)]);
+    expect(startCommand('OVERKILL', next, new Set()).docPatch).toBeUndefined();
+  });
+
   it('overkillDocument supports selection scope and returns removedEntities + mergedIds', () => {
     const doc = createBlankDocument('OverkillScope');
     const l1: CadEntity = { ...makeBaseProps(doc), id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } };
