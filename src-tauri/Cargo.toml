@@ -24,7 +24,9 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = ">=2.12.0, <3"
 
 [target.'cfg(windows)'.dependencies]
-# Already used by Tauri/wry (same versions); needed to ask WebView2 for a garbage collection.
+# Already used by Tauri/wry; needed to ask WebView2 for a garbage collection. Keep these on the same
+# minor versions wry uses (check `cargo tree -i webview2-com` after a Tauri bump): a mismatch builds a
+# second copy, and the ICoreWebView2 handle from wry would then not match the one used here.
 webview2-com = "0.39"
 windows-core = "0.62"
 

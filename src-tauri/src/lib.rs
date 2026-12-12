@@ -3351,7 +3351,34 @@ async fn save_exported_file(
 #[derive(Default)]
 struct StreamedSavesState {
     next_token: AtomicU64,
-    saves: Mutex<std::collections::HashMap<u64, SaveSink>>,
+    saves: Mutex<std::collections::HashMap<u64, StreamedSave>>,
+}
+
+/// One streamed save: the sink, the window whose page drives it, and the size the page announced.
+struct StreamedSave {
+    sink: SaveSink,
+    window: String,
+    expected_bytes: usize,
+}
+
+impl StreamedSavesState {
+    /// Discard unfinished saves (all, or those of one window) and their temporary files. A page that reloads
+    /// or crashes mid-save can never finish its save; the destination keeps its previous contents.
+    fn abort_unfinished(&self, window: Option<&str>) {
+        let Ok(mut saves) = self.saves.lock() else {
+            return;
+        };
+        let stale: Vec<u64> = saves
+            .iter()
+            .filter(|(_, save)| window.map_or(true, |label| save.window == label))
+            .map(|(token, _)| *token)
+            .collect();
+        for token in stale {
+            if let Some(save) = saves.remove(&token) {
+                abort_save_sink(save.sink);
+            }
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -3409,13 +3436,23 @@ async fn begin_streamed_export_save(
             token: None,
         });
     };
+    // The page runs one native save at a time, so anything this window still has open was abandoned
+    // (page reloaded or crashed mid-save): drop it before starting the new one.
+    state.abort_unfinished(Some(window.label()));
     let sink = open_save_sink(&dest)?;
     let token = state.next_token.fetch_add(1, Ordering::Relaxed) + 1;
     state
         .saves
         .lock()
         .map_err(|_| "Save state is unavailable.".to_string())?
-        .insert(token, sink);
+        .insert(
+            token,
+            StreamedSave {
+                sink,
+                window: window.label().to_string(),
+                expected_bytes: total_bytes,
+            },
+        );
     Ok(StreamedSaveBegin {
         cancelled: false,
         token: Some(token.to_string()),
@@ -3444,9 +3481,10 @@ async fn append_streamed_export_save(
         .saves
         .lock()
         .map_err(|_| "Save state is unavailable.".to_string())?;
-    let sink = saves
+    let save = saves
         .get_mut(&token)
         .ok_or_else(|| "Unknown or finished save.".to_string())?;
+    let sink = &mut save.sink;
     let result = if sink.written + bytes.len() > MAX_STREAMED_EXPORT_FILE_BYTES {
         Err(format!(
             "Export payload exceeds maximum size ({MAX_STREAMED_EXPORT_FILE_BYTES} bytes)."
@@ -3458,7 +3496,7 @@ async fn append_streamed_export_save(
         Ok(()) => Ok(sink.written),
         Err(err) => {
             if let Some(failed) = saves.remove(&token) {
-                abort_save_sink(failed);
+                abort_save_sink(failed.sink);
             }
             Err(err)
         }
@@ -3474,12 +3512,30 @@ async fn finish_streamed_export_save(
     let token = token
         .parse::<u64>()
         .map_err(|_| "Missing or invalid save token.".to_string())?;
-    let sink = state
+    let save = state
         .saves
         .lock()
         .map_err(|_| "Save state is unavailable.".to_string())?
         .remove(&token)
         .ok_or_else(|| "Unknown or finished save.".to_string())?;
+    finish_streamed_save(save, commit)
+}
+
+/// Commit (only when every announced byte arrived) or discard one streamed save.
+fn finish_streamed_save(save: StreamedSave, commit: bool) -> Result<DesktopSaveFileResult, String> {
+    let StreamedSave {
+        sink,
+        expected_bytes,
+        ..
+    } = save;
+    if commit && sink.written != expected_bytes {
+        // Never replace a drawing with a file shorter (or longer) than the one the page meant to write.
+        let written = sink.written;
+        abort_save_sink(sink);
+        return Err(format!(
+            "Export was incomplete ({written} of {expected_bytes} bytes); nothing was changed."
+        ));
+    }
     if !commit {
         abort_save_sink(sink);
         return Ok(DesktopSaveFileResult {
@@ -4164,6 +4220,24 @@ pub fn run() {
         .expect("error while building Desk2D desktop application");
 
     app.run(|app_handle, event| {
+        // Saves a closing window (or the exiting app) can no longer finish: remove their temporary files.
+        match &event {
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } => {
+                if let Some(state) = app_handle.try_state::<StreamedSavesState>() {
+                    state.abort_unfinished(Some(label));
+                }
+            }
+            tauri::RunEvent::Exit => {
+                if let Some(state) = app_handle.try_state::<StreamedSavesState>() {
+                    state.abort_unfinished(None);
+                }
+            }
+            _ => {}
+        }
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         if let tauri::RunEvent::Opened { urls } = event {
             let paths: Vec<PathBuf> = urls
@@ -4812,6 +4886,44 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().starts_with(".desk2d-save-"))
             .count();
         assert_eq!(leftovers, 0, "streamed save must not leave temporary files behind");
+
+        // A short streamed save is refused on commit and leaves the destination untouched.
+        let mut short = open_save_sink(&dest).expect("open sink 3");
+        write_save_sink(&mut short, b"0\nSECTION\n").expect("chunk");
+        let refused = finish_streamed_save(
+            StreamedSave { sink: short, window: "main".into(), expected_bytes: 36 },
+            true,
+        );
+        assert!(refused.is_err(), "incomplete streamed save must not be committed");
+        assert_eq!(
+            std::fs::read(&dest).expect("read 5"),
+            b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n"
+        );
+
+        // Saves abandoned by a reloaded/closed window are discarded per window, or all on exit.
+        let saves = StreamedSavesState::default();
+        for (token, window) in [(1u64, "main"), (2, "main"), (3, "other")] {
+            let mut sink = open_save_sink(&dest).expect("open abandoned sink");
+            write_save_sink(&mut sink, b"partial").expect("chunk");
+            saves.saves.lock().unwrap().insert(
+                token,
+                StreamedSave { sink, window: window.into(), expected_bytes: 99 },
+            );
+        }
+        saves.abort_unfinished(Some("main"));
+        assert_eq!(saves.saves.lock().unwrap().keys().copied().collect::<Vec<_>>(), vec![3]);
+        saves.abort_unfinished(None);
+        assert!(saves.saves.lock().unwrap().is_empty());
+        let leftovers = std::fs::read_dir(&dir)
+            .expect("list")
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".desk2d-save-"))
+            .count();
+        assert_eq!(leftovers, 0, "abandoned streamed saves must not leave temporary files behind");
+        assert_eq!(
+            std::fs::read(&dest).expect("read 6"),
+            b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n"
+        );
 
         #[cfg(unix)]
         {

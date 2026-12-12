@@ -168,7 +168,11 @@ describe('large DXF import (synthetic drawing, generated at test time)', () => {
   });
 
   it('splitting sections (and very large blocks) into small parts never changes the document', async () => {
-    const reference = docFingerprint(parseDxfBytesWithStats(bytes, 'synthetic.dxf'));
+    // Reference: every section read as one part (no splitting at all), so a split bug in the default
+    // part size cannot hide on both sides of the comparison.
+    const whole = { sliceMs: 60_000, partPairs: Number.POSITIVE_INFINITY };
+    const reference = docFingerprint(await parseDxfBytesAsync(bytes, 'synthetic.dxf', whole));
+    expect(docFingerprint(parseDxfBytesWithStats(bytes, 'synthetic.dxf'))).toBe(reference);
     for (const partPairs of [1, 7, 5_000]) {
       // A long slice keeps this a pure split test (no event-loop round trip per part).
       const split = await parseDxfBytesAsync(bytes, 'synthetic.dxf', { sliceMs: 60_000, partPairs });
@@ -211,9 +215,11 @@ describe('large DXF import (synthetic drawing, generated at test time)', () => {
     expect(Object.keys(cornerRef.doc.blocks).sort()).toEqual(['BIG', 'OPEN', 'TAG']);
     expect(cornerRef.doc.blocks.TAG.attDefs).toHaveLength(1);
     expect(cornerRef.doc.blocks.BIG.entities.map((e) => e.type)).toEqual(['polyline', 'insert', 'circle']);
+    const cornerWhole = docFingerprint(await parseDxfBytesAsync(cornerBytes, 'corner.dxf', whole));
     for (let partPairs = 1; partPairs <= 9; partPairs++) {
       const split = await parseDxfBytesAsync(cornerBytes, 'corner.dxf', { sliceMs: 60_000, partPairs });
       expect(docFingerprint(split)).toBe(docFingerprint(cornerRef));
+      expect(docFingerprint(split)).toBe(cornerWhole);
     }
   });
 

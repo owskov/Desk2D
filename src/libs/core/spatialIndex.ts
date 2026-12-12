@@ -148,6 +148,8 @@ export const SCENE_INDEX_LRU_MAX = 8;
  * hundreds of MB, and every edit leaves the previous one cached for the undo snapshot, so one edit could
  * double that and leave too little memory to save. Past this budget the oldest indexes are dropped (an undo
  * then rebuilds its index); ordinary drawings keep several cached indexes for fast undo.
+ * Trade-off: with two drawings this large open, switching tabs also rebuilds the index of the tab shown
+ * (seconds, not a crash); keeping both would cost the memory a save of either one needs.
  */
 export const SCENE_INDEX_LRU_LEAF_BUDGET = 3_000_000;
 

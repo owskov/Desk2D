@@ -2,9 +2,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildLargeDxf } from '../../../test-lab/fixtures/synthetic-large-dxf.mjs';
 import { parseDxfWithStats } from '../dxf/parser';
 import { writeDxf, writeDxfBlob, writeDxfParts } from '../dxf/writer';
-import { relieveJsHeap, SaveTooLargeError } from '../core/memoryGuard';
+import {
+  hasHeapRoomToApplyImport,
+  IMPORT_APPLY_HEAP_FRACTION,
+  isSaveTooLargeError,
+  relieveJsHeap,
+  SaveTooLargeError,
+} from '../core/memoryGuard';
 import { createBlankDocument, type CadDocument, type CadEntity, type SplineEntity } from '../core/types';
-import { readAutosaveRawText } from '../core/instanceAutosave';
+import {
+  autosaveGeneration,
+  deleteLargeAutosaveIdb,
+  enqueueAutosaveIdbOp,
+  readAutosaveRawText,
+  releaseInstanceAutosave,
+  writeInstanceAutosave,
+  writeLargeAutosaveIdb,
+} from '../core/instanceAutosave';
 import { getCachedSplineBBox, getCachedSplinePoints } from '../core/entityOps';
 import {
   DESKTOP_SAVE_CHUNK_BYTES,
@@ -326,5 +340,88 @@ describe('relieveJsHeap asks the desktop host for a garbage collection before an
         },
       }),
     ).toBe(false);
+  });
+});
+
+describe('a just-read huge drawing is only shown when there is memory left to show it', () => {
+  const noSleep = async () => {};
+  const perfAt = (share: number) => ({ memory: { usedJSHeapSize: share * 4e9, jsHeapSizeLimit: 4e9 } });
+  it('shows it below the threshold without asking the host for anything', async () => {
+    const invoke = vi.fn(async () => true);
+    expect(await hasHeapRoomToApplyImport({ perf: perfAt(IMPORT_APPLY_HEAP_FRACTION - 0.05), invoke })).toBe(true);
+    expect(invoke).not.toHaveBeenCalled();
+    // Runtimes without performance.memory (Firefox, WebKit) are never refused.
+    expect(await hasHeapRoomToApplyImport({ perf: {}, invoke })).toBe(true);
+  });
+  it('above it: shows it only if a garbage collection frees enough, otherwise refuses', async () => {
+    const perf = perfAt(IMPORT_APPLY_HEAP_FRACTION + 0.05);
+    const freeing = async () => {
+      perf.memory.usedJSHeapSize = 0.3 * 4e9;
+      return true;
+    };
+    expect(await hasHeapRoomToApplyImport({ perf, invoke: freeing, sleep: noSleep })).toBe(true);
+    const stillFull = perfAt(IMPORT_APPLY_HEAP_FRACTION + 0.05);
+    expect(await hasHeapRoomToApplyImport({ perf: stillFull, invoke: async () => true, sleep: noSleep })).toBe(false);
+    expect(await hasHeapRoomToApplyImport({ perf: stillFull, invoke: null })).toBe(false);
+  });
+});
+
+describe('recovery copies of one window stay in order', () => {
+  it('IndexedDB operations of a slot run in call order even when an earlier one is slower', async () => {
+    const order: string[] = [];
+    const later = (label: string, ms: number) => () =>
+      new Promise<string>((resolve) => setTimeout(() => (order.push(label), resolve(label)), ms));
+    const slow = enqueueAutosaveIdbOp('order-test', later('slow write', 30));
+    const failing = enqueueAutosaveIdbOp('order-test', async () => {
+      order.push('failing write');
+      throw new Error('quota');
+    });
+    const fast = enqueueAutosaveIdbOp('order-test', later('delete', 0));
+    const other = enqueueAutosaveIdbOp('other-window', later('other window', 0));
+    await expect(failing).rejects.toThrow('quota');
+    expect(await Promise.all([slow, fast, other])).toEqual(['slow write', 'delete', 'other window']);
+    expect(order).toEqual(['other window', 'slow write', 'failing write', 'delete']);
+  });
+  it('every write, release or delete of the copy bumps its generation, so a slower save can see it is stale', async () => {
+    const mem = new Map<string, string>();
+    const store = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, v),
+      removeItem: (k: string) => void mem.delete(k),
+      key: (i: number) => [...mem.keys()][i] ?? null,
+      get length() {
+        return mem.size;
+      },
+    };
+    const id = 'generation-test';
+    let gen = autosaveGeneration(id);
+    const bumped = () => {
+      const next = autosaveGeneration(id);
+      const changed = next !== gen;
+      gen = next;
+      return changed;
+    };
+    writeInstanceAutosave(id, 'A', '{}', store);
+    expect(bumped()).toBe(true);
+    releaseInstanceAutosave(id, store);
+    expect(bumped()).toBe(true);
+    const write = writeLargeAutosaveIdb(id, 'A', '{}');
+    expect(bumped()).toBe(true); // synchronously, before the write itself runs
+    const del = deleteLargeAutosaveIdb(id);
+    expect(bumped()).toBe(true);
+    await Promise.all([write, del]);
+    expect(bumped()).toBe(false);
+  });
+});
+
+describe('which save errors mean "too large to save"', () => {
+  it('engine allocation limits and SaveTooLargeError do; other RangeErrors and errors do not', () => {
+    expect(isSaveTooLargeError(new SaveTooLargeError())).toBe(true);
+    expect(isSaveTooLargeError(new RangeError('Invalid string length'))).toBe(true);
+    expect(isSaveTooLargeError(new RangeError('Invalid array length'))).toBe(true);
+    expect(isSaveTooLargeError(new RangeError('Array buffer allocation failed'))).toBe(true);
+    expect(isSaveTooLargeError(new RangeError('Maximum call stack size exceeded'))).toBe(false);
+    expect(isSaveTooLargeError(new Error('Invalid string length'))).toBe(false);
+    expect(isSaveTooLargeError(new Error('disk full'))).toBe(false);
   });
 });

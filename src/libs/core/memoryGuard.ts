@@ -66,10 +66,39 @@ export async function relieveJsHeap(
   return false;
 }
 
+/**
+ * Share of the JS heap limit above which a fully read drawing is not shown. Showing it (layout fit, first
+ * render, scene index) needs headroom the parse guard does not cover. Measured in Chromium with a 4 GB heap:
+ * the third open 300 MB synthetic DXF ends its parse at ~64 % (garbage included) and opens fine.
+ */
+export const IMPORT_APPLY_HEAP_FRACTION = 0.8;
+
+/**
+ * Whether a drawing that has just been read can be shown without risking the renderer's "Out of Memory"
+ * page: true below IMPORT_APPLY_HEAP_FRACTION, otherwise after freeing garbage (desktop) brings it below.
+ */
+export async function hasHeapRoomToApplyImport(
+  opts: { perf?: unknown; invoke?: HostInvoke | null; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<boolean> {
+  const over = () => isJsHeapNearLimit(IMPORT_APPLY_HEAP_FRACTION, opts.perf);
+  if (!over()) return true;
+  return relieveJsHeap(over, { invoke: opts.invoke, sleep: opts.sleep });
+}
+
 /** A save stopped because writing the file would exhaust the memory the app can use; nothing was written. */
 export class SaveTooLargeError extends Error {
   constructor() {
     super('The drawing is too large to save in this format on this device: it needs more memory than the app can use.');
     this.name = 'SaveTooLargeError';
   }
+}
+
+/** RangeErrors V8 raises when a string, array or buffer outgrows what the engine can allocate. */
+const ENGINE_SIZE_LIMIT_MESSAGE = /Invalid string length|Invalid array length|Array buffer allocation failed|out of memory/i;
+/**
+ * True for errors meaning the file was too large to write in memory (nothing was written). Other
+ * RangeErrors (e.g. a stack overflow from deeply nested blocks) are real errors and are reported as such.
+ */
+export function isSaveTooLargeError(err: unknown): boolean {
+  return err instanceof SaveTooLargeError || (err instanceof RangeError && ENGINE_SIZE_LIMIT_MESSAGE.test(err.message));
 }

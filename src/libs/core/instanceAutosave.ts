@@ -469,6 +469,7 @@ export function writeInstanceAutosave(
 ): boolean {
   const store = localStore === undefined ? safeLocalStorage() : localStore;
   if (!store) return false;
+  bumpAutosaveGeneration(instanceId);
 
   const liveMap = readLiveInstances(store, nowMs);
   liveMap[instanceId] = nowMs;
@@ -702,6 +703,7 @@ export function releaseInstanceAutosave(
 ): void {
   const store = localStore === undefined ? safeLocalStorage() : localStore;
   if (!store) return;
+  bumpAutosaveGeneration(instanceId);
   try {
     store.removeItem(instanceAutosaveKey(instanceId));
   } catch {
@@ -899,11 +901,53 @@ function openAutosaveIdb(): Promise<IDBDatabase | null> {
   });
 }
 
-export async function writeLargeAutosaveIdb(
+/**
+ * Ordering of one window's recovery copy. Every write, release or delete of it bumps its generation
+ * synchronously, so a slow background autosave can tell that something newer happened while it was
+ * serializing (and must not overwrite it or clear the newer copy). IndexedDB writes/deletes of a slot run
+ * one after another in call order: each opens its own connection, which could otherwise reorder them.
+ */
+const autosaveGenerations = new Map<string, number>();
+const autosaveIdbQueues = new Map<string, Promise<void>>();
+
+export function autosaveGeneration(instanceId: string): number {
+  return autosaveGenerations.get(instanceId) ?? 0;
+}
+
+function bumpAutosaveGeneration(instanceId: string): void {
+  autosaveGenerations.set(instanceId, autosaveGeneration(instanceId) + 1);
+}
+
+/** Runs `op` after every earlier queued IndexedDB operation on the same slot has settled. */
+export function enqueueAutosaveIdbOp<T>(instanceId: string, op: () => Promise<T>): Promise<T> {
+  const prev = autosaveIdbQueues.get(instanceId) ?? Promise.resolve();
+  const result = prev.then(op);
+  const tail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  autosaveIdbQueues.set(instanceId, tail);
+  void tail.then(() => {
+    if (autosaveIdbQueues.get(instanceId) === tail) autosaveIdbQueues.delete(instanceId);
+  });
+  return result;
+}
+
+export function writeLargeAutosaveIdb(
   instanceId: string,
   docName: string,
   raw: string | Blob,
   nowMs = Date.now(),
+): Promise<boolean> {
+  bumpAutosaveGeneration(instanceId);
+  return enqueueAutosaveIdbOp(instanceId, () => writeLargeAutosaveIdbNow(instanceId, docName, raw, nowMs));
+}
+
+async function writeLargeAutosaveIdbNow(
+  instanceId: string,
+  docName: string,
+  raw: string | Blob,
+  nowMs: number,
 ): Promise<boolean> {
   const db = await openAutosaveIdb();
   if (!db) return false;
@@ -950,7 +994,12 @@ export async function writeLargeAutosaveIdb(
   }
 }
 
-export async function deleteLargeAutosaveIdb(instanceId: string): Promise<void> {
+export function deleteLargeAutosaveIdb(instanceId: string): Promise<void> {
+  bumpAutosaveGeneration(instanceId);
+  return enqueueAutosaveIdbOp(instanceId, () => deleteLargeAutosaveIdbNow(instanceId));
+}
+
+async function deleteLargeAutosaveIdbNow(instanceId: string): Promise<void> {
   const db = await openAutosaveIdb();
   if (!db) return;
   try {

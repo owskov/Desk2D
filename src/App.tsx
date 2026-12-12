@@ -186,6 +186,7 @@ import {
   writeHiddenRibbonTabs,
   writeInstanceAutosave,
   writeLargeAutosaveIdb,
+  autosaveGeneration,
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
   COMMAND_CATALOG,
@@ -200,7 +201,13 @@ import {
   writeDxf,
   writeDxfBlob,
 } from '@dxf/index';
-import { isJsHeapNearLimit, readJsHeapUsage, relieveJsHeap, SaveTooLargeError } from '@core/memoryGuard';
+import {
+  hasHeapRoomToApplyImport,
+  isJsHeapNearLimit,
+  isSaveTooLargeError,
+  readJsHeapUsage,
+  relieveJsHeap,
+} from '@core/memoryGuard';
 import { pruneDocumentSceneIndexCache } from '@core/spatialIndex';
 import {
   BatchExportFormat,
@@ -426,8 +433,9 @@ const rememberAutosaveFileName = (doc: CadDocument, sourceFileName: string | und
 const autosaveFileNameOf = (doc: CadDocument): string | undefined => autosaveFileNameByDoc.get(doc);
 const serializeAutosaveProject = (doc: CadDocument): string => serializeProject(doc, true, autosaveFileNameOf(doc));
 
-/** True for errors meaning the file was too large to write in memory (nothing was written). */
-const isSaveTooLargeError = (err: unknown): boolean => err instanceof SaveTooLargeError || err instanceof RangeError;
+/** The log line for a too-large save, keeping the engine's own wording for diagnostics. */
+const saveTooLargeLogLine = (msg: string, err: unknown): string =>
+  err instanceof RangeError ? `${msg} [${err.message}]` : msg;
 /** Why a save did not write anything, in the UI language (the desktop size limit gets its own advice). */
 const saveFailedMessage = (
   fileName: string,
@@ -1238,6 +1246,9 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
+  /** Read by async handlers that finish after the user may have closed or switched dialogs. */
+  const dialogRef = useRef<ActiveDialog>(null);
+  dialogRef.current = dialog;
   /** Docked Symbol Library palette (TOOLPALETTES) — stays open while stamping symbols */
   const [symbolPaletteOpen, setSymbolPaletteOpen] = useState(false);
   useEffect(() => {
@@ -3382,7 +3393,7 @@ export const App: React.FC = () => {
         if (isSaveTooLargeError(err)) {
           const msg = saveTooLargeMessage(savedName, uiLang);
           setFileNotice(msg);
-          appendLogs([msg]);
+          appendLogs([saveTooLargeLogLine(msg, err)]);
         } else {
           appendLogs([`Save error (${savedName}): ${(err as Error).message}`]);
         }
@@ -3469,8 +3480,12 @@ export const App: React.FC = () => {
                         docs: docsCopy.map((d) => serializeAutosaveProject(d)),
                       }),
                     };
-              void writeLargeAutosaveIdb(instanceIdRef.current, shrunk.docName, shrunk.serialized).then((ok) => {
-                if (ok) releaseInstanceAutosave(instanceIdRef.current);
+              const instanceId = instanceIdRef.current;
+              const written = writeLargeAutosaveIdb(instanceId, shrunk.docName, shrunk.serialized);
+              const writeGen = autosaveGeneration(instanceId);
+              void written.then((ok) => {
+                // Clear the small copy only if nothing newer was autosaved meanwhile.
+                if (ok && autosaveGeneration(instanceId) === writeGen) releaseInstanceAutosave(instanceId);
               });
             }, 0);
           } else {
@@ -3746,6 +3761,11 @@ export const App: React.FC = () => {
       if (!targetTab) return;
       const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
       const saveFormat = resolveDrawingFileFormat(targetTab.sourceFileName, defaultDrawingFormat);
+      // The save awaits (serializing, native dialog, streaming): tabs may be closed or edited meanwhile, so the
+      // result is applied to the same tab by id, and only marks it saved if it still shows what was written.
+      const savedTabId = targetTab.tabId;
+      const snapshotDoc = targetTab.doc;
+      const snapshotBedit = targetTab.beditSession;
       try {
         await freeMemoryBeforeLargeSave();
         const serialized = await serializeDrawingBlobForFormat(targetDoc, saveFormat, undefined, {
@@ -3762,8 +3782,14 @@ export const App: React.FC = () => {
           appendLogs([msg]);
           return;
         }
-        const nextTabs = tabsRef.current.map((t, i) =>
-          i === tabIdx ? { ...t, dirty: false, sourceFileName: serialized.fileName } : t,
+        const nextTabs = tabsRef.current.map((t) =>
+          t.tabId === savedTabId
+            ? {
+                ...t,
+                dirty: t.doc === snapshotDoc && t.beditSession === snapshotBedit ? false : t.dirty,
+                sourceFileName: serialized.fileName,
+              }
+            : t,
         );
         setTabs(nextTabs);
         reconcileInstanceAutosaveForTabs(nextTabs);
@@ -3777,7 +3803,7 @@ export const App: React.FC = () => {
         if (isSaveTooLargeError(err)) {
           const msg = saveTooLargeMessage(formatDrawingFileName(targetDoc.name, saveFormat), uiLang);
           setFileNotice(msg);
-          appendLogs([msg]);
+          appendLogs([saveTooLargeLogLine(msg, err)]);
         } else {
           appendLogs([`Save error (${targetDoc.name}): ${(err as Error).message}`]);
         }
@@ -3811,6 +3837,9 @@ export const App: React.FC = () => {
         return;
       }
       const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
+      const savedTabId = targetTab.tabId;
+      const snapshotDoc = targetTab.doc;
+      const snapshotBedit = targetTab.beditSession;
       if (saveAsBusyRef.current) return;
       saveAsBusyRef.current = true;
       setSaveAsBusy(true);
@@ -3829,13 +3858,15 @@ export const App: React.FC = () => {
           // Keep the dialog open (showing why) so another format or name can be chosen.
           const msg = saveFailedMessage(serialized.fileName, res, uiLang);
           setSaveAsError(msg);
+          if (dialogRef.current !== 'saveAs') setFileNotice(msg);
           appendLogs([msg]);
           return;
         }
         const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
         if (isNativeEditable) {
-          const nextTabs = tabsRef.current.map((t, i) => {
-            if (i !== targetIdx) return t;
+          const nextTabs = tabsRef.current.map((t) => {
+            if (t.tabId !== savedTabId) return t;
+            const stillCurrent = t.doc === snapshotDoc && t.beditSession === snapshotBedit;
             const nextDoc = renameActiveTab ? { ...t.doc, name: baseName } : t.doc;
             const nextBedit =
               renameActiveTab && t.beditSession
@@ -3845,7 +3876,7 @@ export const App: React.FC = () => {
               ...t,
               doc: nextDoc,
               beditSession: nextBedit,
-              dirty: false,
+              dirty: stillCurrent ? false : t.dirty,
               sourceFileName: renameActiveTab ? serialized.fileName : t.sourceFileName,
             };
           });
@@ -3856,17 +3887,19 @@ export const App: React.FC = () => {
           `SAVEAS: Saved "${serialized.fileName}" (${serialized.blob.size} bytes).`,
           ...(serialized.notices.length > 0 ? [`SAVEAS notice: ${serialized.notices.join('; ')}.`] : []),
         ]);
-        setDialog(null);
+        // Close only the Save As dialog: the user may have dismissed it and opened another one meanwhile.
+        setDialog((d) => (d === 'saveAs' ? null : d));
         setFileActionTargetTabIdx(null);
       } catch (err) {
-        if (isSaveTooLargeError(err)) {
-          const msg = saveTooLargeMessage(`${sanitizeDrawingBaseName(baseName, 'Drawing1')}.${format}`, uiLang);
-          setSaveAsError(msg);
-          appendLogs([msg]);
-        } else {
-          setSaveAsError(uiLang === 'da' ? `Kunne ikke gemme: ${(err as Error).message}` : `Could not save: ${(err as Error).message}`);
-          appendLogs([`SAVEAS error: ${(err as Error).message}`]);
-        }
+        const msg = isSaveTooLargeError(err)
+          ? saveTooLargeMessage(`${sanitizeDrawingBaseName(baseName, 'Drawing1')}.${format}`, uiLang)
+          : uiLang === 'da'
+            ? `Kunne ikke gemme: ${(err as Error).message}`
+            : `Could not save: ${(err as Error).message}`;
+        setSaveAsError(msg);
+        // If the dialog was dismissed while saving, show the failure where the user will see it.
+        if (dialogRef.current !== 'saveAs') setFileNotice(msg);
+        appendLogs([isSaveTooLargeError(err) ? saveTooLargeLogLine(msg, err) : `SAVEAS error: ${(err as Error).message}`]);
       } finally {
         saveAsBusyRef.current = false;
         setSaveAsBusy(false);
@@ -4168,7 +4201,6 @@ export const App: React.FC = () => {
   /** Large-file import progress (DXF streams in slices so the UI stays responsive and can cancel). */
   const [importProgress, setImportProgress] = useState<{ name: string; percent: number; preparing: boolean } | null>(null);
   const importAbortRef = useRef<AbortController | null>(null);
-  const importBannerTimerRef = useRef<number | undefined>(undefined);
   useEffect(() => (fileNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined), [fileNotice]);
 
   const handleExportWBlock = useCallback((req?: WBlockRequest) => {
@@ -6370,6 +6402,10 @@ export const App: React.FC = () => {
   const loadImportedFile = useCallback(
     async (file: File) => {
       if (getAppUpdateState().status === 'installing') return;
+      // Imports can overlap (a second Open or a drop while a large DXF is read): each one only clears the
+      // Cancel controller and banner timer it set up itself.
+      let ownImportController: AbortController | null = null;
+      let ownBannerTimer: number | undefined;
       try {
         const lower = file.name.toLowerCase();
         if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
@@ -6456,11 +6492,12 @@ export const App: React.FC = () => {
           // Cancel (Esc or the banner button) and the delayed progress banner are armed before the file is
           // read, so a large drawing can be cancelled from the moment it was chosen.
           const controller = new AbortController();
+          ownImportController = controller;
           importAbortRef.current = controller;
           // Only imports that take noticeable time show the progress banner (no flash for normal files).
           let percent = 0;
           let bannerShown = false;
-          importBannerTimerRef.current = window.setTimeout(() => {
+          ownBannerTimer = window.setTimeout(() => {
             bannerShown = true;
             setImportProgress({ name: file.name, percent, preparing: false });
           }, IMPORT_BANNER_DELAY_MS);
@@ -6490,12 +6527,18 @@ export const App: React.FC = () => {
                   setImportProgress((cur) => (cur && cur.name === file.name ? { ...cur, percent } : cur));
                 },
               });
+              // The read drawing still has to be laid out, rendered and indexed: stop here, with the clear
+              // message, rather than in the renderer's "Out of Memory" page while it is shown.
+              if (!(await hasHeapRoomToApplyImport())) {
+                if (controller.signal.aborted) throw new DxfImportCancelledError();
+                throw new DxfImportTooLargeError(file.name);
+              }
             }
           } catch (err) {
             disarmCancel();
             throw err;
           } finally {
-            window.clearTimeout(importBannerTimerRef.current);
+            window.clearTimeout(ownBannerTimer);
           }
           if (!dxfRes) {
             disarmCancel();
@@ -6609,8 +6652,8 @@ export const App: React.FC = () => {
         recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
         appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
       } finally {
-        importAbortRef.current = null;
-        window.clearTimeout(importBannerTimerRef.current);
+        if (ownImportController && importAbortRef.current === ownImportController) importAbortRef.current = null;
+        window.clearTimeout(ownBannerTimer);
         // Keep "preparing" visible until the opened drawing has painted its first frame.
         requestAnimationFrame(() =>
           requestAnimationFrame(() => setImportProgress((cur) => (cur && cur.name === file.name ? null : cur))),
@@ -6853,11 +6896,23 @@ export const App: React.FC = () => {
           if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M13_AUTOSAVE_CORRUPT')) return;
           const docName = docs.length === 1 ? docs[0].name : `${docs[0].name} (+${docs.length - 1})`;
           heavyAutosaveBusyRef.current = true;
+          // A time-sliced run can be overtaken (a newer autosave, an immediate flush, a save or close that
+          // releases the copy). Then it must neither write its older snapshot nor clear the newer copy.
+          const instanceId = instanceIdRef.current;
+          const startGen = autosaveGeneration(instanceId);
+          let writeGen = -1;
           const blobReady = immediate
             ? Promise.resolve<Blob | null>(new Blob(Array.from(serializeAutosaveChunks(docs, autosaveFileNameOf)), { type: 'application/json' }))
-            : collectChunksToBlob(serializeAutosaveChunks(docs, autosaveFileNameOf));
+            : collectChunksToBlob(serializeAutosaveChunks(docs, autosaveFileNameOf), {
+                isStale: () => autosaveGeneration(instanceId) !== startGen,
+              });
           void blobReady
-            .then((blob) => (blob ? writeLargeAutosaveIdb(instanceIdRef.current, docName, blob) : false))
+            .then((blob) => {
+              if (!blob || autosaveGeneration(instanceId) !== startGen) return false;
+              const written = writeLargeAutosaveIdb(instanceId, docName, blob);
+              writeGen = autosaveGeneration(instanceId);
+              return written;
+            })
             .catch(() => false)
             .then((ok) => {
               heavyAutosaveBusyRef.current = false;
@@ -6865,9 +6920,9 @@ export const App: React.FC = () => {
                 heavyAutosavePendingRef.current = false;
                 window.setTimeout(runAsyncIdbSave, 0);
               }
-              if (ok) {
+              if (ok && autosaveGeneration(instanceId) === writeGen) {
                 // Only clear any previous localStorage slot AFTER IndexedDB confirms the newer copy
-                releaseInstanceAutosave(instanceIdRef.current);
+                releaseInstanceAutosave(instanceId);
                 for (const [id, rev] of snapshotRevs.entries()) {
                   const curSaved = savedRevisionsRef.current.get(id) ?? 0;
                   if (rev > curSaved) savedRevisionsRef.current.set(id, rev);
@@ -6955,11 +7010,17 @@ export const App: React.FC = () => {
       if (hasHeavyDirty) {
         const built = buildWindowAutosavePayload();
         if (built) {
-          const ok = await writeLargeAutosaveIdb(instanceIdRef.current, built.docName, built.serialized);
-          if (ok) {
-            releaseInstanceAutosave(instanceIdRef.current);
-            for (const [id, snap] of tabSnapshotsRef.current.entries()) {
-              if (snap.dirty) savedRevisionsRef.current.set(id, snap.editRevision);
+          const instanceId = instanceIdRef.current;
+          const writtenRevs = new Map<string, number>();
+          for (const [id, snap] of tabSnapshotsRef.current.entries()) {
+            if (snap.dirty) writtenRevs.set(id, snap.editRevision);
+          }
+          const written = writeLargeAutosaveIdb(instanceId, built.docName, built.serialized);
+          const writeGen = autosaveGeneration(instanceId);
+          if ((await written) && autosaveGeneration(instanceId) === writeGen) {
+            releaseInstanceAutosave(instanceId);
+            for (const [id, rev] of writtenRevs) {
+              if (rev > (savedRevisionsRef.current.get(id) ?? 0)) savedRevisionsRef.current.set(id, rev);
             }
           }
         }
