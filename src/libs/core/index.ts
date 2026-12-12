@@ -17,6 +17,7 @@ export * from './annotationOps';
 export * from './dimensionBreaks';
 export * from './instanceAutosave';
 export * from './appPreferences';
+export * from './windowTitle';
 export * from './spatialIndex';
 export * from './helpContent';
 export * from './v4ModifyOps';

@@ -109,34 +109,48 @@ describe('swUpdate coordinator', () => {
     expect(onReload).toHaveBeenCalledTimes(1);
   });
 
-  it('blocks auto-reload and 1-click SW activation when telemetry consent is OFF, and downgrades auto -> notify on opt-out', async () => {
+  it('auto-reloads a clean workspace without update statistics consent, and opting out of statistics never changes the mode', async () => {
     const env = makeFakeSwEnv(true);
     env.registration.waiting = env.waitingWorker;
     const onReload = vi.fn();
 
-    // Attempting to enable 'auto' without consent clamps to 'notify'
+    // Automatic updates do not depend on the statistics opt-in
     setSwUpdateTelemetryConsent(false);
     setSwUpdateMode('auto');
-    expect(getSwUpdateMode()).toBe('notify');
+    expect(getSwUpdateMode()).toBe('auto');
 
     setSwUpdateHasUnsavedWork(false);
     initServiceWorkerUpdates({ swContainer: env.swContainer, onReload });
     await flushMicrotasks();
 
-    expect(env.waitingWorker.postMessage).not.toHaveBeenCalled();
-    expect(onReload).not.toHaveBeenCalled();
-    expect(getSwUpdateState()).toEqual({ updateAvailable: true, dismissed: false });
+    expect(env.waitingWorker.postMessage).toHaveBeenCalledWith(SW_SKIP_WAITING_MESSAGE);
+    env.containerTarget.dispatch('controllerchange');
+    expect(onReload).toHaveBeenCalledTimes(1);
 
-    // 1-click SW reload is blocked without consent
-    expect(applyPendingSwUpdate({ allowReloadWithoutWaiting: false })).toBe(false);
-    expect(env.waitingWorker.postMessage).not.toHaveBeenCalled();
-
-    // Enabling consent unlocks 'auto', and turning consent OFF immediately downgrades 'auto' -> 'notify'
+    // Turning statistics on and off again leaves the update mode untouched
     setSwUpdateTelemetryConsent(true);
-    setSwUpdateMode('auto');
     expect(getSwUpdateMode()).toBe('auto');
     setSwUpdateTelemetryConsent(false);
-    expect(getSwUpdateMode()).toBe('notify');
+    expect(getSwUpdateMode()).toBe('auto');
+  });
+
+  it('allows 1-click SW activation without update statistics consent (Save Gate still applies)', async () => {
+    const env = makeFakeSwEnv(true);
+    env.registration.waiting = env.waitingWorker;
+    const onReload = vi.fn();
+
+    setSwUpdateTelemetryConsent(false);
+    setSwUpdateMode('notify');
+    setSwUpdateHasUnsavedWork(false);
+    initServiceWorkerUpdates({ swContainer: env.swContainer, onReload });
+    await flushMicrotasks();
+
+    // Notify mode never auto-applies
+    expect(env.waitingWorker.postMessage).not.toHaveBeenCalled();
+    expect(getSwUpdateState()).toEqual({ updateAvailable: true, dismissed: false });
+
+    expect(applyPendingSwUpdate({ allowReloadWithoutWaiting: false })).toBe(true);
+    expect(env.waitingWorker.postMessage).toHaveBeenCalledWith(SW_SKIP_WAITING_MESSAGE);
   });
 
   it('shows non-blocking update banner instead of auto-reloading when drawing has unsaved work', async () => {

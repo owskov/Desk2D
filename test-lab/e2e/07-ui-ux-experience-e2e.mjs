@@ -831,7 +831,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           { name: 'update_mode_name', sel: '.update-mode-tile.is-selected .update-mode-name', min: 4.5 },
           { name: 'update_mode_desc', sel: '.update-mode-tile .update-mode-desc', min: 4.5 },
           { name: 'update_action_title', sel: '.update-action-title', min: 4.5 },
-          { name: 'update_trace_active', sel: '.update-trace-row.is-active', min: 4.5 },
+          { name: 'update_stats_optin', sel: '.update-stats-row span', min: 4.5 },
           { name: 'update_download_link', sel: '.update-download-section-link', min: 4.5 },
         ]);
         await page.keyboard.press('Escape');

@@ -94,7 +94,6 @@ export type AppUpdateErrorCode =
   | 'other-sessions'
   | 'instance-probe-failed'
   | 'sw-not-ready'
-  | 'telemetry-consent-required'
   | 'generic'
   | null;
 export type AppUpdateDeferredReason =
@@ -103,7 +102,6 @@ export type AppUpdateDeferredReason =
   | 'other-instances'
   | 'other-sessions'
   | 'instance-probe-failed'
-  | 'telemetry-consent-required'
   | 'mode-changed'
   | null;
 
@@ -225,6 +223,8 @@ export interface AppUpdateState {
   errorPhase: AppUpdateErrorPhase;
   errorCode: AppUpdateErrorCode;
   autoUpdateDeferredReason: AppUpdateDeferredReason;
+  /** Desktop: the downloaded update installs automatically when the user closes Desk2D. */
+  installOnExitArmed?: boolean;
 }
 
 export interface ApplyAppUpdateOptions {
@@ -243,7 +243,6 @@ export interface ApplyAppUpdateResult {
     | 'opened-download'
     | 'blocked-unsaved'
     | 'blocked-multi-instance'
-    | 'blocked-telemetry-consent'
     | 'sw-not-ready'
     | 'noop';
   error?: string;
@@ -891,6 +890,47 @@ function emit(): void {
 function patchState(patch: Partial<AppUpdateState>): void {
   state = { ...state, ...patch };
   emit();
+  syncInstallOnExit();
+}
+
+/** Version the desktop host was last asked to install on exit ('' = disarmed), to avoid repeat IPC. */
+let installOnExitRequestedVersion = '';
+
+/**
+ * Automatic mode on desktop: when an update is downloaded but could not install right away
+ * (a drawing is open, unsaved edits, another window), ask the host to install it when Desk2D exits.
+ * Disarms as soon as the update is no longer staged or the user leaves automatic mode.
+ */
+function syncInstallOnExit(): void {
+  if (state.runtime !== 'tauri') return;
+  const wanted =
+    state.mode === 'auto' &&
+    state.status === 'ready-to-restart' &&
+    state.updateSource === 'tauri-native' &&
+    state.nativeInstallSupported &&
+    state.availableVersion
+      ? state.availableVersion
+      : '';
+  if (wanted === installOnExitRequestedVersion) return;
+  installOnExitRequestedVersion = wanted;
+  const invoke = getActiveTauriInvoke();
+  if (!invoke) return;
+  void invoke('set_desktop_update_install_on_exit', {
+    enabled: wanted !== '',
+    expectedVersion: wanted || null,
+  })
+    .then((armed) => {
+      const nextArmed = wanted !== '' && armed === true && installOnExitRequestedVersion === wanted;
+      if (Boolean(state.installOnExitArmed) !== nextArmed) patchState({ installOnExitArmed: nextArmed });
+    })
+    .catch(() => {
+      // Older host without the command: the update still installs on the next start.
+      if (state.installOnExitArmed) patchState({ installOnExitArmed: false });
+    });
+  if (wanted === '' && state.installOnExitArmed) {
+    state = { ...state, installOnExitArmed: false };
+    emit();
+  }
 }
 
 function getActiveFetch(): typeof fetch | null {
@@ -1020,7 +1060,6 @@ function computeDeferredReason(probe: RunningInstanceProbe, mode: AppUpdateMode)
   const instReason = computeInstanceDeferredReason(probe);
   if (instReason) return instReason;
   if (hasUserDrawingOpen) return 'drawing-open';
-  if (!readUpdateTelemetryConsent(storageRef)) return 'telemetry-consent-required';
   if (mode !== 'auto') return 'mode-changed';
   return null;
 }
@@ -1079,7 +1118,6 @@ export async function refreshAppUpdateSafetyStatus(): Promise<AppUpdateState> {
 
 async function runNativeAutoDownloadAndMaybeInstall(version: string): Promise<void> {
   if (autoDownloadTriggeredVersion === version || applyInFlight) return;
-  if (!readUpdateTelemetryConsent(storageRef)) return;
   autoDownloadTriggeredVersion = version;
   const invoke = getActiveTauriInvoke();
   if (!invoke || !state.nativeUpdaterConfigured || !state.nativeInstallSupported) return;
@@ -1119,14 +1157,14 @@ async function runNativeAutoDownloadAndMaybeInstall(version: string): Promise<vo
     const probe = await refreshRunningInstanceProbe(invoke);
     let deferred = computeDeferredReason(probe, state.mode);
 
-    // Safety invariant: ONLY auto-install when mode is STILL 'auto', telemetry consent is STILL ON,
-    // workspace is completely clean & empty, AND no other Desk2D windows or RDS sessions are running!
-    if (deferred === null && state.mode === 'auto' && readUpdateTelemetryConsent(storageRef)) {
+    // Safety invariant: ONLY auto-install when mode is STILL 'auto', the workspace is completely
+    // clean & empty, AND no other Desk2D windows or RDS sessions are running!
+    if (deferred === null && state.mode === 'auto') {
       await runBeforeInstallFlush();
-      // Re-check CAD safety, consent & update mode AFTER async flush completes (user may have edited or switched to Off!).
+      // Re-check CAD safety & update mode AFTER async flush completes (user may have edited or switched to Off!).
       const postFlushProbe = await refreshRunningInstanceProbe(invoke);
       deferred = computeDeferredReason(postFlushProbe, state.mode);
-      if (deferred === null && state.mode === 'auto' && readUpdateTelemetryConsent(storageRef)) {
+      if (deferred === null && state.mode === 'auto') {
         patchState({
           status: 'installing',
           downloadProgress: 100,
@@ -1299,13 +1337,9 @@ export function setAppUpdateMode(mode: AppUpdateMode): AppUpdateMode {
     mode: saved,
     telemetryConsent: consent,
     autoUpdateDeferredReason: nextDeferred,
-    ...(requested === 'auto' && !consent
-      ? { errorCode: 'telemetry-consent-required' as AppUpdateErrorCode }
-      : {}),
   });
   if (
     saved === 'auto' &&
-    consent &&
     state.status === 'available' &&
     state.updateSource === 'tauri-native' &&
     state.availableVersion
@@ -1320,27 +1354,8 @@ export function setAppUpdateTelemetryConsent(enabled: boolean): boolean {
   syncUpdateTelemetryConsentState(saved, state.currentVersion, storageRef);
   setSwUpdateTelemetryConsent(saved);
 
-  let nextMode = state.mode;
-  if (!saved && state.mode === 'auto') {
-    nextMode = writeAppUpdateMode('notify', storageRef);
-    setSwUpdateMode(nextMode);
-  } else {
-    setSwUpdateMode(resolveEffectiveAppUpdateMode(state.mode, saved));
-  }
-
-  const nextDeferred =
-    state.status === 'ready-to-restart'
-      ? computeDeferredReason(currentInstanceProbeFromState(), nextMode)
-      : state.autoUpdateDeferredReason;
-
-  patchState({
-    telemetryConsent: saved,
-    mode: nextMode,
-    autoUpdateDeferredReason: nextDeferred,
-    ...(saved && state.errorCode === 'telemetry-consent-required'
-      ? { error: null, errorPhase: null, errorCode: null }
-      : {}),
-  });
+  // Statistics consent is independent of the update mode: turning it off never changes how updates arrive.
+  patchState({ telemetryConsent: saved });
   return saved;
 }
 
@@ -1503,7 +1518,7 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
             errorCode: null,
           });
 
-          if (state.mode === 'auto' && readUpdateTelemetryConsent(storageRef) && !manual) {
+          if (state.mode === 'auto' && !manual) {
             void runNativeAutoDownloadAndMaybeInstall(result.version);
           }
           return getAppUpdateState();
@@ -1807,12 +1822,7 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
     const savedConsent = writeUpdateTelemetryConsent(true, storageRef);
     syncUpdateTelemetryConsentState(savedConsent, state.currentVersion, storageRef);
     setSwUpdateTelemetryConsent(savedConsent);
-    patchState({
-      telemetryConsent: savedConsent,
-      ...(state.errorCode === 'telemetry-consent-required'
-        ? { error: null, errorPhase: null, errorCode: null }
-        : {}),
-    });
+    patchState({ telemetryConsent: savedConsent });
   }
 
   let deferredWebSwMode: AppUpdateMode | null = null;
@@ -1829,18 +1839,6 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
       setSwUpdateMode(savedMode);
     }
     patchState({ mode: savedMode, telemetryConsent: consentNow });
-  }
-
-  // Opt-in anonymous update statistics gate for 1-click in-app updates (manual downloads remain zero update stats)
-  if (requiresRestartOrReload && !readUpdateTelemetryConsent(storageRef)) {
-    if (deferredWebSwMode) setSwUpdateMode(deferredWebSwMode);
-    patchState({
-      telemetryConsent: false,
-      error: null,
-      errorPhase: null,
-      errorCode: 'telemetry-consent-required',
-    });
-    return { ok: false, action: 'blocked-telemetry-consent' };
   }
 
   applyInFlight = true;
@@ -2552,6 +2550,7 @@ export function _resetAppUpdaterForTest(): void {
   _resetUsageAnalyticsForTest();
   _resetUsageCounterPreferenceMemoryForTest();
   initialized = false;
+  installOnExitRequestedVersion = '';
   storageRef = undefined;
   fetchImpl = null;
   tauriInvokeOverride = undefined;
