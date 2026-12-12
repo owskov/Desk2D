@@ -2270,11 +2270,10 @@ const UnitsModal: React.FC<{
   const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
   const [stagedHiddenTabs, setStagedHiddenTabs] = useState<RibbonTabId[]>(() => [...hiddenRibbonTabs]);
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
-  const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'notify');
+  const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'auto');
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
   const [usageCounter, setUsageCounter] = useState<boolean>(usageCounterEnabled);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
-  const [autoConsentPrompt, setAutoConsentPrompt] = useState<boolean>(false);
   // Download-only installs (MSI) never use update statistics; keep the switch only so an earlier opt-in can be undone.
   const [hadUpdateConsentOnOpen] = useState<boolean>(updateTelemetryConsent);
 
@@ -2394,9 +2393,8 @@ const UnitsModal: React.FC<{
     if (telemetryConsent !== updateTelemetryConsent) {
       onSaveUpdateTelemetryConsent?.(telemetryConsent);
     }
-    const effectiveUpdateMode: AppUpdateMode = updateMode === 'auto' && !telemetryConsent ? 'notify' : updateMode;
-    if (appUpdate && effectiveUpdateMode !== appUpdate.mode) {
-      onSaveAppUpdateMode?.(effectiveUpdateMode);
+    if (appUpdate && updateMode !== appUpdate.mode) {
+      onSaveAppUpdateMode?.(updateMode);
     }
     if (suppressPrompt !== suppressDefaultAppPrompt) {
       onSaveSuppressDefaultAppPrompt(suppressPrompt);
@@ -2556,15 +2554,12 @@ const UnitsModal: React.FC<{
               appUpdate?.runtime === 'tauri' &&
               appUpdate.bundleKind !== 'unknown' &&
               !appUpdate.nativeInstallSupported;
+            // Automatic updates do not depend on update statistics; Store/MSI installs only notify.
             const effectiveMode: AppUpdateMode = isMsixStore || isManualOnly
               ? updateMode === 'off'
                 ? 'off'
                 : 'notify'
-              : telemetryConsent
-                ? updateMode
-                : updateMode === 'auto'
-                  ? 'notify'
-                  : updateMode;
+              : updateMode;
             return (
               <>
                 <div className="settings-update-row">
@@ -2576,29 +2571,17 @@ const UnitsModal: React.FC<{
                       data-testid="settings-update-mode"
                       value={effectiveMode}
                       onChange={(e) => {
-                        const next = e.target.value as AppUpdateMode;
-                        if (next === 'auto' && !isMsixStore && !isManualOnly && !telemetryConsent) {
-                          // Automatic updates send the anonymous update trace (owner decision #51):
-                          // ask right here instead of a greyed-out, unexplained option.
-                          setAutoConsentPrompt(true);
-                          return;
-                        }
-                        setAutoConsentPrompt(false);
-                        setUpdateMode(next);
+                        setUpdateMode(e.target.value as AppUpdateMode);
                       }}
                     >
+                      {!isMsixStore && !isManualOnly && (
+                        <option value="auto">{tUi('settings.updates.modeAuto', uiLang)}</option>
+                      )}
                       <option value="notify">
                         {isMsixStore || isManualOnly
                           ? tUi('settings.updates.modeNotifyStore', uiLang)
                           : tUi('settings.updates.modeNotify', uiLang)}
                       </option>
-                      {!isMsixStore && !isManualOnly && (
-                        <option value="auto">
-                          {telemetryConsent
-                            ? tUi('settings.updates.modeAuto', uiLang)
-                            : tUi('settings.updates.modeAutoRequiresConsent', uiLang)}
-                        </option>
-                      )}
                       <option value="off">{tUi('settings.updates.modeOff', uiLang)}</option>
                     </select>
                   </label>
@@ -2662,34 +2645,6 @@ const UnitsModal: React.FC<{
                       </button>
                     </div>
                   )}
-                  {!isManualOnly && !isMsixStore && autoConsentPrompt && !telemetryConsent && (
-                    <div className="settings-auto-consent-card" role="group" aria-live="polite" aria-label={tUi('settings.updates.autoConsentTitle', uiLang)} data-testid="settings-auto-consent-card">
-                      <strong>{tUi('settings.updates.autoConsentTitle', uiLang)}</strong>
-                      <p>{tUi('settings.updates.autoConsentBody', uiLang)}</p>
-                      <div className="settings-auto-consent-actions">
-                        <button
-                          type="button"
-                          className="mini-btn accent"
-                          data-testid="settings-auto-consent-accept"
-                          onClick={() => {
-                            setTelemetryConsent(true);
-                            setUpdateMode('auto');
-                            setAutoConsentPrompt(false);
-                          }}
-                        >
-                          {tUi('settings.updates.autoConsentAccept', uiLang)}
-                        </button>
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          data-testid="settings-auto-consent-cancel"
-                          onClick={() => setAutoConsentPrompt(false)}
-                        >
-                          {tUi('settings.updates.autoConsentCancel', uiLang)}
-                        </button>
-                      </div>
-                    </div>
-                  )}
                   {((!isManualOnly && !isMsixStore) || hadUpdateConsentOnOpen) && (
                     <>
                       <label className="check-inline" style={{ marginTop: 8 }}>
@@ -2698,12 +2653,7 @@ const UnitsModal: React.FC<{
                           data-testid="settings-update-telemetry-toggle"
                           checked={telemetryConsent}
                           onChange={(e) => {
-                            const checked = e.target.checked;
-                            setTelemetryConsent(checked);
-                            if (checked) setAutoConsentPrompt(false);
-                            if (!checked && updateMode === 'auto') {
-                              setUpdateMode('notify');
-                            }
+                            setTelemetryConsent(e.target.checked);
                           }}
                         />
                         <span>
@@ -2719,11 +2669,6 @@ const UnitsModal: React.FC<{
                         </p>
                       )}
                     </>
-                  )}
-                  {!isManualOnly && !isMsixStore && !telemetryConsent && !autoConsentPrompt && (
-                    <p className="prop-hint" data-testid="settings-auto-consent-hint" style={{ margin: '4px 0 0' }}>
-                      {tUi('settings.updates.autoConsentHint', uiLang)}
-                    </p>
                   )}
                 </>
               </>

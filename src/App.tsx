@@ -149,6 +149,8 @@ import {
   RibbonTabId,
   readUpdateTelemetryConsent,
   readUsageCounterEnabled,
+  buildAppWindowTitle,
+  applyAppWindowTitle,
   UPDATE_TELEMETRY_CONSENT_STORAGE_KEY,
   USAGE_COUNTER_ENABLED_STORAGE_KEY,
   reconcileLiveInstancesWithLocks,
@@ -1500,6 +1502,18 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+
+  // Window / browser-tab title: active drawing, unsaved marker and the Desk2D version.
+  const windowTitle = currentTab
+    ? buildAppWindowTitle({
+        fileName: currentTab.sourceFileName ?? formatDrawingFileName(currentTab.doc.name, defaultDrawingFormat),
+        dirty: currentTab.dirty || Boolean(currentTab.beditSession?.dirty),
+        version: APP_VERSION,
+      })
+    : buildAppWindowTitle({ version: APP_VERSION });
+  useEffect(() => {
+    applyAppWindowTitle(windowTitle);
+  }, [windowTitle]);
   useEffect(() => {
     if (dialog === 'engrave' && engraveTabId === null) setEngraveTabId(currentTab.tabId);
     else if (dialog !== 'engrave' && !engraveParked && engraveTabId !== null) setEngraveTabId(null);

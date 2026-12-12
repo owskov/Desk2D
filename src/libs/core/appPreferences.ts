@@ -11,7 +11,13 @@ export const DEFAULT_APP_PROMPT_SUPPRESSED_KEY = 'free2dcad_suppress_default_app
 export const FILE_ASSOC_SELECTION_STORAGE_KEY = 'desk2d_file_assoc_selection_v1';
 export const SHOW_PREVIEW_FEATURES_STORAGE_KEY = 'desk2d_show_preview_features_v1';
 export const COMMAND_LEARNING_HINTS_STORAGE_KEY = 'desk2d_command_learning_hints_v1';
-export const APP_UPDATE_MODE_STORAGE_KEY = 'desk2d_app_update_mode_v1';
+/**
+ * Update mode preference (v2). Automatic updates are the default and no longer depend on the
+ * anonymous update statistics opt-in. The v1 value is migrated once by `readAppUpdateMode`.
+ */
+export const APP_UPDATE_MODE_STORAGE_KEY = 'desk2d_app_update_mode_v2';
+/** Pre-v2 update mode key, from when automatic updates required the statistics opt-in. */
+export const LEGACY_APP_UPDATE_MODE_STORAGE_KEY = 'desk2d_app_update_mode_v1';
 export const APP_UPDATE_SKIPPED_VERSION_STORAGE_KEY = 'desk2d_app_update_skipped_version_v1';
 export const HIDDEN_RIBBON_TABS_STORAGE_KEY = 'desk2d_hidden_ribbon_tabs_v1';
 export const UPDATE_TELEMETRY_CONSENT_STORAGE_KEY = 'desk2d_update_telemetry_consent_v1';
@@ -275,40 +281,65 @@ export function normalizeAppUpdateMode(value: unknown, fallback: AppUpdateMode =
 }
 
 /**
- * Default update mode by runtime & telemetry consent:
- * - While `updateTelemetryConsent` is `false` (default), Desk2D stays strictly zero-tracking
- *   and defaults to `'notify'` across every runtime (never auto-downloading/reloading without opt-in).
- * - Once opted in on Web PWA (`/app/`), `'auto'` is available and recommended for clean tabs;
- *   native desktop & portable loopback default to `'notify'` unless the user opts into `'auto'`.
+ * Default update mode: automatic on every runtime. Automatic updates only download in the
+ * background and apply when it is safe (no unsaved edits, no other Desk2D window). Desktop builds
+ * install a downloaded update when the user closes Desk2D. Store/MSI/Portable builds cannot
+ * install in-app, so for them `auto` means "check automatically and tell me".
+ * The arguments are kept for API compatibility; neither changes the default.
  */
 export function getDefaultAppUpdateMode(
-  runtime: 'web' | 'tauri' | 'desktop-loopback' | 'unknown' = 'unknown',
-  telemetryConsent = false,
+  _runtime: 'web' | 'tauri' | 'desktop-loopback' | 'unknown' = 'unknown',
+  _telemetryConsent = false,
 ): AppUpdateMode {
-  return runtime === 'web' && telemetryConsent ? 'auto' : 'notify';
+  return 'auto';
 }
 
 /**
- * Resolve the effective update mode honoring the opt-in telemetry consent requirement:
- * automatic updates (`'auto'`) are never active while `telemetryConsent` is `false`.
+ * Effective update mode. Automatic updates no longer require the anonymous update statistics
+ * opt-in (statistics stay opt-in and are sent only with consent), so the mode is returned as is.
  */
 export function resolveEffectiveAppUpdateMode(
   mode: AppUpdateMode,
-  telemetryConsent: boolean,
+  _telemetryConsent: boolean,
 ): AppUpdateMode {
-  return mode === 'auto' && !telemetryConsent ? 'notify' : mode;
+  return mode;
+}
+
+/**
+ * Map a v1 update mode to v2. Under v1, `auto` (and even 1-click) required the statistics opt-in,
+ * so `notify` without consent was never a free choice: it becomes `auto`. `notify` with consent
+ * was an explicit "ask me first" choice and `off` an explicit opt-out; both are kept.
+ */
+export function migrateLegacyAppUpdateMode(
+  legacyRaw: string | null,
+  telemetryConsent: boolean,
+): AppUpdateMode | null {
+  if (legacyRaw === null) return null;
+  const legacy = normalizeAppUpdateMode(legacyRaw, 'auto');
+  if (legacy === 'notify' && !telemetryConsent) return 'auto';
+  return legacy;
 }
 
 export function readAppUpdateMode(
-  fallback: AppUpdateMode = 'notify',
+  fallback: AppUpdateMode = 'auto',
   storage?: PreferenceStorageLike | null,
 ): AppUpdateMode {
   const store = storage === undefined ? getDefaultStorage() : storage;
   if (!store) return fallback;
   try {
     const raw = store.getItem(APP_UPDATE_MODE_STORAGE_KEY);
-    if (raw === null) return fallback;
-    return normalizeAppUpdateMode(raw, fallback);
+    if (raw !== null) return normalizeAppUpdateMode(raw, fallback);
+    const migrated = migrateLegacyAppUpdateMode(
+      store.getItem(LEGACY_APP_UPDATE_MODE_STORAGE_KEY),
+      readUpdateTelemetryConsent(store),
+    );
+    if (migrated === null) return fallback;
+    try {
+      store.setItem(APP_UPDATE_MODE_STORAGE_KEY, migrated);
+    } catch {
+      // Ignore storage quota / privacy mode errors (the migration is recomputed next time)
+    }
+    return migrated;
   } catch {
     return fallback;
   }
@@ -318,7 +349,7 @@ export function writeAppUpdateMode(
   mode: AppUpdateMode,
   storage?: PreferenceStorageLike | null,
 ): AppUpdateMode {
-  const normalized = normalizeAppUpdateMode(mode, 'notify');
+  const normalized = normalizeAppUpdateMode(mode, 'auto');
   const store = storage === undefined ? getDefaultStorage() : storage;
   if (store) {
     try {

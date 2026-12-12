@@ -39,6 +39,9 @@ import {
 } from './swUpdate';
 import {
   APP_UPDATE_MODE_STORAGE_KEY,
+  UPDATE_TELEMETRY_CONSENT_STORAGE_KEY,
+  LEGACY_APP_UPDATE_MODE_STORAGE_KEY,
+  migrateLegacyAppUpdateMode,
   getDefaultAppUpdateMode,
   PreferenceStorageLike,
   readAppUpdateMode,
@@ -172,13 +175,16 @@ describe('appUpdater SemVer, manifest & URL allowlist', () => {
 
   it('persists update mode and skipped version safely', () => {
     const store = makeMemoryStorage();
-    expect(getDefaultAppUpdateMode('web')).toBe('notify');
+    // Automatic is the default everywhere and never depends on the statistics opt-in
+    expect(getDefaultAppUpdateMode('web')).toBe('auto');
     expect(getDefaultAppUpdateMode('web', true)).toBe('auto');
-    expect(getDefaultAppUpdateMode('tauri')).toBe('notify');
-    expect(resolveEffectiveAppUpdateMode('auto', false)).toBe('notify');
+    expect(getDefaultAppUpdateMode('tauri')).toBe('auto');
+    expect(getDefaultAppUpdateMode('desktop-loopback')).toBe('auto');
+    expect(resolveEffectiveAppUpdateMode('auto', false)).toBe('auto');
     expect(resolveEffectiveAppUpdateMode('auto', true)).toBe('auto');
     expect(resolveEffectiveAppUpdateMode('off', false)).toBe('off');
     expect(readAppUpdateMode('notify', store)).toBe('notify');
+    expect(readAppUpdateMode(undefined, store)).toBe('auto');
     writeAppUpdateMode('auto', store);
     expect(store.getItem(APP_UPDATE_MODE_STORAGE_KEY)).toBe('auto');
     expect(readAppUpdateMode('notify', store)).toBe('auto');
@@ -188,6 +194,39 @@ describe('appUpdater SemVer, manifest & URL allowlist', () => {
     expect(readSkippedUpdateVersion(store)).toBeNull();
     writeSkippedUpdateVersion('1.0.0-beta.6', store);
     expect(readSkippedUpdateVersion(store)).toBe('1.0.0-beta.6');
+  });
+
+  it('migrates the v1 update mode once: notify without statistics consent becomes auto, explicit choices stay', () => {
+    // v1 "notify" without consent was never a free choice (Automatic required statistics) -> auto
+    const a = makeMemoryStorage();
+    a.setItem(LEGACY_APP_UPDATE_MODE_STORAGE_KEY, 'notify');
+    expect(readAppUpdateMode('auto', a)).toBe('auto');
+    expect(a.getItem(APP_UPDATE_MODE_STORAGE_KEY)).toBe('auto');
+    // Persisted: granting statistics later does not re-run the migration
+    a.setItem(UPDATE_TELEMETRY_CONSENT_STORAGE_KEY, '1');
+    expect(readAppUpdateMode('auto', a)).toBe('auto');
+
+    // v1 "notify" WITH consent was an explicit "1-click / ask me first" choice -> kept
+    const b = makeMemoryStorage();
+    b.setItem(LEGACY_APP_UPDATE_MODE_STORAGE_KEY, 'notify');
+    b.setItem(UPDATE_TELEMETRY_CONSENT_STORAGE_KEY, '1');
+    expect(readAppUpdateMode('auto', b)).toBe('notify');
+
+    // v1 "off" and "auto" are kept; no v1 value -> default
+    const c = makeMemoryStorage();
+    c.setItem(LEGACY_APP_UPDATE_MODE_STORAGE_KEY, 'off');
+    expect(readAppUpdateMode('auto', c)).toBe('off');
+    const d = makeMemoryStorage();
+    d.setItem(LEGACY_APP_UPDATE_MODE_STORAGE_KEY, 'auto');
+    expect(readAppUpdateMode('notify', d)).toBe('auto');
+    expect(readAppUpdateMode('auto', makeMemoryStorage())).toBe('auto');
+
+    // A v2 value always wins over v1
+    const e = makeMemoryStorage();
+    e.setItem(LEGACY_APP_UPDATE_MODE_STORAGE_KEY, 'off');
+    e.setItem(APP_UPDATE_MODE_STORAGE_KEY, 'notify');
+    expect(readAppUpdateMode('auto', e)).toBe('notify');
+    expect(migrateLegacyAppUpdateMode(null, false)).toBeNull();
   });
 });
 

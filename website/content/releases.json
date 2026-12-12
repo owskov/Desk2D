@@ -2,16 +2,25 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
-      "version": "1.0.0-beta.15",
+      "version": "1.0.0-beta.16",
+      "storeNotesEn": "Open large DXF files with less memory, follow import progress and cancel with Esc. Save large drawings in smaller chunks. When you drop a drawing into Desk2D, Save starts in its original folder.\n\nSee the active file and Desk2D version in the title bar. An asterisk marks unsaved changes. Find video guides directly in F1 Help and review small outline gaps before exporting parts in Split Parts.\n\nMicrosoft Store manages updates to this edition.",
+      "storeNotesDa": "Åbn store DXF-filer med mindre hukommelse, følg indlæsningen og afbryd med Esc. Desk2D gemmer store tegninger i mindre dele. Når du trækker en tegning ind i Desk2D, foreslår Gem den oprindelige mappe.\n\nSe den aktive fil og Desk2D-versionen i titellinjen. En stjerne viser, at du har ændringer, som ikke er gemt. Find videoguider direkte i F1 Hjælp, og gennemgå små åbninger i konturerne før eksport i Opdel emner.\n\nMicrosoft Store håndterer opdateringer til denne udgave.",
       "date": "2026-12-12",
       "status": "released",
-      "headlineEn": "Large DXF files and local AI for Windows",
-      "headlineDa": "Store DXF-filer og lokal AI til Windows",
+      "headlineEn": "Large DXF files, automatic updates and local AI for Windows",
+      "headlineDa": "Store DXF-filer, automatiske opdateringer og lokal AI til Windows",
       "headlinePreEn": "Local AI for Windows and video guides (in preparation)",
       "headlinePreDa": "Lokal AI til Windows og videoguider (under klargøring)",
       "summaryEn": "Open large DXF files with less memory. Chat with your AI client in the Windows setup EXE edition, open videos from F1 Help and inspect parts before export.",
       "summaryDa": "Åbn store DXF-filer med mindre hukommelse. Brug din AI-klient i Windows-udgaven fra EXE-installeren, åbn videoer fra F1-hjælpen og kontrollér emner før eksport.",
       "highlights": [
+        {
+          "tagEn": "Updates and window titles",
+          "tagDa": "Opdateringer og vinduestitler",
+          "commands": [],
+          "en": "The title shows the active file, unsaved changes and the Desk2D version. Automatic updates are the default for new installations of the Windows setup EXE, macOS and Linux AppImage, and for the web app. Update statistics remain optional and off by default.",
+          "da": "Titellinjen viser den aktive fil, en stjerne ved ændringer, der ikke er gemt, og versionsnummeret. Webappen og nye installationer via Windows EXE, macOS og Linux AppImage opdaterer automatisk som standard. Opdateringsstatistik er fortsat valgfri og slået fra som standard."
+        },
         {
           "tagEn": "Large DXF files",
           "tagDa": "Store DXF-filer",
