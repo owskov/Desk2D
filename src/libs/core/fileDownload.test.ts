@@ -90,6 +90,34 @@ describe('fileDownload cross-platform save helper', () => {
     expect(modified).toBe(3);
   });
 
+  it('retries an expired picker once with the prepared Blob, without retrying permission or write errors', async () => {
+    const expired = new DOMException('Gesture expired', 'SecurityError');
+    const blob = new Blob(['drawing']);
+    const write = vi.fn();
+    const picked = { name: 'Large.dxf', createWritable: vi.fn().mockResolvedValue({ write, close: vi.fn() }) };
+    const picker = vi.fn().mockRejectedValueOnce(expired).mockResolvedValue(picked);
+    const renewActivation = vi.fn().mockResolvedValue(true);
+    const save = () => downloadBlobFile(blob, picked.name, { win: { showSaveFilePicker: picker }, direct: true, renewActivation });
+    expect(await save()).toMatchObject({ saved: true, via: 'picker' });
+    expect(renewActivation).toHaveBeenCalledWith(picked.name);
+    expect(write).toHaveBeenCalledWith(blob);
+    expect(picker).toHaveBeenCalledTimes(2);
+    picked.createWritable.mockRejectedValueOnce(expired);
+    expect((await save()).saved).toBe(false);
+    picker.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+    expect((await save()).saved).toBe(false);
+    picker.mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'));
+    expect((await save()).cancelled).toBe(true);
+    expect(renewActivation).toHaveBeenCalledOnce();
+    picker.mockRejectedValue(expired);
+    expect((await save()).saved).toBe(false);
+    expect(renewActivation).toHaveBeenCalledTimes(2);
+    renewActivation.mockResolvedValue(false);
+    expect((await save()).cancelled).toBe(true);
+    expect(picker).toHaveBeenCalledTimes(8);
+    expect(write).toHaveBeenCalledOnce();
+  });
+
   it('refreshes only the same native key after an edit during a repeat save', () => {
     const name = 'Beam.f2d';
     const initial = { name, key: 'first' };

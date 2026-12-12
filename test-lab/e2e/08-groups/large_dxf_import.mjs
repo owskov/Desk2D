@@ -191,6 +191,16 @@ export default {
       });
 
       await recordStep('Large DXF import', 'Ctrl+S', 'Save writes a DXF that opens again', async () => {
+        // A slow export can outlive Chromium's transient activation. Cancel the request for a
+        // new click and verify the prepared drawing stays dirty before trying the download path.
+        await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', {
+          configurable: true, value: async () => { throw new DOMException('Gesture expired', 'SecurityError'); },
+        }));
+        await page.keyboard.press('Control+s');
+        await page.getByTestId('confirm-dialog-confirm').waitFor({ timeout: 120000 });
+        await page.keyboard.press('Escape');
+        await page.getByTestId('confirm-dialog').waitFor({ state: 'hidden' });
+        assert((await page.locator('.doc-tab.active').getAttribute('title')).includes('*'), 'Picker cancellation lost edits');
         // This scenario reads the download back from disk. Exercise the no-picker branch explicitly,
         // since a supported Chromium picker now handles the first lossless Ctrl+S.
         await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));

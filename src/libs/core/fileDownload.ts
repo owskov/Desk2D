@@ -205,7 +205,7 @@ function triggerBrowserBlobDownload(blob: Blob, filename: string): boolean {
 export async function downloadBlobFile(
   blob: Blob,
   filename: string,
-  opts?: { win?: unknown; origin?: SaveOrigin; direct?: boolean },
+  opts?: { win?: unknown; origin?: SaveOrigin; direct?: boolean; renewActivation?: (name: string) => Promise<boolean> },
 ): Promise<DownloadBlobResult> {
   const safeName = (filename || 'drawing.f2d').trim() || 'drawing.f2d';
   const origin = opts?.origin;
@@ -281,7 +281,19 @@ export async function downloadBlobFile(
   const startIn = await origin?.handle;
   if ((origin?.choose || opts?.direct || startIn?.kind === 'file' || direct?.file) && win?.showSaveFilePicker) {
     try {
-      const picked = direct?.file ?? await win.showSaveFilePicker({ suggestedName: safeName, ...(startIn ? { startIn } : {}) });
+      let picked = direct?.file;
+      if (!picked) {
+        const pickerOptions = { suggestedName: safeName, ...(startIn ? { startIn } : {}) };
+        try {
+          picked = await win.showSaveFilePicker(pickerOptions);
+        } catch (error) {
+          // A slow export can outlive the click that started it. Keep the Blob and ask for one
+          // fresh gesture. Never retry a cancellation, a write failure or a direct overwrite.
+          if ((error as Error)?.name !== 'SecurityError' || !opts?.renewActivation) throw error;
+          if (!await opts.renewActivation(safeName)) return { saved: false, cancelled: true, via: 'picker' };
+          picked = await win.showSaveFilePicker(pickerOptions);
+        }
+      }
       const checkUnchanged = async () => {
         if (!direct?.file) return;
         const disk = await picked.getFile();

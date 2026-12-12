@@ -3666,10 +3666,21 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('focus', onFocus);
   }, [dialog, fetchFileAssociations, fileAssocStatus]);
 
+  const [downloadQuestion, setDownloadQuestion] = useState<ConfirmDialogRequest | null>(null);
+  const renewActivation = useCallback((name: string) => {
+    const da = uiLang === 'da';
+    return new Promise<boolean>(resolve => setDownloadQuestion({
+      title: da ? 'Filen er klar til at blive gemt' : 'File ready to save',
+      message: da ? 'Vælg, hvor du vil gemme “' + name + '”.' : 'Choose where to save “' + name + '”.',
+      confirmLabel: da ? 'Vælg placering' : 'Choose location',
+      onCancel: () => resolve(false), onConfirm: () => resolve(true),
+    }));
+  }, [uiLang]);
+
   /** Record export format and optional workflow completion ONLY when the download/native save actually succeeded. */
   const downloadBlobWithUsage = useCallback(
     async (blob: Blob, filename: string, formatHint?: string, workflowId?: UsageWorkflowId | string | null, origin?: SaveOrigin) => {
-      const res = await downloadBlob(blob, filename, origin);
+      const res = await downloadBlobFile(blob, filename, { origin, renewActivation: origin?.choose ? renewActivation : undefined });
       if (res.saved) {
         recordUsageFileExport(formatHint ?? filename);
         if (workflowId) recordUsageWorkflowDone(workflowId);
@@ -3677,7 +3688,7 @@ export const App: React.FC = () => {
       }
       return res;
     },
-    [notifyDesktopNudgeSaveOrExport],
+    [notifyDesktopNudgeSaveOrExport, renewActivation],
   );
 
   const reconcileInstanceAutosaveForTabs = useCallback((nextTabs: ReadonlyArray<DocTabState>) => {
@@ -3736,7 +3747,6 @@ export const App: React.FC = () => {
   }, []);
 
   // The download event is not a disk-write receipt. Only the user can verify a plain browser download.
-  const [downloadQuestion, setDownloadQuestion] = useState<ConfirmDialogRequest | null>(null);
   const checkDownload = useCallback((name: string, closing: boolean, rename = false) => {
     const da = uiLang === 'da';
     const message = da
@@ -3865,7 +3875,7 @@ export const App: React.FC = () => {
       const lossless = !keepDirty && !isLossySave && !snapshotBedit?.dirty;
       const direct = lossless && !forceFormat && !overrideDoc;
       const origin = { ...target.saveOrigin, copy: !lossless };
-      const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct });
+      const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct, renewActivation });
       if (saveRes.cancelled) {
         appendLogs([`Save cancelled ("${savedName}").`]);
         return false;
@@ -3900,7 +3910,7 @@ export const App: React.FC = () => {
         ? 'Tegningen blev ændret under gemning. Gem igen.' : 'Drawing changed while saving. Save again.');
       return settled;
     }),
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation],
   );
 
   const handleExportDwg = useCallback(
