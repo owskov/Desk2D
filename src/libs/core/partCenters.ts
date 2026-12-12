@@ -1,6 +1,7 @@
 import { arcSweepCCW, polarPoint, type BBox, type CurvePrimitive, type Point2D } from '@geom/index';
 import { entityToPrimitives, makeBaseProps } from './entityOps';
 import { getLayer, isEntityVisible } from './colors';
+import { segmentCoverage } from './partReferences';
 import type { CadDocument, CadEntity, CircleEntity, LineEntity } from './types';
 
 type Axis = 'horizontal' | 'vertical';
@@ -35,16 +36,22 @@ export function isCenterLine(e: CadEntity, doc: CadDocument): e is LineEntity {
   return e.type === 'line' && isCenterGeometry(e, doc);
 }
 
-/** Compare the full multiset of primitives under reflection. Arc midpoints distinguish
+/** Compare physical geometry under reflection. Arc midpoints distinguish
  * the two paths between the same endpoints. Do not infer symmetry from a box alone. */
 function symmetry(doc: CadDocument, geometry: CadEntity[], box: BBox, tol: number): Axis[] {
   if (!geometry.length || geometry.some(e => !['line', 'circle', 'arc', 'polyline'].includes(e.type))) return [];
   const curves: CurvePrimitive[] = [];
+  const segments: Extract<CurvePrimitive, {kind:'segment'}>[] = [];
   for (const e of geometry) {
     const pieces = entityToPrimitives(e, doc);
-    if (!pieces.length || curves.length + pieces.length > 10000) return [];
-    curves.push(...pieces);
+    if (!pieces.length || curves.length + segments.length + pieces.length > 10000) return [];
+    for (const c of pieces) {
+      if (c.kind === 'segment') segments.push(c);
+      else if (c.kind === 'circle' || c.kind === 'arc') curves.push(c);
+      else return [];
+    }
   }
+  curves.push(...segmentCoverage(segments,box,tol,true).spans);
   const point = (p: Point2D, axis?: Axis) => {
     const x = axis === 'vertical' ? box.maxX - p.x : p.x - box.minX;
     const y = axis === 'horizontal' ? box.maxY - p.y : p.y - box.minY;
@@ -56,23 +63,23 @@ function symmetry(doc: CadDocument, geometry: CadEntity[], box: BBox, tol: numbe
     if (!odds.delete(key)) odds.add(key);
   };
   function signature(axis?: Axis) {
-    const keys: string[] = [];
+    const keys = new Set<string>();
     for (const c of curves) {
       if (c.kind === 'circle') {
-        keys.push('c' + point(c.center, axis) + '/' + Math.round(c.radius / tol));
+        keys.add('c' + point(c.center, axis) + '/' + Math.round(c.radius / tol));
       } else if (c.kind === 'segment' || c.kind === 'arc') {
         const a = c.kind === 'segment' ? c.p1 : polarPoint(c.center, c.radius, c.startAngle);
         const b = c.kind === 'segment' ? c.p2 : polarPoint(c.center, c.radius, c.endAngle);
-        if (!axis) { endpoint(a); endpoint(b); }
         let key = [point(a, axis), point(b, axis)].sort().join('/');
         if (c.kind === 'arc') {
           const sweep = c.clockwise ? -arcSweepCCW(c.endAngle, c.startAngle) : arcSweepCCW(c.startAngle, c.endAngle);
           key += '/' + point(polarPoint(c.center, c.radius, c.startAngle + sweep / 2), axis);
         }
-        keys.push(key);
+        if (!axis && !keys.has(key)) { endpoint(a); endpoint(b); }
+        keys.add(key);
       }
     }
-    return keys.sort().join('|');
+    return [...keys].sort().join('|');
   }
   const original = signature();
   if (!original || odds.size) return [];

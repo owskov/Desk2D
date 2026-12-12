@@ -117,6 +117,49 @@ export function overlappingHoles(holes: CircleEntity[], tol: number) {
 
 type Vertex = Point2D & {id: number; incident: Set<Link>};
 type Link = {a: Vertex; b: Vertex; arc?: Arc};
+type Segment = Extract<CurvePrimitive, {kind: 'segment'}>;
+
+/** Use the same physical spans for containment and reflection. Keep adjacent
+ * endpoints in the profile graph for connectivity. For reflection the split
+ * positions along a straight side are immaterial. Never edit a DXF primitive. */
+export function segmentCoverage(input: Segment[], box: BBox, tol: number, mergeTouching = false) {
+  const groups = new Map<string, Segment[]>();
+  for (const segment of input) {
+    let {p1:a,p2:b} = segment;
+    const axis = Math.abs(b.x-a.x) >= Math.abs(b.y-a.y) ? 'x' : 'y';
+    const other = axis === 'x' ? 'y' : 'x';
+    if (a[axis] > b[axis]) [a,b] = [b,a];
+    if (b[axis]-a[axis] <= tol) continue;
+    const slope = (b[other]-a[other])/(b[axis]-a[axis]);
+    // Work relative to the part, even for survey coordinates far from zero.
+    const x = a.x-box.minX, y = a.y-box.minY;
+    const intercept = axis==='x' ? y-slope*x : x-slope*y;
+    const key = [axis,Math.round(slope*1e10),Math.round(intercept/tol)].join(',');
+    const group = groups.get(key) ?? [];
+    group.push({kind:'segment',p1:a,p2:b});
+    groups.set(key,group);
+  }
+  const spans: Segment[] = [];
+  let duplicates = false;
+  for (const [key,group] of groups) {
+    const axis = key[0] === 'x' ? 'x' : 'y';
+    group.sort((p,q)=>p.p1[axis]-q.p1[axis]);
+    let current = group[0];
+    for (let i=1;i<group.length;i++) {
+      const next = group[i];
+      const gap = next.p1[axis]-current.p2[axis];
+      if (gap < -tol || (mergeTouching && gap <= tol)) {
+        if (gap < -tol) duplicates = true;
+        if (next.p2[axis] > current.p2[axis]) current.p2 = next.p2;
+      } else {
+        spans.push(current);
+        current = next;
+      }
+    }
+    spans.push(current);
+  }
+  return {spans,duplicates};
+}
 
 /** Build a measurement-only graph. Overplotted lines must not invert the
  * material test, and loose bends and marks must not act as cutting edges. */
@@ -138,7 +181,7 @@ function profileGraph(doc: CadDocument, geometry: CadEntity[], box: BBox, tol: n
     return v;
   };
   const unsupported: BBox[] = [];
-  const segments = new Map<string, Edge[]>();
+  const segments: Segment[] = [];
   const arcs = new Map<string, Edge>();
   let duplicates = false;
   for (const e of geometry) {
@@ -158,19 +201,7 @@ function profileGraph(doc: CadDocument, geometry: CadEntity[], box: BBox, tol: n
         if (arcs.has(key)) duplicates = true;
         else arcs.set(key,{a,b,arc:c});
       } else if (c.kind === 'segment') {
-        let {p1:a,p2:b} = c;
-        const axis = Math.abs(b.x-a.x) >= Math.abs(b.y-a.y) ? 'x' : 'y';
-        const other = axis === 'x' ? 'y' : 'x';
-        if (a[axis] > b[axis]) [a,b] = [b,a];
-        if (b[axis]-a[axis] <= tol) continue;
-        const slope = (b[other]-a[other])/(b[axis]-a[axis]);
-        // Work relative to the part, even for survey coordinates far from zero.
-        const x = a.x-box.minX, y = a.y-box.minY;
-        const intercept = axis==='x' ? y-slope*x : x-slope*y;
-        const key = [axis,Math.round(slope*1e10),Math.round(intercept/tol)].join(',');
-        const group = segments.get(key) ?? [];
-        group.push({a,b});
-        segments.set(key,group);
+        segments.push(c);
       }
     }
   }
@@ -184,22 +215,9 @@ function profileGraph(doc: CadDocument, geometry: CadEntity[], box: BBox, tol: n
     b.incident.add(link);
   }
   for (const arc of arcs.values()) add(arc);
-  for (const [key,group] of segments) {
-    const axis = key[0] === 'x' ? 'x' : 'y';
-    group.sort((p,q)=>p.a[axis]-q.a[axis]);
-    let current = group[0];
-    for (let i=1;i<group.length;i++) {
-      const next = group[i];
-      if (next.a[axis] < current.b[axis]-tol) {
-        duplicates = true;
-        if (next.b[axis] > current.b[axis]) current.b = next.b;
-      } else {
-        add(current);
-        current = next;
-      }
-    }
-    add(current);
-  }
+  const coverage = segmentCoverage(segments,box,tol);
+  duplicates ||= coverage.duplicates;
+  for (const {p1:a,p2:b} of coverage.spans) add({a,b});
 
   // Peel dangling paths, including marks attached to one contour vertex.
   // Never use them to complete the bounds of a broken or missing outline.

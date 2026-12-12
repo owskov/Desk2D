@@ -30,6 +30,44 @@ describe('Smart Dimension references and preservation', () => {
     ...points.flatMap(([x,y])=>[10,x,20,y]));
   const angle = polygon([0,0],[160,0],[160,40],[100,40],[100,80],[0,80]);
   const four = holes.map(([x,y])=>circle(x,y));
+  const overlap = entity('LINE',10,20,20,0,11,140,21,0);
+  it.each([
+    ['partial overlay', [overlap]],
+    ['reversed overlay', [entity('LINE',10,145,20,0,11,12,21,0)]],
+    ['one repeated side', [plate[1]]],
+    ['several overlapping segments', [overlap,entity('LINE',10,110,20,0,11,158,21,0)]],
+  ] as const)('preserves both axes and all four crosses with %s', (_,extra) => {
+    const doc = raw([polygon([0,0],[160,0],[160,80],[0,80]),...four,...extra]);
+    const before = structuredClone(doc.entities);
+    const r = dimension(doc,auto);
+    expect(r.quality?.symmetryAxes).toEqual(['horizontal','vertical']);
+    expect(r.centerLinesAdded).toBe(10);
+    expect(r.added).toBe(7);
+    expect(r.doc.entities.slice(0,before.length)).toEqual(before);
+    const saved = parseDxf(writeDxf(r.doc));
+    const again = dimension(saved,auto);
+    expect(again.quality?.symmetryAxes).toEqual(['horizontal','vertical']);
+    expect(again.doc).toBe(saved);
+  });
+  it('still tests true asymmetry after accounting for overlaps', () => {
+    const axes = (features: RecordFields[]) => dimension(raw([...plate,overlap,...features]),auto).quality?.symmetryAxes;
+    expect(axes([circle(25,20)])).toEqual([]);
+    expect(axes([circle(25,20),circle(25,60)])).toEqual(['horizontal']);
+    expect(axes([...four,entity('LINE',10,20,20,0.01,11,140,21,0.01)])).toEqual([]);
+    expect(dimension(raw([angle,overlap,circle(20,20)]),auto).quality?.symmetryAxes).toEqual([]);
+  });
+  it('compares the same physical spans across different edge splits and duplicate circles', () => {
+    const doc = raw([polygon([0,0],[70,0],[160,0],[160,80],[0,80]),...four,circle(20,20)]);
+    const r = dimension(doc,auto);
+    expect(r.quality?.symmetryAxes).toEqual(['horizontal','vertical']);
+    expect(r.holeGroups).toEqual([{diameter:10,count:4}]);
+    expect(r.centerLinesAdded).toBe(10);
+  });
+  it('ignores a repeated arc while distinguishing the two sides of its chord', () => {
+    const cap = entity('ARC',10,0,20,0,40,50,50,0,51,180);
+    const doc = raw([cap,cap,entity('LINE',10,-50,20,0,11,50,21,0),circle(0,20)]);
+    expect(dimension(doc,auto).quality?.symmetryAxes).toEqual(['vertical']);
+  });
   it.each([
     ['bend',entity('LINE',10,80,20,0,11,80,21,80)],
     ['mark',entity('LINE',10,0,20,0,11,20,21,10)],
