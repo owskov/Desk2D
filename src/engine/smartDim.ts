@@ -53,15 +53,15 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
     const tip = plan.skippedDuplicates ? ' To change method, undo Smart Dimension first (Ctrl+Z if it was your last edit).' : '';
     return { nextState: null, logs: [`Smart Dimension: ${message}${tip}`] };
   }
-  const ghost = plan.doc.entities.slice(-count).map(e => e.type === 'dimension'
-    ? { ...e, dimScale: resolveDimStyle(e, plan.doc).textHeight * resolveDimStyle(e, plan.doc).scale / doc.dimStyle.textHeight } : e);
+  const ghost = plan.doc.entities.slice(-count);
   const scope = selection ? `${selection.size} selected` : 'all visible';
   return {
     logs: plan.warnings,
     zoomAction: fitPart(plan, true),
     nextState: {
       name: 'SMARTDIM', step: 0, mode: strategy, points: [], entityIds: [...ids], pendingEntities: ghost,
-      prompt: `Preview · ${scope} · ${strategy} · ${counts(plan, ' · ')}` +
+      previewDimStyles: {dimStyle: plan.doc.dimStyle, dimStyles: plan.doc.dimStyles},
+      prompt: `Preview · ${scope} · ${strategy === 'baseline' ? 'From datum' : strategy} · ${counts(plan, ' · ')}` +
         (plan.warnings[0] ? ` · ${plan.warnings[0]}` : ''),
       options: [
         { label: 'Apply', keyword: 'APPLY' },

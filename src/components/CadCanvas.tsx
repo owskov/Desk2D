@@ -992,6 +992,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       hoveredGrip,
       activeGrip,
       previewEntities,
+      previewDimStyles: activeCommand?.previewDimStyles,
       rubberBands,
       selectionBox,
       snap,

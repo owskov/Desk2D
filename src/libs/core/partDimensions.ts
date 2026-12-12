@@ -1,5 +1,5 @@
 import { BBox, bboxUnion, isBBoxValid, Point2D } from '@geom/index';
-import type { CadDocument, CadEntity, DimensionEntity, Layer } from './types';
+import type { CadDocument, CadEntity, DimensionEntity, Layer, LineEntity } from './types';
 import { effectiveLinearRotation, entityBBox, entityMatchesBox, makeBaseProps, resolveInsertEntities } from './entityOps';
 import { layoutPartDimensions, type PartQuality, type PartStrategy } from './partLayout';
 import { isCenterLine, planCenters } from './partCenters';
@@ -112,9 +112,10 @@ function samePoint(a: Point2D, b: Point2D, tol: number): boolean {
 
 /** A diameter dimension already in the drawing that sits on this hole (centre + rim point, or two opposite rim points). */
 function isCalloutOn(d: DimensionEntity, hole: { center: Point2D; radius: number }, tol: number): boolean {
-  if (d.dimType !== 'diameter') return false;
+  if (d.dimType !== 'diameter' && d.dimType !== 'radius') return false;
   const span = Math.hypot(d.p2.x - d.p1.x, d.p2.y - d.p1.y);
   if (samePoint(d.p1, hole.center, tol) && Math.abs(span - hole.radius) <= tol) return true;
+  if (d.dimType === 'radius') return false;
   const mid = { x: (d.p1.x + d.p2.x) / 2, y: (d.p1.y + d.p2.y) / 2 };
   return samePoint(mid, hole.center, tol) && Math.abs(span - hole.radius * 2) <= tol;
 }
@@ -190,6 +191,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     layerUsable(doc, e.layer) && !isCenterLine(e, doc) && (!smart || getLayer(doc,e.layer)?.printable !== false);
   const selected = doc.entities.filter(e => (!options.selection || options.selection.has(e.id)) && measurable(e));
   const blockCallouts = new Map<DimensionEntity, string>();
+  const blockCenters: LineEntity[] = [];
   const missingBlocks = new Set<string>();
   const stretchedBlocks = new Map<string, number>();
   const expanded: CadEntity[] = [];
@@ -203,7 +205,8 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       onUnresolvedBlock: (ins) => missingBlocks.add(ins.blockName),
     });
     for (const part of parts) {
-      if (part.type === 'dimension' && part.dimType === 'diameter') blockCallouts.set(part, e.blockName);
+      if (part.type === 'dimension' && (part.dimType === 'diameter' || (smart && part.dimType === 'radius'))) blockCallouts.set(part, e.blockName);
+      if (smart && isCenterLine(part, doc)) blockCenters.push(part);
       if (!measurable(part)) continue;
       if (part.type === 'ellipse') {
         // A non-uniformly scaled circle keeps its ID but is no longer a hole with one diameter.
@@ -274,15 +277,18 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     const outer = circles.find(c => Math.abs(c.radius * 2 - width) <= tol && Math.abs(width - height) <= tol &&
       Math.abs(c.center.x - bbox!.minX - c.radius) <= tol && Math.abs(c.center.y - bbox!.minY - c.radius) <= tol);
     const needsEdges = options.overall !== false || options.holePositions !== false;
-    if (profile && needsEdges && (profile.minX > bbox.minX + tol || profile.maxX < bbox.maxX - tol ||
-        profile.minY > bbox.minY + tol || profile.maxY < bbox.maxY - tol)) {
-      return empty('A circle extends beyond the outline. Select one complete part with its holes.', true);
-    }
-    if (!profile && (needsEdges || outer)) {
+    if ((!profile || outer) && (needsEdges || outer)) {
       // The bounds of a hole pattern are not datum edges. A round blank is
       // only a possible reference if it actually contains the other circles.
       const encloses = outer && circles.every(c =>
-        Math.hypot(c.center.x - outer.center.x, c.center.y - outer.center.y) + c.radius <= outer.radius + tol);
+        Math.hypot(c.center.x - outer.center.x, c.center.y - outer.center.y) + c.radius <= outer.radius + tol)
+        && geometry.every(e => {
+          if (e.type === 'circle') return true;
+          const b = entityBBox(e,doc);
+          const dx = Math.max(Math.abs(b.minX-outer.center.x),Math.abs(b.maxX-outer.center.x));
+          const dy = Math.max(Math.abs(b.minY-outer.center.y),Math.abs(b.maxY-outer.center.y));
+          return Math.hypot(dx,dy) < outer.radius - tol;
+        });
       const outsideSelection = options.selection && doc.entities.some(e => {
         if (options.selection!.has(e.id) || !measurable(e)) return false;
         const b = entityBBox(e, doc);
@@ -290,13 +296,18 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
           b.minY <= bbox!.minY + tol && b.maxY >= bbox!.maxY - tol;
       });
       if ((!outer || !encloses || outsideSelection) && needsEdges) {
+        if (profile) return empty('Check the circular outline and select one complete part with its holes.', true);
         return empty('Only holes selected. Add the part outline to measure its size and locate the holes.', !!options.selection);
       }
       if (outer && encloses && !outsideSelection) {
         circles.splice(circles.indexOf(outer), 1);
         circularBlank = outer;
-        if (circles.length && options.holePositions !== false) warn('Round part. Locate holes from the centre manually. Position dimensions were omitted.');
+        if (circles.some(c => !samePoint(c.center,outer.center,tol)) && options.holePositions !== false) warn('Round part. Locate holes from the centre manually. Position dimensions were omitted.');
       }
+    }
+    if (profile && !circularBlank && (profile.minX > bbox.minX + tol || profile.maxX < bbox.maxX - tol ||
+        profile.minY > bbox.minY + tol || profile.maxY < bbox.maxY - tol)) {
+      return empty('Incomplete outline or circle outside the part. Select one closed outline and its holes.', true);
     }
     const unique = new Set<string>();
     for (let i = circles.length - 1; i >= 0; i--) {
@@ -307,13 +318,15 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     }
   }
   let skipLinear = false;
-  if (smart && profile && (options.overall !== false || options.holePositions !== false)) {
-    const shape = inspectProfile(doc, geometry, bbox, tol);
-    if (shape.disconnected) return empty('Separate outlines found. Select one part and its holes.', true);
+  if (smart && profile && (circles.length || options.overall !== false || options.holePositions !== false)) {
+    const shape = inspectProfile(doc, geometry, bbox, tol, circles, !!circularBlank);
+    if (shape.disconnected) return empty('Separate outlines or gaps found. Select one part and its holes, or close gaps with JOIN.', true);
+    if (shape.unverified) return empty('Cannot verify holes. Select one closed outline and its holes. Close gaps with JOIN.', true);
+    if (shape.outside) return empty('A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.', true);
     if (shape.inner) warn(`${shape.inner} internal or disconnected contour${shape.inner === 1 ? ' was' : 's were'} not dimensioned. Check the outline.`);
     if (shape.open && width > tol && height > tol) warn('Open outline detected. Check the edges before using these dimensions.');
-    if (!shape.supported && width > tol && height > tol) {
-      const message = 'Missing horizontal or vertical reference edges. Align the part or add linear dimensions manually.';
+    if (!circularBlank && !shape.supported && width > tol && height > tol) {
+      const message = 'Missing horizontal or vertical reference edges. For curved or angled ends, add linear dimensions manually.';
       if (!circles.length || options.replaceExisting) return empty(message);
       warn(message);
       skipLinear = true;
@@ -337,9 +350,10 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       ? options.textHeight
       : null;
   const currentHeight = dimStyle.textHeight * (dimStyle.scale > 0 ? dimStyle.scale : 1);
-  const readable = currentHeight >= size / 100 && currentHeight <= size / 25;
+  const readable = currentHeight >= size / (circularBlank ? 36 : 100) && currentHeight <= size / 25;
   if (wantedHeight !== null || !readable) {
     let nextHeight = wantedHeight ?? fitTextHeight(size);
+    if (circularBlank && wantedHeight === null) nextHeight = Math.max(nextHeight, size / 34);
     if (wantedHeight === null) {
       // Prefer a (smaller) standard height at which the hole-position chains fit on one row.
       const chainsFit = (h: number) =>
@@ -412,8 +426,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   let skippedDuplicates = 0;
   // A span on a different part can have the same projected coordinates.
   const spans = (horizontal: boolean) => existingDims.filter(d => {
-    if (d.dimType !== 'linear' ||
-        Math.abs(Math.sin(effectiveLinearRotation(d) - (horizontal ? 0 : Math.PI / 2))) > 1e-8) return false;
+    if (d.dimType !== 'linear' && d.dimType !== 'aligned') return false;
+    const angle = d.dimType === 'aligned' ? Math.atan2(d.p2.y-d.p1.y,d.p2.x-d.p1.x) : effectiveLinearRotation(d);
+    if (Math.abs(Math.sin(angle - (horizontal ? 0 : Math.PI / 2))) > 1e-8) return false;
     const within = (p: Point2D) => horizontal
       ? p.y >= bbox!.minY - tol && p.y <= bbox!.maxY + tol
       : p.x >= bbox!.minX - tol && p.x <= bbox!.maxX + tol;
@@ -622,7 +637,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   }
   const centers = smart ? planCenters(baseDoc, geometry, bbox, circles, textHeight,
     options.centerMarks ?? (options.holes !== false || options.holePositions !== false),
-    !partial && (options.symmetryAxes ?? (options.overall !== false)), warn) : undefined;
+    !partial && (options.symmetryAxes ?? (options.overall !== false)), warn, blockCenters) : undefined;
   const lines = centers?.lines ?? [];
   if (lines.length && !centers?.layer) baseDoc.layers = [...layers, { name: 'CENTER', color: '#f87171',
     linetype: 'CENTER', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true }];

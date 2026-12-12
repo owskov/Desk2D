@@ -245,6 +245,7 @@ export interface ActiveCommandState {
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
    *  PLACEENTS (sheets): ready-made entities for one-shot canvas placement (e.g. Sheet Set Index Table). */
   pendingEntities?: CadEntity[];
+  previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;
   /** PLACEENTITIES: reference point of `pendingEntities` that lands on the picked point. */
   placeAnchor?: Point2D;
   /** PLACEENTITIES: what is being placed, for prompts ("table", "GD&T frame"). */
@@ -2540,6 +2541,10 @@ export function startCommand(
   }
 }
 
+function smartSelectionPrompt(count: number) {
+  return `${count} selected. Click more objects, choose Done or press Enter.`;
+}
+
 /**
  * Handle a canvas click at `worldPt` (already snapped!) during an active command.
  */
@@ -2761,7 +2766,8 @@ export function handleCommandPoint(
     for (const id of boxSelectIds(doc, state.points[0] ?? worldPt, dragEnd ?? worldPt, isCrossing)) set.add(id);
     const arr = Array.from(set);
     return {
-      nextState: { ...state, mode: 'SELECT', points: [], basePoint: null, entityIds: arr, prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
+      nextState: { ...state, mode: 'SELECT', points: [], basePoint: null, entityIds: arr, prompt: state.name === 'SMARTDIM'
+        ? smartSelectionPrompt(arr.length) : `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
       selection: set,
       logs: [`${state.name}: ${arr.length} object(s) selected.`],
     };
@@ -2774,7 +2780,8 @@ export function handleCommandPoint(
       for (const id of boxSelectIds(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing)) set.add(id);
       const arr = Array.from(set);
       return {
-        nextState: { ...state, entityIds: arr, prompt: `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
+        nextState: { ...state, entityIds: arr, prompt: state.name === 'SMARTDIM'
+          ? smartSelectionPrompt(arr.length) : `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) selected.`],
       };
@@ -2810,7 +2817,7 @@ export function handleCommandPoint(
         ...state,
         entityIds: nextIds,
         prompt:
-          v3SelectPrompt(state, nextIds.length) ??
+          state.name === 'SMARTDIM' ? smartSelectionPrompt(nextIds.length) : v3SelectPrompt(state, nextIds.length) ??
           `${state.name} (${nextIds.length} selected) Click more objects or press Enter to continue:`,
       },
       selection: current,

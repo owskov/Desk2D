@@ -73,7 +73,7 @@ function symmetry(doc: CadDocument, geometry: CadEntity[], box: BBox, tol: numbe
 }
 
 export function planCenters(doc: CadDocument, geometry: CadEntity[], box: BBox, circles: CircleEntity[],
-  height: number, marks: boolean, axes: boolean, warn: (s: string) => void) {
+  height: number, marks: boolean, axes: boolean, warn: (s: string) => void, blockCenters: LineEntity[] = []) {
   const tolerance = Math.max(1e-8, Math.max(box.maxX - box.minX, box.maxY - box.minY) * 1e-8);
   const lines: LineEntity[] = [];
   const verified = axes ? symmetry(doc, geometry, box, tolerance) : [];
@@ -83,7 +83,7 @@ export function planCenters(doc: CadDocument, geometry: CadEntity[], box: BBox, 
     warn('Enable printing, show and unlock the CENTER layer to add centre marks and symmetry axes.');
     return { lines, verified, layer, marked: 0 };
   }
-  const existing = doc.entities.filter((e): e is LineEntity => isCenterLine(e, doc) && isEntityVisible(e, doc) &&
+  const existing = [...doc.entities, ...blockCenters].filter((e): e is LineEntity => isCenterLine(e, doc) && isEntityVisible(e, doc) &&
     getLayer(doc,e.layer)?.printable !== false);
   const coverage = new Map<string, {axis: Axis; at: number; existing: Span[]; requested: Span[]}>();
   function interval(axis: Axis, at: number, from: number, to: number, draw: boolean) {

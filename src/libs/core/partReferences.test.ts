@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDxf, writeDxf } from '../dxf';
-import { makeBaseProps, resolveDimStyle } from './entityOps';
+import { computeDimensionGeometry, makeBaseProps, resolveDimStyle } from './entityOps';
 import { autoDimensionDocument as dimension } from './partDimensions';
 import { startSmartDim } from '../../engine/smartDim';
 import { AgentSessionManager } from '../agent/sessionManager';
@@ -26,6 +26,73 @@ const auto = { strategy: 'auto' } as const;
 const dims = (doc: CadDocument) => doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
 
 describe('Smart Dimension references and preservation', () => {
+  const polygon = (...points: number[][]) => entity('LWPOLYLINE',90,points.length,70,1,
+    ...points.flatMap(([x,y])=>[10,x,20,y]));
+  const angle = polygon([0,0],[160,0],[160,40],[100,40],[100,80],[0,80]);
+  it.each([
+    ['notch', [angle,circle(135,65,8)]],
+    ['crossing', [angle,circle(98,60,8)]],
+    ['corner', [angle,circle(96,36,8)]],
+    ['gap', [polygon([0,0],[160,0],[160,80],[100,80],[100,30],[60,30],[60,80],[0,80]),circle(80,65)]],
+    ['inside cutout', [...plate,...rectangle(30,30,40,30),circle(55,45)]],
+    ['drawing frame', [...plate,...rectangle(400,300,-30,-30),circle(20,20)]],
+    ['curved edge', [entity('LINE',10,-50,20,0,11,50,21,0),
+      entity('ARC',10,0,20,0,40,50,50,0,51,180),circle(35,32)]],
+  ] as const)('rejects uncertain material at %s without modifying the source', (_,records) => {
+    const doc = raw([...records]);
+    const r = dimension(doc,auto);
+    expect(r.quality?.reviewRequired).toBe(true);
+    expect(r.doc).toBe(doc);
+    expect(r.holeGroups).toEqual([]);
+    expect(r.canReselect).toBe(true);
+  });
+  it('accepts a hole in the material of a concave outline', () => {
+    expect(dimension(raw([angle,circle(20,60)]),auto).quality?.markedHoles).toBe(1);
+  });
+  it('keeps diameters and crosses on a round flange with a rectangular cutout', () => {
+    const doc = raw([circle(0,0,60),...rectangle(20,20,-10,-10),circle(40,0),circle(-40,0),circle(0,40),circle(0,-40)]);
+    const r = dimension(doc,auto);
+    expect(r.holeGroups).toEqual([{diameter:10,count:4}]);
+    expect(r.quality?.markedHoles).toBe(4);
+    expect(dims(r.doc).map(d=>+computeDimensionGeometry(d,r.doc).value.toFixed(8)).sort((a,b)=>a-b)).toEqual([10,120]);
+    expect(r.warnings.join(' ')).toMatch(/internal/i);
+    expect(dimension(r.doc,auto).doc).toBe(r.doc);
+  });
+  it.each([0.0001,0.0005,0.001])('joins near endpoints across cell boundaries for measurement only (%s mm)', gap => {
+    const outline = rectangle();
+    outline[0][5] = gap;
+    outline[0][9] = 160-gap;
+    const doc = raw([...outline,circle(20,20)]);
+    expect(dimension(doc,auto).added).toBe(5);
+  });
+  it('preserves existing aligned dimensions and a radius callout', () => {
+    const doc = raw([...plate,circle(20,20)]);
+    for (const [kind,x,y,x2,y2] of [['aligned',0,0,160,0],['aligned',0,0,0,80],['radius',20,20,25,20]] as const) {
+      doc.entities.push({...makeBaseProps(doc),type:'dimension',dimType:kind,p1:{x,y},p2:{x:x2,y:y2},textPos:{x:-10,y:-10}});
+    }
+    const r = dimension(parseDxf(writeDxf(doc)),auto);
+    expect(r.added).toBe(2);
+  });
+  it('reuses visible transformed crosses from blocks', () => {
+    const doc = raw([...plate,circle(80,40)]);
+    doc.blocks.M = {name:'M',basePoint:{x:0,y:0},entities:[[10,0],[0,10]].map(([x,y])=>({
+      ...makeBaseProps(doc),type:'line',linetype:'CENTER',p1:{x:-x,y:-y},p2:{x,y}}))};
+    doc.entities.push({...makeBaseProps(doc),type:'insert',blockName:'M',position:{x:80,y:40},rotation:Math.PI/2,scaleX:1,scaleY:1});
+    for (const source of [doc,parseDxf(writeDxf(doc))]) {
+      expect(dimension(source,{...auto,symmetryAxes:false}).centerLinesAdded).toBe(0);
+      expect(dimension(source,auto).centerLinesAdded).toBe(4);
+    }
+  });
+  it.each([false,true])('previews the complete planned style with an existing dimension: %s', existing => {
+    const doc = raw([...rectangle(2,1),circle(.4,.5,.125)],1);
+    doc.dimStyle = {...doc.dimStyle,arrowSize:0.9,extOffset:0.12,extExtend:0.23};
+    if(existing) doc.entities.push({...makeBaseProps(doc),type:'dimension',dimType:'linear',p1:{x:5,y:5},p2:{x:6,y:5},textPos:{x:5,y:6}});
+    const preview = startSmartDim(doc,new Set()).nextState!;
+    const applied = dimension(doc,auto);
+    const expected = dims(applied.doc).slice(-applied.added).map(d=>computeDimensionGeometry(d,applied.doc));
+    const rendering = {...doc,...preview.previewDimStyles};
+    expect(preview.pendingEntities!.flatMap(d=>d.type==='dimension'?[computeDimensionGeometry(d,rendering)]:[])).toEqual(expected);
+  });
   it.each(['two arcs','bulges','full arc','mixed'])('recognises four identical holes from %s', kind => {
     const source = raw([...plate,...holes.flatMap(([x,y],i) => {
       if (kind === 'mixed' && i < 3) return [circle(x,y)];

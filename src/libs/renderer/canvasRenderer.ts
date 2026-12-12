@@ -151,6 +151,7 @@ export interface RenderOverlayState {
   hoveredGrip: EntityGrip | null;
   activeGrip: EntityGrip | null;
   previewEntities: readonly CadEntity[];
+  previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;
   rubberBands: readonly { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[];
   selectionBox: SelectionBoxState | null;
   snap: SnapResult | null;
@@ -1418,6 +1419,7 @@ function renderModelPaneOverlay(
   }
 
   // 4. Ghost Preview Entities (during active Draw / Modify command)
+  const ghostDoc = overlay.previewDimStyles ? {...doc, ...overlay.previewDimStyles} : doc;
   for (const ghost of overlay.previewEntities) {
     const controlPoints = overlay.activeCommand === 'SPLINECV' && ghost.type === 'spline' ? ghost.points : null;
     if (controlPoints && controlPoints.length > 1) {
@@ -1434,7 +1436,7 @@ function renderModelPaneOverlay(
       ctx.stroke();
       ctx.restore();
     }
-    drawEntity(ctx, ghost, doc, {
+    drawEntity(ctx, ghost, ghostDoc, {
       toScreen,
       zoom: camera.zoom,
       theme: overlay.theme,
