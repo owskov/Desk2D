@@ -6,6 +6,7 @@ pub mod mcp;
 pub mod mcp_connect;
 mod mcp_worker;
 mod local_agent;
+mod save_origin;
 
 use serde::Serialize;
 use std::io::Read;
@@ -3700,10 +3701,12 @@ async fn save_exported_file(
     window: WebviewWindow,
     filename: String,
     data_base64: String,
+    origin_id: Option<String>,
+    save_copy: Option<bool>,
 ) -> Result<DesktopSaveFileResult, String> {
     let safe_name = sanitize_export_filename(&filename);
     let bytes = decode_base64_strict(&data_base64, MAX_EXPORT_FILE_BYTES)?;
-    save_bytes_with_dialog(app, window, safe_name, &bytes)
+    save_bytes_with_dialog(app, window, safe_name, &bytes, origin_id, save_copy)
 }
 
 /// Streamed native saves of large drawings: `begin` asks for the destination, raw-binary chunks are
@@ -3719,6 +3722,8 @@ struct StreamedSave {
     sink: SaveSink,
     window: String,
     expected_bytes: usize,
+    /// The drawing whose next save dialog should start where this one is saved (not for copies/exports).
+    remember_origin: Option<String>,
 }
 
 impl StreamedSavesState {
@@ -3750,7 +3755,14 @@ pub struct StreamedSaveBegin {
     pub token: Option<String>,
 }
 
-fn pick_save_destination(app: &AppHandle, window: &WebviewWindow, safe_name: &str) -> Result<Option<PathBuf>, String> {
+/// Asks for the destination. The dialog starts in the folder of the drawing the save came from (`origin_id`,
+/// see save_origin.rs) when that is known.
+fn pick_save_destination(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    safe_name: &str,
+    origin_id: Option<&str>,
+) -> Result<Option<PathBuf>, String> {
     #[cfg(desktop)]
     {
         let mut dialog = app
@@ -3758,6 +3770,10 @@ fn pick_save_destination(app: &AppHandle, window: &WebviewWindow, safe_name: &st
             .file()
             .set_parent(window)
             .set_file_name(safe_name);
+        let origins = app.state::<save_origin::SaveOrigins>();
+        if let Some(dir) = origin_id.and_then(|id| origins.directory(id)) {
+            dialog = dialog.set_directory(dir);
+        }
         if let Some((label, exts)) = export_filter_for_filename(safe_name) {
             dialog = dialog.add_filter(label, exts);
         }
@@ -3772,7 +3788,7 @@ fn pick_save_destination(app: &AppHandle, window: &WebviewWindow, safe_name: &st
 
     #[cfg(not(desktop))]
     {
-        let _ = (app, window, safe_name);
+        let _ = (app, window, safe_name, origin_id);
         Err("Native file save dialog is only available on desktop.".to_string())
     }
 }
@@ -3784,6 +3800,8 @@ async fn begin_streamed_export_save(
     state: State<'_, StreamedSavesState>,
     filename: String,
     total_bytes: usize,
+    origin_id: Option<String>,
+    save_copy: Option<bool>,
 ) -> Result<StreamedSaveBegin, String> {
     if total_bytes > MAX_STREAMED_EXPORT_FILE_BYTES {
         return Err(format!(
@@ -3791,7 +3809,7 @@ async fn begin_streamed_export_save(
         ));
     }
     let safe_name = sanitize_export_filename(&filename);
-    let Some(dest) = pick_save_destination(&app, &window, &safe_name)? else {
+    let Some(dest) = pick_save_destination(&app, &window, &safe_name, origin_id.as_deref())? else {
         return Ok(StreamedSaveBegin {
             cancelled: true,
             token: None,
@@ -3812,6 +3830,7 @@ async fn begin_streamed_export_save(
                 sink,
                 window: window.label().to_string(),
                 expected_bytes: total_bytes,
+                remember_origin: origin_id.filter(|_| save_copy != Some(true)),
             },
         );
     Ok(StreamedSaveBegin {
@@ -3866,6 +3885,7 @@ async fn append_streamed_export_save(
 
 #[tauri::command]
 async fn finish_streamed_export_save(
+    app: AppHandle,
     state: State<'_, StreamedSavesState>,
     token: String,
     commit: bool,
@@ -3879,7 +3899,12 @@ async fn finish_streamed_export_save(
         .map_err(|_| "Save state is unavailable.".to_string())?
         .remove(&token)
         .ok_or_else(|| "Unknown or finished save.".to_string())?;
-    finish_streamed_save(save, commit)
+    let remember = save.remember_origin.clone();
+    let result = finish_streamed_save(save, commit)?;
+    if let (true, Some(path)) = (result.saved, result.path.as_deref()) {
+        remember_save_origin(&app, remember.as_deref(), None, std::path::Path::new(path));
+    }
+    Ok(result)
 }
 
 /// Commit (only when every announced byte arrived) or discard one streamed save.
@@ -3917,13 +3942,22 @@ fn finish_streamed_save(save: StreamedSave, commit: bool) -> Result<DesktopSaveF
     })
 }
 
+/// After a save of a drawing (not a copy or export), its next save dialog starts where it was saved.
+fn remember_save_origin(app: &AppHandle, origin_id: Option<&str>, save_copy: Option<bool>, dest: &std::path::Path) {
+    if let Some(id) = origin_id.filter(|_| save_copy != Some(true)) {
+        app.state::<save_origin::SaveOrigins>().remember(id, dest);
+    }
+}
+
 fn save_bytes_with_dialog(
     app: AppHandle,
     window: WebviewWindow,
     safe_name: String,
     bytes: &[u8],
+    origin_id: Option<String>,
+    save_copy: Option<bool>,
 ) -> Result<DesktopSaveFileResult, String> {
-    let Some(dest) = pick_save_destination(&app, &window, &safe_name)? else {
+    let Some(dest) = pick_save_destination(&app, &window, &safe_name, origin_id.as_deref())? else {
         return Ok(DesktopSaveFileResult {
             saved: false,
             cancelled: true,
@@ -3932,6 +3966,7 @@ fn save_bytes_with_dialog(
         });
     };
     write_file_safe(&dest, bytes)?;
+    remember_save_origin(&app, origin_id.as_deref(), save_copy, &dest);
     Ok(DesktopSaveFileResult {
         saved: true,
         cancelled: false,
@@ -4556,7 +4591,9 @@ pub fn run() {
                     if app.get_webview_window("main").is_none() {
                         let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?;
                         let builder = if mcp_start_hidden { builder.visible(false) } else { builder };
-                        builder.build()?;
+                        let _main_window = builder.build()?;
+                        #[cfg(windows)]
+                        save_origin::install(&_main_window);
                     }
                 }
             }
@@ -4597,6 +4634,7 @@ pub fn run() {
                 }
             }
         })
+        .manage(save_origin::SaveOrigins::default())
         .manage(mcp_state)
         .manage(local_agent::LocalAgent::default())
         .invoke_handler(tauri::generate_handler![
@@ -4610,6 +4648,8 @@ pub fn run() {
             local_agent::local_prompt,
             local_agent::local_login,
             local_agent::local_confirm,
+            local_agent::local_open_source,
+            local_agent::local_reference,
             local_agent::local_permission,
             mcp_worker::mcp_host_info,
             mcp_worker::mcp_next_request,
@@ -5420,7 +5460,7 @@ mod tests {
         let mut short = open_save_sink(&dest).expect("open sink 3");
         write_save_sink(&mut short, b"0\nSECTION\n").expect("chunk");
         let refused = finish_streamed_save(
-            StreamedSave { sink: short, window: "main".into(), expected_bytes: 36 },
+            StreamedSave { sink: short, window: "main".into(), expected_bytes: 36, remember_origin: None },
             true,
         );
         assert!(refused.is_err(), "incomplete streamed save must not be committed");
@@ -5436,7 +5476,7 @@ mod tests {
             write_save_sink(&mut sink, b"partial").expect("chunk");
             saves.saves.lock().unwrap().insert(
                 token,
-                StreamedSave { sink, window: window.into(), expected_bytes: 99 },
+                StreamedSave { sink, window: window.into(), expected_bytes: 99, remember_origin: None },
             );
         }
         saves.abort_unfinished(Some("main"));

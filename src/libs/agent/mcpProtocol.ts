@@ -1,6 +1,7 @@
 import { AGENT_TOOLS, AgentHostIO, AgentToolDefinition, AgentToolResult, DESKTOP_MCP_TOOLS } from './types';
 import { AgentSessionManager } from './sessionManager';
 import { buildDocumentSummary } from './inspect';
+import { REVIEW_INSTRUCTIONS } from './layoutReview';
 import { renderAnnotatedSvgPreview } from './preview';
 import { executeAgentTool } from './toolExecutor';
 import { serializeProject } from '@export/projectIO';
@@ -48,13 +49,14 @@ const DEFAULT_INSTRUCTIONS =
  * protected, and which tool fits the common jobs.
  */
 export const DESK2D_DESKTOP_INSTRUCTIONS = [
+  REVIEW_INSTRUCTIONS,
   'Desk2D is a 2D CAD app on the user\'s computer. Your tool calls run inside a real Desk2D window that opens on the first call, so the user can watch every step (cad_app_window "hide" = work in the background / silent mode, "show" = visible again).',
   'Use these tools for every job on 2D drawing files on this computer (.dxf, .dwg, .f2d, .svg, vector .pdf): making files ready for laser cutting, cleaning, dimensioning, converting, drawing a part — also when the user does not name Desk2D. Do not write your own script or DXF text for such a job: that skips Desk2D\'s geometry engine and can replace the user\'s original files.',
   'Files: use full paths. cad_list_files lists a folder, cad_open opens .dxf/.dwg/.f2d/.pdf/.svg, cad_save_or_export writes .dxf/.dwg/.f2d/.svg/.pdf. Existing files are never replaced unless you pass overwrite=true — write results to a new name or a sub-folder unless the user asked to replace the originals. A drawing you made or changed is only kept when you save it as .dxf, .dwg or .f2d (PDF, SVG and previews are exports).',
   'Many files ("all files in this folder"): use ONE cad_batch call with the steps to run; it writes to "<folder>\\desk2d-output" by default and returns a row per file. Report the failed files and the ones with warnings to the user.',
   'Laser / plasma / waterjet ready: cad_laser_cleanup (removes title block, texts, dimensions, bend and centre lines, duplicates; joins contours; reports open contours). Dimensioning: cad_auto_dimension (overall size, hole diameters, hole positions).',
   'Drawing from a photo or sketch: look at the image yourself, then cad_new_drawing and cad_add_entities / cad_run_script with real sizes in mm (estimate proportions when no size is given and say so). Check your work with cad_render_preview before you finish.',
-  'Use cad_commands to discover commands and syntax. cad_nest arranges parts on sheets, cad_split_parts separates parts and exports them. To operate on the selected objects inspect cad_get_ui_context then pass useSelection where supported. cad_start_command only hands an interactive step to the user. If the user supplies a window pairing code call cad_attach_window first and stop if it fails.',
+  'Use cad_commands to discover commands and syntax. cad_nest arranges parts on sheets, cad_split_parts separates parts and exports them. To operate on the selected objects inspect cad_get_ui_context then pass useSelection where supported. Read draftingProfile from cad_get_ui_context for dimension defaults and standards. cad_start_command with mode point, prepare or demo offers guidance without executing. Default start hands control to the user. If the user supplies a window pairing code call cad_attach_window first and stop if it fails.',
   'Units are millimetres unless the drawing says otherwise. Angles are degrees. After changes, tell the user briefly what you did and where the files are.',
 ].join('\n');
 

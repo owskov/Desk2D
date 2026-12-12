@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CadDocument, CadEntity, createBlankDocument, DimensionEntity } from '@core/index';
+import { CadDocument, CadEntity, computeDimensionGeometry, createBlankDocument, DimensionEntity } from '@core/index';
 import { COMMAND_CATALOG } from '../core/commands';
 import { calloutCount } from './autoDimension';
 import { AgentSessionManager } from './sessionManager';
@@ -7,7 +7,7 @@ import { executeAgentTool } from './toolExecutor';
 import { AgentDirectoryEntry, AgentHostIO, AgentToolResult } from './types';
 import { autoDimensionDocument } from './autoDimension';
 import { createMcpDispatcher, JsonRpcResponse } from './mcpProtocol';
-import { AgentTabView, DesktopMcpStatus, startDesktopMcpHost } from './desktopMcpHost';
+import { type AgentActivity, AgentTabView, DesktopMcpStatus, startDesktopMcpHost } from './desktopMcpHost';
 import {
   AGENT_APPROVAL_CLIENTS,
   AGENT_CONNECTION_CHECK,
@@ -131,6 +131,147 @@ async function plateSession(withClutter: boolean): Promise<AgentSessionManager> 
 }
 
 const dimsOf = (doc: CadDocument) => doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
+
+it('expands strokes to native geometry with one undo step and validates the whole batch before committing', async () => {
+  const mgr = new AgentSessionManager();
+  await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Strokes' });
+  const draw = (paths: number[][]) => executeAgentTool(mgr, 'cad_add_entities', {
+    autoCreateLayers: true, entities: [{ type: 'paths', layer: 'Outline', color: '#123456', paths }],
+  });
+  const line = [1, 2, 3, 4];
+  for (const bad of [[line, [1, 2, 3]], [line, [0, 0, NaN, 1]], Array(501).fill(line)]) {
+    expect((await draw(bad)).ok).toBe(false);
+    expect(mgr.getDocument().entities).toHaveLength(0);
+    expect(mgr.getDocument().layers.some(l => l.name === 'Outline')).toBe(false);
+  }
+  const result = await draw([line, [0, 1, 2, 3, 4, 5], [0, 0, 5, 0, 5, 4, 0, 0]]);
+  expect(result.ok, result.error).toBe(true);
+  const geometry = mgr.getDocument().entities;
+  expect(geometry).toMatchObject([
+    { type: 'line', p1: { x: 1, y: 2 }, p2: { x: 3, y: 4 } },
+    { type: 'polyline', closed: false }, { type: 'polyline', closed: true },
+  ]);
+  expect(geometry.every(e => e.layer === 'Outline' && e.color.toLowerCase() === '#123456')).toBe(true);
+  expect(new Set(geometry.map(e => e.id)).size).toBe(3);
+  expect(mgr.getExistingSession('default')?.undoStack).toHaveLength(1);
+});
+
+it('keeps building width separate from stroke width so the windows stay visible', async () => {
+  const mgr = new AgentSessionManager();
+  await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Facades' });
+  const result = await executeAgentTool(mgr, 'cad_add_entities', { entities: [
+    { type: 'facades', heights: [15, 20], x: 25, width: 10, mirrorX: 0 },
+  ] });
+  expect(result.ok, result.error).toBe(true);
+  const outlines = mgr.getDocument().entities.filter(e => e.type === 'polyline');
+  expect(outlines).toHaveLength(4);
+  for (const outline of outlines) {
+    expect(outline.width ?? 0).toBe(0);
+    expect(Math.abs(outline.vertices[1].x - outline.vertices[0].x)).toBeCloseTo(10);
+  }
+});
+
+it('repeats and mirrors strokes locally, refusing oversized or invalid patterns atomically', async () => {
+  const mgr = new AgentSessionManager();
+  await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Symmetry' });
+  const draw = (repeat: unknown) => executeAgentTool(mgr, 'cad_add_entities', {
+    entities: [{ type: 'paths', paths: [[3, 0, 5, 1]], mirrorX: 2, repeat }],
+  });
+  for (const bad of [{ count: 251, dx: 1 }, { count: 3 }, { count: 1.5, dy: 2 }, { count: 2, dy: Infinity }]) {
+    expect((await draw(bad)).ok).toBe(false);
+    expect(mgr.getDocument().entities).toHaveLength(0);
+  }
+  expect((await draw({ count: 2, dy: 4 })).ok).toBe(true);
+  expect(mgr.getDocument().entities).toMatchObject([
+    { p1: { x: 3, y: 0 }, p2: { x: 5, y: 1 } }, { p1: { x: 1, y: 0 }, p2: { x: -1, y: 1 } },
+    { p1: { x: 3, y: 4 }, p2: { x: 5, y: 5 } }, { p1: { x: 1, y: 4 }, p2: { x: -1, y: 5 } },
+  ]);
+});
+
+it('accepts XY pairs for plate dimensions and rejects malformed points without adding partial dimensions', async () => {
+  const mgr = new AgentSessionManager();
+  await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Plate', units: 'mm' });
+  const draw = (p1: unknown) => executeAgentTool(mgr, 'cad_add_entities', { entities: [
+    { type: 'dimension', dimType: 'horizontal', p1: [0, 0], p2: { x: 70, y: 0 }, textPos: [35, -8] },
+    { type: 'dimension', dimType: 'vertical', p1: [70, 0], p2: [70, 45] },
+    { type: 'dimension', dimType: 'diameter', p1, p2: [39, 22.5], textPos: [50, 30] },
+  ] });
+  for (const bad of [undefined, [35], [35, 22, 0], ['35', 22], [NaN, 22], [35, Infinity], [35, 1e30]]) {
+    const result = await draw(bad);
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('entities[2].p1');
+    expect(mgr.getDocument().entities).toHaveLength(0);
+  }
+  const result = await draw([35, 22.5]);
+  expect(result.ok, result.error).toBe(true);
+  expect(dimsOf(mgr.getDocument())).toMatchObject([
+    { linearDir: 'horizontal', textPos: { x: 35, y: -8 } },
+    { linearDir: 'vertical', p2: { x: 70, y: 45 } },
+    { dimType: 'diameter', p1: { x: 35, y: 22.5 }, p2: { x: 39, y: 22.5 } },
+  ]);
+});
+
+it('fits dimension text and arrows on a tiny new plate without altering the measured geometry or the drawing style', async () => {
+  const mgr = new AgentSessionManager();
+  await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Precision', units: 'mm' });
+  const originalStyle = { ...mgr.getDocument().dimStyle };
+  const dim = { type: 'dimension', dimType: 'linear', p1: { x: 0, y: 0 } };
+  const result = await executeAgentTool(mgr, 'cad_add_entities', { entities: [
+    { type: 'rect', x: 0, y: 0, width: 12.375, height: 7.5 },
+    { ...dim, p2: { x: 12.375, y: 0 }, textPos: { x: 6, y: -3 } },
+    { ...dim, p2: { x: 0, y: 7.5 }, textPos: { x: -3, y: 4 } },
+  ] });
+  expect(result.ok, result.error).toBe(true);
+  const doc = mgr.getDocument();
+  expect(doc.dimStyle).toEqual(originalStyle);
+  const dims = dimsOf(doc);
+  expect(dims.map(d => computeDimensionGeometry(d, doc).label)).toEqual(['12.38', '7.50']);
+  expect(dims.every(d => d.dimScale! * doc.dimStyle.textHeight <= 0.75)).toBe(true);
+});
+
+it('sizes width and diameter annotations consistently when a demonstration draws the part first', async () => {
+  const plate = [{ type: 'rect', x: -35, y: -22.5, width: 70, height: 45 },
+    { type: 'circle', center: [0, 0], radius: 4 }];
+  const dims = [
+    { type: 'dimension', dimType: 'linear', p1: [-35, -22.5], p2: [35, -22.5], textPos: [0, -34] },
+    { type: 'dimension', dimType: 'diameter', p1: [0, 0], p2: [4, 0], textPos: [15, 7] },
+  ];
+  const run = async (stages: object[][]) => {
+    const mgr = new AgentSessionManager();
+    await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Plate', units: 'mm' });
+    for (const entities of stages) {
+      const result = await executeAgentTool(mgr, 'cad_add_entities', { entities });
+      expect(result.ok, result.error).toBe(true);
+    }
+    const doc = mgr.getDocument();
+    const annotations = dimsOf(doc);
+    expect(annotations.map(d => computeDimensionGeometry(d, doc).value)).toEqual([70, 8]);
+    return annotations.map(d => (d.dimScale ?? doc.dimStyle.scale) * doc.dimStyle.arrowSize);
+  };
+  const together = await run([[...plate, ...dims]]);
+  expect(together[1]).toBeLessThan(4);
+  expect(await run([plate, dims])).toEqual(together);
+});
+
+it('accepts horizontal and vertical dimension aliases in a mixed drawing batch without changing measurement axes', async () => {
+  const mgr = new AgentSessionManager();
+  await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Views', units: 'mm' });
+  const dim = { type: 'dimension', p1: { x: 0, y: 0 }, p2: { x: 40, y: 20 } };
+  const plate = { type: 'rect', x: 0, y: 0, width: 40, height: 20 };
+  const add = (entities: object[]) => executeAgentTool(mgr, 'cad_add_entities', { entities });
+  const result = await add([plate, { ...dim, dimType: 'horizontal' }, { ...dim, dimType: 'vertical' }]);
+  expect(result.ok, result.error).toBe(true);
+  const doc = mgr.getDocument();
+  const dims = dimsOf(doc);
+  expect(dims.map(d => d.dimType)).toEqual(['linear', 'linear']);
+  expect(computeDimensionGeometry(dims[0], doc).value).toBeCloseTo(40, 9);
+  expect(computeDimensionGeometry(dims[1], doc).value).toBeCloseTo(20, 9);
+  expect(dims[0].textPos.y).toBeGreaterThan(20);
+  expect(dims[1].textPos.x).toBeGreaterThan(40);
+  expect((await add([plate, { ...dim, dimType: 'horizontal', linearDir: 'vertical' }])).ok).toBe(false);
+  expect((await add([plate, { ...dim, dimType: 'banana' }])).ok).toBe(false);
+  expect(mgr.getDocument().entities).toHaveLength(3);
+});
 
 describe('autoDimensionDocument — production dimensions without placing each one by hand', () => {
   it('adds overall size, grouped hole diameters and hole-position chains, and is idempotent', async () => {
@@ -1136,7 +1277,7 @@ describe('MCP dispatcher: classic server vs desktop tools', () => {
 });
 
 describe('desktop MCP host — the engine inside an agent window', () => {
-  function makeWindow(options: { windowVisible?: boolean; paired?: boolean; startCommand?: (cmd: string) => Promise<void> } = {}) {
+  function makeWindow(options: { guide?: boolean; guideCommand?: (cmd: string, mode: string) => Promise<string>; windowVisible?: boolean; paired?: boolean; startCommand?: (cmd: string) => Promise<void> } = {}) {
     let nextId = 1;
     const blank = (name: string): AgentTabView => ({
       tabId: `tab${nextId++}`,
@@ -1154,6 +1295,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       activeId: tabs[0].tabId,
       logs: [] as string[],
       statuses: [] as DesktopMcpStatus[],
+      activities: [] as AgentActivity[],
       applied: [] as Array<{ tabId: string; baseRevision: number; logSummary: string }>,
       previews: [] as string[],
       saved: [] as string[],
@@ -1215,6 +1357,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       appVersion: '9.9.9',
       windowVisible: state.visible,
       paired: options.paired,
+      guide: options.guide, guideCommand: options.guideCommand,
       startCommand: options.startCommand,
       getActiveTab: () => {
         const t = tabs.find((x) => x.tabId === state.activeId);
@@ -1275,6 +1418,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       getVisibleBBox: () => null,
       log: (lines) => state.logs.push(...lines),
       onStatus: (s) => state.statuses.push(s),
+      onActivity: (event) => state.activities.push(event),
     });
     let id = 100;
     const tool = async (name: string, args: Record<string, unknown> = {}) => {
@@ -1322,6 +1466,19 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     expect((await tool('cad_nest', { ...options, apply: true })).payload.mutated).toBe(true);
     expect(tabs[0].editRevision).toBe(2);
     expect(tabs[0].doc.entities.length).toBeGreaterThan(1);
+  });
+
+  it('prevents guide edits even if the client ignores the enabled tool list', async () => {
+    const guideCommand = vi.fn(async () => 'CIRCLE highlighted.');
+    const { host, tabs, tool } = makeWindow({ paired: true, guide: true, guideCommand });
+    for (const [name, args] of [['cad_start_command', { name: 'CIRCLE' }], ['cad_add_entities', { entities: PLATE_ENTITIES }],
+      ['cad_run_script', { script: 'CIRCLE 0,0 1' }], ['cad_auto_dimension', {}], ['cad_batch', {}]]) {
+      const result = await host.dispatchForTest({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name, arguments: args } });
+      expect(result).toMatchObject({ error: { code: -32602 } });
+    }
+    expect((await tool('cad_start_command', { name: 'CIRCLE', mode: 'point' })).payload.ok).toBe(true);
+    expect(guideCommand).toHaveBeenCalledOnce();
+    expect(tabs[0].editRevision).toBe(0);
   });
 
   it('passes selected geometry to scripts and hands dialogs off only in visible windows', async () => {
@@ -1540,6 +1697,23 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     host.stop();
   });
 
+  it('requests a visual review for annotations, never for a plain rectangle or a read-only preview', async () => {
+    const { host, tool, state } = makeWindow();
+    await tool('cad_add_entities', { entities: [{ type: 'rect', x: 0, y: 0, width: 40, height: 20 }] });
+    expect(state.statuses.at(-1)?.layoutWarning).toBeUndefined();
+    await tool('cad_nest', { sheetWidth: 200, sheetHeight: 100 });
+    expect(state.statuses.at(-1)?.layoutWarning).toBeUndefined();
+    const result = await tool('cad_auto_dimension');
+    expect(result.content.some(c => c.text?.includes('visualReview'))).toBe(true);
+    await tool('cad_render_preview', { format: 'svg' });
+    await tool('cad_inspect_summary');
+    expect(state.statuses.at(-1)?.layoutWarning).toBe('missing');
+    const response = await host.dispatchForTest({ jsonrpc: '2.0', id: 8, method: 'tools/call',
+      params: { name: 'cad_inspect_summary', arguments: { visualReview: 'clear' } } });
+    expect(response).toMatchObject({ error: { code: -32602 } });
+    host.stop();
+  });
+
   it('returns a PNG preview by default and SVG on request', async () => {
     const { host, tool } = makeWindow();
     await tool('cad_add_entities', { autoCreateLayers: true, entities: PLATE_ENTITIES });
@@ -1549,6 +1723,19 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     // No canvas in this test environment: the PNG request falls back without failing the call.
     const png = await tool('cad_render_preview');
     expect(png.isError, png.payload.error).toBe(false);
+    host.stop();
+  });
+
+  it('keeps an illustration unreviewed when the inline PNG cannot be rendered', async () => {
+    const { host, tool, state, tabs } = makeWindow({ paired: true });
+    const result = await tool('cad_add_entities', { preview: true, entities: [
+      { type: 'truss', levels: [[0, 10], [10, 4], [40, 0]], arch: true },
+      { type: 'facades', buildings: [[15, 5, 6]], mirrorX: 0 },
+    ] });
+    expect(result.payload.ok).toBe(true);
+    expect(result.content.some(c => c.text?.includes('Do not redraw'))).toBe(true);
+    expect(tabs[0].editRevision).toBe(1);
+    expect(state.statuses.at(-1)?.layoutWarning).toBe('missing');
     host.stop();
   });
 
@@ -1705,6 +1892,9 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     const res = await tool('cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] });
     expect(res.isError, res.payload.error).toBe(false);
     expect(state.previews).toEqual(['a.dxf', 'b.dxf', 'c.dxf']);
+    expect(state.activities.filter(e => e.kind === 'batch')).toEqual(
+      [1, 2, 3].map(done => ({ kind: 'batch', done, total: 3, ok: true })),
+    );
     const previews = tabs.filter((t) => t.fileName.startsWith('AI batch'));
     // The edited one kept its tab and its changes; the untouched one was reused for the following file.
     expect(previews.map((t) => t.fileName)).toEqual(['AI batch · a.dxf', 'AI batch · c.dxf']);

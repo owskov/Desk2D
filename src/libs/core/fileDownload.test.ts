@@ -1,7 +1,50 @@
 import { describe, expect, it, vi } from 'vitest';
-import { basenameFromPath, downloadBlobFile, uint8ArrayToBase64 } from './fileDownload';
+import { basenameFromPath, downloadBlobFile, fileSaveOrigin, uint8ArrayToBase64 } from './fileDownload';
+import { extractDroppedFiles } from './appPreferences';
 
 describe('fileDownload cross-platform save helper', () => {
+  it('associates each dropped file with its own native picker hint, even for equal basenames', async () => {
+    const invoke = vi.fn().mockResolvedValue({ cancelled: true });
+    const post = vi.fn();
+    const win = { __TAURI_INTERNALS__: { invoke }, chrome: { webview: { postMessageWithAdditionalObjects: post } } };
+    const files = [new File(['A'], 'Part.dxf'), new File(['B'], 'Part.dxf')];
+    const origins = files.map(file => fileSaveOrigin(file, undefined, win));
+    expect(origins[0]?.id).toMatch(/^[a-f0-9]{32}$/);
+    expect(origins[0]?.id).not.toEqual(origins[1]?.id);
+    for (const i of [1, 0]) {
+      expect(post).toHaveBeenNthCalledWith(i + 1, 'desk2d-origin:' + origins[i]?.id, [files[i]]);
+      const saved = await downloadBlobFile(files[i], files[i].name, { win, origin: origins[i] });
+      expect(saved.cancelled).toBe(true);
+      expect(invoke).toHaveBeenLastCalledWith('save_exported_file', expect.objectContaining({ originId: origins[i]?.id }));
+    }
+  });
+
+  it('captures browser handles during drop, keeps the origin after cancel and follows a confirmed Save As', async () => {
+    const file = new File(['A'], 'Part.dxf');
+    const source = { name: file.name, kind: 'file' } as FileSystemFileHandle;
+    const getAsFileSystemHandle = vi.fn().mockResolvedValue(source);
+    const writer = { write: vi.fn(), close: vi.fn() };
+    const picked = { name: 'New.dxf', kind: 'file', createWritable: async () => writer };
+    const picker = vi.fn().mockRejectedValueOnce(new DOMException('Cancel', 'AbortError')).mockResolvedValue(picked);
+    const win = { showSaveFilePicker: picker };
+    let origin: ReturnType<typeof fileSaveOrigin>;
+    extractDroppedFiles({ items: [{ kind: 'file', getAsFile: () => file, getAsFileSystemHandle }] },
+      (f, item) => { origin = fileSaveOrigin(f, item, win); });
+    expect(getAsFileSystemHandle).toHaveBeenCalledOnce();
+    const save = () => downloadBlobFile(file, file.name, { win, origin });
+    expect(await save()).toMatchObject({ cancelled: true, saved: false });
+    expect(writer.write).not.toHaveBeenCalled();
+    const copy = { ...origin, copy: true };
+    expect(await downloadBlobFile(file, 'Export.dxf', { win, origin: copy })).toMatchObject({ saved: true });
+    expect(await copy.handle).toBe(source);
+    expect(await save()).toMatchObject({ saved: true, path: picked.name });
+    expect(picker).toHaveBeenLastCalledWith({ suggestedName: file.name, startIn: source });
+    expect(writer.write).toHaveBeenCalledWith(file);
+    expect(writer.close).toHaveBeenCalledTimes(2);
+    await save();
+    expect(picker).toHaveBeenLastCalledWith({ suggestedName: file.name, startIn: picked });
+  });
+
   it('encodes empty, small, and multi-chunk Uint8Arrays to RFC 4648 base64 accurately', () => {
     expect(uint8ArrayToBase64(new Uint8Array())).toBe('');
     expect(uint8ArrayToBase64(new TextEncoder().encode('Desk2D CAD'))).toBe('RGVzazJEIENBRA==');

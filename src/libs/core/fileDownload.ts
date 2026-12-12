@@ -1,9 +1,38 @@
-import { getTauriInvoke } from './appPreferences';
+import { getTauriInvoke, type DataTransferItemLike } from './appPreferences';
+
+/** A picker starting location, never a write permission. Kept only in tab memory. */
+export interface SaveOrigin {
+  id?: string;
+  handle?: Promise<FileSystemHandle | null>;
+  /** Exports and copies keep the original drawing's location. */
+  copy?: boolean;
+}
+
+type PickerWindow = {
+  chrome?: { webview?: { postMessageWithAdditionalObjects?(message: string, objects: File[]): void } };
+  showSaveFilePicker?(options: { suggestedName: string; startIn: FileSystemHandle }): Promise<FileSystemFileHandle>;
+};
+
+/** Capture handles synchronously during drop, before any file in the list is parsed. */
+export function fileSaveOrigin(file: File, item?: DataTransferItemLike, win: PickerWindow = window as PickerWindow): SaveOrigin | undefined {
+  try {
+    if (getTauriInvoke(win) && win.chrome?.webview?.postMessageWithAdditionalObjects) {
+      const id = crypto.randomUUID().replace(/-/g, '');
+      win.chrome.webview.postMessageWithAdditionalObjects('desk2d-origin:' + id, [file]);
+      return { id };
+    }
+    if (win.showSaveFilePicker && item?.getAsFileSystemHandle) {
+      return { handle: item.getAsFileSystemHandle().catch(() => null) };
+    }
+  } catch {
+    // Virtual files, older webviews and permission-limited browsers may lack a source location.
+  }
+}
 
 export interface DownloadBlobResult {
   saved: boolean;
   cancelled: boolean;
-  via: 'tauri' | 'browser';
+  via: 'tauri' | 'browser' | 'picker';
   path?: string;
   error?: string;
   /** Set when the file exceeds what the desktop app can save (`MAX_DESKTOP_SAVE_BYTES`); nothing was written. */
@@ -32,8 +61,9 @@ async function streamBlobToDesktopSave(
   invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>,
   blob: Blob,
   filename: string,
+  originArgs: { originId?: string; saveCopy?: boolean } = {},
 ): Promise<unknown> {
-  const begin = (await invoke('begin_streamed_export_save', { filename, totalBytes: blob.size })) as
+  const begin = (await invoke('begin_streamed_export_save', { filename, totalBytes: blob.size, ...originArgs })) as
     | { cancelled?: boolean; token?: string }
     | null
     | undefined;
@@ -155,7 +185,7 @@ function triggerBrowserBlobDownload(blob: Blob, filename: string): boolean {
 export async function downloadBlobFile(
   blob: Blob,
   filename: string,
-  opts?: { win?: unknown },
+  opts?: { win?: unknown; origin?: SaveOrigin },
 ): Promise<DownloadBlobResult> {
   const safeName = (filename || 'drawing.f2d').trim() || 'drawing.f2d';
   const tauriInvoke = getTauriInvoke(opts?.win);
@@ -174,11 +204,17 @@ export async function downloadBlobFile(
         // Large drawings are streamed: the host asks for the destination, then receives raw-binary
         // chunks read one at a time from the Blob. Base64 text would triple memory and exceed the
         // host's base64 payload cap (128 MiB), and one whole-file body would keep extra full copies.
+        // The save dialog starts in the folder of the drawing the save came from (when known).
+        const originArgs = {
+          ...(opts?.origin?.id ? { originId: opts.origin.id } : {}),
+          ...(opts?.origin?.copy ? { saveCopy: true } : {}),
+        };
         const res = (blob.size > RAW_DESKTOP_SAVE_THRESHOLD_BYTES
-          ? await streamBlobToDesktopSave(tauriInvoke, blob, safeName)
+          ? await streamBlobToDesktopSave(tauriInvoke, blob, safeName, originArgs)
           : await tauriInvoke('save_exported_file', {
             filename: safeName,
             dataBase64: uint8ArrayToBase64(await readBlobAsUint8Array(blob)),
+            ...originArgs,
           })) as { saved?: boolean; cancelled?: boolean; path?: string } | null | undefined;
         if (res && typeof res === 'object') {
           if (res.cancelled) {
@@ -214,11 +250,32 @@ export async function downloadBlobFile(
     });
   }
 
+  const win = (opts?.win ?? (typeof window !== 'undefined' ? window : null)) as PickerWindow | null;
+  const origin = opts?.origin;
+  const startIn = await origin?.handle;
+  if (startIn?.kind === 'file' && win?.showSaveFilePicker) {
+    try {
+      const picked = await win.showSaveFilePicker({ suggestedName: safeName, startIn });
+      const writer = await picked.createWritable();
+      try {
+        await writer.write(blob);
+        await writer.close();
+      } catch (error) {
+        await writer.abort().catch(() => undefined);
+        throw error;
+      }
+      if (origin && !origin.copy) origin.handle = Promise.resolve(picked);
+      return { saved: true, cancelled: false, via: 'picker', path: picked.name };
+    } catch (error) {
+      if ((error as Error)?.name === 'AbortError') return { saved: false, cancelled: true, via: 'picker' };
+      return { saved: false, cancelled: false, via: 'picker', error: String(error) };
+    }
+  }
   const ok = triggerBrowserBlobDownload(blob, safeName);
   return { saved: ok, cancelled: false, via: 'browser' };
 }
 
 /** Convenience wrapper returning the save outcome promise so callers can await or inspect results. */
-export function downloadBlob(blob: Blob, filename: string): Promise<DownloadBlobResult> {
-  return downloadBlobFile(blob, filename);
+export function downloadBlob(blob: Blob, filename: string, origin?: SaveOrigin): Promise<DownloadBlobResult> {
+  return downloadBlobFile(blob, filename, { origin });
 }

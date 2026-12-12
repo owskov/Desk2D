@@ -500,7 +500,7 @@
     "busCopyDesktop": "Din hentede desktop-kopi fortsætter med at køre lokalt uden licenstjek.",
     "busCopyDemoOnly": "Browser-udgaven kører lokalt i din browser uden licenstjek og kan selv-hostes eller bygges igen fra kildekoden.",
     "privacyHeading": "Lokale CAD-filer. Samtykkebaseret statistik på hjemmesiden.",
-    "privacySub": "Dine tegninger forlader aldrig din computer. På desk2d.com aktiveres valgfri statistik kun, hvis du giver samtykke.",
+    "privacySub": "Tegninger behandles lokalt. Bruger du AI-chat i Windows-udgaven fra EXE-installeren, kan din valgte udbyder modtage beskeder, billeder og tegningsdata. På desk2d.com aktiveres valgfri statistik kun, hvis du giver samtykke.",
     "privacySiteTitle": "Denne hjemmeside",
     "privacySite": [
       "Bruger en strengt nødvendig cookie (d2d_consent) til at huske dit cookie-valg.",
@@ -509,7 +509,7 @@
     ],
     "privacyAppTitle": "Desk2D-programmet",
     "privacyApp": [
-      "Åbner, redigerer og eksporterer alle tegninger 100% lokalt på din maskine — intet uploades, medmindre du selv vedhæfter en tegning til en fejlrapport.",
+      "Åbner, redigerer og eksporterer tegninger lokalt. Valgfri AI-værktøjer kan dele data med din udbyder. Du kan også vælge at vedhæfte filer til feedback.",
       "Kører uden AI-tjenester, uden cookies og uden bruger-/enheds-ID. Inde i appen er en anonym, ID-fri daglig brugs- og funktionstæller slået til som standard (højst ét aktiv-dag-ping pr. UTC-kalenderdag samt samlede, tilladte tællere for brugte funktioner, filformater, arbejdsgange, F1-guides, fejlkode-kategorier og grove arbejdsrumsindstillinger som enheder/tema/Preview/tegningsstørrelse til prioritering af udvikling og vejledninger — aldrig tegninger, filnavne, søgetekst eller IP; slås fra med det samme med ét klik i Indstillinger). Anonym opdateringsstatistik er et aktivt tilvalg, når du vælger automatisk eller 1-kliks opdatering i appen; manuel hentning fra desk2d.com/da/#download virker uden opdateringsstatistik. Sker der en fejl, spørger Desk2D før der sendes en renset teknisk fejlrapport.",
       "Den portable Windows-launcher lytter kun på 127.0.0.1 og lukker selv ned i tomgang."
     ],

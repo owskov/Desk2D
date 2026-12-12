@@ -500,7 +500,7 @@
     "busCopyDesktop": "Your downloaded desktop copy keeps running locally without licence checks.",
     "busCopyDemoOnly": "The browser build runs locally in your browser without licence checks and can be self-hosted or rebuilt from source.",
     "privacyHeading": "Local CAD files. Consent-based website analytics.",
-    "privacySub": "Your drawings never leave your machine. On desk2d.com, optional analytics cookies only activate if you accept them.",
+    "privacySub": "Drawing files are processed locally. If you choose AI Chat in the Windows setup EXE, your selected provider may receive messages, images and drawing data. On desk2d.com, optional analytics cookies only activate if you accept them.",
     "privacySiteTitle": "This website",
     "privacySite": [
       "Uses a strictly necessary cookie (d2d_consent) to remember your cookie choice.",
@@ -509,7 +509,7 @@
     ],
     "privacyAppTitle": "The Desk2D app",
     "privacyApp": [
-      "Processes, edits and exports every drawing 100% locally on your machine — nothing is uploaded unless you attach a drawing to a bug report yourself.",
+      "Opens, edits and exports drawings locally. Optional AI tools can share data with your provider. You can also choose to attach files to feedback.",
       "Runs with zero AI services, zero cookies, and zero user/device IDs. Inside the app, an anonymous ID-free daily usage and feature counter is on by default (at most one active-day ping per UTC calendar day plus aggregated allowlisted feature, file-format, workflow, F1 Help, friction/error enum counts, and coarse workspace settings like units/theme/Preview/size bucket to help prioritize development and guides — never drawings, filenames, search text, or IP; immediate 1-click opt-out in Settings). Anonymous update statistics are opt-in when choosing automatic or 1-click in-app updates; manual downloads via desk2d.com/#download work without update statistics. If something goes wrong, Desk2D asks before sending a scrubbed technical error report.",
       "The portable Windows launcher listens strictly on 127.0.0.1 and shuts down when idle."
     ],

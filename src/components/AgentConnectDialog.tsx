@@ -18,6 +18,7 @@ import {
 
 /** Status of a window that an AI app started (null in a normal Desk2D window). */
 export interface AgentWindowStatus {
+  layoutWarning?: 'missing' | 'issues';
   state: 'connected' | 'working' | 'disconnected';
   lastAction: string;
   windowVisible: boolean;

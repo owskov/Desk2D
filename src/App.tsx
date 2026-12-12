@@ -86,6 +86,8 @@ import {
   DimStyle,
   documentBBox,
   downloadBlob,
+  fileSaveOrigin,
+  type SaveOrigin,
   DrawingSettings,
   DwgCompareResult,
   enterBlockEditorSession,
@@ -429,6 +431,7 @@ interface DocTabState {
   doc: CadDocument;
   /** Original opened/saved filename including extension (e.g. `Plan.dwg`, `Plan.dxf`, `Plan.f2d`). */
   sourceFileName?: string;
+  saveOrigin?: SaveOrigin;
   /**
    * The untouched file this tab was opened from (bytes kept for opt-in feedback attachment).
    * Bound to the tab so the feedback dialog never pairs one tab's drawing with another tab's file.
@@ -654,6 +657,7 @@ function makeFreshTab(
   doc: CadDocument,
   sourceFileName?: string,
   openedSourceFile: CapturedSourceFile | null = null,
+  saveOrigin?: SaveOrigin,
 ): DocTabState {
   // LISP files the user chose to "load in every drawing" (definitions only; the drawing is never changed).
   // Preview group: only active while Scripts & Macros is enabled, so it can always be managed in the UI.
@@ -664,6 +668,7 @@ function makeFreshTab(
     tabId: createId('tab'),
     doc,
     sourceFileName,
+    saveOrigin,
     openedSourceFile,
     undoStack: [],
     redoStack: [],
@@ -823,6 +828,8 @@ const AGENT_COMMITS_SYM = Symbol('free2dcadAgentCommits');
 const AGENT_COMMIT_META_SYM = Symbol('free2dcadAgentCommitMeta');
 
 interface AgentCommitMeta {
+  turn?: object;
+  revision?: number;
   changedUnits: boolean;
   changedLayerViewFlags: boolean;
 }
@@ -1616,7 +1623,7 @@ export const App: React.FC = () => {
   }, []);
 
   const handleApplyAgentDocument = useCallback(
-    (req: ApplyAgentDocumentRequest): ApplyAgentDocumentResult => {
+    (req: ApplyAgentDocumentRequest & { undoTurn?: object }): ApplyAgentDocumentResult => {
       const liveTab = tabsRef.current.find((t) => t.tabId === req.tabId);
       if (!liveTab) {
         return { applied: false, reason: 'Original drawing tab was closed.' };
@@ -1673,6 +1680,14 @@ export const App: React.FC = () => {
 
         const changedUnits = mergedSettings.units !== tab.doc.settings.units;
         const changedLayerViewFlags = layersViewFlagsDiffer(tab.doc.layers, req.nextDoc.layers);
+        const prior = getAgentCommitMeta(tab.doc);
+        const continuing = ENABLE_MCP && req.undoTurn !== undefined && prior?.turn === req.undoTurn &&
+          prior.revision === tab.editRevision && tab.undoStack.length > 0;
+        const meta: AgentCommitMeta = {
+          changedUnits: changedUnits || (continuing && prior.changedUnits),
+          changedLayerViewFlags: changedLayerViewFlags || (continuing && prior.changedLayerViewFlags),
+          ...(ENABLE_MCP && req.undoTurn ? { turn: req.undoTurn, revision: tab.editRevision + 1 } : {}),
+        };
         const prevCommits = getActiveAgentCommitIds(tab.doc);
         const nextCommits =
           req.source === 'ai' && req.commitId ? [...prevCommits, req.commitId] : prevCommits;
@@ -1692,7 +1707,7 @@ export const App: React.FC = () => {
           ...(preserveNamedViews ? { namedViews: tab.doc.namedViews } : {}),
           ...(layoutsIdentical ? { layouts: tab.doc.layouts } : {}),
           [AGENT_COMMITS_SYM]: nextCommits,
-          [AGENT_COMMIT_META_SYM]: { changedUnits, changedLayerViewFlags },
+          [AGENT_COMMIT_META_SYM]: meta,
         };
 
         if (!entitiesUnchanged) {
@@ -1701,11 +1716,11 @@ export const App: React.FC = () => {
           nextDoc = {
             ...synced,
             [AGENT_COMMITS_SYM]: nextCommits,
-            [AGENT_COMMIT_META_SYM]: { changedUnits, changedLayerViewFlags },
+            [AGENT_COMMIT_META_SYM]: meta,
           };
         }
 
-        const pushed = pushUndoToStack(
+        const pushed = continuing ? tab : pushUndoToStack(
           tab.undoStack,
           tab.doc,
           tab.undoControl,
@@ -1749,6 +1764,7 @@ export const App: React.FC = () => {
 
   // ── Local AI agent (MCP): a window started by an AI app through `desk2d --mcp` ────────────────────
   const [showAgentConnect, setShowAgentConnect] = useState(false);
+  const workerDisplay = useRef<Pick<DesktopMcpHostDeps, 'applyDocument' | 'onActivity'> | null>(null);
   const [agentStatus, setAgentStatus] = useState<AgentWindowStatus | null>(null);
   const activeTabIdRef = useRef(currentTab.tabId);
   activeTabIdRef.current = currentTab.tabId;
@@ -1774,6 +1790,10 @@ export const App: React.FC = () => {
       h: canvasRef.current?.clientHeight || 600,
     });
     agentWindowBridge.current = {
+      guideCommand: async (name, mode, current) => {
+        const { showCommandGuide } = await import('./components/AgentGuide');
+        return showCommandGuide(name, mode, current, cliInputRef.current, () => !!activeCommandRef.current, uiLang, showPreviewFeatures);
+      },
       startCommand: async (name, stillCurrent) => {
         const accepted = await getTauriInvoke()?.('local_confirm', { name });
         if (!accepted || !stillCurrent() || !runCommandByNameRef.current) throw new Error('Command declined or drawing changed.');
@@ -1804,9 +1824,14 @@ export const App: React.FC = () => {
           const outside =
             isBBoxValid(bb) &&
             (!visible || bb.minX < visible.minX || bb.maxX > visible.maxX || bb.minY < visible.minY || bb.maxY > visible.maxY);
-          if (outside) {
+          // On an empty tab even a fully visible first part can occupy only a few pixels.
+          const firstPart = req.baseDoc.entities.length === 0 && tab.doc.entities.length > 0 && isBBoxValid(bb);
+          const focus = req.followIds?.size
+            ? { ...tab.doc, entities: tab.doc.entities.filter(e => req.followIds!.has(e.id)) } : null;
+          const follow = focus && isBBoxValid(documentBBox(focus)) ? focus : null;
+          if (outside || firstPart || follow) {
             const { w, h } = canvasSize();
-            const camera = fitCameraForDoc(tab.doc, w, h);
+            const camera = fitCameraForDoc(follow ?? tab.doc, w, h);
             const withCamera = (t: DocTabState): DocTabState =>
               t.tabId === req.tabId ? { ...t, doc: { ...t.doc, camera } } : t;
             tabsRef.current = tabsRef.current.map(withCamera);
@@ -1904,23 +1929,29 @@ export const App: React.FC = () => {
           return agentWindowBridge.current;
         };
         bridge().prepareAgentWindow();
+        let visible = info.silent !== true;
         startDesktopMcpHost({
           invoke,
           appVersion: APP_VERSION,
           windowVisible: info.silent !== true,
           readOnly: info.readOnly === true,
           startCommand: (name, current) => bridge().startCommand!(name, current),
+          guideCommand: (name, mode, current) => bridge().guideCommand!(name, mode, current),
           getActiveTab: () => bridge().getActiveTab(),
           getTab: (id) => bridge().getTab(id),
           activateTab: (id) => bridge().activateTab(id),
-          applyDocument: (req) => bridge().applyDocument(req),
+          onActivity: (event) => { if (visible) workerDisplay.current?.onActivity?.(event); },
+          applyDocument: (req) => (visible && workerDisplay.current || bridge()).applyDocument(req),
           openTab: (d, name) => bridge().openTab(d, name),
           closeTab: (id) => bridge().closeTab(id),
           markTabSaved: (id, name) => bridge().markTabSaved(id, name),
           showBatchPreview: (d, name, reuse, activate) => bridge().showBatchPreview(d, name, reuse, activate),
           getVisibleBBox: (d) => bridge().getVisibleBBox(d),
           log: (lines) => bridge().log(lines),
-          onStatus: (status) => bridge().onStatus(status),
+          onStatus: (status) => {
+            visible = status.windowVisible;
+            bridge().onStatus(status);
+          },
         });
       } catch {
         // Older desktop shell without the agent commands: this stays a normal Desk2D window.
@@ -3614,8 +3645,8 @@ export const App: React.FC = () => {
 
   /** Record export format and optional workflow completion ONLY when the download/native save actually succeeded. */
   const downloadBlobWithUsage = useCallback(
-    async (blob: Blob, filename: string, formatHint?: string, workflowId?: UsageWorkflowId | string | null) => {
-      const res = await downloadBlob(blob, filename);
+    async (blob: Blob, filename: string, formatHint?: string, workflowId?: UsageWorkflowId | string | null, origin?: SaveOrigin) => {
+      const res = await downloadBlob(blob, filename, origin);
       if (res.saved) {
         recordUsageFileExport(formatHint ?? filename);
         if (workflowId) recordUsageWorkflowDone(workflowId);
@@ -3639,7 +3670,8 @@ export const App: React.FC = () => {
           ? overrideDoc
           : exportableDoc;
       const saveFormat = forceFormat ?? resolveDrawingFileFormat(currentTab.sourceFileName, defaultDrawingFormat);
-      const savedName = formatDrawingFileName(targetDoc.name, saveFormat);
+      const savedName = currentTab.sourceFileName?.toLowerCase().endsWith('.' + saveFormat)
+        ? currentTab.sourceFileName : formatDrawingFileName(targetDoc.name, saveFormat);
       let saveLogs: string[];
       let isLossySave = false;
       let blobToSave: Blob;
@@ -3692,7 +3724,7 @@ export const App: React.FC = () => {
         return false;
       }
 
-      const saveRes = await downloadBlob(blobToSave, savedName);
+      const saveRes = await downloadBlob(blobToSave, savedName, currentTab.saveOrigin);
       if (saveRes.cancelled) {
         appendLogs([`Save cancelled ("${savedName}").`]);
         return false;
@@ -3799,6 +3831,7 @@ export const App: React.FC = () => {
       currentTab.doc,
       currentTab.beditSession,
       currentTab.sourceFileName,
+      currentTab.saveOrigin,
       defaultDrawingFormat,
       appendLogs,
       uiLang,
@@ -4066,13 +4099,17 @@ export const App: React.FC = () => {
         const serialized = await serializeDrawingBlobForFormat(targetDoc, saveFormat, undefined, {
           isMemoryExhausted: () => isJsHeapNearLimit(),
         });
-        const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName);
+        // Suggest the tab's own file name when it already has this format.
+        const suggested = targetTab.sourceFileName?.toLowerCase().endsWith('.' + saveFormat)
+          ? targetTab.sourceFileName
+          : serialized.fileName;
+        const res = await downloadBlobWithUsage(serialized.blob, suggested, saveFormat, undefined, targetTab.saveOrigin);
         if (res.cancelled) {
-          appendLogs([`Save cancelled ("${serialized.fileName}").`]);
+          appendLogs([`Save cancelled ("${suggested}").`]);
           return;
         }
         if (!res.saved) {
-          const msg = saveFailedMessage(serialized.fileName, res, uiLang);
+          const msg = saveFailedMessage(suggested, res, uiLang);
           if (res.tooLargeBytes !== undefined) setFileNotice(msg);
           appendLogs([msg]);
           return;
@@ -4080,21 +4117,24 @@ export const App: React.FC = () => {
         // Keep the name picked in the desktop Save dialog (as Ctrl+S does) when it has the same format.
         const pickedBase = res.path ? basenameFromPath(res.path) : '';
         const confirmedName =
-          pickedBase && hasDrawingExtension(pickedBase) && resolveDrawingFileFormat(pickedBase, saveFormat) === saveFormat ? pickedBase : serialized.fileName;
-        const nextTabs = tabsRef.current.map((t) =>
-          t.tabId === savedTabId
-            ? {
-                ...t,
-                ...tabStateAfterSave(t, { editRevision: snapshotRev, sourceFileName: snapshotSourceFileName }, confirmedName),
-              }
-            : t,
-        );
+          pickedBase && hasDrawingExtension(pickedBase) && resolveDrawingFileFormat(pickedBase, saveFormat) === saveFormat ? pickedBase : suggested;
+        const nextTabs = tabsRef.current.map((t) => {
+          if (t.tabId !== savedTabId) return t;
+          const after = tabStateAfterSave(t, { editRevision: snapshotRev, sourceFileName: snapshotSourceFileName }, confirmedName);
+          return {
+            ...t,
+            ...after,
+            // Pending block edits, or a save that dropped something (notices), keep the tab unsaved.
+            dirty: after.dirty || Boolean(t.beditSession?.dirty) || (t.dirty && serialized.notices.length > 0),
+          };
+        });
         setTabs(nextTabs);
         reconcileInstanceAutosaveForTabs(nextTabs);
+        const status = res.via === 'browser' ? 'Download started for' : 'Saved';
         appendLogs([
           targetTab.beditSession
             ? `Saved pre-BEDIT "${confirmedName}". (Use BSAVE to commit pending block edits.)`
-            : `Saved "${confirmedName}" (${serialized.blob.size} bytes).`,
+            : `${status} "${confirmedName}" (${serialized.blob.size} bytes).`,
           ...(serialized.notices.length > 0 ? [`Save notice (${confirmedName}): ${serialized.notices.join('; ')}.`] : []),
         ]);
       } catch (err) {
@@ -4107,7 +4147,7 @@ export const App: React.FC = () => {
         }
       }
     },
-    [defaultDrawingFormat, reconcileInstanceAutosaveForTabs, appendLogs, uiLang],
+    [defaultDrawingFormat, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang],
   );
 
   const [saveAsError, setSaveAsError] = useState<string | null>(null);
@@ -4115,12 +4155,17 @@ export const App: React.FC = () => {
   const saveAsBusyRef = useRef(false);
   /** Counts Save As dialog openings: a save that finishes late only touches the dialog it was started from. */
   const saveAsOpenSeqRef = useRef(0);
+  /** The tab Save As was opened for (by id, so closing or reordering tabs meanwhile cannot retarget it). */
+  const [saveAsTabId, setSaveAsTabId] = useState<string | null>(null);
+  const saveAsTab = dialog === 'saveAs' ? tabs.find((tab) => tab.tabId === saveAsTabId) : undefined;
 
   const handleOpenSaveAs = useCallback(
     (tabIdx?: number) => {
+      const target = tabsRef.current[typeof tabIdx === 'number' ? tabIdx : safeIdx];
+      if (!target) return;
       saveAsOpenSeqRef.current += 1;
       setSaveAsError(null);
-      setFileActionTargetTabIdx(typeof tabIdx === 'number' ? tabIdx : safeIdx);
+      setSaveAsTabId(target.tabId);
       openModal('saveAs');
     },
     [safeIdx, openModal],
@@ -4128,19 +4173,15 @@ export const App: React.FC = () => {
 
   const handleSaveAsConfirm = useCallback(
     async (baseName: string, format: SaveAsFormat, renameActiveTab: boolean) => {
-      const targetIdx =
-        fileActionTargetTabIdx !== null && fileActionTargetTabIdx >= 0 && fileActionTargetTabIdx < tabsRef.current.length
-          ? fileActionTargetTabIdx
-          : safeIdx;
-      const targetTab = tabsRef.current[targetIdx];
+      const targetTab = saveAsTab ? tabsRef.current.find((t) => t.tabId === saveAsTab.tabId) : undefined;
       if (!targetTab) {
         setDialog(null);
+        appendLogs(['SAVEAS cancelled. The drawing was closed.']);
         return;
       }
       const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
       const savedTabId = targetTab.tabId;
       const snapshotRev = targetTab.editRevision;
-      const snapshotSourceFileName = targetTab.sourceFileName;
       const openSeq = saveAsOpenSeqRef.current;
       // False once the user closed this dialog (and maybe opened another one, e.g. for another tab).
       const isOwnDialogOpen = () => dialogRef.current === 'saveAs' && saveAsOpenSeqRef.current === openSeq;
@@ -4150,59 +4191,7 @@ export const App: React.FC = () => {
         else setFileNotice(msg);
       };
       if (saveAsBusyRef.current) return;
-      saveAsBusyRef.current = true;
-      setSaveAsBusy(true);
-      setSaveAsError(null);
-      try {
-        await freeMemoryBeforeLargeSave();
-        const serialized = await serializeDrawingBlobForFormat(targetDoc, format, baseName, {
-          isMemoryExhausted: () => isJsHeapNearLimit(),
-        });
-        const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName);
-        if (res.cancelled) {
-          appendLogs([`SAVEAS cancelled ("${serialized.fileName}").`]);
-          return;
-        }
-        if (!res.saved) {
-          // Keep the dialog open (showing why) so another format or name can be chosen.
-          const msg = saveFailedMessage(serialized.fileName, res, uiLang);
-          reportSaveAsFailure(msg);
-          appendLogs([msg]);
-          return;
-        }
-        const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
-        if (isNativeEditable) {
-          const nextTabs = tabsRef.current.map((t) => {
-            if (t.tabId !== savedTabId) return t;
-            const stillCurrent = t.editRevision === snapshotRev;
-            // A rename while the save ran (RENAMEDWG) wins over the name chosen here.
-            const applyRename = renameActiveTab && t.sourceFileName === snapshotSourceFileName;
-            const nextDoc = applyRename ? { ...t.doc, name: baseName } : t.doc;
-            const nextBedit =
-              applyRename && t.beditSession
-                ? { ...t.beditSession, savedDoc: { ...t.beditSession.savedDoc, name: baseName } }
-                : t.beditSession;
-            return {
-              ...t,
-              doc: nextDoc,
-              beditSession: nextBedit,
-              dirty: stillCurrent ? false : t.dirty,
-              sourceFileName: applyRename ? serialized.fileName : t.sourceFileName,
-            };
-          });
-          setTabs(nextTabs);
-          reconcileInstanceAutosaveForTabs(nextTabs);
-        }
-        appendLogs([
-          `SAVEAS: Saved "${serialized.fileName}" (${serialized.blob.size} bytes).`,
-          ...(serialized.notices.length > 0 ? [`SAVEAS notice: ${serialized.notices.join('; ')}.`] : []),
-        ]);
-        // Close only this Save As dialog: the user may have dismissed it and opened another one meanwhile.
-        if (isOwnDialogOpen()) {
-          setDialog(null);
-          setFileActionTargetTabIdx(null);
-        }
-      } catch (err) {
+      const tooLargeFailure = (err: unknown) => {
         const msg = isSaveTooLargeError(err)
           ? saveTooLargeMessage(`${sanitizeDrawingBaseName(baseName, 'Drawing1')}.${format}`, uiLang)
           : uiLang === 'da'
@@ -4210,12 +4199,89 @@ export const App: React.FC = () => {
             : `Could not save: ${(err as Error).message}`;
         reportSaveAsFailure(msg);
         appendLogs([isSaveTooLargeError(err) ? saveTooLargeLogLine(msg, err) : `SAVEAS error: ${(err as Error).message}`]);
+      };
+      // Serializing stays inside this dialog (busy), so "too large" can be shown here and another format chosen.
+      saveAsBusyRef.current = true;
+      setSaveAsBusy(true);
+      setSaveAsError(null);
+      let serialized: Awaited<ReturnType<typeof serializeDrawingBlobForFormat>>;
+      try {
+        await freeMemoryBeforeLargeSave();
+        serialized = await serializeDrawingBlobForFormat(targetDoc, format, baseName, {
+          isMemoryExhausted: () => isJsHeapNearLimit(),
+        });
+      } catch (err) {
+        tooLargeFailure(err);
+        return;
       } finally {
         saveAsBusyRef.current = false;
         setSaveAsBusy(false);
       }
+      if (getTauriInvoke() && serialized.blob.size > MAX_DESKTOP_SAVE_BYTES) {
+        const msg = saveFailedMessage(serialized.fileName, { tooLargeBytes: serialized.blob.size }, uiLang);
+        reportSaveAsFailure(msg);
+        appendLogs([msg]);
+        return;
+      }
+      // The desktop Save dialog (or the download) takes over: close this dialog so the user can keep working
+      // while the file is written. A later failure shows as a notice.
+      if (isOwnDialogOpen()) {
+        setDialog(null);
+        setFileActionTargetTabIdx(null);
+      }
+      try {
+        // A copy under another name keeps the drawing's own folder for its next save.
+        const origin = !renameActiveTab && targetTab.saveOrigin ? { ...targetTab.saveOrigin, copy: true } : targetTab.saveOrigin;
+        const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName, format, undefined, origin);
+        if (res.cancelled) {
+          appendLogs([`SAVEAS cancelled ("${serialized.fileName}").`]);
+          return;
+        }
+        if (!res.saved) {
+          const msg = saveFailedMessage(serialized.fileName, res, uiLang);
+          reportSaveAsFailure(msg);
+          appendLogs([msg]);
+          return;
+        }
+        const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
+        // The name picked in the desktop Save dialog wins over the one typed here, as for Ctrl+S.
+        const pickedBase = res.path ? basenameFromPath(res.path) : '';
+        const confirmedName =
+          isNativeEditable && pickedBase && hasDrawingExtension(pickedBase) && resolveDrawingFileFormat(pickedBase, format) === format
+            ? pickedBase
+            : serialized.fileName;
+        const confirmedBase = confirmedName === serialized.fileName ? baseName : confirmedName.replace(/\.[^.]+$/, '');
+        if (isNativeEditable) {
+          const nextTabs = tabsRef.current.map((t) => {
+            // A tab edited (or renamed) while the save ran keeps its state: what was written is older.
+            if (t.tabId !== savedTabId || t.editRevision !== snapshotRev) return t;
+            const nextDoc = renameActiveTab ? { ...t.doc, name: confirmedBase } : t.doc;
+            const nextBedit =
+              renameActiveTab && t.beditSession
+                ? { ...t.beditSession, savedDoc: { ...t.beditSession.savedDoc, name: confirmedBase } }
+                : t.beditSession;
+            return {
+              ...t,
+              doc: nextDoc,
+              beditSession: nextBedit,
+              dirty: Boolean(t.beditSession?.dirty) || (t.dirty && serialized.notices.length > 0),
+              sourceFileName: renameActiveTab ? confirmedName : t.sourceFileName,
+            };
+          });
+          setTabs(nextTabs);
+          reconcileInstanceAutosaveForTabs(nextTabs);
+        }
+        const status = res.via === 'browser' ? 'Download started for' : 'Saved';
+        appendLogs([
+          `SAVEAS: ${status} "${confirmedName}" (${serialized.blob.size} bytes).`,
+          ...(targetTab.beditSession ? ['Saved the pre-BEDIT drawing. Use BSAVE to commit pending block edits.'] : []),
+          ...(serialized.notices.length > 0 ? [`SAVEAS notice: ${serialized.notices.join('; ')}.`] : []),
+        ]);
+      } catch (err) {
+        tooLargeFailure(err);
+      }
     },
-    [fileActionTargetTabIdx, safeIdx, reconcileInstanceAutosaveForTabs, appendLogs, uiLang],
+    [saveAsTab, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang],
   );
 
   const handleSaveAll = useCallback(
@@ -4244,6 +4310,7 @@ export const App: React.FC = () => {
           const res = await downloadBlob(
             new Blob([single.bytes as unknown as BlobPart], { type: single.mimeType }),
             single.fileName,
+            currentTabs[single.tabIndex]?.saveOrigin,
           );
           if (res.cancelled) {
             appendLogs([`SAVEALL cancelled ("${single.fileName}").`]);
@@ -4803,7 +4870,7 @@ export const App: React.FC = () => {
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const handleImportPdfFile = useCallback(
-    async (file: File, openedSource: CapturedSourceFile | null = null): Promise<boolean> => {
+    async (file: File, openedSource: CapturedSourceFile | null = null, origin?: SaveOrigin): Promise<boolean> => {
       if (getAppUpdateState().status === 'installing') return true;
       try {
         appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
@@ -4812,7 +4879,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource, origin)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -4831,7 +4898,7 @@ export const App: React.FC = () => {
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const handleImportAiFile = useCallback(
-    async (file: File, openedSource: CapturedSourceFile | null = null): Promise<boolean> => {
+    async (file: File, openedSource: CapturedSourceFile | null = null, origin?: SaveOrigin): Promise<boolean> => {
       if (getAppUpdateState().status === 'installing') return true;
       try {
         appendLogs([`AIIMPORT: Extracting vector paths, curves & layers from "${file.name}"...`]);
@@ -4840,7 +4907,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource, origin)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -6747,7 +6814,7 @@ export const App: React.FC = () => {
 
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
   const loadImportedFile = useCallback(
-    async (file: File) => {
+    async (file: File, origin = fileSaveOrigin(file)) => {
       if (getAppUpdateState().status === 'installing') return;
       // Imports can overlap (a second Open or a drop while a large DXF is read): each one only touches its
       // own banner (by id) and banner timer.
@@ -6764,12 +6831,12 @@ export const App: React.FC = () => {
           return;
         }
         if (lower.endsWith('.pdf')) {
-          const ok = await handleImportPdfFile(file, openedSource);
+          const ok = await handleImportPdfFile(file, openedSource, origin);
           setFailedOpenFile(ok ? null : openedSource);
           return;
         }
         if (lower.endsWith('.ai')) {
-          const ok = await handleImportAiFile(file, openedSource);
+          const ok = await handleImportAiFile(file, openedSource, origin);
           setFailedOpenFile(ok ? null : openedSource);
           return;
         }
@@ -6782,7 +6849,7 @@ export const App: React.FC = () => {
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
           setTabs((prev) => {
-            const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
+            const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource, origin)], prev.length);
             setActiveTabIdx(next.length - 1);
             return next;
           });
@@ -6947,7 +7014,7 @@ export const App: React.FC = () => {
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
-          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(opened, file.name, openedSource)], prev.length);
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(opened, file.name, openedSource, origin)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -8449,7 +8516,11 @@ export const App: React.FC = () => {
         e.preventDefault();
         fileDragDepthRef.current = 0;
         setIsFileDragActive(false);
-        const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer);
+        const origins = new Map<File, SaveOrigin>();
+        const { files, skippedDirectories } = extractDroppedFiles(e.dataTransfer, (file, item) => {
+          const origin = fileSaveOrigin(file, item);
+          if (origin) origins.set(file, origin);
+        });
         if (skippedDirectories.length > 0) {
           appendLogs([
             `Skipped dropped folder(s): ${skippedDirectories.join(', ')} — drop individual .DWG, .DXF, .F2D, .DWT, .PDF, .SVG, or image files.`,
@@ -8458,7 +8529,7 @@ export const App: React.FC = () => {
         if (files.length > 0) {
           void (async () => {
             for (const file of files) {
-              await loadImportedFile(file);
+              await loadImportedFile(file, origins.get(file));
             }
           })();
         }
@@ -9481,7 +9552,9 @@ export const App: React.FC = () => {
         {ENABLE_MCP && LOCAL_CHAT && LocalAgentPanel && agentWindowBridge.current && (
           <React.Suspense fallback={null}>
             <LocalAgentPanel hidden={!showAiPanel || legacyChat} lang={uiLang} version={APP_VERSION}
+              drawings={fileTabSummaries}
               bridge={agentWindowBridge.current} invoke={getTauriInvoke()!}
+              workerDisplay={workerDisplay} canvas={canvasRef} theme={theme} onOpen={() => { setLegacyChat(false); openAiPanel(); }}
               onUndo={() => handleUndo(true)} onClose={() => setShowAiPanel(false)}
               onConnect={() => setShowAgentConnect(true)}
               onLegacy={ENABLE_AI ? () => setLegacyChat(true) : undefined} />
@@ -9533,6 +9606,9 @@ export const App: React.FC = () => {
                 ? uiLang === 'da' ? 'AI-agent arbejder' : 'AI agent working'
                 : uiLang === 'da' ? 'AI-agent forbundet' : 'AI agent connected'}
           </strong>
+          {agentStatus.layoutWarning && <strong role="alert">{agentStatus.layoutWarning === 'issues'
+            ? uiLang === 'da' ? 'Layoutproblemer fundet' : 'Layout issues reported'
+            : uiLang === 'da' ? 'Visuel kontrol mangler' : 'Visual review missing'}</strong>}
           <span className="agent-activity-text">{agentStatus.lastAction}</span>
           <button type="button" className="agent-activity-btn" onClick={() => setShowAgentConnect(true)}>
             {uiLang === 'da' ? 'Detaljer' : 'Details'}
@@ -10700,18 +10776,13 @@ export const App: React.FC = () => {
       <SaveAsDialog
         open={dialog === 'saveAs'}
         initialName={(() => {
-          // The name the tab was last opened or saved as (a save to a newly picked name does not rename the drawing).
-          const t = fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab;
-          const savedBase = t?.sourceFileName?.replace(/\.(dxf|dwg|f2d|json)$/i, '');
-          return savedBase || (t?.doc.name ?? doc.name);
+          // The name the tab was last opened or saved under (a save to a newly picked name does not rename the drawing).
+          const savedBase = saveAsTab?.sourceFileName?.replace(/\.(dxf|dwg|f2d|json)$/i, '');
+          return savedBase || (saveAsTab?.doc.name ?? doc.name);
         })()}
-        initialFormat={resolveDrawingFileFormat(
-          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.sourceFileName,
-          defaultDrawingFormat,
-        )}
-        beditBlockName={
-          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.beditSession?.blockName ?? null
-        }
+        initialFormat={resolveDrawingFileFormat(saveAsTab?.sourceFileName, defaultDrawingFormat)}
+        beditBlockName={saveAsTab?.beditSession?.blockName ?? null}
+        desktop={Boolean(getTauriInvoke())}
         uiLang={uiLang}
         error={saveAsError}
         busy={saveAsBusy}

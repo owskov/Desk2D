@@ -484,6 +484,7 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
 
 export interface SaveAsDialogProps {
   open: boolean;
+  desktop?: boolean;
   initialName: string;
   initialFormat: DefaultDrawingFormat;
   beditBlockName?: string | null;
@@ -548,6 +549,7 @@ const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
 
 export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   open,
+  desktop = false,
   initialName,
   initialFormat,
   beditBlockName,
@@ -623,6 +625,12 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
                 placeholder="Drawing1"
               />
             </label>
+
+            {desktop && (
+              <div className="file-action-notice" data-testid="save-as-destination-hint">
+                {da ? 'Vælg mappe og bekræft filnavnet i næste vindue.' : 'Choose the folder and confirm the filename in the next window.'}
+              </div>
+            )}
 
             <div className="file-format-grid" role="radiogroup" aria-label={da ? 'Filformat' : 'File format'}>
               {SAVE_AS_FORMAT_OPTIONS.map((opt) => (

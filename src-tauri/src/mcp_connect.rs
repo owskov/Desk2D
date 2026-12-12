@@ -523,7 +523,7 @@ fn codex_config_path(env: &ConnectEnv) -> Option<PathBuf> {
     env.codex_home.clone().or_else(|| env.home.as_ref().map(|h| h.join(".codex"))).map(|d| d.join("config.toml"))
 }
 
-fn codex_status(env: &ConnectEnv) -> AgentClientStatus {
+pub(crate) fn codex_status(env: &ConnectEnv) -> AgentClientStatus {
     let path = codex_config_path(env);
     let installed = path.as_ref().and_then(|p| p.parent()).map(|d| d.is_dir()).unwrap_or(false);
     let text = path.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();

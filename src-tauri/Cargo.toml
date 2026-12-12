@@ -1,6 +1,6 @@
 [package]
 name = "desk2d"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.14"
 description = "Desk2D — Open-source strictly 2D CAD drafting studio (Multi-Instance Windows RDS Desktop App)"
 authors = ["Desk2D Contributors"]
 license = "GPL-3.0-or-later"
@@ -20,16 +20,20 @@ serde_json = "1"
 toml = "1"
 tauri = { version = "2", features = [] }
 
+[target.'cfg(windows)'.dependencies]
+# Already used by Tauri/wry: read the folder of user-dropped File objects in WebView2, and ask WebView2 for
+# a garbage collection. Keep these on the same minor versions wry uses (check `cargo tree -i webview2-com`
+# after a Tauri bump): a mismatch builds a second copy, and the ICoreWebView2 handle from wry would then not
+# match the one used here.
+webview2-com = "0.39"
+windows-core = "0.62"
+
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = ">=2.12.0, <3"
-
-[target.'cfg(windows)'.dependencies]
-# Already used by Tauri/wry; needed to ask WebView2 for a garbage collection. Keep these on the same
-# minor versions wry uses (check `cargo tree -i webview2-com` after a Tauri bump): a mismatch builds a
-# second copy, and the ICoreWebView2 handle from wry would then not match the one used here.
-webview2-com = "0.39"
-windows-core = "0.62"
+# Reuse the updater's HTTP and TLS stack for explicit, user-approved reference downloads.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [profile.release]
 panic = "abort"

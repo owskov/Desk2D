@@ -82,7 +82,7 @@ jobs:
           node test-lab/scripts/run-suite.mjs --tier 1 --skip-build --release-candidate
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build Native Tauri 2 Windows installers (NSIS .exe & WiX .msi — reusing exact verified dist/)
+      - name: Build Windows installers (standard MSI and local AI setup EXE)
         shell: pwsh
         env:
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
@@ -234,8 +234,16 @@ jobs:
           Copy-Item -LiteralPath $tauriExe.FullName -Destination (Join-Path $env:RUNNER_TEMP 'desk2d-store.exe') -Force
 
           # 2b. Build NSIS setup .exe with full SemVer version (public updater key embedded if configured; private signing runs in isolated publish step)
+          # Only NSIS includes the local agent. Keep dist/ and the Store binary unchanged.
+          $env:VITE_ENABLE_MCP = 'true'
+          $agentDist = 'test-lab/.builds/dist-mcp-windows'
+          npm run build -- --outDir $agentDist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $agentManifest = Get-DirManifestHash $agentDist
+          if (-not (Get-ChildItem "$agentDist/assets/LocalAgentPanel-*.js" -File)) { throw 'Missing local chat bundle' }
+          if (Select-String -Path "$agentDist/assets/*.js" -SimpleMatch '__DESK2D_TEST__' -Quiet) { throw 'Unexpected test hooks' }
           $nsisCfgPath = Join-Path $env:RUNNER_TEMP 'tauri-nsis-override.json'
-          $nsisCfgObj = @{ build = @{ beforeBuildCommand = '' } }
+          $nsisCfgObj = @{ build = @{ beforeBuildCommand = ''; frontendDist = "../$agentDist" } }
           if ($enableUpdaterPubkey) {
             $nsisCfgObj.plugins = $updaterPluginsCfg
             Write-Host "Tauri updater pubkey embedded in NSIS build (signing happens in isolated publish-release step)."
@@ -255,6 +263,7 @@ jobs:
           }
           $afterNsisManifest = Get-DirManifestHash 'dist'
           if ($beforeManifest -ne $afterNsisManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri NSIS build!" }
+          if ($agentManifest -ne (Get-DirManifestHash $agentDist)) { throw 'Local chat bundle changed during NSIS build' }
 
           # Re-read target/release/desk2d.exe after NSIS build (which embeds plugins.updater) for exact parity check
           $tauriExeNsis = Get-ChildItem -Path 'src-tauri\target\release' -Filter 'desk2d.exe' -File | Select-Object -First 1
@@ -269,6 +278,8 @@ jobs:
             $nsisPayloadExe = Get-ChildItem -Path $nsisStage -Recurse -Filter 'desk2d.exe' -File | Select-Object -First 1
             if (-not $nsisPayloadExe) { throw 'Unpacked NSIS installer payload is missing desk2d.exe!' }
             Assert-TauriPatchedExeParity -BaseExePath $tauriExeNsis.FullName -PackagedExePath $nsisPayloadExe.FullName -Label 'NSIS'
+            node scripts/verify-windows-agent.mjs $nsisPayloadExe.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
             Remove-Item -LiteralPath $nsisStage -Recurse -Force -ErrorAction SilentlyContinue
           }

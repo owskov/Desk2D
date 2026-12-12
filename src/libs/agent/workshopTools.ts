@@ -43,6 +43,12 @@ export async function runWorkshopTool(name: string, args: Record<string, unknown
   if (name === 'cad_start_command') {
     const cmd = typeof args.name === 'string' && resolveCommandName(args.name);
     if (!cmd || !COMMAND_CATALOG.some(c => c.name === cmd)) throw new Error('Unknown command. Search cad_commands first.');
+    if (args.mode !== undefined && args.mode !== 'start') {
+      if (args.mode !== 'point' && args.mode !== 'prepare' && args.mode !== 'demo') throw new Error('Unknown guidance mode.');
+      if (!host?.guideCommand) throw new Error('Guidance needs a visible Desk2D window.');
+      const summary = await host.guideCommand(cmd, args.mode);
+      return { reply: { ok: true, mutated: false, summary, data: { command: cmd, mode: args.mode, completed: false } } };
+    }
     if (!host?.startCommand) throw new Error('This needs a visible Desk2D window.');
     await host.startCommand(cmd);
     return { reply: { ok: true, summary: cmd + ' handed to the user. Wait for the user to finish.', data: { handoff: true, completed: false } } };

@@ -14,27 +14,34 @@ Name Desk2D in your request. An AI app that is only told *"clean these files"* m
 script instead, and such a script can replace your original files; Desk2D never does that unless you
 ask for it.
 
-> **Status:** experimental. AI-agent support is compiled into builds made with `VITE_ENABLE_MCP=true`
-> (or `VITE_ENABLE_AI=true`). The clean v1 release build does not contain it; there `desk2d --mcp`
-> answers with a clear "this build does not include AI agent support" message.
+> **Windows beta.14** includes local AI in the [Windows x64 setup EXE](https://desk2d.com/dl/win-setup).
+> The MSI, Store, portable ZIP, browser, macOS and Linux editions ship without the local agent.
+> For a source build, set `VITE_ENABLE_MCP=true` when building both the frontend and Tauri binary.
 
 ## Chat inside Desk2D
 
 Open **✦ AI** on the top bar or type `AICHAT` in a normal desktop window. Choose **Codex**,
 **Claude Code** or **Antigravity**. Install the provider's CLI (`codex`, `claude` or `agy`) first.
-Use **Login** to start its official sign-in, finish there and click **Refresh**. The client handles
+Use **Settings → Login** to start its official sign-in, finish there and click **Refresh**. The client handles
 authentication and any usage limits or charges. Desk2D has no separate account and needs no API
 key for this workflow. The AI provider can receive prompts, attached images and drawing or file
 data returned by tools. A locally installed client can still use an online model.
 
-1. Choose the drawing and select any parts of interest. Leave the model blank for the CLI default,
-   or enter a model ID your account supports. Antigravity uses the effort built into the model ID.
-2. Ask for a change. For example, “Measure the selected parts and list open contours.” Attach a
-   PNG, JPEG or WebP to trace a sketch. Check scale and dimensions before fabrication.
-3. For folder jobs use **Pick folder**. File access through Desk2D is off initially. Enable
-   **Allow new files in folder** to export. The panel refuses overwrites. These controls apply to
-   the Desk2D tools. Review the permissions of your AI client separately.
-4. Watch the steps, approve any interactive hand-off, or use **Stop**. Closing the panel stops
+1. Choose the drawing and select any parts of interest. Next to the AI client, select **Default model**
+   to use the CLI default, choose a listed model, or use **Enter model ID…** for another model your
+   account supports. Effort is in **Settings**. Antigravity uses the effort built into the model ID.
+2. Ask for a change. For example, “Measure the selected parts and list open contours.” Use **Image +**
+   or take a screen snip (Win+Shift+S), click the message field and paste (Ctrl+V). Check the thumbnail
+   before sending. A new image replaces the previous one. Use **Remove image** to discard it.
+   PNG, JPEG and WebP up to 20 MB are supported. Check scale and dimensions before fabrication.
+3. For folder jobs, paste a full local folder path into the message. Put it on a separate line
+   or in quotes if it contains spaces. When Desk2D suggests a folder, check the exact path and
+   choose **Share & send · allow new files** for copies or **Share & send · read only** to inspect.
+   The grant expires after this request. **Back** returns to the draft without sending.
+   For repeated jobs use **Pick folder** and enable **Allow new files in folder** to export.
+   **Full Agent** alone does not select a folder. The Desk2D tools refuse overwrites.
+   The client's own tools have separate permissions. **Share with external AI** pairs a separate client.
+4. Expand **Activity** to inspect tool calls, approve any interactive hand-off, or use **Stop**. Closing the panel stops
    sharing. Editing the drawing yourself or changing the selection or tab interrupts subsequent
    drawing calls. Start a fresh request to continue. **Undo** reverts the latest drawing edit.
    Ctrl+Z can undo earlier steps. Neither removes exported files.
@@ -43,9 +50,38 @@ Chat history is kept in the panel for the current drawing and client. A short te
 included with the next request. Reattach images as needed. **New chat** clears the panel.
 For the external workflow below, the installed AI app manages its own chat history.
 
+After edits to text, dimensions or layout, Desk2D asks the agent to inspect a full drawing PNG
+and report any overlaps. The selected provider can receive that image. Desk2D shows a warning
+if the report is missing or the agent reports issues. **Prepare review** drafts a follow-up
+question for you to send. A cropped preview alone or a preview from before the last edit cannot
+confirm a review. This tracks the agent's report for the open drawing, not individual batch files.
+Review the result yourself before fabrication. An agent can overlook collisions.
+
+### Access in the side panel
+
+- **Desk2D Only** is the initial level. The assistant uses drawing tools. Sign-in and model inference can still use the network.
+- **Desk2D + Web** enables the provider's search tools. Leave identifying details out of searches. Check sources, revision dates and applicable editions. A source link opens in the browser after confirmation.
+- **Full Agent** uses the client's own tools and integrations, which can include scripts and configured MCP servers. The client can act outside Desk2D's shared folder. Review its settings before choosing this level. Codex uses a temporary workspace with workspace-write, Claude Code handles permission requests in the panel, and Antigravity uses ACP with its terminal sandbox. Existing client permissions still apply. The extra folder checkbox grants native tools access for one request and can permit overwrites or deletions.
+
+Change the level for the current chat or save a default. When prompted, **Allow once** applies to one message. **New chat** ends temporary access. Automatic suggestions depend on the wording and the model. Select the level manually if needed. These are client tool settings, not system-wide network isolation. Antigravity controls its own built-ins. An external AI app paired to the drawing uses its own settings.
+
+### Drafting profiles and references
+
+Select **+ Profile** to save named profiles locally. Choose standards and specify editions, tolerance classes or customer requirements. The active profile is included in chat and in the desktop MCP response to `cad_get_ui_context`. Avoid private notes. Choose **No drafting profile** to stop sharing it.
+
+When arguments are omitted, `cad_auto_dimension` uses the selected dimension types, layer, text height in drawing units and precision, including in `cad_batch`. Height and precision affect the drawing's dimension style. Preferred units apply to new blank drawings and do not rescale existing geometry. The standard designations are guidance for the model. Desk2D does not certify compliance or automatically supply the text of standards.
+
+Use **Settings → Reference library** to import searchable local text copies of PDF, TXT, MD or CSV files, individually or from a folder. The copies are snapshots. Remove and reimport a copy after a revision. Only attach text you are allowed to share. Review the excerpt before sending. PDF extraction can miss images, symbols or table structure. For a scan, attach a screenshot. The **PDF +** shortcut uses the first 12,000 characters for one request. In Web or Full mode, paste a direct public HTTPS image or PDF link into Settings to fetch an attachment after confirmation. No downloads occur just because a link appears in chat.
+
+### Guided help
+
+Choose **Guide me** to ask the model for help without changing the open drawing. The drawing host refuses editing and file tools in this mode. Full Agent is paused. You can also enter a command name without signing in. **Point** reveals the ribbon button when available. **CLI** fills an empty command bar without submitting the command. **Demo** shows a separate example for common commands, with F1 steps or a command description for other commands. Press Escape to dismiss.
+
+External clients can request the same assistance using `cad_start_command` with `mode` set to `point`, `prepare` or `demo`. Omitting the mode keeps the confirmed, interactive hand-off.
+
 ## Share an existing drawing with an external client
 
-After connecting the AI app below, open **✦ AI → Share with agent** in the drawing window.
+After connecting the AI app below, open **✦ AI → Share with external AI** in the drawing window.
 Paste the message into a trusted local client. The first call should be `cad_attach_window`
 with the one-time code, followed by `cad_get_ui_context`. The code allows drawing edits and
 expires after five minutes if unused. The temporary listener is on loopback only and accepts
@@ -317,6 +353,8 @@ that capture the output get it as usual.
   checks use a synthetic drawing and temporary WebView2 profile. Add
   `--providers codex,claude,antigravity` to send real test prompts using installed clients.
   Add `--image` to check a synthetic sketch and verify the radius read from its label.
+  Add `--layout-model <id>` to test a real Codex repair of overlapping labels with a listed model.
+  The test checks the final positions, preserved geometry and dimensions, and the visual review.
   This can consume quota. Login stays with the client. The panel uses a temporary per-turn MCP
   configuration, separate from the registration managed by Connect AI Agent.
 

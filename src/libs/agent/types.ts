@@ -110,6 +110,8 @@ export interface AgentHostIO {
   onDocumentMutated?: (sessionId: string, doc: CadDocument, summary: string) => void | Promise<void>;
   /** Request a confirmed interactive hand-off in a visible desktop window. */
   startCommand?: (name: string) => Promise<void>;
+  guideCommand?: (name: string, mode: 'point' | 'prepare' | 'demo') => Promise<string>;
+  draftingProfile?: import('./agentPreferences').DraftProfile;
   /** Optional provider of live UI context from a connected browser window or built-in AI panel */
   getUiContext?: () => AgentUiContext | null;
   /** Optional host guard that blocks mutating tools when UI editing modes (TRACE/BEDIT/Paper Space) are active */
@@ -161,12 +163,11 @@ export function isForbiddenObjectKey(key: string): boolean {
 }
 
 const POINT_SCHEMA = {
-  type: 'object',
-  properties: {
-    x: { type: 'number', description: 'X coordinate in drawing units' },
-    y: { type: 'number', description: 'Y coordinate in drawing units' },
-  },
-  required: ['x', 'y'],
+  anyOf: [
+    { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] },
+    { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+  ],
+  description: 'Point in drawing units, {x,y} or [x,y].',
 };
 
 const BBOX_SCHEMA = {
@@ -292,7 +293,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'cad_add_entities',
     description:
-      'Add one or more validated 2D CAD entities directly (line, rect, polyline, circle, arc, ellipse, spline, point, text, mtext, dimension, hatch, leader, insert). Angles are specified in degrees.',
+      'Draw a batch of editable CAD entities. For illustrations use type paths for many strokes per layer, plus circle, rect, text etc. Angles in degrees.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -301,6 +302,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
           type: 'boolean',
           description: 'If true, automatically create referenced layers that do not yet exist (default false).',
         },
+        preview: { type: 'boolean', description: 'In a paired Desk2D window, return a full PNG with this edit for visual inspection.' },
         entities: {
           type: 'array',
           minItems: 1,
@@ -312,6 +314,9 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
                 type: 'string',
                 enum: [
                   'line',
+                  'paths',
+                  'truss',
+                  'facades',
                   'rect',
                   'polyline',
                   'circle',
@@ -369,9 +374,28 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
               align: { type: 'string', enum: ['left', 'center', 'right'] },
               styleName: { type: 'string' },
               lineSpacing: { type: 'number' },
+              paths: {
+                type: 'array', minItems: 1, maxItems: 500,
+                items: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 2000 },
+                description: 'For type paths, one flat [x1,y1,x2,y2,...] per stroke. Two points make a line. Repeat first point to close a polygon. All strokes share layer and color.',
+              },
+              levels: { type: 'array', minItems: 2, maxItems: 40, items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } },
+                description: 'For truss: rising [y,halfWidth] pairs around x (default 0). Adds cross-bracing and horizontal members.' },
+              arch: { type: 'boolean', description: 'For truss: leave a curved opening between the two bottom supports.' },
+              buildings: { type: 'array', minItems: 1, maxItems: 40, items: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+                description: 'For facades: [left,width,height] rows above baseline y (default 0). Includes fitted windows.' },
+              heights: { type: 'array', minItems: 1, maxItems: 40, items: { type: 'number', exclusiveMinimum: 0 },
+                description: 'For facades: instead of buildings, give x, width and heights. Draws a row to the right from x, with automatic spacing and windows.' },
+              mirrorX: { type: 'number', description: 'For paths, truss or facades, also draw the reflected strokes across the vertical line x=mirrorX.' },
+              repeat: {
+                type: 'object', required: ['count'],
+                description: 'For paths, repeat the group by dx,dy before mirroring. Count includes the original. Limit 500 total entities.',
+                properties: { count: { type: 'integer', minimum: 1, maximum: 500 }, dx: { type: 'number' }, dy: { type: 'number' } },
+              },
               dimType: {
                 type: 'string',
-                enum: ['linear', 'aligned', 'angular', 'radius', 'diameter', 'ordinate', 'arcLength', 'jogged'],
+                enum: ['linear', 'aligned', 'angular', 'radius', 'diameter', 'ordinate', 'arcLength', 'jogged', 'horizontal', 'vertical'],
+                description: 'Always supply p1 and p2 as {x,y} or [x,y]. For width/height use horizontal/vertical or linear with linearDir. For diameter/radius use p1 at the center and p2 on the rim.',
               },
               textPos: POINT_SCHEMA,
               linearDir: { type: 'string', enum: ['auto', 'horizontal', 'vertical'] },
@@ -605,8 +629,8 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
   },
   {
     name: 'cad_start_command',
-    description: 'Offer a registered command or dialog to the user on the visible canvas. Requires local confirmation. The user completes it, so never report this as a completed edit.',
-    inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+    description: 'For help, use point to highlight a ribbon button, prepare to fill the command bar without executing, or demo for a guided demonstration. Default start requires user confirmation and manual completion.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string' }, mode: { type: 'string', enum: ['start', 'point', 'prepare', 'demo'] } }, required: ['name'] },
   },
   {
     name: 'cad_nest',
@@ -689,6 +713,7 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
         holes: { type: 'boolean', description: 'Hole diameters (default true).' },
         holePositions: { type: 'boolean', description: 'Dimension chains through hole centres (default true).' },
         replaceExisting: { type: 'boolean', description: 'Remove the dimensions already in the drawing first (default false).' },
+        precision: { type: 'integer', minimum: 0, maximum: 8, description: 'Decimal places in the drawing dimension style. Omit for existing style or active profile.' },
         textHeight: { type: 'number', exclusiveMinimum: 0, description: 'Dimension text height in drawing units (default: fitted to the part).' },
       },
     },
@@ -780,7 +805,22 @@ export interface OpenAiToolSchema {
 }
 
 /** Every tool of the desktop agent window: the classic set plus {@link DESKTOP_AGENT_TOOLS}. */
-export const DESKTOP_MCP_TOOLS: readonly AgentToolDefinition[] = [...AGENT_TOOLS, ...DESKTOP_AGENT_TOOLS];
+export const DESKTOP_MCP_TOOLS: readonly AgentToolDefinition[] = [
+  ...AGENT_TOOLS.map(tool => tool.name !== 'cad_inspect_summary' ? tool : {
+    ...tool,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        ...(tool.inputSchema.properties as Record<string, unknown>),
+        visualReview: {
+          type: 'string', enum: ['clear', 'issues'],
+          description: 'Only after visually inspecting a full PNG of the latest window drawing. Report whether text, dimensions and layout are legible or have unresolved issues.',
+        },
+      },
+    },
+  }),
+  ...DESKTOP_AGENT_TOOLS,
+];
 
 export interface ToOpenAiToolsOptions {
   filterNames?: readonly AgentToolName[];
