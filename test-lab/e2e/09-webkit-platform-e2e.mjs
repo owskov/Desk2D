@@ -298,6 +298,15 @@ async function runSuite() {
         invoke: async (cmd, args) => {
           if (cmd === 'save_exported_file') {
             window.__DESK2D_TAURI_SAVES__.push(args);
+            if (window.deferSave) {
+              return new Promise((resolve, reject) => {
+                window.finishSave = (result) => {
+                  delete window.finishSave;
+                  if (result.error) reject(new Error(result.error));
+                  else resolve(result);
+                };
+              });
+            }
             return {
               saved: true,
               cancelled: false,
@@ -361,6 +370,47 @@ async function runSuite() {
       const openedCount = await readEntityCountFromStatus(tauriPage);
       assert.equal(openedCount, 1, `Expected 1 LINE from Finder-opened DXF, got ${openedCount}`);
       return `save=${saveCall.filename} (${decodedDxf.length}B), finderOpen=${openedCount} obj`;
+    });
+
+    await runCheck('P7', 'Save As and Save Tab wait for the native write and preserve newer edits', async () => {
+      const active = tauriPage.locator('.doc-tab.active');
+      const rect = async () => {
+        for (const input of ['REC', '0,0', '30,20']) await submitCli(tauriPage, input);
+      };
+      await rect();
+      const original = await active.getAttribute('title');
+      assert.match(original, /\*/);
+      await tauriPage.evaluate(() => { window.deferSave = true; });
+      const saveAs = async () => {
+        await tauriPage.getByTestId('cli-input').press('Control+Shift+s');
+        await tauriPage.getByTestId('save-as-destination-hint').waitFor();
+        await tauriPage.getByTestId('save-as-filename-input').fill('Suggested');
+        await tauriPage.getByTestId('save-as-fmt-f2d').click();
+        await tauriPage.getByTestId('save-as-confirm-btn').click();
+        await tauriPage.waitForFunction(() => !!window.finishSave);
+        assert.equal(await active.getAttribute('title'), original);
+      };
+      const finish = async (result, message) => {
+        await tauriPage.evaluate(value => window.finishSave(value), result);
+        await tauriPage.locator('.cli-log-line').filter({ hasText: message }).last().waitFor({ state: 'attached' });
+      };
+      await saveAs();
+      await finish({ cancelled: true }, 'SAVEAS cancelled');
+      assert.equal(await active.getAttribute('title'), original);
+      await active.click({ button: 'right' });
+      await tauriPage.getByRole('menuitem', { name: /Save Tab|Gem fane/ }).click();
+      await tauriPage.waitForFunction(() => !!window.finishSave);
+      await finish({ error: 'Test write failure' }, 'Test write failure');
+      assert.equal(await active.getAttribute('title'), original);
+      await saveAs();
+      await rect();
+      await finish({ saved: true, path: 'exports/Older.f2d' }, 'Older.f2d');
+      assert.equal(await active.getAttribute('title'), original);
+      await saveAs();
+      await finish({ saved: true, path: 'exports/Confirmed.f2d' }, 'Confirmed.f2d');
+      const title = await active.getAttribute('title');
+      assert.match(title, /^Confirmed\.f2d/);
+      assert.doesNotMatch(title, /\*/);
     });
 
     const csp2 = await tauriGuards.collectCspViolations();
