@@ -693,6 +693,8 @@ const AGENT_COMMITS_SYM = Symbol('free2dcadAgentCommits');
 const AGENT_COMMIT_META_SYM = Symbol('free2dcadAgentCommitMeta');
 
 interface AgentCommitMeta {
+  turn?: object;
+  revision?: number;
   changedUnits: boolean;
   changedLayerViewFlags: boolean;
 }
@@ -1463,7 +1465,7 @@ export const App: React.FC = () => {
   }, []);
 
   const handleApplyAgentDocument = useCallback(
-    (req: ApplyAgentDocumentRequest): ApplyAgentDocumentResult => {
+    (req: ApplyAgentDocumentRequest & { undoTurn?: object }): ApplyAgentDocumentResult => {
       const liveTab = tabsRef.current.find((t) => t.tabId === req.tabId);
       if (!liveTab) {
         return { applied: false, reason: 'Original drawing tab was closed.' };
@@ -1520,6 +1522,14 @@ export const App: React.FC = () => {
 
         const changedUnits = mergedSettings.units !== tab.doc.settings.units;
         const changedLayerViewFlags = layersViewFlagsDiffer(tab.doc.layers, req.nextDoc.layers);
+        const prior = getAgentCommitMeta(tab.doc);
+        const continuing = ENABLE_MCP && req.undoTurn !== undefined && prior?.turn === req.undoTurn &&
+          prior.revision === tab.editRevision && tab.undoStack.length > 0;
+        const meta: AgentCommitMeta = {
+          changedUnits: changedUnits || (continuing && prior.changedUnits),
+          changedLayerViewFlags: changedLayerViewFlags || (continuing && prior.changedLayerViewFlags),
+          ...(ENABLE_MCP && req.undoTurn ? { turn: req.undoTurn, revision: tab.editRevision + 1 } : {}),
+        };
         const prevCommits = getActiveAgentCommitIds(tab.doc);
         const nextCommits =
           req.source === 'ai' && req.commitId ? [...prevCommits, req.commitId] : prevCommits;
@@ -1539,7 +1549,7 @@ export const App: React.FC = () => {
           ...(preserveNamedViews ? { namedViews: tab.doc.namedViews } : {}),
           ...(layoutsIdentical ? { layouts: tab.doc.layouts } : {}),
           [AGENT_COMMITS_SYM]: nextCommits,
-          [AGENT_COMMIT_META_SYM]: { changedUnits, changedLayerViewFlags },
+          [AGENT_COMMIT_META_SYM]: meta,
         };
 
         if (!entitiesUnchanged) {
@@ -1548,11 +1558,11 @@ export const App: React.FC = () => {
           nextDoc = {
             ...synced,
             [AGENT_COMMITS_SYM]: nextCommits,
-            [AGENT_COMMIT_META_SYM]: { changedUnits, changedLayerViewFlags },
+            [AGENT_COMMIT_META_SYM]: meta,
           };
         }
 
-        const pushed = pushUndoToStack(
+        const pushed = continuing ? tab : pushUndoToStack(
           tab.undoStack,
           tab.doc,
           tab.undoControl,
@@ -1596,6 +1606,7 @@ export const App: React.FC = () => {
 
   // ── Local AI agent (MCP): a window started by an AI app through `desk2d --mcp` ────────────────────
   const [showAgentConnect, setShowAgentConnect] = useState(false);
+  const workerDisplay = useRef<Pick<DesktopMcpHostDeps, 'applyDocument' | 'onActivity'> | null>(null);
   const [agentStatus, setAgentStatus] = useState<AgentWindowStatus | null>(null);
   const activeTabIdRef = useRef(currentTab.tabId);
   activeTabIdRef.current = currentTab.tabId;
@@ -1657,9 +1668,12 @@ export const App: React.FC = () => {
             (!visible || bb.minX < visible.minX || bb.maxX > visible.maxX || bb.minY < visible.minY || bb.maxY > visible.maxY);
           // On an empty tab even a fully visible first part can occupy only a few pixels.
           const firstPart = req.baseDoc.entities.length === 0 && tab.doc.entities.length > 0 && isBBoxValid(bb);
-          if (outside || firstPart) {
+          const focus = req.followIds?.size
+            ? { ...tab.doc, entities: tab.doc.entities.filter(e => req.followIds!.has(e.id)) } : null;
+          const follow = focus && isBBoxValid(documentBBox(focus)) ? focus : null;
+          if (outside || firstPart || follow) {
             const { w, h } = canvasSize();
-            const camera = fitCameraForDoc(tab.doc, w, h);
+            const camera = fitCameraForDoc(follow ?? tab.doc, w, h);
             const withCamera = (t: DocTabState): DocTabState =>
               t.tabId === req.tabId ? { ...t, doc: { ...t.doc, camera } } : t;
             tabsRef.current = tabsRef.current.map(withCamera);
@@ -1757,6 +1771,7 @@ export const App: React.FC = () => {
           return agentWindowBridge.current;
         };
         bridge().prepareAgentWindow();
+        let visible = info.silent !== true;
         startDesktopMcpHost({
           invoke,
           appVersion: APP_VERSION,
@@ -1767,14 +1782,18 @@ export const App: React.FC = () => {
           getActiveTab: () => bridge().getActiveTab(),
           getTab: (id) => bridge().getTab(id),
           activateTab: (id) => bridge().activateTab(id),
-          applyDocument: (req) => bridge().applyDocument(req),
+          onActivity: (event) => { if (visible) workerDisplay.current?.onActivity?.(event); },
+          applyDocument: (req) => (visible && workerDisplay.current || bridge()).applyDocument(req),
           openTab: (d, name) => bridge().openTab(d, name),
           closeTab: (id) => bridge().closeTab(id),
           markTabSaved: (id, name) => bridge().markTabSaved(id, name),
           showBatchPreview: (d, name, reuse, activate) => bridge().showBatchPreview(d, name, reuse, activate),
           getVisibleBBox: (d) => bridge().getVisibleBBox(d),
           log: (lines) => bridge().log(lines),
-          onStatus: (status) => bridge().onStatus(status),
+          onStatus: (status) => {
+            visible = status.windowVisible;
+            bridge().onStatus(status);
+          },
         });
       } catch {
         // Older desktop shell without the agent commands: this stays a normal Desk2D window.
@@ -9063,6 +9082,7 @@ export const App: React.FC = () => {
           <React.Suspense fallback={null}>
             <LocalAgentPanel hidden={!showAiPanel || legacyChat} lang={uiLang} version={APP_VERSION} tabCount={tabs.length}
               bridge={agentWindowBridge.current} invoke={getTauriInvoke()!}
+              workerDisplay={workerDisplay} canvas={canvasRef} theme={theme} onOpen={() => { setLegacyChat(false); openAiPanel(); }}
               onUndo={() => handleUndo(true)} onClose={() => setShowAiPanel(false)}
               onConnect={() => setShowAgentConnect(true)}
               onLegacy={ENABLE_AI ? () => setLegacyChat(true) : undefined} />

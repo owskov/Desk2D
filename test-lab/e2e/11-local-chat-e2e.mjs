@@ -141,6 +141,13 @@ try {
   assert.equal(await model.inputValue(), '');
   await ui('settings').click();
   await checkComposer('Settings');
+  assert.equal(await ui('playback-mode').inputValue(), 'live');
+  await ui('playback-mode').selectOption('silent');
+  assert.ok(await ui('follow').isDisabled());
+  await ui('playback-mode').selectOption('demo');
+  await ui('follow').check();
+  await ui('follow').uncheck();
+  await ui('playback-mode').selectOption('live');
   await ui('settings').click();
   if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') });
   assert.equal(await ui('access').inputValue(), 'drawing');
@@ -203,8 +210,12 @@ try {
   assert.equal(await paste('image/gif'), false);
   await ui('chat').getByRole('alert').waitFor();
   assert.equal(await thumbnail.evaluate(img => img.naturalWidth), 1100);
+  await message.fill('');
+  assert.ok(await ui('send').isEnabled(), 'Pasted image alone can be sent');
   await thumbnail.click();
   await thumbnail.waitFor({ state: 'detached' });
+  assert.ok(await ui('send').isDisabled(), 'Empty message remains disabled');
+  await message.fill('Keep this draft');
   if (process.argv.includes('--local-clipboard-image')) {
     // Explicit local-only check. Never screenshot, log, or send the clipboard contents.
     assert.ok(!arg('--providers') && !arg('--web') && !arg('--full') && !arg('--guide') && !arg('--layout-model'));
@@ -317,6 +328,28 @@ try {
   await page.getByTestId('ribbon-undo').click();
   await pair(async tool => assert.equal((await tool('cad_inspect_summary')).entityCount, 0));
   console.log('PASS native undo + re-pair');
+  await pair(async tool => {
+    await ui('live').waitFor();
+    const clock = await ui('clock').innerText();
+    await until(async () => await ui('clock').innerText() !== clock, 3000);
+    await ui('chat').getByRole('button', { name: /Hide chat|Skjul chat/ }).click();
+    await ui('chat').waitFor({ state: 'detached' });
+    await ui('reopen').waitFor();
+    const paths = Array.from({ length: 60 }, (_, i) => [i, 0, i, 8 + (i % 7)]);
+    await tool('cad_add_entities', { entities: [{ type: 'paths', paths }] });
+    await ui('playback').waitFor({ timeout: 2000 });
+    assert.equal((await tool('cad_inspect_summary')).entityCount, 60, 'All geometry committed during playback');
+    if (arg('--panel-shot')) await page.screenshot({ path: arg('--panel-shot') + '-live.png' });
+    await ui('skip').click();
+    await ui('playback').waitFor({ state: 'detached' });
+    await ui('reopen').click();
+    assert.ok(await ui('stop').isVisible());
+    assert.match(await ui('progress').innerText(), /\+60/);
+    await tool('cad_new_drawing', { name: 'Synthetic' });
+  });
+  await ui('live').waitFor({ state: 'detached' });
+  assert.match(await ui('progress').innerText(), /Stopped|Stoppet/);
+  console.log('PASS live clock, hidden chat, progressive reveal, atomic geometry, skip, reopen, stop');
   await pair(async (tool, call) => {
     const edited = await call('cad_add_entities', { preview: true, entities: [
       { type: 'paths', paths: [[0, 0, 40, 0, 40, 20, 0, 20, 0, 0], [0, 0, 40, 20]] },

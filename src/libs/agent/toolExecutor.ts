@@ -703,6 +703,9 @@ function buildEntityFromSpec(
         throw new Error(`entities[${idx}].dimType "${dimTypeRaw}" is invalid. Use ${[...VALID_DIM_TYPES].join(', ')}.`);
       }
       const dimType = dimTypeRaw as DimensionKind;
+      if ((dimType === 'diameter' || dimType === 'radius') && (raw.p1 == null || raw.p2 == null)) {
+        throw new Error(`Invalid point "entities[${idx}].${raw.p1 == null ? 'p1' : 'p2'}": use p1 for the center and p2 for a point on the rim, e.g. p1:[10,10], p2:[14,10] for an 8-unit diameter. No entities in this batch were added.`);
+      }
       const p1 = parsePoint(raw.p1, `entities[${idx}].p1`);
       const p2 = parsePoint(raw.p2, `entities[${idx}].p2`);
       const p3 = parseOptionalPoint(raw.p3, `entities[${idx}].p3`);
@@ -1657,22 +1660,23 @@ export async function executeAgentTool(
           }
         }
 
-        // A first drawing batch can specify its own dimensions instead of using
-        // cad_auto_dimension. Fit oversized default annotations to the part,
-        // without changing existing styles, coordinates or measured values.
-        if (!baseDoc.entities.length && baseDoc.settings.units === 'mm' && !hostIO?.draftingProfile?.textHeight &&
-            built.some(e => e.type === 'dimension') && built.some(e => e.type !== 'dimension')) {
+        const entities = [...baseDoc.entities, ...built];
+        // Staged drawings add dimensions after the outline. Measure both batches,
+        // but only scale the new annotations that use the unmodified default style.
+        if (baseDoc.settings.units === 'mm' && !hostIO?.draftingProfile?.textHeight &&
+            built.some(e => e.type === 'dimension')) {
           const ds = baseDoc.dimStyle;
           const defaults = createDefaultDimStyle('mm');
           if (ds.name === defaults.name && ds.textHeight === defaults.textHeight && ds.scale === defaults.scale &&
               ds.arrowSize === defaults.arrowSize) {
             let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-            for (const e of built) {
+            for (const e of entities) {
               if (e.type === 'dimension' || e.type === 'text' || e.type === 'mtext') continue;
               const bb = entityBBox(e, baseDoc);
               if (!isBBoxValid(bb)) continue;
               minX = Math.min(minX, bb.minX); maxX = Math.max(maxX, bb.maxX);
               minY = Math.min(minY, bb.minY); maxY = Math.max(maxY, bb.maxY);
+              if (Math.max(maxX - minX, maxY - minY) >= ds.textHeight * 10) break;
             }
             const span = Math.max(maxX - minX, maxY - minY);
             if (span > 0 && ds.textHeight > span / 10) {
@@ -1686,7 +1690,7 @@ export async function executeAgentTool(
         const nextDoc: CadDocument = {
           ...baseDoc,
           layers: pendingLayers.size > 0 ? [...baseDoc.layers, ...pendingLayers.values()] : baseDoc.layers,
-          entities: [...baseDoc.entities, ...built],
+          entities,
         };
         sessionMgr.setSessionDocument(sessionId, nextDoc, { recordUndo: true });
 

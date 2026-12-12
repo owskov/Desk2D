@@ -20,7 +20,11 @@ export function blankProfile(): DraftProfile {
   return { name: '', standards: [], references: '', units: 'drawing', layer: '', textHeight: '', precision: '',
     overall: true, holes: true, holePositions: true, instructions: '' };
 }
+export const playbackModes = ['instant', 'live', 'demo', 'silent'] as const;
+export type PlaybackMode = typeof playbackModes[number];
 export interface AgentPreferences {
+  playback?: PlaybackMode;
+  follow?: boolean;
   access: Access;
   provider: Provider;
   models: Partial<Record<Provider, { model: string; effort: string }>>;
@@ -54,6 +58,8 @@ export function readPreferences(): AgentPreferences {
   try {
     const raw = JSON.parse(localStorage.getItem(PREFERENCE_KEY) || '{}');
     if (raw?.provider === 'claude' || raw?.provider === 'antigravity') prefs.provider = raw.provider;
+    if (playbackModes.includes(raw?.playback)) prefs.playback = raw.playback;
+    if (typeof raw?.follow === 'boolean') prefs.follow = raw.follow;
     if (levels.includes(raw?.access)) prefs.access = raw.access;
     for (const id of ['codex', 'claude', 'antigravity'] as const) {
       const pair = raw?.models?.[id];

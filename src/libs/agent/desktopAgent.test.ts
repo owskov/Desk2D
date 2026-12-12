@@ -7,7 +7,7 @@ import { executeAgentTool } from './toolExecutor';
 import { AgentDirectoryEntry, AgentHostIO, AgentToolResult } from './types';
 import { autoDimensionDocument } from './autoDimension';
 import { createMcpDispatcher, JsonRpcResponse } from './mcpProtocol';
-import { AgentTabView, DesktopMcpStatus, startDesktopMcpHost } from './desktopMcpHost';
+import { type AgentActivity, AgentTabView, DesktopMcpStatus, startDesktopMcpHost } from './desktopMcpHost';
 import {
   AGENT_APPROVAL_CLIENTS,
   AGENT_CONNECTION_CHECK,
@@ -227,6 +227,30 @@ it('fits dimension text and arrows on a tiny new plate without altering the meas
   const dims = dimsOf(doc);
   expect(dims.map(d => computeDimensionGeometry(d, doc).label)).toEqual(['12.38', '7.50']);
   expect(dims.every(d => d.dimScale! * doc.dimStyle.textHeight <= 0.75)).toBe(true);
+});
+
+it('sizes width and diameter annotations consistently when a demonstration draws the part first', async () => {
+  const plate = [{ type: 'rect', x: -35, y: -22.5, width: 70, height: 45 },
+    { type: 'circle', center: [0, 0], radius: 4 }];
+  const dims = [
+    { type: 'dimension', dimType: 'linear', p1: [-35, -22.5], p2: [35, -22.5], textPos: [0, -34] },
+    { type: 'dimension', dimType: 'diameter', p1: [0, 0], p2: [4, 0], textPos: [15, 7] },
+  ];
+  const run = async (stages: object[][]) => {
+    const mgr = new AgentSessionManager();
+    await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Plate', units: 'mm' });
+    for (const entities of stages) {
+      const result = await executeAgentTool(mgr, 'cad_add_entities', { entities });
+      expect(result.ok, result.error).toBe(true);
+    }
+    const doc = mgr.getDocument();
+    const annotations = dimsOf(doc);
+    expect(annotations.map(d => computeDimensionGeometry(d, doc).value)).toEqual([70, 8]);
+    return annotations.map(d => (d.dimScale ?? doc.dimStyle.scale) * doc.dimStyle.arrowSize);
+  };
+  const together = await run([[...plate, ...dims]]);
+  expect(together[1]).toBeLessThan(4);
+  expect(await run([plate, dims])).toEqual(together);
 });
 
 it('accepts horizontal and vertical dimension aliases in a mixed drawing batch without changing measurement axes', async () => {
@@ -1271,6 +1295,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       activeId: tabs[0].tabId,
       logs: [] as string[],
       statuses: [] as DesktopMcpStatus[],
+      activities: [] as AgentActivity[],
       applied: [] as Array<{ tabId: string; baseRevision: number; logSummary: string }>,
       previews: [] as string[],
       saved: [] as string[],
@@ -1393,6 +1418,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       getVisibleBBox: () => null,
       log: (lines) => state.logs.push(...lines),
       onStatus: (s) => state.statuses.push(s),
+      onActivity: (event) => state.activities.push(event),
     });
     let id = 100;
     const tool = async (name: string, args: Record<string, unknown> = {}) => {
@@ -1866,6 +1892,9 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     const res = await tool('cad_batch', { dir: 'C:\\Jobs', steps: [{ tool: 'cad_laser_cleanup' }] });
     expect(res.isError, res.payload.error).toBe(false);
     expect(state.previews).toEqual(['a.dxf', 'b.dxf', 'c.dxf']);
+    expect(state.activities.filter(e => e.kind === 'batch')).toEqual(
+      [1, 2, 3].map(done => ({ kind: 'batch', done, total: 3, ok: true })),
+    );
     const previews = tabs.filter((t) => t.fileName.startsWith('AI batch'));
     // The edited one kept its tab and its changes; the untouched one was reused for the following file.
     expect(previews.map((t) => t.fileName)).toEqual(['AI batch · a.dxf', 'AI batch · c.dxf']);

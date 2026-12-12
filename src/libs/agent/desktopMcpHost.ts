@@ -53,7 +53,14 @@ export interface DesktopMcpStatus {
   calls: number;
 }
 
+export type AgentActivity =
+  | { kind: 'tool'; name: string; calls: number }
+  | { kind: 'result'; ok: boolean }
+  | { kind: 'image' }
+  | { kind: 'batch'; done: number; total: number; ok: boolean };
+
 export interface DesktopMcpHostDeps {
+  onActivity?(activity: AgentActivity): void;
   onLayoutReview?(tabId: string, revision: number, warning?: LayoutWarning): void;
   profile?: DraftProfile | null;
   guide?: boolean;
@@ -77,6 +84,8 @@ export interface DesktopMcpHostDeps {
     nextDoc: CadDocument;
     baseDoc: CadDocument;
     logSummary: string;
+    undoTurn?: object;
+    followIds?: ReadonlySet<string>;
   }): AgentApplyResult;
   /** Show a document in a new tab (an untouched empty start tab is reused). No file name = a new, unsaved drawing. */
   openTab(doc: CadDocument, fileName: string | undefined): { tabId: string; editRevision: number };
@@ -342,6 +351,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     },
 
     async onBatchProgress(info: AgentBatchProgress) {
+      deps.onActivity?.({ kind: 'batch', done: info.index + 1, total: info.total, ok: info.ok });
       lastAction = `Batch ${info.index + 1}/${info.total}: ${baseName(info.file)} — ${info.ok ? 'done' : 'failed'}`;
       deps.log([`AI agent ▸ ${lastAction}${info.ok ? '' : ` (${info.summary})`}`]);
       publish('working');
@@ -517,9 +527,11 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       return null;
     }
     calls++;
+    deps.onActivity?.({ kind: 'tool', name: tool, calls });
     lastAction = `${tool}…`;
     publish('working');
     call = { tool, baseDoc: null, applied: false, wrotePath: null, requestKey };
+    let ok = false;
     try {
       if (isDefaultSession(args)) {
         call.baseDoc = syncFromWindow(tool);
@@ -570,6 +582,10 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
             content.some(item => item.type === 'image' && item.mimeType === 'image/png' && item.data)) {
           preview = { tabId: bound.tabId, revision: bound.syncedRevision };
         }
+        if (preview?.tabId === bound.tabId && preview.revision === bound.syncedRevision &&
+            content.some(item => item.type === 'image' && item.mimeType === 'image/png' && item.data)) {
+          deps.onActivity?.({ kind: 'image' });
+        }
         if (review !== undefined) recordReview(bound.tabId, bound.syncedRevision, review === 'issues' ? 'issues' : undefined);
         if (call.applied && !OPENING_TOOLS.has(tool) && warnings.has(bound.tabId)) {
           content.push({ type: 'text', text: content.some(c => c.type === 'image')
@@ -582,11 +598,13 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
         lastAction = summary.text.length > 160 ? `${summary.text.slice(0, 159)}…` : summary.text;
         if (!call.applied) deps.log([`AI agent ▸ ${summary.ok ? '' : 'Problem: '}${summary.text}`]);
       }
+      ok = summary?.ok ?? (!!resp?.result && !resp.error);
       // The AI app gave up on this call while it ran: what was done stays done, but nobody reads an answer.
       return requestKey && cancelled.has(requestKey) ? null : resp;
     } finally {
       if (requestKey) cancelled.delete(requestKey);
       call = null;
+      deps.onActivity?.({ kind: 'result', ok });
       publish('connected');
     }
   };

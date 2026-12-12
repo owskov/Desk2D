@@ -96,3 +96,59 @@
   .local-attachment img { height: 28px; }
 }
 .local-chat [role=alert] { white-space: pre-wrap; max-height: 36vh; overflow-y: auto; }
+
+.agent-live-card, .agent-live-pill {
+  --signal: var(--accent);
+  font-size: 12px;
+  color: var(--text-main);
+  background: var(--bg-chrome);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+:is(.agent-live-card, .agent-live-pill).attention { --signal: var(--amber); }
+:is(.agent-live-card, .agent-live-pill).review { --signal: light-dark(#7244ad, #c0aaff); }
+.agent-live-card.finished { --signal: var(--green); }
+.agent-live-card { padding: 5px 8px; }
+.agent-live-title { display: flex; align-items: baseline; gap: 7px; }
+.agent-live-title b { flex: 1; }
+.agent-live-title b, .agent-live-open b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-live-title b, .agent-live-open span { color: var(--signal); }
+.agent-live-title time { font-weight: 650; }
+.agent-live-card progress, .agent-live-track {
+  display: block; width: 100%; height: 3px; margin: 4px 0; border: 0;
+  accent-color: var(--signal); border-radius: 3px; overflow: hidden;
+}
+.agent-live-track { background: var(--border); }
+.agent-live-track::after {
+  content: ''; display: block; width: 36%; height: 100%; background: var(--signal);
+  border-radius: 3px; animation: agent-sweep 1.65s ease-in-out infinite alternate;
+}
+@keyframes agent-sweep { to { transform: translateX(178%); } }
+@media (prefers-reduced-motion: reduce) {
+  .agent-live-track::after { animation: none; width: 100%; }
+}
+.agent-reveal { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+.agent-live-pill {
+  position: absolute; z-index: 16; top: 10px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; max-width: calc(100% - 12px);
+  border-color: color-mix(in srgb, var(--signal) 45%, var(--border));
+  box-shadow: 0 3px 14px #0003; overflow: hidden; cursor: default;
+}
+.agent-live-pill.compact { top: auto; bottom: 8px; }
+.agent-live-pill button {
+  display: flex; align-items: center; gap: 7px; font: inherit; background: transparent;
+  white-space: nowrap; padding: 7px 10px; cursor: pointer; color: var(--text-main);
+  border: 0; border-radius: 0;
+}
+.agent-live-pill .agent-live-open { min-width: 0; }
+.agent-live-pill button + button { border-left: 1px solid var(--border); color: var(--signal); }
+.agent-live-pill button:hover { background: var(--bg-hover); }
+.agent-live-pill button:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.agent-live-open span { font-size: 15px; }
+.agent-live-open time { color: var(--text-muted); }
+
+.local-chat button.local-sent-image {
+  display: flex; width: 100%; margin-top: 5px; align-items: center; gap: 8px; justify-content: space-between;
+}
+.local-sent-image img { max-width: 62%; height: 54px; object-fit: contain; }
