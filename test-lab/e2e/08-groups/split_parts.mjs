@@ -1868,6 +1868,12 @@ export default {
         await page.getByTestId('split-close-all-gaps-btn').click();
         await page.getByTestId('split-gaps-closed-notice').waitFor();
         assert(await countLines() === 5, 'Close all gaps adds the closing line');
+        // Switching the profile preset is a new starting point: Undo is unavailable and says why (Ctrl+Z still works)
+        await page.getByTestId('split-profile-select').selectOption('builtin-proximity-open');
+        await page.getByTestId('split-gaps-undo-unavailable').waitFor({ timeout: 3000 })
+          .catch(() => assert(false, 'After a profile switch the notice must say that Undo is not available and why'));
+        assert(await page.getByTestId('split-gaps-undo-btn').isDisabled(), 'After a profile switch the Undo button is disabled');
+        assert(await countLines() === 5, 'A profile switch keeps the closing line');
         await page.keyboard.press('Escape');
         if (await page.getByTestId('split-parts-dialog').isVisible()) await page.keyboard.press('Escape');
         const discard = page.getByRole('button', { name: 'Discard & Close', exact: true });

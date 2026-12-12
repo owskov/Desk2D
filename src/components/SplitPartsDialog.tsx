@@ -284,6 +284,17 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
    * active-drawing sources share the drawing, so a Close in one ends the other's dialog Undo (Ctrl+Z still has it).
    */
   const [gapUndo, setGapUndo] = useState<Record<string, SplitGapCloseStep[]>>({});
+  /**
+   * Sources whose dialog Undo a profile switch ended (a new starting point: the closing lines stay, Ctrl+Z in the drawing
+   * still removes them). Their notice stays, with Undo unavailable and saying why; the next Close starts afresh.
+   */
+  const [gapUndoEnded, setGapUndoEnded] = useState<Record<string, true>>({});
+  const endGapUndoForProfileSwitch = () => {
+    setGapUndoEnded((prev) => ({ ...prev, ...Object.fromEntries(Object.keys(gapUndo).map((key) => [key, true as const])) }));
+  };
+  const forgetGapUndoEnded = (keep: (key: string) => boolean) => {
+    setGapUndoEnded((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => keep(key))));
+  };
   /** The state a Close left once re-detected, when that came in before the Close's step was recorded. */
   const gapAfterRef = useRef<{ lineIds: readonly string[]; after: SplitGapDialogState } | null>(null);
   // Keyboard users keep their place: after Close the focus moves to the notice's Undo button
@@ -884,15 +895,17 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       lineIds: ids,
       settingsAtClose,
     };
+    const startsAfresh = Boolean(gapUndoEnded[sourceId]);
     const applied = () => {
       setStatusNotice(null);
       focusGapUndoRef.current = true;
+      forgetGapUndoEnded((key) => key !== sourceId && !(sourceId.startsWith('active-') && key.startsWith('active-')));
       const early = gapAfterRef.current?.lineIds === ids ? gapAfterRef.current.after : null;
       if (early) gapAfterRef.current = null;
       setGapUndo((prev) => {
         const next = { ...prev };
         if (sourceId.startsWith('active-')) for (const key of Object.keys(next)) if (key.startsWith('active-') && key !== sourceId) delete next[key];
-        next[sourceId] = [...(next[sourceId] ?? []), { lineIds: ids, before, after: early }];
+        next[sourceId] = [...(startsAfresh ? [] : (next[sourceId] ?? [])), { lineIds: ids, before, after: early }];
         return next;
       });
     };
@@ -931,6 +944,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
    */
   const undoGapClose = () => {
     const sourceId = activeSourceId;
+    if (gapUndoEnded[sourceId]) return;
     const steps = gapUndo[sourceId] ?? [];
     const plan = splitGapUndoOf(steps, { overrides, partEdits, analysisSettings: splitAnalysisSettingsOf(profile) });
     if (!plan) return;
@@ -1165,6 +1179,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const handleSelectProfile = (id: string) => {
     const found = allProfiles.find((p) => p.id === id);
     if (!found) return;
+    endGapUndoForProfileSwitch();
     setSelectedProfileId(found.id);
     setProfile(cloneProfile(found));
     setStatusNotice({
@@ -1207,6 +1222,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const next = customProfiles.filter((p) => p.id !== cur.id);
     setCustomProfiles(next);
     writeCustomSplitProfiles(next);
+    endGapUndoForProfileSwitch();
     setSelectedProfileId(BUILTIN_SPLIT_PROFILES[0].id);
     setProfile(createDefaultSplitProfile());
     setStatusNotice({
@@ -1237,6 +1253,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       const next = [...customProfiles, imported];
       setCustomProfiles(next);
       writeCustomSplitProfiles(next);
+      endGapUndoForProfileSwitch();
       setSelectedProfileId(imported.id);
       setProfile(cloneProfile(imported));
       setStatusNotice({
@@ -1802,6 +1819,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           // The cleaned texts now live only in the frozen part edits: an Undo of an earlier Close gaps would put older
           // edits back and lose them, so it ends here (the closing lines stay; Ctrl+Z in the drawing still undoes them)
           setGapUndo((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !key.startsWith('active-'))));
+          forgetGapUndoEnded((key) => !key.startsWith('active-'));
           if (analysis.frames.length > 0) {
             setOverrides((prev) => ({
               ...prev,
@@ -2272,7 +2290,19 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               <div className="split-notice info split-gap-summary" role="status" data-testid="split-gaps-closed-notice">
                 <span>
                   {gapUndoText}
-                  {gapUndoPlan.revertsLaterChanges && (
+                  {gapUndoEnded[activeSourceId] && (
+                    <strong id="split-gaps-undo-unavailable" data-testid="split-gaps-undo-unavailable">
+                      {' '}
+                      {activeExtDoc
+                        ? (da
+                          ? `Fortryd er ikke tilgængelig efter et profilskift — de lukkende linjer bliver i ${activeExtDoc.fileName}.`
+                          : `Undo is not available after a profile change — the closing lines stay in ${activeExtDoc.fileName}.`)
+                        : (da
+                          ? 'Fortryd er ikke tilgængelig efter et profilskift — brug Ctrl+Z i tegningen, når Opdel emner er lukket.'
+                          : 'Undo is not available after a profile change — use Ctrl+Z in the drawing once Split Parts is closed.')}
+                    </strong>
+                  )}
+                  {!gapUndoEnded[activeSourceId] && gapUndoPlan.revertsLaterChanges && (
                     <strong data-testid="split-gaps-undo-reverts">
                       {' '}
                       {da
@@ -2281,12 +2311,23 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     </strong>
                   )}
                 </span>
-                <button type="button" ref={gapUndoBtnRef} className="mini-btn" data-testid="split-gaps-undo-btn" onClick={undoGapClose}>
+                <button
+                  type="button"
+                  ref={gapUndoBtnRef}
+                  className="mini-btn"
+                  data-testid="split-gaps-undo-btn"
+                  onClick={undoGapClose}
+                  disabled={Boolean(gapUndoEnded[activeSourceId])}
+                  aria-describedby={gapUndoEnded[activeSourceId] ? 'split-gaps-undo-unavailable' : undefined}
+                >
                   {da ? 'Fortryd' : 'Undo'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setGapUndo((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== activeSourceId)))}
+                  onClick={() => {
+                    setGapUndo((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== activeSourceId)));
+                    forgetGapUndoEnded((key) => key !== activeSourceId);
+                  }}
                   aria-label={da ? 'Luk besked' : 'Dismiss'}
                 >
                   ×
