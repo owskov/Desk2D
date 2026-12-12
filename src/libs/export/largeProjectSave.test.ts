@@ -22,9 +22,9 @@ import {
   writeInstanceAutosave,
   writeLargeAutosaveIdb,
 } from '../core/instanceAutosave';
-import { getCachedSplineBBox, getCachedSplinePoints } from '../core/entityOps';
-import { estimateExpandedLeaves } from '../core/spatialIndex';
-import { tabStateAfterSave } from '../core/tabSaveState';
+import { getCachedSplineBBox, getCachedSplinePoints, MAX_BLOCK_RECURSION_DEPTH, resolveInsertEntities } from '../core/entityOps';
+import { ESTIMATE_MAX_BLOCK_DEPTH, estimateExpandedLeaves } from '../core/spatialIndex';
+import { autosaveRevisionsOf, recordAutosavedRevisions, tabStateAfterSave } from '../core/tabSaveState';
 import {
   DESKTOP_SAVE_CHUNK_BYTES,
   downloadBlobFile,
@@ -371,7 +371,7 @@ describe('relieveJsHeap asks the desktop host for a garbage collection before an
 
 /** A plain LINE for guard tests. */
 function line(id: string, x1: number, y1: number, x2: number, y2: number): CadEntity {
-  return { id, type: 'line', layer: '0', start: { x: x1, y: y1 }, end: { x: x2, y: y2 } } as unknown as CadEntity;
+  return { id, type: 'line', layer: '0', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } } as unknown as CadEntity;
 }
 
 describe('a just-read huge drawing is only shown when there is memory left to show it', () => {
@@ -428,6 +428,50 @@ describe('a just-read huge drawing is only shown when there is memory left to sh
     const full = perfAt(IMPORT_APPLY_HEAP_FRACTION + 0.05);
     const sceneLeaves = estimateExpandedLeaves(compact, 5_000_000);
     expect(await hasHeapRoomToApplyImport({ fileBytes: 20_000, sceneLeaves, perf: full, invoke: null })).toBe(false);
+  });
+  it('counts nested blocks only as deep as the renderer draws them, and stays fast on deep fan-out', () => {
+    expect(ESTIMATE_MAX_BLOCK_DEPTH).toBe(MAX_BLOCK_RECURSION_DEPTH);
+    const ins = (id: string, blockName: string) => ({ ...line(id, 0, 0, 0, 0), type: 'insert', blockName, position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 }) as unknown as CadEntity;
+    // A chain of 60 blocks, each holding one line and the next block: only the first 33 levels are drawn.
+    const chain = createBlankDocument('Chain', 'mm');
+    const blocks: Record<string, unknown> = {};
+    for (let i = 0; i < 60; i++) {
+      blocks[`B${i}`] = { name: `B${i}`, basePoint: { x: 0, y: 0 }, entities: i < 59 ? [line(`l${i}`, 0, 0, 1, 1), ins(`i${i}`, `B${i + 1}`)] : [line(`l${i}`, 0, 0, 1, 1)] };
+    }
+    chain.blocks = blocks as unknown as CadDocument['blocks'];
+    chain.entities = [ins('top', 'B0')];
+    const drawn = resolveInsertEntities(chain.entities[0] as never, chain).filter((e) => e.type !== 'insert').length;
+    expect(estimateExpandedLeaves(chain)).toBe(drawn);
+    expect(drawn).toBe(ESTIMATE_MAX_BLOCK_DEPTH + 1);
+    // 60 levels, each inserting the next one twice: counted per level, not per path (2^60 paths).
+    const fan = createBlankDocument('Fan', 'mm');
+    const fanBlocks: Record<string, unknown> = {};
+    for (let i = 0; i < 60; i++) {
+      fanBlocks[`F${i}`] = { name: `F${i}`, basePoint: { x: 0, y: 0 }, entities: i < 59 ? [ins(`a${i}`, `F${i + 1}`), ins(`b${i}`, `F${i + 1}`)] : [] };
+    }
+    fan.blocks = fanBlocks as unknown as CadDocument['blocks'];
+    fan.entities = [ins('top', 'F0')];
+    const t = performance.now();
+    expect(estimateExpandedLeaves(fan)).toBe(0);
+    expect(performance.now() - t).toBeLessThan(1000);
+  });
+  it('counts the attribute texts every insert of a block draws, even in a block with no other objects', async () => {
+    const ins = (id: string, blockName: string) => ({ ...line(id, 0, 0, 0, 0), type: 'insert', blockName, position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 }) as unknown as CadEntity;
+    const attDefs = Array.from({ length: 100 }, (_, i) => ({ tag: `T${i}`, prompt: '', defaultValue: `v${i}`, position: { x: 0, y: i }, height: 1, rotation: 0 }));
+    const tags = createBlankDocument('Tags', 'mm');
+    tags.blocks = {
+      TAG: { name: 'TAG', basePoint: { x: 0, y: 0 }, entities: [], attDefs },
+      PAIR: { name: 'PAIR', basePoint: { x: 0, y: 0 }, entities: [ins('p1', 'TAG'), ins('p2', 'TAG')] },
+    } as unknown as CadDocument['blocks'];
+    tags.entities = [ins('t1', 'TAG'), ins('t2', 'PAIR')];
+    const drawn = tags.entities.reduce((n, e) => n + resolveInsertEntities(e as never, tags).filter((r) => r.type !== 'insert').length, 0);
+    expect(drawn).toBe(300);
+    expect(estimateExpandedLeaves(tags)).toBe(drawn);
+    // 10 000 inserts of a 100-attribute block: a few hundred KB of DXF, 1 M texts to draw.
+    tags.entities = Array.from({ length: 10_000 }, (_, i) => ins(`i${i}`, 'TAG'));
+    expect(estimateExpandedLeaves(tags, 5_000_000)).toBe(1_000_000);
+    const full = { memory: { usedJSHeapSize: (IMPORT_APPLY_HEAP_FRACTION + 0.05) * 4e9, jsHeapSizeLimit: 4e9 } };
+    expect(await hasHeapRoomToApplyImport({ fileBytes: 424_166, sceneLeaves: estimateExpandedLeaves(tags, 5_000_000), perf: full, invoke: null })).toBe(false);
   });
 });
 
@@ -579,6 +623,45 @@ describe('recovery copies of one window stay in order', () => {
       expect(await inFlight).toBe('abandoned');
       await vi.runAllTimersAsync();
       expect(build).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a scheduled recovery copy reports its outcome, and records the revisions it holds only once stored', async () => {
+    vi.useFakeTimers();
+    try {
+      const id = 'scheduled-outcome-test';
+      const saved = new Map<string, number>([['tabB', 2]]);
+      const revs = autosaveRevisionsOf([
+        { tabId: 'tabA', dirty: false, editRevision: 9 },
+        { tabId: 'tabB', dirty: true, editRevision: 4 },
+        { tabId: 'tabC', dirty: false, editRevision: 7, beditSession: { dirty: true } },
+      ]);
+      expect([...revs]).toEqual([['tabB', 4], ['tabC', 7]]);
+      // Skipped (a newer write landed first): nothing is recorded.
+      const skipped = scheduleLargeAutosaveIdbWrite(id, 'B', async () => '{"rev":1}', () => recordAutosavedRevisions(saved, revs));
+      void writeLargeAutosaveIdb(id, 'B', '{"rev":2}');
+      await vi.runAllTimersAsync();
+      expect(await skipped).toBe('skipped');
+      expect(saved.get('tabB')).toBe(2);
+      // Stored: the revisions are recorded, so the next autosave does not write the same drawings again.
+      const stored: Array<string | Blob> = [];
+      const store = async (_id: string, _name: string, raw: string | Blob) => (stored.push(raw), true);
+      const written = scheduleLargeAutosaveIdbWrite(id, 'B', async () => '{"rev":3}', () => recordAutosavedRevisions(saved, revs), store);
+      await vi.runAllTimersAsync();
+      expect(await written).toBe('written');
+      expect(stored).toEqual(['{"rev":3}']);
+      expect([...saved]).toEqual([['tabB', 4], ['tabC', 7]]);
+      // A newer revision already recorded by a later copy is never lowered.
+      recordAutosavedRevisions(saved, [['tabB', 3]]);
+      expect(saved.get('tabB')).toBe(4);
+      // Too large to store: reported as such, nothing recorded.
+      const tooLarge = scheduleLargeAutosaveIdbWrite(id, 'B', async () => {
+        throw new SaveTooLargeError();
+      }, () => recordAutosavedRevisions(saved, [['tabB', 99]]));
+      await vi.runAllTimersAsync();
+      expect(await tooLarge).toBe('too-large');
+      expect(saved.get('tabB')).toBe(4);
     } finally {
       vi.useRealTimers();
     }

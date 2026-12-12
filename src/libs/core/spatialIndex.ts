@@ -195,32 +195,39 @@ export function pruneDocumentSceneIndexCache(liveEntityArrays: ReadonlySet<CadDo
   return removed;
 }
 
+/** Same as `MAX_BLOCK_RECURSION_DEPTH` in entityOps (not imported from there: entityOps imports this module). */
+export const ESTIMATE_MAX_BLOCK_DEPTH = 32;
+
 /**
- * How many leaves the scene index of `doc` will expand to (every INSERT counts the objects of its block,
- * nested blocks included), stopping at `cap`. A small file can still expand to a huge scene through
+ * How many leaves the scene index of `doc` will expand to (every INSERT counts the objects and attribute texts
+ * of its block, nested blocks included, as deep as the renderer draws them), stopping at `cap`. A small file can still expand to a huge scene through
  * repeated or nested block references; this measures that without building the index.
  */
 export function estimateExpandedLeaves(doc: CadDocument, cap = Number.POSITIVE_INFINITY): number {
-  const perBlock = new Map<string, number>();
+  // Counted per block and nesting depth, like the renderer: blocks nested deeper than it draws add nothing.
+  const perDepth: Map<string, number>[] = [];
   const inProgress = new Set<string>();
-  const blockLeaves = (name: string): number => {
-    const known = perBlock.get(name);
+  const blockLeaves = (name: string, depth: number): number => {
+    if (depth > ESTIMATE_MAX_BLOCK_DEPTH) return 0;
+    const memo = (perDepth[depth] ??= new Map<string, number>());
+    const known = memo.get(name);
     if (known !== undefined) return known;
     const block = doc.blocks?.[name];
     if (!block || !Array.isArray(block.entities) || inProgress.has(name)) return 0; // missing or cyclic
     inProgress.add(name);
-    let n = 0;
+    // Every insert also draws one text per attribute definition of the block (see resolveBlockAttributeTexts).
+    let n = Array.isArray(block.attDefs) ? block.attDefs.length : 0;
     for (const e of block.entities) {
-      n += e.type === 'insert' ? blockLeaves(e.blockName) : 1;
+      n += e.type === 'insert' ? blockLeaves(e.blockName, depth + 1) : 1;
       if (n >= cap) break;
     }
     inProgress.delete(name);
-    perBlock.set(name, Math.min(n, cap));
+    memo.set(name, Math.min(n, cap));
     return Math.min(n, cap);
   };
   let total = 0;
   for (const e of doc.entities) {
-    total += e.type === 'insert' ? blockLeaves(e.blockName) : 1;
+    total += e.type === 'insert' ? blockLeaves(e.blockName, 0) : 1;
     if (total >= cap) return cap;
   }
   return total;

@@ -210,7 +210,7 @@ import {
   relieveJsHeap,
 } from '@core/memoryGuard';
 import { estimateExpandedLeaves, pruneDocumentSceneIndexCache } from '@core/spatialIndex';
-import { tabStateAfterSave } from '@core/tabSaveState';
+import { autosaveRevisionsOf, recordAutosavedRevisions, tabStateAfterSave } from '@core/tabSaveState';
 import {
   BatchExportFormat,
   BatchPdfConfig,
@@ -393,6 +393,16 @@ interface BeditTabSession {
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 const ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FREE2DCAD_APP_VERSION__ : '1.0.0';
+
+/** Keeps `ref` pointing at `run` until it settles (errors included), unless a newer run replaced it. */
+function trackSettling(ref: { current: Promise<unknown> | null }, run: Promise<unknown>): void {
+  const tracked: Promise<unknown> = run
+    .catch(() => undefined)
+    .finally(() => {
+      if (ref.current === tracked) ref.current = null;
+    });
+  ref.current = tracked;
+}
 
 interface DocTabState {
   tabId: string;
@@ -1337,6 +1347,10 @@ export const App: React.FC = () => {
   const [bootRecoveryQueue, setBootRecoveryQueue] = useState<AnyRecoverableAutosave[]>(initialInstanceState.bootQueue);
   const dismissedRecoveryIdsRef = useRef<Set<string>>(new Set());
   const quotaWarnedRef = useRef<boolean>(false);
+  /** Set once "too large for a recovery copy" was shown; cleared when a recovery copy is stored again. */
+  const tooLargeWarnedRef = useRef<boolean>(false);
+  /** The recovery copy a save scheduled for the drawings still unsaved, until it settles. */
+  const scheduledAutosaveRef = useRef<Promise<unknown> | null>(null);
   const hasAutosave = bootRecoveryQueue.length > 0;
 
   const cliInputRef = useRef<HTMLInputElement>(null);
@@ -3461,6 +3475,7 @@ export const App: React.FC = () => {
 
       // Release or shrink this window's autosave slot ONLY when the save is lossless, snapshot is still current, and no BEDIT edits remain pending
       if (!keepDirtyEffective) {
+        const remainingRevs = autosaveRevisionsOf(nextTabs);
         const remainingDirtyDocs = nextTabs
           .filter((t) => t.dirty || Boolean(t.beditSession?.dirty))
           .map((t) => {
@@ -3476,6 +3491,7 @@ export const App: React.FC = () => {
                   t.beditSession.fields,
                 );
               } catch {
+                remainingRevs.delete(t.tabId); // the copy lacks this tab's block edits
                 return t.beditSession.savedDoc;
               }
             }
@@ -3491,8 +3507,12 @@ export const App: React.FC = () => {
             const instanceId = instanceIdRef.current;
             // Built on the next tick; skipped if a newer autosave (or a release) lands first. The small copy is
             // cleared only once this one is stored and still the newest.
-            scheduleLargeAutosaveIdbWrite(instanceId, autosaveDocsName(docsCopy), prepareAutosaveBlob(docsCopy), () =>
-              releaseInstanceAutosave(instanceId),
+            trackSettling(
+              scheduledAutosaveRef,
+              scheduleLargeAutosaveIdbWrite(instanceId, autosaveDocsName(docsCopy), prepareAutosaveBlob(docsCopy), () => {
+                releaseInstanceAutosave(instanceId);
+                recordAutosavedRevisions(savedRevisionsRef.current, remainingRevs);
+              }),
             );
           } else {
             const shrunk =
@@ -3751,10 +3771,16 @@ export const App: React.FC = () => {
       if (heavyRemaining) {
         releaseInstanceAutosave(instanceIdRef.current);
         // Skipped if a newer autosave lands before it runs (its content would be older).
-        scheduleLargeAutosaveIdbWrite(
-          instanceIdRef.current,
-          autosaveDocsName(remainingDirtyDocs),
-          prepareAutosaveBlob(remainingDirtyDocs),
+        // Block-editor drafts are not part of this copy: their tabs stay due for the next autosave.
+        const revs = autosaveRevisionsOf(nextTabs.filter((t) => !t.beditSession?.dirty));
+        trackSettling(
+          scheduledAutosaveRef,
+          scheduleLargeAutosaveIdbWrite(
+            instanceIdRef.current,
+            autosaveDocsName(remainingDirtyDocs),
+            prepareAutosaveBlob(remainingDirtyDocs),
+            () => recordAutosavedRevisions(savedRevisionsRef.current, revs),
+          ),
         );
       } else {
         const shrunk = buildPayload(remainingDirtyDocs);
@@ -6950,24 +6976,26 @@ export const App: React.FC = () => {
               if (heavyAutosavePendingRef.current) {
                 heavyAutosavePendingRef.current = false;
                 window.setTimeout(runAsyncIdbSave, 0);
-              } else if (outcome === 'too-large' && !quotaWarnedRef.current) {
-                quotaWarnedRef.current = true;
+              } else if (outcome === 'too-large' && !tooLargeWarnedRef.current) {
+                tooLargeWarnedRef.current = true;
                 appendLogs([
-                  'Autosave warning: this drawing is too large for a recovery copy on this device (it could not be restored) — please save manually (SAVE / Ctrl+S, e.g. as DXF).',
+                  docs.length > 1
+                    ? 'Autosave warning: the open drawings together are too large for a recovery copy on this device (it could not be restored), so the recovery copy was not updated and any earlier one is older — please save manually (SAVE / Ctrl+S, e.g. as DXF).'
+                    : 'Autosave warning: this drawing is too large for a recovery copy on this device (it could not be restored), so the recovery copy was not updated and any earlier one is older — please save manually (SAVE / Ctrl+S, e.g. as DXF).',
                 ]);
               } else if (outcome === 'abandoned') {
                 // What overtook this run may hold older content (e.g. the copy rewritten after saving another
-                // tab): check again, so the latest edits still reach the recovery copy.
-                window.setTimeout(() => writeAutosaveIfNewer(), 0);
+                // tab): check again once that write has settled, so the latest edits still reach the recovery
+                // copy without serializing the same drawings twice.
+                const settle = scheduledAutosaveRef.current ?? Promise.resolve();
+                void settle.then(() => window.setTimeout(() => writeAutosaveIfNewer(), 0));
               }
               if (outcome === 'written') {
                 // Only clear any previous localStorage slot AFTER IndexedDB confirms the newer copy
                 releaseInstanceAutosave(instanceId);
-                for (const [id, rev] of snapshotRevs.entries()) {
-                  const curSaved = savedRevisionsRef.current.get(id) ?? 0;
-                  if (rev > curSaved) savedRevisionsRef.current.set(id, rev);
-                }
+                recordAutosavedRevisions(savedRevisionsRef.current, snapshotRevs);
                 quotaWarnedRef.current = false;
+                tooLargeWarnedRef.current = false;
                 if (TEST_HOOKS_ENABLED) {
                   const targetTabId = tabId ?? Array.from(snapshotRevs.keys())[0] ?? '';
                   const activeRev = snapshotRevs.get(targetTabId) ?? 0;
@@ -7057,9 +7085,7 @@ export const App: React.FC = () => {
           }
           if ((await runLargeAutosaveIdbWrite(instanceId, built.docName, async () => built.serialized)) === 'written') {
             releaseInstanceAutosave(instanceId);
-            for (const [id, rev] of writtenRevs) {
-              if (rev > (savedRevisionsRef.current.get(id) ?? 0)) savedRevisionsRef.current.set(id, rev);
-            }
+            recordAutosavedRevisions(savedRevisionsRef.current, writtenRevs);
           }
         }
         return;
@@ -10351,9 +10377,12 @@ export const App: React.FC = () => {
       />
       <SaveAsDialog
         open={dialog === 'saveAs'}
-        initialName={
-          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.doc.name ?? doc.name
-        }
+        initialName={(() => {
+          // The name the tab was last opened or saved as (a save to a newly picked name does not rename the drawing).
+          const t = fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab;
+          const savedBase = t?.sourceFileName?.replace(/\.(dxf|dwg|f2d|json)$/i, '');
+          return savedBase || (t?.doc.name ?? doc.name);
+        })()}
         initialFormat={resolveDrawingFileFormat(
           (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.sourceFileName,
           defaultDrawingFormat,

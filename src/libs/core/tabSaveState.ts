@@ -24,3 +24,20 @@ export function tabStateAfterSave(
     sourceFileName: tab.sourceFileName !== snapshot.sourceFileName ? tab.sourceFileName : savedFileName,
   };
 }
+
+/** Edit revision of each tab with unsaved changes (including block-editor drafts), by tab id. */
+export function autosaveRevisionsOf(
+  tabs: ReadonlyArray<{ tabId: string; dirty: boolean; editRevision: number; beditSession?: { dirty?: boolean } | null }>,
+): Map<string, number> {
+  const revs = new Map<string, number>();
+  for (const t of tabs) if (t.dirty || t.beditSession?.dirty) revs.set(t.tabId, t.editRevision);
+  return revs;
+}
+
+/**
+ * Records that a stored recovery copy holds these tab revisions, so autosave does not write the same drawings
+ * again. A newer revision already recorded (from a later copy) is never lowered.
+ */
+export function recordAutosavedRevisions(saved: Map<string, number>, revisions: Iterable<[string, number]>): void {
+  for (const [id, rev] of revisions) if (rev > (saved.get(id) ?? 0)) saved.set(id, rev);
+}

@@ -1057,7 +1057,8 @@ export async function runLargeAutosaveIdbWrite(
 /**
  * Writes a recovery copy that is prepared from the next tick on (so the caller, e.g. a save, returns first),
  * unless a newer write, release or delete of this window's copy happens before it is stored: its content would
- * then be older than what is stored. `onWritten` runs only once it is stored and still the newest copy.
+ * then be older than what is stored (it resolves `skipped`). `onWritten` runs only once it is stored and still the
+ * newest copy; the promise resolves with the outcome after that.
  * Scheduling it also invalidates any background write still being prepared (its snapshot is from before the
  * save that schedules this): that one reports `abandoned` instead of overwriting or outliving this copy.
  */
@@ -1066,15 +1067,24 @@ export function scheduleLargeAutosaveIdbWrite(
   docName: string,
   prepare: (isStale: () => boolean) => Promise<Blob | string | null>,
   onWritten?: () => void,
-): void {
+  write: (instanceId: string, docName: string, raw: string | Blob) => Promise<boolean> = writeLargeAutosaveIdb,
+): Promise<LargeAutosaveWriteOutcome | 'skipped'> {
   bumpAutosaveGeneration(instanceId);
   const scheduledGen = autosaveGeneration(instanceId);
-  setTimeout(() => {
-    if (autosaveGeneration(instanceId) !== scheduledGen) return;
-    void runLargeAutosaveIdbWrite(instanceId, docName, prepare).then((outcome) => {
-      if (outcome === 'written') onWritten?.();
-    });
-  }, 0);
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      if (autosaveGeneration(instanceId) !== scheduledGen) {
+        resolve('skipped');
+        return;
+      }
+      void runLargeAutosaveIdbWrite(instanceId, docName, prepare, write)
+        .catch(() => 'failed' as const)
+        .then((outcome) => {
+          if (outcome === 'written') onWritten?.();
+          resolve(outcome);
+        });
+    }, 0);
+  });
 }
 
 export function deleteLargeAutosaveIdb(instanceId: string): Promise<void> {
