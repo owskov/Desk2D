@@ -191,6 +191,9 @@ export default {
       });
 
       await recordStep('Large DXF import', 'Ctrl+S', 'Save writes a DXF that opens again', async () => {
+        // This scenario reads the download back from disk. Exercise the no-picker branch explicitly,
+        // since a supported Chromium picker now handles the first lossless Ctrl+S.
+        await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
         const savedPath = path.join(tmp, 'saved.dxf');
         const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.keyboard.press('Control+s')]);
         await download.saveAs(savedPath);
