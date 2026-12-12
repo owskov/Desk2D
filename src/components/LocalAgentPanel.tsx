@@ -4,6 +4,7 @@ import type { DesktopInvoke } from '../libs/agent/desktopMcpHost';
 import { currentProfile, levels, PREFERENCE_KEY, readPreferences, suggestAccess, type Access, type AgentPreferences, type DraftProfile } from '../libs/agent/agentPreferences';
 import { AgentProfileEditor } from './AgentProfileEditor';
 import { AgentLibrary, referenceText } from './AgentLibrary';
+import { AgentDrawingPicker, type ChatDrawing } from './AgentDrawingPicker';
 import { AgentMessage } from './AgentMessage';
 import { extractClipboardImageFiles } from '../libs/core/feedbackClipboard';
 import type { LayoutWarning } from '../libs/agent/layoutReview';
@@ -13,7 +14,7 @@ import './LocalAgentPanel.css';
 
 interface Props {
   lang: string;
-  tabCount: number;
+  drawings: ChatDrawing[];
   version: string;
   bridge: Bridge;
   workerDisplay: React.MutableRefObject<Pick<Bridge, 'applyDocument' | 'onActivity'> | null>;
@@ -30,7 +31,16 @@ interface Props {
 
 const clients = { codex: 'Codex', claude: 'Claude Code', antigravity: 'Antigravity' };
 interface Client { installed: boolean; loggedIn?: boolean; models?: string[] }
-interface Message { role: 'user' | 'agent' | 'action'; text: string; png?: string }
+interface Message { role: 'user' | 'agent' | 'action'; text: string; png?: string; drawing?: string }
+interface Conversation {
+  messages: Message[];
+  progress?: ActivityState;
+  missingSource: boolean;
+  retry: string;
+  error: string;
+}
+const shared = Symbol('shared conversation');
+type ConversationKey = string | typeof shared;
 
 function groupActivity(messages: Message[]) {
   const groups: (Message | string[])[] = [];
@@ -128,8 +138,31 @@ export default function LocalAgentPanel(p: Props) {
   const review = tab && reviews.get(tab.tabId);
   const warning = review && review.revision === tab?.editRevision ? review.warning : undefined;
   const context = useRef(tab?.tabId);
+  // One shared conversation plus each tab’s own history. Keep grants and drafts out of shared state.
+  const [members, setMembers] = useState<Set<string>>();
+  const paused = members?.size === 0;
+  const isShared = paused || (!!tab && members?.has(tab.tabId));
+  const key = isShared ? shared : tab?.tabId;
+  const displayed = useRef<ConversationKey | undefined>(key);
+  const conversations = useRef(new Map<ConversationKey, Conversation>());
+  const origin = useRef<string | undefined>(undefined);
+  const snapshot = () => ({ messages, progress, missingSource, retry, error });
+  const applyMembers = (ids?: Set<string>) => {
+    if (!tab || busy || loading) return;
+    if (ids && !members) conversations.current.set(shared, snapshot());
+    if (!ids && members) {
+      // Keep the latest shared conversation on the originating tab, where possible.
+      const owner = origin.current;
+      if (owner && p.bridge.getTab(owner) && (paused || members.has(owner))) {
+        const chat = displayed.current === shared ? snapshot() : conversations.current.get(shared);
+        if (chat) conversations.current.set(owner, chat);
+      }
+    }
+    if (!members) origin.current = tab.tabId;
+    setMembers(ids);
+  };
   // Unsent material stays in memory with its drawing. Never restore folder grants or chat access.
-  const drafts = useRef(new Map<string, { question: string; image?: string; reference: string }>());
+  const drafts = useRef(new Map<string, { question: string; image?: string; reference: string; edit: string }>());
   const sameDrawing = () => p.bridge.getActiveTab()?.tabId === tab?.tabId;
   const locked = busy || loading;
   const attachImage = async (file: File) => {
@@ -159,29 +192,49 @@ export default function LocalAgentPanel(p: Props) {
     }
   };
   const reset = () => {
-    skip(); setProgress(undefined);
+    // A worker can open a tab and submit geometry before React paints that tab.
+    // The revision guard below invalidates only a reveal from a different drawing.
+    setProgress(undefined);
     setSettings(false);
     warnSource(false); setNativeFolder(false); setLibrary(false); setUrl(''); setReference(''); setChatAccess(undefined); setPending(undefined); setRequest(undefined); setRetry('');
     setImage(undefined); setMessages([]); setQuestion(''); setStatus(''); setError(''); setEdit('');
   };
   React.useLayoutEffect(() => {
-    for (const id of drafts.current.keys()) {
-      if (!p.bridge.getTab(id)) drafts.current.delete(id);
+    if (busy) return; // Finish the in-flight response in the conversation that sent it.
+    const exists = (id: string) => !!p.bridge.getTab(id);
+    for (const id of drafts.current.keys()) if (!exists(id)) drafts.current.delete(id);
+    for (const id of conversations.current.keys()) {
+      if (id === shared ? !members : !exists(id)) conversations.current.delete(id);
     }
-    if (busy || context.current === tab?.tabId) return;
+    if (members?.size && [...members].some(id => !exists(id))) {
+      const remaining = new Set([...members].filter(exists));
+      setMembers(remaining.size ? remaining : undefined);
+    }
     const previous = context.current;
-    if (previous && (question || image || reference) && p.bridge.getTab(previous)) {
-      drafts.current.set(previous, { question, image, reference });
+    const previousKey = displayed.current;
+    if (previous === tab?.tabId && previousKey === key) return;
+    if (previous && exists(previous)) {
+      drafts.current.set(previous, { question, image, reference, edit });
+    }
+    if (previousKey && (previousKey === shared ? members : exists(previousKey))) {
+      conversations.current.set(previousKey, snapshot());
     }
     setEditing(undefined);
     context.current = tab?.tabId;
+    displayed.current = key;
     setFolder(null); setWritable(false); reset();
     const draft = tab && drafts.current.get(tab.tabId);
     if (tab && draft) {
       drafts.current.delete(tab.tabId);
-      setQuestion(draft.question); setImage(draft.image); setReference(draft.reference);
+      setQuestion(draft.question); setImage(draft.image); setReference(draft.reference); setEdit(draft.edit);
     }
-  }, [busy, tab?.tabId, p.tabCount]);
+    const chat = key && conversations.current.get(key);
+    if (key && chat) {
+      conversations.current.delete(key);
+      setMessages(chat.messages); setProgress(chat.progress); warnSource(chat.missingSource);
+      setRetry(chat.retry); setError(chat.error);
+    }
+  }, [busy, tab?.tabId, key, members, p.drawings.length]);
   useEffect(() => {
     const stop = () => { void session.current?.stop(); };
     window.addEventListener('pagehide', stop);
@@ -210,7 +263,7 @@ export default function LocalAgentPanel(p: Props) {
       if (last?.role === 'action' && last.text === text) return list;
       // Keep only the most recent image in memory, never in the prompt history.
       const recent = list.slice(-99);
-      return [...(png ? recent.map(m => m.png ? { role: m.role, text: m.text } : m) : recent), { role, text, png }];
+      return [...(png ? recent.map(m => m.png ? { ...m, png: undefined } : m) : recent), { role, text, png, drawing: role === 'user' ? tab?.fileName : undefined }];
     });
   };
   // A standalone MCP client owns the prompt and cancellation. Its visible worker
@@ -249,9 +302,9 @@ export default function LocalAgentPanel(p: Props) {
     };
     return () => { ref.current = null; };
   });
-  const canSend = !!client?.installed && !!(question.trim() || image);
+  const canSend = !paused && !!client?.installed && !!(question.trim() || image);
   const submit = (share: boolean, granted?: Access, remember?: 'chat' | 'always') => {
-    if (locked || session.current || !tab || (!share && !canSend)) return;
+    if (paused || !sameDrawing() || locked || session.current || !tab || (!share && !canSend)) return;
     const level = granted ?? actual;
     if (pending || (guide && level === 'full')) return;
     if (!share && !granted) {
@@ -300,7 +353,14 @@ export default function LocalAgentPanel(p: Props) {
             ? tab.doc.settings.units : undefined, playback) },
       event(kind, data) {
         switch (kind) {
-          case 'opened': context.current = data; setEdit(''); break;
+          case 'opened':
+            // A new document created by this turn receives its result as well.
+            if (isShared) setMembers(ids => new Set(ids).add(data));
+            else {
+              if (context.current) conversations.current.set(context.current, snapshot());
+              displayed.current = data;
+            }
+            context.current = data; setEdit(''); break;
           case 'edit': setEdit(data); break;
           case 'text': signal({ kind: 'phase', name: 'reply' }); answer += data; add('agent', data); break;
           case 'action':
@@ -372,9 +432,13 @@ export default function LocalAgentPanel(p: Props) {
     skip(); signal({ kind: 'phase', name: 'stopping' });
     void session.current?.stop();
   };
-  const validReveal = reveal && tab?.tabId === reveal.tabId && tab.editRevision === reveal.revision &&
-    tab.doc.entities === reveal.doc.entities && tab.doc.camera === reveal.doc.camera &&
-    !tab.mutationBlockReason ? reveal : undefined;
+  // Closing a dock can re-fit the camera one frame after a commit. Keep the
+  // overlay aligned with the canvas. Playback handles direct user input.
+  const camera = tab?.doc.camera;
+  const aligned = React.useMemo(() => reveal && camera && camera !== reveal.doc.camera
+    ? { ...reveal, doc: { ...reveal.doc, camera } } : reveal, [reveal, camera]);
+  const validReveal = aligned && tab?.tabId === aligned.tabId && tab.editRevision === aligned.revision &&
+    tab.doc.entities === aligned.doc.entities && !tab.mutationBlockReason ? aligned : undefined;
   React.useLayoutEffect(() => { if (reveal && !validReveal) skip(); }, [reveal, validReveal, skip]);
   const activity = worker && (worker.end === undefined || validReveal)
     ? <AgentProgress state={worker} reveal={validReveal} t={t} hidden silent={false} theme={p.theme}
@@ -383,6 +447,7 @@ export default function LocalAgentPanel(p: Props) {
     hidden={p.hidden} silent={playback === 'silent'} theme={p.theme} viewport={p.canvas.current?.parentElement}
     open={p.onOpen} skip={skip} stop={stop}/>;
   if (p.hidden) return activity ?? null;
+  const runningTab = busy && context.current && context.current !== tab?.tabId ? p.bridge.getTab(context.current) : null;
   const last = messages[messages.length-1];
   const suggested = retry && !locked && !question && last?.role === 'agent'
     ? last.text.includes('[REQUEST_FULL]') && !guide ? 'full' : last.text.includes('[REQUEST_WEB]') ? 'web' : undefined
@@ -417,6 +482,11 @@ export default function LocalAgentPanel(p: Props) {
           t('Installér klienten', 'Install client') + ' · ' + (provider === 'antigravity' ? 'agy' : provider) :
           client.loggedIn === true ? t('Logget ind', 'Signed in') : client.loggedIn === false ? t('Kontrollér login', 'Check sign-in') : t('Login tjekkes ved brug', 'Sign-in checked on use')}</small>
       </div>
+      <AgentDrawingPicker key={tab?.tabId} drawings={p.drawings} active={tab?.tabId}
+        members={members} locked={locked || !!pending || !!request} apply={applyMembers} t={t}/>
+      {runningTab && <button className="agent-notice" onClick={() => p.bridge.activateTab(runningTab.tabId)}>
+        {t('Opgaven gælder stadig ', 'Task still targets ')}{runningTab.fileName} · {t('Gå tilbage', 'Go back')}
+      </button>}
       <div className="local-row local-client-row">
         <select aria-label={t('AI-klient', 'AI client')} data-testid="local-client" disabled={locked} value={provider}
           onChange={e => { if (provider === e.target.value) return; reset(); setManualModel(false); setClient(undefined); persist({ provider: e.target.value as Provider }); setFolder(null); setWritable(false); }}>
@@ -505,13 +575,13 @@ export default function LocalAgentPanel(p: Props) {
         <p>{t('Spørg i chatten, eller prøv en kommando her.','Ask in chat or try a command here.')}</p>
         <div className="local-row"><input data-testid="local-guide-name" aria-label={t('Kommando','Command')} disabled={locked}
           placeholder="CIRCLE" value={command} onChange={e => setCommand(e.target.value)} />
-          {(['point','prepare','demo'] as const).map((mode,i) => <button key={mode} disabled={locked} data-testid={'local-guide-'+mode}
+          {(['point','prepare','demo'] as const).map((mode,i) => <button key={mode} disabled={paused || locked} data-testid={'local-guide-'+mode}
             onClick={() => void showCommand(mode).catch(e => setError(String(e)))}>{[t('Peg','Point'),'CLI','Demo'][i]}</button>)}
         </div>
       </section>}
       <div className="local-row">
         <button disabled={locked} onClick={() => void chooseFolder().catch(e => setError(String(e)))}>{t('Vælg mappe', 'Pick folder')}</button>
-        <button disabled={locked || guide || !!pending || !!request} onClick={() => submit(true)} data-testid="local-share">{t('Del tegning med agent', 'Share with agent')}</button>
+        <button disabled={paused || locked || guide || !!pending || !!request} onClick={() => submit(true)} data-testid="local-share">{t('Del tegning med agent', 'Share with agent')}</button>
       </div>
       {folder && <div className="local-scope">{folder}
         <button disabled={locked} onClick={() => { setFolder(null); setWritable(false); setNativeFolder(false); }} aria-label={t('Fjern mappe', 'Remove folder')}>×</button>
@@ -536,6 +606,7 @@ export default function LocalAgentPanel(p: Props) {
         </details> : <div data-role={m.role} key={i}>{m.role === 'agent' ? <AgentMessage text={m.text.replace(/\[REQUEST_(WEB|FULL)\]/g, '')}
           attach={actual === 'drawing' || locked || pending || request ? undefined : url => void download(url)}
           open={url => void p.invoke('local_open_source', { url }).catch(e => setError(String(e)))}/> : <>
+            {m.drawing && isShared && <small className="local-message-drawing">{m.drawing}</small>}
             {m.text}
             {m.png && <button className="local-sent-image" data-testid="local-reuse-image" disabled={locked || !!image}
               onClick={() => { setImage(m.png); setRequest(undefined); }}>
@@ -584,7 +655,7 @@ export default function LocalAgentPanel(p: Props) {
         <button onClick={() => setReference('')}>{t('Fjern','Remove')}</button></details>}
       {!busy && <textarea data-testid="local-message" rows={image || warning ? 2 : 3} maxLength={14000} value={question} onChange={e => { setRequest(undefined); setQuestion(e.target.value); }}
         onPaste={pasteImage}
-        placeholder={image ? t('Tilføj evt. tekst, eller tryk Enter for at sende billedet', 'Add a caption or press Enter to send the image')
+        placeholder={paused ? t('Vælg en tegning for at fortsætte', 'Select a drawing to continue') : image ? t('Tilføj evt. tekst, eller tryk Enter for at sende billedet', 'Add a caption or press Enter to send the image')
             : t('Skriv en besked, eller indsæt et skærmklip (Ctrl+V)', 'Type a message or paste a screenshot (Ctrl+V)')}
         onKeyDown={e => { if (!pending && !request && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(false); } }} />}
       <div className="local-row">
@@ -601,7 +672,7 @@ export default function LocalAgentPanel(p: Props) {
             void handleReference(file).catch(e => setError(String(e))).finally(() => setLoading(false));
           }}/>
         </label>
-        <button disabled={locked || guide || edit !== tab?.tabId + '/' + tab?.editRevision} title={t('Fortryd seneste AI-opgave i tegningen', 'Undo last AI task in this drawing')} onClick={() => { skip(); p.onUndo(); setEdit(''); }}>{t('Fortryd', 'Undo')}</button>
+        <button disabled={paused || locked || guide || edit !== tab?.tabId + '/' + tab?.editRevision} title={t('Fortryd seneste AI-opgave i tegningen', 'Undo last AI task in this drawing')} onClick={() => { skip(); p.onUndo(); setEdit(''); }}>{t('Fortryd', 'Undo')}</button>
         {busy ? <button className="local-primary" data-testid="local-stop" onClick={stop}>Stop</button> :
           <button className="local-primary" data-testid="local-send" disabled={locked || !!pending || !!request || !canSend} onClick={() => submit(false)}>{t('Send', 'Send')} ↵</button>}
       </div>

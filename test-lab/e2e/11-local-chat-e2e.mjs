@@ -179,6 +179,12 @@ try {
   await until(async () => !(await tabs.nth(original).evaluate(tab => tab.classList.contains('active'))));
   assert.equal(await message.inputValue(), '');
   assert.equal(await thumbnail.count(), 0);
+  await ui('drawings').click();
+  const drawingPicker = ui('drawing-list');
+  await drawingPicker.getByRole('button', { name: /^(All|Alle)$/ }).click();
+  assert.equal(await drawingPicker.locator('input:checked').count(), await tabs.count());
+  if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') + '-drawings.png' });
+  await drawingPicker.getByRole('button', { name: /^(Apply|Anvend)$/ }).click();
   await message.fill('Second document only');
   const excerpt = ui('chat').locator('details textarea');
   await ui('reference').setInputFiles({ name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('Reference B') });
@@ -196,6 +202,8 @@ try {
   await tabs.last().click();
   assert.equal(await message.inputValue(), '');
   assert.equal(await excerpt.count(), 0);
+  await ui('drawings').click();
+  await drawingPicker.getByRole('button', { name: /^(Separate chats|Adskil chats)$/ }).click();
   await tabs.last().locator('.doc-tab-close').click();
   assert.equal(await message.inputValue(), 'Keep this draft');
   assert.equal(await thumbnail.count(), 1);

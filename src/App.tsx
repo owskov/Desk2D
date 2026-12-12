@@ -9096,7 +9096,8 @@ export const App: React.FC = () => {
 
         {ENABLE_MCP && LOCAL_CHAT && LocalAgentPanel && agentWindowBridge.current && (
           <React.Suspense fallback={null}>
-            <LocalAgentPanel hidden={!showAiPanel || legacyChat} lang={uiLang} version={APP_VERSION} tabCount={tabs.length}
+            <LocalAgentPanel hidden={!showAiPanel || legacyChat} lang={uiLang} version={APP_VERSION}
+              drawings={fileTabSummaries}
               bridge={agentWindowBridge.current} invoke={getTauriInvoke()!}
               workerDisplay={workerDisplay} canvas={canvasRef} theme={theme} onOpen={() => { setLegacyChat(false); openAiPanel(); }}
               onUndo={() => handleUndo(true)} onClose={() => setShowAiPanel(false)}
