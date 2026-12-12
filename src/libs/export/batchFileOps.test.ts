@@ -172,7 +172,8 @@ describe('Batch File Operations & File Menu Commands', () => {
     const written = new Map<string, number>();
     const mockDir: BrowserDirectoryHandle = {
       name: 'Exports',
-      async getFileHandle(name) {
+      async getFileHandle(name, options) {
+        if (!options?.create) throw new DOMException('Missing', 'NotFoundError');
         return {
           async createWritable() {
             return {
@@ -195,6 +196,8 @@ describe('Batch File Operations & File Menu Commands', () => {
     );
     const count = await writeArtifactsToDirectory(mockDir, artifacts);
     expect(count).toBe(2);
+    const occupied: BrowserDirectoryHandle = { getFileHandle: name => mockDir.getFileHandle(name, { create: true }) };
+    await expect(writeArtifactsToDirectory(occupied, artifacts)).rejects.toThrow('already exists');
     expect(Array.from(written.keys())).toEqual(['PartA.dxf', 'PartB.f2d']);
     expect((written.get('PartA.dxf') ?? 0)).toBeGreaterThan(0);
     expect((written.get('PartB.f2d') ?? 0)).toBeGreaterThan(0);

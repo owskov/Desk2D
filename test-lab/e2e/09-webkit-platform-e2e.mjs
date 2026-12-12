@@ -413,6 +413,44 @@ async function runSuite() {
       assert.doesNotMatch(title, /\*/);
     });
 
+    await runCheck('P8', 'Save & Close uses the inactive target and keeps newer edits open', async () => {
+      const tabs = tauriPage.locator('.doc-tab');
+      const target = tauriPage.locator('.doc-tab[title^="Confirmed.f2d"]');
+      const draw = async () => {
+        for (const input of ['REC', '1,1', '12,21']) await submitCli(tauriPage, input);
+      };
+      await draw();
+      await startBlankDrawing(tauriPage, { requireTestHooks: false });
+      await draw();
+      const active = tauriPage.locator('.doc-tab.active');
+      const other = await active.getAttribute('title');
+      const count = await tabs.count();
+      const close = async () => {
+        await target.locator('.doc-tab-close').click();
+        await tauriPage.getByTestId('confirm-dialog-secondary').click();
+        await tauriPage.waitForFunction(() => !!window.finishSave);
+        const request = await tauriPage.evaluate(() => window.__DESK2D_TAURI_SAVES__.at(-1));
+        assert.equal(request.filename, 'Confirmed.f2d');
+        assert.ok(JSON.parse(Buffer.from(request.dataBase64, 'base64').toString('utf8')));
+      };
+      const finish = async () => {
+        await tauriPage.evaluate(() => window.finishSave({ saved: true, path: 'exports/Confirmed.f2d' }));
+        await tauriPage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      };
+      await close();
+      await target.click();
+      await draw();
+      await finish();
+      assert.equal(await tabs.count(), count);
+      assert.match(await target.getAttribute('title'), /\*/);
+      await tabs.last().click();
+      await close();
+      await finish();
+      await target.waitFor({ state: 'detached' });
+      assert.equal(await tabs.count(), count - 1);
+      assert.equal(await active.getAttribute('title'), other);
+    });
+
     const csp2 = await tauriGuards.collectCspViolations();
     assert.equal(tauriGuards.telemetry.consoleErrors.length, 0, `Tauri-ctx console errors: ${tauriGuards.telemetry.consoleErrors.join(' | ')}`);
     assert.equal(tauriGuards.telemetry.pageErrors.length, 0, `Tauri-ctx page errors: ${tauriGuards.telemetry.pageErrors.join(' | ')}`);

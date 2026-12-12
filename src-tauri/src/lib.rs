@@ -7,6 +7,9 @@ pub mod mcp_connect;
 mod mcp_worker;
 mod local_agent;
 mod save_origin;
+mod save_target;
+use save_target::{SavedDrawings, Target as SaveTarget};
+use std::hash::Hasher as _;
 
 use serde::Serialize;
 use std::io::Read;
@@ -3555,6 +3558,8 @@ struct SaveSink {
     tmp: Option<PathBuf>,
     target: PathBuf,
     written: usize,
+    hash: std::collections::hash_map::DefaultHasher,
+    guard: Option<SaveTarget>,
 }
 
 fn open_save_sink(target: &std::path::Path) -> Result<SaveSink, String> {
@@ -3603,6 +3608,8 @@ fn open_save_sink(target: &std::path::Path) -> Result<SaveSink, String> {
                     tmp: Some(tmp_path),
                     target: target.to_path_buf(),
                     written: 0,
+                    hash: Default::default(),
+                    guard: None,
                 });
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -3630,6 +3637,8 @@ fn open_save_sink(target: &std::path::Path) -> Result<SaveSink, String> {
                 tmp: None,
                 target: target.to_path_buf(),
                 written: 0,
+                hash: Default::default(),
+                guard: None,
             });
         }
         return Err(format!("Failed to create temporary export file: {err}"));
@@ -3643,6 +3652,7 @@ fn write_save_sink(sink: &mut SaveSink, bytes: &[u8]) -> Result<(), String> {
     sink.file
         .write_all(bytes)
         .map_err(|e| format!("Failed to write export file: {e}"))?;
+    sink.hash.write(bytes);
     sink.written += bytes.len();
     Ok(())
 }
@@ -3659,6 +3669,14 @@ fn commit_save_sink(sink: SaveSink) -> Result<(), String> {
         abort_save_sink(sink);
         return Err(format!("Failed to write export file: {err}"));
     }
+    if let Some(guard) = &sink.guard {
+        if sink.tmp.is_some() {
+            if let Err(err) = guard.verify() {
+                abort_save_sink(sink);
+                return Err(err);
+            }
+        }
+    }
     let SaveSink { file, tmp, target, .. } = sink;
     drop(file);
     if let Some(tmp_path) = tmp {
@@ -3672,6 +3690,7 @@ fn commit_save_sink(sink: SaveSink) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 fn write_file_safe(target: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     let mut sink = open_save_sink(target)?;
     if let Err(err) = write_save_sink(&mut sink, bytes) {
@@ -3703,10 +3722,12 @@ async fn save_exported_file(
     data_base64: String,
     origin_id: Option<String>,
     save_copy: Option<bool>,
+    direct_key: Option<String>,
+    remember_key: Option<String>,
 ) -> Result<DesktopSaveFileResult, String> {
     let safe_name = sanitize_export_filename(&filename);
     let bytes = decode_base64_strict(&data_base64, MAX_EXPORT_FILE_BYTES)?;
-    save_bytes_with_dialog(app, window, safe_name, &bytes, origin_id, save_copy)
+    save_bytes_with_dialog(app, window, safe_name, &bytes, origin_id, save_copy, direct_key, remember_key)
 }
 
 /// Streamed native saves of large drawings: `begin` asks for the destination, raw-binary chunks are
@@ -3724,6 +3745,7 @@ struct StreamedSave {
     expected_bytes: usize,
     /// The drawing whose next save dialog should start where this one is saved (not for copies/exports).
     remember_origin: Option<String>,
+    remember_key: Option<String>,
 }
 
 impl StreamedSavesState {
@@ -3793,6 +3815,22 @@ fn pick_save_destination(
     }
 }
 
+fn drawing_sink(app: &AppHandle, window: &WebviewWindow, name: &str, origin: Option<&str>,
+    direct: Option<&str>, copy: Option<bool>) -> Result<Option<SaveSink>, String> {
+    let guard = if let Some(key) = direct.filter(|_| copy != Some(true)) {
+        app.state::<SavedDrawings>().resolve(window.label(), key, name)?
+    } else {
+        let Some(dest) = pick_save_destination(app, window, name, origin)? else { return Ok(None) };
+        SaveTarget::capture(dest)?
+    };
+    if direct.is_some() && !guard.path.is_file() {
+        return Err("The file changed outside Desk2D. Use Save As to save a separate copy.".into());
+    }
+    let mut sink = open_save_sink(&guard.path)?;
+    sink.guard = Some(guard);
+    Ok(Some(sink))
+}
+
 #[tauri::command]
 async fn begin_streamed_export_save(
     app: AppHandle,
@@ -3802,6 +3840,8 @@ async fn begin_streamed_export_save(
     total_bytes: usize,
     origin_id: Option<String>,
     save_copy: Option<bool>,
+    direct_key: Option<String>,
+    remember_key: Option<String>,
 ) -> Result<StreamedSaveBegin, String> {
     if total_bytes > MAX_STREAMED_EXPORT_FILE_BYTES {
         return Err(format!(
@@ -3809,7 +3849,7 @@ async fn begin_streamed_export_save(
         ));
     }
     let safe_name = sanitize_export_filename(&filename);
-    let Some(dest) = pick_save_destination(&app, &window, &safe_name, origin_id.as_deref())? else {
+    let Some(sink) = drawing_sink(&app, &window, &safe_name, origin_id.as_deref(), direct_key.as_deref(), save_copy)? else {
         return Ok(StreamedSaveBegin {
             cancelled: true,
             token: None,
@@ -3818,7 +3858,6 @@ async fn begin_streamed_export_save(
     // The page runs one native save at a time, so anything this window still has open was abandoned
     // (page reloaded or crashed mid-save): drop it before starting the new one.
     state.abort_unfinished(Some(window.label()));
-    let sink = open_save_sink(&dest)?;
     let token = state.next_token.fetch_add(1, Ordering::Relaxed) + 1;
     state
         .saves
@@ -3830,6 +3869,7 @@ async fn begin_streamed_export_save(
                 sink,
                 window: window.label().to_string(),
                 expected_bytes: total_bytes,
+                remember_key: remember_key.filter(|_| save_copy != Some(true)),
                 remember_origin: origin_id.filter(|_| save_copy != Some(true)),
             },
         );
@@ -3900,8 +3940,10 @@ async fn finish_streamed_export_save(
         .remove(&token)
         .ok_or_else(|| "Unknown or finished save.".to_string())?;
     let remember = save.remember_origin.clone();
+    let binding = (save.window.clone(), save.remember_key.clone(), SaveTarget::written(save.sink.target.clone(), save.sink.hash.finish()));
     let result = finish_streamed_save(save, commit)?;
     if let (true, Some(path)) = (result.saved, result.path.as_deref()) {
+        app.state::<SavedDrawings>().remember(&binding.0, binding.1, binding.2);
         remember_save_origin(&app, remember.as_deref(), None, std::path::Path::new(path));
     }
     Ok(result)
@@ -3956,8 +3998,10 @@ fn save_bytes_with_dialog(
     bytes: &[u8],
     origin_id: Option<String>,
     save_copy: Option<bool>,
+    direct_key: Option<String>,
+    remember_key: Option<String>,
 ) -> Result<DesktopSaveFileResult, String> {
-    let Some(dest) = pick_save_destination(&app, &window, &safe_name, origin_id.as_deref())? else {
+    let Some(sink) = drawing_sink(&app, &window, &safe_name, origin_id.as_deref(), direct_key.as_deref(), save_copy)? else {
         return Ok(DesktopSaveFileResult {
             saved: false,
             cancelled: true,
@@ -3965,7 +4009,15 @@ fn save_bytes_with_dialog(
             bytes_written: 0,
         });
     };
-    write_file_safe(&dest, bytes)?;
+    let mut sink = sink;
+    if let Err(err) = write_save_sink(&mut sink, bytes) {
+        abort_save_sink(sink);
+        return Err(err);
+    }
+    let dest = sink.target.clone();
+    let saved = SaveTarget::written(dest.clone(), sink.hash.finish());
+    commit_save_sink(sink)?;
+    app.state::<SavedDrawings>().remember(window.label(), remember_key.filter(|_| save_copy != Some(true)), saved);
     remember_save_origin(&app, origin_id.as_deref(), save_copy, &dest);
     Ok(DesktopSaveFileResult {
         saved: true,
@@ -4634,6 +4686,7 @@ pub fn run() {
                 }
             }
         })
+        .manage(SavedDrawings::default())
         .manage(save_origin::SaveOrigins::default())
         .manage(mcp_state)
         .manage(local_agent::LocalAgent::default())
@@ -5444,7 +5497,16 @@ mod tests {
             write_save_sink(&mut streamed, chunk).expect("chunk");
         }
         assert_eq!(streamed.written, 36);
+        let confirmed = SaveTarget::written(dest.clone(), streamed.hash.finish());
         commit_save_sink(streamed).expect("commit");
+        confirmed.verify().expect("chunk boundaries must not change the fingerprint");
+        let mut next = open_save_sink(&dest).unwrap();
+        next.guard = Some(confirmed);
+        write_save_sink(&mut next, b"old version").unwrap();
+        std::fs::write(&dest, b"external revision").unwrap();
+        assert!(commit_save_sink(next).is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"external revision");
+        write_file_safe(&dest, b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n").unwrap();
         assert_eq!(
             std::fs::read(&dest).expect("read 4"),
             b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n"
@@ -5460,7 +5522,7 @@ mod tests {
         let mut short = open_save_sink(&dest).expect("open sink 3");
         write_save_sink(&mut short, b"0\nSECTION\n").expect("chunk");
         let refused = finish_streamed_save(
-            StreamedSave { sink: short, window: "main".into(), expected_bytes: 36, remember_origin: None },
+            StreamedSave { sink: short, window: "main".into(), expected_bytes: 36, remember_origin: None, remember_key: None },
             true,
         );
         assert!(refused.is_err(), "incomplete streamed save must not be committed");
@@ -5476,7 +5538,7 @@ mod tests {
             write_save_sink(&mut sink, b"partial").expect("chunk");
             saves.saves.lock().unwrap().insert(
                 token,
-                StreamedSave { sink, window: window.into(), expected_bytes: 99, remember_origin: None },
+                StreamedSave { sink, window: window.into(), expected_bytes: 99, remember_origin: None, remember_key: None },
             );
         }
         saves.abort_unfinished(Some("main"));

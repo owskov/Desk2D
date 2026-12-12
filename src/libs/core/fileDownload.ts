@@ -1,16 +1,19 @@
 import { getTauriInvoke, type DataTransferItemLike } from './appPreferences';
 
-/** A picker starting location, never a write permission. Kept only in tab memory. */
+/** Picker hints are distinct from the last successful, user-selected write. In memory only. */
 export interface SaveOrigin {
   id?: string;
+  destination?: { name: string; key?: string; file?: FileSystemFileHandle; modified?: number; size?: number };
   handle?: Promise<FileSystemHandle | null>;
   /** Exports and copies keep the original drawing's location. */
   copy?: boolean;
+  /** Explicit Save As can establish a destination even for a newly created drawing. */
+  choose?: boolean;
 }
 
 type PickerWindow = {
   chrome?: { webview?: { postMessageWithAdditionalObjects?(message: string, objects: File[]): void } };
-  showSaveFilePicker?(options: { suggestedName: string; startIn: FileSystemHandle }): Promise<FileSystemFileHandle>;
+  showSaveFilePicker?(options: { suggestedName: string; startIn?: FileSystemHandle }): Promise<FileSystemFileHandle>;
 };
 
 /** Capture handles synchronously during drop, before any file in the list is parsed. */
@@ -185,9 +188,12 @@ function triggerBrowserBlobDownload(blob: Blob, filename: string): boolean {
 export async function downloadBlobFile(
   blob: Blob,
   filename: string,
-  opts?: { win?: unknown; origin?: SaveOrigin },
+  opts?: { win?: unknown; origin?: SaveOrigin; direct?: boolean },
 ): Promise<DownloadBlobResult> {
   const safeName = (filename || 'drawing.f2d').trim() || 'drawing.f2d';
+  const origin = opts?.origin;
+  const previous = origin?.destination;
+  const direct = opts?.direct && !origin?.copy && previous?.name === safeName ? previous : undefined;
   const tauriInvoke = getTauriInvoke(opts?.win);
   if (tauriInvoke) {
     return enqueueNativeSave(async () => {
@@ -205,7 +211,10 @@ export async function downloadBlobFile(
         // chunks read one at a time from the Blob. Base64 text would triple memory and exceed the
         // host's base64 payload cap (128 MiB), and one whole-file body would keep extra full copies.
         // The save dialog starts in the folder of the drawing the save came from (when known).
+        const key = origin && !origin.copy ? crypto.randomUUID().replace(/-/g, '') : undefined;
         const originArgs = {
+          ...(key ? { rememberKey: key } : {}),
+          ...(direct?.key ? { directKey: direct.key } : {}),
           ...(opts?.origin?.id ? { originId: opts.origin.id } : {}),
           ...(opts?.origin?.copy ? { saveCopy: true } : {}),
         };
@@ -221,6 +230,7 @@ export async function downloadBlobFile(
             return { saved: false, cancelled: true, via: 'tauri' };
           }
           if (res.saved) {
+            if (origin && key && res.path) origin.destination = { key, name: basenameFromPath(res.path) };
             return {
               saved: true,
               cancelled: false,
@@ -251,20 +261,37 @@ export async function downloadBlobFile(
   }
 
   const win = (opts?.win ?? (typeof window !== 'undefined' ? window : null)) as PickerWindow | null;
-  const origin = opts?.origin;
   const startIn = await origin?.handle;
-  if (startIn?.kind === 'file' && win?.showSaveFilePicker) {
+  if ((origin?.choose || startIn?.kind === 'file' || direct?.file) && win?.showSaveFilePicker) {
     try {
-      const picked = await win.showSaveFilePicker({ suggestedName: safeName, startIn });
+      const picked = direct?.file ?? await win.showSaveFilePicker({ suggestedName: safeName, ...(startIn ? { startIn } : {}) });
+      const checkUnchanged = async () => {
+        if (!direct?.file) return;
+        const disk = await picked.getFile();
+        if (disk.size !== direct.size || disk.lastModified !== direct.modified) {
+          throw new Error('The file changed outside Desk2D. Use Save As to save a separate copy.');
+        }
+      };
+      await checkUnchanged();
       const writer = await picked.createWritable();
       try {
         await writer.write(blob);
+        await checkUnchanged();
         await writer.close();
       } catch (error) {
         await writer.abort().catch(() => undefined);
         throw error;
       }
-      if (origin && !origin.copy) origin.handle = Promise.resolve(picked);
+      if (origin && !origin.copy) {
+        origin.handle = Promise.resolve(picked);
+        origin.destination = undefined;
+        if (picked.getFile) {
+          const disk = await picked.getFile().catch(() => null);
+          if (disk?.size === blob.size) origin.destination = {
+            file: picked, name: picked.name, size: disk.size, modified: disk.lastModified,
+          };
+        }
+      }
       return { saved: true, cancelled: false, via: 'picker', path: picked.name };
     } catch (error) {
       if ((error as Error)?.name === 'AbortError') return { saved: false, cancelled: true, via: 'picker' };

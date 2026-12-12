@@ -626,7 +626,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               />
             </label>
 
-            {desktop && (
+            {(desktop || typeof (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') && (
               <div className="file-action-notice" data-testid="save-as-destination-hint">
                 {da ? 'Vælg mappe og bekræft filnavnet i næste vindue.' : 'Choose the folder and confirm the filename in the next window.'}
               </div>
@@ -659,8 +659,8 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
                 />
                 <span>
                   {da
-                    ? `Opdatér aktiv fanes navn og format til "${safePreview}"`
-                    : `Update active tab name and format to "${safePreview}"`}
+                    ? `Opdatér fanens navn og format til "${safePreview}"`
+                    : `Update this tab’s name and format to "${safePreview}"`}
                 </span>
               </label>
             )}

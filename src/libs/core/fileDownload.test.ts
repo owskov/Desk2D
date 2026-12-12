@@ -45,6 +45,44 @@ describe('fileDownload cross-platform save helper', () => {
     expect(picker).toHaveBeenLastCalledWith({ suggestedName: file.name, startIn: picked });
   });
 
+  it('reuses only a confirmed Save As destination and stops before committing over external changes', async () => {
+    let modified = 1;
+    const write = vi.fn();
+    const close = vi.fn();
+    const abort = vi.fn().mockResolvedValue(undefined);
+    const file = {
+      name: 'Part.f2d', kind: 'file', getFile: async () => ({ size: 1, lastModified: modified }),
+      createWritable: async () => ({ write, close, abort }),
+    };
+    const win = { showSaveFilePicker: vi.fn().mockResolvedValue(file) };
+    const origin = { choose: true };
+    const save = () => downloadBlobFile(new Blob(['a']), file.name, { win, origin, direct: true });
+    expect((await save()).saved).toBe(true);
+    expect((await save()).saved).toBe(true);
+    expect(win.showSaveFilePicker).toHaveBeenCalledOnce();
+    write.mockImplementationOnce(() => { modified++; });
+    expect((await save()).saved).toBe(false);
+    expect(abort).toHaveBeenCalledOnce();
+    expect((await save()).saved).toBe(false);
+    expect(write).toHaveBeenCalledTimes(3);
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends a native repeat key only for the same selected name and never for a copy', async () => {
+    const invoke = vi.fn().mockResolvedValue({ saved: true, path: 'Folder/Part.f2d' });
+    const win = { __TAURI_INTERNALS__: { invoke } };
+    const origin = {};
+    const save = (name: string, dest = origin) => downloadBlobFile(new Blob(['x']), name, { win, origin: dest, direct: true });
+    await save('Part.f2d');
+    const key = invoke.mock.calls[0][1].rememberKey;
+    expect(key).toMatch(/^[a-f0-9]{32}$/);
+    await save('Part.f2d');
+    expect(invoke.mock.calls[1][1].directKey).toBe(key);
+    await save('Part.f2d', { ...origin, copy: true });
+    await save('Other.f2d');
+    for (const i of [0, 2, 3]) expect(invoke.mock.calls[i][1].directKey).toBeUndefined();
+  });
+
   it('encodes empty, small, and multi-chunk Uint8Arrays to RFC 4648 base64 accurately', () => {
     expect(uint8ArrayToBase64(new Uint8Array())).toBe('');
     expect(uint8ArrayToBase64(new TextEncoder().encode('Desk2D CAD'))).toBe('RGVzazJEIENBRA==');

@@ -1,0 +1,96 @@
+//! Only a completed native picker write can establish a repeat-save destination.
+//! Neither a path supplied by the page nor a dropped file's folder hint grants that right.
+use std::{
+    collections::{hash_map::DefaultHasher, VecDeque},
+    fs::{self, File},
+    hash::Hasher,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+const CHANGED: &str = "The file changed outside Desk2D. Use Save As to save a separate copy.";
+
+#[derive(Clone, Debug)]
+pub(crate) struct Target {
+    pub path: PathBuf,
+    fingerprint: Option<u64>,
+}
+
+fn fingerprint(path: &Path) -> Result<Option<u64>, String> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        _ => return Err(CHANGED.into()),
+    };
+    let mut file = File::open(path).map_err(|_| CHANGED)?;
+    let mut hash = DefaultHasher::new();
+    let mut buf = vec![0; 65536];
+    let mut len = 0;
+    loop {
+        let n = file.read(&mut buf).map_err(|_| CHANGED)?;
+        if n == 0 { break; }
+        hash.write(&buf[..n]);
+        len += n as u64;
+        if len > meta.len() { return Err(CHANGED.into()); }
+    }
+    if len != meta.len() { return Err(CHANGED.into()); }
+    Ok(Some(hash.finish()))
+}
+
+impl Target {
+    pub fn capture(path: PathBuf) -> Result<Self, String> {
+        Ok(Self { fingerprint: fingerprint(&path)?, path })
+    }
+    pub fn verify(&self) -> Result<(), String> {
+        if fingerprint(&self.path)? != self.fingerprint {
+            return Err(CHANGED.into());
+        }
+        Ok(())
+    }
+    pub fn written(path: PathBuf, hash: u64) -> Self {
+        Self { path, fingerprint: Some(hash) }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct SavedDrawings(Mutex<VecDeque<(String, String, Target)>>);
+
+impl SavedDrawings {
+    pub fn remember(&self, window: &str, key: Option<String>, target: Target) {
+        let Some(key) = key.filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())) else { return };
+        let Ok(mut entries) = self.0.lock() else { return };
+        entries.retain(|(w,k,_)| w != window || *k != key);
+        if entries.len() >= 512 { entries.pop_front(); }
+        entries.push_back((window.to_owned(), key, target));
+    }
+
+    pub fn resolve(&self, window: &str, key: &str, name: &str) -> Result<Target, String> {
+        let entries = self.0.lock().map_err(|_| CHANGED)?;
+        let (_, _, target) = entries.iter().find(|(w,k,t)| w == window && k == key &&
+            t.path.file_name().and_then(|n| n.to_str()) == Some(name)).ok_or(CHANGED)?;
+        Ok(target.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn repeat_save_requires_the_selected_file_and_detects_same_length_changes() {
+        let name = format!("desk2d-{}-repeat.f2d", std::process::id());
+        let path = std::env::temp_dir().join(&name);
+        let key = "1234567890abcdef1234567890abcdef";
+        let targets = SavedDrawings::default();
+        fs::write(&path, b"current").unwrap();
+        targets.remember("main", Some(key.to_owned()), Target::capture(path.clone()).unwrap());
+        assert!(targets.resolve("other", key, &name).is_err());
+        assert!(targets.resolve("main", key, "other.f2d").is_err());
+        let dest = targets.resolve("main", key, &name).unwrap();
+        dest.verify().unwrap();
+        fs::write(&path, b"changed").unwrap();
+        assert!(dest.verify().is_err());
+        fs::remove_file(path).unwrap();
+        assert!(dest.verify().is_err());
+    }
+}
