@@ -5512,7 +5512,7 @@ function handleCommandInputInner(
             `${state.name} ${allIds.length} object(s) selected — click more or press Enter:`,
         },
         selection: new Set(allIds),
-        logs: [`${state.name}: Selected all ${allIds.length} unlocked visible object(s). Press Enter to continue.`],
+        logs: [`${state.name}: Selected all ${allIds.length} unlocked visible object(s). ${state.name === 'SMARTDIM' ? 'Choose Done or press Enter.' : 'Press Enter to continue.'}`],
       };
     }
     if (upper === 'L' || upper === 'LAST') {

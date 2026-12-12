@@ -17,15 +17,22 @@ export function mergeSpans(spans: Span[], tolerance: number): Span[] {
   return merged;
 }
 
-export function hasCenterPattern(e: CadEntity, doc: CadDocument): boolean {
-  if (e.type !== 'line') return false;
+function centerLinetype(e: CadEntity, doc: CadDocument): boolean {
   const lt = e.linetype === 'BYLAYER' ? getLayer(doc, e.layer)?.linetype : e.linetype;
   return /^CENTER(2|X2)?$/i.test(lt ?? '');
 }
 
+export function hasCenterPattern(e: CadEntity, doc: CadDocument): boolean {
+  return e.type === 'line' && centerLinetype(e,doc);
+}
+
 /** Construction lines are annotations, including after a DXF round trip. */
+export function isCenterGeometry(e: CadEntity, doc: CadDocument): boolean {
+  return e.type !== 'insert' && (centerLinetype(e, doc) || /^(CENTER|CENTRE|CENTERLINES?|AKSER?)$/i.test(e.layer));
+}
+
 export function isCenterLine(e: CadEntity, doc: CadDocument): e is LineEntity {
-  return e.type === 'line' && (hasCenterPattern(e, doc) || /^(CENTER|CENTRE|CENTERLINES?|AKSER?)$/i.test(e.layer));
+  return e.type === 'line' && isCenterGeometry(e, doc);
 }
 
 /** Compare the full multiset of primitives under reflection. Arc midpoints distinguish

@@ -29,6 +29,81 @@ describe('Smart Dimension references and preservation', () => {
   const polygon = (...points: number[][]) => entity('LWPOLYLINE',90,points.length,70,1,
     ...points.flatMap(([x,y])=>[10,x,20,y]));
   const angle = polygon([0,0],[160,0],[160,40],[100,40],[100,80],[0,80]);
+  const four = holes.map(([x,y])=>circle(x,y));
+  it.each([
+    ['bend',entity('LINE',10,80,20,0,11,80,21,80)],
+    ['mark',entity('LINE',10,0,20,0,11,20,21,10)],
+    ['engraving',entity('SPLINE',70,0,71,2,72,6,73,3,40,0,40,0,40,0,40,1,40,1,40,1,10,60,20,20,10,80,20,30,10,100,20,20)],
+    ['ellipse',entity('ELLIPSE',10,80,20,40,11,10,21,0,40,0.5,41,0,42,Math.PI*2)],
+    ['duplicate outline',polygon([0,0],[160,0],[160,80],[0,80])],
+    ['duplicate edge',plate[1]],
+    ['overlap',entity('LINE',10,140,20,0,11,10,21,0)],
+  ] as const)('measures a plate with %s and flags the extra detail', (name,detail) => {
+    const doc = raw([...plate,...four,detail]);
+    const r = dimension(doc,auto);
+    expect(r.added).toBe(7);
+    expect(r.quality?.markedHoles).toBe(4);
+    expect(r.quality?.reviewRequired).toBe(true);
+    expect(r.warnings.join(' ')).toMatch(/duplicate|overlap/.test(name) ? /overlap|duplicate/i : /open|internal|detail/i);
+    expect(dimension(parseDxf(writeDxf(r.doc)),auto).added).toBe(0);
+  });
+  it('refuses an ambiguous line through a hole', () => {
+    const doc = raw([...plate,...four,entity('LINE',10,20,20,0,11,20,21,80)]);
+    expect(dimension(doc,auto).doc).toBe(doc);
+  });
+  it('explains how to repair real gaps', () => {
+    const broken = rectangle();
+    broken[0][5] = .01;
+    const r = dimension(raw([...broken,...four]),auto);
+    expect(r.added).toBe(0);
+    expect(r.warnings.join(' ')).toMatch(/extend|close the polyline/i);
+    expect(r.warnings.join(' ')).not.toMatch(/JOIN/);
+  });
+  it('reports omitted steps to the user and agent', async () => {
+    const doc = raw([angle,circle(20,60)]);
+    expect(startSmartDim(doc,new Set()).nextState?.prompt).toMatch(/steps/i);
+    const mgr = new AgentSessionManager();
+    mgr.setSessionDocument('default',doc,{resetHistory:true});
+    for (const planOnly of [true,false]) {
+      const result = await executeAgentTool(mgr,'cad_auto_dimension',{planOnly});
+      expect(JSON.stringify(result)).toMatch(/steps/i);
+      expect(JSON.stringify(result)).toContain('"reviewRequired":true');
+    }
+  });
+  it.each([95,110])('rejects holes in or across a circular cut at %i', x => {
+    const doc = raw([...plate,circle(80,40,30),circle(x,40)]);
+    expect(dimension(doc,auto).doc).toBe(doc);
+  });
+  it.each([circle(80,40,30),arc(80,40,0,360),bulge(80,40)].map(record=>({record,type:record[1]})))('ignores pitch geometry $type', ({record}) => {
+    for (const attrs of [{layer:'CENTER'},{linetype:'CENTER2'}]) {
+      const doc = raw([...plate,...four,record]);
+      Object.assign(doc.entities[doc.entities.length-1],attrs);
+      expect(dimension(doc,auto).holeGroups).toEqual([{diameter:10,count:4}]);
+    }
+  });
+  it('verifies actual curved and diagonal slots inside the round outline', () => {
+    for (const slot of [
+      rectangle(32,4,36*Math.SQRT2,20*Math.SQRT2,Math.PI*.75),
+      [entity('ARC',10,0,20,0,40,55,50,0,51,90),entity('ARC',10,0,20,0,40,50,50,0,51,90),
+       entity('LINE',10,50,20,0,11,55,21,0),entity('LINE',10,0,20,50,11,0,21,55)],
+    ]) {
+      const doc = raw([circle(0,0,60),circle(-40,0),...slot]);
+      const r = dimension(doc,auto);
+      expect(r.added).toBe(2);
+      expect(startSmartDim(doc,new Set()).nextState?.prompt).toMatch(/warnings/i);
+    }
+  });
+  it('respects existing outer radius and unselected block spans', () => {
+    const doc = raw([circle(0,0,60)]);
+    doc.entities.push({...makeBaseProps(doc),type:'dimension',dimType:'radius',p1:{x:0,y:0},p2:{x:60,y:0},textPos:{x:65,y:0}});
+    expect(dimension(doc,auto).added).toBe(0);
+    const flat = raw(plate);
+    const selection = new Set(flat.entities.map(e=>e.id));
+    flat.blocks.D = {name:'D',basePoint:{x:0,y:0},entities:[{...makeBaseProps(flat),type:'dimension',
+      dimType:'aligned',p1:{x:0,y:0},p2:{x:160,y:0},textPos:{x:80,y:-10}}]};
+    flat.entities.push({...makeBaseProps(flat),type:'insert',blockName:'D',position:{x:0,y:0},rotation:0,scaleX:1,scaleY:1});
+    for (const opts of [auto,{...auto,selection}]) expect(dimension(flat,opts).added).toBe(1);
+  });
   it.each([
     ['notch', [angle,circle(135,65,8)]],
     ['crossing', [angle,circle(98,60,8)]],
@@ -81,6 +156,10 @@ describe('Smart Dimension references and preservation', () => {
     for (const source of [doc,parseDxf(writeDxf(doc))]) {
       expect(dimension(source,{...auto,symmetryAxes:false}).centerLinesAdded).toBe(0);
       expect(dimension(source,auto).centerLinesAdded).toBe(4);
+      const selection = new Set(source.entities.filter(e=>e.type!=='insert').map(e=>e.id));
+      const r = dimension(source,{...auto,selection,symmetryAxes:false});
+      expect(r.centerLinesAdded).toBe(0);
+      expect(r.warnings.join(' ')).not.toMatch(/partly selected/i);
     }
   });
   it.each([false,true])('previews the complete planned style with an existing dimension: %s', existing => {

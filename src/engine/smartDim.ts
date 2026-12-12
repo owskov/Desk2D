@@ -62,6 +62,7 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
       name: 'SMARTDIM', step: 0, mode: strategy, points: [], entityIds: [...ids], pendingEntities: ghost,
       previewDimStyles: {dimStyle: plan.doc.dimStyle, dimStyles: plan.doc.dimStyles},
       prompt: `Preview · ${scope} · ${strategy === 'baseline' ? 'From datum' : strategy} · ${counts(plan, ' · ')}` +
+        (plan.warnings.length > 1 ? ` · ${plan.warnings.length} warnings (see history)` : '') +
         (plan.warnings[0] ? ` · ${plan.warnings[0]}` : ''),
       options: [
         { label: 'Apply', keyword: 'APPLY' },

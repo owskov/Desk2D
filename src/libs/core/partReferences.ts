@@ -1,4 +1,4 @@
-import { arcSweepCCW, bboxUnion, closestPointOnArc, distPointToSegment, isBBoxValid, normalizeAngle, polarPoint, type BBox, type CurvePrimitive, type Point2D } from '@geom/index';
+import { arcSweepCCW, bboxFromArc, bboxFromRect, bboxUnion, isAngleOnArc, closestPointOnArc, distPointToSegment, isBBoxValid, normalizeAngle, polarPoint, type BBox, type CurvePrimitive, type Point2D } from '@geom/index';
 import { entityBBox, entityToPrimitives } from './entityOps';
 import type { CadDocument, CadEntity, CircleEntity } from './types';
 import { mmPerUnit } from './v4SymbolLibrary';
@@ -76,91 +76,191 @@ function containsHole(edges: Edge[], hole: CircleEntity, tol: number, roundBlank
   return inside;
 }
 
-/** Separate disconnected profiles before interpreting overall dimensions.
- * Endpoint connectivity handles both closed polylines and exploded DXF outlines. */
-export function inspectProfile(doc: CadDocument, geometry: CadEntity[], box: BBox, tol: number,
-  holes: CircleEntity[], roundBlank: boolean) {
-  const parents: number[] = [];
-  const join = Math.max(tol,Math.min(0.00101/mmPerUnit(doc.settings.units),Math.max(box.maxX-box.minX,box.maxY-box.minY)*0.0001));
-  const nodes = new Map<string, {p: Point2D; owner: number}[]>();
-  const openEnds = new Set<Point2D>();
-  const boundary: Edge[] = [];
-  let unsupported = false;
-  const boxes: BBox[] = [];
-  const edges: number[] = [];
-  const root = (i: number) => {
-    while (i !== parents[i]) {
-      parents[i] = parents[parents[i]];
-      i = parents[i];
+/** A slot may be wholly inside a flange even when a corner of its box is not.
+ * On an arc the farthest point is an endpoint or the outward radial extremum. */
+export function insideBlank(e: CadEntity, blank: CircleEntity, doc: CadDocument, tol: number) {
+  const dist = (p: Point2D) => Math.hypot(p.x-blank.center.x,p.y-blank.center.y);
+  if (e.type === 'circle') {
+    if (dist(e.center) <= tol && Math.abs(e.radius-blank.radius) <= tol) return true;
+    return dist(e.center)+e.radius < blank.radius-tol;
+  }
+  const inside = (p: Point2D) => dist(p) < blank.radius-tol;
+  if (e.type !== 'line' && e.type !== 'polyline' && e.type !== 'arc') {
+    const b = entityBBox(e,doc);
+    return Math.hypot(Math.max(Math.abs(b.minX-blank.center.x),Math.abs(b.maxX-blank.center.x)),
+      Math.max(Math.abs(b.minY-blank.center.y),Math.abs(b.maxY-blank.center.y))) < blank.radius-tol;
+  }
+  return entityToPrimitives(e,doc).every(c => {
+    if (c.kind === 'segment') return inside(c.p1) && inside(c.p2);
+    if (c.kind !== 'arc') return false;
+    const angle = Math.atan2(c.center.y-blank.center.y,c.center.x-blank.center.x);
+    if (isAngleOnArc(angle,c.startAngle,c.endAngle,c.clockwise)) return dist(c.center)+c.radius < blank.radius-tol;
+    return inside(polarPoint(c.center,c.radius,c.startAngle)) && inside(polarPoint(c.center,c.radius,c.endAngle));
+  });
+}
+
+/** Concentric bores can describe a counterbore. Other intersecting circles
+ * cannot safely be treated as independent holes. */
+export function overlappingHoles(holes: CircleEntity[], tol: number) {
+  const sorted = [...holes].sort((a,b) => (a.center.x-a.radius)-(b.center.x-b.radius));
+  for (let i=0; i<sorted.length; i++) {
+    const a = sorted[i];
+    for (let j=i+1; j<sorted.length; j++) {
+      const b = sorted[j];
+      if (b.center.x-b.radius > a.center.x+a.radius+tol) break;
+      const d = Math.hypot(a.center.x-b.center.x,a.center.y-b.center.y);
+      if (d > tol && d <= a.radius+b.radius+tol) return true;
     }
-    return i;
-  };
-  const touch = (p: Point2D, i: number) => {
+  }
+  return false;
+}
+
+type Vertex = Point2D & {id: number; incident: Set<Link>};
+type Link = {a: Vertex; b: Vertex; arc?: Arc};
+
+/** Build a measurement-only graph. Overplotted lines must not invert the
+ * material test, and loose bends and marks must not act as cutting edges. */
+function profileGraph(doc: CadDocument, geometry: CadEntity[], box: BBox, tol: number, join: number) {
+  const nodes = new Map<string, Vertex[]>();
+  const vertices: Vertex[] = [];
+  const vertex = (p: Point2D): Vertex => {
     const x = Math.floor(p.x/join), y = Math.floor(p.y/join);
     for (let dx=-1; dx<=1; dx++) for (let dy=-1; dy<=1; dy++) {
-      const cell = nodes.get((x+dx)+','+(y+dy));
-      const match = cell?.find(n => Math.hypot(n.p.x-p.x,n.p.y-p.y) <= join);
-      if (!match) continue;
-      parents[root(i)] = root(match.owner);
-      if (!openEnds.delete(match.p)) openEnds.add(match.p);
-      return match.p;
+      const match = nodes.get((x+dx)+','+(y+dy))?.find(n => Math.hypot(n.x-p.x,n.y-p.y) <= join);
+      if (match) return match;
     }
     const key = x+','+y;
     const cell = nodes.get(key) ?? [];
-    cell.push({p,owner:i});
+    const v = {x:p.x,y:p.y,id:vertices.length,incident:new Set<Link>()};
+    vertices.push(v);
+    cell.push(v);
     nodes.set(key,cell);
-    openEnds.add(p);
-    return p;
+    return v;
   };
+  const unsupported: BBox[] = [];
+  const segments = new Map<string, Edge[]>();
+  const arcs = new Map<string, Edge>();
+  let duplicates = false;
   for (const e of geometry) {
     if (e.type === 'circle') continue;
-    const b = entityBBox(e,doc);
-    if (!isBBoxValid(b)) continue;
-    const i = boxes.length;
-    boxes.push(b);
-    parents.push(i);
-    edges.push(0);
     if (e.type !== 'line' && e.type !== 'polyline' && e.type !== 'arc') {
-      unsupported = true;
+      const b = entityBBox(e,doc);
+      if (isBBoxValid(b)) unsupported.push(b);
       continue;
     }
-    for (const curve of entityToPrimitives(e,doc)) {
-      if (curve.kind === 'arc') {
-        const a = touch(polarPoint(curve.center,curve.radius,curve.startAngle),i);
-        const b = touch(polarPoint(curve.center,curve.radius,curve.endAngle),i);
-        boundary.push({a,b,arc:curve});
-      } else if (curve.kind === 'segment') {
-        const {p1,p2} = curve;
-        boundary.push({a:touch(p1,i),b:touch(p2,i)});
-        if (Math.abs(p1.x-p2.x) < tol && Math.abs(p1.y-p2.y) > tol) {
-          if (Math.abs(p1.x-box.minX) <= tol) edges[i] |= 1;
-          if (Math.abs(p1.x-box.maxX) <= tol) edges[i] |= 2;
-        }
-        if (Math.abs(p1.y-p2.y) < tol && Math.abs(p1.x-p2.x) > tol) {
-          if (Math.abs(p1.y-box.minY) <= tol) edges[i] |= 4;
-          if (Math.abs(p1.y-box.maxY) <= tol) edges[i] |= 8;
-        }
+    for (const c of entityToPrimitives(e,doc)) {
+      if (c.kind === 'arc') {
+        const a = vertex(polarPoint(c.center,c.radius,c.startAngle));
+        const b = vertex(polarPoint(c.center,c.radius,c.endAngle));
+        const start = c.clockwise ? c.endAngle : c.startAngle;
+        const mid = polarPoint(c.center,c.radius,start+arcSweepCCW(start,c.clockwise ? c.startAngle : c.endAngle)/2);
+        const key = [Math.min(a.id,b.id),Math.max(a.id,b.id),Math.round(mid.x/tol),Math.round(mid.y/tol)].join(',');
+        if (arcs.has(key)) duplicates = true;
+        else arcs.set(key,{a,b,arc:c});
+      } else if (c.kind === 'segment') {
+        let {p1:a,p2:b} = c;
+        const axis = Math.abs(b.x-a.x) >= Math.abs(b.y-a.y) ? 'x' : 'y';
+        const other = axis === 'x' ? 'y' : 'x';
+        if (a[axis] > b[axis]) [a,b] = [b,a];
+        if (b[axis]-a[axis] <= tol) continue;
+        const slope = (b[other]-a[other])/(b[axis]-a[axis]);
+        // Work relative to the part, even for survey coordinates far from zero.
+        const x = a.x-box.minX, y = a.y-box.minY;
+        const intercept = axis==='x' ? y-slope*x : x-slope*y;
+        const key = [axis,Math.round(slope*1e10),Math.round(intercept/tol)].join(',');
+        const group = segments.get(key) ?? [];
+        group.push({a,b});
+        segments.set(key,group);
       }
     }
   }
-  const components = new Set<number>();
-  for (let i=0; i<boxes.length; i++) {
-    const j = root(i);
-    components.add(j);
-    if (j === i) continue;
-    boxes[j] = bboxUnion(boxes[j],boxes[i]);
-    edges[j] |= edges[i];
+  const graph = new Set<Link>();
+  function add(edge: Edge) {
+    const a = vertex(edge.a), b = vertex(edge.b);
+    if (a === b) return;
+    const link = {a,b,arc:edge.arc};
+    graph.add(link);
+    a.incident.add(link);
+    b.incident.add(link);
   }
-  const outer = [...components].find(i => {
-    const b = boxes[i];
-    return b.minX <= box.minX+tol && b.maxX >= box.maxX-tol &&
-      b.minY <= box.minY+tol && b.maxY >= box.maxY-tol;
-  });
-  const open = openEnds.size > 0;
-  const disconnected = !roundBlank && components.size > 1 && outer === undefined;
-  const unverified = holes.length > 0 && (unsupported || open || disconnected || !boundary.length ||
-    boundary.length * holes.length > 5_000_000);
-  return { disconnected, open, unverified,
-    outside: !unverified && holes.some(h => !containsHole(boundary,h,tol,roundBlank)),
-    inner: Math.max(0,components.size-(roundBlank ? 0 : 1)), supported: outer !== undefined && edges[outer] === 15 };
+  for (const arc of arcs.values()) add(arc);
+  for (const [key,group] of segments) {
+    const axis = key[0] === 'x' ? 'x' : 'y';
+    group.sort((p,q)=>p.a[axis]-q.a[axis]);
+    let current = group[0];
+    for (let i=1;i<group.length;i++) {
+      const next = group[i];
+      if (next.a[axis] < current.b[axis]-tol) {
+        duplicates = true;
+        if (next.b[axis] > current.b[axis]) current.b = next.b;
+      } else {
+        add(current);
+        current = next;
+      }
+    }
+    add(current);
+  }
+
+  // Peel dangling paths, including marks attached to one contour vertex.
+  // Never use them to complete the bounds of a broken or missing outline.
+  const loose: Link[] = [];
+  const pending = vertices.filter(v=>v.incident.size===1);
+  while (pending.length) {
+    const v = pending.pop()!;
+    for (const link of v.incident) {
+      graph.delete(link);
+      loose.push(link);
+      link.a.incident.delete(link);
+      link.b.incident.delete(link);
+      const other = link.a===v ? link.b : link.a;
+      if (other.incident.size===1) pending.push(other);
+    }
+  }
+  const ambiguous = vertices.some(v=>v.incident.size>2);
+  return {graph, loose, unsupported, duplicates, ambiguous};
+}
+
+/** Separate disconnected profiles before interpreting overall dimensions. */
+export function inspectProfile(doc: CadDocument, geometry: CadEntity[], box: BBox, tol: number,
+  holes: CircleEntity[], roundBlank: boolean) {
+  const size = Math.max(box.maxX-box.minX,box.maxY-box.minY);
+  const join = Math.max(tol,Math.min(0.00101/mmPerUnit(doc.settings.units),size*0.0001));
+  const {graph,loose,unsupported,duplicates,ambiguous} = profileGraph(doc,geometry,box,tol,join);
+  const boundary = [...graph];
+  let contours = 0, outer = false, supported = false, steps = false;
+  for (const first of boundary) {
+    if (!graph.delete(first)) continue;
+    const stack: Link[] = [first];
+    contours++;
+    let bounds: BBox | undefined, sides = 0, complex = false;
+    while (stack.length) {
+      const {a,b,arc} = stack.pop()!;
+      const extent = arc ? bboxFromArc(arc) : bboxFromRect(a,b);
+      bounds = bounds ? bboxUnion(bounds,extent) : extent;
+      for (const v of [a,b]) for (const link of v.incident) if (graph.delete(link)) stack.push(link);
+      if (!arc && Math.abs(a.x-b.x)<=join && Math.abs(a.x-box.minX)<=join) sides |= 1;
+      else if (!arc && Math.abs(a.x-b.x)<=join && Math.abs(a.x-box.maxX)<=join) sides |= 2;
+      else if (!arc && Math.abs(a.y-b.y)<=join && Math.abs(a.y-box.minY)<=join) sides |= 4;
+      else if (!arc && Math.abs(a.y-b.y)<=join && Math.abs(a.y-box.maxY)<=join) sides |= 8;
+      else complex = true;
+    }
+    if (!roundBlank && bounds && bounds.minX<=box.minX+join && bounds.maxX>=box.maxX-join &&
+        bounds.minY<=box.minY+join && bounds.maxY>=box.maxY-join) {
+      outer = true;
+      supported = sides===15;
+      steps = complex;
+    }
+  }
+  const disconnected = !roundBlank && !outer && contours>0;
+  const open = !roundBlank && !outer && loose.length>0;
+  const details = (roundBlank || outer) && (loose.length>0 || unsupported.length>0);
+  const unsafeDetail = (h: CircleEntity) => unsupported.some(b =>
+    h.center.x+h.radius >= b.minX-tol && h.center.x-h.radius <= b.maxX+tol &&
+    h.center.y+h.radius >= b.minY-tol && h.center.y-h.radius <= b.maxY+tol) ||
+    loose.some(({a,b,arc}) => (arc ? closestPointOnArc(h.center,arc).dist : distPointToSegment(h.center,a,b)) <= h.radius+tol);
+  const unverified = holes.length>0 && ((!roundBlank && !outer) || ambiguous ||
+    (boundary.length+loose.length+unsupported.length)*holes.length>5_000_000 || holes.some(unsafeDetail));
+  return {disconnected,open,unverified,duplicates,details,steps,supported,
+    outside: !unverified && holes.some(h=>!containsHole(boundary,h,tol,roundBlank)),
+    inner: contours-(outer ? 1 : 0)};
 }
