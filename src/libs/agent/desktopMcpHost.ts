@@ -2,6 +2,7 @@ import { BBox } from '@geom/index';
 import { CadDocument } from '@core/index';
 import { summarizeDxfExportSimplifications } from '@dxf/index';
 import { summarizeDwgExportSimplifications } from '@dwg/index';
+import { currentProfile, guideAllows, guidanceTools, type DraftProfile } from './agentPreferences';
 import { AgentSessionManager } from './sessionManager';
 import { base64ToBytes, bytesToBase64 } from './toolExecutor';
 import {
@@ -51,6 +52,9 @@ export interface DesktopMcpStatus {
 }
 
 export interface DesktopMcpHostDeps {
+  profile?: DraftProfile | null;
+  guide?: boolean;
+  guideCommand?(name: string, mode: 'point' | 'prepare' | 'demo', stillCurrent: () => boolean): Promise<string>;
   invoke: DesktopInvoke;
   appVersion: string;
   /** Start state of the window (false for `--silent`). */
@@ -259,6 +263,11 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   };
 
   const hostIO: AgentHostIO = {
+    get draftingProfile() { return deps.profile === undefined ? currentProfile() : deps.profile ?? undefined; },
+    async guideCommand(name, mode) {
+      if (!windowVisible || !deps.guideCommand || !current()) throw new Error('A visible and current Desk2D window is required.');
+      return deps.guideCommand(name, mode, current);
+    },
     async readBinaryFile(filePath) {
       const res = await invokeFile<{ path: string; base64: string }>('mcp_read_file', { path: filePath });
       return { bytes: base64ToBytes(res.base64), resolvedPath: res.path };
@@ -415,7 +424,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     name: 'desk2d',
     version: deps.appVersion,
     instructions: DESK2D_DESKTOP_INSTRUCTIONS,
-    tools: DESKTOP_MCP_TOOLS,
+    tools: deps.guide ? DESKTOP_MCP_TOOLS.filter(t => guidanceTools.has(t.name)) : DESKTOP_MCP_TOOLS,
   });
 
   /**
@@ -475,6 +484,11 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
     }
     const tool = typeof req!.params?.name === 'string' ? req!.params.name : '';
     const args = req!.params?.arguments;
+    if (deps.guide && !guideAllows(tool, args)) {
+      const id = (req as { id?: JsonRpcResponse['id'] }).id;
+      if (id === undefined) return null;
+      return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Guide mode. No edits. Use cad_start_command with mode point, prepare or demo.' } };
+    }
     if (deps.paired && !isDefaultSession(args)) {
       const id = (req as { id?: JsonRpcResponse['id'] }).id;
       if (id === undefined) return null;

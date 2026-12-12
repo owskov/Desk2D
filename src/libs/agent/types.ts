@@ -110,6 +110,8 @@ export interface AgentHostIO {
   onDocumentMutated?: (sessionId: string, doc: CadDocument, summary: string) => void | Promise<void>;
   /** Request a confirmed interactive hand-off in a visible desktop window. */
   startCommand?: (name: string) => Promise<void>;
+  guideCommand?: (name: string, mode: 'point' | 'prepare' | 'demo') => Promise<string>;
+  draftingProfile?: import('./agentPreferences').DraftProfile;
   /** Optional provider of live UI context from a connected browser window or built-in AI panel */
   getUiContext?: () => AgentUiContext | null;
   /** Optional host guard that blocks mutating tools when UI editing modes (TRACE/BEDIT/Paper Space) are active */
@@ -605,8 +607,8 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
   },
   {
     name: 'cad_start_command',
-    description: 'Offer a registered command or dialog to the user on the visible canvas. Requires local confirmation. The user completes it, so never report this as a completed edit.',
-    inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+    description: 'For help, use point to highlight a ribbon button, prepare to fill the command bar without executing, or demo for a guided demonstration. Default start requires user confirmation and manual completion.',
+    inputSchema: { type: 'object', properties: { name: { type: 'string' }, mode: { type: 'string', enum: ['start', 'point', 'prepare', 'demo'] } }, required: ['name'] },
   },
   {
     name: 'cad_nest',
@@ -689,6 +691,7 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
         holes: { type: 'boolean', description: 'Hole diameters (default true).' },
         holePositions: { type: 'boolean', description: 'Dimension chains through hole centres (default true).' },
         replaceExisting: { type: 'boolean', description: 'Remove the dimensions already in the drawing first (default false).' },
+        precision: { type: 'integer', minimum: 0, maximum: 8, description: 'Decimal places in the drawing dimension style. Omit for existing style or active profile.' },
         textHeight: { type: 'number', exclusiveMinimum: 0, description: 'Dimension text height in drawing units (default: fitted to the part).' },
       },
     },

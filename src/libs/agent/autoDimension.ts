@@ -19,6 +19,7 @@ export interface AutoDimensionOptions {
   replaceExisting?: boolean;
   /** Dimension text height in drawing units. Default: fitted to the part size. */
   textHeight?: number;
+  precision?: number;
 }
 
 export interface AutoDimensionResult {
@@ -248,6 +249,10 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   if (wantChains && ys.length > MAX_CHAIN_POSITIONS) notes.push(`Skipped the Y position chain: ${ys.length} distinct hole positions would be unreadable.`);
 
   let dimStyle = doc.dimStyle;
+  if (options.precision !== undefined && options.precision !== dimStyle.precision) {
+    dimStyle = { ...dimStyle, precision: options.precision };
+    notes.push('Dimension style precision set to ' + options.precision + ' decimal places.');
+  }
   const wantedHeight =
     typeof options.textHeight === 'number' && Number.isFinite(options.textHeight) && options.textHeight > 0
       ? options.textHeight

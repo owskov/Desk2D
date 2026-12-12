@@ -721,6 +721,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
           keywords: ['ai', 'agent', 'ai agent', 'mcp', 'aichat', 'aiconnect', 'connect', 'forbind', 'claude', 'codex', 'antigravity', 'cursor', 't3', 'assistant', 'automation', 'batch', 'folder'],
           steps: [
             'To chat here, open AI on the top bar or type AICHAT. Install Codex, Claude Code or the Antigravity CLI, use Login and then Refresh. Your provider can receive prompts, images and drawing data.',
+            'Choose Desk2D Only, Desk2D + Web for online research or Full Agent for provider tools and integrations. Use Settings for model, effort and the reference library. Full Agent can access files outside the shared folder under the client’s own permissions.',
+            'Use + Profile to save standards, editions, units, dimension types, layer, text height and precision. A standard name guides the assistant. Check requirements against the applicable edition.',
+            'Choose Guide me, enter CIRCLE and use Point, CLI or Demo. CLI fills the command bar without running it. Demo uses a separate example. Escape dismisses the guide.',
             'Select parts or attach a sketch. Pick a folder only when needed and allow new files for exports. Use Stop to end the task.',
             'To share this drawing with a connected local client, choose Share with agent and paste the one-time message into that client.',
             'Open File -> Connect AI Agent… or Tools -> AI Agent (or type AICONNECT / MCP). This needs the installed desktop app.',

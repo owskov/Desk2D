@@ -98,25 +98,130 @@ try {
   }, scope);
   assert.equal(fs.readFileSync(path.join(scope, 'test.txt'), 'utf8'), 'synthetic');
   console.log('PASS native folder scope, read-only and overwrite refusal');
+  await until(async () => (await ui('install').textContent()) !== '…');
   if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') });
+  assert.equal(await ui('access').inputValue(), 'drawing');
+  await ui('access').selectOption('web');
+  await ui('access-confirm').waitFor();
+  await ui('access-save').click();
+  await ui('access').selectOption('drawing');
+  await ui('message').fill('Search for a datasheet online');
+  await ui('send').click();
+  await ui('escalate').waitFor();
+  assert.equal(await ui('stop').count(), 0);
+  await ui('message').fill('');
+  await ui('settings').click();
+  await ui('library').click();
+  await page.getByTestId('library-files').setInputFiles({ name: 'synthetic.txt', mimeType: 'text/plain', buffer: Buffer.from('Test profile') });
+  await page.getByTestId('library-attach').click();
+  assert.match(await ui('chat').locator('details textarea').inputValue(), /Test profile/);
+  await ui('chat').locator('details button').click();
+  await ui('new-profile').click();
+  await ui('profile-name').fill('Example');
+  await ui('profile-layer').fill('SAMPLE_DIMS');
+  await ui('profile-editor').getByText('ISO 129-1', { exact: true }).click();
+  if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') + '-profile.png' });
+  await ui('profile-save').click();
+  await ui('message').press('Escape');
+  await page.getByTestId('ribbon-ai').click();
+  assert.equal(await ui('profile').inputValue(), 'Example');
+  await ui('guide').click();
+  await ui('guide-name').fill('CIRCLE');
+  await ui('guide-demo').click();
+  const guide = page.getByTestId('agent-guide');
+  await guide.locator('img').waitFor();
+  await until(() => guide.locator('img').evaluate(el => el.naturalWidth > 0));
+  await page.locator('.agent-pointer').waitFor();
+  if (arg('--panel-shot')) await guide.screenshot({ path: arg('--panel-shot') + '-guide.png' });
+  await guide.getByRole('button', { name: /Next|Næste/ }).click();
+  assert.match(await guide.innerText(), /2\/2/);
+  await guide.getByRole('button', { name: /Close|Luk/ }).click();
+  await ui('guide-prepare').click();
+  await until(async () => await page.getByTestId('cli-input').inputValue() === 'CIRCLE');
+  await page.getByTestId('cli-input').press('Escape');
+  await ui('guide').click();
+  console.log('PASS access confirmation, saved profile, guided demonstration, spotlight and command bar');
   await pair(async (tool, call) => {
     await tool('cad_new_drawing', { name: 'Synthetic' });
     await tool('cad_add_entities', { entities: [{ type: 'rect', x: 0, y: 0, width: 40, height: 20 }] });
     assert.equal((await tool('cad_inspect_summary')).entityCount, 1);
+    const preferences = (await tool('cad_get_ui_context')).draftingProfile;
+    assert.equal(preferences.layer, 'SAMPLE_DIMS');
+    assert.deepEqual(preferences.standards, ['ISO 129-1']);
     assert.equal((await tool('cad_nest', { sheetWidth: 200, sheetHeight: 100 })).placedCount, 1);
     assert.equal((await tool('cad_split_parts')).parts.length, 1);
     assert.ok((await call('cad_save_or_export', { path: 'blocked.dxf', format: 'dxf' })).result.isError);
     const { total } = await tool('cad_commands');
+    assert.equal((await tool('cad_auto_dimension')).added, 2);
+    assert.equal((await tool('cad_query_entities', { layer: 'SAMPLE_DIMS' })).entities.length, 2);
     console.log('PASS paired drawing, stop, preview, scoped files, commands', total);
   });
   const undo = ui('chat').getByRole('button', { name: /^(Undo|Fortryd)$/ });
   await undo.click();
+  await pair(async tool => assert.equal((await tool('cad_inspect_summary')).entityCount, 1));
+  await page.getByTestId('ribbon-undo').click();
   await pair(async tool => assert.equal((await tool('cad_inspect_summary')).entityCount, 0));
   console.log('PASS native undo + re-pair');
+  await ui('profile').selectOption('');
   for (const provider of ['codex', 'claude', 'antigravity']) {
     if (await ui('client').inputValue() !== provider) await ui('client').selectOption(provider);
     await until(async () => (await ui('install').textContent()) !== '…');
     console.log(provider, await ui('install').textContent());
+    if (arg('--guide').split(',').includes(provider)) {
+      await ui('guide').click();
+      await ui('message').fill('Demonstrate CIRCLE in the guide. Call cad_start_command with name CIRCLE and mode demo. No edits. Reply briefly.');
+      await ui('send').click();
+      await ui('stop').waitFor();
+      await until(async () => {
+        if (await ui('send').isVisible()) return true;
+        const permission = ui('chat').getByRole('alert');
+        if (await permission.isVisible() && /cad_(get_ui_context|commands|start_command)/.test(await permission.innerText()))
+          await permission.getByRole('button', { name: /^(Allow|Tillad)$/ }).click();
+      }, 120000);
+      assert.ok(await guide.locator('img').isVisible(), 'Expected guided CAD demonstration');
+      await guide.getByRole('button', { name: /Close|Luk/ }).click();
+      await ui('guide').click();
+      await pair(async tool => assert.equal((await tool('cad_inspect_summary')).entityCount, 0));
+      console.log('PASS real guide without edits', provider);
+      await ui('chat').getByRole('button', { name: /^(New chat|Ny chat)$/ }).click();
+    }
+    if (arg('--full').split(',').includes(provider)) {
+      await ui('access').selectOption('full');
+      await ui('access-confirm').getByRole('button', { name: /This chat|Denne chat/ }).click();
+      assert.equal(await ui('access').inputValue(), 'full');
+      await ui('message').fill('Use only the supplied drawing MCP cad_get_ui_context to check this synthetic drawing. Do not edit, browse or read files. Reply OK.');
+      await ui('send').click();
+      await ui('stop').waitFor();
+      await until(async () => {
+        if (await ui('send').isVisible()) return true;
+        const permission = ui('chat').getByRole('alert');
+        if (await permission.isVisible() && /cad_get_ui_context/.test(await permission.innerText()))
+          await permission.getByRole('button', { name: /^(Allow|Tillad)$/ }).click();
+      }, 120000);
+      const n = await ui('chat').locator('[data-role=action]').count();
+      const answered = await ui('chat').locator('[data-role=agent]').count();
+      console.log(provider, 'Full events', n, 'answers', answered, 'errors', await ui('chat').getByRole('alert').count());
+      if (!n || !answered || await ui('chat').getByRole('alert').count()) process.exitCode = 1;
+      await ui('chat').getByRole('button', { name: /^(New chat|Ny chat)$/ }).click();
+      assert.equal(await ui('access').inputValue(), 'drawing');
+    }
+    if (arg('--web').split(',').includes(provider)) {
+      await ui('message').fill('Search the web for the official IANA page on Example Domains. Cite the source as a clickable https Markdown link. Use web search, not prior knowledge. Do not open files, make edits or run commands.');
+      await ui('send').click();
+      await ui('once').click();
+      await ui('stop').waitFor();
+      await until(async () => {
+        if (await ui('send').isVisible()) return true;
+        const permission = ui('chat').getByRole('alert');
+        if (await permission.isVisible() && /search_web|search web|web search|iana\.org/i.test(await permission.innerText()))
+          await permission.getByRole('button', { name: /^(Allow|Tillad)$/ }).click();
+      }, 120000);
+      if (arg('--panel-shot')) await ui('chat').screenshot({ path: arg('--panel-shot') + '-' + provider + '.png' });
+      const link = await ui('chat').locator('.agent-link[title^="https://iana.org/"], .agent-link[title^="https://www.iana.org/"]').count();
+      const search = await ui('chat').locator('[data-role=action]').filter({ hasText: /^(Codex|Claude|Antigravity) · Web/i }).count();
+      console.log(provider, 'Web events', search, 'direct IANA links', link, 'total links', await ui('chat').locator('.agent-link').count(), 'errors', await ui('chat').getByRole('alert').count());
+      if (!link || !search || await ui('access').inputValue() !== 'drawing') process.exitCode = 1;
+    }
     if (!arg('--providers').split(',').includes(provider)) continue;
     try {
         await ui('chat').getByRole('button', { name: /^(New chat|Ny chat)$/ }).click();
@@ -131,7 +236,7 @@ try {
           ctx.font = 'bold 54px Arial'; ctx.fillStyle = '#000'; ctx.fillText('R = 2', 245, 145);
           return canvas.toDataURL('image/png').split(',')[1];
         });
-        await ui('chat').locator('input[type=file]').setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+        await ui('chat').locator('input[type=file][accept^="image/"]').setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
         await ui('chat').locator('img').waitFor();
       }
       const radius = withImage ? 'using the radius R labelled in the attached image' : 'radius 2';

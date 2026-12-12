@@ -1,0 +1,9 @@
+.agent-pointer { position: fixed; z-index: 5999; pointer-events: none; outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; box-shadow: 0 0 0 7px var(--bg-panel); }
+.agent-pointer::after { content: '▲'; color: var(--accent); position: absolute; top: 100%; margin-top: 5px; left: 44%; font-size: 19px; }
+.agent-guide { position: fixed; z-index: 5998; left: 16px; top: 30vh; max-height: 55vh; overflow: auto; width: min(320px, 85vw); color: var(--text-main); background: var(--bg-panel); border: 1px solid var(--accent); padding: 14px; border-radius: 9px; box-shadow: 0 12px 32px #0005; line-height: 1.5; font-size: 13px; overflow-wrap: anywhere; }
+.agent-guide header,.agent-guide footer { display: flex; align-items: center; gap: 8px; }
+.agent-guide strong,.agent-guide footer button:first-child { margin-right: auto; }
+.agent-guide button { border: 1px solid var(--border); background: var(--bg-panel-alt); color: var(--text-main); padding: 5px 8px; border-radius: 4px; cursor: pointer; }
+.agent-guide button:hover { border-color: var(--accent); }
+.agent-guide img { width: 100%; display: block; border-radius: 5px; }
+.agent-guide small { color: var(--text-muted); }

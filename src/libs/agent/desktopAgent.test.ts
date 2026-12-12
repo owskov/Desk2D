@@ -1136,7 +1136,7 @@ describe('MCP dispatcher: classic server vs desktop tools', () => {
 });
 
 describe('desktop MCP host — the engine inside an agent window', () => {
-  function makeWindow(options: { windowVisible?: boolean; paired?: boolean; startCommand?: (cmd: string) => Promise<void> } = {}) {
+  function makeWindow(options: { guide?: boolean; guideCommand?: (cmd: string, mode: string) => Promise<string>; windowVisible?: boolean; paired?: boolean; startCommand?: (cmd: string) => Promise<void> } = {}) {
     let nextId = 1;
     const blank = (name: string): AgentTabView => ({
       tabId: `tab${nextId++}`,
@@ -1215,6 +1215,7 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       appVersion: '9.9.9',
       windowVisible: state.visible,
       paired: options.paired,
+      guide: options.guide, guideCommand: options.guideCommand,
       startCommand: options.startCommand,
       getActiveTab: () => {
         const t = tabs.find((x) => x.tabId === state.activeId);
@@ -1322,6 +1323,19 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     expect((await tool('cad_nest', { ...options, apply: true })).payload.mutated).toBe(true);
     expect(tabs[0].editRevision).toBe(2);
     expect(tabs[0].doc.entities.length).toBeGreaterThan(1);
+  });
+
+  it('prevents guide edits even if the client ignores the enabled tool list', async () => {
+    const guideCommand = vi.fn(async () => 'CIRCLE highlighted.');
+    const { host, tabs, tool } = makeWindow({ paired: true, guide: true, guideCommand });
+    for (const [name, args] of [['cad_start_command', { name: 'CIRCLE' }], ['cad_add_entities', { entities: PLATE_ENTITIES }],
+      ['cad_run_script', { script: 'CIRCLE 0,0 1' }], ['cad_auto_dimension', {}], ['cad_batch', {}]]) {
+      const result = await host.dispatchForTest({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name, arguments: args } });
+      expect(result).toMatchObject({ error: { code: -32602 } });
+    }
+    expect((await tool('cad_start_command', { name: 'CIRCLE', mode: 'point' })).payload.ok).toBe(true);
+    expect(guideCommand).toHaveBeenCalledOnce();
+    expect(tabs[0].editRevision).toBe(0);
   });
 
   it('passes selected geometry to scripts and hands dialogs off only in visible windows', async () => {

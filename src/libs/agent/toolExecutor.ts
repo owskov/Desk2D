@@ -47,6 +47,7 @@ import {
   summarizeLaserCounts,
   writeLaserDxf,
 } from '../laser/laserCleanup';
+import { dimensionDefaults } from './agentPreferences';
 import { autoDimensionDocument } from './autoDimension';
 import {
   AgentHostIO,
@@ -1183,7 +1184,9 @@ export async function executeAgentTool(
       error: 'Tool arguments must be a JSON object.',
     };
   }
-  const args: Record<string, unknown> = isPlainObject(rawArgs) ? rawArgs : {};
+  const supplied = isPlainObject(rawArgs) ? rawArgs : {};
+  const args: Record<string, unknown> = toolName === 'cad_auto_dimension' && hostIO?.draftingProfile
+    ? { ...dimensionDefaults(hostIO.draftingProfile), ...supplied } : supplied;
   if (args.sessionId !== undefined && typeof args.sessionId !== 'string') {
     return {
       ok: false,
@@ -1235,7 +1238,8 @@ export async function executeAgentTool(
           template = args.template as 'blank' | 'floorplan' | 'flange';
         }
 
-        let units: CadUnit = 'mm';
+        const preferred = hostIO?.draftingProfile?.units;
+        let units: CadUnit = template === 'blank' && preferred && preferred !== 'drawing' ? preferred : 'mm';
         const unitsExplicit = args.units !== undefined;
         if (unitsExplicit) {
           const unitsRaw = typeof args.units === 'string' ? args.units.trim().toLowerCase() : '';
@@ -2736,6 +2740,7 @@ export async function executeAgentTool(
           summary: `Connected UI ${uiLabel}: ${ui.selectedIds.length} selected, active layer "${ui.currentLayer ?? session.doc.currentLayer}".`,
           data: {
             ...ui,
+            ...(hostIO?.draftingProfile ? { draftingProfile: hostIO.draftingProfile } : {}),
             selectedEntities,
           },
         };
@@ -2878,7 +2883,10 @@ export async function executeAgentTool(
         ) {
           throw new Error('textHeight must be a positive number.');
         }
+        if (args.precision !== undefined && (typeof args.precision !== 'number' || !Number.isInteger(args.precision) || args.precision < 0 || args.precision > 8))
+          throw new Error('precision must be an integer from 0 to 8.');
         const res = autoDimensionDocument(session.doc, {
+          precision: args.precision as number | undefined,
           layer: args.layer !== undefined ? parseSafeName(args.layer, 'layer') : undefined,
           overall: args.overall as boolean | undefined,
           holes: args.holes as boolean | undefined,

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Desktop AI assistant (experimental builds)** adds Desk2D Only, Web and Full Agent access, one-turn permission choices, named drafting profiles, an opt-in reference library, clickable sources and guided ribbon, command bar and sample demonstrations.
 - **Connect a local AI agent (experimental, builds with `VITE_ENABLE_MCP=true` / `VITE_ENABLE_AI=true` only):**
   - **AI Chat** (`AICHAT`) in the desktop side panel uses locally installed Codex, Claude Code and Antigravity clients. Share an open drawing with a connected agent using a one-time code. The panel supports image references, optional folder access, live CAD steps, Stop and Undo.
   - Desktop MCP adds command search, interactive hand-off, sheet nesting, separate DXF part exports, script previews and selection input.

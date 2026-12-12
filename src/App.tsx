@@ -1621,6 +1621,10 @@ export const App: React.FC = () => {
       h: canvasRef.current?.clientHeight || 600,
     });
     agentWindowBridge.current = {
+      guideCommand: async (name, mode, current) => {
+        const { showCommandGuide } = await import('./components/AgentGuide');
+        return showCommandGuide(name, mode, current, cliInputRef.current, () => !!activeCommandRef.current, uiLang, showPreviewFeatures);
+      },
       startCommand: async (name, stillCurrent) => {
         const accepted = await getTauriInvoke()?.('local_confirm', { name });
         if (!accepted || !stillCurrent() || !runCommandByNameRef.current) throw new Error('Command declined or drawing changed.');
@@ -1757,6 +1761,7 @@ export const App: React.FC = () => {
           windowVisible: info.silent !== true,
           readOnly: info.readOnly === true,
           startCommand: (name, current) => bridge().startCommand!(name, current),
+          guideCommand: (name, mode, current) => bridge().guideCommand!(name, mode, current),
           getActiveTab: () => bridge().getActiveTab(),
           getTab: (id) => bridge().getTab(id),
           activateTab: (id) => bridge().activateTab(id),

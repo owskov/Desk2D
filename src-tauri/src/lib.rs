@@ -4327,6 +4327,8 @@ pub fn run() {
             local_agent::local_prompt,
             local_agent::local_login,
             local_agent::local_confirm,
+            local_agent::local_open_source,
+            local_agent::local_reference,
             local_agent::local_permission,
             mcp_worker::mcp_host_info,
             mcp_worker::mcp_next_request,

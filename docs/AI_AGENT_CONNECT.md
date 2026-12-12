@@ -27,7 +27,7 @@ authentication and any usage limits or charges. Desk2D has no separate account a
 key for this workflow. The AI provider can receive prompts, attached images and drawing or file
 data returned by tools. A locally installed client can still use an online model.
 
-1. Choose the drawing and select any parts of interest. Leave the model blank for the CLI default,
+1. Choose the drawing and select any parts of interest. In **Settings**, leave the model blank for the CLI default,
    or enter a model ID your account supports. Antigravity uses the effort built into the model ID.
 2. Ask for a change. For example, “Measure the selected parts and list open contours.” Attach a
    PNG, JPEG or WebP to trace a sketch. Check scale and dimensions before fabrication.
@@ -42,6 +42,28 @@ data returned by tools. A locally installed client can still use an online model
 Chat history is kept in the panel for the current drawing and client. A short text history is
 included with the next request. Reattach images as needed. **New chat** clears the panel.
 For the external workflow below, the installed AI app manages its own chat history.
+
+### Access in the side panel
+
+- **Desk2D Only** is the initial level. The assistant uses drawing tools. Sign-in and model inference can still use the network.
+- **Desk2D + Web** enables the provider's search tools. Leave identifying details out of searches. Check sources, revision dates and applicable editions. A source link opens in the browser after confirmation.
+- **Full Agent** uses the client's own tools and integrations, which can include scripts and configured MCP servers. The client can act outside Desk2D's shared folder. Review its settings before choosing this level. Codex uses a temporary workspace with workspace-write, Claude Code handles permission requests in the panel, and Antigravity uses ACP with its terminal sandbox. Existing client permissions still apply. The extra folder checkbox grants native tools access for one request and can permit overwrites or deletions.
+
+Change the level for the current chat or save a default. When prompted, **Allow once** applies to one message. **New chat** ends temporary access. Automatic suggestions depend on the wording and the model. Select the level manually if needed. These are client tool settings, not system-wide network isolation. Antigravity controls its own built-ins. An external AI app paired to the drawing uses its own settings.
+
+### Drafting profiles and references
+
+Select **+ Profile** to save named profiles locally. Choose standards and specify editions, tolerance classes or customer requirements. The active profile is included in chat and in the desktop MCP response to `cad_get_ui_context`. Avoid private notes. Choose **No drafting profile** to stop sharing it.
+
+When arguments are omitted, `cad_auto_dimension` uses the selected dimension types, layer, text height in drawing units and precision, including in `cad_batch`. Height and precision affect the drawing's dimension style. Preferred units apply to new blank drawings and do not rescale existing geometry. The standard designations are guidance for the model. Desk2D does not certify compliance or automatically supply the text of standards.
+
+Use **Settings → Reference library** to import searchable local text copies of PDF, TXT, MD or CSV files, individually or from a folder. The copies are snapshots. Remove and reimport a copy after a revision. Only attach text you are allowed to share. Review the excerpt before sending. PDF extraction can miss images, symbols or table structure. For a scan, attach a screenshot. The **PDF +** shortcut uses the first 12,000 characters for one request. In Web or Full mode, paste a direct public HTTPS image or PDF link into Settings to fetch an attachment after confirmation. No downloads occur just because a link appears in chat.
+
+### Guided help
+
+Choose **Guide me** to ask the model for help without changing the open drawing. The drawing host refuses editing and file tools in this mode. Full Agent is paused. You can also enter a command name without signing in. **Point** reveals the ribbon button when available. **CLI** fills an empty command bar without submitting the command. **Demo** shows a separate example for common commands, with F1 steps or a command description for other commands. Press Escape to dismiss.
+
+External clients can request the same assistance using `cad_start_command` with `mode` set to `point`, `prepare` or `demo`. Omitting the mode keeps the confirmed, interactive hand-off.
 
 ## Share an existing drawing with an external client
 

@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { buildPrompt, startLocalSession, type Bridge, type Provider } from '../libs/agent/localSession';
 import type { DesktopInvoke } from '../libs/agent/desktopMcpHost';
+import { currentProfile, levels, PREFERENCE_KEY, readPreferences, suggestAccess, type Access, type AgentPreferences, type DraftProfile } from '../libs/agent/agentPreferences';
+import { AgentProfileEditor } from './AgentProfileEditor';
+import { AgentLibrary, referenceText } from './AgentLibrary';
+import { AgentMessage } from './AgentMessage';
 import './LocalAgentPanel.css';
 
 interface Props {
@@ -34,16 +38,50 @@ async function scaleImage(file: File) {
 
 export default function LocalAgentPanel(p: Props) {
   const t = (da: string, en: string) => p.lang === 'da' ? da : en;
-  const [provider, setProvider] = useState<Provider>('codex');
+  const [prefs, setPrefs] = useState(readPreferences);
+  const { provider, access } = prefs;
+  const profile = currentProfile(prefs);
+  const [editing, setEditing] = useState<'new' | 'edit'>();
+  const [guide, setGuide] = useState(false);
+  const [command, setCommand] = useState('');
+  const [request, setRequest] = useState<Access>();
+  const [library, setLibrary] = useState(false);
+  const [url, setUrl] = useState('');
+  const [reference, setReference] = useState('');
+  const [settings, setSettings] = useState(false);
+  const [turnAccess, setTurnAccess] = useState<Access>();
+  const [chatAccess, setChatAccess] = useState<Access>();
+  const [pending, setPending] = useState<Access>();
+  const [retry, setRetry] = useState('');
+  const actual = guide && (chatAccess ?? access) === 'full' ? 'drawing' : chatAccess ?? access;
+  const accessNames = { drawing: t('Kun Desk2D','Desk2D Only'), web: 'Desk2D + Web', full: 'Full Agent' };
+  const fullWarning = t('Full Agent kan bruge scripts, filer og integrationer efter klientens egne tilladelser, også uden for delte mapper. Brug kun betroede klienter og værktøjer.',
+    'Full Agent can use scripts, files and integrations under client permissions, including outside shared folders. Use only trusted clients and tools.');
+  const webWarning = t('Søgninger kan dele oplysninger med eksterne tjenester. Undlad private oplysninger.', 'Searches can share information with external services. Omit private details.');
+  const persist = (patch: Partial<AgentPreferences>) => {
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    try { localStorage.setItem(PREFERENCE_KEY, JSON.stringify(next)); }
+    catch { setError(t('Kun gemt i dette vindue.', 'Saved in this window only.')); }
+  };
+  const saveProfile = (value: DraftProfile | null | undefined, copy?: boolean) => {
+    if (value !== undefined) {
+      const keep = prefs.profiles.filter(item => editing === 'new' || copy || item !== profile);
+      persist({ profiles: value ? [...keep, value] : keep, active: value?.name ?? '' });
+    }
+    setEditing(undefined);
+  };
   const [client, setClient] = useState<Client>();
   const [refresh, setRefresh] = useState(0);
-  const [model, setModel] = useState('');
-  const [effort, setEffort] = useState('');
+  const { model, effort } = prefs.models[provider] ?? { model: '', effort: '' };
+  const configure = (next: { model?: string; effort?: string }) =>
+    persist({ models: { ...prefs.models, [provider]: { model, effort, ...next } } });
   const [image, setImage] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [question, setQuestion] = useState('');
   const [folder, setFolder] = useState<string | null>(null);
   const [writable, setWritable] = useState(false);
+  const [nativeFolder, setNativeFolder] = useState(false);
   const [error, setError] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
@@ -51,6 +89,7 @@ export default function LocalAgentPanel(p: Props) {
   const [code, setCode] = useState('');
   const [status, setStatus] = useState('');
   const [steps, setSteps] = useState(0);
+  const [missingSource, warnSource] = useState(false);
   const [edit, setEdit] = useState('');
   const session = useRef<ReturnType<typeof startLocalSession> | null>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -58,10 +97,12 @@ export default function LocalAgentPanel(p: Props) {
   const context = useRef(tab?.tabId);
   const locked = busy || loading;
   const reset = () => {
+    warnSource(false); setNativeFolder(false); setLibrary(false); setUrl(''); setReference(''); setChatAccess(undefined); setPending(undefined); setRequest(undefined); setRetry('');
     setImage(undefined); setMessages([]); setQuestion(''); setStatus(''); setError(''); setEdit('');
   };
   useEffect(() => {
     if (busy || context.current === tab?.tabId) return;
+    setEditing(undefined);
     context.current = tab?.tabId;
     setFolder(null); setWritable(false); reset();
   }, [busy, tab?.tabId]);
@@ -80,7 +121,7 @@ export default function LocalAgentPanel(p: Props) {
     return () => { live = false; };
   }, [p.hidden, provider, refresh]);
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    if (log.current) log.current.scrollTop = !messages.length && !code ? 0 : log.current.scrollHeight;
   }, [messages, code, error, p.hidden]);
 
   const add = (role: Message['role'], text: string) => {
@@ -93,24 +134,42 @@ export default function LocalAgentPanel(p: Props) {
       return [...list.slice(-99), { role, text }];
     });
   };
-  const submit = (share: boolean) => {
+  const submit = (share: boolean, granted?: Access, remember?: 'chat' | 'always') => {
     if (locked || session.current || !tab || (!share && (!question.trim() || !client?.installed))) return;
+    const level = granted ?? actual;
+    if (pending || (guide && level === 'full')) return;
+    if (!share && !granted) {
+      const wanted = suggestAccess(question, actual);
+      if (wanted && !(guide && wanted === 'full')) { setRequest(wanted); return; }
+    }
+    let usedWeb = false;
+    let answer = '';
+    warnSource(false);
+    setTurnAccess(share ? undefined : level);
+    setRequest(undefined); setPending(undefined); setRetry('');
+    if (remember === 'chat') setChatAccess(level);
+    if (remember === 'always') { setChatAccess(undefined); persist({ access: level }); }
     setError(''); setSteps(0); setBusy(true); setStatus(t('Forbinder…', 'Connecting…'));
     if (!share) {
+      setSettings(false);
+      if (granted && !remember && level !== actual) add('action', accessNames[level] + ' · ' + t('kun dette svar', 'this turn only'));
       add('user', (image ? '▧ ' : '') + question.trim());
-      setImage(undefined); setQuestion('');
+      setImage(undefined); setReference(''); setQuestion('');
     }
+    setNativeFolder(false);
     const history = messages.filter(m => m.role !== 'action').map(m => m.role + ': ' + m.text);
     session.current = startLocalSession({
       invoke: p.invoke, version: p.version, bridge: p.bridge, folder, writable,
-      turn: share ? null : { provider, model: model.trim(), effort, image: image ?? null,
-        prompt: buildPrompt(question.trim(), history, folder, writable) },
+      profile,
+      turn: share ? null : { provider, access: level, guide, nativeFolder: level === 'full' && nativeFolder && !!folder && writable, model: model.trim(), effort, image: image ?? null,
+        prompt: buildPrompt(question.trim(), history, folder, writable, level, profile, guide, reference) },
       event(kind, data) {
         switch (kind) {
           case 'opened': context.current = data; setEdit(''); break;
           case 'edit': setEdit(data); break;
-          case 'text': add('agent', data); break;
+          case 'text': answer += data; add('agent', data); break;
           case 'action':
+            if (/^(Codex|Claude|Antigravity) · Web/.test(data)) usedWeb = true;
             setStatus(data);
             if (/^cad_\w+…$/.test(data)) setSteps(n => n + 1);
             else add('action', data);
@@ -120,15 +179,48 @@ export default function LocalAgentPanel(p: Props) {
           case 'paired': setCode(''); setStatus(t('Tegning forbundet', 'Drawing connected')); break;
           case 'end':
             session.current = null;
+            setTurnAccess(undefined);
+            warnSource(usedWeb && !data && !/https?:\/\//i.test(answer));
+            if (!data && !share) setRetry(question.trim());
             setBusy(false); setPermission(''); setCode(''); setError(data); setStatus('');
             break;
         }
       },
     });
   };
+  const handleReference = async (file: File) => {
+    const text = await referenceText(file);
+    setReference(file.name + '\n' + text.slice(0,12000) + (text.length > 12000 ? '\n[…]' : ''));
+  };
+  const download = async (target: string) => {
+    if (actual === 'drawing' || locked || pending || request) return;
+    setLoading(true); setError('');
+    try {
+      const raw = await p.invoke('local_reference', { url: target }) as ArrayBuffer;
+      const bytes = new Uint8Array(raw);
+      if (!bytes.length) return;
+      if (bytes[0] === 37) {
+        const name = new URL(target).hostname + '.pdf';
+        await handleReference(new File([bytes], name, { type: 'application/pdf' }));
+      } else {
+        const type = bytes[0] === 137 ? 'image/png' : bytes[0] === 255 ? 'image/jpeg' : 'image/webp';
+        setImage(await scaleImage(new File([bytes], 'reference', { type })));
+      }
+      setUrl(''); setSettings(false);
+    } catch (e) { setError(String(e)); }
+    finally { setLoading(false); }
+  };
+  const showCommand = async (mode: 'demo' | 'prepare' | 'point') => {
+    const { resolveCommandName, COMMAND_CATALOG } = await import('../libs/core/commands');
+    const name = resolveCommandName(command.trim().toUpperCase() || 'CIRCLE');
+    if (!name || !COMMAND_CATALOG.some(c => c.name === name) || !p.bridge.guideCommand)
+      throw new Error(t('Skriv et kommandonavn, fx CIRCLE.', 'Enter a command, e.g. CIRCLE.'));
+    setError('');
+    await p.bridge.guideCommand(name, mode, () => !session.current && p.bridge.getActiveTab()?.tabId === tab?.tabId);
+  };
   const chooseFolder = async () => {
     const path = await p.invoke('local_folder') as string | null;
-    if (path) { setFolder(path); setWritable(false); }
+    if (path) { setFolder(path); setWritable(false); setNativeFolder(false); }
   };
   const startLogin = async () => {
     await p.invoke('local_login', { provider });
@@ -136,69 +228,155 @@ export default function LocalAgentPanel(p: Props) {
   };
   const permit = (allow: boolean) => { setPermission(''); void session.current?.permit(allow); };
   if (p.hidden) return null;
+  const last = messages[messages.length-1];
+  const suggested = retry && !locked && !question && last?.role === 'agent'
+    ? last.text.includes('[REQUEST_FULL]') && !guide ? 'full' : last.text.includes('[REQUEST_WEB]') ? 'web' : undefined
+    : undefined;
+  const selectLevel = (next: Access) => {
+    setNativeFolder(false);
+    setRequest(undefined); setPending(undefined);
+    if (next === 'drawing') { setChatAccess(undefined); persist({ access: next }); }
+    else setPending(next);
+  };
+  if (library) return <aside className="cad-dock-panel right-dock ai-dock local-chat" aria-label="AI Chat" data-testid="local-chat"
+    onKeyDown={e => e.stopPropagation()}>
+    <AgentLibrary t={t} close={text => { if (text) { setReference(text); setSettings(false); } setLibrary(false); }}/>
+  </aside>;
+  if (editing) return <aside className="cad-dock-panel right-dock ai-dock local-chat" aria-label="AI Chat" data-testid="local-chat"
+    onKeyDown={e => e.stopPropagation()}>
+    <AgentProfileEditor t={t} initial={editing === 'edit' ? profile : undefined} existing={prefs.profiles} done={saveProfile}/>
+  </aside>;
   const instruction = t('Kald cad_attach_window som første Desk2D-værktøj med code ', 'First call cad_attach_window with code ') + code + t('. Kald derefter cad_get_ui_context.', '. Then call cad_get_ui_context.');
   return (
     <aside className="cad-dock-panel right-dock ai-dock local-chat" aria-label="AI Chat" data-testid="local-chat"
       onKeyDown={e => { if (e.key === 'Escape' && !busy) p.onClose(); e.stopPropagation(); }}>
       <header className="local-row">
         <strong>✦ AI Chat</strong>
+        <button data-testid="local-guide" aria-pressed={guide} disabled={locked} onClick={() => { setNativeFolder(false); setGuide(!guide); setRequest(undefined); setPending(undefined); setError(''); }}>{t('Vis mig','Guide me')}</button>
         <button disabled={locked} onClick={reset}>{t('Ny chat', 'New chat')}</button>
         <button onClick={p.onClose} title={t('Luk og stop', 'Close and stop')} aria-label={t('Luk og stop', 'Close and stop')}>×</button>
       </header>
       <div className="local-context">{tab?.fileName} · {tab?.selectedIds.size ?? 0} {t('markeret', 'selected')}</div>
       <div className="local-row">
         <select aria-label={t('AI-klient', 'AI client')} data-testid="local-client" disabled={locked} value={provider}
-          onChange={e => { if (provider === e.target.value) return; reset(); setClient(undefined); setProvider(e.target.value as Provider); setFolder(null); setWritable(false); setModel(''); setEffort(''); }}>
+          onChange={e => { if (provider === e.target.value) return; reset(); setClient(undefined); persist({ provider: e.target.value as Provider }); setFolder(null); setWritable(false); }}>
           {Object.entries(clients).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
         <button disabled={locked} onClick={() => { setError(''); setStatus(''); setRefresh(n => n + 1); }}>{t('Opdatér', 'Refresh')}</button>
         {client?.installed && <button disabled={locked} onClick={() => void startLogin().catch(e => setError(String(e)))}>Login ↗</button>}
       </div>
+      <div className="local-row">
+        <select data-testid="local-access" aria-label={t('Adgang','Access')} className={'access-' + (turnAccess ?? actual)} value={turnAccess ?? pending ?? actual} disabled={locked}
+          onChange={e => selectLevel(e.target.value as Access)}>
+          {levels.map(x => <option key={x} value={x} disabled={guide && x === 'full'}>{accessNames[x]}</option>)}
+        </select>
+        <button data-testid="local-settings" aria-expanded={settings} disabled={locked} onClick={() => setSettings(!settings)}>{t('Indstillinger','Settings')}</button>
+      </div>
+      {pending ? <div className="agent-notice" data-testid="local-access-confirm">
+        <strong>{accessNames[pending]}</strong><p>{pending === 'full' ? fullWarning : webWarning}</p>
+        <button onClick={() => { setChatAccess(pending); setPending(undefined); }}>{t('Denne chat','This chat')}</button>
+        <button data-testid="local-access-save" onClick={() => { persist({ access: pending }); setChatAccess(undefined); setPending(undefined); }}>{t('Gem som standard','Save default')}</button>
+        <button onClick={() => setPending(undefined)}>{t('Annullér','Cancel')}</button>
+      </div> : chatAccess && <small>{t('Kun denne chat','This chat only')} · <button disabled={locked} onClick={() => { setNativeFolder(false); setChatAccess(undefined); }}>{accessNames[access]} ↩</button></small>}
+      {guide && (chatAccess ?? access) === 'full' && <small>{t('Full Agent er sat på pause i hjælpen.', 'Full Agent is paused in guide mode.')}</small>}
+      {(turnAccess ?? actual) === 'full' && !pending && <small className="agent-notice">{fullWarning}</small>}
+      {provider === 'antigravity' && actual !== 'full' && <small>{t('Antigravity styrer også selv sine værktøjer. Adgangsniveauet er ikke en netværksspærring.', 'Antigravity also controls its own tools. This level is not a network block.')}</small>}
+      {settings && <div className="agent-notice">
+        <p>{t('Standard for nye chats','Default for new chats')} · {accessNames[access]}</p>
+        <p>{webWarning}</p>
+        <p>{t('Eksterne AI-apps, som du forbinder til tegningen, bruger deres egne adgangsindstillinger.', 'External AI apps paired to the drawing retain their own access settings.')}</p>
+        {actual !== 'drawing' && <div className="local-row">
+          <input type="url" disabled={locked} aria-label="URL" value={url} placeholder="https://… PDF / PNG / JPG" onChange={e => setUrl(e.target.value)}/>
+          <button disabled={locked || !url.trim()} onClick={() => void download(url.trim())}>{t('Hent','Fetch')}</button>
+        </div>}
+        <button data-testid="local-library" disabled={locked} onClick={() => setLibrary(true)}>{t('Referencebibliotek','Reference library')}</button>
+        <button disabled={locked} onClick={() => selectLevel('drawing')}>{t('Nulstil adgang','Reset access')}</button>
+      </div>}
+      <div className="local-row">
+        <select disabled={locked} aria-label={t('Tegneprofil','Drafting profile')} data-testid="local-profile" value={prefs.active} onChange={e => persist({ active: e.target.value })}>
+          <option value="">{t('Ingen tegneprofil','No drafting profile')}</option>
+          {prefs.profiles.map(item => <option key={item.name}>{item.name}</option>)}
+        </select>
+        {profile && <button disabled={locked} onClick={() => setEditing('edit')}>{t('Ret','Edit')}</button>}
+        <button disabled={locked || prefs.profiles.length >= 40} data-testid="local-new-profile" onClick={() => setEditing('new')}>+ {t('Profil','Profile')}</button>
+      </div>
+      {profile && <small>{[...profile.standards, profile.layer, profile.units !== 'drawing' && profile.units].filter(Boolean).join(' · ')}</small>}
+      {guide && <section className="agent-notice">
+        <strong>{t('Hjælp uden redigering','Guidance without edits')}</strong>
+        <p>{t('Spørg i chatten, eller prøv en kommando her.','Ask in chat or try a command here.')}</p>
+        <div className="local-row"><input data-testid="local-guide-name" aria-label={t('Kommando','Command')} disabled={locked}
+          placeholder="CIRCLE" value={command} onChange={e => setCommand(e.target.value)} />
+          {(['point','prepare','demo'] as const).map((mode,i) => <button key={mode} disabled={locked} data-testid={'local-guide-'+mode}
+            onClick={() => void showCommand(mode).catch(e => setError(String(e)))}>{[t('Peg','Point'),'CLI','Demo'][i]}</button>)}
+        </div>
+      </section>}
       <small data-testid="local-install">{!client ? '…' : !client.installed ?
         t('Installér klienten og log ind først', 'Install and sign in first') + ' · ' + (provider === 'antigravity' ? 'agy' : provider) :
         client.loggedIn === true ? t('Logget ind', 'Signed in') : client.loggedIn === false ? t('Kontrollér login', 'Check sign-in') : t('Installeret · login kontrolleres ved brug', 'Installed · sign-in checked on use')}</small>
-      <div className="local-row">
+      {settings && <div className="local-row">
         <input aria-label="Model" placeholder={t('Standardmodel', 'Default model')} list="local-models" disabled={locked}
-          maxLength={100} value={model} onChange={e => setModel(e.target.value)} />
+          maxLength={100} value={model} onChange={e => configure({ model: e.target.value })} />
         <datalist id="local-models">{client?.models?.map(m => <option key={m} value={m}/>)}</datalist>
-        {provider !== 'antigravity' && <select disabled={locked} value={effort} aria-label={t('Indsats', 'Effort')} onChange={e => setEffort(e.target.value)}>
+        {provider !== 'antigravity' && <select disabled={locked} value={effort} aria-label={t('Indsats', 'Effort')} onChange={e => configure({ effort: e.target.value })}>
           <option value="">{t('Indsats', 'Effort')}</option>
           {['low', 'medium', 'high', 'xhigh'].map(v => <option key={v}>{v}</option>)}
         </select>}
-      </div>
+      </div>}
       <div className="local-row">
         <button disabled={locked} onClick={() => void chooseFolder().catch(e => setError(String(e)))}>{t('Vælg mappe', 'Pick folder')}</button>
-        <button disabled={locked} onClick={() => submit(true)} data-testid="local-share">{t('Del tegning med agent', 'Share with agent')}</button>
+        <button disabled={locked || guide || !!pending || !!request} onClick={() => submit(true)} data-testid="local-share">{t('Del tegning med agent', 'Share with agent')}</button>
       </div>
       {folder && <div className="local-scope">{folder}
-        <button disabled={locked} onClick={() => { setFolder(null); setWritable(false); }} aria-label={t('Fjern mappe', 'Remove folder')}>×</button>
-        <label><input disabled={locked} type="checkbox" checked={writable} onChange={e => setWritable(e.target.checked)} />
+        <button disabled={locked} onClick={() => { setFolder(null); setWritable(false); setNativeFolder(false); }} aria-label={t('Fjern mappe', 'Remove folder')}>×</button>
+        <label><input disabled={locked} type="checkbox" checked={writable} onChange={e => { setWritable(e.target.checked); setNativeFolder(false); }} />
           {t('Tillad nye filer i mappen', 'Allow new files in folder')}</label>
+        {writable && actual === 'full' && <label><input disabled={locked} type="checkbox" checked={nativeFolder} onChange={e => setNativeFolder(e.target.checked)}/>
+          {t('Giv også klientens egne værktøjer adgang til mappen. De kan ændre og slette filer.', 'Also allow client tools in this folder. They may change or delete files.')}</label>}
       </div>}
       <div className="local-log" ref={log} role="log">
         {!messages.length && !busy && <>
           <p>{t('Klienten kører på din computer. Din AI-udbyder kan modtage beskeder, billeder og tegningsdata. Brug din egen konto.', 'The client runs on your computer. Your AI provider can receive messages, images and drawing data. Use your own account.')}</p>
-          {[t('Kontrollér tegningen før laserskæring', 'Check this drawing for laser cutting'),
+          {(guide ? [t('Vis mig, hvordan jeg tegner en cirkel','Show me how to draw a circle'), t('Peg på knappen til målsætning','Point to the dimension button')] :
+            [t('Kontrollér tegningen før laserskæring', 'Check this drawing for laser cutting'),
             t('Målsæt de markerede emner', 'Dimension the selected parts'),
-            t('Tegn efter billedet. Jeg tilføjer mål bagefter.', 'Trace the image. I will add dimensions later.')].map(q =>
+            t('Tegn efter billedet. Jeg tilføjer mål bagefter.', 'Trace the image. I will add dimensions later.')]).map(q =>
               <button key={q} onClick={() => setQuestion(q)}>{q}</button>)}
         </>}
-        {messages.map((m, i) => <div data-role={m.role} key={i}>{m.text}</div>)}
+        {messages.map((m, i) => <div data-role={m.role} key={i}>{m.role === 'agent' ? <AgentMessage text={m.text.replace(/\[REQUEST_(WEB|FULL)\]/g, '')}
+          attach={actual === 'drawing' || locked || pending || request ? undefined : url => void download(url)}
+          open={url => void p.invoke('local_open_source', { url }).catch(e => setError(String(e)))}/> : m.text}</div>)}
+        {missingSource && !locked && <button onClick={() => setQuestion(t('Vis de direkte kildelinks til dit sidste svar, med udgave og dato.', 'Show the direct source links for the last answer, with edition and date.'))}>
+          {t('Ingen kildelinks i svaret. Bed om kilder →','No source links in reply. Ask for sources →')}</button>}
         {code && <>
           <p>{t('Indsæt i din tilsluttede AI-app. Engangskoden giver adgang til at ændre tegningen.', 'Paste into your connected AI app. The one-time code allows drawing edits.')}</p>
           <textarea data-testid="local-code" readOnly value={instruction} rows={5} onFocus={e => e.target.select()} />
           <button onClick={() => void navigator.clipboard.writeText(instruction).then(() => setStatus(t('Kopieret', 'Copied'))).catch(() => setError('Ctrl+C'))}>{t('Kopiér', 'Copy')}</button>
         </>}
       </div>
+      {suggested && !pending && !request && <button onClick={() => { setQuestion(retry); setRequest(suggested); }}>
+        {t('Prøv igen med ','Retry with ')}{accessNames[suggested]}…</button>}
+      {request && !locked && <section className="agent-notice" data-testid="local-escalate">
+        <strong>{t('Brug ','Use ')}{accessNames[request]}?</strong>
+        <p>{request === 'full' ? fullWarning : webWarning}</p>
+        <button data-testid="local-once" onClick={() => submit(false,request)}>{t('Kun én gang','Allow once')}</button>
+        <button onClick={() => submit(false,request,'chat')}>{t('Denne chat','This chat')}</button>
+        <button onClick={() => submit(false,request,'always')}>{t('Gem og send','Save & send')}</button>
+        <button onClick={() => submit(false,actual)}>{t('Fortsæt med ','Continue with ')}{accessNames[actual]}</button>
+        <button onClick={() => setRequest(undefined)}>{t('Annullér','Cancel')}</button>
+      </section>}
       {permission && <div role="alert">{t('Tillad én gang?', 'Allow once?')} {permission}
         <button onClick={() => permit(false)}>{t('Afvis', 'Deny')}</button>
         <button onClick={() => permit(true)}>{t('Tillad', 'Allow')}</button></div>}
       {error && <div role="alert">{error}</div>}
       {status && <small role="status">{steps > 0 && busy ? steps + ' · ' : ''}{status}</small>}
       {image && <button disabled={locked} onClick={() => setImage(undefined)}><img height="44" src={'data:image/png;base64,' + image} alt="" /> {t('Fjern billede', 'Remove image')} ×</button>}
-      {!busy && <textarea data-testid="local-message" rows={3} maxLength={14000} value={question} onChange={e => setQuestion(e.target.value)}
+      {reference && <details className="agent-notice" open><summary>{t('Tekst sendes én gang','Text shared once')} · {reference.length} {t('tegn','characters')}</summary>
+        <small>{t('Kontrollér uddraget før afsendelse. PDF-tabeller og symboler kan mangle.', 'Review before sending. PDF tables and symbols may be missing.')}</small>
+        <textarea value={reference} rows={5} maxLength={12500} onChange={e => setReference(e.target.value)}/>
+        <button onClick={() => setReference('')}>{t('Fjern','Remove')}</button></details>}
+      {!busy && <textarea data-testid="local-message" rows={3} maxLength={14000} value={question} onChange={e => { setRequest(undefined); setQuestion(e.target.value); }}
         placeholder={t('Hvad skal jeg gøre på tegningen?', 'What should I do in this drawing?')}
-        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(false); } }} />}
+        onKeyDown={e => { if (!pending && !request && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(false); } }} />}
       <div className="local-row">
         <label className="local-image">{t('Billede', 'Image')} +
           <input type="file" accept="image/png,image/jpeg,image/webp" disabled={locked} onChange={e => {
@@ -208,9 +386,16 @@ export default function LocalAgentPanel(p: Props) {
             void scaleImage(file).then(setImage).catch(e => setError(String(e))).finally(() => setLoading(false));
           }} />
         </label>
-        <button disabled={locked || edit !== tab?.tabId + '/' + tab?.editRevision} onClick={() => { p.onUndo(); setEdit(''); }}>{t('Fortryd', 'Undo')}</button>
+        <label className="local-image" title="PDF, TXT, MD, CSV">PDF +
+          <input type="file" data-testid="local-reference" accept=".pdf,.txt,.md,.csv" disabled={locked} onChange={e => {
+            const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+            setReference(''); setLoading(true); setError('');
+            void handleReference(file).catch(e => setError(String(e))).finally(() => setLoading(false));
+          }}/>
+        </label>
+        <button disabled={locked || guide || edit !== tab?.tabId + '/' + tab?.editRevision} onClick={() => { p.onUndo(); setEdit(''); }}>{t('Fortryd', 'Undo')}</button>
         {busy ? <button className="local-primary" data-testid="local-stop" onClick={() => void session.current?.stop()}>Stop</button> :
-          <button className="local-primary" data-testid="local-send" disabled={locked || !client?.installed || !question.trim()} onClick={() => submit(false)}>{t('Send', 'Send')} ↵</button>}
+          <button className="local-primary" data-testid="local-send" disabled={locked || !!pending || !!request || !client?.installed || !question.trim()} onClick={() => submit(false)}>{t('Send', 'Send')} ↵</button>}
       </div>
       <footer className="local-row">
         <button onClick={p.onConnect}>{t('Forbind ekstern AI', 'Connect external AI')} ↗</button>
