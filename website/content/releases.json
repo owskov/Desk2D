@@ -15,7 +15,7 @@
         {
           "tagEn": "Large DXF files",
           "tagDa": "Store DXF-filer",
-          "commands": ["OPEN", "SAVE"],
+          "commands": ["SAVE"],
           "en": "Track progress and cancel during DXF import. Closing a drawing frees memory for the next one. The desktop app saves large files in chunks and checks that the write finished.",
           "da": "Følg indlæsningen af DXF-filer, og afbryd med Esc. Når du lukker en tegning, frigøres hukommelse til den næste. Skrivebordsappen gemmer store filer i mindre dele og kontrollerer, at hele filen er skrevet."
         },
