@@ -3,6 +3,8 @@
   "releases": [
     {
       "version": "1.0.0-beta.16",
+      "storeNotesEn": "Open large DXF files with less memory, follow import progress and cancel with Esc. Save large drawings in smaller chunks. When you drop a drawing into Desk2D, Save starts in its original folder.\n\nSee the active file and Desk2D version in the title bar. An asterisk marks unsaved changes. Find video guides directly in F1 Help and review small outline gaps before exporting parts in Split Parts.\n\nMicrosoft Store manages updates to this edition.",
+      "storeNotesDa": "Åbn store DXF-filer med mindre hukommelse, følg indlæsningen og afbryd med Esc. Desk2D gemmer store tegninger i mindre dele. Når du trækker en tegning ind i Desk2D, foreslår Gem den oprindelige mappe.\n\nSe den aktive fil og Desk2D-versionen i titellinjen. En stjerne viser, at du har ændringer, som ikke er gemt. Find videoguider direkte i F1 Hjælp, og gennemgå små åbninger i konturerne før eksport i Opdel emner.\n\nMicrosoft Store håndterer opdateringer til denne udgave.",
       "date": "2026-12-12",
       "status": "released",
       "headlineEn": "Large DXF files, automatic updates and local AI for Windows",
