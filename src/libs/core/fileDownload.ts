@@ -32,6 +32,23 @@ export function fileSaveOrigin(file: File, item?: DataTransferItemLike, win: Pic
   }
 }
 
+interface BoundTab {
+  tabId: string;
+  sourceFileName?: string;
+  saveOrigin?: SaveOrigin;
+}
+
+/** Saving an older revision changes the file, but cannot settle newer edits or retarget another drawing. */
+export function refreshSaveBinding(snapshot: BoundTab, live: BoundTab | undefined,
+  written: SaveOrigin, settled: boolean, direct: boolean, fileName: string): void {
+  if (!snapshot.saveOrigin || !live || snapshot.tabId !== live.tabId || snapshot.saveOrigin !== live.saveOrigin) return;
+  const previous = snapshot.saveOrigin.destination;
+  const sameFile = direct && previous?.name === fileName && live.sourceFileName === snapshot.sourceFileName &&
+    written.destination?.name === fileName &&
+    (previous.file ? written.destination.file === previous.file : !!previous.key && written.destination.key === previous.key);
+  if (settled || sameFile) Object.assign(snapshot.saveOrigin, written);
+}
+
 export interface DownloadBlobResult {
   saved: boolean;
   cancelled: boolean;
@@ -211,7 +228,7 @@ export async function downloadBlobFile(
         // chunks read one at a time from the Blob. Base64 text would triple memory and exceed the
         // host's base64 payload cap (128 MiB), and one whole-file body would keep extra full copies.
         // The save dialog starts in the folder of the drawing the save came from (when known).
-        const key = origin && !origin.copy ? crypto.randomUUID().replace(/-/g, '') : undefined;
+        const key = direct?.key ?? (origin && !origin.copy ? crypto.randomUUID().replace(/-/g, '') : undefined);
         const originArgs = {
           ...(key ? { rememberKey: key } : {}),
           ...(direct?.key ? { directKey: direct.key } : {}),
@@ -262,7 +279,7 @@ export async function downloadBlobFile(
 
   const win = (opts?.win ?? (typeof window !== 'undefined' ? window : null)) as PickerWindow | null;
   const startIn = await origin?.handle;
-  if ((origin?.choose || startIn?.kind === 'file' || direct?.file) && win?.showSaveFilePicker) {
+  if ((origin?.choose || opts?.direct || startIn?.kind === 'file' || direct?.file) && win?.showSaveFilePicker) {
     try {
       const picked = direct?.file ?? await win.showSaveFilePicker({ suggestedName: safeName, ...(startIn ? { startIn } : {}) });
       const checkUnchanged = async () => {

@@ -68,7 +68,8 @@ impl SavedDrawings {
     pub fn resolve(&self, window: &str, key: &str, name: &str) -> Result<Target, String> {
         let entries = self.0.lock().map_err(|_| CHANGED)?;
         let (_, _, target) = entries.iter().find(|(w,k,t)| w == window && k == key &&
-            t.path.file_name().and_then(|n| n.to_str()) == Some(name)).ok_or(CHANGED)?;
+            t.path.file_name().and_then(|n| n.to_str()) == Some(name))
+            .ok_or("Save destination unavailable. Use Save As to choose the file again.")?;
         Ok(target.clone())
     }
 }
@@ -76,6 +77,18 @@ impl SavedDrawings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exact_picked_basenames_are_never_sanitized_for_repeat_writes() {
+        let bindings = SavedDrawings::default();
+        let key = "1234567890abcdef1234567890abcdef";
+        for name in [".plate.f2d".to_string(), format!("{}.f2d", "x".repeat(181))] {
+            let path = std::env::temp_dir().join(&name);
+            bindings.remember("main", Some(key.to_owned()), Target::written(path.clone(), 42));
+            assert_eq!(bindings.resolve("main", key, &name).unwrap().path, path);
+            assert!(bindings.resolve("main", key, &crate::sanitize_export_filename(&name)).is_err());
+        }
+    }
+
     #[test]
     fn repeat_save_requires_the_selected_file_and_detects_same_length_changes() {
         let name = format!("desk2d-{}-repeat.f2d", std::process::id());

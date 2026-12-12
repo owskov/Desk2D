@@ -3728,9 +3728,8 @@ async fn save_exported_file(
     direct_key: Option<String>,
     remember_key: Option<String>,
 ) -> Result<DesktopSaveFileResult, String> {
-    let safe_name = sanitize_export_filename(&filename);
     let bytes = decode_base64_strict(&data_base64, MAX_EXPORT_FILE_BYTES)?;
-    save_bytes_with_dialog(app, window, safe_name, &bytes, origin_id, save_copy, direct_key, remember_key)
+    save_bytes_with_dialog(app, window, filename, &bytes, origin_id, save_copy, direct_key, remember_key)
 }
 
 /// Streamed native saves of large drawings: `begin` asks for the destination, raw-binary chunks are
@@ -3823,7 +3822,10 @@ fn drawing_sink(app: &AppHandle, window: &WebviewWindow, name: &str, origin: Opt
     let guard = if let Some(key) = direct.filter(|_| copy != Some(true)) {
         app.state::<SavedDrawings>().resolve(window.label(), key, name)?
     } else {
-        let Some(dest) = pick_save_destination(app, window, name, origin)? else { return Ok(None) };
+        // Only a picker suggestion is sanitized. For a repeat write compare the exact
+        // basename the user picked, including a leading dot or a name over 180 characters.
+        let suggestion = sanitize_export_filename(name);
+        let Some(dest) = pick_save_destination(app, window, &suggestion, origin)? else { return Ok(None) };
         SaveTarget::capture(dest)?
     };
     if direct.is_some() && !guard.path.is_file() {
@@ -3851,8 +3853,7 @@ async fn begin_streamed_export_save(
             "Export payload exceeds maximum size ({MAX_STREAMED_EXPORT_FILE_BYTES} bytes)."
         ));
     }
-    let safe_name = sanitize_export_filename(&filename);
-    let Some(sink) = drawing_sink(&app, &window, &safe_name, origin_id.as_deref(), direct_key.as_deref(), save_copy)? else {
+    let Some(sink) = drawing_sink(&app, &window, &filename, origin_id.as_deref(), direct_key.as_deref(), save_copy)? else {
         return Ok(StreamedSaveBegin {
             cancelled: true,
             token: None,
@@ -3997,14 +3998,14 @@ fn remember_save_origin(app: &AppHandle, origin_id: Option<&str>, save_copy: Opt
 fn save_bytes_with_dialog(
     app: AppHandle,
     window: WebviewWindow,
-    safe_name: String,
+    filename: String,
     bytes: &[u8],
     origin_id: Option<String>,
     save_copy: Option<bool>,
     direct_key: Option<String>,
     remember_key: Option<String>,
 ) -> Result<DesktopSaveFileResult, String> {
-    let Some(sink) = drawing_sink(&app, &window, &safe_name, origin_id.as_deref(), direct_key.as_deref(), save_copy)? else {
+    let Some(sink) = drawing_sink(&app, &window, &filename, origin_id.as_deref(), direct_key.as_deref(), save_copy)? else {
         return Ok(DesktopSaveFileResult {
             saved: false,
             cancelled: true,

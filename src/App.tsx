@@ -87,6 +87,7 @@ import {
   documentBBox,
   downloadBlob,
   downloadBlobFile,
+  refreshSaveBinding,
   fileSaveOrigin,
   type SaveOrigin,
   DrawingSettings,
@@ -507,6 +508,9 @@ const saveFailedMessage = (
     return lang === 'da'
       ? `Kunne ikke gemme "${fileName}": filen ville fylde ${mib} MiB, mere end de ${limit} MiB som desktop-appen kan gemme. Intet blev ændret — ${isF2d ? 'gem som DXF (fylder normalt mindre), eller del tegningen op' : 'del tegningen op'}.`
       : `Could not save "${fileName}": the file would be ${mib} MiB, more than the ${limit} MiB the desktop app can save. Nothing was changed — ${isF2d ? 'save as DXF (usually smaller), or split the drawing' : 'split the drawing'}.`;
+  }
+  if (lang === 'da' && res.error?.includes('Save destination unavailable')) {
+    return 'Den tidligere filplacering er ikke tilgængelig. Vælg filen igen med Gem som.';
   }
   if (lang === 'da' && res.error?.includes('changed outside Desk2D')) {
     return 'Filen er ændret uden for Desk2D. Brug Gem som til at gemme en separat kopi.';
@@ -3781,7 +3785,8 @@ export const App: React.FC = () => {
     try {
       return await work();
     } catch (error) {
-      setFileNotice(String(error));
+      setFileNotice(uiLang === 'da' ? 'Gemning mislykkedes. Prøv Gem som, og kontrollér mappen.' :
+        'Save failed. Try Save As and check the folder.');
       appendLogs([String(error)]);
       return false;
     } finally {
@@ -3858,8 +3863,9 @@ export const App: React.FC = () => {
       }
 
       const lossless = !keepDirty && !isLossySave && !snapshotBedit?.dirty;
+      const direct = lossless && !forceFormat && !overrideDoc;
       const origin = { ...target.saveOrigin, copy: !lossless };
-      const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct: lossless && !forceFormat && !overrideDoc });
+      const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct });
       if (saveRes.cancelled) {
         appendLogs([`Save cancelled ("${savedName}").`]);
         return false;
@@ -3882,7 +3888,9 @@ export const App: React.FC = () => {
 
       const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing));
       const settled = settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed, lossless }]);
-      if (settled && target.saveOrigin && saveRes.via !== 'browser') Object.assign(target.saveOrigin, origin);
+      if (saveRes.via !== 'browser') {
+        refreshSaveBinding(target, tabsRef.current.find(t => t.tabId === target.tabId), origin, settled, direct, confirmedName);
+      }
       if (saveRes.via === 'browser') saveLogs[0] = 'Download started for “' + savedName + '”.';
       appendLogs(saveLogs);
       if (!lossless) setFileNotice(uiLang === 'da'
@@ -4290,7 +4298,10 @@ export const App: React.FC = () => {
       }));
       return complete && settled;
     } catch (err) {
-      const message = (err as Error).name === 'AbortError' ? 'SAVEALL cancelled.' : 'SAVEALL: ' + String(err);
+      const message = (err as Error).name === 'AbortError' ? (uiLang === 'da' ? 'Gem alle annulleret.' : 'SAVEALL cancelled.')
+        : uiLang === 'da' && String(err).includes('already exists')
+          ? 'En fil med samme navn findes allerede. Vælg en tom mappe.'
+          : 'SAVEALL: ' + String(err);
       setFileNotice(message);
       appendLogs([message]);
       return false;

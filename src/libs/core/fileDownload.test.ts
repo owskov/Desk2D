@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { basenameFromPath, downloadBlobFile, fileSaveOrigin, uint8ArrayToBase64 } from './fileDownload';
+import { basenameFromPath, downloadBlobFile, fileSaveOrigin, refreshSaveBinding, type SaveOrigin, uint8ArrayToBase64 } from './fileDownload';
 import { extractDroppedFiles } from './appPreferences';
 
 describe('fileDownload cross-platform save helper', () => {
@@ -68,6 +68,28 @@ describe('fileDownload cross-platform save helper', () => {
     expect(close).toHaveBeenCalledTimes(2);
   });
 
+  it('can save again after editing during a write, without retargeting a renamed tab', async () => {
+    let modified = 0;
+    const picked = {
+      name: 'Beam.f2d', kind: 'file', getFile: async () => ({ size: 1, lastModified: modified }),
+      createWritable: async () => ({ write: vi.fn(), close: () => { modified++; } }),
+    };
+    const win = { showSaveFilePicker: vi.fn().mockResolvedValue(picked) };
+    const snapshot = { tabId: 'b', sourceFileName: 'Beam.f2d', saveOrigin: {} as SaveOrigin };
+    const save = (origin: SaveOrigin) => downloadBlobFile(new Blob(['x']), picked.name, { win, origin, direct: true });
+    expect((await save(snapshot.saveOrigin)).saved).toBe(true);
+    const pending = { ...snapshot.saveOrigin };
+    expect((await save(pending)).saved).toBe(true);
+    const edited = { ...snapshot, dirty: true, editRevision: 7 };
+    refreshSaveBinding(snapshot, { ...edited, sourceFileName: 'New.f2d' }, pending, false, true, picked.name);
+    expect(snapshot.saveOrigin.destination?.modified).toBe(1);
+    refreshSaveBinding(snapshot, edited, pending, false, true, picked.name);
+    expect(edited.dirty).toBe(true);
+    expect((await save(edited.saveOrigin)).saved).toBe(true);
+    expect(win.showSaveFilePicker).toHaveBeenCalledOnce();
+    expect(modified).toBe(3);
+  });
+
   it('sends a native repeat key only for the same selected name and never for a copy', async () => {
     const invoke = vi.fn().mockResolvedValue({ saved: true, path: 'Folder/Part.f2d' });
     const win = { __TAURI_INTERNALS__: { invoke } };
@@ -78,6 +100,7 @@ describe('fileDownload cross-platform save helper', () => {
     expect(key).toMatch(/^[a-f0-9]{32}$/);
     await save('Part.f2d');
     expect(invoke.mock.calls[1][1].directKey).toBe(key);
+    expect(invoke.mock.calls[1][1].rememberKey).toBe(key);
     await save('Part.f2d', { ...origin, copy: true });
     await save('Other.f2d');
     for (const i of [0, 2, 3]) expect(invoke.mock.calls[i][1].directKey).toBeUndefined();

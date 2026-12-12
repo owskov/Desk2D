@@ -133,7 +133,12 @@ async function runSuite() {
     });
 
     await runCheck('P2', 'Binary .dwg (GNU LibreDWG WASM) & .dxf import under strict CSP', async () => {
-      await page.setInputFiles('[data-testid="file-open-input"]', dwgFixture);
+      // On Windows, WebKit can create a File with a name but no readable backing store from a path.
+      // Supply the same public fixture bytes directly so both engines exercise the actual parser.
+      const upload = (file, mimeType) => page.setInputFiles('[data-testid="file-open-input"]', {
+        name: path.basename(file), mimeType, buffer: fs.readFileSync(file),
+      });
+      await upload(dwgFixture, 'application/octet-stream');
       await page.waitForFunction(
         () => {
           const hasName = /r2018-ac1032-sample/i.test(document.body.textContent || '');
@@ -146,7 +151,7 @@ async function runSuite() {
       const dwgCount = await readEntityCountFromStatus(page);
       assert.ok(dwgCount >= 150, `Expected imported binary DWG to have >= 150 entities, got ${dwgCount}`);
 
-      await page.setInputFiles('[data-testid="file-open-input"]', dxfFixture);
+      await upload(dxfFixture, 'application/dxf');
       await page.waitForFunction(
         () => {
           const hasName = /r2000-ac1015-apartment/i.test(document.body.textContent || '');
@@ -211,6 +216,8 @@ async function runSuite() {
       const dxfStr = dxfBuf.toString('utf8');
       assert.ok(dxfBuf.length > 200 && dxfStr.includes('SECTION') && dxfStr.includes('EOF'), 'Invalid DXF export');
 
+      // Explicitly exercise download-only browsers even on Chromium with the file picker API.
+      await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
       const [f2dDl] = await Promise.all([
         page.waitForEvent('download', { timeout: 15000 }),
         submitCli(page, 'SAVE'),
@@ -431,6 +438,7 @@ async function runSuite() {
         await tauriPage.waitForFunction(() => !!window.finishSave);
         const request = await tauriPage.evaluate(() => window.__DESK2D_TAURI_SAVES__.at(-1));
         assert.equal(request.filename, 'Confirmed.f2d');
+        assert.ok(request.directKey && request.directKey === request.rememberKey, 'Repeat save lost its destination');
         assert.ok(JSON.parse(Buffer.from(request.dataBase64, 'base64').toString('utf8')));
       };
       const finish = async () => {

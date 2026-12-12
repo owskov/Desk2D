@@ -196,7 +196,9 @@ export default {
         await download.saveAs(savedPath);
         const size = fs.statSync(savedPath).size;
         assert(size > 10_000_000, `Saved DXF is suspiciously small (${size} bytes)`);
-        assert(/Saved ASCII DXF "Synthetic large survey\.dxf"/.test(await logText()), 'No save confirmation in the log');
+        assert(/Download started for “Synthetic large survey\.dxf”/.test(await logText()), 'Missing browser download status');
+        assert(!/Saved ASCII DXF/.test(await logText()), 'A download alone cannot confirm a write');
+        assert((await page.locator('.doc-tab.active').getAttribute('title')).includes('*'), 'Browser download discarded recovery');
         const tabsBefore = (await summary()).tabCount;
         await page.setInputFiles('[data-testid="file-open-input"]', savedPath);
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount === n, tabsBefore + 1, { timeout: 120000 });
