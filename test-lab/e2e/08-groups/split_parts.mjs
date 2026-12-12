@@ -1873,6 +1873,9 @@ export default {
         await page.getByTestId('split-gaps-undo-unavailable').waitFor({ timeout: 3000 })
           .catch(() => assert(false, 'After a profile switch the notice must say that Undo is not available and why'));
         assert(await page.getByTestId('split-gaps-undo-btn').isDisabled(), 'After a profile switch the Undo button is disabled');
+        const endedText = await page.getByTestId('split-gaps-closed-notice').innerText();
+        assert(!/Undo takes out/.test(endedText) && (endedText.match(/Ctrl\+Z/g) ?? []).length === 1,
+          `After a profile switch the notice never says what Undo would do, and names Ctrl+Z once (${endedText})`);
         assert(await countLines() === 5, 'A profile switch keeps the closing line');
         await page.keyboard.press('Escape');
         if (await page.getByTestId('split-parts-dialog').isVisible()) await page.keyboard.press('Escape');

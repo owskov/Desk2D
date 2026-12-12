@@ -1091,6 +1091,18 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const total = gapUndoSteps.reduce((sum, s) => sum + s.lineIds.length, 0);
     const lastN = gapUndoPlan.lineIds.length;
     const fileName = activeExtDoc?.fileName;
+    // Undo ended by a profile switch: the notice says only what was closed (the bold line says why Undo is unavailable
+    // and points to Ctrl+Z), never what Undo would do
+    const ended = Boolean(gapUndoEnded[activeSourceId]);
+    if (ended) {
+      return fileName
+        ? (da
+          ? `Lukket ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i ${fileName} — ${total === 1 ? 'den kommer' : 'de kommer'} med i eksporten.`
+          : `Closed ${total} ${total === 1 ? 'gap' : 'gaps'} with straight ${total === 1 ? 'line' : 'lines'} in ${fileName} — ${total === 1 ? 'it is' : 'they are'} included in the export.`)
+        : (da
+          ? `Lukket ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i tegningen — ${total === 1 ? 'den kommer' : 'de kommer'} med i eksporten.`
+          : `Closed ${total} ${total === 1 ? 'gap' : 'gaps'} with straight ${total === 1 ? 'line' : 'lines'} in the drawing — ${total === 1 ? 'it is' : 'they are'} included in the export.`);
+    }
     const closed = fileName
       ? (da
         ? `Lukket ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i ${fileName} — ${total === 1 ? 'den kommer' : 'de kommer'} med i eksporten.`
