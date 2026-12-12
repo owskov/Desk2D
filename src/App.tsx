@@ -639,6 +639,41 @@ function syncDocumentTableFormulas(doc: CadDocument): CadDocument {
   return changed ? { ...doc, entities: nextEntities } : doc;
 }
 
+/**
+ * Dock header (pin / swap side) for a side panel. Built outside App on purpose: the element is memoized, and
+ * handlers created inside App would keep the App render they came from alive — and with it every drawing open at
+ * that moment, long after those drawings are closed (the memo is rebuilt only when the panel layout changes).
+ */
+function buildDockHeaderControls(
+  id: SidePanelId,
+  side: 'left' | 'right',
+  pinned: boolean,
+  uiLang: AppLanguage,
+  togglePin: (id: SidePanelId) => void,
+  swapSide: (id: SidePanelId) => void,
+) {
+  return (
+    <DockHeaderControls
+      id={id}
+      side={side}
+      pinned={pinned}
+      uiLang={uiLang}
+      onTogglePin={() => togglePin(id)}
+      onSwapSide={() => swapSide(id)}
+    />
+  );
+}
+
+/**
+ * Clears a notice after `ms`; returns the effect cleanup. Kept outside App so neither the timer nor the cleanup
+ * holds the App render that showed the notice (and every drawing open then): a "too large to open" notice used to
+ * keep the closed drawings alive for its 7 seconds, so re-opening right after closing them was refused again.
+ */
+function clearNoticeAfter(setNotice: (next: null) => void, ms: number): () => void {
+  const timer = window.setTimeout(() => setNotice(null), ms);
+  return () => window.clearTimeout(timer);
+}
+
 /** Isolate canvas rendering errors so open tabs, autosave, and Save/Export controls stay alive. */
 class CanvasErrorBoundary extends React.Component<
   { resetKey: string; children: React.ReactNode },
@@ -1288,29 +1323,13 @@ export const App: React.FC = () => {
   const aiImportInputRef = useRef<HTMLInputElement>(null);
   const [uiLang, setUiLang] = useState<AppLanguage>(() => readAppLanguage());
   const propsDockControls = useMemo(
-    () => (
-      <DockHeaderControls
-        id="props"
-        side={sidePanelLayout.props.side}
-        pinned={panelPinned.props}
-        uiLang={uiLang}
-        onTogglePin={() => toggleSidePanelPin('props')}
-        onSwapSide={() => swapSidePanelSide('props')}
-      />
-    ),
+    () =>
+      buildDockHeaderControls('props', sidePanelLayout.props.side, panelPinned.props, uiLang, toggleSidePanelPin, swapSidePanelSide),
     [sidePanelLayout.props.side, panelPinned.props, uiLang, toggleSidePanelPin, swapSidePanelSide],
   );
   const layersDockControls = useMemo(
-    () => (
-      <DockHeaderControls
-        id="layers"
-        side={sidePanelLayout.layers.side}
-        pinned={panelPinned.layers}
-        uiLang={uiLang}
-        onTogglePin={() => toggleSidePanelPin('layers')}
-        onSwapSide={() => swapSidePanelSide('layers')}
-      />
-    ),
+    () =>
+      buildDockHeaderControls('layers', sidePanelLayout.layers.side, panelPinned.layers, uiLang, toggleSidePanelPin, swapSidePanelSide),
     [sidePanelLayout.layers.side, panelPinned.layers, uiLang, toggleSidePanelPin, swapSidePanelSide],
   );
   // Parametric: constraint selected on the canvas, and requests to select one from the Parameters list
@@ -3019,9 +3038,13 @@ export const App: React.FC = () => {
     [handleUndo, mutateTab, appendLogs],
   );
 
+  // Read through a ref: depending on `doc.settings.units` kept this callback (and so the render it was made in, with
+  // the drawing that was open then) alive after that drawing was closed, because a new blank drawing has the same units.
+  const docUnitsRef = useRef(doc.settings.units);
+  docUnitsRef.current = doc.settings.units;
   const handleNewBlankDrawing = useCallback(
     (units?: CadUnit) => {
-      const targetUnits = units ?? doc.settings.units;
+      const targetUnits = units ?? docUnitsRef.current;
       const name = nextUntitledDrawingName(tabsRef.current);
       const blankDoc = createBlankDocument(name, targetUnits);
       const fileName = formatDrawingFileName(blankDoc.name, defaultDrawingFormat);
@@ -3034,7 +3057,7 @@ export const App: React.FC = () => {
         `NEW: Opened blank ${defaultDrawingFormat.toUpperCase()} drawing "${fileName}" (${targetUnits}).`,
       ]);
     },
-    [doc.settings.units, defaultDrawingFormat, clearAllCommands, appendLogs],
+    [defaultDrawingFormat, clearAllCommands, appendLogs],
   );
 
   const handleUpdateDefaultDrawingFormat = useCallback(
@@ -4146,11 +4169,7 @@ export const App: React.FC = () => {
   const [importProgress, setImportProgress] = useState<{ name: string; percent: number; preparing: boolean } | null>(null);
   const importAbortRef = useRef<AbortController | null>(null);
   const importBannerTimerRef = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (!fileNotice) return;
-    const t = window.setTimeout(() => setFileNotice(null), 7000);
-    return () => window.clearTimeout(t);
-  }, [fileNotice]);
+  useEffect(() => (fileNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined), [fileNotice]);
 
   const handleExportWBlock = useCallback((req?: WBlockRequest) => {
     try {

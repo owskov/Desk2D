@@ -1013,49 +1013,46 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     });
   };
 
-  // Instant 120 FPS bitmap preview blit during pan drag & rapid wheel zoom on heavy drawings
-  const paintFastScenePreview = useCallback(
-    (nextCam: CameraState) => {
-      const canvas = canvasRefExternal.current;
-      const snapCanvas = sceneSnapshotRef.current;
-      const meta = sceneSnapshotMetaRef.current;
-      if (!canvas || !snapCanvas || !meta || meta.width !== size.width || meta.height !== size.height) return;
-      const dpr = window.devicePixelRatio || 1;
-      const ctx = ensureCanvasSize(canvas, size.width, size.height, dpr);
-      if (!ctx) return;
+  // Instant 120 FPS bitmap preview blit during pan drag & rapid wheel zoom on heavy drawings.
+  // Plain per-render functions on purpose: a useCallback with rarely-changing deps keeps the whole render it was
+  // created in alive (V8 shares one closure context per render), and with it that render's props. After closing
+  // drawings, that kept every closed drawing in memory until the canvas was resized again.
+  const paintFastScenePreview = (nextCam: CameraState) => {
+    const canvas = canvasRefExternal.current;
+    const snapCanvas = sceneSnapshotRef.current;
+    const meta = sceneSnapshotMetaRef.current;
+    if (!canvas || !snapCanvas || !meta || meta.width !== size.width || meta.height !== size.height) return;
+    const dpr = window.devicePixelRatio || 1;
+    const ctx = ensureCanvasSize(canvas, size.width, size.height, dpr);
+    if (!ctx) return;
 
-      ctx.fillStyle = theme === 'dark' ? '#12151c' : '#f8fafc';
-      ctx.fillRect(0, 0, size.width, size.height);
+    ctx.fillStyle = theme === 'dark' ? '#12151c' : '#f8fafc';
+    ctx.fillRect(0, 0, size.width, size.height);
 
-      const scale = nextCam.zoom / meta.cam.zoom;
-      const dx = (meta.cam.x - nextCam.x) * nextCam.zoom;
-      const dy = -(meta.cam.y - nextCam.y) * nextCam.zoom;
-      ctx.save();
-      ctx.translate(size.width * 0.5 + dx, size.height * 0.5 + dy);
-      ctx.scale(scale, scale);
-      ctx.translate(-size.width * 0.5, -size.height * 0.5);
-      ctx.drawImage(snapCanvas, 0, 0, size.width, size.height);
-      ctx.restore();
+    const scale = nextCam.zoom / meta.cam.zoom;
+    const dx = (meta.cam.x - nextCam.x) * nextCam.zoom;
+    const dy = -(meta.cam.y - nextCam.y) * nextCam.zoom;
+    ctx.save();
+    ctx.translate(size.width * 0.5 + dx, size.height * 0.5 + dy);
+    ctx.scale(scale, scale);
+    ctx.translate(-size.width * 0.5, -size.height * 0.5);
+    ctx.drawImage(snapCanvas, 0, 0, size.width, size.height);
+    ctx.restore();
 
-      drawOverlayRef.current(nextCam);
-    },
-    [canvasRefExternal, size.width, size.height, theme],
-  );
+    drawOverlayRef.current(nextCam);
+  };
 
-  const scheduleInteractivePreview = useCallback(
-    (nextCam: CameraState) => {
-      liveCameraRef.current = nextCam;
-      if (previewRafRef.current === null) {
-        previewRafRef.current = window.requestAnimationFrame(() => {
-          previewRafRef.current = null;
-          if (liveCameraRef.current) {
-            paintFastScenePreview(liveCameraRef.current);
-          }
-        });
-      }
-    },
-    [paintFastScenePreview],
-  );
+  const scheduleInteractivePreview = (nextCam: CameraState) => {
+    liveCameraRef.current = nextCam;
+    if (previewRafRef.current === null) {
+      previewRafRef.current = window.requestAnimationFrame(() => {
+        previewRafRef.current = null;
+        if (liveCameraRef.current) {
+          paintFastScenePreview(liveCameraRef.current);
+        }
+      });
+    }
+  };
 
   const commitLiveCamera = useCallback(() => {
     if (wheelSettleTimerRef.current !== null) {

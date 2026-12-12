@@ -52,15 +52,22 @@ export default {
 
       await recordStep('Large DXF import', 'File > Open (synthetic 80 MB DXF)', 'Progress banner + Cancel button', async () => {
         const canvasBefore = await page.locator('[data-testid="cad-viewport"]').boundingBox();
-        await startOpen();
-        // One round trip: the parse is only cancellable for about a second on a fast machine, so read
-        // everything at once and click Cancel before the banner switches to "Preparing … for display".
-        const during = await page.evaluate(() => {
-          const b = document.querySelector('[data-testid="import-progress"]');
-          const r = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
-          return { w: r.width, h: r.height, role: b?.getAttribute('role'), text: b?.textContent ?? '', bars: b?.querySelectorAll('[role="progressbar"]').length ?? 0 };
-        });
-        await page.locator('[data-testid="import-progress-cancel"]').click({ timeout: 5000 });
+        // The parse is only cancellable for about a second on a fast machine: slow the page down so the
+        // click reliably lands before the banner switches to "Preparing … for display", and read
+        // everything in one round trip.
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+        let during;
+        try {
+          await startOpen();
+          during = await page.evaluate(() => {
+            const b = document.querySelector('[data-testid="import-progress"]');
+            const r = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+            return { w: r.width, h: r.height, role: b?.getAttribute('role'), text: b?.textContent ?? '', bars: b?.querySelectorAll('[role="progressbar"]').length ?? 0 };
+          });
+          await page.locator('[data-testid="import-progress-cancel"]').click({ timeout: 5000 });
+        } finally {
+          await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        }
         assert(during.h === canvasBefore.height && during.w === canvasBefore.width, 'The import banner resized the canvas (layout shift)');
         assert(during.role === 'status', 'Import banner is not announced as a status region');
         assert(/Opening "Synthetic large survey\.dxf"/.test(during.text) && /\d+ %/.test(during.text), `Banner does not name the file with a percentage: ${during.text}`);
@@ -169,24 +176,40 @@ export default {
         return `saved ${(size / 1e6).toFixed(0)} MB DXF re-opened with all ${expected} objects`;
       });
 
-      await recordStep('Large DXF import', 'Alt+W on both large tabs', 'Closing large drawings frees their memory', async () => {
+      await recordStep('Large DXF import', 'Resize the window, Alt+W on one large tab, CLOSEALL', 'Closing large drawings frees their memory', async () => {
         const openHeapMb = await heapAfterGcMb();
-        for (let k = 0; k < 2; k++) {
-          const tabs = (await summary()).tabCount;
-          await page.keyboard.press('Alt+w');
-          const confirm = page.locator('[data-testid="confirm-dialog-confirm"]');
-          if (await confirm.isVisible().catch(() => false)) await confirm.click();
-          await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount === n, tabs - 1, { timeout: 30000 });
-        }
+        // Resize the canvas while both large drawings are open (as a window resize, a docked panel or an error
+        // message does). A canvas callback memoized on its size used to keep that render alive, and with it
+        // every drawing open at that moment, after they were all closed.
+        const viewport = page.viewportSize();
+        await page.setViewportSize({ width: viewport.width - 120, height: viewport.height - 60 });
+        await waitRaf(page);
+        await waitRaf(page);
+        const tabs = (await summary()).tabCount;
+        await page.keyboard.press('Alt+w');
+        const confirm = page.locator('[data-testid="confirm-dialog-confirm"]');
+        if (await confirm.isVisible().catch(() => false)) await confirm.click();
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount === n, tabs - 1, { timeout: 30000 });
+        // Close the rest from the command line: CLOSEALL leaves one new blank drawing with the units of the closed
+        // one, so nothing that depends on the drawing's units changes (a callback keyed on them used to keep the
+        // first opened large drawing alive).
+        await page.locator('[data-testid="cli-input"]').click();
+        await page.keyboard.type('CLOSEALL');
+        await page.keyboard.press('Enter');
+        const discard = page.locator('[data-testid="close-all-discard-btn"]');
+        await discard.waitFor({ state: 'visible', timeout: 1500 }).then(() => discard.click(), () => {});
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().tabCount === 1, null, { timeout: 30000 });
+        assert(/CLOSEALL: Closed \d+ drawing tab\(s\)\./.test(await logText()), 'No CLOSEALL confirmation in the log');
         await waitRaf(page);
         await waitRaf(page);
         const closedHeapMb = await heapAfterGcMb();
+        await page.setViewportSize(viewport);
         // Two large drawings were open; after closing them the heap must fall back close to where it started.
         assert(
           closedHeapMb < baselineHeapMb + (openHeapMb - baselineHeapMb) * 0.25,
           `Closed drawings were not released: heap ${baselineHeapMb} MB at start, ${openHeapMb} MB open, ${closedHeapMb} MB after closing`,
         );
-        return `heap ${baselineHeapMb} MB at start, ${openHeapMb} MB with two large drawings, ${closedHeapMb} MB after closing them`;
+        return `heap ${baselineHeapMb} MB at start, ${openHeapMb} MB with two large drawings, ${closedHeapMb} MB after resizing the window and closing them (Alt+W, CLOSEALL)`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Uncaught page/console errors in the large DXF import workflow');
