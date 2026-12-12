@@ -34,9 +34,13 @@ data returned by tools. A locally installed client can still use an online model
    or take a screen snip (Win+Shift+S), click the message field and paste (Ctrl+V). Check the thumbnail
    before sending. A new image replaces the previous one. Use **Remove image** to discard it.
    PNG, JPEG and WebP up to 20 MB are supported. Check scale and dimensions before fabrication.
-3. For folder jobs use **Pick folder**. File access through Desk2D is off initially. Enable
-   **Allow new files in folder** to export. The panel refuses overwrites. These controls apply to
-   the Desk2D tools. Review the permissions of your AI client separately.
+3. For folder jobs, paste a full local folder path into the message. Put it on a separate line
+   or in quotes if it contains spaces. When Desk2D suggests a folder, check the exact path and
+   choose **Share & send · allow new files** for copies or **Share & send · read only** to inspect.
+   The grant expires after this request. **Back** returns to the draft without sending.
+   For repeated jobs use **Pick folder** and enable **Allow new files in folder** to export.
+   **Full Agent** alone does not select a folder. The Desk2D tools refuse overwrites.
+   The client's own tools have separate permissions. **Share with external AI** pairs a separate client.
 4. Expand **Activity** to inspect tool calls, approve any interactive hand-off, or use **Stop**. Closing the panel stops
    sharing. Editing the drawing yourself or changing the selection or tab interrupts subsequent
    drawing calls. Start a fresh request to continue. **Undo** reverts the latest drawing edit.
@@ -77,7 +81,7 @@ External clients can request the same assistance using `cad_start_command` with 
 
 ## Share an existing drawing with an external client
 
-After connecting the AI app below, open **✦ AI → Share with agent** in the drawing window.
+After connecting the AI app below, open **✦ AI → Share with external AI** in the drawing window.
 Paste the message into a trusted local client. The first call should be `cad_attach_window`
 with the one-time code, followed by `cad_get_ui_context`. The code allows drawing edits and
 expires after five minutes if unused. The temporary listener is on loopback only and accepts

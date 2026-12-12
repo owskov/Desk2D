@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { buildPrompt, imageOnlyMessage, startLocalSession, type Bridge, type Provider } from '../libs/agent/localSession';
 import type { DesktopInvoke } from '../libs/agent/desktopMcpHost';
 import { currentProfile, levels, PREFERENCE_KEY, readPreferences, suggestAccess, type Access, type AgentPreferences, type DraftProfile } from '../libs/agent/agentPreferences';
+import { suggestedFolder } from '../libs/agent/folderSuggestion';
 import { AgentProfileEditor } from './AgentProfileEditor';
 import { AgentLibrary, referenceText } from './AgentLibrary';
 import { AgentDrawingPicker, type ChatDrawing } from './AgentDrawingPicker';
@@ -111,6 +112,9 @@ export default function LocalAgentPanel(p: Props) {
   const [image, setImage] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [question, setQuestion] = useState('');
+  const [folderRequest, setFolderRequest] = useState<{
+    path: string; level: Access; remember?: 'chat' | 'always';
+  }>();
   const [folder, setFolder] = useState<string | null>(null);
   const [writable, setWritable] = useState(false);
   const [nativeFolder, setNativeFolder] = useState(false);
@@ -194,6 +198,7 @@ export default function LocalAgentPanel(p: Props) {
   const reset = () => {
     // A worker can open a tab and submit geometry before React paints that tab.
     // The revision guard below invalidates only a reveal from a different drawing.
+    setFolderRequest(undefined);
     setProgress(undefined);
     setSettings(false);
     warnSource(false); setNativeFolder(false); setLibrary(false); setUrl(''); setReference(''); setChatAccess(undefined); setPending(undefined); setRequest(undefined); setRetry('');
@@ -303,7 +308,9 @@ export default function LocalAgentPanel(p: Props) {
     return () => { ref.current = null; };
   });
   const canSend = !paused && !!client?.installed && !!(question.trim() || image);
-  const submit = (share: boolean, granted?: Access, remember?: 'chat' | 'always') => {
+  // A path typed in the message can authorize a single MCP turn only after confirmation.
+  const submit = (share: boolean, granted?: Access, remember?: 'chat' | 'always',
+    once?: { path: string; writable: boolean } | null) => {
     if (paused || !sameDrawing() || locked || session.current || !tab || (!share && !canSend)) return;
     const level = granted ?? actual;
     if (pending || (guide && level === 'full')) return;
@@ -311,6 +318,18 @@ export default function LocalAgentPanel(p: Props) {
       const wanted = suggestAccess(question, actual);
       if (wanted && !(guide && wanted === 'full')) { setRequest(wanted); return; }
     }
+    if (!guide && !share && once === undefined) {
+      const path = suggestedFolder(question);
+      if (path && path !== folder) {
+        setRequest(undefined);
+        setError('');
+        setFolderRequest({ path, level, remember });
+        return;
+      }
+    }
+    const turnFolder = once === undefined ? folder : once?.path ?? null;
+    const turnWritable = once === undefined ? writable : !!once?.writable;
+    setFolderRequest(undefined);
     let usedWeb = false;
     let answer = '';
     warnSource(false);
@@ -331,7 +350,12 @@ export default function LocalAgentPanel(p: Props) {
     setNativeFolder(false);
     const history = messages.filter(m => m.role !== 'action').map(m => m.role + ': ' + m.text);
     session.current = startLocalSession({
-      invoke: p.invoke, version: p.version, folder, writable,
+      invoke: p.invoke, version: p.version, folder: turnFolder, writable: turnWritable,
+      onSetupFailure() {
+        // No prompt was delivered. Restore the complete draft for correction.
+        if (share) return;
+        setMessages(messages); setQuestion(question); setImage(image); setReference(reference);
+      },
       bridge: {
         ...p.bridge,
         onActivity: signal,
@@ -347,8 +371,8 @@ export default function LocalAgentPanel(p: Props) {
         },
       },
       profile,
-      turn: share ? null : { provider, access: level, guide, nativeFolder: level === 'full' && nativeFolder && !!folder && writable, model: model.trim(), effort, image: image ?? null,
-        prompt: buildPrompt(question.trim() || imageOnlyMessage(p.lang), history, folder, writable, level, profile, guide, reference,
+      turn: share ? null : { provider, access: level, guide, nativeFolder: once === undefined && level === 'full' && nativeFolder && !!folder && writable, model: model.trim(), effort, image: image ?? null,
+        prompt: buildPrompt(question.trim() || imageOnlyMessage(p.lang), history, turnFolder, turnWritable, level, profile, guide, reference,
           !tab.mutationBlockReason && tab.doc.activeSpace === 'model' && !tab.doc.entities.length && !tab.selectedIds.size
             ? tab.doc.settings.units : undefined, playback) },
       event(kind, data) {
@@ -458,6 +482,44 @@ export default function LocalAgentPanel(p: Props) {
     if (next === 'drawing') { setChatAccess(undefined); persist({ access: next }); }
     else setPending(next);
   };
+  if (folderRequest) {
+    const { path, level, remember } = folderRequest;
+    const cancel = () => { setFolderRequest(undefined); setError(''); };
+    const pick = async () => {
+      setLoading(true);
+      try {
+        const picked = await p.invoke('local_folder') as string | null;
+        if (picked && sameDrawing()) setFolderRequest(prev => prev && { ...prev, path: picked });
+      } catch (e) { if (sameDrawing()) setError(String(e)); }
+      finally { setLoading(false); }
+    };
+    return <aside className="cad-dock-panel right-dock ai-dock local-chat" aria-label="AI Chat" data-testid="local-chat"
+      onKeyDown={e => { if (e.key === 'Escape') cancel(); e.stopPropagation(); }}>
+      <header className="local-row"><strong>✦ AI Chat</strong><small>{accessNames[level]}</small>
+        <button autoFocus onClick={cancel} disabled={loading}>{t('Tilbage', 'Back')}</button>
+      </header>
+      <section data-testid="local-folder-request" className="local-folder-request">
+        <strong>{t('Del mappe til denne opgave?', 'Share folder for this task?')}</strong>
+        <span>{t('Desk2D skal have adgang til mappen for at behandle tegningerne.', 'Desk2D needs access to the folder to process its drawings.')}</span>
+        <div className="agent-notice" data-testid="local-folder-path"><bdi>{path}</bdi></div>
+        <button onClick={() => void pick()} disabled={loading}>{t('Vælg en anden mappe…', 'Choose another folder…')}</button>
+        <small>{t('Desk2D kan læse tegninger og gemme nye filer i mappen og dens undermapper. Originaler kan ikke overskrives via Desk2D.',
+          'Desk2D can read drawings and save new files in this folder and its subfolders. Desk2D cannot overwrite originals.')}</small>
+        <button className="local-primary" data-testid="local-folder-copies" disabled={loading}
+          onClick={() => submit(false, level, remember, { path, writable: true })}>
+          {t('Del og send · tillad nye filer', 'Share & send · allow new files')}
+        </button>
+        <button data-testid="local-folder-read" disabled={loading}
+          onClick={() => submit(false, level, remember, { path, writable: false })}>
+          {t('Del og send · kun læsning', 'Share & send · read only')}
+        </button>
+        <button data-testid="local-folder-skip" disabled={loading}
+          onClick={() => submit(false, level, remember, null)}>{t('Send uden mappedeling', 'Send without folder access')}</button>
+        {level === 'full' && <small>{t('Full Agents egne værktøjer følger stadig klientens tilladelser.', 'Full Agent’s own tools still follow client permissions.')}</small>}
+        {error && <div role="alert">{error}</div>}
+      </section>
+    </aside>;
+  }
   if (library) return <aside className="cad-dock-panel right-dock ai-dock local-chat" aria-label="AI Chat" data-testid="local-chat"
     onKeyDown={e => e.stopPropagation()}>
     <AgentLibrary t={t} close={text => { if (text) { setReference(text); setSettings(false); } setLibrary(false); }}/>
@@ -520,7 +582,7 @@ export default function LocalAgentPanel(p: Props) {
         <button onClick={() => { setChatAccess(pending); setPending(undefined); }}>{t('Denne chat','This chat')}</button>
         <button data-testid="local-access-save" onClick={() => { persist({ access: pending }); setChatAccess(undefined); setPending(undefined); }}>{t('Gem som standard','Save default')}</button>
         <button onClick={() => setPending(undefined)}>{t('Annullér','Cancel')}</button>
-      </div> : chatAccess && <small>{t('Kun denne chat','This chat only')} · <button disabled={locked} onClick={() => { setNativeFolder(false); setChatAccess(undefined); }}>{accessNames[access]} ↩</button></small>}
+      </div> : chatAccess && <small>{accessNames[chatAccess]} · {t('kun denne chat','this chat only')} <button disabled={locked} onClick={() => { setNativeFolder(false); setChatAccess(undefined); }}>{t('Tilbage til ', 'Revert to ')}{accessNames[access]} ↩</button></small>}
       {guide && (chatAccess ?? access) === 'full' && <small>{t('Full Agent er sat på pause i hjælpen.', 'Full Agent is paused in guide mode.')}</small>}
       {(turnAccess ?? actual) === 'full' && !pending && <small className="agent-notice">{fullWarning}</small>}
       {provider === 'antigravity' && actual !== 'full' && <small>{t('Antigravity styrer også selv sine værktøjer. Adgangsniveauet er ikke en netværksspærring.', 'Antigravity also controls its own tools. This level is not a network block.')}</small>}
@@ -581,7 +643,7 @@ export default function LocalAgentPanel(p: Props) {
       </section>}
       <div className="local-row">
         <button disabled={locked} onClick={() => void chooseFolder().catch(e => setError(String(e)))}>{t('Vælg mappe', 'Pick folder')}</button>
-        <button disabled={paused || locked || guide || !!pending || !!request} onClick={() => submit(true)} data-testid="local-share">{t('Del tegning med agent', 'Share with agent')}</button>
+        <button disabled={paused || locked || guide || !!pending || !!request} onClick={() => submit(true)} data-testid="local-share">{t('Del med ekstern AI', 'Share with external AI')}</button>
       </div>
       {folder && <div className="local-scope">{folder}
         <button disabled={locked} onClick={() => { setFolder(null); setWritable(false); setNativeFolder(false); }} aria-label={t('Fjern mappe', 'Remove folder')}>×</button>

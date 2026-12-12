@@ -187,3 +187,7 @@
 .local-picker-items input { flex: none; width: 16px; height: 16px; accent-color: var(--accent); }
 .local-picker-items small { margin-left: auto; }
 .local-message-drawing { display: block; margin-bottom: 4px; overflow-wrap: anywhere; }
+
+.local-folder-request { display: grid; gap: 10px; min-width: 0; }
+.local-folder-request > strong { font-size: 15px; }
+.local-folder-request [data-testid=local-folder-path] { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
