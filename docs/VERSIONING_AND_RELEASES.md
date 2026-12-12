@@ -17,6 +17,13 @@ the expected publisher, identity, architecture and version. It submits a new
 x64 package for certification using the existing immediate publication policy.
 Microsoft still performs certification. An existing draft stops the workflow.
 
+The final rolling updater step sends a `desk2d-store-release` repository
+dispatch with the numeric release run ID. The Store workflow independently
+checks the run, its completion, the repository, the tag and the commit through
+GitHub before submitting. Only the original beta.16 release allows a single
+follow-up commit limited to the Store handoff repair. Later releases require
+an exact match with the tip of `main`.
+
 Add optional `storeNotesEn` and `storeNotesDa` fields to the latest entry in
 `website/content/releases.json` for Store-specific release notes. Otherwise the
 listing points to the localized changelog and identifies the version.

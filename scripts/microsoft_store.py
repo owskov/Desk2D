@@ -94,6 +94,36 @@ def github(path):
         ["gh", "api", "repos/" + os.environ["GITHUB_REPOSITORY"] + "/" + path]))
 
 
+def verified_release(event, repo, main_sha, version):
+    # A dispatch is only a wake-up signal. Read the actual run from this repository.
+    run_id = event.get("client_payload", {}).get("run_id")
+    require(event.get("action") == "desk2d-store-release" and type(run_id) is int and run_id > 0,
+            "Expected a release run ID")
+    for attempt in range(31):
+        run = github(f"actions/runs/{run_id}")
+        require(run["path"] == ".github/workflows/release.yml" and run["id"] == run_id,
+                "Unexpected release run")
+        if run["status"] == "completed":
+            break
+        require(attempt < 30, "Release has not finished")
+        time.sleep(5)
+    sha = run["head_sha"]
+    tag = release_tag({"workflow_run": run}, repo, sha, version)
+    if sha != main_sha:
+        # The first Store handoff was repaired after beta.16 had already shipped.
+        # Allow only that exact release and a single automation-only child commit.
+        require(tag == "v1.0.0-beta.16" and sha == "354062a8c6f8c1ebb4d4cf2b6a86f1eec8600dd7",
+                "Release must match main")
+        repair = github("commits/" + main_sha)
+        allowed = {".github/workflows/release.yml", ".github/workflows/microsoft-store.yml",
+                   "scripts/microsoft_store.py", "scripts/test_microsoft_store.py",
+                   "docs/VERSIONING_AND_RELEASES.md"}
+        require([p["sha"] for p in repair["parents"]] == [sha] and repair["files"]
+                and all(f["status"] == "modified" and f["filename"] in allowed for f in repair["files"]),
+                "Unexpected changes after the release")
+    return tag, sha
+
+
 def verify_package(data, version):
     with zipfile.ZipFile(io.BytesIO(data)) as package:
         require(package.namelist().count("AppxManifest.xml") == 1 and package.testzip() is None,
@@ -215,11 +245,11 @@ def main():
         print("Read-only verification complete")
         return
 
-    require(os.environ["GITHUB_EVENT_NAME"] == "workflow_run", "Unsupported event")
+    require(os.environ["GITHUB_EVENT_NAME"] == "repository_dispatch", "Unsupported event")
     sha = os.environ["GITHUB_SHA"]
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     version = json.loads(Path("package.json").read_text())["version"]
-    tag = release_tag(event, os.environ["GITHUB_REPOSITORY"], sha, version)
+    tag, release_sha = verified_release(event, os.environ["GITHUB_REPOSITORY"], sha, version)
     name, data = download(tag)
     releases = json.loads(Path("website/content/releases.json").read_text())["releases"]
     require(releases[0]["version"] == version, "Release notes version mismatch")
@@ -230,8 +260,9 @@ def main():
     require(all(note.strip() and len(note) <= 1500 for note in notes.values()), "Invalid Store notes")
     api = store_client(writable=True)
     app, published = current(api)
-    require(github("commits/" + tag)["sha"] == github("git/ref/heads/main")["object"]["sha"] == sha,
-            "The release tag must still point to the tip of main")
+    require(github("commits/" + tag)["sha"] == release_sha
+            and github("git/ref/heads/main")["object"]["sha"] == sha,
+            "The release tag or main changed during verification")
     publish(api, app, published, tag, name, data, notes)
 
 

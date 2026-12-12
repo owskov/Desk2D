@@ -44,6 +44,49 @@ class StoreTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(RuntimeError):
                 candidate(**change)
 
+    @patch.object(store.time, "sleep")
+    @patch.object(store, "github")
+    def test_dispatch_waits_for_verified_tag_run(self, github, sleep):
+        event = {"action": "desk2d-store-release", "client_payload": {"run_id": 42}}
+        run = dict(self.run, id=42, status="completed")
+        github.side_effect = [dict(run, status="in_progress", conclusion=None), run]
+        self.assertEqual(store.verified_release(event, "org/repo", "abc", TAG[1:]), (TAG, "abc"))
+        sleep.assert_called_once_with(5)
+        self.assertEqual([call.args for call in github.call_args_list], [("actions/runs/42",)] * 2)
+
+    @patch.object(store, "github")
+    def test_dispatch_does_not_trust_payload(self, github):
+        event = {"action": "desk2d-store-release", "client_payload": {"run_id": 42},
+                 "workflow_run": self.run}
+        for value in (True, -1, "42", "../commits", None):
+            with self.assertRaises(RuntimeError):
+                store.verified_release(dict(event, client_payload={"run_id": value}), "org/repo", "abc", TAG[1:])
+        github.assert_not_called()
+        run = dict(self.run, id=42, status="completed")
+        for change in (dict(id=41), dict(path="other"), dict(event="workflow_dispatch"),
+                       dict(conclusion="failure"), dict(head_sha="other"), dict(head_branch="main")):
+            github.return_value = dict(run, **change)
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                store.verified_release(event, "org/repo", "abc", TAG[1:])
+
+    @patch.object(store, "github")
+    def test_only_beta16_handoff_repair_can_follow_tag(self, github):
+        sha = "354062a8c6f8c1ebb4d4cf2b6a86f1eec8600dd7"
+        event = {"action": "desk2d-store-release", "client_payload": {"run_id": 42}}
+        run = dict(self.run, id=42, status="completed", head_sha=sha)
+        repair = {"parents": [{"sha": sha}], "files": [{"status": "modified", "filename": "scripts/microsoft_store.py"}]}
+        github.side_effect = [run, repair]
+        self.assertEqual(store.verified_release(event, "org/repo", "child", TAG[1:]), (TAG, sha))
+        for change in (dict(parents=[{"sha": "other"}]), dict(files=[]),
+                       dict(files=[{"status": "modified", "filename": "src/App.tsx"}]),
+                       dict(files=[{"status": "renamed", "filename": "scripts/microsoft_store.py"}])):
+            github.side_effect = [run, dict(repair, **change)]
+            with self.assertRaises(RuntimeError):
+                store.verified_release(event, "org/repo", "child", TAG[1:])
+        github.side_effect = [dict(run, head_branch="v1.0.0-beta.17")]
+        with self.assertRaises(RuntimeError):
+            store.verified_release(event, "org/repo", "child", "1.0.0-beta.17")
+
     def test_manual_versions(self):
         for tag in ("v1.0.0-beta.12", "v1.0.0-beta.15", "v1.0.0-beta.016", "v1.0.0-rc.17"):
             run = dict(self.run, head_branch=tag)

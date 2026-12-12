@@ -1,9 +1,8 @@
 name: Microsoft Store
 
 on:
-  workflow_run:
-    workflows: ['Release Desk2D (Windows, macOS & Linux + GPL Source)']
-    types: [completed]
+  repository_dispatch:
+    types: [desk2d-store-release]
   # Manual runs only read Partner Center and check the public package.
   workflow_dispatch:
 
@@ -18,13 +17,12 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_repository.full_name == github.repository))
+       (github.event_name == 'repository_dispatch' && github.event.action == 'desk2d-store-release'))
     runs-on: ubuntu-latest
     environment: microsoft-store
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
