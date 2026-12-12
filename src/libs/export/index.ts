@@ -168,5 +168,9 @@ export {
   type SplitOpenOutline,
   type SplitPartEntities,
   remapSplitStateToRedetectedParts,
+  splitGapUndoRestore,
+  splitGapUndoSnapshotAfterClose,
+  splitGapUndoSnapshotForClose,
+  type SplitGapUndoSnapshot,
 } from './partSplitter';
 export { closeOutlineGaps, findOpenOutlines, gapLengthToMm, outlineGapLines, OUTLINE_GAP_MAX_MM, type OpenOutline, type OutlineGap } from './openOutlineGaps';

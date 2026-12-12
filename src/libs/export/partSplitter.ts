@@ -2139,6 +2139,33 @@ export function remapOverridesAfterMerge(
   };
 }
 
+/** Groups that share a member joined into one (first-seen order); groups of fewer than two parts dropped. */
+function joinSharedMembers(groups: readonly (readonly string[])[]): string[][] {
+  const root = new Map<string, string>();
+  const find = (id: string): string => {
+    let r = id;
+    while (root.get(r) !== r) r = root.get(r)!;
+    root.set(id, r);
+    return r;
+  };
+  const order: string[] = [];
+  for (const group of groups) {
+    for (const id of group) {
+      if (root.has(id)) continue;
+      root.set(id, id);
+      order.push(id);
+    }
+    for (let i = 1; i < group.length; i++) root.set(find(group[i]), find(group[0]));
+  }
+  const joined = new Map<string, string[]>();
+  for (const id of order) {
+    const list = joined.get(find(id));
+    if (list) list.push(id);
+    else joined.set(find(id), [id]);
+  }
+  return [...joined.values()].filter((group) => group.length >= 2);
+}
+
 /** A detected part as its id, the drawing entities it holds and its extent (for following parts across a re-detection). */
 export interface SplitPartEntities {
   id: string;
@@ -2243,9 +2270,7 @@ export function remapSplitStateToRedetectedParts(
     else joined.set(find(id), [id]);
   }
   // Undo: the restored merges, and the merges made since the Close (moved to the re-detected parts; they win)
-  const kept = (restore?.keepGroups ?? [])
-    .map((group) => [...new Set(group.map((id) => partIdMap.get(id) ?? id))])
-    .filter((group) => group.length >= 2);
+  const kept = joinSharedMembers((restore?.keepGroups ?? []).map((group) => [...new Set(group.map((id) => partIdMap.get(id) ?? id))]));
   const keptIds = new Set(kept.flat());
   const mergedGroups = restore?.mergedGroups
     ? [...restore.mergedGroups.filter((group) => !group.some((id) => keptIds.has(id))).map((group) => [...group]), ...kept]
@@ -2304,6 +2329,81 @@ export function remapSplitStateToRedetectedParts(
     partEdits: nextEdits,
     partIdMap,
   };
+}
+
+/**
+ * What Undo of "Close gap" can restore: the merges and text assignments from before the first Close of the Undo, the
+ * overrides as they stood after the last Close, and what each merge from before became.
+ */
+export interface SplitGapUndoSnapshot {
+  before: SplitManualOverrides;
+  after: SplitManualOverrides | null;
+  /** Each merge from before (by its merged id) → the part it became after the Close(s). */
+  became?: Record<string, string>;
+}
+
+/**
+ * The snapshot for a Close. A Close that starts an Undo takes one; a Close that adds to an Undo kept from before a source
+ * switch takes none (its merges would describe parts that are gone after Undo; Undo then follows the parts by their
+ * entities); a further Close keeps it, and texts reassigned since the last Close become the user's (not restored).
+ */
+export function splitGapUndoSnapshotForClose(
+  snapshot: SplitGapUndoSnapshot | null,
+  current: SplitManualOverrides,
+  opts: { startsUndo: boolean; afterSourceSwitch: boolean },
+): SplitGapUndoSnapshot | null {
+  if (opts.startsUndo) return { before: current, after: null };
+  if (opts.afterSourceSwitch) return null;
+  if (!snapshot?.after) return snapshot;
+  const beforeTexts: Record<string, string | null> = {};
+  for (const [textId, partId] of Object.entries(snapshot.before.textAssignments ?? {})) {
+    if ((current.textAssignments ?? {})[textId] === (snapshot.after.textAssignments ?? {})[textId]) beforeTexts[textId] = partId;
+  }
+  return { ...snapshot, before: { ...snapshot.before, textAssignments: beforeTexts } };
+}
+
+/** After a Close's re-detection: the overrides now, and what each merge from before became (composed across Closes). */
+export function splitGapUndoSnapshotAfterClose(
+  snapshot: SplitGapUndoSnapshot,
+  afterOverrides: SplitManualOverrides,
+  partIdMap: ReadonlyMap<string, string>,
+): SplitGapUndoSnapshot {
+  const became: Record<string, string> = {};
+  for (const group of snapshot.before.mergedGroups ?? []) {
+    const key = `merged-${group.join('+')}`;
+    const prior = snapshot.became ? snapshot.became[key] : key;
+    if (prior) became[key] = partIdMap.get(prior) ?? prior;
+  }
+  return { ...snapshot, after: afterOverrides, became };
+}
+
+/**
+ * On Undo: what to restore (`restore` of `remapSplitStateToRedetectedParts`). Each text not reassigned since the last
+ * Close goes back. Merges one by one: a merge from before comes back while what it became is untouched (still that
+ * merge, or the single part it collapsed into and not merged anew); every other merge (made since the first Close) stays
+ * and wins.
+ */
+export function splitGapUndoRestore(
+  snapshot: SplitGapUndoSnapshot | null,
+  current: SplitManualOverrides,
+): (Pick<SplitManualOverrides, 'mergedGroups' | 'textAssignments'> & { keepGroups: string[][] }) | undefined {
+  if (!snapshot?.after) return undefined;
+  const textAssignments: Record<string, string | null> = {};
+  for (const [textId, partId] of Object.entries(snapshot.before.textAssignments ?? {})) {
+    if ((current.textAssignments ?? {})[textId] === (snapshot.after.textAssignments ?? {})[textId]) textAssignments[textId] = partId;
+  }
+  const key = (group: readonly string[]) => `merged-${group.join('+')}`;
+  const groups = current.mergedGroups ?? [];
+  const currentKeys = new Set(groups.map(key));
+  const derived = new Set(Object.values(snapshot.became ?? {}).filter((id) => id.startsWith('merged-')));
+  const keepGroups = groups.filter((group) => !derived.has(key(group)));
+  const keptMembers = new Set(keepGroups.flat());
+  const mergedGroups = (snapshot.before.mergedGroups ?? []).filter((group) => {
+    const became = snapshot.became?.[key(group)];
+    if (!became) return false;
+    return became.startsWith('merged-') ? currentKeys.has(became) : !keptMembers.has(became);
+  });
+  return { mergedGroups, keepGroups, textAssignments };
 }
 
 /**
