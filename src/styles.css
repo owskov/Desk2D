@@ -6657,6 +6657,10 @@ html, body, #root {
   gap: 10px;
 }
 
+.update-mode-grid--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .update-mode-tile {
   display: flex;
   flex-direction: column;
@@ -6775,18 +6779,6 @@ html, body, #root {
   color: var(--text-dim);
 }
 
-.update-mode-cue {
-  margin-top: auto;
-  padding-top: 4px;
-  font-size: 10.5px;
-  color: var(--text-muted);
-}
-
-.update-mode-tile.is-selected .update-mode-cue {
-  color: var(--accent);
-  font-weight: 600;
-}
-
 .update-action-bar {
   display: flex;
   align-items: center;
@@ -6875,73 +6867,28 @@ html, body, #root {
   font-weight: 600;
 }
 
-.update-trace-box {
+.update-download-section-link.is-secondary {
+  border-color: var(--border);
+  color: var(--text-main);
+  font-weight: 500;
+}
+
+.update-stats-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg-panel-alt);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.update-trace-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-dim);
-}
-
-.update-trace-head-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.update-trace-stars-legend {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.update-trace-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.update-trace-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.4;
-  color: var(--text-dim);
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-.update-trace-row.is-active {
-  background: var(--accent-subtle);
-  border-color: var(--accent);
   color: var(--text-main);
 }
 
-.update-trace-stars {
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 11px;
-  min-width: 24px;
-  color: var(--text-muted);
-}
-
-.update-trace-row.is-active .update-trace-stars {
-  color: var(--accent);
+.update-stats-row svg {
+  flex: none;
+  color: var(--text-dim);
 }
 
 .update-unsaved-box {

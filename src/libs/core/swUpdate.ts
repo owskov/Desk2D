@@ -112,7 +112,7 @@ function markAutoReloaded(): void {
 }
 
 function isSafeForAutoReload(): boolean {
-  return updateMode === 'auto' && telemetryConsent && !hasUnsavedWork && !hasUserDrawingOpen;
+  return updateMode === 'auto' && !hasUnsavedWork && !hasUserDrawingOpen;
 }
 
 function scheduleReloadAbortRecovery(delayMs = RELOAD_ABORT_RECOVERY_MS): void {
@@ -191,10 +191,8 @@ export function getSwUpdateMode(): AppUpdateMode {
 }
 
 export function setSwUpdateTelemetryConsent(enabled: boolean): void {
+  // Statistics consent only gates update statistics; it never changes the update mode.
   telemetryConsent = Boolean(enabled);
-  if (!telemetryConsent && updateMode === 'auto') {
-    updateMode = 'notify';
-  }
 }
 
 export function getSwUpdateTelemetryConsent(): boolean {
@@ -318,10 +316,6 @@ export function applyPendingSwUpdate(options?: {
   allowReloadWithoutWaiting?: boolean;
   allowDiscardUnsaved?: boolean;
 }): boolean {
-  // 1-click in-app SW reload requires explicit anonymous update statistics opt-in.
-  if (!telemetryConsent) {
-    return false;
-  }
   const allowDiscard = Boolean(options?.allowDiscardUnsaved);
   // Enforce CAD Save Gate right before activation/reload.
   if (hasUnsavedWork && !allowDiscard) {

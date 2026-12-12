@@ -229,6 +229,8 @@ struct DesktopUpdaterState {
     pending_target_dir: Mutex<Option<String>>,
     #[cfg(desktop)]
     downloaded_bytes: Mutex<Option<(String, Vec<u8>)>>,
+    /// Version of a downloaded update to install when Desk2D exits (automatic update mode), if armed.
+    install_on_exit_version: Mutex<Option<String>>,
 }
 
 #[cfg(windows)]
@@ -760,6 +762,7 @@ impl DesktopUpdaterState {
             pending_target_dir: Mutex::new(None),
             #[cfg(desktop)]
             downloaded_bytes: Mutex::new(None),
+            install_on_exit_version: Mutex::new(None),
         }
     }
 
@@ -4550,6 +4553,98 @@ async fn install_desktop_update(
     }
 }
 
+/// Set the calling window's title (active drawing, unsaved marker and Desk2D version).
+#[tauri::command]
+fn set_window_title(window: WebviewWindow, title: String) -> Result<(), String> {
+    let clean: String = title.chars().filter(|c| !c.is_control()).take(260).collect();
+    window.set_title(&clean).map_err(|e| e.to_string())
+}
+
+/// Arm (or disarm) installing the already downloaded update when Desk2D exits.
+/// Returns whether install-on-exit is armed after the call. Only builds that can install in-app arm it.
+#[tauri::command]
+fn set_desktop_update_install_on_exit(
+    state: State<'_, DesktopUpdaterState>,
+    enabled: bool,
+    expected_version: Option<String>,
+) -> bool {
+    let version = expected_version
+        .as_deref()
+        .map(|v| v.trim().trim_start_matches(['v', 'V']).to_string())
+        .filter(|v| !v.is_empty());
+    let armed = enabled && version.is_some() && state.capabilities.configured && state.capabilities.in_app_supported;
+    if let Ok(mut guard) = state.install_on_exit_version.lock() {
+        *guard = if armed { version } else { None };
+    }
+    armed
+}
+
+/// Install a downloaded, signature-verified update while Desk2D exits, without restarting it.
+/// Runs the same safety checks as `install_desktop_update` and never downloads anything: when the
+/// update is not fully downloaded or any check fails, the exit simply continues (the next start
+/// checks for the update again). On Windows the installer takes over and this process exits.
+#[cfg(desktop)]
+fn install_staged_update_on_exit(state: &DesktopUpdaterState) -> Result<(), String> {
+    let armed_version = state
+        .install_on_exit_version
+        .lock()
+        .map_err(|_| "Updater state lock poisoned".to_string())?
+        .take()
+        .ok_or_else(|| "not armed".to_string())?;
+    if !state.capabilities.configured || !state.capabilities.in_app_supported {
+        return Err("In-app updater is not enabled for this build.".to_string());
+    }
+    if win_assoc::has_conflicting_wix_msi_install() {
+        return Err("WIX_INSTALL_CONFLICT".to_string());
+    }
+    let scope_mismatch_now = {
+        #[cfg(windows)]
+        {
+            let current_target = win_assoc::resolve_verified_nsis_target_dir();
+            let bound_target = state.pending_target_dir.lock().ok().and_then(|g| g.clone());
+            match (current_target, bound_target) {
+                (Some(cur), Some(bound)) => !cur.eq_ignore_ascii_case(&bound),
+                _ => true,
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            win_assoc::has_nsis_scope_mismatch()
+        }
+    };
+    if scope_mismatch_now {
+        return Err("INSTALL_SCOPE_MISMATCH".to_string());
+    }
+    if let Some(block_code) = probe_running_desk2d_instances().blocks_in_app_install() {
+        return Err(block_code.to_string());
+    }
+    let _op = UpdaterOpGuard::try_acquire(&state.op_in_flight)?;
+    let update = state
+        .pending_update
+        .lock()
+        .map_err(|_| "Updater state lock poisoned".to_string())?
+        .take()
+        .ok_or_else(|| "No update is pending.".to_string())?;
+    let actual = update.version.trim().trim_start_matches(['v', 'V']).to_string();
+    if actual != armed_version {
+        return Err(format!("Pending update {actual} does not match armed {armed_version}."));
+    }
+    if !is_allowed_update_download_url(update.download_url.as_str()) {
+        return Err("Refused update artifact from non-allowlisted URL.".to_string());
+    }
+    let bytes = state
+        .downloaded_bytes
+        .lock()
+        .map_err(|_| "Updater state lock poisoned".to_string())?
+        .take()
+        .and_then(|(v, b)| if v == update.version { Some(b) } else { None })
+        .ok_or_else(|| "Update is not fully downloaded.".to_string())?;
+    update
+        .restart_after_install(false)
+        .install(&bytes)
+        .map_err(|err| format!("Update installation failed: {err}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(windows)]
@@ -4680,7 +4775,9 @@ pub fn run() {
             get_desktop_update_progress,
             check_desktop_update,
             download_desktop_update,
-            install_desktop_update
+            install_desktop_update,
+            set_desktop_update_install_on_exit,
+            set_window_title
         ])
         .build(tauri::generate_context!())
         .expect("error while building Desk2D desktop application");
@@ -4700,6 +4797,15 @@ pub fn run() {
             tauri::RunEvent::Exit => {
                 if let Some(state) = app_handle.try_state::<StreamedSavesState>() {
                     state.abort_unfinished(None);
+                }
+                // Automatic updates: install a downloaded update now that the user has closed Desk2D.
+                #[cfg(desktop)]
+                if let Some(state) = app_handle.try_state::<DesktopUpdaterState>() {
+                    if let Err(err) = install_staged_update_on_exit(&state) {
+                        if err != "not armed" {
+                            eprintln!("[desk2d] update not installed on exit: {err}");
+                        }
+                    }
                 }
             }
             _ => {}
