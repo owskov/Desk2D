@@ -9,7 +9,7 @@ import {
 } from '@core/index';
 import { summarizeDwgExportSimplifications, writeDwg } from '@dwg/writer';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
-import { summarizeDxfExportSimplifications, writeDxf, writeDxfBlob } from '@dxf/writer';
+import { summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
@@ -185,7 +185,7 @@ export async function serializeDrawingBlobForFormat(
   if (format === 'dxf') {
     return {
       fileName: `${baseName}.dxf`,
-      blob: writeDxfBlob(named, { isMemoryExhausted: opts.isMemoryExhausted }),
+      blob: await writeDxfBlobAsync(named, { isMemoryExhausted: opts.isMemoryExhausted }),
       mimeType: 'application/dxf',
       format: 'dxf',
       notices: summarizeDxfExportSimplifications(named),

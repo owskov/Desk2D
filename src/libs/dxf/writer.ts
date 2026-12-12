@@ -71,6 +71,8 @@ import { SaveTooLargeError } from '@core/memoryGuard';
 
 /** Per-file writer state shared by every builder of one DXF. */
 interface HandleSeq {
+  /** Native gradient HATCH records require R2004+. Keep this local to each concurrent export. */
+  version: DxfExportVersion;
   next: bigint;
   maxIssued: bigint;
   reserved: Set<string>;
@@ -102,10 +104,12 @@ class DxfBuilder {
   /** The pending lines hold the $HANDSEED placeholder: that chunk stays a string so it can be patched. */
   private linesHaveHandseed = false;
 
-  constructor(
-    handleSeq: HandleSeq = { next: 0x10n, maxIssued: 0x10n, reserved: new Set<string>(), used: new Set<string>() },
-  ) {
+  constructor(handleSeq: HandleSeq) {
     this.handleSeq = handleSeq;
+  }
+
+  get version(): DxfExportVersion {
+    return this.handleSeq.version;
   }
 
   pair(code: number, value: string | number): void {
@@ -645,12 +649,6 @@ function emitDesk2dXdata(b: DxfBuilder, tag: string, reals: readonly number[] = 
   for (const t of strings) b.pair(1000, t);
   for (const r of reals) b.pair(1040, r);
 }
-
-/**
- * DXF version of the export in progress. Native gradient HATCH records (450–470) exist from R2004
- * (AC1018) on; an AC1015 file gets a plain solid fill and Desk2D keeps the gradient in XDATA.
- */
-let exportVersion: DxfExportVersion = 'AC1015';
 
 const GRADIENT_DXF_NAMES: Record<string, string> = {
   linear: 'LINEAR',
@@ -1812,7 +1810,7 @@ function writeEntity(
             ...(opacity < 0.999 ? { transparency: Math.min(0.9, 1 - opacity) } : {}),
           };
           const native =
-            exportVersion !== 'AC1015'
+            b.version !== 'AC1015'
               ? { color1, color2, style: e.gradientStyle, angleDeg: e.angle ?? 0 }
               : undefined;
           emitDxfSolidHatch(b, fillEnt, validLoops, ownerHandle, inPaperSpace, native);
@@ -1986,29 +1984,61 @@ export function writeDxfBlob(
   return buildDxfFile(doc, options, { isMemoryExhausted: options?.isMemoryExhausted }).toBlob('application/dxf');
 }
 
+/** Let input and painting run between slices without copying the drawing to another heap. */
+export async function writeDxfBlobAsync(
+  doc: CadDocument,
+  options?: { version?: DxfExportVersion; isMemoryExhausted?: () => boolean },
+): Promise<Blob> {
+  const steps = buildDxfSteps(doc, options, { isMemoryExhausted: options?.isMemoryExhausted });
+  const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  let deadline = performance.now() + 12;
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value.toBlob('application/dxf');
+    if (performance.now() < deadline) continue;
+    if (scheduler?.yield) await scheduler.yield();
+    else await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    deadline = performance.now() + 12;
+  }
+}
+
 function buildDxfFile(
   doc: CadDocument,
   options?: { version?: DxfExportVersion },
   spill?: HandleSeq['spill'],
 ): DxfBuilder {
+  const steps = buildDxfSteps(doc, options, spill);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+function* buildDxfSteps(
+  doc: CadDocument,
+  options?: { version?: DxfExportVersion },
+  spill?: HandleSeq['spill'],
+): Generator<void, DxfBuilder> {
+  // Check the time once per batch in the async consumer. Synchronous callers drain immediately.
+  let processed = 0;
   const cleanCustomProps = sanitizeCustomProperties(doc.customProperties);
   const customPropEntries = Object.entries(cleanCustomProps);
   // $CUSTOMPROPERTYTAG / $CUSTOMPROPERTY were introduced in DXF R2004 (AC1018+); auto-upgrade default AC1015 -> AC1024 when custom properties are present
   const acadVer: DxfExportVersion = options?.version ?? (customPropEntries.length > 0 ? 'AC1024' : 'AC1015');
-  exportVersion = acadVer;
   const reservedHandles = new Set<string>();
-  const reserveList = (list?: readonly CadEntity[]) => {
+  function* reserveList(list?: readonly CadEntity[]) {
     if (!list) return;
     for (const ent of list) {
       const h = normalizeValidDxfHandle(ent.dxfHandle);
       if (h) reservedHandles.add(h);
+      if (++processed % 256 === 0) yield;
     }
-  };
-  reserveList(doc.entities);
-  for (const lay of doc.layouts ?? []) reserveList(lay.paperEntities);
-  for (const blk of Object.values(doc.blocks)) reserveList(blk.entities);
+  }
+  yield* reserveList(doc.entities);
+  for (const lay of doc.layouts ?? []) yield* reserveList(lay.paperEntities);
+  for (const blk of Object.values(doc.blocks)) yield* reserveList(blk.entities);
 
   const handleSeq: HandleSeq = {
+    version: acadVer,
     next: 0x10n,
     maxIssued: 0x10n,
     reserved: reservedHandles,
@@ -2056,6 +2086,7 @@ function buildDxfFile(
     userBlocksBuilder.pair(3, encBlkName);
     for (const child of blk.entities) {
       writeEntity(userBlocksBuilder, child, doc, blkRecHandle, [], anonDimBlocks, false, styleTable);
+      if (++processed % 256 === 0) yield;
     }
     if (blk.attDefs && blk.attDefs.length > 0) {
       for (const att of blk.attDefs) {
@@ -2111,6 +2142,7 @@ function buildDxfFile(
   const entitiesBuilder = new DxfBuilder(handleSeq);
   for (const e of doc.entities) {
     writeEntity(entitiesBuilder, e, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable);
+    if (++processed % 256 === 0) yield;
   }
 
   // Emit Paper Space entities & native VIEWPORT records with 67=1 & 330=paperSpaceRecHandle, plus canonical `*Paper_Space0`, `*Paper_Space1`, ...
@@ -2136,6 +2168,7 @@ function buildDxfFile(
   const primaryPaperEnts = layoutsList[primaryLayoutIdx]?.paperEntities ?? [];
   for (const pe of primaryPaperEnts) {
     writeEntity(entitiesBuilder, pe, doc, paperSpaceRecHandle, [], anonDimBlocks, true, styleTable);
+    if (++processed % 256 === 0) yield;
   }
 
   interface LayoutExportSpec {
@@ -2178,6 +2211,7 @@ function buildDxfFile(
     emitPaperSpaceViewports(pb, layoutsList[li], doc, pRecH, layerHandleMap);
     for (const pe of layoutsList[li]?.paperEntities ?? []) {
       writeEntity(pb, pe, doc, pRecH, [], anonDimBlocks, true, styleTable);
+      if (++processed % 256 === 0) yield;
     }
     pb.pair(0, 'ENDBLK');
     pb.pair(5, pb.nextHandle());
@@ -2789,23 +2823,32 @@ function buildDxfFile(
  */
 export function summarizeDxfExportSimplifications(doc: CadDocument, lang: 'en' | 'da' = 'en'): string[] {
   const notes: string[] = [];
-  const all = [
-    ...doc.entities,
-    ...Object.values(doc.blocks).flatMap((blk) => blk.entities),
-    ...(doc.layouts ?? []).flatMap((l) => l.paperEntities ?? []),
-  ];
-  if (all.some((e) => e.type === 'leader')) notes.push('leaders exported as polyline + solid arrowhead + text');
-  if (all.some((e) => e.type === 'table')) notes.push('tables exported as grid lines + text');
-  if (all.some((e) => e.type === 'mline')) notes.push('MLINEs exported as parallel lines');
-  if (all.some((e) => e.type === 'mline' && e.openings?.length)) notes.push('MLINE wall openings kept as fixed geometry');
-  if (all.some((e) => e.type === 'wipeout')) notes.push('WIPEOUTs exported as boundary polylines');
-  if (all.some((e) => e.type === 'image')) notes.push('raster IMAGEs exported as boundary frames');
-  if (all.some((e) => e.type === 'gradient' || e.type === 'region')) notes.push('gradients/regions exported as solid hatch + outline');
-  if (all.some((e) => e.type === 'arctext')) notes.push('ARCTEXT exploded to per-glyph TEXT');
-  if (all.some((e) => e.type === 'dimension' && (e.dimType === 'arcLength' || e.dimType === 'jogged'))) {
+  // Large drawings need just one scan and a bounded set of kinds, not a second flat entity list.
+  const kinds = new Set<CadEntity['type']>();
+  let wallOpenings = false;
+  let primitiveDimensions = false;
+  const scan = (entities: readonly CadEntity[]) => {
+    for (const e of entities) {
+      kinds.add(e.type);
+      if (e.type === 'mline' && e.openings?.length) wallOpenings = true;
+      if (e.type === 'dimension' && (e.dimType === 'arcLength' || e.dimType === 'jogged')) primitiveDimensions = true;
+    }
+  };
+  scan(doc.entities);
+  for (const block of Object.values(doc.blocks)) scan(block.entities);
+  for (const layout of doc.layouts ?? []) if (layout.paperEntities) scan(layout.paperEntities);
+  if (kinds.has('leader')) notes.push('leaders exported as polyline + solid arrowhead + text');
+  if (kinds.has('table')) notes.push('tables exported as grid lines + text');
+  if (kinds.has('mline')) notes.push('MLINEs exported as parallel lines');
+  if (wallOpenings) notes.push('MLINE wall openings kept as fixed geometry');
+  if (kinds.has('wipeout')) notes.push('WIPEOUTs exported as boundary polylines');
+  if (kinds.has('image')) notes.push('raster IMAGEs exported as boundary frames');
+  if (kinds.has('gradient') || kinds.has('region')) notes.push('gradients/regions exported as solid hatch + outline');
+  if (kinds.has('arctext')) notes.push('ARCTEXT exploded to per-glyph TEXT');
+  if (primitiveDimensions) {
     notes.push('arc-length/jogged dimensions exported as primitives');
   }
-  if (all.some((e) => e.type === 'xref')) notes.push('XREFs bound inline');
+  if (kinds.has('xref')) notes.push('XREFs bound inline');
   if (doc.constraints?.length || doc.parameters?.length) {
     notes.push(lang === 'da'
       ? 'DXF indeholder den beregnede geometri. Bindinger og variabler gemmes i .f2d'

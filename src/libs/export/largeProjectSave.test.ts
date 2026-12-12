@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildLargeDxf } from '../../../test-lab/fixtures/synthetic-large-dxf.mjs';
 import { parseDxfWithStats } from '../dxf/parser';
-import { writeDxf, writeDxfBlob, writeDxfParts } from '../dxf/writer';
+import { writeDxf, writeDxfBlob, writeDxfBlobAsync, writeDxfParts } from '../dxf/writer';
 import {
   hasHeapRoomToApplyImport,
   IMPORT_APPLY_HEAP_FRACTION,
@@ -307,6 +307,36 @@ describe('DXF writing in parts (large drawings)', () => {
     }
     expect(BigInt(`0x${seed![1]}`)).toBeGreaterThan(maxHandle);
     expect(parseDxfWithStats(text, 'Many').doc.entities).toHaveLength(30_000);
+  });
+
+  it('yields during a DXF save and keeps gradient versions separate across overlapping exports', async () => {
+    const doc = manyLines(2048);
+    doc.entities.push({
+      ...doc.entities[0], id: 'gradient', type: 'gradient', gradientStyle: 'linear',
+      loops: [[{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 0, y: 4 }]],
+      color1: '#ff0000', color2: '#0000ff', angle: 0,
+    });
+    const expected = writeDxf(doc, { version: 'AC1024' });
+    expect(expected).toContain('470\nLINEAR');
+    let time = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => time += 15);
+    const pause = vi.fn(async () => {});
+    vi.stubGlobal('scheduler', { yield: pause });
+    try {
+      const pending = writeDxfBlobAsync(doc, { version: 'AC1024' });
+      expect(pause).toHaveBeenCalled();
+      expect(writeDxf(doc, { version: 'AC1015' })).not.toContain('470\nLINEAR');
+      expect(await (await pending).text()).toBe(expected);
+    } finally {
+      vi.unstubAllGlobals();
+      clock.mockRestore();
+    }
+  });
+
+  it('keeps the DXF memory guard active across async batches', async () => {
+    let checks = 0;
+    await expect(writeDxfBlobAsync(manyLines(30_000), { isMemoryExhausted: () => ++checks > 1 }))
+      .rejects.toBeInstanceOf(SaveTooLargeError);
   });
 
   it('writeDxfBlob writes the same bytes while moving finished parts out of the JS heap, and stops cleanly on low memory', async () => {

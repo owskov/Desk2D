@@ -210,7 +210,7 @@ import {
   parseDxfBytesWithStats,
   summarizeDxfExportSimplifications,
   writeDxf,
-  writeDxfBlob,
+  writeDxfBlobAsync,
 } from '@dxf/index';
 import {
   hasHeapRoomToApplyImport,
@@ -3831,7 +3831,7 @@ export const App: React.FC = () => {
         } else if (saveFormat === 'dxf') {
           const simplifications = summarizeDxfExportSimplifications(targetDoc, uiLang);
           isLossySave = simplifications.length > 0;
-          blobToSave = writeDxfBlob(targetDoc, { isMemoryExhausted: () => isJsHeapNearLimit() });
+          blobToSave = await writeDxfBlobAsync(targetDoc, { isMemoryExhausted: () => isJsHeapNearLimit() });
           saveLogs = [
             snapshotBedit
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`

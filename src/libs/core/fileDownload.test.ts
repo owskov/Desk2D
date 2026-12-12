@@ -90,6 +90,21 @@ describe('fileDownload cross-platform save helper', () => {
     expect(modified).toBe(3);
   });
 
+  it('refreshes only the same native key after an edit during a repeat save', () => {
+    const name = 'Beam.f2d';
+    const initial = { name, key: 'first' };
+    const snapshot = { tabId: 'b', sourceFileName: name, saveOrigin: { destination: initial } };
+    const edited = { ...snapshot, dirty: true, editRevision: 7 };
+    const receipt = { destination: { ...initial } };
+    refreshSaveBinding(snapshot, edited, { destination: { name, key: 'other' } }, false, true, name);
+    refreshSaveBinding(snapshot, { ...edited, tabId: 'c' }, receipt, false, true, name);
+    refreshSaveBinding(snapshot, { ...edited, saveOrigin: {} }, receipt, false, true, name);
+    expect(edited.saveOrigin.destination).toBe(initial);
+    refreshSaveBinding(snapshot, edited, receipt, false, true, name);
+    expect(edited.saveOrigin.destination).toBe(receipt.destination);
+    expect(edited.dirty).toBe(true);
+  });
+
   it('sends a native repeat key only for the same selected name and never for a copy', async () => {
     const invoke = vi.fn().mockResolvedValue({ saved: true, path: 'Folder/Part.f2d' });
     const win = { __TAURI_INTERNALS__: { invoke } };
