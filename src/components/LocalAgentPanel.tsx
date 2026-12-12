@@ -11,6 +11,7 @@ import './LocalAgentPanel.css';
 
 interface Props {
   lang: string;
+  tabCount: number;
   version: string;
   bridge: Bridge;
   invoke: DesktopInvoke;
@@ -113,13 +114,15 @@ export default function LocalAgentPanel(p: Props) {
   const review = tab && reviews.get(tab.tabId);
   const warning = review && review.revision === tab?.editRevision ? review.warning : undefined;
   const context = useRef(tab?.tabId);
+  // Unsent material stays in memory with its drawing. Never restore folder grants or chat access.
+  const drafts = useRef(new Map<string, { question: string; image?: string; reference: string }>());
+  const sameDrawing = () => p.bridge.getActiveTab()?.tabId === tab?.tabId;
   const locked = busy || loading;
   const attachImage = async (file: File) => {
     if (locked) return;
     setLoading(true);
     setError('');
     setRequest(undefined);
-    const sameDrawing = () => p.bridge.getActiveTab()?.tabId === tab?.tabId;
     try {
       const png = await scaleImage(file);
       if (sameDrawing()) setImage(png);
@@ -146,12 +149,24 @@ export default function LocalAgentPanel(p: Props) {
     warnSource(false); setNativeFolder(false); setLibrary(false); setUrl(''); setReference(''); setChatAccess(undefined); setPending(undefined); setRequest(undefined); setRetry('');
     setImage(undefined); setMessages([]); setQuestion(''); setStatus(''); setError(''); setEdit('');
   };
-  useEffect(() => {
+  React.useLayoutEffect(() => {
+    for (const id of drafts.current.keys()) {
+      if (!p.bridge.getTab(id)) drafts.current.delete(id);
+    }
     if (busy || context.current === tab?.tabId) return;
+    const previous = context.current;
+    if (previous && (question || image || reference) && p.bridge.getTab(previous)) {
+      drafts.current.set(previous, { question, image, reference });
+    }
     setEditing(undefined);
     context.current = tab?.tabId;
     setFolder(null); setWritable(false); reset();
-  }, [busy, tab?.tabId]);
+    const draft = tab && drafts.current.get(tab.tabId);
+    if (tab && draft) {
+      drafts.current.delete(tab.tabId);
+      setQuestion(draft.question); setImage(draft.image); setReference(draft.reference);
+    }
+  }, [busy, tab?.tabId, p.tabCount]);
   useEffect(() => {
     const stop = () => { void session.current?.stop(); };
     window.addEventListener('pagehide', stop);
@@ -248,6 +263,7 @@ export default function LocalAgentPanel(p: Props) {
   };
   const handleReference = async (file: File) => {
     const text = await referenceText(file);
+    if (!sameDrawing()) return;
     setReference(file.name + '\n' + text.slice(0,12000) + (text.length > 12000 ? '\n[…]' : ''));
   };
   const download = async (target: string) => {
@@ -262,8 +278,10 @@ export default function LocalAgentPanel(p: Props) {
         await handleReference(new File([bytes], name, { type: 'application/pdf' }));
       } else {
         const type = bytes[0] === 137 ? 'image/png' : bytes[0] === 255 ? 'image/jpeg' : 'image/webp';
-        setImage(await scaleImage(new File([bytes], 'reference', { type })));
+        const png = await scaleImage(new File([bytes], 'reference', { type }));
+        if (sameDrawing()) setImage(png);
       }
+      if (!sameDrawing()) return;
       setUrl(''); setSettings(false);
     } catch (e) { setError(String(e)); }
     finally { setLoading(false); }
@@ -278,7 +296,7 @@ export default function LocalAgentPanel(p: Props) {
   };
   const chooseFolder = async () => {
     const path = await p.invoke('local_folder') as string | null;
-    if (path) { setFolder(path); setWritable(false); setNativeFolder(false); }
+    if (path && sameDrawing()) { setFolder(path); setWritable(false); setNativeFolder(false); }
   };
   const startLogin = async () => {
     await p.invoke('local_login', { provider });
