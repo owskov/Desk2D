@@ -45,6 +45,37 @@ export default {
         assert(!guards.telemetry.pageErrors.length, 'Unexpected runtime errors');
         return 'Verified downloaded file name, Escape, unsaved mark and target-only close';
       });
+      await recordStep('Resume a prepared DXF save', 'Save As', 'Choose location after an expired gesture', async () => {
+        // Only the picker is simulated. The browser writes and reads an actual file in this isolated context.
+        await page.evaluate(() => {
+          let calls = 0;
+          Object.defineProperty(window, 'showSaveFilePicker', {
+            configurable: true,
+            value: async ({ suggestedName }) => {
+              if (++calls === 1) throw new DOMException('Gesture expired', 'SecurityError');
+              if (!navigator.userActivation.isActive || calls !== 2) throw new Error('Expected one fresh click');
+              const root = await navigator.storage.getDirectory();
+              return root.getFileHandle(suggestedName, { create: true });
+            },
+          });
+        });
+        for (const input of ['REC', '0,0', '35,10']) await submitCli(page, input);
+        await page.getByTestId('cli-input').press('Control+Shift+s');
+        await page.getByTestId('save-as-filename-input').fill('Resumed');
+        await page.getByTestId('save-as-fmt-dxf').click();
+        await page.getByTestId('save-as-confirm-btn').click();
+        await page.getByTestId('confirm-dialog-confirm').click();
+        await page.locator('.doc-tab.active[title^="Resumed.dxf"]:not([title*="*"])').waitFor({ timeout: 8000 });
+        const valid = await page.evaluate(async () => {
+          const root = await navigator.storage.getDirectory();
+          const file = await (await root.getFileHandle('Resumed.dxf')).getFile();
+          const text = await file.text();
+          return text.includes('LWPOLYLINE') && text.trimEnd().endsWith('EOF');
+        });
+        assert(valid, 'The saved DXF must contain the rectangle and end-of-file record');
+        assert(!guards.telemetry.pageErrors.length, 'Unexpected runtime errors');
+        return 'Fresh click completed the save and the DXF was read back from browser storage';
+      });
     } finally {
       await context.close();
     }

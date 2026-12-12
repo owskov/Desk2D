@@ -3673,6 +3673,7 @@ export const App: React.FC = () => {
       title: da ? 'Filen er klar til at blive gemt' : 'File ready to save',
       message: da ? 'Vælg, hvor du vil gemme “' + name + '”.' : 'Choose where to save “' + name + '”.',
       confirmLabel: da ? 'Vælg placering' : 'Choose location',
+      cancelLabel: da ? 'Annuller' : 'Cancel',
       onCancel: () => resolve(false), onConfirm: () => resolve(true),
     }));
   }, [uiLang]);
