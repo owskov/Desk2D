@@ -126,6 +126,8 @@ export {
   createDefaultSplitProfile,
   cloneProfile,
   getSplitAnalysisProfileKey,
+  SPLIT_ANALYSIS_PROFILE_FIELDS,
+  splitAnalysisSettingsOf,
   remapOverridesAfterMerge,
   escapeCsvCell,
   validateSplitProfile,
@@ -171,6 +173,7 @@ export {
   sameSplitGapDialogState,
   splitGapUndoOf,
   splitGapUndoPartIds,
+  splitGapLinesDetected,
   type SplitGapCloseStep,
   type SplitGapDialogState,
 } from './partSplitter';

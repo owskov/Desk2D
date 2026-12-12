@@ -33,6 +33,10 @@ import {
   remapOverridesAfterMerge,
   remapSplitStateToRedetectedParts,
   sameSplitGapDialogState,
+  getSplitAnalysisProfileKey,
+  SPLIT_ANALYSIS_PROFILE_FIELDS,
+  splitAnalysisSettingsOf,
+  splitGapLinesDetected,
   splitGapUndoOf,
   splitGapUndoPartIds,
   type SplitGapCloseStep,
@@ -4204,8 +4208,8 @@ describe('nearly closed plate outlines (B1: detected and offered, never silently
     const plan = splitGapUndoOf([first.step], changed)!;
     expect(plan.revertsLaterChanges).toBe(true);
     expect(plan.restore).toEqual(s0);
-    // Before the Close's re-detection came in nothing can have been changed yet
-    expect(splitGapUndoOf([{ ...first.step, after: null }], first.after)!.revertsLaterChanges).toBe(false);
+    // A step whose re-detection never came in cannot tell, so it warns
+    expect(splitGapUndoOf([{ ...first.step, after: null }], first.after)!.revertsLaterChanges).toBe(true);
     expect(splitGapUndoOf([], s0)).toBeNull();
   });
 
@@ -4241,18 +4245,53 @@ describe('nearly closed plate outlines (B1: detected and offered, never silently
     const { doc } = gapPlate(0.3);
     const profile = createDefaultSplitProfile();
     const plate = analyzeSplitParts(doc, profile).parts.find((p) => p.openOutline)!;
-    const before: SplitGapDialogState = { overrides: {}, partEdits: { [plate.id]: { partName: 'P-before-close' } }, profile, profileId: 'default' };
+    const before: SplitGapDialogState = {
+      overrides: {}, partEdits: { [plate.id]: { partName: 'P-before-close' } }, analysisSettings: splitAnalysisSettingsOf(profile),
+    };
     const { doc: closed, addedIds } = closeOutlineGaps(doc, plate.openOutline!.gaps);
     const c = remapSplitStateToRedetectedParts(spans(doc), spans(closed), before.overrides, before.partEdits);
-    const after: SplitGapDialogState = { overrides: c.overrides, partEdits: c.partEdits, profile, profileId: 'default' };
-    // The user switches detection to proximity clusters after the Close
-    const proximity = { ...profile, detectionMode: 'proximity-clusters' as const };
-    const plan = splitGapUndoOf([{ lineIds: addedIds, before, after }], { ...after, profile: proximity })!;
+    const after: SplitGapDialogState = { overrides: c.overrides, partEdits: c.partEdits, analysisSettings: splitAnalysisSettingsOf(profile) };
+    // The user switches detection to proximity clusters and edits the file name template after the Close
+    const changed = { ...profile, detectionMode: 'proximity-clusters' as const, fileNameTemplate: 'KEEP-{name}' };
+    const plan = splitGapUndoOf([{ lineIds: addedIds, before, after }], { ...after, analysisSettings: splitAnalysisSettingsOf(changed) })!;
     expect(plan.revertsLaterChanges).toBe(true);
-    expect(plan.restore.profile).toBe(profile);
-    const reopened = analyzeSplitParts(doc, plan.restore.profile!);
+    // The dialog puts back only the detection settings: the template typed since stays
+    const restoredProfile = { ...changed, ...plan.restore.analysisSettings };
+    expect(restoredProfile.detectionMode).toBe(profile.detectionMode);
+    expect(restoredProfile.fileNameTemplate).toBe('KEEP-{name}');
+    expect(getSplitAnalysisProfileKey(restoredProfile)).toBe(getSplitAnalysisProfileKey(profile));
+    const reopened = analyzeSplitParts(doc, restoredProfile);
     expect(reopened.parts.some((p) => p.id === plate.id)).toBe(true);
-    expect(resolveSplitPartsForExport(doc, reopened, plan.restore.profile!, plan.restore.partEdits).some((r) => r.partName === 'P-before-close')).toBe(true);
+    expect(resolveSplitPartsForExport(doc, reopened, restoredProfile, plan.restore.partEdits).some((r) => r.partName === 'P-before-close')).toBe(true);
+    // An export-only change after the Close is not a change Undo reverts
+    const templateOnly = { ...profile, fileNameTemplate: 'KEEP-{name}' };
+    expect(splitGapUndoOf([{ lineIds: addedIds, before, after }], { ...after, analysisSettings: splitAnalysisSettingsOf(templateOnly) })!.revertsLaterChanges).toBe(false);
+  });
+
+  it('sees the closing line of an outline that becomes an ignored enclosing frame (Sol R9)', () => {
+    const doc = createBlankDocument('Frame', 'mm');
+    const frameLine = (x1: number, y1: number, x2: number, y2: number) => addLine(doc, x1, y1, x2, y2, 'BORDER');
+    frameLine(0, 0, 420, 0);
+    frameLine(420, 0, 420, 297);
+    frameLine(420, 297, 0, 297);
+    frameLine(0, 297, 0, 0.3);
+    addCircle(doc, 100, 100, 20);
+    addCircle(doc, 300, 150, 30);
+    const profile = createDefaultSplitProfile();
+    const open = analyzeSplitParts(doc, profile);
+    const gaps = open.parts.flatMap((p) => p.openOutline?.gaps ?? []);
+    expect(gaps).toHaveLength(1);
+    const { doc: closed, addedIds } = closeOutlineGaps(doc, gaps);
+    const after = analyzeSplitParts(closed, profile);
+    const lines = new Set(addedIds);
+    expect(after.parts.some((p) => p.entityIds.some((id) => lines.has(id)))).toBe(false);
+    expect(splitGapLinesDetected(after, lines)).toBe(true);
+    expect(splitGapLinesDetected(open, lines)).toBe(false);
+  });
+
+  it('keeps the detection settings Undo puts back in step with the analysis key', () => {
+    const profile = createDefaultSplitProfile();
+    expect(Object.keys(JSON.parse(getSplitAnalysisProfileKey(profile))).sort()).toEqual([...SPLIT_ANALYSIS_PROFILE_FIELDS].sort());
   });
 
   it('compares Undo states regardless of key order and of empty versus missing lists', () => {

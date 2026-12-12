@@ -1846,6 +1846,24 @@ export default {
         await summary.waitFor();
         assert(await countLines() === 4, 'Undo must remove the closing line');
         assert(await plateCard.locator('.split-input-name').inputValue() === 'Gap plate A', 'Undo puts back the name from before the Close');
+        // Detection changed after a Close: the notice warns, Undo puts the detection back and shows the re-opened plate
+        await page.getByTestId('split-close-all-gaps-btn').click();
+        await page.getByTestId('split-gaps-closed-notice').waitFor();
+        await page.waitForFunction(() => /^2\s/.test(document.querySelector('[data-testid="split-part-count-pill"]')?.textContent ?? ''));
+        await page.getByTestId('split-tab-rules').click();
+        await page.getByTestId('split-detection-mode').selectOption('proximity-clusters');
+        await page.getByTestId('split-tab-parts').click();
+        await page.getByTestId('split-gaps-undo-reverts').waitFor({ timeout: 3000 })
+          .catch(() => assert(false, 'After a detection change the notice must say that Undo also reverts it'));
+        await page.getByTestId('split-gaps-undo-btn').click();
+        await summary.waitFor();
+        assert(await countLines() === 4, 'Undo must remove the closing line');
+        await page.locator('.split-part-card.focused').filter({ hasText: '200.0×100.0' }).waitFor({ timeout: 3000 })
+          .catch(() => assert(false, 'After Undo the re-opened plate must be the focused part'));
+        assert(await plateCard.locator('.split-input-name').inputValue() === 'Gap plate A', 'The name is back on the re-opened plate');
+        await page.getByTestId('split-tab-rules').click();
+        assert(await page.getByTestId('split-detection-mode').inputValue() === 'contours-and-proximity', 'Undo puts the detection mode back');
+        await page.getByTestId('split-tab-parts').click();
         // Close all, then leave the dialog: the app's Undo (Ctrl+Z) also removes it
         await page.getByTestId('split-close-all-gaps-btn').click();
         await page.getByTestId('split-gaps-closed-notice').waitFor();

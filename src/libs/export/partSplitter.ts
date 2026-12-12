@@ -566,6 +566,20 @@ export function cloneProfile(p: SplitCustomerProfile): SplitCustomerProfile {
   };
 }
 
+/** The profile fields that affect geometry detection, text association or text parsing (see getSplitAnalysisProfileKey). */
+export const SPLIT_ANALYSIS_PROFILE_FIELDS = [
+  'detectionMode', 'proximityGap', 'groupHoles', 'autoChainOpenContours', 'resolveBlocks', 'ignoreEnclosingFrames',
+  'excludedLayers', 'textSearchDistance', 'textDirection', 'includeBlockAttributes', 'includeDimensionsAsText',
+  'onlySelectedTexts', 'keepDimensions', 'parseMode', 'delimiter', 'delimiterSlots', 'customRegex',
+] as const satisfies readonly (keyof SplitCustomerProfile)[];
+
+/** Just the detection and text-reading settings of a profile (SPLIT_ANALYSIS_PROFILE_FIELDS). */
+export function splitAnalysisSettingsOf(p: SplitCustomerProfile): Partial<SplitCustomerProfile> {
+  const settings: Partial<Record<keyof SplitCustomerProfile, unknown>> = {};
+  for (const field of SPLIT_ANALYSIS_PROFILE_FIELDS) settings[field] = p[field];
+  return settings as Partial<SplitCustomerProfile>;
+}
+
 /** Stable JSON signature of ONLY the profile fields that affect geometry detection, text association, or text parsing. */
 export function getSplitAnalysisProfileKey(p: SplitCustomerProfile): string {
   return JSON.stringify({
@@ -2289,14 +2303,14 @@ export function remapSplitStateToRedetectedParts(
 
 /**
  * The Split Parts state a "Close gaps" can be undone back to: the user's merges, text assignments and settings
- * (`overrides`), their per-part edits (names, quantities, parts switched off), and the profile in use (its detection
- * settings make the part ids the rest is keyed by).
+ * (`overrides`), their per-part edits (names, quantities, parts switched off), and the profile's detection and
+ * text-reading settings (`splitAnalysisSettingsOf`: they make the part ids the rest is keyed by; export settings such as
+ * file name templates are not part of it).
  */
 export interface SplitGapDialogState {
   overrides: SplitManualOverrides;
   partEdits: Readonly<Record<string, SplitPartUserEdit>>;
-  profile?: SplitCustomerProfile;
-  profileId?: string;
+  analysisSettings?: Partial<SplitCustomerProfile>;
 }
 
 /** One "Close gaps": the closing lines it drew, the state just before it, and the state it left (null until re-detected). */
@@ -2320,16 +2334,16 @@ function canonicalState(value: unknown): string {
   return `{${keys.sort().map((key) => `${JSON.stringify(key)}:${canonicalState(record[key])}`).join(',')}}`;
 }
 
-/** The same merges, text assignments, settings, part edits and profile (empty and missing count as the same). */
+/** The same merges, text assignments, settings, part edits and detection settings (empty and missing count as the same). */
 export function sameSplitGapDialogState(a: SplitGapDialogState, b: SplitGapDialogState): boolean {
   return canonicalState(a.overrides) === canonicalState(b.overrides) && canonicalState(a.partEdits) === canonicalState(b.partEdits) &&
-    canonicalState(a.profile ?? null) === canonicalState(b.profile ?? null) && (a.profileId ?? null) === (b.profileId ?? null);
+    canonicalState(a.analysisSettings ?? null) === canonicalState(b.analysisSettings ?? null);
 }
 
 /**
  * Undo of the last "Close gaps": takes out its closing lines and puts back exactly the state from just before it,
- * profile included (the drawing and the detection settings are then as they were, so every part id in that state exists
- * again; nothing is guessed back from the closed plate). Like any step-by-step Undo it also reverts what was changed after that Close; `revertsLaterChanges` says so
+ * detection settings included (the drawing and the detection are then as they were, so every part id in that state
+ * exists again; nothing is guessed back from the closed plate). Like any step-by-step Undo it also reverts what was changed after that Close; `revertsLaterChanges` says so
  * up front, so the dialog can tell the user before they click.
  */
 export function splitGapUndoOf(
@@ -2341,9 +2355,20 @@ export function splitGapUndoOf(
   return {
     lineIds: step.lineIds,
     restore: step.before,
-    // Until the Close's re-detection came in there is nothing to compare with (nothing can have been changed yet)
-    revertsLaterChanges: step.after !== null && !sameSplitGapDialogState(step.after, current),
+    // A step whose re-detection never came in cannot tell what changed since: it says Undo may revert changes
+    revertsLaterChanges: step.after === null || !sameSplitGapDialogState(step.after, current),
   };
+}
+
+/**
+ * Whether detection has run on the drawing with these closing lines in it: a line lies in a part, or in a frame (a
+ * closed outline can be an enclosing frame that is ignored, so its lines are in no part).
+ */
+export function splitGapLinesDetected(
+  analysis: { parts: readonly { entityIds: readonly string[] }[]; frames: readonly { entityIds: readonly string[] }[] },
+  lineIds: ReadonlySet<string>,
+): boolean {
+  return [...analysis.parts, ...analysis.frames].some((item) => item.entityIds.some((id) => lineIds.has(id)));
 }
 
 /**
