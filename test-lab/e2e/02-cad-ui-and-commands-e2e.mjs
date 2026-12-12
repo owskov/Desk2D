@@ -532,6 +532,41 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       await page.locator('[data-testid="cad-viewport"]').click({ position: { x: 20, y: 20 } });
       await page.keyboard.press('F1');
       await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().openModal === 'help', null, { timeout: 5000 });
+
+      // The guide itself stays collapsed while its video links work independently.
+      // Capture the real link activation without leaving the test or contacting YouTube.
+      const guide = page.locator('.help-article-card').filter({ hasText: 'Exact Coordinates, Relative' });
+      const heading = guide.locator('.help-article-head');
+      const videos = guide.locator('.help-video-inline-link');
+      assert(await heading.getAttribute('aria-expanded') === 'false', 'Coordinates guide should begin collapsed');
+      assert(await videos.count() >= 3, 'Each tutorial should be visible before opening the guide');
+      const firstVideo = videos.first();
+      const target = await firstVideo.getAttribute('href');
+      assert(target.startsWith('https://desk2d.com/v/'), 'Use the approved Desk2D video redirect');
+      assert(await firstVideo.locator('svg.help-play-icon').isVisible(), 'Missing play icon');
+      await guide.evaluate(el => {
+        el.addEventListener('click', event => {
+          const link = event.target.closest('a');
+          if (!link) return;
+          event.preventDefault();
+          el.dataset.activated = link.href;
+        });
+      });
+      await firstVideo.locator('svg').click();
+      assert(await guide.getAttribute('data-activated') === target, 'Clicking the icon must activate the video');
+      assert(await heading.getAttribute('aria-expanded') === 'false', 'Video click must not expand the guide');
+      await heading.click();
+      await page.keyboard.press('Tab');
+      assert(await firstVideo.evaluate(el => el === document.activeElement), 'Tab from the guide must reach the first video');
+      await guide.evaluate(el => { delete el.dataset.activated; });
+      await page.keyboard.press('Enter');
+      assert(await guide.getAttribute('data-activated') === target, 'Enter must activate the focused video');
+      assert(await guide.evaluate(el => el.querySelector('.help-article-videos').getBoundingClientRect().bottom <=
+        el.querySelector('.help-steps').getBoundingClientRect().top), 'Videos must precede instructions');
+      const selection = page.locator('.help-article-card').filter({ hasText: 'Selecting Objects: Window' });
+      assert(await selection.locator('.help-video-inline-link').count() >= 2, 'Selection guide missing direct tutorials');
+      await page.locator('.help-tabs button').filter({ hasText: 'Videos (' }).click();
+      assert(await page.locator('.help-video-watch-btn .help-play-icon').first().isVisible(), 'Video library action missing');
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().openModal === null, null, { timeout: 5000 });
 

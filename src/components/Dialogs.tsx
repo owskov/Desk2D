@@ -3151,6 +3151,15 @@ const HELP_APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FR
 
 type HelpTabId = 'all' | 'guides' | 'videos' | 'commands' | 'shortcuts';
 
+function HelpPlayIcon() {
+  return (
+    <svg className="help-play-icon" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true" focusable="false">
+      <rect width="22" height="16" rx="4" fill="#ed0016" />
+      <path d="M9 4.5v7L15 8z" fill="#fff" />
+    </svg>
+  );
+}
+
 const HelpModal: React.FC<{
   showPreviewFeatures: boolean;
   onClose: () => void;
@@ -3326,7 +3335,7 @@ const HelpModal: React.FC<{
           className={effectiveTab === 'videos' ? 'active' : ''}
           onClick={() => setActiveTab('videos')}
         >
-          Videos ({results.videos.length})
+          <HelpPlayIcon /> Videos ({results.videos.length})
         </button>
         <button
           type="button"
@@ -3401,16 +3410,31 @@ const HelpModal: React.FC<{
                       >
                       <div className="help-article-head-main">
                         <span className="help-cat-badge">{art.categoryLabel}</span>
-                        {artVideos.length > 0 && (
-                          <span className="help-video-badge" title="Includes YouTube video tutorial">
-                            ▶ Video
-                          </span>
-                        )}
                         <strong>{art.title}</strong>
                       </div>
                       <span className="help-article-chev">{isOpen ? '▾' : '▸'}</span>
                     </button>
                     <p className="help-article-summary">{art.summary}</p>
+                    {artVideos.length > 0 && (
+                      <div className="help-article-videos" role="group" aria-label="YouTube tutorials">
+                        {artVideos.map((vid) => (
+                          <a
+                            key={vid.slug}
+                            href={vid.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="help-video-inline-link"
+                            onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                            title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
+                            aria-label={`Watch ${vid.title} on YouTube (${vid.duration}, opens in browser)`}
+                          >
+                            <HelpPlayIcon />
+                            <span>{vid.title}</span>
+                            <span className="help-link-time">{vid.duration} ↗</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
                     {isOpen && (
                       <div className="help-article-details">
                         <ol className="help-steps">
@@ -3422,24 +3446,6 @@ const HelpModal: React.FC<{
                           <div className="help-tip-box">
                             {art.tips.map((tip, i) => (
                               <div key={i}><strong>Tip:</strong> {tip}</div>
-                            ))}
-                          </div>
-                        )}
-                        {artVideos.length > 0 && (
-                          <div className="help-article-videos">
-                            <span className="help-article-videos-label">Video tutorials (YouTube):</span>
-                            {artVideos.map((vid) => (
-                              <a
-                                key={vid.slug}
-                                href={vid.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="help-video-inline-link"
-                                onClick={(e) => handleExternalLinkClick(e, vid.url)}
-                                title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
-                              >
-                                ▶ {vid.title} ({vid.duration}) ↗
-                              </a>
                             ))}
                           </div>
                         )}
@@ -3484,7 +3490,7 @@ const HelpModal: React.FC<{
                   className="help-video-channel-link"
                   onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
                 >
-                  Open YouTube Channel ↗
+                  <HelpPlayIcon /> Open YouTube Channel ↗
                 </a>
               </div>
             )}
@@ -3542,9 +3548,10 @@ const HelpModal: React.FC<{
                       rel="noopener noreferrer"
                       className="help-video-watch-btn"
                       onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                      aria-label={`Watch ${vid.title} on YouTube (opens in browser)`}
                       title={`Watch "${vid.title}" on YouTube`}
                     >
-                      ▶ Watch ↗
+                      <HelpPlayIcon /> Watch on YouTube ↗
                     </a>
                   </div>
                 </article>
@@ -3657,7 +3664,7 @@ const HelpModal: React.FC<{
             onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
             title="Open Desk2D learning videos on YouTube"
           >
-            ▶ YouTube Tutorials ↗
+            <HelpPlayIcon /> YouTube Tutorials ↗
           </a>
           {onOpenFeedback && (
             <button

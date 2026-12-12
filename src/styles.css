@@ -2803,48 +2803,59 @@ html, body, #root {
   border-color: var(--accent);
   background: var(--bg-hover);
 }
-.help-video-badge {
-  font-size: 9.5px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--border-bright);
-  background: var(--bg-panel);
-  color: var(--text-main);
-  white-space: nowrap;
+.help-play-icon {
+  flex: none;
+  vertical-align: middle;
+}
+.help-tabs {
+  flex-wrap: wrap;
+}
+.help-tabs .help-play-icon,
+.help-video-channel-link .help-play-icon {
+  margin-right: 3px;
+  vertical-align: -3px;
 }
 .help-article-videos {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 6px;
-  padding: 6px 8px;
-  border-radius: 5px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  font-size: 11px;
-}
-.help-article-videos-label {
-  color: var(--text-dim);
-  font-weight: 600;
+  margin-top: 8px;
 }
 .help-video-inline-link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  border-radius: 4px;
-  border: 1px solid var(--accent);
-  background: var(--bg-active);
+  gap: 7px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel-alt);
   color: var(--text-main);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
   text-decoration: none;
-  cursor: pointer;
 }
-.help-video-inline-link:hover {
-  background: var(--accent-strong);
-  color: var(--text-on-strong);
+.help-link-time {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.help-video-inline-link:hover,
+.help-video-watch-btn:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+.help-video-inline-link:focus-visible,
+.help-video-watch-btn:focus-visible,
+.help-video-channel-link:focus-visible,
+.help-footer-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .help-video-banner {
   display: flex;
@@ -2870,7 +2881,7 @@ html, body, #root {
 }
 .help-video-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
   gap: 8px;
 }
 .help-video-card {
@@ -2934,23 +2945,22 @@ html, body, #root {
 .help-video-watch-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
+  gap: 7px;
+  min-height: 32px;
+  padding: 5px 9px;
   border-radius: 4px;
   border: 1px solid var(--accent);
-  background: var(--accent-strong);
-  color: var(--text-on-strong);
+  background: var(--bg-panel-alt);
+  color: var(--text-main);
   font-size: 11px;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
 }
-.help-video-watch-btn:hover {
-  filter: brightness(1.08);
-}
 .help-footer-link {
   display: inline-flex;
+  gap: 6px;
   align-items: center;
   text-decoration: none;
 }
