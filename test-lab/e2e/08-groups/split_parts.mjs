@@ -1832,6 +1832,20 @@ export default {
         await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'split-close-all-gaps-btn', null, { timeout: 3000 })
           .catch(() => assert(false, 'After Undo the keyboard focus must move to "Close all gaps"'));
         assert(await plateCard.locator('.split-input-name').inputValue() === 'Gap plate A', 'After Undo the name stays with the re-opened plate');
+        // Renamed after a Close: the notice says before the click that Undo also reverts that, and Undo puts back
+        // exactly the state from before the Close
+        await page.getByTestId('split-close-all-gaps-btn').click();
+        await page.getByTestId('split-gaps-closed-notice').waitFor();
+        await page.waitForFunction(() => /^2\s/.test(document.querySelector('[data-testid="split-part-count-pill"]')?.textContent ?? ''));
+        assert(!(await page.getByTestId('split-gaps-undo-reverts').isVisible()), 'Right after Close, Undo reverts nothing else');
+        await plateCard.locator('.split-input-name').fill('Renamed after close');
+        await plateCard.locator('.split-input-name').press('Tab');
+        await page.getByTestId('split-gaps-undo-reverts').waitFor({ timeout: 3000 })
+          .catch(() => assert(false, 'After a rename the notice must say that Undo also reverts it'));
+        await page.getByTestId('split-gaps-undo-btn').click();
+        await summary.waitFor();
+        assert(await countLines() === 4, 'Undo must remove the closing line');
+        assert(await plateCard.locator('.split-input-name').inputValue() === 'Gap plate A', 'Undo puts back the name from before the Close');
         // Close all, then leave the dialog: the app's Undo (Ctrl+Z) also removes it
         await page.getByTestId('split-close-all-gaps-btn').click();
         await page.getByTestId('split-gaps-closed-notice').waitFor();

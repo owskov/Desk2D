@@ -24,10 +24,9 @@ import {
   readCustomSplitProfiles,
   remapOverridesAfterMerge,
   remapSplitStateToRedetectedParts,
-  splitGapUndoRestore,
-  splitGapUndoSnapshotAfterClose,
-  splitGapUndoSnapshotForClose,
-  type SplitGapUndoSnapshot,
+  splitGapUndoOf,
+  type SplitGapCloseStep,
+  type SplitGapDialogState,
   renderSplitTemplate,
   resolveSplitPartsForExport,
   supportsSaveToDirectoryPicker,
@@ -276,7 +275,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // Lines drawn by "Close gaps": kept in scope when splitting a selection, and offered for undo
   /** Closing lines drawn in the active drawing, each with the drawn lines its gap continues (for the Selection scope). */
   const [gapLines, setGapLines] = useState<Array<{ id: string; continues: readonly string[] }>>([]);
-  const [gapUndo, setGapUndo] = useState<{ sourceId: string; ids: string[]; text: string } | null>(null);
+  /**
+   * Per source, each "Close gaps" not undone yet, newest last: Undo takes out the newest (see splitGapUndoOf). Both
+   * active-drawing sources share the drawing, so a Close in one ends the other's dialog Undo (Ctrl+Z still has it).
+   */
+  const [gapUndo, setGapUndo] = useState<Record<string, SplitGapCloseStep[]>>({});
+  /** The state a Close left once re-detected, when that came in before the Close's step was recorded. */
+  const gapAfterRef = useRef<{ lineIds: readonly string[]; after: SplitGapDialogState } | null>(null);
   // Keyboard users keep their place: after Close the focus moves to the notice's Undo button
   const gapUndoBtnRef = useRef<HTMLButtonElement>(null);
   const focusGapUndoRef = useRef(false);
@@ -297,19 +302,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     ready: (parts: readonly DetectedSplitPart[]) => boolean;
     partsBefore: SplitPartEntities[];
     showPartIds: string[];
+    /** The Close's lines (its Undo step records the state it left). */
+    lineIds?: readonly string[];
+    /** Undo: the merges as they were (to follow the selection to the re-opened parts). */
+    overridesAtUndo?: SplitManualOverrides;
   } | null>(null);
   const pendingFrameIdsRef = useRef<string[] | null>(null);
-  /**
-   * Merges and text assignments from before the first Close (since the last Undo), and as they were moved after the
-   * last Close: Undo restores them where the user has not changed them since (a merge of a plate and its hole, or a
-   * label assigned to a hole, cannot be read back from the closed plate).
-   */
-  const gapRestoreRef = useRef<SplitGapUndoSnapshot | null>(null);
-  /**
-   * Set by a source switch (merges and texts start afresh there): a Close that adds to an Undo kept from before the
-   * switch takes no snapshot (Undo then follows the parts by their entities).
-   */
-  const gapRestoreFreshRef = useRef(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -452,8 +450,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     // Closing lines drawn for the selection stay part of it (they are in the drawing), and their Undo stays available
     // when you come back to that source
     gapFollowUpRef.current = null;
-    gapRestoreRef.current = null;
-    gapRestoreFreshRef.current = true;
     focusCloseAllRef.current = false;
     setOverrides({});
     setPartEdits({});
@@ -867,33 +863,26 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const idSet = new Set(ids);
     const n = ids.length;
     const sourceId = activeSourceId;
-    const fileName = activeExtDoc?.fileName;
-    // Undo takes out every line closed here since the last undo, so the notice counts them all
-    const describeClosed = (total: number) => (fileName
-      ? (da
-        ? `Lukket ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i ${fileName} — ${total === 1 ? 'den kommer' : 'de kommer'} med i eksporten.`
-        : `Closed ${total} ${total === 1 ? 'gap' : 'gaps'} with straight ${total === 1 ? 'line' : 'lines'} in ${fileName} — ${total === 1 ? 'it is' : 'they are'} included in the export.`)
-      : (da
-        ? `Lukket ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i tegningen — ${total === 1 ? 'den kommer' : 'de kommer'} med i eksporten (Ctrl+Z i tegningen fortryder også, når Opdel emner er lukket).`
-        : `Closed ${total} ${total === 1 ? 'gap' : 'gaps'} with straight ${total === 1 ? 'line' : 'lines'} in the drawing — ${total === 1 ? 'it is' : 'they are'} included in the export (Ctrl+Z in the drawing also undoes it once Split Parts is closed).`));
-    gapRestoreRef.current = splitGapUndoSnapshotForClose(gapRestoreRef.current, overrides, {
-      startsUndo: !(gapUndo && gapUndo.sourceId === sourceId),
-      afterSourceSwitch: gapRestoreFreshRef.current,
-    });
-    gapRestoreFreshRef.current = false;
+    // Undo of this Close puts back exactly this state (the drawing is then as it is now)
+    const before: SplitGapDialogState = { overrides, partEdits };
     gapFollowUpRef.current = {
       kind: 'close',
       profileKey: analysisProfileKey,
       ready: (next) => next.some((p) => p.entityIds.some((id) => idSet.has(id))),
       partsBefore: unmergedPartsOf(workingDoc, scopedEntityIds),
       showPartIds: withGaps.map((p) => p.id),
+      lineIds: ids,
     };
     const applied = () => {
       setStatusNotice(null);
       focusGapUndoRef.current = true;
+      const early = gapAfterRef.current?.lineIds === ids ? gapAfterRef.current.after : null;
+      if (early) gapAfterRef.current = null;
       setGapUndo((prev) => {
-        const all = prev && prev.sourceId === sourceId ? [...prev.ids, ...ids] : ids;
-        return { sourceId, ids: all, text: describeClosed(all.length) };
+        const next = { ...prev };
+        if (sourceId.startsWith('active-')) for (const key of Object.keys(next)) if (key.startsWith('active-') && key !== sourceId) delete next[key];
+        next[sourceId] = [...(next[sourceId] ?? []), { lineIds: ids, before, after: early }];
+        return next;
       });
     };
     // `continues`: the drawn lines the gap's ends belong to (a gap to a corner lists only the loose end's line, which must
@@ -925,10 +914,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     );
   };
 
-  /** Takes the closing lines of the last "Close gaps" out again. */
+  /**
+   * Takes the closing lines of the last "Close gaps" out again and puts back exactly the merges, texts, names and settings
+   * from just before it (also reverting changes made since, which the notice says before the click).
+   */
   const undoGapClose = () => {
-    if (!gapUndo) return;
-    const idSet = new Set(gapUndo.ids);
+    const sourceId = activeSourceId;
+    const steps = gapUndo[sourceId] ?? [];
+    const plan = splitGapUndoOf(steps, { overrides, partEdits });
+    if (!plan) return;
+    const idSet = new Set(plan.lineIds);
     const strip = (d: CadDocument): CadDocument => ({ ...d, entities: d.entities.filter((e) => !idSet.has(e.id)) });
     gapFollowUpRef.current = {
       kind: 'undo',
@@ -936,10 +931,19 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       ready: (next) => !next.some((p) => p.entityIds.some((id) => idSet.has(id))),
       partsBefore: unmergedPartsOf(workingDoc, scopedEntityIds),
       showPartIds: analysis.parts.filter((p) => p.entityIds.some((id) => idSet.has(id))).map((p) => p.id),
+      overridesAtUndo: overrides,
     };
     const done = () => {
-      focusCloseAllRef.current = document.activeElement === gapUndoBtnRef.current;
-      setGapUndo(null);
+      focusCloseAllRef.current = steps.length <= 1 && document.activeElement === gapUndoBtnRef.current;
+      setOverrides(plan.restore.overrides);
+      setPartEdits({ ...plan.restore.partEdits });
+      setGapUndo((prev) => {
+        const next = { ...prev };
+        const rest = (next[sourceId] ?? []).slice(0, -1);
+        if (rest.length > 0) next[sourceId] = rest;
+        else delete next[sourceId];
+        return next;
+      });
       setGapLines((prev) => prev.filter((g) => !idSet.has(g.id)));
     };
     if (activeExtDoc) {
@@ -967,8 +971,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     );
   };
 
-  // Once detection has run on the changed drawing: move merges, text assignments, part edits and the selection to the
-  // re-detected parts (an open plate gets a new id when it closes), then show the changed parts
+  // Once detection has run on the changed drawing: after a Close, move merges, text assignments, part edits and the
+  // selection to the re-detected parts (an open plate gets a new id when it closes); after an Undo (which put back the
+  // state from before the Close) only the selection follows. Then show the changed parts
   useEffect(() => {
     const followUp = gapFollowUpRef.current;
     if (!followUp) return;
@@ -979,23 +984,29 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     }
     if (!followUp.ready(analysis.parts)) return;
     gapFollowUpRef.current = null;
-    // Undo: restore the merges and texts from before the Close where untouched since (see splitGapUndoRestore)
-    const restore = followUp.kind === 'undo' ? splitGapUndoRestore(gapRestoreRef.current, overrides) : undefined;
-    if (followUp.kind === 'undo') gapRestoreRef.current = null;
+    const isUndo = followUp.kind === 'undo';
     const remap = remapSplitStateToRedetectedParts(
       followUp.partsBefore,
       unmergedPartsOf(workingDoc, scopedEntityIds),
-      overrides,
-      partEdits,
-      restore,
+      isUndo ? (followUp.overridesAtUndo ?? {}) : overrides,
+      isUndo ? {} : partEdits,
     );
-    const keepsOverrides = (overrides.mergedGroups?.length ?? 0) > 0 || Object.keys(overrides.textAssignments ?? {}).length > 0 ||
-      (restore?.mergedGroups?.length ?? 0) > 0 || Object.keys(restore?.textAssignments ?? {}).length > 0;
-    if (keepsOverrides) setOverrides(remap.overrides);
-    if (followUp.kind === 'close' && gapRestoreRef.current) {
-      gapRestoreRef.current = splitGapUndoSnapshotAfterClose(gapRestoreRef.current, keepsOverrides ? remap.overrides : overrides, remap.partIdMap);
+    if (!isUndo) {
+      const keepsOverrides = (overrides.mergedGroups?.length ?? 0) > 0 || Object.keys(overrides.textAssignments ?? {}).length > 0;
+      if (keepsOverrides) setOverrides(remap.overrides);
+      setPartEdits(remap.partEdits);
+      // The state this Close left: its Undo says whether anything was changed since
+      const after: SplitGapDialogState = { overrides: keepsOverrides ? remap.overrides : overrides, partEdits: remap.partEdits };
+      const lineIds = followUp.lineIds;
+      if (lineIds) {
+        gapAfterRef.current = { lineIds, after };
+        setGapUndo((prev) => {
+          const key = Object.keys(prev).find((k) => prev[k].some((s) => s.lineIds === lineIds));
+          if (!key) return prev;
+          return { ...prev, [key]: prev[key].map((s) => (s.lineIds === lineIds ? { ...s, after } : s)) };
+        });
+      }
     }
-    setPartEdits(remap.partEdits);
     const mapId = (id: string) => remap.partIdMap.get(id) ?? id;
     setSelectedPartIds((prev) => new Set([...prev].map(mapId)));
     setExpandedPartId((prev) => (prev ? mapId(prev) : prev));
@@ -1019,6 +1030,26 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     frameMapOnParts(ids);
   }, [frameMapOnParts, partById]);
 
+  // The "Closed … gaps" notice of this source: what its Undo takes out, and whether it also reverts later changes
+  const gapUndoSteps = gapUndo[activeSourceId] ?? [];
+  const gapUndoPlan = splitGapUndoOf(gapUndoSteps, { overrides, partEdits });
+  const gapUndoText = (() => {
+    if (!gapUndoPlan) return '';
+    const total = gapUndoSteps.reduce((sum, s) => sum + s.lineIds.length, 0);
+    const lastN = gapUndoPlan.lineIds.length;
+    const fileName = activeExtDoc?.fileName;
+    const closed = fileName
+      ? (da
+        ? `Lukket ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i ${fileName} — ${total === 1 ? 'den kommer' : 'de kommer'} med i eksporten.`
+        : `Closed ${total} ${total === 1 ? 'gap' : 'gaps'} with straight ${total === 1 ? 'line' : 'lines'} in ${fileName} — ${total === 1 ? 'it is' : 'they are'} included in the export.`)
+      : (da
+        ? `Lukket ${total} mellemrum med ${total === 1 ? 'en ret linje' : 'rette linjer'} i tegningen — ${total === 1 ? 'den kommer' : 'de kommer'} med i eksporten (Ctrl+Z i tegningen fortryder også, når Opdel emner er lukket).`
+        : `Closed ${total} ${total === 1 ? 'gap' : 'gaps'} with straight ${total === 1 ? 'line' : 'lines'} in the drawing — ${total === 1 ? 'it is' : 'they are'} included in the export (Ctrl+Z in the drawing also undoes it once Split Parts is closed).`);
+    if (gapUndoSteps.length < 2) return closed;
+    return da
+      ? `${closed} Fortryd fjerner den seneste lukning (${lastN} ${lastN === 1 ? 'linje' : 'linjer'}).`
+      : `${closed} Undo takes out the latest close (${lastN} ${lastN === 1 ? 'line' : 'lines'}).`;
+  })();
   const openOutlineParts = analysis.parts.filter((p) => p.openOutline);
   const openOutlineGapCount = openOutlineParts.reduce((sum, p) => sum + (p.openOutline?.gaps.length ?? 0), 0);
   const openOutlineHoleCount = openOutlineParts.reduce((sum, p) => sum + (p.openOutline?.enclosedPartIds.length ?? 0), 0);
@@ -1731,6 +1762,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         if (applied) {
           if (wasCleanBeforeFreeze) setAutoFrozenOnly(true);
           setPartEdits(frozenEdits);
+          // The cleaned texts now live only in the frozen part edits: an Undo of an earlier Close gaps would put older
+          // edits back and lose them, so it ends here (the closing lines stay; Ctrl+Z in the drawing still undoes them)
+          setGapUndo((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !key.startsWith('active-'))));
           if (analysis.frames.length > 0) {
             setOverrides((prev) => ({
               ...prev,
@@ -2107,7 +2141,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         )}
 
         {/* Source Selector & Notice Strip */}
-        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || openOutlineParts.length > 0 || (gapUndo && gapUndo.sourceId === activeSourceId) || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || cleanupPreview.blockedByPropertyLimit) && (
+        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || cleanupPreview.blockedByPropertyLimit) && (
           <div className="split-subbar">
             <div className="split-source-chips">
               <button
@@ -2197,13 +2231,29 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 </button>
               </div>
             )}
-            {gapUndo && gapUndo.sourceId === activeSourceId && (
+            {gapUndoPlan && (
               <div className="split-notice info split-gap-summary" role="status" data-testid="split-gaps-closed-notice">
-                <span>{gapUndo.text}</span>
+                <span>
+                  {gapUndoText}
+                  {gapUndoPlan.revertsLaterChanges && (
+                    <strong data-testid="split-gaps-undo-reverts">
+                      {' '}
+                      {da
+                        ? 'Fortryd sætter også de sammenlægninger, teksttilknytninger, navne og indstillinger tilbage, som er ændret siden.'
+                        : 'Undo also reverts the merges, text links, names and settings changed since then.'}
+                    </strong>
+                  )}
+                </span>
                 <button type="button" ref={gapUndoBtnRef} className="mini-btn" data-testid="split-gaps-undo-btn" onClick={undoGapClose}>
                   {da ? 'Fortryd' : 'Undo'}
                 </button>
-                <button type="button" onClick={() => setGapUndo(null)} aria-label={da ? 'Luk besked' : 'Dismiss'}>×</button>
+                <button
+                  type="button"
+                  onClick={() => setGapUndo((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== activeSourceId)))}
+                  aria-label={da ? 'Luk besked' : 'Dismiss'}
+                >
+                  ×
+                </button>
               </div>
             )}
             {statusNotice && (

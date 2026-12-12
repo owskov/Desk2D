@@ -32,9 +32,10 @@ import {
   readZipArchiveEntries,
   remapOverridesAfterMerge,
   remapSplitStateToRedetectedParts,
-  splitGapUndoRestore,
-  splitGapUndoSnapshotAfterClose,
-  splitGapUndoSnapshotForClose,
+  sameSplitGapDialogState,
+  splitGapUndoOf,
+  type SplitGapCloseStep,
+  type SplitGapDialogState,
   renderSplitFileNameStem,
   renderSplitTemplate,
   resolveSplitPartsForExport,
@@ -3990,37 +3991,40 @@ describe('nearly closed plate outlines (B1: detected and offered, never silently
     expect(r.partEdits[secondId]).toEqual({ partName: 'Small' });
   });
 
-  it('restores on Undo the merges and hole text assignments a Close gap joined into the plate (Sol R3)', () => {
+  it('puts back exactly the merges, hole texts and names from before a Close on Undo, saying nothing more when nothing changed since (Sol R3)', () => {
     const { doc, hole } = gapPlate(0.3);
     const a = addCircle(doc, 300, 50, 10);
     const b = addCircle(doc, 400, 50, 5);
-    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
     const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
     const plate = split.parts.find((p) => p.openOutline)!;
     const [P, H, A, B] = [plate.id, idOf(hole), idOf(a), idOf(b)];
-    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
-    const roundTrip = (overrides: SplitManualOverrides, edits: Record<string, SplitPartUserEdit> = {}) => {
-      const c = remapSplitStateToRedetectedParts(spans(doc), spans(closed), overrides, edits);
-      return remapSplitStateToRedetectedParts(spans(closed), spans(doc), c.overrides, c.partEdits, overrides);
-    };
-
-    // A merge of the plate and its hole (one part once closed) comes back, with its name
-    const own = roundTrip({ mergedGroups: [[P, H]] }, { [`merged-${P}+${H}`]: { partName: 'Plate' } });
-    expect(own.overrides.mergedGroups).toEqual([[P, H]]);
-    expect(own.partEdits).toEqual({ [`merged-${P}+${H}`]: { partName: 'Plate' } });
-    expect(analyzeSplitParts(doc, createDefaultSplitProfile(), { overrides: own.overrides }).parts.some((p) => p.id === `merged-${P}+${H}`)).toBe(true);
-
-    // Two merges joined by the Close come apart again, each with its own name and texts
-    const two = roundTrip(
-      { mergedGroups: [[P, A], [H, B]], textAssignments: { t1: `merged-${H}+${B}` } },
-      { [`merged-${P}+${A}`]: { partName: 'Big' }, [`merged-${H}+${B}`]: { partName: 'Small' } },
-    );
-    expect(two.overrides.mergedGroups).toEqual([[P, A], [H, B]]);
-    expect(two.overrides.textAssignments).toEqual({ t1: `merged-${H}+${B}` });
-    expect(two.partEdits).toEqual({ [`merged-${P}+${A}`]: { partName: 'Big' }, [`merged-${H}+${B}`]: { partName: 'Small' } });
-
-    // A label assigned to the hole goes back to the hole, not to the plate
-    expect(roundTrip({ textAssignments: { label: H } }).overrides.textAssignments).toEqual({ label: H });
+    const { doc: closed, addedIds } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const cases: SplitGapDialogState[] = [
+      // A merge of the plate and its hole (one part once closed), with its name
+      { overrides: { mergedGroups: [[P, H]] }, partEdits: { [`merged-${P}+${H}`]: { partName: 'Plate' } } },
+      // Two merges the Close joins into one, each with its own name and texts
+      {
+        overrides: { mergedGroups: [[P, A], [H, B]], textAssignments: { t1: `merged-${H}+${B}` } },
+        partEdits: { [`merged-${P}+${A}`]: { partName: 'Big' }, [`merged-${H}+${B}`]: { partName: 'Small' } },
+      },
+      // A label assigned to the hole, and the hole switched off
+      { overrides: { textAssignments: { label: H } }, partEdits: { [H]: { enabled: false } } },
+    ];
+    for (const before of cases) {
+      const c = remapSplitStateToRedetectedParts(spans(doc), spans(closed), before.overrides, before.partEdits);
+      const step: SplitGapCloseStep = { lineIds: addedIds, before, after: { overrides: c.overrides, partEdits: c.partEdits } };
+      const plan = splitGapUndoOf([step], { overrides: c.overrides, partEdits: c.partEdits })!;
+      expect(plan.lineIds).toEqual(addedIds);
+      expect(plan.revertsLaterChanges).toBe(false);
+      expect(plan.restore).toEqual(before);
+      // Every part the restored state names exists again once the lines are out
+      const reopened = analyzeSplitParts(doc, profile, { overrides: plan.restore.overrides });
+      const ids = new Set(reopened.parts.map((p) => p.id));
+      for (const id of Object.keys(plan.restore.partEdits)) expect(ids.has(id) || split.parts.some((p) => p.id === id)).toBe(true);
+      for (const id of Object.values(plan.restore.overrides.textAssignments ?? {})) expect(ids.has(id!)).toBe(true);
+    }
   });
 
   it('keeps a neighbour that held a stray plate line on its own id when the gap closes (Opus R3)', () => {
@@ -4075,24 +4079,6 @@ describe('nearly closed plate outlines (B1: detected and offered, never silently
     expect(back.partIdMap.get(closedPlate.id)).toBe(plate.id);
   });
 
-  it('never restores a text assignment onto a merge that is not restored on Undo (Opus R4)', () => {
-    const { doc, hole } = gapPlate(0.3);
-    const a = addCircle(doc, 300, 50, 10);
-    const b = addCircle(doc, 400, 50, 5);
-    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
-    const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
-    const plate = split.parts.find((p) => p.openOutline)!;
-    const [P, H, A, B] = [plate.id, idOf(hole), idOf(a), idOf(b)];
-    const before = { mergedGroups: [[P, H]], textAssignments: { t: `merged-${P}+${H}` } };
-    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
-    const c = remapSplitStateToRedetectedParts(spans(doc), spans(closed), before, {});
-    // The user merges two other parts before Undo: the merges are not restored, the text is (it was not reassigned)
-    const changed = { ...c.overrides, mergedGroups: [...(c.overrides.mergedGroups ?? []), [A, B]] };
-    const u = remapSplitStateToRedetectedParts(spans(closed), spans(doc), changed, c.partEdits, { textAssignments: before.textAssignments });
-    expect(u.overrides.mergedGroups).toEqual([[A, B]]);
-    expect(u.overrides.textAssignments).toEqual({ t: P });
-  });
-
   it('still counts a hole merged into another part as a hole inside that is exported separately (user-test R4)', () => {
     const { doc, hole } = gapPlate(0.3);
     const a = addCircle(doc, 300, 50, 10);
@@ -4143,116 +4129,95 @@ describe('nearly closed plate outlines (B1: detected and offered, never silently
     expect(r.partEdits[after.parts[0].id]).toBeUndefined();
   });
 
-  it('on Undo restores an earlier merge one by one, keeping merges made since the Close (user-test R5)', () => {
-    const { doc, hole } = gapPlate(0.3);
-    const a = addCircle(doc, 300, 50, 10);
-    const b = addCircle(doc, 400, 50, 5);
-    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
-    const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
-    const plate = split.parts.find((p) => p.openOutline)!;
-    const [P, H, A, B] = [plate.id, idOf(hole), idOf(a), idOf(b)];
-    const before = { mergedGroups: [[P, H]], textAssignments: { label: `merged-${P}+${H}` } };
-    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
-    const c = remapSplitStateToRedetectedParts(spans(doc), spans(closed), before, { [`merged-${P}+${H}`]: { partName: 'Plate' } });
-    const C = c.partIdMap.get(`merged-${P}+${H}`)!;
-    // A merge made since the Close is kept next to the restored one
-    const withNew = { ...c.overrides, mergedGroups: [...(c.overrides.mergedGroups ?? []), [A, B]] };
-    const u = remapSplitStateToRedetectedParts(spans(closed), spans(doc), withNew, c.partEdits,
-      { mergedGroups: before.mergedGroups, keepGroups: [[A, B]], textAssignments: before.textAssignments });
-    expect(u.overrides.mergedGroups).toEqual([[P, H], [A, B]]);
-    expect(u.overrides.textAssignments).toEqual({ label: `merged-${P}+${H}` });
-    expect(u.partEdits[`merged-${P}+${H}`]).toEqual({ partName: 'Plate' });
-    // A merge made since the Close with the closed plate wins over the restored one
-    const withPlate = { ...c.overrides, mergedGroups: [[C, A]] };
-    const v = remapSplitStateToRedetectedParts(spans(closed), spans(doc), withPlate, {}, { mergedGroups: [], keepGroups: [[C, A]] });
-    expect(v.overrides.mergedGroups).toEqual([[P, A]]);
-  });
-
-  it('joins merges kept on Undo that come to share a part, and moves their texts to the joined merge (Sol R6)', () => {
-    const doc = createBlankDocument('Two plates', 'mm');
-    for (const x0 of [0, 201]) {
-      addLine(doc, x0, 0, x0 + 200, 0);
-      addLine(doc, x0 + 200, 0, x0 + 200, 100);
-      addLine(doc, x0 + 200, 100, x0, 100);
-      addLine(doc, x0, 100, x0, 0.3);
-    }
-    const a = addCircle(doc, 600, 50, 10);
-    const b = addCircle(doc, 700, 50, 5);
-    const profile = createDefaultSplitProfile();
-    const open = analyzeSplitParts(doc, profile);
-    const gaps = open.parts.flatMap((p) => p.openOutline?.gaps ?? []);
-    expect(gaps).toHaveLength(2);
-    const { doc: closed } = closeOutlineGaps(doc, gaps);
-    const closedParts = analyzeSplitParts(closed, profile).parts;
-    const idIn = (parts: typeof closedParts, entityId: string) => parts.find((p) => p.entityIds.includes(entityId))!.id;
-    const [C1, C2] = [doc.entities[0].id, doc.entities[4].id].map((id) => idIn(closedParts, id));
-    const [A, B] = [idIn(closedParts, a), idIn(closedParts, b)];
-    expect(C1).not.toBe(C2);
-    const groups = [[C1, A], [C2, B]];
-    const u = remapSplitStateToRedetectedParts(spans(closed), spans(doc), { mergedGroups: groups, textAssignments: { t: `merged-${C2}+${B}` } }, {},
-      { mergedGroups: [], keepGroups: groups, textAssignments: {} });
-    expect(u.overrides.mergedGroups).toHaveLength(1);
-    const after = analyzeSplitParts(doc, profile, { overrides: u.overrides });
-    const merged = after.parts.find((p) => p.mergedFromIds)!;
-    expect(merged.entityIds).toEqual(expect.arrayContaining([a, b]));
-    expect(u.overrides.textAssignments).toEqual({ t: merged.id });
-  });
-
-  /** Plate P (gap, hole H) and plate Q (gap) side by side, circles A and B: the dialog's Close / Close / Undo steps. */
+  /** Plates P and Q side by side, each with a 0.3 mm corner gap and a hole (HP, HQ), and a circle A. */
   const twoGapPlates = () => {
     const { doc, hole } = gapPlate(0.3);
     const q = [addLine(doc, 300, 0, 500, 0), addLine(doc, 500, 0, 500, 100), addLine(doc, 500, 100, 300, 100), addLine(doc, 300, 100, 300, 0.3)];
+    const hq = addCircle(doc, 400, 50, 10);
     const a = addCircle(doc, 700, 50, 10);
-    const b = addCircle(doc, 800, 50, 5);
     const ids = (d: CadDocument) => {
       const parts = analyzeSplitParts(d, createDefaultSplitProfile()).parts;
       const of = (entityId: string) => parts.find((p) => p.entityIds.includes(entityId))!;
-      return { P: of(doc.entities[0].id), H: of(hole), Q: of(q[0]), A: of(a).id, B: of(b).id };
+      return { P: of(doc.entities[0].id), HP: of(hole).id, Q: of(q[0]), HQ: of(hq).id, A: of(a).id };
     };
     return { doc, ids };
   };
+  /** The dialog's Close: draw the lines, move the state to the re-detected parts, record the step. */
+  const closeStep = (d: CadDocument, gaps: Parameters<typeof closeOutlineGaps>[1], before: SplitGapDialogState) => {
+    const { doc: next, addedIds } = closeOutlineGaps(d, gaps);
+    const r = remapSplitStateToRedetectedParts(spans(d), spans(next), before.overrides, before.partEdits);
+    const after: SplitGapDialogState = { overrides: r.overrides, partEdits: r.partEdits };
+    const step: SplitGapCloseStep = { lineIds: addedIds, before, after };
+    return { next, step, after };
+  };
 
-  it('keeps an earlier merge through a second Close after an unrelated merge, and Undo restores both (Sol R6)', () => {
+  it.each([
+    ['a merge of the still-open plate and its hole', (Q: string, HQ: string): SplitGapDialogState => ({
+      overrides: { mergedGroups: [[Q, HQ]] }, partEdits: { [`merged-${Q}+${HQ}`]: { partName: 'Q plate' } },
+    })],
+    ['a text assigned to the hole of the still-open plate', (_Q: string, HQ: string): SplitGapDialogState => ({
+      overrides: { textAssignments: { label: HQ } }, partEdits: {},
+    })],
+  ])('keeps %s made between two Closes when the second Close is undone (Sol R7)', (_name, made) => {
     const { doc, ids } = twoGapPlates();
-    const { P, H, A, B } = ids(doc);
-    const s0 = { mergedGroups: [[P.id, H.id]], textAssignments: { t: `merged-${P.id}+${H.id}` } };
-    let snap = splitGapUndoSnapshotForClose(null, s0, { startsUndo: true, afterSourceSwitch: false });
-    const c1 = closeOutlineGaps(doc, P.openOutline!.gaps).doc;
-    const r1 = remapSplitStateToRedetectedParts(spans(doc), spans(c1), s0, {});
-    snap = splitGapUndoSnapshotAfterClose(snap!, r1.overrides, r1.partIdMap);
-    // The user merges two other parts, then closes Q's gap (adds to the same Undo)
-    const cur = { ...r1.overrides, mergedGroups: [...(r1.overrides.mergedGroups ?? []), [A, B]] };
-    snap = splitGapUndoSnapshotForClose(snap, cur, { startsUndo: false, afterSourceSwitch: false });
-    expect(snap).not.toBeNull();
-    const c2 = closeOutlineGaps(c1, ids(c1).Q.openOutline!.gaps).doc;
-    const r2 = remapSplitStateToRedetectedParts(spans(c1), spans(c2), cur, {});
-    snap = splitGapUndoSnapshotAfterClose(snap!, r2.overrides, r2.partIdMap);
-    const u = remapSplitStateToRedetectedParts(spans(c2), spans(doc), r2.overrides, r2.partEdits, splitGapUndoRestore(snap, r2.overrides));
-    expect(u.overrides.mergedGroups).toEqual([[P.id, H.id], [A, B]]);
-    expect(u.overrides.textAssignments).toEqual({ t: `merged-${P.id}+${H.id}` });
+    const profile = createDefaultSplitProfile();
+    const s0: SplitGapDialogState = { overrides: {}, partEdits: {} };
+    const first = closeStep(doc, ids(doc).P.openOutline!.gaps, s0);
+    // Between the Closes: the user changes the still-open plate Q
+    const { Q, HQ } = ids(first.next);
+    const s1 = made(Q.id, HQ);
+    const s1Full: SplitGapDialogState = {
+      overrides: { ...first.after.overrides, ...s1.overrides },
+      partEdits: { ...first.after.partEdits, ...s1.partEdits },
+    };
+    const second = closeStep(first.next, Q.openOutline!.gaps, s1Full);
+    const steps = [first.step, second.step];
+
+    // Undo right after the second Close: exactly the state the user made in between, nothing more reverted
+    const undo2 = splitGapUndoOf(steps, second.after)!;
+    expect(undo2.revertsLaterChanges).toBe(false);
+    expect(undo2.lineIds).toEqual(second.step.lineIds);
+    expect(undo2.restore).toEqual(s1Full);
+    const reopened = analyzeSplitParts(first.next, profile, { overrides: undo2.restore.overrides });
+    for (const id of Object.keys(undo2.restore.partEdits)) expect(reopened.parts.some((p) => p.id === id)).toBe(true);
+    for (const id of Object.values(undo2.restore.overrides.textAssignments ?? {})) expect(reopened.parts.some((p) => p.id === id)).toBe(true);
+
+    // The next Undo (the first Close) reverts that change too, and says so before the click
+    const undo1 = splitGapUndoOf(steps.slice(0, 1), undo2.restore)!;
+    expect(undo1.lineIds).toEqual(first.step.lineIds);
+    expect(undo1.revertsLaterChanges).toBe(true);
+    expect(undo1.restore).toEqual(s0);
   });
 
-  it('takes no snapshot for a Close that adds to an Undo kept from before a source switch, so Undo keeps the new merge (Opus R6)', () => {
+  it('says before the click when an Undo of a Close also reverts what was changed since, and never guesses', () => {
     const { doc, ids } = twoGapPlates();
     const { P, A } = ids(doc);
-    let snap = splitGapUndoSnapshotForClose(null, {}, { startsUndo: true, afterSourceSwitch: false });
-    const c1 = closeOutlineGaps(doc, P.openOutline!.gaps).doc;
-    const r1 = remapSplitStateToRedetectedParts(spans(doc), spans(c1), {}, {});
-    snap = splitGapUndoSnapshotAfterClose(snap!, r1.overrides, r1.partIdMap);
-    // Source switch (merges and texts start afresh), then merge the closed plate with A, name and label it, close Q
-    const C1 = ids(c1).P.id;
-    const cur = { mergedGroups: [[C1, A]], textAssignments: { t: `merged-${C1}+${A}` } };
-    snap = splitGapUndoSnapshotForClose(snap, cur, { startsUndo: false, afterSourceSwitch: true });
-    expect(snap).toBeNull();
-    const c2 = closeOutlineGaps(c1, ids(c1).Q.openOutline!.gaps).doc;
-    const r2 = remapSplitStateToRedetectedParts(spans(c1), spans(c2), cur, { [`merged-${C1}+${A}`]: { partName: 'PA' } });
-    const restore = splitGapUndoRestore(snap, r2.overrides);
-    expect(restore).toBeUndefined();
-    const u = remapSplitStateToRedetectedParts(spans(c2), spans(doc), r2.overrides, r2.partEdits, restore);
-    const merged = analyzeSplitParts(doc, createDefaultSplitProfile(), { overrides: u.overrides }).parts.find((p) => p.mergedFromIds)!;
-    expect(merged.mergedFromIds).toEqual([P.id, A]);
-    expect(u.overrides.textAssignments).toEqual({ t: merged.id });
-    expect(u.partEdits[merged.id]).toEqual({ partName: 'PA' });
+    const s0: SplitGapDialogState = { overrides: { textAssignments: { t: P.id } }, partEdits: { [P.id]: { partName: 'P' } } };
+    const first = closeStep(doc, P.openOutline!.gaps, s0);
+    const C = ids(first.next).P.id;
+    // Renamed, merged and relabelled after the Close
+    const changed: SplitGapDialogState = {
+      overrides: { mergedGroups: [[C, A]], textAssignments: { t: `merged-${C}+${A}` } },
+      partEdits: { [`merged-${C}+${A}`]: { partName: 'PA' } },
+    };
+    const plan = splitGapUndoOf([first.step], changed)!;
+    expect(plan.revertsLaterChanges).toBe(true);
+    expect(plan.restore).toEqual(s0);
+    // A step whose re-detection never came in (settings changed meanwhile) also warns
+    expect(splitGapUndoOf([{ ...first.step, after: null }], first.after)!.revertsLaterChanges).toBe(true);
+    expect(splitGapUndoOf([], s0)).toBeNull();
+  });
+
+  it('compares Undo states regardless of key order and of empty versus missing lists', () => {
+    const empty: SplitGapDialogState = { overrides: {}, partEdits: {} };
+    expect(sameSplitGapDialogState(empty, { overrides: { mergedGroups: [], textAssignments: {}, frameIgnoreOverrides: undefined }, partEdits: {} })).toBe(true);
+    expect(sameSplitGapDialogState(
+      { overrides: { textAssignments: { a: 'p1', b: null } }, partEdits: { p1: { partName: 'X', quantity: 2 } } },
+      { overrides: { textAssignments: { b: null, a: 'p1' } }, partEdits: { p1: { quantity: 2, partName: 'X' } } },
+    )).toBe(true);
+    expect(sameSplitGapDialogState(empty, { overrides: {}, partEdits: { p1: { partName: 'X' } } })).toBe(false);
+    expect(sameSplitGapDialogState(empty, { overrides: { textAssignments: { a: null } }, partEdits: {} })).toBe(false);
+    expect(sameSplitGapDialogState({ overrides: { mergedGroups: [['a', 'b']] }, partEdits: {} }, { overrides: { mergedGroups: [['b', 'a']] }, partEdits: {} })).toBe(false);
   });
 
   it('says when the open contour is a slot inside a closed plate (Opus R1)', () => {

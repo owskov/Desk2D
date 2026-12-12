@@ -2139,33 +2139,6 @@ export function remapOverridesAfterMerge(
   };
 }
 
-/** Groups that share a member joined into one (first-seen order); groups of fewer than two parts dropped. */
-function joinSharedMembers(groups: readonly (readonly string[])[]): string[][] {
-  const root = new Map<string, string>();
-  const find = (id: string): string => {
-    let r = id;
-    while (root.get(r) !== r) r = root.get(r)!;
-    root.set(id, r);
-    return r;
-  };
-  const order: string[] = [];
-  for (const group of groups) {
-    for (const id of group) {
-      if (root.has(id)) continue;
-      root.set(id, id);
-      order.push(id);
-    }
-    for (let i = 1; i < group.length; i++) root.set(find(group[i]), find(group[0]));
-  }
-  const joined = new Map<string, string[]>();
-  for (const id of order) {
-    const list = joined.get(find(id));
-    if (list) list.push(id);
-    else joined.set(find(id), [id]);
-  }
-  return [...joined.values()].filter((group) => group.length >= 2);
-}
-
 /** A detected part as its id, the drawing entities it holds and its extent (for following parts across a re-detection). */
 export interface SplitPartEntities {
   id: string;
@@ -2187,16 +2160,12 @@ export interface SplitPartEntities {
  *   over, and replace older ones kept for that id (the newest edits win). The others keep theirs, for when the parts
  *   come apart again: a hole switched off never switches the plate off.
  * - Merges that come to share a part are joined into one merge.
- * - `restore` (Undo of a Close gap): the merges and text assignments from before the Close, for the parts as they are
- *   again. The merges are the restored ones plus `keepGroups` (merges made since the Close, in the current ids; they win
- *   over a restored merge sharing a part); restored text assignments overlay the moved ones.
  */
 export function remapSplitStateToRedetectedParts(
   before: readonly SplitPartEntities[],
   after: readonly SplitPartEntities[],
   overrides: SplitManualOverrides,
   partEdits: Readonly<Record<string, SplitPartUserEdit>>,
-  restore?: Pick<SplitManualOverrides, 'mergedGroups' | 'textAssignments'> & { keepGroups?: string[][] },
 ): { overrides: SplitManualOverrides; partEdits: Record<string, SplitPartUserEdit>; partIdMap: Map<string, string> } {
   /** Box area first, entity count on a tie. */
   type Size = [number, number];
@@ -2269,12 +2238,7 @@ export function remapSplitStateToRedetectedParts(
     if (list) list.push(id);
     else joined.set(find(id), [id]);
   }
-  // Undo: the restored merges, and the merges made since the Close (moved to the re-detected parts; they win)
-  const kept = joinSharedMembers((restore?.keepGroups ?? []).map((group) => [...new Set(group.map((id) => partIdMap.get(id) ?? id))]));
-  const keptIds = new Set(kept.flat());
-  const mergedGroups = restore?.mergedGroups
-    ? [...restore.mergedGroups.filter((group) => !group.some((id) => keptIds.has(id))).map((group) => [...group]), ...kept]
-    : [...joined.values()].filter((members) => members.length >= 2);
+  const mergedGroups = [...joined.values()].filter((members) => members.length >= 2);
   // A part that changed (closed into a plate, or come apart) and now lies in a merge maps to that merged part
   const finalMergeOf = new Map<string, string>();
   for (const group of mergedGroups) for (const id of group) finalMergeOf.set(id, `merged-${group.join('+')}`);
@@ -2282,13 +2246,12 @@ export function remapSplitStateToRedetectedParts(
     const merged = newId !== oldId ? finalMergeOf.get(newId) : undefined;
     if (merged) partIdMap.set(oldId, merged);
   }
-  // `members` are the raw re-detected ids (taken before the rewrite above): an old merge goes to the final merge holding
-  // any of them (restored, kept or joined), else to its single part
+  // `members` are the raw re-detected ids (taken before the rewrite above): an old merge goes to the joined merge
+  // holding them, else to its single part
   for (const { oldId, group, members } of moved) {
     if (members.length === 0) continue;
     const all = joined.get(find(members[0]))!;
-    const restored = all.map((id) => finalMergeOf.get(id)).find(Boolean);
-    partIdMap.set(oldId, restored ?? (all.length >= 2 ? `merged-${all.join('+')}` : all[0]));
+    partIdMap.set(oldId, all.length >= 2 ? `merged-${all.join('+')}` : all[0]);
     size.set(oldId, group.reduce<Size>((sum, id) => {
       const s = size.get(id) ?? [0, 0];
       return [sum[0] + s[0], sum[1] + s[1]];
@@ -2298,13 +2261,6 @@ export function remapSplitStateToRedetectedParts(
   const textAssignments: Record<string, string | null> = {};
   for (const [textId, partId] of Object.entries(overrides.textAssignments ?? {})) {
     textAssignments[textId] = partId === null ? null : (partIdMap.get(partId) ?? partId);
-  }
-  // A restored text assignment only where its part exists again (a plain part, or a merge restored here); otherwise the
-  // moved assignment stays, never a link to a part that is gone
-  const afterIds = new Set(after.map((part) => part.id));
-  const restoredMergeIds = new Set(finalMergeOf.values());
-  for (const [textId, partId] of Object.entries(restore?.textAssignments ?? {})) {
-    if (partId === null || afterIds.has(partId) || restoredMergeIds.has(partId)) textAssignments[textId] = partId;
   }
   // Per new part, the edits of the largest part that became it
   const heir = new Map<string, string>();
@@ -2323,8 +2279,8 @@ export function remapSplitStateToRedetectedParts(
   return {
     overrides: {
       ...overrides,
-      mergedGroups: overrides.mergedGroups || restore?.mergedGroups ? mergedGroups : undefined,
-      textAssignments: overrides.textAssignments || restore?.textAssignments ? textAssignments : undefined,
+      mergedGroups: overrides.mergedGroups ? mergedGroups : undefined,
+      textAssignments: overrides.textAssignments ? textAssignments : undefined,
     },
     partEdits: nextEdits,
     partIdMap,
@@ -2332,78 +2288,57 @@ export function remapSplitStateToRedetectedParts(
 }
 
 /**
- * What Undo of "Close gap" can restore: the merges and text assignments from before the first Close of the Undo, the
- * overrides as they stood after the last Close, and what each merge from before became.
+ * The Split Parts state a "Close gaps" can be undone back to: the user's merges, text assignments and settings
+ * (`overrides`) and their per-part edits (names, quantities, parts switched off).
  */
-export interface SplitGapUndoSnapshot {
-  before: SplitManualOverrides;
-  after: SplitManualOverrides | null;
-  /** Each merge from before (by its merged id) → the part it became after the Close(s). */
-  became?: Record<string, string>;
+export interface SplitGapDialogState {
+  overrides: SplitManualOverrides;
+  partEdits: Readonly<Record<string, SplitPartUserEdit>>;
 }
 
-/**
- * The snapshot for a Close. A Close that starts an Undo takes one; a Close that adds to an Undo kept from before a source
- * switch takes none (its merges would describe parts that are gone after Undo; Undo then follows the parts by their
- * entities); a further Close keeps it, and texts reassigned since the last Close become the user's (not restored).
- */
-export function splitGapUndoSnapshotForClose(
-  snapshot: SplitGapUndoSnapshot | null,
-  current: SplitManualOverrides,
-  opts: { startsUndo: boolean; afterSourceSwitch: boolean },
-): SplitGapUndoSnapshot | null {
-  if (opts.startsUndo) return { before: current, after: null };
-  if (opts.afterSourceSwitch) return null;
-  if (!snapshot?.after) return snapshot;
-  const beforeTexts: Record<string, string | null> = {};
-  for (const [textId, partId] of Object.entries(snapshot.before.textAssignments ?? {})) {
-    if ((current.textAssignments ?? {})[textId] === (snapshot.after.textAssignments ?? {})[textId]) beforeTexts[textId] = partId;
-  }
-  return { ...snapshot, before: { ...snapshot.before, textAssignments: beforeTexts } };
+/** One "Close gaps": the closing lines it drew, the state just before it, and the state it left (null until re-detected). */
+export interface SplitGapCloseStep {
+  lineIds: readonly string[];
+  before: SplitGapDialogState;
+  after: SplitGapDialogState | null;
 }
 
-/** After a Close's re-detection: the overrides now, and what each merge from before became (composed across Closes). */
-export function splitGapUndoSnapshotAfterClose(
-  snapshot: SplitGapUndoSnapshot,
-  afterOverrides: SplitManualOverrides,
-  partIdMap: ReadonlyMap<string, string>,
-): SplitGapUndoSnapshot {
-  const became: Record<string, string> = {};
-  for (const group of snapshot.before.mergedGroups ?? []) {
-    const key = `merged-${group.join('+')}`;
-    const prior = snapshot.became ? snapshot.became[key] : key;
-    if (prior) became[key] = partIdMap.get(prior) ?? prior;
-  }
-  return { ...snapshot, after: afterOverrides, became };
-}
-
-/**
- * On Undo: what to restore (`restore` of `remapSplitStateToRedetectedParts`). Each text not reassigned since the last
- * Close goes back. Merges one by one: a merge from before comes back while what it became is untouched (still that
- * merge, or the single part it collapsed into and not merged anew); every other merge (made since the first Close) stays
- * and wins.
- */
-export function splitGapUndoRestore(
-  snapshot: SplitGapUndoSnapshot | null,
-  current: SplitManualOverrides,
-): (Pick<SplitManualOverrides, 'mergedGroups' | 'textAssignments'> & { keepGroups: string[][] }) | undefined {
-  if (!snapshot?.after) return undefined;
-  const textAssignments: Record<string, string | null> = {};
-  for (const [textId, partId] of Object.entries(snapshot.before.textAssignments ?? {})) {
-    if ((current.textAssignments ?? {})[textId] === (snapshot.after.textAssignments ?? {})[textId]) textAssignments[textId] = partId;
-  }
-  const key = (group: readonly string[]) => `merged-${group.join('+')}`;
-  const groups = current.mergedGroups ?? [];
-  const currentKeys = new Set(groups.map(key));
-  const derived = new Set(Object.values(snapshot.became ?? {}).filter((id) => id.startsWith('merged-')));
-  const keepGroups = groups.filter((group) => !derived.has(key(group)));
-  const keptMembers = new Set(keepGroups.flat());
-  const mergedGroups = (snapshot.before.mergedGroups ?? []).filter((group) => {
-    const became = snapshot.became?.[key(group)];
-    if (!became) return false;
-    return became.startsWith('merged-') ? currentKeys.has(became) : !keptMembers.has(became);
+/** A value with `undefined`, empty arrays and empty objects left out, keys sorted (for comparing states). */
+function canonicalState(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'undefined';
+  if (Array.isArray(value)) return `[${value.map(canonicalState).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).filter((key) => {
+    const v = record[key];
+    if (v === undefined) return false;
+    if (Array.isArray(v)) return v.length > 0;
+    return !(v !== null && typeof v === 'object' && Object.keys(v).length === 0);
   });
-  return { mergedGroups, keepGroups, textAssignments };
+  return `{${keys.sort().map((key) => `${JSON.stringify(key)}:${canonicalState(record[key])}`).join(',')}}`;
+}
+
+/** The same merges, text assignments, settings and part edits (empty and missing count as the same). */
+export function sameSplitGapDialogState(a: SplitGapDialogState, b: SplitGapDialogState): boolean {
+  return canonicalState(a.overrides) === canonicalState(b.overrides) && canonicalState(a.partEdits) === canonicalState(b.partEdits);
+}
+
+/**
+ * Undo of the last "Close gaps": takes out its closing lines and puts back exactly the state from just before it (the
+ * drawing is then as it was, so every part id in that state exists again; nothing is guessed back from the closed
+ * plate). Like any step-by-step Undo it also reverts what was changed after that Close; `revertsLaterChanges` says so
+ * up front, so the dialog can tell the user before they click.
+ */
+export function splitGapUndoOf(
+  steps: readonly SplitGapCloseStep[],
+  current: SplitGapDialogState,
+): { lineIds: readonly string[]; restore: SplitGapDialogState; revertsLaterChanges: boolean } | null {
+  const step = steps[steps.length - 1];
+  if (!step) return null;
+  return {
+    lineIds: step.lineIds,
+    restore: step.before,
+    revertsLaterChanges: !step.after || !sameSplitGapDialogState(step.after, current),
+  };
 }
 
 /**
