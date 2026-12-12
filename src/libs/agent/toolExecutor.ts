@@ -7,6 +7,7 @@ import {
   CadUnit,
   cloneEntity,
   createBlankDocument,
+  createDefaultDimStyle,
   createFloorPlanSample,
   createId,
   createMechanicalFlangeSample,
@@ -48,7 +49,8 @@ import {
   writeLaserDxf,
 } from '../laser/laserCleanup';
 import { dimensionDefaults } from './agentPreferences';
-import { autoDimensionDocument } from './autoDimension';
+import { autoDimensionDocument, fitTextHeight } from './autoDimension';
+import { elevationPaths } from './elevationPaths';
 import {
   AgentHostIO,
   AgentToolName,
@@ -689,9 +691,13 @@ function buildEntityFromSpec(
     }
 
     case 'dimension': {
-      const dimTypeRaw = typeof raw.dimType === 'string' ? raw.dimType : 'linear';
+      const axis = raw.dimType === 'horizontal' || raw.dimType === 'vertical' ? raw.dimType : undefined;
+      if (axis && raw.linearDir !== undefined && raw.linearDir !== 'auto' && raw.linearDir !== axis) {
+        throw new Error(`entities[${idx}]: contradictory dimension directions. Use dimType "linear" and one linearDir.`);
+      }
+      const dimTypeRaw = !axis && typeof raw.dimType === 'string' ? raw.dimType : 'linear';
       if (!VALID_DIM_TYPES.has(dimTypeRaw as DimensionKind)) {
-        throw new Error(`entities[${idx}].dimType "${dimTypeRaw}" is invalid.`);
+        throw new Error(`entities[${idx}].dimType "${dimTypeRaw}" is invalid. Use ${[...VALID_DIM_TYPES].join(', ')}.`);
       }
       const dimType = dimTypeRaw as DimensionKind;
       const p1 = parsePoint(raw.p1, `entities[${idx}].p1`);
@@ -704,15 +710,15 @@ function buildEntityFromSpec(
         throw new Error(`entities[${idx}]: dimension p1 and p2 must be distinct.`);
       }
       const defaultOffset = Math.max(doc.dimStyle.textHeight * 2.5, Math.hypot(p2.x - p1.x, p2.y - p1.y) * 0.15, 10);
-      const textPos =
-        parseOptionalPoint(raw.textPos, `entities[${idx}].textPos`) ?? {
-          x: (p1.x + p2.x) * 0.5,
-          y: Math.max(p1.y, p2.y) + defaultOffset,
-        };
-      const linearDir =
+      const linearDir = axis ?? (
         raw.linearDir === 'horizontal' || raw.linearDir === 'vertical' || raw.linearDir === 'auto'
           ? raw.linearDir
-          : undefined;
+          : undefined);
+      const vertical = dimType === 'linear' && (linearDir === 'vertical' ||
+        (linearDir !== 'horizontal' && Math.abs(p2.x - p1.x) < 1e-9));
+      const textPos = parseOptionalPoint(raw.textPos, `entities[${idx}].textPos`) ?? (vertical
+        ? { x: Math.max(p1.x, p2.x) + defaultOffset, y: (p1.y + p2.y) * 0.5 }
+        : { x: (p1.x + p2.x) * 0.5, y: Math.max(p1.y, p2.y) + defaultOffset });
       return {
         ...base,
         type: 'dimension',
@@ -1597,10 +1603,83 @@ export async function executeAgentTool(
         const pendingLayers = new Map<string, Layer>();
         const built: CadEntity[] = [];
 
-        for (let i = 0; i < args.entities.length; i++) {
-          built.push(buildEntityFromSpec(args.entities[i], baseDoc, pendingLayers, autoCreateLayers, i));
+        const append = (spec: unknown, i: number) => {
+          if (built.length >= 500) throw new Error('Maximum 500 entities including expanded paths.');
+          built.push(buildEntityFromSpec(spec, baseDoc, pendingLayers, autoCreateLayers, i));
+        };
+        for (const [i, spec] of args.entities.entries()) {
+          if (!isPlainObject(spec) || (spec.type !== 'paths' && spec.type !== 'truss' && spec.type !== 'facades')) {
+            append(spec, i);
+            continue;
+          }
+          const { mirrorX, repeat, layer, color, linetype, ltscale, lineweight, transparency } = spec;
+          // Procedural geometry parameters (especially facade width) are not stroke properties.
+          const props = { layer, color, linetype, ltscale, lineweight, transparency };
+          const paths = spec.type === 'paths' ? spec.paths : elevationPaths(spec, i);
+          if (!Array.isArray(paths) || !paths.length || paths.length > 500) {
+            throw new Error(`entities[${i}].paths requires 1–500 strokes.`);
+          }
+          if (mirrorX !== undefined && !isFiniteCoord(mirrorX)) throw new Error(`entities[${i}].mirrorX must be a finite X coordinate.`);
+          if (repeat !== undefined && !isPlainObject(repeat)) throw new Error(`entities[${i}].repeat requires count and a displacement.`);
+          const { count, dx = 0, dy = 0 } = repeat ?? { count: 1 };
+          if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 500 ||
+              !isFiniteCoord(dx) || !isFiniteCoord(dy) || (count > 1 && dx === 0 && dy === 0)) {
+            throw new Error(`entities[${i}].repeat needs a count from 1 to 500 and a nonzero step for copies.`);
+          }
+          if (built.length + paths.length * count * (mirrorX === undefined ? 1 : 2) > 500) {
+            throw new Error('Maximum 500 entities including repeated and mirrored paths.');
+          }
+          for (const [j, coords] of paths.entries()) {
+            if (!Array.isArray(coords) || coords.length < 4 || coords.length > 2000 ||
+                coords.length % 2 || !coords.every(isFiniteCoord)) {
+              throw new Error(`entities[${i}].paths[${j}] requires 2–1000 finite x,y pairs.`);
+            }
+            for (let n = 0; n < count; n++) {
+              const vertices: Point2D[] = [];
+              for (let k = 0; k < coords.length; k += 2) vertices.push({ x: coords[k] + n * dx, y: coords[k + 1] + n * dy });
+              const stroke = (points: Point2D[]) => {
+                const last = points[points.length - 1];
+                if (points.length === 2) {
+                  append({ ...props, type: 'line', p1: points[0], p2: last }, i);
+                } else {
+                  const closed = points[0].x === last.x && points[0].y === last.y;
+                  append({ ...props, type: 'polyline', vertices: closed ? points.slice(0, -1) : points, closed }, i);
+                }
+              };
+              stroke(vertices);
+              if (mirrorX !== undefined && vertices.some(p => p.x !== mirrorX)) {
+                stroke(vertices.map(p => ({ x: 2 * mirrorX - p.x, y: p.y })));
+              }
+            }
+          }
         }
 
+        // A first drawing batch can specify its own dimensions instead of using
+        // cad_auto_dimension. Fit oversized default annotations to the part,
+        // without changing existing styles, coordinates or measured values.
+        if (!baseDoc.entities.length && baseDoc.settings.units === 'mm' && !hostIO?.draftingProfile?.textHeight &&
+            built.some(e => e.type === 'dimension') && built.some(e => e.type !== 'dimension')) {
+          const ds = baseDoc.dimStyle;
+          const defaults = createDefaultDimStyle('mm');
+          if (ds.name === defaults.name && ds.textHeight === defaults.textHeight && ds.scale === defaults.scale &&
+              ds.arrowSize === defaults.arrowSize) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const e of built) {
+              if (e.type === 'dimension' || e.type === 'text' || e.type === 'mtext') continue;
+              const bb = entityBBox(e, baseDoc);
+              if (!isBBoxValid(bb)) continue;
+              minX = Math.min(minX, bb.minX); maxX = Math.max(maxX, bb.maxX);
+              minY = Math.min(minY, bb.minY); maxY = Math.max(maxY, bb.maxY);
+            }
+            const span = Math.max(maxX - minX, maxY - minY);
+            if (span > 0 && ds.textHeight > span / 10) {
+              const scale = fitTextHeight(span) / ds.textHeight;
+              for (const e of built) {
+                if (e.type === 'dimension' && !e.styleName) e.dimScale = scale;
+              }
+            }
+          }
+        }
         const nextDoc: CadDocument = {
           ...baseDoc,
           layers: pendingLayers.size > 0 ? [...baseDoc.layers, ...pendingLayers.values()] : baseDoc.layers,

@@ -21,7 +21,7 @@
       "listChanged": false
     }
   },
-  "instructions": "After editing text, dimensions or layout, before saving or finishing, call cad_render_preview with format=\"png\", width=1800, height=1200, showGrid=false, showAxes=false, showScaleBar=false and no bbox. Inspect the actual image. Check titles, part labels, dimension values, arrows and lines against each other and part outlines. Zoom dense areas with extra bbox previews. Correct overlaps in your work without changing part geometry or measurements, then render again. After inspecting the final image call cad_inspect_summary with visualReview=\"clear\" or \"issues\". Report any remaining issues. If you cannot see the image, say so and omit visualReview. Counts alone are insufficient.\nDesk2D is a 2D CAD app on the user's computer. Your tool calls run inside a real Desk2D window that opens on the first call, so the user can watch every step (cad_app_window \"hide\" = work in the background / silent mode, \"show\" = visible again).\nUse these tools for every job on 2D drawing files on this computer (.dxf, .dwg, .f2d, .svg, vector .pdf): making files ready for laser cutting, cleaning, dimensioning, converting, drawing a part — also when the user does not name Desk2D. Do not write your own script or DXF text for such a job: that skips Desk2D's geometry engine and can replace the user's original files.\nFiles: use full paths. cad_list_files lists a folder, cad_open opens .dxf/.dwg/.f2d/.pdf/.svg, cad_save_or_export writes .dxf/.dwg/.f2d/.svg/.pdf. Existing files are never replaced unless you pass overwrite=true — write results to a new name or a sub-folder unless the user asked to replace the originals. A drawing you made or changed is only kept when you save it as .dxf, .dwg or .f2d (PDF, SVG and previews are exports).\nMany files (\"all files in this folder\"): use ONE cad_batch call with the steps to run; it writes to \"<folder>\\desk2d-output\" by default and returns a row per file. Report the failed files and the ones with warnings to the user.\nLaser / plasma / waterjet ready: cad_laser_cleanup (removes title block, texts, dimensions, bend and centre lines, duplicates; joins contours; reports open contours). Dimensioning: cad_auto_dimension (overall size, hole diameters, hole positions).\nDrawing from a photo or sketch: look at the image yourself, then cad_new_drawing and cad_add_entities / cad_run_script with real sizes in mm (estimate proportions when no size is given and say so). Check your work with cad_render_preview before you finish.\nUse cad_commands to discover commands and syntax. cad_nest arranges parts on sheets, cad_split_parts separates parts and exports them. To operate on the selected objects inspect cad_get_ui_context then pass useSelection where supported. Read draftingProfile from cad_get_ui_context for dimension defaults and standards. cad_start_command with mode point, prepare or demo offers guidance without executing. Default start hands control to the user. If the user supplies a window pairing code call cad_attach_window first and stop if it fails.\nUnits are millimetres unless the drawing says otherwise. Angles are degrees. After changes, tell the user briefly what you did and where the files are.",
+  "instructions": "After editing text, dimensions or layout, before saving or finishing, inspect the full PNG returned by the edit. If missing, call cad_render_preview with format=\"png\", width=1800, height=1200, showGrid=false, showAxes=false, showScaleBar=false and no bbox. Check titles, part labels, dimension values, arrows and lines against each other and part outlines. Zoom dense areas with extra bbox previews. Correct overlaps in your work without changing part geometry or measurements, then render again. After inspecting the final image call cad_inspect_summary with visualReview=\"clear\" or \"issues\". Report any remaining issues. If you cannot see the image, say so and omit visualReview. Counts alone are insufficient.\nDesk2D is a 2D CAD app on the user's computer. Your tool calls run inside a real Desk2D window that opens on the first call, so the user can watch every step (cad_app_window \"hide\" = work in the background / silent mode, \"show\" = visible again).\nUse these tools for every job on 2D drawing files on this computer (.dxf, .dwg, .f2d, .svg, vector .pdf): making files ready for laser cutting, cleaning, dimensioning, converting, drawing a part — also when the user does not name Desk2D. Do not write your own script or DXF text for such a job: that skips Desk2D's geometry engine and can replace the user's original files.\nFiles: use full paths. cad_list_files lists a folder, cad_open opens .dxf/.dwg/.f2d/.pdf/.svg, cad_save_or_export writes .dxf/.dwg/.f2d/.svg/.pdf. Existing files are never replaced unless you pass overwrite=true — write results to a new name or a sub-folder unless the user asked to replace the originals. A drawing you made or changed is only kept when you save it as .dxf, .dwg or .f2d (PDF, SVG and previews are exports).\nMany files (\"all files in this folder\"): use ONE cad_batch call with the steps to run; it writes to \"<folder>\\desk2d-output\" by default and returns a row per file. Report the failed files and the ones with warnings to the user.\nLaser / plasma / waterjet ready: cad_laser_cleanup (removes title block, texts, dimensions, bend and centre lines, duplicates; joins contours; reports open contours). Dimensioning: cad_auto_dimension (overall size, hole diameters, hole positions).\nDrawing from a photo or sketch: look at the image yourself, then cad_new_drawing and cad_add_entities / cad_run_script with real sizes in mm (estimate proportions when no size is given and say so). Check your work with cad_render_preview before you finish.\nUse cad_commands to discover commands and syntax. cad_nest arranges parts on sheets, cad_split_parts separates parts and exports them. To operate on the selected objects inspect cad_get_ui_context then pass useSelection where supported. Read draftingProfile from cad_get_ui_context for dimension defaults and standards. cad_start_command with mode point, prepare or demo offers guidance without executing. Default start hands control to the user. If the user supplies a window pairing code call cad_attach_window first and stop if it fails.\nUnits are millimetres unless the drawing says otherwise. Angles are degrees. After changes, tell the user briefly what you did and where the files are.",
   "tools": [
     {
       "name": "cad_new_drawing",
@@ -270,7 +270,7 @@
     },
     {
       "name": "cad_add_entities",
-      "description": "Add one or more validated 2D CAD entities directly (line, rect, polyline, circle, arc, ellipse, spline, point, text, mtext, dimension, hatch, leader, insert). Angles are specified in degrees.",
+      "description": "Draw a batch of editable CAD entities. For illustrations use type paths for many strokes per layer, plus circle, rect, text etc. Angles in degrees.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -280,6 +280,10 @@
           "autoCreateLayers": {
             "type": "boolean",
             "description": "If true, automatically create referenced layers that do not yet exist (default false)."
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "In a paired Desk2D window, return a full PNG with this edit for visual inspection."
           },
           "entities": {
             "type": "array",
@@ -292,6 +296,9 @@
                   "type": "string",
                   "enum": [
                     "line",
+                    "paths",
+                    "truss",
+                    "facades",
                     "rect",
                     "polyline",
                     "circle",
@@ -519,6 +526,86 @@
                 "lineSpacing": {
                   "type": "number"
                 },
+                "paths": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 500,
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 4,
+                    "maxItems": 2000
+                  },
+                  "description": "For type paths, one flat [x1,y1,x2,y2,...] per stroke. Two points make a line. Repeat first point to close a polygon. All strokes share layer and color."
+                },
+                "levels": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 40,
+                  "items": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "description": "For truss: rising [y,halfWidth] pairs around x (default 0). Adds cross-bracing and horizontal members."
+                },
+                "arch": {
+                  "type": "boolean",
+                  "description": "For truss: leave a curved opening between the two bottom supports."
+                },
+                "buildings": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 40,
+                  "items": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "description": "For facades: [left,width,height] rows above baseline y (default 0). Includes fitted windows."
+                },
+                "heights": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 40,
+                  "items": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "description": "For facades: instead of buildings, give x, width and heights. Draws a row to the right from x, with automatic spacing and windows."
+                },
+                "mirrorX": {
+                  "type": "number",
+                  "description": "For paths, truss or facades, also draw the reflected strokes across the vertical line x=mirrorX."
+                },
+                "repeat": {
+                  "type": "object",
+                  "required": [
+                    "count"
+                  ],
+                  "description": "For paths, repeat the group by dx,dy before mirroring. Count includes the original. Limit 500 total entities.",
+                  "properties": {
+                    "count": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 500
+                    },
+                    "dx": {
+                      "type": "number"
+                    },
+                    "dy": {
+                      "type": "number"
+                    }
+                  }
+                },
                 "dimType": {
                   "type": "string",
                   "enum": [
@@ -529,8 +616,11 @@
                     "diameter",
                     "ordinate",
                     "arcLength",
-                    "jogged"
-                  ]
+                    "jogged",
+                    "horizontal",
+                    "vertical"
+                  ],
+                  "description": "For width or height use linear with linearDir horizontal or vertical. The direction alone is also accepted as dimType."
                 },
                 "textPos": {
                   "type": "object",

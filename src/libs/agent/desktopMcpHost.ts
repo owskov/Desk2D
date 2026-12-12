@@ -539,13 +539,42 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       const summary = summaryOf(resp);
       if (summary?.ok && current() && call.baseDoc && bound && boundTab()?.editRevision === bound.syncedRevision) {
         const content = (resp!.result as { content: { type: string; mimeType?: string; text?: string; data?: string }[] }).content;
+        // Include the actual committed revision in the edit response. A preview is
+        // not an approval: only the subsequent visualReview can clear a warning.
+        const batch = tool === 'cad_add_entities' ? args as { preview?: boolean; entities?: { type?: string }[] } : undefined;
+        const illustration = batch?.entities?.some(e => e.type === 'paths' || e.type === 'truss' || e.type === 'facades');
+        if (deps.paired && call.applied && illustration && !warnings.has(bound.tabId)) {
+          recordReview(bound.tabId, bound.syncedRevision, 'missing');
+        }
+        if (deps.paired && call.applied && batch?.preview === true) {
+          const revision = bound.syncedRevision;
+          try {
+            const rendered = await dispatch({ jsonrpc: '2.0', id: rawId, method: 'tools/call', params: {
+              name: 'cad_render_preview', arguments: { format: 'png', width: 1800, height: 1200,
+                showGrid: false, showAxes: false, showScaleBar: false },
+            } }) as JsonRpcResponse | null;
+            const png = (rendered?.result as { content?: typeof content } | undefined)?.content?.find(
+              item => item.type === 'image' && item.mimeType === 'image/png' && item.data);
+            if (png && current() && boundTab()?.editRevision === revision) {
+              content.push(png);
+              preview = { tabId: bound.tabId, revision };
+            }
+          } catch {
+            // The edit succeeded. Never signal that the caller should repeat it.
+          }
+          if (!content.some(c => c.type === 'image')) {
+            content.push({ type: 'text', text: 'Edit applied. No inline preview available. Do not redraw. Use cad_render_preview.' });
+          }
+        }
         if (tool === 'cad_render_preview' && !(args as { bbox?: unknown }).bbox &&
             content.some(item => item.type === 'image' && item.mimeType === 'image/png' && item.data)) {
           preview = { tabId: bound.tabId, revision: bound.syncedRevision };
         }
         if (review !== undefined) recordReview(bound.tabId, bound.syncedRevision, review === 'issues' ? 'issues' : undefined);
         if (call.applied && !OPENING_TOOLS.has(tool) && warnings.has(bound.tabId)) {
-          content.push({ type: 'text', text: REVIEW_INSTRUCTIONS });
+          content.push({ type: 'text', text: content.some(c => c.type === 'image')
+            ? 'Inspect this full PNG now. Confirm with cad_inspect_summary visualReview="clear" or "issues".'
+            : REVIEW_INSTRUCTIONS });
         }
       }
       if (summary?.ok) settleExport();

@@ -43,7 +43,7 @@ function layerUsable(doc: CadDocument, name: string): boolean {
   return !layer || (layer.visible && !layer.frozen);
 }
 
-function fitTextHeight(size: number): number {
+export function fitTextHeight(size: number): number {
   const target = size / 45;
   let best = NICE_TEXT_HEIGHTS[0];
   for (const h of NICE_TEXT_HEIGHTS) {

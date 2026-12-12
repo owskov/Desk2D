@@ -235,7 +235,9 @@ export default function LocalAgentPanel(p: Props) {
       },
       profile,
       turn: share ? null : { provider, access: level, guide, nativeFolder: level === 'full' && nativeFolder && !!folder && writable, model: model.trim(), effort, image: image ?? null,
-        prompt: buildPrompt(question.trim(), history, folder, writable, level, profile, guide, reference) },
+        prompt: buildPrompt(question.trim(), history, folder, writable, level, profile, guide, reference,
+          !tab.mutationBlockReason && tab.doc.activeSpace === 'model' && !tab.doc.entities.length && !tab.selectedIds.size
+            ? tab.doc.settings.units : undefined) },
       event(kind, data) {
         switch (kind) {
           case 'opened': context.current = data; setEdit(''); break;

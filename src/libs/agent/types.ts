@@ -294,7 +294,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'cad_add_entities',
     description:
-      'Add one or more validated 2D CAD entities directly (line, rect, polyline, circle, arc, ellipse, spline, point, text, mtext, dimension, hatch, leader, insert). Angles are specified in degrees.',
+      'Draw a batch of editable CAD entities. For illustrations use type paths for many strokes per layer, plus circle, rect, text etc. Angles in degrees.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -303,6 +303,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
           type: 'boolean',
           description: 'If true, automatically create referenced layers that do not yet exist (default false).',
         },
+        preview: { type: 'boolean', description: 'In a paired Desk2D window, return a full PNG with this edit for visual inspection.' },
         entities: {
           type: 'array',
           minItems: 1,
@@ -314,6 +315,9 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
                 type: 'string',
                 enum: [
                   'line',
+                  'paths',
+                  'truss',
+                  'facades',
                   'rect',
                   'polyline',
                   'circle',
@@ -371,9 +375,28 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
               align: { type: 'string', enum: ['left', 'center', 'right'] },
               styleName: { type: 'string' },
               lineSpacing: { type: 'number' },
+              paths: {
+                type: 'array', minItems: 1, maxItems: 500,
+                items: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 2000 },
+                description: 'For type paths, one flat [x1,y1,x2,y2,...] per stroke. Two points make a line. Repeat first point to close a polygon. All strokes share layer and color.',
+              },
+              levels: { type: 'array', minItems: 2, maxItems: 40, items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } },
+                description: 'For truss: rising [y,halfWidth] pairs around x (default 0). Adds cross-bracing and horizontal members.' },
+              arch: { type: 'boolean', description: 'For truss: leave a curved opening between the two bottom supports.' },
+              buildings: { type: 'array', minItems: 1, maxItems: 40, items: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'number' } },
+                description: 'For facades: [left,width,height] rows above baseline y (default 0). Includes fitted windows.' },
+              heights: { type: 'array', minItems: 1, maxItems: 40, items: { type: 'number', exclusiveMinimum: 0 },
+                description: 'For facades: instead of buildings, give x, width and heights. Draws a row to the right from x, with automatic spacing and windows.' },
+              mirrorX: { type: 'number', description: 'For paths, truss or facades, also draw the reflected strokes across the vertical line x=mirrorX.' },
+              repeat: {
+                type: 'object', required: ['count'],
+                description: 'For paths, repeat the group by dx,dy before mirroring. Count includes the original. Limit 500 total entities.',
+                properties: { count: { type: 'integer', minimum: 1, maximum: 500 }, dx: { type: 'number' }, dy: { type: 'number' } },
+              },
               dimType: {
                 type: 'string',
-                enum: ['linear', 'aligned', 'angular', 'radius', 'diameter', 'ordinate', 'arcLength', 'jogged'],
+                enum: ['linear', 'aligned', 'angular', 'radius', 'diameter', 'ordinate', 'arcLength', 'jogged', 'horizontal', 'vertical'],
+                description: 'For width or height use linear with linearDir horizontal or vertical. The direction alone is also accepted as dimType.',
               },
               textPos: POINT_SCHEMA,
               linearDir: { type: 'string', enum: ['auto', 'horizontal', 'vertical'] },

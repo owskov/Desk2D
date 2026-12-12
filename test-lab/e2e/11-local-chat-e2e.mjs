@@ -265,7 +265,8 @@ try {
     await tool('cad_new_drawing', { name: 'Synthetic' });
     await tool('cad_add_entities', { entities: [{ type: 'rect', x: 0, y: 0, width: 40, height: 20 }] });
     assert.equal((await tool('cad_inspect_summary')).entityCount, 1);
-    const preferences = (await tool('cad_get_ui_context')).draftingProfile;
+    const { camera, draftingProfile: preferences } = await tool('cad_get_ui_context');
+    assert.ok(camera.zoom * 40 > 200, 'First 40 mm part should be visible without manual zoom');
     assert.equal(preferences.layer, 'SAMPLE_DIMS');
     assert.equal(preferences.units, 'mm');
     assert.deepEqual(preferences.standards, ['ISO 129-1']);
@@ -316,6 +317,37 @@ try {
   await page.getByTestId('ribbon-undo').click();
   await pair(async tool => assert.equal((await tool('cad_inspect_summary')).entityCount, 0));
   console.log('PASS native undo + re-pair');
+  await pair(async (tool, call) => {
+    const edited = await call('cad_add_entities', { preview: true, entities: [
+      { type: 'paths', paths: [[0, 0, 40, 0, 40, 20, 0, 20, 0, 0], [0, 0, 40, 20]] },
+      { type: 'dimension', dimType: 'vertical', p1: { x: 40, y: 0 }, p2: { x: 40, y: 20 } },
+    ] });
+    assert.ok(edited.result.content.some(c => c.mimeType === 'image/png' && c.data));
+    assert.equal((await tool('cad_inspect_summary')).entityCount, 3);
+    assert.ok(!(await call('cad_inspect_summary', { visualReview: 'clear' })).error);
+    await tool('cad_add_entities', { entities: [{ type: 'circle', center: { x: 10, y: 12 }, radius: 2 }] });
+    assert.ok((await call('cad_inspect_summary', { visualReview: 'clear' })).error);
+  });
+  await ui('layout-warning').waitFor();
+  await pair(async tool => { await tool('cad_new_drawing', { name: 'Synthetic' }); });
+  console.log('PASS sketch strokes, inline preview and review invalidation');
+  await pair(async tool => {
+    const rect = { type: 'rect', x: 0, y: 0, width: 40, height: 20 };
+    await tool('cad_add_entities', { entities: [rect, rect] });
+    assert.equal((await tool('cad_inspect_summary')).entityCount, 2);
+  });
+  const cli = page.getByTestId('cli-input');
+  for (const command of ['OVERKILL', 'ALL', '']) {
+    // Playwright fill('') sends Delete. Press only Enter for a repeat.
+    if (command) await cli.fill(command);
+    await cli.press('Enter');
+  }
+  await cli.press('Escape');
+  await pair(async tool => {
+    assert.equal((await tool('cad_inspect_summary')).entityCount, 1, 'Keep one rectangle after cleanup and re-selection');
+    await tool('cad_new_drawing', { name: 'Synthetic' });
+  });
+  console.log('PASS OVERKILL, ALL and Enter preserve one rectangle');
   await ui('profile').selectOption('');
   if (arg('--layout-model')) {
     const target = arg('--layout-model');

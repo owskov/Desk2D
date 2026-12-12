@@ -1655,7 +1655,9 @@ export const App: React.FC = () => {
           const outside =
             isBBoxValid(bb) &&
             (!visible || bb.minX < visible.minX || bb.maxX > visible.maxX || bb.minY < visible.minY || bb.maxY > visible.maxY);
-          if (outside) {
+          // On an empty tab even a fully visible first part can occupy only a few pixels.
+          const firstPart = req.baseDoc.entities.length === 0 && tab.doc.entities.length > 0 && isBBoxValid(bb);
+          if (outside || firstPart) {
             const { w, h } = canvasSize();
             const camera = fitCameraForDoc(tab.doc, w, h);
             const withCamera = (t: DocTabState): DocTabState =>

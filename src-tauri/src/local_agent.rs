@@ -687,6 +687,14 @@ fn run_turn(s: &Session, t: Turn, exe: PathBuf, dir: &std::path::Path) -> Result
     }
     match t.provider.as_str() {
         "codex" => {
+            // Full Agent also loads the user's standalone Desk2D server. It opens a
+            // different window. Disable only that registration for this child process.
+            if t.access == Access::Full {
+                let standalone = crate::mcp_connect::codex_status(&crate::mcp_connect::ConnectEnv::from_process());
+                if standalone.command.is_some() && standalone.args.iter().any(|a| a == "--mcp") && !standalone.disabled {
+                    cmd.args(["-c", "mcp_servers.desk2d.enabled=false"]);
+                }
+            }
             let server=format!("mcp_servers.drawing={{command={},args=[\"--mcp\"],env={{DESK2D_PAIR=\"{}\"}},tool_timeout_sec=600,default_tools_approval_mode=\"approve\"}}",json!(app),code);
             cmd.arg("-c").arg(server);
             if t.image.is_some() {
