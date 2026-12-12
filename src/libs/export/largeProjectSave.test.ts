@@ -404,7 +404,7 @@ describe('a just-read huge drawing is only shown when there is memory left to sh
     expect(simpleLeaves).toBe(2);
     expect(await hasHeapRoomToApplyImport({ fileBytes: 10_000, sceneLeaves: simpleLeaves, perf: full, invoke, sleep: noSleep })).toBe(true);
     expect(invoke).not.toHaveBeenCalled();
-    // A file of the size of the customer's (hundreds of MB) is still refused.
+    // A real-world-sized file (hundreds of MB) is still refused.
     expect(await hasHeapRoomToApplyImport({ fileBytes: 340e6, sceneLeaves: 400_000, perf: full, invoke: null })).toBe(false);
     // The shortcut is for small files only: one byte past the cap goes through the normal check.
     expect(await hasHeapRoomToApplyImport({ fileBytes: SMALL_IMPORT_MAX_BYTES, sceneLeaves: 2, perf: full, invoke: null })).toBe(true);

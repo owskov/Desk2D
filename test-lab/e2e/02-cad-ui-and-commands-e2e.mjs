@@ -35,6 +35,60 @@ import { PACKS_DIR, verifyPackFixtureHash } from '../fixtures/producer.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILDS = path.join(LAB_ROOT, '.builds');
 
+/** Exercise the real dialog with deterministic, isolated shell replies. Suite 10 covers the native shell. */
+export async function checkAgentSetupDialog(page) {
+  await page.evaluate(() => {
+    const exePath = 'C:\\Apps\\Desk2D.exe';
+    const codex = { id: 'codex', name: 'Codex', installed: true, connected: false, args: [] };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (value) => { window.copiedAgentText = value; },
+    } });
+    window.__TAURI_INTERNALS__ = {
+      async invoke(command, opts) {
+        if (command === 'mcp_host_info') return { supported: true, exePath };
+        if (command === 'mcp_connect_status') return new Promise((resolve) => {
+          window.finishAgentScan = () => resolve([codex]);
+        });
+        if (command === 'mcp_connect_client') {
+          return { ...codex, command: exePath, connected: true, verified: false,
+            args: ['--mcp', '--read-only', '--workspace', opts.workspace] };
+        }
+        throw new Error('Unexpected shell call: ' + command);
+      },
+    };
+  });
+  const control = (id) => page.getByTestId('agent-connect-' + id);
+  await page.getByTestId('ribbon-file-menu').click();
+  await page.getByTestId('file-menu-agent-connect').click();
+  await page.waitForFunction(() => !!window.finishAgentScan);
+  assert(!(await control('copy').count()), 'Setup text must wait for existing folder limits');
+  await page.evaluate(() => window.finishAgentScan());
+  await control('dialog').locator('summary').first().click();
+  await control('workspace').fill('relative');
+  assert(await control('copy').isDisabled() && await control('client-codex-connect').isDisabled(), 'Relative folder accepted');
+  await control('workspace').fill('D:\\Test parts');
+  await control('readonly').check();
+  assert(!(await control('example-laser').count()) && !(await control('example-dimension').count()), 'Write jobs offered in read-only mode');
+  await control('example-list').click();
+  assert((await page.evaluate(() => window.copiedAgentText)).includes('D:\\Test parts'), 'Wrong folder in example');
+  await control('client-codex-connect').click();
+  await control('client-codex-note').waitFor();
+  assert(await control('dialog').locator('.agent-connect-client-unverified').count() === 1, 'Failed CLI verification shown as connected');
+  await control('check').click();
+  const probe = await page.evaluate(() => window.copiedAgentText);
+  assert(probe.includes('cad_app_window') && probe.includes('"status"'), 'Missing window probe');
+  // A blocked clipboard must leave both a selectable message and working modal keyboard controls.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new Error('Clipboard unavailable'); };
+    document.execCommand = () => false;
+  });
+  await control('check').click();
+  await control('dialog').locator('textarea[readonly]').filter({ hasText: 'cad_app_window' }).waitFor();
+  assert(await control('dialog').evaluate((el) => el.contains(document.activeElement)), 'Copy fallback lost dialog focus');
+  await page.keyboard.press('Escape');
+  await control('dialog').waitFor({ state: 'detached' });
+}
+
 /**
  * Pure eviction-proof handler-response detector for the 225-command sweep (`2.7`).
  * Immune to 10-line `lastLogs` ring-buffer eviction: an echo-only `> CMD` that pushes an
@@ -478,6 +532,41 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       await page.locator('[data-testid="cad-viewport"]').click({ position: { x: 20, y: 20 } });
       await page.keyboard.press('F1');
       await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().openModal === 'help', null, { timeout: 5000 });
+
+      // The guide itself stays collapsed while its video links work independently.
+      // Capture the real link activation without leaving the test or contacting YouTube.
+      const guide = page.locator('.help-article-card').filter({ hasText: 'Exact Coordinates, Relative' });
+      const heading = guide.locator('.help-article-head');
+      const videos = guide.locator('.help-video-inline-link');
+      assert(await heading.getAttribute('aria-expanded') === 'false', 'Coordinates guide should begin collapsed');
+      assert(await videos.count() >= 3, 'Each tutorial should be visible before opening the guide');
+      const firstVideo = videos.first();
+      const target = await firstVideo.getAttribute('href');
+      assert(target.startsWith('https://desk2d.com/v/'), 'Use the approved Desk2D video redirect');
+      assert(await firstVideo.locator('svg.help-play-icon').isVisible(), 'Missing play icon');
+      await guide.evaluate(el => {
+        el.addEventListener('click', event => {
+          const link = event.target.closest('a');
+          if (!link) return;
+          event.preventDefault();
+          el.dataset.activated = link.href;
+        });
+      });
+      await firstVideo.locator('svg').click();
+      assert(await guide.getAttribute('data-activated') === target, 'Clicking the icon must activate the video');
+      assert(await heading.getAttribute('aria-expanded') === 'false', 'Video click must not expand the guide');
+      await heading.click();
+      await page.keyboard.press('Tab');
+      assert(await firstVideo.evaluate(el => el === document.activeElement), 'Tab from the guide must reach the first video');
+      await guide.evaluate(el => { delete el.dataset.activated; });
+      await page.keyboard.press('Enter');
+      assert(await guide.getAttribute('data-activated') === target, 'Enter must activate the focused video');
+      assert(await guide.evaluate(el => el.querySelector('.help-article-videos').getBoundingClientRect().bottom <=
+        el.querySelector('.help-steps').getBoundingClientRect().top), 'Videos must precede instructions');
+      const selection = page.locator('.help-article-card').filter({ hasText: 'Selecting Objects: Window' });
+      assert(await selection.locator('.help-video-inline-link').count() >= 2, 'Selection guide missing direct tutorials');
+      await page.locator('.help-tabs button').filter({ hasText: 'Videos (' }).click();
+      assert(await page.locator('.help-video-watch-btn .help-play-icon').first().isVisible(), 'Video library action missing');
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().openModal === null, null, { timeout: 5000 });
 
@@ -873,6 +962,14 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         aiLogs.toLowerCase().includes('unknown command') && (await page.locator('[data-testid="ai-panel"]').count()) === 0,
         'AICHAT must be unknown and render 0 AI panels in clean v1!',
       );
+      await submitCli(page, 'AICONNECT');
+      const agentLogs = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs.join('\n'));
+      assert(
+        agentLogs.toLowerCase().includes('unknown command') &&
+          (await page.locator('[data-testid="agent-connect-dialog"]').count()) === 0 &&
+          (await page.locator('[data-ribbon-cmd="AICONNECT"], [data-testid="file-menu-agent-connect"]').count()) === 0,
+        'AICONNECT must be unknown and render no Connect AI Agent UI in clean v1!',
+      );
       assert(unknownFailures.length === 0, `Commands unexpectedly unknown in v1: ${unknownFailures.join(', ')}`);
       assert(unresponsiveFailures.length === 0, `Commands hung/crashed: ${unresponsiveFailures.join(', ')}`);
       assert(guards.telemetry.pageErrors.length === 0, `Page errors during command sweep: ${guards.telemetry.pageErrors.join('; ')}`);
@@ -889,6 +986,16 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         await waitForDesk2dReady(pageV2, { requireTestHooks: true });
         await submitCli(pageV2, 'AICHAT');
         await pageV2.locator('[data-testid="ai-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+        // Connect AI Agent: File menu → Connect AI Agent… opens a dialog that never dead-ends (the browser
+        // edition points to the desktop app) and closes on Escape. The same button sits on the Tools tab.
+        await pageV2.locator('[data-testid="ribbon-file-menu"]').click();
+        await pageV2.locator('[data-testid="file-menu-agent-connect"]').click();
+        await pageV2.locator('[data-testid="agent-connect-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+        await pageV2.locator('[data-testid="agent-connect-download"]').waitFor({ state: 'visible', timeout: 5000 });
+        assert(await pageV2.locator('[data-testid="agent-connect-download"]').isEnabled(), 'Connect AI Agent must offer an enabled way forward in the browser edition.');
+        await pageV2.keyboard.press('Escape');
+        await pageV2.locator('[data-testid="agent-connect-dialog"]').waitFor({ state: 'detached', timeout: 5000 });
+        await checkAgentSetupDialog(pageV2);
       } finally {
         await ctxV2.close();
         await srvV2Test.close();

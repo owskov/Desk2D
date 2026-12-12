@@ -36,10 +36,32 @@ function readStoredZip(buf) {
   return files;
 }
 
-function buildSyntheticComplexAi(label = 'Art') {
+function buildSyntheticComplexAi(label = 'Art', { diffExtras = false, smoothOnly = false, smoothOpen = false } = {}) {
   const MM_TO_PT = 72 / 25.4;
   const pt = (mm) => (mm * MM_TO_PT).toFixed(4);
-  const stream = [
+  // Optional extra synthetic geometry for the "Show changes" diff view: an exact duplicate of the plaque (double cut),
+  // a 0.2 mm micro-gap square, a 4-Bezier circle (smoothed to arcs) and an open stroke far outside every CUT contour
+  // (routed to SCORE, outside the "Fit cut" frame).
+  const k = 0.5523 * 8;
+  const extras = diffExtras
+    ? [
+        `${pt(10)} ${pt(10)} ${pt(90)} ${pt(70)} re S`,
+        `${pt(120)} ${pt(60)} m ${pt(140)} ${pt(60)} l ${pt(140)} ${pt(75)} l ${pt(120)} ${pt(75)} l ${pt(120)} ${pt(60.2)} l S`,
+        `${pt(160)} ${pt(120)} m ${pt(176)} ${pt(120)} l S`,
+        `${pt(138)} ${pt(30)} m ${pt(138)} ${pt(30 + k)} ${pt(130 + k)} ${pt(38)} ${pt(130)} ${pt(38)} c ${pt(130 - k)} ${pt(38)} ${pt(122)} ${pt(30 + k)} ${pt(122)} ${pt(30)} c ${pt(122)} ${pt(30 - k)} ${pt(130 - k)} ${pt(22)} ${pt(130)} ${pt(22)} c ${pt(130 + k)} ${pt(22)} ${pt(138)} ${pt(30 - k)} ${pt(138)} ${pt(30)} c h S`,
+      ]
+    : [];
+  // Council R5: a file whose ONLY change is curve smoothing (one clean 4-Bezier circle).
+  const smoothStream = [
+    '/OC /MC0 BDC',
+    '0 0 0 RG 0.567 w',
+    // Closed, irregular Bezier blob (not a circle): its curves are refitted as tangent arcs = "smoothed".
+    `${pt(20)} ${pt(20)} m ${pt(40)} ${pt(8)} ${pt(62)} ${pt(28)} ${pt(60)} ${pt(45)} c ${pt(58)} ${pt(62)} ${pt(40)} ${pt(72)} ${pt(22)} ${pt(62)} c ${pt(6)} ${pt(52)} ${pt(4)} ${pt(32)} ${pt(20)} ${pt(20)} c h S`,
+    // Optional open inner stroke: kept on CUT it is a warning (▲), not a geometry change.
+    ...(smoothOpen ? [`${pt(25)} ${pt(40)} m ${pt(45)} ${pt(40)} l S`] : []),
+    'EMC',
+  ].join('\n');
+  const stream = smoothOnly ? smoothStream : [
     // Hidden draft OCG layer (must be skipped by default)
     '/OC /MC2 BDC',
     '0 0 1 RG 0.283 w',
@@ -53,6 +75,7 @@ function buildSyntheticComplexAi(label = 'Art') {
     `${pt(28)} ${pt(30)} ${pt(18)} ${pt(22)} re S`,
     `${pt(85)} ${pt(25)} ${pt(30)} ${pt(35)} re S`,
     `${pt(62)} ${pt(20)} m ${pt(66)} ${pt(35)} ${pt(60)} ${pt(50)} ${pt(65)} ${pt(65)} c S`,
+    ...extras,
     'EMC',
     // Visible Engrave OCG layer
     '/OC /MC1 BDC',
@@ -130,19 +153,20 @@ export default {
         assert(/Open:\s*1→0|Åbne:\s*1→0/i.test(scoreText), `Expected Open 1->0 in scoreboard, got "${scoreText}"`);
         assert(/Crossings:\s*1→0|Kryds:\s*1→0/i.test(scoreText), `Expected Crossings 1->0 in scoreboard, got "${scoreText}"`);
         assert(/Islands:\s*1→0|Øer:\s*1→0/i.test(scoreText), `Expected Islands 1->0 in scoreboard, got "${scoreText}"`);
-        assert((await page.locator('[data-testid="ailaser-after-bridge"]').count()) === 2, 'Expected 2 teal stencil bridge markers in after preview by default');
+        // "Show changes" is on by default: bridge tabs are drawn as change markers (filled squares) in the After view.
+        assert((await page.locator('[data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 2, 'Expected 2 stencil bridge change markers in after preview by default');
         // Toggle Bridge Count 2 -> 1 -> 2 and verify live bridge marker count updates
         const bridgeCountSel = page.locator('[data-testid="ailaser-bridge-count"]');
         assert((await bridgeCountSel.count()) === 1, 'Missing Bridge Count (1/2) UI selector');
         await bridgeCountSel.selectOption('1');
         await page.waitForFunction(
-          () => document.querySelectorAll('[data-testid="ailaser-after-bridge"]').length === 1,
+          () => document.querySelectorAll('[data-testid="ailaser-chg-mark"][data-kind="bridge"]').length === 1,
           null,
           { timeout: 5000 },
         );
         await bridgeCountSel.selectOption('2');
         await page.waitForFunction(
-          () => document.querySelectorAll('[data-testid="ailaser-after-bridge"]').length === 2,
+          () => document.querySelectorAll('[data-testid="ailaser-chg-mark"][data-kind="bridge"]').length === 2,
           null,
           { timeout: 5000 },
         );
@@ -369,6 +393,527 @@ export default {
         await ctx.waitRaf(page);
         return `Verb-first 1280x720 AILASER verified role="dialog", zero Slider clipping, presets (Cut Only + Exact Curves->R2000), direct single-file SVG without Report, DXF R12 ZIP & verb-first Apply+Undo`;
       });
+
+      await ctx.recordStep(
+        'AILASER Show Changes Diff View (D2D-20261211-D8798D)',
+        'Tools -> AI -> Laser -> drop ChangesDemo.ai -> changes legend + counts -> click summary line (zoom, cycle, keyboard) -> hide/show category -> toggle off/on -> 1920 + light theme',
+        'AILASER',
+        async () => {
+          const evidenceDir = process.env.AILASER_REVIEW_DIR;
+          const shot = async (label) => {
+            if (!evidenceDir) return;
+            fs.mkdirSync(evidenceDir, { recursive: true });
+            await page.screenshot({ path: `${evidenceDir}/${page.viewportSize().width}-${label}.png` });
+          };
+          const studio = page.locator('[data-testid="batch-file-studio"]');
+          const openWithDemo = async () => {
+            await ctx.clickRibbonTab(page, 'Tools');
+            await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
+            await studio.waitFor({ state: 'visible', timeout: 5000 });
+            await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+              name: 'ChangesDemo.ai',
+              mimeType: 'application/illustrator',
+              buffer: buildSyntheticComplexAi('Art', { diffExtras: true }),
+            });
+            await page.locator('[data-testid="ailaser-chg-legend"]').waitFor({ state: 'visible', timeout: 8000 });
+            await ctx.waitRaf(page);
+          };
+          await openWithDemo();
+          // User-test R5: every mark drawn in Before is explained in the legend, and only marks that are drawn.
+          const beforeLegend = await page.evaluate(() => {
+            const before = document.querySelector('[data-testid="bfs-before"] svg');
+            const has = (sel) => Boolean(document.querySelector(sel));
+            return {
+              island: [Boolean(before?.querySelector('path[data-tag="island"]')), has('[data-testid="ailaser-before-legend-island"]')],
+              open: [Boolean(before?.querySelector('[data-testid="ailaser-before-open-end"]')), has('[data-testid="ailaser-before-legend-open"]')],
+              crossing: [Boolean(before?.querySelector('[data-testid="ailaser-before-crossing"]')), has('[data-testid="ailaser-before-legend-crossing"]')],
+            };
+          });
+          for (const [mark, [drawn, explained]] of Object.entries(beforeLegend)) {
+            assert(drawn === explained, `Before legend for "${mark}" must match what is drawn (drawn ${drawn}, legend ${explained})`);
+          }
+          assert(Object.values(beforeLegend).some(([drawn]) => drawn), `Demo file should draw at least one Before mark: ${JSON.stringify(beforeLegend)}`);
+          // User-test R5: no "✓ Laser-ready" next to warnings.
+          const badgeInfo = await page.evaluate(() => ({
+            badge: document.querySelector('[data-testid="ailaser-ready-badge"]')?.textContent || '',
+            warns: Number(document.querySelector('[data-testid="ailaser-chg-chip-warning"] b')?.textContent || 0),
+          }));
+          assert(!(badgeInfo.warns > 0 && /✓/.test(badgeInfo.badge)), `Badge must not say ✓ while spots need attention: ${JSON.stringify(badgeInfo)}`);
+          const measureBaseContrast = () =>
+            page.evaluate(() => {
+            const el = document.querySelector('[data-testid="bfs-after"] .ailaser-dim path');
+            const canvas = document.querySelector('[data-testid="bfs-after"] .bfs-canvas') || document.querySelector('[data-testid="bfs-after"]');
+            if (!el || !canvas) return -1;
+            const parse = (c) => (c.match(/[\d.]+/g) || []).map(Number);
+            const cs = getComputedStyle(el);
+            const [r, g, b] = parse(cs.stroke);
+            const a = Number(cs.strokeOpacity || 1);
+            let bgEl = canvas;
+            let bg = [255, 255, 255];
+            while (bgEl) {
+              const v = parse(getComputedStyle(bgEl).backgroundColor);
+              if (v.length >= 3 && (v.length < 4 || v[3] > 0.5)) {
+                bg = v.slice(0, 3);
+                break;
+              }
+              bgEl = bgEl.parentElement;
+            }
+            const mix = [r, g, b].map((c, i) => c * a + bg[i] * (1 - a));
+            const lum = (rgb) => {
+              const [R, G, B] = rgb.map((v) => {
+                const x = v / 255;
+                return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+              });
+              return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+            };
+            const l1 = lum(mix);
+            const l2 = lum(bg);
+            return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+          });
+
+          // 1. On by default, and the After pane now looks different from Before (grey base + coloured changes).
+          const toggle = page.locator('[data-testid="ailaser-show-changes"]');
+          // User-test R1: the toggle and legend must be visible at 1280x720 without scrolling the preview pane.
+          const aboveFold = await page.evaluate(() => {
+            const pane = document.querySelector('[data-testid="bfs-preview"]');
+            const t = document.querySelector('[data-testid="ailaser-show-changes"]')?.getBoundingClientRect();
+            const lg = document.querySelector('[data-testid="ailaser-chg-legend"]')?.getBoundingClientRect();
+            const pr = pane?.getBoundingClientRect();
+            if (!pane || !t || !lg || !pr) return 'missing';
+            return pane.scrollTop === 0 && t.bottom <= pr.bottom && lg.bottom <= pr.bottom ? 'ok' : `toggle ${Math.round(t.bottom)} legend ${Math.round(lg.bottom)} pane ${Math.round(pr.bottom)}`;
+          });
+          assert(aboveFold === 'ok', `Show changes controls below the fold at 1280x720: ${aboveFold}`);
+          assert((await toggle.getAttribute('aria-pressed')) === 'true', 'Show changes should be on by default');
+          const look = await page.evaluate(() => {
+            const before = document.querySelector('[data-testid="bfs-before"] svg');
+            const after = document.querySelector('[data-testid="bfs-after"] svg');
+            const bPath = before?.querySelector('path[data-role="cut"]');
+            const aBase = after?.querySelector('.ailaser-dim path[data-role="cut"]');
+            const removed = after?.querySelector('[data-testid="ailaser-chg-removed"]');
+            return {
+              beforeFlag: before?.getAttribute('data-changes') ?? null,
+              afterFlag: after?.getAttribute('data-changes') ?? null,
+              beforeStroke: bPath ? getComputedStyle(bPath).stroke : '',
+              afterBaseStroke: aBase ? getComputedStyle(aBase).stroke : '',
+              highlighted: after ? after.querySelectorAll('[data-testid="ailaser-chg-path"], [data-testid="ailaser-chg-removed"]').length : 0,
+              removedDash: removed ? getComputedStyle(removed).strokeDasharray : '',
+              removedStroke: removed ? getComputedStyle(removed).stroke : '',
+            };
+          });
+          const darkContrast = await measureBaseContrast();
+          assert(darkContrast >= 3, `Unchanged geometry contrast in dark theme should be >= 3:1, got ${darkContrast.toFixed(2)}`);
+          assert(look.afterFlag === 'on' && look.beforeFlag === null, `Overlay must be on the After pane only: ${JSON.stringify(look)}`);
+          assert(look.beforeStroke && look.afterBaseStroke && look.beforeStroke !== look.afterBaseStroke, `After base geometry must be greyed out vs Before: ${JSON.stringify(look)}`);
+          assert(look.highlighted >= 4, `Expected highlighted changed paths in After, got ${look.highlighted}`);
+          assert(look.removedDash && look.removedDash !== 'none', `Removed duplicate must be drawn dashed: ${JSON.stringify(look)}`);
+
+          // 2. Legend chips with counts (each kind has its own glyph = colour + dash + marker shape).
+          const chipCount = async (kind) => {
+            const chip = page.locator(`[data-testid="ailaser-chg-chip-${kind}"]`);
+            if ((await chip.count()) === 0) return 0;
+            return Number((await chip.locator('b').innerText()).trim());
+          };
+          const counts = {};
+          for (const k of ['removed', 'closed', 'relayered', 'repaired', 'bridge', 'smoothed', 'warning']) counts[k] = await chipCount(k);
+          assert(counts.removed >= 1 && counts.closed >= 1 && counts.relayered >= 1 && counts.repaired >= 1 && counts.bridge === 2, `Unexpected change counts ${JSON.stringify(counts)}`);
+          assert(counts.warning === 0, `Clean result must not show warnings: ${JSON.stringify(counts)}`);
+          if (counts.smoothed > 0) {
+            assert((await page.locator('[data-testid="ailaser-chg-chip-smoothed"]').getAttribute('aria-pressed')) === 'false', 'Smoothed curves should start hidden (noise)');
+          }
+          const markers = await page.evaluate(() => {
+            const out = {};
+            for (const m of document.querySelectorAll('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"]')) {
+              const k = m.getAttribute('data-kind');
+              out[k] = `${m.tagName}`;
+            }
+            return out;
+          });
+          assert(markers.removed === 'path' && markers.closed === 'circle' && markers.bridge === 'rect', `Distinct marker shapes expected per kind: ${JSON.stringify(markers)}`);
+          // Council R1: markers are scaled with the zoom via CSS (not rebuilt) — their on-screen size must stay readable.
+          const markerPx = () =>
+            page.evaluate(() => {
+              const m = document.querySelector('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="closed"]');
+              const r = m?.getBoundingClientRect();
+              return r ? Math.round(r.width) : -1;
+            });
+          const px100 = await markerPx();
+          assert(px100 >= 4 && px100 <= 40, `Change marker should be a readable size at 100%, got ${px100}px`);
+          await shot('ailaser-changes-overview');
+
+          // 3. Clicking a summary line zooms to that spot (Before + After in sync) and marks it with a focus box.
+          const zoomPct = async () => Number.parseInt((await page.locator('[data-testid="bfs-zoom-reset"]').innerText()).trim(), 10);
+          const gapBtn = page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="closed"]').filter({ hasText: /micro-gap|mikrogab/i });
+          assert((await gapBtn.count()) === 1, 'Expected a clickable micro-gap summary line');
+          await gapBtn.click();
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
+          // User-test R4: the dashed focus box must stay inside the visible frame (never run off the preview edges).
+          const focusInside = () =>
+            page.evaluate(() => {
+              const svg = document.querySelector('[data-testid="bfs-after"] svg');
+              const r = svg?.querySelector('[data-testid="ailaser-chg-focus"]');
+              if (!svg || !r) return 'missing';
+              const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+              const x = Number(r.getAttribute('x'));
+              const w = Number(r.getAttribute('width'));
+              const top = -(Number(r.getAttribute('y')) + Number(r.getAttribute('height')));
+              const bottom = -Number(r.getAttribute('y'));
+              const eps = 1e-6 * Math.max(vw, vh);
+              return x >= vx - eps && x + w <= vx + vw + eps && top >= vy - eps && bottom <= vy + vh + eps ? 'ok' : `out: rect ${x},${top} ${w}x${bottom - top} vs view ${vx},${vy} ${vw}x${vh}`;
+            });
+          const z1 = await zoomPct();
+          assert(z1 >= 300 && z1 <= 1200, `Clicking the micro-gap line should zoom in with context (300–1200%), got ${z1}%`);
+          const focusGeom = await page.evaluate(() => {
+            const res = {};
+            for (const side of ['before', 'after']) {
+              const svg = document.querySelector(`[data-testid="bfs-${side}"] svg`);
+              const rect = svg?.querySelector('[data-testid="ailaser-chg-focus"]');
+              if (!svg || !rect) return { missing: side };
+              const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+              const cx = Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2;
+              const cy = -(Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')) / 2);
+              res[side] = { dx: Math.abs(cx - (vx + vw / 2)) / vw, dy: Math.abs(cy - (vy + vh / 2)) / vh, vb: svg.getAttribute('viewBox') };
+            }
+            return res;
+          });
+          assert(!focusGeom.missing, `Focus box missing on ${focusGeom.missing}`);
+          assert(focusGeom.before.vb === focusGeom.after.vb, 'Before/After must zoom in sync');
+          assert(focusGeom.after.dx < 0.1 && focusGeom.after.dy < 0.1, `Focused change must be centred in the view: ${JSON.stringify(focusGeom)}`);
+          const inside1 = await focusInside();
+          assert(inside1 === 'ok', `Focus box must stay inside the preview (gap): ${inside1}`);
+          assert(/Showing 1 \/ 1|Viser 1 \/ 1/.test(await page.locator('[data-testid="ailaser-chg-status"]').innerText()), 'Status live region must announce the focused change');
+          const pxZoom = await markerPx();
+          assert(pxZoom >= px100 * 0.5 && pxZoom <= px100 * 2, `Marker on-screen size must not explode with zoom: ${px100}px → ${pxZoom}px`);
+          await shot('ailaser-changes-zoom-gap');
+
+          // User-test R1: "Fit full" resets the zoom even when it is already the active fit mode, and clears the focus box.
+          await page.locator('[data-testid="ailaser-fit-full"]').click();
+          await ctx.waitRaf(page);
+          assert((await zoomPct()) === 100, `Fit full should reset zoom to 100%, got ${await zoomPct()}%`);
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'Fit full should clear the focus box');
+          // Clicking the active single-spot line again clears the focus and fits the drawing.
+          await gapBtn.click();
+          await ctx.waitRaf(page);
+          assert((await zoomPct()) > 100 && /1\/1/.test(await gapBtn.innerText()), 'Gap line should zoom in again (1/1)');
+          await gapBtn.click();
+          await ctx.waitRaf(page);
+          assert((await zoomPct()) === 100, `Second click on a 1/1 line should fit the drawing, got ${await zoomPct()}%`);
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0 && /Show|Vis/.test(await gapBtn.innerText()), 'Second click on a 1/1 line should clear the focus');
+
+          // 4. Repeated clicks cycle through the spots of a line (2 bridge tabs).
+          const bridgeBtn = page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="bridge"]');
+          await bridgeBtn.click();
+          await ctx.waitRaf(page);
+          assert(/1\/2/.test(await bridgeBtn.innerText()), `Bridge line should show 1/2, got "${await bridgeBtn.innerText()}"`);
+          await bridgeBtn.click();
+          await ctx.waitRaf(page);
+          assert(/2\/2/.test(await bridgeBtn.innerText()), `Bridge line should cycle to 2/2, got "${await bridgeBtn.innerText()}"`);
+
+          // 5. Keyboard: the lines are real buttons (Enter activates).
+          const relayerBtn = page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="relayered"]').first();
+          await relayerBtn.focus();
+          await page.keyboard.press('Enter');
+          await ctx.waitRaf(page);
+          assert(/SCORE/.test(await page.locator('[data-testid="ailaser-chg-status"]').innerText()), 'Enter on a summary line should focus its change');
+
+          // Council R1: in "Fit cut", a spot outside the CUT frame switches to "Fit full" and is still zoomed into view.
+          await page.locator('[data-testid="ailaser-fit-cut"]').click();
+          await ctx.waitRaf(page);
+          const outsideBtn = page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="relayered"]').filter({ hasText: /outside closed CUT|uden omgivende/i });
+          assert((await outsideBtn.count()) === 1, 'Expected a clickable "routed to SCORE (outside CUT)" line');
+          await outsideBtn.click();
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
+          const outside = await page.evaluate(() => {
+            const svg = document.querySelector('[data-testid="bfs-after"] svg');
+            const rect = svg?.querySelector('[data-testid="ailaser-chg-focus"]');
+            if (!svg || !rect) return null;
+            const [vx, vy, vw, vh] = svg.getAttribute('viewBox').split(/\s+/).map(Number);
+            const cx = Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2;
+            const cy = -(Number(rect.getAttribute('y')) + Number(rect.getAttribute('height')) / 2);
+            return { inView: cx >= vx && cx <= vx + vw && cy >= vy && cy <= vy + vh, full: document.querySelector('[data-testid="ailaser-fit-full"]')?.getAttribute('aria-pressed') };
+          });
+          assert(outside && outside.inView, `Spot outside the CUT frame must be zoomed into view: ${JSON.stringify(outside)}`);
+          assert(outside.full === 'true', `Clicking a spot outside the CUT frame should switch to Fit full: ${JSON.stringify(outside)}`);
+          assert((await zoomPct()) > 100, 'Outside spot should be zoomed in');
+
+          // User-test R1: in Full-Browser preview the summary lines are hidden, so their "click a line" hint must be too.
+          await page.locator('[data-testid="bfs-preview-expand"]').click();
+          await ctx.waitRaf(page);
+          assert(!(await page.locator('.ailaser-chg-hint').isVisible()), 'Summary hint must be hidden in Full-Browser preview');
+          assert(await page.locator('[data-testid="ailaser-chg-legend"]').isVisible(), 'Changes legend should stay visible in Full-Browser preview');
+          // User-test R2 / council R1: Esc first clears the highlighted spot (and its zoom), then leaves full-screen.
+          assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-focus"]').count()) === 1, 'Focus box expected before Esc');
+          await page.keyboard.press('Escape');
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'First Esc should clear the focus box');
+          assert((await zoomPct()) === 100, `First Esc should reset the zoom, got ${await zoomPct()}%`);
+          assert((await studio.getAttribute('data-preview-expanded')) === 'true', 'First Esc must not leave Full-Browser preview while a spot is focused');
+          await page.keyboard.press('Escape');
+          await ctx.waitRaf(page);
+          assert((await studio.getAttribute('data-preview-expanded')) === 'false', 'Esc should leave Full-Browser preview first');
+
+          // User-test R2: at 1280x720, clicking a line further down brings the previews back into view.
+          // Shorter window so the summary really scrolls the previews away (precondition checked below).
+          await page.setViewportSize({ width: 1280, height: 600 });
+          await ctx.waitRaf(page);
+          const visibleFrac = () =>
+            page.evaluate(() => {
+              const c = document.querySelector('[data-testid="bfs-after"] svg')?.getBoundingClientRect();
+              const p = document.querySelector('[data-testid="bfs-preview"]')?.getBoundingClientRect();
+              if (!c || !p || c.height <= 0) return 0;
+              return Math.max(0, Math.min(c.bottom, p.bottom, window.innerHeight) - Math.max(c.top, p.top, 0)) / c.height;
+            });
+          const lastLine = page.locator('[data-testid^="ailaser-note-zoom-"]').last();
+          await page.evaluate(() => {
+            const pane = document.querySelector('[data-testid="bfs-preview"]');
+            if (pane) pane.scrollTop = pane.scrollHeight;
+          });
+          await lastLine.scrollIntoViewIfNeeded();
+          const beforeClick = await visibleFrac();
+          await lastLine.click();
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
+          const afterVisible = await visibleFrac();
+          await shot('ailaser-changes-scroll-back');
+          const lastText = await lastLine.innerText();
+          const focusInfo = await page.evaluate(() => {
+            const r = document.querySelector('[data-testid="bfs-after"] [data-testid="ailaser-chg-focus"]');
+            return r ? `${Math.round(Number(r.getAttribute('width')))}x${Math.round(Number(r.getAttribute('height')))}` : 'none';
+          });
+          assert(focusInfo !== 'none', `Clicking the lowest line should highlight its spot (zoom ${await zoomPct()}%, line "${lastText}")`);
+          const inside2 = await focusInside();
+          assert(inside2 === 'ok', `Focus box must stay inside the preview (lowest line): ${inside2}`);
+          // User-test R4: the "Before" / "After" captions come back into view too, not only the canvas.
+          const capsVisible = await page.evaluate(() => {
+            const p = document.querySelector('[data-testid="bfs-preview"]')?.getBoundingClientRect();
+            const caps = [...document.querySelectorAll('[data-testid="bfs-before"] figcaption, [data-testid="bfs-after"] figcaption')];
+            if (!p || caps.length === 0) return 'no captions';
+            // Hit-test: a caption tucked under the sticky Prev / Next bar counts as hidden.
+            const bad = caps.filter((c) => {
+              const r = c.getBoundingClientRect();
+              if (r.top < Math.max(p.top, 0) - 1 || r.bottom > Math.min(p.bottom, window.innerHeight) + 1) return true;
+              const hit = document.elementFromPoint(r.left + Math.min(8, r.width / 2), r.top + r.height / 2);
+              return !hit || !c.contains(hit);
+            });
+            return bad.length ? `${bad.length} caption(s) hidden` : 'ok';
+          });
+          assert(capsVisible === 'ok', `Before/After captions must be visible after a summary click: ${capsVisible}`);
+          console.log(`[ailaser] lowest line "${lastText.slice(0, 40)}" → zoom ${await zoomPct()}%, focus ${focusInfo}`);
+          assert(
+            // User-test R3: even a partly cut-off preview (focus box possibly hidden) must come fully into view.
+            beforeClick < 0.95 && afterVisible >= 0.98,
+            `After preview should be scrolled back into view when a lower line is clicked (visible before ${beforeClick.toFixed(2)}, after ${afterVisible.toFixed(2)})`,
+          );
+          await page.setViewportSize({ width: 1280, height: 720 });
+          await ctx.waitRaf(page);
+          await page.keyboard.press('Escape');
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'Esc should clear the focus');
+
+          // Council R2: a focus on an older result (options changed → reprocessed) must not swallow Esc.
+          await page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="bridge"]').click();
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-focus"]').count()) === 1, 'Focus box expected after clicking the bridge line');
+          const bridgeCountSel2 = page.locator('[data-testid="ailaser-bridge-count"]');
+          await bridgeCountSel2.selectOption('1');
+          await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').length === 1, null, { timeout: 8000 });
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'Reprocessing must drop the old focus box');
+          await page.keyboard.press('Escape');
+          const staleConfirm = page.locator('[data-testid="bfs-confirm-discard"]');
+          await staleConfirm.waitFor({ state: 'visible', timeout: 3000 });
+          // "Keep working": Esc on the question closes it without discarding.
+          await page.keyboard.press('Escape');
+          await staleConfirm.waitFor({ state: 'detached', timeout: 3000 });
+          await bridgeCountSel2.selectOption('2');
+          await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').length === 2, null, { timeout: 8000 });
+
+          // 6. Legend chip hides / shows a category.
+          const bridgeChip = page.locator('[data-testid="ailaser-chg-chip-bridge"]');
+          await bridgeChip.click();
+          await ctx.waitRaf(page);
+          assert((await bridgeChip.getAttribute('aria-pressed')) === 'false', 'Bridge chip should toggle off');
+          assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 0, 'Hidden category must disappear');
+          // User-test R4: only the label is struck through — a struck "1" read as "4".
+          const chipDeco = await bridgeChip.evaluate((el) => ({
+            label: getComputedStyle(el.querySelector('.ailaser-chg-chip-label')).textDecorationLine,
+            count: getComputedStyle(el.querySelector('b')).textDecorationLine,
+            own: getComputedStyle(el).textDecorationLine,
+          }));
+          assert(/line-through/.test(chipDeco.label) && !/line-through/.test(chipDeco.count) && !/line-through/.test(chipDeco.own), `Hidden chip: label struck, count readable: ${JSON.stringify(chipDeco)}`);
+          await bridgeChip.click();
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 2, 'Shown category must come back');
+
+          // Council R3: the "Needs attention" line — keep the internal open vein on CUT (an open CUT path).
+          const openInside = page.locator('[data-testid="ailaser-open-inside"]');
+          await openInside.selectOption('keep-cut');
+          const warnBtn = page.locator('[data-testid="ailaser-note-zoom-warn"]');
+          await warnBtn.waitFor({ state: 'visible', timeout: 8000 });
+          const warnChip = Number((await page.locator('[data-testid="ailaser-chg-chip-warning"] b').innerText()).trim());
+          assert(warnChip >= 1, `Warning chip expected for an open CUT path, got ${warnChip}`);
+          const warnBadge = await page.locator('[data-testid="ailaser-ready-badge"]').innerText();
+          assert(/⚠/.test(warnBadge) && !/✓/.test(warnBadge), `With spots needing attention the badge must warn, got "${warnBadge}"`);
+          const warnMarks = await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="warning"]').count();
+          assert(warnMarks >= 2, `An open CUT path should be marked at both ends (▲), got ${warnMarks}`);
+          await warnBtn.click();
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-focus"]').count()) === 1, 'Warning line should highlight its spot');
+          assert(/1\/\d/.test(await warnBtn.innerText()), `Warning line should show its position, got "${await warnBtn.innerText()}"`);
+          assert(/attention|opmærksomhed/i.test(await page.locator('[data-testid="ailaser-chg-status"]').innerText()), 'Status should announce a needs-attention spot');
+          await shot('ailaser-changes-needs-attention');
+          // Hiding the warning category also clears its highlighted spot.
+          await page.locator('[data-testid="ailaser-chg-chip-warning"]').click();
+          await ctx.waitRaf(page);
+          assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'Hiding a category should clear its highlighted spot');
+          await page.locator('[data-testid="ailaser-chg-chip-warning"]').click();
+          await openInside.selectOption('score');
+          await page.waitForFunction(() => !document.querySelector('[data-testid="ailaser-note-zoom-warn"]'), null, { timeout: 8000 });
+          await page.locator('[data-testid="ailaser-fit-full"]').click();
+          await ctx.waitRaf(page);
+
+          // 7. Turning the view off restores the normal CUT/SCORE/ENGRAVE colours (and the classic markers).
+          await page.locator('[data-testid="bfs-zoom-reset"]').click();
+          await toggle.click();
+          await ctx.waitRaf(page);
+          assert((await toggle.getAttribute('aria-pressed')) === 'false', 'Toggle should switch off');
+          assert((await page.locator('[data-testid="bfs-after"] svg').getAttribute('data-changes')) === null, 'Overlay must be gone when off');
+          assert((await page.locator('[data-testid="ailaser-after-bridge"]').count()) === 2, 'Normal bridge markers must return when the overlay is off');
+          await toggle.click();
+          await ctx.waitRaf(page);
+
+          // 8. No horizontal overflow of the new rows at 1280 and 1920.
+          const noOverflow = async () =>
+            page.evaluate(() => {
+              const pane = document.querySelector('[data-testid="bfs-preview"]')?.getBoundingClientRect();
+              const els = [...document.querySelectorAll('[data-testid="ailaser-chg-legend"], [data-testid="ailaser-notes"], [data-testid^="ailaser-note-zoom-"], [data-testid^="ailaser-chg-chip-"]')];
+              if (!pane || els.length === 0) return 'missing';
+              const bad = els.find((el) => el.getBoundingClientRect().right > pane.right + 1);
+              return bad ? `${bad.getAttribute('data-testid')} right=${Math.round(bad.getBoundingClientRect().right)} pane=${Math.round(pane.right)}` : 'ok';
+            });
+          const o1280 = await noOverflow();
+          assert(o1280 === 'ok', `1280 overflow: ${o1280}`);
+          await page.setViewportSize({ width: 1920, height: 1080 });
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
+          const o1920 = await noOverflow();
+          assert(o1920 === 'ok', `1920 overflow: ${o1920}`);
+          await shot('ailaser-changes-overview');
+          await gapBtn.click();
+          await ctx.waitRaf(page);
+          await shot('ailaser-changes-zoom-gap');
+
+
+          // 9. Light theme: theme-aware colours (different, still dashed) — via the real theme toggle.
+          const darkRemoved = look.removedStroke;
+          // Nothing was saved, so Esc asks "not saved?" — discard via the explicit button.
+          const closeStudio = async () => {
+            // A highlighted spot takes the first Esc (clears focus + zoom); the next Esc asks to close.
+            if ((await page.locator('[data-testid="ailaser-chg-focus"]').count()) > 0) {
+              await page.keyboard.press('Escape');
+              await ctx.waitRaf(page);
+              assert((await page.locator('[data-testid="ailaser-chg-focus"]').count()) === 0, 'Esc should clear the focus before closing');
+            }
+            await page.keyboard.press('Escape');
+            const confirm = page.locator('[data-testid="bfs-confirm-discard"]');
+            await confirm.waitFor({ state: 'visible', timeout: 3000 });
+            await confirm.click();
+            await studio.waitFor({ state: 'detached', timeout: 4000 });
+          };
+          await closeStudio();
+          const themeToggle = page.getByTitle('Toggle Dark/Light Canvas Theme');
+          await themeToggle.click();
+          await ctx.waitRaf(page);
+          await openWithDemo();
+          const lightRemoved = await page.evaluate(() => {
+            const el = document.querySelector('[data-testid="bfs-after"] [data-testid="ailaser-chg-removed"]');
+            return el ? getComputedStyle(el).stroke : '';
+          });
+          assert(lightRemoved && lightRemoved !== darkRemoved, `Light theme must use its own change colours (dark ${darkRemoved}, light ${lightRemoved})`);
+          // Council R3: unchanged geometry must stay readable for orientation (≥ 3:1 against the canvas).
+          const baseContrast = await measureBaseContrast();
+          assert(baseContrast >= 3, `Unchanged geometry contrast in light theme should be >= 3:1, got ${baseContrast.toFixed(2)}`);
+          await shot('ailaser-changes-light');
+          // On the demo file smoothing is one change among many → it starts hidden.
+          assert((await page.locator('[data-testid="ailaser-chg-chip-smoothed"]').getAttribute('aria-pressed')) === 'false', 'Smoothed starts hidden next to real fixes');
+          // Council R5 (fresh studio, default categories): when smoothing is the ONLY change, it is shown (else After looks unchanged — the original report).
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'SmoothOnly.ai',
+            mimeType: 'application/illustrator',
+            buffer: buildSyntheticComplexAi('Art', { smoothOnly: true }),
+          });
+          const smoothChip = page.locator('[data-testid="ailaser-chg-chip-smoothed"]');
+          // The new file is added as the 2nd row; open it like a user (Next ▶).
+          await page.waitForFunction(() => /\d\s*\/\s*2\b/.test(document.querySelector('[data-testid="bfs-preview"]')?.textContent || ''), null, { timeout: 8000 });
+          await page.locator('[data-testid="bfs-next"]').click();
+          await page.waitForFunction(
+            () =>
+              document.querySelector('[data-testid="ailaser-chg-chip-smoothed"]') &&
+              !document.querySelector('[data-testid="ailaser-chg-chip-removed"]') &&
+              !document.querySelector('[data-testid="ailaser-chg-chip-closed"]'),
+            null,
+            { timeout: 8000 },
+          ).catch(async () => {
+            const why = await page.evaluate(() => ({
+              legend: document.querySelector('[data-testid="ailaser-chg-legend"]')?.textContent,
+              title: document.querySelector('[data-testid="bfs-preview"]')?.textContent?.slice(0, 120),
+            }));
+            throw new Error(`Smoothing-only file not shown: ${JSON.stringify(why)}`);
+          });
+          await ctx.waitRaf(page);
+          assert((await smoothChip.getAttribute('aria-pressed')) === 'true', 'Smoothing-only file: the Smoothed chip must start shown');
+          assert(
+            (await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-path"][data-chg="smoothed"]').count()) >= 1,
+            'Smoothing-only file: smoothed paths must be highlighted in After',
+          );
+          await shot('ailaser-changes-smooth-only');
+          await smoothChip.click();
+          await ctx.waitRaf(page);
+          assert((await smoothChip.getAttribute('aria-pressed')) === 'false', 'Smoothed chip must hide on click');
+          assert(
+            (await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-path"][data-chg="smoothed"]').count()) === 0,
+            'Hidden smoothed paths must disappear',
+          );
+          // Council R6: the badge follows the same rule as the file-list status (import + cleanup warnings).
+          const badgeVsRow = () =>
+            page.evaluate(() => ({
+              badge: document.querySelector('[data-testid="ailaser-ready-badge"]')?.textContent || '',
+              status: document.querySelector('[data-testid="bfs-row"][aria-selected="true"]')?.getAttribute('data-status') || '',
+            }));
+          const bv1 = await badgeVsRow();
+          assert(bv1.status && (bv1.status === 'warning') === !/✓/.test(bv1.badge), `Badge must match the row status: ${JSON.stringify(bv1)}`);
+          // Council R6: smoothing + a warning (▲ is not a geometry change) still shows the smoothed paths, on a new file
+          // (the hide-click on the previous file does not carry over).
+          const openInsideL = page.locator('[data-testid="ailaser-open-inside"]');
+          await openInsideL.selectOption('keep-cut');
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'SmoothWarn.ai',
+            mimeType: 'application/illustrator',
+            buffer: buildSyntheticComplexAi('Art', { smoothOnly: true, smoothOpen: true }),
+          });
+          await page.waitForFunction(() => /\d\s*\/\s*3\b/.test(document.querySelector('[data-testid="bfs-preview"]')?.textContent || ''), null, { timeout: 8000 });
+          await page.locator('[data-testid="bfs-next"]').click();
+          await page.waitForFunction(
+            () => /SmoothWarn/.test(document.querySelector('[data-testid="bfs-preview"]')?.textContent || '') && document.querySelector('[data-testid="ailaser-chg-chip-warning"]'),
+            null,
+            { timeout: 8000 },
+          );
+          await ctx.waitRaf(page);
+          assert((await smoothChip.getAttribute('aria-pressed')) === 'true', 'Smoothing + warning: the Smoothed chip must start shown on a new file');
+          const bv2 = await badgeVsRow();
+          assert(bv2.status === 'warning' && /⚠/.test(bv2.badge) && !/✓/.test(bv2.badge), `Warning file: badge must warn like the row: ${JSON.stringify(bv2)}`);
+          await shot('ailaser-changes-smooth-warn');
+          await openInsideL.selectOption('score');
+          // Move keyboard focus off the dropdown (Esc on an open select belongs to the select) — like a user clicking Fit full.
+          await page.locator('[data-testid="ailaser-fit-full"]').click();
+          await ctx.waitRaf(page);
+          await closeStudio();
+          await themeToggle.click();
+          await page.setViewportSize({ width: 1280, height: 720 });
+          await ctx.waitRaf(page);
+          return `Show changes: counts ${JSON.stringify(counts)}, grey base vs coloured changes, dashed removed path, zoom ${z1}% centred on micro-gap (Before/After synced), cycle 1/2→2/2, Enter, chip hide/show, toggle off restores roles, no overflow at 1280/1920, light theme colours`;
+        },
+      );
 
       await ctx.recordStep('AILASER Noun-First Apply to Drawing, Visible Pixels & 1-Step Undo', 'AIIMPORT -> Tools -> AI -> Laser -> Apply -> Ctrl+Z', 'AILASER / UNDO', async () => {
         await page.locator('[data-testid="ai-import-input"]').setInputFiles({

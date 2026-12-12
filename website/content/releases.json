@@ -2,6 +2,62 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.13",
+      "date": "2026-12-12",
+      "status": "released",
+      "headlineEn": "Video guides in F1 Help and a new Split Parts workspace",
+      "headlineDa": "Videoguider i F1-hjælpen og nyt arbejdsområde til Opdel emner",
+      "headlinePreEn": "Video guides and Split Parts improvements (in preparation)",
+      "headlinePreDa": "Videoguider og forbedringer til Opdel emner (under klargøring)",
+      "summaryEn": "Open a video directly from the guide list, review parts and gaps before export, and see exactly what changed during laser cleanup.",
+      "summaryDa": "Åbn en video direkte fra listen over vejledninger, kontrollér emner og åbne konturer før eksport, og se præcis, hvad der blev ændret under klargøring til laserskæring.",
+      "highlights": [
+        {
+          "tagEn": "Video guides",
+          "tagDa": "Videoguider",
+          "commands": [
+            "HELP"
+          ],
+          "en": "In F1 Help, look for the red play icon, title and duration. Open a YouTube video directly from the list or above the steps in an expanded guide.",
+          "da": "Find det røde afspilningsikon, titlen og varigheden i F1-hjælpen. Åbn YouTube-videoen direkte fra listen eller over trinene i en åben vejledning."
+        },
+        {
+          "tagEn": "Split Parts",
+          "tagDa": "Opdel emner",
+          "commands": [
+            "SPLITPARTS"
+          ],
+          "en": "Select a part to zoom to its outline and holes. Review gaps up to 0.5 mm and choose which ones to close. Perforated plates and stacked labels stay together more reliably.",
+          "da": "Vælg et emne for at zoome ind på omridset og hullerne. Gennemgå åbninger på op til 0,5 mm, og vælg, hvilke du vil lukke. Perforerede plader og etiketter med flere linjer holdes bedre samlet."
+        },
+        {
+          "tagEn": "Laser cleanup",
+          "tagDa": "Klargøring til laser",
+          "commands": [
+            "AILASER"
+          ],
+          "en": "Use Show changes in AI → Laser Studio to highlight edits to an Illustrator drawing. Select a change in the list to zoom to it in both previews.",
+          "da": "Brug Vis ændringer i AI → Laser Studio til at fremhæve rettelser i en Illustrator-tegning. Vælg en ændring på listen for at se stedet før og efter rettelsen."
+        },
+        {
+          "tagEn": "Feedback",
+          "tagDa": "Feedback",
+          "commands": [
+            "FEEDBACK"
+          ],
+          "en": "Send feedback from the tool you are using. The dialog makes attachments easier to review and asks before discarding an unfinished report.",
+          "da": "Send feedback fra det værktøj, du bruger. Du kan lettere gennemgå bilag, og appen spørger, før den kasserer en ufærdig besked."
+        },
+        {
+          "tagEn": "Windows",
+          "tagDa": "Windows",
+          "commands": [],
+          "en": "Choose Desk2D as the default app for DXF and DWG files in Windows. Update settings now explain which options are available for your installation.",
+          "da": "Vælg Desk2D som standardapp til DXF- og DWG-filer i Windows. Indstillingerne viser nu, hvilke muligheder din installation har for opdatering."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.12",
       "date": "2026-12-11",
       "status": "released",

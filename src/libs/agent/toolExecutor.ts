@@ -37,6 +37,18 @@ import { decodeDxfBytes, parseDxfWithStats, writeDxf } from '@dxf/index';
 import * as dwgCodec from '@dwg/index';
 import { runCadLisp, runCadScript } from '@scripting/index';
 import {
+  applyLaserCleanupToDocument,
+  BUILTIN_LASER_PROFILES,
+  cleanDocumentForLaser,
+  cloneLaserProfile,
+  LASER_RULE_IDS,
+  LaserCleanupProfile,
+  LaserRuleId,
+  summarizeLaserCounts,
+  writeLaserDxf,
+} from '../laser/laserCleanup';
+import { autoDimensionDocument } from './autoDimension';
+import {
   AgentHostIO,
   AgentToolName,
   AgentToolResult,
@@ -999,7 +1011,140 @@ async function openDocumentFromInputs(
   return { doc: imported.doc, format: `pdf (${imported.pageCount} page(s))`, sourcePath, warnings };
 }
 
+const LIST_FILE_EXTENSIONS = ['dxf', 'dwg', 'f2d', 'dwt', 'pdf', 'svg', 'ai', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'];
+const BATCH_DEFAULT_EXTENSIONS = ['dxf', 'dwg', 'f2d'];
+const BATCH_MAX_FILES = 500;
+/** One `cad_batch` call returns after about this long; AI apps give up on a tool call after 60 s or more. */
+const BATCH_DEFAULT_SECONDS = 40;
+const BATCH_STEP_TOOLS = new Set<string>([
+  'cad_laser_cleanup',
+  'cad_auto_dimension',
+  'cad_measure_and_check',
+  'cad_run_script',
+  'cad_run_lisp',
+  'cad_manage_layers_blocks',
+  'cad_modify_entities',
+  'cad_add_entities',
+]);
+
+function fileExtensionLower(name: string): string {
+  const base = name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1);
+  const dot = base.lastIndexOf('.');
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
+}
+
+function parseExtensionList(v: unknown, fallback: readonly string[], label: string): Set<string> {
+  if (v === undefined) return new Set(fallback);
+  if (!Array.isArray(v) || v.length === 0 || v.length > 32) {
+    throw new Error(`${label} must be a non-empty array of file extensions, e.g. ["dxf","dwg"].`);
+  }
+  const out = new Set<string>();
+  for (const item of v) {
+    if (typeof item !== 'string') throw new Error(`${label} must contain strings.`);
+    const ext = item.trim().replace(/^\*?\./, '').toLowerCase();
+    if (!/^[a-z0-9]{1,8}$/.test(ext)) throw new Error(`${label}: "${item}" is not a file extension.`);
+    out.add(ext);
+  }
+  return out;
+}
+
+function splitFilePath(filePath: string): { dir: string; base: string } {
+  const idx = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+  return idx >= 0 ? { dir: filePath.slice(0, idx), base: filePath.slice(idx + 1) } : { dir: '', base: filePath };
+}
+
+function joinFilePath(dir: string, name: string): string {
+  const sep = dir.includes('\\') ? '\\' : '/';
+  const trimmed = dir.replace(/[\\/]+$/, '');
+  return `${trimmed}${sep}${name}`;
+}
+
+/** The folder `cad_batch` writes to when the agent names none: next to the drawings. */
+const BATCH_OUTPUT_FOLDER = 'desk2d-output';
+
+/** One spelling per folder: forward slashes, no "." or ".." parts, no doubled or trailing slash. */
+function normalizeFolderPath(p: string): string {
+  const unified = p.replace(/\\/g, '/');
+  // "/" (root) or "//" (network share) at the start is part of the name.
+  const lead = /^\/+/.exec(unified)?.[0] ?? '';
+  const parts: string[] = [];
+  for (const segment of unified.slice(lead.length).split('/')) {
+    if (segment === '' || segment === '.') continue;
+    const last = parts[parts.length - 1];
+    if (segment === '..' && last !== undefined && last !== '..' && !last.endsWith(':')) parts.pop();
+    else parts.push(segment);
+  }
+  return lead + parts.join('/');
+}
+
+/**
+ * A file found by a folder listing that an earlier `cad_batch` run wrote: it lies in a
+ * "desk2d-output" folder below the listed folder, or in this run's own output folder below it.
+ * (Listing a "desk2d-output" folder itself still finds the files directly in it.)
+ */
+function isEarlierBatchOutput(filePath: string, listedDir: string, outputDir: string): boolean {
+  const norm = (p: string) => normalizeFolderPath(p).toLowerCase();
+  const file = norm(filePath);
+  const root = norm(listedDir);
+  const out = norm(outputDir);
+  if (out !== root && out.startsWith(`${root}/`) && file.startsWith(`${out}/`)) return true;
+  if (!file.startsWith(`${root}/`)) return false;
+  const folders = file.slice(root.length + 1).split('/').slice(0, -1);
+  return folders.includes(BATCH_OUTPUT_FOLDER);
+}
+
+/** Said wherever a folder listing left links out, so a job on a folder with links is not taken for complete. */
+function linksNote(count: number | undefined): string {
+  return count && count > 0 ? ` ${count} link(s) to other folders or files were not followed; drawings behind them are not included.` : '';
+}
+
+function buildLaserProfileFromArgs(args: Record<string, unknown>): LaserCleanupProfile {
+  let profileId = 'standard';
+  if (args.profile !== undefined) {
+    if (typeof args.profile !== 'string' || !BUILTIN_LASER_PROFILES.some((p) => p.id === args.profile)) {
+      throw new Error(`Invalid profile "${String(args.profile)}". Expected "standard" or "names-only".`);
+    }
+    profileId = args.profile;
+  }
+  const profile = cloneLaserProfile(BUILTIN_LASER_PROFILES.find((p) => p.id === profileId)!);
+  if (args.rules !== undefined) {
+    if (!isPlainObject(args.rules)) throw new Error('rules must be an object such as {"bend": false}.');
+    for (const [key, value] of Object.entries(args.rules)) {
+      if (isForbiddenObjectKey(key) || !(LASER_RULE_IDS as readonly string[]).includes(key)) {
+        throw new Error(`Unknown laser rule "${key}". Rules: ${LASER_RULE_IDS.join(', ')}.`);
+      }
+      if (typeof value !== 'boolean') throw new Error(`rules.${key} must be true or false.`);
+      profile.rules[key as LaserRuleId] = value;
+    }
+  }
+  for (const key of ['removeLayers', 'keepLayers'] as const) {
+    if (args[key] === undefined) continue;
+    if (typeof args[key] !== 'string' || (args[key] as string).length > 2000) {
+      throw new Error(`${key} must be a comma separated text of layer names (max 2000 characters).`);
+    }
+    profile[key] = args[key] as string;
+  }
+  if (args.joinToleranceMm !== undefined) {
+    const tol = args.joinToleranceMm;
+    if (typeof tol !== 'number' || !Number.isFinite(tol) || tol < 0 || tol > 10) {
+      throw new Error('joinToleranceMm must be a number between 0 and 10.');
+    }
+    profile.joinToleranceMm = tol;
+  }
+  if (args.dxfFormat !== undefined) {
+    if (args.dxfFormat !== 'R12' && args.dxfFormat !== 'R2000') throw new Error('dxfFormat must be "R12" or "R2000".');
+    profile.output.format = args.dxfFormat;
+  }
+  if (args.cutLayer !== undefined) {
+    profile.output.layerName = parseSafeName(args.cutLayer, 'cutLayer');
+  }
+  return profile;
+}
+
 function isMutatingToolCall(toolName: string, args: Record<string, unknown>): boolean {
+  if (toolName === 'cad_laser_cleanup') return args.apply !== false;
+  if (toolName === 'cad_nest') return args.apply === true;
+  if (toolName === 'cad_auto_dimension') return true;
   if (
     toolName === 'cad_new_drawing' ||
     toolName === 'cad_open' ||
@@ -1072,6 +1217,15 @@ export async function executeAgentTool(
 
   try {
     switch (toolName) {
+      case 'cad_commands':
+      case 'cad_start_command':
+      case 'cad_nest':
+      case 'cad_split_parts': {
+        const { runWorkshopTool } = await import('./workshopTools');
+        const result = await runWorkshopTool(toolName, args, sessionMgr.getDocument(sessionId), hostIO, joinFilePath);
+        if (result.doc) sessionMgr.setSessionDocument(sessionId, result.doc, { recordUndo: true });
+        return await notifyIfMutated(result.reply);
+      }
       case 'cad_new_drawing': {
         let template: 'blank' | 'floorplan' | 'flange' = 'blank';
         if (args.template !== undefined) {
@@ -1197,7 +1351,7 @@ export async function executeAgentTool(
                 error: 'Workspace file writing is disabled in this environment. Omit "path" to receive inline output.',
               };
             }
-            const written = await hostIO.writeTextFile(outPath, text);
+            const written = await hostIO.writeTextFile(outPath, text, { overwrite: args.overwrite === true });
             savedPath = written.resolvedPath;
             bytesWritten = written.bytesWritten;
             if (format === 'f2d') session.lastSavedPath = savedPath;
@@ -1248,7 +1402,7 @@ export async function executeAgentTool(
               error: 'Workspace file writing is disabled in this environment. Omit "path" to receive inline base64 output.',
             };
           }
-          const written = await hostIO.writeBinaryFile(outPath, bytes);
+          const written = await hostIO.writeBinaryFile(outPath, bytes, { overwrite: args.overwrite === true });
           savedPath = written.resolvedPath;
           bytesWritten = written.bytesWritten;
         }
@@ -1316,7 +1470,15 @@ export async function executeAgentTool(
         const beforeCount = baseDoc.entities.length;
         const beforeIds = new Set(baseDoc.entities.map((e) => e.id));
 
-        const res = runCadScript(args.script, baseDoc, undefined, baseLispEnv);
+        const selected = args.useSelection === true && sessionId === 'default' ? hostIO?.getUiContext?.()?.selectedIds : undefined;
+        if (args.useSelection === true && !selected?.length) throw new Error('Select objects in the drawing first.');
+        const res = runCadScript(args.script, args.preview === true ? structuredClone(baseDoc) : baseDoc, undefined,
+          args.preview === true ? structuredClone(baseLispEnv) : baseLispEnv, selected);
+        if (res.requestedActions?.length) throw new Error('This command requires a host action. Use cad_save_or_export or cad_start_command. No changes were applied.');
+        if (args.preview === true) return {
+          ok: !res.error, summary: res.error || 'Script preview only. No changes applied.', mutated: false, error: res.error,
+          data: { commandsExecuted: res.commandsExecuted, logs: res.logs.slice(-25), entityCountAfter: res.doc.entities.length },
+        };
         if (res.error) {
           return {
             ok: false,
@@ -2576,6 +2738,570 @@ export async function executeAgentTool(
             ...ui,
             selectedEntities,
           },
+        };
+      }
+
+      case 'cad_list_files': {
+        if (!hostIO?.listDirectory) {
+          return {
+            ok: false,
+            summary: 'File access is unavailable.',
+            error: 'Listing folders is not available in this environment.',
+          };
+        }
+        const dir = typeof args.dir === 'string' ? args.dir.trim() : '';
+        if (!dir) {
+          return { ok: false, summary: 'Missing folder.', error: 'dir must be a folder path, e.g. "C:\\Jobs\\Laser".' };
+        }
+        const wanted = parseExtensionList(args.extensions, LIST_FILE_EXTENSIONS, 'extensions');
+        const listing = await hostIO.listDirectory(dir, { recursive: args.recursive === true });
+        const files = listing.entries.filter((e) => !e.isDir && wanted.has(fileExtensionLower(e.name)));
+        const folders = listing.entries.filter((e) => e.isDir);
+        const shown = files.slice(0, 1000);
+        const unreadable = listing.unreadable ?? [];
+        return {
+          ok: true,
+          mutated: false,
+          summary:
+            (files.length > 0
+              ? `${files.length} drawing file(s) in "${listing.path}"${args.recursive === true ? ' (incl. sub-folders)' : ''}.`
+              : `No drawing files in "${listing.path}"${folders.length > 0 ? ` (${folders.length} sub-folder(s) — pass recursive=true to include them)` : ''}.`) +
+            (unreadable.length > 0 ? ` ${unreadable.length} folder(s) or entries could not be read, so files in them are missing from this list.` : '') +
+            linksNote(listing.skippedLinks),
+          data: {
+            dir: listing.path,
+            fileCount: files.length,
+            files: shown.map((f) => ({ path: f.path, name: f.name, size: f.size, ...(f.modifiedMs ? { modifiedMs: f.modifiedMs } : {}) })),
+            ...(folders.length > 0 ? { folders: folders.slice(0, 200).map((f) => f.path) } : {}),
+            ...(listing.truncated || shown.length < files.length ? { truncated: true } : {}),
+            ...(unreadable.length > 0 ? { unreadable: unreadable.slice(0, 20) } : {}),
+            ...(listing.skippedLinks ? { skippedLinks: listing.skippedLinks } : {}),
+          },
+        };
+      }
+
+      case 'cad_laser_cleanup': {
+        const session = sessionMgr.getExistingSession(sessionId);
+        if (!session) {
+          return { ok: false, summary: `Session "${sessionId}" not found.`, error: `Session "${sessionId}" does not exist.` };
+        }
+        const profile = buildLaserProfileFromArgs(args);
+        const exportPath = typeof args.exportPath === 'string' && args.exportPath.trim() ? args.exportPath.trim() : undefined;
+        if (exportPath) {
+          assertOutputExtensionMatchesFormat(exportPath, 'dxf');
+          if (!hostIO?.writeTextFile) {
+            return {
+              ok: false,
+              summary: 'File writing is unavailable.',
+              error: 'Writing files is disabled in this environment. Omit "exportPath".',
+            };
+          }
+        }
+        if (session.doc.entities.length === 0) {
+          return {
+            ok: false,
+            mutated: false,
+            summary: 'The drawing is empty — open a drawing first (cad_open).',
+            error: 'Nothing to clean: the drawing has no objects.',
+          };
+        }
+        const result = cleanDocumentForLaser(session.doc, profile);
+        const warnings = result.warnings.slice(0, 20);
+        if (result.kept.length === 0) {
+          return {
+            ok: false,
+            mutated: false,
+            summary:
+              'Laser cleanup would remove everything — no cut geometry was recognised. Nothing was changed. Try profile "names-only", switch rules off, or name the cut layers in keepLayers.',
+            error: 'No cut geometry left after cleanup.',
+            data: { removedTotal: result.removedTotal, removed: summarizeLaserCounts(result.counts), warnings },
+          };
+        }
+
+        let exported: { path: string; bytes: number; format: string } | undefined;
+        const exportNotices: string[] = [];
+        if (exportPath) {
+          const out = writeLaserDxf(result, profile.output, session.doc.name);
+          exportNotices.push(...out.notices);
+          const written = await hostIO!.writeTextFile!(exportPath, out.text, { overwrite: args.overwrite === true });
+          exported = { path: written.resolvedPath, bytes: written.bytesWritten, format: profile.output.format };
+        }
+
+        let applied = false;
+        if (args.apply !== false && (result.removedTotal > 0 || result.joinedCreated.length > 0)) {
+          sessionMgr.setSessionDocument(sessionId, applyLaserCleanupToDocument(session.doc, result), { recordUndo: true });
+          applied = true;
+        }
+        const removedCounts: Record<string, number> = {};
+        for (const [key, count] of Object.entries(result.counts)) {
+          if (count > 0) removedCounts[key] = count;
+        }
+        const contourNote =
+          result.openContours > 0
+            ? `${result.closedContours} closed and ${result.openContours} OPEN contour(s) — open contours cannot be cut as parts, check them`
+            : `${result.closedContours} closed contour(s)`;
+        return await notifyIfMutated({
+          ok: true,
+          mutated: applied,
+          summary:
+            `Laser cleanup: removed ${result.removedTotal} object(s) (${summarizeLaserCounts(result.counts)}); ${result.kept.length} cut object(s), ${contourNote}.` +
+            (warnings.length > 0 ? ` ${warnings.length} warning(s).` : '') +
+            (exported ? ` Wrote cutter-ready DXF (${exported.format}) to "${exported.path}".` : '') +
+            (args.apply === false ? ' Drawing not changed (apply=false).' : ''),
+          data: {
+            applied,
+            removedTotal: result.removedTotal,
+            removed: removedCounts,
+            cutObjects: result.kept.length,
+            closedContours: result.closedContours,
+            openContours: result.openContours,
+            joinedSegments: result.joinedSegments,
+            overlaps: result.overlaps,
+            ...(warnings.length > 0 ? { warnings } : {}),
+            ...(result.notes.length > 0 || exportNotices.length > 0 ? { notes: [...result.notes.slice(0, 20), ...exportNotices] } : {}),
+            ...(exported ? { exported } : {}),
+          },
+        });
+      }
+
+      case 'cad_auto_dimension': {
+        const session = sessionMgr.getExistingSession(sessionId);
+        if (!session) {
+          return { ok: false, summary: `Session "${sessionId}" not found.`, error: `Session "${sessionId}" does not exist.` };
+        }
+        for (const key of ['overall', 'holes', 'holePositions', 'replaceExisting'] as const) {
+          if (args[key] !== undefined && typeof args[key] !== 'boolean') throw new Error(`${key} must be true or false.`);
+        }
+        if (
+          args.textHeight !== undefined &&
+          (typeof args.textHeight !== 'number' || !Number.isFinite(args.textHeight) || args.textHeight <= 0 || args.textHeight > MAX_COORD)
+        ) {
+          throw new Error('textHeight must be a positive number.');
+        }
+        const res = autoDimensionDocument(session.doc, {
+          layer: args.layer !== undefined ? parseSafeName(args.layer, 'layer') : undefined,
+          overall: args.overall as boolean | undefined,
+          holes: args.holes as boolean | undefined,
+          holePositions: args.holePositions as boolean | undefined,
+          replaceExisting: args.replaceExisting as boolean | undefined,
+          textHeight: args.textHeight as number | undefined,
+        });
+        const changed = res.doc !== session.doc;
+        if (changed) {
+          sessionMgr.setSessionDocument(sessionId, res.doc, { recordUndo: true });
+        }
+        if (res.added === 0 && res.removed === 0) {
+          // What must be checked is said once, marked as such, like in the summary of a run that added something.
+          const plainNotes = res.notes.filter((note) => !res.warnings.includes(note));
+          return await notifyIfMutated({
+            ok: res.overall !== null,
+            mutated: changed,
+            summary: `Auto dimension: nothing added. ${plainNotes.join(' ')}`.trim() + (res.warnings.length > 0 ? ` Check: ${res.warnings.join(' ')}` : ''),
+            ...(res.overall === null ? { error: res.notes.join(' ') || 'Nothing to dimension.' } : {}),
+            data: { added: 0, notes: res.notes, ...(res.warnings.length > 0 ? { warnings: res.warnings } : {}) },
+          });
+        }
+        const holeText =
+          res.holeGroups.length > 0
+            ? ` Holes: ${res.holeGroups.map((g) => `${g.count}x ⌀${Number(g.diameter.toFixed(3))}`).join(', ')}.`
+            : '';
+        return await notifyIfMutated({
+          ok: true,
+          mutated: changed,
+          summary:
+            `Auto dimension: added ${res.added} dimension(s)` +
+            (res.removed > 0 ? `, replaced ${res.removed} existing` : '') +
+            (res.overall ? `. Overall size ${Number(res.overall.width.toFixed(3))} x ${Number(res.overall.height.toFixed(3))} ${session.doc.settings.units}.` : '.') +
+            holeText +
+            (res.warnings.length > 0 ? ` Check: ${res.warnings.join(' ')}` : ''),
+          data: {
+            added: res.added,
+            removed: res.removed,
+            skippedDuplicates: res.skippedDuplicates,
+            ...(res.overall ? { overall: res.overall } : {}),
+            holeGroups: res.holeGroups,
+            ...(res.notes.length > 0 ? { notes: res.notes } : {}),
+            ...(res.warnings.length > 0 ? { warnings: res.warnings } : {}),
+          },
+        });
+      }
+
+      case 'cad_batch': {
+        if (!hostIO?.readBinaryFile || !hostIO.writeTextFile || !hostIO.writeBinaryFile) {
+          return {
+            ok: false,
+            summary: 'File access is unavailable.',
+            error: 'cad_batch needs file reading and writing, which is disabled in this environment.',
+          };
+        }
+        if (!Array.isArray(args.steps) || args.steps.length === 0 || args.steps.length > 12) {
+          throw new Error('steps must be an array of 1-12 { tool, arguments } objects.');
+        }
+        const steps = args.steps.map((raw, i) => {
+          if (!isPlainObject(raw) || typeof raw.tool !== 'string') throw new Error(`steps[${i}] must be { tool, arguments }.`);
+          if (!BATCH_STEP_TOOLS.has(raw.tool)) {
+            throw new Error(`steps[${i}].tool "${raw.tool}" is not allowed in a batch. Allowed: ${Array.from(BATCH_STEP_TOOLS).join(', ')}.`);
+          }
+          if (raw.arguments !== undefined && !isPlainObject(raw.arguments)) throw new Error(`steps[${i}].arguments must be an object.`);
+          const stepArgs: Record<string, unknown> = { ...(raw.arguments ?? {}) };
+          delete stepArgs.sessionId;
+          return { tool: raw.tool, args: stepArgs };
+        });
+
+        const output = args.output === undefined ? {} : args.output;
+        if (!isPlainObject(output)) throw new Error('output must be an object such as { "dir": "...", "format": "dxf" }.');
+        const format = output.format === undefined ? 'dxf' : output.format;
+        if (typeof format !== 'string' || !['dxf', 'dwg', 'f2d', 'svg', 'pdf'].includes(format)) {
+          throw new Error('output.format must be one of dxf, dwg, f2d, svg, pdf.');
+        }
+        let suffix = '';
+        if (output.suffix !== undefined) {
+          if (typeof output.suffix !== 'string' || output.suffix.length > 40 || /[\\/:*?"<>|\x00-\x1f]/.test(output.suffix)) {
+            throw new Error('output.suffix must be a short text without path or reserved characters, e.g. "_laser".');
+          }
+          suffix = output.suffix;
+        }
+        const overwrite = output.overwrite === true;
+        // Output names earlier portions of the same job used (from data.next), so "part.dxf" from another
+        // sub-folder still becomes "part_2.dxf" instead of meeting the first one.
+        const usedNames = new Set<string>();
+        if (output.takenNames !== undefined) {
+          if (!Array.isArray(output.takenNames) || output.takenNames.length > 5000 || output.takenNames.some((n) => typeof n !== 'string' || n.length > 255)) {
+            throw new Error('output.takenNames must be the list of file names from data.next.');
+          }
+          for (const name of output.takenNames as string[]) usedNames.add(name.toLowerCase());
+        }
+        let maxSeconds = BATCH_DEFAULT_SECONDS;
+        if (args.maxSeconds !== undefined) {
+          if (typeof args.maxSeconds !== 'number' || !Number.isFinite(args.maxSeconds) || args.maxSeconds < 5 || args.maxSeconds > 3600) {
+            throw new Error('maxSeconds must be a number from 5 to 3600.');
+          }
+          maxSeconds = args.maxSeconds;
+        }
+
+        if (hostIO.readOnly) {
+          // Every file would be opened and processed only for its write to be refused.
+          return {
+            ok: false,
+            mutated: false,
+            summary: 'This connection to Desk2D is read-only, and cad_batch writes its results to files. Nothing was done.',
+            error: 'The user chose "Read only" for this AI app in Desk2D (Connect AI Agent). Tell the user; files can still be opened and inspected one at a time with cad_open.',
+          };
+        }
+
+        // The output folder the agent named, in the host's own spelling: the same folder is then used for
+        // leaving out earlier results, for writing and for the "go on" arguments, however it was written.
+        const namedOut = typeof output.dir === 'string' && output.dir.trim() ? output.dir.trim() : '';
+        const explicitOut = namedOut ? (hostIO.resolvePath ? await hostIO.resolvePath(namedOut) : namedOut) : '';
+        let earlierResults = 0;
+        let skippedLinks = 0;
+        // What the first portion of this job left out (from data.next), so the last answer still says it.
+        if (output.leftOut !== undefined) {
+          const leftOut = output.leftOut;
+          const count = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1_000_000);
+          if (!isPlainObject(leftOut) || !count(leftOut.earlierResults) || !count(leftOut.links)) {
+            throw new Error('output.leftOut must be the object from data.next.');
+          }
+          earlierResults = (leftOut.earlierResults as number | undefined) ?? 0;
+          skippedLinks = (leftOut.links as number | undefined) ?? 0;
+        }
+
+        let files: string[];
+        let sourceDir: string;
+        if (Array.isArray(args.files) && args.files.length > 0) {
+          files = args.files.map((f, i) => {
+            if (typeof f !== 'string' || !f.trim()) throw new Error(`files[${i}] must be a file path.`);
+            return f.trim();
+          });
+          sourceDir = splitFilePath(files[0]).dir;
+        } else if (typeof args.dir === 'string' && args.dir.trim()) {
+          if (!hostIO.listDirectory) {
+            return { ok: false, summary: 'Folder listing is unavailable.', error: 'Pass explicit "files" in this environment.' };
+          }
+          const wanted = parseExtensionList(args.extensions, BATCH_DEFAULT_EXTENSIONS, 'extensions');
+          const listing = await hostIO.listDirectory(args.dir.trim(), { recursive: args.recursive === true });
+          if (listing.truncated) {
+            // Never call a folder done when part of it was not even seen.
+            return {
+              ok: false,
+              mutated: false,
+              summary: `"${listing.path}" holds more files or deeper sub-folders than one listing covers, so not every drawing was found. Nothing was done.`,
+              error: `Run cad_batch once per sub-folder (cad_list_files shows them), or pass "files" lists of at most ${BATCH_MAX_FILES} paths, so no file is left out.`,
+            };
+          }
+          const unreadable = listing.unreadable ?? [];
+          if (unreadable.length > 0) {
+            // The same rule for a folder Windows would not let Desk2D read: a job that skips it is not "all files".
+            return {
+              ok: false,
+              mutated: false,
+              summary: `${unreadable.length} folder(s) or entries in "${listing.path}" could not be read, so not every drawing was found. Nothing was done.`,
+              error: `Could not read: ${unreadable.slice(0, 5).join('; ')}${unreadable.length > 5 ? '; …' : ''}. Tell the user, or run cad_batch on the folders that can be read (or pass "files").`,
+            };
+          }
+          sourceDir = listing.path;
+          // Results of an earlier run are not drawings to process again: a second "make all files ready"
+          // on the same folder would otherwise clean its own output (and number it "_2").
+          const ownOutput = explicitOut || joinFilePath(sourceDir, BATCH_OUTPUT_FOLDER);
+          // Compared where the folders really are: an output folder named through a link (a junction to a
+          // folder below the listed one) is still this job's output folder. The listing follows no links, so
+          // a listed file lies as far below the real listed folder as below the named one.
+          const realOf = async (p: string): Promise<string> => {
+            if (!hostIO.realPath) return p;
+            try {
+              return await hostIO.realPath(p);
+            } catch {
+              return p;
+            }
+          };
+          const realSource = await realOf(sourceDir);
+          const realOutput = await realOf(ownOutput);
+          const listedPrefix = normalizeFolderPath(sourceDir).toLowerCase();
+          const realFile = (path: string): string => {
+            const spelled = normalizeFolderPath(path);
+            return spelled.toLowerCase().startsWith(`${listedPrefix}/`) ? `${normalizeFolderPath(realSource)}${spelled.slice(listedPrefix.length)}` : path;
+          };
+          // A folder is listed anew: only what this listing left out counts.
+          earlierResults = 0;
+          skippedLinks = listing.skippedLinks ?? 0;
+          files = listing.entries
+            .filter((e) => !e.isDir && wanted.has(fileExtensionLower(e.name)))
+            .map((e) => e.path)
+            .filter((path) => {
+              if (!isEarlierBatchOutput(realFile(path), realSource, realOutput)) return true;
+              earlierResults++;
+              return false;
+            });
+          if (files.length === 0) {
+            return {
+              ok: false,
+              mutated: false,
+              summary:
+                `No drawing files (${Array.from(wanted).map((x) => `.${x}`).join(', ')}) found in "${listing.path}"` +
+                (earlierResults > 0 ? ` (${earlierResults} file(s) in a "${BATCH_OUTPUT_FOLDER}" or output folder were taken for results of an earlier run and are not processed again)` : '') +
+                '. Nothing was done.' +
+                linksNote(skippedLinks),
+              error: 'No matching files. Check the folder path, pass recursive=true for sub-folders, or pass other extensions.',
+            };
+          }
+        } else {
+          throw new Error('Pass "dir" (a folder) or "files" (a list of file paths).');
+        }
+        if (files.length > BATCH_MAX_FILES) {
+          throw new Error(`${files.length} files is more than the ${BATCH_MAX_FILES} per call limit — run cad_batch once per sub-folder and leave output.dir out, so each sub-folder gets its own "${BATCH_OUTPUT_FOLDER}" folder and equal file names cannot meet; for one large folder without sub-folders, pass "files" lists of at most ${BATCH_MAX_FILES} paths.`);
+        }
+        const outDir = explicitOut || (sourceDir ? joinFilePath(sourceDir, BATCH_OUTPUT_FOLDER) : '');
+        if (!outDir) throw new Error('output.dir is required when the files have no folder.');
+
+        // The agent's own drawing (and the window showing it) is never touched: every file gets a private session.
+        const batchIO: AgentHostIO = {
+          ...hostIO,
+          onDocumentMutated: undefined,
+          getUiContext: undefined,
+          getMutationBlockReason: undefined,
+          closeDrawing: undefined,
+          appWindow: undefined,
+          onBatchProgress: undefined,
+          isCancelled: undefined,
+        };
+        const lastLaserStep = steps.map((st) => st.tool).lastIndexOf('cad_laser_cleanup');
+        const laserWritesOutput = format === 'dxf' && lastLaserStep === steps.length - 1;
+        const outputStem = (file: string) => `${splitFilePath(file).base.replace(/\.[^.]+$/, '') || 'drawing'}${suffix}`;
+        const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+        const results: Array<Record<string, unknown>> = [];
+        let succeeded = 0;
+        let failed = 0;
+        let withWarnings = 0;
+        const startedAt = Date.now();
+        let stopped: 'time' | 'cancelled' | 'error' | undefined;
+        for (let i = 0; i < files.length; i++) {
+          // At least one file per call, then stop in time for the AI app to get its answer.
+          if (i > 0 && hostIO.isCancelled?.()) {
+            stopped = 'cancelled';
+            break;
+          }
+          if (i > 0 && Date.now() - startedAt >= maxSeconds * 1000) {
+            stopped = 'time';
+            break;
+          }
+          const file = files[i];
+          const stem = outputStem(file);
+          let outName = `${stem}.${format}`;
+          for (let n = 2; usedNames.has(outName.toLowerCase()); n++) outName = `${stem}_${n}.${format}`;
+          usedNames.add(outName.toLowerCase());
+          const outPath = joinFilePath(outDir, outName);
+
+          const mgr = new AgentSessionManager(undefined, { maxSessions: 1 });
+          const fileWarnings: string[] = [];
+          const stepNotes: string[] = [];
+          let error: string | undefined;
+          let written: string | undefined;
+          const opened = await executeAgentTool(mgr, 'cad_open', { path: file }, batchIO);
+          if (!opened.ok) {
+            error = opened.error ?? opened.summary;
+          } else {
+            const openWarnings = opened.data?.warnings;
+            if (Array.isArray(openWarnings)) fileWarnings.push(...openWarnings.map(String));
+            for (let si = 0; si < steps.length && !error; si++) {
+              const step = steps[si];
+              const stepArgs =
+                laserWritesOutput && si === lastLaserStep
+                  ? { ...step.args, exportPath: outPath, overwrite, apply: true }
+                  : step.args;
+              const res = await executeAgentTool(mgr, step.tool, stepArgs, batchIO);
+              if (!res.ok) {
+                error = `${step.tool}: ${res.error ?? res.summary}`;
+                break;
+              }
+              stepNotes.push(res.summary);
+              const stepWarnings = res.data?.warnings;
+              if (Array.isArray(stepWarnings)) fileWarnings.push(...stepWarnings.map(String));
+              // Only the last laser step writes the batch output itself; a file a step exports on the way is not it.
+              const exported = res.data?.exported;
+              if (laserWritesOutput && si === lastLaserStep && isPlainObject(exported) && typeof exported.path === 'string') written = exported.path;
+            }
+            if (!error && !written) {
+              const saved = await executeAgentTool(mgr, 'cad_save_or_export', { format, path: outPath, overwrite }, batchIO);
+              if (!saved.ok) error = saved.error ?? saved.summary;
+              else written = typeof saved.data?.path === 'string' ? saved.data.path : outPath;
+            }
+          }
+
+          const ok = !error;
+          if (ok) succeeded++;
+          else failed++;
+          if (ok && fileWarnings.length > 0) withWarnings++;
+          results.push({
+            file,
+            ok,
+            ...(written ? { output: written } : {}),
+            ...(error ? { error: clip(error, 400) } : {}),
+            ...(stepNotes.length > 0 ? { result: clip(stepNotes.join(' '), 400) } : {}),
+            ...(fileWarnings.length > 0 ? { warnings: fileWarnings.slice(0, 5).map((w) => clip(w, 200)) } : {}),
+          });
+          if (hostIO.onBatchProgress) {
+            await hostIO.onBatchProgress({
+              index: i,
+              total: files.length,
+              file,
+              ok,
+              summary: ok ? clip(stepNotes.join(' '), 300) : clip(error ?? 'failed', 300),
+              ...(opened.ok ? { doc: mgr.getDocument() } : {}),
+            });
+          }
+          if (error && args.stopOnError === true) {
+            stopped = 'error';
+            break;
+          }
+        }
+
+        const remainingFiles = files.slice(results.length);
+        const skipped = remainingFiles.length;
+        // The same job for the files that are left, with the output folder spelled out and the names
+        // already used that a file still to come could meet.
+        const stemsLeft = new Set(remainingFiles.map((file) => outputStem(file).toLowerCase()));
+        const takenNames = Array.from(usedNames).filter((name) => {
+          const stem = name.slice(0, name.length - format.length - 1);
+          return stemsLeft.has(stem) || stemsLeft.has(stem.replace(/_\d+$/, ''));
+        });
+        const outputOptions: Record<string, unknown> = { ...output };
+        delete outputOptions.takenNames;
+        delete outputOptions.leftOut;
+        const leftOut = {
+          ...(earlierResults > 0 ? { earlierResults } : {}),
+          ...(skippedLinks > 0 ? { links: skippedLinks } : {}),
+        };
+        const next =
+          skipped > 0 && stopped !== 'error'
+            ? {
+                files: remainingFiles,
+                steps: args.steps,
+                output: {
+                  ...outputOptions,
+                  dir: outDir,
+                  ...(takenNames.length > 0 ? { takenNames } : {}),
+                  ...(Object.keys(leftOut).length > 0 ? { leftOut } : {}),
+                },
+                ...(args.stopOnError === true ? { stopOnError: true } : {}),
+                ...(args.maxSeconds !== undefined ? { maxSeconds } : {}),
+              }
+            : undefined;
+        return {
+          // Paused with files left is not a failure, also when the first file(s) could not be processed.
+          ok: succeeded > 0 || next !== undefined,
+          mutated: false,
+          summary:
+            `Batch ${stopped === 'time' ? 'paused' : stopped === 'cancelled' ? 'stopped' : 'finished'}: ${succeeded} of ${files.length} file(s) written to "${outDir}"` +
+            (failed > 0 ? `, ${failed} failed` : '') +
+            (stopped === 'error' && skipped > 0 ? `, ${skipped} not processed (stopOnError)` : '') +
+            (stopped === 'time' ? `, ${skipped} still to do: call cad_batch again with the arguments in data.next` : '') +
+            (stopped === 'cancelled' ? `, ${skipped} not processed because the AI app stopped waiting: call cad_batch with the arguments in data.next to go on` : '') +
+            (withWarnings > 0 ? `, ${withWarnings} with warnings to check` : '') +
+            '.' +
+            // What the job left out on purpose is said every time, so "all files" is never claimed by silence.
+            (earlierResults > 0 ? ` ${earlierResults} file(s) in a "${BATCH_OUTPUT_FOLDER}" or output folder were taken for results of an earlier run and not processed (pass them as "files" if they are drawings).` : '') +
+            linksNote(skippedLinks),
+          ...(succeeded === 0 && !next ? { error: 'No file could be processed. See "results" for the reason per file.' } : {}),
+          data: {
+            outputDir: outDir,
+            total: files.length,
+            succeeded,
+            failed,
+            withWarnings,
+            ...(earlierResults > 0 ? { skippedEarlierResults: earlierResults } : {}),
+            ...(skippedLinks > 0 ? { skippedLinks } : {}),
+            ...(skipped > 0 ? { remaining: skipped } : {}),
+            ...(next ? { next } : {}),
+            results,
+          },
+        };
+      }
+
+      case 'cad_close_drawing': {
+        if (args.discardChanges !== undefined && typeof args.discardChanges !== 'boolean') {
+          throw new Error('discardChanges must be true or false.');
+        }
+        if (hostIO?.closeDrawing) {
+          const closed = await hostIO.closeDrawing(sessionId, { discardChanges: args.discardChanges === true });
+          if (!closed.closed) {
+            const reason = closed.reason ?? 'The drawing was not closed.';
+            return { ok: false, mutated: false, summary: reason, error: reason };
+          }
+        }
+        if (sessionMgr.hasSession(sessionId)) {
+          sessionMgr.setSessionDocument(sessionId, createBlankDocument('Drawing1', 'mm'), {
+            resetHistory: true,
+            resetLispEnv: true,
+            lastSavedPath: '',
+          });
+        }
+        return { ok: true, mutated: false, summary: 'Closed the drawing.' };
+      }
+
+      case 'cad_app_window': {
+        const action = args.action;
+        if (action !== 'show' && action !== 'hide' && action !== 'status') {
+          throw new Error('action must be "show", "hide" or "status".');
+        }
+        if (!hostIO?.appWindow) {
+          return {
+            ok: true,
+            mutated: false,
+            summary: 'This is a headless Desk2D engine without a window — there is nothing to show or hide.',
+            data: { available: false, visible: false },
+          };
+        }
+        const state = await hostIO.appWindow(action);
+        return {
+          ok: true,
+          mutated: false,
+          summary: !state.available
+            ? 'No Desk2D window is available in this environment.'
+            : state.visible
+              ? 'The Desk2D window is visible — the user can watch along.'
+              : 'Silent mode: the Desk2D window is hidden, work continues in the background.',
+          data: { available: state.available, visible: state.visible },
         };
       }
 

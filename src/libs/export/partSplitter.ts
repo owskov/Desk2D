@@ -44,6 +44,7 @@ import {
   type SerializedDrawingFile,
 } from './batchFileOps';
 import { createZipArchive } from './zipPackager';
+import { findOpenOutlines, type OutlineGap } from './openOutlineGaps';
 
 // ============================================================================
 // Public Types
@@ -236,6 +237,19 @@ export interface DetectedSplitPart {
   contourShape?: string;
   restoredContourKey?: string;
   mergedFromIds?: string[];
+  /**
+   * Set when drawn lines of this part stop small gaps short of closing an outline: holes inside it may then be exported
+   * as separate parts. Nothing is closed on its own; `closeOutlineGaps` draws the closing lines once the user confirms.
+   */
+  openOutline?: SplitOpenOutline;
+}
+
+export interface SplitOpenOutline {
+  gaps: OutlineGap[];
+  /** The open contours lie inside the part's own closed outline (a slot or cutout drawn with a gap). */
+  insideClosedOutline: boolean;
+  /** Parts lying inside the outline the gaps would close (holes exported as separate parts while it is open). */
+  enclosedPartIds: string[];
 }
 
 export interface SplitLayerStat {
@@ -552,6 +566,20 @@ export function cloneProfile(p: SplitCustomerProfile): SplitCustomerProfile {
   };
 }
 
+/** The profile fields that affect geometry detection, text association or text parsing (see getSplitAnalysisProfileKey). */
+export const SPLIT_ANALYSIS_PROFILE_FIELDS = [
+  'detectionMode', 'proximityGap', 'groupHoles', 'autoChainOpenContours', 'resolveBlocks', 'ignoreEnclosingFrames',
+  'excludedLayers', 'textSearchDistance', 'textDirection', 'includeBlockAttributes', 'includeDimensionsAsText',
+  'onlySelectedTexts', 'keepDimensions', 'parseMode', 'delimiter', 'delimiterSlots', 'customRegex',
+] as const satisfies readonly (keyof SplitCustomerProfile)[];
+
+/** Just the detection and text-reading settings of a profile (SPLIT_ANALYSIS_PROFILE_FIELDS). */
+export function splitAnalysisSettingsOf(p: SplitCustomerProfile): Partial<SplitCustomerProfile> {
+  const settings: Partial<Record<keyof SplitCustomerProfile, unknown>> = {};
+  for (const field of SPLIT_ANALYSIS_PROFILE_FIELDS) settings[field] = p[field];
+  return settings as Partial<SplitCustomerProfile>;
+}
+
 /** Stable JSON signature of ONLY the profile fields that affect geometry detection, text association, or text parsing. */
 export function getSplitAnalysisProfileKey(p: SplitCustomerProfile): string {
   return JSON.stringify({
@@ -773,6 +801,16 @@ function pointToBBoxDistance(p: Point2D, b: BBox): number {
 function distanceToContour(point: Point2D, outline: readonly Point2D[]): number {
   return outline.reduce((distance, vertex, index) => Math.min(distance,
     distPointToSegment(point, vertex, outline[(index + 1) % outline.length])), Infinity);
+}
+
+/** A LINE / bulge-free open POLYLINE shortened to the span kept after cutting off a drafting overshoot. */
+function withTrimmedOvershoot(entity: CadEntity, kept: readonly Point2D[] | undefined): CadEntity {
+  if (!kept || kept.length < 2) return entity;
+  if (entity.type === 'line') return { ...entity, p1: { ...kept[0] }, p2: { ...kept[kept.length - 1] } };
+  if (entity.type === 'polyline' && !entity.closed && entity.vertices.every((v) => !v.bulge)) {
+    return { ...entity, vertices: kept.map((q) => ({ x: q.x, y: q.y })) };
+  }
+  return entity;
 }
 
 function labelTouchesContour(text: DetectedTextItem, bbox: BBox, outline: readonly Point2D[]): boolean {
@@ -1945,6 +1983,82 @@ interface WorkingPartCluster {
   /** Hole polygons strictly inside outerPolygon (used so text inside a cutout is NOT treated as inside the outer part). */
   holePolygons?: Point2D[][];
   mergedFromIds?: string[];
+  /** Gaps keeping drawn lines of this cluster from closing an outline (see `findOpenOutlines`). */
+  outlineGaps?: OutlineGap[];
+  /** Clusters inside the outline those gaps would close. */
+  enclosedClusterIds?: string[];
+  /** Every open outline of the cluster lies inside its own closed outer contour. */
+  outlinesInsideOwnOutline?: boolean;
+}
+
+/**
+ * Whether merging makes `inner` a hole of `outer`: `inner` is a closed contour (open geometry such as a bend or etch
+ * line is never a hole) lying wholly inside or on `outer`'s outline and outside its holes, checked along every edge
+ * (so a contour passing out through a concave notch does not count). Without an outline polygon on `outer` (open or
+ * proximity geometry) its bounding box decides.
+ */
+function clusterEnclosesCluster(outer: WorkingPartCluster, inner: WorkingPartCluster): boolean {
+  const ring = inner.outerPolygon;
+  if (!ring || ring.length < 3) return false;
+  if (!bboxContainsBBox(outer.bbox, inner.bbox)) return false;
+  const ob = outer.bbox;
+  const ib = inner.bbox;
+  if ((ib.maxX - ib.minX) * (ib.maxY - ib.minY) >= (ob.maxX - ob.minX) * (ob.maxY - ob.minY)) return false;
+  const outline = outer.outerPolygon;
+  if (!outline) return true;
+  const holes = outer.holePolygons ?? [];
+  return ring.every((p1, index) => edgeStaysInside(p1, ring[(index + 1) % ring.length], outline, holes));
+}
+
+/**
+ * Whether the segment p1–p2 stays inside or on `outline` and out of every hole: the segment is cut at every point
+ * where it meets a boundary (crossings, boundary vertices, collinear overlaps), and each piece in between is
+ * classified by its midpoint, so a segment passing out through a notch is caught wherever the boundary has vertices.
+ */
+function edgeStaysInside(p1: Point2D, p2: Point2D, outline: readonly Point2D[], holes: readonly Point2D[][]): boolean {
+  const rx = p2.x - p1.x;
+  const ry = p2.y - p1.y;
+  const rr = rx * rx + ry * ry;
+  const ts = [0, 1];
+  if (rr > 0) {
+    const eps = 1e-9;
+    const minX = Math.min(p1.x, p2.x), maxX = Math.max(p1.x, p2.x);
+    const minY = Math.min(p1.y, p2.y), maxY = Math.max(p1.y, p2.y);
+    for (const boundary of [outline, ...holes]) {
+      for (let j = 0; j < boundary.length; j++) {
+        const q1 = boundary[j];
+        const q2 = boundary[(j + 1) % boundary.length];
+        if (Math.max(q1.x, q2.x) < minX || Math.min(q1.x, q2.x) > maxX ||
+          Math.max(q1.y, q2.y) < minY || Math.min(q1.y, q2.y) > maxY) continue;
+        const sx = q2.x - q1.x;
+        const sy = q2.y - q1.y;
+        const wx = q1.x - p1.x;
+        const wy = q1.y - p1.y;
+        const denom = rx * sy - ry * sx;
+        const scale = Math.sqrt(rr * (sx * sx + sy * sy));
+        if (Math.abs(denom) <= eps * scale) {
+          // Parallel: collinear overlaps add the boundary edge's end points as cuts.
+          if (Math.abs(wx * ry - wy * rx) > eps * rr) continue;
+          for (const q of [q1, q2]) {
+            const t = ((q.x - p1.x) * rx + (q.y - p1.y) * ry) / rr;
+            if (t > 0 && t < 1) ts.push(t);
+          }
+          continue;
+        }
+        const t = (wx * sy - wy * sx) / denom;
+        const u = (wx * ry - wy * rx) / denom;
+        if (t > 0 && t < 1 && u >= -eps && u <= 1 + eps) ts.push(t);
+      }
+    }
+  }
+  ts.sort((a, b) => a - b);
+  for (let k = 1; k < ts.length; k++) {
+    if (ts[k] - ts[k - 1] <= 1e-12) continue;
+    const t = (ts[k] + ts[k - 1]) / 2;
+    const m = { x: p1.x + rx * t, y: p1.y + ry * t };
+    if (!pointInsideOrOnPolygon(m, outline) || holes.some((hole) => pointInPolygon(m, hole))) return false;
+  }
+  return pointInsideOrOnPolygon(p1, outline) && !holes.some((hole) => pointInPolygon(p1, hole));
 }
 
 /** O(N log N) sweep-and-prune proximity clustering along X with Y overlap check. */
@@ -2039,6 +2153,246 @@ export function remapOverridesAfterMerge(
   };
 }
 
+/** A detected part as its id, the drawing entities it holds and its extent (for following parts across a re-detection). */
+export interface SplitPartEntities {
+  id: string;
+  entityIds: readonly string[];
+  /** The part's bounding box: of the pieces a plate comes apart into, the outline's box holds the others. */
+  bbox?: BBox;
+}
+
+/**
+ * After the drawing changed under Split Parts (closing lines drawn across outline gaps, or taken out again), parts get
+ * new ids: an open plate becomes a closed contour and its holes join it, or comes apart into outline and holes again.
+ * Moves the user's merges, text assignments and part edits to the parts now holding the same entities. `before` /
+ * `after` are the unmerged parts.
+ * - A part that comes apart into an outline and the pieces inside it follows the outline (the piece whose box holds
+ *   the others), never a hole drawn with more lines; otherwise it follows the piece holding most of its entities. Only
+ *   pieces made mostly of this part's entities count as its outline: a neighbour that lent a stray line to a plate
+ *   (even one lying in the plate's notch) stays with its own piece.
+ * - Where several parts become one, only the edits of the part spanning the most (the plate, not a hole in it) carry
+ *   over, and replace older ones kept for that id (the newest edits win). The others keep theirs, for when the parts
+ *   come apart again: a hole switched off never switches the plate off.
+ * - Merges that come to share a part are joined into one merge.
+ */
+export function remapSplitStateToRedetectedParts(
+  before: readonly SplitPartEntities[],
+  after: readonly SplitPartEntities[],
+  overrides: SplitManualOverrides,
+  partEdits: Readonly<Record<string, SplitPartUserEdit>>,
+): { overrides: SplitManualOverrides; partEdits: Record<string, SplitPartUserEdit>; partIdMap: Map<string, string> } {
+  /** Box area first, entity count on a tie. */
+  type Size = [number, number];
+  const larger = (a: Size, b: Size) => a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
+  const areaOf = (b: BBox | undefined) => (b ? (b.maxX - b.minX) * (b.maxY - b.minY) : 0);
+  const holds = (outer: BBox | undefined, inner: BBox | undefined) => {
+    if (!outer || !inner) return false;
+    const eps = 1e-9 * Math.max(1, outer.maxX - outer.minX, outer.maxY - outer.minY);
+    return outer.minX <= inner.minX + eps && outer.minY <= inner.minY + eps && outer.maxX >= inner.maxX - eps && outer.maxY >= inner.maxY - eps;
+  };
+  const afterByEntity = new Map<string, string>();
+  const afterBox = new Map<string, BBox | undefined>();
+  const afterCount = new Map<string, number>();
+  for (const part of after) {
+    afterBox.set(part.id, part.bbox);
+    afterCount.set(part.id, part.entityIds.length);
+    for (const id of part.entityIds) afterByEntity.set(id, part.id);
+  }
+  const partIdMap = new Map<string, string>();
+  const size = new Map<string, Size>();
+  for (const part of before) {
+    const votes = new Map<string, number>();
+    for (const id of part.entityIds) {
+      const target = afterByEntity.get(id);
+      if (target) votes.set(target, (votes.get(target) ?? 0) + 1);
+    }
+    const targets = [...votes.keys()];
+    // Pieces made mostly of this part's entities; one of them whose box holds the other such pieces is its outline (a
+    // neighbour's piece that took a few of its lines neither counts as nor blocks the outline)
+    const own = (t: string) => votes.get(t)! * 2 > (afterCount.get(t) ?? 0);
+    const outer = targets.filter((t) => own(t) && targets.every((o) => o === t || !own(o) || holds(afterBox.get(t), afterBox.get(o))));
+    let best: string | undefined;
+    for (const target of outer.length > 0 ? outer : targets) {
+      const mine: Size = outer.length > 0 ? [areaOf(afterBox.get(target)), votes.get(target)!] : [votes.get(target)!, areaOf(afterBox.get(target))];
+      const theirs: Size | null = best === undefined ? null
+        : outer.length > 0 ? [areaOf(afterBox.get(best)), votes.get(best)!] : [votes.get(best)!, areaOf(afterBox.get(best))];
+      if (!theirs || larger(mine, theirs)) best = target;
+    }
+    if (best) {
+      partIdMap.set(part.id, best);
+      size.set(part.id, [areaOf(part.bbox), part.entityIds.length]);
+    }
+  }
+
+  // Merges: move the members, then join merges that now share a part (a part is merged at most once)
+  const root = new Map<string, string>();
+  const find = (id: string): string => {
+    let r = id;
+    while (root.get(r) !== r) r = root.get(r)!;
+    root.set(id, r);
+    return r;
+  };
+  const moved = (overrides.mergedGroups ?? []).map((group) => ({
+    oldId: `merged-${group.join('+')}`,
+    group,
+    members: [...new Set(group.map((id) => partIdMap.get(id) ?? id))],
+  }));
+  const seen: string[] = [];
+  for (const { members } of moved) {
+    for (const id of members) {
+      if (root.has(id)) continue;
+      root.set(id, id);
+      seen.push(id);
+    }
+    for (let i = 1; i < members.length; i++) root.set(find(members[i]), find(members[0]));
+  }
+  const joined = new Map<string, string[]>();
+  for (const id of seen) {
+    const list = joined.get(find(id));
+    if (list) list.push(id);
+    else joined.set(find(id), [id]);
+  }
+  const mergedGroups = [...joined.values()].filter((members) => members.length >= 2);
+  // A part that changed (closed into a plate, or come apart) and now lies in a merge maps to that merged part
+  const finalMergeOf = new Map<string, string>();
+  for (const group of mergedGroups) for (const id of group) finalMergeOf.set(id, `merged-${group.join('+')}`);
+  for (const [oldId, newId] of partIdMap) {
+    const merged = newId !== oldId ? finalMergeOf.get(newId) : undefined;
+    if (merged) partIdMap.set(oldId, merged);
+  }
+  // `members` are the raw re-detected ids (taken before the rewrite above): an old merge goes to the joined merge
+  // holding them, else to its single part
+  for (const { oldId, group, members } of moved) {
+    if (members.length === 0) continue;
+    const all = joined.get(find(members[0]))!;
+    partIdMap.set(oldId, all.length >= 2 ? `merged-${all.join('+')}` : all[0]);
+    size.set(oldId, group.reduce<Size>((sum, id) => {
+      const s = size.get(id) ?? [0, 0];
+      return [sum[0] + s[0], sum[1] + s[1]];
+    }, [0, 0]));
+  }
+
+  const textAssignments: Record<string, string | null> = {};
+  for (const [textId, partId] of Object.entries(overrides.textAssignments ?? {})) {
+    textAssignments[textId] = partId === null ? null : (partIdMap.get(partId) ?? partId);
+  }
+  // Per new part, the edits of the largest part that became it
+  const heir = new Map<string, string>();
+  for (const [oldId, newId] of partIdMap) {
+    if (newId === oldId) continue;
+    const prior = heir.get(newId);
+    if (!prior || larger(size.get(oldId) ?? [0, 0], size.get(prior) ?? [0, 0])) heir.set(newId, oldId);
+  }
+  const nextEdits: Record<string, SplitPartUserEdit> = { ...partEdits };
+  for (const [newId, oldId] of heir) {
+    const edit = partEdits[oldId];
+    if (!edit) continue;
+    delete nextEdits[oldId];
+    nextEdits[newId] = edit;
+  }
+  return {
+    overrides: {
+      ...overrides,
+      mergedGroups: overrides.mergedGroups ? mergedGroups : undefined,
+      textAssignments: overrides.textAssignments ? textAssignments : undefined,
+    },
+    partEdits: nextEdits,
+    partIdMap,
+  };
+}
+
+/**
+ * The Split Parts state a "Close gaps" can be undone back to: the user's merges, text assignments and settings
+ * (`overrides`), their per-part edits (names, quantities, parts switched off), and the profile's detection and
+ * text-reading settings (`splitAnalysisSettingsOf`: they make the part ids the rest is keyed by; export settings such as
+ * file name templates are not part of it).
+ */
+export interface SplitGapDialogState {
+  overrides: SplitManualOverrides;
+  partEdits: Readonly<Record<string, SplitPartUserEdit>>;
+  analysisSettings?: Partial<SplitCustomerProfile>;
+}
+
+/** One "Close gaps": the closing lines it drew, the state just before it, and the state it left (null until re-detected). */
+export interface SplitGapCloseStep {
+  lineIds: readonly string[];
+  before: SplitGapDialogState;
+  after: SplitGapDialogState | null;
+}
+
+/** A value with `undefined`, empty arrays and empty objects left out, keys sorted (for comparing states). */
+function canonicalState(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'undefined';
+  if (Array.isArray(value)) return `[${value.map(canonicalState).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).filter((key) => {
+    const v = record[key];
+    if (v === undefined) return false;
+    if (Array.isArray(v)) return v.length > 0;
+    return !(v !== null && typeof v === 'object' && Object.keys(v).length === 0);
+  });
+  return `{${keys.sort().map((key) => `${JSON.stringify(key)}:${canonicalState(record[key])}`).join(',')}}`;
+}
+
+/** The same merges, text assignments, settings, part edits and detection settings (empty and missing count as the same). */
+export function sameSplitGapDialogState(a: SplitGapDialogState, b: SplitGapDialogState): boolean {
+  return canonicalState(a.overrides) === canonicalState(b.overrides) && canonicalState(a.partEdits) === canonicalState(b.partEdits) &&
+    canonicalState(a.analysisSettings ?? null) === canonicalState(b.analysisSettings ?? null);
+}
+
+/**
+ * Undo of the last "Close gaps": takes out its closing lines and puts back exactly the state from just before it,
+ * detection settings included (the drawing and the detection are then as they were, so every part id in that state
+ * exists again; nothing is guessed back from the closed plate). Like any step-by-step Undo it also reverts what was changed after that Close; `revertsLaterChanges` says so
+ * up front, so the dialog can tell the user before they click.
+ */
+export function splitGapUndoOf(
+  steps: readonly SplitGapCloseStep[],
+  current: SplitGapDialogState,
+): { lineIds: readonly string[]; restore: SplitGapDialogState; revertsLaterChanges: boolean } | null {
+  const step = steps[steps.length - 1];
+  if (!step) return null;
+  return {
+    lineIds: step.lineIds,
+    restore: step.before,
+    // A step whose re-detection never came in cannot tell what changed since: it says Undo may revert changes
+    revertsLaterChanges: step.after === null || !sameSplitGapDialogState(step.after, current),
+  };
+}
+
+/**
+ * Whether detection has run on the drawing with these closing lines in it: a line lies in a part, or in a frame (a
+ * closed outline can be an enclosing frame that is ignored, so its lines are in no part).
+ */
+export function splitGapLinesDetected(
+  analysis: { parts: readonly { entityIds: readonly string[] }[]; frames: readonly { entityIds: readonly string[] }[] },
+  lineIds: ReadonlySet<string>,
+): boolean {
+  return [...analysis.parts, ...analysis.frames].some((item) => item.entityIds.some((id) => lineIds.has(id)));
+}
+
+/**
+ * After an Undo of "Close gaps" put back `restored`: where each part id from before the Undo is now (for the selection,
+ * the open card and the parts to show). A merge at the Undo click comes apart into its members, each member follows its
+ * entities to the re-opened parts, and a part that lies in a restored merge maps to that merge. `before` / `after` are
+ * the unmerged parts.
+ */
+export function splitGapUndoPartIds(
+  before: readonly SplitPartEntities[],
+  after: readonly SplitPartEntities[],
+  overridesAtUndo: SplitManualOverrides,
+  restored: SplitManualOverrides,
+): (id: string) => string[] {
+  const { partIdMap } = remapSplitStateToRedetectedParts(before, after, {}, {});
+  const groupsAtUndo = new Map<string, readonly string[]>((overridesAtUndo.mergedGroups ?? []).map((group) => [`merged-${group.join('+')}`, group]));
+  const restoredMergeOf = new Map<string, string>();
+  for (const group of restored.mergedGroups ?? []) for (const id of group) restoredMergeOf.set(id, `merged-${group.join('+')}`);
+  return (id) => [...new Set((groupsAtUndo.get(id) ?? [id]).map((member) => {
+    const reopened = partIdMap.get(member) ?? member;
+    return restoredMergeOf.get(reopened) ?? reopened;
+  }))];
+}
+
 /**
  * Analyze a CadDocument and detect individual parts, enclosing sheet frames,
  * and associated material/quantity/label text entities according to the customer profile.
@@ -2053,6 +2407,19 @@ export function analyzeSplitParts(
 ): SplitAnalysisResult {
   const scopeIds = options?.entityIds && options.entityIds.length > 0 ? new Set(options.entityIds) : null;
   const overrides = options?.overrides ?? {};
+  // A user merge says "these parts are one" — it must not re-decide which labels belong to which part. Texts keep
+  // the part they had before the merge (a member's texts move to the merged part, every other part keeps its own),
+  // so the larger merged outline or the changed auto search distance can never pull a neighbour's label (or one
+  // line of its stacked label) away. Manual text assignments still win.
+  const textsBeforeMerge =
+    overrides.mergedGroups && overrides.mergedGroups.length > 0
+      ? new Map(
+          analyzeSplitParts(doc, profile, { ...options, overrides: { ...overrides, mergedGroups: undefined } }).texts.map(
+            (t) => [t.id, { partId: t.assignedPartId, matchReason: t.matchReason }] as const,
+          ),
+        )
+      : null;
+  const mergedIdByMemberId = new Map<string, string>();
   const excludedSet = new Set(profile.excludedLayers.map((l) => l.trim().toUpperCase()));
   const effectiveGap =
     profile.proximityGap > 0 ? profile.proximityGap : getDefaultProximityGapForUnits(doc.settings.units);
@@ -3240,7 +3607,8 @@ export function analyzeSplitParts(
           const orig = workingEntById.get(sid);
           if (orig) {
             partEntityIds.push(orig.id);
-            partEntities.push(orig);
+            // A drafting overshoot cut off to close the outline is left out of the part, as in Nesting.
+            partEntities.push(withTrimmedOvershoot(orig, lp.trimmedSourceGeometry?.[sid]));
             const srcIns = insertOriginByEntityId.get(orig.id);
             if (srcIns) insertIds.add(srcIns);
           }
@@ -3337,6 +3705,36 @@ export function analyzeSplitParts(
         ...buildProximityClusters(workingDoc, leftover, effectiveGap, 'open', insertOriginByEntityId),
       );
     }
+
+    // Outlines a few small gaps keep from closing: reported on the part holding their lines, with the parts (holes) that
+    // lie inside, so the user can close them explicitly. Geometry is never changed here. Lines inside blocks are left
+    // out: a closing line cannot be drawn into the block from here.
+    if (profile.autoChainOpenContours) {
+      const outlines = findOpenOutlines(geoEntities.filter((e) => !insertOriginByEntityId.has(e.id)), workingDoc);
+      if (outlines.length > 0) {
+        const clusterByEntity = new Map<string, WorkingPartCluster>();
+        for (const cl of workingClusters) for (const id of cl.entityIds) clusterByEntity.set(id, cl);
+        for (const outline of outlines) {
+          const votes = new Map<WorkingPartCluster, number>();
+          for (const id of outline.entityIds) {
+            const cl = clusterByEntity.get(id);
+            if (cl) votes.set(cl, (votes.get(cl) ?? 0) + 1);
+          }
+          let owner: WorkingPartCluster | undefined;
+          for (const [cl, n] of votes) if (!owner || n > (votes.get(owner) ?? 0)) owner = cl;
+          if (!owner) continue;
+          const outlineArea = Math.abs(polygonArea(outline.closedPolygon));
+          const enclosed = workingClusters.filter((cl) => cl !== owner && !votes.has(cl) && cl.outerPolygon &&
+            cl.area < outlineArea && bboxContainsBBox(outline.bbox, cl.bbox, effectiveGap) &&
+            cl.outerPolygon.every((pt) => pointInsideOrOnPolygon(pt, outline.closedPolygon)));
+          const insideOwn = Boolean(owner.outerPolygon) && outlineArea < owner.area &&
+            outline.closedPolygon.every((pt) => pointInsideOrOnPolygon(pt, owner!.outerPolygon!));
+          owner.outlinesInsideOwnOutline = (owner.outlinesInsideOwnOutline ?? true) && insideOwn;
+          owner.outlineGaps = [...(owner.outlineGaps ?? []), ...outline.gaps];
+          owner.enclosedClusterIds = [...new Set([...(owner.enclosedClusterIds ?? []), ...enclosed.map((cl) => cl.id)])];
+        }
+      }
+    }
   }
 
   // Optionally attach overlapping DIMENSION entities to their owning part when keepDimensions is enabled
@@ -3409,11 +3807,16 @@ export function analyzeSplitParts(
       const seenE = new Set<string>();
       let area = 0;
       let holeCount = 0;
+      const outlineGaps: OutlineGap[] = [];
+      const enclosedClusterIds = new Set<string>();
+      let outlinesInsideOwnOutline = true;
       for (const m of validMembers) {
+        outlineGaps.push(...(m.outlineGaps ?? []));
+        if (m.outlineGaps && m.outlineGaps.length > 0 && !m.outlinesInsideOwnOutline) outlinesInsideOwnOutline = false;
+        for (const id of m.enclosedClusterIds ?? []) enclosedClusterIds.add(id);
         consumed.add(m.id);
         mergeBBox(bb, m.bbox);
         area += m.area;
-        holeCount += m.holeCount;
         for (const insId of m.sourceInsertIds) sourceInsertIds.add(insId);
         for (let i = 0; i < m.entities.length; i++) {
           const eid = m.entityIds[i] ?? m.entities[i].id;
@@ -3423,7 +3826,17 @@ export function analyzeSplitParts(
           entities.push(m.entities[i]);
         }
       }
+      // A member lying inside another member's outline lies within its (gross) area already. Inside an odd number of
+      // members it is cut as a hole of the merged part, and its own holes become islands; inside an even number it is
+      // an island within such a hole and keeps its holes.
+      for (const inner of validMembers) {
+        let depth = 0;
+        for (const outer of validMembers) if (outer !== inner && clusterEnclosesCluster(outer, inner)) depth++;
+        if (depth > 0) area -= inner.area;
+        holeCount += depth % 2 === 1 ? 1 : inner.holeCount;
+      }
       const memberIds = validMembers.map((m) => m.id);
+      for (const mid of memberIds) mergedIdByMemberId.set(mid, `merged-${memberIds.join('+')}`);
       nextClusters.push({
         id: `merged-${memberIds.join('+')}`,
         entityIds,
@@ -3433,6 +3846,9 @@ export function analyzeSplitParts(
         area,
         holeCount,
         mergedFromIds: memberIds,
+        outlineGaps: outlineGaps.length > 0 ? outlineGaps : undefined,
+        enclosedClusterIds: outlineGaps.length > 0 ? [...enclosedClusterIds].filter((id) => !memberIds.includes(id)) : undefined,
+        outlinesInsideOwnOutline: outlineGaps.length > 0 ? outlinesInsideOwnOutline : undefined,
       });
     }
 
@@ -3464,8 +3880,11 @@ export function analyzeSplitParts(
   // Build O(1) lookup maps for parts and block INSERT ownership
   const partClusterById = new Map<string, WorkingPartCluster>();
   const clusterByInsertId = new Map<string, WorkingPartCluster[]>();
+  /** A part merged into another: the merged part it is exported in. */
+  const mergedPartOfMember = new Map<string, string>();
   for (const cl of workingClusters) {
     partClusterById.set(cl.id, cl);
+    for (const memberId of cl.mergedFromIds ?? []) mergedPartOfMember.set(memberId, cl.id);
     for (const insId of cl.sourceInsertIds) {
       const list = clusterByInsertId.get(insId);
       if (list) list.push(cl);
@@ -3855,6 +4274,118 @@ export function analyzeSplitParts(
     labels.push(text);
   }
 
+  // 3b. Keep a stacked multi-line label together. A callout such as "3 stk Flad 15x75x685" over "S355"
+  // placed between two parts can have its top line nearer the part above and its bottom line nearer the
+  // part below; the label as a whole belongs to the part it is nearest to. Deliberately narrow: only
+  // spatially matched free text with the Smart parser, only lines closer to each other than to their parts,
+  // only a block sitting between exactly two parts on opposite sides, never when two lines carry the same
+  // kind of field (then they are separate labels), never adding a field the destination part already has,
+  // and never past the search distance.
+  if (workingClusters.length > 1 && texts.length > 1 && profile.textDirection === 'any' &&
+    profile.parseMode === 'smart-auto') {
+    const lineItems = texts.filter((t) =>
+      (t.kind === 'text' || t.kind === 'mtext') && t.matchReason === 'nearest' && t.assignedPartId &&
+      !t.sourceInsertId && !t.cleanText.includes('\n')).sort((a, b) => a.bbox.minX - b.bbox.minX);
+    const maxLineH = lineItems.reduce((m, t) => Math.max(m, t.bbox.maxY - t.bbox.minY), 1e-3);
+    const labelDsu = createDisjointSet(lineItems.length);
+    for (let i = 0; i < lineItems.length; i++) {
+      const a = lineItems[i];
+      for (let j = i + 1; j < lineItems.length; j++) {
+        const b = lineItems[j];
+        if (b.bbox.minX - a.bbox.minX > maxLineH) break;
+        if (a.layer !== b.layer) continue;
+        const refH = Math.max(1e-3, a.bbox.maxY - a.bbox.minY, b.bbox.maxY - b.bbox.minY);
+        const vGap = Math.max(a.bbox.minY - b.bbox.maxY, b.bbox.minY - a.bbox.maxY, 0);
+        if (vGap > refH * 2.2 || Math.abs(a.bbox.minX - b.bbox.minX) > refH) continue;
+        // Lines of one label sit closer to each other than to the parts; otherwise they are two labels.
+        if (!(vGap < (a.distanceToPart ?? 0) && vGap < (b.distanceToPart ?? 0))) continue;
+        labelDsu.union(i, j);
+      }
+    }
+    const labelBlocks = new Map<number, DetectedTextItem[]>();
+    for (let i = 0; i < lineItems.length; i++) {
+      const root = labelDsu.find(i);
+      const block = labelBlocks.get(root);
+      if (block) block.push(lineItems[i]);
+      else labelBlocks.set(root, [lineItems[i]]);
+    }
+    // Field kinds a single label line carries. Any name the Smart parser reads counts as a part name ("AX-101",
+    // "AX-A 3 stk", "3 stk Flad 15x75x685"), except a bare structural-steel style grade ("S335", also an unknown
+    // or mistyped one), which counts as a material: a description line over its grade line is one label.
+    const STEEL_GRADE_LIKE = /^S[2-9]\d{2}[A-Z0-9+]*$/i;
+    const familyCache = new Map<string, Set<string>>();
+    const lineFamilies = (t: DetectedTextItem): Set<string> => {
+      const cached = familyCache.get(t.id);
+      if (cached) return cached;
+      const families = new Set<string>();
+      if (QTY_PATTERNS.some((re) => re.test(t.cleanText))) families.add('qty');
+      if (MATERIAL_PATTERNS.some((re) => re.test(t.cleanText))) families.add('material');
+      if (THICKNESS_PATTERNS.some((re) => re.test(t.cleanText))) families.add('thickness');
+      const parsed = parsePartMetadataFromTexts([t], profile, 1, '\u0000');
+      // Fields the Smart parser derives (e.g. the thickness of "20x100x300") count as well.
+      if (parsed.quantityMatched) families.add('qty');
+      if (parsed.material) families.add('material');
+      if (parsed.thickness) families.add('thickness');
+      if (STEEL_GRADE_LIKE.test(t.cleanText.trim())) {
+        families.add('material');
+      } else {
+        if (PART_NAME_PATTERNS.some((re) => re.test(t.cleanText))) families.add('name');
+        if (!parsed.partName.startsWith('\u0000')) families.add('name');
+      }
+      familyCache.set(t.id, families);
+      return families;
+    };
+    const hasRepeatedFamily = (lines: readonly DetectedTextItem[]) => {
+      const seen = new Set<string>();
+      for (const t of lines) {
+        for (const f of lineFamilies(t)) {
+          if (seen.has(f)) return true;
+          seen.add(f);
+        }
+      }
+      return false;
+    };
+    const onOppositeSides = (a: BBox, b: BBox, mid: BBox) =>
+      (a.minY >= mid.maxY && b.maxY <= mid.minY) || (b.minY >= mid.maxY && a.maxY <= mid.minY) ||
+      (a.minX >= mid.maxX && b.maxX <= mid.minX) || (b.minX >= mid.maxX && a.maxX <= mid.minX);
+    for (const block of labelBlocks.values()) {
+      if (block.length < 2) continue;
+      const partIds = [...new Set(block.map((t) => t.assignedPartId!))];
+      if (partIds.length !== 2) continue;
+      // Two lines of the same field kind (two quantities, two part numbers, ...) are two separate labels.
+      if (hasRepeatedFamily(block)) continue;
+      const [clA, clB] = partIds.map((id) => partClusterById.get(id));
+      if (!clA || !clB) continue;
+      const blockBBox = emptyBBox();
+      for (const t of block) mergeBBox(blockBBox, t.bbox);
+      if (!onOppositeSides(clA.bbox, clB.bbox, blockBBox)) continue;
+      const distA = bboxDistance(blockBBox, clA.bbox);
+      const distB = bboxDistance(blockBBox, clB.bbox);
+      if (Math.abs(distA - distB) <= 1e-9) continue;
+      const bestCl = distA < distB ? clA : clB;
+      const moves = block.filter((t) => t.assignedPartId !== bestCl.id);
+      if (moves.some((t) => {
+        const d = bboxDistance(t.bbox, bestCl.bbox);
+        return d > effectiveSearchDistance || isCloserToUnselectedNeighbour(t, bestCl, d);
+      })) continue;
+      // Never give the destination a second name/material/... it already has from another label. A text the user
+      // moved there by hand does not count: moving one label by hand must never push another label to a third part.
+      const blockIds = new Set(block.map((t) => t.id));
+      const destinationOwn = (partTextMap.get(bestCl.id) ?? []).filter((t) => !blockIds.has(t.id) && t.matchReason !== 'manual');
+      const destinationFamilies = new Set(destinationOwn.flatMap((t) => [...lineFamilies(t)]));
+      if (moves.some((t) => [...lineFamilies(t)].some((f) => destinationFamilies.has(f)))) continue;
+      for (const t of moves) {
+        const prevList = partTextMap.get(t.assignedPartId!);
+        const prevIdx = prevList ? prevList.indexOf(t) : -1;
+        if (prevList && prevIdx >= 0) prevList.splice(prevIdx, 1);
+        t.assignedPartId = bestCl.id;
+        t.distanceToPart = bboxDistance(t.bbox, bestCl.bbox);
+        t.matchReason = 'stacked';
+        partTextMap.get(bestCl.id)!.push(t);
+      }
+    }
+  }
+
   // 4. Stacked single-line TEXT propagation (respects `textDirection !== 'inside'`, search distance cap, and unselected neighbour guard)
   if (workingClusters.length > 0 && texts.length > 1 && profile.textDirection !== 'inside') {
     let changed = true;
@@ -3909,6 +4440,34 @@ export function analyzeSplitParts(
           }
         }
       }
+    }
+  }
+
+  // User merges: every text not assigned by hand goes back to the part it had before the merge (see textsBeforeMerge).
+  if (textsBeforeMerge && mergedIdByMemberId.size > 0) {
+    const mergedIds = new Set(mergedIdByMemberId.values());
+    for (const list of partTextMap.values()) list.length = 0;
+    for (const t of texts) {
+      const manual =
+        overrides.textAssignments && Object.prototype.hasOwnProperty.call(overrides.textAssignments, t.id);
+      const before = manual ? undefined : textsBeforeMerge.get(t.id);
+      // A label no part had claimed (e.g. centred between two fragments of one part) may go to the merged part —
+      // that is often why the user merged; it is never taken from another part.
+      const claimedByMerge = Boolean(before && !before.partId && t.assignedPartId && mergedIds.has(t.assignedPartId));
+      if (before && !claimedByMerge) {
+        const targetId = before.partId ? (mergedIdByMemberId.get(before.partId) ?? before.partId) : null;
+        const target = targetId ? partClusterById.get(targetId) : undefined;
+        if (target && targetId) {
+          t.assignedPartId = targetId;
+          t.distanceToPart = bboxDistance(t.bbox, target.bbox);
+          t.matchReason = before.matchReason;
+        } else {
+          t.assignedPartId = null;
+          t.distanceToPart = null;
+          t.matchReason = 'unassigned';
+        }
+      }
+      if (t.assignedPartId) partTextMap.get(t.assignedPartId)?.push(t);
     }
   }
 
@@ -3974,6 +4533,15 @@ export function analyzeSplitParts(
       contourShape: cl.contourShape,
       restoredContourKey: cl.restoredContourKey,
       mergedFromIds: cl.mergedFromIds,
+      openOutline: cl.outlineGaps && cl.outlineGaps.length > 0
+        ? {
+          gaps: cl.outlineGaps,
+          insideClosedOutline: Boolean(cl.outlinesInsideOwnOutline),
+          enclosedPartIds: [...new Set((cl.enclosedClusterIds ?? [])
+            .map((id) => (partClusterById.has(id) ? id : mergedPartOfMember.get(id)))
+            .filter((id): id is string => Boolean(id) && id !== cl.id))],
+        }
+        : undefined,
     };
   });
 

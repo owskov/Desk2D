@@ -138,6 +138,8 @@ export {
   createDefaultSplitProfile,
   cloneProfile,
   getSplitAnalysisProfileKey,
+  SPLIT_ANALYSIS_PROFILE_FIELDS,
+  splitAnalysisSettingsOf,
   remapOverridesAfterMerge,
   escapeCsvCell,
   validateSplitProfile,
@@ -177,4 +179,14 @@ export {
   type ResolvedSplitPartForExport,
   type SplitExportArtifact,
   type SplitBatchExportOutput,
+  type SplitOpenOutline,
+  type SplitPartEntities,
+  remapSplitStateToRedetectedParts,
+  sameSplitGapDialogState,
+  splitGapUndoOf,
+  splitGapUndoPartIds,
+  splitGapLinesDetected,
+  type SplitGapCloseStep,
+  type SplitGapDialogState,
 } from './partSplitter';
+export { closeOutlineGaps, findOpenOutlines, gapLengthToMm, outlineGapLines, OUTLINE_GAP_MAX_MM, type OpenOutline, type OutlineGap } from './openOutlineGaps';

@@ -70,6 +70,14 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <path d="M10 8v8h4" stroke={accent} />
         </svg>
       );
+    case 'PLUGCONNECT':
+      // Two plugs meeting: another program connected to Desk2D.
+      return (
+        <svg {...s}>
+          <path d="M3 12h4 M17 12h4 M7 8v8h3a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2z" />
+          <path d="M17 8v8h-1a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z M12 10.5h2 M12 13.5h2" stroke={accent} />
+        </svg>
+      );
     case 'JSRUN':
       return (
         <svg {...s}>

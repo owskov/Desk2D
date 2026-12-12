@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Desk2D WiX MSI CAD file-type registration (GPL-3.0-or-later)
+
+  Tauri's built-in `bundle.fileAssociations` only covers Desk2D's own formats (.f2d / .dwt) and
+  would *take over* the default handler. For the shared CAD formats (.dwg / .dxf) Desk2D must
+  never hijack the user's current program; it must only appear as a choice in Windows
+  "Open with" and Settings -> Default apps. This fragment mirrors what the NSIS installer hooks
+  register (src-tauri/nsis/installer-hooks.nsh):
+
+    * Desk2D.dwg / Desk2D.dxf ProgIDs (icon + open command)
+    * .dwg / .dxf  OpenWithProgids entries (adds Desk2D to "Open with", default unchanged)
+    * Software\Desk2D\Capabilities + Software\RegisteredApplications (lists Desk2D in
+      Settings -> Apps -> Default apps, so Desk2D opens it with `ms-settings:defaultapps?registeredAppMachine=Desk2D` when only this HKLM entry exists)
+
+  The Tauri MSI is per-machine, so everything is written to HKLM (64-bit view on x64/arm64) and
+  removed automatically by Windows Installer on uninstall. Paths use `[INSTALLDIR]desk2d.exe` (Tauri's
+  main binary) rather than `[#Path]`, which would trip ICE69 across components.
+-->
+<?if $(sys.BUILDARCH)="x86"?>
+    <?define Desk2DAssocIs64Bit = "no" ?>
+<?elseif $(sys.BUILDARCH)="x64"?>
+    <?define Desk2DAssocIs64Bit = "yes" ?>
+<?elseif $(sys.BUILDARCH)="arm64"?>
+    <?define Desk2DAssocIs64Bit = "yes" ?>
+<?else?>
+    <?error Unsupported value of sys.BUILDARCH=$(sys.BUILDARCH)?>
+<?endif?>
+
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Fragment>
+        <DirectoryRef Id="INSTALLDIR">
+            <Component Id="Desk2DCadAssocCapabilities" Guid="26E33939-1AD8-4779-9670-FC7B4E108E85" Win64="$(var.Desk2DAssocIs64Bit)">
+                <RegistryKey Root="HKLM" Key="Software\Desk2D\Capabilities">
+                    <RegistryValue Name="ApplicationName" Type="string" Value="Desk2D" KeyPath="yes" />
+                    <RegistryValue Name="ApplicationDescription" Type="string" Value="Desk2D - Strictly 2D Open-Source CAD Studio (DWG, DXF, F2D, DWT)" />
+                    <!-- .f2d / .dwt are registered (and owned) by Tauri's bundle.fileAssociations ProgIDs. -->
+                    <RegistryValue Name="ApplicationIcon" Type="string" Value="&quot;[INSTALLDIR]desk2d.exe&quot;,0" />
+                </RegistryKey>
+                <RegistryKey Root="HKLM" Key="Software\Desk2D\Capabilities\FileAssociations">
+                    <RegistryValue Name=".dwg" Type="string" Value="Desk2D.dwg" />
+                    <RegistryValue Name=".dxf" Type="string" Value="Desk2D.dxf" />
+                </RegistryKey>
+                <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="Desk2D" Type="string" Value="Software\Desk2D\Capabilities" />
+            </Component>
+
+            <Component Id="Desk2DCadAssocDwg" Guid="20052CD6-79B7-4A09-8D60-17B8B2534523" Win64="$(var.Desk2DAssocIs64Bit)">
+                <RegistryKey Root="HKLM" Key="Software\Classes\Desk2D.dwg">
+                    <RegistryValue Type="string" Value="Binary 2D CAD Drawing (.dwg)" KeyPath="yes" />
+                    <RegistryValue Name="FriendlyTypeName" Type="string" Value="Binary 2D CAD Drawing (.dwg)" />
+                </RegistryKey>
+                <RegistryValue Root="HKLM" Key="Software\Classes\Desk2D.dwg\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]desk2d.exe&quot;,0" />
+                <RegistryKey Root="HKLM" Key="Software\Classes\Desk2D.dwg\shell\open">
+                    <RegistryValue Type="string" Value="Open with Desk2D" />
+                    <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLDIR]desk2d.exe&quot;,0" />
+                </RegistryKey>
+                <RegistryValue Root="HKLM" Key="Software\Classes\Desk2D.dwg\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]desk2d.exe&quot; &quot;%1&quot;" />
+                <!-- Value data is ignored by Explorer (only the value name matters); WiX v3 rejects empty attributes. -->
+                <RegistryValue Root="HKLM" Key="Software\Classes\.dwg\OpenWithProgids" Name="Desk2D.dwg" Type="string" Value="Desk2D" />
+            </Component>
+
+            <Component Id="Desk2DCadAssocDxf" Guid="96C3A5F9-22B0-4FE5-A271-F41F44C60985" Win64="$(var.Desk2DAssocIs64Bit)">
+                <RegistryKey Root="HKLM" Key="Software\Classes\Desk2D.dxf">
+                    <RegistryValue Type="string" Value="ASCII DXF 2D Drawing (.dxf)" KeyPath="yes" />
+                    <RegistryValue Name="FriendlyTypeName" Type="string" Value="ASCII DXF 2D Drawing (.dxf)" />
+                </RegistryKey>
+                <RegistryValue Root="HKLM" Key="Software\Classes\Desk2D.dxf\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]desk2d.exe&quot;,0" />
+                <RegistryKey Root="HKLM" Key="Software\Classes\Desk2D.dxf\shell\open">
+                    <RegistryValue Type="string" Value="Open with Desk2D" />
+                    <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLDIR]desk2d.exe&quot;,0" />
+                </RegistryKey>
+                <RegistryValue Root="HKLM" Key="Software\Classes\Desk2D.dxf\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]desk2d.exe&quot; &quot;%1&quot;" />
+                <RegistryValue Root="HKLM" Key="Software\Classes\.dxf\OpenWithProgids" Name="Desk2D.dxf" Type="string" Value="Desk2D" />
+            </Component>
+        </DirectoryRef>
+
+        <ComponentGroup Id="Desk2DCadFileAssociations">
+            <ComponentRef Id="Desk2DCadAssocCapabilities" />
+            <ComponentRef Id="Desk2DCadAssocDwg" />
+            <ComponentRef Id="Desk2DCadAssocDxf" />
+        </ComponentGroup>
+    </Fragment>
+</Wix>

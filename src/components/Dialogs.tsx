@@ -20,6 +20,13 @@ import {
   CapturedSourceFile,
   COMMAND_CATALOG,
   countPalePlotColors,
+  describeFileAssociationItem,
+  readFileAssocSelection,
+  leftDesk2DTypes,
+  newlyDesk2DTypes,
+  selectionKeyWith,
+  settingsFileAssocView,
+  DESK2D_MS_STORE_APP_URL,
   DefaultDrawingFormat,
   describeBlockContents,
   DimStyle,
@@ -44,6 +51,8 @@ import {
   isFeatureGraduated,
   LayoutConfig,
   NamedView,
+  getManualDownloadSectionUrl,
+  openAllowedUpdateUrl,
   openExternalHelpUrl,
   PAPER_SIZES_MM,
   PaperSizeName,
@@ -70,6 +79,7 @@ import type { ActiveCommandState } from '../engine/commandRunner';
 import type { WBlockRequest } from '../engine/blockXrefCommands';
 import type { StandardPartKind } from '@niche/index';
 import { FeedbackDialog } from './FeedbackDialog';
+import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { SuperHatchDialog } from './SuperHatchDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
@@ -215,7 +225,7 @@ interface DialogsProps {
     extensions: CadAssociationExt[],
     openWindowsSettingsOnLock?: boolean,
   ) => Promise<FileAssociationStatusResponse | null>;
-  onOpenWindowsDefaultApps: () => void;
+  onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onUpdateSuppressDefaultAppPrompt: (suppressed: boolean) => void;
   onUpdateSettings: (patch: Partial<DrawingSettings>) => void;
   onUpdateDimStyle: (patch: Partial<DimStyle>) => void;
@@ -270,6 +280,9 @@ interface DialogsProps {
   theme?: 'dark' | 'light';
   activeCommandName?: string | null;
   lastOpenedSourceFile?: CapturedSourceFile | null;
+  /** The most recent file whose import failed (offered as an opt-in feedback attachment). */
+  failedOpenFile?: CapturedSourceFile | null;
+  onFailedOpenReported?: () => void;
   onCaptureCanvasPng?: () => string | null;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
 }
@@ -282,11 +295,70 @@ const ENTITY_TYPES: EntityType[] = [
   'line', 'polyline', 'circle', 'arc', 'ellipse', 'spline', 'mline', 'wipeout', 'table', 'image', 'pdfunderlay', 'hatch', 'gradient', 'region', 'dimension', 'tolerance', 'arctext', 'text', 'mtext', 'leader', 'insert', 'xref', 'point', 'xline', 'ray', 'donut',
 ];
 
+/**
+ * Mark a Ribbon/header button that got focus back after the Feedback dialog was opened or closed with the mouse, so App
+ * keeps the Wave 0 CAD keyboard contract: Enter/Space repeat the last command instead of re-clicking it and letters go
+ * to the CLI (a key press makes the button :focus-visible, so App can't tell by itself). The mark goes when focus
+ * really leaves the button — not on a window switch, after which the browser hands focus straight back — and, should
+ * a blur ever be missed, on the next time the button is focused.
+ */
+const pointerFocusCleanups = new WeakMap<HTMLElement, () => void>();
+function markPointerFocus(btn: HTMLElement) {
+  pointerFocusCleanups.get(btn)?.();
+  let awayWithWindow = false;
+  const clear = () => {
+    btn.removeAttribute('data-d2d-pointer-focus');
+    btn.removeEventListener('blur', onBlur);
+    btn.removeEventListener('focus', onFocus);
+    pointerFocusCleanups.delete(btn);
+  };
+  const onBlur = () => {
+    if (document.activeElement === btn) awayWithWindow = true;
+    else clear();
+  };
+  const onFocus = () => {
+    if (awayWithWindow) awayWithWindow = false;
+    else clear();
+  };
+  btn.setAttribute('data-d2d-pointer-focus', '');
+  btn.addEventListener('blur', onBlur);
+  btn.addEventListener('focus', onFocus);
+  pointerFocusCleanups.set(btn, clear);
+}
+
 export const Dialogs: React.FC<DialogsProps> = (props) => {
   const { dialog, doc, selectedIds, cursorWorld, onClose } = props;
   const cardRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const openerWasKeyboardRef = useRef(false);
+  const openerDialogRef = useRef<string | null>(null);
+  // Feedback returns focus to the control that opened it however it was opened. By the time this effect runs the
+  // dialog has already focused its own first field, so remember (a) the element that handed focus to a modal and
+  // (b) the last clicked control — Ribbon/QAT buttons blur themselves after a mouse click so typed CAD commands
+  // reach the CLI, which leaves nothing focused to hand over.
+  const focusHandedToModalRef = useRef<{ el: HTMLElement; at: number; pointer?: boolean } | null>(null);
+  const lastClickedControlRef = useRef<{ el: HTMLElement; at: number; pointer?: boolean } | null>(null);
+  const openerWasPointerRef = useRef(false);
+  const openedAtRef = useRef(0);
+  useEffect(() => {
+    const inModal = (el: Element | null) => Boolean(el?.closest?.('.modal-backdrop'));
+    const onClickCapture = (e: MouseEvent) => {
+      const el = (e.target as Element | null)?.closest?.<HTMLElement>('button, [role="button"], a[href]');
+      if (el && !inModal(el)) lastClickedControlRef.current = { el, at: performance.now(), pointer: e.detail > 0 };
+    };
+    const onFocusOutCapture = (e: FocusEvent) => {
+      const from = e.target as HTMLElement | null;
+      if (from instanceof HTMLElement && !inModal(from) && inModal(e.relatedTarget as Element | null)) {
+        focusHandedToModalRef.current = { el: from, at: performance.now() };
+      }
+    };
+    document.addEventListener('click', onClickCapture, true);
+    document.addEventListener('focusout', onFocusOutCapture, true);
+    return () => {
+      document.removeEventListener('click', onClickCapture, true);
+      document.removeEventListener('focusout', onFocusOutCapture, true);
+    };
+  }, []);
 
   // Accessible modal focus management: focus first control inside modal, trap Tab, restore focus on close!
   // Note: dedicated studio dialogs mount their own modal backdrop/card directly in App.tsx.
@@ -304,15 +376,75 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     if (!isOwnedDialog) {
       const opener = openerRef.current;
       const restoreToHeaderBtn = Boolean(opener?.closest?.('.cad-header, .cad-ribbon'));
-      if (opener && document.contains(opener) && (!restoreToHeaderBtn || openerWasKeyboardRef.current)) {
+      // Feedback always returns focus to its trigger (WCAG). Other dialogs keep the CAD-first rule: a mouse-opened
+      // Ribbon/header button does not take focus back. After a mouse close the restored button is not
+      // :focus-visible, so App still sends typed commands to the CLI and Enter repeats the last command.
+      const alwaysReturn = openerDialogRef.current === 'feedback';
+      // A trigger that is gone, hidden, disabled or inert is skipped: focus stays where the app left it — except for
+      // Feedback, which then falls back to the command line (e.g. opened from Help, or from a notice that closed).
+      const isUsable = (el: HTMLElement | null): el is HTMLElement =>
+        el !== null &&
+        document.contains(el) &&
+        el.getClientRects().length > 0 && // rendered (offsetParent is null for position: fixed)
+        !el.matches(':disabled') && // also covers a disabled <fieldset> ancestor
+        !['hidden', 'collapse'].includes(window.getComputedStyle(el).visibility) &&
+        !el.closest('[inert]');
+      let restored = false;
+      if (isUsable(opener) && (alwaysReturn || !restoreToHeaderBtn || openerWasKeyboardRef.current)) {
         opener.focus();
+        restored = document.activeElement === opener;
+        if (restored && alwaysReturn && restoreToHeaderBtn && (openerWasPointerRef.current || !opener.matches(':focus-visible'))) {
+          markPointerFocus(opener);
+        }
+      }
+      if (alwaysReturn && !restored) {
+        const cli = document.querySelector<HTMLElement>('input.cli-input');
+        if (isUsable(cli)) cli.focus();
       }
       openerRef.current = null;
       openerWasKeyboardRef.current = false;
+      openerWasPointerRef.current = false;
+      openerDialogRef.current = null;
+      // Signals belong to one opening: a later opening must never reuse this one's evidence.
+      focusHandedToModalRef.current = null;
+      lastClickedControlRef.current = null;
       return;
     }
     const active = document.activeElement as HTMLElement | null;
-    openerRef.current = active;
+    let opener = active;
+    const openedAt = performance.now();
+    // Switched here from another dialog: Help → "Report Bug" (the real trigger lived in Help and is gone), or the
+    // non-modal docked Parameters/Constraints panel, beside which ⚑ and the CLI stay usable.
+    const switchedFromDialog = openerDialogRef.current !== null && openerDialogRef.current !== dialog;
+    let pointerOpen = false;
+    if (dialog === 'feedback' && (switchedFromDialog || !active || active === document.body || cardRef.current?.contains(active))) {
+      // The newest signal from the last second wins — and after a switch only one newer than the previous dialog's
+      // opening (the click that opened Help did not open this Feedback; clicks inside a modal are never recorded).
+      const notBefore = switchedFromDialog ? openedAtRef.current : -Infinity;
+      // The newest signal is the trigger even if it has just unmounted (e.g. a notice's "Review & send…" button):
+      // then there is no trigger to return to and close falls back to the CLI — never to an older signal.
+      const candidates = [focusHandedToModalRef.current, lastClickedControlRef.current]
+        .filter((r): r is { el: HTMLElement; at: number; pointer?: boolean } =>
+          Boolean(r && openedAt - r.at < 1000 && r.at > notBefore),
+        )
+        .sort((x, y) => y.at - x.at);
+      if (candidates.length > 0) {
+        const newest = candidates[0].el;
+        opener = document.contains(newest) ? newest : null;
+        pointerOpen = candidates.some((c) => c.el === newest && c.pointer);
+      } else if (switchedFromDialog) {
+        // Keep the previous dialog's own trigger if it is a real control outside the modals, else none (→ CLI).
+        const prev = openerRef.current;
+        opener = prev && prev !== document.body && !prev.closest('.modal-backdrop') ? prev : null;
+        pointerOpen = openerWasPointerRef.current;
+      } else {
+        opener = null;
+      }
+    }
+    openerRef.current = opener;
+    openerWasPointerRef.current = pointerOpen;
+    openedAtRef.current = openedAt;
+    openerDialogRef.current = dialog;
     openerWasKeyboardRef.current = Boolean(active?.matches?.(':focus-visible'));
     const card = cardRef.current;
     if (!card) return;
@@ -323,7 +455,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         ),
       ).filter((el) => {
         const st = window.getComputedStyle(el);
-        return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null;
+        return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null && !el.closest('[inert]');
       });
 
     const focusable = getVisibleFocusable();
@@ -356,6 +488,12 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
       if (items.length === 0) return;
       const first = items[0];
       const last = items[items.length - 1];
+      // Focus on the card itself (e.g. after clicking static text): Tab / Shift+Tab must still wrap inside.
+      if (document.activeElement === card) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+        return;
+      }
       if (e.shiftKey && document.activeElement === first) {
         e.preventDefault();
         last.focus();
@@ -378,7 +516,24 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   const updateInstallLocked = dialog === 'update' && props.appUpdate?.status === 'installing';
 
   return (
-    <div className={`modal-backdrop${docked ? ' modal-docked-host' : ''}`} onMouseDown={docked || updateInstallLocked ? undefined : onClose}>
+    <div
+      className={`modal-backdrop${docked ? ' modal-docked-host' : ''}`}
+      onMouseDown={
+        docked || updateInstallLocked
+          ? undefined
+          : (e) => {
+              // Feedback with typed input asks "Discard your feedback?" first (see feedbackDismissGuard.ts).
+              // preventDefault keeps the browser from moving focus to <body> after "Keep editing" was focused.
+              if (dialog === 'feedback' && interceptFeedbackDismiss()) {
+                e.preventDefault();
+                return;
+              }
+              // Feedback hands focus back to its trigger on close; keep the click from then moving it to <body>.
+              if (dialog === 'feedback') e.preventDefault();
+              onClose();
+            }
+      }
+    >
       <div
         ref={cardRef}
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${docked ? ' modal-docked' : ''}`}
@@ -613,6 +768,9 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             defaultSaveFormat={props.defaultDrawingFormat}
             activeCommand={props.activeCommandName ?? null}
             sourceFile={props.lastOpenedSourceFile ?? null}
+            failedOpenFile={props.failedOpenFile ?? null}
+            onFailedOpenReported={props.onFailedOpenReported}
+            uiLang={props.uiLang ?? 'en'}
             onCaptureCanvasPng={props.onCaptureCanvasPng ?? (() => null)}
             onDownloadBlob={props.onDownloadBlob}
             onLog={props.onLog}
@@ -1555,8 +1713,10 @@ const FileAssociationChecklist: React.FC<{
   status: FileAssociationStatusResponse | null;
   selected: Set<CadAssociationExt>;
   disabled?: boolean;
+  /** Status-only list (no checkboxes) — used when Windows Settings is the only way to change defaults. */
+  readOnly?: boolean;
   onToggle: (ext: CadAssociationExt) => void;
-}> = ({ status, selected, disabled, onToggle }) => {
+}> = ({ status, selected, disabled, readOnly = false, onToggle }) => {
   const items =
     status && status.items.length > 0
       ? status.items
@@ -1569,44 +1729,130 @@ const FileAssociationChecklist: React.FC<{
           isDefault: false,
           currentHandler: '',
           userChoiceLocked: false,
+          available: true,
         }));
 
   return (
-    <div className="file-assoc-list">
+    <div className="file-assoc-list" data-testid="file-assoc-list">
       {items.map((item) => {
-        const badgeClass = item.isDefault
-          ? 'file-assoc-badge active'
-          : item.userChoiceLocked
-            ? 'file-assoc-badge locked'
-            : 'file-assoc-badge';
-        const badgeText = item.isDefault
-          ? '✓ Default: Desk2D'
-          : item.userChoiceLocked
-            ? `Windows confirm (${item.currentHandler || 'locked'})`
-            : item.currentHandler
-              ? `Current: ${item.currentHandler}`
-              : 'Unassigned';
+        const badge = describeFileAssociationItem(item);
+        const badgeClass =
+          badge.tone === 'ok'
+            ? 'file-assoc-badge active'
+            : badge.tone === 'warn'
+              ? 'file-assoc-badge locked'
+              : 'file-assoc-badge';
+        const unavailable = item.available === false;
         return (
-          <div key={item.ext} className="file-assoc-row">
-            <label>
-              <input
-                type="checkbox"
-                checked={selected.has(item.ext)}
-                disabled={disabled}
-                onChange={() => onToggle(item.ext)}
-              />
-              <span className="file-assoc-ext">{item.ext}</span>
-              <span className="file-assoc-desc">{item.description}</span>
-            </label>
-            <span className={badgeClass} title={badgeText}>
-              {badgeText}
+          <div
+            key={item.ext}
+            className={`file-assoc-row${unavailable ? ' is-unavailable' : ''}`}
+            data-testid={`file-assoc-row-${item.ext.slice(1)}`}
+          >
+            {readOnly ? (
+              <span className="file-assoc-label">
+                <span className="file-assoc-ext">{item.ext}</span>
+                <span className="file-assoc-desc">{item.description}</span>
+              </span>
+            ) : (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={!unavailable && selected.has(item.ext)}
+                  disabled={disabled || unavailable}
+                  onChange={() => onToggle(item.ext)}
+                />
+                <span className="file-assoc-ext">{item.ext}</span>
+                <span className="file-assoc-desc">{item.description}</span>
+              </label>
+            )}
+            <span className={badgeClass} title={badge.title}>
+              {badge.text}
             </span>
           </div>
         );
       })}
+      {items.some((it) => it.available === false) && (
+        <p className="file-assoc-unavailable-note" data-testid="file-assoc-unavailable-note">
+          {items
+            .filter((it) => it.available === false)
+            .map((it) => it.ext)
+            .join(', ')}
+          : this Microsoft Store version of Desk2D can&apos;t be chosen for these yet. Update Desk2D in Microsoft Store
+          (Library → Get updates) to add them; until then, open these files with <strong>File → Open</strong> in Desk2D.{' '}
+          <button
+            type="button"
+            className="link-btn"
+            data-testid="file-assoc-open-store"
+            onClick={() => {
+              void openAllowedUpdateUrl(DESK2D_MS_STORE_APP_URL);
+            }}
+          >
+            Open Microsoft Store
+          </button>
+        </p>
+      )}
     </div>
   );
 };
+
+/** Numbered "what happens / what to click" guide shared by the Default App dialog and Settings. */
+const FileAssociationSteps: React.FC<{
+  settingsOnly: boolean;
+  /** Opens Windows Settings on the right page for the current state (same target as the footer button). */
+  onOpenWindowsSettings: () => void;
+  /** Unticked types Windows still opens in Desk2D after the last apply (only Windows Settings can change them). */
+  keptExts?: readonly string[];
+  disabled?: boolean;
+}> = ({ settingsOnly, onOpenWindowsSettings, keptExts = [], disabled }) => (
+  <div className="file-assoc-steps" data-testid="file-assoc-steps">
+    <strong className="file-assoc-steps-title">How it works</strong>
+    {settingsOnly ? (
+      <ol>
+        <li>
+          Click <strong>Open Windows Settings</strong>. It opens on Desk2D&apos;s own <em>Default apps</em> page.
+        </li>
+        <li>
+          Click a file type listed there, choose <strong>Desk2D</strong>, then click{' '}
+          <strong>Set default</strong>. Repeat for each type you want.
+        </li>
+        <li>Come back to Desk2D — the status above turns green by itself.</li>
+      </ol>
+    ) : (
+      <ol>
+        <li>
+          Click <strong>Set as default</strong>. Desk2D registers the ticked file types (no administrator rights
+          needed). An unticked type that opens in Desk2D today goes back to the program it used before — unless
+          you picked Desk2D for it in Windows Settings; then change it there.
+        </li>
+        {keptExts.length > 0 ? (
+          <li data-testid="file-assoc-kept-step">
+            Windows still opens {keptExts.join(', ')} in Desk2D. In Windows Settings → <em>Default apps</em>, type it
+            under <strong>Set a default for a file type</strong> and choose the program you want.{' '}
+            <button type="button" className="link-btn" disabled={disabled} onClick={onOpenWindowsSettings}>
+              Open Windows Settings
+            </button>
+          </li>
+        ) : (
+          <li>
+            If Windows asks you to confirm, Settings opens on Desk2D&apos;s page: click each file type, choose{' '}
+            <strong>Desk2D</strong>, then <strong>Set default</strong>.{' '}
+            <button type="button" className="link-btn" disabled={disabled} onClick={onOpenWindowsSettings}>
+              Open Windows Settings
+            </button>
+          </li>
+        )}
+        <li>Come back to Desk2D — the status above turns green by itself.</li>
+      </ol>
+    )}
+    {settingsOnly && (
+      <p className="file-assoc-steps-note">
+        Desk2D is installed from Microsoft Store, so Windows only lets <em>you</em> pick default apps — Desk2D can&apos;t
+        change them for you.
+      </p>
+    )}
+  </div>
+);
 
 const DefaultAppsModal: React.FC<{
   fileAssocStatus: FileAssociationStatusResponse | null;
@@ -1620,7 +1866,7 @@ const DefaultAppsModal: React.FC<{
     extensions: CadAssociationExt[],
     openWindowsSettingsOnLock?: boolean,
   ) => Promise<FileAssociationStatusResponse | null>;
-  onOpenWindowsDefaultApps: () => void;
+  onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
 }> = ({
   fileAssocStatus,
@@ -1634,13 +1880,107 @@ const DefaultAppsModal: React.FC<{
   onOpenWindowsDefaultApps,
   onSaveSuppressDefaultAppPrompt,
 }) => {
+  // Start from the user's last applied choice (so a type they handed back is not re-ticked) PLUS every type
+  // that opens in Desk2D right now (so the dialog never offers to hand back what the user wants).
+  const [storedSelection, setStoredSelection] = useState<CadAssociationExt[] | null>(() => readFileAssocSelection());
   const [selected, setSelected] = useState<Set<CadAssociationExt>>(
-    () => new Set<CadAssociationExt>(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)),
+    () => new Set<CadAssociationExt>(storedSelection ?? CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)),
   );
+  const selectionTouchedRef = useRef(false);
+  // The result of an apply that handed types back stays visible even when everything left is green.
+  const [lastApplyHandedBack, setLastApplyHandedBack] = useState(false);
+  // The last result/guidance message belongs to the last apply or Windows Settings visit: once the user edits the
+  // ticks again it is stale (e.g. "Windows Settings is open…" after Clear) until the next action.
+  const [messageStale, setMessageStale] = useState(false);
+  // Selection that matches what is saved/applied; a different selection must go through an apply before "Done".
+  const [baselineKey, setBaselineKey] = useState<string | null>(null);
+  // Types opening in Desk2D at the previous status: a type that turns green later (chosen in Windows Settings while
+  // the ticks were edited) is ticked too, so the dialog never offers to hand back what the user just chose.
+  const prevDefaultsRef = useRef<Set<string> | null>(null);
+  // Unticked types Windows kept in Desk2D at the last apply (only Windows Settings can change them).
+  const keptAtApplyRef = useRef<Set<string>>(new Set());
   const [dontAskAgain, setDontAskAgain] = useState<boolean>(suppressDefaultAppPrompt);
-  const [appliedWithLock, setAppliedWithLock] = useState<boolean>(false);
+  // Selection (sorted list) at the last "Set as default"; a different selection needs a new apply.
+  const [appliedKey, setAppliedKey] = useState<string | null>(null);
+
+  const supported = Boolean(fileAssocStatus?.supported);
+  const settingsOnly = Boolean(fileAssocStatus?.settingsOnly);
+  const items = fileAssocStatus?.items ?? [];
+  const offerable = items.filter((it) => it.available !== false);
+  // Store builds: Windows Settings is the only way, so every offerable type counts as "wanted".
+  const wanted = settingsOnly ? offerable : offerable.filter((it) => selected.has(it.ext));
+  const pending = wanted.filter((it) => !it.isDefault);
+  // Unticking a type that opens in Desk2D today hands it back to the previous program (needs an apply).
+  const released = settingsOnly ? [] : offerable.filter((it) => it.isDefault && !selected.has(it.ext));
+  const selectionKey = Array.from(selected).sort().join(',');
+  useEffect(() => {
+    if (!fileAssocStatus?.supported) return;
+    const merged = new Set<CadAssociationExt>(storedSelection ?? CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext));
+    for (const it of fileAssocStatus.items) {
+      if (it.available !== false && it.isDefault) merged.add(it.ext);
+    }
+    const mergedKey = Array.from(merged).sort().join(',');
+    // The baseline is always known once the first status arrives; the ticks follow it only until the user edits them.
+    // Types that just turned green (chosen in Windows) are done: they join the ticks AND the baseline.
+    const newly = newlyDesk2DTypes(prevDefaultsRef.current, fileAssocStatus.items);
+    setBaselineKey((prev) =>
+      prev === null || !selectionTouchedRef.current ? mergedKey : selectionKeyWith(prev, newly),
+    );
+    if (!selectionTouchedRef.current) setSelected(merged);
+    else if (newly.length > 0) setSelected((prev) => withTypes(prev, newly));
+    // Keep "applied this selection" true after the merge, so kept-type guidance survives (Sol R8).
+    if (newly.length > 0) setAppliedKey((prev) => (prev === null ? prev : selectionKeyWith(prev, newly)));
+    // An unticked (handed-back) type chosen in Windows again makes the hand-back result outdated.
+    if (newly.some((ext) => !selected.has(ext))) {
+      setLastApplyHandedBack(false);
+      setMessageStale(true); // the old result names that type as handed back (Sol R9)
+    }
+    // A type Windows kept in Desk2D at the last apply now opens elsewhere: "Windows still opens … in Desk2D" is outdated.
+    // (A type that left Desk2D because of the apply itself is the expected hand-back and keeps its result.)
+    const leftKept = leftDesk2DTypes(prevDefaultsRef.current, fileAssocStatus.items).filter((ext) =>
+      keptAtApplyRef.current.has(ext),
+    );
+    if (leftKept.length > 0) {
+      // Stop tracking only the types that left; other kept types stay tracked (Sol R10).
+      for (const ext of leftKept) keptAtApplyRef.current.delete(ext);
+      setLastApplyHandedBack(false);
+      setMessageStale(true);
+    }
+    prevDefaultsRef.current = desk2DTypeSet(fileAssocStatus.items);
+  }, [fileAssocStatus, storedSelection]);
+  const selectionChanged = !settingsOnly && baselineKey !== null && selectionKey !== baselineKey;
+  const applied = appliedKey !== null;
+  const appliedThisSelection = appliedKey === selectionKey;
+  const allDone =
+    supported &&
+    items.length > 0 &&
+    pending.length === 0 &&
+    released.length === 0 &&
+    // A changed selection is saved through an apply first (otherwise "Done" would silently drop it).
+    !selectionChanged &&
+    // Nothing ticked is only "done" once that (empty) selection was applied/saved.
+    (wanted.length > 0 || appliedThisSelection || (storedSelection !== null && storedSelection.length === 0));
+  const selectedCount = offerable.filter((it) => selected.has(it.ext)).length;
+  // After applying this exact selection, anything still pending (or still opening in Desk2D although
+  // unticked, because Windows kept the user's own choice) can only be changed in Windows Settings.
+  const needsSettingsOnly = settingsOnly || (appliedThisSelection && (pending.length > 0 || released.length > 0));
+  // One Windows Settings target for every button/link: after applying this selection, types Windows still
+  // keeps in Desk2D need the generic Default apps page (with both lists in the guidance).
+  const keptAfterApply = appliedThisSelection ? released.map((it) => it.ext) : [];
+  const openWindowsSettingsForState = () => {
+    setLastApplyHandedBack(false);
+    setMessageStale(false);
+    return keptAfterApply.length > 0
+      ? onOpenWindowsDefaultApps(
+          keptAfterApply,
+          pending.map((it) => it.ext),
+        )
+      : onOpenWindowsDefaultApps();
+  };
 
   const toggleExt = (ext: CadAssociationExt) => {
+    selectionTouchedRef.current = true;
+    setMessageStale(true);
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(ext)) next.delete(ext);
@@ -1649,74 +1989,127 @@ const DefaultAppsModal: React.FC<{
     });
   };
 
-  const handleDismiss = () => {
+  const persistDontAsk = () => {
     if (dontAskAgain !== suppressDefaultAppPrompt) {
       onSaveSuppressDefaultAppPrompt(dontAskAgain);
     }
+  };
+
+  const handleDismiss = () => {
+    persistDontAsk();
     onClose();
   };
 
-  const handleApply = async () => {
-    if (dontAskAgain !== suppressDefaultAppPrompt) {
-      onSaveSuppressDefaultAppPrompt(dontAskAgain);
+  const handlePrimary = async () => {
+    persistDontAsk();
+    if (allDone) {
+      onClose();
+      return;
     }
+    if (needsSettingsOnly) {
+      // Store builds (or a second click after registering this selection): Windows Settings is the next step.
+      // Unticked types Windows still opens in Desk2D need the generic page (Desk2D's page no longer lists them).
+      openWindowsSettingsForState();
+      setAppliedKey(selectionKey);
+      return;
+    }
+    setMessageStale(false);
     const res = await onApplyFileAssociations(Array.from(selected), true);
     if (res && res.supported) {
-      if (res.lockedExtensions && res.lockedExtensions.length > 0) {
-        setAppliedWithLock(true);
-      } else {
+      setBaselineKey(selectionKey);
+      setStoredSelection(Array.from(selected));
+      setLastApplyHandedBack(released.length > 0);
+      const stillPending = res.items.filter(
+        (it) => selected.has(it.ext) && it.available !== false && !it.isDefault,
+      );
+      const stillDesk2D = res.items.filter(
+        (it) => !selected.has(it.ext) && it.available !== false && it.isDefault,
+      );
+      keptAtApplyRef.current = new Set(stillDesk2D.map((it) => it.ext));
+      // Keep the dialog open when types were handed back, so the result message is visible.
+      if (stillPending.length === 0 && stillDesk2D.length === 0 && released.length === 0) {
         onClose();
+      } else {
+        setAppliedKey(selectionKey);
       }
     }
   };
 
+  const primaryLabel = fileAssocBusy
+    ? 'Working…'
+    : allDone
+      ? 'Done'
+      : needsSettingsOnly
+        ? 'Open Windows Settings'
+        : selectedCount === 0 || released.length > 0 || pending.length === 0
+          ? 'Apply changes'
+          : `Set as default (${selectedCount})`;
+
   return (
     <>
       <div className="modal-header">
-        <h3>Set Desk2D as Default App for CAD Files</h3>
+        <h3 id="desk2d-modal-title">Open CAD Files with Desk2D</h3>
         <button type="button" onClick={handleDismiss} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
-      <div className="modal-body">
+      <div className="modal-body" data-testid="default-apps-dialog">
         <p className="prop-hint" style={{ marginTop: 0, marginBottom: 10 }}>
-          Choose which 2D CAD file types should open directly in Desk2D when double-clicked in Windows Explorer
-          (per-user setting — no administrator rights required; unchecked types keep their existing program).
+          {settingsOnly
+            ? 'Make CAD files open in Desk2D when you double-click them in File Explorer. Windows asks you to choose Desk2D once per file type in Windows Settings.'
+            : 'Choose which file types open in Desk2D when you double-click them in File Explorer. Your other CAD programs stay installed, and you can switch back anytime in Windows Settings.'}
         </p>
 
-        {fileAssocStatus && !fileAssocStatus.supported ? (
+        {fileAssocStatus && !supported ? (
           <div className="file-assoc-banner">
-            Automatic Windows file registration is active in the <strong>Desk2D Desktop App</strong> or local{' '}
-            <strong>Desk2D (Web)</strong> launcher. You can also run <code>desktop\Register-FileAssociations.ps1</code> directly.
+            File types can only be registered from the installed <strong>Desk2D desktop app</strong> (or the local{' '}
+            <strong>Desk2D (Web)</strong> launcher, which can run <code>desktop\Register-FileAssociations.ps1</code>).
           </div>
         ) : (
           <>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                {fileAssocLoading ? 'Checking current Windows associations…' : 'Select file types to associate:'}
+            <div className="file-assoc-toolbar">
+              <span className="file-assoc-toolbar-label" role="status" aria-live="polite">
+                {fileAssocLoading
+                  ? 'Checking Windows…'
+                  : settingsOnly
+                    ? 'Current program for each file type:'
+                    : 'File types (current program on the right):'}
               </span>
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div className="file-assoc-toolbar-btns">
+                {!settingsOnly && (
+                  <>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      disabled={fileAssocBusy}
+                      onClick={() => {
+                        selectionTouchedRef.current = true;
+                        setMessageStale(true);
+                        setSelected(new Set(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)));
+                      }}
+                    >
+                      Select all
+                    </button>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      disabled={fileAssocBusy}
+                      onClick={() => {
+                        selectionTouchedRef.current = true;
+                        setMessageStale(true);
+                        setSelected(new Set());
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   className="mini-btn"
-                  disabled={fileAssocBusy}
-                  onClick={() => setSelected(new Set(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)))}
-                >
-                  Select All
-                </button>
-                <button
-                  type="button"
-                  className="mini-btn"
-                  disabled={fileAssocBusy}
-                  onClick={() => setSelected(new Set())}
-                >
-                  Clear
-                </button>
-                <button
-                  type="button"
-                  className="mini-btn"
+                  data-testid="file-assoc-check-again"
                   disabled={fileAssocBusy || fileAssocLoading}
                   onClick={onRefreshFileAssociations}
                 >
-                  ↻ Refresh
+                  ↻ Check again
                 </button>
               </div>
             </div>
@@ -1724,12 +2117,31 @@ const DefaultAppsModal: React.FC<{
               status={fileAssocStatus}
               selected={selected}
               disabled={fileAssocBusy}
+              readOnly={settingsOnly}
               onToggle={toggleExt}
             />
+            {allDone ? (
+              <div className="file-assoc-banner is-ok" role="status" data-testid="file-assoc-all-done">
+                {wanted.length === 0
+                  ? '✓ Done — no CAD file types are set to open in Desk2D.'
+                  : `✓ ${wanted.map((it) => it.ext).join(', ')} ${wanted.length === 1 ? 'opens' : 'open'} in Desk2D${offerable.length === items.length ? ' — all set.' : '.'}`}
+              </div>
+            ) : (
+              <FileAssociationSteps
+                settingsOnly={settingsOnly}
+                disabled={fileAssocBusy}
+                keptExts={keptAfterApply}
+                onOpenWindowsSettings={openWindowsSettingsForState}
+              />
+            )}
           </>
         )}
 
-        {fileAssocMessage && <div className="file-assoc-banner">{fileAssocMessage}</div>}
+        {fileAssocMessage && !messageStale && (!allDone || lastApplyHandedBack) && (
+          <div className="file-assoc-banner" role="status" aria-live="polite" data-testid="file-assoc-message">
+            {fileAssocMessage}
+          </div>
+        )}
 
         <label className="check-inline" style={{ marginTop: 12 }}>
           <input
@@ -1745,34 +2157,47 @@ const DefaultAppsModal: React.FC<{
         </label>
       </div>
       <div className="modal-footer">
-        {fileAssocStatus?.supported && (
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={fileAssocBusy}
-            onClick={onOpenWindowsDefaultApps}
-            title="Open Windows Settings -> Default Apps for Desk2D"
-          >
-            Windows Default Apps…
+        {!allDone && (
+          <button type="button" className="btn-secondary" disabled={fileAssocBusy} onClick={handleDismiss}>
+            {applied ? 'Close' : 'Not now'}
           </button>
         )}
-        <button type="button" className="btn-secondary" disabled={fileAssocBusy} onClick={handleDismiss}>
-          {appliedWithLock ? 'Done' : 'Not Now'}
-        </button>
-        {(!fileAssocStatus || fileAssocStatus.supported) && (
+        {supported && (
           <button
             type="button"
             className="btn-primary"
-            disabled={fileAssocBusy || selected.size === 0}
-            onClick={() => void handleApply()}
+            data-testid="default-apps-primary"
+            disabled={
+              fileAssocBusy ||
+              (!allDone && !needsSettingsOnly && !selectionChanged && selectedCount === 0 && released.length === 0)
+            }
+            onClick={() => void handlePrimary()}
           >
-            {fileAssocBusy ? 'Applying…' : `Set as Default App (${selected.size})`}
+            {primaryLabel}
           </button>
         )}
       </div>
     </>
   );
 };
+
+const desk2DTypeSet = (items: FileAssociationStatusResponse['items']) =>
+  new Set<string>(items.filter((it) => it.available !== false && it.isDefault).map((it) => it.ext));
+// Keep the user's edited ticks, but tick types that turned green since the previous status.
+const withTypes = (prev: Set<CadAssociationExt>, added: CadAssociationExt[]): Set<CadAssociationExt> => {
+  if (added.every((ext) => prev.has(ext))) return prev;
+  const next = new Set(prev);
+  for (const ext of added) next.add(ext);
+  return next;
+};
+// Settings file associations start from the saved choice (all types until the user applied one; types the user asked
+// for, even if Windows still waits for confirmation) + types that open in Desk2D now — the same rule as the
+// "Open CAD Files with Desk2D" dialog, so Settings never claims "all set" while the startup prompt still asks.
+const assocSeed = (items: FileAssociationStatusResponse['items']) =>
+  new Set<CadAssociationExt>([
+    ...(readFileAssocSelection() ?? CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)),
+    ...items.filter((it) => it.isDefault).map((it) => it.ext),
+  ]);
 
 const UnitsModal: React.FC<{
   settings: DrawingSettings;
@@ -1804,7 +2229,7 @@ const UnitsModal: React.FC<{
     extensions: CadAssociationExt[],
     openWindowsSettingsOnLock?: boolean,
   ) => Promise<FileAssociationStatusResponse | null>;
-  onOpenWindowsDefaultApps: () => void;
+  onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
   onSaveSettings: (p: Partial<DrawingSettings>) => void;
   onOpenDimStyles?: () => void;
@@ -1849,6 +2274,9 @@ const UnitsModal: React.FC<{
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
   const [usageCounter, setUsageCounter] = useState<boolean>(usageCounterEnabled);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
+  const [autoConsentPrompt, setAutoConsentPrompt] = useState<boolean>(false);
+  // Download-only installs (MSI) never use update statistics; keep the switch only so an earlier opt-in can be undone.
+  const [hadUpdateConsentOnOpen] = useState<boolean>(updateTelemetryConsent);
 
   useEffect(() => {
     if (appUpdate?.mode) {
@@ -1870,21 +2298,70 @@ const UnitsModal: React.FC<{
   const settingsVisibleTabSet = useMemo(() => new Set<RibbonTabId>(settingsVisibleTabs), [settingsVisibleTabs]);
   const settingsHiddenAvailableCount = settingsAvailableTabs.length - settingsVisibleTabs.length;
   const [assocSelected, setAssocSelected] = useState<Set<CadAssociationExt>>(
-    () =>
-      new Set<CadAssociationExt>(
-        (fileAssocStatus?.items ?? []).filter((it) => it.isDefault).map((it) => it.ext),
-      ),
+    () => assocSeed(fileAssocStatus?.items ?? []),
   );
+  const assocSelectionKey = Array.from(assocSelected).sort().join(',');
+  // Same selection already applied and only "hand back" changes remain: Windows kept its own choice
+  // (UserChoice) — only Windows Settings can change it, so applying again would do nothing.
+  const [assocLastAppliedKey, setAssocLastAppliedKey] = useState<string | null>(null);
+  // Selection Settings started from (saved choice + types in Desk2D), or the last applied one: a different selection
+  // can be applied even when Windows defaults would not change (e.g. dropping a type Windows never confirmed).
+  const [assocBaselineKey, setAssocBaselineKey] = useState<string | null>(() =>
+    fileAssocStatus?.items ? Array.from(assocSeed(fileAssocStatus.items)).sort().join(',') : null,
+  );
+  const {
+    adds: assocAdds,
+    releases: assocReleases,
+    hasChanges: assocHasChanges,
+    applyLabel: assocApplyLabel,
+    onlyStuckReleases: assocOnlyStuckReleases,
+    keptAfterApply: assocKeptAfterApply,
+    pendingExts: assocPendingExts,
+    desk2DExts: assocDesk2DExts,
+    allSet: assocAllSet,
+  } = settingsFileAssocView(fileAssocStatus, assocSelected, assocLastAppliedKey, assocBaselineKey);
   const assocTouchedRef = useRef(false);
+  const [assocLastApplyHandedBack, setAssocLastApplyHandedBack] = useState(false);
+  // Same rule as the dialog: editing the ticks makes the last result/guidance message stale until the next action.
+  const [assocMessageStale, setAssocMessageStale] = useState(false);
 
+  const assocPrevDefaultsRef = useRef<Set<string> | null>(null);
+  const assocKeptAtApplyRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!assocTouchedRef.current && fileAssocStatus?.items) {
-      setAssocSelected(new Set(fileAssocStatus.items.filter((it) => it.isDefault).map((it) => it.ext)));
+    if (!fileAssocStatus?.items) return;
+    const newly = newlyDesk2DTypes(assocPrevDefaultsRef.current, fileAssocStatus.items);
+    // An unticked (handed-back) type chosen in Windows again makes the hand-back result outdated
+    // (also after "Check again", which reseeds the ticks).
+    if (newly.some((ext) => !assocSelected.has(ext))) {
+      setAssocLastApplyHandedBack(false);
+      setAssocMessageStale(true); // the old result names that type as handed back (Sol R9)
     }
+    // A type Windows kept in Desk2D at the last apply now opens elsewhere: "Windows still opens … in Desk2D" is outdated.
+    // (A type that left Desk2D because of the apply itself is the expected hand-back and keeps its result.)
+    const assocLeftKept = leftDesk2DTypes(assocPrevDefaultsRef.current, fileAssocStatus.items).filter((ext) =>
+      assocKeptAtApplyRef.current.has(ext),
+    );
+    if (assocLeftKept.length > 0) {
+      // Stop tracking only the types that left; other kept types stay tracked (Sol R10).
+      for (const ext of assocLeftKept) assocKeptAtApplyRef.current.delete(ext);
+      setAssocLastApplyHandedBack(false);
+      setAssocMessageStale(true);
+    }
+    if (!assocTouchedRef.current) {
+      const seed = assocSeed(fileAssocStatus.items);
+      setAssocSelected(seed);
+      setAssocBaselineKey(Array.from(seed).sort().join(','));
+    } else if (newly.length > 0) {
+      setAssocSelected((prev) => withTypes(prev, newly));
+      setAssocBaselineKey((prev) => (prev === null ? prev : selectionKeyWith(prev, newly)));
+      setAssocLastAppliedKey((prev) => (prev === null ? prev : selectionKeyWith(prev, newly)));
+    }
+    assocPrevDefaultsRef.current = desk2DTypeSet(fileAssocStatus.items);
   }, [fileAssocStatus]);
 
   const toggleAssocExt = (ext: CadAssociationExt) => {
     assocTouchedRef.current = true;
+    setAssocMessageStale(true);
     setAssocSelected((prev) => {
       const next = new Set(prev);
       if (next.has(ext)) next.delete(ext);
@@ -2073,7 +2550,13 @@ const UnitsModal: React.FC<{
         <div className="span-2 feature-gate-box">
           {(() => {
             const isMsixStore = appUpdate?.bundleKind === 'msix';
-            const effectiveMode = isMsixStore
+            // Installs that cannot update themselves inside Desk2D (e.g. MSI): no Automatic, no stats opt-in.
+            const isManualOnly =
+              !isMsixStore &&
+              appUpdate?.runtime === 'tauri' &&
+              appUpdate.bundleKind !== 'unknown' &&
+              !appUpdate.nativeInstallSupported;
+            const effectiveMode: AppUpdateMode = isMsixStore || isManualOnly
               ? updateMode === 'off'
                 ? 'off'
                 : 'notify'
@@ -2086,22 +2569,36 @@ const UnitsModal: React.FC<{
               <>
                 <div className="settings-update-row">
                   <label style={{ flex: 1, minWidth: 220 }}>
-                    {tUi('settings.updates.modeLabel', uiLang)}
+                    {isMsixStore || isManualOnly
+                      ? tUi('settings.updates.modeLabelStore', uiLang)
+                      : tUi('settings.updates.modeLabel', uiLang)}
                     <select
                       data-testid="settings-update-mode"
                       value={effectiveMode}
                       onChange={(e) => {
                         const next = e.target.value as AppUpdateMode;
-                        if (next === 'auto' && (isMsixStore || !telemetryConsent)) return;
+                        if (next === 'auto' && !isMsixStore && !isManualOnly && !telemetryConsent) {
+                          // Automatic updates send the anonymous update trace (owner decision #51):
+                          // ask right here instead of a greyed-out, unexplained option.
+                          setAutoConsentPrompt(true);
+                          return;
+                        }
+                        setAutoConsentPrompt(false);
                         setUpdateMode(next);
                       }}
                     >
-                      <option value="notify">{tUi('settings.updates.modeNotify', uiLang)}</option>
-                      <option value="auto" disabled={isMsixStore || !telemetryConsent}>
-                        {!isMsixStore && telemetryConsent
-                          ? tUi('settings.updates.modeAuto', uiLang)
-                          : tUi('settings.updates.modeAutoRequiresConsent', uiLang)}
+                      <option value="notify">
+                        {isMsixStore || isManualOnly
+                          ? tUi('settings.updates.modeNotifyStore', uiLang)
+                          : tUi('settings.updates.modeNotify', uiLang)}
                       </option>
+                      {!isMsixStore && !isManualOnly && (
+                        <option value="auto">
+                          {telemetryConsent
+                            ? tUi('settings.updates.modeAuto', uiLang)
+                            : tUi('settings.updates.modeAutoRequiresConsent', uiLang)}
+                        </option>
+                      )}
                       <option value="off">{tUi('settings.updates.modeOff', uiLang)}</option>
                     </select>
                   </label>
@@ -2119,39 +2616,116 @@ const UnitsModal: React.FC<{
                     </button>
                   )}
                 </div>
-                {isMsixStore ? (
-                  <p className="prop-hint" data-testid="settings-store-managed-hint" style={{ margin: '6px 0 0' }}>
-                    {tUi('settings.updates.storeManagedHint', uiLang)}
-                  </p>
-                ) : (
-                  <>
-                    <label className="check-inline" style={{ marginTop: 8 }}>
-                      <input
-                        type="checkbox"
-                        data-testid="settings-update-telemetry-toggle"
-                        checked={telemetryConsent}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setTelemetryConsent(checked);
-                          if (!checked && updateMode === 'auto') {
-                            setUpdateMode('notify');
-                          }
-                        }}
-                      />
-                      <span>
-                        <strong>{tUi('settings.updates.telemetryToggle', uiLang)}</strong>
-                      </span>
-                    </label>
-                    <p className="prop-hint" style={{ margin: '4px 0 0' }}>
-                      {tUi('settings.updates.telemetryDesc', uiLang)}
-                    </p>
-                    {!telemetryConsent && (
-                      <p className="prop-hint" data-testid="settings-auto-consent-hint" style={{ margin: '4px 0 0' }}>
-                        {tUi('settings.updates.autoConsentHint', uiLang)}
-                      </p>
-                    )}
-                  </>
+                {isMsixStore && (
+                  <div className="settings-store-auto" data-testid="settings-store-managed-hint">
+                    <span className="settings-store-auto-icon" aria-hidden="true">✓</span>
+                    <div className="settings-store-auto-copy">
+                      <strong>{tUi('settings.updates.storeAutoTitle', uiLang)}</strong>
+                      <span>{tUi('settings.updates.storeManagedHint', uiLang)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      data-testid="settings-open-store-btn"
+                      onClick={() => {
+                        void openAllowedUpdateUrl(DESK2D_MS_STORE_APP_URL);
+                      }}
+                    >
+                      {tUi('update.dialog.openMicrosoftStore', uiLang)} ↗
+                    </button>
+                  </div>
                 )}
+                <>
+                  {isManualOnly && (
+                    <div className="settings-store-auto is-manual" data-testid="settings-manual-only-hint">
+                      <span className="settings-store-auto-icon" aria-hidden="true">i</span>
+                      <div className="settings-store-auto-copy">
+                        <strong>{tUi('settings.updates.manualOnlyTitle', uiLang)}</strong>
+                        <span>
+                          {tUi(
+                            appUpdate?.bundleKind === 'msi'
+                              ? 'settings.updates.manualOnlyHint'
+                              : 'settings.updates.manualOnlyHintGeneric',
+                            uiLang,
+                          )}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        data-testid="settings-open-download-btn"
+                        onClick={() => {
+                          void openAllowedUpdateUrl(getManualDownloadSectionUrl(uiLang));
+                        }}
+                      >
+                        {uiLang === 'da' ? 'desk2d.com/da/#download' : 'desk2d.com/#download'} ↗
+                      </button>
+                    </div>
+                  )}
+                  {!isManualOnly && !isMsixStore && autoConsentPrompt && !telemetryConsent && (
+                    <div className="settings-auto-consent-card" role="group" aria-live="polite" aria-label={tUi('settings.updates.autoConsentTitle', uiLang)} data-testid="settings-auto-consent-card">
+                      <strong>{tUi('settings.updates.autoConsentTitle', uiLang)}</strong>
+                      <p>{tUi('settings.updates.autoConsentBody', uiLang)}</p>
+                      <div className="settings-auto-consent-actions">
+                        <button
+                          type="button"
+                          className="mini-btn accent"
+                          data-testid="settings-auto-consent-accept"
+                          onClick={() => {
+                            setTelemetryConsent(true);
+                            setUpdateMode('auto');
+                            setAutoConsentPrompt(false);
+                          }}
+                        >
+                          {tUi('settings.updates.autoConsentAccept', uiLang)}
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          data-testid="settings-auto-consent-cancel"
+                          onClick={() => setAutoConsentPrompt(false)}
+                        >
+                          {tUi('settings.updates.autoConsentCancel', uiLang)}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {((!isManualOnly && !isMsixStore) || hadUpdateConsentOnOpen) && (
+                    <>
+                      <label className="check-inline" style={{ marginTop: 8 }}>
+                        <input
+                          type="checkbox"
+                          data-testid="settings-update-telemetry-toggle"
+                          checked={telemetryConsent}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setTelemetryConsent(checked);
+                            if (checked) setAutoConsentPrompt(false);
+                            if (!checked && updateMode === 'auto') {
+                              setUpdateMode('notify');
+                            }
+                          }}
+                        />
+                        <span>
+                          <strong>{tUi('settings.updates.telemetryToggle', uiLang)}</strong>
+                        </span>
+                      </label>
+                      <p className="prop-hint" style={{ margin: '4px 0 0' }}>
+                        {tUi('settings.updates.telemetryDesc', uiLang)}
+                      </p>
+                      {(isManualOnly || isMsixStore) && telemetryConsent && (
+                        <p className="prop-hint" data-testid="settings-manual-stats-optout" style={{ margin: '4px 0 0' }}>
+                          {tUi('settings.updates.manualOnlyStatsHint', uiLang)}
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {!isManualOnly && !isMsixStore && !telemetryConsent && !autoConsentPrompt && (
+                    <p className="prop-hint" data-testid="settings-auto-consent-hint" style={{ margin: '4px 0 0' }}>
+                      {tUi('settings.updates.autoConsentHint', uiLang)}
+                    </p>
+                  )}
+                </>
               </>
             );
           })()}
@@ -2187,43 +2761,115 @@ const UnitsModal: React.FC<{
                 status={fileAssocStatus}
                 selected={assocSelected}
                 disabled={fileAssocBusy}
+                readOnly={Boolean(fileAssocStatus.settingsOnly)}
                 onToggle={toggleAssocExt}
               />
               <div className="file-assoc-actions">
-                <button
-                  type="button"
-                  className="mini-btn accent"
-                  disabled={fileAssocBusy}
-                  onClick={() => {
-                    if (suppressPrompt !== suppressDefaultAppPrompt) {
-                      onSaveSuppressDefaultAppPrompt(suppressPrompt);
-                    }
-                    assocTouchedRef.current = false;
-                    void onApplyFileAssociations(Array.from(assocSelected), true);
-                  }}
-                >
-                  {fileAssocBusy ? 'Applying…' : 'Apply File Associations'}
-                </button>
-                <button
-                  type="button"
-                  className="mini-btn"
-                  disabled={fileAssocBusy}
-                  onClick={() => {
-                    assocTouchedRef.current = true;
-                    setAssocSelected(new Set(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)));
-                  }}
-                >
-                  Select All
-                </button>
-                <button
-                  type="button"
-                  className="mini-btn"
-                  disabled={fileAssocBusy}
-                  onClick={onOpenWindowsDefaultApps}
-                  title="Open Windows Settings -> Default Apps for Desk2D"
-                >
-                  Windows Default Apps…
-                </button>
+                {fileAssocStatus.settingsOnly ? (
+                  <button
+                    type="button"
+                    className={assocAllSet ? 'mini-btn' : 'mini-btn accent'}
+                    data-testid="settings-file-assoc-open-windows"
+                    disabled={fileAssocBusy}
+                    onClick={() => {
+                      setAssocMessageStale(false);
+                      onOpenWindowsDefaultApps();
+                    }}
+                  >
+                    Open Windows Settings
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="mini-btn accent"
+                      data-testid="settings-file-assoc-apply"
+                      disabled={fileAssocBusy || !assocHasChanges || assocOnlyStuckReleases}
+                      title={
+                        assocOnlyStuckReleases
+                          ? 'Windows still opens these types in Desk2D — only Windows Settings can change that.'
+                          : assocHasChanges
+                            ? undefined
+                            : assocSelected.size === 0
+                              ? 'Tick the file types you want, or use Select all.'
+                              : 'The ticked types already open in Desk2D — tick or untick a type to change it.'
+                      }
+                      onClick={() => {
+                        if (suppressPrompt !== suppressDefaultAppPrompt) {
+                          onSaveSuppressDefaultAppPrompt(suppressPrompt);
+                        }
+                        // Keep the requested selection through the readback, so a type Windows keeps in Desk2D
+                        // stays unticked and the guard below can explain it.
+                        assocTouchedRef.current = true;
+                        const key = assocSelectionKey;
+                        const handsBack = assocReleases > 0;
+                        setAssocMessageStale(false);
+                        const requested = new Set<string>(assocSelected);
+                        void onApplyFileAssociations(Array.from(assocSelected), true).then((res) => {
+                          if (res?.supported) {
+                            assocKeptAtApplyRef.current = new Set(
+                              res.items
+                                .filter((it) => !requested.has(it.ext) && it.available !== false && it.isDefault)
+                                .map((it) => it.ext),
+                            );
+                            setAssocLastAppliedKey(key);
+                            setAssocBaselineKey(key);
+                            setAssocLastApplyHandedBack(handsBack);
+                          }
+                        });
+                      }}
+                    >
+                      {fileAssocBusy ? 'Applying…' : assocApplyLabel}
+                    </button>
+                    {!fileAssocBusy && assocHasChanges && !assocOnlyStuckReleases && assocAdds === 0 && assocReleases === 0 && (
+                      <span className="file-assoc-apply-hint" data-testid="settings-file-assoc-apply-hint">
+                        Saves your choice — no Windows default changes.
+                      </span>
+                    )}
+                    {!fileAssocBusy && (!assocHasChanges || assocOnlyStuckReleases) && (
+                      <span className="file-assoc-apply-hint" data-testid="settings-file-assoc-apply-hint">
+                        {assocOnlyStuckReleases
+                          ? 'Windows still opens these types in Desk2D — change them in Windows Settings.'
+                          : assocSelected.size === 0
+                            ? 'Nothing to change — tick a file type (or Select all) first.'
+                            : 'The ticked types already open in Desk2D — tick or untick a type to change it.'}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      disabled={fileAssocBusy}
+                      onClick={() => {
+                        assocTouchedRef.current = true;
+                        setAssocMessageStale(true);
+                        setAssocSelected(new Set(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)));
+                      }}
+                    >
+                      Select all
+                    </button>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      disabled={fileAssocBusy}
+                      onClick={() => {
+                        setAssocLastApplyHandedBack(false);
+                        setAssocMessageStale(false);
+                        if (assocKeptAfterApply.length > 0) {
+                          onOpenWindowsDefaultApps(assocKeptAfterApply, assocPendingExts);
+                        } else {
+                          onOpenWindowsDefaultApps();
+                        }
+                      }}
+                      title={
+                        assocKeptAfterApply.length > 0
+                          ? 'Open Windows Settings → Default apps (search a file type there)'
+                          : "Open Windows Settings → Default apps on Desk2D's page"
+                      }
+                    >
+                      Open Windows Settings
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   className="mini-btn"
@@ -2233,10 +2879,27 @@ const UnitsModal: React.FC<{
                     onRefreshFileAssociations();
                   }}
                 >
-                  ↻ Refresh
+                  ↻ Check again
                 </button>
               </div>
-              {fileAssocMessage && <div className="file-assoc-banner">{fileAssocMessage}</div>}
+              <p className="prop-hint" style={{ margin: '6px 0 0' }}>
+                {fileAssocStatus.settingsOnly
+                  ? assocAllSet
+                    ? 'Installed from Microsoft Store: to change a default app later, use "Open Windows Settings".'
+                    : 'Installed from Microsoft Store: Windows lets only you choose default apps. Click "Open Windows Settings", click a file type Desk2D offers, choose Desk2D, then "Set default". The status updates when you come back.'
+                  : 'Tick the types to open in Desk2D and click "Set as default" or "Apply changes" (applies right away — Save/Cancel below do not change it). If Windows asks you to confirm, choose Desk2D for each type in the Settings window that opens. The status updates when you come back.'}
+              </p>
+              {/* Once everything is set, earlier "Windows Settings is open…" guidance is stale: show the result instead. */}
+              {fileAssocMessage && !assocMessageStale && (!assocAllSet || assocLastApplyHandedBack) && (
+                <div className="file-assoc-banner" role="status" aria-live="polite" data-testid="settings-file-assoc-message">
+                  {fileAssocMessage}
+                </div>
+              )}
+              {assocAllSet && (
+                <div className="file-assoc-banner is-ok" role="status" data-testid="settings-file-assoc-all-set">
+                  ✓ {assocDesk2DExts.join(', ')} {assocDesk2DExts.length === 1 ? 'opens' : 'open'} in Desk2D — all set.
+                </div>
+              )}
             </>
           ) : (
             <p className="prop-hint" style={{ margin: '2px 0 6px' }}>
@@ -2251,7 +2914,7 @@ const UnitsModal: React.FC<{
               checked={!suppressPrompt}
               onChange={(e) => setSuppressPrompt(!e.target.checked)}
             />
-            <span>Ask on startup to set Desk2D as default app for CAD files</span>
+            <span>Ask on startup until the chosen CAD file types open in Desk2D</span>
           </label>
         </div>
 
@@ -2488,6 +3151,15 @@ const HELP_APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FR
 
 type HelpTabId = 'all' | 'guides' | 'videos' | 'commands' | 'shortcuts';
 
+function HelpPlayIcon() {
+  return (
+    <svg className="help-play-icon" width="22" height="16" viewBox="0 0 22 16" aria-hidden="true" focusable="false">
+      <rect width="22" height="16" rx="4" fill="#ed0016" />
+      <path d="M9 4.5v7L15 8z" fill="#fff" />
+    </svg>
+  );
+}
+
 const HelpModal: React.FC<{
   showPreviewFeatures: boolean;
   onClose: () => void;
@@ -2663,7 +3335,7 @@ const HelpModal: React.FC<{
           className={effectiveTab === 'videos' ? 'active' : ''}
           onClick={() => setActiveTab('videos')}
         >
-          Videos ({results.videos.length})
+          <HelpPlayIcon /> Videos ({results.videos.length})
         </button>
         <button
           type="button"
@@ -2738,16 +3410,31 @@ const HelpModal: React.FC<{
                       >
                       <div className="help-article-head-main">
                         <span className="help-cat-badge">{art.categoryLabel}</span>
-                        {artVideos.length > 0 && (
-                          <span className="help-video-badge" title="Includes YouTube video tutorial">
-                            ▶ Video
-                          </span>
-                        )}
                         <strong>{art.title}</strong>
                       </div>
                       <span className="help-article-chev">{isOpen ? '▾' : '▸'}</span>
                     </button>
                     <p className="help-article-summary">{art.summary}</p>
+                    {artVideos.length > 0 && (
+                      <div className="help-article-videos" role="group" aria-label="YouTube tutorials">
+                        {artVideos.map((vid) => (
+                          <a
+                            key={vid.slug}
+                            href={vid.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="help-video-inline-link"
+                            onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                            title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
+                            aria-label={`Watch ${vid.title} on YouTube (${vid.duration}, opens in browser)`}
+                          >
+                            <HelpPlayIcon />
+                            <span>{vid.title}</span>
+                            <span className="help-link-time">{vid.duration} ↗</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
                     {isOpen && (
                       <div className="help-article-details">
                         <ol className="help-steps">
@@ -2759,24 +3446,6 @@ const HelpModal: React.FC<{
                           <div className="help-tip-box">
                             {art.tips.map((tip, i) => (
                               <div key={i}><strong>Tip:</strong> {tip}</div>
-                            ))}
-                          </div>
-                        )}
-                        {artVideos.length > 0 && (
-                          <div className="help-article-videos">
-                            <span className="help-article-videos-label">Video tutorials (YouTube):</span>
-                            {artVideos.map((vid) => (
-                              <a
-                                key={vid.slug}
-                                href={vid.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="help-video-inline-link"
-                                onClick={(e) => handleExternalLinkClick(e, vid.url)}
-                                title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
-                              >
-                                ▶ {vid.title} ({vid.duration}) ↗
-                              </a>
                             ))}
                           </div>
                         )}
@@ -2821,7 +3490,7 @@ const HelpModal: React.FC<{
                   className="help-video-channel-link"
                   onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
                 >
-                  Open YouTube Channel ↗
+                  <HelpPlayIcon /> Open YouTube Channel ↗
                 </a>
               </div>
             )}
@@ -2879,9 +3548,10 @@ const HelpModal: React.FC<{
                       rel="noopener noreferrer"
                       className="help-video-watch-btn"
                       onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                      aria-label={`Watch ${vid.title} on YouTube (opens in browser)`}
                       title={`Watch "${vid.title}" on YouTube`}
                     >
-                      ▶ Watch ↗
+                      <HelpPlayIcon /> Watch on YouTube ↗
                     </a>
                   </div>
                 </article>
@@ -2994,7 +3664,7 @@ const HelpModal: React.FC<{
             onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
             title="Open Desk2D learning videos on YouTube"
           >
-            ▶ YouTube Tutorials ↗
+            <HelpPlayIcon /> YouTube Tutorials ↗
           </a>
           {onOpenFeedback && (
             <button

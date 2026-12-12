@@ -1253,4 +1253,52 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     expect(openedDirect).toBe(true);
     expect(openedUrls).toEqual([DESK2D_MS_STORE_APP_URL]);
   });
+
+  it('resolves the Microsoft Store (MSIX) install type at startup, before any update check (D2D-20261211-E87B9C)', async () => {
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'get_updater_capabilities') {
+        return { configured: false, inAppSupported: false, platform: 'windows', arch: 'x64', bundleKind: 'msix', currentVersion: '1.0.0-beta.11' };
+      }
+      return null;
+    });
+    const fetchMock = vi.fn();
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.11',
+      runtime: 'tauri',
+      platform: 'windows',
+      storage: null,
+      fetchFn: fetchMock as unknown as typeof fetch,
+      tauriInvoke: invoke,
+      startupDelayMs: Infinity,
+    });
+    await vi.waitFor(() => {
+      expect(getAppUpdateState().bundleKind).toBe('msix');
+    });
+    // Local IPC only: no manifest fetch and no telemetry before the user (or the timer) checks.
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalledWith('check_desktop_update');
+  });
+
+  it('marks an MSI install as manual-download only at startup, so Settings never offers Automatic (user-test R1)', async () => {
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'get_updater_capabilities') {
+        return { configured: true, inAppSupported: false, platform: 'windows', arch: 'x64', bundleKind: 'msi', currentVersion: '1.0.0-beta.11' };
+      }
+      return null;
+    });
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.11',
+      runtime: 'tauri',
+      platform: 'windows',
+      storage: null,
+      fetchFn: vi.fn() as unknown as typeof fetch,
+      tauriInvoke: invoke,
+      startupDelayMs: Infinity,
+    });
+    await vi.waitFor(() => {
+      expect(getAppUpdateState().bundleKind).toBe('msi');
+    });
+    expect(getAppUpdateState().nativeInstallSupported).toBe(false);
+    expect(getAppUpdateState().nativeUpdaterConfigured).toBe(true);
+  });
 });

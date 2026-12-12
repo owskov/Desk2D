@@ -38,11 +38,11 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
   console.log('\n=== Suite 01: Release Hygiene, Oracles, Additive _headers & 3-Phase SW CSP ===');
 
   // 1.1 Matrix meta-test + Independent Canonical Oracle Negative Self-Test
-  await runner.test('1.1 Matrix completeness (full catalog v1/v2 parity & 14 MCP tools) & canonical oracle self-test', async () => {
+  await runner.test('1.1 Matrix completeness (full catalog v1/v2 parity & Node/desktop MCP tools) & canonical oracle self-test', async () => {
     const val = validateMatricesAgainstSource();
-    assert(val.ok, `Unmapped commands (${val.missingCmds.join(',')}) or MCP tools (${val.missingTools.join(',')})`);
-    assert(val.v1Count >= 195 && val.v2Count === val.v1Count + 1, `Expected v1Count>=195 & v2=v1+1 (AICHAT only), got ${val.v1Count}/${val.v2Count}`);
-    assert(val.mcpToolCount >= 14, `Expected >=14 MCP tools, got ${val.mcpToolCount}`);
+    assert(val.ok, `Unmapped commands (${val.missingCmds.join(',')}) or missing/misclassified MCP tools (${val.missingTools.join(',')})`);
+    assert(val.v1Count >= 195 && val.v2Count === val.v1Count + 2, `Expected v1Count>=195 & v2=v1+2 (AICHAT + AICONNECT), got ${val.v1Count}/${val.v2Count}`);
+    assert(val.mcpToolCount >= 25, `Expected >=25 MCP tools, got ${val.mcpToolCount}`);
 
     // Prove canonical oracle catches: (a) wrong geometry, (b) swapped DRAWORDER, (c) layer freeze drop, (d) dangling ref
     const base = {
@@ -308,7 +308,7 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
     ];
 
     const v1Js = readJsBundle(path.join(BUILDS, 'dist-v1'));
-    for (const m of ['AI & Voice Drafting Assistant', 'Ollama / OpenAI', 'Live MCP Co-pilot Bridge', 'AICHAT', 'sync-from-ui', 'new EventSource', 'EventSource.CLOSED', ...PROD_FORBIDDEN_TEST_MARKERS]) {
+    for (const m of ['AI & Voice Drafting Assistant', 'Ollama / OpenAI', 'Live MCP Co-pilot Bridge', 'AICHAT', 'AICONNECT', 'Connect AI Agent', 'mcp_next_request', 'sync-from-ui', 'new EventSource', 'EventSource.CLOSED', ...PROD_FORBIDDEN_TEST_MARKERS]) {
       assert(!v1Js.includes(m), `Forbidden marker "${m}" leaked into production dist-v1!`);
     }
     assert(!MUTANT_ID_RE.test(v1Js), `Mutant ID string leaked into production dist-v1: ${v1Js.match(MUTANT_ID_RE)?.[0]}`);
@@ -364,6 +364,14 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
       // Exempt ONLY the built-in English spellcheck dictionary list (ENGLISH_WORDS) in annotationOps.ts
       if (rel === 'src/libs/core/annotationOps.ts') {
         content = content.replace(/const ENGLISH_WORDS = `[\s\S]*?`;/, 'const ENGLISH_WORDS = ``;');
+      }
+      // These two ProgID labels identify the user's existing Windows file handler.
+      // Keep every other line, including the rest of the table, subject to the branding check.
+      if (rel === 'src/libs/core/appPreferences.ts') {
+        content = content.replace(
+          /const KNOWN_HANDLER_NAMES: Record<string, string> = \{[^}]*\};/,
+          (table) => table.replace(/^  acad: 'AutoCAD',\r?\n  acadlt: 'AutoCAD LT',\r?$/m, ''),
+        );
       }
       const filtered = content
         .split(/\r?\n/)

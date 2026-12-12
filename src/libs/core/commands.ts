@@ -273,8 +273,11 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   // AUTOMATION, AI & POWER TOOLS v3
   { name: 'SCRIPT', aliases: ['SCR'], label: 'Run .scr Script', category: 'express', description: 'Run CAD batch command script (.scr)' },
   { name: 'APPLOAD', aliases: ['LISP', 'VLIDE'], label: 'CAD LISP Console', category: 'express', description: 'Load and execute open-source CAD LISP (.lsp) scripts & macros' },
-  ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true)
-    ? [{ name: 'AICHAT', aliases: ['AI', 'VOICE', 'ASSISTANT'], label: 'AI & Voice Assistant', category: 'express' as const, description: 'Open built-in AI & Voice CAD Assistant panel (local Ollama / OpenAI-compatible / MCP Live Bridge)' }]
+  ...(((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) || (typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__))
+    ? [{ name: 'AICHAT', aliases: ['AI', 'VOICE', 'ASSISTANT'], label: 'AI Chat', category: 'express' as const, description: 'Open the AI assistant panel. On desktop use installed AI clients with the current drawing.' }]
+    : []),
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true)
+    ? [{ name: 'AICONNECT', aliases: ['MCP', 'MCPCONNECT', 'AGENT'], label: 'Connect AI Agent', category: 'express' as const, description: 'Connect a local AI app (T3 Code, Claude Code, Antigravity, Cursor, Codex) so it can work in Desk2D on this computer' }]
     : []),
   { name: 'ALIASEDIT', aliases: ['CUI'], label: 'Custom Aliases', category: 'settings', description: 'Customize command aliases and shortcuts' },
   { name: 'TXTEXP', aliases: ['TEXTEXPLODE'], label: 'Text to Lines', category: 'express', description: 'Convert selected TEXT/MTEXT into pure vector polyline strokes' },

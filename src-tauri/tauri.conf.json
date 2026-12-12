@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Desk2D",
-  "version": "1.0.0-beta.12",
+  "version": "1.0.0-beta.13",
   "identifier": "com.desk2d.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -14,6 +14,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Desk2D — 2D CAD Studio",
         "width": 1440,
         "height": 900,
@@ -84,10 +85,12 @@
       "wix": {
         "language": "en-US",
         "fragmentPaths": [
-          "./wix/nsis-conflict-guard.wxs"
+          "./wix/nsis-conflict-guard.wxs",
+          "./wix/cad-file-associations.wxs"
         ],
         "componentGroupRefs": [
-          "Desk2DNsisConflictGuard"
+          "Desk2DNsisConflictGuard",
+          "Desk2DCadFileAssociations"
         ]
       }
     },

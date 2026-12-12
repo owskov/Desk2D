@@ -117,7 +117,7 @@ export function* serializeAutosaveChunks(
  * Largest `.f2d` / autosave text the app can open again. Reading one back takes the whole file as one
  * string (`File.text()` + `JSON.parse`), and the engine's maximum string length is 2^29 − 24 characters
  * (~537 M). Writing in parts could produce a bigger file that saves fine but never opens, so such files are
- * refused like any other too-large save. Measured: the 340 MB survey DXF becomes ~300 M characters, a 300 MB
+ * refused like any other too-large save. Measured: a 340 MB real-world DXF becomes ~300 M characters, a 300 MB
  * synthetic DXF ~447 M.
  */
 export const MAX_REOPENABLE_TEXT_CHARS = 500_000_000;

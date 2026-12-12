@@ -1,26 +1,37 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  type AppLanguage,
   BUG_CATEGORIES,
   CadDocument,
   CapturedSourceFile,
   collectDiagnosticSnapshot,
   DefaultDrawingFormat,
   deriveReportTitle,
+  describeFeedbackDrawingAttachments,
+  describeFeedbackFailedOpen,
   extractClipboardImageFiles,
+  feedbackDiagnosticsSourceFile,
   FEATURE_CATEGORIES,
   FeedbackCategory,
   FeedbackKind,
   FeedbackReportMeta,
+  FeedbackToolContext,
   formatBytes,
+  formatContextualFeedbackTitle,
   formatFeedbackSummaryMarkdown,
+  formatUi,
   getDiagnosticErrors,
   guessPreviewImageMime,
+  mightBeCapturedSourceFile,
   MAX_FEEDBACK_EXTRA_FILES,
   MAX_FEEDBACK_UPLOAD_BYTES,
   readClipboardImagesViaAsyncApi,
+  sameCapturedBytes,
   submitFeedbackMultipart,
+  tUi,
 } from '@core/index';
 import { buildFeedbackZipBundle, dataUrlToPngBytes, FeedbackBundleExtraFile } from '@export/index';
+import { registerFeedbackDismissGuard } from './feedbackDismissGuard';
 
 interface AttachedExtraFile extends FeedbackBundleExtraFile {
   id: string;
@@ -40,10 +51,20 @@ export interface FeedbackDialogProps {
   defaultSaveFormat: DefaultDrawingFormat;
   activeCommand: string | null;
   sourceFile: CapturedSourceFile | null;
+  /** The most recent file that failed to open (no tab holds it); offered as its own opt-in attachment. */
+  failedOpenFile?: CapturedSourceFile | null;
+  /** Called after a report that included the failed file was sent, so it is not offered again. */
+  onFailedOpenReported?: () => void;
+  /** UI language for the attachments section (EN/DA). */
+  uiLang?: AppLanguage;
   onCaptureCanvasPng: () => string | null;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onLog: (lines: string[]) => void;
   onClose: () => void;
+  /** Set when opened from a tool's own Feedback button: shown in the dialog, the report title and diagnostics. */
+  context?: FeedbackToolContext | null;
+  /** In-tool only: the file the tool works on when it is not the drawing open in Desk2D (file name only). */
+  toolWorkingFileName?: string | null;
 }
 
 function defaultCategoryForKind(kind: FeedbackKind): FeedbackCategory {
@@ -66,10 +87,15 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   defaultSaveFormat,
   activeCommand,
   sourceFile,
+  failedOpenFile = null,
+  onFailedOpenReported,
+  uiLang = 'en',
   onCaptureCanvasPng,
   onDownloadBlob,
   onLog,
   onClose,
+  context = null,
+  toolWorkingFileName = null,
 }) => {
   const [kind, setKind] = useState<FeedbackKind>(initialMode);
   const [category, setCategory] = useState<FeedbackCategory>(() => defaultCategoryForKind(initialMode));
@@ -80,6 +106,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   const [includeDiagnostics, setIncludeDiagnostics] = useState<boolean>(initialMode === 'bug');
   const [includeCurrentDrawing, setIncludeCurrentDrawing] = useState<boolean>(false);
   const [includeOriginalFile, setIncludeOriginalFile] = useState<boolean>(false);
+  const [includeFailedOpen, setIncludeFailedOpen] = useState<boolean>(false);
   const [includeScreenshot, setIncludeScreenshot] = useState<boolean>(false);
   const [screenshotDataUrl, setScreenshotDataUrl] = useState<string | null>(null);
   const [screenshotBytes, setScreenshotBytes] = useState<Uint8Array | null>(null);
@@ -102,6 +129,74 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
+
+  // Discard guard: Esc, a backdrop click or ✕ ask "Discard your feedback?" before throwing away typed input.
+  // "Cancel" is the labelled, deliberate discard action and closes straight away (see feedbackDismissGuard.ts).
+  // While a report is being sent nothing would be lost, and closing would hide the result: those gestures wait.
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const keepEditingRef = useRef<HTMLButtonElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const successBackRef = useRef<HTMLButtonElement>(null);
+  const focusBeforeConfirmRef = useRef<HTMLElement | null>(null);
+  const hasTypedInput =
+    !submittedResult &&
+    (description.trim() !== initialDescription.trim() || contactEmail.trim() !== '' || extraFiles.length > 0);
+  const dismissStateRef = useRef({ hasTypedInput, confirmDiscard, submitting });
+  useEffect(() => {
+    dismissStateRef.current = { hasTypedInput, confirmDiscard, submitting };
+  });
+  const keepEditing = useCallback(() => {
+    dismissStateRef.current = { ...dismissStateRef.current, confirmDiscard: false };
+    setConfirmDiscard(false);
+    const back = focusBeforeConfirmRef.current;
+    focusBeforeConfirmRef.current = null;
+    window.requestAnimationFrame(() => {
+      // The question was opened again meanwhile (fast repeated Esc): its own effect owns focus now.
+      if (dismissStateRef.current.confirmDiscard) return;
+      const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
+      // Back to where the user was; if that control is gone or disabled, fall back to the description box or the
+      // first usable control (never the question's own buttons) so focus never drops to <body> behind the modal.
+      const usable = (el: Element | null | undefined): el is HTMLElement =>
+        el instanceof HTMLElement &&
+        document.contains(el) &&
+        !(el as HTMLButtonElement).disabled &&
+        el.offsetParent !== null &&
+        !el.closest('[inert], .feedback-discard-layer');
+      const fallback = card
+        ? [card.querySelector('textarea'), ...card.querySelectorAll<HTMLElement>('button, [href], input, select, textarea')].find(usable)
+        : undefined;
+      const target = usable(back) ? back : fallback;
+      target?.focus();
+    });
+  }, []);
+  const guardDismiss = useCallback((): boolean => {
+    const st = dismissStateRef.current;
+    if (st.confirmDiscard) {
+      keepEditing(); // Esc on the confirmation keeps editing
+      return true;
+    }
+    if (st.submitting) return true; // "Sending…": stay open until the result is shown
+    if (!st.hasTypedInput) return false;
+    focusBeforeConfirmRef.current = document.activeElement as HTMLElement | null;
+    dismissStateRef.current = { ...st, confirmDiscard: true };
+    setConfirmDiscard(true);
+    return true;
+  }, [keepEditing]);
+  useEffect(() => registerFeedbackDismissGuard(guardDismiss), [guardDismiss]);
+  const showDiscardConfirm = confirmDiscard && !submittedResult;
+  useEffect(() => {
+    if (showDiscardConfirm) keepEditingRef.current?.focus();
+  }, [showDiscardConfirm]);
+  // Report sent: drop any question and move focus to "Back to …" (the focused Send button has just unmounted).
+  useEffect(() => {
+    if (!submittedResult) return;
+    setConfirmDiscard(false);
+    const raf = window.requestAnimationFrame(() => successBackRef.current?.focus());
+    return () => window.cancelAnimationFrame(raf);
+  }, [submittedResult]);
+  const requestDismiss = () => {
+    if (!guardDismiss()) onClose();
+  };
 
   const extraInputRef = useRef<HTMLInputElement>(null);
   const extraFilesRef = useRef<AttachedExtraFile[]>([]);
@@ -149,13 +244,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     }
   }, []);
 
-  const showTransientPasteNotice = useCallback((msg: string) => {
+  const showTransientPasteNotice = useCallback((msg: string, durationMs = 4000) => {
     setPasteNotice(msg);
     if (pasteNoticeTimerRef.current) clearTimeout(pasteNoticeTimerRef.current);
     pasteNoticeTimerRef.current = setTimeout(() => {
       if (mountedRef.current) setPasteNotice(null);
       pasteNoticeTimerRef.current = null;
-    }, 4000);
+    }, durationMs);
   }, []);
 
   const diagnostics = useMemo(
@@ -168,10 +263,18 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         theme,
         defaultSaveFormat,
         activeCommand,
-        sourceFile,
+        // Format/size only (no bytes): the failed-open file in the global dialog, the tab's original from a tool.
+        sourceFile: feedbackDiagnosticsSourceFile({ fromTool: Boolean(context), sourceFile, failedOpenFile }),
+        uiContext: context,
       }),
-    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile],
+    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile, failedOpenFile, context],
   );
+
+  const drawingView = useMemo(
+    () => describeFeedbackDrawingAttachments({ docName: doc.name, entityCount: doc.entities.length, sourceFile, lang: uiLang }),
+    [doc.name, doc.entities.length, sourceFile, uiLang],
+  );
+  const failedOpenView = useMemo(() => describeFeedbackFailedOpen(failedOpenFile, uiLang), [failedOpenFile, uiLang]);
 
   // Switch category & diagnostics default smoothly when toggling Bug <-> Feature
   const handleSelectKind = (next: FeedbackKind) => {
@@ -204,14 +307,15 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     if (includeDiagnostics) total += JSON.stringify(diagnostics).length;
     if (includeCurrentDrawing) total += Math.max(1500, doc.entities.length * 220);
     if (includeOriginalFile && sourceFile?.bytes) total += sourceFile.bytes.length;
+    if (includeFailedOpen && failedOpenFile?.bytes) total += failedOpenFile.bytes.length;
     if (includeScreenshot && screenshotBytes) total += screenshotBytes.length;
     for (const f of extraFiles) total += f.bytes.length;
     return total;
-  }, [diagnostics, doc.entities.length, extraFiles, includeCurrentDrawing, includeDiagnostics, includeOriginalFile, includeScreenshot, screenshotBytes, sourceFile]);
+  }, [diagnostics, doc.entities.length, extraFiles, failedOpenFile, includeCurrentDrawing, includeDiagnostics, includeFailedOpen, includeOriginalFile, includeScreenshot, screenshotBytes, sourceFile]);
 
   const buildBundle = () => {
     const cleanEmail = contactEmail.trim();
-    const title = deriveReportTitle(kind, category, description);
+    const title = formatContextualFeedbackTitle(context, deriveReportTitle(kind, category, description));
     const meta: FeedbackReportMeta = {
       kind,
       category,
@@ -222,12 +326,14 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       includeDiagnostics,
       attachedFiles: [],
       createdAt: new Date().toISOString(),
+      ...(context ? { context } : {}),
     };
     const bundle = buildFeedbackZipBundle({
       meta,
       diagnostics: includeDiagnostics ? diagnostics : null,
       currentDoc: includeCurrentDrawing ? doc : null,
       originalSourceFile: includeOriginalFile ? sourceFile : null,
+      failedOpenFile: includeFailedOpen ? failedOpenFile : null,
       screenshotPngBytes: includeScreenshot ? screenshotBytes : null,
       extraFiles,
     });
@@ -243,25 +349,44 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       let currentCount = extraFilesRef.current.length;
       let currentBytes = extraFilesRef.current.reduce((sum, f) => sum + f.bytes.length, 0);
       let firstErr: string | null = null;
+      let sameAsOpenName: string | null = null;
+      let sameAsFailedName: string | null = null;
+      const tr = (key: string, vars: Record<string, string | number>) => formatUi(tUi(key, uiLang), vars);
+      const limit = formatBytes(MAX_FEEDBACK_UPLOAD_BYTES);
 
       for (const file of list) {
+        // The open drawing (or the file that failed to open) is already offered above — never attach it twice.
+        // Name + size is only a pre-filter; the bytes must match exactly (another file can share both).
+        let preRead: Uint8Array | null = null;
+        if (mightBeCapturedSourceFile(file, sourceFile) || mightBeCapturedSourceFile(file, failedOpenFile)) {
+          preRead = new Uint8Array(await file.arrayBuffer());
+          if (!mountedRef.current) return;
+          if (sameCapturedBytes(preRead, sourceFile)) {
+            sameAsOpenName ??= file.name;
+            continue;
+          }
+          if (sameCapturedBytes(preRead, failedOpenFile)) {
+            sameAsFailedName ??= file.name;
+            continue;
+          }
+        }
         if (currentCount + added.length >= MAX_FEEDBACK_EXTRA_FILES) {
-          firstErr ??= `You can attach up to ${MAX_FEEDBACK_EXTRA_FILES} extra files.`;
+          firstErr ??= tr('feedback.extra.errMax', { max: MAX_FEEDBACK_EXTRA_FILES });
           break;
         }
         if (file.size <= 0) {
-          firstErr ??= `"${file.name}" is empty (0 B) and cannot be attached.`;
+          firstErr ??= tr('feedback.extra.errEmpty', { name: file.name });
           continue;
         }
         if (file.size > MAX_FEEDBACK_UPLOAD_BYTES) {
-          firstErr ??= `"${file.name}" exceeds the ${formatBytes(MAX_FEEDBACK_UPLOAD_BYTES)} upload limit.`;
+          firstErr ??= tr('feedback.extra.errTooLarge', { name: file.name, limit });
           continue;
         }
         if (currentBytes + file.size > MAX_FEEDBACK_UPLOAD_BYTES) {
-          firstErr ??= `Attachments exceed the ${formatBytes(MAX_FEEDBACK_UPLOAD_BYTES)} upload limit.`;
+          firstErr ??= tr('feedback.extra.errTotal', { limit });
           continue;
         }
-        const bytes = new Uint8Array(await file.arrayBuffer());
+        const bytes = preRead ?? new Uint8Array(await file.arrayBuffer());
         if (!mountedRef.current) return;
         const previewUrl = createImagePreviewUrl(bytes, file.name, file.type);
         currentBytes += bytes.length;
@@ -279,6 +404,30 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         return;
       }
 
+      // Tick every option the picked files matched (both can match in one selection). The notice names the option
+      // exactly as it is labelled above, and stays up longer than a paste confirmation because it changes what is sent.
+      if (sameAsOpenName) setIncludeOriginalFile(true);
+      if (sameAsFailedName) setIncludeFailedOpen(true);
+      if (sameAsOpenName && sameAsFailedName) {
+        showTransientPasteNotice(
+          tr('feedback.extra.alreadyOfferedBoth', {
+            name: sameAsOpenName,
+            label: drawingView.originalLabel ?? '',
+            name2: sameAsFailedName,
+            label2: failedOpenView?.label ?? '',
+          }),
+          10000,
+        );
+      } else if (sameAsOpenName || sameAsFailedName) {
+        showTransientPasteNotice(
+          tr('feedback.extra.alreadyOffered', {
+            name: (sameAsOpenName ?? sameAsFailedName) as string,
+            label: (sameAsOpenName ? drawingView.originalLabel : failedOpenView?.label) ?? '',
+          }),
+          10000,
+        );
+      }
+
       if (added.length > 0) {
         const prev = extraFilesRef.current;
         const next = [...prev];
@@ -286,12 +435,12 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         let totalBytes = prev.reduce((sum, f) => sum + f.bytes.length, 0);
         for (const item of added) {
           if (next.length >= MAX_FEEDBACK_EXTRA_FILES) {
-            firstErr ??= `You can attach up to ${MAX_FEEDBACK_EXTRA_FILES} extra files.`;
+            firstErr ??= tr('feedback.extra.errMax', { max: MAX_FEEDBACK_EXTRA_FILES });
             revokeImagePreviewUrl(item.previewUrl);
             continue;
           }
           if (totalBytes + item.bytes.length > MAX_FEEDBACK_UPLOAD_BYTES) {
-            firstErr ??= `Attachments exceed the ${formatBytes(MAX_FEEDBACK_UPLOAD_BYTES)} upload limit.`;
+            firstErr ??= tr('feedback.extra.errTotal', { limit });
             revokeImagePreviewUrl(item.previewUrl);
             continue;
           }
@@ -304,14 +453,14 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         if (opts?.fromPaste && accepted.length > 0) {
           showTransientPasteNotice(
             accepted.length === 1
-              ? `Pasted ${accepted[0].name}`
-              : `Pasted ${accepted.length} screenshots`,
+              ? tr('feedback.extra.pastedOne', { name: accepted[0].name })
+              : tr('feedback.extra.pastedMany', { count: accepted.length }),
           );
         }
       }
       if (firstErr) setErrorMsg(firstErr);
     },
-    [createImagePreviewUrl, revokeImagePreviewUrl, showTransientPasteNotice],
+    [createImagePreviewUrl, revokeImagePreviewUrl, showTransientPasteNotice, sourceFile, failedOpenFile, uiLang, drawingView, failedOpenView],
   );
 
   const handleRemoveExtraFile = useCallback(
@@ -450,6 +599,10 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           fileCount: bundle.includedFiles.length,
           warning: res.warning,
         });
+        // The failed file has been delivered with this report — stop offering it.
+        if (includeFailedOpen && failedOpenFile?.bytes && !res.partial && !res.fallbackRequired) {
+          onFailedOpenReported?.();
+        }
         if (res.partial || res.fallbackRequired) {
           setFallbackState({
             message: res.warning || 'Your report text was received, but attachments could not be archived — save the ZIP bundle below.',
@@ -475,12 +628,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   };
 
   const recentErrCount = diagnostics.recentErrors.length;
+  const t = (key: string) => tUi(key, uiLang);
 
   return (
     <>
-      <div className="modal-header">
-        <h3>Send Bug Report or Feature Request (FEEDBACK)</h3>
-        <button type="button" onClick={onClose} aria-label="Close">✕</button>
+      <div className="modal-header" ref={headerRef} inert={showDiscardConfirm || undefined}>
+        <h3 id="feedback-dialog-title">{context ? `Feedback on ${context.toolLabel}` : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
+        <button type="button" onClick={requestDismiss} aria-label="Close">✕</button>
       </div>
 
       {submittedResult ? (
@@ -522,14 +676,20 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             )}
           </div>
           <div className="modal-footer">
-            <button type="button" className="btn-primary" onClick={onClose}>
-              Back to Drawing
+            <button ref={successBackRef} type="button" className="btn-primary" data-testid="feedback-success-back" onClick={onClose}>
+              {context ? `Back to ${context.toolLabel}` : 'Back to Drawing'}
             </button>
           </div>
         </>
       ) : (
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} inert={showDiscardConfirm || undefined}>
           <div className="modal-body feedback-body">
+            {context && (
+              <p className="feedback-context-note" data-testid="feedback-context">
+                About: <strong>{context.toolLabel}</strong> — the report title starts with this tool&apos;s name. Your work there
+                stays open; Cancel discards this feedback and takes you back to it.
+              </p>
+            )}
             {/* Mode Switcher */}
             <div className="feedback-mode-row" role="tablist" aria-label="Report type">
               <button
@@ -599,7 +759,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
               onDrop={handleAttachDrop}
             >
               <div className="feedback-attach-head">
-                <span className="feedback-label">Attachments &amp; Diagnostics</span>
+                <span className="feedback-label">{t('feedback.attach.heading')}</span>
                 <span className="feedback-size-pill">~{formatBytes(estimatedSizeBytes)}</span>
               </div>
 
@@ -611,41 +771,114 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                   onChange={(e) => setIncludeDiagnostics(e.target.checked)}
                 />
                 <span>
-                  <strong>Technical diagnostics</strong> (Desk2D v{diagnostics.app.version}, OS/browser, entity counts, last{' '}
-                  {diagnostics.recentCommands.length} commands
-                  {recentErrCount > 0 ? `, ${recentErrCount} recent error${recentErrCount === 1 ? '' : 's'}` : ''}) —{' '}
-                  <em>no drawing geometry or text</em>
+                  <strong>{t('feedback.diag.title')}</strong> (
+                  {formatUi(t('feedback.diag.detail'), {
+                    version: diagnostics.app.version,
+                    commands: formatUi(
+                      t(diagnostics.recentCommands.length === 1 ? 'feedback.diag.command' : 'feedback.diag.commands'),
+                      { count: diagnostics.recentCommands.length },
+                    ),
+                  })}
+                  {recentErrCount > 0
+                    ? `, ${formatUi(t(recentErrCount === 1 ? 'feedback.diag.error' : 'feedback.diag.errors'), { count: recentErrCount })}`
+                    : ''}
+                  ) — <em>{t('feedback.diag.noGeometry')}</em>
                 </span>
               </label>
 
-              <label className="feedback-check-row">
-                <input
-                  type="checkbox"
-                  data-testid="feedback-opt-drawing"
-                  checked={includeCurrentDrawing}
-                  onChange={(e) => setIncludeCurrentDrawing(e.target.checked)}
-                />
-                <span>
-                  <strong>Attach current drawing</strong> (<code>{doc.name || 'Drawing1'}.f2d</code> · {doc.entities.length}{' '}
-                  entities) — <em>optional opt-in</em>
-                </span>
-              </label>
-
-              {sourceFile && (
-                <label className="feedback-check-row">
+              {/* A file that failed to open has no tab, so it is offered on its own (not as a "version" of this drawing). */}
+              {failedOpenFile && failedOpenView && (
+                <label className="feedback-check-row feedback-failed-open-row">
                   <input
                     type="checkbox"
-                    data-testid="feedback-opt-original"
-                    disabled={!sourceFile.bytes}
-                    checked={includeOriginalFile && Boolean(sourceFile.bytes)}
-                    onChange={(e) => setIncludeOriginalFile(e.target.checked)}
+                    data-testid="feedback-opt-failed-open"
+                    disabled={!failedOpenView.available}
+                    checked={includeFailedOpen && failedOpenView.available}
+                    onChange={(e) => setIncludeFailedOpen(e.target.checked)}
+                    aria-describedby="feedback-failed-open-hint"
                   />
                   <span>
-                    <strong>Attach original opened file</strong> (<code>{sourceFile.name}</code> · {formatBytes(sourceFile.size)})
-                    {!sourceFile.bytes && sourceFile.truncatedReason ? ` — ${sourceFile.truncatedReason}` : ' — optional opt-in'}
+                    <strong>{failedOpenView.label}</strong>{' '}
+                    <span className="feedback-file-meta">
+                      (<code>{failedOpenView.fileName}</code> · {formatBytes(failedOpenFile.size)})
+                    </span>
+                    <span
+                      id="feedback-failed-open-hint"
+                      className={`feedback-drawing-hint${failedOpenView.available ? ' is-recommended' : ''}`}
+                      data-testid="feedback-failed-open-hint"
+                    >
+                      {failedOpenView.hint}
+                    </span>
                   </span>
                 </label>
               )}
+
+              {/* One drawing, up to two versions: what Desk2D shows now (.f2d) and the untouched original file. */}
+              <fieldset
+                className="feedback-drawing-group"
+                data-testid="feedback-drawing-group"
+                data-mode={drawingView.mode}
+              >
+                <legend className="feedback-label">{drawingView.heading}</legend>
+                {context && toolWorkingFileName && (
+                  <p className="feedback-drawing-intro" data-testid="feedback-tool-file-note">
+                    {formatUi(tUi('feedback.toolFile.note', uiLang), { tool: context.toolLabel, file: toolWorkingFileName })}
+                  </p>
+                )}
+                {drawingView.intro && (
+                  <p className="feedback-drawing-intro" data-testid="feedback-drawing-intro">
+                    {drawingView.intro}
+                  </p>
+                )}
+
+                <label className="feedback-check-row">
+                  <input
+                    type="checkbox"
+                    data-testid="feedback-opt-drawing"
+                    checked={includeCurrentDrawing}
+                    onChange={(e) => setIncludeCurrentDrawing(e.target.checked)}
+                  />
+                  <span>
+                    <strong>{drawingView.currentLabel}</strong>{' '}
+                    <span className="feedback-file-meta">
+                      (<code>{drawingView.currentFileName}</code> · {drawingView.currentDetail})
+                    </span>
+                    {drawingView.mode === 'single' && (
+                      <>
+                        {' '}— <em>{t('feedback.attach.optional')}</em>
+                      </>
+                    )}
+                  </span>
+                </label>
+
+                {sourceFile && drawingView.originalLabel && (
+                  <label className="feedback-check-row">
+                    <input
+                      type="checkbox"
+                      data-testid="feedback-opt-original"
+                      disabled={!drawingView.originalAvailable}
+                      checked={includeOriginalFile && drawingView.originalAvailable}
+                      onChange={(e) => setIncludeOriginalFile(e.target.checked)}
+                      aria-describedby="feedback-original-hint"
+                    />
+                    <span>
+                      <strong>{drawingView.originalLabel}</strong>{' '}
+                      <span className="feedback-file-meta">
+                        (<code>{sourceFile.name}</code> · {formatBytes(sourceFile.size)})
+                      </span>
+                      {drawingView.originalHint && (
+                        <span
+                          id="feedback-original-hint"
+                          className={`feedback-drawing-hint${drawingView.originalAvailable ? ' is-recommended' : ''}`}
+                          data-testid="feedback-original-hint"
+                        >
+                          {drawingView.originalHint}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                )}
+              </fieldset>
 
               <label className="feedback-check-row">
                 <input
@@ -655,13 +888,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                   onChange={(e) => setIncludeScreenshot(e.target.checked)}
                 />
                 <span>
-                  <strong>Attach viewport screenshot</strong> (PNG snapshot of current canvas) — <em>optional opt-in</em>
+                  <strong>{t('feedback.shot.title')}</strong> ({t('feedback.shot.detail')}) — <em>{t('feedback.attach.optional')}</em>
                 </span>
               </label>
 
               {includeScreenshot && screenshotDataUrl && (
                 <div className="feedback-shot-preview">
-                  <img src={screenshotDataUrl} alt="Captured canvas screenshot preview" />
+                  <img src={screenshotDataUrl} alt={t('feedback.shot.previewAlt')} />
                 </div>
               )}
 
@@ -687,21 +920,27 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                     className="mini-btn"
                     data-testid="feedback-attach-file"
                     onClick={() => extraInputRef.current?.click()}
+                    title={t('feedback.extra.attachOtherTitle')}
+                    aria-describedby="feedback-extra-not-open"
                   >
-                    + Attach extra file (DWG, DXF, image…)
+                    {t('feedback.extra.attachOther')}
                   </button>
                   <button
                     type="button"
                     className="mini-btn"
                     data-testid="feedback-paste-screenshot"
                     onClick={() => void handlePasteButtonClick()}
-                    title="Read an image from your clipboard, or press Ctrl+V anywhere in this dialog"
+                    title={t('feedback.extra.pasteTitle')}
                   >
-                    + Paste screenshot (Ctrl+V)
+                    {t('feedback.extra.paste')}
                   </button>
                 </div>
+                <div className="feedback-paste-hint" id="feedback-extra-not-open" data-testid="feedback-extra-not-open">
+                  {drawingView.extraHint}
+                </div>
                 <div className="feedback-paste-hint">
-                  Tip: Press <kbd>Ctrl+V</kbd> anywhere in this dialog to paste a screenshot directly, or drag &amp; drop files here (max {MAX_FEEDBACK_EXTRA_FILES} extra files).
+                  {t('feedback.extra.tipBefore')} <kbd>Ctrl+V</kbd>{' '}
+                  {formatUi(t('feedback.extra.tipAfter'), { max: MAX_FEEDBACK_EXTRA_FILES })}
                 </div>
                 {pasteNotice && (
                   <div className="feedback-paste-notice" role="status" aria-live="polite" data-testid="feedback-paste-notice">
@@ -716,7 +955,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                           <img
                             className="feedback-file-thumb"
                             src={f.previewUrl}
-                            alt={`Preview of ${f.name}`}
+                            alt={formatUi(t('feedback.extra.previewAlt'), { name: f.name })}
                           />
                         )}
                         <span className="feedback-file-label">
@@ -724,7 +963,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                         </span>
                         <button
                           type="button"
-                          aria-label={`Remove ${f.name}`}
+                          aria-label={formatUi(t('feedback.extra.removeAria'), { name: f.name })}
                           onClick={() => handleRemoveExtraFile(f.id)}
                         >
                           ×
@@ -737,7 +976,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
               {includeDiagnostics && (
                 <details className="feedback-inspect">
-                  <summary>Inspect exact diagnostic metadata before sending</summary>
+                  <summary>{t('feedback.diag.inspect')}</summary>
                   <pre>{JSON.stringify(diagnostics, null, 2)}</pre>
                 </details>
               )}
@@ -755,9 +994,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
               />
             </label>
 
-            <p className="feedback-privacy-note">
-              Local-first privacy: nothing leaves your device until you click Send. Your drawings are never attached unless you explicitly check the box above.
-            </p>
+            <p className="feedback-privacy-note">{t('feedback.privacyNote')}</p>
 
             {errorMsg && <div className="feedback-error-banner" role="alert">{errorMsg}</div>}
 
@@ -820,6 +1057,36 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             </div>
           </div>
         </form>
+      )}
+
+      {showDiscardConfirm && (
+        // A click on the question's text or padding must not pull focus off its buttons onto the dialog card.
+        <div
+          className="feedback-discard-layer"
+          onMouseDown={(e) => {
+            if (!(e.target as Element).closest('button')) e.preventDefault();
+          }}
+        >
+          <div
+            className="feedback-discard-card"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="feedback-discard-title"
+            aria-describedby="feedback-discard-desc"
+            data-testid="feedback-discard-confirm"
+          >
+            <h4 id="feedback-discard-title">Discard your feedback?</h4>
+            <p id="feedback-discard-desc">What you have typed or attached will be lost.</p>
+            <div className="feedback-discard-actions">
+              <button type="button" className="btn-secondary" data-testid="feedback-discard-yes" onClick={onClose}>
+                Discard
+              </button>
+              <button ref={keepEditingRef} type="button" className="btn-primary" data-testid="feedback-discard-keep" onClick={keepEditing}>
+                Keep editing
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );

@@ -31,6 +31,7 @@ const commonOptions = {
   minify: false,
   define: {
     __FREE2DCAD_ENABLE_AI__: 'true',
+    __DESK2D_ENABLE_MCP__: 'true',
     __FREE2DCAD_TEST_HOOKS__: 'false',
     __FREE2DCAD_MUTANT_HARNESS__: 'false',
   },

@@ -19,6 +19,7 @@ import {
   buildSplitPartDocument,
   buildSplitPartsExportBatch,
   cleanCadAnnotationText,
+  closeOutlineGaps,
   compileSafeUserRegex,
   countSplitCleanupTargets,
   createDefaultSplitProfile,
@@ -30,10 +31,22 @@ import {
   readCustomSplitProfiles,
   readZipArchiveEntries,
   remapOverridesAfterMerge,
+  remapSplitStateToRedetectedParts,
+  sameSplitGapDialogState,
+  getSplitAnalysisProfileKey,
+  SPLIT_ANALYSIS_PROFILE_FIELDS,
+  splitAnalysisSettingsOf,
+  splitGapLinesDetected,
+  splitGapUndoOf,
+  splitGapUndoPartIds,
+  type SplitGapCloseStep,
+  type SplitGapDialogState,
   renderSplitFileNameStem,
   renderSplitTemplate,
   resolveSplitPartsForExport,
   serializeProject,
+  type SplitManualOverrides,
+  type SplitPartUserEdit,
   validateSplitProfile,
   writeCustomSplitProfiles,
 } from './index';
@@ -3393,5 +3406,1125 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     const wtPart2 = wtRes.parts.find((p) => p.entityIds.includes(wtP2))!;
     expect(wtPart1.parsed.partName).toBe('101');
     expect(wtPart2.parsed.partName).toBe('102');
+  });
+
+  describe('perforated plate drawn from loose LINE/ARC entities (feedback: one plate split into ~429 parts)', () => {
+    const addLine = (doc: CadDocument, x1: number, y1: number, x2: number, y2: number): string => {
+      const id = createId();
+      doc.entities.push({ ...makeBaseProps(doc), id, layer: '0', type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } });
+      return id;
+    };
+    const addArc = (doc: CadDocument, cx: number, cy: number, r: number, a0: number, a1: number): string => {
+      const id = createId();
+      doc.entities.push({
+        ...makeBaseProps(doc), id, layer: '0', type: 'arc', center: { x: cx, y: cy }, radius: r,
+        startAngle: (a0 * Math.PI) / 180, endAngle: (a1 * Math.PI) / 180,
+      });
+      return id;
+    };
+
+    /**
+     * A 560x300 plate with an 8 mm tab notch on the top edge and a stepped right end. The top and bottom
+     * edge lines overshoot the step by 12 units (a T-junction, as drafted in the reported file), so no
+     * outline endpoint touches the overshooting line's end. The plate is perforated with 52 circle holes
+     * plus 3 obround slots built from LINE + ARC pairs. The file is labelled inches but drawn in mm.
+     */
+    function buildPerforatedPlate(units: 'in' | 'mm') {
+      const doc = createBlankDocument('Perforated plate', units);
+      const outline = [
+        addLine(doc, 0, 300, 100, 300),
+        addLine(doc, 100, 300, 100, 292),
+        addLine(doc, 100, 292, 115, 292),
+        addLine(doc, 115, 292, 115, 300),
+        addLine(doc, 115, 300, 572, 300), // overshoots the step corner at x = 560
+        addLine(doc, 560, 300, 560, 280),
+        addLine(doc, 560, 280, 620, 280),
+        addLine(doc, 620, 280, 620, 20),
+        addLine(doc, 620, 20, 560, 20),
+        addLine(doc, 560, 20, 560, 0),
+        addLine(doc, 572, 0, 0, 0), // overshoots the step corner at x = 560
+        addLine(doc, 0, 0, 0, 300),
+      ];
+      const holes: string[] = [];
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 13; col++) holes.push(addCircle(doc, 40 + col * 40, 50 + row * 50, 10));
+      }
+      for (const x of [100, 250, 400]) {
+        holes.push(
+          addLine(doc, x - 10, 245, x + 10, 245),
+          addArc(doc, x + 10, 255, 10, -90, 90),
+          addLine(doc, x + 10, 265, x - 10, 265),
+          addArc(doc, x - 10, 255, 10, 90, 270),
+        );
+      }
+      const qtyLabel = addText(doc, 100, 440, '3 stk pl 12', 'TEXT', 30);
+      const materialLabel = addText(doc, 100, 380, 'Hardox 400 / 450', 'TEXT', 30);
+      return { doc, outline, holes, qtyLabel, materialLabel };
+    }
+
+    it.each(['in', 'mm'] as const)('keeps the plate as ONE part with all holes and its labels (units %s)', (units) => {
+      const { doc, outline, holes, qtyLabel, materialLabel } = buildPerforatedPlate(units);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      const [plate] = analysis.parts;
+      expect(plate.holeCount).toBe(55);
+      expect(new Set(plate.entityIds)).toEqual(new Set([...outline, ...holes]));
+      expect(plate.textIds.sort()).toEqual([qtyLabel, materialLabel].sort());
+      expect(plate.parsed.quantity).toBe(3);
+      expect(plate.parsed.thickness).toBe('12mm');
+      expect(analysis.unassignedTextIds).toEqual([]);
+    });
+
+    it('still splits a perforated plate from a separate part next to it', () => {
+      const { doc } = buildPerforatedPlate('in');
+      const bar = addRect(doc, 0, -200, 300, 40);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(2);
+      expect(analysis.parts.find((p) => p.entityIds.includes(bar))!.entityIds).toEqual([bar]);
+    });
+
+    it('never cuts an overshooting outline into pieces at a bend line that ends on its edges', () => {
+      const { doc, outline, holes } = buildPerforatedPlate('mm');
+      const bend = addLine(doc, 200, 0, 200, 300);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      expect(analysis.parts[0].holeCount).toBe(55);
+      expect(new Set(analysis.parts[0].entityIds)).toEqual(new Set([...outline, ...holes, bend]));
+    });
+
+    it('ignores a loose stray line that touches the overshoot and keeps the plate with its holes', () => {
+      const { doc, holes } = buildPerforatedPlate('mm');
+      addLine(doc, 566, 300, 580, 310);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts.find((p) => p.entityIds.includes(holes[0]))!;
+      expect(plate.holeCount).toBe(55);
+      expect(analysis.parts.filter((p) => p.holeCount === 0 && p.entities.every((e) => e.type === 'circle'))).toHaveLength(0);
+    });
+
+    it('ignores a stray line from the overshoot to a separate closed triangle and keeps the plate with its holes', () => {
+      const { doc, holes } = buildPerforatedPlate('mm');
+      addLine(doc, 566, 300, 580, 310);
+      addLine(doc, 580, 310, 590, 310);
+      addLine(doc, 590, 310, 585, 320);
+      addLine(doc, 585, 320, 580, 310);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts.find((p) => p.entityIds.includes(holes[0]))!;
+      expect(plate.holeCount).toBe(55);
+      expect(holes.every((h) => plate.entityIds.includes(h))).toBe(true);
+      expect(analysis.parts.filter((p) => p.holeCount === 0 && p.entities.every((e) => e.type === 'circle'))).toHaveLength(0);
+    });
+
+    it('leaves the cut-off overshoot out of the part geometry, its size and the exported part file', () => {
+      const doc = createBlankDocument('Side overshoot', 'mm');
+      addLine(doc, 0, 100, 200, 100);
+      addLine(doc, 200, 100, 200, 0);
+      addLine(doc, 200, 0, 0, 0);
+      const side = addLine(doc, 0, -10, 0, 110);
+      const profile = createDefaultSplitProfile();
+      const analysis = analyzeSplitParts(doc, profile);
+      expect(analysis.parts).toHaveLength(1);
+      const part = analysis.parts[0];
+      expect(part.bbox).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+      const trimmedSide = part.entities.find((e) => e.id === side) as { p1: { x: number; y: number }; p2: { x: number; y: number } };
+      expect([trimmedSide.p1, trimmedSide.p2]).toEqual([{ x: 0, y: 0 }, { x: 0, y: 100 }]);
+      // The source drawing itself is not changed.
+      expect((doc.entities.find((e) => e.id === side) as { p1: { y: number } }).p1.y).toBe(-10);
+      const out = buildSplitPartDocument(doc, resolveSplitPartsForExport(doc, analysis, profile)[0], profile);
+      const outBox = out.entities.filter((e) => e.type === 'line').reduce((b, e) => {
+        const bb = entityBBox(e, out);
+        return { minY: Math.min(b.minY, bb.minY), maxY: Math.max(b.maxY, bb.maxY) };
+      }, { minY: Infinity, maxY: -Infinity });
+      expect(outBox.maxY - outBox.minY).toBeCloseTo(100, 9);
+    });
+
+    it.each(['first', 'last'])('trims an open polyline that overshoots at its %s vertex', (end) => {
+      const doc = createBlankDocument('Polyline overshoot', 'mm');
+      const u = [{ x: 0, y: -10 }, { x: 0, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 0 }];
+      const vertices = end === 'first' ? u : [...u].reverse();
+      const polyId = createId();
+      doc.entities.push({ ...makeBaseProps(doc), id: polyId, type: 'polyline', closed: false, vertices });
+      addLine(doc, 200, 0, 0, 0);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      expect(analysis.parts[0].bbox).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+      const trimmed = analysis.parts[0].entities.find((e) => e.id === polyId) as { vertices: Array<{ x: number; y: number }> };
+      const kept = end === 'first' ? trimmed.vertices : [...trimmed.vertices].reverse();
+      expect(kept.map(({ x, y }) => ({ x, y }))).toEqual([{ x: 0, y: 0 }, ...u.slice(1)]);
+      expect((doc.entities.find((e) => e.id === polyId) as { vertices: unknown[] }).vertices).toEqual(vertices);
+    });
+
+    it('cuts the overshoot off the perforated plate edges in the part geometry', () => {
+      const { doc, outline } = buildPerforatedPlate('mm');
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts[0];
+      const xs = plate.entities.filter((e) => outline.includes(e.id) && e.type === 'line')
+        .flatMap((e) => [(e as { p1: { x: number } }).p1.x, (e as { p2: { x: number } }).p2.x]);
+      expect(xs).not.toContain(572);
+    });
+
+    it('never makes a phantom part from a dimension-layer line between the overshoot tip and the corner', () => {
+      const { doc, holes } = buildPerforatedPlate('mm');
+      const dim = addLine(doc, 572, 300, 560, 280);
+      (doc.entities.find((e) => e.id === dim) as { layer: string }).layer = 'DIM';
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      expect(analysis.parts[0].holeCount).toBe(55);
+      expect(holes.every((h) => analysis.parts[0].entityIds.includes(h))).toBe(true);
+    });
+
+    it('keeps the plate outline when a dimension-layer line joins a stray line at the overshoot', () => {
+      const { doc, holes } = buildPerforatedPlate('mm');
+      addLine(doc, 566, 300, 580, 310);
+      const dim = addLine(doc, 580, 310, 560, 280);
+      (doc.entities.find((e) => e.id === dim) as { layer: string }).layer = 'DIM';
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      const plate = analysis.parts.find((p) => p.entityIds.includes(holes[0]))!;
+      expect(plate.holeCount).toBe(55);
+    });
+
+    it('never cuts a closed outline into pieces at a bend line that ends on its edges', () => {
+      const doc = createBlankDocument('Bend line', 'mm');
+      const outline = [
+        addLine(doc, 0, 0, 200, 0),
+        addLine(doc, 200, 0, 200, 100),
+        addLine(doc, 200, 100, 0, 100),
+        addLine(doc, 0, 100, 0, 0),
+      ];
+      const bend = addLine(doc, 80, 0, 80, 100);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(analysis.parts).toHaveLength(1);
+      expect(new Set(analysis.parts[0].entityIds)).toEqual(new Set([...outline, bend]));
+      expect(analysis.parts[0].width).toBe(200);
+    });
+  });
+
+  it.each(['S355', 'S335'])('keeps a stacked two-line callout together on the part it sits closest to (second line %s)', (second) => {
+    // 'S335' is not a known material grade, so the parser reads it as a bare code; the callout is still one label.
+    const doc = createBlankDocument('Stacked callout between parts', 'mm');
+    const arcPart = addRect(doc, 0, 300, 400, 200);
+    const arcLabels = [addText(doc, 0, 540, '6 stk pl 10 mm', 'TEXT', 10), addText(doc, 0, 520, 'S235/335', 'TEXT', 10)];
+    const bar = addRect(doc, 0, 0, 300, 40);
+    // The top line is nearer the part above, the bottom line nearer the bar: the callout belongs to the bar.
+    const barLabels = [addText(doc, 50, 170, '3 stk Flad 15x75x685', 'TEXT', 10), addText(doc, 50, 150, second, 'TEXT', 10)];
+    const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const byGeometry = (id: string) => analysis.parts.find((p) => p.entityIds.includes(id))!;
+    expect(byGeometry(arcPart).textIds.sort()).toEqual([...arcLabels].sort());
+    expect(byGeometry(bar).textIds.sort()).toEqual([...barLabels].sort());
+    expect(byGeometry(bar).parsed.quantity).toBe(3);
+    expect(byGeometry(arcPart).parsed.quantity).toBe(6);
+  });
+
+  it('moving another label onto the bar by hand never pushes the bar\'s own callout to the part above (user-test R2)', () => {
+    const doc = createBlankDocument('Manual move keeps the stacked callout', 'mm');
+    const arcPart = addRect(doc, 0, 300, 400, 200);
+    const arcLabels = [addText(doc, 0, 540, '6 stk pl 10 mm', 'TEXT', 10), addText(doc, 0, 520, 'S235', 'TEXT', 10)];
+    const bar = addRect(doc, 0, 0, 300, 40);
+    const barLabels = [addText(doc, 50, 170, '3 stk Flad 10x115x685', 'TEXT', 10), addText(doc, 50, 150, 'S355', 'TEXT', 10)];
+    const otherBar = addRect(doc, 600, 0, 300, 40);
+    const otherTop = addText(doc, 650, 70, '3 stk Flad 15x75x685', 'TEXT', 10);
+    addText(doc, 650, 50, 'S355', 'TEXT', 10);
+    const profile = createDefaultSplitProfile();
+    const auto = analyzeSplitParts(doc, profile);
+    const barId = auto.parts.find((p) => p.entityIds.includes(bar))!.id;
+    expect(auto.parts.find((p) => p.id === barId)!.textIds.sort()).toEqual([...barLabels].sort());
+    const moved = analyzeSplitParts(doc, profile, { overrides: { textAssignments: { [otherTop]: barId } } });
+    const byGeometry = (id: string) => moved.parts.find((p) => p.entityIds.includes(id))!;
+    expect(byGeometry(bar).textIds.sort()).toEqual([...barLabels, otherTop].sort());
+    expect(byGeometry(arcPart).textIds.sort()).toEqual([...arcLabels].sort());
+    expect(byGeometry(otherBar).textIds).not.toContain(otherTop);
+  });
+
+  it('never regroups a callout onto a part whose own size chain already gives its thickness', () => {
+    const doc = createBlankDocument('Callout vs own size chain', 'mm');
+    const arcPart = addRect(doc, 0, 300, 400, 200);
+    addText(doc, 0, 540, '6 stk pl 10 mm', 'TEXT', 10);
+    addText(doc, 0, 520, 'S235/335', 'TEXT', 10);
+    const bar = addRect(doc, 0, 0, 300, 40);
+    const callout = addText(doc, 50, 170, '3 stk Flad 15x75x685', 'TEXT', 10);
+    addText(doc, 50, 150, 'S355', 'TEXT', 10);
+    const sizeChain = addText(doc, 50, 10, '20x100x300', 'TEXT', 10);
+    const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const byGeometry = (id: string) => analysis.parts.find((p) => p.entityIds.includes(id))!;
+    expect(byGeometry(bar).textIds).toContain(sizeChain);
+    expect(byGeometry(bar).textIds).not.toContain(callout);
+    expect(byGeometry(bar).parsed.thickness).toBe('20mm');
+    expect(byGeometry(arcPart).textIds).toContain(callout);
+  });
+
+  describe('stacked-callout regrouping stays narrow', () => {
+    const textsOf = (analysis: ReturnType<typeof analyzeSplitParts>, geometryId: string) =>
+      analysis.parts.find((p) => p.entityIds.includes(geometryId))!.textIds;
+
+    it('keeps two separate part-number labels between two parts on their own parts', () => {
+      const doc = createBlankDocument('Two position labels', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 55, 100, 10);
+      const lowerLabel = addText(doc, 20, 15, 'Pos. 101', 'TEXT', 10);
+      const upperLabel = addText(doc, 20, 40, 'Pos. 102', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+    });
+
+    it('keeps a column of labels beside stacked bars on their own bars', () => {
+      const doc = createBlankDocument('Label column', 'mm');
+      const bars = [0, 30, 60].map((y) => addRect(doc, 0, y, 300, 15));
+      const labels = [0, 30, 60].map((y, i) => addText(doc, -60, y + 3, `Pos ${i + 1}`, 'TEXT', 10));
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      bars.forEach((bar, i) => expect(textsOf(analysis, bar)).toEqual([labels[i]]));
+    });
+
+    it.each([['AX-101', 'AX-102'], ['101', '102']])('keeps two bare part codes (%s / %s) on their own parts', (a, b) => {
+      const doc = createBlankDocument('Bare part codes', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 58, 100, 10);
+      const lowerLabel = addText(doc, 20, 15, a, 'TEXT', 10);
+      const upperLabel = addText(doc, 20, 40, b, 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+    });
+
+    it.each([false, true])('never moves a name or material onto a part that already has one (flipped: %s)', (flip) => {
+      // Name above each part, material below it; the lower part's name sits right under the upper part's material.
+      const doc = createBlankDocument('Name above, material below', 'mm');
+      const y = (v: number) => (flip ? -v : v);
+      const upper = addRect(doc, 0, flip ? -240 : 200, 300, 40);
+      const lower = addRect(doc, 0, flip ? -140 : 100, 300, 40);
+      const upperName = addText(doc, 0, y(250), 'Pos 1', 'TEXT', 10);
+      const upperMaterial = addText(doc, 0, y(180), 'S355 5mm', 'TEXT', 10);
+      const lowerName = addText(doc, 0, y(150), 'Pos 2', 'TEXT', 10);
+      const lowerMaterial = addText(doc, 0, y(80), 'S235 3mm', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, upper).sort()).toEqual([upperName, upperMaterial].sort());
+      expect(textsOf(analysis, lower).sort()).toEqual([lowerName, lowerMaterial].sort());
+    });
+
+    it.each([false, true])('never moves a name that shares its line with a quantity onto an already named part (flipped: %s)', (flip) => {
+      const doc = createBlankDocument('Name with quantity', 'mm');
+      const y = (v: number) => (flip ? -v : v);
+      const upper = addRect(doc, 0, flip ? -240 : 200, 300, 40);
+      const lower = addRect(doc, 0, flip ? -140 : 100, 300, 40);
+      const upperName = addText(doc, 0, y(250), 'AX-101', 'TEXT', 10);
+      const upperMaterial = addText(doc, 0, y(180), 'S355', 'TEXT', 10);
+      const lowerName = addText(doc, 0, y(150), 'AX-102 3 stk', 'TEXT', 10);
+      const lowerMaterial = addText(doc, 0, y(80), 'S235 3mm', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, upper).sort()).toEqual([upperName, upperMaterial].sort());
+      expect(textsOf(analysis, lower).sort()).toEqual([lowerName, lowerMaterial].sort());
+      const lowerPart = analysis.parts.find((p) => p.entityIds.includes(lower))!;
+      expect(lowerPart.parsed.quantity).toBe(3);
+      // Name order is the parser's concern (it reads a name only from the first line); checked unflipped only.
+      if (!flip) expect(lowerPart.parsed.partName).toBe('AX-102');
+    });
+
+    it.each([['AX-101 3 stk', 'AX-102 S355'], ['AX-101 S355', 'AX-102 3 stk'], ['AX-A 3 stk', 'AX-B S355']])(
+      'keeps two part codes that share their lines with other fields on their own parts (%s / %s)', (upperText, lowerText) => {
+        const doc = createBlankDocument('Two coded callouts', 'mm');
+        const upper = addRect(doc, 0, 300, 400, 200);
+        const lower = addRect(doc, 0, 0, 300, 40);
+        const upperLabel = addText(doc, 50, 170, upperText, 'TEXT', 10);
+        const lowerLabel = addText(doc, 50, 150, lowerText, 'TEXT', 10);
+        const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+        expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+        expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+        expect(analysis.parts.find((p) => p.entityIds.includes(upper))!.parsed.partName).toBe(upperText.split(' ')[0]);
+        expect(analysis.parts.find((p) => p.entityIds.includes(lower))!.parsed.partName).toBe(lowerText.split(' ')[0]);
+      });
+
+    it('keeps two labels apart when each sits closer to its own part than to the other label', () => {
+      const doc = createBlankDocument('Two close labels', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 60, 100, 10);
+      const upperLabel = addText(doc, 20, 40, 'Pos 1', 'TEXT', 10);
+      const lowerLabel = addText(doc, 20, 15, '3 stk S355', 'TEXT', 10);
+      const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+    });
+
+    it('never moves a label beyond the configured text search distance', () => {
+      const doc = createBlankDocument('Search distance cap', 'mm');
+      const lower = addRect(doc, 0, 0, 100, 10);
+      const upper = addRect(doc, 0, 58, 100, 10);
+      const lowerLabel = addText(doc, 20, 15, '4 stk', 'TEXT', 10);
+      const upperLabel = addText(doc, 20, 40, 'S355', 'TEXT', 10);
+      const profile = createDefaultSplitProfile();
+      profile.textSearchDistance = 10;
+      const analysis = analyzeSplitParts(doc, profile);
+      expect(textsOf(analysis, lower)).toEqual([lowerLabel]);
+      expect(textsOf(analysis, upper)).toEqual([upperLabel]);
+    });
+
+    it('keeps internal block text with its own INSERT in by-block mode', () => {
+      const doc = createBlankDocument('Two blocks', 'mm');
+      const blockWithLabel = (name: string, label: string, labelY: number) => {
+        doc.blocks[name] = {
+          name,
+          basePoint: { x: 0, y: 0 },
+          attDefs: [],
+          entities: [
+            {
+              ...makeBaseProps(doc), id: createId(), layer: '0', type: 'polyline', closed: true,
+              vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 10 }, { x: 0, y: 10 }],
+            },
+            {
+              ...makeBaseProps(doc), id: createId(), layer: 'TEXT', type: 'text',
+              position: { x: 20, y: labelY }, text: label, height: 10, rotation: 0, align: 'left',
+            },
+          ],
+        } as CadDocument['blocks'][string];
+      };
+      blockWithLabel('LOWER', 'Pos. 101', 15);
+      blockWithLabel('UPPER', 'S355', -15);
+      const insert = (blockName: string, y: number) => {
+        const id = createId();
+        doc.entities.push({
+          ...makeBaseProps(doc), id, type: 'insert', blockName, position: { x: 0, y }, scaleX: 1, scaleY: 1, rotation: 0,
+        });
+        return id;
+      };
+      const lowerInsert = insert('LOWER', 0);
+      const upperInsert = insert('UPPER', 55);
+      const profile = createDefaultSplitProfile();
+      profile.detectionMode = 'by-block';
+      const analysis = analyzeSplitParts(doc, profile);
+      const byInsert = (id: string) => analysis.parts.find((p) => p.entityIds.includes(id))!;
+      expect(byInsert(lowerInsert).parsed.partName).toBe('101');
+      expect(byInsert(upperInsert).parsed.material).toBe('S355');
+      expect(byInsert(upperInsert).parsed.partName).not.toBe('101');
+    });
+  });
+});
+
+describe('nearly closed plate outlines (B1: detected and offered, never silently changed; B3: merged holes)', () => {
+  const addLine = (doc: CadDocument, x1: number, y1: number, x2: number, y2: number, layer = '0'): string => {
+    const id = createId();
+    doc.entities.push({ ...makeBaseProps(doc), id, layer, type: 'line', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } });
+    return id;
+  };
+  /** 200x100 plate from four LINEs with one hole; `gap` opens the outline at the bottom-left corner. */
+  const gapPlate = (gap: number) => {
+    const doc = createBlankDocument('Gap plate', 'mm');
+    addLine(doc, 0, 0, 200, 0);
+    addLine(doc, 200, 0, 200, 100);
+    addLine(doc, 200, 100, 0, 100);
+    addLine(doc, 0, 100, 0, gap);
+    const hole = addCircle(doc, 100, 50, 10);
+    return { doc, hole };
+  };
+  const exportOf = (doc: CadDocument, analysis: ReturnType<typeof analyzeSplitParts>, index = 0) => {
+    const profile = createDefaultSplitProfile();
+    return buildSplitPartDocument(doc, resolveSplitPartsForExport(doc, analysis, profile)[index], profile);
+  };
+
+  it.each([0.06, 0.2, 0.4])('reports a %d mm corner gap with the hole it would hold, and changes nothing', (gap) => {
+    const { doc, hole } = gapPlate(gap);
+    const before = JSON.stringify(doc.entities);
+    const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+    expect(JSON.stringify(doc.entities)).toBe(before);
+    // Still split as drawn: the plate outline and its hole as separate parts.
+    expect(analysis.parts).toHaveLength(2);
+    const plate = analysis.parts.find((p) => p.openOutline);
+    const holePart = analysis.parts.find((p) => p.entityIds.includes(hole));
+    expect(plate?.openOutline?.gaps.map((g) => g.length)).toEqual([expect.closeTo(gap, 6)]);
+    expect(plate?.openOutline?.enclosedPartIds).toEqual([holePart?.id]);
+    expect(holePart?.openOutline).toBeUndefined();
+  });
+
+  it('after the user closes the gaps the hole belongs to the plate and the export holds the closing line', () => {
+    const { doc, hole } = gapPlate(0.2);
+    const profile = createDefaultSplitProfile();
+    const plate = analyzeSplitParts(doc, profile).parts.find((p) => p.openOutline);
+    const { doc: closed, addedIds } = closeOutlineGaps(doc, plate!.openOutline!.gaps);
+    expect(addedIds).toHaveLength(1);
+    const analysis = analyzeSplitParts(closed, profile);
+    expect(analysis.parts).toHaveLength(1);
+    expect(analysis.parts[0].holeCount).toBe(1);
+    expect(analysis.parts[0].entityIds).toEqual(expect.arrayContaining([hole, addedIds[0]]));
+    expect(analysis.parts[0].openOutline).toBeUndefined();
+    const out = exportOf(closed, analysis);
+    expect(out.entities.filter((e) => e.type === 'circle')).toHaveLength(1);
+    expect(out.entities.filter((e) => e.type === 'line')).toHaveLength(5);
+    const dxf = writeDxf(out);
+    const lines = parseDxf(dxf).entities.filter((e) => e.type === 'line');
+    expect(lines.some((e) => e.type === 'line' && [e.p1, e.p2].some((p) => Math.abs(p.x) < 1e-9 && Math.abs(p.y - 0.2) < 1e-9)
+      && [e.p1, e.p2].some((p) => Math.abs(p.x) < 1e-9 && Math.abs(p.y) < 1e-9))).toBe(true);
+  });
+
+  it('reports nothing for closed plates, real openings or strokes inside a closed plate', () => {
+    const doc = createBlankDocument('Closed', 'mm');
+    addRect(doc, 0, 0, 200, 100);
+    addCircle(doc, 50, 50, 10);
+    addLine(doc, 300, 0, 500, 0);
+    addLine(doc, 500, 0, 500, 100);
+    addLine(doc, 500, 100, 300, 100);
+    addLine(doc, 300, 100, 300, 0);
+    addLine(doc, 300, 0, 399.9, 49.95);
+    addLine(doc, 500, 100, 400.1, 50.05);
+    addCircle(doc, 350, 75, 5);
+    const { doc: opening } = gapPlate(1);
+    for (const d of [doc, opening]) {
+      expect(analyzeSplitParts(d, createDefaultSplitProfile()).parts.every((p) => !p.openOutline)).toBe(true);
+    }
+  });
+
+  it('reports nothing when contour chaining is off', () => {
+    const { doc } = gapPlate(0.2);
+    const analysis = analyzeSplitParts(doc, { ...createDefaultSplitProfile(), autoChainOpenContours: false });
+    expect(analysis.parts.every((p) => !p.openOutline)).toBe(true);
+  });
+
+  it('keeps the report on a merged part, without the parts merged into it', () => {
+    const { doc } = gapPlate(0.2);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts).toHaveLength(1);
+    expect(merged.parts[0].openOutline?.gaps).toHaveLength(1);
+    expect(merged.parts[0].openOutline?.enclosedPartIds).toEqual([]);
+    expect(merged.parts[0].holeCount).toBe(1);
+  });
+
+  it('keeps a manual merge and the newest part edits when a gap is closed and undone (Sol R1)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const outside = addCircle(doc, 300, 50, 10);
+    const profile = createDefaultSplitProfile();
+    const raw = (d: CadDocument) => analyzeSplitParts(d, profile).parts.map((p) => ({ id: p.id, entityIds: p.entityIds }));
+    const split = analyzeSplitParts(doc, profile);
+    const plate = split.parts.find((p) => p.openOutline)!;
+    const circle = split.parts.find((p) => p.entityIds.includes(outside))!;
+    const overrides = { mergedGroups: [[plate.id, circle.id]] };
+    const mergedId = `merged-${plate.id}+${circle.id}`;
+    const merged = analyzeSplitParts(doc, profile, { overrides });
+    expect(merged.parts.map((p) => p.id)).toContain(mergedId);
+
+    // Close the gap: the plate gets a new id; the merge and its edits follow it
+    const { doc: closed, addedIds } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const toClosed = remapSplitStateToRedetectedParts(raw(doc), raw(closed), overrides, { [mergedId]: { partName: 'A' } });
+    const afterClose = analyzeSplitParts(closed, profile, { overrides: toClosed.overrides });
+    expect(afterClose.parts).toHaveLength(1);
+    expect(afterClose.parts[0].mergedFromIds).toHaveLength(2);
+    expect(afterClose.parts[0].entityIds).toEqual(expect.arrayContaining([hole, outside, addedIds[0]]));
+    expect(afterClose.parts[0].holeCount).toBe(1);
+    const closedMergedId = afterClose.parts[0].id;
+    expect(toClosed.partIdMap.get(mergedId)).toBe(closedMergedId);
+    expect(toClosed.partEdits[closedMergedId]?.partName).toBe('A');
+
+    // Rename to B, then undo the close: B (not the stale A) belongs to the re-opened merged part
+    const edits = { ...toClosed.partEdits, [closedMergedId]: { partName: 'B' }, [mergedId]: { partName: 'A' } };
+    const toOpen = remapSplitStateToRedetectedParts(raw(closed), raw(doc), toClosed.overrides, edits);
+    const afterUndo = analyzeSplitParts(doc, profile, { overrides: toOpen.overrides });
+    const reopened = afterUndo.parts.find((p) => p.mergedFromIds)!;
+    expect(reopened.id).toBe(mergedId);
+    expect(toOpen.partEdits[mergedId]?.partName).toBe('B');
+  });
+
+  it('moves text assignments to the re-detected part and drops a merge whose members became one part', () => {
+    const before = [{ id: 'open-a', entityIds: ['l1', 'l2'] }, { id: 'part-c', entityIds: ['c1'] }];
+    const after = [{ id: 'part-chain:l1', entityIds: ['l1', 'l2', 'c1', 'gap'] }];
+    const r = remapSplitStateToRedetectedParts(before, after,
+      { mergedGroups: [['open-a', 'part-c']], textAssignments: { t1: 'part-c', t2: null, t3: 'merged-open-a+part-c' } },
+      { 'merged-open-a+part-c': { partName: 'Plate' }, 'part-c': { partName: 'Hole' } });
+    expect(r.overrides.mergedGroups).toEqual([]);
+    expect(r.overrides.textAssignments).toEqual({ t1: 'part-chain:l1', t2: null, t3: 'part-chain:l1' });
+    expect(r.partEdits).toEqual({ 'part-chain:l1': { partName: 'Plate' }, 'part-c': { partName: 'Hole' } });
+  });
+
+  const spans = (d: CadDocument, overrides?: SplitManualOverrides) =>
+    analyzeSplitParts(d, createDefaultSplitProfile(), { overrides }).parts.map((p) => ({
+      id: p.id,
+      entityIds: p.entityIds,
+      bbox: p.bbox,
+    }));
+  const octagonPlate = () => {
+    const { doc } = gapPlate(0.3);
+    doc.entities = doc.entities.filter((e) => e.type !== 'circle');
+    const pts = Array.from({ length: 8 }, (_, i) => ({ x: 100 + 20 * Math.cos((i * Math.PI) / 4), y: 50 + 20 * Math.sin((i * Math.PI) / 4) }));
+    const hole = pts.map((p, i) => addLine(doc, p.x, p.y, pts[(i + 1) % 8].x, pts[(i + 1) % 8].y));
+    return { doc, hole };
+  };
+
+  it('keeps the plate edits and merge on the outline, not on a hole drawn with more lines, across Close and Undo (Sol R2)', () => {
+    const { doc, hole } = octagonPlate();
+    const outside = addCircle(doc, 300, 50, 10);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    const plate = split.parts.find((p) => p.openOutline)!;
+    const holePart = split.parts.find((p) => p.entityIds.includes(hole[0]))!;
+    const circle = split.parts.find((p) => p.entityIds.includes(outside))!;
+    expect(holePart.entityIds.length).toBeGreaterThan(plate.entityIds.length);
+
+    // Without a merge: name and quantity stay on the plate
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const toClosed = remapSplitStateToRedetectedParts(spans(doc), spans(closed), {}, { [plate.id]: { partName: 'Plate A', quantity: 7 } });
+    const closedPlate = analyzeSplitParts(closed, profile).parts.find((p) => p.entityIds.includes(hole[0]))!;
+    expect(toClosed.partEdits[closedPlate.id]).toEqual({ partName: 'Plate A', quantity: 7 });
+    const toOpen = remapSplitStateToRedetectedParts(spans(closed), spans(doc), {}, toClosed.partEdits);
+    expect(toOpen.partIdMap.get(closedPlate.id)).toBe(plate.id);
+    expect(toOpen.partEdits[plate.id]).toEqual({ partName: 'Plate A', quantity: 7 });
+    expect(toOpen.partEdits[holePart.id]).toBeUndefined();
+
+    // With the plate merged with a part outside it: Undo merges the outline again, not the hole
+    const overrides = { mergedGroups: [[plate.id, circle.id]] };
+    const closedRemap = remapSplitStateToRedetectedParts(spans(doc), spans(closed), overrides, {});
+    const openRemap = remapSplitStateToRedetectedParts(spans(closed), spans(doc), closedRemap.overrides, {});
+    expect(openRemap.overrides.mergedGroups).toEqual([[plate.id, circle.id]]);
+    const reopened = analyzeSplitParts(doc, profile, { overrides: openRemap.overrides });
+    expect(reopened.parts.find((p) => p.mergedFromIds)?.entityIds).not.toContain(hole[0]);
+    expect(reopened.parts.find((p) => p.id === holePart.id)).toBeDefined();
+  });
+
+  it('never moves a hole switched off onto the plate it joins when the gap closes (Opus R2)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const plate = split.parts.find((p) => p.openOutline)!;
+    const holePart = split.parts.find((p) => p.entityIds.includes(hole))!;
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const r = remapSplitStateToRedetectedParts(spans(doc), spans(closed), {}, { [holePart.id]: { enabled: false } });
+    const closedPlate = analyzeSplitParts(closed, createDefaultSplitProfile()).parts[0];
+    expect(r.partIdMap.get(holePart.id)).toBe(closedPlate.id);
+    expect(r.partEdits[closedPlate.id]).toBeUndefined();
+    expect(r.partEdits[holePart.id]).toEqual({ enabled: false });
+  });
+
+  it('joins two merges that come to share a part when a gap closes, keeping both their names and texts (Sol R2)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const a = addCircle(doc, 300, 50, 10);
+    const b = addCircle(doc, 400, 50, 5);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
+    const plate = split.parts.find((p) => p.openOutline)!.id;
+    const overrides = { mergedGroups: [[plate, idOf(a)], [idOf(hole), idOf(b)]], textAssignments: { t1: `merged-${idOf(hole)}+${idOf(b)}` } };
+    const firstId = `merged-${plate}+${idOf(a)}`;
+    const secondId = `merged-${idOf(hole)}+${idOf(b)}`;
+    const merged = analyzeSplitParts(doc, profile, { overrides });
+    expect(merged.parts.map((p) => p.id)).toEqual(expect.arrayContaining([firstId, secondId]));
+
+    const { doc: closed } = closeOutlineGaps(doc, split.parts.find((p) => p.openOutline)!.openOutline!.gaps);
+    const r = remapSplitStateToRedetectedParts(spans(doc), spans(closed), overrides, { [firstId]: { partName: 'Big' }, [secondId]: { partName: 'Small' } });
+    expect(r.overrides.mergedGroups).toHaveLength(1);
+    const after = analyzeSplitParts(closed, profile, { overrides: r.overrides });
+    expect(after.parts).toHaveLength(1);
+    const joined = after.parts[0];
+    expect(joined.entityIds).toEqual(expect.arrayContaining([hole, a, b]));
+    expect(r.partIdMap.get(firstId)).toBe(joined.id);
+    expect(r.partIdMap.get(secondId)).toBe(joined.id);
+    expect(r.overrides.textAssignments).toEqual({ t1: joined.id });
+    expect(r.partEdits[joined.id]).toEqual({ partName: 'Big' });
+    expect(r.partEdits[secondId]).toEqual({ partName: 'Small' });
+  });
+
+  it('puts back exactly the merges, hole texts and names from before a Close on Undo, saying nothing more when nothing changed since (Sol R3)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const a = addCircle(doc, 300, 50, 10);
+    const b = addCircle(doc, 400, 50, 5);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
+    const plate = split.parts.find((p) => p.openOutline)!;
+    const [P, H, A, B] = [plate.id, idOf(hole), idOf(a), idOf(b)];
+    const { doc: closed, addedIds } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const cases: SplitGapDialogState[] = [
+      // A merge of the plate and its hole (one part once closed), with its name
+      { overrides: { mergedGroups: [[P, H]] }, partEdits: { [`merged-${P}+${H}`]: { partName: 'Plate' } } },
+      // Two merges the Close joins into one, each with its own name and texts
+      {
+        overrides: { mergedGroups: [[P, A], [H, B]], textAssignments: { t1: `merged-${H}+${B}` } },
+        partEdits: { [`merged-${P}+${A}`]: { partName: 'Big' }, [`merged-${H}+${B}`]: { partName: 'Small' } },
+      },
+      // A label assigned to the hole, and the hole switched off
+      { overrides: { textAssignments: { label: H } }, partEdits: { [H]: { enabled: false } } },
+    ];
+    for (const before of cases) {
+      const c = remapSplitStateToRedetectedParts(spans(doc), spans(closed), before.overrides, before.partEdits);
+      const step: SplitGapCloseStep = { lineIds: addedIds, before, after: { overrides: c.overrides, partEdits: c.partEdits } };
+      const plan = splitGapUndoOf([step], { overrides: c.overrides, partEdits: c.partEdits })!;
+      expect(plan.lineIds).toEqual(addedIds);
+      expect(plan.revertsLaterChanges).toBe(false);
+      expect(plan.restore).toEqual(before);
+      // Every part the restored state names exists again once the lines are out
+      const reopened = analyzeSplitParts(doc, profile, { overrides: plan.restore.overrides });
+      const ids = new Set(reopened.parts.map((p) => p.id));
+      for (const id of Object.keys(plan.restore.partEdits)) expect(ids.has(id) || split.parts.some((p) => p.id === id)).toBe(true);
+      for (const id of Object.values(plan.restore.overrides.textAssignments ?? {})) expect(ids.has(id!)).toBe(true);
+    }
+  });
+
+  it('keeps a neighbour that held a stray plate line on its own id when the gap closes (Opus R3)', () => {
+    const doc = createBlankDocument('Neighbour', 'mm');
+    addLine(doc, 0, 0.3, 0, 50);
+    addLine(doc, 0, 50, 0, 100);
+    addLine(doc, 0, 100, 200, 100);
+    addLine(doc, 200, 100, 200, 0);
+    addLine(doc, 200, 0, 0, 0);
+    addCircle(doc, 100, 50, 10);
+    const q = [addLine(doc, -41, 30, -1, 30), addLine(doc, -1, 30, -1, 70), addLine(doc, -1, 70, -41, 70), addLine(doc, -41, 70, -41, 30)];
+    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const Q = split.parts.find((p) => p.entityIds.includes(q[0]))!;
+    const plate = split.parts.find((p) => p.openOutline)!;
+    expect(Q.entityIds.length).toBeGreaterThan(4);
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const r = remapSplitStateToRedetectedParts(spans(doc), spans(closed), { textAssignments: { t: Q.id }, mergedGroups: [] }, { [Q.id]: { partName: 'Q' } });
+    const closedQ = analyzeSplitParts(closed, createDefaultSplitProfile()).parts.find((p) => p.entityIds.includes(q[0]))!;
+    expect(closedQ.id).toBe(Q.id);
+    expect(r.partIdMap.get(Q.id)).toBe(Q.id);
+    expect(r.overrides.textAssignments).toEqual({ t: Q.id });
+    expect(r.partEdits).toEqual({ [Q.id]: { partName: 'Q' } });
+  });
+
+  it('keeps a neighbour lying in the notch of a gapped U plate on its own id when the gap closes (Opus R4)', () => {
+    const doc = createBlankDocument('Notch', 'mm');
+    addLine(doc, 0, 0, 200, 0);
+    addLine(doc, 200, 0, 200, 100);
+    addLine(doc, 200, 100, 130, 100);
+    addLine(doc, 130, 100, 130, 40);
+    addLine(doc, 130, 40, 70, 40);
+    addLine(doc, 70, 40, 70, 70);
+    addLine(doc, 70, 70, 70, 100);
+    addLine(doc, 70, 100, 0, 100);
+    addLine(doc, 0, 100, 0, 0.3);
+    addCircle(doc, 35, 20, 8);
+    const q = [addLine(doc, 71, 50, 101, 50), addLine(doc, 101, 50, 101, 90), addLine(doc, 101, 90, 71, 90), addLine(doc, 71, 90, 71, 50)];
+    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const Q = split.parts.find((p) => p.entityIds.includes(q[0]))!;
+    const plate = split.parts.find((p) => p.openOutline)!;
+    expect(Q.entityIds.length).toBeGreaterThan(4);
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const closedSplit = analyzeSplitParts(closed, createDefaultSplitProfile());
+    const closedQ = closedSplit.parts.find((p) => p.entityIds.includes(q[0]))!;
+    expect(closedQ.id).toBe(Q.id);
+    const r = remapSplitStateToRedetectedParts(spans(doc), spans(closed), { textAssignments: { t: Q.id }, mergedGroups: [] }, { [Q.id]: { partName: 'Q' } });
+    expect(r.partIdMap.get(Q.id)).toBe(Q.id);
+    expect(r.overrides.textAssignments).toEqual({ t: Q.id });
+    // Undo: the closed plate still goes back to its outline
+    const back = remapSplitStateToRedetectedParts(spans(closed), spans(doc), r.overrides, r.partEdits);
+    const closedPlate = closedSplit.parts.find((p) => p.entityIds.includes(plate.entityIds[0]))!;
+    expect(back.partIdMap.get(closedPlate.id)).toBe(plate.id);
+  });
+
+  it('still counts a hole merged into another part as a hole inside that is exported separately (user-test R4)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const a = addCircle(doc, 300, 50, 10);
+    const b = addCircle(doc, 400, 50, 5);
+    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
+    const P = split.parts.find((p) => p.openOutline)!.id;
+    const merged = analyzeSplitParts(doc, createDefaultSplitProfile(), { overrides: { mergedGroups: [[P, idOf(a)], [idOf(hole), idOf(b)]] } });
+    const plate = merged.parts.find((p) => p.id === `merged-${P}+${idOf(a)}`)!;
+    expect(plate.openOutline?.enclosedPartIds).toEqual([`merged-${idOf(hole)}+${idOf(b)}`]);
+  });
+
+  it('gives the plate edits back to the open plate on Undo even when a neighbour holds some of its lines (Opus R5)', () => {
+    const doc = createBlankDocument('Neighbour and octagon', 'mm');
+    addLine(doc, 0, 0.3, 0, 50);
+    addLine(doc, 0, 50, 0, 100);
+    addLine(doc, 0, 100, 200, 100);
+    addLine(doc, 200, 100, 200, 0);
+    addLine(doc, 200, 0, 0, 0);
+    const pts = Array.from({ length: 8 }, (_, i) => ({ x: 100 + 20 * Math.cos((i * Math.PI) / 4), y: 50 + 20 * Math.sin((i * Math.PI) / 4) }));
+    const octagon = pts.map((p, i) => addLine(doc, p.x, p.y, pts[(i + 1) % 8].x, pts[(i + 1) % 8].y));
+    const q = [addLine(doc, -41, 10, -1, 10), addLine(doc, -1, 10, -1, 90), addLine(doc, -1, 90, -41, 90), addLine(doc, -41, 90, -41, 10)];
+    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const Q = split.parts.find((p) => p.entityIds.includes(q[0]))!;
+    const plate = split.parts.find((p) => p.openOutline)!;
+    const holePart = split.parts.find((p) => p.entityIds.includes(octagon[0]))!;
+    expect(Q.entityIds.length).toBeGreaterThan(4);
+    expect(holePart.entityIds.length).toBeGreaterThan(plate.entityIds.length);
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const closedPlate = analyzeSplitParts(closed, createDefaultSplitProfile()).parts.find((p) => p.entityIds.includes(octagon[0]))!;
+    const back = remapSplitStateToRedetectedParts(spans(closed), spans(doc), {}, { [closedPlate.id]: { partName: 'PLATE' } });
+    expect(back.partIdMap.get(closedPlate.id)).toBe(plate.id);
+    expect(back.partEdits).toEqual({ [plate.id]: { partName: 'PLATE' } });
+  });
+
+  it('moves a text assigned to a hole to the merged plate it joins when the gap closes (Sol R5)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const a = addCircle(doc, 300, 50, 10);
+    const split = analyzeSplitParts(doc, createDefaultSplitProfile());
+    const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
+    const plate = split.parts.find((p) => p.openOutline)!;
+    const [P, H, A] = [plate.id, idOf(hole), idOf(a)];
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const r = remapSplitStateToRedetectedParts(spans(doc), spans(closed), { mergedGroups: [[P, A]], textAssignments: { label: H } }, { [H]: { enabled: false } });
+    const after = analyzeSplitParts(closed, createDefaultSplitProfile(), { overrides: r.overrides });
+    expect(after.parts).toHaveLength(1);
+    expect(r.overrides.textAssignments).toEqual({ label: after.parts[0].id });
+    expect(r.partEdits[after.parts[0].id]).toBeUndefined();
+  });
+
+  /** Plates P and Q side by side, each with a 0.3 mm corner gap and a hole (HP, HQ), and a circle A. */
+  const twoGapPlates = () => {
+    const { doc, hole } = gapPlate(0.3);
+    const q = [addLine(doc, 300, 0, 500, 0), addLine(doc, 500, 0, 500, 100), addLine(doc, 500, 100, 300, 100), addLine(doc, 300, 100, 300, 0.3)];
+    const hq = addCircle(doc, 400, 50, 10);
+    const a = addCircle(doc, 700, 50, 10);
+    const ids = (d: CadDocument) => {
+      const parts = analyzeSplitParts(d, createDefaultSplitProfile()).parts;
+      const of = (entityId: string) => parts.find((p) => p.entityIds.includes(entityId))!;
+      return { P: of(doc.entities[0].id), HP: of(hole).id, Q: of(q[0]), HQ: of(hq).id, A: of(a).id };
+    };
+    return { doc, ids };
+  };
+  /** The dialog's Close: draw the lines, move the state to the re-detected parts, record the step. */
+  const closeStep = (d: CadDocument, gaps: Parameters<typeof closeOutlineGaps>[1], before: SplitGapDialogState) => {
+    const { doc: next, addedIds } = closeOutlineGaps(d, gaps);
+    const r = remapSplitStateToRedetectedParts(spans(d), spans(next), before.overrides, before.partEdits);
+    const after: SplitGapDialogState = { overrides: r.overrides, partEdits: r.partEdits };
+    const step: SplitGapCloseStep = { lineIds: addedIds, before, after };
+    return { next, step, after };
+  };
+
+  it.each([
+    ['a merge of the still-open plate and its hole', (Q: string, HQ: string): SplitGapDialogState => ({
+      overrides: { mergedGroups: [[Q, HQ]] }, partEdits: { [`merged-${Q}+${HQ}`]: { partName: 'Q plate' } },
+    })],
+    ['a text assigned to the hole of the still-open plate', (_Q: string, HQ: string): SplitGapDialogState => ({
+      overrides: { textAssignments: { label: HQ } }, partEdits: {},
+    })],
+  ])('keeps %s made between two Closes when the second Close is undone (Sol R7)', (_name, made) => {
+    const { doc, ids } = twoGapPlates();
+    const profile = createDefaultSplitProfile();
+    const s0: SplitGapDialogState = { overrides: {}, partEdits: {} };
+    const first = closeStep(doc, ids(doc).P.openOutline!.gaps, s0);
+    // Between the Closes: the user changes the still-open plate Q
+    const { Q, HQ } = ids(first.next);
+    const s1 = made(Q.id, HQ);
+    const s1Full: SplitGapDialogState = {
+      overrides: { ...first.after.overrides, ...s1.overrides },
+      partEdits: { ...first.after.partEdits, ...s1.partEdits },
+    };
+    const second = closeStep(first.next, Q.openOutline!.gaps, s1Full);
+    const steps = [first.step, second.step];
+
+    // Undo right after the second Close: exactly the state the user made in between, nothing more reverted
+    const undo2 = splitGapUndoOf(steps, second.after)!;
+    expect(undo2.revertsLaterChanges).toBe(false);
+    expect(undo2.lineIds).toEqual(second.step.lineIds);
+    expect(undo2.restore).toEqual(s1Full);
+    const reopened = analyzeSplitParts(first.next, profile, { overrides: undo2.restore.overrides });
+    for (const id of Object.keys(undo2.restore.partEdits)) expect(reopened.parts.some((p) => p.id === id)).toBe(true);
+    for (const id of Object.values(undo2.restore.overrides.textAssignments ?? {})) expect(reopened.parts.some((p) => p.id === id)).toBe(true);
+
+    // The next Undo (the first Close) reverts that change too, and says so before the click
+    const undo1 = splitGapUndoOf(steps.slice(0, 1), undo2.restore)!;
+    expect(undo1.lineIds).toEqual(first.step.lineIds);
+    expect(undo1.revertsLaterChanges).toBe(true);
+    expect(undo1.restore).toEqual(s0);
+  });
+
+  it('says before the click when an Undo of a Close also reverts what was changed since, and never guesses', () => {
+    const { doc, ids } = twoGapPlates();
+    const { P, A } = ids(doc);
+    const s0: SplitGapDialogState = { overrides: { textAssignments: { t: P.id } }, partEdits: { [P.id]: { partName: 'P' } } };
+    const first = closeStep(doc, P.openOutline!.gaps, s0);
+    const C = ids(first.next).P.id;
+    // Renamed, merged and relabelled after the Close
+    const changed: SplitGapDialogState = {
+      overrides: { mergedGroups: [[C, A]], textAssignments: { t: `merged-${C}+${A}` } },
+      partEdits: { [`merged-${C}+${A}`]: { partName: 'PA' } },
+    };
+    const plan = splitGapUndoOf([first.step], changed)!;
+    expect(plan.revertsLaterChanges).toBe(true);
+    expect(plan.restore).toEqual(s0);
+    // A step whose re-detection never came in cannot tell, so it warns
+    expect(splitGapUndoOf([{ ...first.step, after: null }], first.after)!.revertsLaterChanges).toBe(true);
+    expect(splitGapUndoOf([], s0)).toBeNull();
+  });
+
+  it('follows the selection and the parts shown to parts that exist once Undo put the earlier merges back (Opus R8)', () => {
+    const { doc, hole } = gapPlate(0.3);
+    const o = addCircle(doc, 300, 50, 10);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    const idOf = (entityId: string) => split.parts.find((p) => p.entityIds.includes(entityId))!.id;
+    const plate = split.parts.find((p) => p.openOutline)!;
+    const [P, H, O] = [plate.id, idOf(hole), idOf(o)];
+    const { doc: closed } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const C = analyzeSplitParts(closed, profile).parts.find((p) => p.entityIds.includes(plate.entityIds[0]))!.id;
+    const existsAfterUndo = (restored: SplitManualOverrides, ids: string[]) => {
+      const parts = new Set(analyzeSplitParts(doc, profile, { overrides: restored }).parts.map((p) => p.id));
+      return ids.length > 0 && ids.every((id) => parts.has(id));
+    };
+    // A: plate and hole merged before the Close (one part once closed); Undo puts the merge back
+    const a = { mergedGroups: [[P, H]] };
+    const atUndoA = remapSplitStateToRedetectedParts(spans(doc), spans(closed), a, {}).overrides;
+    const mapA = splitGapUndoPartIds(spans(closed), spans(doc), atUndoA, a);
+    expect(mapA(C)).toEqual([`merged-${P}+${H}`]);
+    expect(existsAfterUndo(a, mapA(C))).toBe(true);
+    // B: the closed plate merged with O after the Close; Undo reverts that merge
+    const atUndoB = { mergedGroups: [[C, O]] };
+    const mapB = splitGapUndoPartIds(spans(closed), spans(doc), atUndoB, {});
+    expect(mapB(`merged-${C}+${O}`)).toEqual([P, O]);
+    expect(existsAfterUndo({}, mapB(`merged-${C}+${O}`))).toBe(true);
+    expect(mapB(O)).toEqual([O]);
+  });
+
+  it('puts the detection settings from before the Close back on Undo, so the restored names land on parts that exist (Sol R8)', () => {
+    const { doc } = gapPlate(0.3);
+    const profile = createDefaultSplitProfile();
+    const plate = analyzeSplitParts(doc, profile).parts.find((p) => p.openOutline)!;
+    const before: SplitGapDialogState = {
+      overrides: {}, partEdits: { [plate.id]: { partName: 'P-before-close' } }, analysisSettings: splitAnalysisSettingsOf(profile),
+    };
+    const { doc: closed, addedIds } = closeOutlineGaps(doc, plate.openOutline!.gaps);
+    const c = remapSplitStateToRedetectedParts(spans(doc), spans(closed), before.overrides, before.partEdits);
+    const after: SplitGapDialogState = { overrides: c.overrides, partEdits: c.partEdits, analysisSettings: splitAnalysisSettingsOf(profile) };
+    // The user switches detection to proximity clusters and edits the file name template after the Close
+    const changed = { ...profile, detectionMode: 'proximity-clusters' as const, fileNameTemplate: 'KEEP-{name}' };
+    const plan = splitGapUndoOf([{ lineIds: addedIds, before, after }], { ...after, analysisSettings: splitAnalysisSettingsOf(changed) })!;
+    expect(plan.revertsLaterChanges).toBe(true);
+    // The dialog puts back only the detection settings: the template typed since stays
+    const restoredProfile = { ...changed, ...plan.restore.analysisSettings };
+    expect(restoredProfile.detectionMode).toBe(profile.detectionMode);
+    expect(restoredProfile.fileNameTemplate).toBe('KEEP-{name}');
+    expect(getSplitAnalysisProfileKey(restoredProfile)).toBe(getSplitAnalysisProfileKey(profile));
+    const reopened = analyzeSplitParts(doc, restoredProfile);
+    expect(reopened.parts.some((p) => p.id === plate.id)).toBe(true);
+    expect(resolveSplitPartsForExport(doc, reopened, restoredProfile, plan.restore.partEdits).some((r) => r.partName === 'P-before-close')).toBe(true);
+    // An export-only change after the Close is not a change Undo reverts
+    const templateOnly = { ...profile, fileNameTemplate: 'KEEP-{name}' };
+    expect(splitGapUndoOf([{ lineIds: addedIds, before, after }], { ...after, analysisSettings: splitAnalysisSettingsOf(templateOnly) })!.revertsLaterChanges).toBe(false);
+  });
+
+  it('sees the closing line of an outline that becomes an ignored enclosing frame (Sol R9)', () => {
+    const doc = createBlankDocument('Frame', 'mm');
+    const frameLine = (x1: number, y1: number, x2: number, y2: number) => addLine(doc, x1, y1, x2, y2, 'BORDER');
+    frameLine(0, 0, 420, 0);
+    frameLine(420, 0, 420, 297);
+    frameLine(420, 297, 0, 297);
+    frameLine(0, 297, 0, 0.3);
+    addCircle(doc, 100, 100, 20);
+    addCircle(doc, 300, 150, 30);
+    const profile = createDefaultSplitProfile();
+    const open = analyzeSplitParts(doc, profile);
+    const gaps = open.parts.flatMap((p) => p.openOutline?.gaps ?? []);
+    expect(gaps).toHaveLength(1);
+    const { doc: closed, addedIds } = closeOutlineGaps(doc, gaps);
+    const after = analyzeSplitParts(closed, profile);
+    const lines = new Set(addedIds);
+    expect(after.parts.some((p) => p.entityIds.some((id) => lines.has(id)))).toBe(false);
+    expect(splitGapLinesDetected(after, lines)).toBe(true);
+    expect(splitGapLinesDetected(open, lines)).toBe(false);
+  });
+
+  it('keeps the detection settings Undo puts back in step with the analysis key', () => {
+    const profile = createDefaultSplitProfile();
+    expect(Object.keys(JSON.parse(getSplitAnalysisProfileKey(profile))).sort()).toEqual([...SPLIT_ANALYSIS_PROFILE_FIELDS].sort());
+  });
+
+  it('compares Undo states regardless of key order and of empty versus missing lists', () => {
+    const empty: SplitGapDialogState = { overrides: {}, partEdits: {} };
+    expect(sameSplitGapDialogState(empty, { overrides: { mergedGroups: [], textAssignments: {}, frameIgnoreOverrides: undefined }, partEdits: {} })).toBe(true);
+    expect(sameSplitGapDialogState(
+      { overrides: { textAssignments: { a: 'p1', b: null } }, partEdits: { p1: { partName: 'X', quantity: 2 } } },
+      { overrides: { textAssignments: { b: null, a: 'p1' } }, partEdits: { p1: { quantity: 2, partName: 'X' } } },
+    )).toBe(true);
+    expect(sameSplitGapDialogState(empty, { overrides: {}, partEdits: { p1: { partName: 'X' } } })).toBe(false);
+    expect(sameSplitGapDialogState(empty, { overrides: { textAssignments: { a: null } }, partEdits: {} })).toBe(false);
+    expect(sameSplitGapDialogState({ overrides: { mergedGroups: [['a', 'b']] }, partEdits: {} }, { overrides: { mergedGroups: [['b', 'a']] }, partEdits: {} })).toBe(false);
+  });
+
+  it('says when the open contour is a slot inside a closed plate (Opus R1)', () => {
+    const doc = createBlankDocument('Slot', 'mm');
+    addRect(doc, 0, 0, 200, 100);
+    addLine(doc, 60, 40, 140, 40);
+    doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'arc', center: { x: 140, y: 50 }, radius: 10, startAngle: -Math.PI / 2, endAngle: Math.PI / 2 });
+    addLine(doc, 140, 60, 60.2, 60);
+    doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'arc', center: { x: 60, y: 50 }, radius: 10, startAngle: Math.PI / 2, endAngle: Math.PI * 1.5 });
+    const analysis = analyzeSplitParts(doc, createDefaultSplitProfile());
+    expect(analysis.parts).toHaveLength(1);
+    expect(analysis.parts[0].openOutline?.gaps.map((g) => g.length)).toEqual([expect.closeTo(0.2, 6)]);
+    expect(analysis.parts[0].openOutline?.insideClosedOutline).toBe(true);
+    const { doc: closed } = closeOutlineGaps(doc, analysis.parts[0].openOutline!.gaps);
+    const after = analyzeSplitParts(closed, createDefaultSplitProfile());
+    expect(after.parts).toHaveLength(1);
+    expect(after.parts[0].holeCount).toBe(1);
+    expect(after.parts[0].openOutline).toBeUndefined();
+  });
+
+  it('marks a plate outline gap as not inside a closed outline', () => {
+    const { doc } = gapPlate(0.3);
+    expect(analyzeSplitParts(doc, createDefaultSplitProfile()).parts.find((p) => p.openOutline)?.openOutline?.insideClosedOutline).toBe(false);
+  });
+
+  it('counts a merged-in part that lies inside the other part as a hole (B3)', () => {
+    const { doc, hole } = gapPlate(1);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(2);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts).toHaveLength(1);
+    expect(merged.parts[0].entityIds).toContain(hole);
+    expect(merged.parts[0].holeCount).toBe(exportOf(doc, merged).entities.filter((e) => e.type === 'circle').length);
+    // The hole adds no material: the merged area is the plate's own (outline) area, as for an unsplit plate.
+    expect(merged.parts[0].area).toBeCloseTo(Math.max(...split.parts.map((p) => p.area)), 6);
+  });
+
+  it('turns the grouped hole of a merged-in hole part into an island (B3)', () => {
+    const doc = createBlankDocument('GroupedIsland', 'mm');
+    addLine(doc, 1, 0, 200, 0);
+    addLine(doc, 200, 0, 200, 100);
+    addLine(doc, 200, 100, 0, 100);
+    addLine(doc, 0, 100, 0, 0);
+    addRect(doc, 60, 20, 80, 60);
+    addRect(doc, 90, 40, 20, 20);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(2);
+    expect(split.parts.map((p) => p.holeCount).sort()).toEqual([0, 1]);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts).toHaveLength(1);
+    expect(merged.parts[0].holeCount).toBe(1);
+  });
+
+  it('counts an island inside a merged-in hole as no hole (B3)', () => {
+    const doc = createBlankDocument('Island', 'mm');
+    addRect(doc, 0, 0, 200, 100);
+    addRect(doc, 60, 20, 80, 60);
+    addRect(doc, 90, 40, 20, 20);
+    const profile = { ...createDefaultSplitProfile(), groupHoles: false };
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(3);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts).toHaveLength(1);
+    expect(merged.parts[0].holeCount).toBe(1);
+    expect(merged.parts[0].area).toBeCloseTo(20000, 6);
+  });
+
+  it('never counts merged-in open geometry (a bend line) as a hole (B3)', () => {
+    const { doc } = gapPlate(1);
+    addLine(doc, 150, 10, 150, 90);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(3);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts).toHaveLength(1);
+    expect(merged.parts[0].holeCount).toBe(exportOf(doc, merged).entities.filter((e) => e.type === 'circle').length);
+  });
+
+  it('never counts a merged-in contour that crosses a concave outline as a hole (B3)', () => {
+    const doc = createBlankDocument('U outline', 'mm');
+    doc.entities.push({
+      ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true,
+      vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 80, y: 100 },
+        { x: 80, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 100 }, { x: 0, y: 100 }],
+    });
+    addCircle(doc, 75, 60, 8);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(2);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts[0].holeCount).toBe(0);
+  });
+
+  it.each(['plain', 'extra vertices where the rectangle crosses'])('never counts a merged-in contour through a narrow notch as a hole (%s, B3)', (variant) => {
+    const doc = createBlankDocument('Notch', 'mm');
+    const extra = variant !== 'plain';
+    doc.entities.push({
+      ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true,
+      vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 30, y: 100 },
+        ...(extra ? [{ x: 30, y: 60 }, { x: 30, y: 40 }] : []),
+        { x: 30, y: 20 }, { x: 20, y: 20 },
+        ...(extra ? [{ x: 20, y: 40 }, { x: 20, y: 60 }] : []),
+        { x: 20, y: 100 }, { x: 0, y: 100 }],
+    });
+    addRect(doc, 10, 40, 80, 20);
+    const profile = { ...createDefaultSplitProfile(), groupHoles: false };
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(2);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts[0].holeCount).toBe(0);
+  });
+
+  it('keeps adding the hole counts of side-by-side merged parts (B3)', () => {
+    const doc = createBlankDocument('Side by side', 'mm');
+    addRect(doc, 0, 0, 100, 100);
+    addCircle(doc, 50, 50, 10);
+    addRect(doc, 200, 0, 100, 100);
+    addCircle(doc, 250, 50, 10);
+    const profile = createDefaultSplitProfile();
+    const split = analyzeSplitParts(doc, profile);
+    expect(split.parts).toHaveLength(2);
+    const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
+    expect(merged.parts[0].holeCount).toBe(2);
+  });
+});
+
+describe('Split Parts: merging parts keeps every other part\'s labels (integration user-test R1)', () => {
+  // A wide plate (A) and a small part (B) far apart: their merged box covers a flat bar (C) and its stacked label.
+  const build = () => {
+    const doc = createBlankDocument('MergeKeepsLabels', 'mm');
+    addRect(doc, 0, 0, 1000, 300, 'CUT');
+    addText(doc, 20, 320, '3 stk pl 12', 'TEXT', 12);
+    addText(doc, 20, 302, 'Hardox 400', 'TEXT', 12);
+    addRect(doc, 0, 600, 300, 200, 'CUT');
+    addText(doc, 20, 820, '6 stk pl 10 mm', 'TEXT', 12);
+    addText(doc, 20, 802, 'S235', 'TEXT', 12);
+    addRect(doc, 500, 500, 500, 60, 'CUT');
+    const top = addText(doc, 520, 590, '3 stk Flad 15x75x685', 'TEXT', 12);
+    const bottom = addText(doc, 520, 572, 'S355', 'TEXT', 12);
+    return { doc, top, bottom };
+  };
+  const partOf = (res: ReturnType<typeof analyzeSplitParts>, textId: string) =>
+    res.parts.find((p) => p.textIds.includes(textId))?.id ?? null;
+
+  it('the flat bar keeps both label lines when the two other parts are merged', () => {
+    const { doc, top, bottom } = build();
+    const profile = createDefaultSplitProfile();
+    const before = analyzeSplitParts(doc, profile);
+    expect(before.parts.length).toBe(3);
+    const bar = partOf(before, top);
+    expect(bar).not.toBeNull();
+    expect(partOf(before, bottom)).toBe(bar);
+    const others = before.parts.filter((p) => p.id !== bar).map((p) => p.id);
+    const mergedId = `merged-${others.join('+')}`;
+    const after = analyzeSplitParts(doc, profile, {
+      overrides: { ...remapOverridesAfterMerge({}, others, mergedId), mergedGroups: [others] },
+    });
+    expect(after.parts.length).toBe(2);
+    expect(partOf(after, top)).toBe(bar);
+    expect(partOf(after, bottom)).toBe(bar);
+    const merged = after.parts.find((p) => p.mergedFromIds?.length === 2)!;
+    expect(merged.textIds.length).toBe(4);
+    const barPart = after.parts.find((p) => p.id === bar)!;
+    expect(barPart.parsed.quantity).toBe(3);
+    expect(barPart.parsed.material).toBe('S355');
+  });
+
+  it('a manual text assignment still wins over the pre-merge assignment', () => {
+    const { doc, top } = build();
+    const profile = createDefaultSplitProfile();
+    const before = analyzeSplitParts(doc, profile);
+    const bar = partOf(before, top);
+    const others = before.parts.filter((p) => p.id !== bar).map((p) => p.id);
+    const mergedId = `merged-${others.join('+')}`;
+    const after = analyzeSplitParts(doc, profile, {
+      overrides: { textAssignments: { [top]: mergedId }, mergedGroups: [others] },
+    });
+    expect(partOf(after, top)).toBe(mergedId);
+    expect(after.texts.find((t) => t.id === top)?.matchReason).toBe('manual');
+  });
+});
+
+describe('Split Parts: a merge may claim a label no part had (council R1)', () => {
+  it('an unclaimed label between two fragments goes to the merged part; other parts keep theirs', () => {
+    const doc = createBlankDocument('MergeClaimsFreeLabel', 'mm');
+    addRect(doc, 0, 0, 100, 100, 'CUT');
+    addRect(doc, 300, 0, 100, 100, 'CUT');
+    const free = addText(doc, 170, 300, '2 stk pl 8', 'TEXT', 12);
+    addRect(doc, 0, 600, 100, 100, 'CUT');
+    const own = addText(doc, 10, 720, '1 stk pl 5', 'TEXT', 12);
+    const profile = createDefaultSplitProfile();
+    const before = analyzeSplitParts(doc, profile);
+    expect(before.parts.length).toBe(3);
+    expect(before.parts.some((p) => p.textIds.includes(free))).toBe(false);
+    const ownPart = before.parts.find((p) => p.textIds.includes(own))!.id;
+    const fragments = before.parts.filter((p) => p.id !== ownPart).map((p) => p.id);
+    const after = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [fragments] } });
+    const merged = after.parts.find((p) => p.mergedFromIds?.length === 2)!;
+    expect(after.parts.find((p) => p.id === ownPart)!.textIds).toEqual([own]);
+    expect(merged.textIds).toContain(free);
   });
 });

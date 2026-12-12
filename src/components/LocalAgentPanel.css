@@ -1,0 +1,53 @@
+.cad-dock-panel.local-chat {
+  width: min(358px, 94vw);
+  min-width: min(300px, 94vw);
+  padding: 12px;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--text-main);
+}
+.local-chat > * { flex-shrink: 0; }
+.local-chat header { color: var(--accent); font-size: 15px; }
+.local-chat strong, .local-row > :first-child { flex: 1; }
+.local-row { display: flex; align-items: center; gap: 6px; }
+.local-chat :is(button,input,select,textarea,.local-image) {
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-panel-alt);
+  padding: 6px 8px;
+  color: var(--text-main);
+  min-width: 0;
+}
+.local-chat :is(button,.local-image) { cursor: pointer; }
+.local-chat :is(button:not(:disabled),.local-image):hover { background: var(--bg-hover); border-color: var(--accent); }
+.local-chat button:disabled { opacity: .58; cursor: default; }
+.local-chat ::placeholder { color: var(--text-muted); opacity: 1; }
+.local-chat textarea { width: 100%; resize: vertical; background: var(--bg-chrome); }
+.local-chat .local-log {
+  min-height: 128px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  border-block: 1px solid var(--border);
+  padding: 6px 3px;
+  scrollbar-width: thin;
+}
+.local-log > * { margin: 6px 0; white-space: pre-wrap; }
+.local-log > button { text-align: left; width: 100%; }
+.local-log [data-role="user"] { background: var(--bg-active); margin-left: 12%; padding: 9px; border-radius: 8px 8px 0 8px; }
+.local-log [data-role="agent"] { padding: 4px; }
+.local-log [data-role="action"], .local-chat small, .local-context, .local-scope { font-size: 12px; color: var(--text-muted); }
+.local-log [data-role="action"] { border-left: 2px solid var(--accent); padding-left: 8px; }
+.local-context { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.local-scope label { display: block; }
+.local-chat [role="alert"] { color: var(--amber); }
+.local-image { position: relative; text-align: center; overflow: hidden; }
+.local-image input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.local-image:focus-within { outline: 2px solid var(--focus); }
+.local-chat button.local-primary { background: var(--accent); color: var(--text-on-accent); min-width: 84px; font-weight: 600; }
+.local-chat button.local-primary:enabled:hover { background: var(--accent-strong); color: var(--text-on-strong); }
+.local-chat footer button { background: transparent; color: var(--accent); border: none; }

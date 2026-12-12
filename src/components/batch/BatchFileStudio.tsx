@@ -6,6 +6,7 @@
  * API documentation: `src/components/batch/README.md`. Pure model: `src/libs/batch/batchModel.ts`.
  */
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ContextFeedbackButton } from '../ContextFeedback';
 import type { AppLanguage } from '@core/index';
 import { createZipArchive } from '@export/index';
 import {
@@ -56,6 +57,13 @@ export interface BatchItemApi {
   setFields: (patch: Record<string, string | undefined>, opts?: { quiet?: boolean }) => void;
   /** Number of rows currently in the studio. */
   itemCount: number;
+  /**
+   * Zoom & pan the synchronized preview (requires `previewZoomPan`) so a region fills about a quarter of the frame.
+   * Region in fractions of `getPreviewSize`: centre offset from the artwork centre (`cx` right, `cy` up) and size.
+   */
+  focusPreview?: (region: { cx: number; cy: number; w: number; h: number }) => void;
+  /** Reset the synchronized preview to 100 % (requires `previewZoomPan`). */
+  resetPreview?: () => void;
 }
 
 export interface BatchRuleToggle<R> {
@@ -120,6 +128,11 @@ export interface BatchOperation<R> {
   getPreviewSize?: (item: BatchItem<R>) => { width: number; height: number } | null;
   /** Changing this key resets preview zoom/pan (e.g. switching Fit full / Fit cut). */
   previewResetKey?: string;
+  /**
+   * Optional: Esc is offered to the operation first (after open prompts) so it can clear its own transient state
+   * (e.g. a highlighted spot) before Esc leaves full-screen or closes the studio. Return true when consumed.
+   */
+  onEscape?: () => boolean;
   /** Optional rules the user may force on/off per file (exceptions). */
   rules?: readonly BatchRuleToggle<R>[];
   /** Any change re-processes every item (e.g. a JSON of the active profile). */
@@ -317,6 +330,8 @@ function effectiveCanSave<R>(op: BatchOperation<R>): (item: BatchItem<R>) => boo
 
 export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactElement {
   const { operation, onClose, onDownload, onLog } = props;
+  const operationRef = useRef(operation);
+  operationRef.current = operation;
   const da = props.uiLang === 'da';
   const titleId = useId();
   const STATUS_LABEL = da ? STATUS_LABEL_DA : STATUS_LABEL_EN;
@@ -636,6 +651,49 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       st.panY = clamped.y;
       setPvZoom(nextZoom);
       setPvPan(clamped);
+    },
+    [clampPreviewPan],
+  );
+
+  const focusPreview = useCallback(
+    (region: { cx: number; cy: number; w: number; h: number }) => {
+      const st = pvStateRef.current;
+      const aspect = Math.max(st.aspect, 0.05);
+      const fitW = Math.max(st.baseW, st.baseH * aspect);
+      const fitH = fitW / aspect;
+      const regionW = Math.max(region.w * st.baseW, 1e-9);
+      const regionH = Math.max(region.h * st.baseH, 1e-9);
+      // Region fills ~1/4 of the frame so the surrounding artwork stays visible for orientation; a larger region
+      // (e.g. a long bridge tab) is still zoomed until it fills ~3/4 of the frame (max 3×), never left at 100 %.
+      const zContext = Math.min(fitW / (regionW * 4), fitH / (regionH * 4));
+      const zFill = Math.min(3, fitW / (regionW * 1.6), fitH / (regionH * 1.6));
+      const z = Math.max(1, Math.min(40, Math.max(zContext, zFill)));
+      const nextZoom = +z.toFixed(4);
+      const clamped = clampPreviewPan(region.cx, region.cy, nextZoom);
+      st.zoom = nextZoom;
+      st.panX = clamped.x;
+      st.panY = clamped.y;
+      setPvZoom(nextZoom);
+      setPvPan(clamped);
+      // When the user scrolled the details below the previews (small screens), bring the previews back into view.
+      // The whole compare block (Before / After labels + previews) is what the user needs to see.
+      const canvasEl = sliderCanvasRef.current ?? afterCanvasRef.current ?? beforeCanvasRef.current;
+      const canvas = (canvasEl?.closest('.bfs-compare-side, .bfs-compare-slider') as HTMLElement | null) ?? canvasEl;
+      const pane = previewRef.current;
+      if (canvas && pane) {
+        const cr = canvas.getBoundingClientRect();
+        const pr = pane.getBoundingClientRect();
+        // The sticky Prev / Next bar covers the top of the pane while scrolled (user-test R4: captions hidden under it).
+        const bar = pane.querySelector<HTMLElement>('.bfs-preview-bar');
+        const viewTop = Math.max(pr.top, 0) + (bar ? bar.getBoundingClientRect().height : 0);
+        const viewBottom = Math.min(pr.bottom, window.innerHeight);
+        // Any part of the preview cut off (the focus box may sit in that part) → scroll it fully into view.
+        // Taller than the visible pane (small window / browser zoom): align its top so the zoomed centre is as visible as possible.
+        if (cr.height > 0 && (cr.top < viewTop - 1 || cr.bottom > viewBottom + 1)) {
+          const fits = cr.height <= viewBottom - viewTop;
+          pane.scrollTop += !fits || cr.top < viewTop ? cr.top - viewTop : cr.bottom - viewBottom;
+        }
+      }
     },
     [clampPreviewPan],
   );
@@ -1029,7 +1087,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     );
     if (!opts?.quiet) setEditRev((r) => r + 1);
   };
-  const itemApi = (id: string): BatchItemApi => ({ setFields: (patch, opts) => setFields(id, patch, opts), itemCount: items.length });
+  const itemApi = (id: string): BatchItemApi => ({
+    setFields: (patch, opts) => setFields(id, patch, opts),
+    itemCount: items.length,
+    focusPreview: zoomPanEnabled ? focusPreview : undefined,
+    resetPreview: zoomPanEnabled ? resetPreviewZoom : undefined,
+  });
 
   const setOverride = (item: BatchItem<R>, ruleId: string, value: boolean | undefined) => {
     const next = { ...item.overrides };
@@ -1482,6 +1545,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           setConfirmClose(false);
           return;
         }
+        if (operationRef.current.onEscape?.()) return;
         // Esc in Full-Browser Preview returns to the split studio first without discarding or closing.
         if (previewExpanded) {
           setPreviewExpanded(false);
@@ -1930,6 +1994,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               {processingCount > 0 ? ` · ${da ? 'behandler' : 'processing'} ${summary.total - processingCount}/${summary.total}…` : ''}
             </span>
           </div>
+          <ContextFeedbackButton toolId={`batch:${operation.id}`} toolLabel={operation.title} da={da} />
           <button
             type="button"
             className="mini-btn"
