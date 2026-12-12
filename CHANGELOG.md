@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.16] - 2026-12-12
+
 ### Changed
 - **Automatic updates are now the default, and they no longer depend on update statistics:**
   - New installs update automatically on every platform that can update itself (Windows installer, macOS, Linux AppImage and the online app). Updates download in the background and never restart over unsaved edits, an open drawing or another Desk2D window.
@@ -17,9 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Desktop: a downloaded update installs when you close Desk2D.** In automatic mode, an update that could not install right away (because a drawing was open) now installs in the background when you close Desk2D, without reopening it. The Update dialog says so.
-- **The window title shows the active drawing and the Desk2D version**, e.g. `Studio_FloorPlan.dwg — Desk2D v1.0.0-beta.15`, with ` *` while the drawing has unsaved changes. The browser tab of the online app shows the same.
+- **The window title shows the active drawing and the Desk2D version**, e.g. `Example.dwg — Desk2D v1.0.0-beta.16`, with ` *` while the drawing has unsaved changes. The browser tab of the online app shows the same.
 
 ## [1.0.0-beta.15] - 2026-12-12
+
+Publication was cancelled. These changes first shipped in beta.16.
 
 ### Fixed
 - **Lower memory use when opening, editing and saving large DXF files:**
@@ -43,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.0.0-beta.14] - 2026-12-12
 
-Publication was cancelled. These changes first shipped in beta.15.
+Publication was cancelled. These changes first shipped in beta.16.
 
 ### Fixed
 - Windows Save and Save As start in the source folder of each dropped drawing. Desk2D waits for the file write before marking a drawing as saved.
@@ -79,7 +83,7 @@ Publication was cancelled. These changes first shipped in beta.15.
 
 ## [1.0.0-beta.13] - 2026-12-12
 
-Publication was cancelled. These changes first shipped in beta.15.
+Publication was cancelled. These changes first shipped in beta.16.
 
 ### Added
 - **F1 Help** now shows direct YouTube links with red play icons, tutorial titles and durations even when a guide is collapsed. Videos stay above the steps when the guide opens.
