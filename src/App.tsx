@@ -3883,39 +3883,74 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const handleSaveTabByIndex = useCallback(
-    (tabIdx: number) => {
-      const targetTab = tabsRef.current[tabIdx];
-      if (!targetTab) return;
-      const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
-      const saveFormat = resolveDrawingFileFormat(targetTab.sourceFileName, defaultDrawingFormat);
+  const saveTabSnapshot = useCallback(
+    async (target: DocTabState, format: SaveAsFormat, baseName?: string, renameTab = false) => {
+      const action = baseName === undefined ? 'Save' : 'SAVEAS';
       try {
-        const serialized = serializeDrawingForFormat(targetDoc, saveFormat);
-        void downloadBlobWithUsage(
-          new Blob([serialized.bytes as unknown as BlobPart], { type: serialized.mimeType }),
-          serialized.fileName,
+        const file = serializeDrawingForFormat(target.beditSession?.savedDoc ?? target.doc, format, baseName);
+        const result = await downloadBlobWithUsage(
+          new Blob([file.bytes as unknown as BlobPart], { type: file.mimeType }),
+          file.fileName,
         );
-        const nextTabs = tabsRef.current.map((t, i) =>
-          i === tabIdx ? { ...t, dirty: false, sourceFileName: serialized.fileName } : t,
-        );
-        setTabs(nextTabs);
-        reconcileInstanceAutosaveForTabs(nextTabs);
+        if (result.cancelled) {
+          appendLogs([`${action} cancelled ("${file.fileName}").`]);
+          return;
+        }
+        if (!result.saved) {
+          appendLogs([`${action} error (${file.fileName}): ${result.error ?? 'Could not write file.'}`]);
+          return;
+        }
+
+        const name = basenameFromPath(result.path ?? '') || file.fileName;
+        const editable = format === 'dwg' || format === 'dxf' || format === 'f2d';
+        const latest = tabsRef.current;
+        const current = latest.find((tab) => tab.tabId === target.tabId);
+        // A queued native picker can outlive a tab, a block edit, or the document it serialized.
+        if (editable && current && current.doc === target.doc && current.beditSession === target.beditSession) {
+          const docName = sanitizeDrawingBaseName(name, target.doc.name);
+          const nextTabs = latest.map((tab) => {
+            if (tab !== current) return tab;
+            return {
+              ...tab,
+              doc: renameTab ? { ...tab.doc, name: docName } : tab.doc,
+              beditSession: renameTab && tab.beditSession
+                ? { ...tab.beditSession, savedDoc: { ...tab.beditSession.savedDoc, name: docName } }
+                : tab.beditSession,
+              sourceFileName: renameTab || baseName === undefined ? name : tab.sourceFileName,
+              dirty: Boolean(tab.beditSession?.dirty) || (tab.dirty && file.notices.length > 0),
+            };
+          });
+          setTabs(nextTabs);
+          reconcileInstanceAutosaveForTabs(nextTabs);
+        }
+        const status = result.via === 'browser' ? 'Download started for' : 'Saved';
         appendLogs([
-          targetTab.beditSession
-            ? `Saved pre-BEDIT "${serialized.fileName}". (Use BSAVE to commit pending block edits.)`
-            : `Saved "${serialized.fileName}" (${serialized.bytes.length} bytes).`,
-          ...(serialized.notices.length > 0 ? [`Save notice (${serialized.fileName}): ${serialized.notices.join('; ')}.`] : []),
+          `${action}: ${status} "${name}" (${file.bytes.length} bytes).`,
+          ...(target.beditSession ? ['Saved the pre-BEDIT drawing. Use BSAVE to commit pending block edits.'] : []),
+          ...(file.notices.length ? [`${action} notice: ${file.notices.join('; ')}.`] : []),
         ]);
       } catch (err) {
-        appendLogs([`Save error (${targetDoc.name}): ${(err as Error).message}`]);
+        appendLogs([`${action} error: ${(err as Error).message}`]);
       }
     },
-    [defaultDrawingFormat, reconcileInstanceAutosaveForTabs, appendLogs],
+    [downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs],
   );
 
+  const handleSaveTabByIndex = useCallback(
+    (tabIdx: number) => {
+      const target = tabsRef.current[tabIdx];
+      if (target) void saveTabSnapshot(target, resolveDrawingFileFormat(target.sourceFileName, defaultDrawingFormat));
+    },
+    [defaultDrawingFormat, saveTabSnapshot],
+  );
+
+  const [saveAsTabId, setSaveAsTabId] = useState<string | null>(null);
+  const saveAsTab = dialog === 'saveAs' ? tabs.find((tab) => tab.tabId === saveAsTabId) : undefined;
   const handleOpenSaveAs = useCallback(
     (tabIdx?: number) => {
-      setFileActionTargetTabIdx(typeof tabIdx === 'number' ? tabIdx : safeIdx);
+      const target = tabsRef.current[typeof tabIdx === 'number' ? tabIdx : safeIdx];
+      if (!target) return;
+      setSaveAsTabId(target.tabId);
       openModal('saveAs');
     },
     [safeIdx, openModal],
@@ -3923,53 +3958,14 @@ export const App: React.FC = () => {
 
   const handleSaveAsConfirm = useCallback(
     (baseName: string, format: SaveAsFormat, renameActiveTab: boolean) => {
-      const targetIdx =
-        fileActionTargetTabIdx !== null && fileActionTargetTabIdx >= 0 && fileActionTargetTabIdx < tabsRef.current.length
-          ? fileActionTargetTabIdx
-          : safeIdx;
-      const targetTab = tabsRef.current[targetIdx];
-      if (!targetTab) {
-        setDialog(null);
+      setDialog(null);
+      if (!saveAsTab) {
+        appendLogs(['SAVEAS cancelled. The drawing was closed.']);
         return;
       }
-      const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
-      try {
-        const serialized = serializeDrawingForFormat(targetDoc, format, baseName);
-        void downloadBlobWithUsage(
-          new Blob([serialized.bytes as unknown as BlobPart], { type: serialized.mimeType }),
-          serialized.fileName,
-        );
-        const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
-        if (isNativeEditable) {
-          const nextTabs = tabsRef.current.map((t, i) => {
-            if (i !== targetIdx) return t;
-            const nextDoc = renameActiveTab ? { ...t.doc, name: baseName } : t.doc;
-            const nextBedit =
-              renameActiveTab && t.beditSession
-                ? { ...t.beditSession, savedDoc: { ...t.beditSession.savedDoc, name: baseName } }
-                : t.beditSession;
-            return {
-              ...t,
-              doc: nextDoc,
-              beditSession: nextBedit,
-              dirty: false,
-              sourceFileName: renameActiveTab ? serialized.fileName : t.sourceFileName,
-            };
-          });
-          setTabs(nextTabs);
-          reconcileInstanceAutosaveForTabs(nextTabs);
-        }
-        appendLogs([
-          `SAVEAS: Saved "${serialized.fileName}" (${serialized.bytes.length} bytes).`,
-          ...(serialized.notices.length > 0 ? [`SAVEAS notice: ${serialized.notices.join('; ')}.`] : []),
-        ]);
-        setDialog(null);
-        setFileActionTargetTabIdx(null);
-      } catch (err) {
-        appendLogs([`SAVEAS error: ${(err as Error).message}`]);
-      }
+      void saveTabSnapshot(saveAsTab, format, baseName, renameActiveTab);
     },
-    [fileActionTargetTabIdx, safeIdx, reconcileInstanceAutosaveForTabs, appendLogs],
+    [saveAsTab, saveTabSnapshot, appendLogs],
   );
 
   const handleSaveAll = useCallback(
@@ -10245,21 +10241,12 @@ export const App: React.FC = () => {
       />
       <SaveAsDialog
         open={dialog === 'saveAs'}
-        initialName={
-          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.doc.name ?? doc.name
-        }
-        initialFormat={resolveDrawingFileFormat(
-          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.sourceFileName,
-          defaultDrawingFormat,
-        )}
-        beditBlockName={
-          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.beditSession?.blockName ?? null
-        }
+        initialName={saveAsTab?.doc.name ?? doc.name}
+        initialFormat={resolveDrawingFileFormat(saveAsTab?.sourceFileName, defaultDrawingFormat)}
+        beditBlockName={saveAsTab?.beditSession?.blockName ?? null}
+        desktop={Boolean(getTauriInvoke())}
         uiLang={uiLang}
-        onClose={() => {
-          setDialog(null);
-          setFileActionTargetTabIdx(null);
-        }}
+        onClose={() => setDialog(null)}
         onConfirm={handleSaveAsConfirm}
       />
       <BatchExportDialog

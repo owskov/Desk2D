@@ -188,6 +188,29 @@ it('repeats and mirrors strokes locally, refusing oversized or invalid patterns 
   ]);
 });
 
+it('accepts XY pairs for plate dimensions and rejects malformed points without adding partial dimensions', async () => {
+  const mgr = new AgentSessionManager();
+  await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Plate', units: 'mm' });
+  const draw = (p1: unknown) => executeAgentTool(mgr, 'cad_add_entities', { entities: [
+    { type: 'dimension', dimType: 'horizontal', p1: [0, 0], p2: { x: 70, y: 0 }, textPos: [35, -8] },
+    { type: 'dimension', dimType: 'vertical', p1: [70, 0], p2: [70, 45] },
+    { type: 'dimension', dimType: 'diameter', p1, p2: [39, 22.5], textPos: [50, 30] },
+  ] });
+  for (const bad of [undefined, [35], [35, 22, 0], ['35', 22], [NaN, 22], [35, Infinity], [35, 1e30]]) {
+    const result = await draw(bad);
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('entities[2].p1');
+    expect(mgr.getDocument().entities).toHaveLength(0);
+  }
+  const result = await draw([35, 22.5]);
+  expect(result.ok, result.error).toBe(true);
+  expect(dimsOf(mgr.getDocument())).toMatchObject([
+    { linearDir: 'horizontal', textPos: { x: 35, y: -8 } },
+    { linearDir: 'vertical', p2: { x: 70, y: 45 } },
+    { dimType: 'diameter', p1: { x: 35, y: 22.5 }, p2: { x: 39, y: 22.5 } },
+  ]);
+});
+
 it('fits dimension text and arrows on a tiny new plate without altering the measured geometry or the drawing style', async () => {
   const mgr = new AgentSessionManager();
   await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Precision', units: 'mm' });

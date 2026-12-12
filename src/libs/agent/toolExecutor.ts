@@ -166,8 +166,11 @@ function isFiniteCoord(v: unknown): v is number {
 }
 
 function parsePoint(v: unknown, label: string): Point2D {
+  if (Array.isArray(v) && v.length === 2 && isFiniteCoord(v[0]) && isFiniteCoord(v[1])) {
+    return { x: v[0], y: v[1] };
+  }
   if (!isPlainObject(v) || !isFiniteCoord(v.x) || !isFiniteCoord(v.y)) {
-    throw new Error(`Invalid point "${label}": expected { x: finite number, y: finite number }.`);
+    throw new Error(`Invalid point "${label}": use {x: 10, y: 20} or [10, 20] with finite coordinates within ±${MAX_COORD}.`);
   }
   return { x: v.x, y: v.y };
 }

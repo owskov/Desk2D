@@ -320,7 +320,7 @@ try {
   await pair(async (tool, call) => {
     const edited = await call('cad_add_entities', { preview: true, entities: [
       { type: 'paths', paths: [[0, 0, 40, 0, 40, 20, 0, 20, 0, 0], [0, 0, 40, 20]] },
-      { type: 'dimension', dimType: 'vertical', p1: { x: 40, y: 0 }, p2: { x: 40, y: 20 } },
+      { type: 'dimension', dimType: 'vertical', p1: [40, 0], p2: { x: 40, y: 20 } },
     ] });
     assert.ok(edited.result.content.some(c => c.mimeType === 'image/png' && c.data));
     assert.equal((await tool('cad_inspect_summary')).entityCount, 3);

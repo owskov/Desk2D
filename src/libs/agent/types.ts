@@ -163,12 +163,11 @@ export function isForbiddenObjectKey(key: string): boolean {
 }
 
 const POINT_SCHEMA = {
-  type: 'object',
-  properties: {
-    x: { type: 'number', description: 'X coordinate in drawing units' },
-    y: { type: 'number', description: 'Y coordinate in drawing units' },
-  },
-  required: ['x', 'y'],
+  anyOf: [
+    { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] },
+    { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+  ],
+  description: 'Point in drawing units, {x,y} or [x,y].',
 };
 
 const BBOX_SCHEMA = {
@@ -396,7 +395,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
               dimType: {
                 type: 'string',
                 enum: ['linear', 'aligned', 'angular', 'radius', 'diameter', 'ordinate', 'arcLength', 'jogged', 'horizontal', 'vertical'],
-                description: 'For width or height use linear with linearDir horizontal or vertical. The direction alone is also accepted as dimType.',
+                description: 'Always supply p1 and p2 as {x,y} or [x,y]. For width/height use horizontal/vertical or linear with linearDir. For diameter/radius use p1 at the center and p2 on the rim.',
               },
               textPos: POINT_SCHEMA,
               linearDir: { type: 'string', enum: ['auto', 'horizontal', 'vertical'] },

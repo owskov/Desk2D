@@ -336,55 +336,88 @@
                   "maximum": 0.9
                 },
                 "p1": {
-                  "type": "object",
-                  "properties": {
-                    "x": {
-                      "type": "number",
-                      "description": "X coordinate in drawing units"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ]
                     },
-                    "y": {
-                      "type": "number",
-                      "description": "Y coordinate in drawing units"
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
                     }
-                  },
-                  "required": [
-                    "x",
-                    "y"
-                  ]
+                  ],
+                  "description": "Point in drawing units, {x,y} or [x,y]."
                 },
                 "p2": {
-                  "type": "object",
-                  "properties": {
-                    "x": {
-                      "type": "number",
-                      "description": "X coordinate in drawing units"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ]
                     },
-                    "y": {
-                      "type": "number",
-                      "description": "Y coordinate in drawing units"
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
                     }
-                  },
-                  "required": [
-                    "x",
-                    "y"
-                  ]
+                  ],
+                  "description": "Point in drawing units, {x,y} or [x,y]."
                 },
                 "p3": {
-                  "type": "object",
-                  "properties": {
-                    "x": {
-                      "type": "number",
-                      "description": "X coordinate in drawing units"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ]
                     },
-                    "y": {
-                      "type": "number",
-                      "description": "Y coordinate in drawing units"
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
                     }
-                  },
-                  "required": [
-                    "x",
-                    "y"
-                  ]
+                  ],
+                  "description": "Point in drawing units, {x,y} or [x,y]."
                 },
                 "x": {
                   "type": "number"
@@ -423,21 +456,32 @@
                   "type": "boolean"
                 },
                 "center": {
-                  "type": "object",
-                  "properties": {
-                    "x": {
-                      "type": "number",
-                      "description": "X coordinate in drawing units"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ]
                     },
-                    "y": {
-                      "type": "number",
-                      "description": "Y coordinate in drawing units"
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
                     }
-                  },
-                  "required": [
-                    "x",
-                    "y"
-                  ]
+                  ],
+                  "description": "Point in drawing units, {x,y} or [x,y]."
                 },
                 "radius": {
                   "type": "number"
@@ -463,21 +507,32 @@
                 "points": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "x": {
-                        "type": "number",
-                        "description": "X coordinate in drawing units"
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ]
                       },
-                      "y": {
-                        "type": "number",
-                        "description": "Y coordinate in drawing units"
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
                       }
-                    },
-                    "required": [
-                      "x",
-                      "y"
-                    ]
+                    ],
+                    "description": "Point in drawing units, {x,y} or [x,y]."
                   }
                 },
                 "mode": {
@@ -493,21 +548,32 @@
                   "maximum": 5
                 },
                 "position": {
-                  "type": "object",
-                  "properties": {
-                    "x": {
-                      "type": "number",
-                      "description": "X coordinate in drawing units"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ]
                     },
-                    "y": {
-                      "type": "number",
-                      "description": "Y coordinate in drawing units"
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
                     }
-                  },
-                  "required": [
-                    "x",
-                    "y"
-                  ]
+                  ],
+                  "description": "Point in drawing units, {x,y} or [x,y]."
                 },
                 "text": {
                   "type": "string"
@@ -620,24 +686,35 @@
                     "horizontal",
                     "vertical"
                   ],
-                  "description": "For width or height use linear with linearDir horizontal or vertical. The direction alone is also accepted as dimType."
+                  "description": "Always supply p1 and p2 as {x,y} or [x,y]. For width/height use horizontal/vertical or linear with linearDir. For diameter/radius use p1 at the center and p2 on the rim."
                 },
                 "textPos": {
-                  "type": "object",
-                  "properties": {
-                    "x": {
-                      "type": "number",
-                      "description": "X coordinate in drawing units"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ]
                     },
-                    "y": {
-                      "type": "number",
-                      "description": "Y coordinate in drawing units"
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
                     }
-                  },
-                  "required": [
-                    "x",
-                    "y"
-                  ]
+                  ],
+                  "description": "Point in drawing units, {x,y} or [x,y]."
                 },
                 "linearDir": {
                   "type": "string",
@@ -655,21 +732,32 @@
                   "items": {
                     "type": "array",
                     "items": {
-                      "type": "object",
-                      "properties": {
-                        "x": {
-                          "type": "number",
-                          "description": "X coordinate in drawing units"
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number"
+                            },
+                            "y": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "y"
+                          ]
                         },
-                        "y": {
-                          "type": "number",
-                          "description": "Y coordinate in drawing units"
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 2,
+                          "maxItems": 2
                         }
-                      },
-                      "required": [
-                        "x",
-                        "y"
-                      ]
+                      ],
+                      "description": "Point in drawing units, {x,y} or [x,y]."
                     }
                   }
                 },
@@ -763,21 +851,32 @@
             "type": "number"
           },
           "center": {
-            "type": "object",
-            "properties": {
-              "x": {
-                "type": "number",
-                "description": "X coordinate in drawing units"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ]
               },
-              "y": {
-                "type": "number",
-                "description": "Y coordinate in drawing units"
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
               }
-            },
-            "required": [
-              "x",
-              "y"
-            ]
+            ],
+            "description": "Point in drawing units, {x,y} or [x,y]."
           },
           "angleDeg": {
             "type": "number"
@@ -786,38 +885,60 @@
             "type": "number"
           },
           "axisP1": {
-            "type": "object",
-            "properties": {
-              "x": {
-                "type": "number",
-                "description": "X coordinate in drawing units"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ]
               },
-              "y": {
-                "type": "number",
-                "description": "Y coordinate in drawing units"
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
               }
-            },
-            "required": [
-              "x",
-              "y"
-            ]
+            ],
+            "description": "Point in drawing units, {x,y} or [x,y]."
           },
           "axisP2": {
-            "type": "object",
-            "properties": {
-              "x": {
-                "type": "number",
-                "description": "X coordinate in drawing units"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ]
               },
-              "y": {
-                "type": "number",
-                "description": "Y coordinate in drawing units"
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
               }
-            },
-            "required": [
-              "x",
-              "y"
-            ]
+            ],
+            "description": "Point in drawing units, {x,y} or [x,y]."
           },
           "properties": {
             "type": "object",
@@ -920,21 +1041,32 @@
             "type": "string"
           },
           "basePoint": {
-            "type": "object",
-            "properties": {
-              "x": {
-                "type": "number",
-                "description": "X coordinate in drawing units"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ]
               },
-              "y": {
-                "type": "number",
-                "description": "Y coordinate in drawing units"
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
               }
-            },
-            "required": [
-              "x",
-              "y"
-            ]
+            ],
+            "description": "Point in drawing units, {x,y} or [x,y]."
           },
           "entityIds": {
             "type": "array",
@@ -1145,38 +1277,60 @@
             "description": "For markup_assist mode: array of { position: {x,y}, text, kind? } notes."
           },
           "p1": {
-            "type": "object",
-            "properties": {
-              "x": {
-                "type": "number",
-                "description": "X coordinate in drawing units"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ]
               },
-              "y": {
-                "type": "number",
-                "description": "Y coordinate in drawing units"
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
               }
-            },
-            "required": [
-              "x",
-              "y"
-            ]
+            ],
+            "description": "Point in drawing units, {x,y} or [x,y]."
           },
           "p2": {
-            "type": "object",
-            "properties": {
-              "x": {
-                "type": "number",
-                "description": "X coordinate in drawing units"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ]
               },
-              "y": {
-                "type": "number",
-                "description": "Y coordinate in drawing units"
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
               }
-            },
-            "required": [
-              "x",
-              "y"
-            ]
+            ],
+            "description": "Point in drawing units, {x,y} or [x,y]."
           },
           "entityId": {
             "type": "string"
@@ -1190,21 +1344,32 @@
           "points": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "x": {
-                  "type": "number",
-                  "description": "X coordinate in drawing units"
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ]
                 },
-                "y": {
-                  "type": "number",
-                  "description": "Y coordinate in drawing units"
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
                 }
-              },
-              "required": [
-                "x",
-                "y"
-              ]
+              ],
+              "description": "Point in drawing units, {x,y} or [x,y]."
             }
           },
           "fix": {
