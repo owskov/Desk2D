@@ -1202,7 +1202,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
     await runner.test('7.8 Feedback attachments: one "Your drawing" group (current vs original), EN/DA, per-tab originals, failed-open file, byte-checked no double-attach', async () => {
       const fixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r12-ac1009-sample.dxf');
       const otherFile = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r09-ac1004-entities.dxf');
-      const dwgFixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dwg', 'r14-ac1014-example.dwg');
+      // Use the small Wave 1 DWG for tab ownership. Rendering the rich R14 example
+      // can block the Windows CI browser before it can show the feedback dialog.
+      const dwgFixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dwg', 'r11-ac1009-entities-2d.dwg');
       const waitForDrawing = async (target, name) => {
         try {
           await target.locator('.doc-tab.active', { hasText: name }).waitFor({ timeout: 15000 });
@@ -1298,11 +1300,11 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         // Multi-tab: each tab offers ONLY its own opened file (user-test R1 bug: a DXF tab was paired with a
         // DWG opened later in another tab; a blank tab offered another tab's DWG as "2 versions").
         await page.setInputFiles('[data-testid="file-open-input"]', dwgFixture);
-        await waitForDrawing(page, 'r14-ac1014-example.dwg');
+        await waitForDrawing(page, path.basename(dwgFixture));
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
         const dwgTab = await readGroup(page);
-        assert(dwgTab.originalFile === 'r14-ac1014-example.dwg' && /unchanged DWG/.test(dwgTab.originalLabel ?? ''),
+        assert(dwgTab.originalFile === path.basename(dwgFixture) && /unchanged DWG/.test(dwgTab.originalLabel ?? ''),
           `DWG tab should offer its own DWG: ${JSON.stringify(dwgTab)}`);
         await closeFeedback(page);
         await page.locator('.doc-tab', { hasText: 'r12-ac1009-sample.dxf' }).click();
