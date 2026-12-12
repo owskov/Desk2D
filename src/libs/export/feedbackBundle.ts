@@ -22,6 +22,8 @@ export interface BuildFeedbackBundleOptions {
   currentDoc?: CadDocument | null;
   /** Only populated when the user explicitly opts in to attach the original opened file (.dwg/.dxf/etc.) */
   originalSourceFile?: CapturedSourceFile | null;
+  /** Only populated when the user explicitly opts in to attach the file that failed to open (no tab holds it) */
+  failedOpenFile?: CapturedSourceFile | null;
   /** Only populated when the user explicitly opts in to attach a PNG canvas screenshot */
   screenshotPngBytes?: Uint8Array | null;
   /** Optional extra user-selected files */
@@ -66,6 +68,12 @@ export function buildFeedbackZipBundle(opts: BuildFeedbackBundleOptions): BuiltF
     const origName = `original-${sanitizeAttachmentFilename(opts.originalSourceFile.name, 'source.dwg')}`;
     entries.push({ name: origName, data: opts.originalSourceFile.bytes });
     attachedMeta.push({ name: origName, size: opts.originalSourceFile.bytes.length, kind: 'original-file' });
+  }
+
+  if (opts.failedOpenFile && opts.failedOpenFile.bytes && opts.failedOpenFile.bytes.length > 0) {
+    const failedName = `failed-open-${sanitizeAttachmentFilename(opts.failedOpenFile.name, 'source.dwg')}`;
+    entries.push({ name: failedName, data: opts.failedOpenFile.bytes });
+    attachedMeta.push({ name: failedName, size: opts.failedOpenFile.bytes.length, kind: 'original-file' });
   }
 
   if (opts.screenshotPngBytes && opts.screenshotPngBytes.length > 0) {

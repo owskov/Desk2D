@@ -1196,6 +1196,804 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await context.close();
       }
     });
+
+    // 7.8 Feedback dialog: the current drawing (.f2d) and the original opened file are presented as
+    // 2 versions of ONE drawing (user report D2D-20261211-4F76B5), EN + DA, no duplicate attach.
+    await runner.test('7.8 Feedback attachments: one "Your drawing" group (current vs original), EN/DA, per-tab originals, failed-open file, byte-checked no double-attach', async () => {
+      const fixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r12-ac1009-sample.dxf');
+      const otherFile = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r09-ac1004-entities.dxf');
+      const dwgFixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dwg', 'r14-ac1014-example.dwg');
+      const readGroup = (page) => page.evaluate(() => {
+        const g = document.querySelector('[data-testid="feedback-drawing-group"]');
+        const card = document.querySelector('.modal-card');
+        const labelText = (id) => document.querySelector(`[data-testid="${id}"]`)?.closest('label')?.querySelector('strong')?.textContent?.trim() ?? null;
+        const orig = document.querySelector('[data-testid="feedback-opt-original"]');
+        return {
+          mode: g?.getAttribute('data-mode') ?? null,
+          isFieldset: g?.tagName === 'FIELDSET',
+          legend: g?.querySelector('legend')?.textContent?.trim() ?? null,
+          currentLabel: labelText('feedback-opt-drawing'),
+          originalLabel: labelText('feedback-opt-original'),
+          originalFile: orig?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
+          currentFile: document.querySelector('[data-testid="feedback-opt-drawing"]')?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
+          originalInGroup: Boolean(orig && g?.contains(orig)),
+          originalDescribedBy: orig?.getAttribute('aria-describedby') ?? null,
+          originalHint: document.querySelector('[data-testid="feedback-original-hint"]')?.textContent?.trim() ?? null,
+          attachBtn: document.querySelector('[data-testid="feedback-attach-file"]')?.textContent?.trim() ?? null,
+          hOverflow: card ? card.scrollWidth > card.clientWidth + 1 : true,
+        };
+      });
+      const openFeedback = async (page) => {
+        await submitCli(page, 'FEEDBACK');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 4000 });
+      };
+      // With an extra file attached, Esc first asks "Discard your feedback?" (discard guard, test 7.22): the caller
+      // says when that question is expected, and it must appear exactly then.
+      const closeFeedback = async (page, { expectDiscard = false } = {}) => {
+        await page.keyboard.press('Escape');
+        if (expectDiscard) {
+          await page.getByTestId('feedback-discard-confirm').waitFor({ timeout: 3000 });
+          await page.getByTestId('feedback-discard-yes').click();
+        }
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+      };
+
+      // EN — blank drawing (no original file) → exactly one clearly worded option
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+      let en;
+      try {
+        await openFeedback(page);
+        const single = await readGroup(page);
+        assert(single.mode === 'single' && single.isFieldset && single.legend === 'Your drawing',
+          `Blank drawing should show a single "Your drawing" option: ${JSON.stringify(single)}`);
+        assert(single.originalLabel === null, 'No "original file" option without an opened source file');
+        assert(/as it looks in Desk2D now/i.test(single.currentLabel ?? ''), `Current drawing label unclear: ${single.currentLabel}`);
+        assert(/another file/i.test(single.attachBtn ?? ''), `Extra-file button must read "another file": ${single.attachBtn}`);
+        await closeFeedback(page);
+
+        // EN — opened DXF → 2 versions of the same drawing, grouped, distinct labels
+        await page.setInputFiles('[data-testid="file-open-input"]', fixture);
+        await page.locator('.doc-tab.active', { hasText: 'r12-ac1009-sample.dxf' }).waitFor({ timeout: 15000 });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        en = await readGroup(page);
+        assert(en.mode === 'two-versions' && /2 versions of the same drawing/i.test(en.legend ?? ''),
+          `Opened file should group current + original as 2 versions: ${JSON.stringify(en)}`);
+        assert(en.originalInGroup, 'Original-file option must live inside the "Your drawing" group');
+        assert(en.currentLabel !== en.originalLabel, 'Current and original labels must differ');
+        assert(/original file you opened \(unchanged DXF\)/i.test(en.originalLabel ?? ''), `Original label unclear: ${en.originalLabel}`);
+        assert(/import or split/i.test(en.originalHint ?? '') && en.originalDescribedBy === 'feedback-original-hint',
+          `Original option needs its linked recommendation hint: ${JSON.stringify(en)}`);
+        assert(!en.hOverflow, 'Feedback dialog overflows horizontally at 1280x720');
+
+        // Council R1: a DIFFERENT file with the same name and size is NOT the open drawing — it must attach as an extra file
+        assert(!(await page.getByTestId('feedback-opt-original').isChecked()), 'Original file must stay opt-in (unchecked by default)');
+        const lookAlike = Buffer.from(fs.readFileSync(fixture));
+        lookAlike[Math.floor(lookAlike.length / 2)] ^= 0x01;
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', { name: 'r12-ac1009-sample.dxf', mimeType: 'application/dxf', buffer: lookAlike });
+        await page.locator('[data-testid="feedback-file-tag"]').first().waitFor({ timeout: 4000 });
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 1, 'Same name + size but different bytes must attach as an extra file');
+        assert(!(await page.getByTestId('feedback-opt-original').isChecked()), 'A look-alike file must not tick "original file"');
+        await page.locator('[data-testid="feedback-file-tag"] button').first().click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="feedback-file-tag"]').length === 0, null, { timeout: 3000 });
+
+        // Re-attaching the open drawing via "+ Attach another file" ticks the original instead of duplicating it
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', fixture);
+        await page.getByTestId('feedback-paste-notice').waitFor({ timeout: 4000 });
+        assert(await page.getByTestId('feedback-opt-original').isChecked(), 'Same-file attach should tick "original file"');
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 0, 'Open drawing must not be attached twice as an extra file');
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', otherFile);
+        await page.locator('[data-testid="feedback-file-tag"]').first().waitFor({ timeout: 4000 });
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 1, 'A different file should still attach as an extra file');
+        await closeFeedback(page, { expectDiscard: true });
+
+        // Multi-tab: each tab offers ONLY its own opened file (user-test R1 bug: a DXF tab was paired with a
+        // DWG opened later in another tab; a blank tab offered another tab's DWG as "2 versions").
+        await page.setInputFiles('[data-testid="file-open-input"]', dwgFixture);
+        await page.locator('.doc-tab.active', { hasText: 'r14-ac1014-example.dwg' }).waitFor({ timeout: 15000 });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        const dwgTab = await readGroup(page);
+        assert(dwgTab.originalFile === 'r14-ac1014-example.dwg' && /unchanged DWG/.test(dwgTab.originalLabel ?? ''),
+          `DWG tab should offer its own DWG: ${JSON.stringify(dwgTab)}`);
+        await closeFeedback(page);
+        await page.locator('.doc-tab', { hasText: 'r12-ac1009-sample.dxf' }).click();
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        const dxfTab = await readGroup(page);
+        assert(dxfTab.originalFile === 'r12-ac1009-sample.dxf' && dxfTab.currentFile === 'r12-ac1009-sample.f2d',
+          `Switching back to the DXF tab must pair it with its own DXF, not the DWG: ${JSON.stringify(dxfTab)}`);
+        await closeFeedback(page);
+        await page.locator('.cad-doc-tabs-actions .doc-tab-add:not(.doc-tab-menu-btn)').click();
+        await openFeedback(page);
+        const blankTab = await readGroup(page);
+        assert(blankTab.mode === 'single' && blankTab.originalLabel === null,
+          `A new blank tab must not offer another tab's opened file: ${JSON.stringify(blankTab)}`);
+        await closeFeedback(page);
+
+        // Council R1: a file whose import FAILS has no tab — it must still be offered (opt-in) as its own option
+        const tabsBeforeFail = await page.locator('.doc-tab').count();
+        await page.setInputFiles('[data-testid="file-open-input"]', {
+          name: 'broken-sample.dwg',
+          mimeType: 'application/octet-stream',
+          buffer: Buffer.from('This is not a DWG file. '.repeat(40)),
+        });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 15000 });
+        const failedRow = await page.evaluate(() => {
+          const input = document.querySelector('[data-testid="feedback-opt-failed-open"]');
+          const g = document.querySelector('[data-testid="feedback-drawing-group"]');
+          return {
+            file: input?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
+            label: input?.closest('label')?.querySelector('strong')?.textContent?.trim() ?? null,
+            checked: input?.checked ?? null,
+            inDrawingGroup: Boolean(input && g?.contains(input)),
+            hint: document.querySelector('[data-testid="feedback-failed-open-hint"]')?.textContent?.trim() ?? null,
+          };
+        });
+        assert(failedRow.file === 'broken-sample.dwg' && failedRow.label === 'The file that failed to open',
+          `Failed import should be offered as "The file that failed to open": ${JSON.stringify(failedRow)}`);
+        assert(failedRow.checked === false && !failedRow.inDrawingGroup && /reproduce the import error/i.test(failedRow.hint ?? ''),
+          `Failed-open option must be opt-in, outside "Your drawing", with a hint: ${JSON.stringify(failedRow)}`);
+        assert(await page.locator('.doc-tab').count() === tabsBeforeFail, 'A failed import must not create a tab');
+        await closeFeedback(page);
+
+        // Council R2: picking BOTH offered files in one selection ticks BOTH options (nothing silently dropped)
+        await page.locator('.doc-tab', { hasText: 'r12-ac1009-sample.dxf' }).click();
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 8000 });
+        await page.setInputFiles('.feedback-extra-row input[type="file"]', [
+          { name: 'r12-ac1009-sample.dxf', mimeType: 'application/dxf', buffer: fs.readFileSync(fixture) },
+          { name: 'broken-sample.dwg', mimeType: 'application/octet-stream', buffer: Buffer.from('This is not a DWG file. '.repeat(40)) },
+        ]);
+        await page.getByTestId('feedback-paste-notice').waitFor({ timeout: 4000 });
+        assert(await page.getByTestId('feedback-opt-original').isChecked() && await page.getByTestId('feedback-opt-failed-open').isChecked(),
+          'Selecting the open file and the failed file together must tick both options');
+        assert(await page.locator('[data-testid="feedback-file-tag"]').count() === 0, 'Neither offered file may be duplicated as an extra file');
+        assert(/already offered above/.test(await page.getByTestId('feedback-paste-notice').textContent() ?? ''), 'Combined notice expected');
+        await closeFeedback(page);
+        // The next successful open clears it
+        await page.setInputFiles('[data-testid="file-open-input"]', otherFile);
+        await page.locator('.doc-tab.active', { hasText: 'r09-ac1004-entities.dxf' }).waitFor({ timeout: 15000 });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        assert(await page.getByTestId('feedback-opt-failed-open').count() === 0, 'A later successful open should clear the failed-file option');
+        await closeFeedback(page);
+
+        // Council R2: the dedicated Import PDF picker keeps the same bookkeeping (failed → offered; success → original + cleared)
+        await page.setInputFiles('[data-testid="pdf-import-input"]', {
+          name: 'broken-sample.pdf',
+          mimeType: 'application/pdf',
+          buffer: Buffer.from('%PDF-1.4 this is not a real PDF '.repeat(20)),
+        });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 15000 });
+        assert((await page.locator('[data-testid="feedback-opt-failed-open"]').locator('xpath=ancestor::label//code').textContent())?.trim() === 'broken-sample.pdf',
+          'A failed Import PDF should be offered as the file that failed to open');
+        await closeFeedback(page);
+        await page.setInputFiles('[data-testid="pdf-import-input"]', path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'pdf', 'flange.pdf'));
+        await page.locator('.doc-tab.active', { hasText: 'flange.pdf' }).waitFor({ timeout: 20000 });
+        await openFeedback(page);
+        await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        const pdfTab = await readGroup(page);
+        assert(pdfTab.originalFile === 'flange.pdf' && /unchanged PDF/.test(pdfTab.originalLabel ?? ''),
+          `Import PDF tab should offer its own PDF: ${JSON.stringify(pdfTab)}`);
+        assert(await page.getByTestId('feedback-opt-failed-open').count() === 0, 'A successful Import PDF should clear the failed-file option');
+        await closeFeedback(page);
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+          'Unexpected browser errors in feedback attachment audit (EN)');
+      } finally {
+        await context.close();
+      }
+
+      // DA — same flow with Danish UI language
+      const daContext = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      await daContext.addInitScript(() => { try { localStorage.setItem('desk2d_ui_language_v1', 'da'); } catch { /* ignore */ } });
+      const daPage = await daContext.newPage();
+      const daGuards = await attachDesk2dPageGuards(daPage);
+      let da;
+      try {
+        await daPage.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+        await waitForDesk2dReady(daPage, { requireTestHooks: true });
+        await daPage.setInputFiles('[data-testid="file-open-input"]', fixture);
+        await daPage.locator('.doc-tab.active', { hasText: 'r12-ac1009-sample.dxf' }).waitFor({ timeout: 15000 });
+        await openFeedback(daPage);
+        await daPage.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        da = await readGroup(daPage);
+        assert(da.mode === 'two-versions' && da.legend === 'Din tegning — 2 versioner af samme tegning',
+          `Danish grouping heading missing: ${JSON.stringify(da)}`);
+        assert(/den originale fil, du åbnede \(uændret DXF\)/i.test(da.originalLabel ?? ''), `Danish original label unclear: ${da.originalLabel}`);
+        assert(/anden fil/i.test(da.attachBtn ?? ''), `Danish extra-file button must read "anden fil": ${da.attachBtn}`);
+        assert(!da.hOverflow, 'Danish feedback dialog overflows horizontally at 1280x720');
+        await closeFeedback(daPage);
+        assert(daGuards.telemetry.pageErrors.length === 0 && daGuards.telemetry.consoleErrors.length === 0,
+          'Unexpected browser errors in feedback attachment audit (DA)');
+      } finally {
+        await daContext.close();
+      }
+      return { en: { legend: en?.legend, current: en?.currentLabel, original: en?.originalLabel }, da: { legend: da?.legend } };
+    });
+
+    // 7.24 Integration of 7.8 + 7.21: the in-tool Feedback layer gets the same attachments as the global dialog —
+    // the active tab's own original file ("2 versions"), the failed-open file (opt-in) and EN/DA labels.
+    await runner.test('7.24 Contextual Feedback attachments: tab original as 2 versions, failed-open file, Danish labels inside Nesting', async () => {
+      const fixture = path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'dxf', 'r12-ac1009-sample.dxf');
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      await ctx.addInitScript(() => { try { localStorage.setItem('desk2d_ui_language_v1', 'da'); } catch { /* ignore */ } });
+      const page = await ctx.newPage();
+      const guards = await attachDesk2dPageGuards(page);
+      try {
+        await page.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+        await waitForDesk2dReady(page, { requireTestHooks: true });
+        await page.setInputFiles('[data-testid="file-open-input"]', fixture);
+        await page.locator('.doc-tab.active', { hasText: 'r12-ac1009-sample.dxf' }).waitFor({ timeout: 15000 });
+        // A failed import keeps its file for a report; the DXF tab stays active.
+        await page.setInputFiles('[data-testid="file-open-input"]', {
+          name: 'broken-sample.dwg',
+          mimeType: 'application/octet-stream',
+          buffer: Buffer.from('This is not a DWG file. '.repeat(40)),
+        });
+        await page.locator('.doc-tab', { hasText: 'r12-ac1009-sample.dxf' }).click();
+        await submitCli(page, 'NEST');
+        await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
+        await page.locator('.modal-card [data-testid="ctx-feedback-btn"]').click();
+        const overlay = page.getByTestId('ctx-feedback-overlay');
+        await overlay.waitFor({ timeout: 3000 });
+        await overlay.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
+        await overlay.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 15000 });
+        const view = await page.evaluate(() => {
+          const ov = document.querySelector('[data-testid="ctx-feedback-overlay"]');
+          const card = ov?.querySelector('.modal-card');
+          const g = ov?.querySelector('[data-testid="feedback-drawing-group"]');
+          const code = (id) => ov?.querySelector(`[data-testid="${id}"]`)?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null;
+          return {
+            mode: g?.getAttribute('data-mode') ?? null,
+            legend: g?.querySelector('legend')?.textContent?.trim() ?? null,
+            original: code('feedback-opt-original'),
+            failed: code('feedback-opt-failed-open'),
+            failedChecked: ov?.querySelector('[data-testid="feedback-opt-failed-open"]')?.checked ?? null,
+            context: ov?.querySelector('[data-testid="feedback-context"]')?.textContent ?? '',
+            hOverflow: card ? card.scrollWidth > card.clientWidth + 1 : true,
+          };
+        });
+        assert(view.mode === 'two-versions' && view.legend === 'Din tegning — 2 versioner af samme tegning',
+          `In-tool Feedback should group the tab's drawing as 2 versions in Danish: ${JSON.stringify(view)}`);
+        assert(view.original === 'r12-ac1009-sample.dxf', `In-tool Feedback must offer the active tab's own original: ${JSON.stringify(view)}`);
+        assert(view.failed === 'broken-sample.dwg' && view.failedChecked === false,
+          `In-tool Feedback must offer the failed-open file, unticked: ${JSON.stringify(view)}`);
+        assert(/Nesting/.test(view.context) && !view.hOverflow, `Tool context note / fit at 1280x720: ${JSON.stringify(view)}`);
+        // Nothing typed: Esc closes only the feedback layer, the tool stays open.
+        await page.keyboard.press('Escape');
+        await overlay.waitFor({ state: 'detached', timeout: 3000 });
+        assert(await page.locator('[data-testid="nest-apply-btn"]').count() === 1, 'Nesting must stay open after closing its Feedback layer');
+        await page.keyboard.press('Escape');
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+          'Unexpected browser errors in contextual feedback attachment test');
+        return view;
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    // 7.21 Contextual "⚑ Feedback" inside a tool dialog (D2D-20261211-C98E74): accessible button, stacked dialog with
+    // ARIA + focus trap, fits 1280x720 & 1920x1080, AA contrast in both themes, discard guard and Esc order overlay -> tool.
+    await runner.test('7.21 Contextual tool Feedback: accessible name, stacked aria-modal dialog, Tab trap, fit, contrast, discard guard & Esc order', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+      try {
+        const themeToggle = page.getByTitle('Toggle Dark/Light Canvas Theme');
+        const contrastFailures = [];
+        const checks = [];
+        for (const [width, height] of [[1280, 720], [1920, 1080]]) {
+          await page.setViewportSize({ width, height });
+          for (const theme of ['dark', 'light']) {
+            await submitCli(page, 'NEST');
+            await page.waitForSelector('[data-testid="nest-apply-btn"]', { timeout: 4000 });
+            const btn = page.locator('.modal-card [data-testid="ctx-feedback-btn"]');
+            assert((await btn.count()) === 1, 'Nesting Studio header must show exactly one contextual Feedback button');
+            const name = (await btn.getAttribute('aria-label')) || '';
+            assert(/^Feedback on Nesting Studio$/.test(name) && /Feedback/.test(await btn.innerText()), `Feedback button accessible name: "${name}"`);
+            assert((await btn.getAttribute('aria-haspopup')) === 'dialog', 'Feedback button must announce that it opens a dialog');
+            const btnContrast = await auditModalContrast(page, theme, [{ name: 'ctx_feedback_btn', sel: '.modal-card [data-testid="ctx-feedback-btn"]', min: 4.5 }]);
+            contrastFailures.push(...btnContrast.failures);
+
+            await btn.focus();
+            await page.keyboard.press('Enter');
+            const overlay = page.getByTestId('ctx-feedback-overlay');
+            await overlay.waitFor({ timeout: 3000 });
+            const state = await page.evaluate(() => {
+              const ov = document.querySelector('[data-testid="ctx-feedback-overlay"]');
+              const card = ov?.querySelector('.modal-card');
+              const r = card?.getBoundingClientRect();
+              const titleId = card?.getAttribute('aria-labelledby');
+              const nestCards = Array.from(document.querySelectorAll('.modal-card')).filter((c) => !ov?.contains(c));
+              const top = r ? document.elementFromPoint(r.left + r.width / 2, r.top + 12) : null;
+              return {
+                role: card?.getAttribute('role'),
+                ariaModal: card?.getAttribute('aria-modal'),
+                title: titleId ? document.getElementById(titleId)?.textContent : null,
+                focusInside: Boolean(card?.contains(document.activeElement)),
+                activeTestId: document.activeElement?.getAttribute('data-testid'),
+                onTop: Boolean(top && card?.contains(top)),
+                fits: r ? r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 : false,
+                toolStillMounted: nestCards.length === 1 && Boolean(document.querySelector('[data-testid="nest-apply-btn"]')),
+                contextText: card?.querySelector('[data-testid="feedback-context"]')?.textContent || '',
+              };
+            });
+            assert(state.role === 'dialog' && state.ariaModal === 'true', `Context feedback dialog ARIA: ${JSON.stringify(state)}`);
+            assert(state.title === 'Feedback on Nesting Studio', `Dialog must be labelled by its "Feedback on <tool>" title, got "${state.title}"`);
+            assert(state.focusInside && state.activeTestId === 'feedback-description', `Focus must start in the description box: ${JSON.stringify(state)}`);
+            assert(state.onTop && state.fits, `Context feedback must sit on top and fit ${width}x${height}: ${JSON.stringify(state)}`);
+            assert(state.toolStillMounted, 'Nesting Studio must stay mounted (no lost work) under the feedback dialog');
+            assert(/Nesting Studio/.test(state.contextText), `Dialog must show the tool context, got "${state.contextText}"`);
+            const ovContrast = await auditModalContrast(page, theme, [{ name: 'feedback_context_note', sel: '[data-testid="feedback-context"]', min: 4.5 }]);
+            contrastFailures.push(...ovContrast.failures);
+
+            // A tool moving focus later (e.g. Nesting focusing its Qty cell after an async import) must not pull focus
+            // behind the overlay, and typing must never edit the covered tool.
+            const sheetBefore = await page.locator('[data-testid="nest-sheet-w"]').inputValue();
+            await page.evaluate(() => document.querySelector('[data-testid="nest-sheet-w"]')?.focus());
+            const refocused = await page.evaluate(() => Boolean(document.querySelector('[data-testid="ctx-feedback-overlay"] .modal-card')?.contains(document.activeElement)));
+            assert(refocused, 'Focus moved behind the contextual feedback dialog by the tool was not taken back');
+            await page.keyboard.type('9');
+            assert((await page.locator('[data-testid="nest-sheet-w"]').inputValue()) === sheetBefore, 'Typing in the feedback dialog changed the covered Nesting sheet width');
+            // Same when the last focused control became disabled meanwhile (Send is disabled while sending): no submit,
+            // the button is focused and disabled the way the dialog does it, then the tool steals focus.
+            await page.evaluate(() => {
+              const send = document.querySelector('[data-testid="ctx-feedback-overlay"] [data-testid="feedback-submit"]');
+              send?.focus();
+              send?.setAttribute('disabled', '');
+              document.querySelector('[data-testid="nest-sheet-w"]')?.focus();
+            });
+            const refocusedFromDisabled = await page.evaluate(() => Boolean(document.querySelector('[data-testid="ctx-feedback-overlay"] .modal-card')?.contains(document.activeElement)));
+            await page.keyboard.type('9');
+            await page.evaluate(() => document.querySelector('[data-testid="ctx-feedback-overlay"] [data-testid="feedback-submit"]')?.removeAttribute('disabled'));
+            assert(refocusedFromDisabled, 'Focus was lost to the covered tool when the remembered feedback control was disabled');
+            assert((await page.locator('[data-testid="nest-sheet-w"]').inputValue()) === sheetBefore, 'Typing after a disabled-control focus steal changed the covered Nesting sheet width');
+
+            // Tab / Shift+Tab never leave the feedback dialog (the tool's own focus trap must not steal focus).
+            for (let i = 0; i < 40; i++) await page.keyboard.press('Tab');
+            for (let i = 0; i < 7; i++) await page.keyboard.press('Shift+Tab');
+            const trapped = await page.evaluate(() => Boolean(document.querySelector('[data-testid="ctx-feedback-overlay"] .modal-card')?.contains(document.activeElement)));
+            assert(trapped, 'Tab focus escaped the contextual feedback dialog');
+
+            // Typed text: Esc asks "Discard your feedback?" (alertdialog, Keep editing focused, Tab stays in it, AA
+            // contrast); Esc on that question keeps editing with the text intact.
+            await page.getByTestId('feedback-description').fill('Sheet size is not remembered.');
+            await page.keyboard.press('Escape');
+            const confirm = page.getByTestId('feedback-discard-confirm');
+            await confirm.waitFor({ timeout: 2000 });
+            const conf = await page.evaluate(() => {
+              const c = document.querySelector('[data-testid="feedback-discard-confirm"]');
+              return {
+                role: c?.getAttribute('role'),
+                label: c ? document.getElementById(c.getAttribute('aria-labelledby') || '')?.textContent : null,
+                focus: document.activeElement?.getAttribute('data-testid'),
+              };
+            });
+            assert(conf.role === 'alertdialog' && conf.label === 'Discard your feedback?' && conf.focus === 'feedback-discard-keep',
+              `Discard confirmation ARIA/focus wrong: ${JSON.stringify(conf)}`);
+            const confContrast = await auditModalContrast(page, theme, [
+              { name: 'discard_title', sel: '.feedback-discard-card h4', min: 4.5 },
+              { name: 'discard_text', sel: '.feedback-discard-card p', min: 4.5 },
+            ]);
+            contrastFailures.push(...confContrast.failures);
+            for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
+            const inConfirm = await page.evaluate(() => Boolean(document.querySelector('[data-testid="feedback-discard-confirm"]')?.contains(document.activeElement)));
+            assert(inConfirm, 'Tab left the "Discard your feedback?" question');
+            await page.keyboard.press('Escape');
+            await confirm.waitFor({ state: 'detached', timeout: 2000 });
+            assert((await overlay.count()) === 1 && (await page.getByTestId('feedback-description').inputValue()) === 'Sheet size is not remembered.',
+              'Esc on the discard question must keep editing with the text intact');
+            await page.getByTestId('feedback-description').fill('');
+
+            // Esc #1 (nothing typed) closes only the feedback dialog; focus returns to the tool's Feedback button.
+            await page.keyboard.press('Escape');
+            await overlay.waitFor({ state: 'detached', timeout: 3000 });
+            await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'ctx-feedback-btn', null, { timeout: 2000 });
+            assert((await page.locator('[data-testid="nest-apply-btn"]').count()) === 1, 'Esc on the feedback dialog must not close Nesting Studio');
+            // Esc #2 closes the tool as usual.
+            await page.keyboard.press('Escape');
+            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+            checks.push(`${width}x${height}/${theme}`);
+            await themeToggle.click();
+          }
+        }
+        assert(contrastFailures.length === 0, `Contextual feedback contrast failures: ${contrastFailures.join('; ')}`);
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+          'Unexpected browser errors in contextual feedback audit');
+        return { checks };
+      } finally {
+        await context.close();
+      }
+    });
+
+    // 7.22 Discard guard on the normal (global) FEEDBACK dialog: empty -> Esc / backdrop close at once; typed ->
+    // Esc, backdrop and ✕ ask "Discard your feedback?" (Keep editing / Discard); Cancel discards deliberately.
+    await runner.test('7.22 Feedback discard guard: Esc, backdrop & ✕ ask before losing typed text; Cancel and empty dialog close at once', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+      try {
+        const open = async () => {
+          await page.getByTestId('ribbon-feedback').click();
+          await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        };
+        const closed = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const confirm = page.getByTestId('feedback-discard-confirm');
+        const backdropClick = () => page.mouse.click(8, 360);
+
+        await open();
+        await page.keyboard.press('Escape');
+        await closed();
+        await open();
+        await backdropClick();
+        await closed();
+
+        await open();
+        await page.getByTestId('feedback-description').fill('Hatch preview flickers.');
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ timeout: 2000 });
+        assert((await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'feedback-discard-keep', 'Keep editing must be focused');
+        await page.getByTestId('feedback-discard-keep').click();
+        await confirm.waitFor({ state: 'detached', timeout: 2000 });
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'feedback-description', null, { timeout: 2000 });
+        assert((await page.getByTestId('feedback-description').inputValue()) === 'Hatch preview flickers.', 'Keep editing lost the text');
+
+        await backdropClick();
+        await confirm.waitFor({ timeout: 2000 });
+        // A mouse click must not drop focus to <body>: Keep editing stays focused and Tab/Shift+Tab stay in the question.
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        assert((await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'feedback-discard-keep',
+          'Keep editing must keep focus after a backdrop click');
+        for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+          await page.keyboard.press(key);
+          const inside = await page.evaluate(() => Boolean(document.querySelector('[data-testid="feedback-discard-confirm"]')?.contains(document.activeElement)));
+          assert(inside, `${key} left the "Discard your feedback?" question in the global dialog`);
+        }
+        // Clicking the question's own text must not move focus off its buttons (Shift+Tab escaped the modal before).
+        await page.locator('#feedback-discard-desc').click();
+        for (const key of ['Shift+Tab', 'Shift+Tab', 'Tab']) {
+          await page.keyboard.press(key);
+          const inside = await page.evaluate(() => Boolean(document.querySelector('[data-testid="feedback-discard-confirm"]')?.contains(document.activeElement)));
+          assert(inside, `${key} after clicking the question text left the "Discard your feedback?" question`);
+        }
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ state: 'detached', timeout: 2000 });
+        assert((await page.locator('.modal-card').count()) === 1, 'Esc on the discard question closed the dialog');
+
+        await page.locator('.modal-card .modal-header button[aria-label="Close"]').click();
+        await confirm.waitFor({ timeout: 2000 });
+        await page.getByTestId('feedback-discard-yes').click();
+        await closed();
+
+        await open();
+        assert((await page.getByTestId('feedback-description').inputValue()) === '', 'Discarded text came back on reopen');
+        await page.getByTestId('feedback-description').fill('Deliberately cancelled.');
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+
+        // Email only and attachment only also count as input; removing the last attachment makes the dialog empty again.
+        await open();
+        await page.getByPlaceholder(/name@example\.com/).fill('someone@example.invalid');
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ timeout: 2000 });
+        await page.getByTestId('feedback-discard-yes').click();
+        await closed();
+        await open();
+        await page.locator('.feedback-extra-row input[type="file"]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('synthetic note') });
+        await page.getByTestId('feedback-file-tag').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ timeout: 2000 });
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ state: 'detached', timeout: 2000 });
+        await page.getByRole('button', { name: 'Remove note.txt' }).click();
+        await page.getByTestId('feedback-file-tag').waitFor({ state: 'detached', timeout: 2000 });
+        await page.keyboard.press('Escape');
+        await closed();
+
+        // Esc / backdrop / ✕ while "Sending…" neither ask nor close (nothing would be lost); when the (mocked,
+        // local-only) send succeeds, focus moves to "Back to …". Nothing leaves the machine: this route answers it.
+        await page.route('**/api/feedback**', async (route) => {
+          await new Promise((r) => setTimeout(r, 700));
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"id":"TEST-0000","delivered":true}' });
+        });
+        await open();
+        await page.getByTestId('feedback-description').fill('Mocked send while asking.');
+        await page.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+        await page.keyboard.press('Escape');
+        await backdropClick();
+        await page.locator('.modal-card .modal-header button[aria-label="Close"]').click();
+        assert((await confirm.count()) === 0 && (await page.locator('.modal-card').count()) === 1,
+          'While sending, Esc/backdrop/✕ must neither ask nor close');
+        await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+        await page.waitForFunction(() => {
+          const card = document.querySelector('.modal-card');
+          const a = document.activeElement;
+          return Boolean(card && a?.getAttribute('data-testid') === 'feedback-success-back' && !card.querySelector('[inert]'));
+        }, null, { timeout: 2000 }).catch(async (err) => {
+          const st = await page.evaluate(() => ({ active: document.activeElement?.outerHTML.slice(0, 120), inert: Boolean(document.querySelector('.modal-card [inert]')) }));
+          throw new Error(`After a send succeeds, focus must move to the success screen's Back button and nothing stay inert: ${JSON.stringify(st)} (${err.message})`);
+        });
+        await page.keyboard.press('Escape');
+        await closed();
+
+        // Same in the in-tool layer (its own key/focus host): Send → Esc while sending → success → "Back to Nesting
+        // Studio" is focused; it returns to the tool, which is still open.
+        await submitCli(page, 'NEST');
+        await page.getByTestId('nest-apply-btn').waitFor({ timeout: 4000 });
+        await page.getByTestId('ctx-feedback-btn').click();
+        const layer = page.getByTestId('ctx-feedback-overlay');
+        // Fast repeated Esc (ask → keep editing → ask) must leave focus on Keep editing, never on Discard.
+        await layer.getByTestId('feedback-description').fill('Mocked send from Nesting.');
+        await page.evaluate(() => {
+          for (let i = 0; i < 3; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        });
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        assert((await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'feedback-discard-keep',
+          'Fast repeated Esc must leave focus on Keep editing');
+        await page.keyboard.press('Escape');
+        await confirm.waitFor({ state: 'detached', timeout: 2000 });
+        await layer.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+        await page.keyboard.press('Escape');
+        assert((await confirm.count()) === 0 && (await layer.count()) === 1, 'While sending, Esc must neither ask nor close the in-tool layer');
+        await layer.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'feedback-success-back'
+          && !document.querySelector('[data-testid="ctx-feedback-overlay"] [inert]'), null, { timeout: 2000 });
+        await page.keyboard.press('Enter');
+        await layer.waitFor({ state: 'detached', timeout: 3000 });
+        assert((await page.getByTestId('nest-apply-btn').count()) === 1, 'Nesting Studio must stay open after the in-tool feedback was sent');
+        await page.keyboard.press('Escape');
+        await closed();
+        await page.unroute('**/api/feedback**');
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in discard guard test');
+        return 'empty Esc/backdrop close; typed Esc/backdrop/✕ ask; Keep editing & Esc keep text; Discard & Cancel close';
+      } finally {
+        await context.close();
+      }
+    });
+
+    // 7.23 The global Feedback dialog returns focus to whatever opened it — mouse or keyboard — without breaking the
+    // CAD keyboard flow (typed letters still go to the command line); other dialogs keep the CAD-first rule.
+    await runner.test('7.23 Feedback returns focus to its trigger (mouse, keyboard, CLI), safe fallback, other dialogs unchanged', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+      try {
+        const fb = page.getByTestId('ribbon-feedback');
+        const closed = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const raf2 = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const active = () => page.evaluate(() => ({
+          id: document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName,
+          ring: Boolean(document.activeElement?.matches(':focus-visible')),
+        }));
+        const openByMouse = async () => {
+          await fb.click();
+          await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        };
+
+        // Mouse open → Cancel / ✕ / empty backdrop / Esc: focus back on ⚑ Feedback.
+        for (const how of ['Cancel', 'Close', 'backdrop', 'Escape']) {
+          await openByMouse();
+          if (how === 'backdrop') await page.mouse.click(8, 360);
+          else if (how === 'Escape') await page.keyboard.press('Escape');
+          else await page.locator('.modal-card').getByRole('button', { name: how, exact: true }).click();
+          await closed();
+          await raf2();
+          const a = await active();
+          assert(a.id === 'ribbon-feedback', `After ${how}, focus should return to ⚑ Feedback, got ${JSON.stringify(a)}`);
+          if (how !== 'Escape') assert(!a.ring, `After a mouse ${how}, ⚑ Feedback must not show a focus ring`);
+        }
+        // CAD flow intact after a mouse close: Enter is handled by the CAD Enter (repeat last command) path, not by
+        // activating the focused ⚑ button, and a typed letter goes to the command line.
+        await openByMouse();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        await page.evaluate(() => {
+          window.__d2dEnterSeen = null;
+          window.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.__d2dEnterSeen = { prevented: e.defaultPrevented }; }, { once: true });
+        });
+        await page.keyboard.press('Enter');
+        await raf2();
+        const enterSeen = await page.evaluate(() => window.__d2dEnterSeen);
+        assert(enterSeen?.prevented === true, `Enter after a mouse close must go to the CAD Enter handler, not the ⚑ button: ${JSON.stringify(enterSeen)}`);
+        assert((await page.locator('.modal-feedback').count()) === 0, 'Enter after a mouse close must not reopen Feedback');
+        if (await page.locator('.modal-card').count()) {
+          await page.keyboard.press('Escape');
+          await closed();
+        }
+        await openByMouse();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        await page.keyboard.press('z');
+        const cli = await page.evaluate(() => ({ id: document.activeElement?.getAttribute('data-testid'), v: document.querySelector('[data-testid="cli-input"]')?.value }));
+        assert(cli.id === 'cli-input' && cli.v === 'z', `Typed letter after closing Feedback must reach the command line: ${JSON.stringify(cli)}`);
+        await page.getByTestId('cli-input').fill('');
+        await page.keyboard.press('Escape');
+
+        // Mouse open + Esc close (the usual CAD dismiss): Enter still goes to the CAD Enter path (Wave 0 contract).
+        await openByMouse();
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        await page.evaluate(() => {
+          window.__d2dEnterSeen = null;
+          window.addEventListener('keydown', (e) => { if (e.key === 'Enter') window.__d2dEnterSeen = { prevented: e.defaultPrevented }; }, { once: true });
+        });
+        await page.keyboard.press('Enter');
+        await raf2();
+        assert((await page.evaluate(() => window.__d2dEnterSeen))?.prevented === true, 'Mouse-opened Feedback closed with Esc: Enter must not re-click ⚑');
+        assert((await page.locator('.modal-feedback').count()) === 0, 'Mouse-opened Feedback closed with Esc: Enter must not reopen it');
+        if (await page.locator('.modal-card').count()) {
+          await page.keyboard.press('Escape');
+          await closed();
+        }
+        // Enter repeated the last CAD command — cancel it so the next steps start idle.
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+
+        // The mark survives a window blur (browser hands focus back) and goes when focus really leaves the button.
+        await openByMouse();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        const mark = () => page.evaluate(() => document.querySelector('[data-testid="ribbon-feedback"]').hasAttribute('data-d2d-pointer-focus'));
+        assert(await mark(), 'Mouse close should mark ⚑ for the CAD keyboard contract');
+        await page.evaluate(() => document.querySelector('[data-testid="ribbon-feedback"]').dispatchEvent(new FocusEvent('blur')));
+        assert(await mark(), 'A blur while ⚑ keeps focus (window switch) must not drop the mark');
+        await page.keyboard.press('Tab');
+        await raf2();
+        assert(!(await mark()), 'The mark must go when focus leaves ⚑');
+        // WCAG 2.1.1: once the mark is gone, a keyboard user who returns to ⚑ activates it with Enter as usual.
+        await page.keyboard.press('Shift+Tab');
+        await raf2();
+        assert((await active()).id === 'ribbon-feedback', 'Shift+Tab should return to ⚑ Feedback');
+        await page.keyboard.press('Enter');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        // Space with the mark present goes to the CAD path too (no re-click).
+        await openByMouse();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        await page.keyboard.press(' ');
+        await raf2();
+        assert((await page.locator('.modal-feedback').count()) === 0, 'Space after a mouse close must not reopen Feedback');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+
+        // Keyboard open from ⚑ Feedback → Esc: focus back with a visible ring.
+        await fb.focus();
+        await page.keyboard.press('Enter');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        const kb = await active();
+        assert(kb.id === 'ribbon-feedback' && kb.ring, `Keyboard close should return a visible focus to ⚑ Feedback: ${JSON.stringify(kb)}`);
+        assert(!(await mark()), 'A keyboard-opened Feedback must not mark ⚑ (Enter activates it as usual)');
+
+        // Opened from the command line → focus back in the command line.
+        await submitCli(page, 'FEEDBACK');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 }).catch(async (err) => {
+          const st = await page.evaluate(() => ({
+            modal: document.querySelector('.modal-card')?.textContent?.slice(0, 120),
+            cli: document.querySelector('[data-testid="cli-input"]')?.value,
+            active: document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName,
+            log: Array.from(document.querySelectorAll('.cli-history-line, .cli-log-line, .cli-history div')).slice(-4).map((n) => n.textContent),
+          }));
+          throw new Error(`FEEDBACK from the command line did not open: ${JSON.stringify(st)} (${err.message.split('\n')[0]})`);
+        });
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        assert((await active()).id === 'cli-input', 'FEEDBACK typed in the command line should return focus there');
+
+        // Trigger no longer rendered → safe fallback to the command line, never to the hidden button.
+        await openByMouse();
+        await page.evaluate(() => { document.querySelector('[data-testid="ribbon-feedback"]').style.display = 'none'; });
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        assert((await active()).id === 'cli-input', `A hidden trigger must fall back to the command line, got ${JSON.stringify(await active())}`);
+        await page.evaluate(() => { document.querySelector('[data-testid="ribbon-feedback"]').style.display = ''; });
+        await page.keyboard.press('Escape');
+        // Same for a trigger that is visibility:hidden or disabled (focus() would silently fail on both).
+        for (const how of ['visibility', 'disabled']) {
+          await openByMouse();
+          await page.evaluate((h) => {
+            const b = document.querySelector('[data-testid="ribbon-feedback"]');
+            if (h === 'visibility') b.style.visibility = 'hidden';
+            else b.disabled = true;
+          }, how);
+          await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+          await closed();
+          await raf2();
+          const got = await active();
+          await page.evaluate(() => {
+            const b = document.querySelector('[data-testid="ribbon-feedback"]');
+            b.style.visibility = '';
+            b.disabled = false;
+          });
+          assert(got.id === 'cli-input', `A ${how} trigger must fall back to the command line, got ${JSON.stringify(got)}`);
+          await page.keyboard.press('Escape');
+        }
+
+        // Opened from inside Help ("⚑ Report Bug / Feature"): the real trigger is gone with Help, and the recent
+        // ribbon click opened Help, not Feedback — so focus falls back to the command line, not to a stale control.
+        await page.getByTestId('ribbon-help').click();
+        await page.locator('.modal-card').getByRole('button', { name: /Report Bug \/ Feature/ }).click();
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        assert((await active()).id === 'cli-input', `Feedback opened from Help must fall back to the command line, got ${JSON.stringify(await active())}`);
+        await page.keyboard.press('Escape');
+
+        // Stale evidence: keyboard-open ⚑ → close, then at once open Feedback from a notice button that removes itself
+        // (like the error banner's "Review & send…"). The gone button was the trigger → command line, not the old ⚑.
+        await page.evaluate(() => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = 'Review & send…';
+          b.setAttribute('data-testid', 'd2d-test-notice-btn');
+          b.style.cssText = 'position:fixed;left:420px;top:320px;z-index:99999';
+          b.addEventListener('click', () => {
+            b.remove();
+            const cli = document.querySelector('input.cli-input');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(cli, 'FEEDBACK');
+            cli.dispatchEvent(new Event('input', { bubbles: true }));
+            cli.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+          });
+          document.body.appendChild(b);
+        });
+        await fb.focus();
+        await page.keyboard.press('Enter');
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        await page.getByTestId('d2d-test-notice-btn').click();
+        await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        const afterNotice = await active();
+        assert(afterNotice.id === 'cli-input', `Feedback opened from a vanished notice button must fall back to the command line, got ${JSON.stringify(afterNotice)}`);
+        await page.getByTestId('cli-input').fill('');
+        await page.keyboard.press('Escape');
+
+        // ⚑ clicked while the non-modal docked Parameters panel is open: the click is this Feedback's trigger.
+        await submitCli(page, 'PARAMETERS');
+        await page.locator('.modal-docked').waitFor({ timeout: 3000 });
+        await openByMouse();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await closed();
+        await raf2();
+        const dockedBack = await active();
+        assert(dockedBack.id === 'ribbon-feedback', `Feedback opened beside the docked Parameters panel should return to ⚑: ${JSON.stringify(dockedBack)}`);
+        await page.keyboard.press('Escape');
+
+        // Other dialogs keep the CAD-first rule: a mouse-opened Help does not put focus back on the Ribbon button.
+        await page.getByTestId('ribbon-help').click();
+        await page.locator('.modal-card').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        assert((await active()).id !== 'ribbon-help', 'Mouse-opened Help must keep the CAD-first focus rule');
+        // …and a keyboard-opened Help still gets focus back on its button, with a visible ring (unchanged).
+        await page.getByTestId('ribbon-help').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('.modal-card').waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await closed();
+        await raf2();
+        const helpKb = await active();
+        assert(helpKb.id === 'ribbon-help' && helpKb.ring, `Keyboard-opened Help should return focus to its button: ${JSON.stringify(helpKb)}`);
+
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in focus-return test');
+        return 'mouse (Cancel/✕/backdrop/Esc), keyboard and CLI openers get focus back; CLI typing intact; hidden trigger skipped; Help unchanged';
+      } finally {
+        await context.close();
+      }
+    });
   } finally {
     await browser.close();
     await srv.close();

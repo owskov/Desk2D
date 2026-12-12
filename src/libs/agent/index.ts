@@ -1,5 +1,7 @@
 export {
   AGENT_TOOLS,
+  DESKTOP_AGENT_TOOLS,
+  DESKTOP_MCP_TOOLS,
   FORBIDDEN_OBJECT_KEYS,
   isForbiddenObjectKey,
   toOpenAiTools,

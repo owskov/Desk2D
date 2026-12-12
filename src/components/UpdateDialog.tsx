@@ -531,30 +531,35 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
         )}
 
         {isMsixStore ? (
-          <div className="update-action-bar" data-testid="update-store-managed-bar">
-            <div className="update-action-copy">
-              <strong className="update-action-title">
-                {tUi('update.dialog.storeManagedTitle', uiLang)}
-              </strong>
-              <span className="update-action-sub">
-                {actionable
-                  ? tUi('update.dialog.storeManagedAvailableSub', uiLang)
-                  : tUi('update.dialog.storeManagedSub', uiLang)}
-              </span>
-            </div>
-            <div className="update-action-controls">
-              <a
-                href={DESK2D_MS_STORE_WEB_URL}
-                className="update-download-section-link"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="update-ms-store-link"
-                onClick={(e) => handleOpenExternal(e, DESK2D_MS_STORE_APP_URL)}
-              >
-                <IconDownload />
-                <span>{tUi('update.dialog.openMicrosoftStore', uiLang)} ↗</span>
-              </a>
-            </div>
+          <div
+            className={`update-store-card${actionable ? ' is-available' : ''}`}
+            data-testid="update-store-managed-bar"
+          >
+            {actionable ? (
+              <>
+                <strong className="update-store-title">
+                  {tUi('update.dialog.storeAvailableTitle', uiLang)}
+                  {updateState.availableVersion ? ` · v${updateState.availableVersion}` : ''}
+                </strong>
+                <p className="update-store-body">{tUi('update.dialog.storeAvailableBody', uiLang)}</p>
+                <ol className="update-store-steps" data-testid="update-store-steps">
+                  <li>{tUi('update.dialog.storeStep1', uiLang)}</li>
+                  <li>{tUi('update.dialog.storeStep2', uiLang)}</li>
+                  <li>{tUi('update.dialog.storeStep3', uiLang)}</li>
+                </ol>
+                <p className="update-store-note">{tUi('update.dialog.storeNotYet', uiLang)}</p>
+              </>
+            ) : (
+              <>
+                <strong className="update-store-title">{tUi('update.dialog.storeManagedTitle', uiLang)}</strong>
+                <p className="update-store-body">
+                  {tUi(
+                    updateState.status === 'up-to-date' ? 'update.dialog.storeUpToDateBody' : 'update.dialog.storeManagedSub',
+                    uiLang,
+                  )}
+                </p>
+              </>
+            )}
           </div>
         ) : (
           <>
@@ -835,7 +840,11 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
 
         {/* Collapsible Release Notes Drawer (keeps actions above the fold with zero scrolling!) */}
         {notes && (actionable || updateState.status === 'up-to-date') && (
-          <details className="update-notes-drawer" data-testid="update-notes-drawer">
+          <details
+            className="update-notes-drawer"
+            data-testid="update-notes-drawer"
+            {...(isMsixStore ? { open: true } : {})}
+          >
             <summary className="update-notes-summary-bar">
               <span className="update-notes-summary-left">
                 <IconSparkles className="update-accent-ico" />
@@ -844,17 +853,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                   {notes.date ? ` · ${notes.date}` : ''}
                 </span>
               </span>
-              <span className="update-notes-chips">
-                {notes.highlights.slice(0, 2).map((h, idx) => {
-                  const tag = isDa ? h.tagDa : h.tagEn;
-                  return tag ? (
-                    <span key={`${tag}-${idx}`} className="update-note-chip">
-                      {tag}
-                    </span>
-                  ) : null;
-                })}
-                <span className="update-note-chip" aria-hidden="true">▾</span>
-              </span>
+              <span className="update-notes-chevron" aria-hidden="true">▾</span>
             </summary>
             <div className="update-notes-drawer-body">
               {(isDa ? notes.headlineDa : notes.headlineEn) && (
@@ -908,7 +907,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
         <div className="update-footer-right">
           <a
             href={changelogUrl}
-            className="update-ghost-btn update-ghost-link"
+            className="update-ghost-link"
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => handleOpenExternal(e, changelogUrl)}
@@ -918,11 +917,26 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           <button
             type="button"
             className="update-ghost-btn"
+            data-testid="update-close-btn"
             disabled={installing}
             onClick={onClose}
           >
-            {tUi('dialog.close', uiLang)}
+            {tUi('update.dialog.close', uiLang)}
           </button>
+          {isMsixStore && (
+            <a
+              href={DESK2D_MS_STORE_WEB_URL}
+              className={actionable ? 'btn-primary update-primary-cta update-store-cta' : 'update-ghost-btn update-store-cta'}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="update-ms-store-link"
+              data-autofocus
+              onClick={(e) => handleOpenExternal(e, DESK2D_MS_STORE_APP_URL)}
+            >
+              <IconDownload />
+              <span>{tUi('update.dialog.openMicrosoftStore', uiLang)}</span>
+            </a>
+          )}
         </div>
       </div>
     </>

@@ -36,6 +36,7 @@ import {
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
   CapturedSourceFile,
+  enforceCapturedSourceBudget,
   checkForAppUpdates,
   classifyEntitySizeBucket,
   cloneEntity,
@@ -123,6 +124,7 @@ import {
   MAX_CAPTURED_SOURCE_BYTES,
   NamedView,
   normalizeFileAssociationStatus,
+  describeFileAssociationOutcome,
   OsnapModes,
   pickBestEntity,
   restoreLayerState,
@@ -137,6 +139,8 @@ import {
   readLiveInstances,
   readShowPreviewFeatures,
   readSuppressDefaultAppPrompt,
+  readFileAssocSelection,
+  writeFileAssocSelection,
   RibbonTabId,
   readUpdateTelemetryConsent,
   readUsageCounterEnabled,
@@ -320,10 +324,14 @@ import {
   type ApplyAgentDocumentRequest,
   type ApplyAgentDocumentResult,
 } from './components/AiAssistantPanel';
+import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentConnectDialog';
+import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type MTextDraft } from './components/Dialogs';
+import { ContextFeedbackHost } from './components/ContextFeedback';
+import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -360,6 +368,16 @@ interface BeditTabSession {
 
 const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 const ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
+const ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
+/**
+ * The engine of an AI-agent window (`desk2d --mcp-worker`) is started once per page; it reaches the
+ * current React state through this bridge, which every render refreshes.
+ */
+type AgentWindowBridge = Omit<DesktopMcpHostDeps, 'invoke' | 'appVersion' | 'windowVisible'> & {
+  /** Swap the untouched start drawing for an empty one before the agent starts. */
+  prepareAgentWindow(): void;
+};
+const agentWindowBridge: { current: AgentWindowBridge | null; started: boolean } = { current: null, started: false };
 const APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FREE2DCAD_APP_VERSION__ : '1.0.0';
 
 interface DocTabState {
@@ -367,6 +385,11 @@ interface DocTabState {
   doc: CadDocument;
   /** Original opened/saved filename including extension (e.g. `Plan.dwg`, `Plan.dxf`, `Plan.f2d`). */
   sourceFileName?: string;
+  /**
+   * The untouched file this tab was opened from (bytes kept for opt-in feedback attachment).
+   * Bound to the tab so the feedback dialog never pairs one tab's drawing with another tab's file.
+   */
+  openedSourceFile?: CapturedSourceFile | null;
   undoStack: CadDocument[];
   redoStack: CadDocument[];
   undoGroupStarts: number[];
@@ -510,7 +533,31 @@ function nextUntitledDrawingName(tabs: readonly DocTabState[]): string {
 /** Startup-LISP load errors waiting to be shown once in the command log (see App effect). */
 const pendingStartupLispErrors: string[] = [];
 
-function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
+/** Captures an opened file for the opt-in feedback attachment (bytes only up to MAX_CAPTURED_SOURCE_BYTES). */
+async function captureOpenedSourceFile(file: File): Promise<CapturedSourceFile | null> {
+  if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)) return null;
+  const base = {
+    name: file.name,
+    size: file.size,
+    mimeType: file.type || 'application/octet-stream',
+    capturedAt: new Date().toISOString(),
+  };
+  if (file.size <= MAX_CAPTURED_SOURCE_BYTES) {
+    return { ...base, bytes: new Uint8Array(await file.arrayBuffer()) };
+  }
+  return {
+    ...base,
+    bytes: null,
+    truncatedReason: 'File exceeds 12 MB auto-capture limit (attach manually if needed)',
+    unavailableReason: 'too-large',
+  };
+}
+
+function makeFreshTab(
+  doc: CadDocument,
+  sourceFileName?: string,
+  openedSourceFile: CapturedSourceFile | null = null,
+): DocTabState {
   // LISP files the user chose to "load in every drawing" (definitions only; the drawing is never changed).
   // Preview group: only active while Scripts & Macros is enabled, so it can always be managed in the UI.
   const scriptingOn = isFeatureEnabled('automation_scripting', readShowPreviewFeatures());
@@ -520,6 +567,7 @@ function makeFreshTab(doc: CadDocument, sourceFileName?: string): DocTabState {
     tabId: createId('tab'),
     doc,
     sourceFileName,
+    openedSourceFile,
     undoStack: [],
     redoStack: [],
     undoGroupStarts: [],
@@ -811,6 +859,8 @@ function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraSt
 
 export const App: React.FC = () => {
   const [tabs, setTabs] = useState<DocTabState[]>(() => [makeFreshTab(createFloorPlanSample())]);
+  // A file whose import threw has no tab; keep it so the feedback dialog can still offer it (opt-in).
+  const [failedOpenFile, setFailedOpenFile] = useState<CapturedSourceFile | null>(null);
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [activeCommand, setActiveCommand] = useState<ActiveCommandState | null>(null);
   const activeCommandRef = useRef<ActiveCommandState | null>(null);
@@ -845,6 +895,8 @@ export const App: React.FC = () => {
   const [usageCounterEnabled, setUsageCounterEnabled] = useState<boolean>(() => readUsageCounterEnabled());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
   const [fileAssocStatus, setFileAssocStatus] = useState<FileAssociationStatusResponse | null>(null);
+  const fileAssocStatusRef = useRef<FileAssociationStatusResponse | null>(null);
+  fileAssocStatusRef.current = fileAssocStatus;
   const [fileAssocLoading, setFileAssocLoading] = useState<boolean>(false);
   const [fileAssocBusy, setFileAssocBusy] = useState<boolean>(false);
   const [fileAssocMessage, setFileAssocMessage] = useState<string | null>(null);
@@ -1176,7 +1228,6 @@ export const App: React.FC = () => {
   const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
   const [pickedArrayCenter, setPickedArrayCenter] = useState<{ x: number; y: number; seq: number } | null>(null);
   const [pickedArrayPathId, setPickedArrayPathId] = useState<{ id: string; seq: number } | null>(null);
-  const [lastOpenedSourceFile, setLastOpenedSourceFile] = useState<CapturedSourceFile | null>(null);
   // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
   const cursorListenersRef = useRef<Set<(pt: Point2D) => void>>(new Set());
@@ -1539,6 +1590,181 @@ export const App: React.FC = () => {
     },
     [appendLogs, getTabMutationBlockReason],
   );
+
+  // ── Local AI agent (MCP): a window started by an AI app through `desk2d --mcp` ────────────────────
+  const [showAgentConnect, setShowAgentConnect] = useState(false);
+  const [agentStatus, setAgentStatus] = useState<AgentWindowStatus | null>(null);
+  const activeTabIdRef = useRef(currentTab.tabId);
+  activeTabIdRef.current = currentTab.tabId;
+  // Tab operations that are defined further down; the agent bridge reaches them through this ref.
+  const agentTabOpsRef = useRef<{
+    closeTab: (idx: number) => void;
+    reconcileAutosave: (tabs: ReadonlyArray<DocTabState>) => void;
+  }>({ closeTab: () => undefined, reconcileAutosave: () => undefined });
+  if (ENABLE_MCP) {
+    const toAgentTabView = (tab: DocTabState): AgentTabView => ({
+      tabId: tab.tabId,
+      // During BEDIT the isolated block canvas is never the drawing the agent sees.
+      doc: tab.beditSession ? tab.beditSession.savedDoc : tab.doc,
+      editRevision: tab.editRevision,
+      selectedIds: tab.beditSession ? EMPTY_ID_SET : tab.selectedIds,
+      mutationBlockReason: getTabMutationBlockReason(tab),
+      dirty: Boolean(tab.dirty || tab.beditSession?.dirty),
+      fileName: tab.sourceFileName ?? formatDrawingFileName(tab.doc.name, defaultDrawingFormat),
+      isActive: tab.tabId === activeTabIdRef.current,
+    });
+    const canvasSize = () => ({
+      w: canvasRef.current?.clientWidth || 900,
+      h: canvasRef.current?.clientHeight || 600,
+    });
+    agentWindowBridge.current = {
+      getActiveTab: () => {
+        const tab = tabsRef.current.find((t) => t.tabId === activeTabIdRef.current) ?? tabsRef.current[0];
+        return tab ? toAgentTabView(tab) : null;
+      },
+      getTab: (tabId) => {
+        const tab = tabsRef.current.find((t) => t.tabId === tabId);
+        return tab ? toAgentTabView(tab) : null;
+      },
+      activateTab: (tabId) => {
+        const idx = tabsRef.current.findIndex((t) => t.tabId === tabId);
+        if (idx < 0) return;
+        activeTabIdRef.current = tabId;
+        setActiveTabIdx(idx);
+      },
+      applyDocument: (req) => {
+        const res = handleApplyAgentDocument({ ...req, source: 'ai' });
+        if (!res.applied) return res;
+        // Bring the result into view when the agent drew outside what the window shows.
+        const tab = tabsRef.current.find((t) => t.tabId === req.tabId);
+        if (tab) {
+          const bb = documentBBox(tab.doc);
+          const visible = getVisibleWorldBBox(tab.doc);
+          const outside =
+            isBBoxValid(bb) &&
+            (!visible || bb.minX < visible.minX || bb.maxX > visible.maxX || bb.minY < visible.minY || bb.maxY > visible.maxY);
+          if (outside) {
+            const { w, h } = canvasSize();
+            const camera = fitCameraForDoc(tab.doc, w, h);
+            const withCamera = (t: DocTabState): DocTabState =>
+              t.tabId === req.tabId ? { ...t, doc: { ...t.doc, camera } } : t;
+            tabsRef.current = tabsRef.current.map(withCamera);
+            setTabs((prev) => prev.map(withCamera));
+          }
+        }
+        return res;
+      },
+      openTab: (newDoc, fileName) => {
+        const { w, h } = canvasSize();
+        const fitted = newDoc.entities.length > 0 ? { ...newDoc, camera: fitCameraForDoc(newDoc, w, h) } : newDoc;
+        const fresh = makeFreshTab(fitted, fileName ?? formatDrawingFileName(fitted.name, defaultDrawingFormat));
+        // An untouched empty start drawing is replaced, exactly like opening a file into a new window.
+        const place = (list: DocTabState[]): DocTabState[] => {
+          const only = list.length === 1 ? list[0] : null;
+          const untouched = only && !only.dirty && only.editRevision === 0 && only.doc.entities.length === 0 && !only.beditSession;
+          return untouched ? [fresh] : [...list, fresh];
+        };
+        tabsRef.current = place(tabsRef.current);
+        activeTabIdRef.current = fresh.tabId;
+        setTabs((prev) => {
+          const next = place(prev);
+          setActiveTabIdx(next.length - 1);
+          return next;
+        });
+        clearAllCommands();
+        return { tabId: fresh.tabId, editRevision: fresh.editRevision };
+      },
+      markTabSaved: (tabId, fileName) => {
+        // The agent wrote this drawing to disk: it is no longer unsaved work (and needs no crash-recovery copy).
+        if (!tabsRef.current.some((t) => t.tabId === tabId && !t.beditSession)) return;
+        const nextTabs = tabsRef.current.map((t) => (t.tabId === tabId ? { ...t, dirty: false, sourceFileName: fileName } : t));
+        tabsRef.current = nextTabs;
+        setTabs(nextTabs);
+        agentTabOpsRef.current.reconcileAutosave(nextTabs);
+      },
+      prepareAgentWindow: () => {
+        // An agent window starts on an empty drawing, not on the sample the app normally opens with.
+        const only = tabsRef.current.length === 1 ? tabsRef.current[0] : null;
+        if (!only || only.dirty || only.editRevision !== 0 || only.beditSession) return;
+        const blank = createBlankDocument('Drawing1', 'mm');
+        const fresh = makeFreshTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat));
+        tabsRef.current = [fresh];
+        activeTabIdRef.current = fresh.tabId;
+        setTabs([fresh]);
+        setActiveTabIdx(0);
+        appendLogs(['AI agent ▸ Connected. This window shows what your AI app does in Desk2D — you can keep working in it.']);
+      },
+      closeTab: (tabId) => {
+        const idx = tabsRef.current.findIndex((t) => t.tabId === tabId);
+        if (idx < 0) return false;
+        const remaining = tabsRef.current.filter((t) => t.tabId !== tabId);
+        agentTabOpsRef.current.closeTab(idx);
+        // The agent closed it on purpose: no crash-recovery copy of that tab may stay behind
+        // (a silent agent window ends without the normal window-close clean-up).
+        agentTabOpsRef.current.reconcileAutosave(remaining);
+        return true;
+      },
+      showBatchPreview: (previewDoc, fileName, reuseTabId, activate) => {
+        const { w, h } = canvasSize();
+        const fitted = previewDoc.entities.length > 0 ? { ...previewDoc, camera: fitCameraForDoc(previewDoc, w, h) } : previewDoc;
+        const fresh = makeFreshTab(fitted, `AI batch · ${fileName}`);
+        // Only an earlier preview nobody worked in is replaced; anything the user touched keeps its tab.
+        const list = tabsRef.current;
+        const idx = reuseTabId ? list.findIndex((t) => t.tabId === reuseTabId && !t.dirty && t.editRevision === 0 && !t.beditSession) : -1;
+        const tab: DocTabState = idx >= 0 ? { ...fresh, tabId: list[idx].tabId } : fresh;
+        const next = idx >= 0 ? list.map((t, i) => (i === idx ? tab : t)) : [...list, tab];
+        tabsRef.current = next;
+        setTabs(next);
+        // In the background when the user is working in another tab: they stay where they are.
+        if (activate) {
+          activeTabIdRef.current = tab.tabId;
+          setActiveTabIdx(idx >= 0 ? idx : next.length - 1);
+          clearAllCommands();
+        }
+        return tab.tabId;
+      },
+      getVisibleBBox: getVisibleWorldBBox,
+      log: appendLogs,
+      onStatus: setAgentStatus,
+    };
+  }
+  useEffect(() => {
+    if (!ENABLE_MCP || agentWindowBridge.started) return;
+    const invoke = getTauriInvoke();
+    if (!invoke) return;
+    agentWindowBridge.started = true;
+    void (async () => {
+      try {
+        const info = (await invoke('mcp_host_info')) as { worker?: boolean; supported?: boolean; silent?: boolean; readOnly?: boolean } | null;
+        if (!info?.worker || !info.supported) return;
+        const { startDesktopMcpHost } = await import('./libs/agent/desktopMcpHost');
+        const bridge = () => {
+          if (!agentWindowBridge.current) throw new Error('Desk2D is still starting.');
+          return agentWindowBridge.current;
+        };
+        bridge().prepareAgentWindow();
+        startDesktopMcpHost({
+          invoke,
+          appVersion: APP_VERSION,
+          windowVisible: info.silent !== true,
+          readOnly: info.readOnly === true,
+          getActiveTab: () => bridge().getActiveTab(),
+          getTab: (id) => bridge().getTab(id),
+          activateTab: (id) => bridge().activateTab(id),
+          applyDocument: (req) => bridge().applyDocument(req),
+          openTab: (d, name) => bridge().openTab(d, name),
+          closeTab: (id) => bridge().closeTab(id),
+          markTabSaved: (id, name) => bridge().markTabSaved(id, name),
+          showBatchPreview: (d, name, reuse, activate) => bridge().showBatchPreview(d, name, reuse, activate),
+          getVisibleBBox: (d) => bridge().getVisibleBBox(d),
+          log: (lines) => bridge().log(lines),
+          onStatus: (status) => bridge().onStatus(status),
+        });
+      } catch {
+        // Older desktop shell without the agent commands: this stays a normal Desk2D window.
+      }
+    })();
+  }, []);
 
   // Auto-scroll newly opened / active drawing tab into view (including after window resizes!)
   useEffect(() => {
@@ -2574,6 +2800,7 @@ export const App: React.FC = () => {
   // Exporters (during BEDIT, always serialize savedDoc so the main drawing is never corrupted —
   // even when triggered via scripted `(command "SAVE")` / `.scr SAVE` / `DXFOUT` / `DWGOUT` / `SVGOUT`!)
   const exportableDoc = currentTab.beditSession ? currentTab.beditSession.savedDoc : doc;
+  const captureCanvasPngForFeedback = useCallback(() => canvasRef.current?.toDataURL('image/png') ?? null, []);
 
   const updateUndoMeta = useCallback(
     (undoMeta: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean }) => {
@@ -3092,17 +3319,10 @@ export const App: React.FC = () => {
           rawPayload = await res.json();
         }
         const parsed = normalizeFileAssociationStatus(rawPayload);
+        const previous = fileAssocStatusRef.current;
         setFileAssocStatus(parsed);
-        const activeList = parsed.items.filter((it) => it.isDefault).map((it) => it.ext);
-        const lockedList = parsed.lockedExtensions ?? [];
-        let msg: string;
-        if (lockedList.length > 0) {
-          msg = `Registered ${lockedList.join(', ')} in Windows. Confirm Desk2D in Windows Default Apps, then click Refresh.`;
-        } else if (activeList.length > 0) {
-          msg = `Desk2D is now the default app for: ${activeList.join(', ')}.`;
-        } else {
-          msg = 'Restored previous Windows default apps for all CAD file types.';
-        }
+        if (parsed.supported) writeFileAssocSelection(extensions);
+        const msg = describeFileAssociationOutcome(parsed, extensions, previous);
         setFileAssocMessage(msg);
         appendLogs([`DEFAULTAPPS: ${msg}`]);
         return parsed;
@@ -3118,25 +3338,41 @@ export const App: React.FC = () => {
     [appendLogs],
   );
 
-  const openWindowsDefaultApps = useCallback(() => {
+  /**
+   * `keptExts`: unticked types Windows still opens in Desk2D — open the generic Default apps page (its
+   * "Set a default for a file type" search) so the user can pick another program; `pendingExts` (ticked types still
+   * waiting for the user's confirmation) are named in the same guidance.
+   */
+  const openWindowsDefaultApps = useCallback((keptExts?: readonly string[], pendingExts?: readonly string[]) => {
+    const kept = (keptExts ?? []).filter(Boolean);
+    const pend = kept.length > 0 ? (pendingExts ?? []).filter(Boolean) : [];
+    const keptSteps =
+      (pend.length > 0 ? `type ${pend.join(', ')}, choose Desk2D and click "Set default"; then ` : '') +
+      `type ${kept.join(', ')} and choose the program you want`;
+    const OPENED_DEFAULT_APPS_MSG =
+      kept.length > 0
+        ? `Windows Settings is open on Default apps: under "Set a default for a file type" ${keptSteps}. Come back here — the status updates automatically.`
+        : 'Windows Settings is open on the Default apps page: click a file type that lists Desk2D, choose Desk2D, then click "Set default". Come back here — the status updates automatically.';
+    const OPEN_DEFAULT_APPS_FAILED_MSG =
+      kept.length > 0
+        ? `Could not open Windows Settings automatically. Open Start → Settings → Apps → Default apps; under "Set a default for a file type" ${keptSteps}.`
+        : 'Could not open Windows Settings automatically. Open Start → Settings → Apps → Default apps, search for Desk2D, and choose it for each file type.';
     const tauriInvoke = getTauriInvoke();
     if (tauriInvoke) {
-      void tauriInvoke('open_windows_default_apps')
+      void tauriInvoke('open_windows_default_apps', { generic: kept.length > 0 })
         .then((opened) => {
           if (opened) {
-            setFileAssocMessage(
-              'Opened Windows Default Apps — select Desk2D for your preferred extensions, then click Refresh.',
-            );
+            setFileAssocMessage(OPENED_DEFAULT_APPS_MSG);
             appendLogs(['DEFAULTAPPS: Opened Windows Settings -> Default Apps.']);
           } else {
             setFileAssocMessage(
-              'Could not launch Windows Settings automatically. Open Windows Settings -> Apps -> Default apps -> Desk2D.',
+              OPEN_DEFAULT_APPS_FAILED_MSG,
             );
           }
         })
         .catch(() => {
           setFileAssocMessage(
-            'Could not launch Windows Settings automatically. Open Windows Settings -> Apps -> Default apps -> Desk2D.',
+            OPEN_DEFAULT_APPS_FAILED_MSG,
           );
         });
       return;
@@ -3149,14 +3385,16 @@ export const App: React.FC = () => {
       .then((r) => {
         if (r.ok) {
           setFileAssocMessage(
-            'Opened Windows Default Apps — select Desk2D for your preferred extensions, then click Refresh.',
+            kept.length > 0
+              ? `Windows Settings is open. Go back to the main Apps → Default apps page; under "Set a default for a file type" ${keptSteps}.`
+              : OPENED_DEFAULT_APPS_MSG,
           );
           appendLogs(['DEFAULTAPPS: Opened Windows Settings -> Default Apps.']);
         }
       })
       .catch(() => {
         setFileAssocMessage(
-          'Could not launch Windows Settings automatically. Open Windows Settings -> Apps -> Default apps -> Desk2D.',
+          OPEN_DEFAULT_APPS_FAILED_MSG,
         );
       });
   }, [appendLogs]);
@@ -3180,7 +3418,7 @@ export const App: React.FC = () => {
     if (startupAssocCheckedRef.current) return;
     startupAssocCheckedRef.current = true;
     void fetchFileAssociations().then((status) => {
-      if (shouldPromptForDefaultApps(status, readSuppressDefaultAppPrompt())) {
+      if (shouldPromptForDefaultApps(status, readSuppressDefaultAppPrompt(), readFileAssocSelection())) {
         setFileAssocMessage(null);
         setDialog((cur) => (cur === null ? 'defaultApps' : cur));
       }
@@ -3194,6 +3432,19 @@ export const App: React.FC = () => {
       void fetchFileAssociations();
     }
   }, [dialog, fetchFileAssociations]);
+
+  // Re-check when the user comes back from Windows Settings, so the badges turn green without
+  // hunting for a Refresh button (verify-afterwards step of the Default App flow).
+  useEffect(() => {
+    if (dialog !== 'units' && dialog !== 'defaultApps') return;
+    // Browser builds have no Windows file-type registration to re-check.
+    if (fileAssocStatus && !fileAssocStatus.supported) return;
+    const onFocus = () => {
+      void fetchFileAssociations();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [dialog, fetchFileAssociations, fileAssocStatus]);
 
   /** Record export format and optional workflow completion ONLY when the download/native save actually succeeded. */
   const downloadBlobWithUsage = useCallback(
@@ -4276,42 +4527,46 @@ export const App: React.FC = () => {
     appendLogs([`BCLOSE: Cancelled geometry edit for block "${sess.blockName}".`]);
   }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs]);
 
+  /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const handleImportPdfFile = useCallback(
-    async (file: File) => {
-      if (getAppUpdateState().status === 'installing') return;
+    async (file: File, openedSource: CapturedSourceFile | null = null): Promise<boolean> => {
+      if (getAppUpdateState().status === 'installing') return true;
       try {
         appendLogs([`PDFIMPORT: Extracting vector paths & text from "${file.name}"...`]);
         const res = await importPdfToCadDocument(await file.arrayBuffer(), file.name);
-        if (getAppUpdateState().status === 'installing') return;
+        if (getAppUpdateState().status === 'installing') return true;
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = [...prev, makeFreshTab(res.doc, file.name)];
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
         clearAllCommands();
         recordUsageFileOpen('pdf');
         appendLogs([`PDFIMPORT: Imported "${file.name}" (${res.pageCount} page(s), ${res.vectorCount} vectors, ${res.textCount} texts).`]);
+        return true;
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
         appendLogs([`PDFIMPORT error: ${(err as Error).message}`]);
+        return false;
       }
     },
     [appendLogs, clearAllCommands],
   );
 
+  /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const handleImportAiFile = useCallback(
-    async (file: File) => {
-      if (getAppUpdateState().status === 'installing') return;
+    async (file: File, openedSource: CapturedSourceFile | null = null): Promise<boolean> => {
+      if (getAppUpdateState().status === 'installing') return true;
       try {
         appendLogs([`AIIMPORT: Extracting vector paths, curves & layers from "${file.name}"...`]);
         const res = await importAiToCadDocument(await file.arrayBuffer(), file.name);
-        if (getAppUpdateState().status === 'installing') return;
+        if (getAppUpdateState().status === 'installing') return true;
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = [...prev, makeFreshTab(res.doc, file.name)];
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -4328,11 +4583,24 @@ export const App: React.FC = () => {
           'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
           ...res.warnings.map((w) => `AIIMPORT warning: ${w}`),
         ]);
+        return true;
       } catch (err) {
         appendLogs([`AIIMPORT error: ${(err as Error).message}`]);
+        return false;
       }
     },
     [appendLogs, clearAllCommands],
+  );
+
+  /** Dedicated Import PDF / Import AI pickers: same original-file capture and failed-file bookkeeping as File > Open. */
+  const runCapturedImport = useCallback(
+    async (file: File, importer: (f: File, src: CapturedSourceFile | null) => Promise<boolean>) => {
+      if (getAppUpdateState().status === 'installing') return;
+      const src = await captureOpenedSourceFile(file);
+      const ok = await importer(file, src);
+      setFailedOpenFile(ok ? null : src);
+    },
+    [],
   );
 
   const handleAttachPdfUnderlay = useCallback(
@@ -5373,7 +5641,7 @@ export const App: React.FC = () => {
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
-        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI ? ['AICHAT'] : []),
+        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
         // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
@@ -5396,6 +5664,13 @@ export const App: React.FC = () => {
         openModal('update');
         void checkForAppUpdates({ manual: true });
         appendLogs([`> ${upper}`, 'Opened Desk2D Software Update dialog and checked for updates.']);
+        return;
+      }
+      if (ENABLE_MCP && resolved === 'AICONNECT') {
+        recordUsageCommand(resolved, effectiveSource);
+        emitAcceptedCliSpotlight('AICONNECT');
+        setShowAgentConnect(true);
+        appendLogs(['> AICONNECT', 'Opened Connect AI Agent: press Connect next to your AI app (or copy the message into it) to let it work in Desk2D.']);
         return;
       }
       if (ENABLE_AI && resolved === 'AICHAT') {
@@ -6199,39 +6474,24 @@ export const App: React.FC = () => {
   const loadImportedFile = useCallback(
     async (file: File) => {
       if (getAppUpdateState().status === 'installing') return;
+      // Keep the untouched opened file with the tab it creates (opt-in feedback attachment), or — when the
+      // import throws — as the "file that failed to open" so a bug report can still include it.
+      let openedSource: CapturedSourceFile | null = null;
       try {
         const lower = file.name.toLowerCase();
-        if (!/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
-          if (file.size <= MAX_CAPTURED_SOURCE_BYTES) {
-            const rawBytes = new Uint8Array(await file.arrayBuffer());
-            setLastOpenedSourceFile({
-              name: file.name,
-              size: file.size,
-              mimeType: file.type || 'application/octet-stream',
-              capturedAt: new Date().toISOString(),
-              bytes: rawBytes,
-            });
-          } else {
-            setLastOpenedSourceFile({
-              name: file.name,
-              size: file.size,
-              mimeType: file.type || 'application/octet-stream',
-              capturedAt: new Date().toISOString(),
-              bytes: null,
-              truncatedReason: 'File exceeds 12 MB auto-capture limit (attach manually if needed)',
-            });
-          }
-        }
+        openedSource = await captureOpenedSourceFile(file);
         if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
           handleAttachImageFile(file);
           return;
         }
         if (lower.endsWith('.pdf')) {
-          await handleImportPdfFile(file);
+          const ok = await handleImportPdfFile(file, openedSource);
+          setFailedOpenFile(ok ? null : openedSource);
           return;
         }
         if (lower.endsWith('.ai')) {
-          await handleImportAiFile(file);
+          const ok = await handleImportAiFile(file, openedSource);
+          setFailedOpenFile(ok ? null : openedSource);
           return;
         }
         if (lower.endsWith('.svg')) {
@@ -6243,10 +6503,11 @@ export const App: React.FC = () => {
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
           setTabs((prev) => {
-            const next = [...prev, makeFreshTab(res.doc, file.name)];
+            const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource)], prev.length);
             setActiveTabIdx(next.length - 1);
             return next;
           });
+          setFailedOpenFile(null);
           clearAllCommands();
           recordUsageFileOpen('svg');
           setLogs((prev) => [
@@ -6339,10 +6600,11 @@ export const App: React.FC = () => {
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
-          const next = [...prev, makeFreshTab(opened, file.name)];
+          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(opened, file.name, openedSource)], prev.length);
           setActiveTabIdx(next.length - 1);
           return next;
         });
+        setFailedOpenFile(null);
         clearAllCommands();
         recordUsageFileOpen(lower);
         setLogs((prev) => [
@@ -6364,6 +6626,7 @@ export const App: React.FC = () => {
                 : 'import_failed_other';
         recordUsageFriction(failKey);
         recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
+        setFailedOpenFile(openedSource);
         appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
       }
     },
@@ -7142,6 +7405,11 @@ export const App: React.FC = () => {
       const dockedPanelOpen = dialog === 'parameters' || dialog === 'constraints';
       if (dialog && !dockedPanelOpen) {
         if (e.key === 'Escape') {
+          // Feedback with typed input asks "Discard your feedback?" first; Esc on that question keeps editing.
+          if (dialog === 'feedback' && interceptFeedbackDismiss()) {
+            e.preventDefault();
+            return;
+          }
           setDialog(null);
           setDialogTab(undefined);
           setFileActionTargetTabIdx(null);
@@ -7192,7 +7460,9 @@ export const App: React.FC = () => {
         target &&
           target.tagName === 'BUTTON' &&
           target.closest('.cad-header, .cad-ribbon') &&
-          !target.matches?.(':focus-visible'),
+          // data-d2d-pointer-focus: focus handed back after a mouse close (see Dialogs.tsx); the key press itself
+          // already makes the button :focus-visible.
+          (!target.matches?.(':focus-visible') || target.hasAttribute('data-d2d-pointer-focus')),
       );
       const onInteractiveControl =
         Boolean(
@@ -7608,6 +7878,7 @@ export const App: React.FC = () => {
     appendLogs([`Closed ${closedTabs.length} saved tab(s).`]);
   };
 
+  agentTabOpsRef.current = { closeTab: executeCloseTab, reconcileAutosave: reconcileInstanceAutosaveForTabs };
   closeTabActionsRef.current = {
     closeActive: () => closeTab(safeIdx),
     closeOthers: () => requestCloseOtherTabs(safeIdx),
@@ -7802,12 +8073,13 @@ export const App: React.FC = () => {
       />
       <input
         ref={pdfImportInputRef}
+        data-testid="pdf-import-input"
         type="file"
         accept=".pdf,application/pdf"
         style={{ display: 'none' }}
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) void handleImportPdfFile(f);
+          if (f) void runCapturedImport(f, handleImportPdfFile);
           e.target.value = '';
         }}
       />
@@ -7819,7 +8091,7 @@ export const App: React.FC = () => {
         style={{ display: 'none' }}
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) void handleImportAiFile(f);
+          if (f) void runCapturedImport(f, handleImportAiFile);
           e.target.value = '';
         }}
       />
@@ -7965,6 +8237,7 @@ export const App: React.FC = () => {
         showLayersPanel={showLayersPanel}
         showAiPanel={ENABLE_AI && showAiPanel}
         aiEnabled={ENABLE_AI}
+        onOpenAgentConnect={ENABLE_MCP ? () => runCommandByName('AICONNECT') : undefined}
         showPreviewFeatures={showPreviewFeatures}
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
@@ -8805,6 +9078,31 @@ export const App: React.FC = () => {
         )}
       </div>
 
+      {ENABLE_MCP && agentStatus && (
+        <div
+          className={`agent-activity-bar agent-activity-${agentStatus.state}`}
+          role="status"
+          aria-live="polite"
+          data-testid="agent-activity-bar"
+        >
+          <span className="agent-activity-dot" aria-hidden="true" />
+          <strong>
+            {agentStatus.state === 'disconnected'
+              ? uiLang === 'da' ? 'AI-agent afbrudt' : 'AI agent disconnected'
+              : agentStatus.state === 'working'
+                ? uiLang === 'da' ? 'AI-agent arbejder' : 'AI agent working'
+                : uiLang === 'da' ? 'AI-agent forbundet' : 'AI agent connected'}
+          </strong>
+          <span className="agent-activity-text">{agentStatus.lastAction}</span>
+          <button type="button" className="agent-activity-btn" onClick={() => setShowAgentConnect(true)}>
+            {uiLang === 'da' ? 'Detaljer' : 'Details'}
+          </button>
+        </div>
+      )}
+      {ENABLE_MCP && showAgentConnect && (
+        <AgentConnectDialog uiLang={uiLang} agentStatus={agentStatus} onClose={() => setShowAgentConnect(false)} />
+      )}
+
       {/* Interactive Command Line */}
       <CommandBar
         logs={logs}
@@ -9000,7 +9298,9 @@ export const App: React.FC = () => {
         exportDoc={exportableDoc}
         theme={theme}
         activeCommandName={activeCommand?.name ?? null}
-        lastOpenedSourceFile={lastOpenedSourceFile}
+        lastOpenedSourceFile={currentTab.openedSourceFile ?? null}
+        failedOpenFile={failedOpenFile}
+        onFailedOpenReported={() => setFailedOpenFile(null)}
         onCaptureCanvasPng={() => canvasRef.current?.toDataURL('image/png') ?? null}
         onOpenFeedback={(mode) => openModal('feedback', mode ?? 'bug')}
         onRegisterLispCommands={(cmds, nextEnv) => {
@@ -9728,18 +10028,22 @@ export const App: React.FC = () => {
           onDownloadText={(fileName, content, mime = 'text/plain') => {
             void downloadBlobWithUsage(new Blob([content], { type: mime }), fileName, fileName, 'splitParts');
           }}
-          onOpenDocsAsTabs={(entries) => {
+          onOpenDocsAsTabs={(entries, meta) => {
             if (entries.length === 0) return;
             recordUsageWorkflowDone('splitParts');
             const canvas = canvasRef.current;
             const w = canvas?.clientWidth || 900;
             const h = canvas?.clientHeight || 600;
+            // Parts keep a reference (no copy) to the file they were split from, labelled as such in Feedback —
+            // only when they were split from this tab's drawing, never from a file loaded inside Split Parts.
+            const parentSource = meta?.fromActiveDrawing === false ? null : currentTab.openedSourceFile;
+            const partSource: CapturedSourceFile | null = parentSource ? { ...parentSource, relation: 'split-from' } : null;
             const newTabs = entries.map(({ doc: partDoc, fileName }) => {
               const fitted = { ...partDoc, camera: fitCameraForDoc(partDoc, w, h) };
-              return { ...makeFreshTab(fitted, fileName), dirty: true };
+              return { ...makeFreshTab(fitted, fileName, partSource), dirty: true };
             });
             const nextFirstIdx = tabsRef.current.length;
-            const nextTabs = [...tabsRef.current, ...newTabs];
+            const nextTabs = enforceCapturedSourceBudget([...tabsRef.current, ...newTabs], nextFirstIdx);
             tabsRef.current = nextTabs;
             setTabs(nextTabs);
             setActiveTabIdx(nextFirstIdx);
@@ -10015,6 +10319,25 @@ export const App: React.FC = () => {
         onConfirm={handleRenameDrawingConfirm}
       />
       <ConfirmDialog request={confirmRequest} onDismiss={() => setConfirmRequest(null)} />
+      {/* Feedback opened from a tool's own ⚑ Feedback button: stacks above the still-open tool (no work lost). */}
+      <ContextFeedbackHost
+        doc={exportableDoc}
+        selectedCount={selectedIds.size}
+        undoDepth={(currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack).length}
+        redoDepth={(currentTab.beditSession ? currentTab.beditSession.redoStack : currentTab.redoStack).length}
+        theme={theme}
+        defaultSaveFormat={defaultDrawingFormat}
+        activeCommand={activeCommand?.name ?? null}
+        // Same attachment wiring as the global Feedback dialog: this tab's own original file, a file that just
+        // failed to open (opt-in) and the EN/DA attachment labels.
+        sourceFile={currentTab.openedSourceFile ?? null}
+        failedOpenFile={failedOpenFile}
+        onFailedOpenReported={() => setFailedOpenFile(null)}
+        uiLang={uiLang}
+        onCaptureCanvasPng={captureCanvasPngForFeedback}
+        onDownloadBlob={(blob, filename) => downloadBlobWithUsage(blob, filename, filename, 'feedback')}
+        onLog={appendLogs}
+      />
       {appUpdate.status === 'installing' && (
         <div
           ref={installingShieldRef}

@@ -2360,6 +2360,29 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
   configureUsageAnalyticsRuntime(runtime, getTelemetryOptions());
   emit();
 
+  // Resolve the install type (e.g. Microsoft Store MSIX) right away via local IPC — no network, no
+  // telemetry — so Settings and the Update dialog show the correct options even before the first
+  // update check runs (or when checks are Off). Store builds must never offer in-app Automatic.
+  if (runtime === 'tauri') {
+    const capsInvoke = getActiveTauriInvoke();
+    if (capsInvoke) {
+      void capsInvoke('get_updater_capabilities')
+        .then((raw) => {
+          const parsed = normalizeCapabilities(raw, state.currentVersion);
+          if (parsed && state.bundleKind === 'unknown' && parsed.bundleKind !== 'unknown') {
+            patchState({
+              bundleKind: parsed.bundleKind,
+              nativeUpdaterConfigured: parsed.configured,
+              nativeInstallSupported: parsed.inAppSupported,
+            });
+          }
+        })
+        .catch(() => {
+          // Older host without updater commands: keep 'unknown' (manifest fallback handles it).
+        });
+    }
+  }
+
   // Strictly opt-in boot-completion reporting (zero network/IPC/storage writes when consent is OFF).
   if (readUpdateTelemetryConsent(storageRef)) {
     const bootOptions = getTelemetryOptions();

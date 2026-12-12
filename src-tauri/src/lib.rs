@@ -2,6 +2,10 @@
 // Multi-instance friendly: each launched process runs an independent CAD window
 // with its own sessionStorage instanceId and isolated per-window autosave slot.
 
+pub mod mcp;
+pub mod mcp_connect;
+mod mcp_worker;
+
 use serde::Serialize;
 use std::io::Read;
 use std::path::PathBuf;
@@ -49,6 +53,13 @@ pub struct FileAssociationItem {
     pub is_default: bool,
     pub current_handler: String,
     pub user_choice_locked: bool,
+    /// Friendly name of the program that currently opens this file type (e.g. "Desk2D",
+    /// "DWG TrueView"), derived from the handler's ProgID. Empty when unknown.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub current_handler_name: String,
+    /// `false` when this install type cannot offer Desk2D for this extension at all (e.g. an
+    /// older Microsoft Store package whose AppxManifest does not declare the file type).
+    pub available: bool,
 }
 
 #[derive(Serialize)]
@@ -65,6 +76,17 @@ pub struct FileAssociationStatus {
     pub opened_windows_settings: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installer_declined: Option<bool>,
+    /// Install type: "msix" (Microsoft Store), "nsis", "msi", ... (Windows only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install_kind: Option<String>,
+    /// `true` when Desk2D cannot register file types itself and the user must choose Desk2D in
+    /// Windows Settings -> Default apps (Microsoft Store / MSIX packages: registry writes from
+    /// inside the package container are virtualized and invisible to Windows).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings_only: Option<bool>,
+    /// Selected extensions that this install type cannot offer (see `FileAssociationItem::available`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable_extensions: Option<Vec<String>>,
 }
 
 struct PendingFilesState(Mutex<Vec<PathBuf>>);
@@ -352,6 +374,132 @@ fn is_running_as_msix_package() -> bool {
 #[cfg(not(target_os = "windows"))]
 fn is_running_as_msix_package() -> bool {
     false
+}
+
+/// Application Id declared in `src-tauri/msix/AppxManifest.xml.template` (`<Application Id="Desk2D">`).
+#[cfg(any(target_os = "windows", test))]
+const MSIX_APPLICATION_ID: &str = "Desk2D";
+
+/// True when a rendered AppxManifest.xml declares `ext` (e.g. ".dxf") as a `uap:FileType`.
+/// Pure string scan so it is unit-testable and needs no XML dependency.
+#[cfg(any(target_os = "windows", test))]
+fn manifest_declares_file_type(manifest_xml: &str, ext: &str) -> bool {
+    let lower = manifest_xml.to_ascii_lowercase();
+    let want = ext.trim().to_ascii_lowercase();
+    if want.is_empty() {
+        return false;
+    }
+    let mut rest = lower.as_str();
+    while let Some(start) = rest.find("<uap:filetype") {
+        rest = &rest[start..];
+        let Some(gt) = rest.find('>') else { break };
+        let after = &rest[gt + 1..];
+        let Some(end) = after.find('<') else { break };
+        if after[..end].trim() == want {
+            return true;
+        }
+        rest = &after[end..];
+    }
+    false
+}
+
+/// True when an AppUserModelID (e.g. "Desk2D.Desk2D_8abc!Desk2D") belongs to this package family.
+#[cfg(any(target_os = "windows", test))]
+fn aumid_belongs_to_package(aumid: &str, package_family_name: &str) -> bool {
+    let a = aumid.trim();
+    let pfn = package_family_name.trim();
+    if pfn.is_empty() || a.len() <= pfn.len() {
+        return false;
+    }
+    a[..pfn.len()].eq_ignore_ascii_case(pfn) && a.as_bytes()[pfn.len()] == b'!'
+}
+
+/// Where a classic (non-MSIX) install has its `RegisteredApplications\Desk2D` entry.
+#[cfg(any(target_os = "windows", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClassicRegistration {
+    /// HKCU (NSIS per-user install, or the in-app "Set as default").
+    User,
+    /// HKLM only (per-machine MSI / NSIS install that has not used the in-app registration yet).
+    Machine,
+    /// Not registered: only the generic Default apps page makes sense.
+    None,
+}
+
+/// Page to open: `generic` (the user must pick ANOTHER program for a type Desk2D no longer lists) always
+/// means the plain Default apps page, whatever the install type.
+#[cfg(any(target_os = "windows", test))]
+fn default_apps_target(
+    generic: bool,
+    package_family_name: Option<String>,
+    classic: ClassicRegistration,
+) -> (Option<String>, ClassicRegistration) {
+    if generic {
+        (None, ClassicRegistration::None)
+    } else if package_family_name.is_some() {
+        (package_family_name, ClassicRegistration::None)
+    } else {
+        (None, classic)
+    }
+}
+
+/// Windows Settings URIs to try (in order) for "Default apps" of Desk2D.
+/// Packaged (MSIX) apps are addressed by AUMID; classic installs by their RegisteredApplications
+/// name in the hive where it actually exists (`registeredAppUser` = HKCU, `registeredAppMachine` = HKLM).
+#[cfg(any(target_os = "windows", test))]
+fn default_apps_settings_uris(
+    package_family_name: Option<&str>,
+    classic: ClassicRegistration,
+) -> Vec<String> {
+    let mut out = Vec::with_capacity(3);
+    if let Some(pfn) = package_family_name.map(str::trim).filter(|p| !p.is_empty()) {
+        out.push(format!(
+            "ms-settings:defaultapps?registeredAUMID={}!{}",
+            pfn, MSIX_APPLICATION_ID
+        ));
+    } else {
+        match classic {
+            ClassicRegistration::User => {
+                out.push("ms-settings:defaultapps?registeredAppUser=Desk2D".to_string())
+            }
+            ClassicRegistration::Machine => {
+                out.push("ms-settings:defaultapps?registeredAppMachine=Desk2D".to_string())
+            }
+            ClassicRegistration::None => {}
+        }
+    }
+    out.push("ms-settings:defaultapps".to_string());
+    out
+}
+
+/// Turn a shell open command (`"C:\Program Files\Autodesk\DWG TrueView 2026\dwgviewr.exe" "%1"`)
+/// into a short program label (`dwgviewr`). Returns `None` when no executable can be found.
+#[cfg(any(target_os = "windows", test))]
+fn program_label_from_open_command(cmd: &str) -> Option<String> {
+    let t = cmd.trim();
+    let exe_path = if let Some(stripped) = t.strip_prefix('"') {
+        stripped.split('"').next().unwrap_or("")
+    } else {
+        let lower = t.to_ascii_lowercase();
+        match lower.find(".exe") {
+            Some(i) => &t[..i + 4],
+            None => t.split_whitespace().next().unwrap_or(""),
+        }
+    };
+    let file = exe_path.rsplit(['\\', '/']).next().unwrap_or("").trim();
+    if file.is_empty() {
+        return None;
+    }
+    let stem = if file.to_ascii_lowercase().ends_with(".exe") {
+        &file[..file.len() - 4]
+    } else {
+        file
+    };
+    if stem.is_empty() {
+        None
+    } else {
+        Some(stem.to_string())
+    }
 }
 
 fn detect_desktop_bundle_kind() -> (&'static str, bool) {
@@ -1352,34 +1500,136 @@ mod win_assoc {
         }
     }
 
-    pub fn open_windows_default_apps() -> bool {
+    /// `generic`: open the plain Default apps page (with its "Set a default for a file type" search) instead
+    /// of Desk2D's own page — needed when the user must pick ANOTHER program for a type Desk2D no longer lists.
+    pub fn open_windows_default_apps(generic: bool) -> bool {
+        // Microsoft Store (MSIX) builds are addressed by AUMID: `registeredAppUser=Desk2D` would point
+        // at a RegisteredApplications entry that only exists inside the package's virtual registry.
+        let pfn = if super::is_running_as_msix_package() {
+            current_package_family_name()
+        } else {
+            None
+        };
         let open_w = to_wide("open");
-        let primary_w = to_wide("ms-settings:defaultapps?registeredAppUser=Desk2D");
-        let rc = unsafe {
-            ShellExecuteW(
-                0,
-                open_w.as_ptr(),
-                primary_w.as_ptr(),
-                ptr::null(),
-                ptr::null(),
-                SW_SHOWNORMAL,
-            )
+        let registered_in = |root: HKEY| {
+            reg_read_string(root, "Software\\RegisteredApplications", Some("Desk2D"))
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false)
         };
-        if rc > 32 {
-            return true;
+        // A per-user entry whose file types were all removed again (everything unticked) would open an
+        // empty Desk2D page, so it only counts while it still lists at least one type.
+        let user_lists_types = || {
+            ASSOC_CATALOG.iter().any(|spec| {
+                reg_read_string(
+                    HKEY_CURRENT_USER,
+                    "Software\\Desk2D\\Capabilities\\FileAssociations",
+                    Some(spec.ext),
+                )
+                .map(|v| !v.trim().is_empty())
+                .unwrap_or(false)
+            })
+        };
+        let classic = if generic || pfn.is_some() {
+            super::ClassicRegistration::None
+        } else if registered_in(HKEY_CURRENT_USER) && user_lists_types() {
+            super::ClassicRegistration::User
+        } else if registered_in(HKEY_LOCAL_MACHINE) {
+            super::ClassicRegistration::Machine
+        } else {
+            super::ClassicRegistration::None
+        };
+        let (pfn, classic) = super::default_apps_target(generic, pfn, classic);
+        for uri in super::default_apps_settings_uris(pfn.as_deref(), classic) {
+            let uri_w = to_wide(&uri);
+            let rc = unsafe {
+                ShellExecuteW(
+                    0,
+                    open_w.as_ptr(),
+                    uri_w.as_ptr(),
+                    ptr::null(),
+                    ptr::null(),
+                    SW_SHOWNORMAL,
+                )
+            };
+            if rc > 32 {
+                return true;
+            }
         }
-        let fallback_w = to_wide("ms-settings:defaultapps");
-        let rc2 = unsafe {
-            ShellExecuteW(
-                0,
-                open_w.as_ptr(),
-                fallback_w.as_ptr(),
-                ptr::null(),
-                ptr::null(),
-                SW_SHOWNORMAL,
-            )
-        };
-        rc2 > 32
+        false
+    }
+
+    /// Package family name of the running MSIX package (e.g. "Desk2D.Desk2D_8fsas5bsn3k4t").
+    fn current_package_family_name() -> Option<String> {
+        const ERROR_SUCCESS_I: i32 = 0;
+        const ERROR_INSUFFICIENT_BUFFER_I: i32 = 122;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentPackageFamilyName(
+                package_family_name_length: *mut u32,
+                package_family_name: *mut u16,
+            ) -> i32;
+        }
+        let mut len: u32 = 0;
+        let rc = unsafe { GetCurrentPackageFamilyName(&mut len, ptr::null_mut()) };
+        if rc != ERROR_INSUFFICIENT_BUFFER_I || len == 0 || len > 512 {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        let rc2 = unsafe { GetCurrentPackageFamilyName(&mut len, buf.as_mut_ptr()) };
+        if rc2 != ERROR_SUCCESS_I {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let name = String::from_utf16_lossy(&buf[..end]);
+        if name.trim().is_empty() {
+            None
+        } else {
+            Some(name)
+        }
+    }
+
+    /// The running package's own AppxManifest.xml (lives next to desk2d.exe inside WindowsApps).
+    fn read_own_package_manifest() -> Option<String> {
+        let exe = std::env::current_exe().ok()?;
+        let manifest = exe.parent()?.join("AppxManifest.xml");
+        std::fs::read_to_string(manifest).ok()
+    }
+
+    /// AppUserModelID behind a packaged-app ProgID ("AppX…") — `HKCR\AppX…\Application\AppUserModelID`.
+    fn appx_progid_aumid(prog_id: &str) -> Option<String> {
+        let key = format!("Software\\Classes\\{}\\Application", prog_id.trim());
+        reg_read_string(HKEY_CURRENT_USER, &key, Some("AppUserModelID"))
+            .or_else(|| reg_read_string(HKEY_LOCAL_MACHINE, &key, Some("AppUserModelID")))
+            .filter(|s| !s.trim().is_empty())
+    }
+
+    /// Short, human-readable name of the program behind a ProgID (best effort, never fails).
+    fn handler_display_name(prog_id: &str) -> String {
+        let trimmed = prog_id.trim();
+        if trimmed.is_empty() {
+            return String::new();
+        }
+        let app_key = format!("Software\\Classes\\{}\\Application", trimmed);
+        for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            if let Some(name) = reg_read_string(root, &app_key, Some("ApplicationName")) {
+                let n = name.trim();
+                if !n.is_empty() && !n.starts_with('@') {
+                    return n.to_string();
+                }
+            }
+        }
+        let cmd_key = format!("Software\\Classes\\{}\\shell\\open\\command", trimmed);
+        for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+            if let Some(cmd) = reg_read_string(root, &cmd_key, None) {
+                if cmd.to_ascii_lowercase().contains("desk2d.exe") {
+                    return "Desk2D".to_string();
+                }
+                if let Some(label) = super::program_label_from_open_command(&cmd) {
+                    return label;
+                }
+            }
+        }
+        trimmed.to_string()
     }
 
     fn is_windows_installer_active() -> bool {
@@ -2705,6 +2955,20 @@ mod win_assoc {
             .ok()
             .map(|p| p.to_string_lossy().into_owned());
         let mut items = Vec::with_capacity(ASSOC_CATALOG.len());
+        let install_kind = super::detect_desktop_bundle_kind().0;
+        let packaged = install_kind == "msix";
+        // MSIX: only extensions declared in the package manifest can ever be offered to Windows;
+        // Desk2D.* ProgIDs seen through the package's virtual registry are invisible to Explorer.
+        let package_family = if packaged {
+            current_package_family_name()
+        } else {
+            None
+        };
+        let package_manifest = if packaged {
+            read_own_package_manifest()
+        } else {
+            None
+        };
 
         for spec in ASSOC_CATALOG {
             let ext_no_dot = spec.ext.trim_start_matches('.');
@@ -2735,6 +2999,59 @@ mod win_assoc {
             let registered = reg_key_exists(HKEY_CURRENT_USER, &prog_cmd_key)
                 || reg_key_exists(HKEY_LOCAL_MACHINE, &prog_cmd_key);
 
+            if packaged {
+                let available = match package_manifest.as_deref() {
+                    Some(xml) => super::manifest_declares_file_type(xml, spec.ext),
+                    // Manifest unreadable: trust the shipped template (declares all four types).
+                    None => true,
+                };
+                // Ignore legacy Desk2D.* values: inside MSIX they live in the private package hive.
+                let class_default = [hkcu_prog_id, hklm_prog_id]
+                    .into_iter()
+                    .find(|v| !v.trim().is_empty() && !v.trim().to_ascii_lowercase().starts_with("desk2d."))
+                    .unwrap_or_default();
+                let effective_handler = if !uc_prog_id.is_empty() {
+                    uc_prog_id.clone()
+                } else {
+                    class_default
+                };
+                let is_ours = |prog: &str| -> bool {
+                    match (appx_progid_aumid(prog), package_family.as_deref()) {
+                        (Some(aumid), Some(pfn)) => super::aumid_belongs_to_package(&aumid, pfn),
+                        (Some(aumid), None) => aumid
+                            .split('!')
+                            .next()
+                            .map(|fam| fam.to_ascii_lowercase().starts_with("desk2d."))
+                            .unwrap_or(false),
+                        _ => false,
+                    }
+                };
+                // Only claim "Opens in Desk2D" when Windows' recorded handler is provably ours. With no
+                // recorded handler Windows may still show its "How do you want to open" picker, so the
+                // type stays pending and the user confirms it once in Settings.
+                let is_default =
+                    available && !effective_handler.is_empty() && is_ours(&effective_handler);
+                let current_handler_name = if is_default {
+                    "Desk2D".to_string()
+                } else {
+                    handler_display_name(&effective_handler)
+                };
+                items.push(FileAssociationItem {
+                    ext: spec.ext.to_string(),
+                    prog_id: spec.prog_id.to_string(),
+                    label: spec.label.to_string(),
+                    description: spec.description.to_string(),
+                    registered: available,
+                    is_default,
+                    current_handler: effective_handler,
+                    // Store builds always need the user's confirmation in Windows Settings.
+                    user_choice_locked: available && !is_default,
+                    current_handler_name,
+                    available,
+                });
+                continue;
+            }
+
             let effective_handler = if !uc_prog_id.is_empty() {
                 uc_prog_id.clone()
             } else if !hkcu_prog_id.is_empty() {
@@ -2745,6 +3062,11 @@ mod win_assoc {
 
             let is_default = is_desk2d_handler(&effective_handler, spec.prog_id, ext_no_dot);
             let user_choice_locked = !uc_prog_id.is_empty() && !is_default;
+            let current_handler_name = if is_default {
+                "Desk2D".to_string()
+            } else {
+                handler_display_name(&effective_handler)
+            };
 
             items.push(FileAssociationItem {
                 ext: spec.ext.to_string(),
@@ -2755,6 +3077,8 @@ mod win_assoc {
                 is_default,
                 current_handler: effective_handler,
                 user_choice_locked,
+                current_handler_name,
+                available: true,
             });
         }
 
@@ -2767,7 +3091,10 @@ mod win_assoc {
             items,
             locked_extensions: None,
             opened_windows_settings: None,
-            installer_declined: if declined { Some(true) } else { None },
+            installer_declined: if declined && !packaged { Some(true) } else { None },
+            install_kind: Some(install_kind.to_string()),
+            settings_only: if packaged { Some(true) } else { None },
+            unavailable_extensions: None,
         }
     }
 
@@ -2789,6 +3116,35 @@ mod win_assoc {
             if ASSOC_CATALOG.iter().any(|s| s.ext == norm) {
                 selected_set.insert(norm);
             }
+        }
+
+        if super::detect_desktop_bundle_kind().0 == "msix" {
+            // Microsoft Store (MSIX): HKCU\Software\Classes writes from inside the package are
+            // virtualized and never reach Explorer, so Desk2D cannot register or select defaults
+            // itself. File types come from the package manifest; the user confirms Desk2D in
+            // Windows Settings -> Default apps (opened on Desk2D's own page via its AUMID).
+            let mut status = get_status();
+            let mut needs_settings: Vec<String> = Vec::new();
+            let mut unavailable: Vec<String> = Vec::new();
+            for it in &status.items {
+                if !selected_set.contains(&it.ext) {
+                    continue;
+                }
+                if !it.available {
+                    unavailable.push(it.ext.clone());
+                } else if !it.is_default {
+                    needs_settings.push(it.ext.clone());
+                }
+            }
+            let opened = if open_windows_settings_on_lock && !needs_settings.is_empty() {
+                open_windows_default_apps(false)
+            } else {
+                false
+            };
+            status.locked_extensions = Some(needs_settings);
+            status.unavailable_extensions = Some(unavailable);
+            status.opened_windows_settings = Some(opened);
+            return status;
         }
 
         // User explicitly acted on file associations in-app; override any installer-time decline flag (including HKLM).
@@ -2933,7 +3289,7 @@ mod win_assoc {
             .collect();
 
         let opened_settings = if open_windows_settings_on_lock && !locked_selected.is_empty() {
-            open_windows_default_apps()
+            open_windows_default_apps(false)
         } else {
             false
         };
@@ -2957,6 +3313,9 @@ mod win_assoc {
             locked_extensions: None,
             opened_windows_settings: None,
             installer_declined: None,
+            install_kind: None,
+            settings_only: None,
+            unavailable_extensions: None,
         }
     }
 
@@ -2967,7 +3326,7 @@ mod win_assoc {
         get_status()
     }
 
-    pub fn open_windows_default_apps() -> bool {
+    pub fn open_windows_default_apps(_generic: bool) -> bool {
         false
     }
 
@@ -3371,8 +3730,8 @@ fn set_file_associations(
 }
 
 #[tauri::command]
-fn open_windows_default_apps() -> bool {
-    win_assoc::open_windows_default_apps()
+fn open_windows_default_apps(generic: Option<bool>) -> bool {
+    win_assoc::open_windows_default_apps(generic.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -3897,10 +4256,39 @@ pub fn run() {
         .filter(|p| is_supported_cad_file(p) && p.is_file())
         .collect();
 
+    // `desk2d --mcp-worker`: this window is driven by an AI app through stdin/stdout (see `mcp.rs`).
+    let mcp_mode = mcp::parse_mcp_cli(std::env::args_os().skip(1));
+    let (mcp_state, mcp_tx) = match mcp_mode {
+        // A build without the agent engine never becomes an agent window (and never opens its file commands).
+        mcp::McpCliMode::Worker(opts) if mcp::mcp_compiled() => {
+            let (state, tx) = mcp_worker::McpWorkerState::worker(opts);
+            (state, Some(tx))
+        }
+        _ => (mcp_worker::McpWorkerState::inactive(), None),
+    };
+    let mcp_start_hidden = mcp_state.worker && mcp_state.opts.silent;
+
     let app = tauri::Builder::default()
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(desktop)]
             app.handle().plugin(tauri_plugin_dialog::init())?;
+
+            // The main window is declared with `"create": false` so a silent agent window can be born
+            // hidden (no flash). Every other start creates it exactly as the configuration says.
+            #[cfg(desktop)]
+            {
+                let main_cfg = app.config().app.windows.iter().find(|w| w.label == "main").cloned();
+                if let Some(cfg) = main_cfg {
+                    if app.get_webview_window("main").is_none() {
+                        let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?;
+                        let builder = if mcp_start_hidden { builder.visible(false) } else { builder };
+                        builder.build()?;
+                    }
+                }
+            }
+            if let Some(tx) = mcp_tx {
+                mcp_worker::start_stdin_pump(app.handle().clone(), tx);
+            }
 
             let mut updater_configured = app
                 .config()
@@ -3925,7 +4313,22 @@ pub fn run() {
             Ok(())
         })
         .manage(PendingFilesState(Mutex::new(initial_files)))
+        .manage(mcp_state)
         .invoke_handler(tauri::generate_handler![
+            mcp_worker::mcp_host_info,
+            mcp_worker::mcp_next_request,
+            mcp_worker::mcp_finished,
+            mcp_worker::mcp_send,
+            mcp_worker::mcp_set_window_visible,
+            mcp_worker::mcp_is_window_visible,
+            mcp_worker::mcp_read_file,
+            mcp_worker::mcp_write_file,
+            mcp_worker::mcp_list_dir,
+            mcp_worker::mcp_resolve_path,
+            mcp_worker::mcp_real_path,
+            mcp_connect::mcp_connect_status,
+            mcp_connect::mcp_connect_client,
+            mcp_connect::mcp_disconnect_client,
             take_pending_open_files,
             save_exported_file,
             get_file_association_status,
@@ -3968,6 +4371,109 @@ pub fn run() {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn msix_manifest_file_type_scan_matches_declared_extensions_only() {
+        let xml = r#"<Extensions>
+          <uap:FileTypeAssociation Name="desk2d_f2d"><uap:SupportedFileTypes>
+            <uap:FileType ContentType="application/vnd.free2dcad.project+json">.f2d</uap:FileType>
+          </uap:SupportedFileTypes></uap:FileTypeAssociation>
+          <uap:FileTypeAssociation Name="desk2d_dwt"><uap:SupportedFileTypes>
+            <uap:FileType ContentType="application/vnd.free2dcad.template+json"> .DWT </uap:FileType>
+          </uap:SupportedFileTypes></uap:FileTypeAssociation></Extensions>"#;
+        assert!(manifest_declares_file_type(xml, ".f2d"));
+        assert!(manifest_declares_file_type(xml, ".dwt"));
+        assert!(!manifest_declares_file_type(xml, ".dxf"));
+        assert!(!manifest_declares_file_type(xml, ".dwg"));
+        assert!(!manifest_declares_file_type(xml, ""));
+        assert!(!manifest_declares_file_type("", ".dxf"));
+    }
+
+    #[test]
+    fn shipped_msix_manifest_template_declares_all_cad_file_types() {
+        let tpl = include_str!("../msix/AppxManifest.xml.template");
+        for ext in [".dwg", ".dxf", ".f2d", ".dwt"] {
+            assert!(
+                manifest_declares_file_type(tpl, ext),
+                "AppxManifest template must declare {ext} so Windows lists Desk2D in Default apps"
+            );
+        }
+    }
+
+    #[test]
+    fn aumid_package_family_match_is_exact_and_case_insensitive() {
+        let pfn = "Desk2D.Desk2D_8fsas5bsn3k4t";
+        assert!(aumid_belongs_to_package("Desk2D.Desk2D_8fsas5bsn3k4t!Desk2D", pfn));
+        assert!(aumid_belongs_to_package("desk2d.desk2d_8FSAS5BSN3K4T!Desk2D", pfn));
+        assert!(!aumid_belongs_to_package("Desk2D.Desk2D_8fsas5bsn3k4tX!Desk2D", pfn));
+        assert!(!aumid_belongs_to_package("Other.App_123!App", pfn));
+        assert!(!aumid_belongs_to_package(pfn, pfn));
+        assert!(!aumid_belongs_to_package("Desk2D.Desk2D_8fsas5bsn3k4t!Desk2D", ""));
+    }
+
+    #[test]
+    fn default_apps_uri_uses_aumid_for_store_and_registered_app_for_classic() {
+        let store = default_apps_settings_uris(
+            Some("Desk2D.Desk2D_8fsas5bsn3k4t"),
+            ClassicRegistration::User,
+        );
+        assert_eq!(
+            store[0],
+            "ms-settings:defaultapps?registeredAUMID=Desk2D.Desk2D_8fsas5bsn3k4t!Desk2D"
+        );
+        assert_eq!(store.last().unwrap(), "ms-settings:defaultapps");
+        let classic = default_apps_settings_uris(None, ClassicRegistration::User);
+        assert_eq!(classic[0], "ms-settings:defaultapps?registeredAppUser=Desk2D");
+        assert_eq!(
+            default_apps_settings_uris(Some("  "), ClassicRegistration::User)[0],
+            classic[0]
+        );
+        // Per-machine MSI registration lives in HKLM only.
+        let machine = default_apps_settings_uris(None, ClassicRegistration::Machine);
+        assert_eq!(machine[0], "ms-settings:defaultapps?registeredAppMachine=Desk2D");
+        assert_eq!(machine.last().unwrap(), "ms-settings:defaultapps");
+        // Not registered anywhere: generic page only.
+        assert_eq!(
+            default_apps_settings_uris(None, ClassicRegistration::None),
+            vec!["ms-settings:defaultapps".to_string()]
+        );
+    }
+
+    #[test]
+    fn generic_default_apps_target_ignores_package_and_registration() {
+        let pfn = Some("Desk2D.Desk2D_8fsas5bsn3k4t".to_string());
+        let (p, c) = default_apps_target(true, pfn.clone(), ClassicRegistration::User);
+        assert_eq!(
+            default_apps_settings_uris(p.as_deref(), c),
+            vec!["ms-settings:defaultapps".to_string()]
+        );
+        let (p, c) = default_apps_target(true, None, ClassicRegistration::Machine);
+        assert_eq!(
+            default_apps_settings_uris(p.as_deref(), c),
+            vec!["ms-settings:defaultapps".to_string()]
+        );
+        // Not generic: Store keeps its AUMID page, classic keeps its hive.
+        let (p, c) = default_apps_target(false, pfn, ClassicRegistration::User);
+        assert!(default_apps_settings_uris(p.as_deref(), c)[0].contains("registeredAUMID="));
+        let (p, c) = default_apps_target(false, None, ClassicRegistration::Machine);
+        assert!(default_apps_settings_uris(p.as_deref(), c)[0].contains("registeredAppMachine=Desk2D"));
+    }
+
+    #[test]
+    fn program_label_from_open_command_extracts_exe_stem() {
+        assert_eq!(
+            program_label_from_open_command(
+                r#""C:\Program Files\Autodesk\DWG TrueView 2026 - English\dwgviewr.exe" "%1""#
+            )
+            .as_deref(),
+            Some("dwgviewr")
+        );
+        assert_eq!(
+            program_label_from_open_command(r#"C:\Windows\system32\NOTEPAD.EXE %1"#).as_deref(),
+            Some("NOTEPAD")
+        );
+        assert_eq!(program_label_from_open_command("   "), None);
+    }
 
     #[test]
     fn allowed_external_urls_match_strict_allowlist() {

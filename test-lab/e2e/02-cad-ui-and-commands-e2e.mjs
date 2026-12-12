@@ -48,6 +48,7 @@ export function didCommandSweepRespond(before, after) {
     after.cmdRev > before.cmdRev ||
     after.docRev > before.docRev ||
     after.openModal !== before.openModal ||
+    after.openToolPanel !== before.openToolPanel ||
     after.paint0 > before.paint0
   ) {
     return true;
@@ -614,7 +615,8 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       );
       await page.keyboard.press('Escape');
 
-      // F. Native `window.confirm` policy: test BOTH dismiss (keeps dirty tab) and accept (closes dirty tab)!
+      // F. Accessible in-app ConfirmDialog policy (replacing native `window.confirm`):
+      // test BOTH cancel (keeps dirty tab) and confirm (closes dirty tab), with 0 native browser dialogs!
       await page.click('[data-testid="ribbon-new"]');
       await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().tabCount >= 2, null, { timeout: 4000 });
       await submitCli(page, 'LINE');
@@ -623,21 +625,22 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       await submitCli(page, '');
       const tabsBeforeClose = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().tabCount);
       const dialogsBeforeDismiss = guards.telemetry.nativeDialogs.length;
-      guards.setNextNativeDialogDecision('dismiss');
       await page.locator('.doc-tab.active .doc-tab-close').click();
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'visible', timeout: 4000 });
       assert(
-        guards.telemetry.nativeDialogs.length === dialogsBeforeDismiss + 1,
-        'Expected native confirm dialog to fire on unsaved tab close',
+        guards.telemetry.nativeDialogs.length === dialogsBeforeDismiss,
+        'Expected accessible in-app ConfirmDialog instead of native window.confirm on unsaved tab close',
       );
+      await page.locator('[data-testid="confirm-dialog-cancel"]').click();
+      await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'hidden', timeout: 4000 });
       assert(
         (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().tabCount)) === tabsBeforeClose,
-        'Dismissing unsaved close confirm should keep tab open',
+        'Cancelling unsaved close ConfirmDialog should keep tab open',
       );
-      guards.setNextNativeDialogDecision('accept');
       await page.locator('.doc-tab.active .doc-tab-close').click();
+      await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'visible', timeout: 4000 });
+      await page.locator('[data-testid="confirm-dialog-confirm"]').click();
       await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount === n - 1, tabsBeforeClose, { timeout: 4000 });
-      assert(guards.telemetry.nativeDialogs.length >= 2, 'Expected 2 captured native confirm dialogs');
 
       await context.close();
       return { revBeforePaper, fiducialMaxErrPx: Number(cal.maxErrorCssPx.toFixed(3)), nativeDialogsCaptured: guards.telemetry.nativeDialogs.length };
@@ -808,6 +811,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
             cmdRev: s.cmdRevision,
             docRev: s.docRevision,
             openModal: s.openModal,
+            openToolPanel: s.openToolPanel ?? null,
             logsKey: (s.lastLogs || []).join('\n'),
             paint0: window.__DESK2D_TEST__.getPaintRevision(0),
           };
@@ -823,6 +827,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
                 s.cmdRevision > b.cmdRev ||
                 s.docRevision > b.docRev ||
                 s.openModal !== b.openModal ||
+                (s.openToolPanel ?? null) !== b.openToolPanel ||
                 paint0 > b.paint0
               ) {
                 return true;
@@ -843,6 +848,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
             cmdRev: s.cmdRevision,
             docRev: s.docRevision,
             openModal: s.openModal,
+            openToolPanel: s.openToolPanel ?? null,
             lastLogs: s.lastLogs || [],
             paint0: window.__DESK2D_TEST__.getPaintRevision(0),
           };
@@ -867,6 +873,14 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         aiLogs.toLowerCase().includes('unknown command') && (await page.locator('[data-testid="ai-panel"]').count()) === 0,
         'AICHAT must be unknown and render 0 AI panels in clean v1!',
       );
+      await submitCli(page, 'AICONNECT');
+      const agentLogs = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs.join('\n'));
+      assert(
+        agentLogs.toLowerCase().includes('unknown command') &&
+          (await page.locator('[data-testid="agent-connect-dialog"]').count()) === 0 &&
+          (await page.locator('[data-ribbon-cmd="AICONNECT"], [data-testid="file-menu-agent-connect"]').count()) === 0,
+        'AICONNECT must be unknown and render no Connect AI Agent UI in clean v1!',
+      );
       assert(unknownFailures.length === 0, `Commands unexpectedly unknown in v1: ${unknownFailures.join(', ')}`);
       assert(unresponsiveFailures.length === 0, `Commands hung/crashed: ${unresponsiveFailures.join(', ')}`);
       assert(guards.telemetry.pageErrors.length === 0, `Page errors during command sweep: ${guards.telemetry.pageErrors.join('; ')}`);
@@ -883,6 +897,15 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         await waitForDesk2dReady(pageV2, { requireTestHooks: true });
         await submitCli(pageV2, 'AICHAT');
         await pageV2.locator('[data-testid="ai-panel"]').waitFor({ state: 'visible', timeout: 5000 });
+        // Connect AI Agent: File menu → Connect AI Agent… opens a dialog that never dead-ends (the browser
+        // edition points to the desktop app) and closes on Escape. The same button sits on the Tools tab.
+        await pageV2.locator('[data-testid="ribbon-file-menu"]').click();
+        await pageV2.locator('[data-testid="file-menu-agent-connect"]').click();
+        await pageV2.locator('[data-testid="agent-connect-dialog"]').waitFor({ state: 'visible', timeout: 5000 });
+        await pageV2.locator('[data-testid="agent-connect-download"]').waitFor({ state: 'visible', timeout: 5000 });
+        assert(await pageV2.locator('[data-testid="agent-connect-download"]').isEnabled(), 'Connect AI Agent must offer an enabled way forward in the browser edition.');
+        await pageV2.keyboard.press('Escape');
+        await pageV2.locator('[data-testid="agent-connect-dialog"]').waitFor({ state: 'detached', timeout: 5000 });
       } finally {
         await ctxV2.close();
         await srvV2Test.close();

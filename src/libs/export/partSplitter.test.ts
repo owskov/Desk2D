@@ -3614,6 +3614,26 @@ describe('Split Parts Studio Engine (SPLITPARTS)', () => {
     expect(byGeometry(arcPart).parsed.quantity).toBe(6);
   });
 
+  it('moving another label onto the bar by hand never pushes the bar\'s own callout to the part above (user-test R2)', () => {
+    const doc = createBlankDocument('Manual move keeps the stacked callout', 'mm');
+    const arcPart = addRect(doc, 0, 300, 400, 200);
+    const arcLabels = [addText(doc, 0, 540, '6 stk pl 10 mm', 'TEXT', 10), addText(doc, 0, 520, 'S235', 'TEXT', 10)];
+    const bar = addRect(doc, 0, 0, 300, 40);
+    const barLabels = [addText(doc, 50, 170, '3 stk Flad 10x115x685', 'TEXT', 10), addText(doc, 50, 150, 'S355', 'TEXT', 10)];
+    const otherBar = addRect(doc, 600, 0, 300, 40);
+    const otherTop = addText(doc, 650, 70, '3 stk Flad 15x75x685', 'TEXT', 10);
+    addText(doc, 650, 50, 'S355', 'TEXT', 10);
+    const profile = createDefaultSplitProfile();
+    const auto = analyzeSplitParts(doc, profile);
+    const barId = auto.parts.find((p) => p.entityIds.includes(bar))!.id;
+    expect(auto.parts.find((p) => p.id === barId)!.textIds.sort()).toEqual([...barLabels].sort());
+    const moved = analyzeSplitParts(doc, profile, { overrides: { textAssignments: { [otherTop]: barId } } });
+    const byGeometry = (id: string) => moved.parts.find((p) => p.entityIds.includes(id))!;
+    expect(byGeometry(bar).textIds.sort()).toEqual([...barLabels, otherTop].sort());
+    expect(byGeometry(arcPart).textIds.sort()).toEqual([...arcLabels].sort());
+    expect(byGeometry(otherBar).textIds).not.toContain(otherTop);
+  });
+
   it('never regroups a callout onto a part whose own size chain already gives its thickness', () => {
     const doc = createBlankDocument('Callout vs own size chain', 'mm');
     const arcPart = addRect(doc, 0, 300, 400, 200);
@@ -4429,5 +4449,82 @@ describe('nearly closed plate outlines (B1: detected and offered, never silently
     expect(split.parts).toHaveLength(2);
     const merged = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [split.parts.map((p) => p.id)] } });
     expect(merged.parts[0].holeCount).toBe(2);
+  });
+});
+
+describe('Split Parts: merging parts keeps every other part\'s labels (integration user-test R1)', () => {
+  // A wide plate (A) and a small part (B) far apart: their merged box covers a flat bar (C) and its stacked label.
+  const build = () => {
+    const doc = createBlankDocument('MergeKeepsLabels', 'mm');
+    addRect(doc, 0, 0, 1000, 300, 'CUT');
+    addText(doc, 20, 320, '3 stk pl 12', 'TEXT', 12);
+    addText(doc, 20, 302, 'Hardox 400', 'TEXT', 12);
+    addRect(doc, 0, 600, 300, 200, 'CUT');
+    addText(doc, 20, 820, '6 stk pl 10 mm', 'TEXT', 12);
+    addText(doc, 20, 802, 'S235', 'TEXT', 12);
+    addRect(doc, 500, 500, 500, 60, 'CUT');
+    const top = addText(doc, 520, 590, '3 stk Flad 15x75x685', 'TEXT', 12);
+    const bottom = addText(doc, 520, 572, 'S355', 'TEXT', 12);
+    return { doc, top, bottom };
+  };
+  const partOf = (res: ReturnType<typeof analyzeSplitParts>, textId: string) =>
+    res.parts.find((p) => p.textIds.includes(textId))?.id ?? null;
+
+  it('the flat bar keeps both label lines when the two other parts are merged', () => {
+    const { doc, top, bottom } = build();
+    const profile = createDefaultSplitProfile();
+    const before = analyzeSplitParts(doc, profile);
+    expect(before.parts.length).toBe(3);
+    const bar = partOf(before, top);
+    expect(bar).not.toBeNull();
+    expect(partOf(before, bottom)).toBe(bar);
+    const others = before.parts.filter((p) => p.id !== bar).map((p) => p.id);
+    const mergedId = `merged-${others.join('+')}`;
+    const after = analyzeSplitParts(doc, profile, {
+      overrides: { ...remapOverridesAfterMerge({}, others, mergedId), mergedGroups: [others] },
+    });
+    expect(after.parts.length).toBe(2);
+    expect(partOf(after, top)).toBe(bar);
+    expect(partOf(after, bottom)).toBe(bar);
+    const merged = after.parts.find((p) => p.mergedFromIds?.length === 2)!;
+    expect(merged.textIds.length).toBe(4);
+    const barPart = after.parts.find((p) => p.id === bar)!;
+    expect(barPart.parsed.quantity).toBe(3);
+    expect(barPart.parsed.material).toBe('S355');
+  });
+
+  it('a manual text assignment still wins over the pre-merge assignment', () => {
+    const { doc, top } = build();
+    const profile = createDefaultSplitProfile();
+    const before = analyzeSplitParts(doc, profile);
+    const bar = partOf(before, top);
+    const others = before.parts.filter((p) => p.id !== bar).map((p) => p.id);
+    const mergedId = `merged-${others.join('+')}`;
+    const after = analyzeSplitParts(doc, profile, {
+      overrides: { textAssignments: { [top]: mergedId }, mergedGroups: [others] },
+    });
+    expect(partOf(after, top)).toBe(mergedId);
+    expect(after.texts.find((t) => t.id === top)?.matchReason).toBe('manual');
+  });
+});
+
+describe('Split Parts: a merge may claim a label no part had (council R1)', () => {
+  it('an unclaimed label between two fragments goes to the merged part; other parts keep theirs', () => {
+    const doc = createBlankDocument('MergeClaimsFreeLabel', 'mm');
+    addRect(doc, 0, 0, 100, 100, 'CUT');
+    addRect(doc, 300, 0, 100, 100, 'CUT');
+    const free = addText(doc, 170, 300, '2 stk pl 8', 'TEXT', 12);
+    addRect(doc, 0, 600, 100, 100, 'CUT');
+    const own = addText(doc, 10, 720, '1 stk pl 5', 'TEXT', 12);
+    const profile = createDefaultSplitProfile();
+    const before = analyzeSplitParts(doc, profile);
+    expect(before.parts.length).toBe(3);
+    expect(before.parts.some((p) => p.textIds.includes(free))).toBe(false);
+    const ownPart = before.parts.find((p) => p.textIds.includes(own))!.id;
+    const fragments = before.parts.filter((p) => p.id !== ownPart).map((p) => p.id);
+    const after = analyzeSplitParts(doc, profile, { overrides: { mergedGroups: [fragments] } });
+    const merged = after.parts.find((p) => p.mergedFromIds?.length === 2)!;
+    expect(after.parts.find((p) => p.id === ownPart)!.textIds).toEqual([own]);
+    expect(merged.textIds).toContain(free);
   });
 });

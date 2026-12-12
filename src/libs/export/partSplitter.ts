@@ -2407,6 +2407,19 @@ export function analyzeSplitParts(
 ): SplitAnalysisResult {
   const scopeIds = options?.entityIds && options.entityIds.length > 0 ? new Set(options.entityIds) : null;
   const overrides = options?.overrides ?? {};
+  // A user merge says "these parts are one" — it must not re-decide which labels belong to which part. Texts keep
+  // the part they had before the merge (a member's texts move to the merged part, every other part keeps its own),
+  // so the larger merged outline or the changed auto search distance can never pull a neighbour's label (or one
+  // line of its stacked label) away. Manual text assignments still win.
+  const textsBeforeMerge =
+    overrides.mergedGroups && overrides.mergedGroups.length > 0
+      ? new Map(
+          analyzeSplitParts(doc, profile, { ...options, overrides: { ...overrides, mergedGroups: undefined } }).texts.map(
+            (t) => [t.id, { partId: t.assignedPartId, matchReason: t.matchReason }] as const,
+          ),
+        )
+      : null;
+  const mergedIdByMemberId = new Map<string, string>();
   const excludedSet = new Set(profile.excludedLayers.map((l) => l.trim().toUpperCase()));
   const effectiveGap =
     profile.proximityGap > 0 ? profile.proximityGap : getDefaultProximityGapForUnits(doc.settings.units);
@@ -3823,6 +3836,7 @@ export function analyzeSplitParts(
         holeCount += depth % 2 === 1 ? 1 : inner.holeCount;
       }
       const memberIds = validMembers.map((m) => m.id);
+      for (const mid of memberIds) mergedIdByMemberId.set(mid, `merged-${memberIds.join('+')}`);
       nextClusters.push({
         id: `merged-${memberIds.join('+')}`,
         entityIds,
@@ -4354,9 +4368,10 @@ export function analyzeSplitParts(
         const d = bboxDistance(t.bbox, bestCl.bbox);
         return d > effectiveSearchDistance || isCloserToUnselectedNeighbour(t, bestCl, d);
       })) continue;
-      // Never give the destination a second name/material/... it already has from another label.
+      // Never give the destination a second name/material/... it already has from another label. A text the user
+      // moved there by hand does not count: moving one label by hand must never push another label to a third part.
       const blockIds = new Set(block.map((t) => t.id));
-      const destinationOwn = (partTextMap.get(bestCl.id) ?? []).filter((t) => !blockIds.has(t.id));
+      const destinationOwn = (partTextMap.get(bestCl.id) ?? []).filter((t) => !blockIds.has(t.id) && t.matchReason !== 'manual');
       const destinationFamilies = new Set(destinationOwn.flatMap((t) => [...lineFamilies(t)]));
       if (moves.some((t) => [...lineFamilies(t)].some((f) => destinationFamilies.has(f)))) continue;
       for (const t of moves) {
@@ -4425,6 +4440,34 @@ export function analyzeSplitParts(
           }
         }
       }
+    }
+  }
+
+  // User merges: every text not assigned by hand goes back to the part it had before the merge (see textsBeforeMerge).
+  if (textsBeforeMerge && mergedIdByMemberId.size > 0) {
+    const mergedIds = new Set(mergedIdByMemberId.values());
+    for (const list of partTextMap.values()) list.length = 0;
+    for (const t of texts) {
+      const manual =
+        overrides.textAssignments && Object.prototype.hasOwnProperty.call(overrides.textAssignments, t.id);
+      const before = manual ? undefined : textsBeforeMerge.get(t.id);
+      // A label no part had claimed (e.g. centred between two fragments of one part) may go to the merged part —
+      // that is often why the user merged; it is never taken from another part.
+      const claimedByMerge = Boolean(before && !before.partId && t.assignedPartId && mergedIds.has(t.assignedPartId));
+      if (before && !claimedByMerge) {
+        const targetId = before.partId ? (mergedIdByMemberId.get(before.partId) ?? before.partId) : null;
+        const target = targetId ? partClusterById.get(targetId) : undefined;
+        if (target && targetId) {
+          t.assignedPartId = targetId;
+          t.distanceToPart = bboxDistance(t.bbox, target.bbox);
+          t.matchReason = before.matchReason;
+        } else {
+          t.assignedPartId = null;
+          t.distanceToPart = null;
+          t.matchReason = 'unassigned';
+        }
+      }
+      if (t.assignedPartId) partTextMap.get(t.assignedPartId)?.push(t);
     }
   }
 

@@ -305,6 +305,8 @@ interface RibbonProps {
   showLayersPanel: boolean;
   showAiPanel: boolean;
   aiEnabled?: boolean;
+  /** Local AI-agent (MCP) support compiled in: shows "AI Agent" on the Tools tab and in the File menu. */
+  onOpenAgentConnect?: () => void;
   showPreviewFeatures?: boolean;
   hiddenRibbonTabs?: readonly RibbonTabId[];
   onUpdateHiddenRibbonTabs?: (hiddenTabs: RibbonTabId[]) => void;
@@ -357,6 +359,7 @@ interface RibbonProps {
 }
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
+const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
 
 export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const da = props.uiLang === 'da';
@@ -1389,9 +1392,19 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
         {activeTab === 'tools' && (
           <>
-            {(feat('automation_scripting') || feat('compare_data_qa') || feat('nesting_2d') || feat('split_parts') || feat('ai_laser_studio')) && (
+            {((COMPILE_ENABLE_MCP && props.onOpenAgentConnect) || feat('automation_scripting') || feat('compare_data_qa') || feat('nesting_2d') || feat('split_parts') || feat('ai_laser_studio')) && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
+                  {COMPILE_ENABLE_MCP && props.onOpenAgentConnect && (
+                    <ToolBtn
+                      cmd="AICONNECT"
+                      label={props.uiLang === 'da' ? 'AI-agent' : 'AI Agent'}
+                      icon="PLUGCONNECT"
+                      large
+                      onClick={props.onOpenAgentConnect}
+                      title="Connect a local AI agent — Claude, Codex, Antigravity, Cursor, T3 Code (AICONNECT / MCP)"
+                    />
+                  )}
                   {aiEnabled && feat('automation_scripting') && (
                     <ToolBtn
                       cmd="AICHAT"
@@ -1634,6 +1647,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onExportSvg={props.onExportSvg}
         onExportPng={props.onExportPng}
         onExportETransmit={props.onExportETransmit}
+        onOpenAgentConnect={COMPILE_ENABLE_MCP ? props.onOpenAgentConnect : undefined}
         onOpenRename={props.onOpenRenameDrawing}
         onDuplicateTab={props.onDuplicateTab}
         onCloseActiveTab={props.onCloseActiveTab}

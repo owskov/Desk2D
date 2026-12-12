@@ -1,0 +1,1641 @@
+{
+  "serverInfo": {
+    "name": "desk2d",
+    "version": "0.0.0"
+  },
+  "protocolVersions": [
+    "2024-11-05",
+    "2025-03-26",
+    "2025-06-18"
+  ],
+  "defaultProtocolVersion": "2025-03-26",
+  "capabilities": {
+    "tools": {
+      "listChanged": false
+    },
+    "resources": {
+      "subscribe": false,
+      "listChanged": false
+    },
+    "prompts": {
+      "listChanged": false
+    }
+  },
+  "instructions": "Desk2D is a 2D CAD app on the user's computer. Your tool calls run inside a real Desk2D window that opens on the first call, so the user can watch every step (cad_app_window \"hide\" = work in the background / silent mode, \"show\" = visible again).\nUse these tools for every job on 2D drawing files on this computer (.dxf, .dwg, .f2d, .svg, vector .pdf): making files ready for laser cutting, cleaning, dimensioning, converting, drawing a part — also when the user does not name Desk2D. Do not write your own script or DXF text for such a job: that skips Desk2D's geometry engine and can replace the user's original files.\nFiles: use full paths. cad_list_files lists a folder, cad_open opens .dxf/.dwg/.f2d/.pdf/.svg, cad_save_or_export writes .dxf/.dwg/.f2d/.svg/.pdf. Existing files are never replaced unless you pass overwrite=true — write results to a new name or a sub-folder unless the user asked to replace the originals. A drawing you made or changed is only kept when you save it as .dxf, .dwg or .f2d (PDF, SVG and previews are exports).\nMany files (\"all files in this folder\"): use ONE cad_batch call with the steps to run; it writes to \"<folder>\\desk2d-output\" by default and returns a row per file. Report the failed files and the ones with warnings to the user.\nLaser / plasma / waterjet ready: cad_laser_cleanup (removes title block, texts, dimensions, bend and centre lines, duplicates; joins contours; reports open contours). Dimensioning: cad_auto_dimension (overall size, hole diameters, hole positions).\nDrawing from a photo or sketch: look at the image yourself, then cad_new_drawing and cad_add_entities / cad_run_script with real sizes in mm (estimate proportions when no size is given and say so). Check your work with cad_render_preview before you finish.\nUnits are millimetres unless the drawing says otherwise. Angles are degrees. After changes, tell the user briefly what you did and where the files are.",
+  "tools": [
+    {
+      "name": "cad_new_drawing",
+      "description": "Create a fresh 2D CAD drawing in the current (or named) session. Supports blank drawings in mm/cm/m/in/ft or built-in sample templates (floorplan, flange).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Optional session ID (defaults to \"default\")."
+          },
+          "name": {
+            "type": "string",
+            "description": "Drawing name, e.g. \"Bracket_RevA\"."
+          },
+          "units": {
+            "type": "string",
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "in",
+              "ft"
+            ],
+            "description": "Drawing units (default \"mm\"; built-in templates floorplan/flange are metric \"mm\" only)."
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "blank",
+              "floorplan",
+              "flange"
+            ],
+            "description": "Starter template (default \"blank\")."
+          }
+        }
+      },
+      "annotations": {
+        "title": "New drawing",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_open",
+      "description": "Open an existing 2D CAD drawing (.f2d, .dxf, .dwg, .svg, or .pdf) from a file path (when host file access is enabled) or inline text/base64 content.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "Optional session ID (defaults to \"default\")."
+          },
+          "path": {
+            "type": "string",
+            "description": "Path to a .f2d/.dxf/.dwg/.svg/.pdf file: a full path in the desktop app, a workspace-relative path in the sandboxed server."
+          },
+          "content": {
+            "type": "string",
+            "description": "Inline file content (UTF-8 JSON/DXF text, or base64 for binary .dwg/.pdf)."
+          },
+          "encoding": {
+            "type": "string",
+            "enum": [
+              "utf8",
+              "base64"
+            ],
+            "description": "Encoding for inline content."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "f2d",
+              "dxf",
+              "dwg",
+              "svg",
+              "pdf"
+            ],
+            "description": "Format override when opening inline content."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional display name when loading inline content."
+          }
+        }
+      },
+      "annotations": {
+        "title": "Open drawing",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_save_or_export",
+      "description": "Save or export the current 2D CAD drawing to .f2d (lossless project JSON), .dxf, .dwg, .svg, or .pdf. Can write to a workspace path and/or return inline content.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "f2d",
+              "dxf",
+              "dwg",
+              "svg",
+              "pdf"
+            ],
+            "description": "Output format."
+          },
+          "path": {
+            "type": "string",
+            "description": "Optional workspace output file path."
+          },
+          "returnInline": {
+            "type": "boolean",
+            "description": "If true (or when no path is given), returns text (f2d/dxf/svg) or base64 (dwg/pdf) inline."
+          },
+          "theme": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "description": "SVG export theme (default \"light\")."
+          },
+          "monochrome": {
+            "type": "boolean",
+            "description": "SVG/PDF monochrome output."
+          },
+          "layoutId": {
+            "type": "string",
+            "description": "Optional Paper Space layout ID for PDF export."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace an existing file at \"path\". Default false: the desktop app then refuses to touch an existing file, so originals stay safe. Pass true only when the user asked to replace the file."
+          }
+        },
+        "required": [
+          "format"
+        ]
+      },
+      "annotations": {
+        "title": "Save or export drawing",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_undo_redo",
+      "description": "Undo or redo 1 or more recent drawing changes in the current CAD session.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "undo",
+              "redo"
+            ]
+          },
+          "steps": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Number of steps (default 1)."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "title": "Undo / redo",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_run_script",
+      "description": "Execute a 2D CAD .scr batch script (e.g. LINE, PLINE, RECTANG, CIRCLE, ARC, FILLET, OFFSET, TRIM, EXTEND, ARRAY, HATCH, DIMLINEAR, TEXT, LAYER) against the active drawing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string",
+            "description": "Multi-line .scr command script."
+          }
+        },
+        "required": [
+          "script"
+        ]
+      },
+      "annotations": {
+        "title": "Run command script",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_run_lisp",
+      "description": "Execute sandboxed 2D CAD LISP (.lsp) code for parametric or procedural drafting (defun, setq, repeat, foreach, command, entmake, entget, ssget, polar, inters).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "CAD LISP S-expression code."
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "annotations": {
+        "title": "Run LISP",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_add_entities",
+      "description": "Add one or more validated 2D CAD entities directly (line, rect, polyline, circle, arc, ellipse, spline, point, text, mtext, dimension, hatch, leader, insert). Angles are specified in degrees.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "autoCreateLayers": {
+            "type": "boolean",
+            "description": "If true, automatically create referenced layers that do not yet exist (default false)."
+          },
+          "entities": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "line",
+                    "rect",
+                    "polyline",
+                    "circle",
+                    "arc",
+                    "ellipse",
+                    "spline",
+                    "point",
+                    "text",
+                    "mtext",
+                    "dimension",
+                    "hatch",
+                    "leader",
+                    "insert"
+                  ]
+                },
+                "layer": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string",
+                  "description": "Hex color (e.g. \"#38bdf8\") or \"BYLAYER\"."
+                },
+                "linetype": {
+                  "type": "string"
+                },
+                "lineweight": {
+                  "type": "number"
+                },
+                "ltscale": {
+                  "type": "number"
+                },
+                "transparency": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.9
+                },
+                "p1": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "description": "X coordinate in drawing units"
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Y coordinate in drawing units"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ]
+                },
+                "p2": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "description": "X coordinate in drawing units"
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Y coordinate in drawing units"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ]
+                },
+                "p3": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "description": "X coordinate in drawing units"
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Y coordinate in drawing units"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ]
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "height": {
+                  "type": "number"
+                },
+                "vertices": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "bulge": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ]
+                  }
+                },
+                "closed": {
+                  "type": "boolean"
+                },
+                "center": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "description": "X coordinate in drawing units"
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Y coordinate in drawing units"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ]
+                },
+                "radius": {
+                  "type": "number"
+                },
+                "rx": {
+                  "type": "number"
+                },
+                "ry": {
+                  "type": "number"
+                },
+                "startAngleDeg": {
+                  "type": "number"
+                },
+                "endAngleDeg": {
+                  "type": "number"
+                },
+                "clockwise": {
+                  "type": "boolean"
+                },
+                "rotationDeg": {
+                  "type": "number"
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "description": "X coordinate in drawing units"
+                      },
+                      "y": {
+                        "type": "number",
+                        "description": "Y coordinate in drawing units"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ]
+                  }
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "fit",
+                    "cv"
+                  ]
+                },
+                "degree": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "position": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "description": "X coordinate in drawing units"
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Y coordinate in drawing units"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "align": {
+                  "type": "string",
+                  "enum": [
+                    "left",
+                    "center",
+                    "right"
+                  ]
+                },
+                "styleName": {
+                  "type": "string"
+                },
+                "lineSpacing": {
+                  "type": "number"
+                },
+                "dimType": {
+                  "type": "string",
+                  "enum": [
+                    "linear",
+                    "aligned",
+                    "angular",
+                    "radius",
+                    "diameter",
+                    "ordinate",
+                    "arcLength",
+                    "jogged"
+                  ]
+                },
+                "textPos": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "description": "X coordinate in drawing units"
+                    },
+                    "y": {
+                      "type": "number",
+                      "description": "Y coordinate in drawing units"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y"
+                  ]
+                },
+                "linearDir": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "horizontal",
+                    "vertical"
+                  ]
+                },
+                "textOverride": {
+                  "type": "string"
+                },
+                "loops": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "description": "X coordinate in drawing units"
+                        },
+                        "y": {
+                          "type": "number",
+                          "description": "Y coordinate in drawing units"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ]
+                    }
+                  }
+                },
+                "pattern": {
+                  "type": "string"
+                },
+                "scale": {
+                  "type": "number"
+                },
+                "angleDeg": {
+                  "type": "number"
+                },
+                "solidOpacity": {
+                  "type": "number"
+                },
+                "textHeight": {
+                  "type": "number"
+                },
+                "arrowSize": {
+                  "type": "number"
+                },
+                "blockName": {
+                  "type": "string"
+                },
+                "scaleX": {
+                  "type": "number"
+                },
+                "scaleY": {
+                  "type": "number"
+                },
+                "attributes": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "type"
+              ]
+            }
+          }
+        },
+        "required": [
+          "entities"
+        ]
+      },
+      "annotations": {
+        "title": "Draw entities",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_modify_entities",
+      "description": "Modify existing 2D entities by ID: move, rotate (degrees), scale, mirror, explode, update properties (layer/color/linetype/lineweight/visible/text/height), or delete. Respects locked layers.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "move",
+              "rotate",
+              "scale",
+              "mirror",
+              "set_properties",
+              "delete",
+              "explode"
+            ]
+          },
+          "copy": {
+            "type": "boolean",
+            "description": "For move/rotate/scale/mirror: keep originals and add transformed copies."
+          },
+          "dx": {
+            "type": "number"
+          },
+          "dy": {
+            "type": "number"
+          },
+          "center": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "X coordinate in drawing units"
+              },
+              "y": {
+                "type": "number",
+                "description": "Y coordinate in drawing units"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          },
+          "angleDeg": {
+            "type": "number"
+          },
+          "factor": {
+            "type": "number"
+          },
+          "axisP1": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "X coordinate in drawing units"
+              },
+              "y": {
+                "type": "number",
+                "description": "Y coordinate in drawing units"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          },
+          "axisP2": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "X coordinate in drawing units"
+              },
+              "y": {
+                "type": "number",
+                "description": "Y coordinate in drawing units"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "layer": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              },
+              "linetype": {
+                "type": "string"
+              },
+              "lineweight": {
+                "type": "number"
+              },
+              "ltscale": {
+                "type": "number"
+              },
+              "visible": {
+                "type": "boolean"
+              },
+              "transparency": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.9
+              },
+              "text": {
+                "type": "string"
+              },
+              "height": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "required": [
+          "ids",
+          "action"
+        ]
+      },
+      "annotations": {
+        "title": "Modify entities",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_manage_layers_blocks",
+      "description": "Manage drawing layers, reusable blocks, units, dimension style defaults, and purge unused layers/blocks.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "add_layer",
+              "update_layer",
+              "delete_layer",
+              "set_current_layer",
+              "create_block",
+              "delete_block",
+              "purge",
+              "set_units",
+              "update_dimstyle"
+            ]
+          },
+          "layerName": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "linetype": {
+            "type": "string"
+          },
+          "lineweight": {
+            "type": "number"
+          },
+          "visible": {
+            "type": "boolean"
+          },
+          "frozen": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "printable": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "blockName": {
+            "type": "string"
+          },
+          "basePoint": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "X coordinate in drawing units"
+              },
+              "y": {
+                "type": "number",
+                "description": "Y coordinate in drawing units"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          },
+          "entityIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Entity IDs to capture into a new block."
+          },
+          "removeOriginals": {
+            "type": "boolean",
+            "description": "When creating a block, replace originals with an INSERT."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "When creating a block, allow redefining an existing block name (default false)."
+          },
+          "units": {
+            "type": "string",
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "in",
+              "ft"
+            ]
+          },
+          "dimStyle": {
+            "type": "object",
+            "properties": {
+              "textHeight": {
+                "type": "number"
+              },
+              "arrowSize": {
+                "type": "number"
+              },
+              "extOffset": {
+                "type": "number"
+              },
+              "extExtend": {
+                "type": "number"
+              },
+              "precision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              },
+              "unitSuffix": {
+                "type": "string"
+              },
+              "scale": {
+                "type": "number"
+              },
+              "tickStyle": {
+                "type": "string",
+                "enum": [
+                  "arrow",
+                  "archtick",
+                  "dot"
+                ]
+              }
+            }
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "title": "Layers and blocks",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_inspect_summary",
+      "description": "Return a compact, token-efficient summary of the current drawing: units, entity counts by type, layer list with counts and flags, block definitions, overall bounding box, layouts, and audit status.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "title": "Drawing summary",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_query_entities",
+      "description": "Query and paginate entities in the current drawing filtered by layer, type, IDs, bounding box, text substring, or block name. Returns compact geometry, bounding boxes, and metrics.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "layer": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bbox": {
+            "type": "object",
+            "properties": {
+              "minX": {
+                "type": "number"
+              },
+              "minY": {
+                "type": "number"
+              },
+              "maxX": {
+                "type": "number"
+              },
+              "maxY": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "minX",
+              "minY",
+              "maxX",
+              "maxY"
+            ]
+          },
+          "textContains": {
+            "type": "string"
+          },
+          "blockName": {
+            "type": "string"
+          },
+          "includeHidden": {
+            "type": "boolean",
+            "description": "Default true."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "Default 50."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Default 0."
+          }
+        }
+      },
+      "annotations": {
+        "title": "Find entities",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_measure_and_check",
+      "description": "Measure geometry or run QA checks: distance (between points or entities), area/perimeter, exact 2D intersections, drawing audit/repair, overkill duplicate cleanup, object count, or drawing compare.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "distance",
+              "area",
+              "intersections",
+              "audit",
+              "overkill",
+              "count",
+              "compare",
+              "pre_export_audit",
+              "nl_batch",
+              "markup_assist"
+            ]
+          },
+          "instruction": {
+            "type": "string",
+            "description": "For nl_batch mode: natural-language batch command (e.g. \"move all circles on layer HOLES to layer CNC\")."
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "For markup_assist mode: array of { position: {x,y}, text, kind? } notes."
+          },
+          "p1": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "X coordinate in drawing units"
+              },
+              "y": {
+                "type": "number",
+                "description": "Y coordinate in drawing units"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          },
+          "p2": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "X coordinate in drawing units"
+              },
+              "y": {
+                "type": "number",
+                "description": "Y coordinate in drawing units"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "entityId1": {
+            "type": "string"
+          },
+          "entityId2": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "description": "X coordinate in drawing units"
+                },
+                "y": {
+                  "type": "number",
+                  "description": "Y coordinate in drawing units"
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ]
+            }
+          },
+          "fix": {
+            "type": "boolean",
+            "description": "For audit mode: repair detected issues."
+          },
+          "apply": {
+            "type": "boolean",
+            "description": "For overkill mode: apply cleanup to the drawing."
+          },
+          "tolerance": {
+            "type": "number",
+            "description": "Tolerance for overkill (default 1e-3) or compare (default 1e-6)."
+          },
+          "otherSessionId": {
+            "type": "string",
+            "description": "For compare mode: another active session ID."
+          },
+          "otherPath": {
+            "type": "string",
+            "description": "For compare mode: workspace file path to compare against."
+          },
+          "otherContent": {
+            "type": "string",
+            "description": "For compare mode: inline .f2d or .dxf text to compare against."
+          },
+          "otherFormat": {
+            "type": "string",
+            "enum": [
+              "f2d",
+              "dxf"
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "annotations": {
+        "title": "Measure and check",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_render_preview",
+      "description": "Render a visual 2D preview (SVG or optional PNG) of the current drawing with optional coordinate grid, axis ticks, scale bar, custom crop bbox, and entity #ID badges for visual inspection.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 160,
+            "maximum": 2400,
+            "description": "Preview width in pixels (default 960)."
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 160,
+            "maximum": 2400,
+            "description": "Preview height in pixels (default 640)."
+          },
+          "theme": {
+            "type": "string",
+            "enum": [
+              "dark",
+              "light"
+            ],
+            "description": "Default \"dark\"."
+          },
+          "monochrome": {
+            "type": "boolean",
+            "description": "Default false."
+          },
+          "showGrid": {
+            "type": "boolean",
+            "description": "Overlay adaptive coordinate grid (default true)."
+          },
+          "showAxes": {
+            "type": "boolean",
+            "description": "Overlay X/Y axes and numeric coordinate ticks (default true)."
+          },
+          "showScaleBar": {
+            "type": "boolean",
+            "description": "Overlay drawing-unit scale bar (default true)."
+          },
+          "showEntityIds": {
+            "type": "boolean",
+            "description": "Overlay entity #id labels at entity anchors (default false)."
+          },
+          "bbox": {
+            "type": "object",
+            "properties": {
+              "minX": {
+                "type": "number"
+              },
+              "minY": {
+                "type": "number"
+              },
+              "maxX": {
+                "type": "number"
+              },
+              "maxY": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "minX",
+              "minY",
+              "maxX",
+              "maxY"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "svg",
+              "png"
+            ],
+            "description": "Default \"svg\". Falls back to SVG if PNG rasterizer is unavailable."
+          }
+        }
+      },
+      "annotations": {
+        "title": "Preview image",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_get_ui_context",
+      "description": "Get live context from the open Desk2D user interface (selected entity IDs, active layer, camera/visible bounds, active space) for session \"default\" when running inside the app or connected via the Live Co-pilot Bridge. Named sessions always return headless session state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "title": "Selection and view",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_list_files",
+      "description": "List the drawings in a folder on the user's computer (.dxf, .dwg, .f2d, .dwt, .pdf, .svg, .ai and reference images). Use it first when the user points at a folder of drawings (\"clean all files in C:\\Jobs\\Laser\"), then cad_batch for the work.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "Full folder path, e.g. \"C:\\Jobs\\Laser\"."
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "Include sub-folders (default false)."
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these extensions, e.g. [\"dxf\",\"dwg\"]. Default: all CAD drawing formats."
+          }
+        },
+        "required": [
+          "dir"
+        ]
+      },
+      "annotations": {
+        "title": "List drawing files",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_laser_cleanup",
+      "description": "Use this whenever a drawing must be made ready for laser / plasma / waterjet cutting (also when the user does not name Desk2D), instead of editing the file yourself. Same engine as the LASERCLEAN command: removes title block and frame, texts, dimensions, bend lines, centre lines, thread and countersink symbols, hatches, construction lines, duplicates and zero-length debris, then joins the cut contours. Reports what was removed and whether open contours remain. With exportPath it also writes a cutter-ready DXF (one cut layer, one colour).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "names-only"
+            ],
+            "description": "\"standard\" (default): all rules incl. geometry heuristics. \"names-only\": conservative — only layer/block names, object types and linetypes decide."
+          },
+          "rules": {
+            "type": "object",
+            "description": "Switch single rules on/off: titleblock, text, dimension, bend, countersink, thread, centerline, hatch, construction, duplicates, tiny. Example: {\"bend\": false} keeps bend lines.",
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "removeLayers": {
+            "type": "string",
+            "description": "Extra layer-name patterns to remove (comma separated, * wildcard)."
+          },
+          "keepLayers": {
+            "type": "string",
+            "description": "Layers that hold cut geometry and must never be removed (comma separated, * wildcard)."
+          },
+          "joinToleranceMm": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10,
+            "description": "Largest endpoint gap (mm) closed when joining contours (default 0.001)."
+          },
+          "apply": {
+            "type": "boolean",
+            "description": "Update the drawing with the cleaned result (default true). false = report only."
+          },
+          "exportPath": {
+            "type": "string",
+            "description": "Optional full path of the cutter-ready .dxf to write."
+          },
+          "dxfFormat": {
+            "type": "string",
+            "enum": [
+              "R12",
+              "R2000"
+            ],
+            "description": "DXF version for exportPath (default from profile: R12 for \"standard\")."
+          },
+          "cutLayer": {
+            "type": "string",
+            "description": "Layer name in the exported DXF (default \"CUT\")."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace an existing file at exportPath (default false)."
+          }
+        }
+      },
+      "annotations": {
+        "title": "Laser cleanup",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_auto_dimension",
+      "description": "Add production dimensions to the current drawing automatically: overall width and height, one diameter per hole size (e.g. \"4x ⌀10\") and dimension chains through the hole centres. Text size is fitted to the part. Existing identical dimensions are not duplicated.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "layer": {
+            "type": "string",
+            "description": "Layer for the dimensions (default \"DIMENSIONS\", created when missing)."
+          },
+          "overall": {
+            "type": "boolean",
+            "description": "Overall width and height (default true)."
+          },
+          "holes": {
+            "type": "boolean",
+            "description": "Hole diameters (default true)."
+          },
+          "holePositions": {
+            "type": "boolean",
+            "description": "Dimension chains through hole centres (default true)."
+          },
+          "replaceExisting": {
+            "type": "boolean",
+            "description": "Remove the dimensions already in the drawing first (default false)."
+          },
+          "textHeight": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Dimension text height in drawing units (default: fitted to the part)."
+          }
+        }
+      },
+      "annotations": {
+        "title": "Auto-dimension",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_batch",
+      "description": "Run the same steps on many drawing files in one call: open each file, run the steps, save the result to an output folder. This is the tool for \"clean / prepare / dimension / convert all files in this folder\" (also when the user does not name Desk2D) — do not write your own script for it. Originals are never changed unless output.overwrite is true and the output path equals the source. Returns one result row per file. One call works for about 40 seconds (AI apps stop waiting for a tool after a while): when files are left, the result says so and data.next holds the exact arguments for the next cad_batch call — call it again until nothing is left.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "Folder with the source drawings (alternative to \"files\")."
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "With \"dir\": include sub-folders (default false)."
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With \"dir\": only these extensions (default [\"dxf\",\"dwg\",\"f2d\"])."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "description": "Explicit full file paths (alternative to \"dir\")."
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "description": "Tools to run on every file, in order. Allowed: cad_laser_cleanup, cad_auto_dimension, cad_measure_and_check (audit fix / overkill apply), cad_run_script, cad_run_lisp, cad_manage_layers_blocks, cad_modify_entities, cad_add_entities.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tool": {
+                  "type": "string"
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "tool"
+              ]
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "dir": {
+                "type": "string",
+                "description": "Output folder (default: \"<source folder>\\desk2d-output\")."
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "dxf",
+                  "dwg",
+                  "f2d",
+                  "svg",
+                  "pdf"
+                ],
+                "description": "Output format (default \"dxf\"). After a cad_laser_cleanup step, \"dxf\" is the cutter-ready DXF (one cut layer)."
+              },
+              "suffix": {
+                "type": "string",
+                "description": "Text added to each file name, e.g. \"_laser\" (default none)."
+              },
+              "overwrite": {
+                "type": "boolean",
+                "description": "Replace existing output files (default false)."
+              },
+              "takenNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Comes with data.next: output names the earlier part of the same job already used. Pass it on unchanged; do not write it yourself."
+              },
+              "leftOut": {
+                "type": "object",
+                "properties": {
+                  "earlierResults": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "links": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "description": "Comes with data.next: what the first part of the same job left out (results of an earlier run, links not followed), so every answer repeats it. Pass it on unchanged; do not write it yourself."
+              }
+            }
+          },
+          "stopOnError": {
+            "type": "boolean",
+            "description": "Stop at the first file that fails (default false: continue and report)."
+          },
+          "maxSeconds": {
+            "type": "number",
+            "minimum": 5,
+            "maximum": 3600,
+            "description": "How long one call may work before it returns with the files that are left in data.next (default 40). Only raise it when your AI app waits longer for a tool call."
+          }
+        },
+        "required": [
+          "steps"
+        ]
+      },
+      "annotations": {
+        "title": "Batch over files",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_close_drawing",
+      "description": "Close the drawing you are working in (in the Desk2D window: its tab) when you are done with it, e.g. between files. Unsaved changes are kept unless discardChanges is true.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "discardChanges": {
+            "type": "boolean",
+            "description": "Close even when the drawing has changes that were not saved or exported (default false)."
+          }
+        }
+      },
+      "annotations": {
+        "title": "Close drawing",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "cad_app_window",
+      "description": "Show or hide the Desk2D window while you work. \"show\" lets the user watch every step live; \"hide\" is silent mode (work continues in the background). \"status\" reports the current mode.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "show",
+              "hide",
+              "status"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "title": "Show or hide Desk2D",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    }
+  ],
+  "prompts": [
+    {
+      "name": "draw-floorplan",
+      "description": "Draft a clean 2D architectural floor plan with proper layers, walls, openings, room labels, and overall dimensions.",
+      "arguments": [
+        {
+          "name": "dimensions",
+          "description": "Overall room/building dimensions (e.g. \"8000x5000 mm\")",
+          "required": false
+        },
+        {
+          "name": "requirements",
+          "description": "Rooms, doors, windows, or furniture layout requirements",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "dimension-part",
+      "description": "Inspect an existing 2D mechanical drawing, add missing linear/diameter/radius dimensions on the DIMENSIONS layer, and verify visually.",
+      "arguments": [
+        {
+          "name": "standard",
+          "description": "Preferred style (e.g. \"ISO metric mm\" or \"ANSI inches\")",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "audit-drawing",
+      "description": "Run a comprehensive 2D CAD QA pass: inspect summary, run audit & overkill checks, inspect entity counts, and render an annotated preview."
+    },
+    {
+      "name": "laser-ready-folder",
+      "description": "Make every drawing in a folder ready for laser cutting and save cutter-ready DXF files next to the originals.",
+      "arguments": [
+        {
+          "name": "folder",
+          "description": "Full path of the folder with the drawings",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "dimension-folder",
+      "description": "Add production dimensions (overall size, hole diameters, hole positions) to every drawing in a folder.",
+      "arguments": [
+        {
+          "name": "folder",
+          "description": "Full path of the folder with the drawings",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "draw-from-image",
+      "description": "Draw the part shown in a photo or sketch as clean 2D geometry; the user adds dimensions afterwards.",
+      "arguments": [
+        {
+          "name": "image",
+          "description": "Full path of the image, or \"attached\" when it is in the chat",
+          "required": false
+        },
+        {
+          "name": "size",
+          "description": "A known size, e.g. \"overall width 120 mm\"",
+          "required": false
+        }
+      ]
+    }
+  ]
+}

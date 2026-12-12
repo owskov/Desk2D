@@ -482,17 +482,21 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
     title: 'Windows Desktop App, Web Mode & Default File Associations',
     summary: 'Switch between dedicated App Mode and Browser Web Mode, install Start Menu shortcuts, and open .DWG/.DXF files by double-clicking in Explorer.',
-    keywords: ['windows', 'desktop', 'app', 'web', 'shortcut', 'start menu', 'default app', 'association', 'associations', 'explorer', 'double click', 'ctrl+n', 'ctrl+w', 'port', 'offline', 'faq', 'troubleshooting'],
+    keywords: ['windows', 'desktop', 'app', 'web', 'shortcut', 'start menu', 'default app', 'association', 'associations', 'explorer', 'double click', 'microsoft store', 'store', 'open with', 'set default', 'ctrl+n', 'ctrl+w', 'port', 'offline', 'faq', 'troubleshooting'],
     steps: [
       'App Mode (Desk2D-App.cmd) opens a frameless dedicated window on local port 42741 where Ctrl+N, Ctrl+W, and Ctrl+S are handled directly by the CAD editor instead of your browser.',
       'Web Mode (Desk2D-Web.cmd) opens Desk2D as a standard browser tab on local port 42740 (use Alt+N for a new blank drawing tab).',
-      'To open .dwg, .dxf, .f2d, and .dwt files directly from Windows Explorer, open Settings (⚙ Settings or OPTIONS) -> Windows File Associations and click Set as Default App.',
-      'No Administrator rights are required: both Start Menu shortcuts and file associations register cleanly per user under HKCU.',
-      'Check for new Desk2D releases or configure optional auto-updates via Settings (OPTIONS) -> App Updates & Auto-Update or the CHECKUPDATE (UPDATE) command. When a newer release is available, a compact update button appears in the top bar without interrupting unsaved drawings.',
+      'To open .dwg, .dxf, .f2d, and .dwt files directly from Windows Explorer, open Settings (⚙ Settings or OPTIONS) -> Windows Default App & File Associations, tick the file types and click Set as default. Each row shows which program opens that type today.',
+      'Microsoft Store version: Windows only lets you choose default apps yourself. Click Open Windows Settings (it opens on Desk2D\'s Default apps page), click a file type such as .dxf, choose Desk2D, then Set default. The status in Desk2D updates when you come back.',
+      'Microsoft Store version: updates install automatically through Microsoft Store. To update right away, open Microsoft Store -> Library -> Get updates.',
+      'No Administrator rights are needed for the in-app "Set as default": it registers file types for your Windows user. The MSI installer additionally registers Desk2D for all users of the PC; Windows still asks each user to confirm the default in Settings.',
+      'Check for new Desk2D releases or configure optional auto-updates via Settings (OPTIONS) -> App Updates & Privacy or the CHECKUPDATE (UPDATE) command. When a newer release is available, a compact update button appears in the top bar without interrupting unsaved drawings.',
       'When you close the last App Mode window, the local loopback backend automatically shuts down after 30 seconds of inactivity.',
     ],
     tips: [
-      'If a file opens in another program after registering, click Open Windows Default Apps in Settings to confirm Windows 11 user choice.',
+      'If a file still opens in another program, Windows wants you to confirm the change: click Open Windows Settings, choose Desk2D for that file type, then Set default.',
+      'Automatic in-app updates send anonymous update statistics (OS, version, country — never drawings or IP). Choosing Automatic in Settings asks you to allow them first.',
+      'Installer version: to switch a file type back, untick it and click Apply changes: it goes back to the program it used before. If you picked Desk2D for it in Windows Settings, change it there instead (Default apps -> Set a default for a file type).',
     ],
     relatedCommands: ['OPTIONS', 'CHECKUPDATE', 'NEW', 'SAVE', 'DWGOUT'],
   },
@@ -568,10 +572,11 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'AI → Laser Studio — Illustrator (.ai) to Laser-Ready Files (AILASER)',
     summary: 'Automatically prepare complex Adobe Illustrator (.ai), SVG, PDF, or open CAD drawings for laser cutting with zero detail loss: layer/operation mapping (CUT / SCORE / ENGRAVE), micro-gap closing, overlap union, automatic stencil bridges on floating islands, smooth tangent arc fitting, and 1-click DXF/SVG export.',
-    keywords: ['ai', 'illustrator', 'ailaser', 'laser', 'cut', 'score', 'engrave', 'stencil', 'bridge', 'tab', 'island', 'overlap', 'union', 'gap', 'arc', 'r12', 'svg', 'lightburn', 'batch'],
+    keywords: ['ai', 'illustrator', 'ailaser', 'laser', 'cut', 'score', 'engrave', 'stencil', 'bridge', 'tab', 'island', 'overlap', 'union', 'gap', 'arc', 'r12', 'svg', 'lightburn', 'batch', 'changes', 'difference', 'diff', 'compare'],
     steps: [
       'Open Tools → AI → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.',
-      'Compare Before and After side by side or with the swipe slider. Open cut ends appear as red dots, overlapping crossings as orange rings, floating drop-out islands in purple dashed outline, and added stencil bridges in teal.',
+      'Compare Before and After side by side or with the swipe slider. Show changes (on by default) greys out everything that stayed the same in After and highlights only what changed — removed double cuts (dashed, ✕), closed gaps and joined segments (○), paths moved to SCORE/ENGRAVE (◇), repaired or merged contours (□), added bridge tabs (■) and spots that still need attention (▲) — each with its own colour, line style and symbol. Smoothed paths (curves refitted as arcs, dotted) are a category too. Click a legend chip to hide or show a category; turn Show changes off for the normal CUT/SCORE/ENGRAVE colours. In Before, the legend also explains the problem marks found in the original: floating islands (dashed purple), open ends (red dots) and crossings (orange rings).',
+      'Click any line in the change summary (for example "Removed 1 duplicate…") to zoom Before and After to exactly where it happened; click it again to jump to the next spot (1/3, 2/3 …). Press Esc or Fit full to clear the highlighted spot and zoom out.',
       'Inspect the scoreboard (Open cuts, Crossings, Islands, Fitted arcs, Nodes, Size in mm) and override any Illustrator layer role directly (Auto / CUT / SCORE / ENGRAVE / Ignore).',
       'Choose a preset (Auto Cut + Score, Cut Only, or Preserve Exact Curves), adjust bridge width, gap tolerance, curve tolerance (default 0.03 mm), or optional target width in mm.',
       'Click Apply to Drawing to replace the active canvas with clean CUT/SCORE/ENGRAVE layers in one Undo step (Ctrl+Z), or click Save to export laser-ready DXF R12, DXF R2000, or 1:1 mm SVG (single file or batch ZIP + CSV/JSON report).',
@@ -580,6 +585,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Internal open strokes inside closed shapes (decorative details, veins, fold lines) are automatically routed to SCORE so zero fine detail is lost while CUT stays 100% closed.',
       'Floating inner islands (depth ≥ 2 inside a cutout hole) are automatically anchored with crisp opposing stencil bridges (tabs) so nothing falls out during cutting.',
       'Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.',
+      'Smoothed paths (curves refitted as arcs) usually touch almost every path, so that category starts hidden in Show changes — unless smoothing is the only change to the geometry of that file. Click its chip to see which curves were refitted.',
+      'The badge shows ✓ Laser-ready only when nothing needs checking (import or cleanup warnings); otherwise it reads ⚠ Laser-ready — check warnings, matching the Check status in the file list.',
     ],
     relatedCommands: ['AILASER', 'AIIMPORT', 'LASERCLEAN', 'NEST', 'DXFOUT', 'SVGOUT'],
   },
@@ -702,6 +709,33 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     relatedCommands: POWER_EDIT_TOOLS.map((t) => t.cmd),
   },
+  // Only in builds that include AI-agent (MCP) support; the clean v1 build drops the whole guide.
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true)
+    ? [
+        {
+          id: 'ai-agent-connect',
+          category: 'desktop-tips' as const,
+          categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
+          title: 'Connect an AI Agent — let Claude, Codex, Antigravity or Cursor work in Desk2D (AICONNECT)',
+          summary: 'Connect the AI app you already use to Desk2D on this computer, then ask it in plain words to make drawings ready for laser cutting, add dimensions or draw a part while you watch.',
+          keywords: ['ai', 'agent', 'ai agent', 'mcp', 'aiconnect', 'connect', 'forbind', 'claude', 'codex', 'antigravity', 'cursor', 't3', 'assistant', 'automation', 'batch', 'folder'],
+          steps: [
+            'Open File -> Connect AI Agent… or Tools -> AI Agent (or type AICONNECT / MCP). This needs the installed desktop app.',
+            'Choose whether Desk2D shows its window while the agent works or stays in the background, and whether the AI app may use Desk2D without asking you before every step.',
+            'Click Connect next to your AI app (Claude Code, Claude Desktop, Codex, Antigravity or Cursor). Desk2D adds itself to that app\'s settings and keeps a safety copy; Remove takes it out again.',
+            'Another AI app? Click Copy message and paste the message into that app: it adds Desk2D by itself.',
+            'Start a new chat in the AI app and ask for what you need, naming Desk2D — for example: Use Desk2D to make all drawings in the folder C:\\Jobs ready for cutting.',
+            'Desk2D opens when the agent starts working. Everything it does lands in the drawing as normal steps, so Ctrl+Z undoes them one by one.',
+          ],
+          tips: [
+            'Work on a whole folder is written to a new "desk2d-output" folder next to your files; an existing file is only replaced when the agent explicitly asks Desk2D to, which it is told to do only when you asked.',
+            'Use "Limit what the agent may do with files" in the dialog when the agent should only read and write drawings in one folder, or only look at files without saving any.',
+            'If the AI app writes its own script instead of using Desk2D, repeat the request and say "use Desk2D".',
+          ],
+          relatedCommands: ['AICONNECT'],
+        },
+      ]
+    : []),
 ];
 
 export const HELP_VIDEO_BASE_URL = 'https://desk2d.com/v';

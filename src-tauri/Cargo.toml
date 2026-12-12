@@ -1,6 +1,6 @@
 [package]
 name = "desk2d"
-version = "1.0.0-beta.11"
+version = "1.0.0-beta.12"
 description = "Desk2D — Open-source strictly 2D CAD drafting studio (Multi-Instance Windows RDS Desktop App)"
 authors = ["Desk2D Contributors"]
 license = "GPL-3.0-or-later"
@@ -17,6 +17,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+toml = "1"
 tauri = { version = "2", features = [] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

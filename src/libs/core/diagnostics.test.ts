@@ -391,4 +391,29 @@ describe('Desk2D user-confirmed error report prompt', () => {
     expect(meta.description).toContain('TypeError: Cannot read properties of undefined');
     expect(meta.createdAt).toBe('2026-12-06T00:00:00.000Z');
   });
+  it('packages the file that failed to open only when opted in, as failed-open-<name>', () => {
+    const meta = {
+      kind: 'bug' as const,
+      category: 'dwg-dxf-import' as const,
+      title: 'DWG will not open',
+      description: 'Import error',
+      source: 'in-app' as const,
+      includeDiagnostics: false,
+      attachedFiles: [],
+      createdAt: '2026-12-11T12:00:00.000Z',
+    };
+    const failed = {
+      name: 'broken.dwg',
+      size: 4,
+      mimeType: 'application/acad',
+      capturedAt: '2026-12-11T12:00:00.000Z',
+      bytes: new Uint8Array([1, 2, 3, 4]),
+    };
+    const without = buildFeedbackZipBundle({ meta, diagnostics: null });
+    expect(without.includedFiles.some((f) => f.name.startsWith('failed-open-'))).toBe(false);
+    const withFailed = buildFeedbackZipBundle({ meta, diagnostics: null, failedOpenFile: failed });
+    expect(withFailed.includedFiles.map((f) => f.name)).toContain('failed-open-broken.dwg');
+    const noBytes = buildFeedbackZipBundle({ meta, diagnostics: null, failedOpenFile: { ...failed, bytes: null } });
+    expect(noBytes.includedFiles.some((f) => f.name.startsWith('failed-open-'))).toBe(false);
+  });
 });

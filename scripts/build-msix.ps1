@@ -439,7 +439,7 @@ try {
   }
 
   $fileTypes = @($xmlDoc.SelectNodes('//uap:FileType', $nsMgr) | ForEach-Object { $_.InnerText.Trim().ToLowerInvariant() })
-  foreach ($reqExt in @('.f2d', '.dwt')) {
+  foreach ($reqExt in @('.dwg', '.dxf', '.f2d', '.dwt')) {
     if ($fileTypes -notcontains $reqExt) {
       throw "AppxManifest missing required file association for '$reqExt'."
     }

@@ -136,9 +136,14 @@ export function isDesktopNudgeEnvironmentEligible(env?: DesktopNudgeEnvironment)
 
   if (env?.testHooksEnabled) return false;
 
+  // Guard the `__DESK2D_TEST__` probe behind compile-time `__FREE2DCAD_TEST_HOOKS__`
+  // so Rollup completely tree-shakes the test-hook identifier out of clean v1 builds.
   const hasTestBridge =
     env?.hasTestBridge ??
-    (typeof window !== 'undefined' && Boolean((window as unknown as { __DESK2D_TEST__?: unknown }).__DESK2D_TEST__));
+    (typeof __FREE2DCAD_TEST_HOOKS__ !== 'undefined' &&
+      __FREE2DCAD_TEST_HOOKS__ &&
+      typeof window !== 'undefined' &&
+      Boolean((window as unknown as { __DESK2D_TEST__?: unknown }).__DESK2D_TEST__));
   if (hasTestBridge) return false;
 
   const webdriver =

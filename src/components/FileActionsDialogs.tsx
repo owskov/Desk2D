@@ -43,6 +43,8 @@ export interface FileMenuActions {
   onExportSvg: () => void;
   onExportPng: () => void;
   onExportETransmit: () => void;
+  /** Connect a local AI agent (only passed in builds with MCP support). */
+  onOpenAgentConnect?: () => void;
   onOpenRename: () => void;
   onDuplicateTab: () => void;
   onCloseActiveTab: () => void;
@@ -50,6 +52,8 @@ export interface FileMenuActions {
   onCloseSavedTabs: () => void;
   onCloseAllTabs: () => void;
 }
+
+const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
 
 export interface FileMenuDropdownProps extends FileMenuActions {
   open: boolean;
@@ -247,6 +251,16 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         <span className="file-menu-item-label">{da ? 'Duplikér fane' : 'Duplicate Drawing Tab'}</span>
         <span className="file-menu-shortcut">COPY</span>
       </button>
+
+      {COMPILE_ENABLE_MCP && actions.onOpenAgentConnect && (
+        <>
+          <div className="ctx-sep" />
+          <button type="button" role="menuitem" data-testid="file-menu-agent-connect" onClick={run(actions.onOpenAgentConnect)}>
+            <span className="file-menu-item-label">{da ? 'Forbind AI-agent…' : 'Connect AI Agent…'}</span>
+            <span className="file-menu-shortcut">MCP</span>
+          </button>
+        </>
+      )}
 
       <div className="ctx-sep" />
       <div className="file-menu-section-label">{da ? 'Luk' : 'Close'}</div>
