@@ -7,7 +7,7 @@ import {
   PaperSizeName,
   resolveDrawingFileFormat,
 } from '@core/index';
-import { summarizeDwgExportSimplifications, writeDwg } from '@dwg/writer';
+import { serializeDrawingDwg } from './drawingDwg';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import { summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
@@ -98,8 +98,7 @@ export function serializeDrawingForFormat(
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   if (format === 'dwg') {
     const dwgDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
-    const bytes = writeDwg(dwgDoc);
-    const notices = summarizeDwgExportSimplifications(dwgDoc);
+    const { bytes, notices } = serializeDrawingDwg(dwgDoc);
     return {
       fileName: `${baseName}.dwg`,
       bytes,

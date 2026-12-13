@@ -204,6 +204,7 @@ export default {
         // This scenario reads the download back from disk. Exercise the no-picker branch explicitly,
         // since a supported Chromium picker now handles the first lossless Ctrl+S.
         await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
+        const beforeSave = await page.getByTestId('cad-viewport').boundingBox();
         const savedPath = path.join(tmp, 'saved.dxf');
         const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.keyboard.press('Control+s')]);
         await download.saveAs(savedPath);
@@ -212,6 +213,8 @@ export default {
         assert(/Download started for “Synthetic large survey\.dxf”/.test(await logText()), 'Missing browser download status');
         assert(!/Saved ASCII DXF/.test(await logText()), 'A download alone cannot confirm a write');
         assert((await page.locator('.doc-tab.active').getAttribute('title')).includes('*'), 'Browser download discarded recovery');
+        const afterSave = await page.getByTestId('cad-viewport').boundingBox();
+        assert(beforeSave.width === afterSave.width && beforeSave.height === afterSave.height, 'Save notice resized the drawing');
         const tabsBefore = (await summary()).tabCount;
         await page.setInputFiles('[data-testid="file-open-input"]', savedPath);
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount === n, tabsBefore + 1, { timeout: 120000 });

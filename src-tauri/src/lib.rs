@@ -7,6 +7,7 @@ pub mod mcp_connect;
 mod mcp_worker;
 mod local_agent;
 mod save_origin;
+mod dwg_convert;
 mod save_target;
 use save_target::{SavedDrawings, Target as SaveTarget};
 use std::hash::Hasher as _;
@@ -4815,6 +4816,7 @@ pub fn run() {
             mcp_connect::mcp_connect_client,
             mcp_connect::mcp_disconnect_client,
             take_pending_open_files,
+            dwg_convert::convert_dwg_2018,
             save_exported_file,
             begin_streamed_export_save,
             append_streamed_export_save,

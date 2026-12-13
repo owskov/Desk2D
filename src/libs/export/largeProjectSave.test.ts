@@ -333,6 +333,24 @@ describe('DXF writing in parts (large drawings)', () => {
     }
   });
 
+  it('yields within a single long polyline and preserves bulges, closure and every vertex', async () => {
+    const doc = manyLines(1);
+    const vertices = Array.from({ length: 10_000 }, (_, i) => ({ x: i, y: i % 17, bulge: i % 100 ? 0 : 0.1 }));
+    doc.entities = [{ ...doc.entities[0], type: 'polyline', vertices, closed: true }];
+    const pause = vi.fn(async () => {});
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now += 20);
+    vi.stubGlobal('scheduler', { yield: pause });
+    try {
+      const file = await writeDxfBlobAsync(doc);
+      expect(pause.mock.calls.length).toBeGreaterThanOrEqual(4);
+      expect(await file.text()).toEqual(writeDxf(doc));
+    } finally {
+      vi.unstubAllGlobals();
+      clock.mockRestore();
+    }
+  });
+
   it('keeps the DXF memory guard active across async batches', async () => {
     let checks = 0;
     await expect(writeDxfBlobAsync(manyLines(30_000), { isMemoryExhausted: () => ++checks > 1 }))

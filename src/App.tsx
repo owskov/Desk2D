@@ -202,7 +202,9 @@ import {
   writeSuppressDefaultAppPrompt,
   COMMAND_CATALOG,
 } from '@core/index';
-import { exportDocumentToDwgModern, parseDwg, summarizeDwgExportSimplifications, writeDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
+import { prepareImportedScene } from './libs/core/entityOps';
+import { dwg2018Copy, serializeDrawingDwg } from './libs/export/drawingDwg';
+import { exportDocumentToDwgModern, parseDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
 import {
   DxfImportCancelledError,
   DxfImportTooLargeError,
@@ -3827,16 +3829,15 @@ export const App: React.FC = () => {
       try {
         await freeMemoryBeforeLargeSave();
         if (saveFormat === 'dwg') {
-          const dwgBytes = writeDwg(targetDoc);
-          const simplifications = summarizeDwgExportSimplifications(targetDoc);
+          const { bytes: dwgBytes, notices: simplifications } = serializeDrawingDwg(targetDoc);
           isLossySave = simplifications.length > 0;
           blobToSave = new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' });
           saveLogs = [
             snapshotBedit
-              ? `Saved pre-BEDIT binary DWG "${savedName}" (AC1004, ${dwgBytes.length} bytes). (Use BSAVE to commit pending block edits.)`
-              : `Saved binary DWG "${savedName}" (AC1004, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
+              ? `Saved pre-BEDIT binary DWG "${savedName}" (AC1015, ${dwgBytes.length} bytes). (Use BSAVE to commit pending block edits.)`
+              : `Saved binary DWG "${savedName}" (AC1015, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
             ...(simplifications.length > 0
-              ? [`DWG save notice (AC1004 compatibility): ${simplifications.join('; ')}. Unsaved Desk2D metadata kept in autosave — save as .f2d for lossless fidelity.`]
+              ? [`DWG save notice (AC1015 compatibility): ${simplifications.join('; ')}. Unsaved Desk2D metadata kept in autosave — save as .f2d for lossless fidelity.`]
               : []),
           ];
         } else if (saveFormat === 'dxf') {
@@ -3922,16 +3923,15 @@ export const App: React.FC = () => {
           : isCadDoc(overrideDoc)
             ? overrideDoc
             : exportableDoc;
-        const dwgBytes = writeDwg(targetDoc);
-        const simplifications = summarizeDwgExportSimplifications(targetDoc);
+        const { bytes: dwgBytes, notices: simplifications } = serializeDrawingDwg(targetDoc);
         void downloadBlobWithUsage(
           new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
           `${targetDoc.name}.dwg`,
           'dwg',
         );
         appendLogs([
-          `Exported binary DWG "${targetDoc.name}.dwg" (AC1004, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
-          `DWG export warning (AC1004 compatibility): ${simplifications.join('; ')}. Use DXFOUT for full AC1015 DXF exchange.`,
+          `Exported binary DWG "${targetDoc.name}.dwg" (AC1015, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
+          ...(simplifications.length ? [`DWG export warning (AC1015 compatibility): ${simplifications.join('; ')}. Use DXFOUT for full AC1015 DXF exchange.`] : []),
         ]);
       } catch (err) {
         appendLogs([`DWG export error: ${(err as Error).message}`]);
@@ -4141,7 +4141,7 @@ export const App: React.FC = () => {
   );
 
   const handleSaveAsConfirm = useCallback(
-    async (baseName: string, format: SaveAsFormat, renameActiveTab: boolean) => runSave(async () => {
+    async (baseName: string, format: SaveAsFormat, renameActiveTab: boolean, copy2018 = false) => runSave(async () => {
       const targetTab = saveAsTab ? tabsRef.current.find((t) => t.tabId === saveAsTab.tabId) : undefined;
       if (!targetTab) {
         setDialog(null);
@@ -4176,9 +4176,17 @@ export const App: React.FC = () => {
       let serialized: Awaited<ReturnType<typeof serializeDrawingBlobForFormat>>;
       try {
         await freeMemoryBeforeLargeSave();
-        serialized = await serializeDrawingBlobForFormat(targetDoc, format, baseName, {
-          isMemoryExhausted: () => isJsHeapNearLimit(),
-        });
+        if (copy2018 && format === 'dwg') {
+          const bytes = await dwg2018Copy(targetDoc, getTauriInvoke(), uiLang === 'da');
+          const mimeType = 'application/octet-stream';
+          serialized = { fileName: baseName + '.dwg', format, mimeType,
+            blob: new Blob([bytes as BlobPart], { type: mimeType }), notices: summarizeDxfExportSimplifications(targetDoc, uiLang) };
+          if (!isOwnDialogOpen()) return;
+        } else {
+          serialized = await serializeDrawingBlobForFormat(targetDoc, format, baseName, {
+            isMemoryExhausted: () => isJsHeapNearLimit(),
+          });
+        }
       } catch (err) {
         tooLargeFailure(err);
         return;
@@ -4200,7 +4208,7 @@ export const App: React.FC = () => {
       }
       try {
         // A copy under another name keeps the drawing's own folder for its next save.
-        const associate = renameActiveTab && !serialized.notices.length && !targetTab.beditSession?.dirty &&
+        const associate = !copy2018 && renameActiveTab && !serialized.notices.length && !targetTab.beditSession?.dirty &&
           (format === 'dwg' || format === 'dxf' || format === 'f2d');
         const origin = { ...targetTab.saveOrigin, copy: !associate, choose: true };
         const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName, format, undefined, origin);
@@ -6844,6 +6852,7 @@ export const App: React.FC = () => {
                 setTimeout(resolve, 120);
               });
             }
+            await prepareImportedScene(dxfRes.doc, controller.signal);
             disarmCancel();
             if (controller.signal.aborted) throw new DxfImportCancelledError();
             opened = dxfRes.doc;
@@ -9545,7 +9554,8 @@ export const App: React.FC = () => {
               </div>
             )}
             {(fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
-              <div className="cli-notices">
+              <div className={fileNotice && !importProgress && (!errorReportOffer || dialog === 'feedback')
+                ? 'cli-import-overlay' : 'cli-notices'}>
                 {errorReportOffer && dialog !== 'feedback' && (
                   <div
                     className="sw-update-banner error-report-banner"

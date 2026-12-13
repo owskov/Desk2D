@@ -105,6 +105,7 @@ import {
   DocumentSceneIndex,
   FlatBvh2D,
   getCachedPolylinePieces,
+  computeLayerVisSignature,
   getOrCreateDocumentSceneIndex,
 } from './spatialIndex';
 
@@ -2372,135 +2373,163 @@ function blockHasCurvedEntity(blockName: string, doc: CadDocument, visited = new
  */
 export function getDocumentSceneIndex(doc: CadDocument): DocumentSceneIndex {
   return getOrCreateDocumentSceneIndex(doc, (d, layerVisSig) => {
-    const entities = d.entities;
-    const n = entities.length;
-    const topBounds = new Float64Array(n * 4);
-    const finiteIds: number[] = [];
-    const finiteCoords: number[] = [];
-    const infiniteIndices: number[] = [];
-    const compiledInserts = new Map<string, CompiledInsert>();
-    const centerOwnerIds: number[] = [];
-    const centerCoords: number[] = [];
-    const curvedCompositeIndices: number[] = [];
-    const insPtOwnerIds: number[] = [];
-    const insPtCoords: number[] = [];
-    const lineIndices: number[] = [];
-    const blockCurvedMemo = new Map<string, boolean>();
+    const build = buildSceneIndex(d, layerVisSig);
+    let step = build.next();
+    while (!step.done) step = build.next();
+    return step.value;
+  });
+}
 
-    let docMinX = Infinity;
-    let docMinY = Infinity;
-    let docMaxX = -Infinity;
-    let docMaxY = -Infinity;
-    let totalExpandedLeaves = 0;
+/** Prepare an unpublished import in slices. A cancelled import must never populate the shared cache. */
+export async function prepareImportedScene(doc: CadDocument, signal: AbortSignal): Promise<void> {
+  if (!isLargeDocumentForIndex(doc)) return;
+  const build = buildSceneIndex(doc, computeLayerVisSignature(doc));
+  let start = performance.now();
+  while (!signal.aborted) {
+    const step = build.next();
+    if (step.done) {
+      getOrCreateDocumentSceneIndex(doc, () => step.value);
+      return;
+    }
+    if (performance.now() - start >= 12) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      start = performance.now();
+    }
+  }
+}
 
-    for (let i = 0; i < n; i++) {
-      const e = entities[i];
-      const i4 = i * 4;
-      if (!isEntityVisible(e, d)) {
-        topBounds[i4] = NaN;
-        topBounds[i4 + 1] = NaN;
-        topBounds[i4 + 2] = NaN;
-        topBounds[i4 + 3] = NaN;
-        continue;
+function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, DocumentSceneIndex> {
+  const entities = d.entities;
+  const n = entities.length;
+  const topBounds = new Float64Array(n * 4);
+  const finiteIds: number[] = [];
+  const finiteCoords: number[] = [];
+  const infiniteIndices: number[] = [];
+  const compiledInserts = new Map<string, CompiledInsert>();
+  const centerOwnerIds: number[] = [];
+  const centerCoords: number[] = [];
+  const curvedCompositeIndices: number[] = [];
+  const insPtOwnerIds: number[] = [];
+  const insPtCoords: number[] = [];
+  const lineIndices: number[] = [];
+  const blockCurvedMemo = new Map<string, boolean>();
+
+  let docMinX = Infinity;
+  let docMinY = Infinity;
+  let docMaxX = -Infinity;
+  let docMaxY = -Infinity;
+  let totalExpandedLeaves = 0;
+
+  for (let i = 0; i < n; i++) {
+    if (i && i % 2048 === 0) yield;
+    const e = entities[i];
+    const i4 = i * 4;
+    if (!isEntityVisible(e, d)) {
+      topBounds[i4] = NaN;
+      topBounds[i4 + 1] = NaN;
+      topBounds[i4 + 2] = NaN;
+      topBounds[i4 + 3] = NaN;
+      continue;
+    }
+
+    if (e.type === 'xline' || e.type === 'ray') {
+      topBounds[i4] = NaN;
+      topBounds[i4 + 1] = NaN;
+      topBounds[i4 + 2] = NaN;
+      topBounds[i4 + 3] = NaN;
+      infiniteIndices.push(i);
+      totalExpandedLeaves++;
+      continue;
+    }
+
+    let bb: BBox;
+    if (e.type === 'insert') {
+      const compiled = buildCompiledInsert(e, d);
+      compiledInserts.set(e.id, compiled);
+      bb = compiled.bbox;
+      totalExpandedLeaves += compiled.leaves.length;
+      let hasCurve = blockCurvedMemo.get(e.blockName);
+      if (hasCurve === undefined) {
+        hasCurve = blockHasCurvedEntity(e.blockName, d);
+        blockCurvedMemo.set(e.blockName, hasCurve);
       }
-
-      if (e.type === 'xline' || e.type === 'ray') {
-        topBounds[i4] = NaN;
-        topBounds[i4 + 1] = NaN;
-        topBounds[i4 + 2] = NaN;
-        topBounds[i4 + 3] = NaN;
-        infiniteIndices.push(i);
-        totalExpandedLeaves++;
-        continue;
-      }
-
-      let bb: BBox;
-      if (e.type === 'insert') {
-        const compiled = buildCompiledInsert(e, d);
-        compiledInserts.set(e.id, compiled);
-        bb = compiled.bbox;
-        totalExpandedLeaves += compiled.leaves.length;
-        let hasCurve = blockCurvedMemo.get(e.blockName);
-        if (hasCurve === undefined) {
-          hasCurve = blockHasCurvedEntity(e.blockName, d);
-          blockCurvedMemo.set(e.blockName, hasCurve);
+      if (hasCurve) curvedCompositeIndices.push(i);
+      insPtOwnerIds.push(i);
+      insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
+    } else {
+      bb = entityBBox(e, d, 0, true);
+      totalExpandedLeaves++;
+      if (e.type === 'line') {
+        lineIndices.push(i);
+      } else if (e.type === 'arc') {
+        centerOwnerIds.push(i);
+        centerCoords.push(e.center.x, e.center.y, e.center.x, e.center.y);
+      } else if (e.type === 'polyline') {
+        const pieces = getCachedPolylinePieces(e);
+        for (let pi = 0; pi < pieces.length; pi++) {
+          const pc = pieces[pi];
+          if (pc.kind === 'arc') {
+            centerOwnerIds.push(i);
+            centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
+          }
         }
-        if (hasCurve) curvedCompositeIndices.push(i);
+      } else if (e.type === 'xref') {
+        if (e.loaded) curvedCompositeIndices.push(i);
         insPtOwnerIds.push(i);
         insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
-      } else {
-        bb = entityBBox(e, d, 0, true);
-        totalExpandedLeaves++;
-        if (e.type === 'line') {
-          lineIndices.push(i);
-        } else if (e.type === 'arc') {
-          centerOwnerIds.push(i);
-          centerCoords.push(e.center.x, e.center.y, e.center.x, e.center.y);
-        } else if (e.type === 'polyline') {
-          const pieces = getCachedPolylinePieces(e);
-          for (let pi = 0; pi < pieces.length; pi++) {
-            const pc = pieces[pi];
-            if (pc.kind === 'arc') {
-              centerOwnerIds.push(i);
-              centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
-            }
-          }
-        } else if (e.type === 'xref') {
-          if (e.loaded) curvedCompositeIndices.push(i);
-          insPtOwnerIds.push(i);
-          insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
-        } else if (e.type === 'text' || e.type === 'mtext' || e.type === 'table' || e.type === 'tolerance') {
-          insPtOwnerIds.push(i);
-          insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
-        }
-      }
-
-      if (isBBoxValid(bb)) {
-        topBounds[i4] = bb.minX;
-        topBounds[i4 + 1] = bb.minY;
-        topBounds[i4 + 2] = bb.maxX;
-        topBounds[i4 + 3] = bb.maxY;
-        if (bb.minX < docMinX) docMinX = bb.minX;
-        if (bb.minY < docMinY) docMinY = bb.minY;
-        if (bb.maxX > docMaxX) docMaxX = bb.maxX;
-        if (bb.maxY > docMaxY) docMaxY = bb.maxY;
-        finiteIds.push(i);
-        finiteCoords.push(bb.minX, bb.minY, bb.maxX, bb.maxY);
-      } else {
-        topBounds[i4] = NaN;
-        topBounds[i4 + 1] = NaN;
-        topBounds[i4 + 2] = NaN;
-        topBounds[i4 + 3] = NaN;
+      } else if (e.type === 'text' || e.type === 'mtext' || e.type === 'table' || e.type === 'tolerance') {
+        insPtOwnerIds.push(i);
+        insPtCoords.push(e.position.x, e.position.y, e.position.x, e.position.y);
       }
     }
 
-    const topBvh = new FlatBvh2D(finiteIds, Float64Array.from(finiteCoords));
-    const centerBvh =
-      centerOwnerIds.length > 0 ? new FlatBvh2D(centerOwnerIds, Float64Array.from(centerCoords)) : null;
-    const insertionPointBvh =
-      insPtOwnerIds.length > 0 ? new FlatBvh2D(insPtOwnerIds, Float64Array.from(insPtCoords)) : null;
-    const docBBox: BBox = docMinX <= docMaxX ? { minX: docMinX, minY: docMinY, maxX: docMaxX, maxY: docMaxY } : emptyBBox();
+    if (isBBoxValid(bb)) {
+      topBounds[i4] = bb.minX;
+      topBounds[i4 + 1] = bb.minY;
+      topBounds[i4 + 2] = bb.maxX;
+      topBounds[i4 + 3] = bb.maxY;
+      if (bb.minX < docMinX) docMinX = bb.minX;
+      if (bb.minY < docMinY) docMinY = bb.minY;
+      if (bb.maxX > docMaxX) docMaxX = bb.maxX;
+      if (bb.maxY > docMaxY) docMaxY = bb.maxY;
+      finiteIds.push(i);
+      finiteCoords.push(bb.minX, bb.minY, bb.maxX, bb.maxY);
+    } else {
+      topBounds[i4] = NaN;
+      topBounds[i4 + 1] = NaN;
+      topBounds[i4 + 2] = NaN;
+      topBounds[i4 + 3] = NaN;
+    }
+  }
 
-    return {
-      entitiesRef: entities,
-      entitiesLen: n,
-      firstEnt: n > 0 ? entities[0] : undefined,
-      lastEnt: n > 0 ? entities[n - 1] : undefined,
-      blocksRef: d.blocks,
-      blockCount: Object.keys(d.blocks).length,
-      layerVisSig,
-      topBounds,
-      topBvh,
-      infiniteIndices,
-      docBBox,
-      compiledInserts,
-      centerBvh,
-      curvedCompositeIndices,
-      insertionPointBvh,
-      lineIndices,
-      totalExpandedLeaves,
-    };
-  });
+  yield;
+  const topBvh = new FlatBvh2D(finiteIds, Float64Array.from(finiteCoords));
+  yield;
+  const centerBvh =
+    centerOwnerIds.length > 0 ? new FlatBvh2D(centerOwnerIds, Float64Array.from(centerCoords)) : null;
+  const insertionPointBvh =
+    insPtOwnerIds.length > 0 ? new FlatBvh2D(insPtOwnerIds, Float64Array.from(insPtCoords)) : null;
+  const docBBox: BBox = docMinX <= docMaxX ? { minX: docMinX, minY: docMinY, maxX: docMaxX, maxY: docMaxY } : emptyBBox();
+
+  return {
+    entitiesRef: entities,
+    entitiesLen: n,
+    firstEnt: n > 0 ? entities[0] : undefined,
+    lastEnt: n > 0 ? entities[n - 1] : undefined,
+    blocksRef: d.blocks,
+    blockCount: Object.keys(d.blocks).length,
+    layerVisSig,
+    topBounds,
+    topBvh,
+    infiniteIndices,
+    docBBox,
+    compiledInserts,
+    centerBvh,
+    curvedCompositeIndices,
+    insertionPointBvh,
+    lineIndices,
+    totalExpandedLeaves,
+  };
 }
 
 export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipSceneIndex = false): BBox {

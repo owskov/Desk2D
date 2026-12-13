@@ -1,3 +1,5 @@
+import { emitPaperSpaceViewports } from './paperSpaceWriter';
+import { boundXrefChild, originalFont } from '@core/cadExchange';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -48,12 +50,10 @@ import {
   hexToClosestAci,
   layerColorAci,
   hexToDxfTrueColor,
-  LayoutConfig,
   LINETYPE_DASHES,
   makeArrowTriangle,
   mtextLineBaselines,
   PAPER_SIZES_MM,
-  PaperViewport,
   resolveBlockAttributeTexts,
   resolveDimStyle,
   getPdfUnderlayWorldEntities,
@@ -293,7 +293,8 @@ const STROKE_FONT_TO_SHX: Record<string, string> = {
 };
 
 function textStyleToDxfFont(ts: TextStyle): { file: string; family: string; ttFlags: number } {
-  if (ts.strokeFont && ts.strokeFont !== 'none' && STROKE_FONT_TO_SHX[ts.strokeFont]) {
+  const original = originalFont(ts);
+  if (!original && ts.strokeFont && ts.strokeFont !== 'none' && STROKE_FONT_TO_SHX[ts.strokeFont]) {
     return { file: STROKE_FONT_TO_SHX[ts.strokeFont], family: '', ttFlags: 0 };
   }
   const b = Boolean(ts.bold);
@@ -302,6 +303,7 @@ function textStyleToDxfFont(ts: TextStyle): { file: string; family: string; ttFl
     (b ? 0x02000000 : 0) |
     (it ? 0x01000000 : 0) |
     (ts.fontFamily === 'mono' ? 0x31 : ts.fontFamily === 'serif' ? 0x12 : 0x22);
+  if (original) return { ...original, ttFlags };
   if (ts.fontFamily === 'mono') {
     return {
       file: b && it ? 'consolaz.ttf' : b ? 'consolab.ttf' : it ? 'consolai.ttf' : 'consola.ttf',
@@ -342,170 +344,6 @@ function resolveExportedDxfStyle(
   if (!matched) return null;
   const safe = sanitizeDxfTableName(matched.name);
   return safe ? { exportedName: safe, style: matched } : null;
-}
-
-function unitToMmFactor(units: CadDocument['settings']['units']): number {
-  switch (units) {
-    case 'in':
-      return 25.4;
-    case 'ft':
-      return 304.8;
-    case 'cm':
-      return 10;
-    case 'm':
-      return 1000;
-    default:
-      return 1;
-  }
-}
-
-function emitPaperSpaceViewports(
-  b: DxfBuilder,
-  layout: LayoutConfig | undefined,
-  doc: CadDocument,
-  ownerHandle: string,
-  layerHandleMap: Map<string, string>,
-): void {
-  const baseSz = PAPER_SIZES_MM[layout?.paperSize ?? 'A3'] ?? PAPER_SIZES_MM.A3;
-  const isLand = (layout?.orientation ?? 'landscape') === 'landscape';
-  const pw = isLand ? Math.max(baseSz.width, baseSz.height) : Math.min(baseSz.width, baseSz.height);
-  const ph = isLand ? Math.min(baseSz.width, baseSz.height) : Math.max(baseSz.width, baseSz.height);
-
-  // Mandatory Paper Space overall viewport (ID = 1)
-  b.pair(0, 'VIEWPORT');
-  b.pair(5, b.nextHandle());
-  b.pair(330, ownerHandle);
-  b.pair(100, 'AcDbEntity');
-  b.pair(67, 1);
-  b.pair(8, '0');
-  b.pair(100, 'AcDbViewport');
-  b.pair(10, pw * 0.5);
-  b.pair(20, ph * 0.5);
-  b.pair(30, 0);
-  b.pair(40, pw);
-  b.pair(41, ph);
-  b.pair(68, 1);
-  b.pair(69, 1);
-  b.pair(12, pw * 0.5);
-  b.pair(22, ph * 0.5);
-  b.pair(13, 0);
-  b.pair(23, 0);
-  b.pair(14, 10);
-  b.pair(24, 10);
-  b.pair(15, 10);
-  b.pair(25, 10);
-  b.pair(16, 0);
-  b.pair(26, 0);
-  b.pair(36, 1);
-  b.pair(17, 0);
-  b.pair(27, 0);
-  b.pair(37, 0);
-  b.pair(42, 50);
-  b.pair(43, 0);
-  b.pair(44, 0);
-  b.pair(45, ph);
-  b.pair(50, 0);
-  b.pair(51, 0);
-  b.pair(72, 100);
-  b.pair(90, 32800);
-  b.pair(281, 0);
-  b.pair(71, 1);
-  b.pair(74, 0);
-  b.pair(110, 0);
-  b.pair(120, 0);
-  b.pair(130, 0);
-  b.pair(111, 1);
-  b.pair(121, 0);
-  b.pair(131, 0);
-  b.pair(112, 0);
-  b.pair(122, 1);
-  b.pair(132, 0);
-  b.pair(79, 0);
-  b.pair(146, 0);
-
-  const vps: PaperViewport[] = layout?.viewports ?? [];
-  if (vps.length === 0) return;
-
-  const modelBb = documentBBox(doc);
-  const validBb = isBBoxValid(modelBb) ? modelBb : { minX: -50, minY: -50, maxX: 50, maxY: 50 };
-  const modelCenter = bboxCenter(validBb);
-  const modelSize = bboxSize(validBb);
-  const unitMm = unitToMmFactor(doc.settings.units);
-
-  for (let vi = 0; vi < vps.length; vi++) {
-    const vp = vps[vi];
-    const vpW = Math.max(1, vp.width);
-    const vpH = Math.max(1, vp.height);
-    const cx = vp.x + vpW * 0.5;
-    const cy = vp.y + vpH * 0.5;
-    const viewCenter =
-      vp.scale > 0 && vp.camera && Number.isFinite(vp.camera.x) && Number.isFinite(vp.camera.y)
-        ? { x: vp.camera.x, y: vp.camera.y }
-        : modelCenter;
-    const viewHeight =
-      vp.scale > 0
-        ? Math.max(1e-3, (vpH / unitMm) * vp.scale)
-        : Math.max(
-            1e-3,
-            Math.max(modelSize.height, (modelSize.width * vpH) / vpW) / 0.9,
-          );
-    const statusFlags = 32800 | (vp.locked ? 16384 : 0);
-    b.pair(0, 'VIEWPORT');
-    b.pair(5, b.nextHandle());
-    b.pair(330, ownerHandle);
-    b.pair(100, 'AcDbEntity');
-    b.pair(67, 1);
-    b.pair(8, '0');
-    b.pair(100, 'AcDbViewport');
-    b.pair(10, cx);
-    b.pair(20, cy);
-    b.pair(30, 0);
-    b.pair(40, vpW);
-    b.pair(41, vpH);
-    b.pair(68, 2);
-    b.pair(69, vi + 2);
-    b.pair(12, viewCenter.x);
-    b.pair(22, viewCenter.y);
-    b.pair(13, 0);
-    b.pair(23, 0);
-    b.pair(14, 10);
-    b.pair(24, 10);
-    b.pair(15, 10);
-    b.pair(25, 10);
-    b.pair(16, 0);
-    b.pair(26, 0);
-    b.pair(36, 1);
-    b.pair(17, 0);
-    b.pair(27, 0);
-    b.pair(37, 0);
-    b.pair(42, 50);
-    b.pair(43, 0);
-    b.pair(44, 0);
-    b.pair(45, viewHeight);
-    b.pair(50, 0);
-    b.pair(51, 0);
-    b.pair(72, 100);
-    b.pair(90, statusFlags);
-    for (const fl of vp.frozenLayers ?? []) {
-      const lh = layerHandleMap.get(fl.toUpperCase());
-      // Official AutoCAD DXF spec & ezdxf: group 331 = soft-pointer ID/handle to frozen layer object
-      if (lh) b.pair(331, lh);
-    }
-    b.pair(281, 0);
-    b.pair(71, 1);
-    b.pair(74, 0);
-    b.pair(110, 0);
-    b.pair(120, 0);
-    b.pair(130, 0);
-    b.pair(111, 1);
-    b.pair(121, 0);
-    b.pair(131, 0);
-    b.pair(112, 0);
-    b.pair(122, 1);
-    b.pair(132, 0);
-    b.pair(79, 0);
-    b.pair(146, 0);
-  }
 }
 
 /** Encode TEXT strings as pure 7-bit ASCII (`\U+XXXX`) while preserving literal `%%`, `%%%`, `\U+XXXX`, `\M+nXXXX`, `^I`/`^J`/`^M`, and `%`-adjacent symbols. */
@@ -893,7 +731,7 @@ function emitDimensionPrimitives(
   emitDxfText(b, e, computeDimensionTextPos(g, th), th, g.label, g.textAngle, activeClips, ownerHandle, 'center', inPaperSpace);
 }
 
-function writeEntity(
+function* writeEntity(
   b: DxfBuilder,
   e: CadEntity,
   doc: CadDocument,
@@ -903,7 +741,7 @@ function writeEntity(
   inPaperSpace = false,
   styleTable?: DxfStyleExportTable,
   depth = 0,
-): void {
+): Generator<void> {
   if (depth > 8) return;
   const isClipped = activeClips.length > 0;
   switch (e.type) {
@@ -937,7 +775,9 @@ function writeEntity(
       b.pair(90, e.vertices.length);
       b.pair(70, e.closed ? 1 : 0);
       if (e.width) b.pair(43, e.width);
+      let vertexIndex = 0;
       for (const v of e.vertices) {
+        if (++vertexIndex % 2048 === 0) yield;
         b.pair(10, v.x);
         b.pair(20, v.y);
         if (v.bulge && Math.abs(v.bulge) > 1e-7) {
@@ -1295,7 +1135,7 @@ function writeEntity(
         try {
           for (const ch of children) {
             if (ch.visible === false) continue;
-            writeEntity(b, ch, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
+            yield* writeEntity(b, ch, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
           }
         } finally {
           if (hasClip) activeClips.pop();
@@ -1927,8 +1767,11 @@ function writeEntity(
         const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
         if (hasClip) activeClips.push(e.clipPolygon!);
         try {
+          let childIndex = 0;
           for (const ch of e.entities) {
-            writeEntity(b, transformEntityByMatrix(ch, m), doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
+            if (++childIndex % 256 === 0) yield;
+            const styled = boundXrefChild(e, ch);
+            if (styled) yield* writeEntity(b, transformEntityByMatrix(styled, m), doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
           }
         } finally {
           if (hasClip) activeClips.pop();
@@ -1944,7 +1787,7 @@ function writeEntity(
         if (hasClip) activeClips.push(e.clipPolygon!);
         try {
           for (const item of cached) {
-            writeEntity(b, item.entity, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
+            yield* writeEntity(b, item.entity, doc, ownerHandle, activeClips, anonDimBlocks, inPaperSpace, styleTable, depth + 1);
           }
         } finally {
           if (hasClip) activeClips.pop();
@@ -2069,6 +1912,7 @@ function* buildDxfSteps(
   // (top-level, inside blocks, or inside unclipped XREFs/dynamic inserts) registers its `*Dk` geometry block!
   const userBlocksBuilder = new DxfBuilder(handleSeq);
   for (let bi = 0; bi < blockList.length; bi++) {
+    if (bi && bi % 256 === 0) yield;
     const blk = blockList[bi];
     const blkRecHandle = userBlkRecHandles[bi];
     const encBlkName = encodeDxfSymbolName(blk.name);
@@ -2085,7 +1929,7 @@ function* buildDxfSteps(
     userBlocksBuilder.pair(30, 0);
     userBlocksBuilder.pair(3, encBlkName);
     for (const child of blk.entities) {
-      writeEntity(userBlocksBuilder, child, doc, blkRecHandle, [], anonDimBlocks, false, styleTable);
+      yield* writeEntity(userBlocksBuilder, child, doc, blkRecHandle, [], anonDimBlocks, false, styleTable);
       if (++processed % 256 === 0) yield;
     }
     if (blk.attDefs && blk.attDefs.length > 0) {
@@ -2141,12 +1985,13 @@ function* buildDxfSteps(
 
   const entitiesBuilder = new DxfBuilder(handleSeq);
   for (const e of doc.entities) {
-    writeEntity(entitiesBuilder, e, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable);
+    yield* writeEntity(entitiesBuilder, e, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable);
     if (++processed % 256 === 0) yield;
   }
 
   // Emit Paper Space entities & native VIEWPORT records with 67=1 & 330=paperSpaceRecHandle, plus canonical `*Paper_Space0`, `*Paper_Space1`, ...
   // blocks & native AC1015 `OBJECTS/LAYOUT` records for EVERY layout sheet so external CAD apps & LibreDWG preserve all sheets & viewports!
+  const extBb = documentBBox(doc);
   const layoutsList = doc.layouts ?? [];
   const primaryLayoutIdx = (() => {
     const activeIdx = doc.activeSpace !== 'model' ? layoutsList.findIndex((l) => l.id === doc.activeSpace) : -1;
@@ -2163,11 +2008,11 @@ function* buildDxfSteps(
     return activeIdx >= 0 ? activeIdx : 0;
   })();
   if (layoutsList.length > 0) {
-    emitPaperSpaceViewports(entitiesBuilder, layoutsList[primaryLayoutIdx], doc, paperSpaceRecHandle, layerHandleMap);
+    emitPaperSpaceViewports(entitiesBuilder, layoutsList[primaryLayoutIdx], doc, paperSpaceRecHandle, layerHandleMap, extBb);
   }
   const primaryPaperEnts = layoutsList[primaryLayoutIdx]?.paperEntities ?? [];
   for (const pe of primaryPaperEnts) {
-    writeEntity(entitiesBuilder, pe, doc, paperSpaceRecHandle, [], anonDimBlocks, true, styleTable);
+    yield* writeEntity(entitiesBuilder, pe, doc, paperSpaceRecHandle, [], anonDimBlocks, true, styleTable);
     if (++processed % 256 === 0) yield;
   }
 
@@ -2208,9 +2053,9 @@ function* buildDxfSteps(
     pb.pair(20, 0);
     pb.pair(30, 0);
     pb.pair(3, pBlkName);
-    emitPaperSpaceViewports(pb, layoutsList[li], doc, pRecH, layerHandleMap);
+    emitPaperSpaceViewports(pb, layoutsList[li], doc, pRecH, layerHandleMap, extBb);
     for (const pe of layoutsList[li]?.paperEntities ?? []) {
-      writeEntity(pb, pe, doc, pRecH, [], anonDimBlocks, true, styleTable);
+      yield* writeEntity(pb, pe, doc, pRecH, [], anonDimBlocks, true, styleTable);
       if (++processed % 256 === 0) yield;
     }
     pb.pair(0, 'ENDBLK');
@@ -2277,7 +2122,6 @@ function* buildDxfSteps(
   b.pair(70, unitCode);
   b.pair(9, '$MEASUREMENT');
   b.pair(70, doc.settings.units === 'in' || doc.settings.units === 'ft' ? 0 : 1);
-  const extBb = documentBBox(doc);
   const validExt = isBBoxValid(extBb) ? extBb : { minX: 0, minY: 0, maxX: 420, maxY: 297 };
   b.pair(9, '$EXTMIN');
   b.pair(10, validExt.minX);
@@ -2465,6 +2309,7 @@ function* buildDxfSteps(
     for (let i = 0; i < dashes.length; i++) {
       // Positive = dash, negative = gap
       b.pair(49, i % 2 === 0 ? dashes[i] : -dashes[i]);
+      b.pair(74, 0); // Simple dash or gap, required even for non-complex linetypes.
     }
   }
   b.pair(0, 'ENDTAB');
@@ -2491,6 +2336,7 @@ function* buildDxfSteps(
     b.pair(6, safeLayerLt);
     b.pair(290, l.printable ? 1 : 0);
     b.pair(370, snapDxfLineweight370(l.lineweight >= 0 ? l.lineweight : 0.25));
+    b.pair(390, 0); // Required plot style reference, no named plot style.
   }
   b.pair(0, 'ENDTAB');
 
@@ -2733,9 +2579,8 @@ function* buildDxfSteps(
   // and Unicode decoding so neither case-only duplicates, "Ø" vs "\U+00D8", nor "\U+004Dodel" can collide with "Model"!
   const usedEncodedKeys = new Set<string>(['MODEL']);
   const usedDecodedKeys = new Set<string>(['MODEL']);
-  const nativeLayoutNames = layoutSpecs.map((ls) => {
-    const lyt = layoutsList[ls.layoutIdx];
-    const rawName = (lyt?.name || `Layout ${ls.layoutIdx + 1}`).trim() || `Layout ${ls.layoutIdx + 1}`;
+  const nativeLayoutNames = layoutsList.map((lyt, index) => {
+    const rawName = (lyt?.name || `Layout ${index + 1}`).trim() || `Layout ${index + 1}`;
     // Replace AutoCAD-disallowed symbol characters while preserving exact names in the layout metadata.
     const safeBase = rawName.replace(/[<>/"`:;?*|=,]/g, '_').replace(/\\(?![uU]\+[0-9A-Fa-f]{4})/g, '_');
     const decodedBase = decodeDxfUnicodeInSymbol(safeBase);
@@ -2825,11 +2670,13 @@ export function summarizeDxfExportSimplifications(doc: CadDocument, lang: 'en' |
   const notes: string[] = [];
   // Large drawings need just one scan and a bounded set of kinds, not a second flat entity list.
   const kinds = new Set<CadEntity['type']>();
+  let loaded = 0, unloaded = 0;
   let wallOpenings = false;
   let primitiveDimensions = false;
   const scan = (entities: readonly CadEntity[]) => {
     for (const e of entities) {
       kinds.add(e.type);
+      if (e.type === 'xref') { if (e.loaded) loaded++; else unloaded++; }
       if (e.type === 'mline' && e.openings?.length) wallOpenings = true;
       if (e.type === 'dimension' && (e.dimType === 'arcLength' || e.dimType === 'jogged')) primitiveDimensions = true;
     }
@@ -2848,7 +2695,8 @@ export function summarizeDxfExportSimplifications(doc: CadDocument, lang: 'en' |
   if (primitiveDimensions) {
     notes.push('arc-length/jogged dimensions exported as primitives');
   }
-  if (kinds.has('xref')) notes.push('XREFs bound inline');
+  if (loaded) notes.push(loaded + (lang === 'da' ? ' XREF indlejret som geometri' : ' XREFs bound inline'));
+  if (unloaded) notes.push(unloaded + (lang === 'da' ? ' XREF udeladt, da de ikke er indlæst' : ' unloaded XREFs omitted'));
   if (doc.constraints?.length || doc.parameters?.length) {
     notes.push(lang === 'da'
       ? 'DXF indeholder den beregnede geometri. Bindinger og variabler gemmes i .f2d'

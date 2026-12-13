@@ -48,6 +48,8 @@ export interface LayerState {
 }
 
 export interface TextStyle {
+  /** Portable CAD font reference captured on import. Never a path or a font download. */
+  sourceFont?: { file: string; family?: string; signature: string };
   name: string;
   /** Optional stable DXF/AutoLISP table-record handle preserved across renames */
   handle?: string;

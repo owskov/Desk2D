@@ -247,7 +247,7 @@ export async function runSuite04({ releaseCandidate = false } = {}) {
       await waitForDesk2dReady(page, { requireTestHooks: false });
       await startBlankDrawing(page, { requireTestHooks: false });
 
-      // Draw geometry & export binary AC1004 DWG completely offline!
+      // Draw geometry & export binary AC1015 DWG completely offline!
       await submitCli(page, 'CIRCLE');
       await submitCli(page, '50,50');
       await submitCli(page, '20');
@@ -257,7 +257,7 @@ export async function runSuite04({ releaseCandidate = false } = {}) {
       ]);
       const dwgBytes = fs.readFileSync(await dl.path());
       const magic = String.fromCharCode(...dwgBytes.slice(0, 6));
-      assert(magic === 'AC1004', `Offline DWG export failed magic check: "${magic}"`);
+      assert(magic === 'AC1015', `Offline DWG export failed magic check: "${magic}"`);
 
       // Re-open that binary DWG completely OFFLINE (proving lazy libredwg-web.wasm + chunk work offline!)
       await page.setInputFiles('[data-testid="file-open-input"]', await dl.path());

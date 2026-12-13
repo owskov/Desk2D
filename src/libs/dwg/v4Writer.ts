@@ -23,6 +23,9 @@ export interface ModernDwgExportOptions {
   /** Target companion DXF version (default 'AC1015' for universal CAD compatibility). */
   companionDxfVersion?: DxfExportVersion;
   /** Optional native binary encoder callback (e.g. local GPL `dxf2dwg` CLI bridge in Node/Desktop). */
+  /** Explicit Save As copies cannot be downgraded if verification fails. */
+  requireNativeVersion?: boolean;
+  nativeBackend?: 'native-dxf2dwg' | 'autocad-console';
   nativeEncoder?: (dxfText: string, targetVersion: DwgExportVersion) => Promise<Uint8Array | null>;
 }
 
@@ -32,7 +35,7 @@ export interface ModernDwgExportResult {
   actualVersion: DwgExportVersion;
   companionDxfVersion?: DxfExportVersion;
   usedWasmEncoder: boolean;
-  encoderBackend: 'native-dxf2dwg' | 'pure-ts-ac1015' | 'pure-ts-ac1004';
+  encoderBackend: 'native-dxf2dwg' | 'autocad-console' | 'pure-ts-ac1015' | 'pure-ts-ac1004';
   companionDxf?: string;
   warnings: string[];
 }
@@ -579,6 +582,7 @@ export async function exportDocumentToDwgModern(
             }
             const actualVer = (decoded.version || hdr) as DwgExportVersion;
             if (actualVer !== requestedVersion) {
+              if (options.requireNativeVersion) throw new Error('Unexpected DWG version');
               warnings.push(
                 `Native DWG encoder produced ${actualVer} instead of requested ${requestedVersion}.`,
               );
@@ -589,7 +593,7 @@ export async function exportDocumentToDwgModern(
               actualVersion: actualVer,
               companionDxfVersion: options.includeCompanionDxf ? dxfVersion : undefined,
               usedWasmEncoder: false,
-              encoderBackend: 'native-dxf2dwg',
+              encoderBackend: options.nativeBackend ?? 'native-dxf2dwg',
               companionDxf: options.includeCompanionDxf ? sourceDxf : undefined,
               warnings,
             };
@@ -606,6 +610,8 @@ export async function exportDocumentToDwgModern(
       }
     }
   }
+
+  if (options.requireNativeVersion) throw new Error('No verified native DWG for ' + requestedVersion);
 
   // Pure-TS fallback: modern targets get the R2000 (AC1015) writer (shared with WBLOCK); AC1004 only on request.
   const modern = requestedVersion !== 'AC1004';

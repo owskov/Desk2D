@@ -1,3 +1,4 @@
+import { importedFont } from '@core/cadExchange';
 import type {
   DwgArcEntity,
   DwgBlockRecordTableEntry,
@@ -2133,6 +2134,7 @@ export function dwgDatabaseToCadDocument(
     const fontMeta = inferTextStyleFontMeta(fontFile, ttFamily, ttFlags);
     textStylesMap.set(sName.toUpperCase(), {
       name: sName,
+      ...importedFont(fontFile, ttFamily, fontMeta),
       fontFamily: fontMeta.fontFamily,
       height: Number.isFinite(rawH) && rawH > 0 ? rawH : 0,
       widthFactor: Number.isFinite(rawWf) && rawWf > 0 ? rawWf : 1,

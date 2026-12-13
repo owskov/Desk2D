@@ -953,6 +953,19 @@ function drawDocumentEntitiesFast(
     const qMinY = viewMinY - pad;
     const qMaxX = viewMaxX + pad;
     const qMaxY = viewMaxY + pad;
+    const box = sceneIdx.docBBox;
+    // At Zoom Extents the whole index is visible. Visit finite and infinite entries in
+    // drawing order without allocating, querying and sorting a list of every object.
+    if (isBBoxValid(box) && qMinX <= box.minX && qMinY <= box.minY && qMaxX >= box.maxX && qMaxY >= box.maxY) {
+      let infinite = 0;
+      for (let i = 0; i < doc.entities.length; i++) {
+        if (sceneIdx.infiniteIndices[infinite] === i) infinite++;
+        else if (Number.isNaN(sceneIdx.topBounds[i * 4])) continue;
+        drawOneTopEntity(i);
+      }
+      batcher.flushAll(ctx);
+      return;
+    }
     const hitIndices = sceneIdx.topBvh.query(qMinX, qMinY, qMaxX, qMaxY);
     for (let k = 0; k < sceneIdx.infiniteIndices.length; k++) {
       hitIndices.push(sceneIdx.infiniteIndices[k]);
