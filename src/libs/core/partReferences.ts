@@ -64,14 +64,13 @@ function containsHole(edges: Edge[], hole: CircleEntity, tol: number, roundBlank
   for (const {a,b,arc} of edges) {
     const distance = arc ? closestPointOnArc(p,arc).dist : distPointToSegment(p,a,b);
     if (distance <= hole.radius + tol) return false;
-    if ((a.y > p.y) !== (b.y > p.y) && p.x < a.x + (b.x-a.x)*(p.y-a.y)/(b.y-a.y)) inside = !inside;
-    if (arc) {
-      const x = p.x-arc.center.x, y = p.y-arc.center.y;
-      if (Math.hypot(x,y) >= arc.radius) continue;
-      const start = arc.clockwise ? arc.endAngle : arc.startAngle;
-      const half = arcSweepCCW(start, arc.clockwise ? arc.startAngle : arc.endAngle)/2;
-      if (x*Math.cos(start+half) + y*Math.sin(start+half) > arc.radius*Math.cos(half)) inside = !inside;
-    }
+    // Both parity tests must use the same side of the chord. On the chord
+    // itself break ties as if p were just to the right, then just above.
+    const dx = b.x-a.x, dy = b.y-a.y;
+    const cross = dx*(p.y-a.y)-dy*(p.x-a.x);
+    const left = cross === 0 ? (dy === 0 ? dx > 0 : dy < 0) : cross > 0;
+    if ((a.y > p.y) !== (b.y > p.y) && left === (dy > 0)) inside = !inside;
+    if (arc && left === !!arc.clockwise && Math.hypot(p.x-arc.center.x,p.y-arc.center.y) < arc.radius) inside = !inside;
   }
   return inside;
 }
@@ -101,18 +100,25 @@ export function insideBlank(e: CadEntity, blank: CircleEntity, doc: CadDocument,
 
 /** Concentric bores can describe a counterbore. Other intersecting circles
  * cannot safely be treated as independent holes. */
-export function overlappingHoles(holes: CircleEntity[], tol: number) {
-  const sorted = [...holes].sort((a,b) => (a.center.x-a.radius)-(b.center.x-b.radius));
+export function inspectHoles(holes: CircleEntity[], tol: number) {
+  // Use the same physical distance for copies and conflicts. Keep a stable
+  // representative even if the importer reverses the order of the records.
+  const sorted = [...holes].sort((a,b) => (a.center.x-a.radius)-(b.center.x-b.radius)
+    || a.center.y-b.center.y || a.radius-b.radius || a.center.x-b.center.x);
+  const duplicates = new Set<CircleEntity>();
   for (let i=0; i<sorted.length; i++) {
     const a = sorted[i];
+    if (duplicates.has(a)) continue;
     for (let j=i+1; j<sorted.length; j++) {
       const b = sorted[j];
       if (b.center.x-b.radius > a.center.x+a.radius+tol) break;
       const d = Math.hypot(a.center.x-b.center.x,a.center.y-b.center.y);
-      if (d > tol && d <= a.radius+b.radius+tol) return true;
+      if (d <= tol) {
+        if (Math.abs(a.radius-b.radius) <= tol) duplicates.add(b);
+      } else if (d <= a.radius+b.radius+tol) return {overlap:true,duplicates};
     }
   }
-  return false;
+  return {overlap:false,duplicates};
 }
 
 type Vertex = Point2D & {id: number; incident: Set<Link>};

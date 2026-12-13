@@ -33,6 +33,61 @@ describe('Smart Dimension references and preservation', () => {
   const four = holes.map(([x,y])=>circle(x,y));
   const overlap = entity('LINE',10,20,20,0,11,140,21,0);
   const outline = polygon([0,0],[160,0],[160,80],[0,80]);
+  it('accepts holes on the chord of an arc in either direction, including the centre of a round end', () => {
+    const strip = [[20,0],[140,0,1],[140,40],[20,40,1]];
+    const curved = (vertices:number[][]) => entity('LWPOLYLINE',90,vertices.length,70,1,
+      ...vertices.flatMap(([x,y,b])=>[10,x,20,y,...(b ? [42,b] : [])]));
+    const upright = curved(strip.map(([x,y,b])=>[40-y,x,b]));
+    for (const edges of [
+      [curved(strip)], [upright],
+      [curved([[20,0,-1],[20,40],[140,40,-1],[140,0]])],
+      [entity('LINE',10,20,20,0,11,140,21,0),entity('ARC',10,140,20,20,40,20,50,270,51,90),
+       entity('LINE',10,140,20,40,11,20,21,40),entity('ARC',10,20,20,20,40,20,50,90,51,270)],
+    ]) {
+      const vertical = edges[0] === upright;
+      const doc = raw([...edges,circle(20,20,6),circle(vertical?20:140,vertical?140:20,6)]);
+      const r = dimension(doc,auto);
+      expect(r.holeGroups).toEqual([{diameter:12,count:2}]);
+      expect(r.quality?.markedHoles).toBe(2);
+      expect(r.warnings[0]).toMatch(/reference edges/i);
+    }
+    const ear = curved([[0,0],[160,0],[160,100],[140,100],[140,40],[100,40],[100,70,1],
+      [60,70],[60,40],[20,40],[20,100],[0,100]]);
+    const plateWithEar = dimension(raw([ear,circle(80,70,8),circle(10,10,4)]),auto);
+    expect(plateWithEar.overall).toEqual({width:160,height:100});
+    expect(plateWithEar.quality?.markedHoles).toBe(2);
+    const shallow = curved([[0,0],[140,0,0.5],[140,40],[0,40]]);
+    expect(dimension(raw([shallow,circle(140,20,4)]),auto).holeGroups).toEqual([{diameter:8,count:1}]);
+    for (const x of [146,149,150]) expect(dimension(raw([shallow,circle(x,20,4)]),auto).added).toBe(0);
+  });
+  it('explains omitted linear dimensions first for a rotated rectangle', () => {
+    const doc = raw([...rectangle(120,60,0,0,Math.PI/18),circle(50,40)]);
+    const preview = startSmartDim(doc,new Set());
+    expect(preview.nextState?.prompt).toMatch(/reference edges/i);
+    expect(preview.logs?.join(' ')).not.toMatch(/steps|notches/i);
+  });
+  it('never counts near-coincident holes twice across grid boundaries, input order and DXF round trips', async () => {
+    for (const offset of [0,0.00008,0.00016,-0.00008]) for (const reverse of [false,true]) {
+      const records = [...rectangle(160,80,offset),...holes.map(([x,y])=>circle(x+offset,y)),circle(20.0001+offset,20)];
+      const doc = raw(reverse ? records.reverse() : records);
+      for (const d of [doc,parseDxf(writeDxf(doc))]) {
+        const r = dimension(d,auto);
+        expect(r.warnings.join(' ')).toMatch(/overlap|duplicate/i);
+        expect(r.quality?.reviewRequired).toBe(true);
+        expect(r.holeGroups).toEqual([{diameter:10,count:4}]);
+        const mgr = new AgentSessionManager();
+        mgr.setSessionDocument('default',d,{resetHistory:true});
+        for (const planOnly of [true,false]) {
+          const res = await executeAgentTool(mgr,'cad_auto_dimension',{planOnly});
+          expect(res.data?.holeGroups).toEqual(r.holeGroups);
+          expect(res.data?.quality).toMatchObject({reviewRequired:true});
+        }
+        const reopened = parseDxf(writeDxf(mgr.getDocument()));
+        expect(dims(reopened).find(d=>d.dimType==='diameter')?.textOverride).toBe('4x <>');
+        expect(dimension(reopened,auto).added).toBe(0);
+      }
+    }
+  });
   it.each(['auto','baseline','chain'] as const)('uses the nearest hole in each row regardless of DXF order (%s)', strategy => {
     for (const order of [four, [...four].reverse()]) {
       const doc = raw([outline,...order]);
@@ -88,6 +143,24 @@ describe('Smart Dimension references and preservation', () => {
     expect(apply.pushUndo).toBe(true);
     return apply.docPatch!(doc);
   }
+  it.each(['auto','baseline','chain'] as const)('keeps both independent %s callouts when selecting the full part', strategy => {
+    for (const reopen of [false,true]) {
+      const doc = raw([outline,...four]);
+      const left = applySelection(doc,doc.entities.slice(0,3).map(e=>e.id),strategy);
+      const first = reopen ? parseDxf(writeDxf(left)) : left;
+      const both = applySelection(first,[0,3,4].map(i=>first.entities[i].id),strategy);
+      const labels = (d:CadDocument) => dims(d).filter(e=>e.dimType==='diameter').map(e=>e.textOverride);
+      expect(labels(both)).toEqual(['2x <>','2x <>']);
+      for (const ids of [[],both.entities.slice(0,5).map(e=>e.id)]) {
+        const preview = startSmartDim(both,new Set(ids),strategy).nextState;
+        expect(preview?.previewBaseCount).toBeUndefined();
+        const final = preview ? applySelection(both,ids,strategy) : both;
+        expect(labels(final)).toEqual(labels(both));
+        expect(labels(parseDxf(writeDxf(final)))).toEqual(labels(both));
+        expect(dimension(final,auto).added).toBe(0);
+      }
+    }
+  });
   it.each(['auto','baseline','chain'] as const)('expands a partial %s set in one preview and keeps overall dimensions outside', strategy => {
     const doc = raw([outline,...four,overlap]);
     const ids = doc.entities.slice(0,3).map(e=>e.id);
