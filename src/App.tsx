@@ -34,6 +34,7 @@ import {
   CadEntity,
   CadUnit,
   CameraState,
+  triggerRibbonAppUpdateAction,
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
   CapturedSourceFile,
@@ -2272,6 +2273,14 @@ export const App: React.FC = () => {
     },
     [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole, openToolPanel, openLayersPanel],
   );
+
+  const handleRibbonUpdateClick = useCallback(() => {
+    void triggerRibbonAppUpdateAction({
+      openUpdateDialog: () => openModal('update'),
+    }).finally(() => {
+      setUpdateTelemetryConsent(getAppUpdateState().telemetryConsent);
+    });
+  }, [openModal]);
 
   const commitSeqRef = useRef(0);
   const pendingCallbacksRef = useRef<Map<number, ((applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void) | undefined>>(new Map());
@@ -8695,6 +8704,7 @@ export const App: React.FC = () => {
         onZoomExtents={handleZoomExtents}
         onZoomFactor={handleZoomFactor}
         appUpdate={appUpdate}
+        onRibbonUpdateClick={handleRibbonUpdateClick}
       />
 
       {/* Multi-Document Tabs (scrollable tabs + pinned '+' and 'Restore Autosave' actions — never pushed off-screen!) */}

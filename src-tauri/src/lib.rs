@@ -237,11 +237,76 @@ struct DesktopUpdaterState {
     install_on_exit_version: Mutex<Option<String>>,
 }
 
+#[cfg(any(windows, test))]
+fn strip_windows_path_prefix(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('\0');
+    let replaced = trimmed.replace('/', "\\");
+    let lower = replaced.to_ascii_lowercase();
+    if lower.starts_with(r"\\?\unc\") || lower.starts_with(r"\??\unc\") {
+        format!(r"\\{}", &replaced[8..])
+    } else if lower.starts_with(r"\\?\") || lower.starts_with(r"\??\") {
+        replaced[4..].to_string()
+    } else {
+        replaced
+    }
+}
+
+#[cfg(any(windows, test))]
+fn normalize_windows_install_dir(exe_path: &str) -> Option<String> {
+    let clean = strip_windows_path_prefix(exe_path);
+    let sep_idx = clean.rfind('\\')?;
+    let dir = clean[..sep_idx].trim_end_matches('\\');
+    if dir.is_empty() {
+        return None;
+    }
+    Some(dir.to_lowercase())
+}
+
+#[cfg(any(windows, test))]
+fn is_local_drive_dir(dir: &str) -> bool {
+    let bytes = dir.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+/// Compare two Windows executable paths by their installation directory.
+/// Fail-closed: if either path cannot be resolved to a directory, returns `true`
+/// (assume same installation so updates never risk interrupting an unverified instance).
+#[cfg(any(windows, test))]
+fn same_windows_install_dir(self_exe: &str, other_exe: &str) -> bool {
+    let (Some(a), Some(b)) = (
+        normalize_windows_install_dir(self_exe),
+        normalize_windows_install_dir(other_exe),
+    ) else {
+        return true;
+    };
+    if a == b {
+        return true;
+    }
+    // Resolve local junctions/symlinks when both directories exist locally (skip UNC to avoid SMB stalls).
+    if is_local_drive_dir(&a) && is_local_drive_dir(&b) {
+        if let (Ok(ca), Ok(cb)) = (std::fs::canonicalize(&a), std::fs::canonicalize(&b)) {
+            let na = strip_windows_path_prefix(&ca.to_string_lossy())
+                .trim_end_matches('\\')
+                .to_lowercase();
+            let nb = strip_windows_path_prefix(&cb.to_string_lossy())
+                .trim_end_matches('\\')
+                .to_lowercase();
+            if !na.is_empty() && !nb.is_empty() {
+                return na == nb;
+            }
+        }
+    }
+    false
+}
+
 #[cfg(windows)]
 fn probe_running_desk2d_instances() -> RunningInstanceProbe {
     const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
     const INVALID_HANDLE_VALUE: isize = -1;
     const MAX_PATH_LEN: usize = 260;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+    const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 
     #[repr(C)]
     struct ProcessEntry32W {
@@ -259,12 +324,38 @@ fn probe_running_desk2d_instances() -> RunningInstanceProbe {
 
     #[link(name = "kernel32")]
     extern "system" {
+        fn GetCurrentProcess() -> isize;
         fn GetCurrentProcessId() -> u32;
+        fn GetLastError() -> u32;
+        fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> isize;
+        fn QueryFullProcessImageNameW(
+            hProcess: isize,
+            dwFlags: u32,
+            lpExeName: *mut u16,
+            lpdwSize: *mut u32,
+        ) -> i32;
         fn ProcessIdToSessionId(dwProcessId: u32, pSessionId: *mut u32) -> i32;
         fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> isize;
         fn Process32FirstW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
         fn Process32NextW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
         fn CloseHandle(hObject: isize) -> i32;
+    }
+
+    unsafe fn query_process_image_path(h_process: isize) -> Option<String> {
+        let mut cap: usize = 512;
+        while cap <= 32_768 {
+            let mut buf = vec![0u16; cap];
+            let mut len = buf.len() as u32;
+            if QueryFullProcessImageNameW(h_process, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                return Some(String::from_utf16_lossy(&buf[..len as usize]));
+            }
+            if GetLastError() == ERROR_INSUFFICIENT_BUFFER && cap < 32_768 {
+                cap = (cap * 2).min(32_768);
+                continue;
+            }
+            return None;
+        }
+        None
     }
 
     let current_exe_name = std::env::current_exe()
@@ -274,6 +365,11 @@ fn probe_running_desk2d_instances() -> RunningInstanceProbe {
 
     unsafe {
         let self_pid = GetCurrentProcessId();
+        let self_exe_path = query_process_image_path(GetCurrentProcess()).or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned())
+        });
         let mut self_session: u32 = 0;
         let has_self_session = ProcessIdToSessionId(self_pid, &mut self_session) != 0;
 
@@ -302,21 +398,53 @@ fn probe_running_desk2d_instances() -> RunningInstanceProbe {
                 let name = String::from_utf16_lossy(&entry.sz_exe_file[..nul_pos])
                     .to_ascii_lowercase();
                 if name == current_exe_name || name == "desk2d.exe" {
-                    total_count = total_count.saturating_add(1);
                     if entry.th32_process_id == self_pid {
+                        total_count = total_count.saturating_add(1);
                         same_session_count = same_session_count.saturating_add(1);
-                    } else if has_self_session {
-                        let mut proc_session: u32 = 0;
-                        if ProcessIdToSessionId(entry.th32_process_id, &mut proc_session) != 0
-                            && proc_session == self_session
-                        {
-                            same_session_count = same_session_count.saturating_add(1);
-                        } else {
-                            // Different RDS session or access-denied session query -> fail closed as other session.
-                            other_session_count = other_session_count.saturating_add(1);
-                        }
                     } else {
-                        other_session_count = other_session_count.saturating_add(1);
+                        // Only count processes running from the SAME installation directory so
+                        // unrelated builds (e.g. portable copies or dev worktrees) never block
+                        // updates. Fail-closed on access-denied or unreadable image paths.
+                        let mut skip_other_install = false;
+                        let h_proc = OpenProcess(
+                            PROCESS_QUERY_LIMITED_INFORMATION,
+                            0,
+                            entry.th32_process_id,
+                        );
+                        if h_proc == 0 {
+                            if GetLastError() == ERROR_INVALID_PARAMETER {
+                                // Process exited between snapshot and OpenProcess.
+                                skip_other_install = true;
+                            }
+                        } else {
+                            let other_exe_path = query_process_image_path(h_proc);
+                            CloseHandle(h_proc);
+                            if let (Some(ref self_path), Some(ref other_path)) =
+                                (&self_exe_path, &other_exe_path)
+                            {
+                                if !same_windows_install_dir(self_path, other_path) {
+                                    skip_other_install = true;
+                                }
+                            }
+                        }
+
+                        if !skip_other_install {
+                            total_count = total_count.saturating_add(1);
+                            if has_self_session {
+                                let mut proc_session: u32 = 0;
+                                if ProcessIdToSessionId(entry.th32_process_id, &mut proc_session)
+                                    != 0
+                                    && proc_session == self_session
+                                {
+                                    same_session_count = same_session_count.saturating_add(1);
+                                } else {
+                                    // Different RDS session or access-denied session query -> fail closed as other session.
+                                    other_session_count = other_session_count.saturating_add(1);
+                                }
+                            } else {
+                                other_session_count = other_session_count.saturating_add(1);
+                            }
+                        }
                     }
                 }
                 if Process32NextW(snap, &mut entry) == 0 {
@@ -5750,5 +5878,61 @@ mod tests {
         assert!(!is_telemetry_disabled_by_env_value(Some("false")));
         assert!(!is_telemetry_disabled_by_env_value(Some("no")));
         assert!(!is_telemetry_disabled_by_env_value(Some("off")));
+    }
+
+    #[test]
+    fn windows_install_dir_comparison_scopes_instance_probe_safely() {
+        // Same installation directory (case, slash, and Win32 extended-length prefix variants)
+        assert!(same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            r"c:\program files\desk2d\desk2d.exe"
+        ));
+        assert!(same_windows_install_dir(
+            r"\\?\C:\Program Files\Desk2D\desk2d.exe",
+            r"C:\Program Files\Desk2D\desk2d.exe"
+        ));
+        assert!(same_windows_install_dir(
+            r"\??\C:\Program Files\Desk2D\desk2d.exe",
+            "C:/Program Files/Desk2D/desk2d.exe"
+        ));
+        assert!(same_windows_install_dir(
+            r"\\?\UNC\fileserver\apps\Desk2D\desk2d.exe",
+            r"\\fileserver\apps\Desk2D\desk2d.exe"
+        ));
+
+        // Different installation directories (e.g. Program Files vs per-user vs dev worktree) must NOT collide
+        assert!(!same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            r"D:\Builds\Desk2D\target\release\desk2d.exe"
+        ));
+        assert!(!same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            r"D:\LocalApps\Desk2D\desk2d.exe"
+        ));
+        assert!(!same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            r"C:\Program Files\Desk2D-Portable\desk2d.exe"
+        ));
+
+        // Fail-closed: missing or unresolvable directory treats the other process as same install
+        assert!(same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            "desk2d.exe"
+        ));
+        assert!(same_windows_install_dir(
+            "",
+            r"C:\Program Files\Desk2D\desk2d.exe"
+        ));
+        assert!(same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            ""
+        ));
+
+        // Live probe on the test runner itself must succeed and never count unrelated desk2d.exe installs
+        let live = probe_running_desk2d_instances();
+        assert!(!live.probe_failed);
+        assert_eq!(live.total_count, 1);
+        assert_eq!(live.same_session_count, 1);
+        assert_eq!(live.other_session_count, 0);
     }
 }

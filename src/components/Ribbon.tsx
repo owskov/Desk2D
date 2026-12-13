@@ -4,6 +4,7 @@ import {
   AppUpdateState,
   CadDocument,
   CadUnit,
+  canDirectRestartAppUpdate,
   DefaultDrawingFormat,
   DrawingSettings,
   FeatureGroupId,
@@ -356,6 +357,7 @@ interface RibbonProps {
   onZoomExtents: () => void;
   onZoomFactor: (factor: number) => void;
   appUpdate?: AppUpdateState;
+  onRibbonUpdateClick?: () => void;
 }
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
@@ -652,8 +654,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               type="button"
               data-testid="ribbon-update-btn"
               className={`qat-btn qat-update-btn ${props.appUpdate.status === 'ready-to-restart' ? 'ready' : ''}`}
-              onClick={() => props.onOpenDialog('update')}
-              title={`${tUi('update.btn.tooltip', uiLang)}${props.appUpdate.availableVersion ? ` (v${props.appUpdate.availableVersion})` : ''}`}
+              onClick={() => (props.onRibbonUpdateClick ? props.onRibbonUpdateClick() : props.onOpenDialog('update'))}
+              title={`${tUi(canDirectRestartAppUpdate(props.appUpdate) ? 'update.btn.restartTooltip' : 'update.btn.tooltip', uiLang)}${props.appUpdate.availableVersion ? ` (v${props.appUpdate.availableVersion})` : ''}`}
             >
               {props.appUpdate.status === 'downloading'
                 ? `↓ ${props.appUpdate.downloadProgress !== null ? `${props.appUpdate.downloadProgress}%` : '…'}`

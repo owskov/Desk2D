@@ -2518,6 +2518,47 @@ export function hasActionableAppUpdate(s: AppUpdateState): boolean {
   );
 }
 
+/**
+ * True when clicking the top-bar "Restart" button can apply the already-staged update directly
+ * without opening the Update settings dialog first (the Save Gate and multi-instance probe still
+ * run inside `applyAppUpdate()`, opening the dialog only if something blocks or fails).
+ */
+export function canDirectRestartAppUpdate(s: AppUpdateState): boolean {
+  return (
+    s.status === 'ready-to-restart' &&
+    s.bundleKind !== 'msix' &&
+    (s.updateSource === 'tauri-native' || s.updateSource === 'sw' || s.runtime === 'web')
+  );
+}
+
+/**
+ * Top-bar update button click coordinator:
+ * - When an update is already staged (`ready-to-restart`) and supports in-app restart/reload,
+ *   applies it directly without interrupting the user with the Update dialog.
+ * - Automatically opens the Update dialog if the Save Gate, another running instance, or an
+ *   error prevents the direct restart, or when the update still needs review/download.
+ */
+export async function triggerRibbonAppUpdateAction(callbacks: {
+  openUpdateDialog: () => void;
+}): Promise<'direct-applied' | 'opened-dialog' | 'busy'> {
+  if (state.status === 'installing') {
+    return 'busy';
+  }
+  if (canDirectRestartAppUpdate(state)) {
+    const res = await applyAppUpdate();
+    if (res.ok) {
+      return 'direct-applied';
+    }
+    if (res.action === 'noop' && res.error === 'Update already in progress.') {
+      return 'busy';
+    }
+    callbacks.openUpdateDialog();
+    return 'opened-dialog';
+  }
+  callbacks.openUpdateDialog();
+  return 'opened-dialog';
+}
+
 /** Test-only reset helper (no-op in production runtime). */
 export function _resetAppUpdaterForTest(): void {
   if (startupTimer) {

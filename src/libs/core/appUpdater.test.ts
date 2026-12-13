@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   _resetAppUpdaterForTest,
   applyAppUpdate,
+  canDirectRestartAppUpdate,
   checkForAppUpdates,
   compareSemver,
   DESK2D_MS_STORE_APP_URL,
@@ -24,6 +25,7 @@ import {
   skipAvailableAppUpdate,
   subscribeAppUpdate,
   syncSwUpdateToAppUpdater,
+  triggerRibbonAppUpdateAction,
 } from './appUpdater';
 import {
   _resetSwUpdateForTest,
@@ -1339,5 +1341,156 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     });
     expect(getAppUpdateState().nativeInstallSupported).toBe(false);
     expect(getAppUpdateState().nativeUpdaterConfigured).toBe(true);
+  });
+
+  it('top-bar Restart button installs directly when staged and safe, and falls back to the dialog when blocked', async () => {
+    const store = makeMemoryStorage();
+    let runningCount = 1;
+    let installCalls = 0;
+
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'get_updater_capabilities') {
+        return {
+          configured: true,
+          inAppSupported: true,
+          platform: 'windows',
+          arch: 'x64',
+          bundleKind: 'nsis',
+          currentVersion: '1.0.0-beta.16',
+          runningInstanceCount: runningCount,
+          sameSessionInstanceCount: runningCount,
+          otherSessionInstanceCount: 0,
+          instanceProbeFailed: false,
+          otherInstancesRunning: runningCount > 1,
+        };
+      }
+      if (cmd === 'check_desktop_update') {
+        return {
+          available: true,
+          currentVersion: '1.0.0-beta.16',
+          version: '1.0.0-beta.17',
+          runningInstanceCount: runningCount,
+          sameSessionInstanceCount: runningCount,
+          otherSessionInstanceCount: 0,
+          instanceProbeFailed: false,
+          otherInstancesRunning: runningCount > 1,
+        };
+      }
+      if (cmd === 'download_desktop_update') {
+        return { ok: true, version: '1.0.0-beta.17', bytes: 1024 };
+      }
+      if (cmd === 'get_running_instance_count') {
+        return {
+          totalCount: runningCount,
+          sameSessionCount: runningCount,
+          otherSessionCount: 0,
+          probeFailed: false,
+        };
+      }
+      if (cmd === 'set_desktop_update_install_on_exit') {
+        return true;
+      }
+      if (cmd === 'install_desktop_update') {
+        installCalls += 1;
+        return null;
+      }
+      return null;
+    });
+
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.16',
+      runtime: 'tauri',
+      platform: 'windows',
+      storage: store,
+      fetchFn: vi.fn().mockResolvedValue(makeJsonResponse({ ...SAMPLE_MANIFEST, version: '1.0.0-beta.17' })) as unknown as typeof fetch,
+      tauriInvoke: invoke,
+      startupDelayMs: Infinity,
+    });
+
+    // Open saved drawing defers automatic restart to ready-to-restart + install-on-exit.
+    setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: true });
+    await checkForAppUpdates({ manual: false });
+    await vi.waitFor(() => {
+      expect(getAppUpdateState().status).toBe('ready-to-restart');
+    });
+    expect(canDirectRestartAppUpdate(getAppUpdateState())).toBe(true);
+
+    // 1) Unsaved edits -> opens dialog (Save Gate) without installing
+    const openDialog = vi.fn();
+    setAppUpdateSafetyContext({ hasUnsavedWork: true, hasUserDrawingOpen: true });
+    expect(await triggerRibbonAppUpdateAction({ openUpdateDialog: openDialog })).toBe('opened-dialog');
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    expect(installCalls).toBe(0);
+
+    // 2) Another instance from the same install -> opens dialog without installing
+    openDialog.mockClear();
+    setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: true });
+    runningCount = 2;
+    expect(await triggerRibbonAppUpdateAction({ openUpdateDialog: openDialog })).toBe('opened-dialog');
+    expect(openDialog).toHaveBeenCalledTimes(1);
+    expect(installCalls).toBe(0);
+
+    // 3) All clear (saved drawing, single instance) -> installs & restarts directly without opening the dialog!
+    openDialog.mockClear();
+    runningCount = 1;
+    expect(await triggerRibbonAppUpdateAction({ openUpdateDialog: openDialog })).toBe('direct-applied');
+    expect(openDialog).not.toHaveBeenCalled();
+    expect(installCalls).toBe(1);
+
+    // 4) While installing -> ignores repeat clicks without opening the dialog
+    expect(await triggerRibbonAppUpdateAction({ openUpdateDialog: openDialog })).toBe('busy');
+    expect(openDialog).not.toHaveBeenCalled();
+  });
+
+  it('top-bar Update button opens the dialog when an update is only available (not yet downloaded)', async () => {
+    const store = makeMemoryStorage();
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'get_updater_capabilities') {
+        return {
+          configured: true,
+          inAppSupported: true,
+          platform: 'windows',
+          arch: 'x64',
+          bundleKind: 'nsis',
+          currentVersion: '1.0.0-beta.16',
+          runningInstanceCount: 1,
+          sameSessionInstanceCount: 1,
+          otherSessionInstanceCount: 0,
+          instanceProbeFailed: false,
+          otherInstancesRunning: false,
+        };
+      }
+      if (cmd === 'check_desktop_update') {
+        return {
+          available: true,
+          currentVersion: '1.0.0-beta.16',
+          version: '1.0.0-beta.17',
+          runningInstanceCount: 1,
+          sameSessionInstanceCount: 1,
+          otherSessionInstanceCount: 0,
+          instanceProbeFailed: false,
+          otherInstancesRunning: false,
+        };
+      }
+      return null;
+    });
+
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.16',
+      runtime: 'tauri',
+      platform: 'windows',
+      storage: store,
+      fetchFn: vi.fn().mockResolvedValue(makeJsonResponse({ ...SAMPLE_MANIFEST, version: '1.0.0-beta.17' })) as unknown as typeof fetch,
+      tauriInvoke: invoke,
+      startupDelayMs: Infinity,
+    });
+    setAppUpdateMode('notify');
+    await checkForAppUpdates({ manual: false });
+    expect(getAppUpdateState().status).toBe('available');
+    expect(canDirectRestartAppUpdate(getAppUpdateState())).toBe(false);
+
+    const openDialog = vi.fn();
+    expect(await triggerRibbonAppUpdateAction({ openUpdateDialog: openDialog })).toBe('opened-dialog');
+    expect(openDialog).toHaveBeenCalledTimes(1);
   });
 });
