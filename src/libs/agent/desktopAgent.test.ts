@@ -119,6 +119,46 @@ async function plateDxf(withClutter: boolean): Promise<string> {
   return String(exported.data?.content);
 }
 
+describe('Working drawing sheets',()=>{
+  it('previews without edits, applies once, and restores the model and layouts with one Undo',async()=>{
+    const mgr=await plateSession(false);
+    const source=mgr.getDocument();
+    const sheet=(args:object)=>executeAgentTool(mgr,'cad_create_working_drawing',args);
+    expect((await sheet({profile:'missing'})).ok).toBe(false);
+    expect((await sheet({precision:20})).ok).toBe(false);
+    const draft=await sheet({planOnly:true,holeTable:'always',paper:'A3'});
+    expect(draft).toMatchObject({ok:true,mutated:false,data:{holes:5,tableRows:5,reviewRequired:true}});
+    expect(mgr.getDocument()).toBe(source);
+    const done=await sheet({holeTable:'always',paper:'A3'});
+    expect(done).toMatchObject({ok:true,mutated:true,data:{...draft.data}});
+    expect(mgr.getDocument().layouts[0].id).toBe(done.data?.layoutId);
+    expect((await sheet({})).ok).toBe(false);
+    await executeAgentTool(mgr,'cad_undo_redo',{action:'undo'});
+    expect(mgr.getDocument().entities).toEqual(source.entities);
+    expect(mgr.getDocument().layouts).toEqual(source.layouts);
+  });
+  it('reports per-file sheet quality, paired outputs, conflicts and failures without touching sources',async()=>{
+    const source=await plateDxf(false);
+    const disk=makeDisk({'parts\\plate.dxf':source,'parts\\empty.dxf':'0\nEOF\n'});
+    const mgr=new AgentSessionManager();
+    const run=(args:object={},extra:object={})=>executeAgentTool(mgr,'cad_batch',{
+      files:['parts/plate.dxf','parts/empty.dxf'],steps:[{tool:'cad_create_working_drawing',arguments:args}],
+      output:{dir:'out',format:'dxf',alsoPdf:true,...extra},
+    },disk.io);
+    expect((await run({planOnly:true})).ok).toBe(false);
+    expect((await run({},{overwrite:true})).ok).toBe(false);
+    expect(disk.writes).toHaveLength(0);
+    const batch=await run();
+    expect(batch.data).toMatchObject({succeeded:1,failed:1,qualityReport:{sheetsCreated:1,visualReviewPending:1},
+      results:[{ok:true,sheet:{holes:5,reviewRequired:true},pdf:expect.stringMatching(/plate\.pdf$/)},{ok:false}]});
+    expect(disk.text('out\\plate.pdf')).toMatch(/^%PDF/);
+    expect(disk.text('out\\plate.dxf')).toContain('VIEWPORT');
+    expect((await run()).data).toMatchObject({failed:2,qualityReport:{sheetsCreated:0,visualReviewPending:0}});
+    expect(disk.text('parts\\plate.dxf')).toBe(source);
+    expect(disk.writes).toHaveLength(2);
+  });
+});
+
 async function plateSession(withClutter: boolean): Promise<AgentSessionManager> {
   const mgr = new AgentSessionManager();
   await executeAgentTool(mgr, 'cad_new_drawing', { name: 'Plate', units: 'mm' });
@@ -1534,8 +1574,8 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     expect(info.instructions).toMatch(/overwrite=true/);
     const list = (await host.dispatchForTest({ jsonrpc: '2.0', id: 2, method: 'tools/list' })) as JsonRpcResponse;
     const names = (list.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
-    expect(names).toHaveLength(25);
-    expect(names).toEqual(expect.arrayContaining(['cad_batch', 'cad_app_window', 'cad_laser_cleanup']));
+    expect(names).toHaveLength(26);
+    expect(names).toEqual(expect.arrayContaining(['cad_batch', 'cad_app_window', 'cad_laser_cleanup', 'cad_create_working_drawing']));
     host.stop();
   });
 

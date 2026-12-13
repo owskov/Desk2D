@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Smart Dimension on the Annotate ribbon previews editable overall dimensions, hole positions, grouped diameters, centre marks and verified horizontal or vertical symmetry axes for a single flat part.
+- Working Drawing on the Annotate ribbon fits one part to a scaled sheet with a frame, title block, optional hole coordinates and a table of recognised slots, arcs and corner clips. Save local sheet profiles and use the same settings through the desktop agent. Folder jobs can export paired DXF and PDF files with a quality report.
 
 ### Changed
 - The desktop MCP tool `cad_auto_dimension` now defaults to Smart Dimension in individual and batch jobs. Use `planOnly` to check the proposal and warnings before applying it. The tool works in model space with up to 50,000 expanded objects. Centre marks and symmetry axes can be disabled independently.

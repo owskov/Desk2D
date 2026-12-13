@@ -10236,6 +10236,26 @@ div.ribbon-smart-wide {
 /* ==========================================================================
    Wave 1B: Plot PDF 2-Column Live Preview, Layer States in Layers, Array Preview
    ========================================================================== */
+.modal-card:has(.sheet-editor) { width: min(1160px, 95vw); }
+.sheet-editor { display: grid; grid-template-columns: minmax(270px, 30%) 1fr; height: min(690px, 74vh); min-height: 0; overflow: auto; }
+.sheet-editor section { overflow: auto; padding: 14px; }
+.sheet-editor label { display: grid; gap: 4px; margin-bottom: 10px; min-width: 0; color: var(--text-dim); }
+.sheet-editor input, .sheet-editor select {
+  width: 100%; min-width: 0; min-height: 30px; padding: 5px 7px;
+  background: var(--bg-chrome); color: var(--text-main); border: 1px solid var(--border-bright); border-radius: 4px;
+}
+.sheet-editor details { margin: 4px 0 14px; padding: 8px 0; border-block: 1px solid var(--border); }
+.sheet-editor summary { cursor: pointer; color: var(--accent); }
+.sheet-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sheet-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; justify-content: center; background: var(--bg-chrome); }
+.sheet-preview canvas { display: block; flex: 1; width: 100%; min-height: 0; height: 0; }
+.sheet-checks, .sheet-preview [role=alert] { padding: 14px; line-height: 1.55; }
+.sheet-checks { max-height: 28%; overflow: auto; background: var(--bg-panel-alt); }
+.sheet-checks strong { color: var(--accent); }
+@media (max-width: 720px) {
+  .sheet-editor { display: flex; flex-direction: column-reverse; }
+  .sheet-preview { flex: 0 0 45%; }
+}
 .modal-card.modal-plot {
   width: min(920px, 94vw);
   max-height: 90vh;

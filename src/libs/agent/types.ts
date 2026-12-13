@@ -19,6 +19,7 @@ export type AgentToolName =
   | 'cad_list_files'
   | 'cad_laser_cleanup'
   | 'cad_auto_dimension'
+  | 'cad_create_working_drawing'
   | 'cad_batch'
   | 'cad_close_drawing'
   | 'cad_app_window'
@@ -585,6 +586,7 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
       type: 'object',
       properties: {
         sessionId: { type: 'string' },
+        sheet: { type: 'boolean', description: 'Preview the working sheet, including paper annotations (desktop PNG only).' },
         width: { type: 'integer', minimum: 160, maximum: 2400, description: 'Preview width in pixels (default 960).' },
         height: { type: 'integer', minimum: 160, maximum: 2400, description: 'Preview height in pixels (default 640).' },
         theme: { type: 'string', enum: ['dark', 'light'], description: 'Default "dark".' },
@@ -724,6 +726,23 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
     },
   },
   {
+    name: 'cad_create_working_drawing',
+    description: 'Create a scaled paper layout for one flat part in Model, including editable dimensions, frame, title, hole and detail tables. Inspect the sheet PNG and review warnings before exporting DXF or PDF. Use an explicitly requested local sheet profile. Never invent material or tolerance.',
+    inputSchema: { type:'object', properties:{
+      sessionId:{type:'string'}, profile:{type:'string',description:'Exact name saved under Annotate > Working Drawing.'},
+      paper:{type:'string',enum:['auto','A4','A3','A2','A1','A0']},
+      orientation:{type:'string',enum:['auto','portrait','landscape']},
+      scale:{type:'number',description:'0 for Auto, or denominator N of 1:N.'},
+      holeTable:{type:'string',enum:['auto','always','never']},
+      strategy:{type:'string',enum:['auto','baseline','chain']},
+      paperTextMm:{type:'number',enum:[2.5,3.5,5]}, precision:{type:'integer',minimum:0,maximum:8},
+      company:{type:'string'},title:{type:'string'},revision:{type:'string'},drawingNumber:{type:'string'},
+      material:{type:'string'}, tolerance:{type:'string'},
+      planOnly:{type:'boolean',description:'Report the proposed sheet without editing or exporting.'},
+      preview:{type:'boolean',description:'Request a sheet PNG after applying to a paired desktop window (default true).'},
+    }},
+  },
+  {
     name: 'cad_batch',
     description:
       'Run the same steps on many drawing files in one call: open each file, run the steps, save the result to an output folder. This is the tool for "clean / prepare / dimension / convert all files in this folder" (also when the user does not name Desk2D) — do not write your own script for it. Originals are never changed unless output.overwrite is true and the output path equals the source. Returns one result row per file. One call works for about 40 seconds (AI apps stop waiting for a tool after a while): when files are left, the result says so and data.next holds the exact arguments for the next cad_batch call — call it again until nothing is left.',
@@ -739,7 +758,7 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
           minItems: 1,
           maxItems: 12,
           description:
-            'Tools to run on every file, in order. Allowed: cad_laser_cleanup, cad_auto_dimension, cad_measure_and_check (audit fix / overkill apply), cad_run_script, cad_run_lisp, cad_manage_layers_blocks, cad_modify_entities, cad_add_entities.',
+            'Tools to run on every file, in order. Allowed: cad_laser_cleanup, cad_auto_dimension, cad_create_working_drawing (last step), cad_measure_and_check (audit fix / overkill apply), cad_run_script, cad_run_lisp, cad_manage_layers_blocks, cad_modify_entities, cad_add_entities.',
           items: {
             type: 'object',
             properties: {
@@ -753,6 +772,7 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
           type: 'object',
           properties: {
             dir: { type: 'string', description: 'Output folder (default: "<source folder>\\desk2d-output").' },
+            alsoPdf: { type: 'boolean', description: 'Export matching PDFs with working drawing DXFs in the same folder.' },
             format: { type: 'string', enum: ['dxf', 'dwg', 'f2d', 'svg', 'pdf'], description: 'Output format (default "dxf"). After a cad_laser_cleanup step, "dxf" is the cutter-ready DXF (one cut layer).' },
             suffix: { type: 'string', description: 'Text added to each file name, e.g. "_laser" (default none).' },
             overwrite: { type: 'boolean', description: 'Replace existing output files (default false).' },

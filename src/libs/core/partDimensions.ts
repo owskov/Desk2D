@@ -13,6 +13,8 @@ import { getLayer } from './colors';
  * agent tool, so a whole folder gets the same result without the agent placing every dimension.
  */
 export interface AutoDimensionOptions {
+  /** Supply checked model features to the paper-space planner. */
+  sheetTable?: 'auto' | 'always' | 'never';
   /** Supply a viewport fit and correction instructions for the interactive editor. */
   interactive?: boolean;
   strategy?: PartStrategy;
@@ -39,6 +41,13 @@ export interface AutoDimensionResult {
   partialSelection?: boolean;
   canReselect?: boolean;
   partBounds?: BBox;
+  sheetFeatures?: {
+    geometry: CadEntity[];
+    holes: Extract<CadEntity,{type:'circle'}>[];
+    origin: Point2D;
+    circular: boolean;
+    table: boolean;
+  };
   /** Editor framing includes retained measurements without changing the physical part bounds. */
   fitBounds?: BBox;
   quality?: PartQuality;
@@ -313,7 +322,8 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
           if (samePoint(circles[i].center,outer.center,tol) && Math.abs(circles[i].radius-outer.radius)<=tol) circles.splice(i,1);
         }
         circularBlank = outer;
-        if (circles.some(c => !samePoint(c.center,outer.center,tol)) && options.holePositions !== false) warn('Round part. Locate holes from the centre manually. Position dimensions were omitted.');
+        if (circles.some(c => !samePoint(c.center,outer.center,tol)) && options.holePositions !== false &&
+            (!options.sheetTable || options.sheetTable === 'never')) warn('Round part. Locate holes from the centre manually. Position dimensions were omitted.');
       }
     }
     if (profile && !circularBlank && (profile.minX > bbox.minX + tol || profile.maxX < bbox.maxX - tol ||
@@ -345,7 +355,11 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     if (shape.supported && shape.steps) warn('Steps, notches or radii in the outline were not dimensioned. Add these dimensions manually.');
     if (shape.open && width > tol && height > tol) warn('Open outline detected. Check the edges before using these dimensions.');
   }
-  const wantChains = options.holePositions !== false && circles.length > 0 && !circularBlank && !skipLinear;
+  const table = !skipLinear && !!options.sheetTable && (options.sheetTable === 'always' ||
+    (options.sheetTable === 'auto' && (!!circularBlank || circles.length >= 8)));
+  const sheetFeatures = options.sheetTable ? { geometry, holes:circles, table, circular:!!circularBlank,
+    origin:circularBlank?.center ?? {x:bbox.minX,y:bbox.minY} } : undefined;
+  const wantChains = !table && options.holePositions !== false && circles.length > 0 && !circularBlank && !skipLinear;
   const xs = wantChains ? distinctSorted([bbox.minX, ...circles.map((c) => c.center.x), bbox.maxX], tol * 10) : [];
   const ys = wantChains ? distinctSorted([bbox.minY, ...circles.map((c) => c.center.y), bbox.maxY], tol * 10) : [];
   const xChainWanted = xs.length > 2 && xs.length <= MAX_CHAIN_POSITIONS;
@@ -473,7 +487,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   if (!smart && yChainWanted && yRows === 0) notes.push('Skipped the Y position chain: the holes are too close together for readable dimensions at this text height.');
 
   const missing: string[] = [];
-  if ((circularBlank || skipLinear) && circles.length && options.holePositions !== false) missing.push('X','Y');
+  if (!table && (circularBlank || skipLinear) && circles.length && options.holePositions !== false) missing.push('X','Y');
   if (smart) {
     for (const [axis, positions, rows] of [['X', xs, xRows], ['Y', ys, yRows]] as const) {
       const baseline = options.strategy === 'baseline' || (options.strategy === 'auto' && (positions.length <= 6 || !rows));
@@ -699,24 +713,6 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   if (quality?.unresolved.length) warn(`${quality.unresolved.length} dimension labels need review. Inspect the preview before export.`);
   if (quality && warnings.length) quality.reviewRequired = true;
   if (created.length || !smart) notes.push(...styleNotes);
-  if (created.length === 0 && !lines.length) {
-    // With something to check, the notes must not also say that all is in place.
-    if (skippedDuplicates > 0) notes.push(warnings.length > 0 ? 'The other dimensions are already in the drawing.' : 'The drawing already has these dimensions — nothing added.');
-    else if (warnings.length === 0) notes.push('Nothing to add.');
-    return {
-      quality,
-      doc: removed > 0 || (!smart && (dimStyle !== doc.dimStyle || layers !== doc.layers)) ? { ...doc, entities, layers, dimStyle } : doc,
-      added: 0,
-      removed,
-      skippedDuplicates,
-      partBounds: bbox,
-      overall: skipLinear ? null : { width, height },
-      holeGroups,
-      notes,
-      warnings,
-    };
-  }
-
   let fitBounds = bbox;
   if (options.interactive) {
     // Both definition points must belong to this part. A neighbouring part
@@ -730,12 +726,33 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       if (isBBoxValid(bounds)) fitBounds = bboxUnion(fitBounds, bounds);
     }
   }
+  if (created.length === 0 && !lines.length) {
+    // With something to check, the notes must not also say that all is in place.
+    if (skippedDuplicates > 0) notes.push(warnings.length > 0 ? 'The other dimensions are already in the drawing.' : 'The drawing already has these dimensions — nothing added.');
+    else if (warnings.length === 0) notes.push('Nothing to add.');
+    return {
+      quality,
+      doc: removed > 0 || (!smart && (dimStyle !== doc.dimStyle || layers !== doc.layers)) ? { ...doc, entities, layers, dimStyle } : doc,
+      added: 0,
+      removed,
+      skippedDuplicates,
+      partBounds: bbox,
+      sheetFeatures,
+      ...(sheetFeatures && {fitBounds, partialSelection:partial}),
+      overall: skipLinear ? null : { width, height },
+      holeGroups,
+      notes,
+      warnings,
+    };
+  }
+
   return {
     quality,
     ...(options.interactive && { fitBounds }),
     partialSelection: partial,
     addedHoleCounts,
     partBounds: bbox,
+    sheetFeatures,
     doc: { ...baseDoc, entities: [...baseDoc.entities, ...created] },
     centerLinesAdded: lines.length,
     added: created.length,

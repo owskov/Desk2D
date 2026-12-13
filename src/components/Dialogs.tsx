@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
 import { DataLinkDialog } from './DataLinkDialog';
+import { WorkingDrawingDialog } from './WorkingDrawingDialog';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { HatchPatternName, Point2D } from '@geom/index';
@@ -96,6 +97,7 @@ export interface BlockCreateDraft {
 
 export type ActiveDialog =
   | null
+  | 'workingDrawing'
   | 'plot'
   | 'saveAs'
   | 'batchExport'
@@ -539,10 +541,11 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
-        aria-labelledby={dialog === 'update' ? 'desk2d-modal-title' : undefined}
+        aria-labelledby={dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
+        {dialog === 'workingDrawing' && <WorkingDrawingDialog {...props} />}
         {dialog === 'plot' && (
           <PlotModal
             doc={doc}

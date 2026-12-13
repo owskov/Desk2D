@@ -1013,8 +1013,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="SMARTDIM" label="Smart Dimension" icon="DIMLINEAR" large />
-                <ToolBtn cmd="DIMLINEAR" label="Linear" large />
+                <div className="ribbon-col">
+                  <ToolBtn cmd="SMARTDIM" label="Smart Dimension" icon="DIMLINEAR" />
+                  <ToolBtn cmd="WORKINGDRAWING" label="Working Drawing" icon="PLOT" hintCmd={null}
+                    desc="Preview one part on a scaled sheet with dimensions, title block and hole table"
+                    onClick={() => props.onOpenDialog('workingDrawing')} />
+                  <ToolBtn cmd="DIMLINEAR" label="Linear" />
+                </div>
                 <ToolBtn cmd="DIMALIGNED" label="Aligned" large />
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIMANGULAR" label="Angular" />

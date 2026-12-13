@@ -142,6 +142,32 @@ says `overwrite=true`.
 - Check your own work with `cad_render_preview`, then tell the user what you did and where the files
   are.
 
+## Working drawings
+
+Open one flat part in Model. In **Annotate → Working Drawing**, use the full part including all holes.
+Choose a paper size, orientation and scale or leave them on Auto. Save a local profile to reuse the
+company, material, tolerance and dimension settings. A title, drawing number and revision belong to
+the individual sheet. Check the preview and warnings before choosing **Create sheet**. Use **Plot**
+for PDF or **Save As** for DXF. One Undo removes the new layout and its dimensions together.
+
+The desktop tool `cad_create_working_drawing` uses the same planner. Pass `{"planOnly":true}` to
+inspect a proposal. Pass `{"profile":"Workshop","revision":"B"}` to apply a saved profile by name.
+Explicit fields override profile settings. A scale of 2 means 1:2, 0.5 means 2:1, and 0 means Auto.
+Inspect the full sheet with `cad_render_preview` using `{"sheet":true,"format":"png"}`.
+
+Auto uses a hole table on round blanks and at eight or more holes on supported straight sections.
+XY starts at the lower left of the part bounds or the centre of round stock, in drawing units.
+Arc and straight slot coordinates are centres. Slots list width × overall length and angle from X.
+Corner clips list horizontal × vertical legs at the original corner. These editable entries are a
+snapshot. Update them after geometry changes. Check for unrecognised details, ambiguous references,
+text collisions and missing tolerances before production.
+
+For folder jobs use `cad_create_working_drawing` as the final applied step of `cad_batch` and set
+`output` to `{"format":"dxf","alsoPdf":true,"suffix":"_sheet"}` to export both formats. Use a fresh
+output folder. Inspect per-file warnings and `qualityReport` in each response, including subsequent
+portions requested with `data.next`. A failed PDF can leave a completed DXF. Exported sheets still
+need visual review.
+
 ## When something goes wrong
 
 | What you see | What it means |

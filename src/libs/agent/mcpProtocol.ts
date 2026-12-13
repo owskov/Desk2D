@@ -96,6 +96,7 @@ export const MCP_TOOL_ANNOTATIONS: Readonly<Record<string, McpToolAnnotations>> 
   cad_list_files: reads('List drawing files'),
   cad_laser_cleanup: writes('Laser cleanup'),
   cad_auto_dimension: edits('Auto-dimension'),
+  cad_create_working_drawing: edits('Create working drawing'),
   cad_batch: writes('Batch over files'),
   cad_close_drawing: writes('Close drawing'),
   cad_attach_window: edits('Pair with an open drawing'),
@@ -533,7 +534,7 @@ export function createMcpDispatcher(
                       `1. Call cad_list_files (dir="${folder}") and tell me how many drawings you found.`,
                       laser
                         ? '2. Call cad_batch once with steps [{ "tool": "cad_laser_cleanup" }] and output { "format": "dxf", "suffix": "_laser" }.'
-                        : '2. Call cad_batch once with steps [{ "tool": "cad_auto_dimension" }] and output { "format": "dxf", "suffix": "_dim" }.',
+                        : '2. Call cad_batch once with steps [{ "tool": "cad_create_working_drawing" }] and output { "format": "dxf", "suffix": "_sheet", "alsoPdf": true } for complete sheets, or use cad_auto_dimension alone for dimensions only.',
                       '3. Never replace the original files. Report where the results are, which files failed, and which have warnings I should check (for example open contours).',
                     ].join('\n'),
                   },

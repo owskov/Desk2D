@@ -49,6 +49,8 @@ import {
   writeLaserDxf,
 } from '../laser/laserCleanup';
 import { dimensionDefaults } from './agentPreferences';
+import { createWorkingDrawing, workingSheetId, type SheetOptions } from '@core/workingDrawing';
+import { readSheetProfiles } from '@core/sheetProfiles';
 import { autoDimensionDocument, fitTextHeight } from './autoDimension';
 import { elevationPaths } from './elevationPaths';
 import {
@@ -1030,6 +1032,7 @@ const BATCH_MAX_FILES = 500;
 /** One `cad_batch` call returns after about this long; AI apps give up on a tool call after 60 s or more. */
 const BATCH_DEFAULT_SECONDS = 40;
 const BATCH_STEP_TOOLS = new Set<string>([
+  'cad_create_working_drawing',
   'cad_laser_cleanup',
   'cad_auto_dimension',
   'cad_measure_and_check',
@@ -1158,6 +1161,7 @@ function isMutatingToolCall(toolName: string, args: Record<string, unknown>): bo
   if (toolName === 'cad_laser_cleanup') return args.apply !== false;
   if (toolName === 'cad_nest') return args.apply === true;
   if (toolName === 'cad_auto_dimension') return true;
+  if (toolName === 'cad_create_working_drawing') return args.planOnly !== true;
   if (
     toolName === 'cad_new_drawing' ||
     toolName === 'cad_open' ||
@@ -2729,6 +2733,21 @@ export async function executeAgentTool(
           throw new Error('Preview height must be a finite number in 160..2400.');
         }
         const bb = parseBBox(args.bbox, 'bbox');
+        if (args.sheet === true) {
+          const layout=session.doc.layouts.find(l=>l.id.startsWith(workingSheetId));
+          if (!layout || requestedFormat!=='png' || typeof document==='undefined' || bb)
+            throw new Error('Sheet preview requires a working drawing and full desktop PNG without bbox.');
+          const canvas=document.createElement('canvas');
+          canvas.width=Math.max(160,Math.min(2400,Number(args.width??1800)));
+          canvas.height=Math.max(160,Math.min(2400,Number(args.height??1200)));
+          const ctx=canvas.getContext('2d');
+          if (!ctx) throw new Error('Working drawing preview unavailable.');
+          const {renderPlotPreview}=await import('../renderer/canvasRenderer');
+          renderPlotPreview(ctx,canvas.width,canvas.height,session.doc,layout);
+          return {ok:true, mutated:false,summary:'Rendered the full working drawing. Inspect the sheet and table.',
+            image:{mimeType:'image/png',dataBase64:canvas.toDataURL('image/png').split(',')[1],alt:'Working drawing'},
+            data:{format:'png',width:canvas.width,height:canvas.height,layoutId:layout.id}};
+        }
         const rendered = renderAnnotatedSvgPreview(session.doc, {
           width: args.width !== undefined ? args.width : 960,
           height: args.height !== undefined ? args.height : 640,
@@ -2955,6 +2974,38 @@ export async function executeAgentTool(
         });
       }
 
+      case 'cad_create_working_drawing': {
+        const session=sessionMgr.getExistingSession(sessionId);
+        if (!session) throw new Error('Open a part before creating a working drawing.');
+        for(const key of ['preview','planOnly']) {
+          if(args[key]!==undefined && typeof args[key]!=='boolean') throw new Error(key+' must be true or false.');
+        }
+        const defaults=hostIO?.draftingProfile;
+        const options:SheetOptions={};
+        if(defaults?.precision) options.precision=Number(defaults.precision);
+        if(defaults?.strategy) options.strategy=defaults.strategy;
+        if(defaults?.layer) options.layer=parseSafeName(defaults.layer,'layer');
+        if(args.profile!==undefined) {
+          const profile=readSheetProfiles().find(p=>p.name===args.profile);
+          if(!profile) throw new Error('Unknown sheet profile. Save it under Annotate > Working Drawing in this installation.');
+          Object.assign(options,profile.settings);
+        }
+        for(const k of ['paper','orientation','scale','holeTable','strategy','paperTextMm','precision','company','title','revision','drawingNumber','material','tolerance']) {
+          if(args[k]!==undefined) {
+            if(args[k]===null) throw new Error('Invalid sheet option '+k);
+            Object.assign(options,{[k]:args[k]});
+          }
+        }
+        const {doc,layout,report}=createWorkingDrawing(session.doc,options);
+        const apply=args.planOnly!==true;
+        if(apply) sessionMgr.setSessionDocument(sessionId,doc,{recordUndo:true});
+        return await notifyIfMutated({ok:true,mutated:apply,
+          summary:(apply?'Created':'Proposed')+' '+report.paperSize+' working drawing at '+report.scale+
+            ' with '+report.holes+' holes. Check the sheet, references and warnings before use.'+
+            (apply?' Use cad_render_preview sheet=true format=png for the sheet.':' No changes applied.'),
+          data:{...report,...(apply?{layoutId:layout.id}:{})}});
+      }
+
       case 'cad_auto_dimension': {
         const session = sessionMgr.getExistingSession(sessionId);
         if (!session) {
@@ -3069,6 +3120,13 @@ export async function executeAgentTool(
           suffix = output.suffix;
         }
         const overwrite = output.overwrite === true;
+        const sheetIndex=steps.findIndex(s=>s.tool==='cad_create_working_drawing');
+        const working=sheetIndex>=0;
+        if(working && (sheetIndex!==steps.length-1 || steps[sheetIndex].args.planOnly===true ||
+            !['dxf','pdf','f2d'].includes(format))) throw new Error('Working drawings must be applied last and exported to DXF, PDF or F2D.');
+        if(output.alsoPdf!==undefined && typeof output.alsoPdf!=='boolean') throw new Error('alsoPdf must be true or false.');
+        if(output.alsoPdf && (!working || format!=='dxf')) throw new Error('alsoPdf requires a working drawing step and DXF output.');
+        if(working && overwrite) throw new Error('Use a new output folder for working drawings. Originals must not be overwritten.');
         // Output names earlier portions of the same job used (from data.next), so "part.dxf" from another
         // sub-folder still becomes "part_2.dxf" instead of meeting the first one.
         const usedNames = new Set<string>();
@@ -3244,6 +3302,8 @@ export async function executeAgentTool(
           const stepNotes: string[] = [];
           let error: string | undefined;
           let written: string | undefined;
+          let pdf: string | undefined;
+          let sheet: Record<string, unknown> | undefined;
           const opened = await executeAgentTool(mgr, 'cad_open', { path: file }, batchIO);
           if (!opened.ok) {
             error = opened.error ?? opened.summary;
@@ -3262,6 +3322,11 @@ export async function executeAgentTool(
                 break;
               }
               stepNotes.push(res.summary);
+              if(step.tool==='cad_create_working_drawing' && res.data) {
+                const {paperSize,orientation,scale,units,dimensions,holes,tableRows,details,quality}=res.data;
+                sheet={paperSize,orientation,scale,units,dimensions,holes,tableRows,details:Array.isArray(details)?details.length:0,
+                  reviewRequired:true,unresolved:isPlainObject(quality) && Array.isArray(quality.unresolved)?quality.unresolved.length:0};
+              }
               const stepWarnings = res.data?.warnings;
               if (Array.isArray(stepWarnings)) fileWarnings.push(...stepWarnings.map(String));
               // Only the last laser step writes the batch output itself; a file a step exports on the way is not it.
@@ -3272,6 +3337,12 @@ export async function executeAgentTool(
               const saved = await executeAgentTool(mgr, 'cad_save_or_export', { format, path: outPath, overwrite }, batchIO);
               if (!saved.ok) error = saved.error ?? saved.summary;
               else written = typeof saved.data?.path === 'string' ? saved.data.path : outPath;
+              if(written && output.alsoPdf) {
+                const path=outPath.slice(0,-4)+'.pdf';
+                const plotted=await executeAgentTool(mgr,'cad_save_or_export',{format:'pdf',path,overwrite:false},batchIO);
+                if(!plotted.ok) error='DXF written, PDF failed. '+(plotted.error??plotted.summary);
+                else pdf=typeof plotted.data?.path==='string'?plotted.data.path:path;
+              }
             }
           }
 
@@ -3283,6 +3354,8 @@ export async function executeAgentTool(
             file,
             ok,
             ...(written ? { output: written } : {}),
+            ...(pdf ? {pdf} : {}),
+            ...(sheet ? {sheet} : {}),
             ...(error ? { error: clip(error, 400) } : {}),
             ...(stepNotes.length > 0 ? { result: clip(stepNotes.join(' '), 400) } : {}),
             ...(fileWarnings.length > 0 ? { warnings: fileWarnings.slice(0, 5).map((w) => clip(w, 200)) } : {}),
@@ -3356,6 +3429,9 @@ export async function executeAgentTool(
             succeeded,
             failed,
             withWarnings,
+            ...(working ? {qualityReport:{sheetsCreated:results.filter(r=>r.sheet && r.output).length,
+              visualReviewPending:results.filter(r=>r.sheet && r.output).length,failed,withWarnings,
+              unresolvedLabels:results.reduce((n,r)=>n+Number(isPlainObject(r.sheet)?r.sheet.unresolved:0),0)}} : {}),
             ...(earlierResults > 0 ? { skippedEarlierResults: earlierResults } : {}),
             ...(skippedLinks > 0 ? { skippedLinks } : {}),
             ...(skipped > 0 ? { remaining: skipped } : {}),

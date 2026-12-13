@@ -192,6 +192,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
   let lastAction = 'Waiting for the AI agent…';
   const warnings = new Map<string, LayoutWarning>();
   let preview: { tabId: string; revision: number } | undefined;
+  const sheetEdits = new Map<string, number>();
   const recordReview = (tabId: string, revision: number, warning?: LayoutWarning) => {
     if (warning) warnings.set(tabId, warning);
     else warnings.delete(tabId);
@@ -415,6 +416,8 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       }
       bound.syncedRevision = res.committedRevision;
       preview = undefined;
+      if (call.tool === 'cad_create_working_drawing') sheetEdits.set(bound.tabId, res.committedRevision);
+      else sheetEdits.delete(bound.tabId);
       if (affectsLayout(call.baseDoc, snapshot, call.tool)) recordReview(bound.tabId, res.committedRevision, 'missing');
       pin = capture();
       call.applied = true;
@@ -547,6 +550,13 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       if (tool === 'cad_render_preview' && args && typeof args === 'object' && (args as { format?: unknown }).format === undefined) {
         (args as { format?: string }).format = 'png';
       }
+      // Only a full sheet image can verify its title and table. Allow model-only
+      // detail previews without clearing the outstanding sheet review.
+      const needsSheet = !!call.baseDoc && !!bound && sheetEdits.get(bound.tabId) === bound.syncedRevision;
+      const renderArgs = args as { format?: string; sheet?: boolean; bbox?: unknown };
+      if (tool === 'cad_render_preview' && needsSheet && renderArgs?.format === 'png' && !renderArgs.bbox) {
+        renderArgs.sheet ??= true;
+      }
       const resp = (await dispatch(msg)) as JsonRpcResponse | null;
       const summary = summaryOf(resp);
       if (summary?.ok && current() && call.baseDoc && bound && boundTab()?.editRevision === bound.syncedRevision) {
@@ -559,12 +569,13 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
           recordReview(bound.tabId, bound.syncedRevision, 'missing');
         }
         const partPreview = tool === 'cad_auto_dimension' && (args as { preview?: boolean })?.preview === true;
-        if (deps.paired && call.applied && (batch?.preview === true || partPreview)) {
+        const sheetPreview = tool === 'cad_create_working_drawing' && (args as { preview?: boolean })?.preview !== false;
+        if (deps.paired && call.applied && (batch?.preview === true || partPreview || sheetPreview)) {
           const revision = bound.syncedRevision;
           try {
             const rendered = await dispatch({ jsonrpc: '2.0', id: rawId, method: 'tools/call', params: {
               name: 'cad_render_preview', arguments: { format: 'png', width: 1800, height: 1200,
-                showGrid: false, showAxes: false, showScaleBar: false },
+                ...(sheetPreview ? {sheet:true} : {}), showGrid: false, showAxes: false, showScaleBar: false },
             } }) as JsonRpcResponse | null;
             const png = (rendered?.result as { content?: typeof content } | undefined)?.content?.find(
               item => item.type === 'image' && item.mimeType === 'image/png' && item.data);
@@ -579,7 +590,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
             content.push({ type: 'text', text: 'Edit applied. No inline preview available. Do not redraw. Use cad_render_preview.' });
           }
         }
-        if (tool === 'cad_render_preview' && !(args as { bbox?: unknown }).bbox &&
+        if (tool === 'cad_render_preview' && !renderArgs.bbox && (!needsSheet || renderArgs.sheet === true) &&
             content.some(item => item.type === 'image' && item.mimeType === 'image/png' && item.data)) {
           preview = { tabId: bound.tabId, revision: bound.syncedRevision };
         }
