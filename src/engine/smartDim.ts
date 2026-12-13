@@ -48,6 +48,7 @@ type PartialSet = {
   selection: ReadonlySet<string>;
   baseCount: number;
   holes: number;
+  addedHoleCounts: ReadonlyMap<number,number>;
   bounds: NonNullable<AutoDimensionResult['partBounds']>;
   layers: CadDocument['layers'];
   blocks: CadDocument['blocks'];
@@ -68,9 +69,10 @@ function editorPlan(doc: CadDocument, ids: ReadonlySet<string>, strategy: PartSt
     const next = autoDimensionDocument(base,options);
     const b = next.partBounds, old = previous.bounds;
     if (b && b.minX===old.minX && b.minY===old.minY && b.maxX===old.maxX && b.maxY===old.maxY &&
-        // A saved or independent partial set can already label holes of the
-        // same size. Replanning without the latest set could erase its count.
-        !next.usesExistingCallouts && holeCount(next) > previous.holes && next.added > 0) {
+        holeCount(next) > previous.holes && next.added > 0 &&
+        // A replacement must restore every count it removes. An existing
+        // label for an unrelated diameter does not prevent expansion.
+        [...previous.addedHoleCounts].every(([d,n])=>(next.addedHoleCounts?.get(d) ?? 0) >= n)) {
       return {plan: next, baseCount:previous.baseCount};
     }
   }
@@ -128,12 +130,10 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
   if (baseCount !== state.previewBaseCount) return startSmartDim(doc,ids,state.mode as PartStrategy);
   const count = result.added + (result.centerLinesAdded ?? 0);
   if (!count) return { nextState: null, logs: result.notes };
-  // Only extend one continuous selection. A separate pick leaves both
-  // applied sets intact and ends the editor's ownership of the first set.
-  if (result.partialSelection && result.partBounds && ids.size &&
-      (baseCount !== undefined || !partialSets.has(doc.entities))) {
+  if (result.partialSelection && result.partBounds && result.addedHoleCounts && ids.size) {
     partialSets.set(result.doc.entities,{
       selection:ids,baseCount:result.doc.entities.length-count,holes:holeCount(result),
+      addedHoleCounts:result.addedHoleCounts,
       bounds:result.partBounds,layers:result.doc.layers,blocks:result.doc.blocks,
     });
   }

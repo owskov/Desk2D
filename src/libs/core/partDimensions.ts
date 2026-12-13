@@ -49,8 +49,8 @@ export interface AutoDimensionResult {
   skippedDuplicates: number;
   overall: { width: number; height: number } | null;
   holeGroups: Array<{ diameter: number; count: number }>;
-  /** Existing labels on this part may already cover some of the proposed holes. */
-  usesExistingCallouts?: boolean;
+  /** Hole counts actually labelled by this editor operation, excluding retained annotations. */
+  addedHoleCounts?: ReadonlyMap<number,number>;
   notes: string[];
   /** Geometry that could not be measured (also listed in `notes`): the dimensions may be incomplete. */
   warnings: string[];
@@ -145,8 +145,7 @@ const COUNT_UNCLEAR =
 /**
  * How many holes a callout speaks for: "4x <>" is four, a plain diameter is one. `null` when the text
  * has a number of its own that cannot be told from a count (a thread such as "M8x1.25", "2x10", a depth
- * "DP 5") or says "typical" without a number: the caller then takes the callout as right instead of
- * reporting a difference it cannot be sure of.
+ * "DP 5") or says "typical" without a number. Preserve the label and ask for review.
  */
 export function calloutCount(textOverride: string | undefined): number | null {
   // Formatting codes of imported multi-line text (\A1; {\H2.5x;...} \P) are not part of the wording.
@@ -562,7 +561,10 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     }
   }
 
-  let usesExistingCallouts = false;
+  const nearby = recogniseRoundFeatures(doc,unselected.filter(e => entityMatchesBox(e,bbox!,true,doc)),1e-8);
+  const omitted = alreadySelected ? nearby.filter(e => !alreadySelected(e)) : nearby;
+  const partial = omitted.length > 0;
+  const addedHoleCounts = options.interactive ? new Map<number,number>() : undefined;
   if (options.holes !== false && circles.length > 0) {
     const ordered: Circle[][] = [];
     for (const c of [...circles].sort((a,b) => a.radius - b.radius)) {
@@ -592,10 +594,13 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       // A callout that belongs to a block counts too: it is on the drawing, and replaceExisting does not renew it.
       const present = allDims.filter((d) => group.some((hole) => isCalloutOn(d, hole, tol * 10)));
       if (present.length > 0) {
-        usesExistingCallouts = true;
         const counts = present.map((d) => calloutCount(d.textOverride));
-        // A count that cannot be read for sure is taken as right: a wrong "does not fit" would be worse than none.
-        const covered = counts.includes(null) ? group.length : counts.reduce<number>((sum, n) => sum + (n ?? 0), 0);
+        if (counts.includes(null)) {
+          if (smart) warn(`Cannot verify the hole count for ⌀${diameter}. Check the existing dimension text or referenced note. The label was preserved.`);
+          skippedDuplicates++;
+          continue;
+        }
+        const covered = counts.reduce<number>((sum, n) => sum + (n ?? 0), 0);
         if (covered === group.length) skippedDuplicates++;
         else {
           // Where the callouts are decides what can be done about them: replaceExisting renews the drawing's own, not a block's.
@@ -618,6 +623,19 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
         }
         continue;
       }
+      // A grouped leader may point at an unselected hole but cover some of
+      // the selected ones. Never label more holes than the part can contain.
+      if (partial && allDims.length) {
+        const outside = omitted.filter((e): e is Circle => e.type==='circle' &&
+          Math.abs(e.radius-group[0].radius)*2 <= tol);
+        const other = allDims.filter(d => outside.some(h=>isCalloutOn(d,h,tol*10)));
+        const counts = other.map(d=>calloutCount(d.textOverride));
+        if (counts.includes(null) || counts.reduce<number>((sum,n)=>sum+(n??0),0) > outside.length) {
+          warn(`Overlapping hole counts possible for ⌀${diameter}. No new diameter label added. Select the complete part and check existing counts.`);
+          continue;
+        }
+        if (counts.some(n=>(n??0)>1)) warn('Check that existing and selected hole groups do not overlap before using these counts.');
+      }
       const prefixChars = 1 + (group.length > 1 ? `${group.length}x `.length : 0);
       const labelW = labelWidth(anchor.radius * 2, dimStyle.precision, textHeight, prefixChars);
       let reach = anchor.radius + gap * 0.75;
@@ -632,6 +650,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       const collides = (b: BBox) => placed.some((o) => b.minX < o.maxX && b.maxX > o.minX && b.minY < o.maxY && b.maxY > o.minY);
       for (let tries = 0; tries < 8 && collides(boxAt(reach)); tries++) reach += textHeight * 3;
       placed.push(boxAt(reach));
+      const before = created.length;
       push({
         type: 'dimension',
         dimType: 'diameter',
@@ -640,12 +659,10 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
         textPos: { x: anchor.center.x + reach * diag, y: anchor.center.y + reach * diag },
         ...(group.length > 1 ? { textOverride: `${group.length}x <>` } : {}),
       });
+      if (created.length > before) addedHoleCounts?.set(diameter,group.length);
     }
   }
 
-  const nearby = recogniseRoundFeatures(doc,unselected.filter(e => entityMatchesBox(e,bbox!,true,doc)),1e-8);
-  const omitted = alreadySelected ? nearby.filter(e => !alreadySelected(e)) : nearby;
-  const partial = omitted.length > 0;
   if (partial) {
     const count = omitted.filter(e => e.type === 'circle').length;
     warn(count ? `Partly selected. Up to ${count} hole${count === 1 ? '' : 's'} omitted. Check which circles belong to the part.`
@@ -706,7 +723,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     quality,
     ...(options.interactive && { fitBounds }),
     partialSelection: partial,
-    usesExistingCallouts,
+    addedHoleCounts,
     partBounds: bbox,
     doc: { ...baseDoc, entities: [...baseDoc.entities, ...created] },
     centerLinesAdded: lines.length,

@@ -143,6 +143,55 @@ describe('Smart Dimension references and preservation', () => {
     expect(apply.pushUndo).toBe(true);
     return apply.docPatch!(doc);
   }
+  it.each(['auto','baseline','chain'] as const)('expands %s counts independently of another diameter, including after Undo', strategy => {
+    for (const reopen of [false,true]) {
+      const doc = raw([outline,...four,circle(80,40,3)]);
+      const marked = applySelection(doc,[doc.entities[0].id,doc.entities[5].id],strategy);
+      const base = reopen ? parseDxf(writeDxf(marked)) : marked;
+      const small = dims(base).find(d=>d.dimType==='diameter')!;
+      const ids = base.entities.slice(0,5).map(e=>e.id);
+      const two = applySelection(base,ids.slice(0,3),strategy);
+      const three = applySelection(two,ids.slice(0,4),strategy);
+      // Reusing an earlier document mirrors the editor restoring its Undo snapshot.
+      for (const [result,n] of [[two,2],[three,3],[applySelection(three,[],strategy),4],
+        [applySelection(two,base.entities.slice(0,6).map(e=>e.id),strategy),4]] as const) {
+        const labels = dims(result).filter(d=>d.dimType==='diameter');
+        expect(labels).toContain(small);
+        expect(labels.filter(d=>d!==small).map(d=>d.textOverride)).toEqual([n+'x <>']);
+      }
+    }
+  });
+  it.each([false,true])('prevents a second two-hole label for overlapping pairs of three holes (reopen: %s)', reopen => {
+    const doc = raw([outline,...four.slice(0,3)]);
+    const left = applySelection(doc,doc.entities.slice(0,3).map(e=>e.id));
+    const base = reopen ? parseDxf(writeDxf(left)) : left;
+    const ids = [0,1,3].map(i=>base.entities[i].id);
+    const plan = dimension(base,{...auto,selection:new Set(ids)});
+    expect(plan.quality?.reviewRequired).toBe(true);
+    expect(startSmartDim(base,new Set(ids)).nextState?.prompt).toMatch(/overlapping hole counts/i);
+    const after = applySelection(base,ids);
+    expect(dims(after).filter(d=>d.dimType==='diameter').map(d=>d.textOverride)).toEqual(['2x <>']);
+  });
+  it.each(['<> DP 5','<> (SEE NOTE 3)'])('preserves unverifiable DXF hole counts and requests review for %s', async text => {
+    const doc = raw([outline,...four,entity('DIMENSION',10,135,20,60,11,155,21,75,70,35,1,text,
+      100,'AcDbDiametricDimension',15,145,25,60,40,20)]);
+    const before = structuredClone(doc.entities);
+    const mgr = new AgentSessionManager();
+    mgr.setSessionDocument('default',doc,{resetHistory:true});
+    expect(startSmartDim(doc,new Set()).nextState?.prompt).toMatch(/verify.*hole count/i);
+    for (const planOnly of [true,false,false]) {
+      const result = await executeAgentTool(mgr,'cad_auto_dimension',{planOnly});
+      expect(result.ok).toBe(true);
+      expect(result.data?.quality).toMatchObject({reviewRequired:true});
+      expect(result.summary).toMatch(/verify.*hole count/i);
+      if (planOnly) expect(mgr.getDocument().entities).toEqual(before);
+    }
+    const reopened = parseDxf(writeDxf(mgr.getDocument()));
+    expect(dims(reopened).filter(d=>d.dimType==='diameter').map(d=>d.textOverride)).toEqual([text]);
+    const repeat = startSmartDim(reopened,new Set());
+    expect(repeat.nextState).toBeNull();
+    expect(repeat.logs?.join(' ')).toMatch(/verify.*hole count/i);
+  });
   it.each(['auto','baseline','chain'] as const)('keeps both independent %s callouts when selecting the full part', strategy => {
     for (const reopen of [false,true]) {
       const doc = raw([outline,...four]);
