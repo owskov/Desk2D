@@ -69,7 +69,8 @@ function strokes(doc: CadDocument, d: DimensionEntity) {
 /** Place new annotations only. Short spans go inside, overall dimensions outside.
  * Candidates are bounded. Unresolved collisions remain explicit in the report. */
 export function layoutPartDimensions(doc: CadDocument, part: BBox, created: DimensionEntity[],
-  strategy: PartStrategy, missingPositions: string[], h: number): PartQuality {
+  strategy: PartStrategy, missingPositions: string[], h: number,
+  existing: { x: DimensionEntity[]; y: DimensionEntity[] }, spanTolerance: number): PartQuality {
   const width = measureLabels();
   const labels: BBox[] = [];
   const lines: Segment[] = [];
@@ -122,6 +123,23 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
   const pending = [...created].sort((a, b) => Number(a.dimType === 'diameter') - Number(b.dimType === 'diameter') ||
     computeDimensionGeometry(a, doc).value - computeDimensionGeometry(b, doc).value);
   const depths = { left: 0, right: 0, top: 0, bottom: 0 };
+  // Keep imported and hand-placed overall dimensions outermost. If there is
+  // no room between one and the part, try the opposite side of the part.
+  const limits = { left: Infinity, right: Infinity, top: Infinity, bottom: Infinity };
+  for (const axis of ['x','y'] as const) {
+    const horizontal = axis === 'x';
+    const start = horizontal ? part.minX : part.minY;
+    const end = horizontal ? part.maxX : part.maxY;
+    for (const d of existing[axis]) {
+      if (Math.abs(Math.min(d.p1[axis], d.p2[axis]) - start) > spanTolerance ||
+          Math.abs(Math.max(d.p1[axis], d.p2[axis]) - end) > spanTolerance) continue;
+      const line = computeDimensionGeometry(d, doc).dimLineStart;
+      const low = horizontal ? part.minY - line.y : part.minX - line.x;
+      const high = horizontal ? line.y - part.maxY : line.x - part.maxX;
+      const side = horizontal ? low > 0 ? 'bottom' : 'top' : low > 0 ? 'left' : 'right';
+      if (Math.max(low, high) > 0) limits[side] = Math.min(limits[side], Math.max(low, high));
+    }
+  }
   for (const d of pending) {
     const candidates: { pos: Point2D; cost: number; side?: keyof typeof depths; depth?: number }[] = [];
     if (d.dimType === 'diameter') {
@@ -173,6 +191,7 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
     let chosen = candidates[0];
     let found = false;
     for (const candidate of candidates) {
+      if (candidate.side && candidate.depth! + 2 * h > limits[candidate.side]) continue;
       place(candidate);
       const box = dimensionLabelBox(doc, d, width);
       if (bboxIntersects(part, box) || conflict(box, strokes(doc, d))) continue;

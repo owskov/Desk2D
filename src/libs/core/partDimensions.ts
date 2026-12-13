@@ -13,6 +13,8 @@ import { getLayer } from './colors';
  * agent tool, so a whole folder gets the same result without the agent placing every dimension.
  */
 export interface AutoDimensionOptions {
+  /** Show the editor's visible correction path instead of MCP arguments. */
+  editorHelp?: boolean;
   strategy?: PartStrategy;
   centerMarks?: boolean;
   symmetryAxes?: boolean;
@@ -34,6 +36,7 @@ export interface AutoDimensionOptions {
 }
 
 export interface AutoDimensionResult {
+  partialSelection?: boolean;
   canReselect?: boolean;
   partBounds?: BBox;
   quality?: PartQuality;
@@ -595,8 +598,10 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
           const blockNames = Array.from(new Set(fromBlocks.map((d) => blockCallouts.get(d) as string))).map((name) => `"${name}"`).join(', ');
           const where =
             fromBlocks.length === 0 ? '' : fromBlocks.length === present.length ? ` (inside block ${blockNames})` : ` (${fromBlocks.length} of them inside block ${blockNames})`;
-          const remedy =
-            fromBlocks.length === 0
+          const remedy = options.editorHelp
+            ? (fromBlocks.length ? 'edit the existing count in the block definition.' :
+              'select the diameter and correct the count in Properties → Override.')
+            : fromBlocks.length === 0
               ? 'correct the callout, or run again with replaceExisting=true to renew all dimensions.'
               : fromBlocks.length === present.length
                 ? 'correct the callout in the block (replaceExisting does not renew a dimension that belongs to a block).'
@@ -653,7 +658,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   if (lines.length && !centers?.layer) baseDoc.layers = [...layers, { name: 'CENTER', color: '#f87171',
     linetype: 'CENTER', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true }];
   if (lines.length) baseDoc.entities = [...entities, ...lines];
-  const quality = options.strategy && layoutPartDimensions(baseDoc, bbox, created, options.strategy, missing, textHeight);
+  const quality = options.strategy && layoutPartDimensions(baseDoc, bbox, created, options.strategy, missing, textHeight, existing, tol);
   if (quality && centers) {
     quality.symmetryAxes = centers.verified;
     quality.markedHoles = centers.marked;
@@ -680,6 +685,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
 
   return {
     quality,
+    partialSelection: partial,
     partBounds: bbox,
     doc: { ...baseDoc, entities: [...baseDoc.entities, ...created] },
     centerLinesAdded: lines.length,

@@ -1096,6 +1096,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   };
 
+  const previewBaseCount = activeCommand?.previewBaseCount;
   // PASS 1: Scene Layer Render Effect — ONLY runs when geometry, camera, selection, theme, or viewport layout changes!
   // Moving the cursor, hovering, snapping, or drawing rubberbands NEVER triggers this pass!
   useEffect(() => {
@@ -1106,7 +1107,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const ctx = ensureCanvasSize(canvas, size.width, size.height, dpr);
     if (!ctx) return;
 
-    renderCadScene(ctx, size.width, size.height, doc, {
+    const sceneDoc = previewBaseCount === undefined ? doc : {...doc,entities:doc.entities.slice(0,previewBaseCount)};
+    renderCadScene(ctx, size.width, size.height, sceneDoc, {
       selectedIds,
       hoveredId: null,
       hoveredGrip: null,
@@ -1162,6 +1164,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   }, [
     size,
     doc,
+    previewBaseCount,
     selectedIds,
     theme,
     compareOverlay,

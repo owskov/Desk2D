@@ -33,6 +33,70 @@ describe('Smart Dimension references and preservation', () => {
   const four = holes.map(([x,y])=>circle(x,y));
   const overlap = entity('LINE',10,20,20,0,11,140,21,0);
   const outline = polygon([0,0],[160,0],[160,80],[0,80]);
+  function applySelection(doc: CadDocument, ids: string[], strategy: 'auto'|'baseline'|'chain' = 'auto') {
+    const preview = startSmartDim(doc,new Set(ids),strategy).nextState!;
+    const apply = smartDimInput(preview,'APPLY',doc);
+    expect(apply.pushUndo).toBe(true);
+    return apply.docPatch!(doc);
+  }
+  it.each(['auto','baseline','chain'] as const)('expands a partial %s set in one preview and keeps overall dimensions outside', strategy => {
+    const doc = raw([outline,...four,overlap]);
+    const ids = doc.entities.slice(0,3).map(e=>e.id);
+    const partial = applySelection(doc,ids,strategy);
+    const before = structuredClone(partial.entities);
+    expect(dims(partial).find(d=>d.dimType==='diameter')?.textOverride).toBe('2x <>');
+    expect(startSmartDim(partial,new Set(ids),strategy).nextState).toBeNull();
+    const preview = startSmartDim(partial,new Set(),strategy).nextState!;
+    expect(preview.prompt).toMatch(/update/i);
+    expect(preview.prompt).not.toContain('replaceExisting');
+    expect(preview.pendingEntities?.some(e=>e.type==='dimension' && e.textOverride==='4x <>')).toBe(true);
+    expect(smartDimInput(preview,'CANCEL',partial).docPatch).toBeUndefined();
+    expect(partial.entities).toEqual(before);
+    const full = applySelection(partial,[],strategy);
+    expect(dims(full)).toHaveLength(7);
+    expect(dims(full).filter(d=>d.dimType==='diameter').map(d=>d.textOverride)).toEqual(['4x <>']);
+    const rows = dims(full).filter(d=>d.linearDir==='horizontal').sort((a,b)=>b.textPos.y-a.textPos.y);
+    expect(rows.map(d=>d.p2.x-d.p1.x)).toEqual(strategy==='chain'?[20,120,160]:[20,140,160]);
+    expect(rows[2].textPos.y).toBeLessThan(rows[1].textPos.y);
+    expect(full.entities.filter(e=>e.type==='line' && e.layer==='CENTER')).toHaveLength(10);
+    expect(partial.entities).toEqual(before);
+    expect(startSmartDim(full,new Set()).nextState).toBeNull();
+    expect(dimension(parseDxf(writeDxf(full)),auto).added).toBe(0);
+  });
+  it('updates the count even when the centre layer was locked throughout', () => {
+    const doc = raw([outline,...four]);
+    doc.layers = [...doc.layers.filter(l=>l.name!=='CENTER'),{...doc.layers[0],name:'CENTER',locked:true}];
+    const partial = applySelection(doc,doc.entities.slice(0,3).map(e=>e.id));
+    const full = applySelection(partial,[]);
+    expect(dims(full).filter(d=>d.dimType==='diameter').map(d=>d.textOverride)).toEqual(['4x <>']);
+    expect(full.entities.some(e=>e.layer==='CENTER')).toBe(false);
+  });
+  it('updates only the previous partial set, including when all position rows exist already', () => {
+    const doc = raw([outline,...four]);
+    const manual: DimensionEntity = {...makeBaseProps(doc),type:'dimension',dimType:'linear',linearDir:'horizontal',
+      p1:{x:0,y:0},p2:{x:160,y:0},textPos:{x:80,y:-65},textOverride:'KEEP'};
+    doc.entities.push(manual);
+    const partial = applySelection(doc,doc.entities.slice(0,4).map(e=>e.id));
+    const full = applySelection(partial,doc.entities.slice(0,5).map(e=>e.id));
+    expect(full.entities).toContain(manual);
+    expect(dims(full).find(d=>d.dimType==='diameter')?.textOverride).toBe('4x <>');
+  });
+  it('preserves an edited or reopened callout and offers a visible remedy', () => {
+    const doc = raw([outline,...four]);
+    const partial = applySelection(doc,doc.entities.slice(0,3).map(e=>e.id));
+    const edited = {...partial,entities:partial.entities.map(e=>e.type==='dimension' && e.dimType==='diameter'
+      ? {...e,textOverride:'2x <> REF'} : e)};
+    for (const d of [edited,parseDxf(writeDxf(partial))]) {
+      const start = startSmartDim(d,new Set());
+      expect(start.logs?.join(' ')).not.toContain('replaceExisting');
+      expect(start.logs?.join(' ')).toMatch(/Properties/);
+      const full = applySelection(d,[]);
+      expect(full.entities.slice(0,d.entities.length)).toEqual(d.entities);
+      const row = (span: number) => dims(full).find(e=>e.dimType==='linear' && Math.abs(e.p2.x-e.p1.x)===span)!;
+      expect(computeDimensionGeometry(row(140),full).dimLineStart.y)
+        .toBeGreaterThan(computeDimensionGeometry(row(160),full).dimLineStart.y);
+    }
+  });
   it.each([
     ['unpicked overlap', [outline], [overlap]],
     ['unpicked exploded copy', [outline], plate],

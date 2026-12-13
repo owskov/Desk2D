@@ -41,9 +41,43 @@ function counts(plan: AutoDimensionResult, separator: string) {
   return `${plan.added} dimension${plan.added === 1 ? '' : 's'}${separator}${lines} centre line${lines === 1 ? '' : 's'}`;
 }
 
+// Only an unchanged set just applied in this editor may be laid out again.
+// Entity edits and file imports create a new array, invalidating ownership.
+// The weak key also permits Undo to restore the earlier partial state.
+type PartialSet = {
+  selection: ReadonlySet<string>;
+  baseCount: number;
+  holes: number;
+  bounds: NonNullable<AutoDimensionResult['partBounds']>;
+  layers: CadDocument['layers'];
+  blocks: CadDocument['blocks'];
+};
+const partialSets = new WeakMap<CadDocument['entities'],PartialSet>();
+
+// A locked CENTER layer suppresses marks, not the holes being dimensioned.
+function holeCount(plan: AutoDimensionResult) {
+  return plan.holeGroups.reduce((total, group) => total + group.count, 0);
+}
+
+function editorPlan(doc: CadDocument, ids: ReadonlySet<string>, strategy: PartStrategy) {
+  const options = {strategy,selection:ids.size ? ids : undefined,editorHelp:true};
+  const previous = partialSets.get(doc.entities);
+  if (previous && previous.layers === doc.layers && previous.blocks === doc.blocks &&
+      (!ids.size || [...previous.selection].every(id=>ids.has(id)))) {
+    const base = {...doc,entities:doc.entities.slice(0,previous.baseCount)};
+    const next = autoDimensionDocument(base,options);
+    const b = next.partBounds, old = previous.bounds;
+    if (b && b.minX===old.minX && b.minY===old.minY && b.maxX===old.maxX && b.maxY===old.maxY &&
+        holeCount(next) > previous.holes && next.added > 0) {
+      return {plan: next, baseCount:previous.baseCount};
+    }
+  }
+  return {plan:autoDimensionDocument(doc,options),baseCount:undefined};
+}
+
 export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strategy: PartStrategy = 'auto'): CommandActionResult {
   const selection = ids.size ? ids : undefined;
-  const plan = autoDimensionDocument(doc, { strategy, selection });
+  const {plan,baseCount} = editorPlan(doc,ids,strategy);
   const count = plan.added + (plan.centerLinesAdded ?? 0);
   if (!count) {
     const message = plan.notes.join(' ');
@@ -62,7 +96,9 @@ export function startSmartDim(doc: CadDocument, ids: ReadonlySet<string>, strate
     nextState: {
       name: 'SMARTDIM', step: 0, mode: strategy, points: [], entityIds: [...ids], pendingEntities: ghost,
       previewDimStyles: {dimStyle: plan.doc.dimStyle, dimStyles: plan.doc.dimStyles},
-      prompt: `Preview · ${scope} · ${strategy === 'baseline' ? 'From datum' : strategy} · ${counts(plan, ' · ')}` +
+      previewBaseCount: baseCount,
+      prompt: (baseCount === undefined ? 'Preview' : 'Preview · Update partial dimensions') +
+        ` · ${scope} · ${strategy === 'baseline' ? 'From datum' : strategy} · ${counts(plan, ' · ')}` +
         (plan.warnings.length > 1 ? ` · ${plan.warnings.length} warnings (see history)` : '') +
         (plan.warnings[0] ? ` · ${plan.warnings[0]}` : ''),
       options: [
@@ -86,9 +122,16 @@ export function smartDimInput(state: ActiveCommandState, input: string, doc: Cad
     return startSmartDim(doc, ids, keyword.toLowerCase() as PartStrategy);
   }
   if (keyword && keyword !== 'APPLY') return { nextState: state, logs: ['Choose Apply, Pick part, Auto, From datum (Baseline), Chain or Cancel.'] };
-  const result = autoDimensionDocument(doc, { strategy: state.mode as PartStrategy, selection: ids.size ? ids : undefined });
+  const {plan:result,baseCount} = editorPlan(doc,ids,state.mode as PartStrategy);
+  if (baseCount !== state.previewBaseCount) return startSmartDim(doc,ids,state.mode as PartStrategy);
   const count = result.added + (result.centerLinesAdded ?? 0);
   if (!count) return { nextState: null, logs: result.notes };
+  if (result.partialSelection && result.partBounds && ids.size) {
+    partialSets.set(result.doc.entities,{
+      selection:ids,baseCount:result.doc.entities.length-count,holes:holeCount(result),
+      bounds:result.partBounds,layers:result.doc.layers,blocks:result.doc.blocks,
+    });
+  }
   return {
     nextState: null, executed: true, pushUndo: true, zoomAction: fitPart(result, false),
     selection: new Set(),

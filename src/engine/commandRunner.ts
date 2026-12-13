@@ -246,6 +246,8 @@ export interface ActiveCommandState {
    *  PLACEENTS (sheets): ready-made entities for one-shot canvas placement (e.g. Sheet Set Index Table). */
   pendingEntities?: CadEntity[];
   previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;
+  /** Hide only the partial Smart Dimension set being replaced by the ghost. */
+  previewBaseCount?: number;
   /** PLACEENTITIES: reference point of `pendingEntities` that lands on the picked point. */
   placeAnchor?: Point2D;
   /** PLACEENTITIES: what is being placed, for prompts ("table", "GD&T frame"). */
