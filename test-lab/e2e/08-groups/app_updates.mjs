@@ -161,6 +161,66 @@ export default {
         return `notify→${a.mode}, notify+consent→${b.mode}, off→${c.mode}`;
       });
 
+      await recordStep('Store app', 'Settings › Updates › install and retry', 'Store IPC only, error report preview, no EXE', async () => {
+        // Emulate the native boundary only. The actual Store and its rollout cannot run in a browser.
+        await page.addInitScript(() => {
+          window.storeCalls = [];
+          window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+            if (cmd === 'get_updater_capabilities') return {
+              bundleKind: 'msix', currentVersion: '1.0.0-beta.16', platform: 'windows',
+              windowsBuild: 26100, runningInstanceCount: 1, telemetryDisabledByEnv: true,
+            };
+            if (cmd === 'get_running_instance_count') return { totalCount: 1, sameSessionCount: 1 };
+            if (cmd === 'store_update') {
+              window.storeCalls.push(args.action);
+              if (args.action === 'install') {
+                if (window.storeAllow) return 'submitted';
+                throw '0x80070005';
+              }
+              return args.action === 'check' ? 'available' : 'ready';
+            }
+            if (cmd.endsWith('_desktop_update')) throw new Error('Unexpected non-Store update');
+            return null;
+          } };
+        });
+        guards.setNextNativeDialogDecision('accept');
+        await page.reload({ waitUntil: 'load' });
+        await page.getByTestId('ribbon-settings').click({ timeout: 10000 });
+        await page.getByTestId('settings-store-managed-hint').waitFor({ timeout: 4000 });
+        const mode = page.getByTestId('settings-update-mode');
+        assert(await mode.locator('option').count() === 3, 'Store mode should support auto, notify and manual');
+        await mode.selectOption('notify');
+        await page.getByTestId('settings-check-updates-btn').click();
+        const install = page.getByTestId('store-install');
+        await install.waitFor({ timeout: 5000 });
+        assert(await install.isEnabled(), 'Clean Store app should offer direct install');
+        assert(await page.getByTestId('update-manual-download-link').count() === 0, 'No EXE offered');
+        await install.click();
+        await page.getByTestId('update-error-card').waitFor({ timeout: 4000 });
+        const calls = await page.evaluate(() => window.storeCalls);
+        assert(calls.join(',') === 'check,download,install', 'Store sequence: ' + calls.join(','));
+        await page.locator('[data-testid="update-support"] summary').click();
+        await page.getByTestId('update-report').click();
+        const report = await page.getByTestId('feedback-description').inputValue({ timeout: 4000 });
+        assert(!(await page.getByTestId('feedback-opt-diagnostics').isChecked()), 'Update reports must not default to CAD diagnostics');
+        assert(report.includes('0x80070005') && report.includes('Microsoft Store') && report.includes('26100'), 'Missing Store diagnostics');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('feedback-description').waitFor({ state: 'hidden', timeout: 3000 });
+        await page.evaluate(() => { window.storeAllow = true; window.storeCalls = []; });
+        await page.getByTestId('ribbon-settings').click();
+        await mode.selectOption('auto');
+        await page.getByTestId('settings-check-updates-btn').click();
+        const arm = page.getByTestId('store-arm');
+        await arm.waitFor({ timeout: 4000 });
+        await arm.click();
+        await page.waitForFunction(() => /cancel|annuller/i.test(document.querySelector('[data-testid="store-arm"]')?.textContent ?? ''), null, { timeout: 3000 });
+        await page.evaluate(() => window.dispatchEvent(new Event('desk2d-store-close')));
+        await page.getByTestId('store-receipt').waitFor({ timeout: 4000 });
+        const retry = await page.evaluate(() => window.storeCalls);
+        assert(retry.join(',') === 'check,prefetch,install', 'Store close sequence: ' + retry.join(','));
+        return 'Access denied, editable report, retry, background download and install on close';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
       assert(guards.telemetry.consoleErrors.length === 0, `Console errors: ${guards.telemetry.consoleErrors.join(' | ')}`);
     } finally {

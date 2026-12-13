@@ -885,7 +885,6 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
     // Layer 1: Single OS-adapted Recommended card
     const winStoreAltLinks = [
       storeAppHref ? `<a href="${esc(storeHref)}" target="_blank" rel="noopener" data-store-cta data-track-event="cta_download" data-track-label="win-store">${esc(t.s7.recWinStoreWeb)}</a>` : '',
-      hasDemo ? `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-alt-browser">${esc(t.s7.recWinStoreAltBrowser)}</a>` : '',
       `<a href="${esc(primaryHref)}" download data-store-cta data-track-event="cta_download" data-track-label="win-setup-alt">${esc(t.s7.recWinStoreAltLink)}</a>`,
     ].filter(Boolean).join(' <span aria-hidden="true">·</span> ');
 
@@ -913,7 +912,13 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             </div>
             <div class="download-rec__action">
               <a class="btn btn--primary btn--lg" href="${esc(storeAppHref || storeHref)}"${storeAppHref ? '' : ' target="_blank" rel="noopener"'} data-store-cta data-track-event="cta_download" data-track-label="win-store">${STORE_ICON} ${esc(t.s7.recWinStoreBtn)}</a>
-              <p class="download-rec__alt"><span class="download-rec__alt-q">${esc(t.s7.recWinStoreAltPrefix)}</span> <span class="download-rec__alt-links">${winStoreAltLinks}</span></p>
+              ${hasDemo ? `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-alt-browser">${esc(t.s7.recWinStoreAltBrowser)}</a>` : ''}
+              <details class="download-rec__alt" data-install-options>
+                <summary>${esc(t.s7.recWinStoreAltPrefix)}</summary>
+                <span class="download-rec__alt-links">${winStoreAltLinks}</span>
+                <p>${esc(t.s7.recWinStoreIT)}</p>
+                ${storeAppHref ? `<code>Microsoft Store · ${esc(config.downloads.microsoftStore.storeId)}</code>` : ''}
+              </details>
             </div>
             ${winStoreFallbackHtml}
           </div>`

@@ -781,6 +781,8 @@ tbody[hidden] { display: none; }
 .download-rec__alt { margin: 0; font-size: 0.84375rem; line-height: 1.5; color: var(--nds-text-muted); text-align: right; max-width: 48ch; }
 .download-rec__alt-q { display: block; color: var(--nds-text-secondary); }
 .download-rec__alt-links { display: inline; }
+.download-rec__alt summary { cursor: pointer; color: var(--nds-text-secondary); }
+.download-rec__alt[open] { max-width: min(38ch, 100%); text-align: left; overflow-wrap: anywhere; }
 .download-rec__alt a { font-weight: 500; }
 .download-rec__fallback { flex: 1 0 100%; margin-top: var(--nds-space-1); padding: var(--nds-space-4) var(--nds-space-5); background: var(--nds-bg-subtle); border: 1px solid var(--nds-border-subtle); border-left: 3px solid var(--nds-accent); display: flex; flex-direction: column; gap: var(--nds-space-2); }
 .download-rec__fallback[hidden] { display: none; }

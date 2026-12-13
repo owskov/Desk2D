@@ -151,6 +151,7 @@ interface DialogsProps {
   dialogTab?: string;
   /** Editable prefill for the Feedback dialog when opened from the error-report prompt. */
   feedbackInitialDescription?: string;
+  onReportUpdate?: (description: string) => void;
   doc: CadDocument;
   otherDocs: CadDocument[];
   otherTabIds?: string[];
@@ -756,12 +757,14 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onChangeMode={(m) => props.onUpdateAppUpdateMode?.(m)}
             updateTelemetryConsent={Boolean(props.updateTelemetryConsent)}
             onChangeTelemetryConsent={props.onUpdateTelemetryConsent}
+            onReportUpdate={props.onReportUpdate}
             onSaveAllDrawings={props.onSaveAllDrawings}
           />
         )}
         {dialog === 'feedback' && (
           <FeedbackDialog
             initialMode={props.dialogTab === 'feature' ? 'feature' : 'bug'}
+            updateReport={props.dialogTab === 'update-report'}
             initialDescription={props.feedbackInitialDescription ?? ''}
             doc={props.exportDoc ?? doc}
             selectedCount={selectedIds.size}
@@ -2557,8 +2560,8 @@ const UnitsModal: React.FC<{
               appUpdate?.runtime === 'tauri' &&
               appUpdate.bundleKind !== 'unknown' &&
               !appUpdate.nativeInstallSupported;
-            // Automatic updates do not depend on update statistics; Store/MSI installs only notify.
-            const effectiveMode: AppUpdateMode = isMsixStore || isManualOnly
+            // Automatic updates do not depend on update statistics; MSI installs only notify.
+            const effectiveMode: AppUpdateMode = isManualOnly
               ? updateMode === 'off'
                 ? 'off'
                 : 'notify'
@@ -2577,8 +2580,10 @@ const UnitsModal: React.FC<{
                         setUpdateMode(e.target.value as AppUpdateMode);
                       }}
                     >
-                      {!isMsixStore && !isManualOnly && (
-                        <option value="auto">{tUi('settings.updates.modeAuto', uiLang)}</option>
+                      {!isManualOnly && (
+                        <option value="auto">{isMsixStore
+                          ? (uiLang === 'da' ? 'Hent automatisk, når Store tillader det' : 'Download automatically when Store allows')
+                          : tUi('settings.updates.modeAuto', uiLang)}</option>
                       )}
                       <option value="notify">
                         {isMsixStore || isManualOnly

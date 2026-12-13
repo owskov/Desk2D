@@ -43,6 +43,7 @@ export interface FeedbackDialogProps {
   initialMode?: FeedbackKind;
   /** Editable prefill, e.g. when opened from the "Send error report?" prompt. */
   initialDescription?: string;
+  updateReport?: boolean;
   doc: CadDocument;
   selectedCount: number;
   undoDepth: number;
@@ -79,6 +80,7 @@ function defaultCategoryForKind(kind: FeedbackKind): FeedbackCategory {
 export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   initialMode = 'bug',
   initialDescription = '',
+  updateReport = false,
   doc,
   selectedCount,
   undoDepth,
@@ -98,12 +100,12 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   toolWorkingFileName = null,
 }) => {
   const [kind, setKind] = useState<FeedbackKind>(initialMode);
-  const [category, setCategory] = useState<FeedbackCategory>(() => defaultCategoryForKind(initialMode));
+  const [category, setCategory] = useState<FeedbackCategory>(() => updateReport ? 'other' : defaultCategoryForKind(initialMode));
   const [description, setDescription] = useState(initialDescription);
   const [contactEmail, setContactEmail] = useState('');
 
   // Privacy-first defaults: technical metadata ON for bugs; drawing, original file & screenshot are 1-click opt-in
-  const [includeDiagnostics, setIncludeDiagnostics] = useState<boolean>(initialMode === 'bug');
+  const [includeDiagnostics, setIncludeDiagnostics] = useState<boolean>(initialMode === 'bug' && !updateReport);
   const [includeCurrentDrawing, setIncludeCurrentDrawing] = useState<boolean>(false);
   const [includeOriginalFile, setIncludeOriginalFile] = useState<boolean>(false);
   const [includeFailedOpen, setIncludeFailedOpen] = useState<boolean>(false);

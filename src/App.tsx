@@ -19,6 +19,7 @@ import {
   acquireInstanceWebLock,
   allocateUniqueTableHandle,
   applyAppUpdate,
+  armStoreUpdateOnClose,
   type ApplyAppUpdateOptions,
   applyDynamicGripAction,
   applyEntityGripMove,
@@ -2280,6 +2281,17 @@ export const App: React.FC = () => {
     }).finally(() => {
       setUpdateTelemetryConsent(getAppUpdateState().telemetryConsent);
     });
+  }, [openModal]);
+
+  useEffect(() => {
+    const onStoreClose = () => {
+      const current = getAppUpdateState();
+      if (current.updateSource !== 'store' || !current.installOnExitArmed) return;
+      openModal('update');
+      void armStoreUpdateOnClose(false).then(() => applyAppUpdate());
+    };
+    window.addEventListener('desk2d-store-close', onStoreClose);
+    return () => window.removeEventListener('desk2d-store-close', onStoreClose);
   }, [openModal]);
 
   const commitSeqRef = useRef(0);
@@ -9698,6 +9710,10 @@ export const App: React.FC = () => {
         selectedIds={selectedIds}
         cursorWorld={cursorWorldRef.current}
         feedbackInitialDescription={feedbackPrefill}
+        onReportUpdate={(description) => {
+          setFeedbackPrefill(description);
+          openModal('feedback', 'update-report');
+        }}
         onClose={() => {
           if (dialog === 'block') setBlockCreateDraft(null);
           if (dialog === 'mtext') setMtextDraft(null);
@@ -10267,7 +10283,8 @@ export const App: React.FC = () => {
           openModal('update');
           void checkForAppUpdates({ manual: true });
         }}
-        onSaveAllDrawings={() => handleSaveAll({ onlyDirty: false, preserveRecovery: true })}
+        onSaveAllDrawings={() => handleSaveAll(appUpdate.updateSource === 'store'
+          ? { onlyDirty: true } : { onlyDirty: false, preserveRecovery: true })}
         uiLang={uiLang}
         fileAssocStatus={fileAssocStatus}
         fileAssocLoading={fileAssocLoading}

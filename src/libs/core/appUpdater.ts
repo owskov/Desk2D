@@ -84,7 +84,7 @@ export type AppUpdateStatus =
   | 'installing'
   | 'error';
 
-export type AppUpdateSource = 'none' | 'sw' | 'tauri-native' | 'manifest-download';
+export type AppUpdateSource = 'none' | 'sw' | 'store' | 'tauri-native' | 'manifest-download';
 export type AppUpdateErrorPhase = 'check' | 'download' | 'install' | null;
 export type AppUpdateErrorCode =
   | 'offline'
@@ -172,6 +172,7 @@ export interface TauriUpdaterCapabilities {
   otherSessionInstanceCount: number;
   instanceProbeFailed: boolean;
   otherInstancesRunning: boolean;
+  windowsBuild?: number;
   telemetryDisabledByEnv?: boolean;
 }
 
@@ -225,6 +226,8 @@ export interface AppUpdateState {
   autoUpdateDeferredReason: AppUpdateDeferredReason;
   /** Desktop: the downloaded update installs automatically when the user closes Desk2D. */
   installOnExitArmed?: boolean;
+  storeReceipt?: 'verified' | 'unchanged' | 'submitted';
+  windowsBuild?: number;
 }
 
 export interface ApplyAppUpdateOptions {
@@ -239,6 +242,7 @@ export interface ApplyAppUpdateResult {
   ok: boolean;
   action:
     | 'reloaded'
+    | 'submitted'
     | 'installed'
     | 'opened-download'
     | 'blocked-unsaved'
@@ -623,6 +627,7 @@ function normalizeCapabilities(raw: unknown, fallbackVersion: string): TauriUpda
   const obj = raw as Record<string, unknown>;
   const probe = normalizeInstanceProbeFields(obj);
   return {
+    windowsBuild: typeof obj.windowsBuild === "number" ? obj.windowsBuild : undefined,
     configured: Boolean(obj.configured),
     inAppSupported: Boolean(obj.inAppSupported),
     platform: normalizeDesktopPlatform(obj.platform),
@@ -1346,6 +1351,11 @@ export function setAppUpdateMode(mode: AppUpdateMode): AppUpdateMode {
   ) {
     void runNativeAutoDownloadAndMaybeInstall(state.availableVersion);
   }
+  if (state.updateSource === 'store' && state.status === 'available' && saved === 'auto') {
+    const invoke = getActiveTauriInvoke();
+    if (invoke) void downloadStoreUpdate(invoke, true);
+  }
+  if (state.updateSource === 'store' && state.installOnExitArmed && saved === 'off') void armStoreUpdateOnClose(false);
   return saved;
 }
 
@@ -1374,6 +1384,107 @@ export function skipAvailableAppUpdate(): void {
   });
 }
 
+// Store availability belongs to the device's Store account / rollout ring, not version.json.
+// StorePackageUpdate describes the installed package, not the offered semantic version.
+const STORE_ATTEMPT = 'desk2d_store_install_from_v1';
+function storeAttempt(action: 'begin' | 'clear' | 'read'): AppUpdateState['storeReceipt'] {
+  try {
+    const storage = storageRef === undefined ? window.localStorage : storageRef;
+    if (action === 'begin') storage?.setItem(STORE_ATTEMPT, state.currentVersion);
+    else {
+      const from = storage?.getItem(STORE_ATTEMPT);
+      if (from) storage?.removeItem?.(STORE_ATTEMPT);
+      if (action === 'read' && from && /^\d+\.\d+\.\d+(?:-[a-z0-9.]+)?$/i.test(from)) {
+        return isNewerVersion(state.currentVersion, from) ? 'verified' : 'unchanged';
+      }
+    }
+  } catch { /* An optional local receipt must never prevent an update. */ }
+}
+
+function storeFailureCode(value: unknown): string {
+  const code = String(value);
+  return /^(?:0x[0-9a-f]{8}|STORE_(?:BATTERY|CANCELED|WIFI|PACKAGE|WINDOW|INCOMPLETE|UNAVAILABLE)|UPDATER_BUSY|OTHER_(?:SESSIONS|INSTANCES)_RUNNING|INSTANCE_PROBE_FAILED)$/i.test(code)
+    ? code.toUpperCase().replace(/^0X/, '0x') : 'STORE_UNAVAILABLE';
+}
+
+function storeFailed(phase: NonNullable<AppUpdateErrorPhase>, error: unknown) {
+  patchState({ status: 'error', updateSource: 'store', errorPhase: phase,
+    errorCode: 'generic', error: storeFailureCode(error), downloadProgress: null, installOnExitArmed: false });
+}
+
+async function downloadStoreUpdate(invoke: TauriInvokeFn, background: boolean) {
+  patchState({ status: 'downloading', downloadProgress: null, downloadedBytes: 0, totalBytes: null,
+    error: null, errorCode: null, errorPhase: null });
+  const poll = setInterval(() => {
+    void invoke('get_desktop_update_progress').then(raw => {
+      const p = normalizeProgress(raw);
+      if (!p || state.status !== 'downloading' || p.phase !== 'downloading') return;
+      patchState({ downloadedBytes: p.downloaded, totalBytes: p.total,
+        downloadProgress: p.total ? Math.min(100, Math.round(100 * p.downloaded / p.total)) : null });
+    }).catch(() => undefined);
+  }, PROGRESS_POLL_INTERVAL_MS);
+  try {
+    const result = await invoke('store_update', { action: background ? 'prefetch' : 'download' });
+    if (result === 'ready') patchState({ status: 'ready-to-restart', downloadProgress: 100 });
+    else if (result === 'current') patchState({ status: 'up-to-date', availableVersion: null });
+    else if (result === 'interactive') patchState({ status: 'available' });
+    else throw new Error();
+  } catch (e) {
+    // Silent downloads can be denied on metered networks. Keep a user-initiated retry.
+    if (background) patchState({ status: 'available', error: storeFailureCode(e), errorPhase: 'download', errorCode: 'generic' });
+    else storeFailed('download', e);
+  } finally { clearInterval(poll); }
+}
+
+export async function armStoreUpdateOnClose(armed: boolean) {
+  const invoke = getActiveTauriInvoke();
+  if (!invoke || state.updateSource !== 'store' || state.status !== 'ready-to-restart') return;
+  try {
+    await invoke('store_install_on_close', { armed });
+    if (state.status === 'ready-to-restart') patchState({ installOnExitArmed: armed });
+  } catch (e) { storeFailed('install', e); }
+}
+
+async function applyStoreUpdate(invoke: TauriInvokeFn): Promise<ApplyAppUpdateResult> {
+  if (state.status === 'available') {
+    await downloadStoreUpdate(invoke, false);
+    if (getAppUpdateState().status === 'up-to-date') return { ok: true, action: 'noop' };
+  }
+  if (state.status !== 'ready-to-restart') return { ok: false, action: 'noop' };
+  if (state.installOnExitArmed) await armStoreUpdateOnClose(false);
+  if (state.status !== 'ready-to-restart') return { ok: false, action: 'noop' };
+  await runBeforeInstallFlush();
+  const probe = await refreshRunningInstanceProbe(invoke);
+  if (hasUnsavedWork) {
+    patchState({ autoUpdateDeferredReason: 'unsaved-work' });
+    return { ok: false, action: 'blocked-unsaved' };
+  }
+  const reason = computeInstanceDeferredReason(probe);
+  if (reason) {
+    patchState({ autoUpdateDeferredReason: reason });
+    return { ok: false, action: 'blocked-multi-instance' };
+  }
+  // Existing global install shield blocks edits until Store returns or restarts the app.
+  patchState({ status: 'installing', error: null, errorPhase: null, errorCode: null, storeReceipt: undefined });
+  storeAttempt('begin');
+  try {
+    const result = await invoke('store_update', { action: 'install' });
+    if (result === 'submitted') {
+      patchState({ status: 'idle', storeReceipt: 'submitted' });
+      return { ok: true, action: 'submitted' };
+    }
+    if (result !== 'current') throw new Error();
+    storeAttempt('clear');
+    patchState({ status: 'up-to-date', availableVersion: null });
+    return { ok: true, action: 'noop' };
+  } catch (e) {
+    storeAttempt('clear');
+    storeFailed('install', e);
+    return { ok: false, action: 'noop' };
+  }
+}
+
+
 async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateState> {
   if (!manual && state.mode === 'off') {
     return getAppUpdateState();
@@ -1395,6 +1506,9 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
 
   // Keep already-staged 'ready-to-restart' intact, while STILL refreshing stale multi-instance counts (Tauri)
   // and populating missing release notes / version metadata (Web PWA & Portable ZIP SW upgrade)!
+  if (state.status === 'ready-to-restart' && state.updateSource === 'store') {
+    return refreshAppUpdateSafetyStatus();
+  }
   if (state.status === 'ready-to-restart') {
     if (state.runtime === 'tauri' && invoke) {
       const probe = await refreshRunningInstanceProbe(invoke);
@@ -1459,6 +1573,7 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
           nativeUpdaterConfigured: parsedCaps.configured,
           nativeInstallSupported: parsedCaps.inAppSupported,
           platform: parsedCaps.platform !== 'unknown' ? parsedCaps.platform : state.platform,
+          windowsBuild: parsedCaps.windowsBuild,
           bundleKind: parsedCaps.bundleKind,
           currentVersion: parsedCaps.currentVersion,
           runningInstanceCount: parsedCaps.runningInstanceCount,
@@ -1472,10 +1587,26 @@ async function performCheckForAppUpdates(manual: boolean): Promise<AppUpdateStat
       // Older or custom Tauri host without updater commands -> fall back to manifest check
     }
 
-    const manifestPromise = fetchManifestFromUrl(DESK2D_VERSION_MANIFEST_URL);
+    if (caps.bundleKind === 'msix') {
+      try {
+        const result = await invoke('store_update', { action: 'check' });
+        if (result === 'available' || result === 'current') {
+          patchState({ status: result === 'available' ? 'available' : 'up-to-date',
+            updateSource: 'store', lastCheckedAt: now, availableVersion: null, releaseNotes: null,
+            autoUpdateDeferredReason: null, downloadProgress: null });
+          if (result === 'available' && state.mode === 'auto') await downloadStoreUpdate(invoke, true);
+          return getAppUpdateState();
+        }
+        // Old hosts do not implement store_update. Retain the Store product-page fallback.
+      } catch (e) {
+        storeFailed('check', e);
+        return getAppUpdateState();
+      }
+    }
 
+    const manifestPromise = fetchManifestFromUrl(DESK2D_VERSION_MANIFEST_URL);
     // 1a) Native signed Tauri updater check (when configured & supported for this bundle)
-    if (caps.configured && caps.inAppSupported) {
+    if (caps.bundleKind !== 'msix' && caps.configured && caps.inAppSupported) {
       try {
         const rawCheck = await invoke('check_desktop_update');
         const result = normalizeCheckResult(rawCheck, caps.currentVersion);
@@ -1843,6 +1974,12 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
 
   applyInFlight = true;
   try {
+    if (state.bundleKind === 'msix' && state.updateSource === 'store') {
+      const host = getActiveTauriInvoke();
+      if (!host) return { ok: false, action: 'noop' };
+      if (hasUnsavedWork) return { ok: false, action: 'blocked-unsaved' };
+      return await applyStoreUpdate(host);
+    }
     // 1) Web PWA or Portable ZIP Service Worker reload
     if (state.runtime === 'web' || state.updateSource === 'sw') {
       // Keep SW auto-reload suppressed across checkSwUpdateNow (including updatefound/statechange
@@ -2360,13 +2497,16 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
 
   // Resolve the install type (e.g. Microsoft Store MSIX) right away via local IPC — no network, no
   // telemetry — so Settings and the Update dialog show the correct options even before the first
-  // update check runs (or when checks are Off). Store builds must never offer in-app Automatic.
+  // update check runs (or when checks are Off).
   if (runtime === 'tauri') {
     const capsInvoke = getActiveTauriInvoke();
     if (capsInvoke) {
       void capsInvoke('get_updater_capabilities')
         .then((raw) => {
           const parsed = normalizeCapabilities(raw, state.currentVersion);
+          if (parsed?.bundleKind === 'msix') {
+            patchState({ windowsBuild: parsed.windowsBuild, storeReceipt: storeAttempt('read') });
+          }
           if (parsed && state.bundleKind === 'unknown' && parsed.bundleKind !== 'unknown') {
             patchState({
               bundleKind: parsed.bundleKind,

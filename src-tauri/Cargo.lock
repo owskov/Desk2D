@@ -581,7 +581,10 @@ dependencies = [
  "tempfile",
  "toml",
  "webview2-com",
+ "windows",
+ "windows-collections",
  "windows-core",
+ "windows-future",
 ]
 
 [[package]]

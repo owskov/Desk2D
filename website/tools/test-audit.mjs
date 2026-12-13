@@ -559,7 +559,7 @@ try {
             console.log(`✖ live Store mode (${lang}): invalid Store ID must fall back to the HTTPS listing`);
             ok = false;
           }
-          if (!h.includes(`href="${nativeStore}" data-store-cta`) || !h.includes('href="/dl/win-store"') || !h.includes(t.s7.recWinStoreWeb) || !h.includes(t.s7.recWinStoreBtn) || !h.includes(t.s7.recWinStoreAltLink) || !h.includes(t.s7.recWinStoreAltBrowser)) {
+          if (!h.includes(`href="${nativeStore}" data-store-cta`) || !h.includes('href="/dl/win-store"') || !h.includes(t.s7.recWinStoreWeb) || !h.includes(t.s7.recWinStoreBtn) || !h.includes(t.s7.recWinStoreAltLink) || !h.includes(t.s7.recWinStoreAltBrowser) || !h.includes('data-install-options') || !h.includes(t.s7.recWinStoreIT)) {
             console.log(`✖ live Store mode (${lang}): missing Store app, Store website, browser or .exe choice`);
             ok = false;
           }

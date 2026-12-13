@@ -6,6 +6,8 @@ pub mod mcp;
 pub mod mcp_connect;
 mod mcp_worker;
 mod local_agent;
+#[cfg(windows)]
+mod store_update;
 mod save_origin;
 mod dwg_convert;
 mod save_target;
@@ -138,6 +140,7 @@ pub struct DesktopUpdaterCapabilities {
     pub other_session_instance_count: u32,
     pub instance_probe_failed: bool,
     pub other_instances_running: bool,
+    pub windows_build: Option<u16>,
     pub telemetry_disabled_by_env: bool,
 }
 
@@ -884,6 +887,12 @@ impl DesktopUpdaterState {
                 other_session_instance_count: probe.other_session_count,
                 instance_probe_failed: probe.probe_failed,
                 other_instances_running: probe.blocks_in_app_install().is_some(),
+                #[cfg(windows)]
+                windows_build: windows::System::Profile::AnalyticsInfo::VersionInfo()
+                    .and_then(|v| v.DeviceFamilyVersion()).ok()
+                    .and_then(|v| v.to_string().parse::<u64>().ok()).map(|v| (v >> 16) as u16),
+                #[cfg(not(windows))]
+                windows_build: None,
                 telemetry_disabled_by_env: is_telemetry_disabled_by_env(),
             },
             op_in_flight: AtomicBool::new(false),
@@ -4953,6 +4962,10 @@ pub fn run() {
             set_file_associations,
             open_windows_default_apps,
             open_external_url,
+            #[cfg(windows)]
+            store_update::store_update,
+            #[cfg(windows)]
+            store_update::store_install_on_close,
             get_updater_capabilities,
             get_running_instance_count,
             get_desktop_update_progress,
@@ -4968,6 +4981,18 @@ pub fn run() {
     app.run(|app_handle, event| {
         // Saves a closing window (or the exiting app) can no longer finish: remove their temporary files.
         match &event {
+            #[cfg(windows)]
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } if label == "main" && store_update::take_close_request() => {
+                if let Some(window) = app_handle.get_webview_window(label) {
+                    if window.eval("window.dispatchEvent(new Event('desk2d-store-close'))").is_ok() {
+                        api.prevent_close();
+                    }
+                }
+            }
             tauri::RunEvent::WindowEvent {
                 label,
                 event: tauri::WindowEvent::Destroyed,
