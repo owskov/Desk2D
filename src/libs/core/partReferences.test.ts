@@ -161,8 +161,13 @@ describe('Smart Dimension references and preservation', () => {
       }
     }
   });
-  it.each([false,true])('prevents a second two-hole label for overlapping pairs of three holes (reopen: %s)', reopen => {
-    const doc = raw([outline,...four.slice(0,3)]);
+  it.each([false,true].flatMap(reopen=>[
+    {reopen,copy:'none',extra:[]},
+    {reopen,copy:'unselected',extra:[circle(20,60)]},
+    {reopen,copy:'near unselected',extra:[circle(20.0001,60)]},
+    {reopen,copy:'near selected',extra:[circle(20.0001,20)]},
+  ]))('prevents a second two-hole label for overlapping pairs of three holes (reopen: $reopen, copy: $copy)', ({reopen,extra}) => {
+    const doc = raw([outline,...four.slice(0,3),...extra]);
     const left = applySelection(doc,doc.entities.slice(0,3).map(e=>e.id));
     const base = reopen ? parseDxf(writeDxf(left)) : left;
     const ids = [0,1,3].map(i=>base.entities[i].id);

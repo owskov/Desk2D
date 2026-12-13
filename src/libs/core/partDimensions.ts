@@ -629,12 +629,18 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
         const outside = omitted.filter((e): e is Circle => e.type==='circle' &&
           Math.abs(e.radius-group[0].radius)*2 <= tol);
         const other = allDims.filter(d => outside.some(h=>isCalloutOn(d,h,tol*10)));
-        const counts = other.map(d=>calloutCount(d.textOverride));
-        if (counts.includes(null) || counts.reduce<number>((sum,n)=>sum+(n??0),0) > outside.length) {
-          warn(`Overlapping hole counts possible for ⌀${diameter}. No new diameter label added. Select the complete part and check existing counts.`);
-          continue;
+        if (other.length) {
+          // A copy may coincide with either an omitted or a selected hole.
+          // The selected group is already unique, so only new physical holes count.
+          const {duplicates,overlap} = inspectHoles([...group,...outside],tol);
+          const available = outside.length - duplicates.size;
+          const counts = other.map(d=>calloutCount(d.textOverride));
+          if (overlap || counts.includes(null) || counts.reduce<number>((sum,n)=>sum+(n??0),0) > available) {
+            warn(`Overlapping hole counts possible for ⌀${diameter}. No new diameter label added. Select the complete part and check existing counts.`);
+            continue;
+          }
+          if (counts.some(n=>(n??0)>1)) warn('Check that existing and selected hole groups do not overlap before using these counts.');
         }
-        if (counts.some(n=>(n??0)>1)) warn('Check that existing and selected hole groups do not overlap before using these counts.');
       }
       const prefixChars = 1 + (group.length > 1 ? `${group.length}x `.length : 0);
       const labelW = labelWidth(anchor.radius * 2, dimStyle.precision, textHeight, prefixChars);
