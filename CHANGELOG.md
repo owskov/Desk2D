@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0-beta.18] - 2026-12-13
+## [1.0.0-beta.19] - 2026-12-13
 
 ### Added
 - Check for Microsoft Store updates from the Store edition of Desk2D. Save open drawings before installing an available update.

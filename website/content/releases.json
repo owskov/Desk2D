@@ -2,7 +2,7 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
-      "version": "1.0.0-beta.18",
+      "version": "1.0.0-beta.19",
       "storeNotesEn": "Preview dimensions for a flat part, including hole positions, diameters and centre marks. Create a scaled working drawing with a title block and hole coordinates. Check warnings for features that need manual dimensions.\n\nCheck for Microsoft Store updates in Desk2D. Save your work before installing. Large DXF saves now show progress and guard against overwriting changes from another tab.",
       "storeNotesDa": "Se et forslag til mål på et plant emne med hulplaceringer, diametre og centerkryds. Lav en arbejdstegning i målestok med tegningshoved og hultabel. Se advarsler om detaljer, der skal målsættes manuelt.\n\nSøg efter opdateringer fra Microsoft Store i Desk2D. Gem dit arbejde før installation. Følg store DXF-filer, mens de gemmes, og få besked ved ændringer fra en anden fane.",
       "date": "2026-12-13",

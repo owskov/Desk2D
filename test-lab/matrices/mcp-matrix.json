@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-12T10:37:39.416Z",
-  "totalTools": 25,
+  "generatedAt": "2026-12-13T17:09:33.501Z",
+  "totalTools": 27,
   "protocolMethods": [
     "initialize",
     "ping",
@@ -180,6 +180,22 @@
     },
     {
       "name": "cad_laser_cleanup",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_check_drawing",
+      "transports": [
+        "desktop"
+      ],
+      "testedInLiveBridge": false,
+      "requiresWorkspaceForDisk": false
+    },
+    {
+      "name": "cad_create_working_drawing",
       "transports": [
         "desktop"
       ],

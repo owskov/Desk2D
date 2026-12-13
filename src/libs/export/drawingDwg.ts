@@ -34,7 +34,7 @@ export async function dwg2018Copy(doc: CadDocument, invoke: TauriInvokeFn | null
     const result = await exportDocumentToDwgModern(doc, {
       version: 'AC1032',
       requireNativeVersion: true,
-      nativeBackend: 'autocad-console',
+      nativeBackend: 'native-console',
       nativeEncoder: async dxf => {
         const data = await invoke?.('convert_dwg_2018', { dxf });
         return data instanceof ArrayBuffer ? new Uint8Array(data) : null;

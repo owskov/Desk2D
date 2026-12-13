@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-12T10:37:39.416Z",
+  "generatedAt": "2026-12-13T17:09:33.500Z",
   "totals": {
-    "declared": 293,
-    "v1Active": 291,
-    "v2Active": 293,
+    "declared": 294,
+    "v1Active": 292,
+    "v2Active": 294,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 46,
-      "annotate": 34,
+      "annotate": 35,
       "blocks": 22,
       "inquiry": 14,
       "view": 22,
@@ -20,7 +20,7 @@
     },
     "byMaturity": {
       "L0": 2,
-      "L1": 236,
+      "L1": 237,
       "L2": 32,
       "L3": 23
     }
@@ -4006,6 +4006,31 @@
         "DIN"
       ],
       "label": "Dim Inspect",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "SMARTDIM",
+      "aliases": [],
+      "label": "Smart Dimension",
       "category": "annotate",
       "v1Active": true,
       "v2Active": true,

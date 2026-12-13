@@ -25,7 +25,7 @@ export interface ModernDwgExportOptions {
   /** Optional native binary encoder callback (e.g. local GPL `dxf2dwg` CLI bridge in Node/Desktop). */
   /** Explicit Save As copies cannot be downgraded if verification fails. */
   requireNativeVersion?: boolean;
-  nativeBackend?: 'native-dxf2dwg' | 'autocad-console';
+  nativeBackend?: 'native-dxf2dwg' | 'native-console';
   nativeEncoder?: (dxfText: string, targetVersion: DwgExportVersion) => Promise<Uint8Array | null>;
 }
 
@@ -35,7 +35,7 @@ export interface ModernDwgExportResult {
   actualVersion: DwgExportVersion;
   companionDxfVersion?: DxfExportVersion;
   usedWasmEncoder: boolean;
-  encoderBackend: 'native-dxf2dwg' | 'autocad-console' | 'pure-ts-ac1015' | 'pure-ts-ac1004';
+  encoderBackend: 'native-dxf2dwg' | 'native-console' | 'pure-ts-ac1015' | 'pure-ts-ac1004';
   companionDxf?: string;
   warnings: string[];
 }
