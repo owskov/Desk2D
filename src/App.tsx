@@ -4471,6 +4471,8 @@ export const App: React.FC = () => {
     preparing: boolean;
     controller: AbortController;
   } | null>(null);
+  // A second large import can still parse and be cancelled while the first builds its display index.
+  const scenePreparation = useRef(Promise.resolve());
   const importProgressRef = useRef(importProgress);
   importProgressRef.current = importProgress;
   useEffect(() => (fileNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined), [fileNotice]);
@@ -6819,6 +6821,11 @@ export const App: React.FC = () => {
                 if (controller.signal.aborted) throw new DxfImportCancelledError();
                 throw new DxfImportTooLargeError(file.name);
               }
+              const scene = dxfRes.doc;
+              const ready = scenePreparation.current.then(() => prepareImportedScene(scene, controller.signal));
+              scenePreparation.current = ready.catch(() => {});
+              await ready;
+              if (controller.signal.aborted) throw new DxfImportCancelledError();
             }
           } catch (err) {
             disarmCancel();
@@ -6845,14 +6852,14 @@ export const App: React.FC = () => {
               // fit/first-render work of a very large drawing. Otherwise React may commit it inside that
               // long task, and the frozen screen keeps showing "100 %" with a Cancel button that no longer
               // works (a click on it would then land on the panel underneath once the banner goes away).
-              flushSync(() => setImportProgress(showBanner(100, true)));
+              flushSync(() => setImportProgress(cur =>
+                cur && cur.id > importId ? cur : showBanner(100, true)));
               await new Promise<void>((resolve) => {
                 // rAF does not fire in a hidden/minimised window: the timeout keeps the import moving.
                 requestAnimationFrame(() => setTimeout(resolve, 0));
                 setTimeout(resolve, 120);
               });
             }
-            await prepareImportedScene(dxfRes.doc, controller.signal);
             disarmCancel();
             if (controller.signal.aborted) throw new DxfImportCancelledError();
             opened = dxfRes.doc;

@@ -1,5 +1,5 @@
 /**
- * Independent Category-Level Bidirectional DWG AC1004 Oracle + Raw LibreDWG Read Path.
+ * Independent Category-Level Bidirectional DWG Oracle + Raw LibreDWG Read Path.
  *
  * Uses `@mlightcad/libredwg-web` directly (`dwg_read_data` -> `convert` raw database JSON),
  * completely bypassing Desk2D's `src/libs/dwg/reader.ts` (`convertLibreDwgPtrToCadDocument`)
@@ -149,7 +149,7 @@ function matchesRawPrimitive(srcEnt, rawEnt, tol = 1e-2) {
     const c = rawEnt.center;
     if (!c || typeof rawEnt.radius !== 'number') return false;
     if (pointDistance(srcEnt.center, c) > tol || Math.abs(rawEnt.radius - srcEnt.radius) > tol) return false;
-    // AC1004 DWG arcs are always CCW; Desk2D clockwise arcs swap startAngle <-> endAngle on write
+    // DWG arcs are always CCW; Desk2D clockwise arcs swap startAngle <-> endAngle on write
     const expStart = srcEnt.clockwise ? srcEnt.endAngle : srcEnt.startAngle;
     const expEnd = srcEnt.clockwise ? srcEnt.startAngle : srcEnt.endAngle;
     if (typeof rawEnt.startAngle !== 'number' || typeof rawEnt.endAngle !== 'number') return false;
@@ -178,7 +178,9 @@ function matchesRawPrimitive(srcEnt, rawEnt, tol = 1e-2) {
     return true;
   }
   if (srcEnt.type === 'polyline' && (t === 'LWPOLYLINE' || t === 'POLYLINE' || t === 'POLYLINE2D')) {
-    const rawClosed = Boolean(rawEnt.closed ?? ((rawEnt.flag ?? 0) & 1) !== 0);
+    // LibreDWG's binary LWPOLYLINE flag uses 0x200 for closed. Bit 1 indicates extrusion.
+    const closedBit = t === 'LWPOLYLINE' ? 0x200 : 1;
+    const rawClosed = Boolean(rawEnt.closed ?? ((rawEnt.flag ?? 0) & closedBit) !== 0);
     const srcClosed = Boolean(srcEnt.closed);
     if (rawClosed !== srcClosed) return false;
     const rawVerts = extractRawPolylineVertices(rawEnt);
@@ -216,7 +218,7 @@ export function measureDwgLossCategories(sourceDoc, rawReadback) {
     if (foundIdx >= 0) {
       usedRawIdx.add(foundIdx);
     } else {
-      undeclared.push(`Primitive "${prim}" (${srcEnt.id || 'unnamed'}) geometry missing from raw AC1004 DWG readback`);
+      undeclared.push(`Primitive "${prim}" (${srcEnt.id || 'unnamed'}) geometry missing from raw DWG readback`);
     }
   }
 
@@ -230,7 +232,7 @@ export function measureDwgLossCategories(sourceDoc, rawReadback) {
     }
   }
 
-  // 2. Measure allowed AC1004 loss categories strictly from observed differences in `rawReadback`
+  // 2. Measure allowed DWG loss categories strictly from observed differences in `rawReadback`
   const srcCounts = {};
   for (const e of entities) {
     const t = String(e.type || '').toLowerCase();
@@ -282,7 +284,7 @@ export function measureDwgLossCategories(sourceDoc, rawReadback) {
     measured.add('mview_omitted');
   }
 
-  // TrueColor / custom lineweight: check whether source uses non-ACI colors or custom lineweights AND raw AC1004 output lost trueColor/lineweight
+  // TrueColor / custom lineweight: check whether source uses non-ACI colors or custom lineweights AND raw DWG output lost trueColor/lineweight
   const srcHasNonAci =
     entities.some((e) => e.color && e.color !== 'BYLAYER' && e.color !== 'BYBLOCK' && !STANDARD_ACI_HEX.has(String(e.color).toLowerCase())) ||
     srcLayers.some((l) => l.color && !STANDARD_ACI_HEX.has(String(l.color).toLowerCase()));

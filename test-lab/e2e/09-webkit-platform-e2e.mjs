@@ -299,6 +299,9 @@ async function runSuite() {
     );
 
     await tauriPage.addInitScript((dxfBytes) => {
+      // This simulated desktop runs under the offline web CSP. Keep the 4s startup
+      // updater out of this save test. Suite 08 app_updates covers the shipped default.
+      localStorage.setItem('desk2d_app_update_mode_v2', 'off');
       window.__DESK2D_TAURI_SAVES__ = [];
       window.__DESK2D_PENDING_QUEUE__ = [];
       window.__TAURI_INTERNALS__ = {
@@ -457,6 +460,34 @@ async function runSuite() {
       await target.waitFor({ state: 'detached' });
       assert.equal(await tabs.count(), count - 1);
       assert.equal(await active.getAttribute('title'), other);
+    });
+
+    await runCheck('P9', 'DWG 2018 copy refuses invalid conversion and leaves the drawing open', async () => {
+      const current = tauriPage.locator('.doc-tab.active');
+      const title = await current.getAttribute('title');
+      const count = await tauriPage.evaluate(() => {
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Windows NT 10.0' });
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+          if (cmd === 'convert_dwg_2018') {
+            window.dwgInput = args.dxf;
+            return new ArrayBuffer(256);
+          }
+          return invoke(cmd, args);
+        };
+        return window.__DESK2D_TAURI_SAVES__.length;
+      });
+      await tauriPage.getByTestId('cli-input').press('Control+Shift+s');
+      await tauriPage.getByTestId('save-as-fmt-dwg').click();
+      await tauriPage.getByTestId('save-as-dialog').getByRole('checkbox', { name: /2018/ }).check();
+      await tauriPage.getByTestId('save-as-confirm-btn').click();
+      await tauriPage.getByTestId('save-as-error').waitFor();
+      assert.match(await tauriPage.getByTestId('save-as-error').innerText(), /DWG 2018/);
+      assert.match(await tauriPage.evaluate(() => window.dwgInput), /ENTITIES[\s\S]+EOF\s*$/);
+      assert.equal(await tauriPage.evaluate(() => window.__DESK2D_TAURI_SAVES__.length), count);
+      assert.equal(await current.getAttribute('title'), title);
+      await tauriPage.keyboard.press('Escape');
+      return 'No fallback file written or tab renamed';
     });
 
     const csp2 = await tauriGuards.collectCspViolations();
