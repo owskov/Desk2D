@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDxf, writeDxf } from '../dxf';
-import { computeDimensionGeometry, makeBaseProps, resolveDimStyle } from './entityOps';
+import { computeDimensionGeometry, entityBBox, makeBaseProps, resolveDimStyle } from './entityOps';
 import { autoDimensionDocument as dimension } from './partDimensions';
 import { smartDimInput, startSmartDim } from '../../engine/smartDim';
 import { handleCommandInput, handleCommandPoint } from '../../engine/commandRunner';
@@ -80,6 +80,28 @@ describe('Smart Dimension references and preservation', () => {
     const full = applySelection(partial,doc.entities.slice(0,5).map(e=>e.id));
     expect(full.entities).toContain(manual);
     expect(dims(full).find(d=>d.dimType==='diameter')?.textOverride).toBe('4x <>');
+  });
+  it.each(['preview','apply'])('frames existing dimensions on the reopened part during %s without fitting a remote part', phase => {
+    const doc = raw([outline,...four]);
+    const partial = applySelection(doc,doc.entities.slice(0,3).map(e=>e.id));
+    const reopened = parseDxf(writeDxf(partial));
+    const existing = dims(reopened);
+    const total = existing.find(d=>Math.abs(d.p2.x-d.p1.x)===160)!;
+    const distant = {...total,id:'other',p1:{x:0,y:-800},p2:{x:160,y:-800},textPos:{x:80,y:-900}};
+    reopened.entities.push(distant,{...total,id:'hidden',textPos:{x:80,y:-600},visible:false});
+    const preview = startSmartDim(reopened,new Set());
+    const result = phase==='preview' ? preview : smartDimInput(preview.nextState!,'APPLY',reopened);
+    const zoom = result.zoomAction;
+    if (!zoom || typeof zoom==='string' || !('window' in zoom)) throw Error('Expected a fit window');
+    const [min,max] = zoom.window;
+    for (const d of existing) {
+      const box = entityBBox(d,reopened);
+      expect(min.y).toBeLessThanOrEqual(box.minY);
+      expect(min.x).toBeLessThanOrEqual(box.minX);
+      expect(max.y).toBeGreaterThanOrEqual(box.maxY);
+      expect(max.x).toBeGreaterThanOrEqual(box.maxX);
+    }
+    expect(min.y).toBeGreaterThan(-100);
   });
   it('preserves an edited or reopened callout and offers a visible remedy', () => {
     const doc = raw([outline,...four]);

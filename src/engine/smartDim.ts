@@ -8,7 +8,7 @@ import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 // Include the outline even if some dimensions were already present. Fitting the
 // entire drawing here would shrink a selected part amongst unrelated objects.
 function fitPart(plan: AutoDimensionResult, preview: boolean): CommandActionResult['zoomAction'] {
-  let box = plan.partBounds;
+  let box = plan.fitBounds ?? plan.partBounds;
   if (!box) return;
   const first = plan.doc.entities.length - plan.added - (plan.centerLinesAdded ?? 0);
   let tinyText = false;
@@ -60,7 +60,7 @@ function holeCount(plan: AutoDimensionResult) {
 }
 
 function editorPlan(doc: CadDocument, ids: ReadonlySet<string>, strategy: PartStrategy) {
-  const options = {strategy,selection:ids.size ? ids : undefined,editorHelp:true};
+  const options = {strategy,selection:ids.size ? ids : undefined,interactive:true};
   const previous = partialSets.get(doc.entities);
   if (previous && previous.layers === doc.layers && previous.blocks === doc.blocks &&
       (!ids.size || [...previous.selection].every(id=>ids.has(id)))) {

@@ -849,6 +849,10 @@ async function runWorkflow(ctx, page) {
       await page.keyboard.press('Control+Z');
       await waitRaf(page);
       assert(await diameterText() === '2x <>', 'Undo should restore the partial set');
+      const [partialDxf] = await Promise.all([
+        page.waitForEvent('download', { timeout: 10000 }), submitCli(page, 'DXFOUT'),
+      ]);
+      const partialBytes = await fs.readFile(await partialDxf.path());
       await page.keyboard.press('Control+Z');
       await waitRaf(page);
       assert(!(await ents('dimension')).length, 'Undo should restore the unannotated plate');
@@ -951,6 +955,35 @@ async function runWorkflow(ctx, page) {
           'Undo should keep the original overlapping edge only');
         await page.keyboard.press('Escape');
       }
+      await page.getByTestId('file-open-input').setInputFiles({
+        name: 'partial-plate.dxf', mimeType: 'application/dxf', buffer: partialBytes,
+      });
+      await waitForState(page, () => document.querySelector('.doc-tab.active')?.textContent.includes('partial-plate.dxf'),
+        null, 'the saved partial plate to reopen');
+      await annotate();
+      const existingFits = async phase => {
+        await waitRaf(page);
+        await screenshot('SmartDim-reopened-' + phase);
+        const view = await page.getByTestId('cad-viewport').boundingBox();
+        const old = await ents('dimension');
+        const total = old.find(d => Math.abs(d.p2.x-d.p1.x) === 160);
+        assert(total, 'Existing overall dimension is missing');
+        const bottom = await worldToPagePoint(page, 80, total.textPos.y);
+        const left = await worldToPagePoint(page, old.find(d => Math.abs(d.p2.y-d.p1.y) === 80).textPos.x, 40);
+        assert(bottom.y < view.y + view.height && left.x > view.x,
+          'Existing dimensions clipped after DXF reopen in ' + phase + JSON.stringify({view,bottom,left}));
+      };
+      await clickRibbonTool(page, /^Smart Dimension$/i);
+      await waitForCommand(page, 'SMARTDIM');
+      await existingFits('preview');
+      await clickChip(page, /^Cancel$/i);
+      await waitForNoCommand(page);
+      await existingFits('cancel');
+      await clickRibbonTool(page, /^Smart Dimension$/i);
+      await clickChip(page, /^Apply$/i);
+      await waitForNoCommand(page);
+      await existingFits('apply');
+      assert((await ents('dimension')).length === 7, 'Expected one new position dimension');
       return 'Editable plate dimensions, grouped diameter, preview, Escape and Undo';
     });
     await recordStep(`Automatic dimensions and GD&T builder ${viewport.width}`, 'Ribbon Annotate -> Auto Space / Dim Break / GD&T Tol', 'Menus, canvas result, Undo/Redo', async () => {

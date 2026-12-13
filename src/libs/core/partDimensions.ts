@@ -13,8 +13,8 @@ import { getLayer } from './colors';
  * agent tool, so a whole folder gets the same result without the agent placing every dimension.
  */
 export interface AutoDimensionOptions {
-  /** Show the editor's visible correction path instead of MCP arguments. */
-  editorHelp?: boolean;
+  /** Supply a viewport fit and correction instructions for the interactive editor. */
+  interactive?: boolean;
   strategy?: PartStrategy;
   centerMarks?: boolean;
   symmetryAxes?: boolean;
@@ -39,6 +39,8 @@ export interface AutoDimensionResult {
   partialSelection?: boolean;
   canReselect?: boolean;
   partBounds?: BBox;
+  /** Editor framing includes retained measurements without changing the physical part bounds. */
+  fitBounds?: BBox;
   quality?: PartQuality;
   centerLinesAdded?: number;
   doc: CadDocument;
@@ -598,7 +600,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
           const blockNames = Array.from(new Set(fromBlocks.map((d) => blockCallouts.get(d) as string))).map((name) => `"${name}"`).join(', ');
           const where =
             fromBlocks.length === 0 ? '' : fromBlocks.length === present.length ? ` (inside block ${blockNames})` : ` (${fromBlocks.length} of them inside block ${blockNames})`;
-          const remedy = options.editorHelp
+          const remedy = options.interactive
             ? (fromBlocks.length ? 'edit the existing count in the block definition.' :
               'select the diameter and correct the count in Properties → Override.')
             : fromBlocks.length === 0
@@ -683,8 +685,22 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     };
   }
 
+  let fitBounds = bbox;
+  if (options.interactive) {
+    // Both definition points must belong to this part. A neighbouring part
+    // may share a projected span or have its label moved over this one.
+    const { minX, maxX, minY, maxY } = bbox;
+    const onPart = (p: Point2D) => p.x >= minX - tol && p.x <= maxX + tol &&
+      p.y >= minY - tol && p.y <= maxY + tol;
+    for (const d of allDims) {
+      if (!visible(d) || !onPart(d.p1) || !onPart(d.p2)) continue;
+      const bounds = entityBBox(d, baseDoc);
+      if (isBBoxValid(bounds)) fitBounds = bboxUnion(fitBounds, bounds);
+    }
+  }
   return {
     quality,
+    ...(options.interactive && { fitBounds }),
     partialSelection: partial,
     partBounds: bbox,
     doc: { ...baseDoc, entities: [...baseDoc.entities, ...created] },
