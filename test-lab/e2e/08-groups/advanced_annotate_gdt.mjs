@@ -773,9 +773,25 @@ async function runWorkflow(ctx, page) {
       // Start as with a freshly opened DXF, before there is room for dimension rows.
       await cli('ZOOM', 'E');
       await annotate();
+      const props = page.locator('[data-side-panel="props"]');
+      const showInspector = async () => {
+        if (!await props.isVisible()) await page.locator('[data-dock-tab="props"]').click();
+        await props.waitFor({state:'visible', timeout:3000});
+        assert(await props.evaluate(el => el.classList.contains('dock-flyout')) === (viewport.width === 1280),
+          'Expected a floating inspector on the laptop and a pinned one on the wide screen');
+      };
+      const checkInspector = async () => {
+        if (viewport.width === 1920) assert(await props.isVisible(), 'Smart Dimension hid a pinned inspector');
+        const panel = await props.isVisible() ? await props.boundingBox() : null;
+        const outer = await worldToPagePoint(page, -39, 40);
+        assert(!panel || outer.x > panel.x + panel.width, 'Properties covers the vertical dimension row');
+      };
+      await showInspector();
       await clickRibbonTool(page, /^Smart Dimension$/i);
       await waitForCommand(page, 'SMARTDIM');
       await waitRaf(page);
+      await screenshot('SmartDim-inspector-preview');
+      await checkInspector();
       const previewFits = async () => {
         await screenshot('SmartDim-fit');
         const view = await page.locator('[data-testid="cad-viewport"]').boundingBox();
@@ -798,9 +814,11 @@ async function runWorkflow(ctx, page) {
       await previewFits();
       assert(!(await ents('dimension')).length, 'Preview modified the part');
       await screenshot('SmartDim-preview');
+      await showInspector();
       await clickChip(page, /^Apply$/i);
       await waitForNoCommand(page);
       await waitRaf(page);
+      await checkInspector();
       const made = await ents('dimension');
       assert(made.length === 7 && made.filter(d => d.dimType === 'diameter').length === 1, 'Expected 2 overall, 4 positions and 1 grouped diameter');
       assert((await ents('line')).filter(l => l.layer === 'CENTER').length === 10, 'Expected four centre crosses and two symmetry axes');

@@ -33,6 +33,55 @@ describe('Smart Dimension references and preservation', () => {
   const four = holes.map(([x,y])=>circle(x,y));
   const overlap = entity('LINE',10,20,20,0,11,140,21,0);
   const outline = polygon([0,0],[160,0],[160,80],[0,80]);
+  it.each(['auto','baseline','chain'] as const)('uses the nearest hole in each row regardless of DXF order (%s)', strategy => {
+    for (const order of [four, [...four].reverse()]) {
+      const doc = raw([outline,...order]);
+      const result = dimension(doc,{strategy});
+      const positions = dims(result.doc).filter(d=>d.dimType==='linear' &&
+        Math.abs(d.p2.x-d.p1.x)<160 && Math.abs(d.p2.y-d.p1.y)<80);
+      expect(positions).toHaveLength(4);
+      for (const d of positions) {
+        const horizontal = d.linearDir==='horizontal';
+        const normal = horizontal ? 'y' : 'x';
+        const axis = horizontal ? 'x' : 'y';
+        expect(d.textPos[normal]).toBeLessThan(0);
+        for (const p of [d.p1,d.p2]) if (p[axis]!==0) expect(p[normal]).toBeLessThan(20);
+      }
+    }
+  });
+  it('uses the nearer holes when manual totals force positions to the top and right', () => {
+    const doc = raw([outline,...four]);
+    for (const horizontal of [true,false]) doc.entities.push({
+      ...makeBaseProps(doc),type:'dimension',dimType:'linear',linearDir:horizontal?'horizontal':'vertical',
+      p1:{x:0,y:0},p2:horizontal?{x:160,y:0}:{x:0,y:80},textPos:horizontal?{x:80,y:-10}:{x:-10,y:40},
+    });
+    const result = dimension(doc,auto);
+    const positions = dims(result.doc).slice(2).filter(d=>d.dimType==='linear');
+    expect(positions).toHaveLength(4);
+    for (const d of positions) {
+      const horizontal = d.linearDir==='horizontal';
+      const normal = horizontal ? 'y' : 'x';
+      expect(d.textPos[normal]).toBeGreaterThan(horizontal?80:160);
+      expect(d.p2[normal]).toBeGreaterThan(horizontal?60:140);
+    }
+  });
+  it('does not announce a style change on repeating Smart Dimension beside a manual dimension', () => {
+    const doc = raw([outline,...four]);
+    doc.dimStyle = {...doc.dimStyle,textHeight:10};
+    doc.entities.push({...makeBaseProps(doc),type:'dimension',dimType:'linear',linearDir:'horizontal',
+      p1:{x:0,y:0},p2:{x:160,y:0},textPos:{x:80,y:-45},textOverride:'160 KONTROL'});
+    const first = dimension(doc,auto);
+    expect(first.doc.dimStyle.textHeight).toBe(10);
+    for (const d of [first.doc,parseDxf(writeDxf(first.doc))]) {
+      const repeat = startSmartDim(d,new Set());
+      expect(repeat.nextState).toBeNull();
+      expect(repeat.logs?.join(' ')).toMatch(/nothing added/i);
+      expect(repeat.logs?.join(' ')).not.toMatch(/height set|precision set/i);
+      const plan = dimension(d,{...auto,precision:3});
+      expect(plan.added).toBe(0);
+      expect(plan.notes.join(' ')).not.toMatch(/height set|precision set/i);
+    }
+  });
   function applySelection(doc: CadDocument, ids: string[], strategy: 'auto'|'baseline'|'chain' = 'auto') {
     const preview = startSmartDim(doc,new Set(ids),strategy).nextState!;
     const apply = smartDimInput(preview,'APPLY',doc);

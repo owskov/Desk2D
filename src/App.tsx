@@ -5608,6 +5608,12 @@ export const App: React.FC = () => {
         handleZoomExtents();
       } else if (windowZoom) {
         if (!blockedByTrace && !windowZoom.restoreViewOnUndo) {
+          // Pinned panels already occupy their own layout column. Floating
+          // inspectors can cover the outer rows even after fitting the part.
+          if (res.nextState?.name === 'SMARTDIM' || activeCommandRef.current?.name === 'SMARTDIM') {
+            if (!panelPinnedRef.current.props) setShowPropsPanel(false);
+            if (!panelPinnedRef.current.layers) setShowLayersPanel(false);
+          }
           handleZoomWindow(...windowZoom.window, { onlyIfClipped: windowZoom.onlyIfClipped });
         }
       } else if (res.zoomAction && 'factor' in res.zoomAction) {

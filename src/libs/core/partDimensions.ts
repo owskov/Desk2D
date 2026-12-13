@@ -355,9 +355,10 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   if (wantChains && ys.length > MAX_CHAIN_POSITIONS) notes.push(`Skipped the Y position chain: ${ys.length} distinct hole positions would be unreadable.`);
 
   let dimStyle = doc.dimStyle;
+  const styleNotes: string[] = [];
   if (options.precision !== undefined && options.precision !== dimStyle.precision) {
     dimStyle = { ...dimStyle, precision: options.precision };
-    notes.push('Dimension style precision set to ' + options.precision + ' decimal places.');
+    styleNotes.push('Dimension style precision set to ' + options.precision + ' decimal places.');
   }
   const wantedHeight =
     typeof options.textHeight === 'number' && Number.isFinite(options.textHeight) && options.textHeight > 0
@@ -379,7 +380,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       }
     }
     dimStyle = { ...dimStyle, textHeight: nextHeight, arrowSize: nextHeight, extOffset: nextHeight * 0.25, extExtend: nextHeight * 0.5, scale: 1 };
-    notes.push(`Dimension text height set to ${nextHeight} ${doc.settings.units} so it is readable on a ${Number(size.toFixed(3))} ${doc.settings.units} part.`);
+    styleNotes.push(`Dimension text height set to ${nextHeight} ${doc.settings.units} so it is readable on a ${Number(size.toFixed(3))} ${doc.settings.units} part.`);
   }
   const textHeight = dimStyle.textHeight * (dimStyle.scale > 0 ? dimStyle.scale : 1);
   const gap = textHeight * 4;
@@ -408,7 +409,7 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       ...layers,
       { name: layerName, color: '#38bdf8', linetype: 'CONTINUOUS', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true },
     ];
-    notes.push(`Created layer "${layerName}".`);
+    styleNotes.push(`Created layer "${layerName}".`);
   } else {
     const target = layers.find((l) => l.name === layerName)!;
     if (target.locked || target.frozen || !target.visible || (smart && target.printable === false)) {
@@ -660,13 +661,14 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   if (lines.length && !centers?.layer) baseDoc.layers = [...layers, { name: 'CENTER', color: '#f87171',
     linetype: 'CENTER', lineweight: 0.18, visible: true, frozen: false, locked: false, printable: true }];
   if (lines.length) baseDoc.entities = [...entities, ...lines];
-  const quality = options.strategy && layoutPartDimensions(baseDoc, bbox, created, options.strategy, missing, textHeight, existing, tol);
+  const quality = options.strategy && layoutPartDimensions(baseDoc, bbox, created, options.strategy, missing, textHeight, existing, tol, circles);
   if (quality && centers) {
     quality.symmetryAxes = centers.verified;
     quality.markedHoles = centers.marked;
   }
   if (quality?.unresolved.length) warn(`${quality.unresolved.length} dimension labels need review. Inspect the preview before export.`);
   if (quality && warnings.length) quality.reviewRequired = true;
+  if (created.length || !smart) notes.push(...styleNotes);
   if (created.length === 0 && !lines.length) {
     // With something to check, the notes must not also say that all is in place.
     if (skippedDuplicates > 0) notes.push(warnings.length > 0 ? 'The other dimensions are already in the drawing.' : 'The drawing already has these dimensions — nothing added.');

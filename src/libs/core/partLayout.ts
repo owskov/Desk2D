@@ -70,7 +70,8 @@ function strokes(doc: CadDocument, d: DimensionEntity) {
  * Candidates are bounded. Unresolved collisions remain explicit in the report. */
 export function layoutPartDimensions(doc: CadDocument, part: BBox, created: DimensionEntity[],
   strategy: PartStrategy, missingPositions: string[], h: number,
-  existing: { x: DimensionEntity[]; y: DimensionEntity[] }, spanTolerance: number): PartQuality {
+  existing: { x: DimensionEntity[]; y: DimensionEntity[] }, spanTolerance: number,
+  holes: readonly { center: Point2D }[]): PartQuality {
   const width = measureLabels();
   const labels: BBox[] = [];
   const lines: Segment[] = [];
@@ -100,6 +101,15 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
   function origins(p: Point2D, horizontal: boolean) {
     const v = horizontal ? p.y : p.x;
     let low = v, high = v;
+    // A row can move to the opposite side during collision avoidance. Keep
+    // both outermost hole centres so either side gets the shortest extension.
+    const axis = horizontal ? 'x' : 'y';
+    const normal = horizontal ? 'y' : 'x';
+    for (const { center } of holes) {
+      if (Math.abs(center[axis] - p[axis]) > spanTolerance * 10) continue;
+      low = Math.min(low, center[normal]);
+      high = Math.max(high, center[normal]);
+    }
     const aligned: [number,number][] = [];
     for (const b of marks) {
       if (horizontal ? Math.abs(b.minX - p.x) > tol || Math.abs(b.maxX - p.x) > tol
@@ -107,9 +117,8 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
       aligned.push(horizontal ? [b.minY,b.maxY] : [b.minX,b.maxX]);
     }
     for (const [a,z] of mergeSpans(aligned,tol)) {
-      if (a > v + tol || z < v - tol) continue;
-      low = Math.min(low, a);
-      high = Math.max(high, z);
+      if (a <= low + tol && z >= low - tol) low = Math.min(low, a);
+      if (a <= high + tol && z >= high - tol) high = Math.max(high, z);
     }
     return { low: Math.max(low, horizontal ? part.minY : part.minX),
       high: Math.min(high, horizontal ? part.maxY : part.maxX) };
