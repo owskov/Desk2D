@@ -1,8 +1,9 @@
 import type { Provider } from './localSession';
+import { draftingStandards as standards } from '@core/drawingReview';
 
 export type Access = 'drawing' | 'web' | 'full';
 export const levels: Access[] = ['drawing', 'web', 'full'];
-export const standards = ['DS/EN ISO 129-1', 'ISO 129-1', 'ISO 1101', 'ISO 5459', 'ISO 2768-1', 'ASME Y14.5'];
+export { standards };
 export interface DraftProfile {
   name: string;
   standards: string[];

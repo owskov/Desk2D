@@ -168,6 +168,27 @@ output folder. Inspect per-file warnings and `qualityReport` in each response, i
 portions requested with `data.next`. A failed PDF can leave a completed DXF. Exported sheets still
 need visual review.
 
+### Drawing assistant
+
+Use **Drawing assistant** inside Working Drawing. Choose a previous revision in another open tab
+to compare model objects. Each selected example gets one vote for each presentation setting.
+Only a strict majority produces a suggestion. Preview the changes, adjust the company template,
+then save the profile locally if desired. Materials, tolerances, datums and notes are never learned.
+
+On desktop, `cad_check_drawing` is read-only. For example, pass
+`{"previous":"older.dxf","examples":["sample.dxf"],"standards":["ISO 1101"]}` for files the user
+has selected in the shared folder. Review the returned `learned.settings` before using the desired
+fields with `cad_create_working_drawing`. The current model is treated as newer. Compare skips
+mixed units and large models. Use the dedicated Compare workflow for more than 2,500 total objects.
+
+An explicit `datum` requests a signed coordinate table. A corner needs meeting horizontal and
+vertical edges. Use `centre` for circular stock. P rows trace orthogonal outline vertices in order.
+B rows give both endpoints of a labelled bend line. Check clearances and any suggested detail
+views in model coordinates. A pattern is a geometric observation. Confirm the functional
+reference before using it. Local checks flag issues such as dimension overrides, incomplete
+tolerances and skipped datum slots. Check block annotations, additional control frame rows and
+applicable standard editions separately. These checks cannot certify compliance.
+
 ## When something goes wrong
 
 | What you see | What it means |

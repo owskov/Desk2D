@@ -50,6 +50,8 @@ import {
 } from '../laser/laserCleanup';
 import { dimensionDefaults } from './agentPreferences';
 import { createWorkingDrawing, workingSheetId, type SheetOptions } from '@core/workingDrawing';
+import { checkStandards, compareRevision, reviewDrawing } from '@core/drawingReview';
+import { learnSheet } from '@core/learnSheet';
 import { readSheetProfiles } from '@core/sheetProfiles';
 import { autoDimensionDocument, fitTextHeight } from './autoDimension';
 import { elevationPaths } from './elevationPaths';
@@ -2974,6 +2976,33 @@ export async function executeAgentTool(
         });
       }
 
+      case 'cad_check_drawing': {
+        const session=sessionMgr.getExistingSession(sessionId);
+        if (!session) throw new Error('Open a drawing to check first.');
+        const doc=session.doc;
+        const standards=checkStandards(args.standards===undefined ? hostIO?.draftingProfile?.standards??[] : args.standards);
+        const layout=doc.layouts.find(l=>l.id===doc.activeSpace)??doc.layouts.find(l=>l.id.startsWith(workingSheetId));
+        const review=reviewDrawing(doc,standards,layout);
+        const load=async (path:unknown)=>{
+          if (typeof path!=='string' || !/\.(dxf|dwg|f2d)$/i.test(path)) throw new Error('Choose a local DXF, DWG or F2D reference.');
+          const opened=await openDocumentFromInputs({path},hostIO);
+          if (opened.warnings.length) throw new Error('Reference import needs review. '+opened.warnings.join(' '));
+          return opened.doc;
+        };
+        let learned;
+        if (args.examples!==undefined) {
+          if (!Array.isArray(args.examples) || !args.examples.length || args.examples.length>10)
+            throw new Error('Choose one to ten example drawings.');
+          const examples:CadDocument[]=[];
+          for (const path of args.examples) examples.push(await load(path));
+          learned=learnSheet(examples);
+        }
+        const revision=args.previous!==undefined?compareRevision(await load(args.previous),doc):undefined;
+        return {ok:true,mutated:false,summary:'Checked '+review.dimensions+' dimensions and '+review.framesChecked+
+          ' GD&T frames. Review warnings and presentation suggestions. No changes applied.',
+          data:{...review,learned,revision}};
+      }
+
       case 'cad_create_working_drawing': {
         const session=sessionMgr.getExistingSession(sessionId);
         if (!session) throw new Error('Open a part before creating a working drawing.');
@@ -2982,6 +3011,7 @@ export async function executeAgentTool(
         }
         const defaults=hostIO?.draftingProfile;
         const options:SheetOptions={};
+        if(defaults?.standards) options.standards=defaults.standards;
         if(defaults?.precision) options.precision=Number(defaults.precision);
         if(defaults?.strategy) options.strategy=defaults.strategy;
         if(defaults?.layer) options.layer=parseSafeName(defaults.layer,'layer');
@@ -2990,7 +3020,8 @@ export async function executeAgentTool(
           if(!profile) throw new Error('Unknown sheet profile. Save it under Annotate > Working Drawing in this installation.');
           Object.assign(options,profile.settings);
         }
-        for(const k of ['paper','orientation','scale','holeTable','strategy','paperTextMm','precision','company','title','revision','drawingNumber','material','tolerance']) {
+        for(const k of ['paper','orientation','scale','holeTable','strategy','paperTextMm','precision','company','title','revision','drawingNumber','material','tolerance',
+          'layer','datum','standards','language','borderMm','note','tick']) {
           if(args[k]!==undefined) {
             if(args[k]===null) throw new Error('Invalid sheet option '+k);
             Object.assign(options,{[k]:args[k]});

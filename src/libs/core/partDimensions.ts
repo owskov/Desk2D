@@ -15,6 +15,7 @@ import { getLayer } from './colors';
 export interface AutoDimensionOptions {
   /** Supply checked model features to the paper-space planner. */
   sheetTable?: 'auto' | 'always' | 'never';
+  tickStyle?: 'arrow' | 'dot' | 'archtick';
   /** Supply a viewport fit and correction instructions for the interactive editor. */
   interactive?: boolean;
   strategy?: PartStrategy;
@@ -368,6 +369,14 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   if (wantChains && ys.length > MAX_CHAIN_POSITIONS) notes.push(`Skipped the Y position chain: ${ys.length} distinct hole positions would be unreadable.`);
 
   let dimStyle = doc.dimStyle;
+  // Sheet values and coordinate tables share the drawing units. Imported
+  // detail scales and tolerances must not propagate to unrelated features.
+  if (options.sheetTable && (dimStyle.linearFactor && dimStyle.linearFactor!==1 || dimStyle.roundOff ||
+      dimStyle.toleranceMode && dimStyle.toleranceMode!=='none')) {
+    dimStyle={...dimStyle,linearFactor:1,roundOff:0,toleranceMode:'none',toleranceUpper:undefined,toleranceLower:undefined};
+    warn('New sheet dimensions use actual sizes without inherited scale factors, rounding increments or tolerances. Confirm the specifications.');
+  }
+  if (options.tickStyle) dimStyle={...dimStyle,tickStyle:options.tickStyle};
   const styleNotes: string[] = [];
   if (options.precision !== undefined && options.precision !== dimStyle.precision) {
     dimStyle = { ...dimStyle, precision: options.precision };

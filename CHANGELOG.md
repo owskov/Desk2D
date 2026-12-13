@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The Working Drawing assistant can suggest a style from up to ten examples, compare model revisions, check annotations and flag small features for detail views. Local templates support Danish or English title blocks, frame weights, notes, dimension layers, arrows, coordinate origins and drafting checks. The desktop agent exposes the same checks through `cad_check_drawing`.
 - Smart Dimension on the Annotate ribbon previews editable overall dimensions, hole positions, grouped diameters, centre marks and verified horizontal or vertical symmetry axes for a single flat part.
 - Working Drawing on the Annotate ribbon fits one part to a scaled sheet with a frame, title block, optional hole coordinates and a table of recognised slots, arcs and corner clips. Save local sheet profiles and use the same settings through the desktop agent. Folder jobs can export paired DXF and PDF files with a quality report.
 

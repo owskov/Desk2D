@@ -1,11 +1,21 @@
 import React, {useEffect,useMemo,useRef,useState} from 'react';
-import {createWorkingDrawing,defaultSheet,denominators,papers,scaleLabel} from '@core/workingDrawing';
+import {createWorkingDrawing,defaultSheet,denominators,papers,scaleLabel,workingSheetId} from '@core/workingDrawing';
 import {readSheetProfiles,storeSheetProfile} from '@core/sheetProfiles';
 import {drawingBaseName} from '@core/paperSheet';
 import {renderPlotPreview} from '../libs/renderer/canvasRenderer';
 import type {CadDocument} from '@core/types';
 
+import { compareRevision, draftingStandards, origins, reviewDrawing } from '@core/drawingReview';
+import { learnSheet } from '@core/learnSheet';
+
+const styleLabel:Record<string,string>={
+  paper:'Paper',orientation:'Orientation',tick:'Arrow style',layer:'Dimension layer',precision:'Decimals',
+  borderMm:'Border (mm)',paperTextMm:'Text on paper (mm)',holeTable:'Hole table',language:'Sheet language',
+};
+
 interface Props {
+  otherDocs:CadDocument[];
+  otherTabIds?:string[];
   doc:CadDocument;
   selectedIds:Set<string>;
   onClose:()=>void;
@@ -14,13 +24,25 @@ interface Props {
   activeBeditBlock?:string|null;
 }
 
-export function WorkingDrawingDialog({doc,selectedIds,onClose,onLog,onCommitDoc,activeBeditBlock}:Props) {
+export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onClose,onLog,onCommitDoc,activeBeditBlock}:Props) {
   const [profiles,setProfiles]=useState(readSheetProfiles);
   const [profile,setProfile]=useState({...defaultSheet,precision:doc.dimStyle.precision});
   const [name,setName]=useState('');
   const [message,setMessage]=useState('');
   const [fields,setFields]=useState({title:drawingBaseName(doc.name.split(/[\\/]/).pop()||''),drawingNumber:'',revision:''});
   const [all,setAll]=useState(!selectedIds.size);
+  const [examples,setExamples]=useState<string[]>([]);
+  const [previous,setPrevious]=useState('');
+  const keyOf=(i:number)=>otherTabIds?.[i]??String(i);
+  const old=otherDocs.find((_,i)=>keyOf(i)===previous);
+  const revision=useMemo(()=>old?compareRevision(old,doc):undefined,[doc,old]);
+  const chosen=otherDocs.filter((_,i)=>examples.includes(keyOf(i)));
+  const learned=useMemo(()=>{
+    const docs=otherDocs.filter((_,i)=>examples.includes(otherTabIds?.[i]??String(i)));
+    return docs.length?learnSheet(docs):null;
+  },[otherDocs,otherTabIds,examples]);
+  const existing=doc.layouts.find(l=>l.id.startsWith(workingSheetId));
+  const check=useMemo(()=>reviewDrawing(doc,profile.standards,existing),[doc,profile.standards,existing]);
   const canvas=useRef<HTMLCanvasElement>(null);
   const plan=useMemo<ReturnType<typeof createWorkingDrawing> | {doc?:undefined;error:string}>(()=>{
     try {
@@ -30,19 +52,20 @@ export function WorkingDrawingDialog({doc,selectedIds,onClose,onLog,onCommitDoc,
   },[doc,profile,fields,selectedIds,all,activeBeditBlock]);
   useEffect(()=>{
     const node=canvas.current;
-    if(!node || !plan.doc)return;
+    const layout=plan.doc?plan.layout:existing;
+    if(!node || !layout)return;
     const context=node.getContext('2d');
     if(!context)return;
     const draw=()=>{
       node.width=Math.round(node.clientWidth*2);
       node.height=Math.round(node.clientHeight*2);
-      renderPlotPreview(context,node.width,node.height,plan.doc,plan.layout);
+      renderPlotPreview(context,node.width,node.height,plan.doc??doc,layout);
     };
     const observer=new ResizeObserver(draw);
     observer.observe(node);
     draw();
     return ()=>observer.disconnect();
-  },[plan]);
+  },[plan,existing,doc]);
   const save=(remove=false)=>{
     try {
       setProfiles(storeSheetProfile(name,remove?undefined:profile));
@@ -63,7 +86,7 @@ export function WorkingDrawingDialog({doc,selectedIds,onClose,onLog,onCommitDoc,
       {values.map(v=><option key={v} value={v}>{key==='scale'?(v?scaleLabel(Number(v)):'Auto'):v==='baseline'?'From datum':String(v).replace(/^./,s=>s.toUpperCase())}</option>)}
     </select></label>);
   return <>
-    <div className="modal-header"><h3 id="sheet-heading">Create working drawing</h3>
+    <div className="modal-header"><h3 id="sheet-heading">{existing?'Check working drawing':'Create working drawing'}</h3>
       <button onClick={onClose} aria-label="Close">×</button></div>
     <div className="sheet-editor">
       <section>
@@ -82,6 +105,45 @@ export function WorkingDrawingDialog({doc,selectedIds,onClose,onLog,onCommitDoc,
           <label>Material<input placeholder="Unspecified" value={profile.material} onChange={e=>setProfile({...profile,material:e.target.value})}/></label>
           <label>Tolerance<input placeholder="Unspecified" value={profile.tolerance} onChange={e=>setProfile({...profile,tolerance:e.target.value})}/></label>
         </div>
+        <details><summary>Drawing assistant</summary>
+          <label>Compare with previous revision<select value={previous} onChange={e=>setPrevious(e.target.value)}>
+            <option value="">None</option>
+            {otherDocs.map((d,i)=><option key={keyOf(i)} value={keyOf(i)}>{i+1} · {d.name}</option>)}
+          </select></label>
+          {!otherDocs.length && <p>Open other drawings in tabs to compare revisions or learn their style.</p>}
+          {otherDocs.length>0 && <>
+            <p>Learn from up to 10 examples. Only presentation settings are suggested.</p>
+            {otherDocs.map((d,i)=>{
+              const id=keyOf(i),checked=examples.includes(id);
+              return <label className="sheet-choice" key={id}><input type="checkbox" checked={checked}
+                disabled={!checked && chosen.length>=10}
+                onChange={()=>setExamples(checked?examples.filter(k=>k!==id):[...examples,id])}/>{i+1} · {d.name}</label>;
+            })}
+            {learned && <div className="sheet-learn">
+              {Object.entries(learned.settings).map(([k,v])=><div key={k}>{styleLabel[k]??k} · {String(v)}</div>)}
+              {learned.mixed.length>0 && <p>Mixed settings · {learned.mixed.map(k=>styleLabel[k]??k).join(', ')}</p>}
+              {Object.keys(learned.settings).length>0
+                ? <button className="btn-secondary" onClick={()=>{setProfile({...profile,...learned.settings});setName('');setMessage('Proposed settings applied to the form. Review before saving.');}}>Use suggested style</button>
+                : <p>No common sheet or dimension settings found.</p>}
+            </div>}
+          </>}
+          <p>Standards to review · local checks only</p>
+          {draftingStandards.map(s=><label key={s} className="sheet-choice"><input type="checkbox" checked={profile.standards.includes(s)}
+            onChange={e=>setProfile({...profile,standards:e.target.checked?[...profile.standards,s]:profile.standards.filter(v=>v!==s)})}/>{s}</label>)}
+          <div className="sheet-audit">{check.dimensions} existing dimensions · {check.toleranced} with tolerances · {check.framesChecked} GD&amp;T frames
+            {check.warnings.map(w=><div key={w}>⚠ {w}</div>)}
+          </div>
+        </details>
+        <details><summary>Company template and references</summary>
+          {select('datum','XY origin',origins)}
+          {profile.datum!=='auto' && <p>Uses a coordinate table. Values left or below the origin are negative.</p>}
+          <div className="sheet-fields">
+            {select('language','Sheet language',['en','da'])}{select('borderMm','Border (mm)',[0.25,0.35,0.5])}
+            {select('tick','Arrow style',['drawing','arrow','dot','archtick'])}
+            <label>Dimension layer<input placeholder="DIMENSIONS" value={profile.layer} onChange={e=>setProfile({...profile,layer:e.target.value})}/></label>
+          </div>
+          <label>Sheet note<input maxLength={64} value={profile.note} onChange={e=>setProfile({...profile,note:e.target.value})}/></label>
+        </details>
         <details><summary>Save or remove profile</summary>
           <label>Profile name<input maxLength={40} value={name} onChange={e=>setName(e.target.value)}/></label>
           <button className="btn-secondary" onClick={()=>save()}>{profiles.some(p=>p.name===name.trim())?'Update profile':'Save profile'}</button>
@@ -95,13 +157,21 @@ export function WorkingDrawingDialog({doc,selectedIds,onClose,onLog,onCommitDoc,
         <div role="status">{message}</div>
       </section>
       <div className="sheet-preview">
-        {plan.doc ? <>
+        {revision && <div role="status" className="sheet-audit">{revision.summary} {revision.warning}</div>}
+        {existing && <><canvas ref={canvas} aria-label="Existing working drawing"/>
+          <div className="sheet-checks">This sheet already exists. Review the current drawing in Drawing assistant. Undo creation to change the template.
+          {check.warnings.map(w=><div key={w}>⚠ {w}</div>)}</div></>}
+        {!existing && (plan.doc ? <>
           <canvas ref={canvas} aria-label="Working drawing preview"/>
           <div className="sheet-checks" aria-live="polite">
             <strong>{plan.report.paperSize} · {plan.report.scale} · {plan.report.units} · {plan.report.dimensions} new dimensions · {plan.report.holes} holes · {plan.report.details.length} details</strong>
             <div>Check references, dimensions and print size. Update the table manually if the part changes.</div>
+            {plan.report.patterns.map(p=><div key={p}>{p} · {plan.report.units}</div>)}
             {plan.report.warnings.map((w,i)=><div key={i}>⚠ {w}</div>)}
-          </div></>:<div role="alert">{plan.error} Close to edit or select geometry.</div>}
+            {plan.report.views.length>0 && <details><summary>Suggested details ({plan.report.views.length})</summary>
+              {plan.report.views.map((v,i)=><div key={i}>{v.reason} at ({+v.centre.x.toFixed(5)}, {+v.centre.y.toFixed(5)}) in Model · magnify {v.magnification}×</div>)}
+            </details>}
+          </div></>:<div role="alert">{plan.error} Close to edit or select geometry.</div>)}
       </div>
     </div>
     <div className="modal-footer"><button className="btn-secondary" onClick={onClose}>Cancel</button>

@@ -10246,6 +10246,10 @@ div.ribbon-smart-wide {
 }
 .sheet-editor details { margin: 4px 0 14px; padding: 8px 0; border-block: 1px solid var(--border); }
 .sheet-editor summary { cursor: pointer; color: var(--accent); }
+.sheet-editor label.sheet-choice { display:flex; align-items:center; gap:8px; overflow-wrap:anywhere; }
+.sheet-editor label.sheet-choice input { width:16px; height:16px; flex:none; }
+.sheet-learn, .sheet-audit { padding:10px; line-height:1.55; background:var(--bg-panel-alt); overflow-wrap:anywhere; }
+.sheet-learn button { margin-top:8px; }
 .sheet-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .sheet-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; justify-content: center; background: var(--bg-chrome); }
 .sheet-preview canvas { display: block; flex: 1; width: 100%; min-height: 0; height: 0; }

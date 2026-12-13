@@ -1864,6 +1864,51 @@
       }
     },
     {
+      "name": "cad_check_drawing",
+      "description": "Read-only drafting checks. Optionally compare the model against a previous revision or suggest presentation settings from 1–10 selected local examples. Use only requested files inside the shared workspace. Review suggestions before use. No certification or automatic profile changes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "standards": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "DS/EN ISO 129-1",
+                "ISO 129-1",
+                "ISO 1101",
+                "ISO 5459",
+                "ISO 2768-1",
+                "ASME Y14.5"
+              ]
+            }
+          },
+          "previous": {
+            "type": "string",
+            "description": "Previous revision path (DXF, DWG or F2D)."
+          },
+          "examples": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "type": "string"
+            },
+            "description": "Example paths (DXF, DWG or F2D)."
+          }
+        }
+      },
+      "annotations": {
+        "title": "Check drawing and compare revisions",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "cad_create_working_drawing",
       "description": "Create a scaled paper layout for one flat part in Model, including editable dimensions, frame, title, hole and detail tables. Inspect the sheet PNG and review warnings before exporting DXF or PDF. Use an explicitly requested local sheet profile. Never invent material or tolerance.",
       "inputSchema": {
@@ -1939,6 +1984,63 @@
           },
           "drawingNumber": {
             "type": "string"
+          },
+          "datum": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "lower left",
+              "lower right",
+              "upper left",
+              "upper right",
+              "centre"
+            ],
+            "description": "Explicit table origin forces a hole table. Signed X/Y in drawing axes. Use centre for round stock."
+          },
+          "standards": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "DS/EN ISO 129-1",
+                "ISO 129-1",
+                "ISO 1101",
+                "ISO 5459",
+                "ISO 2768-1",
+                "ASME Y14.5"
+              ]
+            }
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "da"
+            ]
+          },
+          "borderMm": {
+            "type": "number",
+            "enum": [
+              0.25,
+              0.35,
+              0.5
+            ]
+          },
+          "layer": {
+            "type": "string"
+          },
+          "tick": {
+            "type": "string",
+            "enum": [
+              "drawing",
+              "arrow",
+              "dot",
+              "archtick"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 64
           },
           "material": {
             "type": "string"

@@ -3,7 +3,9 @@ import {parseDxf,writeDxf} from '../dxf';
 import {createWorkingDrawing} from './workingDrawing';
 import {paperSheetSizeMm} from './paperSheet';
 import {exportDocumentToPdf} from '../export/pdfExporter';
-import {entityBBox} from './entityOps';
+import {entityBBox,makeBaseProps,computeDimensionGeometry} from './entityOps';
+import {learnSheet} from './learnSheet';
+import {compareRevision,reviewDrawing} from './drawingReview';
 import {createBlankDocument} from './types';
 
 const rect=[0,'LWPOLYLINE',8,'0',90,4,70,1,10,0,20,0,10,160,20,0,10,160,20,80,10,0,20,80];
@@ -13,6 +15,80 @@ const raw=(...records:(string|number)[][])=>parseDxf([0,'SECTION',2,'HEADER',9,'
 const plate=()=>raw(rect,hole(20,20),hole(140,20),hole(20,60),hole(140,60));
 
 describe('Working drawings',()=>{
+  it('does not propagate an imported detail multiplier or tolerance into new sheet dimensions',()=>{
+    const source=plate();
+    source.dimStyle={...source.dimStyle,linearFactor:2,toleranceMode:'symmetrical',toleranceUpper:0.02};
+    const {doc,report}=createWorkingDrawing(source);
+    const labels=doc.entities.filter(e=>e.type==='dimension').map(d=>computeDimensionGeometry(d,doc).label);
+    expect(labels).toContain('160.00');
+    expect(labels.join(' ')).not.toContain('±');
+    expect(report.warnings.join(' ')).toMatch(/inherited/);
+    expect(source.dimStyle.toleranceMode).toBe('symmetrical');
+  });
+  it('uses the selected reference for signed table coordinates and rejects an absent corner',()=>{
+    const {layout,report}=createWorkingDrawing(plate(),{datum:'upper right',language:'da',note:'Kontrol',borderMm:0.5});
+    expect(report.reference).toMatchObject({name:'upper right',origin:{x:160,y:80}});
+    expect(report.tableRows).toBe(4);
+    const labels=layout.paperEntities!.filter(e=>e.type==='text').map(t=>t.text);
+    expect(labels).toEqual(expect.arrayContaining(['EMNE','FIRMA','Kontrol','XY / øvre højre / mm','-140','-60']));
+    expect(report.patterns).toEqual(['2 × 2 hole pattern. Pitch X 120, Y 40']);
+    const stepped=raw([0,'LWPOLYLINE',8,'0',90,6,70,1,10,0,20,0,10,160,20,0,10,160,20,30,10,60,20,30,10,60,20,80,10,0,20,80]);
+    expect(()=>createWorkingDrawing(stepped,{datum:'upper right'})).toThrow(/corner/);
+    expect(createWorkingDrawing(stepped).report.reference.coordinates).toHaveLength(6);
+    expect(()=>createWorkingDrawing(plate(),{datum:'centre'})).toThrow(/round stock/);
+    expect(()=>createWorkingDrawing(plate(),{standards:['nonexistent']})).toThrow(/listed/);
+  });
+  it('identifies only equal circular pitches, and gives small features a detail suggestion',()=>{
+    const ring=(angle:number)=>raw(hole(60,60,60),hole(20,60,1),hole(60,20,1),hole(100,60,1),
+      hole(60+40*Math.sin(angle),60+40*Math.cos(angle),1));
+    const {report}=createWorkingDrawing(ring(0),{datum:'centre'});
+    expect(report.patterns).toEqual(['4 holes on PCD 80 at 90°']);
+    expect(report.views).toHaveLength(4);
+    expect(createWorkingDrawing(ring(0.01)).report.patterns).toEqual([]);
+    expect(()=>createWorkingDrawing(ring(0),{datum:'upper left'})).toThrow(/round stock/);
+  });
+  it('learns presentation by drawing majority without reusing engineering or company text',()=>{
+    const example=()=>createWorkingDrawing(plate(),{paper:'A3',precision:3,paperTextMm:5,tick:'dot',language:'da',
+      layer:'Measure',borderMm:0.5,note:'Example only',material:'Example',tolerance:'Test',company:'Example'}).doc;
+    const other=createWorkingDrawing(plate(),{precision:1}).doc;
+    const a=example(),b=parseDxf(writeDxf(example()));
+    const result=learnSheet([a,b,other]);
+    expect(result.settings).toMatchObject({paper:'A3',language:'da',precision:3,paperTextMm:5,layer:'Measure'});
+    for (const k of ['material','tolerance','note','datum','title','company']) expect(result.settings).not.toHaveProperty(k);
+    expect(learnSheet([a,other]).settings.precision).toBeUndefined();
+    expect(learnSheet([a]).settings).toMatchObject({tick:'dot',borderMm:0.5});
+    expect(()=>learnSheet(Array(11).fill(a))).toThrow(/ten/);
+  });
+  it('uses the entity scale in place of the style scale for print checks and examples',()=>{
+    const {doc,layout}=createWorkingDrawing(plate(),{scale:1});
+    doc.dimStyle={...doc.dimStyle,scale:2};
+    for (const e of doc.entities) if(e.type==='dimension') e.dimScale=1;
+    expect(learnSheet([doc]).settings.paperTextMm).toBe(3.5);
+    for (const e of doc.entities) if(e.type==='dimension') e.dimScale=0.5;
+    expect(reviewDrawing(doc,[],layout).warnings.join(' ')).toContain('below 2.5 mm');
+  });
+  it('checks individual tolerance values, datum references and mixed conventions without editing',()=>{
+    const doc=createWorkingDrawing(plate(),{standards:['ISO 1101']}).doc;
+    doc.dimStyle={...doc.dimStyle,toleranceMode:'symmetrical',toleranceUpper:0.0001};
+    doc.entities.push({...makeBaseProps(doc),type:'tolerance',position:{x:10,y:15},height:2.5,
+      symbol:'flatness',diameterSymbol:false,toleranceValue:'0,1',materialCondition:'',datum1:'A',datum3:'A'});
+    const before=structuredClone(doc);
+    const review=reviewDrawing(doc,['ISO 5459','ASME Y14.5']);
+    expect(review.framesChecked).toBe(1);
+    expect(review.warnings.join(' ')).toMatch(/more decimal places/);
+    expect(review.warnings.join(' ')).toMatch(/repeated or skipped/);
+    expect(review.warnings.join(' ')).toMatch(/form controls/);
+    expect(review.warnings.join(' ')).toMatch(/ISO and ASME/);
+    expect(doc).toEqual(before);
+  });
+  it('reports the direction of revision changes and refuses mixed units',()=>{
+    const previous=raw(rect,hole(10,10)),current=raw(rect,hole(15,10),hole(100,10,7));
+    const diff=compareRevision(previous,current);
+    expect(diff).toMatchObject({added:1,moved:1,removed:0,unchanged:1});
+    expect(diff.examples?.moved?.[0].dx).toBe(5);
+    previous.settings.units='in';
+    expect(compareRevision(previous,current).warning).toMatch(/units/);
+  });
   it('keeps the source intact and exports the same paper geometry and viewport',()=>{
     const source=plate(),before=writeDxf(source);
     const {doc,layout,report}=createWorkingDrawing(source,{title:'Bracket',company:'Example',revision:'B',drawingNumber:'123'});
@@ -29,6 +105,16 @@ describe('Working drawings',()=>{
     expect(sheet.paperEntities?.length).toBe(layout.paperEntities!.length);
     expect(sheet.paperEntities?.some(e=>e.type==='text' && e.text==='Bracket')).toBe(true);
     expect(()=>createWorkingDrawing(again)).toThrow(/already exists/);
+  });
+  it('uses a hole table when printed coordinates are too wide for the extension lines',()=>{
+    const source=raw(rect,hole(12,12),hole(148,68));
+    const auto=createWorkingDrawing(source,{scale:1});
+    expect(auto.report).toMatchObject({holes:2,tableRows:2,dimensions:3});
+    expect(createWorkingDrawing(source,{scale:1,precision:0}).report.tableRows).toBe(0);
+    const manual=createWorkingDrawing(source,{scale:1,holeTable:'never'});
+    expect(manual.report.tableRows).toBe(0);
+    expect(manual.report.warnings.join(' ')).toContain('Short hole dimensions');
+    expect(source.entities).toHaveLength(3);
   });
   it.each([8,100])('fits a complete table for %i holes with a margin around the drawing',n=>{
     const source=raw(rect,...Array.from({length:n},(_,i)=>hole(8+16*(i%10),4+8*Math.floor(i/10),1.5)));

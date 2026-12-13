@@ -97,6 +97,7 @@ export const MCP_TOOL_ANNOTATIONS: Readonly<Record<string, McpToolAnnotations>> 
   cad_laser_cleanup: writes('Laser cleanup'),
   cad_auto_dimension: edits('Auto-dimension'),
   cad_create_working_drawing: edits('Create working drawing'),
+  cad_check_drawing: reads('Check drawing and compare revisions'),
   cad_batch: writes('Batch over files'),
   cad_close_drawing: writes('Close drawing'),
   cad_attach_window: edits('Pair with an open drawing'),

@@ -120,6 +120,22 @@ async function plateDxf(withClutter: boolean): Promise<string> {
 }
 
 describe('Working drawing sheets',()=>{
+  it('checks local examples and compares a revision without switching sessions or writing files', async()=>{
+    const mgr=await plateSession(false);
+    const before=mgr.getDocument();
+    const disk=makeDisk({'example.dxf':await plateDxf(true)});
+    const check=(args:object)=>executeAgentTool(mgr,'cad_check_drawing',args,disk.io);
+    const result=await check({examples:['example.dxf'],previous:'example.dxf',standards:['ISO 1101']});
+    expect(result).toMatchObject({ok:true,mutated:false,data:{revision:{removed:2},learned:{examples:1},framesChecked:0}});
+    expect(result.data?.warnings).toContainEqual(expect.stringMatching(/No geometric tolerance/));
+    expect((await check({examples:Array(11).fill('example.dxf')})).ok).toBe(false);
+    expect((await check({previous:'other.txt'})).ok).toBe(false);
+    expect((await check({previous:'missing.dxf'})).ok).toBe(false);
+    expect(mgr.getDocument()).toBe(before);
+    expect(disk.writes).toHaveLength(0);
+    const plan=await executeAgentTool(mgr,'cad_create_working_drawing',{planOnly:true,datum:'upper right',language:'da',standards:['ISO 1101']});
+    expect(plan).toMatchObject({ok:true,mutated:false,data:{tableRows:5,reference:{origin:{x:200,y:100}},review:{standards:['ISO 1101']}}});
+  });
   it('previews without edits, applies once, and restores the model and layouts with one Undo',async()=>{
     const mgr=await plateSession(false);
     const source=mgr.getDocument();
@@ -1574,8 +1590,8 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     expect(info.instructions).toMatch(/overwrite=true/);
     const list = (await host.dispatchForTest({ jsonrpc: '2.0', id: 2, method: 'tools/list' })) as JsonRpcResponse;
     const names = (list.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
-    expect(names).toHaveLength(26);
-    expect(names).toEqual(expect.arrayContaining(['cad_batch', 'cad_app_window', 'cad_laser_cleanup', 'cad_create_working_drawing']));
+    expect(names).toHaveLength(27);
+    expect(names).toEqual(expect.arrayContaining(['cad_batch', 'cad_app_window', 'cad_laser_cleanup', 'cad_create_working_drawing', 'cad_check_drawing']));
     host.stop();
   });
 

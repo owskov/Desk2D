@@ -25,6 +25,7 @@ function label(phase: string, t: Translate) {
     case 'cad_add_entities': return t('Tegner…', 'Drawing…');
     case 'cad_auto_dimension': return t('Målsætter…', 'Dimensioning…');
     case 'cad_create_working_drawing': return t('Opretter arbejdstegning…', 'Creating working drawing…');
+    case 'cad_check_drawing': return t('Kontrollerer tegning…', 'Checking drawing…');
     case 'cad_render_preview': return t('Henter billede…', 'Rendering preview…');
     case 'inspecting': return t('Billede sendt til kontrol', 'Preview sent for review');
     case 'cad_inspect_summary': case 'cad_get_ui_context': case 'cad_query_entities':

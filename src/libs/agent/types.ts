@@ -1,5 +1,6 @@
 import { BBox } from '@geom/index';
 import { CadDocument, CameraState } from '@core/index';
+import { draftingStandards, origins } from '@core/drawingReview';
 
 export type AgentToolName =
   | 'cad_new_drawing'
@@ -20,6 +21,7 @@ export type AgentToolName =
   | 'cad_laser_cleanup'
   | 'cad_auto_dimension'
   | 'cad_create_working_drawing'
+  | 'cad_check_drawing'
   | 'cad_batch'
   | 'cad_close_drawing'
   | 'cad_app_window'
@@ -726,6 +728,15 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
     },
   },
   {
+    name: 'cad_check_drawing',
+    description: 'Read-only drafting checks. Optionally compare the model against a previous revision or suggest presentation settings from 1–10 selected local examples. Use only requested files inside the shared workspace. Review suggestions before use. No certification or automatic profile changes.',
+    inputSchema:{type:'object',properties:{
+      sessionId:{type:'string'}, standards:{type:'array',items:{type:'string',enum:draftingStandards}},
+      previous:{type:'string',description:'Previous revision path (DXF, DWG or F2D).'},
+      examples:{type:'array',minItems:1,maxItems:10,items:{type:'string'},description:'Example paths (DXF, DWG or F2D).'},
+    }},
+  },
+  {
     name: 'cad_create_working_drawing',
     description: 'Create a scaled paper layout for one flat part in Model, including editable dimensions, frame, title, hole and detail tables. Inspect the sheet PNG and review warnings before exporting DXF or PDF. Use an explicitly requested local sheet profile. Never invent material or tolerance.',
     inputSchema: { type:'object', properties:{
@@ -737,6 +748,10 @@ export const DESKTOP_AGENT_TOOLS: readonly AgentToolDefinition[] = [
       strategy:{type:'string',enum:['auto','baseline','chain']},
       paperTextMm:{type:'number',enum:[2.5,3.5,5]}, precision:{type:'integer',minimum:0,maximum:8},
       company:{type:'string'},title:{type:'string'},revision:{type:'string'},drawingNumber:{type:'string'},
+      datum:{type:'string',enum:origins,description:'Explicit table origin forces a hole table. Signed X/Y in drawing axes. Use centre for round stock.'},
+      standards:{type:'array',items:{type:'string',enum:draftingStandards}},
+      language:{type:'string',enum:['en','da']},borderMm:{type:'number',enum:[0.25,0.35,0.5]},
+      layer:{type:'string'},tick:{type:'string',enum:['drawing','arrow','dot','archtick']},note:{type:'string',maxLength:64},
       material:{type:'string'}, tolerance:{type:'string'},
       planOnly:{type:'boolean',description:'Report the proposed sheet without editing or exporting.'},
       preview:{type:'boolean',description:'Request a sheet PNG after applying to a paired desktop window (default true).'},
