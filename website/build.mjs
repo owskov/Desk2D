@@ -1101,6 +1101,8 @@ for (const file of files.filter((f) => f.endsWith('.html'))) {
     if (tag === 'meta' && /refresh/i.test(attr('http-equiv') || '')) problems.push(`${rel(file)}: <meta http-equiv="refresh"> is not allowed`);
     for (const [k, v] of attrs) {
       if (tag === 'a' && k === 'href') {
+        // Only a user-activated link to the configured Store product. No extra parameters.
+        if (storeEnabled && /^[A-Z0-9]{12}$/.test(storeCfg.storeId) && v === `ms-windows-store://pdp/?ProductId=${storeCfg.storeId}`) continue;
         if (!offSite(v) && !allowedDlRedirectPaths.has(v.trim())) checkLocal(`${rel(file)}: <a href>`, v, urlOf(file));
         continue;
       }

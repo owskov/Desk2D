@@ -551,11 +551,19 @@ try {
           ok = false;
         }
         if (storeMode) {
-          if (!h.includes('href="/dl/win-store"') || !h.includes(t.s7.recWinStoreBtn) || !h.includes(t.s7.recWinStoreAltLink) || !h.includes(t.s7.recWinStoreAltBrowser)) {
-            console.log(`✖ live Store mode (${lang}): missing /dl/win-store primary CTA or visible browser/.exe alternatives`);
+          const nativeStore = 'ms-windows-store://pdp/?ProductId=9PDX50LBDZB5';
+          const invalidIdConfig = structuredClone(modeCfg);
+          invalidIdConfig.downloads.microsoftStore.storeId += '&extra=1';
+          const webOnly = renderHomePage({ t, lang, config: invalidIdConfig, vars, featuresData, releasesData, videosData, youtubeData, compareData, jsonLdTag: hJson });
+          if (webOnly.includes('ms-windows-store:') || !webOnly.includes('href="/dl/win-store"')) {
+            console.log(`✖ live Store mode (${lang}): invalid Store ID must fall back to the HTTPS listing`);
             ok = false;
           }
-          if (!h.includes('data-store-cta') || !h.includes('data-store-fallback') || !h.includes(t.s7.recWinStoreFallbackTitle)) {
+          if (!h.includes(`href="${nativeStore}" data-store-cta`) || !h.includes('href="/dl/win-store"') || !h.includes(t.s7.recWinStoreWeb) || !h.includes(t.s7.recWinStoreBtn) || !h.includes(t.s7.recWinStoreAltLink) || !h.includes(t.s7.recWinStoreAltBrowser)) {
+            console.log(`✖ live Store mode (${lang}): missing Store app, Store website, browser or .exe choice`);
+            ok = false;
+          }
+          if (!h.includes('href="/dl/win-setup" download data-store-cta') || !h.includes('data-store-fallback') || !h.includes(t.s7.recWinStoreFallbackTitle) || !h.includes(t.s7.recWinStoreReport) || /run anyway|kør alligevel/i.test(h)) {
             console.log(`✖ live Store mode (${lang}): missing post-click Store fallback callout`);
             ok = false;
           }
@@ -568,7 +576,7 @@ try {
             console.log(`✖ live non-Store mode (${lang}): Hero OS CTA must route every OS to #download (same as topbar Download), never a direct binary`);
             ok = false;
           }
-          if (h.includes('href="/dl/win-store"') || h.includes('data-store-fallback') || !h.includes(t.s7.recWinExeBtn)) {
+          if (h.includes('ms-windows-store:') || h.includes('href="/dl/win-store"') || h.includes('data-store-fallback') || !h.includes(t.s7.recWinExeBtn)) {
             console.log(`✖ live non-Store mode (${lang}): leaked /dl/win-store or Store fallback, or missing .exe recommended CTA`);
             ok = false;
           }

@@ -601,6 +601,10 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
   const storeCfg = config.downloads?.microsoftStore || {};
   const storeEnabled = hasDl && storeCfg.enabled === true && Boolean(storeCfg.url);
   const storeHref = storeCfg.redirectPath || storeCfg.url || '';
+  // Open the installed Store without requiring Microsoft's web installer.
+  // Keep the HTTPS listing available for browsers without the Windows handler.
+  const storeAppHref = storeEnabled && /^[A-Z0-9]{12}$/.test(storeCfg.storeId || '')
+    ? `ms-windows-store://pdp/?ProductId=${storeCfg.storeId}` : '';
   const primaryHref = config.downloads?.primary?.redirectPath || config.downloads?.primary?.url || '';
   const isGhReleaseDl = hasDl && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/releases\/download\/v[^/\s]+\//.test(String(config.downloads?.primary?.url || '').trim());
   const videosHref = pageUrl(lang, 'videos');
@@ -880,8 +884,9 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
     // 3-layer progressive disclosure:
     // Layer 1: Single OS-adapted Recommended card
     const winStoreAltLinks = [
+      storeAppHref ? `<a href="${esc(storeHref)}" target="_blank" rel="noopener" data-store-cta data-track-event="cta_download" data-track-label="win-store">${esc(t.s7.recWinStoreWeb)}</a>` : '',
       hasDemo ? `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-alt-browser">${esc(t.s7.recWinStoreAltBrowser)}</a>` : '',
-      `<a href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-setup-alt">${esc(t.s7.recWinStoreAltLink)}</a>`,
+      `<a href="${esc(primaryHref)}" download data-store-cta data-track-event="cta_download" data-track-label="win-setup-alt">${esc(t.s7.recWinStoreAltLink)}</a>`,
     ].filter(Boolean).join(' <span aria-hidden="true">·</span> ');
 
     const winStoreFallbackHtml = `<div class="download-rec__fallback" data-store-fallback hidden role="status" aria-live="polite">
@@ -892,8 +897,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
               <p class="download-rec__fallback-body">${esc(t.s7.recWinStoreFallbackBody)}</p>
               <div class="download-rec__fallback-actions">
                 ${hasDemo ? `<a class="btn btn--primary btn--sm" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-fallback-browser">${APP_ICON} ${esc(t.s7.recWinStoreFallbackBrowserBtn)}</a>` : ''}
-                <a class="btn btn--quiet btn--sm" href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-store-fallback-exe">${DL_ICON} ${esc(t.s7.recWinStoreFallbackExeBtn)}</a>
-                ${hasInstallerDl ? `<a class="download-rec__fallback-zip" href="${esc(portableHref)}" download data-track-event="cta_download" data-track-label="win-store-fallback-zip">${esc(t.s7.recWinStoreFallbackZipLink)}</a>` : ''}
+                <a class="btn btn--quiet btn--sm" href="${esc(feedbackHref)}">${esc(t.s7.recWinStoreReport)}</a>
               </div>
             </div>`;
 
@@ -908,7 +912,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
               <p class="download-rec__trust">${esc(t.s7.recWinStoreTrust)}</p>
             </div>
             <div class="download-rec__action">
-              <a class="btn btn--primary btn--lg" href="${esc(storeHref)}" target="_blank" rel="noopener" data-store-cta data-track-event="cta_download" data-track-label="win-store">${STORE_ICON} ${esc(t.s7.recWinStoreBtn)}</a>
+              <a class="btn btn--primary btn--lg" href="${esc(storeAppHref || storeHref)}"${storeAppHref ? '' : ' target="_blank" rel="noopener"'} data-store-cta data-track-event="cta_download" data-track-label="win-store">${STORE_ICON} ${esc(t.s7.recWinStoreBtn)}</a>
               <p class="download-rec__alt"><span class="download-rec__alt-q">${esc(t.s7.recWinStoreAltPrefix)}</span> <span class="download-rec__alt-links">${winStoreAltLinks}</span></p>
             </div>
             ${winStoreFallbackHtml}

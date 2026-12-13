@@ -790,8 +790,6 @@ tbody[hidden] { display: none; }
 .download-rec__fallback-close:hover, .download-rec__fallback-close:focus-visible { color: var(--nds-text-primary); border-color: var(--nds-border-default); outline: none; }
 .download-rec__fallback-body { margin: 0; font-size: 0.875rem; line-height: 1.5; color: var(--nds-text-secondary); max-width: 72ch; }
 .download-rec__fallback-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nds-space-2) var(--nds-space-3); margin-top: var(--nds-space-1); }
-.download-rec__fallback-zip { font-size: 0.84375rem; font-weight: 500; color: var(--nds-text-secondary); text-decoration: underline; text-underline-offset: 2px; }
-.download-rec__fallback-zip:hover { color: var(--nds-text-primary); }
 .download-guide { padding: var(--nds-space-5) var(--nds-space-6); background: var(--nds-bg-subtle); min-width: 0; }
 .download-guide__title { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06rem; text-transform: uppercase; color: var(--nds-text-muted); }
 .download-guide__list { list-style: none; margin: var(--nds-space-4) 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--nds-border-subtle); border: 1px solid var(--nds-border-subtle); }
