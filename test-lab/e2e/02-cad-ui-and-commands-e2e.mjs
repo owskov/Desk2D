@@ -4,7 +4,7 @@
  * Multi-Family Golden & Non-Vacuous Metamorphic Oracles, Independent PNG Fiducial Calibration
  * across DPR {1.0, 1.25, 1.5} x {1 viewport, 4 VPORTS panes 0 & 1}, Fiducial-Driven Pointer /
  * Window+Crossing / Click-Click Grip / Locked Layer / Paper Space / Confirm / Keyboard Matrix,
- * and Coordinate-Level Bidirectional DWG AC1004 + Raw LibreDWG `dwg_read_data` Oracle.
+ * and Coordinate-Level Bidirectional DWG AC1015 + Raw LibreDWG `dwg_read_data` Oracle.
  *
  * Also exports `tier1CadChecks` so `run-mutants.mjs` executes the EXACT SAME Tier 1
  * assertions against `dist-mutants` (zero custom mutant-only probes!).
@@ -396,7 +396,7 @@ export const tier1CadChecks = {
     const uiLogs = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs);
     const dwgCheck = await verifyDwgRoundTripBidirectional({ sourceDoc: src, dwgBytes, uiNoticeLines: uiLogs });
     assert(dwgCheck.undeclaredLosses.length === 0, `Undeclared DWG primitive losses: ${dwgCheck.undeclaredLosses.join('; ')}`);
-    assert(dwgCheck.rawReadback.header === 'AC1004', `Expected AC1004 header, got ${dwgCheck.rawReadback.header}`);
+    assert(dwgCheck.rawReadback.header === 'AC1015', `Expected AC1015 header, got ${dwgCheck.rawReadback.header}`);
     return dwgCheck;
   },
 };
@@ -821,9 +821,9 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       return { rawDwgCounts: dwgCheck.rawReadback.countsByType, falseAlarmCategories: dwgCheck.falseAlarmInNotice };
     });
 
-    // 2.6 Promoted green regression gate (DEFECT-08 fixed): Lossless AC1004 fixture emits ZERO false-alarm notices!
+    // 2.6 Promoted green regression gate (DEFECT-08 fixed): Lossless AC1015 fixture emits ZERO false-alarm notices!
     await runner.test(
-      '2.6 Bidirectional DWG category equality on lossless AC1004 fixture (DEFECT-08 regression gate)',
+      '2.6 Bidirectional DWG category equality on lossless AC1015 fixture (DEFECT-08 regression gate)',
       async () => {
         const pack1Dir = path.join(PACKS_DIR, 'pack-01-golden-lossless');
         const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
@@ -835,7 +835,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         await context.close();
         assert(
           dwgCheck.ok,
-          `DEFECT-08 regressed: lossless AC1004 fixture emitted false-alarm categories=${JSON.stringify(dwgCheck.falseAlarmInNotice)}`,
+          `DEFECT-08 regressed: lossless AC1015 fixture emitted false-alarm categories=${JSON.stringify(dwgCheck.falseAlarmInNotice)}`,
         );
       },
     );

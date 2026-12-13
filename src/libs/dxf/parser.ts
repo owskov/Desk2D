@@ -1,3 +1,4 @@
+import { importedFont } from '@core/cadExchange';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -3383,6 +3384,7 @@ function* parseDxfCore(
               const strokeFont = /^ENGRAVE_/i.test(sName) ? shxFileToStrokeFont(sFont) : undefined;
               textStylesMap.set(sName.toUpperCase(), {
                 name: sName,
+                ...importedFont(sFont, sTtFamily, { ...fontMeta, strokeFont }),
                 ...(strokeFont ? { strokeFont } : {}),
                 fontFamily: fontMeta.fontFamily,
                 height: sHeight > 0 ? sHeight : 0,
@@ -3737,14 +3739,14 @@ function* parseDxfCore(
   }
 
   // Ensure every layer referenced by a Model Space or Paper Space entity exists
-  const allRefEntities: CadEntity[] = [
-    ...entities,
-    ...doc.layouts.flatMap((l) => l.paperEntities ?? []),
-  ];
-  for (const e of allRefEntities) {
-    sourceLayerNames.add(e.layer.toUpperCase());
-    if (!layersMap.has(e.layer.toUpperCase())) {
-      layersMap.set(e.layer.toUpperCase(), {
+  for (const list of [entities, ...doc.layouts.map(l => l.paperEntities ?? [])]) {
+    for (let i = 0; i < list.length; i++) {
+      if (i && i % 8192 === 0) yield;
+      const e = list[i];
+      const key = e.layer.toUpperCase();
+      sourceLayerNames.add(key);
+      if (layersMap.has(key)) continue;
+      layersMap.set(key, {
         name: e.layer,
         color: '#e6edf3',
         linetype: 'CONTINUOUS',
@@ -3987,8 +3989,9 @@ export interface ParseDxfAsyncOptions {
 const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 async function runDxfParseAsync(reader: DxfPairReader, fileName: string, opts: ParseDxfAsyncOptions): Promise<DxfParseStats> {
-  const sliceMs = opts.sliceMs ?? 40;
-  const gen = parseDxfCore(reader, fileName, opts.partPairs);
+  const sliceMs = opts.sliceMs ?? 16;
+  // End each UI slice at a complete record. Keep the synchronous reader's larger batches.
+  const gen = parseDxfCore(reader, fileName, opts.partPairs ?? 24_000);
   let sliceStart = Date.now();
   let relieved = false;
   for (;;) {

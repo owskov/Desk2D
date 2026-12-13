@@ -41,3 +41,35 @@ export function autosaveRevisionsOf(
 export function recordAutosavedRevisions(saved: Map<string, number>, revisions: Iterable<[string, number]>): void {
   for (const [id, rev] of revisions) if (rev > (saved.get(id) ?? 0)) saved.set(id, rev);
 }
+
+interface DrawingTab extends TabSaveSnapshot {
+  tabId: string;
+  dirty: boolean;
+  beditSession?: { dirty?: boolean } | null;
+}
+
+export interface DrawingSave {
+  snapshot: DrawingTab;
+  fileName: string;
+  confirmed: boolean;
+  lossless: boolean;
+}
+
+/** Returning the same object means the write did not settle this revision. */
+export function applyDrawingSave<T extends DrawingTab>(tab: T, save: DrawingSave): T {
+  const { snapshot, confirmed, lossless, fileName } = save;
+  if (!confirmed || !lossless || tab.tabId !== snapshot.tabId ||
+      tab.editRevision !== snapshot.editRevision || tab.sourceFileName !== snapshot.sourceFileName ||
+      tab.beditSession?.dirty || snapshot.beditSession?.dirty) return tab;
+  return { ...tab, ...tabStateAfterSave(tab, snapshot, fileName) };
+}
+
+/** A close-all request must not consume a new tab opened during the write. */
+export function canCloseSavedTabs(current: readonly DrawingTab[], expected: readonly DrawingTab[], exact = false): boolean {
+  if (!expected.length || (exact && current.length !== expected.length)) return false;
+  const byId = new Map(current.map(t => [t.tabId, t]));
+  return expected.every(snapshot => {
+    const t = byId.get(snapshot.tabId);
+    return t && t.editRevision === snapshot.editRevision && !t.dirty && !t.beditSession?.dirty;
+  });
+}

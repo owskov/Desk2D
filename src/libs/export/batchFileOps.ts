@@ -7,9 +7,9 @@ import {
   PaperSizeName,
   resolveDrawingFileFormat,
 } from '@core/index';
-import { summarizeDwgExportSimplifications, writeDwg } from '@dwg/writer';
+import { serializeDrawingDwg } from './drawingDwg';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
-import { summarizeDxfExportSimplifications, writeDxf, writeDxfBlob } from '@dxf/writer';
+import { summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
@@ -98,8 +98,7 @@ export function serializeDrawingForFormat(
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   if (format === 'dwg') {
     const dwgDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
-    const bytes = writeDwg(dwgDoc);
-    const notices = summarizeDwgExportSimplifications(dwgDoc);
+    const { bytes, notices } = serializeDrawingDwg(dwgDoc);
     return {
       fileName: `${baseName}.dwg`,
       bytes,
@@ -185,7 +184,7 @@ export async function serializeDrawingBlobForFormat(
   if (format === 'dxf') {
     return {
       fileName: `${baseName}.dxf`,
-      blob: writeDxfBlob(named, { isMemoryExhausted: opts.isMemoryExhausted }),
+      blob: await writeDxfBlobAsync(named, { isMemoryExhausted: opts.isMemoryExhausted }),
       mimeType: 'application/dxf',
       format: 'dxf',
       notices: summarizeDxfExportSimplifications(named),
@@ -441,9 +440,11 @@ export function cloneDocumentForDuplicateTab(
 export interface BrowserDirectoryHandle {
   name?: string;
   getFileHandle(name: string, options?: { create?: boolean }): Promise<{
+    getFile?(): Promise<File>;
     createWritable(): Promise<{
       write(data: Uint8Array | Blob | string): Promise<void>;
       close(): Promise<void>;
+      abort?(): Promise<void>;
     }>;
   }>;
 }
@@ -457,12 +458,29 @@ export async function writeArtifactsToDirectory(
   dirHandle: BrowserDirectoryHandle,
   artifacts: ReadonlyArray<SerializedDrawingFile>,
 ): Promise<number> {
+  // The folder picker approved a directory, not overwriting any of its existing files.
+  for (const artifact of artifacts) {
+    try {
+      await dirHandle.getFileHandle(artifact.fileName, { create: false });
+    } catch (error) {
+      if ((error as Error).name === 'NotFoundError') continue;
+      throw error;
+    }
+    throw new Error(artifact.fileName + ' already exists. Choose an empty folder.');
+  }
   let written = 0;
   for (const artifact of artifacts) {
     const fileHandle = await dirHandle.getFileHandle(artifact.fileName, { create: true });
+    if (fileHandle.getFile && (await fileHandle.getFile()).size) throw new Error(artifact.fileName + ' changed. Save stopped.');
     const writable = await fileHandle.createWritable();
-    await writable.write(new Blob([artifact.bytes as unknown as BlobPart], { type: artifact.mimeType }));
-    await writable.close();
+    try {
+      await writable.write(new Blob([artifact.bytes as unknown as BlobPart], { type: artifact.mimeType }));
+      if (fileHandle.getFile && (await fileHandle.getFile()).size) throw new Error(artifact.fileName + ' changed. Save stopped.');
+      await writable.close();
+    } catch (err) {
+      await writable.abort?.().catch(() => undefined);
+      throw err;
+    }
     written += 1;
   }
   return written;

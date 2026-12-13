@@ -128,12 +128,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          cargo test --manifest-path src-tauri/Cargo.toml
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run Rust unit tests (src-tauri — Linux)
         if: runner.os == 'Linux'
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
   webkit-platform-contract:
     name: Cross-Platform WebKit Contract (${{ matrix.os }})
@@ -192,4 +192,4 @@ jobs:
 
       - name: Run Rust unit tests (src-tauri — macOS)
         if: runner.os == 'macOS'
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml

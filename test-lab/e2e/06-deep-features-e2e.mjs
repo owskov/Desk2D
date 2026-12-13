@@ -889,12 +889,12 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         const dxfText = fs.readFileSync(dxfOutPath, 'utf8');
         assert(dxfText.includes('SECTION') && dxfText.includes('ENTITIES') && dxfText.includes('CIRCLE') && !dxfText.includes('NaN'), 'Invalid DXFOUT output');
 
-        // 2. DWGOUT -> save with .dwg extension -> check AC1004 header
+        // 2. DWGOUT -> save with .dwg extension -> check AC1015 header
         const [dwgDl] = await Promise.all([page.waitForEvent('download', { timeout: 12000 }), submitCli(page, 'DWGOUT')]);
         const dwgOutPath = path.join(tmpExportDir, 'roundtrip.dwg');
         await dwgDl.saveAs(dwgOutPath);
         const dwgBuf = fs.readFileSync(dwgOutPath);
-        assert(dwgBuf.length > 200 && dwgBuf.subarray(0, 6).toString('ascii') === 'AC1004', `Invalid DWGOUT header/size: ${dwgBuf.length}`);
+        assert(dwgBuf.length > 200 && dwgBuf.subarray(0, 6).toString('ascii') === 'AC1015', `Invalid DWGOUT header/size: ${dwgBuf.length}`);
 
         // 3. SVG export
         const [svgDl] = await Promise.all([page.waitForEvent('download', { timeout: 12000 }), submitCli(page, 'SVGOUT')]);

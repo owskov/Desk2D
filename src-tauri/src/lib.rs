@@ -7,6 +7,10 @@ pub mod mcp_connect;
 mod mcp_worker;
 mod local_agent;
 mod save_origin;
+mod dwg_convert;
+mod save_target;
+use save_target::{SavedDrawings, Target as SaveTarget};
+use std::hash::Hasher as _;
 
 use serde::Serialize;
 use std::io::Read;
@@ -233,11 +237,76 @@ struct DesktopUpdaterState {
     install_on_exit_version: Mutex<Option<String>>,
 }
 
+#[cfg(any(windows, test))]
+fn strip_windows_path_prefix(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('\0');
+    let replaced = trimmed.replace('/', "\\");
+    let lower = replaced.to_ascii_lowercase();
+    if lower.starts_with(r"\\?\unc\") || lower.starts_with(r"\??\unc\") {
+        format!(r"\\{}", &replaced[8..])
+    } else if lower.starts_with(r"\\?\") || lower.starts_with(r"\??\") {
+        replaced[4..].to_string()
+    } else {
+        replaced
+    }
+}
+
+#[cfg(any(windows, test))]
+fn normalize_windows_install_dir(exe_path: &str) -> Option<String> {
+    let clean = strip_windows_path_prefix(exe_path);
+    let sep_idx = clean.rfind('\\')?;
+    let dir = clean[..sep_idx].trim_end_matches('\\');
+    if dir.is_empty() {
+        return None;
+    }
+    Some(dir.to_lowercase())
+}
+
+#[cfg(any(windows, test))]
+fn is_local_drive_dir(dir: &str) -> bool {
+    let bytes = dir.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+/// Compare two Windows executable paths by their installation directory.
+/// Fail-closed: if either path cannot be resolved to a directory, returns `true`
+/// (assume same installation so updates never risk interrupting an unverified instance).
+#[cfg(any(windows, test))]
+fn same_windows_install_dir(self_exe: &str, other_exe: &str) -> bool {
+    let (Some(a), Some(b)) = (
+        normalize_windows_install_dir(self_exe),
+        normalize_windows_install_dir(other_exe),
+    ) else {
+        return true;
+    };
+    if a == b {
+        return true;
+    }
+    // Resolve local junctions/symlinks when both directories exist locally (skip UNC to avoid SMB stalls).
+    if is_local_drive_dir(&a) && is_local_drive_dir(&b) {
+        if let (Ok(ca), Ok(cb)) = (std::fs::canonicalize(&a), std::fs::canonicalize(&b)) {
+            let na = strip_windows_path_prefix(&ca.to_string_lossy())
+                .trim_end_matches('\\')
+                .to_lowercase();
+            let nb = strip_windows_path_prefix(&cb.to_string_lossy())
+                .trim_end_matches('\\')
+                .to_lowercase();
+            if !na.is_empty() && !nb.is_empty() {
+                return na == nb;
+            }
+        }
+    }
+    false
+}
+
 #[cfg(windows)]
 fn probe_running_desk2d_instances() -> RunningInstanceProbe {
     const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
     const INVALID_HANDLE_VALUE: isize = -1;
     const MAX_PATH_LEN: usize = 260;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+    const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 
     #[repr(C)]
     struct ProcessEntry32W {
@@ -255,12 +324,38 @@ fn probe_running_desk2d_instances() -> RunningInstanceProbe {
 
     #[link(name = "kernel32")]
     extern "system" {
+        fn GetCurrentProcess() -> isize;
         fn GetCurrentProcessId() -> u32;
+        fn GetLastError() -> u32;
+        fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> isize;
+        fn QueryFullProcessImageNameW(
+            hProcess: isize,
+            dwFlags: u32,
+            lpExeName: *mut u16,
+            lpdwSize: *mut u32,
+        ) -> i32;
         fn ProcessIdToSessionId(dwProcessId: u32, pSessionId: *mut u32) -> i32;
         fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> isize;
         fn Process32FirstW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
         fn Process32NextW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
         fn CloseHandle(hObject: isize) -> i32;
+    }
+
+    unsafe fn query_process_image_path(h_process: isize) -> Option<String> {
+        let mut cap: usize = 512;
+        while cap <= 32_768 {
+            let mut buf = vec![0u16; cap];
+            let mut len = buf.len() as u32;
+            if QueryFullProcessImageNameW(h_process, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                return Some(String::from_utf16_lossy(&buf[..len as usize]));
+            }
+            if GetLastError() == ERROR_INSUFFICIENT_BUFFER && cap < 32_768 {
+                cap = (cap * 2).min(32_768);
+                continue;
+            }
+            return None;
+        }
+        None
     }
 
     let current_exe_name = std::env::current_exe()
@@ -270,6 +365,11 @@ fn probe_running_desk2d_instances() -> RunningInstanceProbe {
 
     unsafe {
         let self_pid = GetCurrentProcessId();
+        let self_exe_path = query_process_image_path(GetCurrentProcess()).or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned())
+        });
         let mut self_session: u32 = 0;
         let has_self_session = ProcessIdToSessionId(self_pid, &mut self_session) != 0;
 
@@ -298,21 +398,53 @@ fn probe_running_desk2d_instances() -> RunningInstanceProbe {
                 let name = String::from_utf16_lossy(&entry.sz_exe_file[..nul_pos])
                     .to_ascii_lowercase();
                 if name == current_exe_name || name == "desk2d.exe" {
-                    total_count = total_count.saturating_add(1);
                     if entry.th32_process_id == self_pid {
+                        total_count = total_count.saturating_add(1);
                         same_session_count = same_session_count.saturating_add(1);
-                    } else if has_self_session {
-                        let mut proc_session: u32 = 0;
-                        if ProcessIdToSessionId(entry.th32_process_id, &mut proc_session) != 0
-                            && proc_session == self_session
-                        {
-                            same_session_count = same_session_count.saturating_add(1);
-                        } else {
-                            // Different RDS session or access-denied session query -> fail closed as other session.
-                            other_session_count = other_session_count.saturating_add(1);
-                        }
                     } else {
-                        other_session_count = other_session_count.saturating_add(1);
+                        // Only count processes running from the SAME installation directory so
+                        // unrelated builds (e.g. portable copies or dev worktrees) never block
+                        // updates. Fail-closed on access-denied or unreadable image paths.
+                        let mut skip_other_install = false;
+                        let h_proc = OpenProcess(
+                            PROCESS_QUERY_LIMITED_INFORMATION,
+                            0,
+                            entry.th32_process_id,
+                        );
+                        if h_proc == 0 {
+                            if GetLastError() == ERROR_INVALID_PARAMETER {
+                                // Process exited between snapshot and OpenProcess.
+                                skip_other_install = true;
+                            }
+                        } else {
+                            let other_exe_path = query_process_image_path(h_proc);
+                            CloseHandle(h_proc);
+                            if let (Some(ref self_path), Some(ref other_path)) =
+                                (&self_exe_path, &other_exe_path)
+                            {
+                                if !same_windows_install_dir(self_path, other_path) {
+                                    skip_other_install = true;
+                                }
+                            }
+                        }
+
+                        if !skip_other_install {
+                            total_count = total_count.saturating_add(1);
+                            if has_self_session {
+                                let mut proc_session: u32 = 0;
+                                if ProcessIdToSessionId(entry.th32_process_id, &mut proc_session)
+                                    != 0
+                                    && proc_session == self_session
+                                {
+                                    same_session_count = same_session_count.saturating_add(1);
+                                } else {
+                                    // Different RDS session or access-denied session query -> fail closed as other session.
+                                    other_session_count = other_session_count.saturating_add(1);
+                                }
+                            } else {
+                                other_session_count = other_session_count.saturating_add(1);
+                            }
+                        }
                     }
                 }
                 if Process32NextW(snap, &mut entry) == 0 {
@@ -3558,6 +3690,8 @@ struct SaveSink {
     tmp: Option<PathBuf>,
     target: PathBuf,
     written: usize,
+    hash: std::collections::hash_map::DefaultHasher,
+    guard: Option<SaveTarget>,
 }
 
 fn open_save_sink(target: &std::path::Path) -> Result<SaveSink, String> {
@@ -3606,6 +3740,8 @@ fn open_save_sink(target: &std::path::Path) -> Result<SaveSink, String> {
                     tmp: Some(tmp_path),
                     target: target.to_path_buf(),
                     written: 0,
+                    hash: Default::default(),
+                    guard: None,
                 });
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -3633,6 +3769,8 @@ fn open_save_sink(target: &std::path::Path) -> Result<SaveSink, String> {
                 tmp: None,
                 target: target.to_path_buf(),
                 written: 0,
+                hash: Default::default(),
+                guard: None,
             });
         }
         return Err(format!("Failed to create temporary export file: {err}"));
@@ -3646,6 +3784,7 @@ fn write_save_sink(sink: &mut SaveSink, bytes: &[u8]) -> Result<(), String> {
     sink.file
         .write_all(bytes)
         .map_err(|e| format!("Failed to write export file: {e}"))?;
+    sink.hash.write(bytes);
     sink.written += bytes.len();
     Ok(())
 }
@@ -3661,6 +3800,14 @@ fn commit_save_sink(sink: SaveSink) -> Result<(), String> {
     if let Err(err) = sink.file.sync_all() {
         abort_save_sink(sink);
         return Err(format!("Failed to write export file: {err}"));
+    }
+    if let Some(guard) = &sink.guard {
+        if sink.tmp.is_some() {
+            if let Err(err) = guard.verify() {
+                abort_save_sink(sink);
+                return Err(err);
+            }
+        }
     }
     let SaveSink { file, tmp, target, .. } = sink;
     drop(file);
@@ -3706,10 +3853,11 @@ async fn save_exported_file(
     data_base64: String,
     origin_id: Option<String>,
     save_copy: Option<bool>,
+    direct_key: Option<String>,
+    remember_key: Option<String>,
 ) -> Result<DesktopSaveFileResult, String> {
-    let safe_name = sanitize_export_filename(&filename);
     let bytes = decode_base64_strict(&data_base64, MAX_EXPORT_FILE_BYTES)?;
-    save_bytes_with_dialog(app, window, safe_name, &bytes, origin_id, save_copy)
+    save_bytes_with_dialog(app, window, filename, &bytes, origin_id, save_copy, direct_key, remember_key)
 }
 
 /// Streamed native saves of large drawings: `begin` asks for the destination, raw-binary chunks are
@@ -3727,6 +3875,7 @@ struct StreamedSave {
     expected_bytes: usize,
     /// The drawing whose next save dialog should start where this one is saved (not for copies/exports).
     remember_origin: Option<String>,
+    remember_key: Option<String>,
 }
 
 impl StreamedSavesState {
@@ -3796,6 +3945,25 @@ fn pick_save_destination(
     }
 }
 
+fn drawing_sink(app: &AppHandle, window: &WebviewWindow, name: &str, origin: Option<&str>,
+    direct: Option<&str>, copy: Option<bool>) -> Result<Option<SaveSink>, String> {
+    let guard = if let Some(key) = direct.filter(|_| copy != Some(true)) {
+        app.state::<SavedDrawings>().resolve(window.label(), key, name)?
+    } else {
+        // Only a picker suggestion is sanitized. For a repeat write compare the exact
+        // basename the user picked, including a leading dot or a name over 180 characters.
+        let suggestion = sanitize_export_filename(name);
+        let Some(dest) = pick_save_destination(app, window, &suggestion, origin)? else { return Ok(None) };
+        SaveTarget::capture(dest)?
+    };
+    if direct.is_some() && !guard.path.is_file() {
+        return Err("The file changed outside Desk2D. Use Save As to save a separate copy.".into());
+    }
+    let mut sink = open_save_sink(&guard.path)?;
+    sink.guard = Some(guard);
+    Ok(Some(sink))
+}
+
 #[tauri::command]
 async fn begin_streamed_export_save(
     app: AppHandle,
@@ -3805,14 +3973,15 @@ async fn begin_streamed_export_save(
     total_bytes: usize,
     origin_id: Option<String>,
     save_copy: Option<bool>,
+    direct_key: Option<String>,
+    remember_key: Option<String>,
 ) -> Result<StreamedSaveBegin, String> {
     if total_bytes > MAX_STREAMED_EXPORT_FILE_BYTES {
         return Err(format!(
             "Export payload exceeds maximum size ({MAX_STREAMED_EXPORT_FILE_BYTES} bytes)."
         ));
     }
-    let safe_name = sanitize_export_filename(&filename);
-    let Some(dest) = pick_save_destination(&app, &window, &safe_name, origin_id.as_deref())? else {
+    let Some(sink) = drawing_sink(&app, &window, &filename, origin_id.as_deref(), direct_key.as_deref(), save_copy)? else {
         return Ok(StreamedSaveBegin {
             cancelled: true,
             token: None,
@@ -3821,7 +3990,6 @@ async fn begin_streamed_export_save(
     // The page runs one native save at a time, so anything this window still has open was abandoned
     // (page reloaded or crashed mid-save): drop it before starting the new one.
     state.abort_unfinished(Some(window.label()));
-    let sink = open_save_sink(&dest)?;
     let token = state.next_token.fetch_add(1, Ordering::Relaxed) + 1;
     state
         .saves
@@ -3833,6 +4001,7 @@ async fn begin_streamed_export_save(
                 sink,
                 window: window.label().to_string(),
                 expected_bytes: total_bytes,
+                remember_key: remember_key.filter(|_| save_copy != Some(true)),
                 remember_origin: origin_id.filter(|_| save_copy != Some(true)),
             },
         );
@@ -3903,8 +4072,10 @@ async fn finish_streamed_export_save(
         .remove(&token)
         .ok_or_else(|| "Unknown or finished save.".to_string())?;
     let remember = save.remember_origin.clone();
+    let binding = (save.window.clone(), save.remember_key.clone(), SaveTarget::written(save.sink.target.clone(), save.sink.hash.finish()));
     let result = finish_streamed_save(save, commit)?;
     if let (true, Some(path)) = (result.saved, result.path.as_deref()) {
+        app.state::<SavedDrawings>().remember(&binding.0, binding.1, binding.2);
         remember_save_origin(&app, remember.as_deref(), None, std::path::Path::new(path));
     }
     Ok(result)
@@ -3955,12 +4126,14 @@ fn remember_save_origin(app: &AppHandle, origin_id: Option<&str>, save_copy: Opt
 fn save_bytes_with_dialog(
     app: AppHandle,
     window: WebviewWindow,
-    safe_name: String,
+    filename: String,
     bytes: &[u8],
     origin_id: Option<String>,
     save_copy: Option<bool>,
+    direct_key: Option<String>,
+    remember_key: Option<String>,
 ) -> Result<DesktopSaveFileResult, String> {
-    let Some(dest) = pick_save_destination(&app, &window, &safe_name, origin_id.as_deref())? else {
+    let Some(sink) = drawing_sink(&app, &window, &filename, origin_id.as_deref(), direct_key.as_deref(), save_copy)? else {
         return Ok(DesktopSaveFileResult {
             saved: false,
             cancelled: true,
@@ -3968,7 +4141,15 @@ fn save_bytes_with_dialog(
             bytes_written: 0,
         });
     };
-    write_file_safe(&dest, bytes)?;
+    let mut sink = sink;
+    if let Err(err) = write_save_sink(&mut sink, bytes) {
+        abort_save_sink(sink);
+        return Err(err);
+    }
+    let dest = sink.target.clone();
+    let saved = SaveTarget::written(dest.clone(), sink.hash.finish());
+    commit_save_sink(sink)?;
+    app.state::<SavedDrawings>().remember(window.label(), remember_key.filter(|_| save_copy != Some(true)), saved);
     remember_save_origin(&app, origin_id.as_deref(), save_copy, &dest);
     Ok(DesktopSaveFileResult {
         saved: true,
@@ -4729,6 +4910,7 @@ pub fn run() {
                 }
             }
         })
+        .manage(SavedDrawings::default())
         .manage(save_origin::SaveOrigins::default())
         .manage(mcp_state)
         .manage(local_agent::LocalAgent::default())
@@ -4761,6 +4943,7 @@ pub fn run() {
             mcp_connect::mcp_connect_client,
             mcp_connect::mcp_disconnect_client,
             take_pending_open_files,
+            dwg_convert::convert_dwg_2018,
             save_exported_file,
             begin_streamed_export_save,
             append_streamed_export_save,
@@ -5550,7 +5733,16 @@ mod tests {
             write_save_sink(&mut streamed, chunk).expect("chunk");
         }
         assert_eq!(streamed.written, 36);
+        let confirmed = SaveTarget::written(dest.clone(), streamed.hash.finish());
         commit_save_sink(streamed).expect("commit");
+        confirmed.verify().expect("chunk boundaries must not change the fingerprint");
+        let mut next = open_save_sink(&dest).unwrap();
+        next.guard = Some(confirmed);
+        write_save_sink(&mut next, b"old version").unwrap();
+        std::fs::write(&dest, b"external revision").unwrap();
+        assert!(commit_save_sink(next).is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"external revision");
+        write_file_safe(&dest, b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n").unwrap();
         assert_eq!(
             std::fs::read(&dest).expect("read 4"),
             b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n"
@@ -5566,7 +5758,7 @@ mod tests {
         let mut short = open_save_sink(&dest).expect("open sink 3");
         write_save_sink(&mut short, b"0\nSECTION\n").expect("chunk");
         let refused = finish_streamed_save(
-            StreamedSave { sink: short, window: "main".into(), expected_bytes: 36, remember_origin: None },
+            StreamedSave { sink: short, window: "main".into(), expected_bytes: 36, remember_origin: None, remember_key: None },
             true,
         );
         assert!(refused.is_err(), "incomplete streamed save must not be committed");
@@ -5582,7 +5774,7 @@ mod tests {
             write_save_sink(&mut sink, b"partial").expect("chunk");
             saves.saves.lock().unwrap().insert(
                 token,
-                StreamedSave { sink, window: window.into(), expected_bytes: 99, remember_origin: None },
+                StreamedSave { sink, window: window.into(), expected_bytes: 99, remember_origin: None, remember_key: None },
             );
         }
         saves.abort_unfinished(Some("main"));
@@ -5685,5 +5877,61 @@ mod tests {
         assert!(!is_telemetry_disabled_by_env_value(Some("false")));
         assert!(!is_telemetry_disabled_by_env_value(Some("no")));
         assert!(!is_telemetry_disabled_by_env_value(Some("off")));
+    }
+
+    #[test]
+    fn windows_install_dir_comparison_scopes_instance_probe_safely() {
+        // Same installation directory (case, slash, and Win32 extended-length prefix variants)
+        assert!(same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            r"c:\program files\desk2d\desk2d.exe"
+        ));
+        assert!(same_windows_install_dir(
+            r"\\?\C:\Program Files\Desk2D\desk2d.exe",
+            r"C:\Program Files\Desk2D\desk2d.exe"
+        ));
+        assert!(same_windows_install_dir(
+            r"\??\C:\Program Files\Desk2D\desk2d.exe",
+            "C:/Program Files/Desk2D/desk2d.exe"
+        ));
+        assert!(same_windows_install_dir(
+            r"\\?\UNC\fileserver\apps\Desk2D\desk2d.exe",
+            r"\\fileserver\apps\Desk2D\desk2d.exe"
+        ));
+
+        // Different installation directories (e.g. Program Files vs per-user vs dev worktree) must NOT collide
+        assert!(!same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            r"D:\Builds\Desk2D\target\release\desk2d.exe"
+        ));
+        assert!(!same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            r"D:\LocalApps\Desk2D\desk2d.exe"
+        ));
+        assert!(!same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            r"C:\Program Files\Desk2D-Portable\desk2d.exe"
+        ));
+
+        // Fail-closed: missing or unresolvable directory treats the other process as same install
+        assert!(same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            "desk2d.exe"
+        ));
+        assert!(same_windows_install_dir(
+            "",
+            r"C:\Program Files\Desk2D\desk2d.exe"
+        ));
+        assert!(same_windows_install_dir(
+            r"C:\Program Files\Desk2D\desk2d.exe",
+            ""
+        ));
+
+        // Live probe on the test runner itself must succeed and never count unrelated desk2d.exe installs
+        let live = probe_running_desk2d_instances();
+        assert!(!live.probe_failed);
+        assert_eq!(live.total_count, 1);
+        assert_eq!(live.same_session_count, 1);
+        assert_eq!(live.other_session_count, 0);
     }
 }

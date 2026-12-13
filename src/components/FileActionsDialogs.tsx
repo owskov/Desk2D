@@ -494,7 +494,7 @@ export interface SaveAsDialogProps {
   /** A save is being written: the Save button is disabled until it finishes. */
   busy?: boolean;
   onClose: () => void;
-  onConfirm: (baseName: string, format: SaveAsFormat, renameActiveTab: boolean) => void;
+  onConfirm: (baseName: string, format: SaveAsFormat, renameActiveTab: boolean, copy2018?: boolean) => void;
 }
 
 const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
@@ -510,8 +510,8 @@ const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
     ext: '.dwg',
     titleEn: 'Binary DWG',
     titleDa: 'Binær DWG',
-    descEn: 'AC1004 binary CAD drawing',
-    descDa: 'AC1004 binær CAD-tegning',
+    descEn: 'R2000 (AC1015) binary CAD drawing',
+    descDa: 'R2000 (AC1015) binær CAD-tegning',
   },
   {
     format: 'dxf',
@@ -562,6 +562,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   const da = uiLang === 'da';
   const [name, setName] = useState(() => sanitizeDrawingBaseName(initialName, 'Drawing1'));
   const [format, setFormat] = useState<SaveAsFormat>(initialFormat);
+  const [r2018, setR2018] = useState(false);
   const [renameTab, setRenameTab] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -569,6 +570,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
     if (!open) return;
     setName(sanitizeDrawingBaseName(initialName, 'Drawing1'));
     setFormat(initialFormat);
+    setR2018(false);
     setRenameTab(true);
     const id = window.setTimeout(() => {
       inputRef.current?.focus();
@@ -579,13 +581,15 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
 
   if (!open) return null;
 
+  const offer2018 = desktop && format === 'dwg' && /Windows/.test(navigator.userAgent);
+  const copy2018 = offer2018 && r2018;
   const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
   const safePreview = `${sanitizeDrawingBaseName(name, 'Drawing1')}.${format}`;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab);
+    onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab && !copy2018, copy2018);
   };
 
   return (
@@ -626,7 +630,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               />
             </label>
 
-            {desktop && (
+            {(desktop || typeof (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') && (
               <div className="file-action-notice" data-testid="save-as-destination-hint">
                 {da ? 'Vælg mappe og bekræft filnavnet i næste vindue.' : 'Choose the folder and confirm the filename in the next window.'}
               </div>
@@ -650,7 +654,15 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               ))}
             </div>
 
-            {isNativeEditable && (
+            {offer2018 && (
+              <label className="check-row" style={{ marginTop: 10 }}>
+                <input type="checkbox" checked={r2018} disabled={busy} onChange={e => setR2018(e.target.checked)} />
+                <span>{da
+                  ? 'Gem en DWG 2018-kopi via en lokalt installeret CAD-konsol (accoreconsole.exe). Fanen forbliver uændret.'
+                  : 'Save a DWG 2018 copy using a local CAD Core Console (accoreconsole.exe). This tab stays unchanged.'}</span>
+              </label>
+            )}
+            {isNativeEditable && !copy2018 && (
               <label className="check-row" style={{ marginTop: 10 }}>
                 <input
                   type="checkbox"
@@ -659,8 +671,8 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
                 />
                 <span>
                   {da
-                    ? `Opdatér aktiv fanes navn og format til "${safePreview}"`
-                    : `Update active tab name and format to "${safePreview}"`}
+                    ? `Opdatér fanens navn og format til "${safePreview}"`
+                    : `Update this tab’s name and format to "${safePreview}"`}
                 </span>
               </label>
             )}

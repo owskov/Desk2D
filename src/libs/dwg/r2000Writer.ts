@@ -1,3 +1,4 @@
+import { boundXrefChild, originalFont } from '@core/cadExchange';
 /**
  * Native AutoCAD 2000 (`AC1015`) binary DWG writer — pure TypeScript, zero runtime dependencies.
  *
@@ -477,6 +478,8 @@ function uniqueName(base: string, used: Set<string>): string {
 }
 
 function fontFileForStyle(ts: TextStyle): string {
+  const original = originalFont(ts);
+  if (original) return original.file;
   const b = Boolean(ts.bold);
   const it = Boolean(ts.italic);
   if (ts.fontFamily === 'mono') return b && it ? 'consolaz.ttf' : b ? 'consolab.ttf' : it ? 'consolai.ttf' : 'consola.ttf';
@@ -1505,7 +1508,11 @@ class R2000Builder {
         }
         this.noteSimplified(e.type, depth);
         const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
-        let children = e.entities.map((ch) => transformEntityByMatrix(ch, m));
+        let children: CadEntity[] = [];
+        for (const child of e.entities) {
+          const styled = boundXrefChild(e, child);
+          if (styled) children.push(transformEntityByMatrix(styled, m));
+        }
         if (e.clipPolygon && e.clipPolygon.length >= 3) children = clipEntitiesToPolygon(children, e.clipPolygon, doc);
         recurse(children);
         return;

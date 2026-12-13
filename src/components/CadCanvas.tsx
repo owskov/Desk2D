@@ -782,6 +782,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         camRef.current = anchored;
         onCamChangeRef.current(anchored);
       }
+      // ResizeObserver also reports the initial measurement and fractional CSS changes.
+      if (prev?.width === next.width && prev.height === next.height) return;
       prevSizeRef.current = next;
       setSize(next);
     };

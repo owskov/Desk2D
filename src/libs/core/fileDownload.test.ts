@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { basenameFromPath, downloadBlobFile, fileSaveOrigin, uint8ArrayToBase64 } from './fileDownload';
+import { basenameFromPath, downloadBlobFile, fileSaveOrigin, refreshSaveBinding, type SaveOrigin, uint8ArrayToBase64 } from './fileDownload';
 import { extractDroppedFiles } from './appPreferences';
 
 describe('fileDownload cross-platform save helper', () => {
@@ -43,6 +43,110 @@ describe('fileDownload cross-platform save helper', () => {
     expect(writer.close).toHaveBeenCalledTimes(2);
     await save();
     expect(picker).toHaveBeenLastCalledWith({ suggestedName: file.name, startIn: picked });
+  });
+
+  it('reuses only a confirmed Save As destination and stops before committing over external changes', async () => {
+    let modified = 1;
+    const write = vi.fn();
+    const close = vi.fn();
+    const abort = vi.fn().mockResolvedValue(undefined);
+    const file = {
+      name: 'Part.f2d', kind: 'file', getFile: async () => ({ size: 1, lastModified: modified }),
+      createWritable: async () => ({ write, close, abort }),
+    };
+    const win = { showSaveFilePicker: vi.fn().mockResolvedValue(file) };
+    const origin = { choose: true };
+    const save = () => downloadBlobFile(new Blob(['a']), file.name, { win, origin, direct: true });
+    expect((await save()).saved).toBe(true);
+    expect((await save()).saved).toBe(true);
+    expect(win.showSaveFilePicker).toHaveBeenCalledOnce();
+    write.mockImplementationOnce(() => { modified++; });
+    expect((await save()).saved).toBe(false);
+    expect(abort).toHaveBeenCalledOnce();
+    expect((await save()).saved).toBe(false);
+    expect(write).toHaveBeenCalledTimes(3);
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it('can save again after editing during a write, without retargeting a renamed tab', async () => {
+    let modified = 0;
+    const picked = {
+      name: 'Beam.f2d', kind: 'file', getFile: async () => ({ size: 1, lastModified: modified }),
+      createWritable: async () => ({ write: vi.fn(), close: () => { modified++; } }),
+    };
+    const win = { showSaveFilePicker: vi.fn().mockResolvedValue(picked) };
+    const snapshot = { tabId: 'b', sourceFileName: 'Beam.f2d', saveOrigin: {} as SaveOrigin };
+    const save = (origin: SaveOrigin) => downloadBlobFile(new Blob(['x']), picked.name, { win, origin, direct: true });
+    expect((await save(snapshot.saveOrigin)).saved).toBe(true);
+    const pending = { ...snapshot.saveOrigin };
+    expect((await save(pending)).saved).toBe(true);
+    const edited = { ...snapshot, dirty: true, editRevision: 7 };
+    refreshSaveBinding(snapshot, { ...edited, sourceFileName: 'New.f2d' }, pending, false, true, picked.name);
+    expect(snapshot.saveOrigin.destination?.modified).toBe(1);
+    refreshSaveBinding(snapshot, edited, pending, false, true, picked.name);
+    expect(edited.dirty).toBe(true);
+    expect((await save(edited.saveOrigin)).saved).toBe(true);
+    expect(win.showSaveFilePicker).toHaveBeenCalledOnce();
+    expect(modified).toBe(3);
+  });
+
+  it('retries an expired picker once with the prepared Blob, without retrying permission or write errors', async () => {
+    const expired = new DOMException('Gesture expired', 'SecurityError');
+    const blob = new Blob(['drawing']);
+    const write = vi.fn();
+    const picked = { name: 'Large.dxf', createWritable: vi.fn().mockResolvedValue({ write, close: vi.fn() }) };
+    const picker = vi.fn().mockRejectedValueOnce(expired).mockResolvedValue(picked);
+    const renewActivation = vi.fn().mockResolvedValue(true);
+    const save = () => downloadBlobFile(blob, picked.name, { win: { showSaveFilePicker: picker }, direct: true, renewActivation });
+    expect(await save()).toMatchObject({ saved: true, via: 'picker' });
+    expect(renewActivation).toHaveBeenCalledWith(picked.name);
+    expect(write).toHaveBeenCalledWith(blob);
+    expect(picker).toHaveBeenCalledTimes(2);
+    picked.createWritable.mockRejectedValueOnce(expired);
+    expect((await save()).saved).toBe(false);
+    picker.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+    expect((await save()).saved).toBe(false);
+    picker.mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'));
+    expect((await save()).cancelled).toBe(true);
+    expect(renewActivation).toHaveBeenCalledOnce();
+    picker.mockRejectedValue(expired);
+    expect((await save()).saved).toBe(false);
+    expect(renewActivation).toHaveBeenCalledTimes(2);
+    renewActivation.mockResolvedValue(false);
+    expect((await save()).cancelled).toBe(true);
+    expect(picker).toHaveBeenCalledTimes(8);
+    expect(write).toHaveBeenCalledOnce();
+  });
+
+  it('refreshes only the same native key after an edit during a repeat save', () => {
+    const name = 'Beam.f2d';
+    const initial = { name, key: 'first' };
+    const snapshot = { tabId: 'b', sourceFileName: name, saveOrigin: { destination: initial } };
+    const edited = { ...snapshot, dirty: true, editRevision: 7 };
+    const receipt = { destination: { ...initial } };
+    refreshSaveBinding(snapshot, edited, { destination: { name, key: 'other' } }, false, true, name);
+    refreshSaveBinding(snapshot, { ...edited, tabId: 'c' }, receipt, false, true, name);
+    refreshSaveBinding(snapshot, { ...edited, saveOrigin: {} }, receipt, false, true, name);
+    expect(edited.saveOrigin.destination).toBe(initial);
+    refreshSaveBinding(snapshot, edited, receipt, false, true, name);
+    expect(edited.saveOrigin.destination).toBe(receipt.destination);
+    expect(edited.dirty).toBe(true);
+  });
+
+  it('sends a native repeat key only for the same selected name and never for a copy', async () => {
+    const invoke = vi.fn().mockResolvedValue({ saved: true, path: 'Folder/Part.f2d' });
+    const win = { __TAURI_INTERNALS__: { invoke } };
+    const origin = {};
+    const save = (name: string, dest = origin) => downloadBlobFile(new Blob(['x']), name, { win, origin: dest, direct: true });
+    await save('Part.f2d');
+    const key = invoke.mock.calls[0][1].rememberKey;
+    expect(key).toMatch(/^[a-f0-9]{32}$/);
+    await save('Part.f2d');
+    expect(invoke.mock.calls[1][1].directKey).toBe(key);
+    expect(invoke.mock.calls[1][1].rememberKey).toBe(key);
+    await save('Part.f2d', { ...origin, copy: true });
+    await save('Other.f2d');
+    for (const i of [0, 2, 3]) expect(invoke.mock.calls[i][1].directKey).toBeUndefined();
   });
 
   it('encodes empty, small, and multi-chunk Uint8Arrays to RFC 4648 base64 accurately', () => {

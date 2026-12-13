@@ -133,7 +133,12 @@ async function runSuite() {
     });
 
     await runCheck('P2', 'Binary .dwg (GNU LibreDWG WASM) & .dxf import under strict CSP', async () => {
-      await page.setInputFiles('[data-testid="file-open-input"]', dwgFixture);
+      // On Windows, WebKit can create a File with a name but no readable backing store from a path.
+      // Supply the same public fixture bytes directly so both engines exercise the actual parser.
+      const upload = (file, mimeType) => page.setInputFiles('[data-testid="file-open-input"]', {
+        name: path.basename(file), mimeType, buffer: fs.readFileSync(file),
+      });
+      await upload(dwgFixture, 'application/octet-stream');
       await page.waitForFunction(
         () => {
           const hasName = /r2018-ac1032-sample/i.test(document.body.textContent || '');
@@ -146,7 +151,7 @@ async function runSuite() {
       const dwgCount = await readEntityCountFromStatus(page);
       assert.ok(dwgCount >= 150, `Expected imported binary DWG to have >= 150 entities, got ${dwgCount}`);
 
-      await page.setInputFiles('[data-testid="file-open-input"]', dxfFixture);
+      await upload(dxfFixture, 'application/dxf');
       await page.waitForFunction(
         () => {
           const hasName = /r2000-ac1015-apartment/i.test(document.body.textContent || '');
@@ -211,6 +216,8 @@ async function runSuite() {
       const dxfStr = dxfBuf.toString('utf8');
       assert.ok(dxfBuf.length > 200 && dxfStr.includes('SECTION') && dxfStr.includes('EOF'), 'Invalid DXF export');
 
+      // Explicitly exercise download-only browsers even on Chromium with the file picker API.
+      await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
       const [f2dDl] = await Promise.all([
         page.waitForEvent('download', { timeout: 15000 }),
         submitCli(page, 'SAVE'),
@@ -292,6 +299,9 @@ async function runSuite() {
     );
 
     await tauriPage.addInitScript((dxfBytes) => {
+      // This simulated desktop runs under the offline web CSP. Keep the 4s startup
+      // updater out of this save test. Suite 08 app_updates covers the shipped default.
+      localStorage.setItem('desk2d_app_update_mode_v2', 'off');
       window.__DESK2D_TAURI_SAVES__ = [];
       window.__DESK2D_PENDING_QUEUE__ = [];
       window.__TAURI_INTERNALS__ = {
@@ -411,6 +421,73 @@ async function runSuite() {
       const title = await active.getAttribute('title');
       assert.match(title, /^Confirmed\.f2d/);
       assert.doesNotMatch(title, /\*/);
+    });
+
+    await runCheck('P8', 'Save & Close uses the inactive target and keeps newer edits open', async () => {
+      const tabs = tauriPage.locator('.doc-tab');
+      const target = tauriPage.locator('.doc-tab[title^="Confirmed.f2d"]');
+      const draw = async () => {
+        for (const input of ['REC', '1,1', '12,21']) await submitCli(tauriPage, input);
+      };
+      await draw();
+      await startBlankDrawing(tauriPage, { requireTestHooks: false });
+      await draw();
+      const active = tauriPage.locator('.doc-tab.active');
+      const other = await active.getAttribute('title');
+      const count = await tabs.count();
+      const close = async () => {
+        await target.locator('.doc-tab-close').click();
+        await tauriPage.getByTestId('confirm-dialog-secondary').click();
+        await tauriPage.waitForFunction(() => !!window.finishSave);
+        const request = await tauriPage.evaluate(() => window.__DESK2D_TAURI_SAVES__.at(-1));
+        assert.equal(request.filename, 'Confirmed.f2d');
+        assert.ok(request.directKey && request.directKey === request.rememberKey, 'Repeat save lost its destination');
+        assert.ok(JSON.parse(Buffer.from(request.dataBase64, 'base64').toString('utf8')));
+      };
+      const finish = async () => {
+        await tauriPage.evaluate(() => window.finishSave({ saved: true, path: 'exports/Confirmed.f2d' }));
+        await tauriPage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      };
+      await close();
+      await target.click();
+      await draw();
+      await finish();
+      assert.equal(await tabs.count(), count);
+      assert.match(await target.getAttribute('title'), /\*/);
+      await tabs.last().click();
+      await close();
+      await finish();
+      await target.waitFor({ state: 'detached' });
+      assert.equal(await tabs.count(), count - 1);
+      assert.equal(await active.getAttribute('title'), other);
+    });
+
+    await runCheck('P9', 'DWG 2018 copy refuses invalid conversion and leaves the drawing open', async () => {
+      const current = tauriPage.locator('.doc-tab.active');
+      const title = await current.getAttribute('title');
+      const count = await tauriPage.evaluate(() => {
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Windows NT 10.0' });
+        const invoke = window.__TAURI_INTERNALS__.invoke;
+        window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+          if (cmd === 'convert_dwg_2018') {
+            window.dwgInput = args.dxf;
+            return new ArrayBuffer(256);
+          }
+          return invoke(cmd, args);
+        };
+        return window.__DESK2D_TAURI_SAVES__.length;
+      });
+      await tauriPage.getByTestId('cli-input').press('Control+Shift+s');
+      await tauriPage.getByTestId('save-as-fmt-dwg').click();
+      await tauriPage.getByTestId('save-as-dialog').getByRole('checkbox', { name: /2018/ }).check();
+      await tauriPage.getByTestId('save-as-confirm-btn').click();
+      await tauriPage.getByTestId('save-as-error').waitFor();
+      assert.match(await tauriPage.getByTestId('save-as-error').innerText(), /DWG 2018/);
+      assert.match(await tauriPage.evaluate(() => window.dwgInput), /ENTITIES[\s\S]+EOF\s*$/);
+      assert.equal(await tauriPage.evaluate(() => window.__DESK2D_TAURI_SAVES__.length), count);
+      assert.equal(await current.getAttribute('title'), title);
+      await tauriPage.keyboard.press('Escape');
+      return 'No fallback file written or tab renamed';
     });
 
     const csp2 = await tauriGuards.collectCspViolations();
