@@ -143,6 +143,22 @@ describe('Smart Dimension references and preservation', () => {
     expect(apply.pushUndo).toBe(true);
     return apply.docPatch!(doc);
   }
+  it.each(['auto','baseline','chain'] as const)('expands %s counts when a smaller hole changes the group diameter', strategy => {
+    const labels = (d: CadDocument) => dims(d).filter(e=>e.dimType==='diameter').map(e=>e.textOverride);
+    // At 160 mm width, the last radius difference puts the diameters outside
+    // the grouping tolerance even though they still display the same value.
+    for (const delta of [1e-7, 4e-5, 9e-5]) {
+      const doc = raw([outline,circle(20,20,5+delta),circle(20,60,5+delta),...four.slice(2)]);
+      const ids = doc.entities.map(e=>e.id);
+      const two = applySelection(doc,ids.slice(0,3),strategy);
+      expect(labels(two)).toEqual(['2x <>']);
+      const expected = delta === 9e-5 ? ['2x <>','2x <>'] : ['4x <>'];
+      expect(labels(applySelection(two,ids,strategy))).toEqual(expected);
+      const three = applySelection(two,ids.slice(0,4),strategy);
+      if (delta !== 9e-5) expect(labels(three)).toEqual(['3x <>']);
+      expect(labels(applySelection(three,[],strategy))).toEqual(expected);
+    }
+  });
   it.each(['auto','baseline','chain'] as const)('expands %s counts independently of another diameter, including after Undo', strategy => {
     for (const reopen of [false,true]) {
       const doc = raw([outline,...four,circle(80,40,3)]);

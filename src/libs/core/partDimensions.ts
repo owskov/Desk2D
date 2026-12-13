@@ -49,7 +49,7 @@ export interface AutoDimensionResult {
   skippedDuplicates: number;
   overall: { width: number; height: number } | null;
   holeGroups: Array<{ diameter: number; count: number }>;
-  /** Hole counts actually labelled by this editor operation, excluding retained annotations. */
+  /** Count on each new editor callout, indexed by every raw diameter it covers. */
   addedHoleCounts?: ReadonlyMap<number,number>;
   notes: string[];
   /** Geometry that could not be measured (also listed in `notes`): the dimensions may be incomplete. */
@@ -665,7 +665,12 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
         textPos: { x: anchor.center.x + reach * diag, y: anchor.center.y + reach * diag },
         ...(group.length > 1 ? { textOverride: `${group.length}x <>` } : {}),
       });
-      if (created.length > before) addedHoleCounts?.set(diameter,group.length);
+      if (created.length > before && addedHoleCounts) {
+        // Expanding a selection can change the smallest diameter in a tolerance
+        // group. Keep the original members as keys so the editor can verify
+        // that the replacement still covers them without regrouping by display text.
+        for (const hole of group) addedHoleCounts.set(2 * hole.radius, group.length);
+      }
     }
   }
 
