@@ -2,6 +2,49 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.18",
+      "storeNotesEn": "Preview dimensions for a flat part, including hole positions, diameters and centre marks. Create a scaled working drawing with a title block and hole coordinates. Check warnings for features that need manual dimensions.\n\nCheck for Microsoft Store updates in Desk2D. Save your work before installing. Large DXF saves now show progress and guard against overwriting changes from another tab.",
+      "storeNotesDa": "Se et forslag til mål på et plant emne med hulplaceringer, diametre og centerkryds. Lav en arbejdstegning i målestok med tegningshoved og hultabel. Se advarsler om detaljer, der skal målsættes manuelt.\n\nSøg efter opdateringer fra Microsoft Store i Desk2D. Gem dit arbejde før installation. Følg store DXF-filer, mens de gemmes, og få besked ved ændringer fra en anden fane.",
+      "date": "2026-12-13",
+      "status": "released",
+      "headlineEn": "Smart dimensions, working drawings and Microsoft Store updates",
+      "headlineDa": "Automatisk målsætning, arbejdstegninger og opdateringer fra Microsoft Store",
+      "summaryEn": "Preview dimensions for one flat part, put it on a scaled sheet and check the drawing before export. The Windows Store edition can now check for updates inside Desk2D.",
+      "summaryDa": "Se forslag til mål på et plant emne, placér det på et ark i målestok, og kontrollér tegningen før eksport. I Store-udgaven til Windows kan du nu søge efter opdateringer direkte i Desk2D.",
+      "highlights": [
+        {
+          "tagEn": "Smart Dimension",
+          "tagDa": "Automatisk målsætning",
+          "commands": [
+            "SMARTDIM"
+          ],
+          "en": "Preview overall dimensions, hole locations, grouped diameters, centre marks and symmetry axes. Review warnings for uncertain references and add any missing details manually.",
+          "da": "Se ydermål, hulplaceringer, grupperede diametre, centerkryds og symmetriakser før indsættelse. Kontrollér advarsler om usikre referencer, og tilføj manglende detaljer manuelt."
+        },
+        {
+          "tagEn": "Working Drawing",
+          "tagDa": "Arbejdstegning",
+          "commands": [],
+          "en": "Fit a part to a scaled sheet with a title block, optional hole coordinates and feature tables. Save sheet settings locally and compare drawing revisions.",
+          "da": "Placér emnet på et ark i målestok med tegningshoved og valgfrie tabeller over huller og detaljer. Gem arkindstillinger lokalt, og sammenlign revisioner."
+        },
+        {
+          "tagEn": "Microsoft Store",
+          "tagDa": "Microsoft Store",
+          "commands": [],
+          "en": "Check for updates in the Store edition of Desk2D. Save open drawings before installing an available update.",
+          "da": "Søg efter opdateringer i Store-udgaven af Desk2D. Gem åbne tegninger, før du installerer en tilgængelig opdatering."
+        },
+        {
+          "tagEn": "DXF and DWG",
+          "tagDa": "DXF og DWG",
+          "commands": [],
+          "en": "Track long saves, check for changes from other tabs and choose a DXF version for each export.",
+          "da": "Følg lange gemmeforløb, kontrollér ændringer fra andre faner, og vælg DXF-version for hver eksport."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.16",
       "storeNotesEn": "Open large DXF files with less memory, follow import progress and cancel with Esc. Save large drawings in smaller chunks. When you drop a drawing into Desk2D, Save starts in its original folder.\n\nSee the active file and Desk2D version in the title bar. An asterisk marks unsaved changes. Find video guides directly in F1 Help and review small outline gaps before exporting parts in Split Parts.\n\nMicrosoft Store manages updates to this edition.",
       "storeNotesDa": "Åbn store DXF-filer med mindre hukommelse, følg indlæsningen og afbryd med Esc. Desk2D gemmer store tegninger i mindre dele. Når du trækker en tegning ind i Desk2D, foreslår Gem den oprindelige mappe.\n\nSe den aktive fil og Desk2D-versionen i titellinjen. En stjerne viser, at du har ændringer, som ikke er gemt. Find videoguider direkte i F1 Hjælp, og gennemgå små åbninger i konturerne før eksport i Opdel emner.\n\nMicrosoft Store håndterer opdateringer til denne udgave.",

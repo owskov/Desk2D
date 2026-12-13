@@ -7,12 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.18] - 2026-12-13
+
 ### Added
+- Check for Microsoft Store updates from the Store edition of Desk2D. Save open drawings before installing an available update.
 - The Working Drawing assistant can suggest a style from up to ten examples, compare model revisions, check annotations and flag small features for detail views. Local templates support Danish or English title blocks, frame weights, notes, dimension layers, arrows, coordinate origins and drafting checks. The desktop agent exposes the same checks through `cad_check_drawing`.
 - Smart Dimension on the Annotate ribbon previews editable overall dimensions, hole positions, grouped diameters, centre marks and verified horizontal or vertical symmetry axes for a single flat part.
 - Working Drawing on the Annotate ribbon fits one part to a scaled sheet with a frame, title block, optional hole coordinates and a table of recognised slots, arcs and corner clips. Save local sheet profiles and use the same settings through the desktop agent. Folder jobs can export paired DXF and PDF files with a quality report.
 
 ### Changed
+- Large drawing saves show progress and check for conflicting changes across tabs. Choose a DXF version per export. Windows download links open Microsoft Store directly and offer guidance if installation is blocked.
 - The desktop MCP tool `cad_auto_dimension` now defaults to Smart Dimension in individual and batch jobs. Use `planOnly` to check the proposal and warnings before applying it. The tool works in model space with up to 50,000 expanded objects. Centre marks and symmetry axes can be disabled independently.
 
 ## [1.0.0-beta.16] - 2026-12-12
