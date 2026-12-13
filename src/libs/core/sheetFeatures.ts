@@ -48,17 +48,46 @@ export function locateFeatures(doc:CadDocument,f:Features,b:BBox,datum:SheetOrig
        !vs.some(p=>near(p.y,b.minY))||!vs.some(p=>near(p.y,b.maxY)))continue;
     for(const p of vs) coordinates.push({ref:'P'+(++steps),point:{x:p.x,y:p.y},group:'Outline'});
   }
-  if (!f.circular && !(xEdge&&yEdge)) {
+  // Exploded DXFs often have unordered LINE edges. Only accept one closed,
+  // unbranched orthogonal loop. Never bridge a gap or change the source.
+  if (!steps && !bends && !f.circular && f.geometry.length<=100+f.holes.length) {
+    const edges=f.geometry.filter(e=>e.type!=='circle');
+    if (edges.length>4 && edges.length<=100 && edges.every(e=>e.type==='line')) {
+      const points=orderedSteps(edges);
+      for (const point of points) coordinates.push({ref:'P'+(++steps),point,group:'Outline'});
+    }
+  }
+  function orderedSteps(edges:{p1:Point2D;p2:Point2D}[]):Point2D[] {
+    const same=(a:Point2D,b:Point2D)=>near(a.x,b.x)&&near(a.y,b.y);
+    if(edges.some(({p1:a,p2:b})=>near(a.x,b.x)===near(a.y,b.y)))return [];
+    const start=edges.flatMap(e=>[e.p1,e.p2]).sort((a,b)=>a.y-b.y||a.x-b.x)[0];
+    const points=[start];
+    const left=new Set(edges);
+    while(left.size) {
+      const current=points[points.length-1];
+      const next=[...left].filter(e=>same(current,e.p1)||same(current,e.p2));
+      if(next.length!==(points.length===1?2:1))return [];
+      const edge=next.find(e=>near(e.p1.y,e.p2.y))??next[0];
+      left.delete(edge);
+      const end=same(current,edge.p1)?edge.p2:edge.p1;
+      if(!left.size)return same(end,start)?points:[];
+      if(points.some(p=>same(end,p)))return [];
+      points.push(end);
+    }
+    return [];
+  }
+  const virtual=!f.circular && !(xEdge&&yEdge);
+  if (virtual) {
     if (datum!=='auto') throw new Error('The selected corner lacks two meeting straight edges. Choose another corner or Auto.');
     warnings.push('Virtual lower-left origin. Verify the reference edges before machining.');
   }
   if (bends) warnings.push('Bend layer endpoints only. Check direction, allowance and angles separately.');
-  if (steps) warnings.push('Outline points follow the closed polyline. Verify the step locations.');
+  if (steps) warnings.push('Outline points follow the closed contour. Verify the step locations.');
   if (coordinates.length>100) {
     warnings.push('Too many outline or bend points for a coordinate table. Check them manually.');
     coordinates.length=0;
   }
-  return {origin,name,coordinates,warnings,bends,steps};
+  return {origin,name,virtual,coordinates,warnings,bends,steps};
 }
 
 export function inspectFeatures(doc:CadDocument,f:Features,details:SheetDetail[],scale:number,b:BBox) {

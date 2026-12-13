@@ -129,7 +129,7 @@ function sheetGraphics(doc:CadDocument,layout:LayoutConfig,options:SheetProfile,
     const nextRows=rows.length-offset-perColumn;
     if(nextRows>0 && nextRows<group.length) line(x+colWidth,bottom,x+colWidth,top-16-7*nextRows);
     line(x,top-9,x+colWidth,top-9);
-    const names:Record<string,string>={'lower left':'nedre venstre','upper left':'øvre venstre','lower right':'nedre højre','upper right':'øvre højre',centre:'centrum'};
+    const names:Record<string,string>={'lower left':'nedre venstre','upper left':'øvre venstre','lower right':'nedre højre','upper right':'øvre højre',centre:'centrum','virtual lower left':'virtuel nedre venstre'};
     text(x+2,top-6,'XY / '+(da?names[origin]:origin)+' / '+doc.settings.units,colWidth-4,3,true);
     const widths=[14,(colWidth-14)*.23,(colWidth-14)*.23,(colWidth-14)*.54];
     const headings: Row=['Ref','X','Y','Size'];
@@ -229,7 +229,7 @@ function planSheet(doc:CadDocument,o:ReturnType<typeof validateSheet>,selection?
           title,author:'',revision:o.revision??'',drawingNumber:o.drawingNumber??'',monochrome:true,showTitleBlock:false,
           viewports:[{...frame,camera,scale,locked:true,frozenLayers:[],id:createId('vp')}]};
         try {
-          layout.paperEntities=sheetGraphics(doc,layout,o,rows,reference.name,perColumn,colWidth,existing?.name??layer);
+          layout.paperEntities=sheetGraphics(doc,layout,o,rows,reference.virtual?'virtual lower left':reference.name,perColumn,colWidth,existing?.name??layer);
         } catch(err) { problem=(err as Error).message; break; }
         candidates.push({plan,layout,fill:w*h/(width*height)});
         break;
@@ -239,9 +239,10 @@ function planSheet(doc:CadDocument,o:ReturnType<typeof validateSheet>,selection?
     const best=candidates.sort((a,b)=>(a.plan.quality?.unresolved.length??0)-(b.plan.quality?.unresolved.length??0) ||
       a.layout.scale-b.layout.scale || b.fill-a.fill)[0];
     if(!best)continue;
-    // Prefer a full-size A3 over a reduced A4. Do not automatically
-    // move to a large-format plotter just to avoid a reduction.
-    if (o.paper==='auto' && paperSize==='A4' && !o.scale && best.layout.scale>1) {
+    // Keep A3 as the usual limit. If a multi-column table leaves the part
+    // smaller than 120 mm, compare one more paper size before committing.
+    const cramped=paperSize==='A3' && rows.length>32 && span/best.layout.scale<120;
+    if (o.paper==='auto' && (paperSize==='A4'||cramped) && !o.scale && best.layout.scale>1) {
       fallback=best;
       continue;
     }

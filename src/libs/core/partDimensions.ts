@@ -356,8 +356,10 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     if (shape.supported && shape.steps) warn('Steps, notches or radii in the outline were not dimensioned. Add these dimensions manually.');
     if (shape.open && width > tol && height > tol) warn('Open outline detected. Check the edges before using these dimensions.');
   }
-  const table = !skipLinear && !!options.sheetTable && (options.sheetTable === 'always' ||
-    (options.sheetTable === 'auto' && (!!circularBlank || circles.length >= 8)));
+  // Verified holes can still be tabulated from the virtual bounding corner
+  // when the contour lacks straight edges for linear dimensions.
+  const table = !!options.sheetTable && (options.sheetTable === 'always' ||
+    (options.sheetTable === 'auto' && (skipLinear || !!circularBlank || circles.length >= 8)));
   const sheetFeatures = options.sheetTable ? { geometry, holes:circles, table, circular:!!circularBlank,
     origin:circularBlank?.center ?? {x:bbox.minX,y:bbox.minY} } : undefined;
   const wantChains = !table && options.holePositions !== false && circles.length > 0 && !circularBlank && !skipLinear;

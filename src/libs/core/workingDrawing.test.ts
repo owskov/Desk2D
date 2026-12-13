@@ -15,6 +15,33 @@ const raw=(...records:(string|number)[][])=>parseDxf([0,'SECTION',2,'HEADER',9,'
 const plate=()=>raw(rect,hole(20,20),hole(140,20),hole(20,60),hole(140,60));
 
 describe('Working drawings',()=>{
+  it('retains reviewed hole coordinates on a curved end without inventing edge dimensions',()=>{
+    const outline=[0,'LWPOLYLINE',8,'0',90,4,70,1,10,20,20,0,10,140,20,0,42,1,10,140,20,40,10,20,20,40,42,1];
+    const part=raw(outline,hole(20,20),hole(140,20));
+    const {report,layout}=createWorkingDrawing(part);
+    expect(report).toMatchObject({tableRows:2,dimensions:1,reviewRequired:true});
+    expect(layout.paperEntities!.some(e=>e.type==='text' && e.text.includes('virtual'))).toBe(true);
+    expect(report.warnings.join(' ')).toMatch(/reference edges/);
+    expect(createWorkingDrawing(part,{holeTable:'never'}).report.tableRows).toBe(0);
+    expect(()=>createWorkingDrawing(part,{datum:'lower left'})).toThrow(/corner|Align/);
+  });
+  it('follows a single stepped outline made of unordered and reversed lines',()=>{
+    const v=[[0,0],[120,0],[120,40],[70,40],[70,60],[0,60]];
+    const edges=[4,2,0,1,5,3].map(i=>{
+      const [a,b]=i%2?[v[i],v[(i+1)%6]]:[v[(i+1)%6],v[i]];
+      return [0,'LINE',8,'0',10,a[0],20,a[1],11,b[0],21,b[1]];
+    });
+    const {report}=createWorkingDrawing(raw(...edges));
+    expect(report.reference.steps).toBe(6);
+    expect(report.reference.coordinates.map(c=>[c.point.x,c.point.y])).toEqual(v);
+    expect(createWorkingDrawing(raw(...edges,[0,'LINE',8,'0',10,10,20,10,11,12,21,10])).report.reference.steps).toBe(0);
+  });
+  it('leaves room for the part beside a dense hole table when paper is automatic',()=>{
+    const source=raw(rect,...Array.from({length:90},(_,i)=>hole(8+16*(i%10),4+8*Math.floor(i/10),1.5)));
+    const compact=createWorkingDrawing(source,{paper:'A3'});
+    expect(compact.report.paperSize).toBe('A3');
+    expect(createWorkingDrawing(source).layout.scale).toBeLessThan(compact.layout.scale);
+  });
   it('does not propagate an imported detail multiplier or tolerance into new sheet dimensions',()=>{
     const source=plate();
     source.dimStyle={...source.dimStyle,linearFactor:2,toleranceMode:'symmetrical',toleranceUpper:0.02};

@@ -3131,6 +3131,7 @@ export async function executeAgentTool(
           if (!BATCH_STEP_TOOLS.has(raw.tool)) {
             throw new Error(`steps[${i}].tool "${raw.tool}" is not allowed in a batch. Allowed: ${Array.from(BATCH_STEP_TOOLS).join(', ')}.`);
           }
+          if ('args' in raw) throw new Error(`Use steps[${i}].arguments instead of args. No files processed.`);
           if (raw.arguments !== undefined && !isPlainObject(raw.arguments)) throw new Error(`steps[${i}].arguments must be an object.`);
           const stepArgs: Record<string, unknown> = { ...(raw.arguments ?? {}) };
           delete stepArgs.sessionId;

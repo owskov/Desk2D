@@ -181,8 +181,14 @@ has selected in the shared folder. Review the returned `learned.settings` before
 fields with `cad_create_working_drawing`. The current model is treated as newer. Compare skips
 mixed units and large models. Use the dedicated Compare workflow for more than 2,500 total objects.
 
+In `cad_batch`, place sheet settings inside the step’s `arguments` object. Using `args` stops the job before file processing.
+Auto can choose A2 for a dense table that leaves too little room for the part on A3.
+When straight edges are missing, check the virtual lower-left reference on the sheet.
+The positions are relative to the bounding box and need a confirmed machining datum.
+
 An explicit `datum` requests a signed coordinate table. A corner needs meeting horizontal and
-vertical edges. Use `centre` for circular stock. P rows trace orthogonal outline vertices in order.
+vertical edges. Use `centre` for circular stock. P rows trace orthogonal outline vertices in order,
+including simple closed loops of individual lines.
 B rows give both endpoints of a labelled bend line. Check clearances and any suggested detail
 views in model coordinates. A pattern is a geometric observation. Confirm the functional
 reference before using it. Local checks flag issues such as dimension overrides, incomplete

@@ -163,6 +163,11 @@ describe('Working drawing sheets',()=>{
     },disk.io);
     expect((await run({planOnly:true})).ok).toBe(false);
     expect((await run({},{overwrite:true})).ok).toBe(false);
+    const typo=await executeAgentTool(mgr,'cad_batch',{
+      files:['parts/plate.dxf'],steps:[{tool:'cad_create_working_drawing',args:{language:'da'}}],
+    },disk.io);
+    expect(typo.ok).toBe(false);
+    expect(typo.error).toContain('arguments');
     expect(disk.writes).toHaveLength(0);
     const batch=await run();
     expect(batch.data).toMatchObject({succeeded:1,failed:1,qualityReport:{sheetsCreated:1,visualReviewPending:1},
