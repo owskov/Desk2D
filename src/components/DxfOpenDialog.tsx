@@ -58,7 +58,7 @@ function DxfOpenDialog({question, da, finish}: {question: Question; da: boolean;
         <strong><bdi>{name}</bdi> · {formatted} {gigabytes ? 'GB' : 'MB'}</strong>
         <p className="confirm-dialog-message">{message}</p>
         {confirm && getTauriInvoke() && <p className="confirm-dialog-detail">
-          {da ? 'Når du gemmer, må den nye fil højst fylde 1 GiB.' : 'The saved file must be 1 GiB or smaller.'}
+          {da ? 'Når du gemmer, skal DXF-filen være under 2 GiB. Andre formater har en grænse på 1 GiB.' : 'Saved DXF files must be under 2 GiB. Other formats are limited to 1 GiB.'}
         </p>}
       </div>
       <div className="modal-footer confirm-dialog-footer">

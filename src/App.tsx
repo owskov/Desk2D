@@ -90,7 +90,7 @@ import {
   detachOwnAutosaveForRecovery,
   detachOwnLargeAutosaveIdb,
   basenameFromPath,
-  MAX_DESKTOP_SAVE_BYTES,
+  desktopSaveLimit,
   DimStyle,
   documentBBox,
   downloadBlob,
@@ -511,7 +511,10 @@ const saveFailedMessage = (
 ): string => {
   if (res.tooLargeBytes !== undefined) {
     const mib = Math.ceil(res.tooLargeBytes / (1024 * 1024));
-    const limit = Math.round(MAX_DESKTOP_SAVE_BYTES / (1024 * 1024));
+    if (/\.dxf$/i.test(fileName)) return lang === 'da'
+      ? `Kunne ikke gemme "${fileName}". DXF-filen skal være under 2 GiB. Del tegningen op. Intet blev ændret.`
+      : `Could not save "${fileName}". DXF files must be smaller than 2 GiB. Split the drawing. Nothing was changed.`;
+    const limit = Math.round(desktopSaveLimit(fileName) / (1024 * 1024));
     const isF2d = /\.f2d$/i.test(fileName);
     return lang === 'da'
       ? `Kunne ikke gemme "${fileName}": filen ville fylde ${mib} MiB, mere end de ${limit} MiB som desktop-appen kan gemme. Intet blev ændret — ${isF2d ? 'gem som DXF (fylder normalt mindre), eller del tegningen op' : 'del tegningen op'}.`
@@ -2345,7 +2348,7 @@ export const App: React.FC = () => {
       const current = getAppUpdateState();
       if (current.updateSource !== 'store' || !current.installOnExitArmed) return;
       openModal('update');
-      void armStoreUpdateOnClose(false).then(() => applyAppUpdate());
+      void armStoreUpdateOnClose(false).then(() => applyAppUpdate({ storeOnClose: true }));
     };
     window.addEventListener('desk2d-store-close', onStoreClose);
     return () => window.removeEventListener('desk2d-store-close', onStoreClose);
@@ -4270,7 +4273,7 @@ export const App: React.FC = () => {
         saveAsBusyRef.current = false;
         setSaveAsBusy(false);
       }
-      if (getTauriInvoke() && serialized.blob.size > MAX_DESKTOP_SAVE_BYTES) {
+      if (getTauriInvoke() && serialized.blob.size > desktopSaveLimit(serialized.fileName)) {
         const msg = saveFailedMessage(serialized.fileName, { tooLargeBytes: serialized.blob.size }, uiLang);
         reportSaveAsFailure(msg);
         appendLogs([msg]);
@@ -4535,6 +4538,18 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (appUpdate.storeReceipt === 'verified') {
+      setFileNotice(uiLang === 'da' ? `Desk2D er opdateret til v${appUpdate.currentVersion}.`
+        : `Desk2D updated to v${appUpdate.currentVersion}.`);
+    } else if (appUpdate.storeReceipt === 'submitted') {
+      setFileNotice(uiLang === 'da' ? 'Hvis Desk2D ikke genstarter efter installationen, så åbn appen fra Start.'
+        : 'If Desk2D does not restart after installation, open it from Start.');
+    } else if (appUpdate.storeReceipt === 'unchanged') {
+      setFileNotice(uiLang === 'da' ? 'Samme version kører stadig. Tjek opdateringen i Microsoft Store.'
+        : 'The same version is still running. Check the update in Microsoft Store.');
+    }
+  }, [appUpdate.storeReceipt, appUpdate.currentVersion, uiLang]);
   /** Large-file import progress (DXF streams in slices so the UI stays responsive and can cancel). */
   /**
    * Large-file import banner. It belongs to one import (`id`) and its Cancel aborts that import's own

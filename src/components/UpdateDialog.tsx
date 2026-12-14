@@ -534,7 +534,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                 <strong className="update-store-title">Microsoft Store · Desk2D</strong>
                 <p className="update-store-body">
                   {actionable
-                    ? (isDa ? 'Gem dine tegninger før installation. Windows kan bede om godkendelse og genstarte Desk2D.' : 'Save your drawings before installing. Windows may ask for permission and restart Desk2D.')
+                    ? (isDa ? 'Gem tegningerne først. Windows kan bede om godkendelse. Hvis Desk2D ikke genstarter, så åbn appen fra Start.' : 'Save drawings first. Windows may ask for permission. If Desk2D does not restart, open it from Start.')
                     : tUi('settings.updates.storeManagedHint', uiLang)}
                 </p>
                 {actionable && hasUnsavedWork && (

@@ -10,7 +10,7 @@ use tauri::State;
 
 const INLINE_DXF: u64 = 12 * 1024 * 1024;
 // Keep in sync with DXF_BUFFER_LIMIT in dxfPreflight.ts. Larger files never get a read token.
-const DXF_BUFFER_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
+pub(super) const DXF_BUFFER_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 const CHUNK: u64 = 4 * 1024 * 1024;
 static NEXT: AtomicU64 = AtomicU64::new(1);
 

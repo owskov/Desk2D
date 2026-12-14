@@ -1,6 +1,6 @@
 [package]
 name = "desk2d"
-version = "1.0.0-beta.20"
+version = "1.0.0-beta.21"
 description = "Desk2D — Open-source strictly 2D CAD drafting studio (Multi-Instance Windows RDS Desktop App)"
 authors = ["Desk2D Contributors"]
 license = "GPL-3.0-or-later"
@@ -28,7 +28,7 @@ tauri = { version = "2", features = [] }
 tempfile = "3"
 webview2-com = "0.39"
 windows-core = "0.62"
-windows = { version = "0.62", features = ["ApplicationModel", "Services_Store", "System_Profile", "Win32_UI_Shell", "Win32_System_SystemInformation"] }
+windows = { version = "0.62", features = ["ApplicationModel", "Services_Store", "System_Profile", "Win32_UI_Shell", "Win32_System_SystemInformation", "Win32_System_Recovery"] }
 windows-future = "0.3"
 windows-collections = "0.3"
 

@@ -28,6 +28,7 @@ import { autosaveRevisionsOf, recordAutosavedRevisions, tabStateAfterSave } from
 import {
   DESKTOP_SAVE_CHUNK_BYTES,
   downloadBlobFile,
+  desktopSaveLimit,
   MAX_DESKTOP_SAVE_BYTES,
   RAW_DESKTOP_SAVE_THRESHOLD_BYTES,
 } from '../core/fileDownload';
@@ -279,7 +280,9 @@ describe('desktop save of large files', () => {
 
   it('refuses files above the host limit with a clear message, without calling the host', async () => {
     const invoke = vi.fn();
-    const huge = { size: MAX_DESKTOP_SAVE_BYTES + 1 } as Blob;
+    expect(desktopSaveLimit('part.DXF')).toBe(2 * 1024 ** 3 - 1);
+    expect(desktopSaveLimit('part.dxf.f2d')).toBe(MAX_DESKTOP_SAVE_BYTES);
+    const huge = { size: 2 * 1024 ** 3 } as Blob;
     const res = await downloadBlobFile(huge, 'huge.dxf', { win: { __TAURI_INTERNALS__: { invoke } } });
     expect(invoke).not.toHaveBeenCalled();
     expect(res.saved).toBe(false);

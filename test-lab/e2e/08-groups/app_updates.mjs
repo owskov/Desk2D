@@ -173,7 +173,7 @@ export default {
             if (cmd === 'get_running_instance_count') return { totalCount: 1, sameSessionCount: 1 };
             if (cmd === 'store_update') {
               window.storeCalls.push(args.action);
-              if (args.action === 'install') {
+              if (args.action === 'install' || args.action === 'installOnClose') {
                 if (window.storeAllow) return 'submitted';
                 throw '0x80070005';
               }
@@ -217,7 +217,7 @@ export default {
         await page.evaluate(() => window.dispatchEvent(new Event('desk2d-store-close')));
         await page.getByTestId('store-receipt').waitFor({ timeout: 4000 });
         const retry = await page.evaluate(() => window.storeCalls);
-        assert(retry.join(',') === 'check,prefetch,install', 'Store close sequence: ' + retry.join(','));
+        assert(retry.join(',') === 'check,prefetch,installOnClose', 'Store close sequence: ' + retry.join(','));
         return 'Access denied, editable report, retry, background download and install on close';
       });
 

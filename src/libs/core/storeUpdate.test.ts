@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   _resetAppUpdaterForTest, applyAppUpdate, armStoreUpdateOnClose, checkForAppUpdates,
   getAppUpdateState, initAppUpdater, setAppUpdateMode, setAppUpdateSafetyContext,
+  triggerRibbonAppUpdateAction, canDirectRestartAppUpdate,
 } from './appUpdater';
 import { APP_UPDATE_MODE_STORAGE_KEY, type AppUpdateMode } from './appPreferences';
 import { storeGuidance, updateSupportText } from './updateSupport';
@@ -26,7 +27,7 @@ function host(mode: AppUpdateMode, settings: {
     if (cmd === 'store_update') {
       const action = String(args?.action);
       actions.push(action);
-      return settings.answer?.(action) ?? (action === 'check' ? 'available' : action === 'install' ? 'submitted' : 'ready');
+      return settings.answer?.(action) ?? (action === 'check' ? 'available' : action.startsWith('install') ? 'submitted' : 'ready');
     }
     throw new Error('Unexpected command ' + cmd);
   });
@@ -39,6 +40,27 @@ function host(mode: AppUpdateMode, settings: {
 afterEach(() => _resetAppUpdaterForTest());
 
 describe('Microsoft Store update channel', () => {
+  it('installs a staged update directly from the ribbon only after the save gate', async () => {
+    const { actions } = host('auto');
+    await checkForAppUpdates();
+    const openUpdateDialog = vi.fn();
+    setAppUpdateSafetyContext({ hasUnsavedWork: true, hasUserDrawingOpen: true });
+    expect(await triggerRibbonAppUpdateAction({ openUpdateDialog })).toBe('opened-dialog');
+    expect(actions).toEqual(['check', 'prefetch']);
+    setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: true });
+    expect(await triggerRibbonAppUpdateAction({ openUpdateDialog })).toBe('direct-applied');
+    expect(openUpdateDialog).toHaveBeenCalledTimes(1);
+    expect(actions).toEqual(['check', 'prefetch', 'install']);
+    expect(getAppUpdateState().storeReceipt).toBe('submitted');
+  });
+  it('does not request a restart for install on close', async () => {
+    const { actions } = host('auto');
+    await checkForAppUpdates();
+    await armStoreUpdateOnClose(true);
+    expect(canDirectRestartAppUpdate(getAppUpdateState())).toBe(false);
+    await applyAppUpdate({storeOnClose: true});
+    expect(actions).toEqual(['check', 'prefetch', 'installOnClose']);
+  });
   it('uses the Store rollout, even if a newer EXE might exist', async () => {
     const { actions, fetchFn } = host('auto', { answer: () => 'current' });
     expect((await checkForAppUpdates()).status).toBe('up-to-date');

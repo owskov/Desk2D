@@ -32,8 +32,15 @@ use tauri_plugin_updater::UpdaterExt;
 const MAX_OPEN_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// Maximum file size (128 MiB) accepted for native Save As exports from the frontend.
 const MAX_EXPORT_FILE_BYTES: usize = 128 * 1024 * 1024;
-/// Maximum file size (1 GiB) accepted for streamed native Save As exports (large drawings).
+/// Only streamed DXF can use the larger input-buffer budget.
 const MAX_STREAMED_EXPORT_FILE_BYTES: usize = 1024 * 1024 * 1024;
+fn streamed_save_limit(path: &std::path::Path) -> usize {
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf")) {
+        pending_dxf::DXF_BUFFER_LIMIT as usize - 1
+    } else {
+        MAX_STREAMED_EXPORT_FILE_BYTES
+    }
+}
 /// Request header naming the streamed save that a raw-binary chunk belongs to.
 const STREAMED_SAVE_TOKEN_HEADER: &str = "x-desk2d-save-token";
 
@@ -3986,9 +3993,10 @@ async fn begin_streamed_export_save(
     direct_key: Option<String>,
     remember_key: Option<String>,
 ) -> Result<StreamedSaveBegin, String> {
-    if total_bytes > MAX_STREAMED_EXPORT_FILE_BYTES {
+    let limit = streamed_save_limit(std::path::Path::new(&filename));
+    if total_bytes > limit {
         return Err(format!(
-            "Export payload exceeds maximum size ({MAX_STREAMED_EXPORT_FILE_BYTES} bytes)."
+            "Export payload exceeds maximum size ({limit} bytes)."
         ));
     }
     let Some(sink) = drawing_sink(&app, &window, &filename, origin_id.as_deref(), direct_key.as_deref(), save_copy)? else {
@@ -3997,6 +4005,10 @@ async fn begin_streamed_export_save(
             token: None,
         });
     };
+    if total_bytes > streamed_save_limit(&sink.target) {
+        abort_save_sink(sink);
+        return Err("For files above 1 GiB, choose a .dxf destination.".into());
+    }
     // The page runs one native save at a time, so anything this window still has open was abandoned
     // (page reloaded or crashed mid-save): drop it before starting the new one.
     state.abort_unfinished(Some(window.label()));
@@ -4047,10 +4059,8 @@ async fn append_streamed_export_save(
         .get_mut(&token)
         .ok_or_else(|| "Unknown or finished save.".to_string())?;
     let sink = &mut save.sink;
-    let result = if sink.written + bytes.len() > MAX_STREAMED_EXPORT_FILE_BYTES {
-        Err(format!(
-            "Export payload exceeds maximum size ({MAX_STREAMED_EXPORT_FILE_BYTES} bytes)."
-        ))
+    let result = if bytes.len() > save.expected_bytes.saturating_sub(sink.written) {
+        Err("Export payload exceeds declared size.".into())
     } else {
         write_save_sink(sink, bytes)
     };
@@ -5727,6 +5737,36 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "writes a full GiB, run explicitly for release verification"]
+    fn streamed_dxf_crosses_one_gib_without_replacing_the_original_early() {
+        use std::io::{Read, Seek, SeekFrom};
+        let dest = std::env::temp_dir().join(format!("desk2d-large-save-{}.dxf", std::process::id()));
+        std::fs::File::create_new(&dest).unwrap();
+        std::fs::write(&dest, b"original").unwrap();
+        let mut sink = open_save_sink(&dest).unwrap();
+        let chunk = format!("999\n{}\n", "x".repeat(251)).repeat(16384);
+        for _ in 0..256 {
+            write_save_sink(&mut sink, chunk.as_bytes()).unwrap();
+        }
+        let end = b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n";
+        write_save_sink(&mut sink, end).unwrap();
+        let expected_bytes = (1 << 30) + end.len();
+        assert!(expected_bytes <= streamed_save_limit(&dest));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"original");
+        let save = StreamedSave { sink, window: "main".into(), expected_bytes,
+            remember_origin: None, remember_key: None };
+        assert!(finish_streamed_save(save, true).unwrap().saved);
+        let mut file = std::fs::File::open(&dest).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), expected_bytes as u64);
+        file.seek(SeekFrom::Start(1 << 30)).unwrap();
+        let mut tail = Vec::new();
+        file.read_to_end(&mut tail).unwrap();
+        assert_eq!(tail, end);
+        drop(file);
+        std::fs::remove_file(dest).unwrap();
+    }
+
+    #[test]
     fn base64_decoder_and_safe_writer_roundtrip_and_reject_invalid_inputs() {
         assert_eq!(decode_base64_strict("", 1024).unwrap(), Vec::<u8>::new());
         assert_eq!(
@@ -5759,6 +5799,8 @@ mod tests {
         // Streamed save: chunks land in a temporary file; abort leaves the destination untouched,
         // commit replaces it with exactly the written bytes and removes the temporary file.
         let mut aborted = open_save_sink(&dest).expect("open sink");
+        assert_eq!(streamed_save_limit(std::path::Path::new("big.DXF")), (2usize << 30) - 1);
+        assert_eq!(streamed_save_limit(std::path::Path::new("big.dxf.f2d")), 1usize << 30);
         write_save_sink(&mut aborted, b"partial").expect("chunk");
         abort_save_sink(aborted);
         assert_eq!(std::fs::read(&dest).expect("read 3"), b"0\nSECTION\n0\nEOF\n");

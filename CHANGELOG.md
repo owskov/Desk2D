@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.21] - 2026-12-14
+
 ### Fixed
-- Opening a large DXF now shows elapsed time and progress through reading, parsing, indexing and first display. File associations, File → Open and drag and drop check available memory where supported and ask before reading a DXF over 1 GiB. Files of 2 GiB or more are refused before allocation. The desktop save limit remains 1 GiB.
+- Opening a large DXF now shows elapsed time and progress through reading, parsing, indexing and first display. File associations, File → Open and drag and drop check available memory where supported and ask before reading a DXF over 1 GiB. Files of 2 GiB or more are refused before allocation. Streamed desktop DXF saves now support files under 2 GiB. Other desktop formats retain the 1 GiB limit.
+- Starting with this version, Update and restart requests a Windows restart of the Store app after installation. Install on close does not request a restart. Unsaved changes and other sessions still block installation.
 
 ### Changed
 - Quick setup now returns on normal startup until explicitly hidden. Home → Welcome reopens it without replacing open drawings. The button pulses until setup is confirmed and respects reduced motion.

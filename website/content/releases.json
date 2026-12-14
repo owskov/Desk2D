@@ -2,6 +2,46 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.21",
+      "storeNotesEn": "See elapsed time and progress when opening a large DXF, cancel with Esc and confirm files over 1 GiB. Reopen Welcome from Home. For future updates, choose Update and restart or install on close. If Windows does not reopen Desk2D, open it from Start.",
+      "storeNotesDa": "Se tid og fremdrift, når du åbner en stor DXF. Afbryd med Esc, og bekræft filer over 1 GiB. Åbn Velkomst fra Start. Vælg fremover Opdatér og genstart eller installation ved lukning. Hvis Windows ikke genåbner Desk2D, så åbn appen fra Start.",
+      "date": "2026-12-14",
+      "status": "released",
+      "headlineEn": "Large DXF files, Welcome and Store updates",
+      "headlineDa": "Store DXF-filer, velkomst og Store-opdateringer",
+      "summaryEn": "Track file loading, revisit setup and choose when to apply Microsoft Store updates.",
+      "summaryDa": "Følg indlæsningen af tegninger, genåbn opsætningen, og vælg, hvornår Microsoft Store skal opdatere Desk2D.",
+      "highlights": [
+        {
+          "tagEn": "Welcome",
+          "tagDa": "Velkomst",
+          "commands": [
+            "OPTIONS"
+          ],
+          "en": "Choose when to show setup and reopen it from Home.",
+          "da": "Vælg, om velkomsten skal vises ved opstart, og åbn den igen fra Start."
+        },
+        {
+          "tagEn": "Large DXF",
+          "tagDa": "Store DXF-filer",
+          "commands": [
+            "OPEN"
+          ],
+          "en": "Follow progress and elapsed time. Cancel with Esc. Files over 1 GiB require confirmation and the reader accepts files under 2 GiB when memory permits.",
+          "da": "Følg tid og fremdrift. Afbryd med Esc. Bekræft filer over 1 GiB. Du kan åbne filer under 2 GiB, når hukommelsen tillader det."
+        },
+        {
+          "tagEn": "Microsoft Store",
+          "tagDa": "Microsoft Store",
+          "commands": [
+            "OPTIONS"
+          ],
+          "en": "Starting with this version, Desk2D asks Windows to reopen the app after Update now. Install on close keeps it closed.",
+          "da": "Fra denne version beder Desk2D Windows om at genåbne appen efter Opdatér nu. Ved installation ved lukning forbliver den lukket."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.20",
       "storeNotesEn": "Choose your startup drawing, language, theme and units. Use PowerScale to correct a known distance. Preview cleanup before DXF export and undo it in one step.\n\nAI Chat is available with your installed client. Enable Show Preview / Experimental Features in Settings, then choose Save Settings.",
       "storeNotesDa": "Vælg opstartstegning, sprog, tema og enhed. Ret målestokken med PowerScale. Gennemgå oprydningen før DXF-eksport, og fortryd den i ét trin.\n\nAI-chat virker med din installerede AI-klient. Slå Show Preview / Experimental Features til i Indstillinger, og vælg Save Settings.",

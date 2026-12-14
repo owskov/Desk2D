@@ -9,6 +9,10 @@ use windows::{
         StorePackageUpdateState as Phase, StorePackageUpdateStatus,
     },
     Win32::UI::Shell::IInitializeWithWindow,
+    Win32::System::Recovery::{
+        RegisterApplicationRestart, UnregisterApplicationRestart,
+        RESTART_NO_CRASH, RESTART_NO_HANG, RESTART_NO_REBOOT,
+    },
 };
 use windows_collections::IIterable;
 use windows_core::Interface;
@@ -21,6 +25,21 @@ pub enum Action {
     Prefetch,
     Download,
     Install,
+    InstallOnClose,
+}
+
+// Register only the interactive Store process, without replaying command-line files or
+// launching an agent. Windows owns the restart after a package update (not a reboot).
+fn request_patch_restart(reopen: bool) -> windows_core::Result<()> {
+    // SAFETY: null means no command-line arguments. Both calls affect this process only.
+    unsafe {
+        if reopen {
+            RegisterApplicationRestart(windows_core::PCWSTR::null(),
+                RESTART_NO_CRASH | RESTART_NO_HANG | RESTART_NO_REBOOT)
+        } else {
+            UnregisterApplicationRestart()
+        }
+    }
 }
 
 fn code(e: windows_core::Error) -> String {
@@ -125,11 +144,17 @@ pub async fn store_update(
     let op = on_ui(&window, move |_| {
         let updates = IIterable::<StorePackageUpdate>::from(vec![Some(update)]);
         let op = match action {
-            Action::Install => {
+            Action::Install | Action::InstallOnClose => {
                 if let Some(reason) = probe_running_desk2d_instances().blocks_in_app_install() {
                     return Err(reason.into());
                 }
-                context.RequestDownloadAndInstallStorePackageUpdatesAsync(&updates)
+                // A failed restart registration must not prevent a Store update.
+                let _ = request_patch_restart(action == Action::Install);
+                let result = context.RequestDownloadAndInstallStorePackageUpdatesAsync(&updates);
+                if result.is_err() {
+                    let _ = request_patch_restart(false);
+                }
+                result
             }
             Action::Prefetch => context.TrySilentDownloadStorePackageUpdatesAsync(&updates),
             Action::Download => context.RequestDownloadStorePackageUpdatesAsync(&updates),
@@ -148,13 +173,38 @@ pub async fn store_update(
         Ok(op)
     })
     .await?;
-    let result = op.await.map_err(code)?;
-    outcome(result.OverallState().map_err(code)?, action == Action::Install)
+    let installing = matches!(action, Action::Install | Action::InstallOnClose);
+    let result = op.await.and_then(|r| r.OverallState()).map_err(code)
+        .and_then(|phase| outcome(phase, installing));
+    if installing && result.is_err() {
+        let _ = request_patch_restart(false);
+    }
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_registers_for_patches_only_and_close_disarms_it() {
+        use windows::Win32::{Foundation::HANDLE, System::Recovery::GetApplicationRestartSettings};
+        let read = || {
+            let mut flags = 0;
+            let mut length = 64;
+            let mut args = [0u16; 64];
+            // SAFETY: -1 is the current-process pseudo handle, args has length UTF-16 slots.
+            unsafe {
+                GetApplicationRestartSettings(HANDLE(-1isize as _),
+                    Some(windows_core::PWSTR(args.as_mut_ptr())), &mut length, Some(&mut flags))?;
+            }
+            Ok::<_, windows_core::Error>((flags, args[0]))
+        };
+        request_patch_restart(true).unwrap();
+        let registered = read();
+        request_patch_restart(false).unwrap();
+        assert_eq!(registered.unwrap(), (11, 0));
+        assert!(read().is_err());
+    }
     #[test]
     fn only_complete_is_ready_and_install_needs_relaunch_verification() {
         assert_eq!(outcome(Phase::Completed, false).unwrap(), "ready");

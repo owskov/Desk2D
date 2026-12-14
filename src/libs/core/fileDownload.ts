@@ -1,4 +1,5 @@
 import { getTauriInvoke, type DataTransferItemLike } from './appPreferences';
+import { DXF_BUFFER_LIMIT } from './dxfPreflight';
 
 /** Picker hints are distinct from the last successful, user-selected write. In memory only. */
 export interface SaveOrigin {
@@ -63,6 +64,9 @@ export interface DownloadBlobResult {
 export const RAW_DESKTOP_SAVE_THRESHOLD_BYTES = 32 * 1024 * 1024;
 /** Largest file the desktop host accepts for a native save (mirrors `MAX_STREAMED_EXPORT_FILE_BYTES`). */
 export const MAX_DESKTOP_SAVE_BYTES = 1024 * 1024 * 1024;
+export function desktopSaveLimit(filename: string): number {
+  return /\.dxf$/i.test(filename) ? DXF_BUFFER_LIMIT - 1 : MAX_DESKTOP_SAVE_BYTES;
+}
 /** Bytes per streamed chunk: the page holds one chunk at a time, never a full copy of the file. */
 export const DESKTOP_SAVE_CHUNK_BYTES = 16 * 1024 * 1024;
 
@@ -215,12 +219,13 @@ export async function downloadBlobFile(
   if (tauriInvoke) {
     return enqueueNativeSave(async () => {
       try {
-        if (blob.size > MAX_DESKTOP_SAVE_BYTES) {
+        const limit = desktopSaveLimit(safeName);
+        if (blob.size > limit) {
           return {
             saved: false,
             cancelled: false,
             via: 'tauri',
-            error: `File is too large to save (${formatMiB(blob.size)} MiB; limit ${formatMiB(MAX_DESKTOP_SAVE_BYTES)} MiB).`,
+            error: `File is too large to save (${formatMiB(blob.size)} MiB; limit ${limit} bytes).`,
             tooLargeBytes: blob.size,
           };
         }

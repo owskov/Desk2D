@@ -231,6 +231,8 @@ export interface AppUpdateState {
 }
 
 export interface ApplyAppUpdateOptions {
+  /** Closing the app is an explicit choice to stay closed after the Store install. */
+  storeOnClose?: boolean;
   allowDiscardUnsaved?: boolean;
   /** Explicitly opt into anonymous update statistics as part of confirming a 1-click/auto update choice. */
   enableTelemetryConsent?: boolean;
@@ -1445,7 +1447,7 @@ export async function armStoreUpdateOnClose(armed: boolean) {
   } catch (e) { storeFailed('install', e); }
 }
 
-async function applyStoreUpdate(invoke: TauriInvokeFn): Promise<ApplyAppUpdateResult> {
+async function applyStoreUpdate(invoke: TauriInvokeFn, onClose = false): Promise<ApplyAppUpdateResult> {
   if (state.status === 'available') {
     await downloadStoreUpdate(invoke, false);
     if (getAppUpdateState().status === 'up-to-date') return { ok: true, action: 'noop' };
@@ -1468,7 +1470,7 @@ async function applyStoreUpdate(invoke: TauriInvokeFn): Promise<ApplyAppUpdateRe
   patchState({ status: 'installing', error: null, errorPhase: null, errorCode: null, storeReceipt: undefined });
   storeAttempt('begin');
   try {
-    const result = await invoke('store_update', { action: 'install' });
+    const result = await invoke('store_update', { action: onClose ? 'installOnClose' : 'install' });
     if (result === 'submitted') {
       patchState({ status: 'idle', storeReceipt: 'submitted' });
       return { ok: true, action: 'submitted' };
@@ -1978,7 +1980,7 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
       const host = getActiveTauriInvoke();
       if (!host) return { ok: false, action: 'noop' };
       if (hasUnsavedWork) return { ok: false, action: 'blocked-unsaved' };
-      return await applyStoreUpdate(host);
+      return await applyStoreUpdate(host, options?.storeOnClose);
     }
     // 1) Web PWA or Portable ZIP Service Worker reload
     if (state.runtime === 'web' || state.updateSource === 'sw') {
@@ -2664,9 +2666,11 @@ export function hasActionableAppUpdate(s: AppUpdateState): boolean {
  * run inside `applyAppUpdate()`, opening the dialog only if something blocks or fails).
  */
 export function canDirectRestartAppUpdate(s: AppUpdateState): boolean {
+  if (s.bundleKind === 'msix') {
+    return s.status === 'ready-to-restart' && s.updateSource === 'store' && !s.installOnExitArmed;
+  }
   return (
     s.status === 'ready-to-restart' &&
-    s.bundleKind !== 'msix' &&
     (s.updateSource === 'tauri-native' || s.updateSource === 'sw' || s.runtime === 'web')
   );
 }
