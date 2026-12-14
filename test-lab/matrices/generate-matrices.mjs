@@ -9,6 +9,7 @@
  */
 import { readRegistry, uniqueNames } from '../../scripts/release-catalog.mjs';
 import ts from 'typescript';
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -135,7 +136,21 @@ function buildMatrices() {
     byFamily[c.category] = (byFamily[c.category] || 0) + 1;
     byMaturity[c.maturity.level] = (byMaturity[c.maturity.level] || 0) + 1;
   }
+  // The standalone website uses only Node built-ins. Share the real clean edition
+  // and its graduation rules without parsing TypeScript again in the site builder.
+  const sourceHashes = {};
+  for (const name of ['commands.ts', 'featureRegistry.ts']) {
+    const source = fs.readFileSync(path.join(REPO_ROOT, 'src/libs/core', name), 'utf8');
+    sourceHashes[name] = createHash('sha256').update(source.replaceAll('\r\n', '\n')).digest('hex');
+  }
+  const cleanGroups = clean.groups.map(group => ({
+    id: group.id,
+    graduated: clean.isFeatureGraduated(group),
+    previewCommands: clean.isFeatureGraduated(group) ? [] : group.commands.filter(cmd => cleanNames.has(cmd)),
+  }));
   const cmdMatrix = {
+    sourceHashes,
+    cleanGroups,
     generatedAt: new Date().toISOString(),
     totals: {
       declared: commands.length,

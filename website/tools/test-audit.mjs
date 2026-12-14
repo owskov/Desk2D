@@ -47,6 +47,13 @@ try {
   const repoRegSrc = path.resolve(SITE, '..', 'src', 'libs', 'core', 'featureRegistry.ts');
   const tmpRegDst = path.join(tmp, 'src', 'libs', 'core', 'featureRegistry.ts');
   fs.copyFileSync(repoRegSrc, tmpRegDst);
+  const catalog = path.join('test-lab', 'matrices', 'command-matrix.json');
+  fs.mkdirSync(path.dirname(path.join(tmp, catalog)), { recursive: true });
+  fs.copyFileSync(path.resolve(SITE, '..', catalog), path.join(tmp, catalog));
+  fs.appendFileSync(tmpCmdDst, '\n// simulated new command');
+  const stale = spawnSync(process.execPath, ['build.mjs'], { cwd: work, encoding: 'utf8' });
+  if (stale.status === 0 || !stale.stderr.includes('Stale catalog for commands.ts')) throw new Error('Expected stale release catalog rejection');
+  fs.copyFileSync(repoCmdSrc, tmpCmdDst);
   const bootstrap = path.join('src', 'libs', 'scripting', 'jsMacroFrame.js');
   fs.mkdirSync(path.dirname(path.join(tmp, bootstrap)), { recursive: true });
   fs.copyFileSync(path.resolve(SITE, '..', bootstrap), path.join(tmp, bootstrap));

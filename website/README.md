@@ -6,7 +6,7 @@ Zero-dependency, strict-CSP bilingual static product website for **Desk2D** (Clo
 - **Dansk (DK launch URL):** `/da/`, `/da/features/`, `/da/changelog/`, `/da/feedback/`, `/da/cookies/`
 - **Consent-gated first-party analytics & strict CSP:** zero tracking before consent; verified automatically on every build.
 - **YouTube video guides:** configured cleanly in [`content/youtube.json`](./content/youtube.json) (local posters, zero embedded iframes).
-- **Auto-synced command counts:** derived directly from `../src/libs/core/commands.ts` on every build.
+- **Auto-synced command counts:** read from the clean release catalog in `../test-lab/matrices/command-matrix.json`. The build verifies both source hashes. Run `npm run release:sync` from the repository root after changing command or feature definitions.
 
 ## Adding a new feature (30 seconds)
 1. **Prepend** one item at the top of `items` in [`content/features.json`](./content/features.json) with `"persona": "lt" | "maker" | "occasional" | "studio"` (set `"featured": true` if it should appear in the homepage **Latest highlights** band, which automatically guarantees 1 newest featured card per target group).

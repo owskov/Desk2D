@@ -53,72 +53,40 @@ const fail = (msg) => {
 // ---------------------------------------------------------------------------
 // Auto-derive clean command & alias counts from ../src/libs/core/commands.ts
 // ---------------------------------------------------------------------------
-function readCleanCommandStats() {
-  const cmdFile = path.join(REPO, 'src', 'libs', 'core', 'commands.ts');
-  if (!fs.existsSync(cmdFile)) {
-    fail(`Missing required command registry: ${cmdFile} (cannot derive truthful command counts)`);
-  }
-  const text = fs.readFileSync(cmdFile, 'utf8');
-  const entries = [...text.matchAll(/\{\s*name:\s*'([^']+)'\s*,\s*aliases:\s*\[([^\]]*)\]/g)];
-  if (entries.length < 100) fail(`Unexpectedly few commands parsed from ${cmdFile} (${entries.length})`);
-  let commands = 0;
-  const aliasSet = new Set();
-  const commandSet = new Set(['F1']); // keyboard shortcut allowlist
-  for (const [, name, rawAliases] of entries) {
-    if (name === 'AICHAT') continue; // excluded from clean v1 build
-    commands++;
-    commandSet.add(name);
-    for (const m of rawAliases.matchAll(/'([^']+)'/g)) {
-      commandSet.add(m[1]);
-      if (m[1] !== name) aliasSet.add(m[1]);
-    }
-  }
-  return { commands, aliases: aliasSet.size, commandSet };
+const matrixFile = path.join(REPO, 'test-lab/matrices/command-matrix.json');
+const matrix = JSON.parse(fs.readFileSync(matrixFile, 'utf8'));
+for (const name of ['commands.ts', 'featureRegistry.ts']) {
+  const source = fs.readFileSync(path.join(REPO, 'src/libs/core', name), 'utf8');
+  const hash = createHash('sha256').update(source.replaceAll('\r\n', '\n')).digest('hex');
+  if (matrix.sourceHashes?.[name] !== hash) fail('Stale catalog for ' + name + '. Run npm run release:sync in the repository root.');
 }
-const { commands: cmdCount, aliases: aliasCount, commandSet } = readCleanCommandStats();
 
-// ---------------------------------------------------------------------------
-// Auto-derive feature graduation / preview maturity from ../src/libs/core/featureRegistry.ts
-// Single Source of Truth: soft-gated features in the app are automatically marked
-// Experimental / Preview on desk2d.com (homepage, /features/, and compare table).
-// ---------------------------------------------------------------------------
+const active = matrix.commands.filter(c => c.v1Active);
+const names = new Set(active.map(c => c.canonicalName));
+const cmdCount = names.size;
+if (!cmdCount || cmdCount !== active.length || cmdCount !== matrix.totals.v1Active) fail('Invalid clean command catalog');
+const aliases = new Set(active.flatMap(c => c.aliases.filter(alias => alias !== c.canonicalName)));
+const aliasCount = aliases.size;
+const commandSet = new Set(['F1', ...names, ...aliases]);
+
 function readFeatureRegistry() {
-  const regFile = path.join(REPO, 'src', 'libs', 'core', 'featureRegistry.ts');
-  if (!fs.existsSync(regFile)) {
-    fail(`Missing required feature maturity registry: ${regFile} (cannot enforce website feature truth gate)`);
-  }
-  const text = fs.readFileSync(regFile, 'utf8');
-  const polMatch = text.match(/FEATURE_GRADUATION_POLICY\s*:\s*FeatureGraduationPolicy\s*=\s*'([^']+)'/);
-  const policy = polMatch ? polMatch[1] : 'testlab_and_owner';
-
-  const arrStart = text.indexOf('export const FEATURE_REGISTRY');
-  if (arrStart < 0) fail(`Could not locate FEATURE_REGISTRY in ${regFile}`);
-  const arrSlice = text.slice(arrStart);
-  const groupRe = /\{\s*id:\s*'([^']+)'[\s\S]*?tier:\s*'(core|preview)'[\s\S]*?l3TestLabVerified:\s*(true|false)[\s\S]*?ownerApproved:\s*(true|false)[\s\S]*?commands:\s*\[([\s\S]*?)\]/g;
-
   const allGroupIds = new Set();
   const graduatedGroups = new Set();
   const previewGroups = new Set();
   const previewCommands = new Set();
   const commandToGroup = new Map();
-
-  let m;
-  while ((m = groupRe.exec(arrSlice)) !== null) {
-    const [, id, tier, l3Raw, ownerRaw, cmdsRaw] = m;
-    const l3 = l3Raw === 'true';
-    const owner = ownerRaw === 'true';
-    const graduated = tier === 'core' ? true : (policy === 'testlab_only' ? l3 : (l3 && owner));
-    allGroupIds.add(id);
-    if (graduated) graduatedGroups.add(id);
-    else previewGroups.add(id);
-    for (const cm of cmdsRaw.matchAll(/'([A-Z0-9_]+)'/g)) {
-      const cmd = cm[1];
-      commandToGroup.set(cmd, id);
-      if (!graduated) previewCommands.add(cmd);
+  for (const group of matrix.cleanGroups) {
+    if (allGroupIds.has(group.id)) fail('Duplicate group ' + group.id);
+    allGroupIds.add(group.id);
+    (group.graduated ? graduatedGroups : previewGroups).add(group.id);
+    for (const cmd of group.previewCommands) {
+      if (!names.has(cmd) || group.graduated) fail('Inconsistent preview command ' + cmd);
+      previewCommands.add(cmd);
+      commandToGroup.set(cmd, group.id);
     }
   }
-  if (allGroupIds.size === 0) fail(`Parsed 0 feature groups from ${regFile}`);
-  return { policy, allGroupIds, graduatedGroups, previewGroups, previewCommands, commandToGroup };
+  if (!allGroupIds.size) fail('No feature groups in the release catalog');
+  return { allGroupIds, graduatedGroups, previewGroups, previewCommands, commandToGroup };
 }
 const featureReg = readFeatureRegistry();
 const stats = {
@@ -1272,7 +1240,7 @@ checkSourceOfferMatchesPublisher();
 
 const kb = (n) => `${(n / 1024).toFixed(1)} kB`;
 const total = files.reduce((s, f) => s + fs.statSync(f).size, 0);
-console.log(`✔ Derived clean catalog stats from commands.ts: ${stats.commands} commands (${stats.coreCommands} core, ${stats.previewCommands} preview), ${stats.aliases} aliases`);
+console.log(`✔ Derived clean catalog stats from validated release matrix: ${stats.commands} commands (${stats.coreCommands} core, ${stats.previewCommands} preview), ${stats.aliases} aliases`);
 console.log(`✔ Synced featureRegistry.ts (${featureReg.graduatedGroups.size} graduated, ${featureReg.previewGroups.size} preview groups; ${autoGatedCompareRows} compare rows, ${autoGatedTabs}/${locales.en.s2.tabs.length} trade tabs, ${autoGatedWishes}/${locales.en.s3.wishes.length} wishes, ${autoGatedVideos}/${(videosData.videos || []).length} videos auto-marked Preview/Experimental)`);
 if (appFiles.length) console.log(`✔ Online app published at ${demoUrl} (${appFiles.length} files)`);
 console.log(`✔ Built ${files.length} bilingual site files (EN + DA: home, /videos/, /trades/, /features/, /changelog/, /feedback/, /cookies/) into website/dist (${kb(total)} total)`);

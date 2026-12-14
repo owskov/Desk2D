@@ -1,5 +1,134 @@
 {
-  "generatedAt": "2026-12-13T17:09:33.500Z",
+  "sourceHashes": {
+    "commands.ts": "cb4f3970698bf3d48cfdb819b76f60385ffb4ff260068ae8d31fcf5fb1c62838",
+    "featureRegistry.ts": "790ba2fb7ada8aba80892806be46c4d3df96615a77608b68bfd88fc04f2b406d"
+  },
+  "cleanGroups": [
+    {
+      "id": "core_drafting",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "parametric_constraints",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "nesting_2d",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "cam_nesting",
+      "graduated": false,
+      "previewCommands": [
+        "GCODEOUT",
+        "GEOMDOCTOR",
+        "DOGBONE",
+        "KERFCOMP",
+        "CUTLIST"
+      ]
+    },
+    {
+      "id": "split_parts",
+      "graduated": false,
+      "previewCommands": [
+        "SPLITPARTS"
+      ]
+    },
+    {
+      "id": "symbol_library",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "advanced_blocks_xref",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "regions_boolean_curves",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "annotation_styles_qa",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "advanced_annotate_gdt",
+      "graduated": false,
+      "previewCommands": [
+        "TABLE",
+        "DATALINK",
+        "TOLERANCE",
+        "FIELD",
+        "ARCTEXT",
+        "SECTIONSTYLE",
+        "QDIM",
+        "DIMJOGGED",
+        "DIMSPACE",
+        "DIMBREAK",
+        "DIMINSPECT",
+        "MLEADERALIGN",
+        "CANNOSCALE",
+        "DIMAUTOSPACE",
+        "TCOUNT",
+        "WORKSHEET",
+        "STROKEFONT"
+      ]
+    },
+    {
+      "id": "automation_scripting",
+      "graduated": false,
+      "previewCommands": [
+        "APPLOAD",
+        "SCRIPT",
+        "JSRUN",
+        "ALIASEDIT"
+      ]
+    },
+    {
+      "id": "compare_data_qa",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "power_edit_tools",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "sheets_publish_packaging",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "dxf_engrave_filename",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "view_drafting_aids",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "dxf_laser_cleanup",
+      "graduated": false,
+      "previewCommands": [
+        "LASERCLEAN"
+      ]
+    },
+    {
+      "id": "ai_laser_studio",
+      "graduated": true,
+      "previewCommands": []
+    }
+  ],
+  "generatedAt": "2026-12-14T07:20:21.333Z",
   "totals": {
     "declared": 294,
     "v1Active": 292,
