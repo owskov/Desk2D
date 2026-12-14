@@ -1013,7 +1013,10 @@ function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraSt
 
 export const App: React.FC = () => {
   const [defaults, setDefaults] = useState(readStartupPreferences);
-  const [setup, setSetup] = useState<StartupPreferences | null>(() => defaults.configured ? null : defaults);
+  const [welcome, setWelcome] = useState<{draft: StartupPreferences; manual: boolean} | null>(
+    () => defaults.hideWelcome ? null : {draft: defaults, manual: false},
+  );
+  const setup = welcome?.draft;
   const [startupReady, setStartupReady] = useState(() => !getTauriInvoke() && !('launchQueue' in window));
   const [tabs, setTabs] = useState<DocTabState[]>(() => [
     makeFreshTab(defaults.drawing === 'blank' ? createBlankDocument('Drawing1', defaults.units) : createFloorPlanSample()),
@@ -1024,7 +1027,7 @@ export const App: React.FC = () => {
   const markDirectFile = useCallback((file: File) => {
     directFiles.current.add(file);
     startupFile.current = true;
-    setSetup(null);
+    setWelcome(null);
   }, []);
   const importTabs = useCallback((prev: DocTabState[], file: File, tab: DocTabState) => {
     const first = prev[0];
@@ -1035,7 +1038,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (startupReady) return;
     // Allow native file activation to arrive first, without interrupting an early command.
-    const started = () => setSetup(null);
+    const started = () => setWelcome(cur => cur?.manual ? cur : null);
     const timer = window.setTimeout(() => setStartupReady(true), 350);
     window.addEventListener('keydown', started, true);
     window.addEventListener('pointerdown', started, true);
@@ -1475,8 +1478,11 @@ export const App: React.FC = () => {
     const saved = {...prefs, configured: true};
     saveStartupPreferences(saved);
     setDefaults(saved);
-    setSetup(null);
+    setWelcome(null);
   }, []);
+  const confirmWelcome = useCallback((prefs: StartupPreferences) => {
+    saveDefaults({...prefs, welcomeConfirmed: true});
+  }, [saveDefaults]);
   const propsDockControls = useMemo(
     () =>
       buildDockHeaderControls('props', sidePanelLayout.props.side, panelPinned.props, uiLang, toggleSidePanelPin, swapSidePanelSide),
@@ -3703,7 +3709,7 @@ export const App: React.FC = () => {
   // Prompt on startup to register Free2dCad as default app for CAD files until user checks "Don't ask again"
   // or all supported CAD file types are already set to Free2dCad.
   useEffect(() => {
-    if (startupAssocCheckedRef.current || !startupReady || !defaults.configured || startupFile.current) return;
+    if (startupAssocCheckedRef.current || !startupReady || welcome || !defaults.configured || startupFile.current) return;
     startupAssocCheckedRef.current = true;
     void fetchFileAssociations().then((status) => {
       if (!startupFile.current && shouldPromptForDefaultApps(status, readSuppressDefaultAppPrompt(), readFileAssocSelection())) {
@@ -3711,7 +3717,7 @@ export const App: React.FC = () => {
         setDialog((cur) => (cur === null ? 'defaultApps' : cur));
       }
     });
-  }, [startupReady, defaults.configured, fetchFileAssociations]);
+  }, [startupReady, welcome, defaults.configured, fetchFileAssociations]);
 
   // Refresh live Windows file-association status whenever opening Settings or Default Apps dialog
   useEffect(() => {
@@ -8506,14 +8512,20 @@ export const App: React.FC = () => {
         }
       }}
     >
-      {setup && startupReady && !dialog && !activeCommand && tabs.length === 1 && currentTab.tabId === initialTabId && !currentTab.dirty && (
-        <QuickSetup value={setup} onChange={setSetup}
-          onDismiss={() => saveDefaults(defaults)}
+      {welcome && !dialog && (welcome.manual || (startupReady && !activeCommand && tabs.length === 1 &&
+        currentTab.tabId === initialTabId && !currentTab.dirty)) && (
+        <QuickSetup value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
+          onDismiss={() => welcome.manual || defaults.configured ? setWelcome(null) : saveDefaults(defaults)}
           onAccept={() => {
-            saveDefaults(setup);
-            if (setup.drawing === 'blank' && !currentTab.editRevision && !currentTab.beditSession) {
-              const blank = createBlankDocument('Drawing1', setup.units);
+            const {draft, manual} = welcome;
+            confirmWelcome(draft);
+            if (manual || currentTab.editRevision || currentTab.beditSession || currentTab.sourceFileName ||
+                currentTab.openedSourceFile || currentTab.undoStack.length) return;
+            if (draft.drawing === 'blank') {
+              const blank = createBlankDocument('Drawing1', draft.units);
               setTabs([makeFreshTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat))]);
+            } else if (defaults.drawing === 'blank') {
+              setTabs([makeFreshTab(createFloorPlanSample())]);
             }
           }}/>
       )}
@@ -8707,6 +8719,12 @@ export const App: React.FC = () => {
       />
 
       <Ribbon
+        welcomeConfirmed={defaults.welcomeConfirmed}
+        onOpenWelcome={() => {
+          const firstField = document.querySelector<HTMLSelectElement>('#quick-setup select');
+          if (firstField) firstField.focus();
+          else setWelcome({draft: defaults, manual: true});
+        }}
         doc={doc}
         activeCommand={activeCommand?.name ?? null}
         lispCommands={currentTab.lispCommands}
@@ -9776,7 +9794,7 @@ export const App: React.FC = () => {
         dialog={dialog}
         dialogTab={dialogTab}
         startup={defaults}
-        onSaveStartup={saveDefaults}
+        onSaveStartup={confirmWelcome}
         doc={doc}
         otherDocs={tabs.filter((_, i) => i !== safeIdx).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc))}
         otherTabIds={tabs.filter((_, i) => i !== safeIdx).map((t) => t.tabId)}

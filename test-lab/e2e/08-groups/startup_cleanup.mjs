@@ -15,6 +15,29 @@ export default {
     try {
       page.setDefaultTimeout(4500);
       await setup.waitFor({timeout:4000});
+      const welcome = page.getByTestId('open-welcome');
+      const hide = setup.getByRole('checkbox');
+      const pulse = () => welcome.evaluate(el => getComputedStyle(el).animationName);
+      for (const width of [1440, 1100, 1280]) {
+        await page.setViewportSize({width, height:800});
+        const bounds = await welcome.boundingBox();
+        assert(bounds && bounds.x >= width - 110 && bounds.x + bounds.width <= width, 'Welcome not visible at right of Home at ' + width);
+        if (width >= 1280) assert(await page.locator('.cad-ribbon-strip').evaluate(el => el.scrollWidth <= el.clientWidth),
+          'Welcome pushed tools off screen at ' + width);
+        if (width === 1440) await capture('welcome-wide');
+      }
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      assert(await pulse() === 'welcome-pulse' && !await hide.isChecked(), 'First launch must invite setup without opting out');
+      await capture('welcome-first');
+      await page.emulateMedia({reducedMotion:'reduce'});
+      assert(await pulse() === 'none', 'Welcome ignored reduced motion');
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      await hide.check();
+      await setup.locator('.btn-secondary').click();
+      assert(await pulse() === 'welcome-pulse', 'Skip confirmed the setup');
+      await page.reload();
+      await setup.waitFor();
+      assert(!await hide.isChecked() && await pulse() === 'welcome-pulse', 'Skip saved an unconfirmed choice');
       const selects = setup.locator('select');
       await selects.nth(0).selectOption('blank');
       await selects.nth(1).selectOption('light');
@@ -29,11 +52,46 @@ export default {
       await page.waitForFunction(() => window.__DESK2D_TEST__?.getStateSummary().entityCount === 0);
       await page.waitForSelector('.cad-app[data-theme="light"]');
       const blank = await getActiveDoc(page);
-      assert(blank.settings.units === 'in' && !await setup.count(), 'Startup choices were lost');
+      await setup.waitFor();
+      assert(blank.settings.units === 'in' && await selects.nth(2).inputValue() === 'da' && await pulse() === 'none',
+        'Confirmed setup must return with saved values and no pulse');
+      await hide.check();
+      await setup.locator('.btn-primary').click();
+      await page.reload();
+      await welcome.waitFor();
+      await page.waitForTimeout(500); // Beyond the native file activation grace period.
+      assert(!await setup.count() && await pulse() === 'none', 'Explicit opt-out did not survive restart');
+      await welcome.click();
+      assert(await hide.isChecked(), 'Reopening reset the startup preference');
+      await hide.uncheck();
+      await esc();
+      await welcome.click();
+      assert(await hide.isChecked(), 'Escape saved an unwanted change');
+      await hide.uncheck();
+      await setup.locator('.btn-primary').click();
+      await page.reload();
+      await setup.waitFor();
+      await selects.first().selectOption('sample');
+      await setup.locator('.btn-primary').click();
+      await waitRaf(page);
+      assert((await getActiveDoc(page)).entities.length > 0, 'Returning setup could not switch from blank to sample');
+      await page.reload();
+      await setup.waitFor();
+      await selects.first().selectOption('blank');
+      await setup.locator('.btn-primary').click();
+      await waitRaf(page);
+      assert((await getActiveDoc(page)).entities.length === 0, 'Returning setup could not switch back to blank');
       await cli('AREA','0,0','100,0','','100,50','0,50','');
       assert(/5000[.0]* in²/.test(await page.locator('.cli-log-line').allTextContents().then(lines=>lines.join(' '))), 'Area missing from command history');
       await capture('area');
       for (let i=0; i<2; ++i) { await cli('LINE','0,0','100,0'); await esc(); }
+      await welcome.click();
+      await selects.nth(0).selectOption('sample');
+      await selects.nth(3).selectOption('mm');
+      await capture('welcome-reopened');
+      await setup.locator('.btn-primary').click();
+      const dirty = await getActiveDoc(page);
+      assert(dirty.entities.length === 2 && dirty.settings.units === 'in', 'Welcome modified the open drawing');
       await page.getByTestId('ribbon-powerscale').click();
       await page.getByTestId('ribbon-powerscale-panel').locator('button').first().click();
       await cli('ALL', '0,0','100,0');
@@ -89,6 +147,11 @@ export default {
       await drop('second.dxf');
       await fresh.page.locator('.doc-tab').filter({hasText:'second.dxf'}).first().waitFor({timeout:5000});
       assert(await fresh.page.locator('.doc-tab').count() === 2,'Second drop replaced a user drawing');
+      await fresh.page.getByTestId('open-welcome').click();
+      await fresh.page.locator('.quick-setup select').first().selectOption('blank');
+      await fresh.page.locator('.quick-setup .btn-primary').click();
+      assert(await fresh.page.locator('.doc-tab').count() === 2 && (await getActiveDoc(fresh.page)).entities.length === 1,
+        'Reopening setup replaced imported drawings');
     } finally { await fresh.context.close(); }
   },
 };

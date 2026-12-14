@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Quick setup now returns on normal startup until explicitly hidden. Home → Welcome reopens it without replacing open drawings. The button pulses until setup is confirmed and respects reduced motion.
+
 ## [1.0.0-beta.20] - 2026-12-14
 
 ### Added

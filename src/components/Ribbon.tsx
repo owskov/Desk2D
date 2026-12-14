@@ -351,6 +351,8 @@ interface RibbonProps {
   onUpdateSettings?: (patch: Partial<DrawingSettings>) => void;
   onSetCurrentLayer: (layerName: string) => void;
   onToggleTheme: () => void;
+  welcomeConfirmed: boolean;
+  onOpenWelcome: () => void;
   onTogglePropsPanel: () => void;
   onToggleLayersPanel: () => void;
   onToggleAiPanel: () => void;
@@ -712,6 +714,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       </div>
 
       {/* Ribbon Content Strip */}
+      <div className="ribbon-row">
       <div className="cad-ribbon-strip">
         {activeTab === 'home' && (
           <>
@@ -1630,6 +1633,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-title">{da ? 'Oprydning og opsætning' : 'Cleanup & Setup'}</div>
             </div>
           </>
+        )}
+      </div>
+        {activeTab === 'home' && (
+          <button type="button" className="ribbon-welcome" data-testid="open-welcome"
+            data-pending={!props.welcomeConfirmed} aria-haspopup="dialog" aria-controls="quick-setup"
+            title={da ? 'Åbn startopsætning' : 'Open welcome setup'} onClick={props.onOpenWelcome}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 10.5 12 3l9 7.5M5 9v11h14V9M10 20v-6h4v6"/>
+            </svg>
+            {da ? 'Velkomst' : 'Welcome'}
+          </button>
         )}
       </div>
       <FileMenuDropdown

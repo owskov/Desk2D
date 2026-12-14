@@ -2432,7 +2432,7 @@ const UnitsModal: React.FC<{
       </div>
       <div className="modal-body grid-2">
         {startupDraft && <details className="span-2 startup-defaults">
-          <summary>{uiLang === 'da' ? 'Opstart og standarder · Kør opsætning igen' : 'Startup & defaults · Run quick setup again'}</summary>
+          <summary>{uiLang === 'da' ? 'Opstart og standarder · Velkomstskærm' : 'Startup & defaults · Welcome screen'}</summary>
           <StartupFields value={startupDraft} onChange={setStartupDraft}/>
         </details>}
         <div className="span-2 prop-section-title">New Drawing & File Defaults</div>

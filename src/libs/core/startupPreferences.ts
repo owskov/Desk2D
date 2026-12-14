@@ -6,7 +6,10 @@ export interface StartupPreferences {
   units: CadUnit;
   theme: 'dark' | 'light';
   language: AppLanguage;
+  // Older versions also set configured on Skip and on unrelated theme changes.
   configured: boolean;
+  welcomeConfirmed: boolean;
+  hideWelcome: boolean;
 }
 
 const key = 'desk2d_startup_v1';
@@ -25,6 +28,8 @@ export function readStartupPreferences(): StartupPreferences {
     theme: prefs.theme === 'light' ? 'light' : 'dark',
     language,
     configured: prefs.configured === true,
+    welcomeConfirmed: prefs.welcomeConfirmed === true,
+    hideWelcome: prefs.hideWelcome === true,
   };
 }
 

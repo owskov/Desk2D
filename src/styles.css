@@ -616,7 +616,9 @@ html, body, #root {
 }
 
 /* Ribbon Strip — fixed height across all 7 tabs so workspace never jumps! */
+.ribbon-row { display: flex; background: var(--bg-panel); }
 .cad-ribbon-strip {
+  flex: 1; min-width: 0;
   display: flex;
   align-items: stretch;
   gap: 4px;
@@ -10477,6 +10479,25 @@ div.ribbon-smart-wide {
 .laser-swatch-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .laser-swatch-ring { width: 7px; height: 7px; border-radius: 50%; border: 2px solid; display: inline-block; box-sizing: border-box; }
 
+.ribbon-welcome {
+  flex: none; align-self: center; margin: 0 14px 0 6px; padding: 7px 10px;
+  display: grid; justify-items: center; gap: 4px; font-size: 11px; font-weight: 600;
+  color: var(--accent); background: var(--accent-subtle); border: 1px solid var(--border-bright);
+  border-radius: 6px; cursor: pointer;
+}
+@media (min-width: 1261px) and (max-width: 1380px) {
+  .ribbon-row:has(.ribbon-welcome) .cad-tool-btn.compact { min-width: 48px; padding-inline: 2px; gap: 2px; }
+  .ribbon-row:has(.ribbon-welcome) .cad-tool-btn.large { min-width: 36px; padding-inline: 3px; }
+  .ribbon-row:has(.ribbon-welcome) .ribbon-group { padding-inline: 2px; }
+}
+.ribbon-welcome:is(:hover, :focus-visible), .ribbon-welcome[data-pending="true"] { border-color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .ribbon-welcome[data-pending="true"] { animation: welcome-pulse 2.6s ease-in-out infinite; }
+}
+@keyframes welcome-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0); }
+  50% { box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .24); }
+}
 .quick-setup {
   position: absolute; z-index: 80; top: 50%; left: 50%; transform: translate(-50%,-50%);
   width: min(390px, 94vw); max-height: 88vh; overflow: auto; padding: 22px;
@@ -10488,6 +10509,8 @@ div.ribbon-smart-wide {
 .startup-defaults summary { cursor:pointer; color:var(--accent); font-weight:600; padding:6px 0; }
 .startup-fields { display:grid; gap:10px; margin-block:10px; }
 .startup-fields label { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap:8px; align-items:center; }
+.startup-fields .startup-visibility { display:flex; margin-top:6px; cursor:pointer; }
+.startup-fields .startup-visibility input { width:16px; height:16px; margin:0; accent-color:var(--accent); cursor:pointer; }
 .startup-fields select { width:100%; min-width:0; color:var(--text-main); background:var(--bg-panel-alt); border:1px solid var(--border); padding:7px; border-radius:5px; }
 .quick-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:20px; }
 
