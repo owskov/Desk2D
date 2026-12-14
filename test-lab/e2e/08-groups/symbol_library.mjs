@@ -143,10 +143,11 @@ export default {
       await waitRaf(page);
     };
     const closePalette = () => page.getByRole('button', { name: 'Close Symbol Library', exact: true }).click();
+    const drawingUnits = page.locator('.modal-card').getByRole('combobox', { name: 'Units', exact: true });
     const setUnits = async (unit) => {
       await submitCli(page, 'UNITS');
       await page.waitForSelector('.modal-card', { timeout: 3000 });
-      await page.locator('.modal-card select:has(option[value="cm"])').first().selectOption(unit);
+      await drawingUnits.selectOption(unit);
       await page.locator('.modal-card .modal-footer .btn-primary').last().click();
       await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
     };
@@ -1009,7 +1010,7 @@ export default {
       await recordStep('Drawing units', 'Ribbon Output -> Units & Scale', 'Open and inspect dialog', async () => {
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Units & Scale$/i);
-        assert(await page.locator('.modal-card select:has(option[value="cm"])').first().isVisible(), 'Units control is not visible');
+        assert(await drawingUnits.isVisible(), 'Units control is not visible');
         await page.keyboard.press('Escape');
         return 'Units & Scale reachable from Output';
       });
