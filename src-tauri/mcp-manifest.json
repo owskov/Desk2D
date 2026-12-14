@@ -1243,7 +1243,7 @@
     },
     {
       "name": "cad_measure_and_check",
-      "description": "Measure geometry or run QA checks: distance (between points or entities), area/perimeter, exact 2D intersections, drawing audit/repair, overkill duplicate cleanup, object count, or drawing compare.",
+      "description": "Measure geometry or run QA checks: distance (between points or entities), area/perimeter, exact 2D intersections, drawing audit/repair, overkill duplicate cleanup, object count, drawing compare, or prepare_export for a combined pre-export cleanup preview.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1261,6 +1261,7 @@
               "count",
               "compare",
               "pre_export_audit",
+              "prepare_export",
               "nl_batch",
               "markup_assist"
             ]
@@ -1378,7 +1379,11 @@
           },
           "apply": {
             "type": "boolean",
-            "description": "For overkill mode: apply cleanup to the drawing."
+            "description": "For overkill or prepare_export, apply cleanup in one undo step. Preview prepare_export first without apply, then review remaining findings before exporting."
+          },
+          "join": {
+            "type": "boolean",
+            "description": "prepare_export only. Join matching same-layer line segments within 0.001 mm (default false)."
           },
           "tolerance": {
             "type": "number",

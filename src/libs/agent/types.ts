@@ -552,14 +552,14 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'cad_measure_and_check',
     description:
-      'Measure geometry or run QA checks: distance (between points or entities), area/perimeter, exact 2D intersections, drawing audit/repair, overkill duplicate cleanup, object count, or drawing compare.',
+      'Measure geometry or run QA checks: distance (between points or entities), area/perimeter, exact 2D intersections, drawing audit/repair, overkill duplicate cleanup, object count, drawing compare, or prepare_export for a combined pre-export cleanup preview.',
     inputSchema: {
       type: 'object',
       properties: {
         sessionId: { type: 'string' },
         mode: {
           type: 'string',
-          enum: ['distance', 'area', 'intersections', 'audit', 'overkill', 'count', 'compare', 'pre_export_audit', 'nl_batch', 'markup_assist'],
+          enum: ['distance', 'area', 'intersections', 'audit', 'overkill', 'count', 'compare', 'pre_export_audit', 'prepare_export', 'nl_batch', 'markup_assist'],
         },
         instruction: { type: 'string', description: 'For nl_batch mode: natural-language batch command (e.g. "move all circles on layer HOLES to layer CNC").' },
         notes: { type: 'array', items: { type: 'object' }, description: 'For markup_assist mode: array of { position: {x,y}, text, kind? } notes.' },
@@ -570,7 +570,8 @@ export const AGENT_TOOLS: readonly AgentToolDefinition[] = [
         entityId2: { type: 'string' },
         points: { type: 'array', items: POINT_SCHEMA },
         fix: { type: 'boolean', description: 'For audit mode: repair detected issues.' },
-        apply: { type: 'boolean', description: 'For overkill mode: apply cleanup to the drawing.' },
+        apply: { type: 'boolean', description: 'For overkill or prepare_export, apply cleanup in one undo step. Preview prepare_export first without apply, then review remaining findings before exporting.' },
+        join: { type: 'boolean', description: 'prepare_export only. Join matching same-layer line segments within 0.001 mm (default false).' },
         tolerance: { type: 'number', description: 'Tolerance for overkill (default 1e-3) or compare (default 1e-6).' },
         otherSessionId: { type: 'string', description: 'For compare mode: another active session ID.' },
         otherPath: { type: 'string', description: 'For compare mode: workspace file path to compare against.' },

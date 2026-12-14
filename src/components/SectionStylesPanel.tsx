@@ -24,7 +24,7 @@ export const SectionStylesPanel: React.FC<{
   const styles = doc.sectionStyles ?? [];
 
   return (
-    <div style={{ display: 'grid', gap: 10 }}>
+    <div className="section-style-fields" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
       <p className="prop-hint" style={{ margin: 0 }}>
         A section style gives closed areas (as in a cut view) a fill colour and outline. 1) Save a style. 2) Assign it to
         closed objects — select them first, or use “Select Objects on Canvas →”.
@@ -51,7 +51,7 @@ export const SectionStylesPanel: React.FC<{
       </div>
 
       <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
           <strong style={{ fontSize: 12 }}>Assign to {selectedCount} selected object(s)</strong>
           {onPickObjects && (
             <button type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={() => {
@@ -70,7 +70,7 @@ export const SectionStylesPanel: React.FC<{
           <p className="prop-hint" style={{ margin: 0 }}>No section styles yet — save one above.</p>
         ) : (
           styles.map((st) => (
-            <div key={st.id} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+            <div key={st.id} className="layer-card" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
               <span>
                 <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: st.fillColor ?? st.strokeColor, border: `2px solid ${st.strokeColor}`, marginRight: 6 }} />
                 <strong>{st.name}</strong> · {st.lineweight} mm

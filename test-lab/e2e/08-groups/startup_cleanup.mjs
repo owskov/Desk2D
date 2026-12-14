@@ -1,0 +1,94 @@
+/** Fresh profile through first drawing, measurement, cleanup and recovery. */
+export default {
+  id: 'startup_cleanup',
+  title: 'Quick setup, AREA, PowerScale, cleanup preview, Undo and Working Drawing recovery',
+  commands: ['AREA', 'CALIBRATE', 'PREEXPORTAUDIT'],
+  async run(ctx) {
+    const {assert, submitCli, getActiveDoc, waitRaf, clickRibbonTab} = ctx;
+    const {page, context, guards} = await ctx.openWorkflowPage({viewport: {width:1280, height:800}, enablePreview:false});
+    const cli = async (...inputs) => { for (const input of inputs) await submitCli(page, input); await waitRaf(page); };
+    const esc = async () => { await page.keyboard.press('Escape'); await waitRaf(page); };
+    const setup = page.locator('.quick-setup');
+    const capture = async name => {
+      if (process.env.DESK2D_SETUP_SHOTS) await page.screenshot({path:process.env.DESK2D_SETUP_SHOTS + '/' + name + '.png'});
+    };
+    try {
+      page.setDefaultTimeout(4500);
+      await setup.waitFor({timeout:4000});
+      const selects = setup.locator('select');
+      await selects.nth(0).selectOption('blank');
+      await selects.nth(1).selectOption('light');
+      await selects.nth(2).selectOption('da');
+      await selects.nth(3).selectOption('in');
+      assert(await setup.getByText('Kom godt i gang').isVisible(), 'Language did not change immediately');
+      await capture('setup');
+      await setup.locator('.btn-primary').click();
+      await waitRaf(page);
+      assert((await getActiveDoc(page)).entities.length === 0, 'Setup left the sample open');
+      await page.reload();
+      await page.waitForFunction(() => window.__DESK2D_TEST__?.getStateSummary().entityCount === 0);
+      await page.waitForSelector('.cad-app[data-theme="light"]');
+      const blank = await getActiveDoc(page);
+      assert(blank.settings.units === 'in' && !await setup.count(), 'Startup choices were lost');
+      await cli('AREA','0,0','100,0','','100,50','0,50','');
+      assert(/5000[.0]* in²/.test(await page.locator('.cli-log-line').allTextContents().then(lines=>lines.join(' '))), 'Area missing from command history');
+      await capture('area');
+      for (let i=0; i<2; ++i) { await cli('LINE','0,0','100,0'); await esc(); }
+      await page.getByTestId('ribbon-powerscale').click();
+      await page.getByTestId('ribbon-powerscale-panel').locator('button').first().click();
+      await cli('ALL', '0,0','100,0');
+      const prompt = await page.evaluate(()=>window.__DESK2D_TEST__.getStateSummary().activeCommand?.prompt);
+      assert(/measured 100[.0]* in/.test(prompt), 'Missing reference distance or unit: ' + prompt);
+      await esc();
+      await cli('PREEXPORTAUDIT');
+      const panel = page.locator('.export-cleanup');
+      await panel.locator('button').first().click();
+      assert(/2 → 1/.test(await panel.innerText()) && (await getActiveDoc(page)).entities.length === 2, 'Expected non-mutating cleanup preview');
+      await capture('cleanup');
+      await panel.getByText('Udfør oprydning').click();
+      await waitRaf(page);
+      assert((await getActiveDoc(page)).entities.length === 1,'Cleanup did not remove the copy');
+      await esc();
+      await page.keyboard.press('Control+z');
+      await waitRaf(page);
+      assert((await getActiveDoc(page)).entities.length === 2,'One Undo did not restore both lines');
+      await cli('RECTANG','0,0','100,50');
+      await cli('RECTANG','200,0','300,50');
+      await clickRibbonTab(page,'Annotation');
+      await page.locator('.cad-tool-btn').filter({hasText:'Working Drawing'}).first().click();
+      await capture('recovery');
+      await page.locator('.modal-card').getByText('Pick part',{exact:true}).click();
+      await cli('W','199,-1','301,51','');
+      await page.locator('.modal-card').getByText('Create sheet',{exact:true}).waitFor({timeout:3000});
+      await capture('pick');
+      await esc();
+      await cli('UNITS');
+      assert(await page.locator('.modal-card select[data-autofocus]').evaluate(el => el === document.activeElement), 'UNITS did not focus drawing units');
+      await page.locator('.startup-defaults summary').click();
+      await page.locator('.startup-defaults select').nth(3).selectOption('cm');
+      await page.locator('.modal-card').getByText('Save Settings',{exact:true}).click();
+      await waitRaf(page);
+      assert((await getActiveDoc(page)).settings.units === 'in', 'Changed current units when changing defaults');
+      await page.getByTestId('ribbon-new').click();
+      await waitRaf(page);
+      assert((await getActiveDoc(page)).settings.units === 'cm', 'New drawing ignored changed defaults');
+      assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length,'Unexpected browser errors');
+    } finally { await context.close(); }
+
+    const fresh = await ctx.openWorkflowPage({enablePreview:false});
+    try {
+      const drop = async name => fresh.page.evaluate(fileName => {
+        const d = new DataTransfer();
+        const dxf = '0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n8\n0\n10\n2\n20\n5\n40\n10\n0\nENDSEC\n0\nEOF\n';
+        d.items.add(new File([dxf],fileName));
+        document.querySelector('.cad-app').dispatchEvent(new DragEvent('drop',{dataTransfer:d,bubbles:true,cancelable:true}));
+      },name);
+      await drop('first.dxf');
+      await fresh.page.locator('.doc-tab').filter({hasText:'first.dxf'}).first().waitFor({timeout:5000});
+      assert(await fresh.page.locator('.doc-tab').count() === 1 && !await fresh.page.locator('.quick-setup').count(), 'Drop left an unwanted setup or sample');
+      await drop('second.dxf');
+      await fresh.page.locator('.doc-tab').filter({hasText:'second.dxf'}).first().waitFor({timeout:5000});
+      assert(await fresh.page.locator('.doc-tab').count() === 2,'Second drop replaced a user drawing');
+    } finally { await fresh.context.close(); }
+  },
+};

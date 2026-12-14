@@ -528,8 +528,8 @@ export function createPlaceTableCommandState(table: TableEntity, label = 'Table'
 }
 
 /** Verb-first object picking for a dialog (DATAEXTRACTION / COUNT): click or window-select, Enter reopens the dialog. */
-export function createDialogPickCommandState(dialog: 'extract' | 'count'): ActiveCommandState {
-  const name = dialog === 'extract' ? 'DATAEXTRACTION' : 'COUNT';
+export function createDialogPickCommandState(dialog: 'extract' | 'count' | 'workingDrawing'): ActiveCommandState {
+  const name = dialog === 'extract' ? 'DATAEXTRACTION' : dialog === 'workingDrawing' ? 'WORKINGDRAWING' : 'COUNT';
   return {
     name,
     step: -1,
@@ -1057,6 +1057,7 @@ export interface CommandActionResult {
     | 'compare'
     | 'count'
     | 'extract'
+    | 'workingDrawing'
     | 'palettes'
     | 'wireReport'
     | 'tolerance'
@@ -1392,7 +1393,7 @@ export function startCommand(
       return { nextState: null, togglePanel: 'layers', logs: ['Layer Properties Manager opened.'] };
     case 'PROPERTIES':
       return { nextState: null, togglePanel: 'properties', logs: ['Properties Inspector opened.'] };
-    case 'UNITS':
+    case 'UNITS': return { nextState: null, openDialog: 'units', dialogTab: 'drawingUnits' };
     case 'OPTIONS':
       return { nextState: null, openDialog: 'units' };
     case 'DEFAULTAPPS':
@@ -4765,7 +4766,8 @@ export function handleCommandPoint(
           step: pts.length,
           points: pts,
           basePoint: worldPt,
-          prompt: `AREA (${pts.length} pts) Specify next corner point (Enter to calculate):`,
+          prompt: pts.length < 3 ? `AREA (${pts.length}/3) Pick at least three corners:`
+            : `AREA (${pts.length} pts) Specify next corner point (Enter to calculate):`,
           options: pts.length >= 3 ? [{ label: 'Calculate', keyword: 'CALC' }] : [],
         },
       };
@@ -5573,7 +5575,7 @@ function handleCommandInputInner(
         };
       }
       if (state.pendingText?.startsWith('dialog:')) {
-        const dlg = state.pendingText.slice('dialog:'.length) as 'extract' | 'count';
+        const dlg = state.pendingText.slice('dialog:'.length) as 'extract' | 'count' | 'workingDrawing';
         return {
           nextState: null,
           selection: chosen,
@@ -5917,6 +5919,9 @@ function handleCommandInputInner(
         nextState: { ...state, mode: 'TEXT', prompt: 'LEADER Enter callout text and press Enter:', options: [] },
         expectText: true,
       };
+    }
+    if (state.name === 'AREA' && state.points.length < 3) {
+      return { nextState: state, logs: ['AREA: Pick at least three corners before pressing Enter, or Esc to cancel.'] };
     }
     if (state.name === 'AREA' && state.points.length >= 3) {
       const a = polygonArea(state.points);

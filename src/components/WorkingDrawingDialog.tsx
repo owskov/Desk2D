@@ -19,12 +19,14 @@ interface Props {
   doc:CadDocument;
   selectedIds:Set<string>;
   onClose:()=>void;
+  onStartDialogPick?:(dialog:'workingDrawing')=>void;
+  onOpenPreExportCheck?:()=>void;
   onLog:(lines:string[])=>void;
   onCommitDoc:(patch:(d:CadDocument)=>CadDocument,pushUndo:boolean,opts:{onOutcome:(applied:boolean)=>void})=>void;
   activeBeditBlock?:string|null;
 }
 
-export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onClose,onLog,onCommitDoc,activeBeditBlock}:Props) {
+export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onClose,onStartDialogPick,onOpenPreExportCheck,onLog,onCommitDoc,activeBeditBlock}:Props) {
   const [profiles,setProfiles]=useState(readSheetProfiles);
   const [profile,setProfile]=useState({...defaultSheet,precision:doc.dimStyle.precision});
   const [name,setName]=useState('');
@@ -171,7 +173,13 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
             {plan.report.views.length>0 && <details><summary>Suggested details ({plan.report.views.length})</summary>
               {plan.report.views.map((v,i)=><div key={i}>{v.reason} at ({+v.centre.x.toFixed(5)}, {+v.centre.y.toFixed(5)}) in Model · magnify {v.magnification}×</div>)}
             </details>}
-          </div></>:<div role="alert">{plan.error} Close to edit or select geometry.</div>)}
+          </div></>:<div role="alert">{plan.error}
+            {doc.activeSpace === 'model' && !activeBeditBlock && !doc.activeTraceId && doc.entities.length > 0 && <>
+              <p>Pick one complete outline and its holes. Check for duplicate or open edges before creating the sheet.</p>
+              {onStartDialogPick && <button className="btn-secondary" onClick={()=>{onClose(); onStartDialogPick('workingDrawing');}}>Pick part</button>}
+              {onOpenPreExportCheck && <button className="btn-secondary" onClick={()=>{onClose(); onOpenPreExportCheck();}}>Pre-Export Check</button>}
+            </>}
+          </div>)}
       </div>
     </div>
     <div className="modal-footer"><button className="btn-secondary" onClick={onClose}>Cancel</button>

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Quick setup remembers the opening drawing, theme, language and units for new drawings. Revisit these choices in Settings. Opening a file directly takes priority.
+- PowerScale on Home and Power Edit displays the measured distance and drawing units before you enter the true distance. Both POWERSCALE and CALIBRATE use the same preview.
+- Pre-Export Check includes Clean & prepare with a preview, duplicate removal, overlap cleanup, optional same-layer line joining and one-step Undo. The MCP prepare_export mode previews by default.
+
+### Fixed
+- AREA retains the selected corners and explains how to continue when Enter is pressed too soon.
+- Working Drawing now offers part selection and a path to Pre-Export Check when the sheet cannot be created. UNITS focuses the drawing units. Improved narrow-panel controls for spelling and section styles.
+
 ### Changed
 - Desktop installations include local AI Chat under Settings → Show Preview / Experimental Features. Choose Save Settings to show the AI button. Chat uses your installed AI client. The Microsoft Store edition supports in-app chat without registering a permanent external connection.
 

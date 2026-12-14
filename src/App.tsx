@@ -1,3 +1,5 @@
+import { QuickSetup } from './components/QuickSetup';
+import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -180,7 +182,6 @@ import {
   createPdfUnderlayEntity,
   powerTrimAlongStroke,
   purgeDocument,
-  readAppLanguage,
   refreshLiveWorksheet,
   rotateInstanceId,
   routeAndProtectActiveTrace,
@@ -192,7 +193,6 @@ import {
   tUi,
   unmarkLiveInstance,
   wouldCreateBlockCycle,
-  writeAppLanguage,
   writeCommandLearningHints,
   writeDefaultDrawingFormat,
   writeHiddenRibbonTabs,
@@ -1012,7 +1012,39 @@ function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraSt
 }
 
 export const App: React.FC = () => {
-  const [tabs, setTabs] = useState<DocTabState[]>(() => [makeFreshTab(createFloorPlanSample())]);
+  const [defaults, setDefaults] = useState(readStartupPreferences);
+  const [setup, setSetup] = useState<StartupPreferences | null>(() => defaults.configured ? null : defaults);
+  const [startupReady, setStartupReady] = useState(() => !getTauriInvoke() && !('launchQueue' in window));
+  const [tabs, setTabs] = useState<DocTabState[]>(() => [
+    makeFreshTab(defaults.drawing === 'blank' ? createBlankDocument('Drawing1', defaults.units) : createFloorPlanSample()),
+  ]);
+  const initialTabId = useRef(tabs[0].tabId).current;
+  const startupFile = useRef(false);
+  const directFiles = useRef(new WeakSet<File>());
+  const markDirectFile = useCallback((file: File) => {
+    directFiles.current.add(file);
+    startupFile.current = true;
+    setSetup(null);
+  }, []);
+  const importTabs = useCallback((prev: DocTabState[], file: File, tab: DocTabState) => {
+    const first = prev[0];
+    const replace = directFiles.current.has(file) && prev.length === 1 && first.tabId === initialTabId &&
+      !first.dirty && !first.editRevision && !first.beditSession && !first.sourceFileName && !first.openedSourceFile && !first.undoStack.length;
+    return replace ? [tab] : enforceCapturedSourceBudget([...prev, tab], prev.length);
+  }, [initialTabId]);
+  useEffect(() => {
+    if (startupReady) return;
+    // Allow native file activation to arrive first, without interrupting an early command.
+    const started = () => setSetup(null);
+    const timer = window.setTimeout(() => setStartupReady(true), 350);
+    window.addEventListener('keydown', started, true);
+    window.addEventListener('pointerdown', started, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', started, true);
+      window.removeEventListener('pointerdown', started, true);
+    };
+  }, [startupReady]);
   // A file whose import threw has no tab; keep it so the feedback dialog can still offer it (opt-in).
   const [failedOpenFile, setFailedOpenFile] = useState<CapturedSourceFile | null>(null);
   const [activeTabIdx, setActiveTabIdx] = useState(0);
@@ -1032,15 +1064,15 @@ export const App: React.FC = () => {
     ENABLE_AI && readShowPreviewFeatures()
       ? [
           `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/PDF/AI Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
-          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
+          'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
         ]
       : [
           `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.`,
-          'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
+          'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
         ],
   );
   const [cliHistoryExpanded, setCliHistoryExpanded] = useState(false);
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const theme = setup?.theme ?? defaults.theme;
   const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
   const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
   const [hiddenRibbonTabs, setHiddenRibbonTabs] = useState<RibbonTabId[]>(() => readHiddenRibbonTabs());
@@ -1056,7 +1088,7 @@ export const App: React.FC = () => {
   const [fileAssocMessage, setFileAssocMessage] = useState<string | null>(null);
   const [isFileDragActive, setIsFileDragActive] = useState<boolean>(false);
   const fileDragDepthRef = useRef(0);
-  const startupAssocCheckedRef = useRef(false);
+  const startupAssocCheckedRef = useRef(!defaults.configured);
   useEffect(() => {
     setCommandLearningEnabled(commandLearningHints);
   }, [commandLearningHints]);
@@ -1438,7 +1470,13 @@ export const App: React.FC = () => {
   const pdfAttachInputRef = useRef<HTMLInputElement>(null);
   const svgImportInputRef = useRef<HTMLInputElement>(null);
   const aiImportInputRef = useRef<HTMLInputElement>(null);
-  const [uiLang, setUiLang] = useState<AppLanguage>(() => readAppLanguage());
+  const uiLang = setup?.language ?? defaults.language;
+  const saveDefaults = useCallback((prefs: StartupPreferences) => {
+    const saved = {...prefs, configured: true};
+    saveStartupPreferences(saved);
+    setDefaults(saved);
+    setSetup(null);
+  }, []);
   const propsDockControls = useMemo(
     () =>
       buildDockHeaderControls('props', sidePanelLayout.props.side, panelPinned.props, uiLang, toggleSidePanelPin, swapSidePanelSide),
@@ -2712,6 +2750,7 @@ export const App: React.FC = () => {
       appendLogs(['*Cancel*']);
     }
 
+    setCommandOutcome(null);
     let undoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
     let poppedUndoLabel: string | undefined;
     mutateTab((tab) => {
@@ -2747,6 +2786,7 @@ export const App: React.FC = () => {
 
   const handleRedo = useCallback(
     (onOutcome?: (outcome: 'ok' | 'empty' | 'blocked_trace') => void) => {
+      setCommandOutcome(null);
       let redoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
     mutateTab((tab) => {
       if (tab.beditSession) {
@@ -3401,13 +3441,9 @@ export const App: React.FC = () => {
     [handleUndo, mutateTab, appendLogs],
   );
 
-  // Read through a ref: depending on `doc.settings.units` kept this callback (and so the render it was made in, with
-  // the drawing that was open then) alive after that drawing was closed, because a new blank drawing has the same units.
-  const docUnitsRef = useRef(doc.settings.units);
-  docUnitsRef.current = doc.settings.units;
   const handleNewBlankDrawing = useCallback(
     (units?: CadUnit) => {
-      const targetUnits = units ?? docUnitsRef.current;
+      const targetUnits = units ?? defaults.units;
       const name = nextUntitledDrawingName(tabsRef.current);
       const blankDoc = createBlankDocument(name, targetUnits);
       const fileName = formatDrawingFileName(blankDoc.name, defaultDrawingFormat);
@@ -3420,7 +3456,7 @@ export const App: React.FC = () => {
         `NEW: Opened blank ${defaultDrawingFormat.toUpperCase()} drawing "${fileName}" (${targetUnits}).`,
       ]);
     },
-    [defaultDrawingFormat, clearAllCommands, appendLogs],
+    [defaultDrawingFormat, defaults.units, clearAllCommands, appendLogs],
   );
 
   const handleUpdateDefaultDrawingFormat = useCallback(
@@ -3667,15 +3703,15 @@ export const App: React.FC = () => {
   // Prompt on startup to register Free2dCad as default app for CAD files until user checks "Don't ask again"
   // or all supported CAD file types are already set to Free2dCad.
   useEffect(() => {
-    if (startupAssocCheckedRef.current) return;
+    if (startupAssocCheckedRef.current || !startupReady || !defaults.configured || startupFile.current) return;
     startupAssocCheckedRef.current = true;
     void fetchFileAssociations().then((status) => {
-      if (shouldPromptForDefaultApps(status, readSuppressDefaultAppPrompt(), readFileAssocSelection())) {
+      if (!startupFile.current && shouldPromptForDefaultApps(status, readSuppressDefaultAppPrompt(), readFileAssocSelection())) {
         setFileAssocMessage(null);
         setDialog((cur) => (cur === null ? 'defaultApps' : cur));
       }
     });
-  }, [fetchFileAssociations]);
+  }, [startupReady, defaults.configured, fetchFileAssociations]);
 
   // Refresh live Windows file-association status whenever opening Settings or Default Apps dialog
   useEffect(() => {
@@ -4793,7 +4829,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource, origin)], prev.length);
+          const next = importTabs(prev, file, makeFreshTab(res.doc, file.name, openedSource, origin));
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -4821,7 +4857,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource, origin)], prev.length);
+          const next = importTabs(prev, file, makeFreshTab(res.doc, file.name, openedSource, origin));
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -4903,13 +4939,10 @@ export const App: React.FC = () => {
   );
 
   const handleToggleLanguage = useCallback(() => {
-    setUiLang((prev) => {
-      const next: AppLanguage = prev === 'en' ? 'da' : 'en';
-      writeAppLanguage(next);
-      appendLogs([tUi('lang.switched', next)]);
-      return next;
-    });
-  }, [appendLogs]);
+    const language = uiLang === 'en' ? 'da' : 'en';
+    saveDefaults({...defaults, language});
+    appendLogs([tUi('lang.switched', language)]);
+  }, [appendLogs, defaults, saveDefaults, uiLang]);
 
   const handlePowerTrim = useCallback(
     (strokePts: Point2D[], extendMode: boolean) => {
@@ -6777,7 +6810,7 @@ export const App: React.FC = () => {
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
           setTabs((prev) => {
-            const next = enforceCapturedSourceBudget([...prev, makeFreshTab(res.doc, file.name, openedSource, origin)], prev.length);
+            const next = importTabs(prev, file, makeFreshTab(res.doc, file.name, openedSource, origin));
             setActiveTabIdx(next.length - 1);
             return next;
           });
@@ -6948,7 +6981,7 @@ export const App: React.FC = () => {
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
-          const next = enforceCapturedSourceBudget([...prev, makeFreshTab(opened, file.name, openedSource, origin)], prev.length);
+          const next = importTabs(prev, file, makeFreshTab(opened, file.name, openedSource, origin));
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -7028,6 +7061,7 @@ export const App: React.FC = () => {
                 for (const item of items) {
                   if (item && typeof item.name === 'string' && Array.isArray(item.bytes)) {
                     const f = new File([new Uint8Array(item.bytes as number[])], item.name);
+                    markDirectFile(f);
                     await desktopOpenFileRef.current(f);
                   }
                 }
@@ -7064,7 +7098,9 @@ export const App: React.FC = () => {
             const rawName = res.headers.get('X-Free2dCad-Filename') || 'drawing.f2d';
             const decodedName = decodeURIComponent(rawName);
             const buf = await res.arrayBuffer();
-            await loadImportedFile(new File([buf], decodedName));
+            const direct = new File([buf], decodedName);
+            markDirectFile(direct);
+            await loadImportedFile(direct);
           })
           .catch(() => {
             // Ignore when no launcher file endpoint is present
@@ -7539,6 +7575,7 @@ export const App: React.FC = () => {
           for (const h of handles) {
             try {
               const f = await h.getFile();
+              markDirectFile(f);
               await loadImportedFileRef.current(f);
             } catch {
               // ignore unreadable launch handle
@@ -8155,7 +8192,7 @@ export const App: React.FC = () => {
       undoLabelsByTabRef.current.delete(targetTab.tabId);
     }
     if (tabsRef.current.length <= 1) {
-      const freshDoc = createBlankDocument('Drawing1', doc.settings.units);
+      const freshDoc = createBlankDocument('Drawing1', defaults.units);
       setTabs([makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
       setActiveTabIdx(0);
       return;
@@ -8217,7 +8254,7 @@ export const App: React.FC = () => {
     cleanupClosedTabs(prevTabs);
     releaseInstanceAutosave(instanceIdRef.current);
     void deleteLargeAutosaveIdb(instanceIdRef.current);
-    const freshDoc = createBlankDocument('Drawing1', doc.settings.units);
+    const freshDoc = createBlankDocument('Drawing1', defaults.units);
     const freshTab = makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat));
     setTabs([freshTab]);
     setActiveTabIdx(0);
@@ -8293,7 +8330,7 @@ export const App: React.FC = () => {
     if (keptTabs.length === 0) {
       releaseInstanceAutosave(instanceIdRef.current);
       void deleteLargeAutosaveIdb(instanceIdRef.current);
-      const freshDoc = createBlankDocument('Drawing1', doc.settings.units);
+      const freshDoc = createBlankDocument('Drawing1', defaults.units);
       setTabs([makeFreshTab(freshDoc, formatDrawingFileName(freshDoc.name, defaultDrawingFormat))]);
       setActiveTabIdx(0);
     } else {
@@ -8462,12 +8499,24 @@ export const App: React.FC = () => {
         if (files.length > 0) {
           void (async () => {
             for (const file of files) {
+              markDirectFile(file);
               await loadImportedFile(file, origins.get(file));
             }
           })();
         }
       }}
     >
+      {setup && startupReady && !dialog && !activeCommand && tabs.length === 1 && currentTab.tabId === initialTabId && !currentTab.dirty && (
+        <QuickSetup value={setup} onChange={setSetup}
+          onDismiss={() => saveDefaults(defaults)}
+          onAccept={() => {
+            saveDefaults(setup);
+            if (setup.drawing === 'blank' && !currentTab.editRevision && !currentTab.beditSession) {
+              const blank = createBlankDocument('Drawing1', setup.units);
+              setTabs([makeFreshTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat))]);
+            }
+          }}/>
+      )}
       {isFileDragActive && (
         <div className="cad-drop-overlay" aria-live="polite">
           <div className="cad-drop-overlay-card">
@@ -8732,7 +8781,7 @@ export const App: React.FC = () => {
           commitDocChange((d) => ({ ...d, currentLayer: layerName }), false);
           appendLogs([`Current layer set to "${layerName}".`]);
         }}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onToggleTheme={() => saveDefaults({...defaults, theme: theme === 'dark' ? 'light' : 'dark'})}
         onTogglePropsPanel={togglePropsPanel}
         onToggleLayersPanel={toggleLayersPanel}
         onToggleAiPanel={toggleAiPanel}
@@ -8794,6 +8843,11 @@ export const App: React.FC = () => {
           })}
         </div>
         <div className="cad-doc-tabs-actions">
+          {!setup && defaults.drawing === 'sample' && currentTab.tabId === initialTabId && !currentTab.dirty &&
+            <button type="button" className="mini-btn startup-blank"
+              onClick={() => saveDefaults({...defaults, drawing: 'blank'})}>
+              {uiLang === 'da' ? 'Start med tom tegning næste gang' : 'Start blank next time'}
+            </button>}
           <button
             type="button"
             className="doc-tab-add"
@@ -9426,6 +9480,7 @@ export const App: React.FC = () => {
             }}
             onRunHostAction={(action) => {
               if (action === 'open') fileInputRef.current?.click();
+              if (action === 'dxf') handleExportDxf();
             }}
             onUxOverlayChange={setUxOverlay}
             onPublishOutcome={(out) => publishOutcome(out, doc)}
@@ -9720,6 +9775,8 @@ export const App: React.FC = () => {
       <Dialogs
         dialog={dialog}
         dialogTab={dialogTab}
+        startup={defaults}
+        onSaveStartup={saveDefaults}
         doc={doc}
         otherDocs={tabs.filter((_, i) => i !== safeIdx).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc))}
         otherTabIds={tabs.filter((_, i) => i !== safeIdx).map((t) => t.tabId)}

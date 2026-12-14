@@ -2143,6 +2143,7 @@ export function overkillDocument(
   doc: CadDocument,
   tol = 1e-3,
   scopeIds?: ReadonlySet<string>,
+  strictOverlap = false,
 ): {
   doc: CadDocument;
   removedCount: number;
@@ -2205,6 +2206,16 @@ export function overkillDocument(
           removedEntities.push(e);
           merged = true;
           break;
+        }
+        // Export cleanup must not straighten an angled segment or silently bridge a gap.
+        if (strictOverlap) {
+          const dx = k.p2.x - k.p1.x, dy = k.p2.y - k.p1.y;
+          const len = Math.hypot(dx, dy);
+          const offset = (p: typeof k.p1) => Math.abs(dx * (p.y - k.p1.y) - dy * (p.x - k.p1.x));
+          if (len <= tol || offset(e.p1) > tol * len || offset(e.p2) > tol * len) continue;
+          const along = (p: typeof k.p1) => ((p.x - k.p1.x) * dx + (p.y - k.p1.y) * dy) / len;
+          const a = along(e.p1), b = along(e.p2);
+          if (Math.min(len, Math.max(a, b)) - Math.max(0, Math.min(a, b)) <= tol) continue;
         }
         // Collinear overlapping merge
         const m = mergeCollinearSegments({ p1: k.p1, p2: k.p2 }, { p1: e.p1, p2: e.p2 }, tol);

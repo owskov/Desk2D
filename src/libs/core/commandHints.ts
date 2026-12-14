@@ -443,7 +443,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   FILLETRAD: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   MSTRETCH: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   ARRAYEDIT: [{ location: 'poweredit', feature: 'power_edit_tools' }],
-  CALIBRATE: [{ location: 'poweredit', feature: 'power_edit_tools' }],
+  CALIBRATE: [{ location: 'poweredit', feature: 'power_edit_tools' }, { location: 'home' }],
   SIMPLIFYCURVES: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   FLATTEN: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   NCOPY: [{ location: 'poweredit', feature: 'power_edit_tools' }],

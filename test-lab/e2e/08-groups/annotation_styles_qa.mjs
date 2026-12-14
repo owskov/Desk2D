@@ -100,6 +100,12 @@ async function runAnnotationStylesQaGroup(ctx, page) {
     await waitRaf(page);
     const texts = await ents('text');
     assert(texts.length >= 5 && texts.every((t) => t.styleName === 'ENGRAVE'), `Existing text did not get ENGRAVE: ${texts.map((t) => t.styleName).join(',')}`);
+    await page.keyboard.press('Control+z');
+    await waitRaf(page);
+    assert((await ents('text')).every(t => t.styleName !== 'ENGRAVE'), 'Undo left applied text styles behind');
+    await page.keyboard.press('Control+y');
+    await waitRaf(page);
+    assert((await ents('text')).every(t => t.styleName === 'ENGRAVE'), 'Redo failed to restore text styles');
     // Panel stays open modelessly so user inspects canvas live until closing.
     assert(await panel.isVisible(), 'STYLE panel should remain open after Apply until user closes it');
     await panel.locator('.tool-dock-close').click();
@@ -194,6 +200,11 @@ async function runAnnotationStylesQaGroup(ctx, page) {
     // Grouped EGDES + egdes -> locate & fix to EDGES
     const egCard = panel.locator('[data-testid="spell-issue-card"]', { hasText: 'EGDES' });
     await egCard.waitFor({ timeout: 3000 });
+    assert(await egCard.evaluate(card => {
+      const buttons = Array.from(card.querySelectorAll('button')).map(b => b.getBoundingClientRect());
+      return card.scrollWidth <= card.clientWidth + 1 && buttons.every((a,i) => buttons.slice(i+1).every(b =>
+        Math.min(a.right,b.right)-Math.max(a.left,b.left) <= 1 || Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top) <= 1));
+    }), 'Spell check controls overlap or overflow');
     assert(/2 occurrences/.test(await egCard.textContent()), 'SPELL should group EGDES and egdes into one card');
     await egCard.locator('[data-testid="spell-locate-btn"]').click();
     await waitRaf(page);

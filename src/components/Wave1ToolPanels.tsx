@@ -2320,6 +2320,8 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
         onClose={onClose}
       >
         <PreflightDialog
+          uiLang={uiLang}
+          onRunHostAction={onRunHostAction}
           doc={doc}
           selectedIds={selectedIds}
           modeless

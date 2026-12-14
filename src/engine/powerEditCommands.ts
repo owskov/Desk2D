@@ -806,7 +806,7 @@ export function tryHandlePowerEditPoint(
             step: 2,
             points: [state.points[0], worldPt],
             basePoint: null,
-            prompt: `CALIBRATE (measured ${fmt(measured, doc)}): Type the TRUE distance between the two points:`,
+            prompt: `CALIBRATE (measured ${fmt(measured, doc)} ${doc.settings.units}): Type the TRUE distance between the two points:`,
           },
           expectText: true,
         };

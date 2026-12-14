@@ -1,3 +1,5 @@
+import { StartupFields } from './QuickSetup';
+import type { StartupPreferences } from '@core/startupPreferences';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
 import { DataLinkDialog } from './DataLinkDialog';
@@ -196,6 +198,8 @@ interface DialogsProps {
   onWBlockExport?: (req: WBlockRequest) => void;
   /** Currently active in-canvas BEDIT block name (used to prevent self-referencing block inserts) */
   activeBeditBlock?: string | null;
+  startup?: StartupPreferences;
+  onSaveStartup?: (prefs: StartupPreferences) => void;
   defaultDrawingFormat: DefaultDrawingFormat;
   onUpdateDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
   showPreviewFeatures: boolean;
@@ -274,7 +278,7 @@ interface DialogsProps {
   onSetCompareSession?: (session: CompareSession | null) => void;
   onStartPlaceTable?: (table: TableEntity, label: string) => void;
   onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
-  onStartDialogPick?: (dialog: 'extract' | 'count') => void;
+  onStartDialogPick?: (dialog: 'extract' | 'count' | 'workingDrawing') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
   onRunCommand?: (cmd: string) => void;
@@ -391,7 +395,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         el.getClientRects().length > 0 && // rendered (offsetParent is null for position: fixed)
         !el.matches(':disabled') && // also covers a disabled <fieldset> ancestor
         !['hidden', 'collapse'].includes(window.getComputedStyle(el).visibility) &&
-        !el.closest('[inert]');
+        !el.closest('[inert], details:not([open])');
       let restored = false;
       if (isUsable(opener) && (alwaysReturn || !restoreToHeaderBtn || openerWasKeyboardRef.current)) {
         opener.focus();
@@ -458,7 +462,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         ),
       ).filter((el) => {
         const st = window.getComputedStyle(el);
-        return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null && !el.closest('[inert]');
+        return st.display !== 'none' && st.visibility !== 'hidden' && el.offsetParent !== null && !el.closest('[inert], details:not([open])');
       });
 
     const focusable = getVisibleFocusable();
@@ -640,6 +644,9 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         )}
         {dialog === 'units' && (
           <UnitsModal
+            startup={props.startup}
+            onSaveStartup={props.onSaveStartup}
+            focusUnits={props.dialogTab === 'drawingUnits'}
             settings={doc.settings}
             dimStyle={doc.dimStyle}
             defaultDrawingFormat={props.defaultDrawingFormat}
@@ -2206,8 +2213,11 @@ const assocSeed = (items: FileAssociationStatusResponse['items']) =>
   ]);
 
 const UnitsModal: React.FC<{
+  focusUnits?: boolean;
   settings: DrawingSettings;
   dimStyle: DimStyle;
+  startup?: StartupPreferences;
+  onSaveStartup?: (prefs: StartupPreferences) => void;
   defaultDrawingFormat: DefaultDrawingFormat;
   showPreviewFeatures: boolean;
   hiddenRibbonTabs: readonly RibbonTabId[];
@@ -2242,7 +2252,7 @@ const UnitsModal: React.FC<{
 }> = ({
   settings,
   dimStyle,
-  defaultDrawingFormat,
+  defaultDrawingFormat, startup, onSaveStartup, focusUnits,
   showPreviewFeatures,
   hiddenRibbonTabs,
   commandLearningHints,
@@ -2272,6 +2282,11 @@ const UnitsModal: React.FC<{
   onOpenDimStyles,
 }) => {
   const [s, setS] = useState<DrawingSettings>({ ...settings });
+  const [startupDraft, setStartupDraft] = useState(startup);
+  const unitsRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (focusUnits) unitsRef.current?.scrollIntoView({block:'center'});
+  }, [focusUnits]);
   const [newFileFormat, setNewFileFormat] = useState<DefaultDrawingFormat>(defaultDrawingFormat);
   const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
   const [stagedHiddenTabs, setStagedHiddenTabs] = useState<RibbonTabId[]>(() => [...hiddenRibbonTabs]);
@@ -2405,6 +2420,7 @@ const UnitsModal: React.FC<{
     if (suppressPrompt !== suppressDefaultAppPrompt) {
       onSaveSuppressDefaultAppPrompt(suppressPrompt);
     }
+    if (startupDraft && startupDraft !== startup) onSaveStartup?.(startupDraft);
     onSaveSettings(safeS);
   };
 
@@ -2415,6 +2431,10 @@ const UnitsModal: React.FC<{
         <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
       </div>
       <div className="modal-body grid-2">
+        {startupDraft && <details className="span-2 startup-defaults">
+          <summary>{uiLang === 'da' ? 'Opstart og standarder · Kør opsætning igen' : 'Startup & defaults · Run quick setup again'}</summary>
+          <StartupFields value={startupDraft} onChange={setStartupDraft}/>
+        </details>}
         <div className="span-2 prop-section-title">New Drawing & File Defaults</div>
         <label className="span-2">
           Default New Drawing File Type (Ctrl+N / + New / Save)
@@ -2881,7 +2901,7 @@ const UnitsModal: React.FC<{
         <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Drawing Units & Drafting Aids</div>
         <label>
           Units
-          <select value={s.units} onChange={(e) => setS({ ...s, units: e.target.value as CadUnit })}>
+          <select data-autofocus={focusUnits ? 'true' : undefined} ref={unitsRef} value={s.units} onChange={(e) => setS({ ...s, units: e.target.value as CadUnit })}>
             <option value="mm">Millimeters (mm)</option>
             <option value="cm">Centimeters (cm)</option>
             <option value="m">Meters (m)</option>

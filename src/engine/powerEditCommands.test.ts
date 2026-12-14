@@ -1154,3 +1154,16 @@ describe('Power Edit — council round 1 fixes', () => {
 
 // Keep a reference so the type import is used (ActiveCommandState shape is part of the contract above).
 export type _State = ActiveCommandState;
+
+it('AREA keeps points when Enter is too early and calculates after the third corner', () => {
+  const d=doc0();
+  let r=startCommand('AREA',d,new Set());
+  for(const p of [pt(0,0),pt(100,0)]) {
+    r=handleCommandPoint(r.nextState!,p,d,0.01);
+    expect(r.nextState?.prompt).not.toContain('Enter to calculate');
+    r=input(r,'',d);
+    expect(r.logs?.join(' ')).toMatch(/three corners/);
+  }
+  r=handleCommandPoint(r.nextState!,pt(100,50),d,0.01);
+  expect(input(r,'',d).logs?.join(' ')).toMatch(/2500.*mm²/);
+});

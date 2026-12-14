@@ -650,6 +650,8 @@ async function runWorkflow(ctx, page) {
     await clickRibbonTool(page, /^Section Style$/i);
     const secPanel = page.locator('[data-tool-panel="styles"]');
     await secPanel.waitFor({ timeout: 3000 });
+    assert(await secPanel.locator('.section-style-fields').evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+      'Section style fields overflow the dock');
     await secPanel.locator('button', { hasText: /Save Section Style/i }).click();
     await secPanel.locator('button', { hasText: /Select Objects on Canvas/i }).click();
     await waitForCommand(page, 'SECTIONSTYLE', 'SELECT');

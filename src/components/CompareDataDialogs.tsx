@@ -1,3 +1,4 @@
+import { planExportCleanup } from '@core/exportCleanup';
 /**
  * Dialogs for the `compare_data_qa` preview group: DWG Compare, Count, BOM / parts list (DATAEXTRACTION),
  * Review Trace and the pre-export drawing check (PREEXPORTAUDIT).
@@ -39,6 +40,7 @@ import type { CommandOutcomeBanner } from './CommandOutcomeBar';
 export const SAMPLE_DRAWING_NAMES = ['Studio_FloorPlan', 'Mounting_Flange_DN80'];
 
 export interface CompareDataDialogProps {
+  uiLang?: 'da' | 'en';
   doc: CadDocument;
   otherDocs: CadDocument[];
   /** Tab ids, same order as otherDocs. */
@@ -724,8 +726,42 @@ export const TraceDialog: React.FC<{
 // =============================================================================================
 
 export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
-  doc, modeless, initialTab, onClose, onCommitDoc, onLog, onSelectIds, onZoomWindow, onUxOverlayChange, onPublishOutcome,
+  doc, modeless, initialTab, onClose, onCommitDoc, onLog, onSelectIds, onZoomWindow, onUxOverlayChange, onPublishOutcome, onRunHostAction, uiLang,
 }) => {
+  const da = uiLang === 'da';
+  const reviewNames = {
+    database: 'tegningsfejl', zeroLength: 'nullængder', zDrift: 'højdeværdier',
+    openEnds: 'løse linjeender', dimOverlap: 'overlappende måltekster', stackedBlocks: 'blokdubletter',
+    hidden: 'skjulte objekter',
+  };
+  const [cleaning, setCleaning] = useState(false);
+  const [join, setJoin] = useState(false);
+  const cleanup = useMemo(() => {
+    if (!cleaning) return null;
+    try { return planExportCleanup(doc, join); }
+    catch (err) { return {error: (err as Error).message}; }
+  }, [cleaning, doc, join]);
+  const proposal = cleanup && 'doc' in cleanup ? cleanup : null;
+  useEffect(() => {
+    if (!proposal || !onUxOverlayChange) return;
+    onUxOverlayChange({highlightIds: new Set(proposal.affected)});
+    return () => onUxOverlayChange(null);
+  }, [proposal, onUxOverlayChange]);
+  const applyCleanup = () => {
+    if (!proposal?.changed) return;
+    onCommitDoc(live => live === doc && !live.activeTraceId ? proposal.doc : live, true, {
+      undoLabel: 'Clean & prepare',
+      onOutcome: applied => {
+        if (!applied) { onLog(['Drawing changed. Check the cleanup preview again.']); return; }
+        setCleaning(false);
+        setJoin(false);
+        onSelectIds(new Set());
+        const summary = da ? `Oprydning ${proposal.before} → ${proposal.after} objekter. Kontrollér ${proposal.remaining.length} punkter.` : `Cleaned ${proposal.before} → ${proposal.after} objects. ${proposal.remaining.length} checks need review.`;
+        onLog([`PREEXPORTAUDIT: ${summary} Ctrl+Z to undo.`]);
+        onPublishOutcome?.({cmd:'PREEXPORT', summary, tone:'success'});
+      },
+    });
+  };
   const cats = useMemo(() => getPreExportCheck(doc), [doc]);
   const [confirmAudit, setConfirmAudit] = useState(initialTab === 'audit');
   const [activeCatKey, setActiveCatKey] = useState<string | null>(initialTab === 'audit' ? 'audit' : null);
@@ -842,6 +878,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
       onLog([`PREEXPORTAUDIT: ${traceMessage}`]);
       return;
     }
+    setCleaning(false);
     if (c.fix === 'audit') { setConfirmAudit(true); return; }
     commitFix(c.fix, c.explanation, undefined, c);
   };
@@ -857,9 +894,36 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
       <div className={modeless ? 'tool-dock-inner preflight-body' : 'modal-body preflight-body'}>
         <p className="prop-hint" data-testid="preflight-summary">
           {problems.length === 0
-            ? '✓ No problems found. The drawing is ready to send or export.'
+            ? (proposal?.changed
+              ? (da ? 'Kontrollér forslaget nedenfor.' : 'Review the proposed cleanup below.')
+              : (da ? 'Ingen eksportfejl fundet. Vælg Rens og klargør for at kontrollere dubletter.' : 'No pre-export issues found. Use Clean & prepare to check for duplicate geometry.'))
+            : da ? `${problems.length} punkter skal kontrolleres. Intet ændres, før du vælger en rettelse.`
             : `${problems.length} ${problems.length === 1 ? 'item' : 'items'} to check before you send or export. Nothing changes until you choose a fix.`}
         </p>
+        {!traceActive && !confirmAudit && <div className="export-cleanup">
+          {!cleaning && <button className="mini-btn accent" onClick={() => setCleaning(true)}>{da ? 'Rens og klargør…' : 'Clean & prepare…'}</button>}
+          {cleanup && <>
+            <strong>{da ? 'Forslag til oprydning' : 'Cleanup preview'}</strong>
+            {'error' in cleanup ? <p role="alert">{cleanup.error}</p> : <>
+              <div role="status">{da ? 'Objekter' : 'Objects'} {cleanup.before} → {cleanup.after}
+                <ul>
+                  <li>{cleanup.counts.repaired} {da ? 'reparationer' : 'repairs'}</li>
+                  <li>{cleanup.counts.broken + cleanup.counts.zero} {da ? 'defekte objekter eller nullængder fjernes' : 'broken or zero-length objects removed'}</li>
+                  <li>{cleanup.counts.flattened} {da ? 'flades ud til Z = 0' : 'flattened to Z = 0'}</li>
+                  <li>{cleanup.counts.duplicates} {cleanup.counts.duplicates === 1 ? (da ? 'dublet' : 'duplicate') : (da ? 'dubletter' : 'duplicates')}</li>
+                  <li>{cleanup.counts.overlaps} {da ? 'overlap flettes' : 'overlaps merged'}</li>
+                  <li>{cleanup.counts.joined} {da ? 'linjer sammenføjes' : 'lines joined'}</li>
+                </ul>
+              </div>
+              <label><input type="checkbox" checked={join} onChange={e => setJoin(e.target.checked)}/> {da ? 'Sammenføj ens linjer på samme lag (0,001 mm)' : 'Join matching lines on the same layer (0.001 mm)'}</label>
+              {cleanup.skipped.map(note => <div key={note}>{note}</div>)}
+              <div>{cleanup.remaining.length ? (da ? 'Kontrollér også ' : 'Still to review: ') + cleanup.remaining.map(c => (da ? reviewNames[c.key] : c.title) + ' (' + c.count + ')').join(', ') : (da ? 'Ingen resterende fund.' : 'No remaining pre-export findings.')}</div>
+              {cleanup.changed ? <button className="mini-btn accent" onClick={applyCleanup}>{da ? 'Udfør oprydning' : 'Apply cleanup'}</button> : <span>{da ? 'Ingen ændringer.' : 'Nothing to change.'}</span>}
+            </>}
+            <button className="mini-btn" onClick={() => {setCleaning(false); setJoin(false);}}>{da ? 'Annuller forslag' : 'Cancel preview'}</button>
+          </>}
+          {!problems.length && !proposal?.changed && !(cleanup && 'error' in cleanup) && onRunHostAction && <button className="mini-btn" onClick={() => onRunHostAction('dxf')}>{da ? 'Eksportér DXF' : 'Export DXF'}</button>}
+        </div>}
         {traceActive && (
           <p className="warning-box" data-testid="preflight-trace-active">
             A review trace is active. The fix buttons change the drawing itself — exit the trace first (blue banner on the canvas).

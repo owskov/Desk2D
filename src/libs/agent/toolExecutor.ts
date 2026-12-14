@@ -1,3 +1,4 @@
+import { planExportCleanup } from '@core/exportCleanup';
 import { BBox, DEG2RAD, HatchPatternName, isBBoxValid, Point2D, polygonArea, PolylineVertex } from '@geom/index';
 import {
   ALL_LINETYPES,
@@ -1179,7 +1180,7 @@ function isMutatingToolCall(toolName: string, args: Record<string, unknown>): bo
   if (toolName === 'cad_measure_and_check') {
     const mode = typeof args.mode === 'string' ? args.mode.trim().toLowerCase() : '';
     if (mode === 'audit' && args.fix === true) return true;
-    if (mode === 'overkill' && args.apply === true) return true;
+    if ((mode === 'overkill' || mode === 'prepare_export') && args.apply === true) return true;
   }
   return false;
 }
@@ -2666,6 +2667,14 @@ export async function executeAgentTool(
               },
             };
           }
+          case 'prepare_export': {
+            if (args.join !== undefined && typeof args.join !== 'boolean') throw new Error('join must be a boolean.');
+            const {doc, affected, ...data} = planExportCleanup(session.doc, args.join === true);
+            const mutated = args.apply === true && data.changed;
+            if (mutated) sessionMgr.setSessionDocument(sessionId, doc, {recordUndo: true});
+            return {ok:true, mutated, data: {...data, affectedCount:affected.length},
+              summary: `${mutated ? 'Applied cleanup' : 'Cleanup preview'}: ${data.before} → ${data.after} objects. ${data.remaining.length} checks need review. No file exported.`};
+          }
           case 'pre_export_audit': {
             const report = runPreExportDrawingAudit(session.doc);
             return {
@@ -2715,7 +2724,7 @@ export async function executeAgentTool(
             });
           }
           default:
-            return { ok: false, summary: `Unsupported mode "${mode}".`, error: 'mode must be distance, area, intersections, audit, overkill, count, compare, pre_export_audit, nl_batch, or markup_assist.' };
+            return { ok: false, summary: `Unsupported mode "${mode}".`, error: 'mode must be distance, area, intersections, audit, overkill, count, compare, pre_export_audit, prepare_export, nl_batch, or markup_assist.' };
         }
       }
 

@@ -1,6 +1,6 @@
 {
   "sourceHashes": {
-    "commands.ts": "cb4f3970698bf3d48cfdb819b76f60385ffb4ff260068ae8d31fcf5fb1c62838",
+    "commands.ts": "a34ba260b19337da41faf0aac3c8ec0bc8399cc1d6a02a5987586992ed5d6d5f",
     "featureRegistry.ts": "544c466a5a3422d02dd067e55d03385172d4a8f024142dd05f17606c038804b7"
   },
   "cleanGroups": [
@@ -128,7 +128,7 @@
       "previewCommands": []
     }
   ],
-  "generatedAt": "2026-12-14T07:38:02.341Z",
+  "generatedAt": "2026-12-14T08:27:57.768Z",
   "totals": {
     "declared": 294,
     "v1Active": 292,
@@ -4158,7 +4158,9 @@
     },
     {
       "canonicalName": "SMARTDIM",
-      "aliases": [],
+      "aliases": [
+        "AUTODIM"
+      ],
       "label": "Smart Dimension",
       "category": "annotate",
       "v1Active": true,
@@ -7554,9 +7556,10 @@
     {
       "canonicalName": "CALIBRATE",
       "aliases": [
-        "CAL2P"
+        "CAL2P",
+        "POWERSCALE"
       ],
-      "label": "Calibrate Scale",
+      "label": "PowerScale",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,

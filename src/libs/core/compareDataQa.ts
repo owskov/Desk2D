@@ -1,3 +1,4 @@
+import { mmPerUnit } from './v4SymbolLibrary';
 /**
  * Compare, BOM extraction & drawing-check helpers for the `compare_data_qa` feature group.
  *
@@ -208,7 +209,7 @@ function hasNonZeroZ(obj: unknown, depth = 0): boolean {
 }
 
 /** Stored (not only imported) height on these objects or inside the blocks they insert. */
-function hasLiveZ(doc: CadDocument, ids: readonly string[]): boolean {
+export function hasLiveZ(doc: CadDocument, ids: readonly string[]): boolean {
   const seen = new Set<string>();
   const inBlock = (name: string, depth: number): boolean => {
     if (seen.has(name) || depth > 16) return false;
@@ -305,8 +306,9 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
   // Construction marks neither open nor close a cut contour. Keep continuous
   // lines in the check even if a drawing happens to name their layer CENTER.
   const outlines = { ...doc, entities: doc.entities.filter(e => !hasCenterPattern(e, doc)) };
-  const leakPts = diagnoseHatchBoundaryLeaks(outlines, 1e-3);
-  const leakIds = entitiesTouchingPoints(outlines, leakPts, 1e-3);
+  const tolerance = 0.001 / mmPerUnit(doc.settings.units);
+  const leakPts = diagnoseHatchBoundaryLeaks(outlines, tolerance);
+  const leakIds = entitiesTouchingPoints(outlines, leakPts, tolerance);
   const dimRes = resolveDimensionCollisions(doc, undefined, (d) => !isEntityLocked(d, doc));
   const dimIds = [
     ...dimRes.doc.entities.filter((e, i) => e !== doc.entities[i]).map((e) => e.id),
@@ -324,8 +326,6 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
     const n = ids.filter((id) => lockedIds.has(id)).length;
     return n > 0 ? ` ${n} of them are on locked layers and are not deleted — unlock the layer first.` : '';
   };
-  const unit = doc.settings.units ?? 'mm';
-
   const cats: PreflightCategory[] = [
     {
       key: 'database',
@@ -366,7 +366,7 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
     {
       key: 'openEnds',
       title: 'Loose line ends',
-      explanation: `Places where an outline is not closed (gap larger than 0.001 ${unit}). Fine for walls and door openings; for laser/CNC parts every outline must be closed.`,
+      explanation: `Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.`,
       count: leakPts.length,
       entityIds: leakIds,
       points: leakPts,
