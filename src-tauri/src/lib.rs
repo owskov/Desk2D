@@ -4959,6 +4959,7 @@ pub fn run() {
             mcp_connect::mcp_disconnect_client,
             take_pending_open_files,
             pending_dxf::read_pending_dxf,
+            pending_dxf::available_import_memory,
             pending_dxf::close_pending_dxf,
             dwg_convert::convert_dwg_2018,
             save_exported_file,

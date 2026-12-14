@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- Opening a large DXF now shows elapsed time and progress through reading, parsing, indexing and first display. The desktop app reads DXF file associations up to 1 GiB in binary chunks and reports errors instead of silently skipping files above 64 MiB.
+- Opening a large DXF now shows elapsed time and progress through reading, parsing, indexing and first display. File associations, File → Open and drag and drop check available memory where supported and ask before reading a DXF over 1 GiB. Files of 2 GiB or more are refused before allocation. The desktop save limit remains 1 GiB.
 
 ### Changed
 - Quick setup now returns on normal startup until explicitly hidden. Home → Welcome reopens it without replacing open drawings. The button pulses until setup is confirmed and respects reduced motion.

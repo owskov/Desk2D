@@ -100,7 +100,7 @@ The repository includes a `GPL-3.0-or-later` **Tauri 2** desktop configuration i
 - **Multi-instance enabled by design** (no single-instance plugin).
 - **Per-user WebView2 storage** (`WEBVIEW2_USER_DATA_FOLDER=%LOCALAPPDATA%\Desk2D\WebView2`) configured in `src-tauri/src/main.rs` for read-only `Program Files` RDS installs.
 - **Native file associations** for `.f2d`, `.dwt`, `.dxf`, and `.dwg` wired to `take_pending_open_files` in `src-tauri/src/lib.rs` and `src/App.tsx`.
-  The native host streams associated DXFs above 12 MiB in 4 MiB binary chunks, up to 1 GiB per file. Available memory and drawing complexity can still limit import. Other native file types and the RDS loopback launcher retain the 64 MiB limit.
+  The native host streams associated DXFs above 12 MiB in 4 MiB binary chunks. File associations, File → Open and drag and drop ask before reading a DXF over 1 GiB. The reader needs one contiguous buffer, so files must be smaller than 2 GiB. Desk2D checks available Windows memory and renderer heap where supported. The estimate can stop an import earlier, and drawing complexity can still limit import. Desktop saves are limited to 1 GiB. Other native file types and the RDS loopback launcher retain the 64 MiB limit.
 - **MSI (WiX) and NSIS (`installMode: "both"`)** bundle configuration in `src-tauri/tauri.conf.json`.
 
 ### Building native `.exe` / `.msi` / `.nsis` installers (on a machine with Rust + MSVC Build Tools)

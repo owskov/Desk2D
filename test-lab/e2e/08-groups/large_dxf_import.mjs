@@ -52,6 +52,50 @@ export default {
       const before = await summary();
       const baselineHeapMb = await heapAfterGcMb();
 
+      await recordStep('Large DXF import', 'File > Open and drop above 1 GiB', 'Confirm before reading, safe cancel and size limit', async () => {
+        const huge = path.join(tmp, 'Very large.dxf');
+        const question = page.getByTestId('dxf-open-dialog');
+        const input = page.getByTestId('file-open-input');
+        // Only file metadata is needed. Never allocate a GiB in the test runner.
+        fs.writeFileSync(huge, '');
+        fs.truncateSync(huge, 1024 ** 3 + 1);
+        await input.setInputFiles(huge);
+        await question.waitFor({ state: 'visible', timeout: 5000 });
+        assert((await question.innerText()).includes('Very large.dxf') && !await banner.isVisible(), 'Read started before confirmation');
+        assert(await question.evaluate(q => q.querySelector('button') === document.activeElement), 'Cancel should be focused');
+        await page.keyboard.press('Escape');
+        await question.waitFor({ state: 'hidden', timeout: 5000 });
+        await page.evaluate(() => {
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.id = 'drop-source';
+          input.hidden = true;
+          document.body.append(input);
+        });
+        await page.locator('#drop-source').setInputFiles(huge);
+        await page.evaluate(() => {
+          const source = document.querySelector('#drop-source');
+          const dataTransfer = new DataTransfer();
+          dataTransfer.items.add(source.files[0]);
+          source.remove();
+          document.querySelector('.cad-app').dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+        });
+        await question.waitFor({ state: 'visible', timeout: 5000 });
+        assert(!await banner.isVisible(), 'Dropped drawing started loading before consent');
+        await question.getByRole('button', { name: 'Cancel' }).click();
+        await question.waitFor({ state: 'hidden', timeout: 5000 });
+        fs.truncateSync(huge, 2 * 1024 ** 3);
+        await input.setInputFiles(huge);
+        await question.waitFor({ state: 'visible', timeout: 5000 });
+        assert((await question.innerText()).includes('2 GiB') && await question.locator('button').count() === 1,
+          'Oversized drawing must explain the limit without offering to continue');
+        await question.getByRole('button', { name: 'Close' }).click();
+        const after = await summary();
+        assert(!await banner.isVisible() && after.tabCount === before.tabCount && after.entityCount === before.entityCount
+          && after.undo === before.undo, 'Preflight changed the drawing or started a read');
+        return 'File picker and drop ask first, Esc and Cancel leave the drawing intact, 2 GiB is blocked';
+      });
+
       await recordStep('Large DXF import', 'File > Open (synthetic 80 MB DXF)', 'Progress banner + Cancel button', async () => {
         const canvasBefore = await page.locator('[data-testid="cad-viewport"]').boundingBox();
         // The parse is only cancellable for about a second on a fast machine: slow the page down so the

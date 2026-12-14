@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 use tauri::State;
 
 const INLINE_DXF: u64 = 12 * 1024 * 1024;
-const MAX_DXF: u64 = 1024 * 1024 * 1024;
+// Keep in sync with DXF_BUFFER_LIMIT in dxfPreflight.ts. Larger files never get a read token.
+const DXF_BUFFER_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 const CHUNK: u64 = 4 * 1024 * 1024;
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
@@ -18,6 +19,7 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub enum Entry {
     Inline(super::PendingOpenFile),
     Stream { name: String, size: u64, token: u64 },
+    TooLarge { name: String, size: u64, error: &'static str },
     Failed { name: String, error: &'static str },
 }
 
@@ -47,8 +49,8 @@ impl Reads {
         if !meta.is_file() {
             return failed();
         }
-        if size > MAX_DXF {
-            return Entry::Failed { name, error: "too-large" };
+        if size >= DXF_BUFFER_LIMIT {
+            return Entry::TooLarge { name, size, error: "too-large" };
         }
         if size <= INLINE_DXF {
             let mut bytes = vec![0; size as usize];
@@ -91,6 +93,24 @@ impl Reads {
         }
         Ok(bytes)
     }
+}
+
+/// A point-in-time budget, never a promise that a particular drawing will fit.
+#[tauri::command]
+pub fn available_import_memory() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut status = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: status is writable and its length matches the Windows structure.
+        unsafe { GlobalMemoryStatusEx(&mut status) }.ok()?;
+        Some(status.ullAvailPhys.min(status.ullAvailPageFile))
+    }
+    #[cfg(not(windows))]
+    None
 }
 
 #[tauri::command]
@@ -150,6 +170,15 @@ mod tests {
         assert!(queue.next(token).is_err());
         assert!(queue.next(token).is_err());
         assert!(matches!(queue.register(&path), Entry::Inline(_)));
+        file.set_len(1024 * 1024 * 1024 + 1).unwrap();
+        let Entry::Stream { token, .. } = queue.register(&path) else {
+            panic!("a DXF over 1 GiB should await confirmation")
+        };
+        queue.close(token);
+        assert!(queue.next(token).is_err());
+        file.set_len(DXF_BUFFER_LIMIT).unwrap();
+        assert!(matches!(queue.register(&path), Entry::TooLarge { size: DXF_BUFFER_LIMIT, .. }));
+        assert!(queue.0.lock().unwrap().is_empty());
         drop(file);
         std::fs::remove_file(path).unwrap();
     }

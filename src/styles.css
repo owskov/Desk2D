@@ -6305,6 +6305,9 @@ html, body, #root {
   max-width: calc(100% - 20px);
 }
 
+.dxf-open-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
+.dxf-open-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+
 .import-progress-banner {
   width: 100%;
   border-color: var(--accent);

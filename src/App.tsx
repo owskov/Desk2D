@@ -1,6 +1,8 @@
 import { QuickSetup } from './components/QuickSetup';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
+import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
+import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -4539,6 +4541,8 @@ export const App: React.FC = () => {
    * `controller`: imports can overlap, and one finishing must not take another one's banner or Cancel away.
    */
   const [importProgress, setImportProgress] = useState<DrawingImport | null>(null);
+  const { checkDxf, dxfDialog } = useDxfOpenDialog(uiLang === 'da');
+  const largeDxfQueue = useRef(Promise.resolve());
   // A second large import can still parse and be cancelled while the first builds its display index.
   const scenePreparation = useRef(Promise.resolve());
   const importProgressRef = useRef(importProgress);
@@ -6782,7 +6786,7 @@ export const App: React.FC = () => {
       // Imports can overlap (a second Open or a drop while a large DXF is read): each one only touches its
       // own banner (by id) and banner timer.
       const importId = ++importSeq;
-      const startedAt = performance.now();
+      let releaseLargeDxf: (() => void) | undefined;
       let ownBannerTimer: number | undefined;
       // Keep the untouched opened file with the tab it creates (opt-in feedback attachment), or — when the
       // import throws — as the "file that failed to open" so a bug report can still include it.
@@ -6790,6 +6794,17 @@ export const App: React.FC = () => {
       try {
         const lower = file.name.toLowerCase();
         const nativeDxf = 'token' in file;
+        if (nativeDxf || lower.endsWith('.dxf')) {
+          // Don't let two very large buffers claim the same available memory.
+          if (file.size > DXF_CONFIRM_BYTES) {
+            const previous = largeDxfQueue.current;
+            largeDxfQueue.current = new Promise<void>(resolve => { releaseLargeDxf = resolve; });
+            await previous;
+          }
+          if (!await checkDxf(file)) throw new DxfImportCancelledError();
+          if (getAppUpdateState().status === 'installing') return;
+        }
+        const startedAt = performance.now();
         openedSource = await captureOpenedSourceFile(file);
         if (!nativeDxf && /\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
           handleAttachImageFile(file);
@@ -6873,7 +6888,7 @@ export const App: React.FC = () => {
           if (bannerShown) publish();
           else ownBannerTimer = window.setTimeout(publish, IMPORT_BANNER_DELAY_MS);
           const onImportKey = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
+            if (e.key !== 'Escape' || (e.target instanceof Element && e.target.closest('.dxf-open-dialog'))) return;
             // With imports overlapping, Esc cancels the one whose banner is shown (or any, before a banner is up).
             const shown = importProgressRef.current;
             if (shown && shown.id !== importId) return;
@@ -7037,6 +7052,7 @@ export const App: React.FC = () => {
         setFailedOpenFile(openedSource);
         appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
       } finally {
+        releaseLargeDxf?.();
         window.clearTimeout(ownBannerTimer);
         // Keep "preparing" visible until the opened drawing has painted its first frame.
         requestAnimationFrame(() =>
@@ -7044,7 +7060,7 @@ export const App: React.FC = () => {
         );
       }
     },
-    [appendLogs, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, uiLang],
+    [appendLogs, checkDxf, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, uiLang],
   );
 
   // Desktop / RDS file-association boot & macOS Finder open-while-running hook:
@@ -7072,10 +7088,10 @@ export const App: React.FC = () => {
               if (Array.isArray(items)) {
                 for (const item of items) {
                   if (!item || typeof item.name !== 'string') continue;
-                  if (item.error) {
-                    const message = item.error === 'too-large'
-                      ? (uiLang === 'da' ? 'DXF-filen er over 1 GiB. Prøv Filer → Åbn.' : 'DXF exceeds 1 GiB. Try File → Open.')
-                      : (uiLang === 'da' ? 'Filen kunne ikke læses. Prøv Filer → Åbn.' : 'Cannot read file. Try File → Open.');
+                  if (item.error === 'too-large' && typeof item.size === 'number') {
+                    await checkDxf({ name: item.name, size: item.size });
+                  } else if (item.error) {
+                    const message = uiLang === 'da' ? 'Filen kunne ikke læses. Prøv Filer → Åbn.' : 'Cannot read file. Try File → Open.';
                     setFileNotice(message);
                     appendLogs([message]);
                   } else if (typeof item.token === 'number' && typeof item.size === 'number') {
@@ -8533,6 +8549,7 @@ export const App: React.FC = () => {
         }
       }}
     >
+      {dxfDialog}
       {welcome && !dialog && (welcome.manual || (startupReady && !activeCommand && tabs.length === 1 &&
         currentTab.tabId === initialTabId && !currentTab.dirty)) && (
         <QuickSetup value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}

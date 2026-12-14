@@ -28,7 +28,7 @@ tauri = { version = "2", features = [] }
 tempfile = "3"
 webview2-com = "0.39"
 windows-core = "0.62"
-windows = { version = "0.62", features = ["ApplicationModel", "Services_Store", "System_Profile", "Win32_UI_Shell"] }
+windows = { version = "0.62", features = ["ApplicationModel", "Services_Store", "System_Profile", "Win32_UI_Shell", "Win32_System_SystemInformation"] }
 windows-future = "0.3"
 windows-collections = "0.3"
 
