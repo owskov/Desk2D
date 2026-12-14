@@ -40,8 +40,8 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
   // 1.1 Matrix meta-test + Independent Canonical Oracle Negative Self-Test
   await runner.test('1.1 Matrix completeness (full catalog v1/v2 parity & Node/desktop MCP tools) & canonical oracle self-test', async () => {
     const val = validateMatricesAgainstSource();
-    assert(val.ok, `Unmapped commands (${val.missingCmds.join(',')}) or missing/misclassified MCP tools (${val.missingTools.join(',')})`);
-    assert(val.v1Count >= 195 && val.v2Count === val.v1Count + 2, `Expected v1Count>=195 & v2=v1+2 (AICHAT + AICONNECT), got ${val.v1Count}/${val.v2Count}`);
+    assert(val.ok, `${val.maturityErrors.join(", ")} Unmapped commands (${val.missingCmds.join(',')}) or missing/misclassified MCP tools (${val.missingTools.join(',')})`);
+    assert(val.v1Count >= 195 && val.v2Count > val.v1Count, `Expected v1Count>=195 & v2>v1, got ${val.v1Count}/${val.v2Count}`);
     assert(val.mcpToolCount >= 25, `Expected >=25 MCP tools, got ${val.mcpToolCount}`);
 
     // Prove canonical oracle catches: (a) wrong geometry, (b) swapped DRAWORDER, (c) layer freeze drop, (d) dangling ref

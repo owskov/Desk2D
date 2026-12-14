@@ -433,6 +433,12 @@ Desk2D v$Version — Third-Party Runtime Components & Corresponding Source Prove
   $finalZip = Join-Path $OutDir "$pkgRootName.zip"
   Add-DirectoryToZip -SourceDir $stageRoot -ZipPath $finalZip
 
+  # Check the shipped frontend, even when reusing an existing build with -SkipBuild.
+  $verifyDir = Join-Path $stageRoot 'verify-portable'
+  [System.IO.Compression.ZipFile]::ExtractToDirectory($finalZip, $verifyDir)
+  node (Join-Path $repoRoot 'scripts/verify-release-frontend.mjs') clean (Join-Path $verifyDir "$pkgRootName/dist")
+  if ($LASTEXITCODE -ne 0) { throw "Portable ZIP feature verification failed." }
+
   # Also emit a standalone corresponding GPL source archive alongside the Windows ZIP
   # (distinct download asset for GitHub Releases and website Go-Live Gate #2)
   $standaloneSourceStage = Join-Path $stageRoot "Desk2D-v$Version-source"

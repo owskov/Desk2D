@@ -50,6 +50,29 @@ variables `MSIX_IDENTITY_NAME` and `MSIX_PUBLISHER` in sync with Partner Center.
 - `main` — Always releasable; every release is tagged with an annotated Git tag `vX.Y.Z` (e.g. `v1.0.0`).
 - Feature / bugfix work — Use short-lived branches (`feat/...`, `fix/...`, `perf/...`) merged cleanly into `main`.
 
+## Feature checks for every release
+
+Register CAD commands in the command catalog and groups in the feature registry. Use a static
+`cmd` on Ribbon buttons, including buttons that open a dialog directly. Register desktop tools
+and prompts in their existing TypeScript definitions. The release checks read these sources.
+A new ordinary command or group belongs in every edition by default. Keep intentional differences
+in `scripts/release-catalog.mjs` and the Windows package policy in `scripts/verify-windows-agent.mjs`
+under review when changing edition support. Preview and Core retain their existing visibility rules.
+
+- `npm run release:sync` regenerates the embedded MCP manifest and both Test Lab matrices.
+  The npm version bump below runs it automatically. Include changed generated files in the feature
+  commit when developing between releases. CI checks the committed files without rewriting them.
+- `npm run release:check` validates the snapshots, executor coverage and negative controls.
+  Run `node scripts/verify-release-frontend.mjs clean dist` after a clean build. Use `agent` for
+  the local-agent frontend and `ai` for the experimental build. Checks follow imported production
+  chunks from the entry page and compare command metadata, groups and static Ribbon controls.
+- The release job checks the extracted portable ZIP and the MCP responses from unpacked MSI,
+  NSIS and, when packaged, MSIX executables. NSIS must match every tool, schema and prompt.
+  MSI and Store currently expose empty lists. The Store executable must match the staged binary.
+- These checks establish catalog presence. Keep workflow tests for behavior, dynamic controls,
+  permissions and UI visibility. Test installed Store identity and updates on Windows separately.
+  Extend the discovery code and add a negative test when introducing a new registration mechanism.
+
 ## Step-by-Step Release Checklist
 1. **Bump version:**
    ```bash
@@ -60,6 +83,7 @@ variables `MSIX_IDENTITY_NAME` and `MSIX_PUBLISHER` in sync with Partner Center.
    - Update `RELEASE_NOTES.md` with user-facing highlights.
 3. **Run all automated quality gates:**
    ```bash
+   npm run release:check
    npm run typecheck
    npm test
    npm run check-licenses

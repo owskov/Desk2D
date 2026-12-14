@@ -37,6 +37,9 @@
     "test:lab:hunt": "node test-lab/corpus/batch-hunter.mjs",
     "test:lab:triage": "node test-lab/corpus/triage-promote.mjs",
     "test:lab:history": "node test-lab/scripts/query-history.mjs",
+    "release:sync": "npm run build:mcp-manifest && npm run test:lab:matrices",
+    "release:check": "node scripts/build-mcp-manifest.mjs --check && node test-lab/matrices/generate-matrices.mjs --check && node --test scripts/release-catalog.test.mjs",
+    "prerelease:bump": "npm run release:sync",
     "release:bump": "node scripts/bump-version.mjs",
     "release:package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-v1-release.ps1",
     "release:verify-live": "node website/tools/verify-live-deploy.mjs"

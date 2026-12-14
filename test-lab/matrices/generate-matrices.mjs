@@ -5,8 +5,11 @@
  *
  * META-TEST INVARIANT:
  * If a new CAD command or MCP tool is added to Desk2D without being mapped in the Test Lab matrix,
- * `validateMatrices()` FAILS immediately so coverage can never silently drift!
+ * `validateMatricesAgainstSource()` FAILS immediately so coverage can never silently drift!
  */
+import { readRegistry, uniqueNames } from '../../scripts/release-catalog.mjs';
+import ts from 'typescript';
+import { isDeepStrictEqual } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,17 +49,15 @@ const INTERACTIVE_CANVAS_COMMANDS = new Set([
   'ERASE', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'HATCH', 'TEXT', 'MTEXT',
 ]);
 
+const [clean, full] = await Promise.all([readRegistry(false, false), readRegistry(true, true, true)]);
+const cleanNames = uniqueNames(clean.commands, 'clean commands');
+const fullNames = uniqueNames(full.commands, 'full commands');
+for (const name of cleanNames) if (!fullNames.has(name)) throw new Error('Missing in full catalog: ' + name);
+
 export function parseCatalogFromSource() {
-  const src = fs.readFileSync(path.join(REPO_ROOT, 'src', 'libs', 'core', 'commands.ts'), 'utf8');
   const entries = [];
-  const re = /\{\s*name:\s*'([A-Z0-9_-]+)'\s*,\s*aliases:\s*\[([^\]]*)\]\s*,\s*label:\s*'([^']*)'\s*,\s*category:\s*'([^']+)'/g;
-  let m;
-  while ((m = re.exec(src)) !== null) {
-    const name = m[1];
-    const aliases = [...m[2].matchAll(/'([^']+)'/g)].map((a) => a[1]);
-    const label = m[3];
-    const category = m[4];
-    const v1Active = name !== 'AICHAT' && name !== 'AICONNECT';
+  for (const { name, aliases, label, category } of full.commands) {
+    const v1Active = cleanNames.has(name);
     const v2Active = true;
     const isDialog = DIALOG_COMMANDS.has(name);
     const isRim = RIM_PICK_COMMANDS.has(name);
@@ -67,7 +68,7 @@ export function parseCatalogFromSource() {
     if (isRim) inputPaths.push('rim_pick');
 
     // Strictly hierarchical evidence-backed maturity:
-    // L0: Excluded from v1 clean build (v2-only AICHAT and AICONNECT)
+    // L0: Excluded from the clean build
     // L1: CLI resolution verified in Suite 02 (2.7 full catalog sweep)
     // L2: UI/ARIA/WCAG/viewport verified in Suite 07 (`SUITE07_UI_VERIFIED_COMMANDS`)
     // L3: End-to-end real-user workflow verified in Suite 08 (`SUITE08_VERIFIED_COMMANDS`) AND satisfies L1+L2!
@@ -103,18 +104,21 @@ export function parseCatalogFromSource() {
 
 export function parseMcpToolsFromSource() {
   const src = fs.readFileSync(path.join(REPO_ROOT, 'src', 'libs', 'agent', 'toolExecutor.ts'), 'utf8');
-  const names = [...new Set([...src.matchAll(/case\s+'(cad_[a-z0-9_]+)':/g)].map((m) => m[1]))];
-  // Window pairing runs in the native host, outside the JS executor switch.
-  const definitions = fs.readFileSync(path.join(REPO_ROOT, 'src', 'libs', 'agent', 'types.ts'), 'utf8');
-  const desktopList = definitions.match(/export const DESKTOP_AGENT_TOOLS:[^=]*= \[([\s\S]*?)\n\];/);
-  if (!desktopList) throw new Error('Cannot read desktop MCP tool definitions');
-  const desktopOnly = new Set([...desktopList[1].matchAll(/name: '(cad_[a-z0-9_]+)'/g)].map((m) => m[1]));
-  for (const name of desktopOnly) {
-    if (names.includes(name)) continue;
-    if (name !== 'cad_attach_window') throw new Error(`No JS executor case for desktop tool: ${name}`);
-    names.push(name);
+  // Match actual cases, not examples in comments or a particular quote/spacing style.
+  const cases = new Set();
+  function visit(node) {
+    if (ts.isCaseClause(node) && ts.isStringLiteral(node.expression) && node.expression.text.startsWith('cad_')) {
+      cases.add(node.expression.text);
+    }
+    ts.forEachChild(node, visit);
   }
-  return names.map((name) => ({
+  visit(ts.createSourceFile('toolExecutor.ts', src, ts.ScriptTarget.Latest));
+  cases.add('cad_attach_window'); // Native window pairing, outside the JS switch.
+  const desktopOnly = uniqueNames(full.desktop, 'desktop tools');
+  const declared = uniqueNames(full.tools, 'MCP tools');
+  for (const name of declared) if (!cases.has(name)) throw new Error('Missing executor for ' + name);
+  for (const name of cases) if (!declared.has(name)) throw new Error('Undeclared executor: ' + name);
+  return [...cases].map((name) => ({
     name,
     transports: desktopOnly.has(name) ? ['desktop'] : ['stdio', 'http'],
     testedInLiveBridge: ['cad_add_entities', 'cad_modify_entities', 'cad_get_ui_context', 'cad_undo_redo', 'cad_inspect_summary'].includes(name),
@@ -122,7 +126,7 @@ export function parseMcpToolsFromSource() {
   }));
 }
 
-export function generateAndWriteMatrices() {
+function buildMatrices() {
   const commands = parseCatalogFromSource();
   const mcpTools = parseMcpToolsFromSource();
   const byFamily = {};
@@ -152,14 +156,29 @@ export function generateAndWriteMatrices() {
     ],
     tools: mcpTools,
   };
-  fs.writeFileSync(path.join(__dirname, 'command-matrix.json'), JSON.stringify(cmdMatrix, null, 2) + '\n', 'utf8');
-  fs.writeFileSync(path.join(__dirname, 'mcp-matrix.json'), JSON.stringify(mcpMatrix, null, 2) + '\n', 'utf8');
   return { cmdMatrix, mcpMatrix };
 }
 
+// Repeated preparation of an unchanged release must not dirty its source tree.
+function matches(snapshot, current) {
+  return isDeepStrictEqual({ ...snapshot, generatedAt: current.generatedAt }, current);
+}
+
+export function generateAndWriteMatrices() {
+  const result = buildMatrices();
+  for (const [file, matrix] of [['command-matrix.json', result.cmdMatrix], ['mcp-matrix.json', result.mcpMatrix]]) {
+    const dest = path.join(__dirname, file);
+    if (!fs.existsSync(dest) || !matches(JSON.parse(fs.readFileSync(dest, 'utf8')), matrix)) {
+      fs.writeFileSync(dest, JSON.stringify(matrix, null, 2) + '\n', 'utf8');
+    }
+  }
+  return result;
+}
+
 export function validateMatricesAgainstSource() {
-  const liveCmds = parseCatalogFromSource();
-  const liveTools = parseMcpToolsFromSource();
+  const fresh = buildMatrices();
+  const liveCmds = fresh.cmdMatrix.commands;
+  const liveTools = fresh.mcpMatrix.tools;
   const cmdMatrix = JSON.parse(fs.readFileSync(path.join(__dirname, 'command-matrix.json'), 'utf8'));
   const mcpMatrix = JSON.parse(fs.readFileSync(path.join(__dirname, 'mcp-matrix.json'), 'utf8'));
 
@@ -171,6 +190,8 @@ export function validateMatricesAgainstSource() {
 
   // Enforce strict L0/L1 -> L2 -> L3 hierarchy & exact sync across ALL 4 maturity fields with Suite 07/08 evidence sets!
   const maturityErrors = [];
+  if (!matches(cmdMatrix, fresh.cmdMatrix)) maturityErrors.push('Stale command matrix, run npm run release:sync');
+  if (!matches(mcpMatrix, fresh.mcpMatrix)) maturityErrors.push('Stale MCP matrix, run npm run release:sync');
   const liveByName = new Map(liveCmds.map((c) => [c.canonicalName, c]));
   for (const c of cmdMatrix.commands) {
     if (!c.maturity) {
@@ -217,6 +238,12 @@ export function validateMatricesAgainstSource() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--check')) {
+    const status = validateMatricesAgainstSource();
+    if (!status.ok) throw new Error(JSON.stringify(status));
+    console.log('[matrices] Verified', status.v2Count, 'commands and', status.mcpToolCount, 'tools');
+    process.exit(0);
+  }
   const { cmdMatrix, mcpMatrix } = generateAndWriteMatrices();
   console.log(
     `[matrices] Generated command-matrix.json (${cmdMatrix.totals.v1Active} v1 / ${cmdMatrix.totals.v2Active} v2 across ${cmdMatrix.totals.families} families) and mcp-matrix.json (${mcpMatrix.totalTools} tools).`,

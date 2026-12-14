@@ -5,6 +5,7 @@
 //   npm run build:mcp-manifest
 //
 // `src/libs/agent/mcpManifest.test.ts` fails when the committed file is out of date.
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -61,5 +62,11 @@ await build({
 
 const { buildDesktopMcpManifest } = await import(pathToFileURL(bundleFile).href);
 const manifest = buildDesktopMcpManifest();
-fs.writeFileSync(outFile, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
-console.log(`[build-mcp-manifest] Wrote ${path.relative(root, outFile)} (${manifest.tools.length} tools, ${manifest.prompts.length} prompts).`);
+const json = JSON.stringify(manifest, null, 2) + '\n';
+if (process.argv.includes('--check')) {
+  assert.deepEqual(JSON.parse(fs.readFileSync(outFile, 'utf8')), JSON.parse(json),
+    'Stale MCP manifest. Run npm run release:sync');
+} else if (!fs.existsSync(outFile) || fs.readFileSync(outFile, 'utf8').replaceAll('\r\n', '\n') !== json) {
+  fs.writeFileSync(outFile, json, 'utf8');
+}
+console.log('[build-mcp-manifest]', path.relative(root, outFile), manifest.tools.length, 'tools,', manifest.prompts.length, 'prompts');

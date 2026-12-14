@@ -38,6 +38,8 @@ jobs:
       - name: Run quality gates (typecheck, tests, licenses, AI sanity build, clean v1 build)
         shell: pwsh
         run: |
+          npm run release:check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run typecheck
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm test
@@ -47,6 +49,8 @@ jobs:
           npm run check-licenses
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build:ai
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/verify-release-frontend.mjs ai dist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:VITE_ENABLE_AI = 'false'
           npm run build
@@ -194,6 +198,9 @@ jobs:
             if (-not $msiExe) { throw 'Unpacked MSI installer payload is missing desk2d.exe!' }
             Assert-TauriPatchedExeParity -BaseExePath $tauriExe.FullName -PackagedExePath $msiExe.FullName -Label 'MSI'
 
+            node scripts/verify-windows-agent.mjs $msiExe.FullName msi
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
             # Launch the MSI-unpacked WebView2 desktop binary with an isolated user-data dir and verify
             # (1) clean process liveness, (2) real Desk2D native window creation (on interactive sessions), and (3) WebView2 EBWebView initialization!
             $wvDir = Join-Path $msiStage 'webview2-smoke'
@@ -239,6 +246,8 @@ jobs:
           $agentDist = 'test-lab/.builds/dist-mcp-windows'
           npm run build -- --outDir $agentDist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/verify-release-frontend.mjs agent $agentDist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $agentManifest = Get-DirManifestHash $agentDist
           if (-not (Get-ChildItem "$agentDist/assets/LocalAgentPanel-*.js" -File)) { throw 'Missing local chat bundle' }
           if (Select-String -Path "$agentDist/assets/*.js" -SimpleMatch '__DESK2D_TEST__' -Quiet) { throw 'Unexpected test hooks' }
@@ -278,7 +287,7 @@ jobs:
             $nsisPayloadExe = Get-ChildItem -Path $nsisStage -Recurse -Filter 'desk2d.exe' -File | Select-Object -First 1
             if (-not $nsisPayloadExe) { throw 'Unpacked NSIS installer payload is missing desk2d.exe!' }
             Assert-TauriPatchedExeParity -BaseExePath $tauriExeNsis.FullName -PackagedExePath $nsisPayloadExe.FullName -Label 'NSIS'
-            node scripts/verify-windows-agent.mjs $nsisPayloadExe.FullName
+            node scripts/verify-windows-agent.mjs $nsisPayloadExe.FullName nsis
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
             Remove-Item -LiteralPath $nsisStage -Recurse -Force -ErrorAction SilentlyContinue
@@ -307,6 +316,13 @@ jobs:
               throw "Verified Store-clean desk2d.exe missing at $storeExe"
             }
             powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-msix.ps1 -ExePath $storeExe -OutDir (Join-Path $PWD 'release\msix')
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $file = Join-Path $PWD "release/msix/Desk2D-v$((Get-Content package.json -Raw | ConvertFrom-Json).version)-win-x64.msix"
+            $checkDir = Join-Path $env:RUNNER_TEMP 'verify-store'
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($file, $checkDir)
+            $payload = Join-Path $checkDir 'desk2d.exe'
+            if ((Get-FileHash $payload).Hash -ne (Get-FileHash $storeExe).Hash) { throw 'MSIX payload mismatch' }
+            node scripts/verify-windows-agent.mjs $payload msix
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             Write-Host 'Microsoft Store MSIX variables not configured (set MSIX_IDENTITY_NAME & MSIX_PUBLISHER repo variables from Partner Center to emit Desk2D-v<ver>-win-x64.msix).'
@@ -477,8 +493,10 @@ jobs:
           cache: 'npm'
       - name: Install npm dependencies
         run: npm ci
-      - name: Build clean v1 frontend
-        run: npm run build
+      - name: Build and verify clean v1 frontend
+        run: |
+          npm run build
+          node scripts/verify-release-frontend.mjs clean dist
       - name: Smoke-test POSIX macOS/Linux launcher
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain (Apple Silicon + Intel Universal targets)
@@ -592,8 +610,10 @@ jobs:
           cache: 'npm'
       - name: Install npm dependencies
         run: npm ci
-      - name: Build clean v1 frontend
-        run: npm run build
+      - name: Build and verify clean v1 frontend
+        run: |
+          npm run build
+          node scripts/verify-release-frontend.mjs clean dist
       - name: Smoke-test POSIX Linux launcher
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain

@@ -38,7 +38,7 @@ const run = (cmd, args) => {
     cwd: REPO,
     stdio: 'inherit',
     shell: true,
-    env: { ...process.env, VITE_ENABLE_AI: 'false' },
+    env: { ...process.env, VITE_ENABLE_AI: 'false', VITE_ENABLE_MCP: 'false', VITE_TEST_HOOKS: 'false' },
   });
   if (r.status !== 0) fail(`${cmd} ${args.join(' ')} failed (exit ${r.status})`);
 };
@@ -73,6 +73,7 @@ if (!fs.existsSync(installedLock)) run('npm', ['ci', '--no-audit', '--no-fund'])
 run('node', ['scripts/copy-wasm.mjs']);
 run('npx', ['vite', 'build', '--outDir', OUT, '--emptyOutDir']);
 
+run('node', ['scripts/verify-release-frontend.mjs', 'clean', OUT]);
 const js = fs.readdirSync(path.join(OUT, 'assets')).filter((f) => f.endsWith('.js'));
 const bundle = js.map((f) => fs.readFileSync(path.join(OUT, 'assets', f), 'utf8')).join('\n');
 if (bundle.includes('free2dcad_ai_settings_v1')) fail('The app bundle contains the AI assistant — the online demo must be the clean v1 build.');
