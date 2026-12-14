@@ -61,9 +61,15 @@ export default {
         let during;
         try {
           await startOpen();
+          await page.waitForFunction(() => {
+            const timer = document.querySelector('[data-testid="import-elapsed"]');
+            return timer && timer.textContent !== '00:00';
+          }, null, {timeout: 5000});
           during = await page.evaluate(() => {
             const b = document.querySelector('[data-testid="import-progress"]');
             const r = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+            const box = b.getBoundingClientRect();
+            if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) throw Error('Import status off screen');
             return { w: r.width, h: r.height, role: b?.getAttribute('role'), text: b?.textContent ?? '', bars: b?.querySelectorAll('[role="progressbar"]').length ?? 0 };
           });
           await page.locator('[data-testid="import-progress-cancel"]').click({ timeout: 5000 });
@@ -74,6 +80,7 @@ export default {
         assert(during.role === 'status', 'Import banner is not announced as a status region');
         assert(/Opening "Synthetic large survey\.dxf"/.test(during.text) && /\d+ %/.test(during.text), `Banner does not name the file with a percentage: ${during.text}`);
         assert(during.bars === 1, 'Banner has no progressbar');
+        assert(/\d+:\d{2}/.test(during.text), 'Missing elapsed time');
         await banner.waitFor({ state: 'hidden', timeout: 10000 });
         const after = await summary();
         assert(after.entityCount === before.entityCount && after.tabCount === before.tabCount, `Cancel changed the drawing (${JSON.stringify(after)})`);

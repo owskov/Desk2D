@@ -9,6 +9,7 @@ mod local_agent;
 #[cfg(windows)]
 mod store_update;
 mod save_origin;
+mod pending_dxf;
 mod dwg_convert;
 mod save_target;
 use save_target::{SavedDrawings, Target as SaveTarget};
@@ -27,7 +28,7 @@ use tauri_plugin_dialog::DialogExt;
 #[cfg(desktop)]
 use tauri_plugin_updater::UpdaterExt;
 
-/// Maximum file size (64 MiB) accepted from CLI file-association launch arguments.
+/// Inline file associations. Large DXFs use the bounded binary reader instead.
 const MAX_OPEN_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// Maximum file size (128 MiB) accepted for native Save As exports from the frontend.
 const MAX_EXPORT_FILE_BYTES: usize = 128 * 1024 * 1024;
@@ -4200,22 +4201,22 @@ fn collect_garbage(window: tauri::WebviewWindow) -> bool {
 }
 
 #[tauri::command]
-fn take_pending_open_files(state: State<'_, PendingFilesState>) -> Vec<PendingOpenFile> {
+async fn take_pending_open_files(
+    state: State<'_, PendingFilesState>,
+    reads: State<'_, pending_dxf::Reads>,
+) -> Result<Vec<pending_dxf::Entry>, String> {
     let paths = {
         let mut guard = match state.0.lock() {
             Ok(g) => g,
-            Err(_) => return Vec::new(),
+            Err(_) => return Err("File queue unavailable".into()),
         };
         std::mem::take(&mut *guard)
     };
 
-    let mut out = Vec::new();
-    for path in paths {
-        if let Some(item) = read_bounded_cad_file(&path) {
-            out.push(item);
-        }
-    }
-    out
+    let reads = reads.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || paths.iter().map(|p| reads.register(p)).collect())
+        .await
+        .map_err(|_| "Could not read the file queue".into())
 }
 
 #[tauri::command]
@@ -4909,11 +4910,16 @@ pub fn run() {
             Ok(())
         })
         .manage(PendingFilesState(Mutex::new(initial_files)))
+        .manage(pending_dxf::Reads::default())
         .manage(StreamedSavesState::default())
-        // A page that (re)loads can never finish a streamed save its previous page started: discard those
-        // sessions (and their temporary files) right away instead of when the window closes.
+        // A reloaded page cannot finish its predecessor's transfers. Release handles and temporary files.
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Started {
+                if webview.label() == "main" {
+                    if let Some(reads) = webview.try_state::<pending_dxf::Reads>() {
+                        reads.clear();
+                    }
+                }
                 if let Some(state) = webview.try_state::<StreamedSavesState>() {
                     state.abort_unfinished(Some(webview.label()));
                 }
@@ -4952,6 +4958,8 @@ pub fn run() {
             mcp_connect::mcp_connect_client,
             mcp_connect::mcp_disconnect_client,
             take_pending_open_files,
+            pending_dxf::read_pending_dxf,
+            pending_dxf::close_pending_dxf,
             dwg_convert::convert_dwg_2018,
             save_exported_file,
             begin_streamed_export_save,

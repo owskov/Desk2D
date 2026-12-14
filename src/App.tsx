@@ -1,4 +1,6 @@
 import { QuickSetup } from './components/QuickSetup';
+import { ImportProgress, type DrawingImport } from './components/ImportProgress';
+import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -649,15 +651,15 @@ function nextUntitledDrawingName(tabs: readonly DocTabState[]): string {
 const pendingStartupLispErrors: string[] = [];
 
 /** Captures an opened file for the opt-in feedback attachment (bytes only up to MAX_CAPTURED_SOURCE_BYTES). */
-async function captureOpenedSourceFile(file: File): Promise<CapturedSourceFile | null> {
+async function captureOpenedSourceFile(file: File | DesktopDxf): Promise<CapturedSourceFile | null> {
   if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name)) return null;
   const base = {
     name: file.name,
     size: file.size,
-    mimeType: file.type || 'application/octet-stream',
+    mimeType: ('type' in file && file.type) || 'application/octet-stream',
     capturedAt: new Date().toISOString(),
   };
-  if (file.size <= MAX_CAPTURED_SOURCE_BYTES) {
+  if (file.size <= MAX_CAPTURED_SOURCE_BYTES && 'arrayBuffer' in file) {
     return { ...base, bytes: new Uint8Array(await file.arrayBuffer()) };
   }
   return {
@@ -1023,13 +1025,13 @@ export const App: React.FC = () => {
   ]);
   const initialTabId = useRef(tabs[0].tabId).current;
   const startupFile = useRef(false);
-  const directFiles = useRef(new WeakSet<File>());
-  const markDirectFile = useCallback((file: File) => {
+  const directFiles = useRef(new WeakSet<File | DesktopDxf>());
+  const markDirectFile = useCallback((file: File | DesktopDxf) => {
     directFiles.current.add(file);
     startupFile.current = true;
     setWelcome(null);
   }, []);
-  const importTabs = useCallback((prev: DocTabState[], file: File, tab: DocTabState) => {
+  const importTabs = useCallback((prev: DocTabState[], file: File | DesktopDxf, tab: DocTabState) => {
     const first = prev[0];
     const replace = directFiles.current.has(file) && prev.length === 1 && first.tabId === initialTabId &&
       !first.dirty && !first.editRevision && !first.beditSession && !first.sourceFileName && !first.openedSourceFile && !first.undoStack.length;
@@ -4536,13 +4538,7 @@ export const App: React.FC = () => {
    * Large-file import banner. It belongs to one import (`id`) and its Cancel aborts that import's own
    * `controller`: imports can overlap, and one finishing must not take another one's banner or Cancel away.
    */
-  const [importProgress, setImportProgress] = useState<{
-    id: number;
-    name: string;
-    percent: number;
-    preparing: boolean;
-    controller: AbortController;
-  } | null>(null);
+  const [importProgress, setImportProgress] = useState<DrawingImport | null>(null);
   // A second large import can still parse and be cancelled while the first builds its display index.
   const scenePreparation = useRef(Promise.resolve());
   const importProgressRef = useRef(importProgress);
@@ -6781,33 +6777,35 @@ export const App: React.FC = () => {
 
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
   const loadImportedFile = useCallback(
-    async (file: File, origin = fileSaveOrigin(file)) => {
+    async (file: File | DesktopDxf, origin = 'token' in file ? undefined : fileSaveOrigin(file)) => {
       if (getAppUpdateState().status === 'installing') return;
       // Imports can overlap (a second Open or a drop while a large DXF is read): each one only touches its
       // own banner (by id) and banner timer.
       const importId = ++importSeq;
+      const startedAt = performance.now();
       let ownBannerTimer: number | undefined;
       // Keep the untouched opened file with the tab it creates (opt-in feedback attachment), or — when the
       // import throws — as the "file that failed to open" so a bug report can still include it.
       let openedSource: CapturedSourceFile | null = null;
       try {
         const lower = file.name.toLowerCase();
+        const nativeDxf = 'token' in file;
         openedSource = await captureOpenedSourceFile(file);
-        if (/\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
+        if (!nativeDxf && /\.(png|jpe?g|webp|gif|bmp)$/i.test(lower)) {
           handleAttachImageFile(file);
           return;
         }
-        if (lower.endsWith('.pdf')) {
+        if (!nativeDxf && lower.endsWith('.pdf')) {
           const ok = await handleImportPdfFile(file, openedSource, origin);
           setFailedOpenFile(ok ? null : openedSource);
           return;
         }
-        if (lower.endsWith('.ai')) {
+        if (!nativeDxf && lower.endsWith('.ai')) {
           const ok = await handleImportAiFile(file, openedSource, origin);
           setFailedOpenFile(ok ? null : openedSource);
           return;
         }
-        if (lower.endsWith('.svg')) {
+        if (!nativeDxf && lower.endsWith('.svg')) {
           const svgText = await file.text();
           if (getAppUpdateState().status === 'installing') return;
           const res = importSvgToCadDocument(svgText, file.name.replace(/\.svg$/i, ''), {
@@ -6844,7 +6842,7 @@ export const App: React.FC = () => {
           bytes[5] >= 0x30 &&
           bytes[5] <= 0x39;
         let dwgRecoveryWarning: string | null = null;
-        if (lower.endsWith('.dwg')) {
+        if (!nativeDxf && lower.endsWith('.dwg')) {
           appendLogs([`Decoding binary DWG "${file.name}"...`]);
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
@@ -6855,18 +6853,25 @@ export const App: React.FC = () => {
             dwgRecoveryWarning = `Warning: DWG "${file.name}" recovered with DWG reader warning/error ${result.recoveredWithError} — drawing may be incomplete.`;
           }
           extraMsg = ` [${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
-        } else if (lower.endsWith('.dxf')) {
+        } else if (nativeDxf || lower.endsWith('.dxf')) {
           // Cancel (Esc or the banner button) and the delayed progress banner are armed before the file is
           // read, so a large drawing can be cancelled from the moment it was chosen.
           const controller = new AbortController();
-          const showBanner = (percent: number, preparing: boolean) => ({ id: importId, name: file.name, percent, preparing, controller });
-          // Only imports that take noticeable time show the progress banner (no flash for normal files).
-          let percent = 0;
-          let bannerShown = false;
-          ownBannerTimer = window.setTimeout(() => {
+          const progress = (phase: DrawingImport['phase'], percent: number | null): DrawingImport =>
+            ({ id: importId, name: file.name, startedAt, phase, percent, controller });
+          let current = progress('read', 0);
+          let bannerShown = file.size > MAX_CAPTURED_SOURCE_BYTES;
+          const publish = () => {
             bannerShown = true;
-            setImportProgress(showBanner(percent, false));
-          }, IMPORT_BANNER_DELAY_MS);
+            const snapshot = current;
+            setImportProgress(cur => cur && cur.id > importId ? cur : snapshot);
+          };
+          const report = (phase: DrawingImport['phase'], percent: number | null) => {
+            current = progress(phase, percent);
+            if (bannerShown) publish();
+          };
+          if (bannerShown) publish();
+          else ownBannerTimer = window.setTimeout(publish, IMPORT_BANNER_DELAY_MS);
           const onImportKey = (e: KeyboardEvent) => {
             if (e.key !== 'Escape') return;
             // With imports overlapping, Esc cancels the one whose banner is shown (or any, before a banner is up).
@@ -6883,20 +6888,18 @@ export const App: React.FC = () => {
           let buf: ArrayBuffer;
           let dxfRes: Awaited<ReturnType<typeof parseDxfBytesAsync>> | null = null;
           try {
-            buf = await file.arrayBuffer();
+            buf = await readDxfFile(file, controller.signal, percent => report('read', percent));
             if (controller.signal.aborted) throw new DxfImportCancelledError();
             const bytes = new Uint8Array(buf);
             if (!looksLikeBinaryDwg(bytes)) {
+              report('parse', 0);
               dxfRes = await parseDxfBytesAsync(bytes, file.name, {
                 signal: controller.signal,
                 isMemoryExhausted: () => isJsHeapNearLimit(),
                 relieveMemory: () => relieveJsHeap(),
-                onProgress: (fraction) => {
-                  percent = Math.round(fraction * 100);
-                  // Also brings this import's banner back if another import that finished took it away.
-                  if (bannerShown) setImportProgress((cur) => (!cur || cur.id === importId ? showBanner(percent, false) : cur));
-                },
+                onProgress: fraction => report('parse', Math.floor(fraction * 100)),
               });
+              report('index', null);
               // The read drawing still has to be laid out, rendered and indexed: stop here, with the clear
               // message, rather than in the renderer's "Out of Memory" page while it is shown.
               const sceneLeaves = estimateExpandedLeaves(dxfRes.doc, 5_000_000);
@@ -6936,7 +6939,7 @@ export const App: React.FC = () => {
               // long task, and the frozen screen keeps showing "100 %" with a Cancel button that no longer
               // works (a click on it would then land on the panel underneath once the banner goes away).
               flushSync(() => setImportProgress(cur =>
-                cur && cur.id > importId ? cur : showBanner(100, true)));
+                cur && cur.id > importId ? cur : progress('display', null)));
               await new Promise<void>((resolve) => {
                 // rAF does not fire in a hidden/minimised window: the timeout keeps the import moving.
                 requestAnimationFrame(() => setTimeout(resolve, 0));
@@ -7017,6 +7020,9 @@ export const App: React.FC = () => {
         }
         const msg = (err as Error).message || String(err);
         const failLower = file.name.toLowerCase();
+        if (failLower.endsWith('.dxf')) {
+          setFileNotice(uiLang === 'da' ? `Kunne ikke åbne "${file.name}". Se kommandologgen.` : `Could not open "${file.name}". See command history.`);
+        }
         const failKey = failLower.endsWith('.dwg')
           ? 'import_failed_dwg'
           : failLower.endsWith('.dxf')
@@ -7065,7 +7071,22 @@ export const App: React.FC = () => {
               const items = await tauriInvoke('take_pending_open_files');
               if (Array.isArray(items)) {
                 for (const item of items) {
-                  if (item && typeof item.name === 'string' && Array.isArray(item.bytes)) {
+                  if (!item || typeof item.name !== 'string') continue;
+                  if (item.error) {
+                    const message = item.error === 'too-large'
+                      ? (uiLang === 'da' ? 'DXF-filen er over 1 GiB. Prøv Filer → Åbn.' : 'DXF exceeds 1 GiB. Try File → Open.')
+                      : (uiLang === 'da' ? 'Filen kunne ikke læses. Prøv Filer → Åbn.' : 'Cannot read file. Try File → Open.');
+                    setFileNotice(message);
+                    appendLogs([message]);
+                  } else if (typeof item.token === 'number' && typeof item.size === 'number') {
+                    const f: DesktopDxf = {name: item.name, size: item.size, token: item.token, invoke: tauriInvoke};
+                    try {
+                      markDirectFile(f);
+                      await desktopOpenFileRef.current(f);
+                    } finally {
+                      await tauriInvoke('close_pending_dxf', {token: f.token}).catch(() => {});
+                    }
+                  } else if (Array.isArray(item.bytes)) {
                     const f = new File([new Uint8Array(item.bytes as number[])], item.name);
                     markDirectFile(f);
                     await desktopOpenFileRef.current(f);
@@ -9640,44 +9661,7 @@ export const App: React.FC = () => {
         historyExpanded={cliHistoryExpanded}
         notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
           <>
-            {importProgress && (
-              // Floats above the command line: an in-flow row would resize the canvas (and move the view) on every open.
-              <div className="cli-import-overlay">
-                <div className="sw-update-banner import-progress-banner" role="status" aria-live="polite" data-testid="import-progress">
-                  <div className="import-progress-banner__body">
-                    <span className="sw-update-banner__text">
-                      {importProgress.preparing
-                        ? uiLang === 'da'
-                          ? `Klargør "${importProgress.name}" til visning …`
-                          : `Preparing "${importProgress.name}" for display …`
-                        : uiLang === 'da'
-                          ? `Åbner "${importProgress.name}" … ${importProgress.percent} %`
-                          : `Opening "${importProgress.name}" … ${importProgress.percent} %`}
-                    </span>
-                    <div
-                      className="update-progress-track"
-                      role="progressbar"
-                      aria-label={uiLang === 'da' ? 'Åbner fil' : 'Opening file'}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={importProgress.percent}
-                    >
-                      <div className="update-progress-fill" style={{ width: `${Math.max(4, Math.min(100, importProgress.percent))}%` }} />
-                    </div>
-                  </div>
-                  {!importProgress.preparing && (
-                    <button
-                      type="button"
-                      className="sw-update-banner__btn"
-                      data-testid="import-progress-cancel"
-                      onClick={() => importProgress.controller.abort()}
-                    >
-                      {uiLang === 'da' ? 'Annullér' : 'Cancel'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
+            {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}
             {(fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
               <div className={fileNotice && !importProgress && (!errorReportOffer || dialog === 'feedback')
                 ? 'cli-import-overlay' : 'cli-notices'}>

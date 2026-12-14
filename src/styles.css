@@ -6294,19 +6294,38 @@ html, body, #root {
   border-color: var(--accent-strong);
 }
 
-/* Floats above the command line so showing/hiding it never resizes the canvas. */
+/* Keep the drawing visible and the viewport stable while opening a file. */
 .cli-import-overlay {
-  position: absolute;
-  right: 10px;
-  bottom: calc(100% + 8px);
+  position: fixed;
+  top: min(178px, 35vh);
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 40;
+  width: min(500px, 90vw);
   max-width: calc(100% - 20px);
 }
 
 .import-progress-banner {
-  width: min(560px, 100%);
+  width: 100%;
+  border-color: var(--accent);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
+.import-filename { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.import-details { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; color: var(--text-muted); }
+.import-time { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 600; }
+.import-spinner {
+  width: 24px; height: 24px; flex: none; border-radius: 50%;
+  border: 3px solid rgba(var(--accent-rgb), .23); border-top-color: var(--accent);
+}
+.import-progress-banner .update-progress-fill { background: var(--accent); transition: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .import-spinner { animation: import-spin 1s linear infinite; }
+  .import-progress-banner [role="progressbar"]:not([aria-valuenow]) .update-progress-fill {
+    animation: import-sweep 1.5s ease-in-out infinite alternate;
+  }
+}
+@keyframes import-spin { to { transform: rotate(360deg); } }
+@keyframes import-sweep { to { transform: translateX(186%); } }
 
 .import-progress-banner__body {
   display: flex;
