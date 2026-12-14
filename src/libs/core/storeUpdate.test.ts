@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  _resetAppUpdaterForTest, applyAppUpdate, armStoreUpdateOnClose, checkForAppUpdates,
+  _resetAppUpdaterForTest, applyAppUpdate, checkForAppUpdates,
   getAppUpdateState, initAppUpdater, setAppUpdateMode, setAppUpdateSafetyContext,
   triggerRibbonAppUpdateAction, canDirectRestartAppUpdate,
 } from './appUpdater';
@@ -56,8 +56,8 @@ describe('Microsoft Store update channel', () => {
   it('does not request a restart for install on close', async () => {
     const { actions } = host('auto');
     await checkForAppUpdates();
-    await armStoreUpdateOnClose(true);
-    expect(canDirectRestartAppUpdate(getAppUpdateState())).toBe(false);
+    expect(getAppUpdateState().installOnExitArmed).toBe(true);
+    expect(canDirectRestartAppUpdate(getAppUpdateState())).toBe(true);
     await applyAppUpdate({storeOnClose: true});
     expect(actions).toEqual(['check', 'prefetch', 'installOnClose']);
   });
@@ -82,17 +82,40 @@ describe('Microsoft Store update channel', () => {
     expect(s).toMatchObject({ status: 'available', availableVersion: null, updateSource: 'store' });
     expect(actions).toEqual(['check']);
   });
-  it('prefetch never installs or arms close without a user action', async () => {
+  it.each(['notify', 'off'] as const)('disarms on switching to %s and ignores stale close events', async mode => {
     const { actions, invoke } = host('auto');
     expect((await checkForAppUpdates()).status).toBe('ready-to-restart');
     expect(actions).toEqual(['check', 'prefetch']);
-    expect(invoke).not.toHaveBeenCalledWith('store_install_on_close', expect.anything());
-    await armStoreUpdateOnClose(true);
+    expect(invoke).toHaveBeenCalledWith('store_install_on_close', { armed: true });
     expect(getAppUpdateState().installOnExitArmed).toBe(true);
-    setAppUpdateMode('off');
+    setAppUpdateMode(mode);
     await Promise.resolve();
     expect(invoke).toHaveBeenLastCalledWith('store_install_on_close', { armed: false });
     expect(getAppUpdateState().installOnExitArmed).toBe(false);
+    expect((await applyAppUpdate({ storeOnClose: true })).ok).toBe(false);
+    expect(actions).toEqual(['check', 'prefetch']);
+    setAppUpdateMode('auto');
+    await Promise.resolve();
+    expect(getAppUpdateState().installOnExitArmed).toBe(true);
+  });
+  it('respects a mode change during a background download', async () => {
+    const { invoke } = host('auto', { answer: action => {
+      if (action === 'prefetch') setAppUpdateMode('notify');
+    } });
+    expect((await checkForAppUpdates()).status).toBe('ready-to-restart');
+    expect(invoke).not.toHaveBeenCalledWith('store_install_on_close', { armed: true });
+  });
+  it('consumes close once and never discards unsaved work', async () => {
+    const { actions } = host('auto');
+    await checkForAppUpdates();
+    setAppUpdateSafetyContext({ hasUnsavedWork: true, hasUserDrawingOpen: true });
+    expect((await applyAppUpdate({ storeOnClose: true })).action).toBe('blocked-unsaved');
+    expect(getAppUpdateState().installOnExitArmed).toBe(false);
+    setAppUpdateSafetyContext({ hasUnsavedWork: false, hasUserDrawingOpen: true });
+    expect((await applyAppUpdate({ storeOnClose: true })).ok).toBe(false);
+    expect(actions).toEqual(['check', 'prefetch']);
+    expect((await applyAppUpdate()).ok).toBe(true);
+    expect(actions.at(-1)).toBe('install');
   });
   it('blocks before download and after flush, including requests to discard', async () => {
     const dirty = (value: boolean) => setAppUpdateSafetyContext({ hasUnsavedWork: value, hasUserDrawingOpen: true });

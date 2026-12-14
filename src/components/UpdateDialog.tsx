@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { storeGuidance, updateSupportText } from '@core/updateSupport';
 import {
-  armStoreUpdateOnClose,
   AppLanguage,
   AppUpdateMode,
   AppUpdateState,
@@ -228,6 +227,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
 
   const isMsixStore = updateState.bundleKind === 'msix';
   const directStore = isMsixStore && updateState.updateSource === 'store';
+  const storeReady = directStore && updateState.status === 'ready-to-restart';
   const storeBlocked = updateState.otherInstancesRunning || updateState.instanceProbeFailed;
   const [copied, setCopied] = useState(false);
   const supportText = updateSupportText(updateState);
@@ -495,16 +495,10 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           </div>
         )}
 
-        {updateState.status === 'ready-to-restart' && (
+        {updateState.status === 'ready-to-restart' && !directStore && (
           <div className="update-status-card update-status-card--accent" role="status" aria-live="polite">
             <strong>{tUi('update.dialog.readyTitle', uiLang)}</strong>
-            {directStore ? (
-              <p className="update-status-sub" data-testid="store-install-timing">
-                {updateState.installOnExitArmed
-                  ? (isDa ? 'Når du lukker Desk2D, bliver du bedt om at gemme eventuelle ændringer før installation.' : 'When closing Desk2D, you will be asked to save any changes before installation.')
-                  : (isDa ? 'Vælg installation nu eller ved lukning.' : 'Choose to install now or when closing.') }
-              </p>
-            ) : updateState.installOnExitArmed ? (
+            {updateState.installOnExitArmed ? (
               <p className="update-status-sub" data-testid="update-install-on-exit">
                 {tUi('update.dialog.installOnExit', uiLang)}
               </p>
@@ -518,7 +512,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
               updateState.autoUpdateDeferredReason === 'instance-probe-failed') && (
               <p className="update-status-sub">{tUi('update.dialog.deferredMultiInstance', uiLang)}</p>
             )}
-            {!directStore && updateState.autoUpdateDeferredReason === 'mode-changed' && (
+            {updateState.autoUpdateDeferredReason === 'mode-changed' && (
               <p className="update-status-sub">{tUi('update.dialog.deferredModeChanged', uiLang)}</p>
             )}
           </div>
@@ -531,10 +525,14 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           >
             {directStore || !actionable ? (
               <>
-                <strong className="update-store-title">Microsoft Store · Desk2D</strong>
+                <strong className="update-store-title">{storeReady
+                  ? (isDa ? 'Opdateringen er klar' : 'Update ready') : 'Microsoft Store · Desk2D'}</strong>
                 <p className="update-store-body">
-                  {actionable
-                    ? (isDa ? 'Gem tegningerne først. Windows kan bede om godkendelse. Hvis Desk2D ikke genstarter, så åbn appen fra Start.' : 'Save drawings first. Windows may ask for permission. If Desk2D does not restart, open it from Start.')
+                  {storeReady && updateState.installOnExitArmed
+                    ? (isDa ? 'Arbejder du videre, installeres opdateringen, når du lukker Desk2D. Windows kan bede om godkendelse.'
+                      : 'If you keep working, the update installs when you close Desk2D. Windows may ask for permission.')
+                    : actionable
+                    ? (isDa ? 'Windows kan bede om godkendelse og genstarte Desk2D.' : 'Windows may ask for permission and restart Desk2D.')
                     : tUi('settings.updates.storeManagedHint', uiLang)}
                 </p>
                 {actionable && hasUnsavedWork && (
@@ -557,15 +555,8 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                   <div className="update-store-actions">
                     <button type="button" className="btn-primary update-primary-cta" data-testid="store-install" data-autofocus
                       disabled={hasUnsavedWork || storeBlocked} onClick={() => onApplyUpdate()}>
-                      {isDa ? 'Opdatér nu' : 'Update now'}
+                      {isDa ? 'Opdatér og genstart' : 'Update and restart'}
                     </button>
-                    {updateState.status === 'ready-to-restart' && (
-                      <button type="button" className="update-ghost-btn" data-testid="store-arm"
-                        onClick={() => void armStoreUpdateOnClose(!updateState.installOnExitArmed)}>
-                        {updateState.installOnExitArmed ? (isDa ? 'Annuller ved lukning' : 'Cancel on close')
-                          : (isDa ? 'Installér ved lukning' : 'Install on close')}
-                      </button>
-                    )}
                   </div>
                 )}
               </>
@@ -833,7 +824,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
 
       <div className="modal-footer update-dialog-footer">
         <div className="update-footer-left">
-          <button
+          {!storeReady && <button
             type="button"
             className="update-ghost-btn"
             data-testid="update-check-again-btn"
@@ -841,7 +832,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             onClick={onCheckNow}
           >
             {tUi('update.dialog.checkAgain', uiLang)}
-          </button>
+          </button>}
           {updateState.status === 'available' && updateState.availableVersion && (
             <button
               type="button"
@@ -857,7 +848,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           )}
         </div>
         <div className="update-footer-right">
-          <a
+          {!storeReady && <a
             href={changelogUrl}
             className="update-ghost-link"
             target="_blank"
@@ -865,7 +856,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             onClick={(e) => handleOpenExternal(e, changelogUrl)}
           >
             {tUi('update.dialog.fullChangelog', uiLang)}
-          </a>
+          </a>}
           <button
             type="button"
             className="update-ghost-btn"
@@ -873,9 +864,9 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             disabled={installing}
             onClick={onClose}
           >
-            {tUi('update.dialog.close', uiLang)}
+            {storeReady ? (isDa ? 'Arbejd videre' : 'Keep working') : tUi('update.dialog.close', uiLang)}
           </button>
-          {isMsixStore && !busy && (
+          {isMsixStore && !busy && ((!directStore && actionable) || showErrorCard || updateState.storeReceipt === 'unchanged') && (
             <a
               href={DESK2D_MS_STORE_WEB_URL}
               className={actionable && !directStore ? 'btn-primary update-primary-cta update-store-cta' : 'update-ghost-btn update-store-cta'}

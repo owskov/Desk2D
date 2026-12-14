@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.22] - 2026-12-14
+
+### Changed
+- In Automatic mode, Desk2D downloads updates in the background when Windows allows it. Click Update and restart or keep working to install when you close Desk2D. Windows may ask for permission. Unsaved changes and other running instances still block installation. Notify and manual modes keep installation under your control.
+- After a confirmed Store update from Desk2D, a short message shows the new version and links to the release notes.
+
 ## [1.0.0-beta.21] - 2026-12-14
 
 ### Fixed

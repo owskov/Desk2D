@@ -25,7 +25,9 @@ import {
   acquireInstanceWebLock,
   allocateUniqueTableHandle,
   applyAppUpdate,
-  armStoreUpdateOnClose,
+  DESK2D_CHANGELOG_URL_DA,
+  DESK2D_CHANGELOG_URL_EN,
+  openAllowedUpdateUrl,
   type ApplyAppUpdateOptions,
   applyDynamicGripAction,
   applyEntityGripMove,
@@ -2209,7 +2211,7 @@ export const App: React.FC = () => {
       hasUserDrawingOpen: anyUserDrawingOpen,
     });
     setAppUpdateSafetyContext({
-      hasUnsavedWork: anyDirty,
+      hasUnsavedWork: anyDirty || (appUpdate.bundleKind === 'msix' && tabs.some(t => t.beditSession)),
       hasUserDrawingOpen: anyUserDrawingOpen,
     });
     if (!anyDirty) return;
@@ -2219,7 +2221,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [tabs]);
+  }, [tabs, appUpdate.bundleKind]);
 
   const mutateTab = useCallback(
     (updater: (tab: DocTabState) => DocTabState) => {
@@ -2346,9 +2348,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     const onStoreClose = () => {
       const current = getAppUpdateState();
-      if (current.updateSource !== 'store' || !current.installOnExitArmed) return;
-      openModal('update');
-      void armStoreUpdateOnClose(false).then(() => applyAppUpdate({ storeOnClose: true }));
+      if (current.updateSource !== 'store' || current.mode !== 'auto' || !current.installOnExitArmed) return;
+      void applyAppUpdate({ storeOnClose: true }).then(result => {
+        if (!result.ok) openModal('update');
+      });
     };
     window.addEventListener('desk2d-store-close', onStoreClose);
     return () => window.removeEventListener('desk2d-store-close', onStoreClose);
@@ -4538,10 +4541,11 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const updatedNotice = uiLang === 'da' ? `Desk2D er opdateret til v${appUpdate.currentVersion}.`
+    : `Desk2D updated to v${appUpdate.currentVersion}.`;
   useEffect(() => {
     if (appUpdate.storeReceipt === 'verified') {
-      setFileNotice(uiLang === 'da' ? `Desk2D er opdateret til v${appUpdate.currentVersion}.`
-        : `Desk2D updated to v${appUpdate.currentVersion}.`);
+      setFileNotice(updatedNotice);
     } else if (appUpdate.storeReceipt === 'submitted') {
       setFileNotice(uiLang === 'da' ? 'Hvis Desk2D ikke genstarter efter installationen, så åbn appen fra Start.'
         : 'If Desk2D does not restart after installation, open it from Start.');
@@ -4549,7 +4553,7 @@ export const App: React.FC = () => {
       setFileNotice(uiLang === 'da' ? 'Samme version kører stadig. Tjek opdateringen i Microsoft Store.'
         : 'The same version is still running. Check the update in Microsoft Store.');
     }
-  }, [appUpdate.storeReceipt, appUpdate.currentVersion, uiLang]);
+  }, [appUpdate.storeReceipt, updatedNotice, uiLang]);
   /** Large-file import progress (DXF streams in slices so the UI stays responsive and can cancel). */
   /**
    * Large-file import banner. It belongs to one import (`id`) and its Cancel aborts that import's own
@@ -4562,7 +4566,11 @@ export const App: React.FC = () => {
   const scenePreparation = useRef(Promise.resolve());
   const importProgressRef = useRef(importProgress);
   importProgressRef.current = importProgress;
-  useEffect(() => (fileNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined), [fileNotice]);
+  const showingWelcome = welcome && !dialog && (welcome.manual || (startupReady && !activeCommand &&
+    tabs.length === 1 && currentTab.tabId === initialTabId && !currentTab.dirty));
+  const pauseUpdateNotice = fileNotice === updatedNotice && (!startupReady || showingWelcome || !!dialog);
+  useEffect(() => (fileNotice && !pauseUpdateNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined),
+    [fileNotice, pauseUpdateNotice]);
 
   const handleExportWBlock = useCallback((req?: WBlockRequest) => {
     try {
@@ -8565,8 +8573,7 @@ export const App: React.FC = () => {
       }}
     >
       {dxfDialog}
-      {welcome && !dialog && (welcome.manual || (startupReady && !activeCommand && tabs.length === 1 &&
-        currentTab.tabId === initialTabId && !currentTab.dirty)) && (
+      {welcome && showingWelcome && (
         <QuickSetup value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
           onDismiss={() => welcome.manual || defaults.configured ? setWelcome(null) : saveDefaults(defaults)}
           onAccept={() => {
@@ -9746,6 +9753,12 @@ export const App: React.FC = () => {
                 {fileNotice && (
                   <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice">
                     <span className="sw-update-banner__text">{fileNotice}</span>
+                    {fileNotice === updatedNotice && (
+                      <button type="button" className="sw-update-banner__btn" data-testid="update-whats-new"
+                        onClick={() => void openAllowedUpdateUrl(uiLang === 'da' ? DESK2D_CHANGELOG_URL_DA : DESK2D_CHANGELOG_URL_EN)}>
+                        {uiLang === 'da' ? 'Se nyheder' : 'What’s new'}
+                      </button>
+                    )}
                     <button type="button" className="sw-update-banner__btn" onClick={() => setFileNotice(null)}>
                       OK
                     </button>
@@ -10379,8 +10392,8 @@ export const App: React.FC = () => {
         appUpdate={appUpdate}
         updateTelemetryConsent={updateTelemetryConsent}
         usageCounterEnabled={usageCounterEnabled}
-        hasUnsavedWork={tabs.some((t) => t.dirty || Boolean(t.beditSession?.dirty))}
-        hasActiveBedit={tabs.some((t) => Boolean(t.beditSession?.dirty))}
+        hasUnsavedWork={tabs.some(t => t.dirty || (appUpdate.bundleKind === 'msix' ? !!t.beditSession : !!t.beditSession?.dirty))}
+        hasActiveBedit={tabs.some(t => appUpdate.bundleKind === 'msix' ? !!t.beditSession : !!t.beditSession?.dirty)}
         onUpdateAppUpdateMode={handleUpdateAppUpdateMode}
         onUpdateTelemetryConsent={handleUpdateTelemetryConsent}
         onUpdateUsageCounterEnabled={handleUpdateUsageCounterEnabled}

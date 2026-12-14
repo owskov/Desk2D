@@ -163,6 +163,7 @@ export default {
 
       await recordStep('Store app', 'Settings › Updates › install and retry', 'Store IPC only, error report preview, no EXE', async () => {
         // Emulate the native boundary only. The actual Store and its rollout cannot run in a browser.
+        await page.evaluate(() => localStorage.setItem('desk2d_store_install_from_v1', '1.0.0-beta.15'));
         await page.addInitScript(() => {
           window.storeCalls = [];
           window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
@@ -171,6 +172,7 @@ export default {
               windowsBuild: 26100, runningInstanceCount: 1, telemetryDisabledByEnv: true,
             };
             if (cmd === 'get_running_instance_count') return { totalCount: 1, sameSessionCount: 1 };
+            if (cmd === 'store_install_on_close') { window.storeArmed = args.armed; return null; }
             if (cmd === 'store_update') {
               window.storeCalls.push(args.action);
               if (args.action === 'install' || args.action === 'installOnClose') {
@@ -185,8 +187,10 @@ export default {
         });
         guards.setNextNativeDialogDecision('accept');
         await page.reload({ waitUntil: 'load' });
+        await page.getByTestId('update-whats-new').waitFor({ timeout: 5000 });
         await page.getByTestId('ribbon-settings').click({ timeout: 10000 });
         await page.getByTestId('settings-store-managed-hint').waitFor({ timeout: 4000 });
+        assert(!await page.getByTestId('settings-open-store-btn').count(), 'No redundant Store link in Settings');
         const mode = page.getByTestId('settings-update-mode');
         assert(await mode.locator('option').count() === 3, 'Store mode should support auto, notify and manual');
         await mode.selectOption('notify');
@@ -197,6 +201,7 @@ export default {
         assert(await page.getByTestId('update-manual-download-link').count() === 0, 'No EXE offered');
         await install.click();
         await page.getByTestId('update-error-card').waitFor({ timeout: 4000 });
+        await page.getByTestId('update-ms-store-link').waitFor({ timeout: 4000 });
         const calls = await page.evaluate(() => window.storeCalls);
         assert(calls.join(',') === 'check,download,install', 'Store sequence: ' + calls.join(','));
         await page.locator('[data-testid="update-support"] summary').click();
@@ -210,15 +215,31 @@ export default {
         await page.getByTestId('ribbon-settings').click();
         await mode.selectOption('auto');
         await page.getByTestId('settings-check-updates-btn').click();
-        const arm = page.getByTestId('store-arm');
-        await arm.waitFor({ timeout: 4000 });
-        await arm.click();
-        await page.waitForFunction(() => /cancel|annuller/i.test(document.querySelector('[data-testid="store-arm"]')?.textContent ?? ''), null, { timeout: 3000 });
+        await page.waitForFunction(() => window.storeArmed === true, null, { timeout: 5000 });
+        await install.waitFor({ timeout: 4000 });
+        for (const id of ['store-arm', 'update-ms-store-link', 'update-check-again-btn']) {
+          assert(await page.getByTestId(id).count() === 0, 'Unnecessary Store control: ' + id);
+        }
+        await page.getByTestId('update-close-btn').click();
+        const ribbon = page.getByTestId('ribbon-update-btn');
+        assert(/update and restart|opdatér og genstart/i.test(await ribbon.innerText()), 'Direct restart must remain visible');
         await page.evaluate(() => window.dispatchEvent(new Event('desk2d-store-close')));
-        await page.getByTestId('store-receipt').waitFor({ timeout: 4000 });
+        await page.waitForFunction(() => window.storeCalls.includes('installOnClose'), null, { timeout: 4000 });
+        assert(!await page.getByTestId('update-close-btn').isVisible(), 'Normal close should not open a second dialog');
         const retry = await page.evaluate(() => window.storeCalls);
         assert(retry.join(',') === 'check,prefetch,installOnClose', 'Store close sequence: ' + retry.join(','));
-        return 'Access denied, editable report, retry, background download and install on close';
+        await page.reload({ waitUntil: 'load' });
+        await page.evaluate(() => { window.storeAllow = true; });
+        await page.getByTestId('ribbon-settings').click({ timeout: 10000 });
+        await page.getByTestId('settings-check-updates-btn').click();
+        await page.waitForFunction(() => window.storeArmed === true, null, { timeout: 5000 });
+        await page.getByTestId('update-close-btn').click();
+        await ribbon.click();
+        await page.waitForFunction(() => window.storeCalls.includes('install'), null, { timeout: 4000 });
+        assert(!await page.getByTestId('update-close-btn').isVisible(), 'Direct action must not ask twice');
+        assert(await page.evaluate(() => !window.storeArmed && window.storeCalls.join(',') === 'check,prefetch,install'),
+          'A single ribbon click should cancel the close hook and request restart once');
+        return 'Verified receipt, error report, retry, automatic install on close and single-click restart';
       });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);

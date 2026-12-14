@@ -2,6 +2,35 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.22",
+      "storeNotesEn": "In Automatic mode, Desk2D downloads updates in the background when Windows allows it. Click Update and restart or keep working to install when you close Desk2D. Windows may ask for permission.",
+      "storeNotesDa": "I automatisk tilstand henter Desk2D opdateringer i baggrunden, når Windows tillader det. Klik på Opdatér og genstart, eller arbejd videre og få opdateringen installeret, når du lukker Desk2D. Windows kan bede om godkendelse.",
+      "date": "2026-12-14",
+      "status": "released",
+      "headlineEn": "Simpler Microsoft Store updates",
+      "headlineDa": "Enklere opdateringer fra Microsoft Store",
+      "summaryEn": "Starting with this version, one button lets you restart now. In Automatic mode you can also keep working and update at closing time.",
+      "summaryDa": "Fra denne version kan du genstarte med én knap. I automatisk tilstand kan du også arbejde videre og opdatere ved lukning.",
+      "highlights": [
+        {
+          "tagEn": "Microsoft Store",
+          "tagDa": "Microsoft Store",
+          "commands": [
+            "OPTIONS"
+          ],
+          "en": "In Automatic mode, Desk2D downloads updates in the background when Windows allows it. Click Update and restart or keep working to install when you close Desk2D. Windows may ask for permission.",
+          "da": "I automatisk tilstand henter Desk2D opdateringer i baggrunden, når Windows tillader det. Klik på Opdatér og genstart, eller arbejd videre og få opdateringen installeret, når du lukker Desk2D. Windows kan bede om godkendelse."
+        },
+        {
+          "tagEn": "After updating",
+          "tagDa": "Efter opdateringen",
+          "commands": [],
+          "en": "After a confirmed Store update from Desk2D, a short message shows the new version and links to the release notes.",
+          "da": "Når Desk2D har bekræftet Store-opdateringen, vises en kort besked med den nye version og et link til nyhederne."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.21",
       "storeNotesEn": "See elapsed time and progress when opening a large DXF, cancel with Esc and confirm files over 1 GiB. Reopen Welcome from Home. For future updates, choose Update and restart or install on close. If Windows does not reopen Desk2D, open it from Start.",
       "storeNotesDa": "Se tid og fremdrift, når du åbner en stor DXF. Afbryd med Esc, og bekræft filer over 1 GiB. Åbn Velkomst fra Start. Vælg fremover Opdatér og genstart eller installation ved lukning. Hvis Windows ikke genåbner Desk2D, så åbn appen fra Start.",

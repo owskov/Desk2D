@@ -1357,7 +1357,9 @@ export function setAppUpdateMode(mode: AppUpdateMode): AppUpdateMode {
     const invoke = getActiveTauriInvoke();
     if (invoke) void downloadStoreUpdate(invoke, true);
   }
-  if (state.updateSource === 'store' && state.installOnExitArmed && saved === 'off') void armStoreUpdateOnClose(false);
+  if (state.updateSource === 'store' && state.status === 'ready-to-restart') {
+    void armStoreUpdateOnClose(saved === 'auto');
+  }
   return saved;
 }
 
@@ -1427,7 +1429,10 @@ async function downloadStoreUpdate(invoke: TauriInvokeFn, background: boolean) {
   }, PROGRESS_POLL_INTERVAL_MS);
   try {
     const result = await invoke('store_update', { action: background ? 'prefetch' : 'download' });
-    if (result === 'ready') patchState({ status: 'ready-to-restart', downloadProgress: 100 });
+    if (result === 'ready') {
+      patchState({ status: 'ready-to-restart', downloadProgress: 100 });
+      if (background && state.mode === 'auto') await armStoreUpdateOnClose(true);
+    }
     else if (result === 'current') patchState({ status: 'up-to-date', availableVersion: null });
     else if (result === 'interactive') patchState({ status: 'available' });
     else throw new Error();
@@ -1438,13 +1443,22 @@ async function downloadStoreUpdate(invoke: TauriInvokeFn, background: boolean) {
   } finally { clearInterval(poll); }
 }
 
-export async function armStoreUpdateOnClose(armed: boolean) {
+// The host consumes the flag once. Never re-arm on a failed or cancelled close.
+let storeArmRequest = 0;
+async function armStoreUpdateOnClose(armed: boolean) {
   const invoke = getActiveTauriInvoke();
   if (!invoke || state.updateSource !== 'store' || state.status !== 'ready-to-restart') return;
+  const request = ++storeArmRequest;
+  if (!armed) patchState({ installOnExitArmed: false });
   try {
     await invoke('store_install_on_close', { armed });
-    if (state.status === 'ready-to-restart') patchState({ installOnExitArmed: armed });
-  } catch (e) { storeFailed('install', e); }
+    if (request === storeArmRequest && state.status === 'ready-to-restart') {
+      patchState({ installOnExitArmed: armed });
+    }
+  } catch {
+    // Keep the staged update available for a direct click on older hosts.
+    if (request === storeArmRequest) patchState({ installOnExitArmed: false });
+  }
 }
 
 async function applyStoreUpdate(invoke: TauriInvokeFn, onClose = false): Promise<ApplyAppUpdateResult> {
@@ -1453,10 +1467,11 @@ async function applyStoreUpdate(invoke: TauriInvokeFn, onClose = false): Promise
     if (getAppUpdateState().status === 'up-to-date') return { ok: true, action: 'noop' };
   }
   if (state.status !== 'ready-to-restart') return { ok: false, action: 'noop' };
-  if (state.installOnExitArmed) await armStoreUpdateOnClose(false);
+  if (!onClose) await armStoreUpdateOnClose(false);
   if (state.status !== 'ready-to-restart') return { ok: false, action: 'noop' };
   await runBeforeInstallFlush();
   const probe = await refreshRunningInstanceProbe(invoke);
+  if (onClose && state.mode !== 'auto') return { ok: false, action: 'noop' };
   if (hasUnsavedWork) {
     patchState({ autoUpdateDeferredReason: 'unsaved-work' });
     return { ok: false, action: 'blocked-unsaved' };
@@ -1472,7 +1487,7 @@ async function applyStoreUpdate(invoke: TauriInvokeFn, onClose = false): Promise
   try {
     const result = await invoke('store_update', { action: onClose ? 'installOnClose' : 'install' });
     if (result === 'submitted') {
-      patchState({ status: 'idle', storeReceipt: 'submitted' });
+      patchState({ status: 'idle', storeReceipt: onClose ? undefined : 'submitted' });
       return { ok: true, action: 'submitted' };
     }
     if (result !== 'current') throw new Error();
@@ -1979,6 +1994,13 @@ export async function applyAppUpdate(options?: ApplyAppUpdateOptions): Promise<A
     if (state.bundleKind === 'msix' && state.updateSource === 'store') {
       const host = getActiveTauriInvoke();
       if (!host) return { ok: false, action: 'noop' };
+      if (options?.storeOnClose) {
+        if (state.mode !== 'auto' || !state.installOnExitArmed || state.status !== 'ready-to-restart') {
+          return { ok: false, action: 'noop' };
+        }
+        ++storeArmRequest;
+        patchState({ installOnExitArmed: false });
+      }
       if (hasUnsavedWork) return { ok: false, action: 'blocked-unsaved' };
       return await applyStoreUpdate(host, options?.storeOnClose);
     }
@@ -2667,7 +2689,7 @@ export function hasActionableAppUpdate(s: AppUpdateState): boolean {
  */
 export function canDirectRestartAppUpdate(s: AppUpdateState): boolean {
   if (s.bundleKind === 'msix') {
-    return s.status === 'ready-to-restart' && s.updateSource === 'store' && !s.installOnExitArmed;
+    return s.status === 'ready-to-restart' && s.updateSource === 'store';
   }
   return (
     s.status === 'ready-to-restart' &&
@@ -2705,6 +2727,7 @@ export async function triggerRibbonAppUpdateAction(callbacks: {
 
 /** Test-only reset helper (no-op in production runtime). */
 export function _resetAppUpdaterForTest(): void {
+  ++storeArmRequest;
   if (startupTimer) {
     clearTimeout(startupTimer);
     startupTimer = null;

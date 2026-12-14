@@ -658,8 +658,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               className={`qat-btn qat-update-btn ${props.appUpdate.status === 'ready-to-restart' ? 'ready' : ''}`}
               onClick={() => (props.onRibbonUpdateClick ? props.onRibbonUpdateClick() : props.onOpenDialog('update'))}
               title={props.appUpdate.updateSource === 'store' && canDirectRestartAppUpdate(props.appUpdate)
-                ? (uiLang === 'da' ? 'Installér fra Microsoft Store. Åbn Desk2D fra Start, hvis appen ikke genstarter.'
-                  : 'Install from Microsoft Store. Open Desk2D from Start if it does not restart.')
+                ? (props.appUpdate.installOnExitArmed
+                  ? (uiLang === 'da' ? 'Opdatér nu, eller arbejd videre, så installeres opdateringen ved lukning.'
+                    : 'Update now or keep working to install when you close Desk2D.')
+                  : (uiLang === 'da' ? 'Installér fra Microsoft Store og genstart Desk2D.' : 'Install from Microsoft Store and restart Desk2D.'))
                 : `${tUi(canDirectRestartAppUpdate(props.appUpdate) ? 'update.btn.restartTooltip' : 'update.btn.tooltip', uiLang)}${props.appUpdate.availableVersion ? ` (v${props.appUpdate.availableVersion})` : ''}`}
             >
               {props.appUpdate.status === 'downloading'
@@ -668,9 +670,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   ? `↻ ${tUi('update.btn.installing', uiLang)}`
                   : props.appUpdate.status === 'ready-to-restart'
                     ? props.appUpdate.updateSource === 'store'
-                      ? (props.appUpdate.installOnExitArmed
-                        ? (uiLang === 'da' ? 'Ved lukning' : 'On close')
-                        : (uiLang === 'da' ? '↻ Opdatér og genstart' : '↻ Update and restart'))
+                      ? (uiLang === 'da' ? '↻ Opdatér og genstart' : '↻ Update and restart')
                       : `↻ ${tUi('update.btn.restart', uiLang)}`
                     : props.appUpdate.availableVersion
                       ? `↑ v${props.appUpdate.availableVersion}`

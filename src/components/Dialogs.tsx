@@ -2609,7 +2609,7 @@ const UnitsModal: React.FC<{
                     >
                       {!isManualOnly && (
                         <option value="auto">{isMsixStore
-                          ? (uiLang === 'da' ? 'Hent automatisk, når Store tillader det' : 'Download automatically when Store allows')
+                          ? (uiLang === 'da' ? 'Automatisk ved lukning' : 'Automatic on close')
                           : tUi('settings.updates.modeAuto', uiLang)}</option>
                       )}
                       <option value="notify">
@@ -2641,7 +2641,7 @@ const UnitsModal: React.FC<{
                       <strong>{tUi('settings.updates.storeAutoTitle', uiLang)}</strong>
                       <span>{tUi('settings.updates.storeManagedHint', uiLang)}</span>
                     </div>
-                    <button
+                    {(appUpdate?.status === 'error' || appUpdate?.storeReceipt === 'unchanged') && <button
                       type="button"
                       className="mini-btn"
                       data-testid="settings-open-store-btn"
@@ -2650,7 +2650,7 @@ const UnitsModal: React.FC<{
                       }}
                     >
                       {tUi('update.dialog.openMicrosoftStore', uiLang)} ↗
-                    </button>
+                    </button>}
                   </div>
                 )}
                 <>
