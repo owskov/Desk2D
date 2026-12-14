@@ -24,9 +24,7 @@
         {
           "tagEn": "Large DXF",
           "tagDa": "Store DXF-filer",
-          "commands": [
-            "OPEN"
-          ],
+          "commands": [],
           "en": "Follow progress and elapsed time. Cancel with Esc. Files over 1 GiB require confirmation and the reader accepts files under 2 GiB when memory permits.",
           "da": "Følg tid og fremdrift. Afbryd med Esc. Bekræft filer over 1 GiB. Du kan åbne filer under 2 GiB, når hukommelsen tillader det."
         },
