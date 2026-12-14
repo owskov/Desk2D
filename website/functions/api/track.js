@@ -90,6 +90,7 @@ const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
   'annotation_styles_qa',
   'advanced_annotate_gdt',
   'automation_scripting',
+  'experimental_ai',
   'compare_data_qa',
   'power_edit_tools',
   'sheets_publish_packaging',

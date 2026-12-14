@@ -257,6 +257,7 @@ const MUTANT_CHECKS = [
       const page = await ctx.newPage();
       try {
         await attachDesk2dPageGuards(page, { redactor });
+        await page.addInitScript(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
         await openAndVerifyMutant(page, url, expectedMutantId);
         await startBlankDrawing(page);
         await page.click('[data-testid="ribbon-ai"]');
@@ -288,6 +289,7 @@ const MUTANT_CHECKS = [
       const page = await ctx.newPage();
       try {
         await attachDesk2dPageGuards(page, { redactor });
+        await page.addInitScript(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
         await openAndVerifyMutant(page, url, expectedMutantId);
         await startBlankDrawing(page);
         await page.click('[data-testid="ribbon-ai"]');

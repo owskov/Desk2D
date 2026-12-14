@@ -63,12 +63,14 @@ under review when changing edition support. Preview and Core retain their existi
   Install dependencies with `npm ci` and `npm --prefix test-lab ci` first. The npm version bump runs it automatically. Include changed generated files in the feature
   commit when developing between releases. CI checks the committed files without rewriting them.
 - `npm run release:check` validates the snapshots, executor coverage and negative controls.
-  Run `node scripts/verify-release-frontend.mjs clean dist` after a clean build. Use `agent` for
-  the local-agent frontend and `ai` for the experimental build. Checks follow imported production
+  Run `node scripts/verify-release-frontend.mjs agent dist` after the default desktop build.
+  Use `clean` for browser-only packages and `ai` for the legacy voice/Live Bridge build. Checks follow imported production
   chunks from the entry page and compare command metadata, groups, static Ribbon controls and the data-driven Power Edit catalog.
 - The release job checks the extracted portable ZIP and the MCP responses from unpacked MSI,
-  NSIS and, when packaged, MSIX executables. NSIS must match every tool, schema and prompt.
-  MSI and Store currently expose empty lists. The Store executable must match the staged binary.
+  NSIS and, when packaged, MSIX executables. All three must match every tool, schema and prompt.
+  MSI, Store and NSIS use the same verified desktop frontend. The Store executable must match the staged binary.
+  AI Chat and Connect AI Agent remain experimental. The browser app and portable ZIP explicitly
+  opt out of native MCP. Store builds retain Store updates and omit permanent external registration.
 - These checks establish catalog presence. Keep workflow tests for behavior, dynamic controls,
   permissions and UI visibility. Test installed Store identity and updates on Windows separately.
   Extend the discovery code and add a negative test when introducing a new registration mechanism.
@@ -88,7 +90,7 @@ under review when changing edition support. Preview and Core retain their existi
    npm test
    npm run check-licenses
    npm run build:ai    # verify v2 AI build stays healthy
-   npm run build       # ensure dist/ ends on clean v1 build
+   npm run build       # verify the standard desktop build with experimental AI
    ```
 4. **Run launcher smoke tests (Windows):**
    ```powershell

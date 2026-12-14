@@ -47,7 +47,13 @@ export function checkProfile(profile, expected, full) {
   if (exclusions.size) throw new Error('Stale exclusions: ' + [...exclusions]);
   const groups = new Map(expected.groups.map(g => [g.id, g]));
   for (const group of full.groups) {
+    if (profile === 'clean' && group.id === 'experimental_ai') continue;
     if (groups.get(group.id)?.tier !== group.tier) throw new Error(profile + ': missing or reclassified group ' + group.id);
+  }
+  const ai = groups.get('experimental_ai');
+  if (profile === 'clean' ? ai : !ai || ai.tier !== 'preview' || expected.isFeatureGraduated(ai)
+      || !['AICHAT', 'AICONNECT'].every(name => ai.commands.includes(name) && names.has(name))) {
+    throw new Error(profile + ': unexpected experimental AI policy');
   }
   return names;
 }

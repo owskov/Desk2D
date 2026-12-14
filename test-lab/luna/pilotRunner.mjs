@@ -269,6 +269,7 @@ export async function runMode2BMission({
     const executedLog = [];
 
     try {
+      await page.addInitScript(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
       await page.goto(srvUrl + '/', { waitUntil: 'load' });
       await waitForDesk2dReady(page, { requireTestHooks: true });
       await page.setInputFiles('[data-testid="file-open-input"]', fixturePath);
@@ -433,6 +434,7 @@ export async function runMode2BMission({
     const refPage = await refCtx.newPage();
     try {
       await attachDesk2dPageGuards(refPage, { redactor });
+      await refPage.addInitScript(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
       await refPage.goto(srvUrl + '/', { waitUntil: 'load' });
       await waitForDesk2dReady(refPage, { requireTestHooks: true });
       await refPage.setInputFiles('[data-testid="file-open-input"]', fixturePath);
@@ -585,6 +587,7 @@ export async function runMode2CMission({
     const page = await context.newPage();
     const guards = await attachDesk2dPageGuards(page, { redactor });
     try {
+      await page.addInitScript(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
       await page.goto(srvUrl + '/', { waitUntil: 'load' });
       await waitForDesk2dReady(page, { requireTestHooks: true });
 

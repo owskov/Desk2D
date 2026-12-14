@@ -119,8 +119,8 @@ function transformV2Headers(enableAi: boolean): Plugin {
 }
 
 const enableAiBuild = Boolean(process.env.VITEST) || process.env.VITE_ENABLE_AI === 'true';
-// Local AI-agent (MCP) support is part of every AI build and can be switched on alone with VITE_ENABLE_MCP=true.
-const enableMcpBuild = enableAiBuild || process.env.VITE_ENABLE_MCP === 'true';
+// Native desktop includes local AI under Preview. Browser-only distributions opt out explicitly.
+const enableMcpBuild = enableAiBuild || process.env.VITE_ENABLE_MCP !== 'false';
 const enableTestHooks = !process.env.VITEST && process.env.VITE_TEST_HOOKS === 'true';
 const enableMutantHarness = !process.env.VITEST && process.env.VITE_MUTANT_HARNESS === 'true';
 if (enableMutantHarness && !enableTestHooks) {

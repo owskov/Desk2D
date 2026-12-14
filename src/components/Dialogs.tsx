@@ -2467,6 +2467,13 @@ const UnitsModal: React.FC<{
             CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup
             while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.
           </p>
+          {__DESK2D_ENABLE_MCP__ && (
+            <p className="prop-hint" data-testid="settings-preview-ai">
+              {uiLang === 'da'
+                ? 'AI-chat er eksperimentel. Slå Preview til, og vælg AI i topbjælken. Din valgte AI-klient kan modtage tekst, billeder og tegningsdata.'
+                : 'AI Chat is experimental. Enable Preview, then choose AI on the top bar. Your chosen AI client may receive messages, images and drawing data.'}
+            </p>
+          )}
           <div className="settings-ribbon-tabs-section">
             <div className="settings-ribbon-tabs-header">
               <strong>{tUi('settings.ribbonTabs.title', uiLang)}</strong>

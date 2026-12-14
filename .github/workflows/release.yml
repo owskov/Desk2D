@@ -15,6 +15,7 @@ jobs:
     runs-on: windows-latest
     env:
       VITE_ENABLE_AI: 'false'
+      VITE_ENABLE_MCP: 'true'
 
     steps:
       - name: Preserve exact LF/binary bytes on Windows checkout (for SHA-256 fixture locks)
@@ -35,7 +36,7 @@ jobs:
           npm ci
           npm --prefix test-lab ci
 
-      - name: Run quality gates (typecheck, tests, licenses, AI sanity build, clean v1 build)
+      - name: Run quality gates (typecheck, tests, licenses, legacy AI check, portable browser build)
         shell: pwsh
         run: |
           npm run release:check
@@ -53,6 +54,7 @@ jobs:
           node scripts/verify-release-frontend.mjs ai dist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:VITE_ENABLE_AI = 'false'
+          $env:VITE_ENABLE_MCP = 'false'  # Browser-based portable ZIP only
           npm run build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -86,7 +88,7 @@ jobs:
           node test-lab/scripts/run-suite.mjs --tier 1 --skip-build --release-candidate
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build Windows installers (standard MSI and local AI setup EXE)
+      - name: Build Windows installers with experimental AI
         shell: pwsh
         env:
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
@@ -167,8 +169,19 @@ jobs:
             }
           } else { $null }
 
+          $env:VITE_ENABLE_MCP = 'true'
+          $agentDist = 'test-lab/.builds/dist-mcp-windows'
+          npm run build -- --outDir $agentDist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/verify-release-frontend.mjs agent $agentDist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node test-lab/e2e/12-local-playback-e2e.mjs --dist $agentDist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $agentManifest = Get-DirManifestHash $agentDist
+          if (-not (Get-ChildItem "$agentDist/assets/LocalAgentPanel-*.js" -File)) { throw 'Missing local chat bundle' }
+          if (Select-String -Path "$agentDist/assets/*.js" -SimpleMatch '__DESK2D_TEST__' -Quiet) { throw 'Unexpected test hooks' }
           $msiCfgPath = Join-Path $env:RUNNER_TEMP 'tauri-msi-override.json'
-          $msiCfgObj = @{ version = $msiVer; build = @{ beforeBuildCommand = '' } }
+          $msiCfgObj = @{ version = $msiVer; build = @{ beforeBuildCommand = ''; frontendDist = "../$agentDist" } }
           Set-Content -LiteralPath $msiCfgPath -Value ($msiCfgObj | ConvertTo-Json -Depth 6) -Encoding UTF8
           try {
             if ($hasCargoLock) {
@@ -180,6 +193,7 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $msiCfgPath -Force -ErrorAction SilentlyContinue
           }
+          if ($agentManifest -ne (Get-DirManifestHash $agentDist)) { throw 'Local chat bundle changed during MSI build' }
           $afterManifest = Get-DirManifestHash 'dist'
           if ($beforeManifest -ne $afterManifest) { throw "Frontend dist/ whole-directory SHA-256 manifest drifted during Tauri MSI build!" }
 
@@ -236,21 +250,12 @@ jobs:
             Remove-Item -LiteralPath $msiStage -Recurse -Force -ErrorAction SilentlyContinue
           }
 
-          # Preserve the verified Store-clean desk2d.exe (built without external auto-updater plugin)
+          # Preserve the verified Store desk2d.exe (built without external auto-updater plugin)
           # before the NSIS build overwrites src-tauri/target/release/desk2d.exe.
           Copy-Item -LiteralPath $tauriExe.FullName -Destination (Join-Path $env:RUNNER_TEMP 'desk2d-store.exe') -Force
 
           # 2b. Build NSIS setup .exe with full SemVer version (public updater key embedded if configured; private signing runs in isolated publish step)
-          # Only NSIS includes the local agent. Keep dist/ and the Store binary unchanged.
-          $env:VITE_ENABLE_MCP = 'true'
-          $agentDist = 'test-lab/.builds/dist-mcp-windows'
-          npm run build -- --outDir $agentDist
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/verify-release-frontend.mjs agent $agentDist
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $agentManifest = Get-DirManifestHash $agentDist
-          if (-not (Get-ChildItem "$agentDist/assets/LocalAgentPanel-*.js" -File)) { throw 'Missing local chat bundle' }
-          if (Select-String -Path "$agentDist/assets/*.js" -SimpleMatch '__DESK2D_TEST__' -Quiet) { throw 'Unexpected test hooks' }
+          # Reuse the same verified desktop bundle for NSIS, MSI and Store.
           $nsisCfgPath = Join-Path $env:RUNNER_TEMP 'tauri-nsis-override.json'
           $nsisCfgObj = @{ build = @{ beforeBuildCommand = ''; frontendDist = "../$agentDist" } }
           if ($enableUpdaterPubkey) {
@@ -313,7 +318,7 @@ jobs:
           if ($hasId -and $hasPub) {
             $storeExe = Join-Path $env:RUNNER_TEMP 'desk2d-store.exe'
             if (-not (Test-Path -LiteralPath $storeExe -PathType Leaf)) {
-              throw "Verified Store-clean desk2d.exe missing at $storeExe"
+              throw "Verified Store desk2d.exe missing at $storeExe"
             }
             powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-msix.ps1 -ExePath $storeExe -OutDir (Join-Path $PWD 'release\msix')
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -483,6 +488,7 @@ jobs:
     runs-on: macos-latest
     env:
       VITE_ENABLE_AI: 'false'
+      VITE_ENABLE_MCP: 'true'
       VITE_TEST_HOOKS: 'false'
     steps:
       - name: Checkout Desk2D
@@ -494,10 +500,10 @@ jobs:
           cache: 'npm'
       - name: Install npm dependencies
         run: npm ci
-      - name: Build and verify clean v1 frontend
+      - name: Build and verify desktop frontend with experimental AI
         run: |
           npm run build
-          node scripts/verify-release-frontend.mjs clean dist
+          node scripts/verify-release-frontend.mjs agent dist
       - name: Smoke-test POSIX macOS/Linux launcher
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain (Apple Silicon + Intel Universal targets)
@@ -596,6 +602,7 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       VITE_ENABLE_AI: 'false'
+      VITE_ENABLE_MCP: 'true'
       VITE_TEST_HOOKS: 'false'
     steps:
       - name: Checkout Desk2D
@@ -611,10 +618,10 @@ jobs:
           cache: 'npm'
       - name: Install npm dependencies
         run: npm ci
-      - name: Build and verify clean v1 frontend
+      - name: Build and verify desktop frontend with experimental AI
         run: |
           npm run build
-          node scripts/verify-release-frontend.mjs clean dist
+          node scripts/verify-release-frontend.mjs agent dist
       - name: Smoke-test POSIX Linux launcher
         run: bash ./desktop/launch-desk2d.sh --smoke-test
       - name: Setup Rust stable toolchain

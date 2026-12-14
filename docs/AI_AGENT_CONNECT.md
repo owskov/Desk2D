@@ -14,9 +14,10 @@ Name Desk2D in your request. An AI app that is only told *"clean these files"* m
 script instead, and such a script can replace your original files; Desk2D never does that unless you
 ask for it.
 
-> **Windows beta.16** includes local AI in the [Windows x64 setup EXE](https://desk2d.com/dl/win-setup).
-> The MSI, Store, portable ZIP, browser, macOS and Linux editions ship without the local agent.
-> For a source build, set `VITE_ENABLE_MCP=true` when building both the frontend and Tauri binary.
+> **Desktop builds after beta.19** include local chat in the installed app, including the Microsoft Store edition.
+> Choose **Settings → Show Preview / Experimental Features → Save Settings**, then **AI**.
+> Enabling Preview makes the controls available. Chat uses a client you install and sign in to separately.
+> The browser and browser-based portable ZIP do not have a native client. In beta.19, use the Windows x64 setup EXE.
 
 ## Chat inside Desk2D
 
@@ -297,8 +298,9 @@ that capture the output get it as usual.
 
 - **"This Desk2D build does not include AI agent (MCP) support."** — install a Desk2D build with
   AI-agent support.
-- **Microsoft Store edition** — its program path changes with every update, so AI apps cannot start
-  it reliably. Use the installer edition from desk2d.com for AI agents.
+- **Microsoft Store edition** — in-app chat pairs with the current executable for the session.
+  Store updates change its path. To register a permanent connection from another AI app, use the
+  installer edition from desk2d.com.
 - **The agent says a file already exists** — that is the overwrite protection. Ask it to save under a
   new name, or tell it explicitly to replace the file.
 - **The AI app asks for permission before every Desk2D step** — open Connect AI Agent, keep

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Desktop installations include local AI Chat under Settings → Show Preview / Experimental Features. Choose Save Settings to show the AI button. Chat uses your installed AI client. The Microsoft Store edition supports in-app chat without registering a permanent external connection.
+
 ## [1.0.0-beta.19] - 2026-12-13
 
 ### Added

@@ -47,11 +47,13 @@ Write-Host "=== Desk2D v$Version Release Packager (Windows x64, GPL-3.0-or-later
 # 1. Build clean v1 production bundle (VITE_ENABLE_AI, VITE_TEST_HOOKS, VITE_MUTANT_HARNESS explicitly disabled)
 if (-not $SkipBuild) {
   Write-Host '[1/5] Building clean v1 dist/ (AI & test hooks disabled)...'
+  $prevEnableMcp = $env:VITE_ENABLE_MCP
   $prevEnableAi = $env:VITE_ENABLE_AI
   $prevTestHooks = $env:VITE_TEST_HOOKS
   $prevMutantHarness = $env:VITE_MUTANT_HARNESS
   try {
     $env:VITE_ENABLE_AI = 'false'
+    $env:VITE_ENABLE_MCP = 'false'
     $env:VITE_TEST_HOOKS = 'false'
     Remove-Item Env:VITE_MUTANT_HARNESS -ErrorAction SilentlyContinue
     Push-Location $repoRoot
@@ -64,6 +66,7 @@ if (-not $SkipBuild) {
       Pop-Location
     }
   } finally {
+    if ($null -eq $prevEnableMcp) { Remove-Item Env:VITE_ENABLE_MCP -ErrorAction SilentlyContinue } else { $env:VITE_ENABLE_MCP = $prevEnableMcp }
     if ($null -eq $prevEnableAi) { Remove-Item Env:VITE_ENABLE_AI -ErrorAction SilentlyContinue } else { $env:VITE_ENABLE_AI = $prevEnableAi }
     if ($null -eq $prevTestHooks) { Remove-Item Env:VITE_TEST_HOOKS -ErrorAction SilentlyContinue } else { $env:VITE_TEST_HOOKS = $prevTestHooks }
     if ($null -eq $prevMutantHarness) { Remove-Item Env:VITE_MUTANT_HARNESS -ErrorAction SilentlyContinue } else { $env:VITE_MUTANT_HARNESS = $prevMutantHarness }
@@ -391,7 +394,7 @@ Desk2D v$Version — Third-Party Runtime Components & Corresponding Source Prove
 4. Build / Rebuild Instructions for Desk2D:
    Extract source/desk2d-source.zip, then run with Node.js >= 20:
      npm install
-     npm run build        # Clean v1 2D CAD build (AI disabled)
+     npm run build        # For this browser-based ZIP set VITE_ENABLE_MCP=false first
      npm test             # Full unit test suite
 "@
 

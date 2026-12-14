@@ -1029,7 +1029,7 @@ export const App: React.FC = () => {
   const prevSelectionByTabRef = useRef<Map<string, Set<string>>>(new Map());
   const [lastCommandName, setLastCommandName] = useState<string>('LINE');
   const [logs, setLogs] = useState<string[]>(() =>
-    ENABLE_AI
+    ENABLE_AI && readShowPreviewFeatures()
       ? [
           `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/PDF/AI Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
           'Loaded sample "Studio_FloorPlan". Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
@@ -1791,6 +1791,15 @@ export const App: React.FC = () => {
 
   // ── Local AI agent (MCP): a window started by an AI app through `desk2d --mcp` ────────────────────
   const [showAgentConnect, setShowAgentConnect] = useState(false);
+  const aiEnabled = (ENABLE_AI || LOCAL_CHAT) && showPreviewFeatures;
+  // Also handle changes to the Preview preference made in another window.
+  useEffect(() => {
+    if (!showPreviewFeatures) {
+      setShowAiPanel(false);
+      setLegacyChat(false);
+      setShowAgentConnect(false);
+    }
+  }, [showPreviewFeatures]);
   const workerDisplay = useRef<Pick<DesktopMcpHostDeps, 'applyDocument' | 'onActivity'> | null>(null);
   const [agentStatus, setAgentStatus] = useState<AgentWindowStatus | null>(null);
   const activeTabIdRef = useRef(currentTab.tabId);
@@ -3440,7 +3449,7 @@ export const App: React.FC = () => {
       setShowPreviewFeatures(saved);
       appendLogs([
         saved
-          ? 'Settings: Preview / Experimental Features ENABLED (Parametric, Tools, CNC/CAM & Symbol Palettes now visible).'
+          ? 'Settings: Preview / Experimental Features ENABLED.'
           : 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).',
       ]);
     },
@@ -5720,7 +5729,7 @@ export const App: React.FC = () => {
         const visibleTabs = getEffectiveRibbonTabs(showPreviewFeatures, hiddenRibbonTabs);
         if (
           isCommandVisibleInUi(uiCmd, showPreviewFeatures) &&
-          hasVisibleRibbonLocation(spotlightCmd, showPreviewFeatures, ENABLE_AI, visibleTabs)
+          hasVisibleRibbonLocation(spotlightCmd, showPreviewFeatures, aiEnabled, visibleTabs)
         ) {
           triggerCliRibbonSpotlight(spotlightCmd);
         } else {
@@ -5918,6 +5927,12 @@ export const App: React.FC = () => {
         appendLogs([`> ${upper}`, 'Opened Desk2D Software Update dialog and checked for updates.']);
         return;
       }
+      if (ENABLE_MCP && (resolved === 'AICHAT' || resolved === 'AICONNECT') && !aiEnabled) {
+        appendLogs([uiLang === 'da'
+          ? 'AI er eksperimentel. Slå “Show Preview / Experimental Features” til under Settings i desktopappen.'
+          : 'AI is experimental. Enable “Show Preview / Experimental Features” in desktop Settings.']);
+        return;
+      }
       if (ENABLE_MCP && resolved === 'AICONNECT') {
         recordUsageCommand(resolved, effectiveSource);
         emitAcceptedCliSpotlight('AICONNECT');
@@ -6063,6 +6078,8 @@ export const App: React.FC = () => {
       handleRunHostAction,
       openModal,
       showPreviewFeatures,
+      aiEnabled,
+      uiLang,
       hiddenRibbonTabs,
       effectiveAliases,
       handleRevealEntities,
@@ -8653,9 +8670,9 @@ export const App: React.FC = () => {
         activeSaveFormat={activeSaveFormat}
         showPropsPanel={showPropsPanel}
         showLayersPanel={showLayersPanel}
-        showAiPanel={(ENABLE_AI || LOCAL_CHAT) && showAiPanel}
-        aiEnabled={ENABLE_AI || LOCAL_CHAT}
-        onOpenAgentConnect={ENABLE_MCP ? () => runCommandByName('AICONNECT') : undefined}
+        showAiPanel={aiEnabled && showAiPanel}
+        aiEnabled={aiEnabled}
+        onOpenAgentConnect={ENABLE_MCP && aiEnabled ? () => runCommandByName('AICONNECT') : undefined}
         showPreviewFeatures={showPreviewFeatures}
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
@@ -9466,7 +9483,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        {ENABLE_MCP && LOCAL_CHAT && LocalAgentPanel && agentWindowBridge.current && (
+        {aiEnabled && ENABLE_MCP && LOCAL_CHAT && LocalAgentPanel && agentWindowBridge.current && (
           <React.Suspense fallback={null}>
             <LocalAgentPanel hidden={!showAiPanel || legacyChat} lang={uiLang} version={APP_VERSION}
               drawings={fileTabSummaries}
@@ -9478,7 +9495,7 @@ export const App: React.FC = () => {
           </React.Suspense>
         )}
         {/* Keep AiAssistantPanel mounted while hidden in AI builds; completely tree-shaken out of v1 builds (ENABLE_AI = false) */}
-        {ENABLE_AI && (
+        {aiEnabled && ENABLE_AI && (
           <AiAssistantPanel
             hidden={!showAiPanel || (LOCAL_CHAT && !legacyChat)}
             activeTabId={currentTab.tabId}
@@ -9532,7 +9549,7 @@ export const App: React.FC = () => {
           </button>
         </div>
       )}
-      {ENABLE_MCP && showAgentConnect && (
+      {ENABLE_MCP && (aiEnabled || agentStatus) && showAgentConnect && (
         <AgentConnectDialog uiLang={uiLang} agentStatus={agentStatus} onClose={() => setShowAgentConnect(false)} />
       )}
 
@@ -9545,7 +9562,7 @@ export const App: React.FC = () => {
         uiLang={uiLang}
         showPreviewFeatures={showPreviewFeatures}
         hiddenRibbonTabs={hiddenRibbonTabs}
-        aiEnabled={ENABLE_AI || LOCAL_CHAT}
+        aiEnabled={aiEnabled}
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
         notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (

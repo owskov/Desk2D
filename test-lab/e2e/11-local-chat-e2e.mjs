@@ -96,6 +96,10 @@ try {
   browser = await chromium.connectOverCDP('http://127.0.0.1:' + port);
   page = await until(() => browser.contexts()[0]?.pages()[0]);
   page.setDefaultTimeout(12000);
+  await page.getByTestId('ribbon-settings').click();
+  assert.equal(await page.getByTestId('ribbon-ai').count(), 0);
+  await page.getByTestId('settings-preview-features-toggle').check();
+  await page.getByRole('button', { name: 'Save Settings' }).click();
   await page.getByTestId('ribbon-ai').click();
   await ui('chat').waitFor();
   // Exercise native folder operations directly in this isolated test profile.

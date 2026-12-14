@@ -26,8 +26,12 @@
     - X.Y.0-beta.N (Y>0) -> X.(Y-1).(9000+N).0
 
 .PARAMETER ExePath
-  Path to the verified Store-clean desk2d.exe binary (built without external auto-updater).
+  Path to the verified Store desk2d.exe binary (built without external auto-updater).
   Defaults to src-tauri\target\release\desk2d.exe.
+
+.PARAMETER WebView2LoaderPath
+  Optional Microsoft-signed WebView2Loader.dll for desktop builds that dynamically link it.
+  The default MSVC build uses the static loader.
 
 .PARAMETER OutDir
   Output directory for Desk2D-v<Version>-win-<Arch>.msix and its .sha256 file.
@@ -62,6 +66,7 @@ param(
   [string]$Version = '',
   [string]$MsixVersion = '',
   [string]$ExePath = '',
+  [string]$WebView2LoaderPath = '',
   [string]$OutDir = '',
   [string]$IdentityName = '',
   [string]$Publisher = '',
@@ -276,7 +281,7 @@ if ($SmokeTest) {
   Write-Host 'Mode: -SmokeTest (manifest, version mapping, asset rendering & GPL staging check)'
 }
 
-# Verify dist/ cleanliness when dist/ is present (zero AI / test-hook / mutant markers)
+# Reject legacy voice/bridge, test hooks and mutants. Check native MCP on the actual staged binary below.
 $distDir = Join-Path $repoRoot 'dist'
 $distAssetsDir = Join-Path $distDir 'assets'
 if (Test-Path -LiteralPath $distAssetsDir -PathType Container) {
@@ -292,11 +297,11 @@ if (Test-Path -LiteralPath $distAssetsDir -PathType Container) {
     $jsText = Get-Content -LiteralPath $jf.FullName -Raw -Encoding UTF8
     foreach ($marker in $forbiddenMarkers) {
       if ($jsText.Contains($marker)) {
-        throw "Clean v1 verification FAILED: found forbidden marker '$marker' in $($jf.Name). Rebuild dist/ with VITE_ENABLE_AI=false and VITE_TEST_HOOKS=false."
+        throw "Store verification FAILED: found forbidden marker '$marker' in $($jf.Name). Rebuild dist/ with VITE_ENABLE_AI=false and VITE_TEST_HOOKS=false."
       }
     }
   }
-  Write-Host "    Verified clean v1 dist/ ($($jsBundles.Count) JS chunk(s), zero AI/test-hook/mutant markers)."
+  Write-Host "    Verified dist/ ($($jsBundles.Count) JS chunk(s), zero legacy bridge/test-hook/mutant markers)."
 }
 
 # Verify GPL license resources exist
@@ -385,6 +390,16 @@ try {
   # 3. Stage desk2d.exe (full mode)
   if (-not $SmokeTest) {
     Copy-Item -LiteralPath $ExePath -Destination (Join-Path $stageDir 'desk2d.exe') -Force
+    if ($WebView2LoaderPath) {
+      $loader = Join-Path $stageDir 'WebView2Loader.dll'
+      Copy-Item -LiteralPath $WebView2LoaderPath -Destination $loader
+      $signature = Get-AuthenticodeSignature -LiteralPath $loader
+      if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+        throw 'Expected a Microsoft-signed WebView2Loader.dll.'
+      }
+    }
+    & node (Join-Path $repoRoot 'scripts/verify-windows-agent.mjs') (Join-Path $stageDir 'desk2d.exe') msix
+    if ($LASTEXITCODE -ne 0) { throw 'Store executable failed the MCP inventory check.' }
     Write-Host "    Staged verified executable: $ExePath"
   }
 

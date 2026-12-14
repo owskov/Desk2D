@@ -87,7 +87,7 @@ Next release steps for v${next}:
        npm run check-licenses
        npm run build:ai
        npm run build
-  3. Build & package clean v1 Windows release ZIP:
+  3. Build & package the browser-based portable Windows ZIP:
        npm run release:package
   4. Commit and create annotated Git tag:
        git add -A

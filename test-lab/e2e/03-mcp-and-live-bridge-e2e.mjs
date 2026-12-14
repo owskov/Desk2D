@@ -260,6 +260,7 @@ export async function runSuite03({ tier = 1, releaseCandidate = false } = {}) {
       const guards = await attachDesk2dPageGuards(page, { redactor });
 
       try {
+        await page.addInitScript(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
         await page.goto(srvV2Test.baseUrl + '/', { waitUntil: 'load' });
         await waitForDesk2dReady(page, { requireTestHooks: true });
         await startBlankDrawing(page);
@@ -505,6 +506,7 @@ export async function runSuite03({ tier = 1, releaseCandidate = false } = {}) {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const page = await context.newPage();
       try {
+        await page.addInitScript(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
         await page.goto(srvV2Test.baseUrl + '/', { waitUntil: 'load' });
         await waitForDesk2dReady(page, { requireTestHooks: true });
 
@@ -604,6 +606,7 @@ export async function runSuite03({ tier = 1, releaseCandidate = false } = {}) {
       const page = await context.newPage();
       await attachDesk2dPageGuards(page, { redactor });
       try {
+        await page.addInitScript(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
         await page.goto(srvV2Test.baseUrl + '/', { waitUntil: 'load' });
         await waitForDesk2dReady(page, { requireTestHooks: true });
 
@@ -687,12 +690,14 @@ export async function runSuite03({ tier = 1, releaseCandidate = false } = {}) {
         await attachDesk2dPageGuards(pageB, { redactor });
 
         try {
+          await pageA.addInitScript(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
           await pageA.goto(srvV2Test.baseUrl + '/', { waitUntil: 'load' });
           await waitForDesk2dReady(pageA, { requireTestHooks: true });
           await startBlankDrawing(pageA);
           await connectUiToBridge(pageA, proxy.url, sharedToken);
           await pageA.waitForFunction(() => (window.__DESK2D_TEST__.getBridgeState().serverVersion ?? -1) >= 1, null, { timeout: 10000 });
 
+          await pageB.addInitScript(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
           await pageB.goto(srvV2Test.baseUrl + '/', { waitUntil: 'load' });
           await waitForDesk2dReady(pageB, { requireTestHooks: true });
           await startBlankDrawing(pageB);

@@ -72,9 +72,10 @@ jobs:
       - name: Build experimental v2 AI bundle sanity check
         run: npm run build:ai
 
-      - name: Build clean v1 production bundle
+      - name: Build browser-only production bundle
         env:
           VITE_ENABLE_AI: 'false'
+          VITE_ENABLE_MCP: 'false'
           VITE_TEST_HOOKS: 'false'
         run: npm run build
 
@@ -92,6 +93,8 @@ jobs:
           npx vite build --outDir test-lab/.builds/dist-mcp-windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/verify-release-frontend.mjs agent test-lab/.builds/dist-mcp-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node test-lab/e2e/12-local-playback-e2e.mjs --dist test-lab/.builds/dist-mcp-windows
 
       - name: Verify website feedback API
         run: npm --prefix website run test:feedback
@@ -178,9 +181,10 @@ jobs:
           npm ci
           npm --prefix test-lab ci
 
-      - name: Build clean v1 production bundle
+      - name: Build browser-only production bundle
         env:
           VITE_ENABLE_AI: 'false'
+          VITE_ENABLE_MCP: 'false'
           VITE_TEST_HOOKS: 'false'
         run: npm run build
 

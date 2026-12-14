@@ -982,6 +982,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       try {
         const pageV2 = await ctxV2.newPage();
         await attachDesk2dPageGuards(pageV2);
+        await pageV2.addInitScript(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
         await pageV2.goto(srvV2Test.baseUrl + '/', { waitUntil: 'load' });
         await waitForDesk2dReady(pageV2, { requireTestHooks: true });
         await submitCli(pageV2, 'AICHAT');

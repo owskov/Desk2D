@@ -19,11 +19,11 @@ const BUILDS_DIR = path.join(LAB_ROOT, '.builds');
 const PROFILE_DEFS = {
   v1: {
     outDir: path.join(BUILDS_DIR, 'dist-v1'),
-    env: { VITE_ENABLE_AI: 'false', VITE_TEST_HOOKS: 'false', VITE_MUTANT_HARNESS: '' },
+    env: { VITE_ENABLE_AI: 'false', VITE_ENABLE_MCP: 'false', VITE_TEST_HOOKS: 'false', VITE_MUTANT_HARNESS: '' },
   },
   'v1-test': {
     outDir: path.join(BUILDS_DIR, 'dist-v1-test'),
-    env: { VITE_ENABLE_AI: 'false', VITE_TEST_HOOKS: 'true', VITE_MUTANT_HARNESS: '' },
+    env: { VITE_ENABLE_AI: 'false', VITE_ENABLE_MCP: 'false', VITE_TEST_HOOKS: 'true', VITE_MUTANT_HARNESS: '' },
   },
   v2: {
     outDir: path.join(BUILDS_DIR, 'dist-v2'),

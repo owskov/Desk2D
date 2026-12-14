@@ -591,9 +591,11 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
     expect(hasVisibleRibbonLocation('GCODEOUT', false, false, coreTabs)).toBe(false);
     expect(hasVisibleRibbonLocation('GCODEOUT', true, false, allTabs)).toBe(true);
 
-    // AICHAT requires aiEnabled
-    expect(hasVisibleRibbonLocation('AICHAT', true, false, allTabs)).toBe(false);
-    expect(hasVisibleRibbonLocation('AICHAT', true, true, allTabs)).toBe(true);
+    for (const command of ['AICHAT', 'AICONNECT']) {
+      expect(hasVisibleRibbonLocation(command, false, true, allTabs)).toBe(false);
+      expect(hasVisibleRibbonLocation(command, true, false, allTabs)).toBe(false);
+      expect(hasVisibleRibbonLocation(command, true, true, allTabs)).toBe(true);
+    }
 
     // HATCH is on Home AND Insert: when on Home, suppress Insert tab highlight!
     expect(getVisibleRibbonTargets('HATCH', 'home', coreTabs, false, false)).toEqual({

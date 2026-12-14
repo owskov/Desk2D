@@ -113,7 +113,7 @@ const TEXT = {
     getDesktop: 'Get the desktop app →',
     storeTitle: 'Microsoft Store edition',
     store:
-      'AI apps start Desk2D by its file path, and the Store edition moves to a new path with every update. Install the Windows installer edition from desk2d.com next to it and connect from there.',
+      'Use AI Chat on the top bar with your installed client. For a permanent connection from another app, use the desktop installer from desk2d.com. Store updates change the executable path.',
     unsupportedTitle: 'This Desk2D build cannot be started by an AI app',
     unsupported: 'Install the current desktop version from desk2d.com and open Connect AI Agent again.',
     workerTitle: 'This window is connected to an AI agent',
@@ -195,7 +195,7 @@ const TEXT = {
     getDesktop: 'Hent desktop-appen →',
     storeTitle: 'Microsoft Store-udgaven',
     store:
-      'AI-apps starter Desk2D via filstien, og Store-udgaven får en ny sti ved hver opdatering. Installér Windows-installer-udgaven fra desk2d.com ved siden af, og forbind derfra.',
+      'Brug AI-chat i topbjælken med din installerede klient. En permanent forbindelse fra en anden app kræver installationsprogrammet fra desk2d.com, fordi Store ændrer filstien ved opdateringer.',
     unsupportedTitle: 'Denne Desk2D-udgave kan ikke startes af en AI-app',
     unsupported: 'Installér den aktuelle desktop-version fra desk2d.com, og åbn Forbind AI-agent igen.',
     workerTitle: 'Dette vindue er forbundet til en AI-agent',

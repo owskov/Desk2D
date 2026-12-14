@@ -17,6 +17,15 @@ test('a new ordinary command or group is required even if gated out of the clean
   assert.throws(() => checkProfile('clean', clean, { ...full, groups }), /later/);
 });
 
+test('all native packages require AI, restricted to Preview', async () => {
+  const desktop = await readRegistry(false, true);
+  const browser = await readRegistry(false, false);
+  checkProfile('agent', desktop, desktop);
+  assert.throws(() => checkProfile('agent', browser, desktop), /AICHAT|AICONNECT/);
+  const groups = desktop.groups.map(g => g.id === 'experimental_ai' ? { ...g, ownerApproved: true, l3TestLabVerified: true } : g);
+  assert.throws(() => checkProfile('agent', { ...desktop, groups }, desktop), /experimental AI/);
+});
+
 test('only reachable code counts, including lazy chunks and buttons without a CLI command', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-release-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

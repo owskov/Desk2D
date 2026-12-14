@@ -27,6 +27,7 @@ export type FeatureGraduationPolicy = 'testlab_and_owner' | 'testlab_only';
 export const FEATURE_GRADUATION_POLICY: FeatureGraduationPolicy = 'testlab_and_owner';
 
 export type FeatureGroupId =
+  | 'experimental_ai'
   | 'core_drafting'
   | 'nesting_2d'
   | 'parametric_constraints'
@@ -118,8 +119,6 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
       'PDFIMPORT', 'PDFATTACH', 'PDFCLIP', 'SVGIMPORT', 'IMAGETRACE', 'IMPORTPOINTS',
       'IMAGECLIP', 'STDPART', 'GEAR',
-      // Connect a local AI app (only in builds with AI-agent support)
-      ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? ['AICONNECT'] : []),
     ],
     primaryCommands: [
       'LINE', 'PLINE', 'CIRCLE', 'MOVE', 'TRIM', 'OFFSET',
@@ -266,6 +265,17 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     primaryCommands: ['TABLE', 'DATALINK', 'TOLERANCE', 'FIELD', 'QDIM'],
     ribbonTabs: ['home', 'annotate'],
   },
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? [{
+    id: 'experimental_ai',
+    label: 'AI Chat & Agent Connection',
+    summary: 'Use an installed AI client with Desk2D. Your provider may receive drawing data.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    commands: ['AICHAT', 'AICONNECT'],
+    primaryCommands: ['AICHAT', 'AICONNECT'],
+    ribbonTabs: ['tools'],
+  } satisfies FeatureGroupSpec] : []),
   {
     id: 'automation_scripting',
     label: 'Scripts & Macros (LISP, .scr, JavaScript)',
@@ -276,7 +286,6 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     flowDoc: 'test-lab/e2e/08-groups/automation_scripting.mjs',
     commands: [
       'APPLOAD', 'SCRIPT', 'JSRUN', 'ALIASEDIT',
-      ...((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) ? ['AICHAT'] : []),
     ],
     primaryCommands: ['SCRIPT', 'APPLOAD', 'JSRUN', 'ALIASEDIT'],
     ribbonTabs: ['tools'],

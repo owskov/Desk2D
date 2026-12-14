@@ -217,12 +217,12 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   ...(((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) || (typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__))
     ? {
         AICHAT: [
-          { location: 'qat', requiresAi: true },
-          { location: 'tools', feature: 'automation_scripting', requiresAi: true },
+          { location: 'qat', feature: 'experimental_ai', requiresAi: true },
+          { location: 'tools', feature: 'experimental_ai', requiresAi: true },
         ],
       }
     : {}),
-  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? { AICONNECT: [{ location: 'tools' as const }] } : {}),
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? { AICONNECT: [{ location: 'tools' as const, feature: 'experimental_ai' as const, requiresAi: true }] } : {}),
 
   // Home — Draw
   LINE: [{ location: 'home' }],

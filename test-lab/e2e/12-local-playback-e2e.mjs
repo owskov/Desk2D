@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { launchEdgeBrowser, waitForDesk2dReady } from '../harness/browser.mjs';
+import { launchEdgeBrowser, submitCli, waitForDesk2dReady } from '../harness/browser.mjs';
 import { startStaticAppServer } from '../harness/staticServer.mjs';
 
 const index = process.argv.indexOf('--dist');
@@ -35,7 +35,7 @@ try {
         switch (cmd) {
           case 'mcp_host_info': return location.search === '?worker' ? { worker: true, supported: true } : null;
           case 'mcp_next_request': return (await (queue.shift() ?? new Promise(resolve => { waiter = resolve; }))).data;
-          case 'local_clients': return { installed: true, loggedIn: true, models: [] };
+          case 'local_clients': window.askedForClients = true; return { installed: true, loggedIn: true, models: [] };
           case 'local_folder': return 'X:\\Manual';
           case 'local_start':
             window.scope = { folder: args.folder, readOnly: args.readOnly };
@@ -80,8 +80,36 @@ try {
     await ui('playback-mode').selectOption(value);
     await ui('settings').click();
   };
+  const setPreview = async enabled => {
+    await page.getByTestId('ribbon-settings').click();
+    await page.getByTestId('settings-preview-ai').waitFor();
+    await page.getByTestId('settings-preview-features-toggle').setChecked(enabled);
+    await page.getByRole('button', { name: 'Save Settings' }).click();
+  };
   await page.goto(server.baseUrl);
   await waitForDesk2dReady(page, { requireTestHooks: false });
+  assert.equal(await page.getByTestId('ribbon-ai').count(), 0);
+  await page.getByTestId('ribbon-file-menu').click();
+  assert.equal(await page.getByTestId('file-menu-agent-connect').count(), 0);
+  await page.keyboard.press('Escape');
+  for (const command of ['AICHAT', 'AI', 'AICONNECT', 'MCP']) await submitCli(page, command);
+  assert.equal(await ui('chat').count(), 0);
+  assert.equal(await page.getByTestId('agent-connect-dialog').count(), 0);
+  assert.equal(await page.evaluate(() => !!window.askedForClients), false);
+  await setPreview(true);
+  await page.getByTestId('ribbon-ai').click();
+  await ui('chat').waitFor();
+  await setPreview(false);
+  await ui('chat').waitFor({ state: 'detached' });
+  assert.equal(await page.getByTestId('ribbon-ai').count(), 0);
+  await setPreview(true);
+  await page.reload();
+  await waitForDesk2dReady(page, { requireTestHooks: false });
+  await page.getByTestId('ribbon-ai').waitFor();
+  await page.getByTestId('ribbon-file-menu').click();
+  await page.getByTestId('file-menu-agent-connect').waitFor();
+  await page.keyboard.press('Escape');
+  console.log('PASS experimental AI opt-in, CLI aliases, disable and saved preference');
   await page.getByTestId('ribbon-ai').click();
   await page.locator('.doc-tab-add:not(.doc-tab-menu-btn)').click();
   await ui('message').evaluate(el => {

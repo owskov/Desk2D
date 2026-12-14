@@ -24,7 +24,6 @@ export function checkInventory(label, actual, expected) {
 
 export function verifyPackage(exe, channel) {
   assert(['nsis', 'msi', 'msix'].includes(channel), 'Expected nsis, msi or msix');
-  const enabled = channel === 'nsis';
   const input = [
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: manifest.defaultProtocolVersion, capabilities: {}, clientInfo: { name: 'release-check', version } } },
     { jsonrpc: '2.0', method: 'notifications/initialized' },
@@ -44,8 +43,8 @@ export function verifyPackage(exe, channel) {
     return matches[0].result;
   }
   assert.deepEqual(result(1).serverInfo, { name: manifest.serverInfo.name, version });
-  checkInventory(channel + ' tools', result(2).tools, enabled ? manifest.tools : []);
-  checkInventory(channel + ' prompts', result(3).prompts, enabled ? manifest.prompts : []);
+  checkInventory(channel + ' tools', result(2).tools, manifest.tools);
+  checkInventory(channel + ' prompts', result(3).prompts, manifest.prompts);
   console.log('[release]', channel, version, result(2).tools.length, 'tools,', result(3).prompts.length, 'prompts verified');
 }
 

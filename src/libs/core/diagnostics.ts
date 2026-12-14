@@ -416,7 +416,7 @@ export interface DiagnosticSnapshot {
   app: {
     name: 'Desk2D';
     version: string;
-    buildProfile: 'v1-clean' | 'v2-ai';
+    buildProfile: 'v1-clean' | 'desktop-agent' | 'v2-ai';
     runtime: 'tauri' | 'desktop-loopback' | 'web' | 'unknown';
   };
   environment: {
@@ -755,7 +755,7 @@ export function collectDiagnosticSnapshot(opts: {
     app: {
       name: 'Desk2D',
       version,
-      buildProfile: enableAi ? 'v2-ai' : 'v1-clean',
+      buildProfile: enableAi ? 'v2-ai' : typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__ ? 'desktop-agent' : 'v1-clean',
       runtime: detectRuntimeMode(),
     },
     environment: {

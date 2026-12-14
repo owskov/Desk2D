@@ -719,20 +719,21 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ? [
         {
           id: 'ai-agent-connect',
+          requiresFeatures: ['experimental_ai'] as const,
           category: 'desktop-tips' as const,
           categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
           title: 'Connect an AI Agent — let Claude, Codex, Antigravity or Cursor work in Desk2D (AICONNECT)',
           summary: 'Connect the AI app you already use to Desk2D on this computer, then ask it in plain words to make drawings ready for laser cutting, add dimensions or draw a part while you watch.',
           keywords: ['ai', 'agent', 'ai agent', 'mcp', 'aichat', 'aiconnect', 'connect', 'forbind', 'claude', 'codex', 'antigravity', 'cursor', 't3', 'assistant', 'automation', 'batch', 'folder'],
           steps: [
-            'To chat here, open AI on the top bar or type AICHAT. Install Codex, Claude Code or the Antigravity CLI, use Login and then Refresh. Your provider can receive prompts, images and drawing data.',
+            'In Settings, turn on Show Preview / Experimental Features. Open AI on the top bar or type AICHAT. Install Codex, Claude Code or the Antigravity CLI, use Login and then Refresh. Your provider can receive prompts, images and drawing data.',
             'Choose Desk2D Only, Desk2D + Web for online research or Full Agent for provider tools and integrations. Use Settings for model, effort and the reference library. Full Agent can access files outside the shared folder under the client’s own permissions.',
             'Use + Profile to save standards, editions, units, dimension types, layer, text height and precision. A standard name guides the assistant. Check requirements against the applicable edition.',
             'Choose Guide me, enter CIRCLE and use Point, CLI or Demo. CLI fills the command bar without running it. Demo uses a separate example. Escape dismisses the guide.',
             'Select parts or attach a sketch. Pick a folder only when needed and allow new files for exports. Use Stop to end the task.',
             'Use Drawings to share a conversation across selected tabs. Paste a folder path into a message and confirm the folder for this job. Allow new files to save copies.',
             'To share this drawing with a connected local client, choose Share with external AI and paste the one-time message into that client.',
-            'Open File -> Connect AI Agent… or Tools -> AI Agent (or type AICONNECT / MCP). This needs the installed desktop app.',
+            'For a persistent external connection, use the desktop installer outside the Microsoft Store. Open File -> Connect AI Agent… or Tools -> AI Agent (or type AICONNECT / MCP). This needs the installed desktop app.',
             'Choose whether Desk2D shows its window while the agent works or stays in the background, and whether the AI app may use Desk2D without asking you before every step.',
             'Click Connect next to your AI app (Claude Code, Claude Desktop, Codex, Antigravity or Cursor). Desk2D adds itself to that app\'s settings and keeps a safety copy; Remove takes it out again.',
             'Another AI app? Click Copy message and paste the message into that app: it adds Desk2D by itself.',

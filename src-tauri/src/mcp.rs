@@ -24,10 +24,9 @@ use std::time::{Duration, Instant};
 /// (`npm run build:mcp-manifest`; `src/libs/agent/mcpManifest.test.ts` fails when it is stale).
 pub const MCP_MANIFEST_JSON: &str = include_str!("../mcp-manifest.json");
 
-/// True when the web bundle inside this executable was built with the agent engine
-/// (`VITE_ENABLE_MCP=true` or `VITE_ENABLE_AI=true`). Clean v1 builds answer every call with a clear error.
+/// Match the desktop frontend default. The separate browser-only build opts out.
 pub fn mcp_compiled() -> bool {
-    matches!(option_env!("VITE_ENABLE_MCP"), Some("true")) || matches!(option_env!("VITE_ENABLE_AI"), Some("true"))
+    !matches!(option_env!("VITE_ENABLE_MCP"), Some("false")) || matches!(option_env!("VITE_ENABLE_AI"), Some("true"))
 }
 
 /// Longest accepted JSON-RPC line (64 MiB): inline drawings can be large, runaway input must not exhaust memory.

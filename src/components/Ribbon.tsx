@@ -374,8 +374,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const tabCustomizeBtnRef = useRef<HTMLButtonElement>(null);
   const tabMenuRef = useRef<HTMLDivElement>(null);
   const { doc, activeCommand, onRunCommand } = props;
-  const aiEnabled = (COMPILE_ENABLE_AI && props.aiEnabled !== false) || (COMPILE_ENABLE_MCP && props.aiEnabled === true);
   const showPreview = props.showPreviewFeatures === true;
+  const aiEnabled = showPreview && (COMPILE_ENABLE_AI || COMPILE_ENABLE_MCP) && props.aiEnabled === true;
   const hiddenRibbonTabs = props.hiddenRibbonTabs ?? [];
   const availableTabs = useMemo(() => getVisibleRibbonTabs(showPreview), [showPreview]);
   const visibleTabs = useMemo(
@@ -1402,10 +1402,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
         {activeTab === 'tools' && (
           <>
-            {((COMPILE_ENABLE_MCP && props.onOpenAgentConnect) || feat('automation_scripting') || feat('compare_data_qa') || feat('nesting_2d') || feat('split_parts') || feat('ai_laser_studio')) && (
+            {((aiEnabled && COMPILE_ENABLE_MCP && props.onOpenAgentConnect) || feat('automation_scripting') || feat('compare_data_qa') || feat('nesting_2d') || feat('split_parts') || feat('ai_laser_studio')) && (
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
-                  {COMPILE_ENABLE_MCP && props.onOpenAgentConnect && (
+                  {aiEnabled && COMPILE_ENABLE_MCP && props.onOpenAgentConnect && (
                     <ToolBtn
                       cmd="AICONNECT"
                       label={props.uiLang === 'da' ? 'AI-agent' : 'AI Agent'}
@@ -1415,10 +1415,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       title="Connect a local AI agent — Claude, Codex, Antigravity, Cursor, T3 Code (AICONNECT / MCP)"
                     />
                   )}
-                  {aiEnabled && (COMPILE_ENABLE_MCP || feat('automation_scripting')) && (
+                  {aiEnabled && feat('experimental_ai') && (
                     <ToolBtn
                       cmd="AICHAT"
-                      label="AI & Voice"
+                      label={COMPILE_ENABLE_AI ? "AI & Voice" : "AI Chat"}
                       icon="TEXT"
                       large
                       suppressHintOnClick={props.showAiPanel}
@@ -1657,7 +1657,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onExportSvg={props.onExportSvg}
         onExportPng={props.onExportPng}
         onExportETransmit={props.onExportETransmit}
-        onOpenAgentConnect={COMPILE_ENABLE_MCP ? props.onOpenAgentConnect : undefined}
+        onOpenAgentConnect={aiEnabled && COMPILE_ENABLE_MCP ? props.onOpenAgentConnect : undefined}
         onOpenRename={props.onOpenRenameDrawing}
         onDuplicateTab={props.onDuplicateTab}
         onCloseActiveTab={props.onCloseActiveTab}

@@ -19,7 +19,9 @@ use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 
 fn enabled() -> Result<(), String> {
-    if !mcp::mcp_compiled() || crate::is_running_as_msix_package() {
+    // Chat pairs with the current executable for this turn only. Persistent external
+    // registration still requires a stable install path (see mcp_connect).
+    if !mcp::mcp_compiled() {
         return Err("Use a desktop build with local AI enabled.".into());
     }
     Ok(())

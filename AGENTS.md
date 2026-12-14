@@ -24,9 +24,9 @@
    - Do not add 3D/WebGL/Three.js pipelines.
    - Keep core geometry, rendering, DXF, PDF, parametric, and scripting libraries free of new runtime dependencies.
    - Any dependency change must pass `npm run check-licenses` (all packages must be GPL-3.0-compatible).
-2. **Clean v1 Release Boundary:**
-   - Default `npm run build` compiles with `VITE_ENABLE_AI=false` and `VITE_TEST_HOOKS=false`.
-   - Experimental v2 AI/MCP/Voice code (`src/libs/agent/`, `mcp-server/`, `cli/`) must remain strictly tree-shaken out of the clean v1 production bundle.
+2. **Desktop AI and release boundaries:**
+   - Every installed desktop release includes local AI Chat and MCP. Keep AI Chat and Connect AI Agent under Settings → Show Preview / Experimental Features, off by default. Opening a drawing must never start an AI client.
+   - The browser app and browser-based portable ZIP set `VITE_ENABLE_MCP=false` and `VITE_ENABLE_AI=false`. The legacy voice/Live Bridge build remains separate. Keep `VITE_TEST_HOOKS=false` for all production builds.
    - Never leak test hooks (`__DESK2D_TEST__`) or mutant harness identifiers into production builds.
 3. **Performance Guardrails:**
    - Do not introduce `JSON.parse(JSON.stringify(...))` or unnecessary allocations inside hot render, hit-test, snap, or block traversal loops.
