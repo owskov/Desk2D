@@ -60,12 +60,12 @@ in `scripts/release-catalog.mjs` and the Windows package policy in `scripts/veri
 under review when changing edition support. Preview and Core retain their existing visibility rules.
 
 - `npm run release:sync` regenerates the embedded MCP manifest and both Test Lab matrices.
-  The npm version bump below runs it automatically. Include changed generated files in the feature
+  Install dependencies with `npm ci` and `npm --prefix test-lab ci` first. The npm version bump runs it automatically. Include changed generated files in the feature
   commit when developing between releases. CI checks the committed files without rewriting them.
 - `npm run release:check` validates the snapshots, executor coverage and negative controls.
   Run `node scripts/verify-release-frontend.mjs clean dist` after a clean build. Use `agent` for
   the local-agent frontend and `ai` for the experimental build. Checks follow imported production
-  chunks from the entry page and compare command metadata, groups and static Ribbon controls.
+  chunks from the entry page and compare command metadata, groups, static Ribbon controls and the data-driven Power Edit catalog.
 - The release job checks the extracted portable ZIP and the MCP responses from unpacked MSI,
   NSIS and, when packaged, MSIX executables. NSIS must match every tool, schema and prompt.
   MSI and Store currently expose empty lists. The Store executable must match the staged binary.

@@ -15,16 +15,21 @@ function walk(file, visit) {
   descend(file);
 }
 
-function ribbonIds() {
-  const ids = new Set();
-  const source = fs.readFileSync(new URL('../src/components/Ribbon.tsx', import.meta.url), 'utf8');
-  walk(ts.createSourceFile('Ribbon.tsx', source, ts.ScriptTarget.Latest), node => {
-    if (!ts.isJsxAttribute(node) || node.name.text !== 'cmd') return;
-    const value = node.initializer;
-    const literal = value && ts.isJsxExpression(value) ? value.expression : value;
-    if (literal && ts.isStringLiteralLike(literal)) ids.add(literal.text);
-  });
-  assert(ids.size, 'No static Ribbon controls found');
+function ribbonIds(registry) {
+  const ids = new Set(registry.powerEdit.map(tool => tool.cmd));
+  const root = fileURLToPath(new URL('../src/components/', import.meta.url));
+  for (const file of fs.readdirSync(root, { recursive: true })) {
+    if (!file.endsWith('.tsx') || /\.(test|spec)\.tsx$/.test(file)) continue;
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    if (!source.includes('cmd')) continue;
+    walk(ts.createSourceFile(file, source, ts.ScriptTarget.Latest), node => {
+      if (!ts.isJsxAttribute(node) || node.name.text !== 'cmd') return;
+      const value = node.initializer;
+      const literal = value && ts.isJsxExpression(value) ? value.expression : value;
+      if (literal && ts.isStringLiteralLike(literal)) ids.add(literal.text);
+    });
+  }
+  assert(ids.size > registry.powerEdit.length, 'No static Ribbon controls found');
   return ids;
 }
 
@@ -91,7 +96,7 @@ export async function verifyFrontend(profile, dir) {
   const expected = await readRegistry(profile === 'ai', profile !== 'clean');
   const all = profile === 'ai' ? expected : await readRegistry(true, true);
   const names = checkProfile(profile, expected, all);
-  const buttons = ribbonIds();
+  const buttons = ribbonIds(expected);
   const actual = inspectBundle(dir);
   // A dialog-only button need not have a CLI entry. Exclude only gated commands.
   for (const { name } of all.commands) if (!names.has(name)) {

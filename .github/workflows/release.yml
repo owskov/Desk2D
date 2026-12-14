@@ -319,6 +319,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $file = Join-Path $PWD "release/msix/Desk2D-v$((Get-Content package.json -Raw | ConvertFrom-Json).version)-win-x64.msix"
             $checkDir = Join-Path $env:RUNNER_TEMP 'verify-store'
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
             [System.IO.Compression.ZipFile]::ExtractToDirectory($file, $checkDir)
             $payload = Join-Path $checkDir 'desk2d.exe'
             if ((Get-FileHash $payload).Hash -ne (Get-FileHash $storeExe).Hash) { throw 'MSIX payload mismatch' }

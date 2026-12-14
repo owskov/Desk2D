@@ -10,6 +10,7 @@ export async function readRegistry(ai, mcp, includeTools = false) {
       contents: [
         "export { COMMAND_CATALOG as commands } from './src/libs/core/commands';",
         "export { FEATURE_REGISTRY as groups, isFeatureGraduated } from './src/libs/core/featureRegistry';",
+        "export { POWER_EDIT_TOOLS as powerEdit } from './src/libs/core/powerEditCatalog';",
         includeTools ? "export { DESKTOP_AGENT_TOOLS as desktop, DESKTOP_MCP_TOOLS as tools } from './src/libs/agent/types';" : '',
       ].join('\n'),
       resolveDir: root,
