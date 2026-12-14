@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.20] - 2026-12-14
+
 ### Added
 - Quick setup remembers the opening drawing, theme, language and units for new drawings. Revisit these choices in Settings. Opening a file directly takes priority.
 - PowerScale on Home and Power Edit displays the measured distance and drawing units before you enter the true distance. Both POWERSCALE and CALIBRATE use the same preview.

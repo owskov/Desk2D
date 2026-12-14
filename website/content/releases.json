@@ -2,6 +2,53 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.20",
+      "storeNotesEn": "Choose your startup drawing, language, theme and units. Use PowerScale to correct a known distance. Preview cleanup before DXF export and undo it in one step.\n\nAI Chat is available with your installed client. Enable Show Preview / Experimental Features in Settings, then choose Save Settings.",
+      "storeNotesDa": "Vælg opstartstegning, sprog, tema og enhed. Ret målestokken med PowerScale. Gennemgå oprydningen før DXF-eksport, og fortryd den i ét trin.\n\nAI-chat virker med din installerede AI-klient. Slå Show Preview / Experimental Features til i Indstillinger, og vælg Save Settings.",
+      "date": "2026-12-14",
+      "status": "released",
+      "headlineEn": "Quick setup, PowerScale and export cleanup",
+      "headlineDa": "Hurtig opsætning, PowerScale og klargøring til eksport",
+      "summaryEn": "Start with your preferred settings, correct a scale and review proposed repairs before exporting. All installed desktop editions include optional AI Chat.",
+      "summaryDa": "Start med dine egne indstillinger, ret målestokken, og gennemgå forslag til oprydning før eksport. Alle installerede desktopudgaver har nu valgfri AI-chat.",
+      "highlights": [
+        {
+          "tagEn": "Quick setup",
+          "tagDa": "Hurtig opsætning",
+          "commands": [
+            "OPTIONS"
+          ],
+          "en": "Choose a blank drawing or sample, theme, language and units for new drawings.",
+          "da": "Vælg tom tegning eller eksempel, tema, sprog og nye tegningers enhed."
+        },
+        {
+          "tagEn": "PowerScale",
+          "tagDa": "PowerScale",
+          "commands": [
+            "CALIBRATE"
+          ],
+          "en": "Pick two points, enter their true distance and preview the scaled geometry.",
+          "da": "Vælg to punkter, angiv den rigtige afstand, og se resultatet før skalering."
+        },
+        {
+          "tagEn": "Clean & prepare",
+          "tagDa": "Rens og klargør",
+          "commands": [
+            "PREEXPORTAUDIT"
+          ],
+          "en": "Check for duplicates and overlaps. Optionally join matching lines and undo the cleanup in one step.",
+          "da": "Kontrollér dubletter og overlap. Du kan sammenføje ens linjer og fortryde oprydningen i ét trin."
+        },
+        {
+          "tagEn": "Desktop AI Chat",
+          "tagDa": "AI-chat på computeren",
+          "commands": [],
+          "en": "Enable Show Preview / Experimental Features in Settings and save. Connect your own installed AI client.",
+          "da": "Slå Show Preview / Experimental Features til i Indstillinger og gem. Tilslut din egen installerede AI-klient."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.19",
       "storeNotesEn": "Preview dimensions for a flat part, including hole positions, diameters and centre marks. Create a scaled working drawing with a title block and hole coordinates. Check warnings for features that need manual dimensions.\n\nCheck for Microsoft Store updates in Desk2D. Save your work before installing. Large DXF saves now show progress and guard against overwriting changes from another tab.",
       "storeNotesDa": "Se et forslag til mål på et plant emne med hulplaceringer, diametre og centerkryds. Lav en arbejdstegning i målestok med tegningshoved og hultabel. Se advarsler om detaljer, der skal målsættes manuelt.\n\nSøg efter opdateringer fra Microsoft Store i Desk2D. Gem dit arbejde før installation. Følg store DXF-filer, mens de gemmes, og få besked ved ændringer fra en anden fane.",
