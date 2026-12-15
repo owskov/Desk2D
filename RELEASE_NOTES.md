@@ -15,6 +15,7 @@
 ## What’s new
 
 - DWG export now splits curves over 20,000 vertices into connected pieces so all segments reopen in Desk2D.
+- Keep Defpoints non-printing on export so AutoCAD accepts drawings even if this layer was marked printable.
 - Fixed DWG files that AutoCAD could reject with 256 or more layers or block records. Hidden layers retain their colors and anonymous blocks keep their references.
 - Fixed a DXF save issue that could prevent AutoCAD from opening drawings containing solid fills, including dimension arrows.
 - Desk2D now keeps anonymous *X blocks and marks anonymous definitions correctly so AutoCAD can resolve their references.

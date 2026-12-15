@@ -328,6 +328,15 @@ describe('DXF writing in parts (large drawings)', () => {
     expect(text).toContain('\n76\n1\n52\n30\n41\n2\n77\n0\n78\n1\n53\n');
   });
 
+  it('always writes the non-plotting flag for Defpoints without changing other layers', () => {
+    const doc = manyLines(1);
+    doc.layers = ['0', 'Defpoints', 'Defpoints2'].map(name => ({ ...doc.layers[0], name, printable: true }));
+    const text = writeDxf(doc);
+    const flags = text.split('\n100\nAcDbLayerTableRecord\n').slice(1).map(s => s.match(/\n290\n([01])\n/)?.[1]);
+    expect(flags).toEqual(['1', '0', '1']);
+    expect(doc.layers.every(l => l.printable)).toBe(true);
+  });
+
   it('keeps referenced anonymous blocks and flags them as anonymous on save', () => {
     const doc = manyLines(1);
     for (const name of ['*X12', '*U13', 'Named']) {

@@ -2332,7 +2332,8 @@ function* buildDxfSteps(
     b.pair(420, hexToDxfTrueColor(l.color));
     const safeLayerLt = (ALL_LINETYPES as readonly string[]).includes(l.linetype) ? l.linetype : 'CONTINUOUS';
     b.pair(6, safeLayerLt);
-    b.pair(290, l.printable ? 1 : 0);
+    // AutoCAD rejects the entire file if this reserved layer is plottable.
+    b.pair(290, l.printable && l.name.toUpperCase() !== 'DEFPOINTS' ? 1 : 0);
     b.pair(370, snapDxfLineweight370(l.lineweight >= 0 ? l.lineweight : 0.25));
     b.pair(390, 0); // Required plot style reference, no named plot style.
   }
