@@ -26,6 +26,11 @@ function matches(a: CadEntity, b: CadEntity) {
     case 'insert': return b.type === 'insert' && a.blockName === b.blockName && same(a.position, b.position)
       && near(a.scaleX,b.scaleX) && near(a.scaleY,b.scaleY);
     case 'text': return b.type === 'text' && a.text === b.text && same(a.position, b.position);
+    case 'mtext': return b.type === 'mtext' && a.text === b.text && same(a.position, b.position);
+    case 'leader': return b.type === 'leader' && a.text === b.text && a.points.length === b.points.length &&
+      a.points.every((p,i) => same(p, b.points[i]));
+    case 'table': return b.type === 'table' && same(a.position, b.position) && a.rows === b.rows && a.cols === b.cols &&
+      a.cells.every((row,r) => row.every((value,c) => value === b.cells[r]?.[c]));
     case 'dimension': return b.type === 'dimension' && a.dimType === b.dimType && same(a.p1,b.p1) && same(a.p2,b.p2);
     case 'polyline': return b.type === 'polyline' && a.closed === b.closed && a.vertices.length === b.vertices.length &&
       a.vertices.every((p,i) => same(p,b.vertices[i]) && near(p.bulge ?? 0,b.vertices[i].bulge ?? 0));

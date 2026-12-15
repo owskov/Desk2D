@@ -1,5 +1,6 @@
 import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
+import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
 import { QuickSetup } from './components/QuickSetup';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
@@ -3896,6 +3897,10 @@ export const App: React.FC = () => {
     }
   }, [uiLang, appendLogs]);
 
+  const copyRequiredTab = useRef<string | null>(null);
+  const copyRequiredNotice = uiLang === 'da'
+    ? 'Originalen er urørt. Denne rettelse kan ikke gemmes sikkert i den oprindelige DXF. Gem en kopi med et nyt navn.'
+    : 'Original unchanged. This edit cannot be safely saved in the original DXF. Save a copy with a new name.';
   const handleSaveProject = useCallback(
     async (overrideDoc?: CadDocument, keepDirty = false, forceFormat?: DefaultDrawingFormat,
       target = currentTab, closing = false): Promise<boolean> => runSave(async () => {
@@ -3934,9 +3939,18 @@ export const App: React.FC = () => {
               : []),
           ];
         } else if (saveFormat === 'dxf') {
-          const simplifications = summarizeDxfExportSimplifications(targetDoc, uiLang);
+          const opened = !forceFormat && !overrideDoc && !keepDirty && !snapshotBedit?.dirty ? target.saveOrigin : undefined;
+          const preserved = opened && hasComplexDxf(opened) ? await preserveComplexDxf(opened, targetDoc) : undefined;
+          const simplifications = preserved ? [] : summarizeDxfExportSimplifications(targetDoc, uiLang);
+          if (opened && !preserved && (hasComplexDxf(opened) || (opened.destination?.key && simplifications.length) ||
+              (opened.id && opened.protectExisting))) {
+            copyRequiredTab.current = target.tabId;
+            setFileNotice(copyRequiredNotice);
+            appendLogs([copyRequiredNotice, ...simplifications]);
+            return false;
+          }
           isLossySave = simplifications.length > 0;
-          blobToSave = await writeDxfBlobAsync(targetDoc, { version: target.saveOrigin?.dxfVersion, isMemoryExhausted: () => isJsHeapNearLimit() });
+          blobToSave = preserved ?? await writeDxfBlobAsync(targetDoc, { version: target.saveOrigin?.dxfVersion, isMemoryExhausted: () => isJsHeapNearLimit() });
           saveLogs = [
             snapshotBedit
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
@@ -4025,7 +4039,7 @@ export const App: React.FC = () => {
       }
       return settled;
     }),
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice],
   );
 
   const handleExportDwg = useCallback(
@@ -6982,6 +6996,7 @@ export const App: React.FC = () => {
               const version = openedDxfVersion(buf);
               if (origin) origin.dxfVersion = version;
               await bindOpenedDrawing(origin, file.name, buf, !!version && !dxfRes.skippedCount && !scene.settings.unsupportedSourceUnits);
+              rememberComplexDxf(origin, buf, scene);
               if (controller.signal.aborted) throw new DxfImportCancelledError();
               const ready = scenePreparation.current.then(() => prepareImportedScene(scene, controller.signal));
               scenePreparation.current = ready.catch(() => {});
@@ -9816,6 +9831,12 @@ export const App: React.FC = () => {
                 {fileNotice && (
                   <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice">
                     <span className="sw-update-banner__text">{fileNotice}</span>
+                    {fileNotice === copyRequiredNotice && copyRequiredTab.current === currentTab.tabId && (
+                      <button type="button" className="sw-update-banner__btn" onClick={() => {
+                        setFileNotice(null);
+                        handleOpenSaveAs();
+                      }}>{uiLang === 'da' ? 'Gem som…' : 'Save As…'}</button>
+                    )}
                     {fileNotice === updatedNotice && (
                       <button type="button" className="sw-update-banner__btn" data-testid="update-whats-new"
                         onClick={() => void openAllowedUpdateUrl(uiLang === 'da' ? DESK2D_CHANGELOG_URL_DA : DESK2D_CHANGELOG_URL_EN)}>

@@ -1798,6 +1798,18 @@ function* writeEntity(
 
 export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
 
+/** One standalone model-space record, with handles allocated by the source file. */
+export function writeSimpleDxfRecord(doc: CadDocument, entity: CadEntity, version: DxfExportVersion,
+  owner: string, handle: string): string | undefined {
+  if (!['line', 'circle', 'arc', 'polyline'].includes(entity.type) || entity.groupId || entity.arrayMeta ||
+      entity.url || entity.importedZ || entity.annotative || entity.camKerf || entity.sectionStyleId ||
+      entity.plotStyleName || entity.cutListMeta || (entity.type === 'polyline' && (entity.engravingStroke || entity.slotMeta)) ||
+      (entity.type === 'line' && entity.wallJamb) || (entity.type === 'arc' && entity.clockwise)) return;
+  const b = new DxfBuilder({version, next: 1n, maxIssued: 0n, reserved: new Set(), used: new Set()});
+  for (const _ of writeEntity(b, {...entity, dxfHandle: handle}, doc, owner)) { /* one record */ }
+  return b.toString();
+}
+
 /**
  * Serialize a `CadDocument` to clean AC1015/AC1024/AC1032 ASCII DXF (compatible with AutoCAD, GNU LibreDWG, LibreCAD, QCAD, Fusion, Inkscape).
  */
