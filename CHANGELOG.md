@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.25] - 2026-12-15
+
+### Fixed
+
+- In the Windows desktop app, Ctrl+S now saves simple edits in more DXF drawings, including files with tables or leaders. Desk2D preserves unchanged records, keeps a backup and checks the result before replacing the file. If it cannot safely preserve the drawing, use Save As to create a copy.
+
+### Changed
+
+- If Microsoft Store does not open, the download page offers a direct Windows installer. Choose English or Danish and use Just for me on a shared PC or Remote Desktop server if permitted.
+
 ## [1.0.0-beta.24] - 2026-12-15
 
 ### Added

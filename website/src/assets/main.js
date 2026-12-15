@@ -950,50 +950,71 @@
     const combined = `${plat} ${ua}`;
     if (/android|iphone|ipad|ipod|mobile/i.test(combined)) return 'mobile';
     if (/mac/i.test(plat) && navigator.maxTouchPoints > 1) return 'mobile';
-    if (/win/i.test(plat) || /windows/i.test(ua)) return 'windows';
+    if (/windows (?:phone|nt [0-6]\.)|win32.+i[3-6]86/i.test(combined)) return 'unknown';
+    if (/^win/i.test(plat) || /windows/i.test(ua)) return 'windows';
     if (/mac/i.test(plat) || /macintosh|mac os x/i.test(ua)) return 'macos';
-    if (/linux|x11|cros/i.test(plat) || /linux/i.test(ua)) return 'linux';
+    if (/cros|armv|aarch64/i.test(combined)) return 'unknown';
+    if (/linux/i.test(plat) || /linux/i.test(ua)) return 'linux';
     return 'unknown';
   };
 
+  // The download warning is a possibility, never a diagnosis of browser settings.
+  const agent = navigator.userAgent || '';
+  const notice = /\bEdg\//.test(agent) ? 'edge' : /\bChrome\//.test(agent) ? 'chrome' : null;
+  if (notice) document.querySelectorAll('.install-notice').forEach(el => {
+    el.textContent = el.dataset[notice];
+  });
+
   const detectedOs = detectDesktopOs();
+  const selectPlatform = (detectedOs) => {
 
-  const heroOsCta = document.querySelector('[data-os-hero-cta]');
-  if (heroOsCta) {
-    const key = detectedOs === 'windows' ? 'win' : (detectedOs === 'macos' ? 'mac' : (detectedOs === 'linux' ? 'linux' : 'fallback'));
-    const nextHref = heroOsCta.dataset[`${key}Href`];
-    const nextLabel = heroOsCta.dataset[`${key}Label`];
-    const nextTrack = heroOsCta.dataset[`${key}Track`];
-    const nextDownload = heroOsCta.dataset[`${key}Download`] === 'true';
-    const nextExternal = heroOsCta.dataset[`${key}External`] === 'true';
-    const nextIcon = heroOsCta.dataset[`${key}Icon`] || 'dl';
-    if (nextHref && nextLabel) {
-      heroOsCta.setAttribute('href', nextHref);
-      const labelEl = heroOsCta.querySelector('[data-os-cta-label]');
-      if (labelEl) labelEl.textContent = nextLabel;
-      if (nextTrack) heroOsCta.dataset.trackLabel = nextTrack;
-      if (nextDownload) heroOsCta.setAttribute('download', '');
-      else heroOsCta.removeAttribute('download');
-      if (nextExternal) {
-        heroOsCta.setAttribute('target', '_blank');
-        heroOsCta.setAttribute('rel', 'noopener');
-      } else {
-        heroOsCta.removeAttribute('target');
-        heroOsCta.removeAttribute('rel');
+    const heroOsCta = document.querySelector('[data-os-hero-cta]');
+    if (heroOsCta) {
+      const key = detectedOs === 'windows' ? 'win' : (detectedOs === 'macos' ? 'mac' : (detectedOs === 'linux' ? 'linux' : 'fallback'));
+      const nextHref = heroOsCta.dataset[`${key}Href`];
+      const nextLabel = heroOsCta.dataset[`${key}Label`];
+      const nextTrack = heroOsCta.dataset[`${key}Track`];
+      const nextDownload = heroOsCta.dataset[`${key}Download`] === 'true';
+      const nextExternal = heroOsCta.dataset[`${key}External`] === 'true';
+      const nextIcon = heroOsCta.dataset[`${key}Icon`] || 'dl';
+      if (nextHref && nextLabel) {
+        heroOsCta.setAttribute('href', nextHref);
+        const labelEl = heroOsCta.querySelector('[data-os-cta-label]');
+        if (labelEl) labelEl.textContent = nextLabel;
+        if (nextTrack) heroOsCta.dataset.trackLabel = nextTrack;
+        if (nextDownload) heroOsCta.setAttribute('download', '');
+        else heroOsCta.removeAttribute('download');
+        if (nextExternal) {
+          heroOsCta.setAttribute('target', '_blank');
+          heroOsCta.setAttribute('rel', 'noopener');
+        } else {
+          heroOsCta.removeAttribute('target');
+          heroOsCta.removeAttribute('rel');
+        }
+        heroOsCta.querySelectorAll('[data-os-icon]').forEach((ico) => {
+          ico.hidden = ico.dataset.osIcon !== nextIcon;
+        });
       }
-      heroOsCta.querySelectorAll('[data-os-icon]').forEach((ico) => {
-        ico.hidden = ico.dataset.osIcon !== nextIcon;
-      });
     }
-  }
 
-  const osRec = document.querySelector('[data-os-rec]');
-  if (osRec) {
-    const panels = Array.from(osRec.querySelectorAll('[data-os-panel]'));
-    const targetOs = (detectedOs === 'macos' || detectedOs === 'linux') ? detectedOs : 'windows';
-    if (panels.some((p) => p.dataset.osPanel === targetOs)) {
-      panels.forEach((p) => { p.hidden = p.dataset.osPanel !== targetOs; });
+    const osRec = document.querySelector('[data-os-rec]');
+    if (osRec) {
+      const panels = Array.from(osRec.querySelectorAll('[data-os-panel]'));
+      const targetOs = ['macos', 'linux', 'windows'].includes(detectedOs) ? detectedOs : 'browser';
+      if (panels.some((p) => p.dataset.osPanel === targetOs)) {
+        panels.forEach((p) => { p.hidden = p.dataset.osPanel !== targetOs; });
+      }
     }
+
+  };
+  selectPlatform(detectedOs);
+  // Only rule out incompatible native packages on a positive signal. No
+  // persisted fingerprint, requests to a server, or assumptions about RDS.
+  if (['linux', 'windows'].includes(detectedOs) && navigator.userAgentData?.getHighEntropyValues) {
+    navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness', 'wow64'])
+      .then(({ architecture, bitness, wow64 }) => {
+        if ((architecture && architecture !== 'x86') || (bitness === '32' && !wow64)) selectPlatform('browser');
+      }).catch(() => { /* Keep the basic platform choice if hints are withheld. */ });
   }
 
   // Open the collapsible "Other downloads" section when triggered from the 3-point guide
@@ -1004,21 +1025,39 @@
     });
   });
 
-  // Reveal calm Microsoft Store fallback help on the open desk2d.com tab when a user clicks
-  // the Microsoft Store button (helps work PCs / remote desktops where Store stubs exit silently).
-  const storeFallback = document.querySelector('[data-store-fallback]');
-  if (storeFallback) {
-    document.querySelectorAll('[data-store-cta]').forEach((cta) => {
-      cta.addEventListener('click', () => {
-        storeFallback.hidden = false;
-      });
+  // The protocol has no success callback. A quiet prompt is a question,
+  // never a diagnosis. Never auto-start a download or interrupt a handoff.
+  const help = document.querySelector('[data-store-fallback]');
+  const store = document.querySelector('[data-store-cta][href^="ms-windows-store:"]');
+  if (help) {
+    let timer;
+    const cancel = () => window.clearTimeout(timer);
+    const title = help.querySelector('[data-install-title]');
+    const original = title.textContent;
+    store?.addEventListener('click', () => {
+      cancel();
+      if (help.open) return;
+      timer = window.setTimeout(() => {
+        if (!document.hidden && document.hasFocus() && !help.open) {
+          title.textContent = title.dataset.question;
+          help.open = true;
+        }
+      }, 2500);
     });
-    const closeBtn = storeFallback.querySelector('[data-store-fallback-close]');
-    if (closeBtn) {
-      closeBtn.addEventListener('click', () => {
-        storeFallback.hidden = true;
-      });
-    }
+    document.addEventListener('visibilitychange', cancel);
+    window.addEventListener('blur', cancel);
+    window.addEventListener('pagehide', cancel);
+    document.addEventListener('click', (e) => {
+      if (!store?.contains(e.target)) cancel();
+    });
+    help.addEventListener('toggle', () => {
+      cancel();
+      if (!help.open) title.textContent = original;
+    });
+    help.querySelector('[data-store-fallback-close]').addEventListener('click', () => {
+      help.open = false;
+      help.querySelector('summary').focus();
+    });
   }
 
   // ---- Smooth subpage bottom continuation back to next homepage section ----

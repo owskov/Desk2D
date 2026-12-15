@@ -245,9 +245,10 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
 
 ; Installer pages, must be ordered as they appear
-; 1. Welcome Page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrUpdate
-!insertmacro MUI_PAGE_WELCOME
+!include nsDialogs.nsh
+!include "${TAURIDIR}\nsis\desk2d-reinstall.nsh"
+!include "${TAURIDIR}\nsis\desk2d-setup.nsh"
+Page custom D2DSetupPage D2DLeaveSetup
 
 ; 2. License Page (if defined)
 !if "${LICENSE}" != ""
@@ -255,15 +256,6 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !insertmacro MUI_PAGE_LICENSE "${LICENSE}"
 !endif
 
-; 3. Install mode (if it is set to `both`)
-!if "${INSTALLMODE}" == "both"
-  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrUpdate
-  !insertmacro MULTIUSER_PAGE_INSTALLMODE
-!endif
-
-; 4. Custom page to ask user if he wants to reinstall/uninstall
-;    only if a previous installation was detected
-!include "${TAURIDIR}\nsis\desk2d-reinstall.nsh"
 Function Desk2DPageReinstall
   ; During in-app /UPDATE upgrades, never enter PageReinstall/PageLeaveReinstall
   ; (which could invoke msiexec if a WiX MSI entry appeared concurrently).
@@ -282,10 +274,12 @@ Function Desk2DSkipDirectoryPage
   ${If} $PassiveMode = 1
   ${OrIf} $UpdateMode = 1
   ${OrIf} $Desk2DRepairTargetDir != ""
+  ${OrIf} $D2DChooseFolder != 1
     Abort
   ${EndIf}
 FunctionEnd
 !define MUI_PAGE_CUSTOMFUNCTION_PRE Desk2DSkipDirectoryPage
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE D2DLeaveDirectory
 !insertmacro MUI_PAGE_DIRECTORY
 
 ; 6. Start menu shortcut page
@@ -351,6 +345,7 @@ LangString choowHowToInstall 0 ""
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+!include "${TAURIDIR}\nsis\desk2d-text.nsh"
 
 Function .onInit
   StrCpy $Desk2DOrigSilent "0"
@@ -407,6 +402,7 @@ desk2d_oninit_plugin_fail:
   Quit
 
 desk2d_oninit_plugins_ok:
+  Call D2DSelectLanguage
 
   ${GetOptions} $CMDLINE "/NS" $NoShortcutMode
   ${IfNot} ${Errors}
@@ -425,6 +421,14 @@ desk2d_oninit_plugins_ok:
     ${EndIf}
   !endif
 
+  ${IfNot} ${RunningX64}
+    ${IfNot} ${Silent}
+    ${AndIf} $PassiveMode != 1
+      MessageBox MB_ICONSTOP "This installer requires 64-bit Windows. Use https://desk2d.com/app/ instead."
+    ${EndIf}
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
   !insertmacro SetContext
 
   ${If} $INSTDIR != "${PLACEHOLDER_INSTALL_DIR}"
@@ -477,6 +481,7 @@ desk2d_oninit_plugins_ok:
       Pop $0
       ${If} $0 == "1"
       ${AndIf} $MultiUser.Privileges == "Admin"
+        StrCpy $D2DExplicitScope "AllUsers"
         Call MultiUser.InstallMode.AllUsers
       ${Else}
         System::Call 'kernel32::OutputDebugStringW(w "Desk2D install: /AllUsers rejected without elevation")'
@@ -488,7 +493,18 @@ desk2d_oninit_plugins_ok:
         Quit
       ${EndIf}
     ${ElseIf} $1 == "1"
+      StrCpy $D2DExplicitScope "CurrentUser"
       Call MultiUser.InstallMode.CurrentUser
+    ${ElseIfNot} ${Silent}
+    ${AndIf} $PassiveMode != 1
+    ${AndIf} $UpdateMode != 1
+      ; Prefer personal setup unless maintaining an existing shared copy.
+      ReadRegStr $0 HKLM "${UNINSTKEY}" "UninstallString"
+      ReadRegStr $1 HKCU "${UNINSTKEY}" "UninstallString"
+      ${If} $0 == ""
+      ${OrIf} $1 != ""
+        Call MultiUser.InstallMode.CurrentUser
+      ${EndIf}
     ${EndIf}
   !endif
 
@@ -668,7 +684,7 @@ Section Install
   ; follows destination symlinks; on any write/disk-full failure, rolls back and releases
   ; desk2d.lck synchronously BEFORE Abort/Quit).
   ${If} $UpdateMode = 1
-    ; Under in-app /UPDATE, NEVER call CheckIfAppIsRunning (which invokes RmForceShutdown).
+    ; In-app updates use the separate retry and recovery path.
     ; Verify desk2d.exe is not held open by a reopened window BEFORE copying any resources,
     ; external binaries, or staging files so a locked executable cancels with ZERO mutations.
     !insertmacro Desk2DPrecheckMainExeFree

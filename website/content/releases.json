@@ -2,6 +2,33 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.25",
+      "storeNotesEn": "On Windows, Ctrl+S can save simple edits in more DXF files, including drawings with tables and leaders. Desk2D keeps a backup and checks the result before replacing the file.",
+      "storeNotesDa": "På Windows kan Ctrl+S nu gemme enkle ændringer direkte i flere DXF-filer, også tegninger med tabeller og henvisninger. Desk2D tager en sikkerhedskopi og kontrollerer resultatet, før filen erstattes.",
+      "date": "2026-12-15",
+      "status": "released",
+      "headlineEn": "Save simple edits in complex DXF drawings and install on Windows",
+      "headlineDa": "Gem enkle rettelser i komplekse DXF-filer og få hjælp til Windows-installation",
+      "summaryEn": "On Windows, Ctrl+S can save simple edits in more DXF files, including drawings with tables and leaders. Desk2D keeps a backup and checks the result before replacing the file.",
+      "summaryDa": "På Windows kan Ctrl+S nu gemme enkle ændringer direkte i flere DXF-filer, også tegninger med tabeller og henvisninger. Desk2D tager en sikkerhedskopi og kontrollerer resultatet, før filen erstattes.",
+      "highlights": [
+        {
+          "tagEn": "Save",
+          "tagDa": "Gem",
+          "commands": [],
+          "en": "Desk2D preserves unchanged DXF records. If an edit cannot be saved safely in place, choose Save As to create a copy.",
+          "da": "Desk2D bevarer uændrede DXF-data. Hvis ændringen ikke kan gemmes sikkert i originalen, kan du vælge Gem som og oprette en kopi."
+        },
+        {
+          "tagEn": "Setup",
+          "tagDa": "Installation",
+          "commands": [],
+          "en": "If Microsoft Store does not open, the download page offers a direct Windows installer. Choose English or Danish and use Just for me on a shared PC or Remote Desktop server if permitted.",
+          "da": "Hvis Microsoft Store ikke åbner, kan du hente installationsprogrammet direkte. Vælg dansk eller engelsk og brug Kun for mig på en delt pc eller fjernskrivebordsserver, hvis du har tilladelse."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.24",
       "storeNotesEn": "On Windows, Ctrl+S can save a compatible DXF, R2000 DWG or F2D in place. Desk2D checks for changes and saves the previous file locally. Open an earlier copy from File → Restore previous version.",
       "storeNotesDa": "På Windows kan Ctrl+S gemme direkte i en kompatibel DXF-, R2000 DWG- eller F2D-fil. Desk2D kontrollerer ændringer og gemmer den tidligere fil lokalt. Åbn en kopi via Filer → Gendan tidligere version.",
