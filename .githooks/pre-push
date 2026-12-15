@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+# Where AutoCAD LT is installed, check the exact release commit in a second
+# CAD reader. Other hosts still run the portable checks in CI.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/tags/v[0-9]*) ;;
+    *) continue ;;
+  esac
+  case "$local_ref" in '(delete)') continue ;; esac
+  if [ -z "${DESK2D_LT_CONSOLE:-}" ] && [ ! -f "${PROGRAMFILES:-}/Autodesk/AutoCAD LT 2027/accoreconsole.exe" ]; then
+    echo "AutoCAD LT unavailable. Set DESK2D_LT_CONSOLE for native release checks." >&2
+    continue
+  fi
+  if [ "$(git rev-parse "$local_sha^{commit}")" != "$(git rev-parse HEAD)" ]; then
+    echo "Check out the release commit before pushing $remote_ref for AutoCAD LT validation." >&2
+    exit 1
+  fi
+  npm run release:cad </dev/null
+done

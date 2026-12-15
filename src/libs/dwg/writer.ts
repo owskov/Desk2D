@@ -1,4 +1,3 @@
-import { isMutantActive } from '@core/testHooks';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -816,9 +815,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         writePoint(li, e.position);
         break;
       case 'circle':
-        if (!(typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M09_DWG_UNDECLARED_DROP'))) {
-          writeCircle(li, e.center, e.radius);
-        }
+        writeCircle(li, e.center, e.radius);
         break;
       case 'arc':
         writeArc(

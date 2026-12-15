@@ -496,6 +496,9 @@ export async function runMutantGate({ releaseCandidate = false } = {}) {
     report.baselineFalseAnomalies === 0 &&
     report.invalidKills === 0 &&
     report.killed >= report.total - 1 &&
+    // The global allowance must never hide an undetected file integrity defect.
+    report.results.some((r) => r.id === 'M09_DWG_UNDECLARED_DROP' && r.killed) &&
+    report.results.every((r) => r.family !== 'file' || r.killed) &&
     uxWorkflowOk &&
     provenanceOk;
 

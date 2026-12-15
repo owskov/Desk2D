@@ -1,3 +1,4 @@
+import { isMutantActive } from '@core/testHooks';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
 /**
  * Native AutoCAD 2000 (`AC1015`) binary DWG writer — pure TypeScript, zero runtime dependencies.
@@ -1329,6 +1330,7 @@ class R2000Builder {
         out.push({ k: 'line', sty, p1: e.p1, p2: e.p2 });
         return;
       case 'circle':
+        if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M09_DWG_UNDECLARED_DROP')) return;
         if (e.radius > 1e-9) out.push({ k: 'circle', sty, c: e.center, r: e.radius });
         return;
       case 'arc':

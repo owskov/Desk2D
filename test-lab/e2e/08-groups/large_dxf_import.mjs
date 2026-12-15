@@ -160,18 +160,45 @@ export default {
       await recordStep('Large DXF import', 'Open a second large DXF while the first is read, Cancel the second', 'Each import keeps its own banner and Cancel', async () => {
         // The first import finishing (its "Preparing" banner, then its clean-up) used to take the banner, and with
         // it the only Cancel button, away from the second import that was still being read.
-        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+        // Both 80 MB files can finish before Playwright can click Cancel on a
+        // busy runner. Hold delivery of the two real FileReader results, then
+        // release the first while the second is guaranteed to be pending.
+        await page.evaluate(() => {
+          const read = FileReader.prototype.readAsArrayBuffer;
+          const ready = new Map();
+          FileReader.prototype.readAsArrayBuffer = function (file) {
+            if (file.name === 'Synthetic large survey.dxf' || file.name === 'Second survey.dxf') {
+              const deliver = this.onload;
+              this.onload = event => ready.set(file.name, () => deliver.call(this, event));
+            }
+            return read.call(this, file);
+          };
+          window.pendingReads = {
+            ready,
+            restore() {
+              FileReader.prototype.readAsArrayBuffer = read;
+              for (const deliver of ready.values()) deliver();
+              delete window.pendingReads;
+            },
+          };
+        });
         let secondBannerText = '';
         try {
           await startOpen();
           await page.setInputFiles('[data-testid="file-open-input"]', secondPath);
+          await page.waitForFunction(() => window.pendingReads.ready.size === 2, null, { timeout: 60000 });
+          await page.evaluate(() => {
+            const { ready } = window.pendingReads;
+            ready.get('Synthetic large survey.dxf')();
+            ready.delete('Synthetic large survey.dxf');
+          });
           await page.waitForFunction(() => /Opened "Synthetic large survey\.dxf"/.test(Array.from(document.querySelectorAll('.cli-log-line')).map((e) => e.textContent).join('\n')), null, { timeout: 120000 });
           const secondBanner = page.locator('[data-testid="import-progress"]', { hasText: 'Opening "Second survey.dxf"' });
           await secondBanner.waitFor({ state: 'visible', timeout: 30000 });
           secondBannerText = (await secondBanner.textContent()) ?? '';
           await secondBanner.locator('[data-testid="import-progress-cancel"]').click({ timeout: 5000 });
         } finally {
-          await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+          await page.evaluate(() => window.pendingReads.restore());
         }
         await page.waitForFunction(() => /Opening "Second survey\.dxf" cancelled — nothing was changed\./.test(Array.from(document.querySelectorAll('.cli-log-line')).map((e) => e.textContent).join('\n')), null, { timeout: 30000 });
         await banner.waitFor({ state: 'hidden', timeout: 10000 });

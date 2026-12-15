@@ -102,7 +102,23 @@ under review when changing edition support. Preview and Core retain their existi
    npm run release:package
    ```
    *(Optional: pass `-IncludeThirdPartySource` directly to `scripts/package-v1-release.ps1` to bundle upstream `@mlightcad/libredwg-web` and GNU LibreDWG source tarballs inside `source/third-party/`.)*
-6. **Commit and create annotated Git tag:**
+6. **Commit, verify CAD exchange and create an annotated Git tag:**
+
+   CI and the release workflow run the large synthetic DXF/DWG round trip in
+   `npm run release:check`. For a quick local check use `npm run test:cad-exchange`.
+   The cases include malformed solid fills from older versions, dimension arrows,
+   anonymous block references, hidden layers, table counts around 256 and
+   polylines around 20,000 vertices. The large case adds 100,000 lines.
+
+   For official releases run `npm run release:cad` on the clean release commit
+   on a Windows host with AutoCAD LT. Set `DESK2D_LT_CONSOLE` to the console
+   executable if it is outside the default LT 2027 location. With
+   `git config core.hooksPath .githooks`, a version tag push on this host
+   automatically runs the native check. A missing reader on other hosts is
+   reported as unavailable. Require 22 files with zero AUDIT errors or erasures
+   and correct marker geometry. Archive the commit-bound result from
+   `test-lab/runs/exchange/` privately. No user drawings are required.
+
    ```bash
    git add -A
    git commit -m "chore(release): prepare vX.Y.Z"
