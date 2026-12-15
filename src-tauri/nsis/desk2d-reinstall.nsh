@@ -179,6 +179,7 @@ FunctionEnd
 !macroend
 
 Function PageReinstall
+  StrCpy $WixUninstallKey ""
   ; Always clear any prior repair target binding, downgrade consent, & maintenance target binding
   ; first so navigating Back to install-mode and switching scope never leaves stale state.
   StrCpy $Desk2DRepairTargetDir ""
@@ -295,14 +296,18 @@ Function PageReinstall
   ; Reinstalling the same version
   ${If} $VersionCompareResult = 0
     StrCpy $ReinstallMessage "$(alreadyInstalledLong)"
-    StrCpy $ReinstallFirstOptionText "$(addOrReinstall)"
+    StrCpy $ReinstallFirstOptionText "Repair this installation"
     StrCpy $ReinstallSecondOptionText "$(uninstallApp)"
     !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(chooseMaintenanceOption)"
   ; Upgrading
   ${ElseIf} $VersionCompareResult = 1
-    StrCpy $ReinstallMessage "$(olderOrUnknownVersionInstalled)"
+    StrCpy $ReinstallMessage "Keep your current installation and update it in place, or remove it first."
     StrCpy $ReinstallFirstOptionText "$(uninstallBeforeInstalling)"
-    StrCpy $ReinstallSecondOptionText "$(dontUninstall)"
+    StrCpy $ReinstallSecondOptionText "Update this installation (recommended)"
+    ${If} $WixUninstallKey == ""
+    ${AndIf} $ReinstallPageCheck == ""
+      StrCpy $ReinstallPageCheck 2
+    ${EndIf}
     !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$ChooseHowToInstallText"
   ; Downgrading
   ${ElseIf} $VersionCompareResult = -1
@@ -316,6 +321,10 @@ Function PageReinstall
     !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$ChooseHowToInstallText"
   ${Else}
     Abort
+  ${EndIf}
+
+  ${If} $WixUninstallKey != ""
+    StrCpy $ReinstallMessage "Continue to remove the MSI installation before installing this EXE. Cancel to keep using MSI."
   ${EndIf}
 
   ; Skip showing the page if passive
@@ -346,16 +355,24 @@ Function PageReinstall
     !endif
     ${NSD_OnClick} $ReinstallSecondOption PageReinstallUpdateSelection
 
-    ; Check the first radio button if this the first time
-    ; we enter this page or if the second button wasn't
-    ; selected the last time we were on this page
+    ; MSI migration always invokes Windows Installer. Never offer an
+    ; in-place EXE update or repair that the next page cannot perform.
+    ${If} $WixUninstallKey != ""
+      ${NSD_SetText} $ReinstallFirstOption "Remove MSI and switch to the EXE installer"
+      ShowWindow $ReinstallSecondOption ${SW_HIDE}
+      StrCpy $ReinstallPageCheck 1
+    ${EndIf}
     ${If} $ReinstallPageCheck <> 2
       SendMessage $ReinstallFirstOption ${BM_SETCHECK} ${BST_CHECKED} 0
     ${Else}
       SendMessage $ReinstallSecondOption ${BM_SETCHECK} ${BST_CHECKED} 0
     ${EndIf}
 
-    ${NSD_SetFocus} $ReinstallFirstOption
+    ${If} $ReinstallPageCheck = 2
+      ${NSD_SetFocus} $ReinstallSecondOption
+    ${Else}
+      ${NSD_SetFocus} $ReinstallFirstOption
+    ${EndIf}
     nsDialogs::Show
   ${EndIf}
 FunctionEnd
@@ -422,6 +439,27 @@ Function PageLeaveReinstall
   ${EndIf}
 
   reinst_uninstall:
+    ; An older uninstaller may try to close every session. Do not start it
+    ; while the registered executable is in use, even for passive migration.
+    StrCpy $0 "$Desk2DMaintExpectedDir"
+    ${If} $WixUninstallKey != ""
+      ReadRegStr $0 HKLM "$WixUninstallKey" "InstallLocation"
+    ${EndIf}
+    ${If} $0 != ""
+    ${AndIf} ${FileExists} "$0\desk2d.exe"
+      System::Call 'kernel32::CreateFileW(w "$0\desk2d.exe", i 0x40000000, i 0, p 0, i 3, i 0x00200000, p 0) p .r1'
+      ${If} $1 = -1
+        SetErrorLevel 2
+        IfSilent 0 +2
+          Quit
+        ${If} $PassiveMode = 1
+          Quit
+        ${EndIf}
+        MessageBox MB_ICONEXCLAMATION "Cannot change this copy. Save and close Desk2D in every session using it. Check folder permissions and try again."
+        Abort
+      ${EndIf}
+      System::Call 'kernel32::CloseHandle(p r1)'
+    ${EndIf}
     HideWindow
     ClearErrors
 

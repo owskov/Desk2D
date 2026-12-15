@@ -570,7 +570,7 @@ try {
             console.log(`✖ live Store mode (${lang}): missing Store app, Store website, browser or .exe choice`);
             ok = false;
           }
-          if (!h.includes('href="/dl/win-setup" download data-store-cta') || !h.includes('data-store-fallback') || !h.includes(t.s7.recWinStoreFallbackTitle) || !h.includes(t.s7.recWinStoreReport) || /run anyway|kør alligevel/i.test(h)) {
+          if (h.includes('download data-store-cta') || !h.includes('href="/dl/win-setup" download data-track-event="cta_download" data-track-label="win-setup-alt"') || !h.includes('data-os-panel="browser"') || !h.includes(t.s7.installWarning) || !h.includes('data-store-fallback') || !h.includes(t.s7.recWinStoreFallbackTitle) || !h.includes(t.s7.recWinStoreReport) || /run anyway|kør alligevel/i.test(h)) {
             console.log(`✖ live Store mode (${lang}): missing post-click Store fallback callout`);
             ok = false;
           }

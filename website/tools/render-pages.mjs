@@ -883,22 +883,27 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
 
     // 3-layer progressive disclosure:
     // Layer 1: Single OS-adapted Recommended card
-    const winStoreAltLinks = [
-      storeAppHref ? `<a href="${esc(storeHref)}" target="_blank" rel="noopener" data-store-cta data-track-event="cta_download" data-track-label="win-store">${esc(t.s7.recWinStoreWeb)}</a>` : '',
-      `<a href="${esc(primaryHref)}" download data-store-cta data-track-event="cta_download" data-track-label="win-setup-alt">${esc(t.s7.recWinStoreAltLink)}</a>`,
-    ].filter(Boolean).join(' <span aria-hidden="true">·</span> ');
-
-    const winStoreFallbackHtml = `<div class="download-rec__fallback" data-store-fallback hidden role="status" aria-live="polite">
-              <div class="download-rec__fallback-head">
-                <p class="download-rec__fallback-title">${esc(t.s7.recWinStoreFallbackTitle)}</p>
-                <button type="button" class="download-rec__fallback-close" data-store-fallback-close aria-label="${esc(t.s7.recWinStoreFallbackCloseAria)}">&times;</button>
+    const installerLink = `<a href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-setup-alt" class="install-exe">${esc(t.s7.recWinStoreAltLink)}</a>`;
+    const safetyHelp = `<details class="install-safety">
+              <summary>${esc(t.s7.installHelp)}</summary>
+              <p>${esc(t.s7.installWarning)} ${hasSha ? `<a href="${esc(shaHref)}">${esc(t.a11y.sha256)}</a>` : ''}</p>
+            </details>`;
+    const winStoreFallbackHtml = `<details class="install-help" data-store-fallback data-install-options>
+              <summary>${esc(t.s7.recWinStoreAltPrefix)}</summary>
+              <div class="download-rec__fallback">
+                <div class="download-rec__fallback-head">
+                  <p class="download-rec__fallback-title" data-install-title aria-live="polite" data-question="${esc(t.s7.recWinStoreFallbackTitle)}">${esc(t.s7.installRemote)}</p>
+                  <button type="button" class="download-rec__fallback-close" data-store-fallback-close aria-label="${esc(t.s7.recWinStoreFallbackCloseAria)}">&times;</button>
+                </div>
+                <p class="download-rec__fallback-body">${esc(t.s7.recWinStoreFallbackBody)}</p>
+                <div class="download-rec__fallback-actions">
+                  ${installerLink}
+                  ${hasDemo ? `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-fallback-browser">${esc(t.s7.recWinStoreFallbackBrowserBtn)}</a>` : ''}
+                </div>
+                ${safetyHelp}
+                <a href="${esc(feedbackHref)}">${esc(t.s7.recWinStoreReport)}</a>
               </div>
-              <p class="download-rec__fallback-body">${esc(t.s7.recWinStoreFallbackBody)}</p>
-              <div class="download-rec__fallback-actions">
-                ${hasDemo ? `<a class="btn btn--primary btn--sm" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-fallback-browser">${APP_ICON} ${esc(t.s7.recWinStoreFallbackBrowserBtn)}</a>` : ''}
-                <a class="btn btn--quiet btn--sm" href="${esc(feedbackHref)}">${esc(t.s7.recWinStoreReport)}</a>
-              </div>
-            </div>`;
+            </details>`;
 
     const winRecPanel = storeEnabled
       ? `<div class="download-rec__panel" data-os-panel="windows">
@@ -913,12 +918,6 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             <div class="download-rec__action">
               <a class="btn btn--primary btn--lg" href="${esc(storeAppHref || storeHref)}"${storeAppHref ? '' : ' target="_blank" rel="noopener"'} data-store-cta data-track-event="cta_download" data-track-label="win-store">${STORE_ICON} ${esc(t.s7.recWinStoreBtn)}</a>
               ${hasDemo ? `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-alt-browser">${esc(t.s7.recWinStoreAltBrowser)}</a>` : ''}
-              <details class="download-rec__alt" data-install-options>
-                <summary>${esc(t.s7.recWinStoreAltPrefix)}</summary>
-                <span class="download-rec__alt-links">${winStoreAltLinks}</span>
-                <p>${esc(t.s7.recWinStoreIT)}</p>
-                ${storeAppHref ? `<code>Microsoft Store · ${esc(config.downloads.microsoftStore.storeId)}</code>` : ''}
-              </details>
             </div>
             ${winStoreFallbackHtml}
           </div>`
@@ -976,6 +975,10 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             ${winRecPanel}
             ${macRecPanel}
             ${linuxRecPanel}
+            ${hasDemo ? `<div class="download-rec__panel" data-os-panel="browser" hidden>
+              <div class="download-rec__copy"><h3>${esc(t.s7.installBrowser)}</h3><p class="download-rec__trust">${esc(t.s7.installBrowserHint)}</p></div>
+              <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-guide">${APP_ICON} ${esc(t.s7.guideBrowserPick)}</a>
+            </div>` : ''}
           </section>`;
 
     // Layer 2: Short 3-point rule of thumb ("Which one should I choose?")
@@ -1007,12 +1010,19 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
               </div>
             </li>`);
 
-    const guideCardHtml = `<section class="download-guide" aria-labelledby="download-guide-title">
-            <h3 id="download-guide-title" class="download-guide__title mono">${esc(t.s7.guideTitle)}</h3>
+    const guideCardHtml = `<details class="download-guide">
+            <summary>${esc(t.s7.guideTitle)}</summary>
             <ol class="download-guide__list download-guide__list--${guideItems.length}">
               ${guideItems.join('\n              ')}
             </ol>
-          </section>`;
+            <div class="install-guide">
+              <strong>${esc(t.s7.installRemote)}</strong>
+              <p>${esc(t.s7.installPersonal)} ${installerLink}</p>
+              ${safetyHelp}
+              ${storeEnabled ? `<p><a href="${esc(storeHref)}" target="_blank" rel="noopener" data-track-event="cta_download" data-track-label="win-store">${esc(t.s7.recWinStoreWeb)}</a> ${storeAppHref ? `· ${esc(config.downloads.microsoftStore.storeId)}` : ''}</p>` : ''}
+              ${isGhReleaseDl ? `<p><a href="/dl/win-msi" download data-track-event="cta_download" data-track-label="win-msi">${esc(t.s7.installAdmin)}</a> · ${esc(t.s7.recWinStoreIT)}</p>` : ''}
+            </div>
+          </details>`;
 
     // Layer 3: Collapsible <details> with all desktop formats, checksums & GPL-3.0 source
     const instShaHref = inst?.redirectPath ? `${inst.redirectPath}-sha256` : (inst?.sha256Url || '');
