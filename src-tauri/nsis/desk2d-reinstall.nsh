@@ -296,14 +296,14 @@ Function PageReinstall
   ; Reinstalling the same version
   ${If} $VersionCompareResult = 0
     StrCpy $ReinstallMessage "$(alreadyInstalledLong)"
-    StrCpy $ReinstallFirstOptionText "Repair this installation"
+    StrCpy $ReinstallFirstOptionText "$(D2DRepair)"
     StrCpy $ReinstallSecondOptionText "$(uninstallApp)"
     !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(chooseMaintenanceOption)"
   ; Upgrading
   ${ElseIf} $VersionCompareResult = 1
-    StrCpy $ReinstallMessage "Keep your current installation and update it in place, or remove it first."
+    StrCpy $ReinstallMessage "$(D2DUpgrade)"
     StrCpy $ReinstallFirstOptionText "$(uninstallBeforeInstalling)"
-    StrCpy $ReinstallSecondOptionText "Update this installation (recommended)"
+    StrCpy $ReinstallSecondOptionText "$(D2DUpdate)"
     ${If} $WixUninstallKey == ""
     ${AndIf} $ReinstallPageCheck == ""
       StrCpy $ReinstallPageCheck 2
@@ -324,7 +324,7 @@ Function PageReinstall
   ${EndIf}
 
   ${If} $WixUninstallKey != ""
-    StrCpy $ReinstallMessage "Continue to remove the MSI installation before installing this EXE. Cancel to keep using MSI."
+    StrCpy $ReinstallMessage "$(D2DMigrate)"
   ${EndIf}
 
   ; Skip showing the page if passive

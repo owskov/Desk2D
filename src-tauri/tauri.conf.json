@@ -79,6 +79,8 @@
       },
       "nsis": {
         "installMode": "both",
+        "languages": ["English", "Danish"],
+        "customLanguageFiles": { "Danish": "./nsis/Danish.nsh" },
         "template": "./nsis/installer.nsi",
         "installerHooks": "./nsis/installer-hooks.nsh"
       },

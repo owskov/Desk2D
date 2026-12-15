@@ -345,6 +345,7 @@ LangString choowHowToInstall 0 ""
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+!include "${TAURIDIR}\nsis\desk2d-text.nsh"
 
 Function .onInit
   StrCpy $Desk2DOrigSilent "0"
@@ -401,6 +402,7 @@ desk2d_oninit_plugin_fail:
   Quit
 
 desk2d_oninit_plugins_ok:
+  Call D2DSelectLanguage
 
   ${GetOptions} $CMDLINE "/NS" $NoShortcutMode
   ${IfNot} ${Errors}

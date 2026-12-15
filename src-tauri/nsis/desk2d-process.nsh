@@ -32,7 +32,7 @@ busy_${UniqueID}:
   ${If} $PassiveMode = 1
     Quit
   ${EndIf}
-  MessageBox MB_ICONEXCLAMATION|MB_OK "This copy of ${productName} is in use or cannot be changed. Save work and close it in all sessions using this installation, then retry. If access is restricted, use the browser version or ask your administrator."
+  MessageBox MB_ICONEXCLAMATION|MB_OK "$(D2DBusy)"
   Abort
 clear_${UniqueID}:
   !undef UniqueID

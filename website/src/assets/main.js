@@ -958,6 +958,13 @@
     return 'unknown';
   };
 
+  // The download warning is a possibility, never a diagnosis of browser settings.
+  const agent = navigator.userAgent || '';
+  const notice = /\bEdg\//.test(agent) ? 'edge' : /\bChrome\//.test(agent) ? 'chrome' : null;
+  if (notice) document.querySelectorAll('.install-notice').forEach(el => {
+    el.textContent = el.dataset[notice];
+  });
+
   const detectedOs = detectDesktopOs();
   const selectPlatform = (detectedOs) => {
 

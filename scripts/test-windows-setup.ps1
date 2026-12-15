@@ -24,12 +24,23 @@ Var RequiredKB
 !define ESTIMATEDSIZE $RequiredKB
 Var PassiveMode
 !include "${PROBES}\desk2d-checks.nsh"
+!define VERSION "0.0.0"
+Var D2DUserVersion
+Var D2DSharedVersion
+LoadLanguageFile "${NSISDIR}\Contrib\Language files\English.nlf"
+LoadLanguageFile "${NSISDIR}\Contrib\Language files\Danish.nlf"
+!include "${PROBES}\desk2d-text.nsh"
 Function ReleaseProbe
   FileOpen $0 "$EXEDIR\release.txt" w
   FileWrite $0 "released"
   FileClose $0
 FunctionEnd
+Function .onInit
+  Call D2DSelectLanguage
+FunctionEnd
 Section
+  StrCpy $D2DUserVersion "0.0.0"
+  StrCpy $D2DSharedVersion ""
   StrCpy $PassiveMode 0
   StrCpy $RequiredKB 9000
   SetRegView 64
@@ -45,7 +56,8 @@ Section
   StrCpy $RequiredKB "9000000000000"
   Call D2DCheckDestination
   FileOpen $0 "$EXEDIR\checks.txt" w
-  FileWrite $0 "$D2DStatus$\r$\nStore=$D2DStore$\r$\nProblem=$4$\r$\nInvalid=$5$\r$\nSpace=$D2DProblem$\r$\nClient=$D2DStoreClient$\r$\n"
+  FileWrite $0 "$D2DStatus / WebView2=$D2DWebView$\r$\nStore=$D2DStore$\r$\nProblem=$4$\r$\nInvalid=$5$\r$\nSpace=$D2DProblem$\r$\nClient=$D2DStoreClient$\r$\n"
+  FileWrite $0 "Personal=$(D2DMe)$\r$\nLanguage=$(D2DSwitch)$\r$\n"
   FileClose $0
   !insertmacro CheckIfAppIsRunning "$EXEDIR\target.bin" "Desk2D" ReleaseProbe
   SetErrorLevel 0
@@ -54,7 +66,7 @@ SectionEnd
     & $MakeNsis /V2 "/DPROBES=$root" $source
     if ($LASTEXITCODE) { throw 'NSIS probe build failed' }
     function Invoke-SetupProbe([int]$Expected) {
-        $p = Start-Process -FilePath $exe -Wait -WindowStyle Hidden -PassThru
+        $p = Start-Process -FilePath $exe -ArgumentList '/LANG=en' -Wait -WindowStyle Hidden -PassThru
         if ($p.ExitCode -ne $Expected) { throw "Probe exit $($p.ExitCode), expected $Expected" }
     }
     Invoke-SetupProbe 0
@@ -70,6 +82,10 @@ SectionEnd
         $store = Get-AppxPackage Desk2D.Desk2D | Select-Object -First 1
         if ($lines[1] -ne "Store=$($store.Version)") { throw 'Incorrect installed Store version' }
     }
+    if ($lines[6] -ne 'Personal=Just for me' -or $lines[7] -ne 'Language=Dansk') { throw 'Incorrect English setup' }
+    $danish = Start-Process -FilePath $exe -ArgumentList '/LANG=da' -Wait -WindowStyle Hidden -PassThru
+    $translated = Get-Content -LiteralPath $log
+    if ($danish.ExitCode -ne 0 -or $translated[6] -ne 'Personal=Kun for mig' -or $translated[7] -ne 'Language=English' -or $translated[4] -notlike 'Space=*plads*') { throw 'Incorrect Danish setup' }
     Set-Content -LiteralPath $file -Value 'unchanged'
     Invoke-SetupProbe 0
     $lock = [IO.File]::Open($file, 'Open', 'Read', 'None')
@@ -77,7 +93,7 @@ SectionEnd
     if ((Get-Content "$dir\release.txt") -ne 'released') { throw 'Did not release lock' }
     Invoke-SetupProbe 0
     if ((Get-Content $file) -ne 'unchanged') { throw 'Modified file during preflight' }
-    Write-Output 'PASS Windows checks, missing file, available file, busy file, release and retry'
+    Write-Output 'PASS English and Danish setup, Windows checks, missing file, available file, busy file, release and retry'
 } finally {
     foreach ($item in @($source, $exe, $file, $log, "$dir\release.txt")) {
         if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item }

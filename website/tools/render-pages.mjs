@@ -883,7 +883,8 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
 
     // 3-layer progressive disclosure:
     // Layer 1: Single OS-adapted Recommended card
-    const installerLink = `<a href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-setup-alt" class="install-exe">${esc(t.s7.recWinStoreAltLink)}</a>`;
+    const installerLink = `<a href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-setup-alt" class="btn btn--primary btn--lg install-exe">${DL_ICON} ${esc(t.s7.recWinStoreAltLink)}</a>`;
+    const downloadNotice = `<p class="install-notice" data-edge="${esc(t.s7.installEdge)}" data-chrome="${esc(t.s7.installChrome)}">${esc(t.s7.installNotice)}</p>`;
     const safetyHelp = `<details class="install-safety">
               <summary>${esc(t.s7.installHelp)}</summary>
               <p>${esc(t.s7.installWarning)} ${hasSha ? `<a href="${esc(shaHref)}">${esc(t.a11y.sha256)}</a>` : ''}</p>
@@ -896,6 +897,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
                   <button type="button" class="download-rec__fallback-close" data-store-fallback-close aria-label="${esc(t.s7.recWinStoreFallbackCloseAria)}">&times;</button>
                 </div>
                 <p class="download-rec__fallback-body">${esc(t.s7.recWinStoreFallbackBody)}</p>
+                ${downloadNotice}
                 <div class="download-rec__fallback-actions">
                   ${installerLink}
                   ${hasDemo ? `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-fallback-browser">${esc(t.s7.recWinStoreFallbackBrowserBtn)}</a>` : ''}
@@ -932,6 +934,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
               <p class="download-rec__hint">${esc(hasSha ? t.s7.recWinExeSmartScreenSha : t.s7.recWinExeSmartScreenNoSha)}${hasSha ? ` · <a href="${esc(shaHref)}">${esc(t.a11y.sha256)}</a>` : ''}</p>
             </div>
             <div class="download-rec__action">
+              ${downloadNotice}
               <a class="btn btn--primary btn--lg" href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-setup">${DL_ICON} ${I(t.s7.recWinExeBtn)}</a>
               ${hasDemo ? `<p class="download-rec__alt">${esc(t.s7.recWinExeAltPrefix)} <a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-rec-alt">${esc(t.s7.recWinExeAltLink)}</a></p>` : ''}
             </div>
@@ -1017,7 +1020,9 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             </ol>
             <div class="install-guide">
               <strong>${esc(t.s7.installRemote)}</strong>
-              <p>${esc(t.s7.installPersonal)} ${installerLink}</p>
+              <p>${esc(t.s7.installPersonal)}</p>
+              ${downloadNotice}
+              <div>${installerLink}</div>
               ${safetyHelp}
               ${storeEnabled ? `<p><a href="${esc(storeHref)}" target="_blank" rel="noopener" data-track-event="cta_download" data-track-label="win-store">${esc(t.s7.recWinStoreWeb)}</a> ${storeAppHref ? `· ${esc(config.downloads.microsoftStore.storeId)}` : ''}</p>` : ''}
               ${isGhReleaseDl ? `<p><a href="/dl/win-msi" download data-track-event="cta_download" data-track-label="win-msi">${esc(t.s7.installAdmin)}</a> · ${esc(t.s7.recWinStoreIT)}</p>` : ''}
@@ -1034,6 +1039,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
               <div class="platform-col">
                 <h4 class="label mono">${esc(t.s7.platformWinLabel)}</h4>
                 <p class="platform-col__note">${esc(t.s7.platformWinAllNote)}</p>
+                ${downloadNotice}
                 <div class="platform-links">
                   <a class="platform-link" href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-setup-more">${PLATFORM_DL_ICON}<span class="platform-link__name">${esc(t.s7.platformWinExe)}</span><span class="platform-link__ext mono">.exe</span></a>
                   <a class="platform-link" href="/dl/win-msi" download data-track-event="cta_download" data-track-label="win-msi">${PLATFORM_DL_ICON}<span class="platform-link__name">${esc(t.s7.platformWinMsi)}</span><span class="platform-link__ext mono">.msi</span></a>${hasInstallerDl ? `\n                  <a class="platform-link" href="${esc(portableHref)}" download data-track-event="cta_download" data-track-label="win-portable">${PLATFORM_DL_ICON}<span class="platform-link__name">${esc(t.s7.platformWinPortable)}</span><span class="platform-link__ext mono">.zip</span></a>` : ''}

@@ -789,8 +789,8 @@ tbody[hidden] { display: none; }
 .install-help[open] > summary { margin-bottom: var(--nds-space-3); }
 .install-help, .install-guide, .install-safety { font-size: 0.9rem; line-height: 1.5; overflow-wrap: anywhere; }
 .install-guide, .install-safety p { margin-top: var(--nds-space-3); }
-.download-rec__fallback-actions .install-exe { display: inline-flex; align-items: center; padding: 8px 12px; min-height: 42px; border: 1px solid currentColor; border-radius: 4px; font-weight: 600; text-decoration: none; }
-.download-rec__fallback-actions .install-exe:hover { text-decoration: underline; }
+.install-notice { margin: 0; color: var(--nds-text-secondary); font-size: 0.875rem; line-height: 1.5; }
+.install-exe { min-width: 0; }
 .install-guide { display: grid; gap: var(--nds-space-2); }
 .install-safety { margin-block: var(--nds-space-2); }
 .download-rec__fallback { flex: 1 0 100%; margin-top: var(--nds-space-1); padding: var(--nds-space-4) var(--nds-space-5); background: var(--nds-bg-subtle); border: 1px solid var(--nds-border-subtle); border-left: 3px solid var(--nds-accent); display: flex; flex-direction: column; gap: var(--nds-space-2); }

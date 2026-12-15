@@ -25,7 +25,7 @@ try {
         return route.fulfill({ path });
       });
       await page.addInitScript(({platform, bits, arch}) => {
-        Object.defineProperty(navigator, 'userAgent', {value: platform});
+        Object.defineProperty(navigator, 'userAgent', {value: platform + (platform === 'Windows' ? (location.search.includes('chrome') ? ' Chrome/130' : ' Chrome/130 Edg/130') : '')});
         Object.defineProperty(navigator, 'userAgentData', {value: {
           platform, getHighEntropyValues: async () => ({architecture: arch, bitness: bits})
         }});
@@ -50,6 +50,13 @@ try {
         await page.clock.fastForward(3000);
         assert.equal(await open(), true);
         assert.equal(await help.locator('a[download]').getAttribute('href'), '/dl/win-setup');
+        const exe = help.locator('a[download]');
+        const warning = help.locator('.install-notice');
+        assert.ok(await warning.isVisible());
+        assert.match(await warning.innerText(), /Edge/);
+        assert.ok((await warning.boundingBox()).y < (await exe.boundingBox()).y);
+        assert.equal(await exe.evaluate(el => getComputedStyle(el).backgroundColor), await store.evaluate(el => getComputedStyle(el).backgroundColor));
+        assert.match(await help.locator('.download-rec__fallback-body').innerText(), /åbn filen|open it/);
         assert.ok(await help.locator('a[href="/app/"]').count());
         await help.locator('[data-store-fallback-close]').dispatchEvent('click');
         assert.equal(await open(), false);
@@ -68,6 +75,10 @@ try {
         if (process.env.INSTALL_EVIDENCE) {
           await page.locator('[data-os-rec]').screenshot({path: resolve(process.env.INSTALL_EVIDENCE, lang + '.png')});
         }
+      }
+      if (expected === 'windows') {
+        await page.goto(page.url().replace('?notrack=1', '?notrack=1&chrome'));
+        assert.match(await panel.locator('.install-notice').first().textContent(), /Chrome/);
       }
       assert.ok(await page.locator('.download-grid').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
       assert.deepEqual(errors, []);

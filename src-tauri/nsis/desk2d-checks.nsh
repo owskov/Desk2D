@@ -1,7 +1,21 @@
 Var D2DStatus
+Var D2DWebView
 Var D2DProblem
 Var D2DStore
 Var D2DStoreClient
+
+Function D2DSelectLanguage
+  ${GetParameters} $0
+  ${If} $0 == "/LANG=da"
+    StrCpy $LANGUAGE 1030
+  ${ElseIf} $0 == "/LANG=en"
+    StrCpy $LANGUAGE 1033
+  ${Else}
+    ; Honour a Danish user locale on English-language RDS hosts too.
+    System::Call 'kernel32::GetUserDefaultLangID() i .r0'
+    ${IfThen} $0 = 1030 ${|} StrCpy $LANGUAGE 1030 ${|}
+  ${EndIf}
+FunctionEnd
 
 ; The registered package is for the current account, not all users of the host.
 ; Full package names start with Desk2D.Desk2D_<version>_...
@@ -65,16 +79,17 @@ Function D2DSystemSummary
     System::Call 'user32::GetSystemMetrics(i 0x1000) i .r0'
   ${EndIf}
   ${If} $0 <> 0
-    StrCpy $D2DStatus "$D2DStatus  /  Remote Desktop"
+    StrCpy $D2DStatus "$D2DStatus  /  $(D2DRemote)"
   ${EndIf}
   ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
   ${If} $0 == ""
     ReadRegStr $0 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
   ${EndIf}
   ${If} $0 == ""
-    StrCpy $D2DStatus "$D2DStatus  /  WebView2 download needed"
+  ${OrIf} $0 == "0.0.0.0"
+    StrCpy $D2DWebView 0
   ${Else}
-    StrCpy $D2DStatus "$D2DStatus  /  WebView2 found"
+    StrCpy $D2DWebView 1
   ${EndIf}
 FunctionEnd
 
@@ -89,20 +104,20 @@ Function D2DCheckDestination
     ${If} $2 != -1
       IntOp $2 $2 & 0x10
       ${If} $2 = 0
-        StrCpy $D2DProblem "This name belongs to a file. Choose a different folder."
+        StrCpy $D2DProblem "$(D2DFile)"
         Return
       ${EndIf}
       ${ExitDo}
     ${EndIf}
     StrCpy $2 $0 1 -1
     ${If} $2 == "\"
-      StrCpy $D2DProblem "This drive is unavailable. Choose a different drive."
+      StrCpy $D2DProblem "$(D2DDrive)"
       Return
     ${EndIf}
     ${GetParent} "$0" $2
     ${If} $2 == ""
     ${OrIf} $2 == $0
-      StrCpy $D2DProblem "Choose an available folder or use Desk2D in your browser."
+      StrCpy $D2DProblem "$(D2DFolder)"
       Return
     ${EndIf}
     StrCpy $0 "$2"
@@ -114,7 +129,7 @@ Function D2DCheckDestination
   ${Loop}
   System::Call 'kernel32::CreateFileW(w r0, i r1, i 7, p 0, i 3, i 0x02000000, p 0) p .r2'
   ${If} $2 = -1
-    StrCpy $D2DProblem "Cannot write to the selected folder. Choose a writable folder or use Desk2D in your browser."
+    StrCpy $D2DProblem "$(D2DAccess)"
     Return
   ${EndIf}
   System::Call 'kernel32::CloseHandle(p r2)'
@@ -126,7 +141,7 @@ Function D2DCheckDestination
     System::Int64Op $1 < $3
     Pop $2
     ${If} $2 = 1
-      StrCpy $D2DProblem "Not enough space for Desk2D. Free up space or choose a different drive."
+      StrCpy $D2DProblem "$(D2DSpace)"
       Return
     ${EndIf}
   ${EndIf}
@@ -135,7 +150,7 @@ Function D2DCheckDestination
     System::Int64Op $1 < $3
     Pop $2
     ${If} $2 = 1
-      StrCpy $D2DProblem "Free up space on the drive containing your temporary folder and try again."
+      StrCpy $D2DProblem "$(D2DTemp)"
     ${EndIf}
   ${EndIf}
 FunctionEnd
