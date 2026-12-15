@@ -4,6 +4,8 @@ import { DXF_BUFFER_LIMIT } from './dxfPreflight';
 /** Picker hints are distinct from the last successful, user-selected write. In memory only. */
 export interface SaveOrigin {
   id?: string;
+  protectExisting?: boolean;
+  dxfVersion?: 'AC1015' | 'AC1024' | 'AC1032';
   destination?: { name: string; key?: string; file?: FileSystemFileHandle; modified?: number; size?: number };
   handle?: Promise<FileSystemHandle | null>;
   /** Exports and copies keep the original drawing's location. */
@@ -31,6 +33,37 @@ export function fileSaveOrigin(file: File, item?: DataTransferItemLike, win: Pic
   } catch {
     // Virtual files, older webviews and permission-limited browsers may lack a source location.
   }
+}
+
+export function historyGiB(): number {
+  try {
+    const value = Number(localStorage.getItem('desk2d.recoveryGiB'));
+    if ([1, 4, 10, 20].includes(value)) return value;
+  } catch { /* use default */ }
+  return 4;
+}
+
+/** Never accept a path from JS. The host checks both the native origin and the exact bytes parsed. */
+export async function bindOpenedDrawing(origin: SaveOrigin | undefined, name: string, buf: ArrayBuffer, safe: boolean) {
+  if (!origin?.id || !safe || origin.copy) {
+    if (origin && !safe) origin.protectExisting = true;
+    return;
+  }
+  try {
+    const invoke = getTauriInvoke();
+    if (!invoke) return;
+    const hashes: string[] = [];
+    const chunk = 4 << 20;
+    for (let i = 0; i < buf.byteLength; i += chunk) {
+      const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(buf, i, Math.min(chunk, buf.byteLength - i)));
+      hashes.push(Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join(''));
+    }
+    if (await invoke('bind_open_drawing', {id: origin.id, name, hashes})) {
+      origin.destination = {key: origin.id, name};
+      return;
+    }
+  } catch { /* unavailable, replaced or read-only */ }
+  origin.protectExisting = true;
 }
 
 interface BoundTab {
@@ -214,7 +247,7 @@ export async function downloadBlobFile(
   const safeName = (filename || 'drawing.f2d').trim() || 'drawing.f2d';
   const origin = opts?.origin;
   const previous = origin?.destination;
-  const direct = opts?.direct && !origin?.copy && previous?.name === safeName ? previous : undefined;
+  const direct = opts?.direct && !origin?.copy && !origin?.protectExisting && previous?.name === safeName ? previous : undefined;
   const tauriInvoke = getTauriInvoke(opts?.win);
   if (tauriInvoke) {
     return enqueueNativeSave(async () => {
@@ -235,6 +268,8 @@ export async function downloadBlobFile(
         // The save dialog starts in the folder of the drawing the save came from (when known).
         const key = direct?.key ?? (origin && !origin.copy ? crypto.randomUUID().replace(/-/g, '') : undefined);
         const originArgs = {
+          ...(origin && /\.(dxf|dwg|f2d)$/i.test(safeName) ? { historyGib: historyGiB() } : {}),
+          ...(origin?.protectExisting ? { newFileOnly: true } : {}),
           ...(key ? { rememberKey: key } : {}),
           ...(direct?.key ? { directKey: direct.key } : {}),
           ...(opts?.origin?.id ? { originId: opts.origin.id } : {}),
@@ -252,7 +287,10 @@ export async function downloadBlobFile(
             return { saved: false, cancelled: true, via: 'tauri' };
           }
           if (res.saved) {
-            if (origin && key && res.path) origin.destination = { key, name: basenameFromPath(res.path) };
+            if (origin && key && res.path) {
+              origin.destination = { key, name: basenameFromPath(res.path) };
+              origin.protectExisting = false;
+            }
             return {
               saved: true,
               cancelled: false,

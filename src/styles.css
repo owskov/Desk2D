@@ -10549,3 +10549,36 @@ div.ribbon-smart-wide {
 .export-cleanup > :is(strong,div,label) { width:100%; overflow-wrap:anywhere; line-height:1.45; }
 
 @media (max-width: 720px) { .cad-doc-tabs-actions .startup-blank { display: none; } }
+
+.drawing-versions {
+  color: var(--text-main);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-bright);
+  border-radius: 8px;
+  padding: 20px;
+  margin: auto;
+  width: min(590px, 94vw);
+  max-height: 92vh;
+  font-size: 14px;
+}
+.drawing-versions::backdrop { background: rgb(0 0 0 / 55%); }
+.drawing-versions header, .drawing-versions footer, .drawing-versions-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.drawing-versions p { margin: 12px 0; color: var(--text-dim); }
+.drawing-versions h2 { font-size: 18px; margin: 0; }
+.drawing-versions input, .drawing-versions select, .drawing-versions button {
+  border-radius: 4px;
+  background: var(--bg-panel-alt);
+  color: var(--text-main);
+  border: 1px solid var(--border-bright);
+  padding: 8px;
+}
+.drawing-versions input, .drawing-versions-list button { width: 100%; }
+.drawing-versions-list { max-height: 44vh; overflow-y: auto; margin: 12px 0; }
+.drawing-versions-list button { text-align: left; margin-bottom: 5px; border-color: var(--border); line-height: 1.6; overflow-wrap: anywhere; }
+.drawing-versions-list button span:last-child { white-space: nowrap; color: var(--accent); }
+.drawing-versions button:hover { background: var(--bg-hover); border-color: var(--accent); }

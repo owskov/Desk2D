@@ -9,6 +9,7 @@ mod local_agent;
 #[cfg(windows)]
 mod store_update;
 mod save_origin;
+mod history;
 mod pending_dxf;
 mod dwg_convert;
 mod save_target;
@@ -3709,6 +3710,7 @@ struct SaveSink {
     written: usize,
     hash: std::collections::hash_map::DefaultHasher,
     guard: Option<SaveTarget>,
+    recovery: Option<(PathBuf,u64)>,
 }
 
 fn open_save_sink(target: &std::path::Path) -> Result<SaveSink, String> {
@@ -3759,6 +3761,7 @@ fn open_save_sink(target: &std::path::Path) -> Result<SaveSink, String> {
                     written: 0,
                     hash: Default::default(),
                     guard: None,
+                    recovery: None,
                 });
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -3788,6 +3791,7 @@ fn open_save_sink(target: &std::path::Path) -> Result<SaveSink, String> {
                 written: 0,
                 hash: Default::default(),
                 guard: None,
+                recovery: None,
             });
         }
         return Err(format!("Failed to create temporary export file: {err}"));
@@ -3818,12 +3822,24 @@ fn commit_save_sink(sink: SaveSink) -> Result<(), String> {
         abort_save_sink(sink);
         return Err(format!("Failed to write export file: {err}"));
     }
-    if let Some(guard) = &sink.guard {
-        if sink.tmp.is_some() {
-            if let Err(err) = guard.verify() {
-                abort_save_sink(sink);
-                return Err(err);
+    // Serialize the last revision check and replacement across windows.
+    static COMMIT: Mutex<()> = Mutex::new(());
+    let _commit = COMMIT.lock().unwrap_or_else(|e| e.into_inner());
+    if let (Some(guard), Some(tmp)) = (&sink.guard, &sink.tmp) {
+        let checked = (|| -> Result<(), String> {
+            SaveTarget::written(tmp.clone(), sink.hash.finish()).verify()?;
+            if let Some((dir, limit)) = &sink.recovery {
+                if let Err(error) = history::protect(dir, guard, *limit) {
+                    // A concurrent edit can also cause verification of the backup to fail.
+                    guard.verify()?;
+                    return Err(format!("Could not secure the previous version. Use Save As. {error}"));
+                }
             }
+            guard.verify()
+        })();
+        if let Err(err) = checked {
+            abort_save_sink(sink);
+            return Err(err);
         }
     }
     let SaveSink { file, tmp, target, .. } = sink;
@@ -3872,9 +3888,11 @@ async fn save_exported_file(
     save_copy: Option<bool>,
     direct_key: Option<String>,
     remember_key: Option<String>,
+    history_gib: Option<u64>,
+    new_file_only: Option<bool>,
 ) -> Result<DesktopSaveFileResult, String> {
     let bytes = decode_base64_strict(&data_base64, MAX_EXPORT_FILE_BYTES)?;
-    save_bytes_with_dialog(app, window, filename, &bytes, origin_id, save_copy, direct_key, remember_key)
+    save_bytes_with_dialog(app, window, filename, &bytes, origin_id, save_copy, direct_key, remember_key, history_gib, new_file_only)
 }
 
 /// Streamed native saves of large drawings: `begin` asks for the destination, raw-binary chunks are
@@ -3963,7 +3981,7 @@ fn pick_save_destination(
 }
 
 fn drawing_sink(app: &AppHandle, window: &WebviewWindow, name: &str, origin: Option<&str>,
-    direct: Option<&str>, copy: Option<bool>) -> Result<Option<SaveSink>, String> {
+    direct: Option<&str>, copy: Option<bool>, history_gib: Option<u64>, new_file_only: Option<bool>) -> Result<Option<SaveSink>, String> {
     let guard = if let Some(key) = direct.filter(|_| copy != Some(true)) {
         app.state::<SavedDrawings>().resolve(window.label(), key, name)?
     } else {
@@ -3976,7 +3994,18 @@ fn drawing_sink(app: &AppHandle, window: &WebviewWindow, name: &str, origin: Opt
     if direct.is_some() && !guard.path.is_file() {
         return Err("The file changed outside Desk2D. Use Save As to save a separate copy.".into());
     }
+    let recovery = if guard.exists() && history::is_drawing(&guard.path) {
+        if copy == Some(true) || new_file_only == Some(true) {
+            return Err("Choose a new file name for the copy. Existing drawings are protected.".into());
+        }
+        let dir = history::root(app)?;
+        if guard.path.starts_with(&dir) {
+            return Err("Save the drawing outside the recovery folder.".into());
+        }
+        Some((dir, history_gib.unwrap_or(4).clamp(1,20) << 30))
+    } else { None };
     let mut sink = open_save_sink(&guard.path)?;
+    sink.recovery = recovery;
     sink.guard = Some(guard);
     Ok(Some(sink))
 }
@@ -3992,6 +4021,8 @@ async fn begin_streamed_export_save(
     save_copy: Option<bool>,
     direct_key: Option<String>,
     remember_key: Option<String>,
+    history_gib: Option<u64>,
+    new_file_only: Option<bool>,
 ) -> Result<StreamedSaveBegin, String> {
     let limit = streamed_save_limit(std::path::Path::new(&filename));
     if total_bytes > limit {
@@ -3999,7 +4030,7 @@ async fn begin_streamed_export_save(
             "Export payload exceeds maximum size ({limit} bytes)."
         ));
     }
-    let Some(sink) = drawing_sink(&app, &window, &filename, origin_id.as_deref(), direct_key.as_deref(), save_copy)? else {
+    let Some(sink) = drawing_sink(&app, &window, &filename, origin_id.as_deref(), direct_key.as_deref(), save_copy, history_gib, new_file_only)? else {
         return Ok(StreamedSaveBegin {
             cancelled: true,
             token: None,
@@ -4152,8 +4183,10 @@ fn save_bytes_with_dialog(
     save_copy: Option<bool>,
     direct_key: Option<String>,
     remember_key: Option<String>,
+    history_gib: Option<u64>,
+    new_file_only: Option<bool>,
 ) -> Result<DesktopSaveFileResult, String> {
-    let Some(sink) = drawing_sink(&app, &window, &filename, origin_id.as_deref(), direct_key.as_deref(), save_copy)? else {
+    let Some(sink) = drawing_sink(&app, &window, &filename, origin_id.as_deref(), direct_key.as_deref(), save_copy, history_gib, new_file_only)? else {
         return Ok(DesktopSaveFileResult {
             saved: false,
             cancelled: true,
@@ -4210,11 +4243,19 @@ fn collect_garbage(window: tauri::WebviewWindow) -> bool {
     }
 }
 
+#[derive(Serialize)]
+struct OpenedDrawing {
+    #[serde(flatten)]
+    entry: pending_dxf::Entry,
+    origin_id: String,
+}
+
 #[tauri::command]
 async fn take_pending_open_files(
+    app: AppHandle,
     state: State<'_, PendingFilesState>,
     reads: State<'_, pending_dxf::Reads>,
-) -> Result<Vec<pending_dxf::Entry>, String> {
+) -> Result<Vec<OpenedDrawing>, String> {
     let paths = {
         let mut guard = match state.0.lock() {
             Ok(g) => g,
@@ -4224,7 +4265,12 @@ async fn take_pending_open_files(
     };
 
     let reads = reads.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || paths.iter().map(|p| reads.register(p)).collect())
+    tauri::async_runtime::spawn_blocking(move || paths.iter().map(|p| {
+        use std::hash::{BuildHasher, RandomState};
+        let origin_id = format!("{:016x}{:016x}", RandomState::new().hash_one(p), RandomState::new().hash_one(p));
+        app.state::<save_origin::SaveOrigins>().remember(&origin_id, p);
+        OpenedDrawing { origin_id, entry: reads.register(p) }
+    }).collect())
         .await
         .map_err(|_| "Could not read the file queue".into())
 }
@@ -4968,6 +5014,9 @@ pub fn run() {
             mcp_connect::mcp_connect_client,
             mcp_connect::mcp_disconnect_client,
             take_pending_open_files,
+            save_origin::bind_open_drawing,
+            history::drawing_versions,
+            history::read_drawing_version,
             pending_dxf::read_pending_dxf,
             pending_dxf::available_import_memory,
             pending_dxf::close_pending_dxf,

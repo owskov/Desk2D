@@ -132,6 +132,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Choose your preferred default file type (.dwg, .dxf, or .f2d) in Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.',
       'Open existing files with Ctrl+O, Open Files…, Insert → PDF Import / SVG Import, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, .svg, or raster images directly onto the canvas.',
       'Import Adobe Illustrator (.ai) artwork via Insert → AI Import (AIIMPORT) or drag-and-drop.',
+      'On Windows, Ctrl+S can save a verified DXF, R2000 DWG or F2D in place. If conversion could discard data, use a new name. Ctrl+Shift+S opens Save As. File → Restore previous version opens a local backup in a new tab. Older copies are pruned on save after 30 days or when over the storage limit (4 GiB by default). Keep independent backups.',
       'Press Ctrl+S (or Save) to save in the drawing’s active format, or use DWGOUT, DXFOUT, SVGOUT, PNG, and PLOT for explicit exports.',
     ],
     tips: [

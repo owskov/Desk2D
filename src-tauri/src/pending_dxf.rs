@@ -33,12 +33,20 @@ pub struct Reads(Arc<Mutex<HashMap<u64, Source>>>);
 
 impl Reads {
     pub fn register(&self, path: &Path) -> Entry {
+        self.register_inner(path,false)
+    }
+
+    pub fn register_history(&self,path:&Path)->Entry {
+        self.register_inner(path,true)
+    }
+
+    fn register_inner(&self,path:&Path,history:bool)->Entry {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let failed = || Entry::Failed {
             name: name.clone(),
             error: "unreadable",
         };
-        if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf")) {
+        if !history && !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf")) {
             return super::read_bounded_cad_file(path)
                 .map(Entry::Inline)
                 .unwrap_or_else(failed);
@@ -52,7 +60,7 @@ impl Reads {
         if size >= DXF_BUFFER_LIMIT {
             return Entry::TooLarge { name, size, error: "too-large" };
         }
-        if size <= INLINE_DXF {
+        if !history && size <= INLINE_DXF {
             let mut bytes = vec![0; size as usize];
             if file.read_exact(&mut bytes).is_err()
                 || file.metadata().map(|m| m.len()).ok() != Some(size)

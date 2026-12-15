@@ -28,6 +28,7 @@ export interface FileMenuActions {
   onNewBlank: () => void;
   onOpenFiles: () => void;
   onRestoreAutosave?: () => void;
+  onDrawingVersions?: () => void;
   hasAutosave: boolean;
   onSave: () => void;
   onOpenSaveAs: () => void;
@@ -154,6 +155,11 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         <span className="file-menu-item-label">{da ? 'Åbn filer… (flere mulige)' : 'Open Files… (Multi-select)'}</span>
         <span className="file-menu-shortcut">Ctrl+O</span>
       </button>
+      {actions.onDrawingVersions && (
+        <button type="button" role="menuitem" data-testid="file-menu-versions" onClick={run(actions.onDrawingVersions)}>
+          <span className="file-menu-item-label">{da ? 'Gendan tidligere version…' : 'Restore previous version…'}</span>
+        </button>
+      )}
       {actions.hasAutosave && actions.onRestoreAutosave && (
         <button type="button" role="menuitem" data-testid="file-menu-restore-autosave" onClick={run(actions.onRestoreAutosave)}>
           <span className="file-menu-item-label">{da ? 'Gendan autosave' : 'Restore Autosave'}</span>

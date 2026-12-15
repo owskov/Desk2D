@@ -1,3 +1,5 @@
+import { DrawingVersions } from './components/DrawingVersions';
+import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { QuickSetup } from './components/QuickSetup';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
@@ -98,7 +100,7 @@ import {
   downloadBlob,
   downloadBlobFile,
   refreshSaveBinding,
-  fileSaveOrigin,
+  fileSaveOrigin, bindOpenedDrawing,
   type SaveOrigin,
   DrawingSettings,
   DwgCompareResult,
@@ -522,6 +524,8 @@ const saveFailedMessage = (
       ? `Kunne ikke gemme "${fileName}": filen ville fylde ${mib} MiB, mere end de ${limit} MiB som desktop-appen kan gemme. Intet blev ændret — ${isF2d ? 'gem som DXF (fylder normalt mindre), eller del tegningen op' : 'del tegningen op'}.`
       : `Could not save "${fileName}": the file would be ${mib} MiB, more than the ${limit} MiB the desktop app can save. Nothing was changed — ${isF2d ? 'save as DXF (usually smaller), or split the drawing' : 'split the drawing'}.`;
   }
+  if (lang === 'da' && res.error?.includes('Choose a new file name')) return 'Vælg et nyt navn til kopien. Eksisterende tegninger er beskyttet.';
+  if (lang === 'da' && res.error?.includes('Could not secure')) return 'Sikkerhedskopien kunne ikke gemmes. Kontrollér pladsen, eller brug Gem som med et nyt navn.';
   if (lang === 'da' && res.error?.includes('Save destination unavailable')) {
     return 'Den tidligere filplacering er ikke tilgængelig. Vælg filen igen med Gem som.';
   }
@@ -1392,6 +1396,7 @@ export const App: React.FC = () => {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+  const [showHistory, setShowHistory] = useState(false);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
   /** Read by async handlers that finish after the user may have closed or switched dialogs. */
   const dialogRef = useRef<ActiveDialog>(null);
@@ -3871,6 +3876,7 @@ export const App: React.FC = () => {
   // Serializing an old revision may take longer than serializing a newer one. Do not let an old
   // save overtake a new one, or let a second close request replace a pending download question.
   const saving = useRef(false);
+  const [checkingSave, setCheckingSave] = useState(false);
   const runSave = useCallback(async <T,>(work: () => Promise<T>): Promise<T | false> => {
     if (saving.current) {
       setFileNotice(uiLang === 'da' ? 'En gemning er i gang. Prøv igen om lidt.' : 'A save is in progress. Try again shortly.');
@@ -3886,6 +3892,7 @@ export const App: React.FC = () => {
       return false;
     } finally {
       saving.current = false;
+      setCheckingSave(false);
     }
   }, [uiLang, appendLogs]);
 
@@ -3905,6 +3912,10 @@ export const App: React.FC = () => {
       const saveFormat = forceFormat ?? resolveDrawingFileFormat(target.sourceFileName, defaultDrawingFormat);
       const savedName = target.sourceFileName?.toLowerCase().endsWith('.' + saveFormat)
         ? target.sourceFileName : formatDrawingFileName(targetDoc.name, saveFormat);
+      if (target.saveOrigin?.destination?.key && !forceFormat && !overrideDoc) {
+        setCheckingSave(true);
+        setFileNotice(uiLang === 'da' ? 'Kontrollerer og gemmer ' + savedName + '…' : 'Checking and saving ' + savedName + '…');
+      }
       let saveLogs: string[];
       let isLossySave = false;
       let blobToSave: Blob;
@@ -3925,7 +3936,7 @@ export const App: React.FC = () => {
         } else if (saveFormat === 'dxf') {
           const simplifications = summarizeDxfExportSimplifications(targetDoc, uiLang);
           isLossySave = simplifications.length > 0;
-          blobToSave = await writeDxfBlobAsync(targetDoc, { isMemoryExhausted: () => isJsHeapNearLimit() });
+          blobToSave = await writeDxfBlobAsync(targetDoc, { version: target.saveOrigin?.dxfVersion, isMemoryExhausted: () => isJsHeapNearLimit() });
           saveLogs = [
             snapshotBedit
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
@@ -3951,16 +3962,33 @@ export const App: React.FC = () => {
           setFileNotice(msg);
           appendLogs([saveTooLargeLogLine(msg, err)]);
         } else {
+          setFileNotice(saveFailedMessage(savedName, {error: String(err)}, uiLang));
           appendLogs([`Save error (${savedName}): ${(err as Error).message}`]);
         }
         return false;
       }
 
       const lossless = !keepDirty && !isLossySave && !snapshotBedit?.dirty;
-      const direct = lossless && !forceFormat && !overrideDoc;
       const origin = { ...target.saveOrigin, copy: !lossless };
+      const direct = lossless && !forceFormat && !overrideDoc && !origin.protectExisting;
+      if (direct && origin.destination?.key && origin.destination.name === savedName) {
+        if (!await verifyDrawingSave(targetDoc, blobToSave, savedName)) {
+          const message = uiLang === 'da'
+            ? 'Den gemte kopi kunne ikke verificeres. Originalen er urørt. Brug Gem som med et nyt navn.'
+            : 'Could not verify the saved drawing. Original unchanged. Use Save As with a new name.';
+          setFileNotice(message);
+          appendLogs([message]);
+          target.saveOrigin!.protectExisting = true;
+          return false;
+        }
+      } else if (getTauriInvoke() && (origin.protectExisting || !lossless)) {
+        setFileNotice(uiLang === 'da'
+          ? 'Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.'
+          : 'Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.');
+      }
       const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct, renewActivation });
       if (saveRes.cancelled) {
+        if (getTauriInvoke()) setFileNotice(uiLang === 'da' ? 'Gemning annulleret.' : 'Save cancelled.');
         appendLogs([`Save cancelled ("${savedName}").`]);
         return false;
       }
@@ -3992,6 +4020,9 @@ export const App: React.FC = () => {
         : 'The copy omits changes. Finish any block edits and save as .f2d.');
       else if (confirmed && !settled) setFileNotice(uiLang === 'da'
         ? 'Tegningen blev ændret under gemning. Gem igen.' : 'Drawing changed while saving. Save again.');
+      else if (settled && direct && origin.destination?.key) {
+        setFileNotice((uiLang === 'da' ? 'Gemt · ' : 'Saved · ') + confirmedName);
+      }
       return settled;
     }),
     [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation],
@@ -4292,7 +4323,7 @@ export const App: React.FC = () => {
         // A copy under another name keeps the drawing's own folder for its next save.
         const associate = !copy2018 && renameActiveTab && !serialized.notices.length && !targetTab.beditSession?.dirty &&
           (format === 'dwg' || format === 'dxf' || format === 'f2d');
-        const origin = { ...targetTab.saveOrigin, copy: !associate, choose: true };
+        const origin = { ...targetTab.saveOrigin, copy: !associate, choose: true, dxfVersion: undefined };
         const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName, format, undefined, origin);
         if (res.cancelled) {
           appendLogs([`SAVEAS cancelled ("${serialized.fileName}").`]);
@@ -4569,8 +4600,8 @@ export const App: React.FC = () => {
   const showingWelcome = welcome && !dialog && (welcome.manual || (startupReady && !activeCommand &&
     tabs.length === 1 && currentTab.tabId === initialTabId && !currentTab.dirty));
   const pauseUpdateNotice = fileNotice === updatedNotice && (!startupReady || showingWelcome || !!dialog);
-  useEffect(() => (fileNotice && !pauseUpdateNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined),
-    [fileNotice, pauseUpdateNotice]);
+  useEffect(() => (fileNotice && !checkingSave && !pauseUpdateNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined),
+    [fileNotice, pauseUpdateNotice, checkingSave]);
 
   const handleExportWBlock = useCallback((req?: WBlockRequest) => {
     try {
@@ -6885,6 +6916,8 @@ export const App: React.FC = () => {
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
           opened = result.doc;
+          await bindOpenedDrawing(origin, file.name, buf, !result.recoveredWithError && !result.unknownEntityCount &&
+            !opened.settings.unsupportedSourceUnits && new TextDecoder().decode(buf.slice(0, 6)) === 'AC1015');
           const blockCount = Object.keys(opened.blocks).length;
           const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
           if (result.recoveredWithError) {
@@ -6946,6 +6979,10 @@ export const App: React.FC = () => {
                 throw new DxfImportTooLargeError(file.name);
               }
               const scene = dxfRes.doc;
+              const version = openedDxfVersion(buf);
+              if (origin) origin.dxfVersion = version;
+              await bindOpenedDrawing(origin, file.name, buf, !!version && !dxfRes.skippedCount && !scene.settings.unsupportedSourceUnits);
+              if (controller.signal.aborted) throw new DxfImportCancelledError();
               const ready = scenePreparation.current.then(() => prepareImportedScene(scene, controller.signal));
               scenePreparation.current = ready.catch(() => {});
               await ready;
@@ -6959,6 +6996,7 @@ export const App: React.FC = () => {
           }
           if (!dxfRes) {
             disarmCancel();
+            if (origin) origin.protectExisting = true;
             // A binary DWG saved as .dxf: its decoder cannot report progress or cancel, so drop the banner.
             setImportProgress((cur) => (cur && cur.id === importId ? null : cur));
             appendLogs([`Decoding binary DWG "${file.name}"...`]);
@@ -7018,8 +7056,9 @@ export const App: React.FC = () => {
             extraMsg = lower.endsWith('.f2dt') ? ' [Desk2D template .f2dt]' : ' [Template .dwt]';
           }
         } else {
-          const text = await file.text();
-          opened = deserializeProject(text, file.name.replace(/\.f2d$/i, ''));
+          const buf = await file.arrayBuffer();
+          await bindOpenedDrawing(origin, file.name, buf, lower.endsWith('.f2d'));
+          opened = deserializeProject(new TextDecoder().decode(buf), file.name.replace(/\.f2d$/i, ''));
         }
         if (opened.settings.unsupportedSourceUnits) {
           appendLogs([`Warning: "${file.name}" — ${opened.settings.unsupportedSourceUnits.replace(' Nothing was changed.', '')} Laser Cleanup asks you to resolve the unit declaration.`]);
@@ -7121,14 +7160,14 @@ export const App: React.FC = () => {
                     const f: DesktopDxf = {name: item.name, size: item.size, token: item.token, invoke: tauriInvoke};
                     try {
                       markDirectFile(f);
-                      await desktopOpenFileRef.current(f);
+                      await desktopOpenFileRef.current(f, item.origin_id ? { id: item.origin_id } : undefined);
                     } finally {
                       await tauriInvoke('close_pending_dxf', {token: f.token}).catch(() => {});
                     }
                   } else if (Array.isArray(item.bytes)) {
                     const f = new File([new Uint8Array(item.bytes as number[])], item.name);
                     markDirectFile(f);
-                    await desktopOpenFileRef.current(f);
+                    await desktopOpenFileRef.current(f, item.origin_id ? { id: item.origin_id } : undefined);
                   }
                 }
               }
@@ -8778,6 +8817,29 @@ export const App: React.FC = () => {
         }}
       />
 
+      {showHistory && <DrawingVersions da={uiLang === 'da'} close={() => setShowHistory(false)}
+        autosave={hasAutosave ? () => { setShowHistory(false); void handleRestoreAutosave(); } : undefined}
+        open={async id => {
+          setShowHistory(false);
+          const invoke = getTauriInvoke()!;
+          try {
+            const item = await invoke('read_drawing_version', {id}) as {name: string; size: number; token?: number};
+            if (item.token === undefined) throw new Error();
+            const name = item.name.replace(/(\.[^.]+)$/, (uiLang === 'da' ? ' - gendannet' : ' - restored') + '$1');
+            const source: DesktopDxf = {name, size: item.size, token: item.token, invoke};
+            try {
+              const file = /\.dxf$/i.test(name) ? source : new File([
+                await readDxfFile(source, new AbortController().signal, () => {})
+              ], name);
+              await loadImportedFile(file, {protectExisting: true});
+            } finally {
+              await invoke('close_pending_dxf', {token: item.token}).catch(() => {});
+            }
+          } catch {
+            setFileNotice(uiLang === 'da' ? 'Kopien kunne ikke åbnes. Vælg en anden version.'
+              : 'Unable to open this copy. Choose another version.');
+          }
+        }} />}
       <Ribbon
         welcomeConfirmed={defaults.welcomeConfirmed}
         onOpenWelcome={() => {
@@ -8830,6 +8892,7 @@ export const App: React.FC = () => {
         onCloseSavedTabs={handleCloseSavedTabs}
         onCloseAllTabs={requestCloseAllTabs}
         onRestoreAutosave={handleRestoreAutosave}
+        onDrawingVersions={getTauriInvoke() ? () => setShowHistory(true) : undefined}
         hasAutosave={hasAutosave}
         tabCount={tabs.length}
         dirtyTabCount={dirtyTabCount}

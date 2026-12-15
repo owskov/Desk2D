@@ -2,6 +2,33 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.24",
+      "storeNotesEn": "On Windows, Ctrl+S can save a compatible DXF, R2000 DWG or F2D in place. Desk2D checks for changes and saves the previous file locally. Open an earlier copy from File → Restore previous version.",
+      "storeNotesDa": "På Windows kan Ctrl+S gemme direkte i en kompatibel DXF-, R2000 DWG- eller F2D-fil. Desk2D kontrollerer ændringer og gemmer den tidligere fil lokalt. Åbn en kopi via Filer → Gendan tidligere version.",
+      "date": "2026-12-15",
+      "status": "released",
+      "headlineEn": "Save in place and restore earlier versions",
+      "headlineDa": "Gem direkte og gendan tidligere versioner",
+      "summaryEn": "On Windows, Ctrl+S can save a compatible DXF, R2000 DWG or F2D in place. Desk2D checks for changes and saves the previous file locally. Open an earlier copy from File → Restore previous version.",
+      "summaryDa": "På Windows kan Ctrl+S gemme direkte i en kompatibel DXF-, R2000 DWG- eller F2D-fil. Desk2D kontrollerer ændringer og gemmer den tidligere fil lokalt. Åbn en kopi via Filer → Gendan tidligere version.",
+      "highlights": [
+        {
+          "tagEn": "Save",
+          "tagDa": "Gem",
+          "commands": [],
+          "en": "If a file changed on disk, Desk2D stops the save. Choose a new name for conversions that may lose data.",
+          "da": "Hvis filen er ændret på disken, stopper Desk2D gemningen. Vælg et nyt navn ved konverteringer, hvor data kan gå tabt."
+        },
+        {
+          "tagEn": "Recovery",
+          "tagDa": "Gendannelse",
+          "commands": [],
+          "en": "Open a previous version in a separate tab. Local copies are pruned on save after 30 days or when over the storage limit.",
+          "da": "Åbn en tidligere version i en ny fane. Ved gemning ryddes lokale kopier op efter 30 dage, eller når pladsgrænsen er nået."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.23",
       "storeNotesEn": "Fixed a DXF save issue that could prevent AutoCAD from opening drawings containing solid fills, including dimension arrows. Fixed DWG files that AutoCAD could reject with 256 or more layers or block records. Hidden layers retain their colors and anonymous blocks keep their references.",
       "storeNotesDa": "Rettet en fejl ved lagring af DXF, som kunne forhindre AutoCAD i at åbne tegninger med massive udfyldninger, blandt andet målepile. Rettet en fejl, der kunne få AutoCAD til at afvise DWG-filer med 256 eller flere lag eller blokposter. Skjulte lag beholder deres farver, og anonyme blokke bevarer deres referencer.",

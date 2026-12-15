@@ -331,6 +331,7 @@ interface RibbonProps {
   onCloseSavedTabs: () => void;
   onCloseAllTabs: () => void;
   onRestoreAutosave?: () => void;
+  onDrawingVersions?: () => void;
   hasAutosave?: boolean;
   tabCount: number;
   dirtyTabCount: number;
@@ -1667,6 +1668,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onNewBlank={() => props.onNewBlank()}
         onOpenFiles={props.onOpenFile}
         onRestoreAutosave={props.onRestoreAutosave}
+        onDrawingVersions={props.onDrawingVersions}
         onSave={props.onSaveProject}
         onOpenSaveAs={props.onOpenSaveAs}
         onSaveAll={props.onSaveAll}

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.24] - 2026-12-15
+
+### Added
+
+- In the Windows desktop app, Ctrl+S saves a compatible DXF, R2000 DWG or F2D to its original location after checking the opened revision and reading back the proposed drawing. Use Ctrl+Shift+S to choose another name.
+- File → Restore previous version opens a local backup in a separate tab. On overwrite, Desk2D keeps earlier versions under your user profile. Cleanup runs on save, with a 30-day window and a configurable space limit of 4 GiB by default.
+- If another application changed the file or a backup fails, Desk2D stops the replacement. Use a new name when older formats, unsupported objects or incomplete imports could affect the result. Keep independent backups, especially for shared drawings.
+
 ## [1.0.0-beta.23] - 2026-12-15
 
 ### Fixed

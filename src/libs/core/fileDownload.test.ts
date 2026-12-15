@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { basenameFromPath, downloadBlobFile, fileSaveOrigin, refreshSaveBinding, type SaveOrigin, uint8ArrayToBase64 } from './fileDownload';
+import { bindOpenedDrawing, basenameFromPath, downloadBlobFile, fileSaveOrigin, refreshSaveBinding, type SaveOrigin, uint8ArrayToBase64 } from './fileDownload';
 import { extractDroppedFiles } from './appPreferences';
 
 describe('fileDownload cross-platform save helper', () => {
@@ -296,4 +296,26 @@ describe('fileDownload cross-platform save helper', () => {
     expect(r2.saved).toBe(true);
     expect(events).toEqual(['start:first.dxf', 'end:first.dxf', 'start:second.dxf', 'end:second.dxf']);
   });
+});
+
+it('only enables direct Ctrl+S after the host matches the exact opened bytes', async () => {
+  const invoke = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce({cancelled: true});
+  const win = {__TAURI_INTERNALS__: {invoke}};
+  const origin: SaveOrigin = {id: 'a'.repeat(32)};
+  vi.stubGlobal('window', win);
+  try {
+    const file = new File(['abc'], 'Part.dxf');
+    await bindOpenedDrawing(origin, file.name, await file.arrayBuffer(), true);
+    expect(invoke).toHaveBeenCalledWith('bind_open_drawing', {
+      id: origin.id, name: file.name,
+      hashes: ['ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad']
+    });
+    await downloadBlobFile(file, file.name, {win, origin, direct: true});
+    expect(invoke).toHaveBeenLastCalledWith('save_exported_file', expect.objectContaining({directKey: origin.id}));
+    await bindOpenedDrawing(origin, file.name, await file.arrayBuffer(), false);
+    invoke.mockResolvedValueOnce({cancelled: true});
+    await downloadBlobFile(file, file.name, {win, origin, direct: true});
+    expect(invoke.mock.calls.at(-1)?.[1]).toMatchObject({newFileOnly: true});
+    expect(invoke.mock.calls.at(-1)?.[1].directKey).toBeUndefined();
+  } finally { vi.unstubAllGlobals(); }
 });
