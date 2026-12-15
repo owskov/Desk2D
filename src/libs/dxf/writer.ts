@@ -537,20 +537,17 @@ function emitDxfSolidHatch(
   }
   b.pair(75, 0);
   b.pair(76, 1);
-  b.pair(52, 0);
-  b.pair(41, 1);
-  b.pair(77, 0);
-  b.pair(78, 0);
+  // For solid fills AutoCAD expects the seed count directly after the pattern type.
   b.pair(98, 0);
   if (gradient) {
     // AutoCAD two-colour gradient fill (AcDbHatch 450..470).
     b.pair(450, 1);
     b.pair(451, 0);
-    b.pair(452, 0);
-    b.pair(453, 2);
     b.pair(460, (gradient.angleDeg * Math.PI) / 180);
     b.pair(461, 0);
+    b.pair(452, 0);
     b.pair(462, 1);
+    b.pair(453, 2);
     emitDxfGradientColor(b, 0, gradient.color1);
     emitDxfGradientColor(b, 1, gradient.color2);
     b.pair(470, GRADIENT_DXF_NAMES[gradient.style] ?? 'LINEAR');
@@ -1924,7 +1921,7 @@ function* buildDxfSteps(
     userBlocksBuilder.pair(8, '0');
     userBlocksBuilder.pair(100, 'AcDbBlockBegin');
     userBlocksBuilder.pair(2, encBlkName);
-    userBlocksBuilder.pair(70, 0);
+    userBlocksBuilder.pair(70, blk.name.startsWith('*') ? 1 : 0);
     userBlocksBuilder.pair(10, blk.basePoint.x);
     userBlocksBuilder.pair(20, blk.basePoint.y);
     userBlocksBuilder.pair(30, 0);

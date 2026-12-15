@@ -312,6 +312,37 @@ describe('DXF writing in parts (large drawings)', () => {
     expect(parseDxfWithStats(text, 'Many').doc.entities).toHaveLength(30_000);
   });
 
+  it.each(['AC1015', 'AC1024', 'AC1032'] as const)('writes solid fills without pattern-only groups in %s', async (version) => {
+    const doc = manyLines(1);
+    const loops = [[{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 0, y: 4 }]];
+    const base = doc.entities[0];
+    doc.entities = [
+      { ...base, type: 'region', id: 'region', loops },
+      { ...base, type: 'gradient', id: 'gradient', loops, gradientStyle: 'linear', color1: '#ff0000', color2: '#0000ff', angle: 0 },
+      { ...base, type: 'hatch', id: 'solid', loops, pattern: 'SOLID', scale: 1, angle: 0 },
+      { ...base, type: 'hatch', id: 'lines', loops, pattern: 'ANSI31', scale: 2, angle: 30 },
+    ];
+    const text = await (await writeDxfBlobAsync(doc, { version })).text();
+    expect(text.match(/\n75\n0\n76\n1\n98\n0\n/g)).toHaveLength(3);
+    if (version !== 'AC1015') expect(text).toContain('\n98\n0\n450\n1\n451\n0\n460\n0\n461\n0\n452\n0\n462\n1\n453\n2\n');
+    expect(text).toContain('\n76\n1\n52\n30\n41\n2\n77\n0\n78\n1\n53\n');
+  });
+
+  it('keeps referenced anonymous blocks and flags them as anonymous on save', () => {
+    const doc = manyLines(1);
+    for (const name of ['*X12', '*U13', 'Named']) {
+      doc.blocks[name] = { name, basePoint: { x: 0, y: 0 }, entities: [doc.entities[0]] };
+      doc.entities.push({ ...doc.entities[0], type: 'insert', id: name, blockName: name, position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 });
+    }
+    const text = writeDxf(doc);
+    const restored = parseDxfWithStats(text, 'Blocks').doc;
+    for (const name of Object.keys(doc.blocks)) {
+      expect(restored.entities.some(e => e.type === 'insert' && e.blockName === name)).toBe(true);
+      expect(restored.blocks[name]?.entities).toHaveLength(1);
+      expect(text).toContain(`AcDbBlockBegin\n2\n${name}\n70\n${name === 'Named' ? 0 : 1}\n`);
+    }
+  });
+
   it('yields during a DXF save and keeps gradient versions separate across overlapping exports', async () => {
     const doc = manyLines(2048);
     doc.entities.push({

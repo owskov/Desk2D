@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.23] - 2026-12-15
+
+### Fixed
+- Fixed a DXF save issue that could prevent AutoCAD from opening drawings containing solid fills, including dimension arrows.
+- Desk2D now keeps anonymous *X blocks and marks anonymous definitions correctly so AutoCAD can resolve their references.
+
 ## [1.0.0-beta.22] - 2026-12-14
 
 ### Changed

@@ -2966,8 +2966,9 @@ function* parseDxfCore(
     entities: CadEntity[];
   }
   let openBlock: OpenDxfBlock | null = null;
+  // *X anonymous blocks can be referenced by INSERT, unlike generated *D dimension graphics.
   const isRegularDxfBlock = (b: OpenDxfBlock): boolean =>
-    Boolean(b.name) && b.upper !== '*MODEL_SPACE' && !b.upper.startsWith('*D') && !b.upper.startsWith('*X');
+    Boolean(b.name) && b.upper !== '*MODEL_SPACE' && !b.upper.startsWith('*D');
   /** Read one chunk of a block body (chunks split only between top-level entities). */
   const feedDxfBlockBody = (b: OpenDxfBlock, blkSlice: DxfPair[]): void => {
     if (b.upper === '*F2D_LYT') {

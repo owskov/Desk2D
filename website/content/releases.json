@@ -2,6 +2,35 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.23",
+      "storeNotesEn": "Fixed a DXF save issue that could prevent AutoCAD from opening drawings containing solid fills, including dimension arrows.",
+      "storeNotesDa": "Rettet en fejl ved lagring af DXF, som kunne forhindre AutoCAD i at åbne tegninger med massive udfyldninger, blandt andet målepile.",
+      "date": "2026-12-15",
+      "status": "released",
+      "headlineEn": "DXF compatibility with AutoCAD",
+      "headlineDa": "DXF-kompatibilitet med AutoCAD",
+      "summaryEn": "Fixed a DXF save issue that could prevent AutoCAD from opening drawings containing solid fills, including dimension arrows.",
+      "summaryDa": "Rettet en fejl ved lagring af DXF, som kunne forhindre AutoCAD i at åbne tegninger med massive udfyldninger, blandt andet målepile.",
+      "highlights": [
+        {
+          "tagEn": "DXF",
+          "tagDa": "DXF",
+          "commands": [
+            "SAVEAS"
+          ],
+          "en": "Fixed a DXF save issue that could prevent AutoCAD from opening drawings containing solid fills, including dimension arrows.",
+          "da": "Rettet en fejl ved lagring af DXF, som kunne forhindre AutoCAD i at åbne tegninger med massive udfyldninger, blandt andet målepile."
+        },
+        {
+          "tagEn": "Blocks",
+          "tagDa": "Blokke",
+          "commands": [],
+          "en": "Desk2D now keeps anonymous *X blocks and marks anonymous definitions correctly so AutoCAD can resolve their references.",
+          "da": "Desk2D bevarer nu anonyme *X-blokke og markerer anonyme blokke korrekt, så AutoCAD kan finde deres definitioner."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.22",
       "storeNotesEn": "In Automatic mode, Desk2D downloads updates in the background when Windows allows it. Click Update and restart or keep working to install when you close Desk2D. Windows may ask for permission.",
       "storeNotesDa": "I automatisk tilstand henter Desk2D opdateringer i baggrunden, når Windows tillader det. Klik på Opdatér og genstart, eller arbejd videre og få opdateringen installeret, når du lukker Desk2D. Windows kan bede om godkendelse.",
