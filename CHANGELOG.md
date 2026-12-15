@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.0-beta.23] - 2026-12-15
 
 ### Fixed
+- DWG export now splits curves over 20,000 vertices into connected pieces so all segments reopen in Desk2D.
+- Fixed DWG files that AutoCAD could reject with 256 or more layers or block records. Hidden layers retain their colors and anonymous blocks keep their references.
 - Fixed a DXF save issue that could prevent AutoCAD from opening drawings containing solid fills, including dimension arrows.
 - Desk2D now keeps anonymous *X blocks and marks anonymous definitions correctly so AutoCAD can resolve their references.
 

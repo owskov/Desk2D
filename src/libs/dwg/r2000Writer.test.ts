@@ -137,6 +137,72 @@ describe('writeDwgR2000 — native AutoCAD 2000 (AC1015) binary DWG writer', () 
     ]);
   });
 
+  it.each([[20000, false], [20001, false], [40001, true]] as const)(
+    'keeps every segment on DWG readback with %i vertices and closed=%s',
+    async (count, closed) => {
+      const doc = createBlankDocument('Long curve', 'mm');
+      const vertices = Array.from({ length: count }, (_, x) => ({
+        x, y: x % 23, bulge: x === 19999 || x === count - 1 ? 0.25 : 0,
+      }));
+      doc.entities.push({ ...makeBaseProps(doc), type: 'polyline', vertices, closed, width: 0.5 });
+      const report = writeDwgR2000WithReport(doc);
+      await keep('r2000-curve-' + count + '.dwg', report.bytes);
+      const res = await parseDwg(report.bytes, 'curve.dwg');
+      expect(res.unknownEntityCount).toBe(0);
+      const parts = ofType(res.doc, 'polyline');
+      expect(parts.length).toBe(Math.ceil((count - 1 + Number(closed)) / 19999));
+      expect(report.simplified.polyline ?? 0).toBe(count > 20000 ? 1 : 0);
+      let index = 0;
+      for (const part of parts) {
+        expect(part.closed).toBe(false);
+        expect(part.width).toBe(0.5);
+        const points = part.vertices;
+        const first = index;
+        expect(points.every((p, i) => {
+          const v = vertices[(first + i) % count];
+          return p.x === v.x && p.y === v.y && (i === points.length - 1 || (p.bulge ?? 0) === v.bulge);
+        })).toBe(true);
+        index += points.length - 1;
+      }
+      expect(index).toBe(count - 1 + Number(closed));
+    },
+  );
+
+  it.each([255, 256, 257])('writes R2000 control counts for %i layers and preserves anonymous inserts', async (count) => {
+    const doc = createBlankDocument('Tables', 'mm');
+    doc.layers = Array.from({ length: count }, (_, i) => layer(i ? 'L' + i : '0', '#0000ff', { visible: i !== 1 }));
+    const base = makeBaseProps(doc);
+    for (let i = 0; i < count; i++) {
+      const name = i < 2 ? '*X' + (i + 1) : 'Part' + i;
+      doc.blocks[name] = {
+        name, basePoint: { x: 0, y: 0 },
+        entities: [{ ...base, id: 'line' + i, type: 'line', p1: { x: i, y: 0 }, p2: { x: i + 1, y: 5 } }],
+      };
+      doc.entities.push({ ...base, id: 'ref' + i, type: 'insert', blockName: name,
+        position: { x: i * 3, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 });
+    }
+    const { bytes, res } = await roundTrip(doc, 'r2000-tables-' + count + '.dwg');
+    // LibreDWG accepts an invalid bit-short here. Check the actual bit-long before the handle stream.
+    // The first two objects after CLASSES are BLOCK_CONTROL and LAYER_CONTROL, each with a
+    // two-byte size prefix, a one-byte handle, no EED/reactors and a byte-aligned count payload.
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const classes = 0x19 + 9;
+    const blocks = view.getUint32(classes + 1, true) + view.getUint32(classes + 5, true);
+    const layers = blocks + 2 + view.getUint16(blocks, true) + 2;
+    for (const [offset, n] of [[blocks, count + doc.layouts.length - 1], [layers, count]]) {
+      const encoding = bytes[offset + 9] & 3;
+      expect(encoding).toBe(n < 256 ? 1 : 0);
+      expect(encoding === 1 ? bytes[offset + 10] : view.getUint32(offset + 10, true)).toBe(n);
+    }
+    expect(res.recoveredWithError).toBeFalsy();
+    expect(res.doc.layers.find(l => l.name === 'L1')).toMatchObject({ visible: false, color: '#0000ff' });
+    const inserts = ofType(res.doc, 'insert');
+    expect(inserts).toHaveLength(count);
+    for (const [i, insert] of inserts.entries()) {
+      expect(res.doc.blocks[insert.blockName]?.entities[0]).toMatchObject({ type: 'line', p1: { x: i, y: 0 } });
+    }
+  });
+
   it('round-trips every native entity type through GNU LibreDWG', async () => {
     const doc = createBlankDocument('Native', 'mm');
     doc.layers.push(layer('WALLS', '#ff0000'), layer('TXT', '#00ff00', { lineweight: 0.18 }));

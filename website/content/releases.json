@@ -3,15 +3,22 @@
   "releases": [
     {
       "version": "1.0.0-beta.23",
-      "storeNotesEn": "Fixed a DXF save issue that could prevent AutoCAD from opening drawings containing solid fills, including dimension arrows.",
-      "storeNotesDa": "Rettet en fejl ved lagring af DXF, som kunne forhindre AutoCAD i at åbne tegninger med massive udfyldninger, blandt andet målepile.",
+      "storeNotesEn": "Fixed a DXF save issue that could prevent AutoCAD from opening drawings containing solid fills, including dimension arrows. Fixed DWG files that AutoCAD could reject with 256 or more layers or block records. Hidden layers retain their colors and anonymous blocks keep their references.",
+      "storeNotesDa": "Rettet en fejl ved lagring af DXF, som kunne forhindre AutoCAD i at åbne tegninger med massive udfyldninger, blandt andet målepile. Rettet en fejl, der kunne få AutoCAD til at afvise DWG-filer med 256 eller flere lag eller blokposter. Skjulte lag beholder deres farver, og anonyme blokke bevarer deres referencer.",
       "date": "2026-12-15",
       "status": "released",
-      "headlineEn": "DXF compatibility with AutoCAD",
-      "headlineDa": "DXF-kompatibilitet med AutoCAD",
-      "summaryEn": "Fixed a DXF save issue that could prevent AutoCAD from opening drawings containing solid fills, including dimension arrows.",
-      "summaryDa": "Rettet en fejl ved lagring af DXF, som kunne forhindre AutoCAD i at åbne tegninger med massive udfyldninger, blandt andet målepile.",
+      "headlineEn": "DXF and DWG compatibility with AutoCAD",
+      "headlineDa": "DXF- og DWG-kompatibilitet med AutoCAD",
+      "summaryEn": "Fixed a DXF save issue that could prevent AutoCAD from opening drawings containing solid fills, including dimension arrows. Fixed DWG files that AutoCAD could reject with 256 or more layers or block records. Hidden layers retain their colors and anonymous blocks keep their references.",
+      "summaryDa": "Rettet en fejl ved lagring af DXF, som kunne forhindre AutoCAD i at åbne tegninger med massive udfyldninger, blandt andet målepile. Rettet en fejl, der kunne få AutoCAD til at afvise DWG-filer med 256 eller flere lag eller blokposter. Skjulte lag beholder deres farver, og anonyme blokke bevarer deres referencer.",
       "highlights": [
+        {
+          "tagEn": "DWG",
+          "tagDa": "DWG",
+          "commands": [],
+          "en": "Fixed DWG files that AutoCAD could reject with 256 or more layers or block records. Hidden layers retain their colors and anonymous blocks keep their references.",
+          "da": "Rettet en fejl, der kunne få AutoCAD til at afvise DWG-filer med 256 eller flere lag eller blokposter. Skjulte lag beholder deres farver, og anonyme blokke bevarer deres referencer."
+        },
         {
           "tagEn": "DXF",
           "tagDa": "DXF",

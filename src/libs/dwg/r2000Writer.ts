@@ -762,6 +762,9 @@ interface LayoutOut {
   isModel: boolean;
 }
 
+// The bundled LibreDWG reader returns no vertices above this limit per LWPOLYLINE.
+const MAX_LWPOLYLINE_VERTICES = 20000;
+
 class R2000Builder {
   private readonly doc: CadDocument;
   private readonly opts: WriteDwgR2000Options;
@@ -1292,6 +1295,18 @@ class R2000Builder {
     width = 0,
   ): void {
     if (verts.length < 2) return;
+    if (verts.length > MAX_LWPOLYLINE_VERTICES) {
+      // Share the joining vertex. Its bulge belongs to the next segment, including
+      // the original closing arc, so never close individual pieces.
+      const end = verts.length - 1 + Number(closed);
+      for (let start = 0; start < end; start += MAX_LWPOLYLINE_VERTICES - 1) {
+        const last = Math.min(start + MAX_LWPOLYLINE_VERTICES - 1, end);
+        const points = verts.slice(start, last + 1);
+        if (last === verts.length) points.push(verts[0]);
+        out.push({ k: 'lwpoly', sty, v: points, closed: false, width: width > 1e-9 ? width : 0 });
+      }
+      return;
+    }
     out.push({ k: 'lwpoly', sty, v: verts, closed, width: width > 1e-9 ? width : 0 });
   }
 
@@ -1332,6 +1347,7 @@ class R2000Builder {
         out.push({ k: 'point', sty, p: e.position, ang: e.angle ?? 0 });
         return;
       case 'polyline':
+        if (e.vertices.length > MAX_LWPOLYLINE_VERTICES) this.noteSimplified(e.type, depth);
         this.pushPolyline(out, sty, e.vertices, e.closed, e.width ?? 0);
         return;
       case 'ellipse': {
@@ -1728,7 +1744,8 @@ class R2000Builder {
 
   private writeControl(type: number, handle: number, entries: readonly number[], extra?: (w: BitWriter) => void, preHandles?: (w: BitWriter) => void): void {
     const { w, sizePos } = this.beginObject(type, handle, []);
-    w.BS(entries.length);
+    // R2000 control records use a bit-long count. A bit-short diverges at 256 entries.
+    w.BL(entries.length);
     preHandles?.(w);
     this.objectHandles(w, sizePos, 0, []);
     for (const h of entries) w.H(2, h);
@@ -1813,10 +1830,10 @@ class R2000Builder {
       this.tableCommon(w, name);
       const lwIdx = typeof layer.lineweight === 'number' && layer.lineweight >= 0 ? lineweightIndex(layer.lineweight) : LW_DEFAULT;
       const flags =
-        (layer.frozen ? 1 : 0) | (layer.locked ? 8 : 0) | (layer.printable !== false ? 16 : 0) | ((lwIdx & 0x1f) << 5);
+        (layer.frozen ? 1 : 0) | (layer.visible === false ? 2 : 0) | (layer.locked ? 8 : 0) | (layer.printable !== false ? 16 : 0) | ((lwIdx & 0x1f) << 5);
       w.BS(flags);
-      const aci = layerColorAci(layer);
-      w.CMC(layer.visible === false ? -aci : aci);
+      // DWG stores off in the layer flags. Only DXF uses a negative color index.
+      w.CMC(layerColorAci(layer));
       this.tableHandles(w, sizePos, this.H_LAYER_CONTROL);
       w.H(5, this.H_PLACEHOLDER); // plot style
       w.H(5, this.ltypeByKey.get(String(layer.linetype || 'CONTINUOUS').toUpperCase()) ?? this.H_LT_CONTINUOUS);
@@ -2170,7 +2187,8 @@ class R2000Builder {
 
     // BLOCK_HEADER table record
     const { w, sizePos } = this.beginObject(T.BLOCK_HEADER, b.header, [], b.eed);
-    this.tableCommon(w, b.name);
+    // AutoCAD appends a unique number when loading an anonymous block header.
+    this.tableCommon(w, b.anonymous ? b.name.slice(0, 2) : b.name);
     w.B(b.anonymous ? 1 : 0);
     w.B(b.hasAttDefs ? 1 : 0);
     w.B(0); // is xref
