@@ -118,6 +118,20 @@ export function didCommandSweepRespond(before, after) {
  * so the 15-mutant KPI measures our REAL Tier 1 test suite!
  */
 export const tier1CadChecks = {
+  async openArchFixture(page, fixturePath) {
+    // The sample drawing already has enough entities to satisfy the count check.
+    // Wait for the loaded fixture to become active before reading or editing it.
+    const before = await page.evaluate(() => {
+      const { tabCount, activeTabId } = window.__DESK2D_TEST__.getStateSummary();
+      return { tabCount, activeTabId };
+    });
+    await page.setInputFiles('[data-testid="file-open-input"]', fixturePath);
+    await page.waitForFunction(({ tabCount, activeTabId }) => {
+      const state = window.__DESK2D_TEST__.getStateSummary();
+      return state.tabCount > tabCount && state.activeTabId !== activeTabId && state.entityCount >= 12;
+    }, before, { timeout: 10000 });
+  },
+
   async checkCrossingAndWindowSelection(page, { cal, canvasBox }) {
     const toPagePt = (wx, wy) => {
       const local = cal.transform.worldToCss(wx, wy);
@@ -594,12 +608,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         await page.goto(srvV1Test.baseUrl + '/', { waitUntil: 'load' });
         await waitForDesk2dReady(page, { requireTestHooks: true });
 
-        await page.setInputFiles('[data-testid="file-open-input"]', fixturePath);
-        await page.waitForFunction(
-          () => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) >= 12,
-          null,
-          { timeout: 10000 },
-        );
+        await tier1CadChecks.openArchFixture(page, fixturePath);
         await submitCli(page, 'ZOOM');
         const pBefore = await page.evaluate(() => window.__DESK2D_TEST__.getPaintRevision(0));
         await submitCli(page, 'E');
@@ -661,17 +670,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       const guards = await attachDesk2dPageGuards(page);
       await page.goto(srvV1Test.baseUrl + '/', { waitUntil: 'load' });
       await waitForDesk2dReady(page, { requireTestHooks: true });
-      const tabsBeforeOpen = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().tabCount);
-      await page.setInputFiles('[data-testid="file-open-input"]', fixturePath);
-      // Wait for the fixture's own new tab: the start-up sample drawing already has >= 12 entities.
-      await page.waitForFunction(
-        (before) => {
-          const st = window.__DESK2D_TEST__.getStateSummary();
-          return st.tabCount > before && (st.entityCount ?? 0) >= 12;
-        },
-        tabsBeforeOpen,
-        { timeout: 10000 },
-      );
+      await tier1CadChecks.openArchFixture(page, fixturePath);
 
       // Shared frozen-layer round-trip check (exact same code path as M08!)
       await tier1CadChecks.checkFrozenLayerExport(page, pack2Dir);
@@ -746,8 +745,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         await attachDesk2dPageGuards(page);
         await page.goto(srvV1Test.baseUrl + '/', { waitUntil: 'load' });
         await waitForDesk2dReady(page, { requireTestHooks: true });
-        await page.setInputFiles('[data-testid="file-open-input"]', path.join(pack2Dir, manifest.fixture.file));
-        await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) >= 12, null, { timeout: 10000 });
+        await tier1CadChecks.openArchFixture(page, path.join(pack2Dir, manifest.fixture.file));
         const pBefore = await page.evaluate(() => window.__DESK2D_TEST__.getPaintRevision(0));
         await submitCli(page, 'ZOOM');
         await submitCli(page, 'E');
@@ -1038,8 +1036,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         await attachDesk2dPageGuards(page);
         await page.goto(srvV1Test.baseUrl + '/', { waitUntil: 'load' });
         await waitForDesk2dReady(page, { requireTestHooks: true });
-        await page.setInputFiles('[data-testid="file-open-input"]', path.join(pack2Dir, manifest.fixture.file));
-        await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) >= 12, null, { timeout: 10000 });
+        await tier1CadChecks.openArchFixture(page, path.join(pack2Dir, manifest.fixture.file));
         const pBefore = await page.evaluate(() => window.__DESK2D_TEST__.getPaintRevision(0));
         await submitCli(page, 'ZOOM');
         await submitCli(page, 'E');

@@ -60,8 +60,7 @@ async function openAndVerifyMutant(page, url, expectedMutantId) {
 async function openArchPackCalibrated(page, maxErrorCssPx = 0.5) {
   const pack2Dir = path.join(PACKS_DIR, 'pack-02-arch-fiducials');
   const manifest = verifyPackFixtureHash(pack2Dir);
-  await page.setInputFiles('[data-testid="file-open-input"]', path.join(pack2Dir, manifest.fixture.file));
-  await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) >= 12, null, { timeout: 10000 });
+  await tier1CadChecks.openArchFixture(page, path.join(pack2Dir, manifest.fixture.file));
   await submitCli(page, 'ZOOM');
   const pBefore = await page.evaluate(() => window.__DESK2D_TEST__.getPaintRevision(0));
   await submitCli(page, 'E');
@@ -203,8 +202,7 @@ const MUTANT_CHECKS = [
         await openAndVerifyMutant(page, url, expectedMutantId);
         const pack2Dir = path.join(PACKS_DIR, 'pack-02-arch-fiducials');
         const manifest = verifyPackFixtureHash(pack2Dir);
-        await page.setInputFiles('[data-testid="file-open-input"]', path.join(pack2Dir, manifest.fixture.file));
-        await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) >= 12, null, { timeout: 10000 });
+        await tier1CadChecks.openArchFixture(page, path.join(pack2Dir, manifest.fixture.file));
         await tier1CadChecks.checkFrozenLayerExport(page, pack2Dir);
       } finally {
         await page.close();
@@ -358,8 +356,7 @@ const MUTANT_CHECKS = [
         await openAndVerifyMutant(page, url, expectedMutantId);
         const pack2Dir = path.join(PACKS_DIR, 'pack-02-arch-fiducials');
         const manifest = verifyPackFixtureHash(pack2Dir);
-        await page.setInputFiles('[data-testid="file-open-input"]', path.join(pack2Dir, manifest.fixture.file));
-        await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) >= 12, null, { timeout: 10000 });
+        await tier1CadChecks.openArchFixture(page, path.join(pack2Dir, manifest.fixture.file));
         await tier1CadChecks.checkLockedLayerProtection(page);
       } finally {
         await page.close();
