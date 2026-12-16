@@ -55,7 +55,7 @@
     {
       "id": "tour-3min",
       "category": "start",
-      "featured": true,
+      "featured": false,
       "status": "live",
       "youtubeId": "t9zdJVr1UDM",
       "duration": "3:39",
@@ -114,7 +114,6 @@
       "id": "minute-layers",
       "category": "start",
       "featured": false,
-      "homePick": true,
       "status": "live",
       "youtubeId": "RWMJrz0yROQ",
       "duration": "0:58",
@@ -1144,6 +1143,355 @@
         "langBadge": "Lyd + undertekster på 9 sprog",
         "title": "Rens DXF-filer til laserskæring i batch",
         "summary": "Har du værkstedstegninger i DXF fyldt med tegningshoveder, mål, bukkelinjer og ekstra lag? Laser Clean (Indstillinger → Preview) fjerner alt der ikke skal skæres i en hel batch med før/efter-gennemgang og gemmer rene DXF-filer i én ZIP."
+      }
+    },
+    {
+      "id": "minute-gasket-v3",
+      "category": "files",
+      "featured": true,
+      "status": "live",
+      "youtubeId": "96YCn5C_gHQ",
+      "duration": "1:16",
+      "poster": "/media/yt-p3-gasket-v3-1280.webp",
+      "posterSm": "/media/yt-p3-gasket-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "IMAGEATTACH",
+        "CALIBRATE",
+        "IMAGETRACE",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Worn Gasket Photo to Cut-Ready 1:1 DXF",
+        "summary": "Turn a phone photo of a worn gasket next to a ruler into a calibrated 1:1 DXF cutting file using IMAGEATTACH, CALIBRATE, IMAGETRACE and DXFOUT — directly in your browser or desktop."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Slidt pakningsfoto til skæreklar 1:1 DXF",
+        "summary": "Lav et telefonfoto af en slidt pakning ved en tommestok om til en kalibreret 1:1 DXF-skærefil med IMAGEATTACH, CALIBRATE, IMAGETRACE og DXFOUT — direkte i browser eller på desktop."
+      }
+    },
+    {
+      "id": "minute-floorplan-v3",
+      "category": "start",
+      "featured": false,
+      "homePick": true,
+      "status": "live",
+      "youtubeId": "_P6nn7rAiss",
+      "duration": "2:08",
+      "poster": "/media/yt-p3-floorplan-v3-1280.webp",
+      "posterSm": "/media/yt-p3-floorplan-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "RECTANG",
+        "OFFSET",
+        "ROOMTAG",
+        "DIMLINEAR",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 2 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Draw Your First 2D Floor Plan to 1:50 PDF",
+        "summary": "Draw a clean dimensioned 2D floor plan from scratch with exterior walls, room tags, exact linear dimensions and a print-ready 1:50 vector PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 2 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Tegn din første 2D-plantegning til 1:50 PDF",
+        "summary": "Tegn en klar, målsat 2D-plantegning fra bunden med ydervægge, rumskilte, præcise mål og en printklar vektor-PDF i 1:50."
+      }
+    },
+    {
+      "id": "minute-pdfscale-v3",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Hf56u7JdlnI",
+      "duration": "1:08",
+      "poster": "/media/yt-p3-pdfscale-v3-1280.webp",
+      "posterSm": "/media/yt-p3-pdfscale-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "PDFIMPORT",
+        "CALIBRATE",
+        "DIST"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Fix an Imported PDF in the Wrong Scale (1:1)",
+        "summary": "Imported a vector PDF drawing that measures wrong? Pick one known reference length with CALIBRATE to bring the entire drawing back to true 1:1 scale and verify with DIST."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Ret en importeret PDF i forkert målestok (1:1)",
+        "summary": "Har du importeret en vektor-PDF med forkerte mål? Klik én kendt referencelængde med CALIBRATE for at skalere hele tegningen til ægte 1:1 og kontrollér med DIST."
+      }
+    },
+    {
+      "id": "minute-foaminsert-v3",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "5tmgIX2qsdE",
+      "duration": "1:14",
+      "poster": "/media/yt-p3-foaminsert-v3-1280.webp",
+      "posterSm": "/media/yt-p3-foaminsert-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "IMAGEATTACH",
+        "CALIBRATE",
+        "IMAGETRACE",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Tool Photo to 5S Foam Insert DXF",
+        "summary": "Trace a tool photo to real-world scale, smooth the outline with splines, add finger-pull cutouts, and export a laser- or CNC-ready 1:1 DXF for custom 5S shadow foam."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Værktøjsfoto til 5S skumindlæg i 1:1 DXF",
+        "summary": "Spor et værktøjsfoto i rigtig målestok, udglat konturen, tilføj fingergreb, og eksportér en laser- eller CNC-klar 1:1 DXF til tilpasset 5S-skumindlæg."
+      }
+    },
+    {
+      "id": "minute-redlines-v3",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "kfAGQJiZmu4",
+      "duration": "0:50",
+      "poster": "/media/yt-p3-redlines-v3-1280.webp",
+      "posterSm": "/media/yt-p3-redlines-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "SHAREVIEWER",
+        "IMPORTREDLINES",
+        "TRACE"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Share CAD in a Browser & Import Redlines",
+        "summary": "Send a self-contained browser viewer file to a client with no CAD installed, let them mark up changes directly, and import their redlines back onto your drawing."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Del CAD i browser & importér kundens rettelser",
+        "summary": "Send en selvstændig browser-visningsfil til en kunde uden CAD, lad dem markere rettelser direkte, og importér deres anmærkninger tilbage på tegningen."
+      }
+    },
+    {
+      "id": "minute-signcnc-v3",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "v00yx8O-zIM",
+      "duration": "1:01",
+      "poster": "/media/yt-p3-signcnc-v3-1280.webp",
+      "posterSm": "/media/yt-p3-signcnc-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "SIMPLIFYCURVES",
+        "OFFSET",
+        "TILEDPLOT",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Smooth Jagged Agency Sign Files for CNC",
+        "summary": "Convert faceted logo outlines into smooth CNC arcs with SIMPLIFYCURVES, add a clean mounting offset, export DXF, and print a 1:1 tiled A4 wall-mounting template."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Gør hakkede skiltefiler glatte til CNC",
+        "summary": "Konvertér hakkede logokonturer til glatte CNC-buer med SIMPLIFYCURVES, tilføj monterings-offset, eksportér DXF, og print en 1:1 fliselagt A4-monteringsskabelon."
+      }
+    },
+    {
+      "id": "minute-sheetjob-v3",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "MvAV__9NeRE",
+      "duration": "0:59",
+      "poster": "/media/yt-p3-sheetjob-v3-1280.webp",
+      "posterSm": "/media/yt-p3-sheetjob-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "SPLITPARTS",
+        "NEST",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Split a Multi-Part DXF & Nest 18 Laser Parts",
+        "summary": "Separate a customer DXF with mixed parts into individual items with SPLITPARTS (Settings → Preview), then pack all 18 parts tightly onto one sheet with 2D NEST and export DXF."
+      },
+      "da": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Opdel kunde-DXF & pak 18 laseremner på én plade",
+        "summary": "Adskil en kunde-DXF med flere emner til enkeltdele med SPLITPARTS (Indstillinger → Preview), pak alle 18 emner tæt på én plade med 2D NEST, og eksportér DXF."
+      }
+    },
+    {
+      "id": "minute-dxfcheck-v3",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Cyw2nLFaI0E",
+      "duration": "0:51",
+      "poster": "/media/yt-p3-dxfcheck-v3-1280.webp",
+      "posterSm": "/media/yt-p3-dxfcheck-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "PREEXPORTAUDIT",
+        "GEOMDOCTOR",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Find & Fix Hidden DXF Gaps Before Laser Cutting",
+        "summary": "Catch open loops, tiny micro-gaps and stacked duplicate lines in seconds with PREEXPORTAUDIT and GEOMDOCTOR before sending your DXF to the laser cutter."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Find & ret skjulte DXF-fejl før laserskæring",
+        "summary": "Fang åbne konturer, mikrogab og dobbeltlinjer på få sekunder med PREEXPORTAUDIT og GEOMDOCTOR, inden du sender din DXF til laserskæreren."
+      }
+    },
+    {
+      "id": "minute-dogbones-v3",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "WYMptKkVqxo",
+      "duration": "0:42",
+      "poster": "/media/yt-p3-dogbones-v3-1280.webp",
+      "posterSm": "/media/yt-p3-dogbones-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DOGBONE",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Add CNC Dog-bones & Hidden T-bones in 1 Click",
+        "summary": "Need square tabs to seat cleanly after a round CNC endmill? Enable Settings → Preview to add automatic corner dog-bones and hidden T-bones across all inner slots in one pass."
+      },
+      "da": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Tilføj CNC dog-bones & skjulte T-bones i 1 klik",
+        "summary": "Skal firkantede tapper passe helt i bund efter en rund CNC-fræser? Slå Indstillinger → Preview til for at tilføje automatiske dog-bones og skjulte T-bones på alle indvendige hjørner."
+      }
+    },
+    {
+      "id": "minute-ai-dwg-v3",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "PDRO4oocQ8Y",
+      "duration": "0:48",
+      "poster": "/media/yt-p3-ai-dwg-v3-1280.webp",
+      "posterSm": "/media/yt-p3-ai-dwg-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DXFOUT",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Desktop AI Preview · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Batch-Create 10 Working Drawings from DXF Parts (1/2)",
+        "summary": "Connect your own AI client to Desk2D Desktop (Settings → Preview) to batch-dimension 10 DXF parts, add title blocks, and output print-ready working drawings in one pass."
+      },
+      "da": {
+        "kicker": "Desktop AI Preview · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Batch-lav 10 arbejdstegninger fra DXF-emner (1/2)",
+        "summary": "Kobl din egen AI-klient på Desk2D Desktop (Indstillinger → Preview) for at målsætte 10 DXF-emner i batch, tilføje tegningshoveder og gemme færdige arbejdstegninger i én kørsel."
+      }
+    },
+    {
+      "id": "minute-ai-clean-v3",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "-XZPcr3Rp8w",
+      "duration": "0:48",
+      "poster": "/media/yt-p3-ai-clean-v3-1280.webp",
+      "posterSm": "/media/yt-p3-ai-clean-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Desktop AI Preview · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Batch-Strip Title Blocks from 10 Drawings (2/2)",
+        "summary": "Connect your own AI client to Desk2D Desktop (Settings → Preview) to strip title blocks, borders and notes from a folder of 10 customer drawings into clean cut-ready DXFs."
+      },
+      "da": {
+        "kicker": "Desktop AI Preview · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Batch-fjern tegningshoveder fra 10 tegninger (2/2)",
+        "summary": "Kobl din egen AI-klient på Desk2D Desktop (Indstillinger → Preview) for at fjerne tegningshoveder, rammer og noter fra en mappe med 10 kundetegninger til rene DXF-filer."
+      }
+    },
+    {
+      "id": "minute-ai-pdf-v3",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "bfWd-pu_kUM",
+      "duration": "0:51",
+      "poster": "/media/yt-p3-ai-pdf-v3-1280.webp",
+      "posterSm": "/media/yt-p3-ai-pdf-v3-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "PDFIMPORT",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Desktop AI Preview · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Batch-Convert 10 PDF Drawings to Editable DXF",
+        "summary": "Connect your own AI client to Desk2D Desktop (Settings → Preview) to import a folder of 10 vector PDF drawings and save clean, editable DXF files in one batch."
+      },
+      "da": {
+        "kicker": "Desktop AI Preview · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Batch-konvertér 10 PDF-tegninger til redigerbar DXF",
+        "summary": "Kobl din egen AI-klient på Desk2D Desktop (Indstillinger → Preview) for at importere en mappe med 10 vektor-PDF-tegninger og gemme rene, redigerbare DXF-filer i ét batch."
       }
     }
   ]

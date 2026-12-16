@@ -296,6 +296,9 @@ for (const v of youtubeData.videos || []) {
     if (!loc || !String(loc.kicker || '').trim() || !String(loc.title || '').trim() || !String(loc.summary || '').trim()) {
       fail(`content/youtube.json: "${v.id}" missing required ${l} kicker/title/summary`);
     }
+    if (v.status === 'live' && !String(loc.langBadge || '').trim()) {
+      fail(`content/youtube.json: live video "${v.id}" missing required ${l}.langBadge`);
+    }
   }
 }
 const VALID_CMP_LEVELS = new Set(['no', 'man', 'part', 'exp', 'auto']);
