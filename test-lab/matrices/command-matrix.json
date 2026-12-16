@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "a34ba260b19337da41faf0aac3c8ec0bc8399cc1d6a02a5987586992ed5d6d5f",
-    "featureRegistry.ts": "544c466a5a3422d02dd067e55d03385172d4a8f024142dd05f17606c038804b7"
+    "commands.ts": "f7760d356f062c26e08126f26437d59d5945330a83b12983c9c659dd4dc51760",
+    "featureRegistry.ts": "d19d3c0784fd6ec31486d6aeca147256c63928595dc334aee6bce7359cb14cd0"
   },
   "cleanGroups": [
     {
@@ -128,7 +128,7 @@
       "previewCommands": []
     }
   ],
-  "generatedAt": "2026-12-14T08:27:57.768Z",
+  "generatedAt": "2026-12-16T14:24:18.914Z",
   "totals": {
     "declared": 294,
     "v1Active": 292,
@@ -316,7 +316,8 @@
     {
       "canonicalName": "POLYGON",
       "aliases": [
-        "POL"
+        "POL",
+        "POLY"
       ],
       "label": "Polygon",
       "category": "draw",

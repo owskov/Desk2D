@@ -30,6 +30,8 @@ import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { isOpeningBlockInsert } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
+import { useUiI18n } from './UiLanguageContext';
+import { trFmt } from '@core/i18n';
 
 /** Commit numeric property edits on blur / Enter / spinner step so typing "125" creates 1 undo entry, not 3! */
 const DraftNumberInput: React.FC<{
@@ -150,6 +152,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   dockControls,
   showCutListMeta = false,
 }) => {
+  const { tr } = useUiI18n();
   const da = uiLang === 'da';
   const [newPropKey, setNewPropKey] = useState('');
   const [newPropVal, setNewPropVal] = useState('');
@@ -163,15 +166,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     const key = newPropKey.trim();
     if (!key) return;
     if (key === '__proto__' || key === 'constructor' || key === 'prototype' || key in Object.prototype) {
-      setPropNotice(da ? `Feltnavnet "${key}" er reserveret og kan ikke bruges.` : `Field name "${key}" is reserved and cannot be used.`);
+      setPropNotice(trFmt("Field name \"{v0}\" is reserved and cannot be used.", { v0: key }, uiLang));
       return;
     }
     const existing = doc.customProperties ?? {};
     if (!Object.prototype.hasOwnProperty.call(existing, key) && Object.keys(existing).length >= CUSTOM_PROPERTY_MAX_COUNT) {
       setPropNotice(
-        da
-          ? `Maksimum ${CUSTOM_PROPERTY_MAX_COUNT} brugerdefinerede egenskaber nået.`
-          : `Maximum of ${CUSTOM_PROPERTY_MAX_COUNT} custom properties reached.`,
+        trFmt("Maximum of {v0} custom properties reached.", { v0: CUSTOM_PROPERTY_MAX_COUNT }, uiLang),
       );
       return;
     }
@@ -274,19 +275,19 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     <aside
       className={`cad-dock-panel ${dockSide}-dock props-dock${dockFlyout ? ' dock-flyout' : ''}`}
       data-side-panel="props"
-      aria-label={da ? 'Egenskaber' : 'Properties'}
+      aria-label={tr("Properties")}
       tabIndex={-1}
     >
       <div className="dock-header">
-        <span className="dock-title">Properties Inspector</span>
+        <span className="dock-title">{tr("Properties Inspector")}</span>
         <div className="dock-header-actions">
           {dockControls}
           <button
             type="button"
             className="dock-close"
             onClick={onClose}
-            title={da ? 'Luk Egenskaber (Ctrl+1) — åbn igen fra fanen i kanten' : 'Close Properties (Ctrl+1)'}
-            aria-label={da ? 'Luk Egenskaber' : 'Close Properties'}
+            title={tr("Close Properties (Ctrl+1)")}
+            aria-label={tr("Close Properties")}
           >
             ✕
           </button>
@@ -296,25 +297,23 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       <div className="dock-body">
         {selected.length === 0 ? (
           <div className="prop-empty">
-            <div className="prop-section-title">Drawing Overview</div>
-            <div className="prop-kv"><span>Drawing</span><strong>{doc.name}</strong></div>
-            <div className="prop-kv"><span>Entities</span><strong>{doc.entities.length}</strong></div>
-            <div className="prop-kv"><span>Layers</span><strong>{doc.layers.length}</strong></div>
-            <div className="prop-kv"><span>Blocks</span><strong>{Object.keys(doc.blocks).length}</strong></div>
-            <div className="prop-kv"><span>Constraints</span><strong>{doc.constraints?.length ?? 0}</strong></div>
-            <div className="prop-kv"><span>Parameters</span><strong>{doc.parameters?.length ?? 0}</strong></div>
-            <div className="prop-kv"><span>Units</span><strong>{doc.settings.units}</strong></div>
-            <div className="prop-kv"><span>Grid Spacing</span><strong>{doc.settings.gridSpacing}</strong></div>
+            <div className="prop-section-title">{tr("Drawing Overview")}</div>
+            <div className="prop-kv"><span>{tr("Drawing")}</span><strong>{doc.name}</strong></div>
+            <div className="prop-kv"><span>{tr("Entities")}</span><strong>{doc.entities.length}</strong></div>
+            <div className="prop-kv"><span>{tr("Layers")}</span><strong>{doc.layers.length}</strong></div>
+            <div className="prop-kv"><span>{tr("Blocks")}</span><strong>{Object.keys(doc.blocks).length}</strong></div>
+            <div className="prop-kv"><span>{tr("Constraints")}</span><strong>{doc.constraints?.length ?? 0}</strong></div>
+            <div className="prop-kv"><span>{tr("Parameters")}</span><strong>{doc.parameters?.length ?? 0}</strong></div>
+            <div className="prop-kv"><span>{tr("Units")}</span><strong>{doc.settings.units}</strong></div>
+            <div className="prop-kv"><span>{tr("Grid Spacing")}</span><strong>{doc.settings.gridSpacing}</strong></div>
 
             <div className="prop-section" style={{ marginTop: 10 }} data-testid="doc-custom-properties">
               <div className="prop-section-title">
-                {da ? 'Brugerdefinerede egenskaber' : 'Custom Properties'}
+                {tr("Custom Properties")}
               </div>
               {customPropEntries.length === 0 ? (
                 <p className="prop-hint" style={{ margin: '4px 0 8px' }}>
-                  {da
-                    ? 'Ingen brugerdefinerede egenskaber endnu. Brug Opdel emner eller tilføj frie metadatafelter (fx Material, Quantity, PartInfo).'
-                    : 'No custom properties yet. Split Parts or add free metadata fields (e.g. Material, Quantity, PartInfo).'}
+                  {tr("No custom properties yet. Split Parts or add free metadata fields (e.g. Material, Quantity, PartInfo).")}
                 </p>
               ) : (
                 <div className="prop-custom-list">
@@ -327,7 +326,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                           <>
                             <textarea
                               className="prop-custom-val"
-                              aria-label={`${da ? 'Egenskab' : 'Property'} ${k}`}
+                              aria-label={`${tr("Property")} ${k}`}
                               rows={lineCount}
                               maxLength={CUSTOM_PROPERTY_MAX_VALUE_LEN}
                               defaultValue={v}
@@ -354,8 +353,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                             <button
                               type="button"
                               className="prop-custom-del"
-                              title={da ? `Fjern egenskab "${k}"` : `Remove property "${k}"`}
-                              aria-label={da ? `Fjern ${k}` : `Remove ${k}`}
+                              title={trFmt("Remove property \"{v0}\"", { v0: k }, uiLang)}
+                              aria-label={trFmt("Remove {v0}", { v0: k }, uiLang)}
                               onClick={() => {
                                 const copy = { ...(doc.customProperties ?? {}) };
                                 delete copy[k];
@@ -378,18 +377,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <input
                     type="text"
                     maxLength={CUSTOM_PROPERTY_MAX_KEY_LEN}
-                    placeholder={da ? 'Feltnavn' : 'Field name'}
+                    placeholder={tr("Field name")}
                     value={newPropKey}
                     onChange={(e) => setNewPropKey(e.target.value)}
-                    aria-label={da ? 'Nyt egenskabsnavn' : 'New custom property name'}
+                    aria-label={tr("New custom property name")}
                   />
                   <input
                     type="text"
                     maxLength={CUSTOM_PROPERTY_MAX_VALUE_LEN}
-                    placeholder={da ? 'Værdi' : 'Value'}
+                    placeholder={tr("Value")}
                     value={newPropVal}
                     onChange={(e) => setNewPropVal(e.target.value)}
-                    aria-label={da ? 'Ny egenskabsværdi' : 'New custom property value'}
+                    aria-label={tr("New custom property value")}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && newPropKey.trim()) {
                         tryAddCustomProp();
@@ -402,7 +401,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     disabled={!newPropKey.trim()}
                     onClick={tryAddCustomProp}
                   >
-                    + {da ? 'Tilføj' : 'Add'}
+                    + {tr("Add")}
                   </button>
                 </div>
               )}
@@ -414,23 +413,21 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             </div>
 
             <p className="prop-hint">
-              Click any object or drag a selection box (Left→Right = Blue Window, Right→Left = Green Crossing) to inspect & edit exact geometry.
+              {tr("Click any object or drag a selection box (Left→Right = Blue Window, Right→Left = Green Crossing) to inspect & edit exact geometry.")}
             </p>
           </div>
         ) : field && single?.type === 'text' ? (
           <div className="prop-section" data-testid="bedit-field-properties">
-            <div className="prop-section-title">{da ? 'Blokfelt' : 'Block Field'}</div>
-            <div className="prop-kv"><span>{da ? 'Feltnavn' : 'Field name'}</span><strong>{field.tag}</strong></div>
+            <div className="prop-section-title">{tr("Block Field")}</div>
+            <div className="prop-kv"><span>{tr("Field name")}</span><strong>{field.tag}</strong></div>
             {textGeometryFields(single, 0)}
             <p className="prop-hint">
-              {da
-                ? 'Flyt feltet med grebet på lærredet. Brug Redigér værdier på en indsat blok til at ændre dens værdi.'
-                : 'Move the field with its canvas grip. Use Edit Values on an inserted block to change its value.'}
+              {tr("Move the field with its canvas grip. Use Edit Values on an inserted block to change its value.")}
             </p>
           </div>
         ) : hasSelectedField ? (
           <p className="prop-hint">
-            {da ? 'Vælg ét felt for at redigere dets placering, højde og rotation.' : 'Select one field to edit its position, height and rotation.'}
+            {tr("Select one field to edit its position, height and rotation.")}
           </p>
         ) : (
           <>
@@ -447,10 +444,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     onSelectIds(new Set(selected.filter((x) => x.type === e.target.value).map((x) => x.id)));
                   }}
                 >
-                  <option value="ALL">All ({selected.length})</option>
+                  <option value="ALL">{tr("All (")}{selected.length})</option>
                   {Array.from(typeCounts.entries()).map(([t, c]) => (
                     <option key={t} value={t}>
-                      Filter: {t.toUpperCase()} ({c})
+                      {tr("Filter:")} {t.toUpperCase()} ({c})
                     </option>
                   ))}
                 </select>
@@ -464,10 +461,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               </div>
             )}
             <div className="prop-section">
-              <div className="prop-section-title">General</div>
+              <div className="prop-section-title">{tr("General")}</div>
 
               <div className="prop-row">
-                <label>Layer</label>
+                <label>{tr("Layer")}</label>
                 <select
                   disabled={allLocked}
                   value={String(commonVal((e) => e.layer))}
@@ -477,7 +474,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     updateUnlockedSelected((ent) => ({ ...ent, layer }));
                   }}
                 >
-                  {commonVal((e) => e.layer) === '*VARIES*' && <option value="*VARIES*">*Varies*</option>}
+                  {commonVal((e) => e.layer) === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
                   {doc.layers.map((l) => (
                     <option key={l.name} value={l.name}>{l.name}</option>
                   ))}
@@ -485,7 +482,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               </div>
 
               <div className="prop-row">
-                <label>Color</label>
+                <label>{tr("Color")}</label>
                 <select
                   disabled={allLocked}
                   value={String(commonVal((e) => e.color))}
@@ -495,9 +492,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     updateUnlockedSelected((ent) => ({ ...ent, color, colorAci: undefined, colorTrueColor: undefined }));
                   }}
                 >
-                  {commonVal((e) => e.color) === '*VARIES*' && <option value="*VARIES*">*Varies*</option>}
-                  <option value="BYLAYER">ByLayer</option>
-                  <option value="BYBLOCK">ByBlock</option>
+                  {commonVal((e) => e.color) === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
+                  <option value="BYLAYER">{tr("ByLayer")}</option>
+                  <option value="BYBLOCK">{tr("ByBlock")}</option>
                   {CAD_SWATCH_PALETTE.map((sw) => (
                     <option key={sw.hex} value={sw.hex}>{sw.name}</option>
                   ))}
@@ -505,7 +502,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               </div>
 
               <div className="prop-row">
-                <label>Linetype</label>
+                <label>{tr("Linetype")}</label>
                 <select
                   disabled={allLocked}
                   value={String(commonVal((e) => e.linetype))}
@@ -515,8 +512,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     updateUnlockedSelected((ent) => ({ ...ent, linetype: lt }));
                   }}
                 >
-                  {commonVal((e) => e.linetype) === '*VARIES*' && <option value="*VARIES*">*Varies*</option>}
-                  <option value="BYLAYER">ByLayer</option>
+                  {commonVal((e) => e.linetype) === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
+                  <option value="BYLAYER">{tr("ByLayer")}</option>
                   {ALL_LINETYPES.map((lt) => (
                     <option key={lt} value={lt}>{lt}</option>
                   ))}
@@ -525,7 +522,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
               {doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0 && (
                 <div className="prop-row">
-                  <label>Plot Style</label>
+                  <label>{tr("Plot Style")}</label>
                   <select
                     disabled={allLocked}
                     value={String(commonVal((e) => e.plotStyleName ?? 'BYLAYER'))}
@@ -535,8 +532,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       updateUnlockedSelected((ent) => ({ ...ent, plotStyleName: val === 'BYLAYER' ? undefined : val }));
                     }}
                   >
-                    {commonVal((e) => e.plotStyleName ?? 'BYLAYER') === '*VARIES*' && <option value="*VARIES*">*Varies*</option>}
-                    <option value="BYLAYER">ByLayer</option>
+                    {commonVal((e) => e.plotStyleName ?? 'BYLAYER') === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
+                    <option value="BYLAYER">{tr("ByLayer")}</option>
                     {(doc.stbTable ?? []).map((st) => (
                       <option key={st.name} value={st.name}>{st.name}</option>
                     ))}
@@ -545,7 +542,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               )}
 
               <div className="prop-row">
-                <label>Lineweight</label>
+                <label>{tr("Lineweight")}</label>
                 <select
                   disabled={allLocked}
                   value={String(commonVal((e) => e.lineweight))}
@@ -555,8 +552,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     updateUnlockedSelected((ent) => ({ ...ent, lineweight: lw }));
                   }}
                 >
-                  {commonVal((e) => e.lineweight) === '*VARIES*' && <option value="*VARIES*">*Varies*</option>}
-                  <option value="-1">ByLayer</option>
+                  {commonVal((e) => e.lineweight) === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
+                  <option value="-1">{tr("ByLayer")}</option>
                   {STANDARD_LINEWEIGHTS.map((w) => (
                     <option key={w} value={w}>{w.toFixed(2)} mm</option>
                   ))}
@@ -567,7 +564,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               {single && numField('Transp %', Math.round((single.transparency ?? 0) * 100), (v) => updateSingle((c) => { c.transparency = Math.max(0, Math.min(0.9, v / 100)); }), 5)}
               {single && (
                 <div className="prop-row">
-                  <label>Annotative</label>
+                  <label>{tr("Annotative")}</label>
                   <input
                     type="checkbox"
                     disabled={singleLocked}
@@ -578,7 +575,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               )}
               {single && single.type === 'insert' && (doc.blocks[single.blockName]?.dynamicParams?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
-                  <div className="prop-section-title">Dynamic Block</div>
+                  <div className="prop-section-title">{tr("Dynamic Block")}</div>
                   {doc.blocks[single.blockName].dynamicParams!.map((param) => {
                     if (param.kind === 'flip') {
                       const isY = param.axis === 'y';
@@ -680,18 +677,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               )}
               {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) === 0 && onAddBlockField && (
                 <div className="prop-section" style={{ marginTop: 6 }}>
-                  <div className="prop-section-title">Block Attributes</div>
+                  <div className="prop-section-title">{tr("Block Attributes")}</div>
                   <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
-                    "{single.blockName}" has no fields (e.g. a seat number) yet.
+                    "{single.blockName}{tr("\" has no fields (e.g. a seat number) yet.")}
                   </p>
                   <button type="button" className="mini-btn" data-testid="props-add-field-btn" disabled={singleLocked} onClick={onAddBlockField}>
-                    + Add Field…
+                    {tr("+ Add Field…")}
                   </button>
                 </div>
               )}
               {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
-                  <div className="prop-section-title">Block Attributes</div>
+                  <div className="prop-section-title">{tr("Block Attributes")}</div>
                   <AttributeValuesEditor
                     doc={doc}
                     insert={single}
@@ -712,7 +709,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   />
                   {onAddBlockField && (
                     <button type="button" className="mini-btn" data-testid="props-add-another-field-btn" style={{ marginTop: 4 }} onClick={onAddBlockField}>
-                      + Add Field…
+                      {tr("+ Add Field…")}
                     </button>
                   )}
                 </fieldset>
@@ -723,14 +720,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 (single.type === 'spline' && single.closed) ||
                 single.cutListMeta) && (
                 <fieldset disabled={singleLocked} className="prop-section" data-testid="cutlist-meta" style={{ marginTop: 6, border: 'none', padding: 0 }}>
-                  <div className="prop-section-title" title="Used by CUTLIST (Output › Cut List). Empty fields use the material and thickness you pick when running CUTLIST.">
-                    Cut list part
+                  <div className="prop-section-title" title={tr("Used by CUTLIST (Output › Cut List). Empty fields use the material and thickness you pick when running CUTLIST.")}>
+                    {tr("Cut list part")}
                   </div>
                   <div className="prop-row">
-                    <label>Part name</label>
+                    <label>{tr("Part name")}</label>
                     <input
                       type="text"
-                      placeholder="Panel 1, 2, …"
+                      placeholder={tr("Panel 1, 2, …")}
                       value={single.cutListMeta?.partName ?? ''}
                       onChange={(e) =>
                         updateSingle((c) => {
@@ -741,7 +738,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     />
                   </div>
                   <div className="prop-row">
-                    <label>Quantity</label>
+                    <label>{tr("Quantity")}</label>
                     <DraftNumberInput
                       value={single.cutListMeta?.quantity ?? 1}
                       step={1}
@@ -755,7 +752,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     />
                   </div>
                   <div className="prop-row">
-                    <label title="Direction of the wood grain: 0° = along X, 90° = along Y. Length is measured along the grain.">Grain (°)</label>
+                    <label title={tr("Direction of the wood grain: 0° = along X, 90° = along Y. Length is measured along the grain.")}>{tr("Grain (°)")}</label>
                     <DraftNumberInput
                       value={single.cutListMeta?.grainAngleDeg ?? 0}
                       step={90}
@@ -769,7 +766,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     />
                   </div>
                   <div className="prop-row">
-                    <label>Material</label>
+                    <label>{tr("Material")}</label>
                     <input
                       type="text"
                       placeholder="(as chosen in CUTLIST)"
@@ -783,7 +780,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     />
                   </div>
                   <div className="prop-row">
-                    <label>Thickness ({doc.settings.units})</label>
+                    <label>{tr("Thickness (")}{doc.settings.units})</label>
                     <DraftNumberInput
                       value={single.cutListMeta?.thickness ?? 0}
                       step={doc.settings.units === 'in' ? 0.125 : 1}
@@ -799,7 +796,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               )}
               {single && (
                 <div className="prop-row">
-                  <label>Hyperlink</label>
+                  <label>{tr("Hyperlink")}</label>
                   <div style={{ display: 'flex', gap: 4, flex: 1 }}>
                     <input
                       type="text"
@@ -821,7 +818,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                             if (link.url) window.open(link.url, '_blank', 'noopener,noreferrer');
                           }}
                           title={link.url ? `Open ${link.url} in a new tab` : link.error ?? 'This link cannot be opened'}
-                          aria-label="Open hyperlink"
+                          aria-label={tr("Open hyperlink")}
                         >
                           ↗
                         </button>
@@ -835,7 +832,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {/* GEOMETRY PROPERTIES (SINGLE SELECTION) */}
             {single && (
               <div className="prop-section">
-                <div className="prop-section-title">Geometry</div>
+                <div className="prop-section-title">{tr("Geometry")}</div>
                 <fieldset disabled={singleLocked} className={single.type === 'table' ? 'prop-table-fields' : undefined} style={{ border: 'none', padding: 0, margin: 0 }}>
 
                 {single.type === 'line' && (
@@ -878,9 +875,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
                 {single.type === 'polyline' && (
                   <>
-                    <div className="prop-kv"><span>Vertices</span><strong>{single.vertices.length}</strong></div>
+                    <div className="prop-kv"><span>{tr("Vertices")}</span><strong>{single.vertices.length}</strong></div>
                     <div className="prop-row">
-                      <label>Closed</label>
+                      <label>{tr("Closed")}</label>
                       <input
                         type="checkbox"
                         checked={single.closed}
@@ -894,7 +891,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {(single.type === 'text' || single.type === 'mtext') && (
                   <>
                     <div className="prop-row col">
-                      <label>Content</label>
+                      <label>{tr("Content")}</label>
                       <textarea
                         rows={single.type === 'mtext' ? 3 : 2}
                         value={single.text}
@@ -903,18 +900,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     </div>
                     {textGeometryFields(single)}
                     <div className="prop-row">
-                      <label>Font</label>
+                      <label>{tr("Font")}</label>
                       <select
                         value={single.fontFamily ?? 'sans'}
                         onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.fontFamily = e.target.value as any; })}
                       >
-                        <option value="sans">Sans (Inter/Arial)</option>
-                        <option value="mono">Monospace (ISO)</option>
-                        <option value="serif">Serif (Roman)</option>
+                        <option value="sans">{tr("Sans (Inter/Arial)")}</option>
+                        <option value="mono">{tr("Monospace (ISO)")}</option>
+                        <option value="serif">{tr("Serif (Roman)")}</option>
                       </select>
                     </div>
                     <div className="prop-row">
-                      <label>Bold</label>
+                      <label>{tr("Bold")}</label>
                       <input type="checkbox" checked={!!single.bold} onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.bold = e.target.checked; })} />
                     </div>
                   </>
@@ -923,7 +920,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'hatch' && (
                   <>
                     <div className="prop-row">
-                      <label>Pattern</label>
+                      <label>{tr("Pattern")}</label>
                       <select
                         value={single.pattern}
                         onChange={(e) => updateSingle((c) => { if (c.type === 'hatch') c.pattern = e.target.value as HatchPatternName; })}
@@ -938,12 +935,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
                 {single.type === 'dimension' && (
                   <>
-                    <div className="prop-kv"><span>Dim Type</span><strong>{single.dimType.toUpperCase()}</strong></div>
+                    <div className="prop-kv"><span>{tr("Dim Type")}</span><strong>{single.dimType.toUpperCase()}</strong></div>
                     <div className="prop-row">
-                      <label>Override</label>
+                      <label>{tr("Override")}</label>
                       <input
                         type="text"
-                        placeholder="Auto value"
+                        placeholder={tr("Auto value")}
                         value={single.textOverride ?? ''}
                         onChange={(e) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = e.target.value || undefined; })}
                       />
@@ -955,7 +952,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'leader' && (
                   <>
                     <div className="prop-row col">
-                      <label>Callout Text</label>
+                      <label>{tr("Callout Text")}</label>
                       <input
                         type="text"
                         value={single.text}
@@ -968,7 +965,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
                 {single.type === 'insert' && (
                   <>
-                    <div className="prop-kv"><span>Block Name</span><strong>{single.blockName}</strong></div>
+                    <div className="prop-kv"><span>{tr("Block Name")}</span><strong>{single.blockName}</strong></div>
                     {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'insert') c.position.x = v; }))}
                     {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'insert') c.position.y = v; }))}
                     {numField('Scale X', single.scaleX, (v) => updateSingle((c) => { if (c.type === 'insert' && v !== 0) c.scaleX = v; }), 0.1)}
@@ -990,19 +987,19 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <>
                     {numField('Wall Width', single.width, (v) => updateSingle((c) => { if (c.type === 'mline' && v > 0) c.width = v; }))}
                     <div className="prop-row">
-                      <label>Justify</label>
+                      <label>{tr("Justify")}</label>
                       <select value={single.justification} onChange={(e) => updateSingle((c) => { if (c.type === 'mline') c.justification = e.target.value as any; })}>
-                        <option value="top">Top</option>
-                        <option value="zero">Zero (Center)</option>
-                        <option value="bottom">Bottom</option>
+                        <option value="top">{tr("Top")}</option>
+                        <option value="zero">{tr("Zero (Center)")}</option>
+                        <option value="bottom">{tr("Bottom")}</option>
                       </select>
                     </div>
                     <div className="prop-row">
-                      <label>Closed</label>
+                      <label>{tr("Closed")}</label>
                       <input type="checkbox" checked={single.closed} onChange={(e) => updateSingle((c) => { if (c.type === 'mline') c.closed = e.target.checked; })} />
                     </div>
                     <div className="prop-row">
-                      <label>End Caps</label>
+                      <label>{tr("End Caps")}</label>
                       <input type="checkbox" checked={single.caps} onChange={(e) => updateSingle((c) => { if (c.type === 'mline') c.caps = e.target.checked; })} />
                     </div>
                   </>
@@ -1010,7 +1007,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
                 {single.type === 'wipeout' && (
                   <div className="prop-row">
-                    <label>Show Frame</label>
+                    <label>{tr("Show Frame")}</label>
                     <input type="checkbox" checked={single.showFrame} onChange={(e) => updateSingle((c) => { if (c.type === 'wipeout') c.showFrame = e.target.checked; })} />
                   </div>
                 )}
@@ -1018,13 +1015,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'table' && (
                   <>
                     <div className="prop-row col">
-                      <label htmlFor="prop-table-title">Title</label>
+                      <label htmlFor="prop-table-title">{tr("Title")}</label>
                       <input id="prop-table-title" type="text" value={single.title ?? ''} title={single.title} onChange={(e) => updateSingle((c) => { if (c.type === 'table') c.title = e.target.value; })} />
                     </div>
                     {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'table' && v > 1) c.textHeight = v; }))}
-                    <div className="prop-kv"><span>Grid</span><strong>{single.rows} × {single.cols}</strong></div>
-                    {single.rows > 8 && <div className="prop-table-preview-note">Showing the first 8 rows</div>}
-                    <div key={single.id} className="prop-table-grid" role="region" aria-label="Table cells" tabIndex={0}>
+                    <div className="prop-kv"><span>{tr("Grid")}</span><strong>{single.rows} × {single.cols}</strong></div>
+                    {single.rows > 8 && <div className="prop-table-preview-note">{tr("Showing the first 8 rows")}</div>}
+                    <div key={single.id} className="prop-table-grid" role="region" aria-label={tr("Table cells")} tabIndex={0}>
                       {single.cells.slice(0, 8).map((row, ri) => (
                         <div key={ri} className="prop-table-grid-row">
                           {row.map((val, ci) => {
@@ -1067,26 +1064,26 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         downloadBlob(blob, `${single.title || 'table'}.csv`);
                       }}
                     >
-                      Export Table CSV
+                      {tr("Export Table CSV")}
                     </button>
                   </>
                 )}
 
                 {single.type === 'spline' && (
                   <>
-                    <div className="prop-kv"><span>Points</span><strong>{single.points.length}</strong></div>
+                    <div className="prop-kv"><span>{tr("Points")}</span><strong>{single.points.length}</strong></div>
                     <div className="prop-row">
-                      <label>Method</label>
+                      <label>{tr("Method")}</label>
                       <select
                         value={single.mode ?? 'fit'}
                         onChange={(e) => updateSingle((c) => { if (c.type === 'spline') c.mode = e.target.value as 'fit' | 'cv'; })}
                       >
-                        <option value="fit">Fit Points</option>
-                        <option value="cv">NURBS CV</option>
+                        <option value="fit">{tr("Fit Points")}</option>
+                        <option value="cv">{tr("NURBS CV")}</option>
                       </select>
                     </div>
                     <div className="prop-row">
-                      <label>Closed</label>
+                      <label>{tr("Closed")}</label>
                       <input type="checkbox" checked={single.closed} onChange={(e) => updateSingle((c) => { if (c.type === 'spline') c.closed = e.target.checked; })} />
                     </div>
                   </>
@@ -1095,23 +1092,23 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'gradient' && (
                   <>
                     <div className="prop-row">
-                      <label>Style</label>
+                      <label>{tr("Style")}</label>
                       <select
                         value={single.gradientStyle}
                         onChange={(e) => updateSingle((c) => { if (c.type === 'gradient') c.gradientStyle = e.target.value as any; })}
                       >
-                        <option value="linear">Linear</option>
-                        <option value="radial">Radial</option>
-                        <option value="cylindrical">Cylindrical</option>
-                        <option value="spherical">Spherical</option>
+                        <option value="linear">{tr("Linear")}</option>
+                        <option value="radial">{tr("Radial")}</option>
+                        <option value="cylindrical">{tr("Cylindrical")}</option>
+                        <option value="spherical">{tr("Spherical")}</option>
                       </select>
                     </div>
                     <div className="prop-row">
-                      <label>Color 1</label>
+                      <label>{tr("Color 1")}</label>
                       <input type="color" value={single.color1} onChange={(e) => updateSingle((c) => { if (c.type === 'gradient') c.color1 = e.target.value; })} />
                     </div>
                     <div className="prop-row">
-                      <label>Color 2</label>
+                      <label>{tr("Color 2")}</label>
                       <input type="color" value={single.color2} onChange={(e) => updateSingle((c) => { if (c.type === 'gradient') c.color2 = e.target.value; })} />
                     </div>
                     {numField('Angle °', single.angle, (v) => updateSingle((c) => { if (c.type === 'gradient') c.angle = v; }), 15)}
@@ -1121,7 +1118,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
                 {single.type === 'region' && (
                   <>
-                    <div className="prop-kv"><span>Loops</span><strong>{single.loops.length}</strong></div>
+                    <div className="prop-kv"><span>{tr("Loops")}</span><strong>{single.loops.length}</strong></div>
                     {numField('Fill Opacity', single.fillOpacity ?? 0.16, (v) => updateSingle((c) => { if (c.type === 'region') c.fillOpacity = Math.max(0, Math.min(1, v)); }), 0.05)}
                   </>
                 )}
@@ -1167,7 +1164,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   return (
                     <>
                       <div className="prop-row">
-                        <label>GD&T Symbol</label>
+                        <label>{tr("GD&T Symbol")}</label>
                         <select
                           value={single.symbol}
                           onChange={(e) => patchTol((c) => { c.symbol = e.target.value as GdtSymbol; }, 'symbol')}
@@ -1178,23 +1175,23 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         </select>
                       </div>
                       <div className="prop-row">
-                        <label>Tolerance</label>
+                        <label>{tr("Tolerance")}</label>
                         <input type="text" value={single.toleranceValue} onChange={(e) => patchTol((c) => { c.toleranceValue = e.target.value; }, 'tolerance')} />
                       </div>
                       <div className="prop-row">
-                        <label>Diameter Ø</label>
+                        <label>{tr("Diameter Ø")}</label>
                         <input type="checkbox" checked={single.diameterSymbol} onChange={(e) => patchTol((c) => { c.diameterSymbol = e.target.checked; }, 'tolerance')} />
                       </div>
                       <div className="prop-row">
-                        <label>Datum 1</label>
+                        <label>{tr("Datum 1")}</label>
                         <input type="text" value={single.datum1 ?? ''} onChange={(e) => patchTol((c) => { c.datum1 = e.target.value.toUpperCase() || undefined; }, 'datum1')} />
                       </div>
                       <div className="prop-row">
-                        <label>Datum 2</label>
+                        <label>{tr("Datum 2")}</label>
                         <input type="text" value={single.datum2 ?? ''} onChange={(e) => patchTol((c) => { c.datum2 = e.target.value.toUpperCase() || undefined; }, 'datum2')} />
                       </div>
                       <div className="prop-row">
-                        <label>Datum 3</label>
+                        <label>{tr("Datum 3")}</label>
                         <input type="text" value={single.datum3 ?? ''} onChange={(e) => patchTol((c) => { c.datum3 = e.target.value.toUpperCase() || undefined; }, 'datum3')} />
                       </div>
                       {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'tolerance' && v > 1) c.height = v; }))}
@@ -1205,14 +1202,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'arctext' && (
                   <>
                     <div className="prop-row">
-                      <label>Text</label>
+                      <label>{tr("Text")}</label>
                       <input type="text" value={single.text} onChange={(e) => updateSingle((c) => { if (c.type === 'arctext') c.text = e.target.value; })} />
                     </div>
                     <div className="prop-row">
-                      <label>Side</label>
+                      <label>{tr("Side")}</label>
                       <select value={single.side} onChange={(e) => updateSingle((c) => { if (c.type === 'arctext') c.side = e.target.value as 'convex' | 'concave'; })}>
-                        <option value="convex">Convex (Outside)</option>
-                        <option value="concave">Concave (Inside)</option>
+                        <option value="convex">{tr("Convex (Outside)")}</option>
+                        <option value="concave">{tr("Concave (Inside)")}</option>
                       </select>
                     </div>
                     {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'arctext' && v > 0.5) c.height = v; }))}
@@ -1222,20 +1219,20 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
                 {single.type === 'xref' && (
                   <>
-                    <div className="prop-kv"><span>Xref</span><strong>{single.name}</strong></div>
-                    <div className="prop-kv"><span>File</span><strong>{single.fileName}</strong></div>
+                    <div className="prop-kv"><span>{tr("Xref")}</span><strong>{single.name}</strong></div>
+                    <div className="prop-kv"><span>{tr("File")}</span><strong>{single.fileName}</strong></div>
                     <div className="prop-row">
-                      <label>Loaded</label>
+                      <label>{tr("Loaded")}</label>
                       <input type="checkbox" checked={single.loaded} onChange={(e) => updateSingle((c) => { if (c.type === 'xref') c.loaded = e.target.checked; })} />
                     </div>
                     {numField('Opacity', single.opacity ?? 0.5, (v) => updateSingle((c) => { if (c.type === 'xref') c.opacity = Math.max(0.1, Math.min(1, v)); }), 0.1)}
-                    <div className="prop-kv"><span>Clipped</span><strong>{single.clipPolygon?.length ? 'Yes' : 'No'}</strong></div>
+                    <div className="prop-kv"><span>{tr("Clipped")}</span><strong>{single.clipPolygon?.length ? 'Yes' : 'No'}</strong></div>
                   </>
                 )}
 
                 {single.type === 'image' && (
                   <>
-                    <div className="prop-kv"><span>Image</span><strong>{single.name}</strong></div>
+                    <div className="prop-kv"><span>{tr("Image")}</span><strong>{single.name}</strong></div>
                     {numField('Width', single.width, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.width = v; }))}
                     {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.height = v; }))}
                     {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'image') c.rotation = v * DEG2RAD; }))}
@@ -1245,14 +1242,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
                 {single.type === 'pdfunderlay' && (
                   <>
-                    <div className="prop-kv"><span>PDF File</span><strong>{single.fileName}</strong></div>
+                    <div className="prop-kv"><span>{tr("PDF File")}</span><strong>{single.fileName}</strong></div>
                     <div className="prop-row">
-                      <label>Page (1–{single.pageCount})</label>
+                      <label>{tr("Page (1–")}{single.pageCount})</label>
                       <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                         <button
                           type="button"
                           className="mini-btn"
-                          aria-label="Previous PDF page"
+                          aria-label={tr("Previous PDF page")}
                           disabled={singleLocked || single.pageNumber <= 1}
                           onClick={() =>
                             updateSingle((c) => {
@@ -1284,7 +1281,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         <button
                           type="button"
                           className="mini-btn"
-                          aria-label="Next PDF page"
+                          aria-label={tr("Next PDF page")}
                           disabled={singleLocked || single.pageNumber >= single.pageCount}
                           onClick={() =>
                             updateSingle((c) => {
@@ -1305,22 +1302,22 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.rotation = v * DEG2RAD; }))}
                     {numField('Opacity', single.opacity, (v) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.opacity = Math.max(0.05, Math.min(1, v)); }), 0.1)}
                     <div className="prop-row">
-                      <label>Show Frame</label>
+                      <label>{tr("Show Frame")}</label>
                       <input type="checkbox" checked={single.showFrame} onChange={(e) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.showFrame = e.target.checked; })} />
                     </div>
                     <div className="prop-row">
-                      <label>OSNAP Enabled</label>
+                      <label>{tr("OSNAP Enabled")}</label>
                       <input type="checkbox" checked={single.snapEnabled} onChange={(e) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.snapEnabled = e.target.checked; })} />
                     </div>
                     {single.clipPolygon && single.clipPolygon.length >= 3 && (
                       <div className="prop-row">
-                        <label>Clip Boundary</label>
+                        <label>{tr("Clip Boundary")}</label>
                         <button
                           type="button"
                           className="mini-btn"
                           onClick={() => updateSingle((c) => { if (c.type === 'pdfunderlay') c.clipPolygon = undefined; })}
                         >
-                          Remove Clip
+                          {tr("Remove Clip")}
                         </button>
                       </div>
                     )}
@@ -1328,7 +1325,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 )}
 
                 {single.groupId && (
-                  <div className="prop-kv"><span>Group</span><strong>{single.groupId}</strong></div>
+                  <div className="prop-kv"><span>{tr("Group")}</span><strong>{single.groupId}</strong></div>
                 )}
                 </fieldset>
               </div>
@@ -1337,13 +1334,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {/* COMPUTED MEASUREMENTS */}
             {metrics && Object.keys(metrics).length > 0 && (
               <div className="prop-section">
-                <div className="prop-section-title">Measurements ({doc.settings.units})</div>
-                {metrics.length !== undefined && <div className="prop-kv"><span>Length</span><strong>{metrics.length.toFixed(prec)}</strong></div>}
-                {metrics.perimeter !== undefined && <div className="prop-kv"><span>Perimeter</span><strong>{metrics.perimeter.toFixed(prec)}</strong></div>}
-                {metrics.area !== undefined && <div className="prop-kv"><span>Area</span><strong>{metrics.area.toFixed(prec)} {doc.settings.units}²</strong></div>}
-                {metrics.angleDeg !== undefined && <div className="prop-kv"><span>Angle</span><strong>{metrics.angleDeg.toFixed(2)}°</strong></div>}
-                {metrics.deltaX !== undefined && <div className="prop-kv"><span>Delta X</span><strong>{metrics.deltaX.toFixed(prec)}</strong></div>}
-                {metrics.deltaY !== undefined && <div className="prop-kv"><span>Delta Y</span><strong>{metrics.deltaY.toFixed(prec)}</strong></div>}
+                <div className="prop-section-title">{tr("Measurements (")}{doc.settings.units})</div>
+                {metrics.length !== undefined && <div className="prop-kv"><span>{tr("Length")}</span><strong>{metrics.length.toFixed(prec)}</strong></div>}
+                {metrics.perimeter !== undefined && <div className="prop-kv"><span>{tr("Perimeter")}</span><strong>{metrics.perimeter.toFixed(prec)}</strong></div>}
+                {metrics.area !== undefined && <div className="prop-kv"><span>{tr("Area")}</span><strong>{metrics.area.toFixed(prec)} {doc.settings.units}²</strong></div>}
+                {metrics.angleDeg !== undefined && <div className="prop-kv"><span>{tr("Angle")}</span><strong>{metrics.angleDeg.toFixed(2)}°</strong></div>}
+                {metrics.deltaX !== undefined && <div className="prop-kv"><span>{tr("Delta X")}</span><strong>{metrics.deltaX.toFixed(prec)}</strong></div>}
+                {metrics.deltaY !== undefined && <div className="prop-kv"><span>{tr("Delta Y")}</span><strong>{metrics.deltaY.toFixed(prec)}</strong></div>}
               </div>
             )}
           </>

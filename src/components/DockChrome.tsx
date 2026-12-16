@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import type { AppLanguage } from '@core/i18n';
 import type { DockSide, SidePanelId } from '@core/sidePanelLayout';
+import { useUiI18n } from './UiLanguageContext';
+import { trFmt } from '@core/i18n';
 
 const PANEL_LABELS: Record<SidePanelId, { en: string; da: string }> = {
   props: { en: 'Properties', da: 'Egenskaber' },
@@ -37,14 +39,11 @@ interface DockHeaderControlsProps {
 
 /** Pin / auto-hide and move-to-other-side buttons shown in the Properties and Layers dock headers. */
 export const DockHeaderControls: React.FC<DockHeaderControlsProps> = ({ id, side, pinned, uiLang, onTogglePin, onSwapSide }) => {
+  const { tr } = useUiI18n();
   const da = uiLang === 'da';
   const pinTitle = pinned
-    ? da
-      ? 'Skjul automatisk: panelet folder sig ind til en fane i kanten og glider frem, når du peger på fanen'
-      : 'Auto-hide: collapse to an edge tab that slides the panel out when you point at it'
-    : da
-      ? 'Fastgør panelet ved siden af tegningen'
-      : 'Pin the panel next to the drawing';
+    ? tr("Auto-hide: collapse to an edge tab that slides the panel out when you point at it")
+    : tr("Pin the panel next to the drawing");
   const otherSide = side === 'left' ? 'right' : 'left';
   const swapTitle = da
     ? `Flyt til ${otherSide === 'left' ? 'venstre' : 'højre'} side`
@@ -57,7 +56,7 @@ export const DockHeaderControls: React.FC<DockHeaderControlsProps> = ({ id, side
         data-testid={`dock-pin-${id}`}
         aria-pressed={pinned}
         title={pinTitle}
-        aria-label={da ? 'Fastgør panel' : 'Pin panel'}
+        aria-label={tr("Pin panel")}
         onClick={onTogglePin}
       >
         <PinIcon pinned={pinned} />
@@ -94,6 +93,7 @@ const HOVER_OPEN_DELAY_MS = 220;
  * panel always stays one click away. Pointing at the tab of an auto-hide panel slides it out.
  */
 export const SidePanelEdgeRail: React.FC<SidePanelEdgeRailProps> = ({ side, tabs, visible, pinned, badges, uiLang, onOpen }) => {
+  const { tr } = useUiI18n();
   const hoverTimer = useRef<number | null>(null);
   const clearHover = () => {
     if (hoverTimer.current !== null) {
@@ -105,17 +105,13 @@ export const SidePanelEdgeRail: React.FC<SidePanelEdgeRailProps> = ({ side, tabs
   if (tabs.length === 0) return null;
   const da = uiLang === 'da';
   return (
-    <div className={`dock-edge-rail ${side}-rail`} data-testid={`dock-rail-${side}`} role="group" aria-label={da ? 'Paneler' : 'Panels'}>
+    <div className={`dock-edge-rail ${side}-rail`} data-testid={`dock-rail-${side}`} role="group" aria-label={tr("Panels")}>
       {tabs.map((id) => {
         const label = sidePanelLabel(id, uiLang);
         const shortcut = id === 'props' ? ' (Ctrl+1)' : '';
         const title = pinned[id]
-          ? da
-            ? `Åbn ${label}`
-            : `Open ${label}`
-          : da
-            ? `${label} (skjules automatisk): peg eller klik for at vise`
-            : `${label} (auto-hide): point or click to show`;
+          ? trFmt("Open {v0}", { v0: label }, uiLang)
+          : trFmt("{v0} (auto-hide): point or click to show", { v0: label }, uiLang);
         const fullTitle = title + shortcut;
         const badge = badges?.[id] ?? 0;
         return (

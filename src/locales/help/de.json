@@ -1,0 +1,2352 @@
+{
+  "categoryLabels": {
+    "getting-started": "Erste Schritte",
+    "drafting": "Präzision & Konstruktion",
+    "editing": "Zeichnen & Bearbeiten",
+    "layers-blocks": "Layer, Blöcke & Beschriftung",
+    "files-plot": "Dateien, Layouts & PDF-Plot",
+    "desktop-tips": "Desktop-App, Leistung & FAQ"
+  },
+  "quickTopics": {
+    "DWG": "DWG",
+    "Zoom": "Zoom",
+    "OSNAP": "OSNAP",
+    "Layers": "Layer",
+    "Blocks": "Blöcke",
+    "Dimensions": "Bemaßungen",
+    "PDF Plot": "PDF-Plot",
+    "Shortcuts": "Tastenkürzel",
+    "Autosave": "Auto-Speichern",
+    "File Associations": "Dateizuordnungen"
+  },
+  "articles": {
+    "getting-started-overview": {
+      "title": "Arbeitsbereich-Übersicht & Erste Schritte",
+      "summary": "Lernen Sie die Hauptbereiche des 2D-CAD-Arbeitsbereichs kennen: Multifunktionsleiste (Ribbon), Zeichnungsregisterkarten, Zeichenfläche, Eigenschaften, Layer, Befehlszeile und Statusleiste.",
+      "keywords": [
+        "start",
+        "übersicht",
+        "arbeitsbereich",
+        "ribbon",
+        "multifunktionsleiste",
+        "oberfläche",
+        "einsteiger",
+        "einführung",
+        "registerkarten",
+        "befehlszeile"
+      ],
+      "steps": [
+        "Verwenden Sie die obere Schnellzugriff-Symbolleiste, um eine neue leere Zeichnung (+ Neu) zu erstellen, eine DWG-/DXF-/F2D-Datei zu öffnen, zu speichern, als DWG/PDF zu exportieren oder Schritte rückgängig zu machen bzw. zu wiederholen.",
+        "Wechseln Sie zwischen den Registerkarten der Multifunktionsleiste (Start, Einfügen, Beschriften, Parametrisch, Ansicht, Werkzeuge, Ausgabe), um auf alle 2D-Zeichenwerkzeuge zuzugreifen, oder geben Sie einen beliebigen Befehl bzw. Alias direkt in der unteren Befehlszeile ein.",
+        "Öffnen Sie mehrere Zeichnungen gleichzeitig in der Leiste mit den Zeichnungsregisterkarten oberhalb des Ansichtsfensters.",
+        "Prüfen oder ändern Sie ausgewählte Geometrie im linken Eigenschaften-Panel und verwalten Sie Layer im rechten Layereigenschaften-Manager.",
+        "Ein Seitenpanel versehentlich geschlossen? Am Bildschirmrand bleibt eine schmale Registerkarte „Eigenschaften“ oder „Layer“ stehen — klicken Sie darauf, um das Panel wieder zu öffnen. In der Panel-Kopfzeile wechselt das Stecknadel-Symbol zwischen angeheftet (angedockt) und automatisch ausblenden (gleitet heraus, sobald Sie auf die Rand-Registerkarte zeigen); die Pfeilschaltfläche verschiebt das Panel auf die andere Seite.",
+        "Schalten Sie Zeichenhilfen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) um und wechseln Sie entlang der unteren Statusleiste zwischen Modellbereich und Papierbereich-Layouts."
+      ],
+      "tips": [
+        "Mit Ctrl+1 blenden Sie „Eigenschaften“ ein oder aus; Ihre Panel-Anordnung (Seite, angeheftet oder automatisch ausblenden) wird auf diesem Computer gespeichert.",
+        "Drücken Sie im Leerlauf Enter oder die Leertaste, um den letzten CAD-Befehl zu wiederholen.",
+        "Drücken Sie jederzeit Esc, um den aktiven Befehl abzubrechen oder die aktuelle Auswahl aufzuheben."
+      ]
+    },
+    "new-open-save": {
+      "title": "Zeichnungen erstellen, öffnen & speichern (DWG, DXF, F2D, PDF, AI, SVG)",
+      "summary": "Öffnen Sie binäre .DWG-, .DXF-, .F2D-, .DWT-Vorlagen, Vektor-PDFs, Adobe-Illustrator- (.ai) oder SVG-Dateien, legen Sie Ihr Standard-Dateiformat fest und speichern Sie sauber.",
+      "coreTitle": "Zeichnungen erstellen, öffnen & speichern (DWG, DXF, F2D, PDF, SVG)",
+      "coreSummary": "Öffnen Sie binäre .DWG-, .DXF-, .F2D-, .DWT-Vorlagen, Vektor-PDFs oder SVG-Dateien, legen Sie Ihr Standard-Dateiformat fest und speichern Sie sauber.",
+      "keywords": [
+        "neu",
+        "öffnen",
+        "speichern",
+        "dwg",
+        "dxf",
+        "f2d",
+        "dwt",
+        "vorlage",
+        "import",
+        "export",
+        "pdf",
+        "ai",
+        "illustrator",
+        "aiimport",
+        "svg",
+        "laser",
+        "drag",
+        "drop",
+        "standardformat",
+        "ctrl+n",
+        "ctrl+s",
+        "ctrl+o"
+      ],
+      "steps": [
+        "Erstellen Sie eine leere Zeichnung mit + Neu, Ctrl+N (App-Modus), Alt+N (Web-Modus) oder dem Befehl NEW / QNEW.",
+        "Mit der Schnelleinrichtung wählen Sie eine Beispiel- oder leere Zeichnung, das Design, die Sprache und die Einheiten. Sie erscheint beim Start so lange wieder, bis Sie „Willkommensbildschirm beim Start nicht mehr anzeigen“ aktivieren und bestätigen. „Überspringen“ blendet sie nur für diese Sitzung aus. Über Start → Willkommen oder Einstellungen → Start & Standards öffnen Sie sie erneut. Deaktivieren Sie das Kontrollkästchen und speichern Sie, um sie wieder beim Start anzuzeigen. Die Standardeinheit gilt nur für neue Zeichnungen; für die aktuelle Zeichnung verwenden Sie UNITS.",
+        "Wählen Sie Ihren bevorzugten Standard-Dateityp (.dwg, .dxf oder .f2d) unter Einstellungen (⚙ Einstellungen oder OPTIONS) → Standard-Dateityp für neue Zeichnungen.",
+        "Öffnen Sie vorhandene Dateien mit Ctrl+O, Dateien öffnen…, Einfügen → PDF-Import / SVG-Import oder per Drag-and-Drop von .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- oder Rasterbilddateien direkt auf die Zeichenfläche.",
+        "Importieren Sie Adobe-Illustrator-Grafiken (.ai) über Einfügen → AI-Import (AIIMPORT) oder per Drag-and-Drop.",
+        "Unter Windows speichert Ctrl+S eine verifizierte DXF-, R2000-DWG- oder F2D-Datei direkt am ursprünglichen Speicherort. Falls eine Konvertierung Daten verwerfen könnte, wählen Sie einen neuen Namen. Ctrl+Shift+S öffnet „Speichern unter“. Datei → Vorherige Version wiederherstellen öffnet eine lokale Sicherungskopie in einer neuen Registerkarte. Ältere Kopien werden beim Speichern nach 30 Tagen oder bei Überschreiten des Speicherlimits (standardmäßig 4 GiB) bereinigt. Führen Sie dennoch unabhängige Sicherungen.",
+        "Bei DXF-Dateien mit Tabellen oder Führungslinien kann „Speichern“ die Originaldatensätze unverändert bewahren, während Sie einfache Modellgeometrie bearbeiten. Lässt sich eine Bearbeitung nicht verifizieren, bleibt das Original unberührt. Wählen Sie „Speichern unter“, um eine separate Kopie anzulegen.",
+        "Drücken Sie Ctrl+S (oder Speichern), um im aktiven Format der Zeichnung zu speichern, oder verwenden Sie DWGOUT, DXFOUT, SVGOUT, PNG und PLOT für gezielte Exporte."
+      ],
+      "tips": [
+        "DWG-Speicherungen verwenden R2000. In der Windows-Desktop-App kann „Speichern unter“ mithilfe einer installierten CAD Core Console (accoreconsole.exe) eine verifizierte 2018-Kopie erstellen. Behalten Sie die .f2d-Datei für bearbeitbare Desk2D-Daten.",
+        "AIIMPORT bewahrt Adobe-Illustrator-Ebenen (Cut, Engrave, Score…), erkennt glatte Kreisbögen/Kreise fürs Laserschneiden und unterstützt sowohl PDF-kompatible CS+- als auch ältere PostScript-.ai-Dateien. Lassen Sie in Illustrator beim Speichern „PDF-kompatible Datei erstellen“ aktiviert.",
+        "Verwenden Sie AI → Laser Studio (Werkzeuge → AI → Laser oder AILASER), um komplexe .ai-Dateien automatisch in 100 % laserschneidfertige DXF/SVG-Dateien umzuwandeln (Lücken automatisch schließen, offene Innendetails auf SCORE legen, doppelte Schnitte zusammenführen, Schablonenstege für schwebende Inseln anfügen und glatte Bögen einpassen).",
+        "Verwenden Sie TEMPLATE (DWT), um Ihre Firmen-Layer, Textstile, Bemaßungsstile und Schriftfelder als wiederverwendbare Vorlage zu speichern."
+      ]
+    },
+    "navigation-zoom-pan": {
+      "title": "Zoomen, Pan & geteilte Ansichtsfenster",
+      "summary": "Navigieren Sie mühelos zwischen kleinen Maschinenbauteilen und 400 Meter langen Werkshallen-Layouts mit Mausnavigation, Zoom Grenzen und gekachelten VPORTS.",
+      "coreTitle": "Zoomen, Pan & benannte Ansichten",
+      "coreSummary": "Navigieren Sie mühelos zwischen kleinen Maschinenbauteilen und 400 Meter langen Werkshallen-Layouts mit Mausnavigation und Zoom Grenzen.",
+      "keywords": [
+        "zoom",
+        "pan",
+        "grenzen",
+        "fenster",
+        "scrollen",
+        "mausrad",
+        "mittlere maustaste",
+        "maus",
+        "navigieren",
+        "ansichtsfenster",
+        "vports",
+        "große zeichnung",
+        "einpassen"
+      ],
+      "steps": [
+        "Drehen Sie das Mausrad nach oben oder unten, um stufenlos um die Cursorposition zu zoomen.",
+        "Halten Sie die mittlere Maustaste gedrückt und ziehen Sie, um die Ansicht zu verschieben (Pan) — oder starten Sie den Befehl PAN und ziehen Sie mit der linken Maustaste.",
+        "Doppelklicken Sie die mittlere Maustaste — oder geben Sie ZE ein bzw. klicken Sie auf die Zoom-%-Schaltfläche in der Statusleiste —, um „Zoom Grenzen“ auszuführen und die gesamte Zeichnung einzupassen.",
+        "Geben Sie ZW (Zoom Fenster) ein und klicken Sie zwei Ecken an, um gezielt in ein Detail hineinzuzoomen.",
+        "Verwenden Sie VPORTS auf der Registerkarte „Ansicht“, um den Modellbereich in 2 oder 4 unabhängige Ansichtsfenster aufzuteilen (z. B. Gesamtansicht neben einer Detailansicht)."
+      ],
+      "tips": [
+        "Bei sehr großen Millimeter-Layouts (hunderte Meter Breite) skaliert „Zoom Grenzen“ automatisch bis auf 0,00001× herunter, sodass der gesamte Hallenplan stets vollständig ins Bild passt.",
+        "Mit VIEW speichern und laden Sie benannte Ansicht-Lesezeichen innerhalb einer Zeichnung."
+      ]
+    },
+    "selection-modes": {
+      "title": "Objekte auswählen: Fenster, Kreuzen, Lasso & Schnellauswahl",
+      "summary": "Wählen Sie einzelne Objekte, Gruppen, rechteckige Bereiche oder Freihand-Lassos aus oder filtern Sie Objekte nach Layer und Typ.",
+      "coreTitle": "Objekte auswählen: Fenster, Kreuzen & Schnellauswahl",
+      "coreSummary": "Wählen Sie einzelne Objekte, Gruppen oder rechteckige Bereiche aus oder filtern Sie Objekte nach Layer und Typ.",
+      "keywords": [
+        "auswählen",
+        "auswahl",
+        "fenster",
+        "kreuzen",
+        "blau",
+        "grün",
+        "rahmen",
+        "lasso",
+        "zaun",
+        "fence",
+        "shift",
+        "gruppe",
+        "qselect",
+        "ähnliche",
+        "abwählen"
+      ],
+      "steps": [
+        "Klicken Sie ein Objekt direkt an, um es auszuwählen. Halten Sie Shift beim Klicken gedrückt, um Objekte zur Auswahl hinzuzufügen oder daraus zu entfernen.",
+        "Klicken Sie in eine freie Fläche und ziehen Sie von links nach rechts für ein blaues Auswahlfenster (wählt nur Objekte aus, die vollständig innerhalb des Rahmens liegen).",
+        "Klicken Sie in eine freie Fläche und ziehen Sie von rechts nach links für ein grünes Kreuzen-Fenster (wählt alle Objekte innerhalb oder am Rand des Rahmens aus).",
+        "Verwenden Sie QSELECT, um Objekte nach Typ, Layer oder Farbe zu filtern.",
+        "Verwenden Sie SELECTSIMILAR, um automatisch passende Objekte auszuwählen.",
+        "Verwenden Sie GROUP / UNGROUP, um zusammengehörige Objekte zu einer gemeinsam auswählbaren Gruppe zu verbinden.",
+        "Verwenden Sie LASSO oder FENCE für unregelmäßige Auswahlbereiche."
+      ],
+      "tips": [
+        "Drücken Sie Ctrl+A, um alle sichtbaren, entsperrten Objekte im Modellbereich auszuwählen, oder Esc, um die Auswahl aufzuheben."
+      ]
+    },
+    "coordinates-input": {
+      "title": "Exakte Koordinaten, relative & polare Eingabe sowie eigenes UCS",
+      "summary": "Geben Sie beim Zeichnen von Linien, Kreisen und Bögen sowie beim Verschieben und Kopieren exakte CAD-Koordinaten oder Abstände ein.",
+      "keywords": [
+        "koordinaten",
+        "absolut",
+        "relativ",
+        "polar",
+        "winkel",
+        "abstand",
+        "direkte abstandseingabe",
+        "ucs",
+        "bks",
+        "wcs",
+        "wks",
+        "ursprung",
+        "dynamische eingabe",
+        "f12"
+      ],
+      "steps": [
+        "Absolute Koordinaten: Geben Sie X,Y ein (z. B. 100,50), um einen Punkt bezogen auf den Ursprung (0,0) zu platzieren.",
+        "Relative Koordinaten: Stellen Sie @ voran (z. B. @50,25), um vom vorherigen Punkt aus zu messen.",
+        "Polarkoordinaten: Geben Sie @Abstand<Winkel in Grad gegen den Uhrzeigersinn ein (z. B. @120<45).",
+        "Direkte Abstandseingabe: Zeigen Sie mit dem Cursor entlang einer Ortho- oder Polar-Hilfslinie, geben Sie eine einzelne Zahl ein (z. B. 250) und drücken Sie Enter.",
+        "Verwenden Sie UCS, um den Arbeitskoordinaten-Ursprung für schräge Gebäudeflügel oder gedrehte Baugruppen zu verschieben oder zu drehen; klicken Sie in der Statusleiste auf die UCS-Schaltfläche, um auf das WCS zurückzusetzen."
+      ],
+      "tips": [
+        "Lassen Sie DYN (F12) aktiviert, um Länge und Winkel live direkt neben dem Fadenkreuz abzulesen."
+      ]
+    },
+    "osnap-precision": {
+      "title": "Objektfang (OSNAP), Ortho, Polar, Raster & Isometrie-Modus",
+      "summary": "Fangen Sie exakt auf Endpunkte, Mittelpunkte, Zentren, Schnittpunkte, Lote, Tangenten und Ausrichtungshilfslinien.",
+      "coreTitle": "Objektfang (OSNAP), Ortho, Polar & Raster",
+      "keywords": [
+        "osnap",
+        "objektfang",
+        "fang",
+        "endpunkt",
+        "mittelpunkt",
+        "zentrum",
+        "quadrant",
+        "schnittpunkt",
+        "lotrecht",
+        "tangente",
+        "nächster",
+        "basispunkt",
+        "hilfslinie",
+        "parallel",
+        "ortho",
+        "polar",
+        "otrack",
+        "raster",
+        "isometrisch",
+        "isoplane",
+        "f3",
+        "f7",
+        "f8",
+        "f9",
+        "f10",
+        "f11"
+      ],
+      "steps": [
+        "Drücken Sie F3 (oder klicken Sie auf OSNAP in der Statusleiste), um den 2D-Objektfang umzuschalten. Klicken Sie auf den Pfeil (▾) neben OSNAP, um einzelne Fangmodi zu aktivieren oder zu deaktivieren (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
+        "Drücken Sie F8 für ORTHO (sperrt Bewegungen auf 0°/90°/180°/270°) oder F10 für die POLAR-Spurverfolgung mit konfigurierbaren Winkelschritten (15°, 30°, 45°, 90°).",
+        "Drücken Sie F11 für OTRACK, um über vorhandene Fangpunkte zu fahren und temporäre Ausrichtungshilfslinien zu erfassen.",
+        "Drücken Sie F7, um das visuelle Raster umzuschalten, und F9 für den Rasterfang.",
+        "Drücken Sie F5 (oder Ctrl+E / ISOPLANE), um den isometrischen Fang umzuschalten und zwischen den Iso-Ebenen Oben, Rechts und Links zu wechseln."
+      ],
+      "tips": [
+        "Sie können Zeichenhilfen mitten im laufenden Befehl transparent umschalten, indem Sie F3/F7/F8/F9/F10/F11/F12 drücken oder 'ORTHO / 'OSNAP eingeben."
+      ]
+    },
+    "drawing-geometry": {
+      "title": "2D-Geometrie zeichnen: Linien, Polylinien, Bögen, Kreise, Splines & Schraffuren",
+      "summary": "Erstellen Sie technische Geometrie mit bewährten 2D-CAD-Befehlen und Aliasen.",
+      "keywords": [
+        "zeichnen",
+        "linie",
+        "line",
+        "polylinie",
+        "pline",
+        "kreis",
+        "circle",
+        "bogen",
+        "arc",
+        "rechteck",
+        "rectang",
+        "polygon",
+        "ellipse",
+        "spline",
+        "schraffur",
+        "hatch",
+        "gradient",
+        "farbverlauf",
+        "mline",
+        "abdecken",
+        "wipeout",
+        "revisionswolke",
+        "revcloud",
+        "ring",
+        "donut",
+        "konstruktionslinie",
+        "xline",
+        "strahl",
+        "ray",
+        "punkt",
+        "point"
+      ],
+      "steps": [
+        "LINE (L) zeichnet einzelne Liniensegmente; PLINE (PL) zeichnet eine durchgehende mehrsegmentige Polylinie mit Unterstützung für Bogensegmente und konstante Breite.",
+        "CIRCLE (C) unterstützt Zentrum-Radius, Durchmesser, 2P, 3P und TTR; ARC (A) zeichnet 3-Punkt- oder zentrumsbasierte Kreisbögen.",
+        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) und SPLINE erstellen geschlossene Profile und glatte NURBS-Kurven.",
+        "SPLINECV zeichnet Splines durch Platzieren von Kontrollpunkten.",
+        "HATCH (H) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben.",
+        "GRADIENT füllt den angeklickten Bereich mit einem weichen Zweifarben-Farbverlauf (gleiche Bereichserkennung wie HATCH).",
+        "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken."
+      ]
+    },
+    "regions-fills-curves": {
+      "title": "Regionen, 2D-Boolesche Operationen, SuperHatch, Farbverlauf & Spezialkurven",
+      "summary": "Schneiden Sie Öffnungen aus und kombinieren Sie Formen, füllen Sie Flächen mit Fliesen, Pflanzen oder eigenen Objekten samt Materialliste und zeichnen Sie Freihandlinien, Spiralen und glatte Übergänge.",
+      "keywords": [
+        "region",
+        "union",
+        "vereinigen",
+        "subtract",
+        "subtrahieren",
+        "intersect",
+        "schnittmenge",
+        "boolesch",
+        "öffnung",
+        "bohrung",
+        "superhatch",
+        "fliesen",
+        "pflaster",
+        "pflanzen",
+        "materialliste",
+        "gradient",
+        "farbverlauf",
+        "freihand",
+        "sketch",
+        "spirale",
+        "helix",
+        "blend",
+        "übergang",
+        "ellipsenbogen",
+        "cv-spline"
+      ],
+      "steps": [
+        "Eine Region ist eine gefüllte, geschlossene 2D-Fläche (Öffnungen erlaubt). REGION wandelt geschlossene Polylinien, Kreise, Ellipsen und geschlossene Splines in Regionen um; AREA misst sie.",
+        "UNION vereinigt Formen, INTERSECT behält nur ihre Überlappung. Starten Sie den Befehl, klicken Sie die Formen an (oder wählen Sie sie vorher aus) und drücken Sie Enter.",
+        "SUBTRACT schneidet Öffnungen aus: Klicken Sie zuerst die Grundform an, danach die Öffnungen, und drücken Sie Enter. Würde die Reihenfolge ein leeres Ergebnis liefern, kehrt Subtract zum ersten Schritt zurück, damit Sie neu wählen können.",
+        "Die Schaltfläche „Fertig“ zeigt an, was mit den gewählten Formen geschieht. Aktivieren Sie „Originale behalten“, um das Ergebnis hinzuzufügen und die Ausgangsformen für diesen Vorgang zu erhalten. Jeder neue Vorgang startet wieder mit „Originale ersetzen“.",
+        "SUPERHATCH (Einfügen › Füllungen & Regionen › SuperHatch) füllt eine Fläche mit Elementen: Blöcken aus der Zeichnung, Symbolen aus der Bibliothek oder eigener Geometrie (Eigene Geometrie › Objekte auf Zeichenfläche wählen — ein Block wird automatisch für Sie erstellt).",
+        "Wählen Sie Fuge (Abstand zwischen Elementen) oder Achsabstand in Zeichnungseinheiten, Raster / Halbverband / ⅓-Verband, Drehung und Randverhalten: geschnittene Elemente (Fliesen), nur ganze Elemente oder jedes Element, dessen Mittelpunkt innen liegt (Pflanzen). Mit Ctrl+Klick auf mehrere Elemente mischen Sie diese.",
+        "Klicken Sie in Bereiche der Zeichnung: Löcher und Inseln bleiben ausgespart, die Vorschau zeigt das Ergebnis zuerst und die Befehlszeile listet Stückzahl (ganz + geschnitten) und Fläche auf — nutzen Sie „Materialliste kopieren“ im Dialog für eine Tabellenkalkulation.",
+        "GRADIENT nutzt dieselbe Bereichserkennung wie HATCH: Der gestrichelte Umriss zeigt die Füllfläche, Inseln bleiben ausgespart und die Füllung folgt ihrer Umgrenzung bei Geometrieänderungen. Farben und Winkel stellen Sie auf der Registerkarte „Farbverlauf“ der Schraffur- & Farbverlauf-Einstellungen ein.",
+        "Start › Zeichnen · Weitere Kurven: Freihand (SKETCH — Maustaste gedrückt halten und ziehen), CV-Spline (Kontrollpunkt-Spline), Ellipsenbogen (Teil einer Ellipse), Übergang / Blend (glatter Übergang zwischen offenen Kurvenenden) und Spirale (flache 2D-Spirale mit Windungen und Richtung).",
+        "Übergang (Blend) fügt standardmäßig einen tangentialen Spline hinzu. Wählen Sie „Ergebnis: Verbundene Polylinie“, um zwei Kurven gleicher Breite durch einen einzigen bearbeitbaren Pfad derselben Breite zu ersetzen. Der verbundene Pfad übernimmt seine Darstellungseigenschaften von der ersten Kurve; Spline-Abschnitte werden durch Polyliniensegmente angenähert."
+      ],
+      "tips": [
+        "Wenn Layer 0 aktuell ist, nutzen Füllungen den Layer HATCH. Freihand, CV-Spline, Ellipsenbogen und Spirale nutzen den aktuellen sichtbaren, entsperrten Layer oder weichen auf CURVES aus. Ist CURVES nicht verfügbar, verwenden sie einen nummerierten CURVES-Layer. Blend übernimmt den Layer der ersten Kurve.",
+        "Eine SuperHatch-Füllung ist eine Gruppe: Klicken Sie ein Element an, um die gesamte Füllung auszuwählen. Beim DXF-Export bleiben ganze Elemente Blockreferenzen, während geschnittene Elemente beschnitten exportiert werden.",
+        "Aliase: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+      ]
+    },
+    "editing-modifying": {
+      "title": "Geometrie bearbeiten: Verschieben, Kopieren, Stutzen, Dehnen, Abrunden, Versetzen, Reihe & Griffe",
+      "summary": "Bearbeiten Sie vorhandene Zeichnungen schnell mit umfassenden CAD-Änderungsbefehlen und direktem Ziehen an Griffen.",
+      "keywords": [
+        "bearbeiten",
+        "ändern",
+        "verschieben",
+        "move",
+        "kopieren",
+        "copy",
+        "drehen",
+        "rotate",
+        "spiegeln",
+        "mirror",
+        "skalieren",
+        "scale",
+        "strecken",
+        "stretch",
+        "stutzen",
+        "trim",
+        "dehnen",
+        "extend",
+        "abrunden",
+        "fillet",
+        "fase",
+        "chamfer",
+        "versetzen",
+        "offset",
+        "bruch",
+        "break",
+        "verbinden",
+        "join",
+        "ursprung",
+        "explode",
+        "reihe",
+        "array",
+        "griff",
+        "griffe",
+        "löschen",
+        "erase",
+        "oops",
+        "matchprop",
+        "eigenschaften übertragen",
+        "overkill",
+        "duplikate löschen",
+        "pedit"
+      ],
+      "steps": [
+        "Transformieren Sie ausgewählte Objekte mit MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) und STRETCH (S).",
+        "Bereinigen Sie Schnittpunkte und Ecken mit TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) und JOIN (J).",
+        "Verwenden Sie BREAKATPOINT, um ein Objekt an einem einzelnen gewählten Punkt aufzutrennen.",
+        "Erstellen Sie parallele Geometrie mit OFFSET (O) oder gemusterte Kopien mit ARRAY (Rechteckig, Polar oder Pfad).",
+        "Wählen Sie im Leerlauf ein beliebiges Objekt aus, um blaue Griffe einzublenden; klicken Sie auf einen Griff, um Endpunkte, Zentren oder Radien direkt zu strecken.",
+        "Verwenden Sie MATCHPROP (MA), um Layer, Farbe und Linientyp zwischen Objekten zu übertragen, und OVERKILL, um doppelte überlappende Linien zu löschen.",
+        "Verwenden Sie OOPS, um die zuletzt gelöschten Objekte wiederherzustellen."
+      ]
+    },
+    "layers-properties": {
+      "title": "Layer, Farben, Linientypen, Linienstärken & Eigenschaften",
+      "summary": "Strukturieren Sie Zeichnungen sauber mit dem Layereigenschaften-Manager, VonLayer-Vererbung und Layerstatus.",
+      "coreSummary": "Strukturieren Sie Zeichnungen sauber mit dem Layereigenschaften-Manager und VonLayer-Vererbung.",
+      "keywords": [
+        "layer",
+        "farbe",
+        "linientyp",
+        "gestrichelt",
+        "linienstärke",
+        "lwt",
+        "frieren",
+        "tauen",
+        "sperren",
+        "entsperren",
+        "isolieren",
+        "ausblenden",
+        "einblenden",
+        "vonlayer",
+        "bylayer",
+        "eigenschaften",
+        "bereinigen",
+        "purge",
+        "layerstatus",
+        "layerstate"
+      ],
+      "steps": [
+        "Öffnen Sie den Layereigenschaften-Manager (LA oder Schaltfläche „Layer“), um Layer anzulegen, den aktuellen Layer festzulegen und Standardfarbe, Linientyp, Linienstärke sowie Plot-Sichtbarkeit zuzuweisen.",
+        "Nutzen Sie die Layer-Schalter zum Ein-/Ausschalten (☀), Frieren/Tauen (❄), Sperren/Entsperren (🔒) oder Isolieren eines einzelnen Layers (◎ / LAYISO). Stellen Sie isolierte Layer mit LAYUNISO oder „Alle ein“ wieder her.",
+        "Belassen Sie Farbe, Linientyp und Linienstärke der Objekte auf BYLAYER (VonLayer), damit Änderungen am Layer alle zugehörigen Objekte konsistent aktualisieren.",
+        "Aktivieren Sie LWT in der Statusleiste, um echte Millimeter-Linienstärken direkt am Bildschirm anzuzeigen.",
+        "Führen Sie PURGE aus, um unbenutzte Layer, Blöcke und Stile aus großen importierten Zeichnungen zu bereinigen."
+      ]
+    },
+    "blocks-xrefs": {
+      "title": "Blöcke, dynamische Blöcke, Attribute & Externe Referenzen (XREF)",
+      "summary": "Verwenden Sie Standardbauteile wieder, bearbeiten Sie Blockdefinitionen direkt mit BEDIT und hängen Sie externe DWG-/DXF-Referenzen an.",
+      "coreTitle": "Blöcke: Wiederverwendbare Bauteile erstellen & einfügen",
+      "coreSummary": "Verwenden Sie Standardbauteile wieder, indem Sie sie als Blöcke speichern und überall in Ihrer Zeichnung platzieren.",
+      "keywords": [
+        "block",
+        "blöcke",
+        "insert",
+        "einfügen",
+        "bedit",
+        "wblock",
+        "dynamischer block",
+        "griff",
+        "strecken",
+        "attribut",
+        "feld",
+        "attdef",
+        "attedit",
+        "attsync",
+        "burst",
+        "ursprung",
+        "explode",
+        "xref",
+        "externe referenz",
+        "xattach",
+        "xclip",
+        "xbind",
+        "anonym",
+        "ncopy",
+        "symbol"
+      ],
+      "steps": [
+        "Wählen Sie Objekte aus und starten Sie BLOCK (B), um eine wiederverwendbare Blockdefinition mit Basispunkt zu speichern; platzieren Sie anschließend Instanzen mit INSERT (I).",
+        "Einfügen › Blockeditor (BEDIT) › Geometrie auf Zeichenfläche bearbeiten öffnet den Block. Sie können auf der Zeichenfläche zeichnen, löschen oder ein Attributfeld verschieben. Block speichern (BSAVE) aktualisiert jede Instanz. Griffe hinzufügen (DYNBLOCKEDITOR) ergänzt Streck-, Spiegel- oder Drehgriffe: Klicken Sie auf die gewünschte Griffposition am Block — die Vorschau zeigt, was sich bewegt.",
+        "Einfügen › Feld hinzufügen (ATTDEF) platziert ein gemeinsames Attributfeld am Block in dessen Texthöhe. Werte bearbeiten (ATTEDIT) oder „Eigenschaften“ ändert den Wert an einer einzelnen Instanz und ergänzt fehlende Werte automatisch. Felder synchronisieren (ATTSYNC) zeigt in einer Vorschau an, welche Instanzen Felder erhalten oder verlieren, bevor Sie die Aktualisierung übernehmen.",
+        "WBlock speichert einen Block (samt Feldern und Griffen), ausgewählte Objekte oder die gesamte Zeichnung als .DWG-Datei (Format R2000, in anderen CAD-Programmen öffenbar); ohne Auswahl fragt der Befehl nach Inhalt, Basispunkt und Dateiname.",
+        "Einfügen › Xref anhängen (XATTACH) lässt Sie die Einfügeposition anklicken oder mit Enter 0,0 wählen. Xref zuschneiden (XCLIP) und Xref binden (XBIND) fordern zur Auswahl einer Referenz auf, wenn nichts markiert ist. Wählen Sie bei „Xref binden“ entweder „Einfügen“ (Layer mit Ihren verschmelzen) oder „Binden“ (Layer getrennt halten). Blöcke benennen (RENAMEANONBLOCKS) ermöglicht das Umbenennen von *U…-Blöcken aus anderen CAD-Programmen."
+      ]
+    },
+    "symbol-library-domain-tools": {
+      "title": "Symbolbibliothek, Wandöffnungen, Raumstempel & Elektroleitungen",
+      "summary": "Stempeln Sie Türen, Fenster, Möbel und Elektrosymbole schnell aus der angedockten Symbolbibliothek, schneiden Sie Wandöffnungen, stempeln Sie Räume und zeichnen Sie nummerierte Leitungen samt Leitungsliste.",
+      "keywords": [
+        "symbol",
+        "symbole",
+        "bibliothek",
+        "palette",
+        "toolpalettes",
+        "tür",
+        "fenster",
+        "möbel",
+        "elektro",
+        "wand",
+        "wandöffnung",
+        "raum",
+        "raumstempel",
+        "fläche",
+        "leitung",
+        "leitungen",
+        "csv",
+        "betriebsmittelkennzeichnung"
+      ],
+      "steps": [
+        "Registerkarte „Einfügen“ → Symbolbibliothek (TOOLPALETTES) öffnet eine angedockte Palette, die offen bleibt: Wählen Sie eine Kategorie oder suchen Sie und klicken Sie ein Symbol an. Es folgt dem Cursor mit Live-Vorschau und OSNAP — klicken Sie zum Stempeln und klicken Sie weiter für zusätzliche Exemplare.",
+        "Drücken Sie beim Platzieren R zum Drehen um 90° (Shift+R in Gegenrichtung) und F zum Spiegeln. Klicken Sie ein anderes Symbol in der Palette an, um ohne Unterbrechung zu wechseln. Enter oder Esc beendet das Werkzeug; ein zweites Esc schließt die Palette.",
+        "Symbole sind in Originalgröße gezeichnet und werden automatisch in Ihre Zeichnungseinheiten umgerechnet (eine 90-cm-Tür wird in einer mm-Zeichnung zu 900). Jede Kachel zeigt die Abmessung; nutzen Sie „Größe %“ für abweichende Maße. „Zuletzt“ und ★ Favoriten halten Ihre häufigsten Symbole einen Klick entfernt.",
+        "Beschriften → Räume & Leitungen → Wandöffnung (WALLOPENING): Klicken Sie eine auf einer Wand platzierte Tür oder ein Fenster an — die Wand wird automatisch erkannt, die Tür zentriert und eine rechtwinklige Öffnung ausgeschnitten. Bei MLINE-Wänden wandert die Öffnung beim Verschieben (MOVE) mit der Tür mit und schließt sich beim Löschen der Tür. Wände aus LINE/PLINE erhalten einen einmaligen Schnitt beider Wandseiten; verlaufen mehrere parallele Linien entlang der Tür, klicken Sie zuerst die eine und dann die andere Wandseite an (parallele Dämm-/Schalenlinien dazwischen werden ebenfalls durchtrennt). Raumstempel messen bis zu den Wandflächen: Jede von Wand zu Wand gezeichnete Linie (z. B. Trennwand, Arbeitsplattenkante) teilt den Raum.",
+        "DXF- und DWG-Exporte speichern MLINE-Öffnungen als feste Wandgeometrie. Behalten Sie eine Desk2D-.f2d-Projektdatei, wenn die dynamische Verknüpfung zwischen Wand und Tür bzw. Fenster erhalten bleiben soll.",
+        "Beschriften → Raumstempel (ROOMTAG): Geben Sie einen Raumnamen ein und klicken Sie in den Raum, oder wählen Sie zuerst eine geschlossene Raumkontur aus und geben Sie den Namen ein. Name und Fläche werden passend zum Raum skaliert und auf Layer A-ROOM platziert. Klicken Sie weiter, um weitere Räume zu stempeln. Bei automatischer Erkennung kann sichtbare Geometrie wie eine gezeichnete Stütze die gemessene Fläche verringern. Blenden Sie Möbel- und Bodenmuster-Layer aus, um sie von der Erkennung auszuschließen. Um die volle von einer geschlossenen Kontur umschlossene Fläche zu messen, wählen Sie diese aus und aktivieren „Konturfläche verwenden“, bevor Sie den Namen eingeben.",
+        "Beschriften → Leitung verbinden (WIRECONNECT): Anschlusspins leuchten unter dem Cursor auf; klicken Sie den ersten Pin und dann den zweiten an. Eine gestrichelte Vorschau zeigt den Leitungsverlauf. Ein Pin kann mit mehreren anderen Pins verbunden werden. Teilen sich zwei Pins bereits eine Leitung, zeigt das Werkzeug deren Nummer an und lässt Sie einen anderen zweiten Pin wählen. Leitungen erhalten eindeutige Nummern (W001 …) auf der Zeichnung auf Layer E-WIRE. Elektrosymbole erhalten automatisch Kennzeichnungen (F1, S1, H1 …).",
+        "Beschriften → Leitungsliste (WIREREPORT) zeigt alle Leitungen mit Kennzeichnungen in einer Tabelle, bietet einen CSV-Download oder platziert die Liste als Tabelle auf der Zeichnung (Einfügepunkt anklicken). Neu nummerieren (AUTOWIRENUM) nummeriert W001… in Zeichnungsreihenfolge neu."
+      ],
+      "tips": [
+        "Geben Sie einen anderen Befehl ein, während „Wandöffnung“ oder „Leitung verbinden“ aktiv wartet, wird das Werkzeug einfach beendet und der neue Befehl gestartet. Bei „Raumstempel“ ist getippter Text der Raumname: Drücken Sie dort zuerst Enter oder Esc.",
+        "Wählen Sie zuerst zwei Elektrosymbole aus und starten Sie „Leitung verbinden“: Klicken Sie die gewünschten Pins an oder drücken Sie Enter, um die nächstgelegenen freien Pins zu verbinden."
+      ]
+    },
+    "dimensions-annotation": {
+      "title": "Bemaßungen, Text, Führungslinien, Tabellen & Form- und Lagetoleranzen (GD&T)",
+      "summary": "Beschriften Sie Zeichnungen präzise mit assoziativen Bemaßungen, mehrzeiligem Text, Führungslinien, Formeltabellen und geometrischen Toleranzen.",
+      "coreTitle": "Bemaßungen, Text & Führungslinien",
+      "coreSummary": "Beschriften Sie Zeichnungen präzise mit assoziativen Bemaßungen, mehrzeiligem Text und Führungslinien.",
+      "keywords": [
+        "bemaßung",
+        "dim",
+        "linear",
+        "ausgerichtet",
+        "winkel",
+        "radius",
+        "durchmesser",
+        "dimstyle",
+        "bemaßungsstil",
+        "stil",
+        "spell",
+        "rechtschreibprüfung",
+        "text",
+        "mtext",
+        "führungslinie",
+        "leader",
+        "mleader",
+        "tabelle",
+        "bom",
+        "stückliste",
+        "formel",
+        "csv",
+        "toleranz",
+        "gdt",
+        "arctext",
+        "maßstab"
+      ],
+      "steps": [
+        "Beschriften → Smart-Bemaßung (SMARTDIM) zeigt eine Vorschau für ein ebenes Bauteil im Modellbereich. Wählen Sie zuvor die Außenkontur und alle Bohrungen aus oder nutzen Sie „Teil wählen“. „Ab Bezug“ (Basislinie) misst von der linken und unteren Kante, „Kette“ vom vorherigen Zentrum. „Anwenden“ oder Enter erzeugt bearbeitbare Bemaßungen, Mittelpunktsmarkierungen und geprüfte horizontale bzw. vertikale Symmetrieachsen auf CENTER. Esc bricht ab, Ctrl+Z macht rückgängig. Richten Sie gedrehte Teile vorher aus. Prüfen Sie Bezüge, Langlöcher, Radien, Ausschnitte und Toleranzen gesondert.",
+        "Beschriften → Fertigungszeichnung passt ein vollständiges Bauteil auf ein Zeichenblatt ein. Starten Sie im Modellbereich und wählen Sie optional Außenkontur und alle Bohrungen aus. Prüfen Sie Vorschau und Warnungen, wählen Sie ein lokales Blattprofil oder geben Sie Werkstoff und Toleranz ein und klicken Sie auf „Blatt erstellen“. Nutzen Sie „Plotten“ für PDF oder „Speichern unter“ für DXF. „Rückgängig“ entfernt Blatt und neue Bemaßungen zusammen.",
+        "„Auto“ verwendet bei engen Bohrbildern und abgerundeten Enden ohne gerade Bezugskanten automatisch eine Bohrungstabelle. Ein virtueller unterer linker Bezugspunkt ist die Ecke des umschließenden Rechtecks; bestätigen Sie den Bearbeitungsbezug gesondert. P-Zeilen folgen einer geschlossenen gestuften Kontur. Langlöcher zeigen Breite × Gesamtlänge und Winkel zur X-Achse. Eckausklinkungen zeigen horizontale × vertikale Schenkel an der ursprünglichen Ecke. Aktualisieren Sie Tabellen nach Änderungen.",
+        "Fertigungszeichnung → Zeichnungsassistent vergleicht das Modell mit einer zuvor geöffneten Registerkarte. Wählen Sie bis zu zehn Beispiel-Registerkarten aus, um gemeinsame Darstellungseinstellungen vorschlagen zu lassen. Prüfen Sie die Vorschläge, wählen Sie „Vorgeschlagenen Stil verwenden“ und speichern Sie ein benanntes Profil zur Wiederverwendung. Normhinweise dienen als lokale Prüfimpulse — stimmen Sie Spezifikationen und Bezugsangaben stets mit dem Konstrukteur ab.",
+        "Firmenvorlage und Referenzen steuern Zeichnungsrahmen, Blattsprache, Hinweisblock und Bemaßungsstil. Ein gewählter XY-Ursprung erzwingt eine Tabelle mit vorzeichenbehafteten Koordinaten entlang der Zeichnungsachsen. P-Zeilen folgen den Kontur-Eckpunkten der Reihe nach. Ein Paar B-Zeilen bezeichnet die Endpunkte einer Linie auf einem Biegelayer — prüfen Sie Biegeangaben separat. Detailvorschläge verwenden Modellkoordinaten.",
+        "Erstellen Sie assoziative Bemaßungen mit DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) und DIMORDINATE (DOR).",
+        "Konfigurieren Sie Textstile, Bemaßungstexthöhe, Pfeil-/Schrägstrichstile, Toleranzen und Genauigkeit live im Seitenpanel über STYLE und DIMSTYLE (auch erreichbar über Einstellungen → Bemaßungsstile bearbeiten).",
+        "Prüfen Sie Zeichnungsbeschriftungen mit dem Live-Panel SPELL auf Tippfehler — klicken Sie auf ein markiertes Wort, um auf der Zeichenfläche dorthin zu zoomen, Werkstattvorschläge zu übernehmen oder Fachbegriffe in Ihr dauerhaftes Benutzerwörterbuch aufzunehmen.",
+        "Platzieren Sie einzeiligen TEXT (DT), mehrzeiligen Umbruchtext mit MTEXT (MT) oder Führungslinien-Hinweise mit LEADER / MLEADER.",
+        "Verwenden Sie ARCTEXT, um Text entlang eines Kreisbogens auszurichten.",
+        "Fügen Sie Stücklisten mit TABLE ein (unterstützt Live-Formeln wie =SUM(C2:C4) und CSV-Import über DATALINK). TOLERANCE öffnet einen GD&T-Toleranzrahmen-Assistenten: Wählen Sie Toleranzsymbol, Durchmesserzeichen, Toleranzwert, Materialbedingung und Bezüge aus Menüs. Fügen Sie weitere Zeilen für mehrzeilige Rahmen hinzu; die Vorschau zeigt jede Zelle vor dem Platzieren.",
+        "TABLE, FIELD, TOLERANCE und DATALINK werden direkt auf der Zeichenfläche platziert: Nach dem Dialog folgt das Objekt dem Cursor als Geistervorschau mit OSNAP — klicken Sie zum Platzieren (oder geben Sie x,y ein); Esc bricht ab. Ein GD&T-Toleranzrahmen kann eine Führungslinie zeichnen — klicken Sie zuerst die Bohrung oder Kante an, danach die Position des Rahmens.",
+        "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT und STROKEFONT funktionieren mit oder ohne Vorauswahl: Ohne Auswahl werden Sie aufgefordert, Objekte auf der Zeichenfläche zu wählen und Enter zu drücken. QDIM zeigt die Kettenbemaßungen anschließend als Geistervorschau, bis Sie die Lage der Maßlinie anklicken. ARCTEXT, DIMJOGGED und DIMBREAK benötigen ein einzelnes Objekt: Klicken Sie es direkt an (kein Enter nötig) oder wählen Sie es vorab aus.",
+        "Beschriften › Bemaßungs-, Führungs- & Datenwerkzeuge: Maßbruch (DIMBREAK — klicken Sie auf eine Bemaßung für eine manuelle Unterbrechung oder wählen Sie „Automatisch“, um Kreuzungen in ausgewählten oder allen sichtbaren Bemaßungen zu unterbrechen). Auto-Abstand (DIMAUTOSPACE) hält kürzere Bemaßungen innerhalb längerer und rückt gedrängte Texte oder sich kreuzende Maßhilfslinien nach außen — mit Vorschau vor der Übernahme. Prüfmaß (DIMINSPECT) legt Kennzeichnung, Prüfrate und Rahmenform fest; Führungslinien ausrichten (MLEADERALIGN) richtet an einer angeklickten Linie aus; Objekte nummerieren (TCOUNT) und Arbeitsblatt (WORKSHEET) greifen auf die Zeichnungsgeometrie zu. Gravurtext (STROKEFONT) behält eine bearbeitbare Kopie auf einem ausgeblendeten Layer."
+      ]
+    },
+    "parametric-constraints": {
+      "title": "Parametrische 2D-Abhängigkeiten, Messungen & Stücklisten-Extraktion (BOM)",
+      "summary": "Verriegeln Sie geometrische Beziehungen zwischen Objekten und messen Sie Abstände, Flächen und Stückzahlen sofort.",
+      "coreTitle": "Abstände, Flächen & Koordinaten messen",
+      "coreSummary": "Messen Sie Abstände, Winkel, Flächen und Punktkoordinaten sofort.",
+      "keywords": [
+        "parametrisch",
+        "abhängigkeit",
+        "abhängigkeiten",
+        "koinzident",
+        "parallel",
+        "lotrecht",
+        "gleich",
+        "fixieren",
+        "abstand",
+        "dist",
+        "fläche",
+        "messen",
+        "schnellmessung",
+        "measuregeom",
+        "zählen",
+        "count",
+        "bom",
+        "stückliste",
+        "dataextraction",
+        "rechner",
+        "cal"
+      ],
+      "steps": [
+        "Verwenden Sie die Registerkarte „Parametrisch“, um Live-2D-Abhängigkeiten anzuwenden (Koinzident, Parallel, Lotrecht, Horizontal, Vertikal, Gleich, Konzentrisch, Tangente, Fixiert) und Variablen in PARAMETERS zu verwalten.",
+        "Aktivieren Sie „Schnellmessung“ (MEASUREGEOM) auf der Registerkarte „Ansicht“, um lichte Abstände und Winkel live abzulesen, indem Sie einfach den Mauszeiger über Räume oder Spalten bewegen.",
+        "Führen Sie DIST (DI) für Punkt-zu-Punkt-Abstand und Winkel aus, AREA (AA) für Umfang und Fläche, ID für Punktkoordinaten und CAL für den integrierten QuickCalc-Ausdrucksrechner.",
+        "Verwenden Sie COUNT, um Blöcke und Geometrie in der gesamten Zeichnung zu zählen, oder DATAEXTRACTION (DX), um eine strukturierte CSV-/Stücklistentabelle (BOM) zu exportieren."
+      ]
+    },
+    "layouts-plotting-pdf": {
+      "title": "Papierbereich-Layouts, Ansichtsfenster (MVIEW) & Vektor-PDF-Plotten",
+      "summary": "Erstellen Sie maßstäbliche Druckblätter im Papierbereich und exportieren Sie gestochen scharfe Vektor-PDF-, SVG-, PNG- oder eTransmit-Pakete.",
+      "coreTitle": "Vektor-PDF-Plotten & Export",
+      "coreSummary": "Exportieren Sie gestochen scharfe Vektor-PDF-, SVG- oder PNG-Dateien aus Ihrer Zeichnung.",
+      "keywords": [
+        "layout",
+        "papierbereich",
+        "pspace",
+        "mspace",
+        "mview",
+        "ansichtsfenster",
+        "plotten",
+        "plot",
+        "drucken",
+        "pdf",
+        "publizieren",
+        "publish",
+        "maßstab",
+        "monochrom",
+        "schriftfeld",
+        "svg",
+        "png",
+        "etransmit",
+        "zip"
+      ],
+      "steps": [
+        "Wechseln Sie in der unteren Statusleiste von „Modell“ auf eine Layout-Registerkarte (z. B. Layout1 / Layout2), um Ihr Blatt mit Rahmen und Schriftfeld anzuzeigen.",
+        "Verwenden Sie LAYOUT und MVIEW, um Papierformat (A4–A0, ANSI/Arch), Ausrichtung, Maßstab (1:1, 1:50, 1:100, Einpassen), Monochrom-Plotstil und mehrere maßstäbliche Ansichtsfenster einzurichten.",
+        "Drücken Sie Ctrl+P oder starten Sie PLOT, um eine gestochen scharfe, durchsuchbare Vektor-PDF direkt aus dem Browser oder der Desktop-App zu exportieren.",
+        "Verwenden Sie PUBLISH, um mehrere Layouts gesammelt auszugeben, oder ETRANSMIT, um DWG, DXF, F2D, Rasterunterlagen und eine Dateiliste in einem ZIP-Archiv zu bündeln."
+      ]
+    },
+    "sheets-publish-package": {
+      "title": "Blätter, Ansichtsfenster, Publizieren & Paketieren (Ausgabe › Blätter & Publizieren)",
+      "summary": "Erstellen Sie Druckblätter mit maßstäblichen Ansichtsfenstern, blenden Sie Layer pro Ansichtsfenster aus, publizieren Sie mehrere Blätter in eine PDF und paketieren oder tauschen Sie Zeichnungen aus.",
+      "keywords": [
+        "blatt",
+        "layout",
+        "ansichtsfenster",
+        "mview",
+        "vplayer",
+        "af frieren",
+        "seiteneinrichtung",
+        "publish",
+        "publizieren",
+        "plansatz",
+        "sheetset",
+        "inhaltsverzeichnis",
+        "plotstyle",
+        "ctb",
+        "stb",
+        "stifttabelle",
+        "etransmit",
+        "zip",
+        "vorlage",
+        "dwt",
+        "f2dt",
+        "dwg",
+        "git"
+      ],
+      "steps": [
+        "Ausgabe › Blätter & Publizieren › Blätter (LAYOUT) listet Ihre Blätter auf. Desk2D startet jede Zeichnung mit zwei automatischen Blättern; benennen Sie eines um oder fügen Sie ein Ansichtsfenster hinzu, wird es zu Ihrem eigenen Layout.",
+        "MVIEW platziert ein Ansichtsfenster mit der Maus: Klicken Sie zwei Ecken auf dem Blatt an. Die Ecken fangen an Blattrand, Seitenrand, Schriftfeld und anderen Ansichtsfenstern. Geben Sie 50 für 1:50 oder FIT für automatischen Maßstab ein; ARRANGE füllt das Blatt mit gleichmäßigen Ansichtsfenstern. Enter oder Esc beendet.",
+        "VPLAYER blendet einen Layer nur in einem einzelnen Ansichtsfenster aus oder ein: Geben Sie den Layernamen ein (z. B. MOEBEL). Eine erneute Eingabe blendet ihn wieder ein. Funktioniert auch aus dem Modellbereich — Desk2D wechselt dann automatisch aufs Blatt.",
+        "PAGESETUP legt Papierformat, Ausrichtung, Maßstab, Schriftfeld, Blatttitel und Zeichnungsnummer fest. PLOTSTYLE definiert die Stifttabelle: Bildschirmfarbe → Papierfarbe und Strichstärke.",
+        "PUBLISH speichert die angehakten Blätter als eine gemeinsame PDF (mit PDF-Layern). SHEETSET erledigt dasselbe zeichnungsübergreifend für einen Plansatz, nummeriert die Blätter und kann ein Inhaltsverzeichnis auf der Zeichenfläche platzieren.",
+        "Paketieren & Austausch: ETRANSMIT erzeugt eine ZIP-Datei mit Zeichnung, DXF, Stifttabellen und Dateiliste; TEMPLATE speichert eine .dwt-Vorlage (DWG-Vorlage) sowie optional eine .f2dt; SAVEGIT speichert ein Textformat für die Versionskontrolle (führt nie selbst Commits aus); DWGOUTMODERN speichert DWG + DXF und zeigt die geschriebene DWG-Version an."
+      ],
+      "tips": [
+        "Jeder Export zeigt genau an, was geschrieben wurde (Dateien, Größen, DWG-Version) — nichts wird stillschweigend heruntergeladen.",
+        "Öffnen Sie eine .dwt- oder .f2dt-Datei über „Öffnen“, um eine neue Zeichnung auf Basis dieser Vorlage zu starten."
+      ]
+    },
+    "scripting-automation": {
+      "title": "CAD-LISP (.lsp), Stapel-Skripte (.scr), DWG-Vergleich & Prüfung (Audit)",
+      "summary": "Automatisieren Sie wiederkehrende Zeichenaufgaben, vergleichen Sie Zeichnungsrevisionen visuell und reparieren Sie beschädigte Importe.",
+      "keywords": [
+        "lisp",
+        "cadlisp",
+        "appload",
+        "skript",
+        "scr",
+        "makro",
+        "automatisierung",
+        "vergleichen",
+        "dwgcompare",
+        "revision",
+        "trace",
+        "audit",
+        "prüfung",
+        "recover",
+        "alias",
+        "aliasedit"
+      ],
+      "steps": [
+        "Geben Sie beliebige CAD-LISP-Ausdrücke beginnend mit ( direkt in der Befehlszeile ein. Für längeren Code verwenden Sie die Skript-Konsole (Werkzeuge → LISP, Skript ausführen oder JS-Makro) — siehe „Skripte & Makros: Wiederkehrende Arbeit automatisieren“.",
+        "Verwenden Sie DWGCOMPARE, um zwei Zeichnungen visuell zu überlagern (rote/grüne Unterschiede + Revisionswolken) und Änderungen zwischen Revisionen zu prüfen.",
+        "Verwenden Sie TRACE, um zerstörungsfreie Prüfmarkierungen über einer geschützten Basiszeichnung anzubringen, ohne die Originalgeometrie zu verändern.",
+        "Passen Sie Ihre eigenen Befehlsabkürzungen mit ALIASEDIT an und führen Sie AUDIT aus, um die Integrität der Zeichnungsdatenbank zu prüfen und zu reparieren."
+      ]
+    },
+    "compare-bom-review": {
+      "title": "Revisionen vergleichen, Zählen, Stückliste (BOM) & Kundenprüfung",
+      "summary": "Sehen Sie sofort, was sich zwischen zwei Revisionen geändert hat, zählen Sie Blöcke, erstellen Sie Stücklisten mit Mengen, prüfen Sie Zeichnungen vor dem Export und sammeln Sie Kundenkommentare.",
+      "keywords": [
+        "vergleichen",
+        "dwgcompare",
+        "revision",
+        "verschoben",
+        "zählen",
+        "count",
+        "bom",
+        "stückliste",
+        "teileliste",
+        "dataextraction",
+        "csv",
+        "attribute",
+        "trace",
+        "prüfung",
+        "redline",
+        "markierung",
+        "shareviewer",
+        "importredlines",
+        "preexportaudit",
+        "preflight",
+        "audit"
+      ],
+      "steps": [
+        "Werkzeuge › DWG-Vergleich: Öffnen Sie beide Revisionen und klicken Sie auf „Vergleichen“; der Dialog erkennt anhand der Dateinamen automatisch die ältere Zeichnung (bei Bedarf umstellbar). Rot = entfernt, Grün = hinzugefügt, Blau = verschoben, jeweils von der älteren zur neueren Zeichnung gezählt. Die Ergebniskarte bleibt neben der Zeichnung geöffnet — mit Filtern, CSV-Export und „Hinzugefügte Objekte kopieren“ (überspringt Duplikate und Linien der Länge Null).",
+        "Werkzeuge › Zählen (COUNT): Zählt die gesamte Zeichnung oder Ihre Auswahl, warnt vor übereinanderliegenden Blöcken („Zusätzliche Kopien auswählen“, dann Delete) und platziert eine Zähltabelle an der angeklickten Stelle.",
+        "Werkzeuge › Stückliste (BOM): Eine Zeile pro Block mit Stückzahl und je eine Spalte pro Attribut (z. B. Positionsnummer). Wählen Sie Zeilen, Blocktypen und Spalten aus, laden Sie danach eine CSV herunter (verwenden Sie „;“ für deutsches/europäisches Excel) oder platzieren Sie die Tabelle mit Geistervorschau und Objektfang auf der Zeichenfläche.",
+        "Werkzeuge › Vorab-Exportprüfung → Bereinigen & vorbereiten zeigt eine Vorschau von Reparaturen, überlappenden Linien und optionalem Verbinden auf demselben Layer (0,001 mm). Einmal anwenden, mit Ctrl+Z rückgängig machen. Prüfen Sie verbleibende Hinweise vor dem DXF-Export. Die Prüfung listet Zeichnungsfehler, Objekte der Länge Null, Z-Höhenwerte, lose Linienenden, überlappende Bemaßungen und gestapelte Kopien auf — jeweils mit „Auswählen & zoomen“ und direkter Korrektur. „Prüfen & Reparieren“ fragt vor jedem Löschvorgang nach (Ctrl+Z macht rückgängig).",
+        "Ansicht › Prüf-Trace: Eine rote Kommentarebene über der Zeichnung; die Zeichnung selbst bleibt unverändert. Werkzeuge › Zur Prüfung teilen speichert eine offline nutzbare HTML-Seite für Ihren Kunden; dessen gespeicherte .json-Datei kommt über „Markierungen importieren“ als neuer (inaktiver) Prüflayer zurück."
+      ]
+    },
+    "autosave-recovery": {
+      "title": "Auto-Speichern, Absturzwiederherstellung & Leistung bei großen DWGs",
+      "summary": "Erfahren Sie, wie das Mehr-Fenster-Auto-Speichern Ihre Arbeit schützt und wie die 2D-Engine selbst DWG-Dateien mit über 140.000 Objekten flüssig hält.",
+      "keywords": [
+        "auto-speichern",
+        "autosave",
+        "wiederherstellung",
+        "absturz",
+        "wiederherstellen",
+        "indexeddb",
+        "speicher",
+        "speicherlimit",
+        "leistung",
+        "langsam",
+        "ruckeln",
+        "fps",
+        "groß",
+        "rds",
+        "mehrere fenster"
+      ],
+      "steps": [
+        "Jedes geöffnete Fenster besitzt seinen eigenen isolierten Auto-Speichern-Slot (sicher für mehrere Registerkarten sowie Windows-RDS-Mehrbenutzerserver).",
+        "Kleine und mittlere Zeichnungen werden blitzschnell im Browserspeicher automatisch gesichert; große Zeichnungen (ab 4.000 Objekten auf oberster Ebene oder 12.000 Block-Objekten) wechseln automatisch auf asynchrones IndexedDB-Auto-Speichern, sodass Eingaben und Pan niemals stocken.",
+        "Wird ein Fenster unerwartet mit ungesicherten Änderungen geschlossen, klicken Sie beim nächsten Start in der Zeichnungsregisterkarten-Leiste auf „Auto-Speichern wiederherstellen“.",
+        "Große Zeichnungen nutzen einen räumlichen 2D-BVH-Index, stilgebündeltes Canvas2D-Rendering, Frustum-Culling und zweischichtige Canvas-Aktualisierungen, damit Zeigen, Fangen, Pan und Zoom stets flüssig bleiben."
+      ],
+      "tips": [
+        "Denken Sie daran, fertige Arbeit mit Ctrl+S auf der Festplatte zu speichern — das Browser-Auto-Speichern dient der Absturzwiederherstellung, nicht der dauerhaften Archivierung."
+      ]
+    },
+    "desktop-associations-faq": {
+      "title": "Windows-Desktop-App, Web-Modus & Standard-Dateizuordnungen",
+      "summary": "Wechseln Sie zwischen dediziertem App-Modus und Browser-Web-Modus, richten Sie Startmenü-Verknüpfungen ein und öffnen Sie .DWG-/.DXF-Dateien per Doppelklick im Explorer.",
+      "keywords": [
+        "windows",
+        "desktop",
+        "app",
+        "web",
+        "verknüpfung",
+        "startmenü",
+        "standard-app",
+        "dateizuordnung",
+        "dateizuordnungen",
+        "explorer",
+        "doppelklick",
+        "microsoft store",
+        "store",
+        "öffnen mit",
+        "als standard festlegen",
+        "ctrl+n",
+        "ctrl+w",
+        "port",
+        "offline",
+        "faq",
+        "fehlerbehebung"
+      ],
+      "steps": [
+        "Der App-Modus (Desk2D-App.cmd) öffnet ein rahmenloses eigenes Fenster auf dem lokalen Port 42741, in dem Ctrl+N, Ctrl+W und Ctrl+S direkt vom CAD-Editor statt vom Browser abgefangen werden.",
+        "Der Web-Modus (Desk2D-Web.cmd) öffnet Desk2D als reguläre Browser-Registerkarte auf dem lokalen Port 42740 (verwenden Sie Alt+N für eine neue leere Zeichnungsregisterkarte).",
+        "Um .dwg-, .dxf-, .f2d- und .dwt-Dateien direkt aus dem Windows-Explorer zu öffnen, gehen Sie zu Einstellungen (⚙ Einstellungen oder OPTIONS) → Windows-Standard-App & Dateizuordnungen, haken Sie die Dateitypen an und klicken Sie auf „Als Standard festlegen“. Jede Zeile zeigt, welches Programm diesen Typ derzeit öffnet.",
+        "Microsoft-Store-Version: Windows erlaubt die Wahl von Standard-Apps nur durch Sie selbst. Klicken Sie auf „Windows-Einstellungen öffnen“ (öffnet direkt die Desk2D-Seite unter „Standard-Apps“), klicken Sie auf einen Dateityp wie .dxf, wählen Sie Desk2D und dann „Als Standard festlegen“. Nach Ihrer Rückkehr aktualisiert Desk2D den Status automatisch.",
+        "Microsoft-Store-Version: Updates werden automatisch über den Microsoft Store installiert. Für ein sofortiges Update öffnen Sie Microsoft Store → Bibliothek → Updates abrufen.",
+        "Für „Als Standard festlegen“ in der App sind keine Administratorrechte erforderlich: Die Dateitypen werden für Ihren Windows-Benutzer registriert. Der MSI-Installer registriert Desk2D zusätzlich für alle Benutzer des PCs; Windows bittet dennoch jeden Benutzer in den Einstellungen um Bestätigung des Standards.",
+        "Desk2D aktualisiert sich standardmäßig automatisch: Neue Versionen werden im Hintergrund heruntergeladen und installiert, wenn Sie Desk2D schließen oder ohne geöffnete Zeichnung starten — niemals über ungespeicherte Änderungen hinweg. Ändern Sie dies (Automatisch, Zuerst fragen oder Aus) unter Einstellungen (OPTIONS) → App-Updates & Datenschutz oder prüfen Sie sofort mit dem Befehl CHECKUPDATE (UPDATE). Die Titelleiste zeigt die geöffnete Zeichnung und Ihre Desk2D-Version an.",
+        "Wenn Sie das letzte Fenster im App-Modus schließen, beendet sich das lokale Loopback-Backend nach 30 Sekunden Inaktivität automatisch."
+      ],
+      "tips": [
+        "Öffnet sich eine Datei weiterhin in einem anderen Programm, verlangt Windows Ihre Bestätigung: Klicken Sie auf „Windows-Einstellungen öffnen“, wählen Sie Desk2D für diesen Dateityp und anschließend „Als Standard festlegen“.",
+        "Anonyme Update-Statistiken (Betriebssystem, Version, Land — niemals Zeichnungen oder IP-Adressen) sind ein separates, freiwilliges Kontrollkästchen; automatische Updates funktionieren auch ohne sie.",
+        "Installer-Version: Um einen Dateityp wieder zurückzustellen, entfernen Sie den Haken und klicken Sie auf „Änderungen anwenden“ — er kehrt zum zuvor verwendeten Programm zurück. Haben Sie Desk2D dafür in den Windows-Einstellungen gewählt, ändern Sie es dort (Standard-Apps → Standard für einen Dateityp auswählen)."
+      ]
+    },
+    "dynamic-parametric-constraints": {
+      "title": "Dynamische parametrische Abhängigkeiten beim Zeichnen (CONSTR / F6)",
+      "summary": "Leiten Sie geometrische und Bemaßungsabhängigkeiten live beim Skizzieren ab, ziehen Sie Griffe mit Echtzeit-Berechnung und klicken Sie Symbole direkt auf der Zeichenfläche an, um Abhängigkeiten zu bearbeiten oder zu löschen.",
+      "keywords": [
+        "abhängigkeit",
+        "abhängigkeiten",
+        "parametrisch",
+        "ableiten",
+        "dynamisch",
+        "dof",
+        "freiheitsgrade",
+        "horizontal",
+        "vertikal",
+        "lotrecht",
+        "parallel",
+        "tangente",
+        "koinzident",
+        "konzentrisch",
+        "gleich",
+        "fixiert",
+        "f6"
+      ],
+      "steps": [
+        "Schalten Sie Live-Abhängigkeiten (CONSTR) in der Statusleiste, auf der Registerkarte „Parametrisch“ oder mit F6 (bzw. CONSTRAINTINFER) ein oder aus.",
+        "Zeichnen Sie mit LINE, PLINE, RECTANG, CIRCLE oder ARC — Live-Abhängigkeitssymbole (H, V, ⊥, ∥, T, ●, ◎) erscheinen als Vorschau und richten die Geometrie beim Bewegen des Cursors magnetisch aus.",
+        "Halten Sie beim Zeichnen Ctrl gedrückt, um die Abhängigkeitsableitung für einen einzelnen Klick vorübergehend auszusetzen.",
+        "Geben Sie eine exakte Länge, einen Radius, einen Durchmesser oder Rechteckmaße ein, um automatisch eine steuernde Bemaßung anzuhängen (Schalter „Auto-Bemaßung“). „Auto-Abhängigkeit“ funktioniert anders: Es fügt geometrische Regeln hinzu, die bestehende Geometrie bereits erfüllt, ohne Duplikate zu erzeugen.",
+        "Klicken Sie ein Abhängigkeitssymbol auf der Zeichenfläche an und drücken Sie Delete, um gezielt diese eine Abhängigkeit zu entfernen; klicken Sie eine Bemaßungsplakette erneut an, um ihren Wert zu bearbeiten. Mehrere Regeln an derselben Stelle werden zu einem „+N“-Symbol zusammengefasst.",
+        "„Parameter“ (Registerkarte „Parametrisch“) listet Variablen und jede Abhängigkeit samt zugehörigem Objekt auf: Ändern Sie eine Variable in der Tabelle und die Zeichnung aktualisiert sich live neben dem Panel; klicken Sie eine Zeile an, um die zugehörige Abhängigkeit auf der Zeichenfläche zu markieren.",
+        "Ein Bemaßungswert kann eine Zahl, eine Variable (breite) oder eine Formel (breite/2 + 10) sein. Steht eine neue Regel im Konflikt, nennt die Meldung die widersprechende Regel und bietet an, sie mit einem Klick zu entfernen.",
+        "Abhängigkeiten löschen (DELCONSTRAINT) entfernt die Abhängigkeiten der gewählten Objekte; das Löschen aller Abhängigkeiten erfordert eine Bestätigung. „DOF-Prüfung“ benennt die Objekte, die sich noch bewegen können oder überbestimmt sind (rot/blau auf der Zeichenfläche); ein Klick auf die Chips wählt sie gezielt aus."
+      ],
+      "tips": [
+        "Geometrie mit Abhängigkeiten wird nach Freiheitsgraden farblich markiert: Hellblau = noch beweglich, Grün = vollständig bestimmt, Rot = überbestimmt/Konflikt (umschaltbar über „Symbole“).",
+        "Neue Bemaßungen halten das zuerst angeklickte Objekt an seinem Platz, sodass das Ändern einer Breite weder die gegenüberliegende Seite noch die Höhe verschiebt.",
+        "Ziehen Sie an den Griffen abhängiger Formen, um zu beobachten, wie verbundene Linien und Bögen in Echtzeit mitgehen."
+      ]
+    },
+    "2d-sheet-nesting": {
+      "title": "2D-Verschachtelungs-Studio (NEST)",
+      "summary": "Verschachteln Sie geschlossene 2D-Teile auf Rohmaterialtafeln mit Mehrfach-Dateiimport, einer Excel-ähnlichen Teileliste, Faser-/Drehungssteuerung und DXF-Export pro Tafel.",
+      "keywords": [
+        "nest",
+        "2d-verschachtelung",
+        "verschachtelung",
+        "nesting",
+        "tafel",
+        "blech",
+        "layout",
+        "teile",
+        "stapel",
+        "dxf",
+        "dwg",
+        "svg",
+        "faserrichtung",
+        "schnittspalt",
+        "kerf",
+        "laser",
+        "plasma",
+        "sperrholz",
+        "tabelle"
+      ],
+      "steps": [
+        "Öffnen Sie Ausgabe → 2D-Verschachtelung (oder geben Sie NEST / NESTING in der Befehlszeile ein).",
+        "Verwenden Sie Geometrie aus der aktuellen Zeichnung oder importieren Sie mehrere .dxf-, .dwg-, .svg- oder .f2d-Teiledateien in einem Stapel direkt im Verschachtelungs-Studio.",
+        "Bearbeiten Sie Stückzahlen, zulässige Drehungen, Faserrichtungssperre, Priorität sowie Tafelmaße und Ränder in der Excel-ähnlichen Teileliste.",
+        "Starten Sie die Echtform-Verschachtelung im Hintergrund (Innenbohrungen bleiben fest mit ihrem Bauteil verbunden) und exportieren Sie anschließend jede Tafel per „Tafel-DXF exportieren“ oder klicken Sie auf „Auf Zeichnung anwenden“."
+      ]
+    },
+    "engrave-file-name": {
+      "title": "Dateiname in DXF-Teile gravieren (ENGRAVETEXT)",
+      "summary": "Platzieren Sie den Dateinamen, einen Ausschnitt daraus oder freien Text als Einlinien-Gravurtext auf eigenem Layer und eigener Stiftfarbe in jedem Teil — für die offene Zeichnung oder einen Stapel aus 100+ DXF-Dateien, Datei für Datei vor dem Speichern geprüft.",
+      "keywords": [
+        "gravieren",
+        "gravur",
+        "engravetext",
+        "dateiname",
+        "beschriftung",
+        "teilenummer",
+        "laser",
+        "stapel",
+        "dxf",
+        "stift",
+        "layer",
+        "einlinien-schrift",
+        "stroke font",
+        "markierung"
+      ],
+      "steps": [
+        "Öffnen Sie Ausgabe → Namen gravieren (oder geben Sie ENGRAVETEXT / ENGRAVE ein). Wählen Sie vorab ein Teil aus, um den Text auf dieses Teil zu beschränken; andernfalls wird die größte geschlossene Kontur der offenen Zeichnung verwendet.",
+        "Wählen Sie unter „Regeln & Ausgabe“ den Gravurlayer, die Stiftnummer (Farbe), die Einlinien-Schriftart, die Platzierungsregel (Auto oder eine beliebige Ecke/Kante wie Unten links), die Texthöhe, Mindesthöhe, Unterzeilen-%, Randabstand und Drehung. Speichern Sie die Einstellungen als Vorlage für das nächste Mal.",
+        "Verwenden Sie Dateinamenregeln (+ Links kürzen, + Rechts kürzen, + Ersetzen), um einen Teil jedes Dateinamens zu extrahieren — z. B. 1_1234-rev3_dex2.dxf → 1234-rev3 durch Kürzen links am 1. „_“ von links und rechts am 1. „_“ von rechts. Nutzen Sie „Zu allen Dateien hinzufügen“, um stapelweiten Text (z. B. „Charge 41235“) anzuhängen, voranzustellen oder darunter zu stapeln, oder passen Sie die Vorlage mit Platzhaltern wie {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3} an.",
+        "Klicken Sie auf + Dateien hinzufügen oder + Ordner hinzufügen (oder ziehen Sie Dateien hinein), um einen Stapel zu laden. Jede Zeile zeigt Dateiname, den zu gravierenden Text (direkt bearbeitbar), Unterzeile, Höhe, Passform und Warnungen.",
+        "Blättern Sie mit den Pfeiltasten oder Zurück/Weiter und vergleichen Sie Vorher / Nachher. Klicken Sie irgendwo in die Vorschau (oder ziehen Sie in „Nachher“), um die Gravur für diese Datei frei zu positionieren; 90° drehen, Auto-Platzieren, exakte X-/Y-Koordinaten und dateispezifische Höhe (H) stehen direkt unter der Vorschau.",
+        "Für die offene Zeichnung klicken Sie auf „Auf Zeichnung anwenden“ (ein Rückgängig-Schritt) oder „Auf Zeichenfläche platzieren“, um die Position selbst mit Geistervorschau und Objektfang anzuklicken (ein roter Rahmen wird nicht platziert; R dreht, Esc bricht ab und kehrt zum Stapel zurück). Die offene Zeichnung wird nur direkt im Tab geändert. Für Stapeldateien klicken Sie auf „Speichern“: Zuvor wird nichts geschrieben, Originale werden nie ohne Rückfrage überschrieben und ein Bericht (CSV/JSON) liegt bei."
+      ],
+      "tips": [
+        "Text, der selbst in Mindesthöhe nicht hineinpasst oder keine geschlossene Kontur findet, wird als „Zu prüfen“ markiert und erst gespeichert, nachdem Sie ihn verschoben oder die Einstellungen angepasst haben.",
+        "Wählen Sie „Aufgelöste Linien“, wenn Ihre Laser-/CAM-Software keine TEXT-Objekte liest. TEXT nutzt die entsprechende SHX-Einlinien-Schriftart (simplex.shx, romans.shx …).",
+        "„Alte Gravur ersetzen“ entfernt Text und erkannte Desk2D-Gravurlinien im Teil. Unmarkierte Linien und Polylinien bleiben erhalten, einschließlich Linien aus älteren Exporten.",
+        "Der Gravurlayer bleibt strikt vom Schneidlayer getrennt, damit die Maschine ihn einem Markierstift zuordnen kann. Liegt auf diesem Layer bereits eine Schneidkontur, wird die Zeile gesperrt, bis Sie einen anderen Layer wählen.",
+        "Die integrierten Einlinien-Schriftarten unterstützen nur Großbuchstaben, sodass der Text in Großbuchstaben angezeigt und geschrieben wird. Nicht darstellbare Zeichen sperren die Zeile, bis der Text angepasst wird."
+      ]
+    },
+    "ai-to-laser-studio": {
+      "title": "AI → Laser Studio — Illustrator (.ai) zu laserfertigen Dateien (AILASER)",
+      "summary": "Bereiten Sie komplexe Adobe-Illustrator- (.ai), SVG-, PDF- oder geöffnete CAD-Zeichnungen ohne Detailverlust automatisch fürs Laserschneiden auf: Layer-/Bearbeitungszuordnung (CUT / SCORE / ENGRAVE), Schließen von Mikrolücken, Vereinigen überlappender Schnitte, automatische Schablonenstege für schwebende Inseln, tangentiale Bogenanpassung und 1-Klick-DXF/SVG-Export.",
+      "keywords": [
+        "ai",
+        "illustrator",
+        "ailaser",
+        "laser",
+        "cut",
+        "score",
+        "engrave",
+        "schablone",
+        "steg",
+        "haltesteg",
+        "insel",
+        "überlappung",
+        "vereinigung",
+        "lücke",
+        "bogen",
+        "r12",
+        "svg",
+        "lightburn",
+        "stapel",
+        "änderungen",
+        "unterschied",
+        "diff",
+        "vergleichen"
+      ],
+      "steps": [
+        "Öffnen Sie Werkzeuge → AI → Laser (oder geben Sie AILASER / AILASERSTUDIO ein). Bei geöffneter Zeichnung oder ausgewählten Objekten wird sofort geladen; bei leerer Zeichnung klicken Sie auf + Dateien hinzufügen oder ziehen eine oder mehrere .ai-/.svg-/.pdf-Dateien hinein.",
+        "Vergleichen Sie Vorher und Nachher nebeneinander oder mit dem Schieberegler. „Änderungen anzeigen“ (standardmäßig aktiv) graut alles Unveränderte in „Nachher“ aus und hebt nur die Änderungen hervor — entfernte Doppelschnitte (gestrichelt, ✕), geschlossene Lücken und verbundene Segmente (○), nach SCORE/ENGRAVE verschobene Pfade (◇), reparierte oder vereinigte Konturen (□), hinzugefügte Schablonenstege (■) sowie Stellen, die noch Aufmerksamkeit erfordern (▲) — jeweils mit eigener Farbe, eigenem Linienstil und Symbol. Geglättete Pfade (als Bögen neu eingepasste Kurven, gepunktet) bilden ebenfalls eine eigene Kategorie. Klicken Sie einen Legenden-Chip an, um eine Kategorie ein- oder auszublenden; schalten Sie „Änderungen anzeigen“ aus, um die normalen CUT/SCORE/ENGRAVE-Farben zu sehen. In „Vorher“ erklärt die Legende zusätzlich die gefundenen Problemstellen im Original: schwebende Inseln (violett gestrichelt), offene Enden (rote Punkte) und Kreuzungen (orange Ringe).",
+        "Klicken Sie eine beliebige Zeile in der Änderungszusammenfassung an (z. B. „1 Duplikat entfernt…“), um Vorher und Nachher genau auf diese Stelle zu zoomen; ein weiterer Klick springt zur nächsten Stelle (1/3, 2/3 …). Drücken Sie Esc oder „Alles einpassen“, um die Hervorhebung aufzuheben und herauszuzoomen.",
+        "Prüfen Sie die Übersichtskennzahlen (Offene Schnitte, Kreuzungen, Inseln, Eingepasste Bögen, Knoten, Größe in mm) und überschreiben Sie bei Bedarf jede Illustrator-Ebenenrolle direkt (Auto / CUT / SCORE / ENGRAVE / Ignorieren).",
+        "Wählen Sie ein Profil (Auto Cut + Score, Nur Cut oder Exakte Kurven beibehalten) und passen Sie Stegbreite, Lückentoleranz, Kurventoleranz (Standard 0,03 mm) oder eine optionale Zielbreite in mm an.",
+        "Klicken Sie auf „Auf Zeichnung anwenden“, um die aktive Zeichenfläche in einem Rückgängig-Schritt (Ctrl+Z) durch saubere CUT-/SCORE-/ENGRAVE-Layer zu ersetzen, oder klicken Sie auf „Speichern“, um laserfertige DXF R12, DXF R2000 oder 1:1-mm-SVG zu exportieren (Einzeldatei oder Stapel-ZIP + CSV-/JSON-Bericht)."
+      ],
+      "tips": [
+        "Offene Innenlinien innerhalb geschlossener Formen (Zierdetails, Adern, Falzlinien) werden automatisch auf SCORE geleitet, sodass kein feines Detail verloren geht, während CUT zu 100 % geschlossen bleibt.",
+        "Schwebende Inneninseln (Verschachtelungstiefe ≥ 2 in einem Ausschnitt) werden automatisch mit sauberen gegenüberliegenden Schablonenstegen verankert, damit beim Schneiden nichts herausfällt.",
+        "Die tangentiale Bogenanpassung ersetzt schwere Splines und dichte Mikrosegmente durch echte Kreisbögen (≤ 0,03 mm Sehnenfehler) und sorgt für schnelles, brandmarkenfreies G02/G03-Laserschneiden sowohl in DXF R12 als auch in SVG.",
+        "Geglättete Pfade (als Bögen eingepasste Kurven) betreffen meist fast jeden Pfad; daher startet diese Kategorie in „Änderungen anzeigen“ ausgeblendet — außer Glättung ist die einzige Geometrieänderung der Datei. Klicken Sie auf den Chip, um alle eingepassten Kurven sichtbar zu machen.",
+        "Das Abzeichen zeigt nur dann „✓ Laserfertig“, wenn keinerlei Prüfung (Import- oder Bereinigungswarnungen) nötig ist; andernfalls lautet es „⚠ Laserfertig — Warnungen prüfen“, passend zum Prüfstatus in der Dateiliste."
+      ]
+    },
+    "dxf-laser-cleanup": {
+      "title": "DXF-Laser-Bereinigung — Einzelzeichnung oder Stapel (LASERCLEAN)",
+      "summary": "Entfernen Sie Schriftfeld, Texte, Bemaßungen, Biegelinien, Senkungs- und Gewindesymbole, Mittellinien und Schraffuren, sodass nur reine Schneidgeometrie übrig bleibt — für die offene Zeichnung oder 100+ DXF-/DWG-Dateien mit Liste, Notizen und Vorher/Nachher-Prüfung vor dem Speichern.",
+      "keywords": [
+        "laser",
+        "laserclean",
+        "dxfclean",
+        "laser-bereinigung",
+        "bereinigen",
+        "bereinigung",
+        "stapel",
+        "schneiden",
+        "schnitt",
+        "schriftfeld",
+        "bemaßung",
+        "biegelinie",
+        "kanten",
+        "senkung",
+        "gewinde",
+        "blech",
+        "r12"
+      ],
+      "steps": [
+        "Öffnen Sie Ausgabe → Laser-Bereinigung (oder geben Sie LASERCLEAN / DXFCLEAN ein). Bei ausgewählten Objekten wird nur die Auswahl bereinigt; ohne Auswahl wird die gesamte geöffnete Zeichnung gelistet.",
+        "Klicken Sie auf + Dateien hinzufügen… oder + Ordner hinzufügen… (oder ziehen Sie Dateien/Ordner ins Fenster), um viele DXF-/DWG-Dateien in einem Durchgang zu bereinigen — noch wird nichts geschrieben.",
+        "Blättern Sie mit ↑/↓ (oder Zurück/Weiter) durch die Liste und vergleichen Sie Vorher/Nachher nebeneinander oder mit dem Schieberegler; entfernte Objekte werden farbig gestrichelt je Kategorie dargestellt, rote Punkte markieren offene Konturen.",
+        "Tragen Sie bei Bedarf eine Bemerkung in der Spalte „Notiz“ ein, deaktivieren Sie „Speichern“ für zu überspringende Dateien und schalten Sie unter „Ausnahmen“ einzelne Regeln gezielt nur für diese Datei ein oder aus.",
+        "Wählen Sie unter „Regeln & Ausgabe“ ein Profil, aktivieren oder deaktivieren Sie Regeln, definieren Sie „Layer behalten“ / „Zusätzlich entfernen (Layer/Farben)“, das Verbinden von Konturen und das Ausgabeformat (DXF R12 oder R2000, ein Layer und eine Farbe); speichern Sie Ihr eigenes Profil.",
+        "Drücken Sie „Speichern“, um eine ZIP-Datei mit den bereinigten DXF-Dateien (Suffix _laser) herunterzuladen und in Ihren Zielordner zu entpacken. Der optionale CSV-/JSON-Bericht protokolliert, was aus jeder Datei entfernt wurde.",
+        "Weist eine Datei eine falsche Einheitenangabe auf, obwohl ihre Koordinaten bereits Millimeter darstellen, aktivieren Sie für diese Datei unter „Ausnahmen“ die Option „Quelleinheiten auf mm korrigieren“.",
+        "Für die offene Zeichnung können Sie stattdessen auf „Auf Zeichnung anwenden“ klicken — die Objekte werden in einem Schritt gelöscht und lassen sich mit einmal Ctrl+Z wiederherstellen."
+      ],
+      "tips": [
+        "Mit ◆ markierte Regeln verwenden Geometrie-Heuristiken (Rahmenerkennung, Senkung, ¾-Gewindebogen, Biegelinien, Mittelpunktsmarkierungen) — prüfen Sie die Nachher-Vorschau und nutzen Sie „Ausnahmen“, falls etwas nicht passt.",
+        "Unklare Fälle markieren die Datei mit „Prüfen“: Senkungsringe oder Gewindebögen ohne CSK-/M8-Angabe an dieser Bohrung, eine einzelne Linie quer durch eine Bohrung, geschlossene Formen mit gestricheltem/Mittel-Linientyp oder auf einem gefrorenen Layer. Das Profil „Konservativ“ schaltet sämtliche Geometrie-Heuristiken aus und nutzt ausschließlich Layer-/Blocknamen, Objekttypen und Linientypen.",
+        "Erhaltene Schneidgeometrie wird niemals verschoben oder skaliert; lose Segmente werden nur verbunden, wenn ihre Endpunkte näher als die Verbindungstoleranz (Standard 0,001 mm) liegen.",
+        "Endet eine Datei mit „Keine Schneidgeometrie übrig“, tragen Sie deren Bauteillayer unter „Layer behalten“ ein oder deaktivieren Sie die betreffende Regel für diese Datei.",
+        "Eine Zeichnung mit vielen Teilen? Teilen Sie sie zuerst mit „Teile trennen“ (SPLITPARTS) in einzelne DXF-Dateien auf und ziehen Sie diese anschließend in die Laser-Bereinigung."
+      ]
+    },
+    "cnc-cam-workflow": {
+      "title": "CNC- / Laser-Workflow: Bereinigen → Freistiche → Schnittspalt → G-Code (Vorschau)",
+      "summary": "Bereiten Sie geschlossene Bauteilkonturen in vier Schritten für Fräse, Laser oder Plasmaschneider vor, simulieren Sie den Werkzeugweg und exportieren Sie G-Code. Jeder Schritt arbeitet mit Ihrer Auswahl — oder ohne Auswahl mit der gesamten Zeichnung.",
+      "keywords": [
+        "cnc",
+        "cam",
+        "fräse",
+        "laser",
+        "plasma",
+        "gcode",
+        "g-code",
+        "schnittspalt",
+        "kerf",
+        "freistich",
+        "dogbone",
+        "dog-bone",
+        "t-bone",
+        "geometrie-doktor",
+        "zuschnittliste",
+        "cutlist",
+        "grbl",
+        "werkzeugweg",
+        "sperrholz"
+      ],
+      "steps": [
+        "Öffnen Sie die Registerkarte „Ausgabe“ → Gruppe „CNC, Laser & Verschachtelung“. Die Schaltflächen folgen genau der Arbeitsreihenfolge: Geometrie-Doktor, Freistiche (Dogbone), Schnittspalt-Versatz, CNC / CAM (G-Code) und Zuschnittliste.",
+        "1. Geometrie-Doktor (GEOMDOCTOR) — immer zuerst ausführen, besonders bei DXF-Dateien aus Fremdprogrammen: Verbindet lose Linien zu geschlossenen Konturen, schließt winzige Lücken, entfernt Duplikate, Linien der Länge Null sowie doppelte Eckpunkte. Rechtecke und Polygone bleiben scharfkantig. Prüfen Sie die reparierten Konturen und die rot gestrichelten zur Entfernung markierten Objekte und wählen Sie „Anwenden“ oder „Abbrechen“. Ctrl+Z macht den Schritt rückgängig.",
+        "2. Freistiche / Dogbone (DOGBONE) — nur fürs Fräsen, vor dem Schnittspalt-Schritt: Wählen Sie geschlossene Konturen aus und geben Sie Ihren Fräserdurchmesser ein (z. B. 6 für einen 6-mm-Fräser). „Auto-Ecken“ (Standard) versieht Aussparungen und Taschen in jeder Ecke mit einem Freistich, Außenkonturen hingegen nur in Innenecken — Außenecken werden niemals angeschnitten. Für Laser oder Plasma überspringen Sie diesen Schritt.",
+        "3. Schnittspalt-Versatz (KERFCOMP) — vor dem G-Code: Das Werkzeug trägt einen Materialstreifen ab (den Schnittspalt): beim Laser ca. 0,15 mm, beim Plasma ca. 1,2 mm, bei einer Fräse den vollen Fräserdurchmesser. Werkzeugwege werden auf Layer CAM_KERF geschrieben (Außenkonturen +½ Schnittspalt, Innenkonturen −½ Schnittspalt); Ihre Originalkonturen bleiben unverändert und ein erneuter Lauf ersetzt alte Wege. Im Studio übernimmt der Fräs-Schnittspalt automatisch den gewählten Fräser.",
+        "4. CNC / CAM (GCODEOUT) — zuletzt: Wählen Sie die zu schneidenden Teile (Auswahl oder alle Teile), Fräser, Maschine, Schnitttiefe, Zustellung pro Durchgang, Vorschub F, Drehzahl S und Haltestege. „Werkzeugweg simulieren“ zeigt die Bahn (Mausrad zum Zoomen, Ziehen zum Pan) samt geschätzter Maschinenzeit; „G-Code exportieren (.nc)“ schreibt Bögen als G2/G3 und nutzt automatisch die Schnittspalt-Werkzeugwege. Für Laser oder Plasma exportieren Sie stattdessen nach Schritt 3 direkt DXF/SVG.",
+        "Zuschnittliste (CUTLIST) — für die Materialplanung: Wählen Sie Werkstoff und Stärke und klicken Sie, wo die Tabelle platziert werden soll. Bohrungen innerhalb einer Platte werden dieser Platte zugerechnet; offene Konturen bieten eine 1-Klick-Reparatur über den Geometrie-Doktor. Benennen Sie Teile und legen Sie Stückzahl und Faserrichtung im Eigenschaften-Panel (Zuschnittlisten-Teil) fest."
+      ],
+      "tips": [
+        "Führen Sie neuen G-Code vor dem ersten echten Schnitt immer zuerst als Trockenlauf oberhalb des Werkstücks (Z angehoben) aus und prüfen Sie Nullpunkt, Vorschub und Spindeldrehzahl für Ihr Material.",
+        "G-Code wird bei metrischen Zeichnungen in mm (G21) und bei Zoll-Zeichnungen in Zoll (G20) ausgegeben.",
+        "Die Reihenfolge ist entscheidend: Bereinigen → Freistiche → Schnittspalt → G-Code. Nachträglich nach dem Schnittspalt ergänzte Freistiche machen die Schnittspalt-Werkzeugwege veraltet (das Studio sperrt den Export, bis Sie den Schnittspalt erneut anwenden); G-Code ohne vorherigen Schnittspalt fräst Teile um einen halben Schnittspalt zu klein."
+      ]
+    },
+    "v5-studio-production-tools": {
+      "title": "Bildnachzeichnung, 1:1-Kacheldruck, PowerTrim, Plansätze, ISO-Normteile & Erweitertes CAM",
+      "summary": "Zeichnen Sie angehängte Pläne nach, drucken Sie 1:1-Mehrblatt-Poster mit Schnittmarken, stutzen Sie per PowerTrim-Ziehen, importieren Sie CSV-/XLSX-Tabellen und Punkte, hängen Sie Live-PDF-Unterlagen an, importieren Sie .ctb-/.stb-Plotstile, projizieren Sie 2D-Ansichten, fügen Sie ISO/DIN-Normteile ein und simulieren Sie CNC-G-Code.",
+      "coreTitle": "Bildnachzeichnung, 1:1-Kacheldruck, PDF-Unterlagen & ISO-Normteile",
+      "coreSummary": "Zeichnen Sie angehängte Pläne nach, drucken Sie 1:1-Mehrblatt-Poster mit Schnittmarken, importieren Sie Vermessungspunkte, hängen Sie Live-PDF-Unterlagen an und fügen Sie ISO/DIN-Normteile ein.",
+      "keywords": [
+        "imagetrace",
+        "bildnachzeichnung",
+        "tracebitmap",
+        "kacheldruck",
+        "poster",
+        "powertrim",
+        "importpoints",
+        "csv",
+        "ocg",
+        "pdf/a",
+        "sprache",
+        "language",
+        "pdfattach",
+        "pdfclip",
+        "ctb",
+        "stb",
+        "plansatz",
+        "sheetset",
+        "isoproject",
+        "datalink",
+        "xlsx",
+        "excel",
+        "mtext",
+        "stdpart",
+        "normteile",
+        "gear",
+        "zahnrad",
+        "iso",
+        "din",
+        "cam",
+        "g41",
+        "g81",
+        "g83",
+        "simulator"
+      ],
+      "steps": [
+        "IMAGETRACE (TRACEBITMAP) wandelt mit IMAGEATTACH angehängte Rasterpläne mit Live-Schwellenwert- und Bogenanpassungsreglern in geschlossene Vektor-Polylinien um.",
+        "TILEDPLOT (oder das Kontrollkästchen „1:1-Kacheldruck“ in PLOT) verteilt Zeichnungen in Originalgröße auf mehrere A4-/A3-/Letter-Blätter mit Überlappungsrändern und Eck-Passmarken; im selben Dialog lassen sich PDF-OCG-Layer oder das Archivierungsprofil XMP + sRGB-ICC aktivieren.",
+        "Halten Sie während TRIM die linke Maustaste gedrückt und ziehen Sie über unerwünschte Segmente für Freihand-PowerTrim (halten Sie Shift gedrückt, um stattdessen zu dehnen).",
+        "IMPORTPOINTS lädt CSV-/TXT-Vermessungskoordinaten als POINT, PLINE oder beschriftete Punkte.",
+        "DATALINK verknüpft .csv-, .tsv- oder Excel-.xlsx-Tabellen mit einer CAD-Tabelle. Wählen Sie vor dem Platzieren die Texthöhe. Unterstützt der Browser direkten Dateizugriff, öffnen Sie „Datenverknüpfung“ erneut und wählen Sie innerhalb derselben Sitzung „Änderungen aus verknüpfter Datei lesen“.",
+        "PDFATTACH fügt eine mehrseitige Live-PDF-Unterlage mit OSNAP-Fang und rechteckigem Zuschneiden über PDFCLIP ein.",
+        "PLOTSTYLE importiert und exportiert Standard-.ctb- und benannte .stb-Plotstildateien.",
+        "SHEETSET bündelt mehrere .f2d-/.dxf-Dateien zu einem automatisch nummerierten Plansatz samt Inhaltsverzeichnis und zusammengefügtem PDF-Export.",
+        "ISOPROJECT projiziert 2D-Geometrie in isometrische, dimetrische, Kabinett-, Kavalier- oder zylindrische Ansichten mit exakter Kreis-zu-Ellipse-Umwandlung.",
+        "STDPART / GEAR fügt parametrische ISO/DIN-Schrauben, Muttern, Unterlegscheiben, Bohrungen und Evolventen-Stirnräder ein.",
+        "LANGUAGE schaltet die Kern-Benutzeroberfläche zwischen den verfügbaren Sprachen um, während alle internationalen CAD-Befehle aktiv bleiben."
+      ]
+    },
+    "split-parts-to-files": {
+      "title": "Teile trennen (Split Parts)",
+      "summary": "Teilen Sie Kundentafeln mit mehreren Bauteilen automatisch in einzelne DXF-/DWG-/F2D-/SVG-Dateien auf und löschen oder übertragen Sie Material- und Stückzahltexte direkt in freie benutzerdefinierte Eigenschaftsfelder.",
+      "keywords": [
+        "trennen",
+        "teile trennen",
+        "splitparts",
+        "teile",
+        "mehrteil",
+        "aufteilen",
+        "material",
+        "werkstoff",
+        "stückzahl",
+        "menge",
+        "benutzerdefinierte eigenschaft",
+        "dwgprops",
+        "kundenprofil",
+        "bom",
+        "stückliste",
+        "zip",
+        "laser",
+        "cnc"
+      ],
+      "steps": [
+        "Öffnen Sie eine Mehrteil-Zeichnung (oder klicken Sie auf Ausgabe / Werkzeuge → Teile trennen bzw. geben Sie SPLITPARTS / SPLIT ein) und ziehen Sie optional externe Kunden-DXF-/-DWG-/-F2D-/-SVG-Dateien direkt ins Studio.",
+        "Prüfen Sie erkannte Teile und farblich codierte Textzuordnungen auf der interaktiven Vollbild-Übersichtskarte: Scrollen Sie zum Zoomen auf den Cursor, ziehen Sie den Hintergrund oder halten Sie die mittlere Maustaste für Pan und nutzen Sie „Alles einpassen“ / „Auf Auswahl zoomen“. Klicken Sie eine Teilezeile an (oder wechseln Sie mit ↑/↓), um mit Hervorhebung und einer Detailansicht exakt gezeichneter Linien samt Maßen, Bohrungszahl, zugeordneten Texten und Eigenschaften auf das Teil zu zoomen; klicken Sie auf „Alle Teile“ (oder drücken Sie Esc), um zur gesamten Tafel zurückzukehren; ein zweites Esc schließt „Teile trennen“. Drücken Sie die Leertaste auf einer Zeile, um sie zum Zusammenführen zu markieren, gehen Sie zu weiteren Zeilen und fügen Sie diese mit der Leertaste hinzu. Mit Ctrl+Klick auf 2 oder mehr Teile führen Sie diese zusammen, ein Klick auf eine Textplakette weist sie neu zu, und umschließende Zeichnungsrahmen lassen sich umschalten.",
+        "Passen Sie unter „Erkennung & Regeln“ die Gruppierung (Auto-Konturen + Bohrungen, Näherungscluster, Blockinstanzen oder Nach Layer), Layerfilter, Textsuchrichtung und den Auslesemodus (Smart Auto DK/EN/DE, Trennzeichen oder Eigener Regex) an — und speichern Sie wiederverwendbare Kundenprofile.",
+        "Wählen Sie unter „Eigenschaften & Export“, ob Material- und Stückzahltexte neben den Teilen vollständig gelöscht, aus der Schneidgeometrie entfernt und in Ihr gewähltes freies benutzerdefiniertes Eigenschaftsfeld übertragen (gespeichert in DXF $CUSTOMPROPERTY und F2D customProperties) oder auf einen Gravurlayer verschoben werden sollen.",
+        "Passen Sie die Dateinamenvorlage (z. B. {part}_{material}_{thickness}_{qty}x) sowie die Ursprungsausrichtung (0,0) an und exportieren Sie als ZIP-Archiv samt Excel-Stückliste (CSV), speichern Sie direkt in einen lokalen Ordner oder öffnen Sie getrennte Teile als Desk2D-Registerkarten."
+      ],
+      "tips": [
+        "Wenn Sie eine getrennte DXF- oder F2D-Datei ohne ausgewählte Objekte wieder in Desk2D öffnen, erscheinen die freien benutzerdefinierten Eigenschaftsfelder im Eigenschaften-Inspektor unter „Benutzerdefinierte Eigenschaften“.",
+        "Verwenden Sie „Als Kundenprofil speichern“ sowie JSON-Export/-Import, um Trennregeln für verschiedene Kunden zu standardisieren.",
+        "Ziehen Sie den Trennbalken zwischen Übersichtskarte und Teileliste (oder fokussieren Sie ihn und nutzen Sie ←/→), um der Karte mehr Platz zu geben; ein Doppelklick setzt zurück. Deaktivieren Sie „Detailansicht“, um das Detailfenster auszublenden.",
+        "Ein Teil mit der Meldung „Kontur nicht geschlossen (Lücke …)“ enthält Linien, die bis zu 0,5 mm vor dem Schluss enden, sodass darinliegende Bohrungen als eigene Teile abgetrennt werden. Klicken Sie auf „Anzeigen“, um zur Lücke zu zoomen, und dann auf „Lücke schließen“ (oder oben „Alle Lücken schließen“), um exakt über diese Lücke eine gerade Linie zu zeichnen: Die Bohrungen verbinden sich mit der Platte und die Linie wird mitexportiert. „Rückgängig“ (oder Ctrl+Z) entfernt sie wieder. Ohne Ihren Klick wird nichts geschlossen.",
+        "Fürs Laserschneiden ziehen Sie die exportierten Teile-DXFs einfach in die Laser-Bereinigung (LASERCLEAN), um Schriftfelder, Bemaßungen, Biegelinien und Symbole gesammelt für alle Teile mit Liste, Notizen und Vorher/Nachher-Prüfung zu entfernen."
+      ]
+    },
+    "power-edit-tools": {
+      "title": "Power-Edit-Werkzeuge: Wann welches Werkzeug hilft",
+      "summary": "Registerkarte „Power Edit“ › Power-Auswahl, Power-Ändern, Power-Zeichnen, Text, Blöcke & Links sowie Bereinigen & Skalieren — was jedes Werkzeug tut und wann es am meisten spart.",
+      "keywords": [
+        "power edit",
+        "lasso",
+        "zaun",
+        "fence",
+        "ähnliche",
+        "duplikate",
+        "null",
+        "umkehren",
+        "richtung",
+        "oops",
+        "wiederherstellen",
+        "langloch",
+        "slot",
+        "kalibrieren",
+        "calibrate",
+        "pdf skalieren",
+        "vereinfachen",
+        "glätten",
+        "flatten",
+        "z",
+        "iso",
+        "projektion",
+        "ncopy",
+        "verschachtelt",
+        "burst",
+        "hyperlink",
+        "url",
+        "spline",
+        "anpassen",
+        "cv",
+        "reihe bearbeiten",
+        "abrundungsradius"
+      ],
+      "tips": [
+        "Jedes Werkzeug funktioniert in beiden Richtungen: Wählen Sie zuerst Objekte aus und klicken Sie auf die Schaltfläche, oder klicken Sie zuerst auf die Schaltfläche und wählen Sie die Objekte auf Aufforderung direkt auf der Zeichenfläche.",
+        "„Maßstab kalibrieren“ (CALIBRATE) skaliert niemals stillschweigend die gesamte Zeichnung: Wählen Sie Objekte (oder ausdrücklich „Gesamte Zeichnung“) und bestätigen Sie das Vorschauergebnis mit „Anwenden“.",
+        "„Spline bearbeiten“ zeigt vorab eine Annäherungsvorschau und nennt die benötigte Anzahl an Bearbeitungsgriffen, bevor Sie übernehmen. „Abbrechen“ behält die ursprünglichen Kontrollpunkte bei.",
+        "„Iso-Projektion“ und „Verschachtelt kopieren“ folgen dem Mauszeiger als Geistervorschau — klicken Sie zum Platzieren oder drücken Sie Enter, um die Projektion direkt neben dem Original abzulegen."
+      ]
+    },
+    "scripts-console": {
+      "categoryLabel": "Desktop-App, Leistung & FAQ",
+      "title": "Skripte & Makros: Wiederkehrende Arbeit automatisieren",
+      "summary": "Die Skript-Konsole führt drei Arten von Automatisierung aus: Befehlsskripte (.scr), CAD-LISP (.lsp) und JavaScript-Makros (.js). Sie öffnet sich als Seitenpanel, sodass Ihre Zeichnung sichtbar bleibt.",
+      "keywords": [
+        "skript",
+        "makro",
+        "automatisierung",
+        "konsole",
+        "lisp",
+        "scr",
+        "javascript",
+        "js",
+        "appload",
+        "jsrun",
+        "stapel"
+      ],
+      "steps": [
+        "Klicken Sie auf der Registerkarte „Werkzeuge“ in der Gruppe „Automatisierung, Vergleich & Daten“ auf LISP, Skript ausführen (für .scr-Dateien) oder JS-Makro. Alternativ geben Sie APPLOAD, SCRIPT oder JSRUN ein.",
+        "Wählen Sie oben im Panel die Sprach-Registerkarte. Jede Registerkarte behält ihren eigenen Code, sodass beim Wechseln LISP und Skripte niemals vermischt werden.",
+        "Verwenden Sie „Laden…“, um eine Datei zu öffnen, „Beispiel“ für ein lauffähiges Muster und „Speichern…“, um Ihren Code herunterzuladen.",
+        "Wählen Sie Objekte vorab aus, wenn der Code darauf arbeiten soll: LISP (ssget) / (ssget \"I\") und JavaScript cad.getSelection() liefern die aktuelle Auswahl.",
+        "Drücken Sie „Ausführen“ (oder Ctrl+Enter). Neue Objekte landen auf dem im Panel angezeigten Layer. Einmal Ctrl+Z macht den Lauf in der Regel vollständig rückgängig. Bei Befehlsskripten und LISP können explizite UNDO-Schritte oder die UNDO-Einstellungen der Zeichnung dies beeinflussen.",
+        "Fehlermeldungen zeigen die Zeilennummer an und setzen den Cursor direkt in diese Zeile."
+      ],
+      "tips": [
+        ".scr = derselbe Text, den Sie in der Befehlszeile eingeben würden, ein Befehl pro Zeile. Keine Variablen oder Schleifen.",
+        "LISP = klassische CAD-Programmiersprache. (defun c:NAME …) definiert einen neuen Befehl, den Sie direkt eintippen können.",
+        "JavaScript = modernes Standard-JavaScript mit einer kompakten cad.*-API. Läuft vollständig isoliert: kein Internet, kein Dateizugriff, kein Zugriff auf fremde Daten."
+      ]
+    },
+    "scripts-scr": {
+      "categoryLabel": "Desktop-App, Leistung & FAQ",
+      "title": "Befehlsskripte (.scr): Syntax und Beispiel",
+      "summary": "Eine .scr-Datei ist eine Liste von Befehlszeilen-Eingaben. Jedes Leerzeichen und jeder Zeilenumbruch wirkt wie das Drücken von Enter.",
+      "keywords": [
+        "scr",
+        "skript",
+        "stapel",
+        "syntax",
+        "beispiel"
+      ],
+      "steps": [
+        "Schreiben Sie einen Befehl samt Eingaben pro Zeile — genau wie beim Eintippen, z. B. CIRCLE 35,60 6",
+        "Koordinaten werden als x,y ohne Leerzeichen geschrieben. Eine Leerzeile oder ein Leerzeichen entspricht Enter.",
+        "Zeilen, die mit ; beginnen, sind Kommentare.",
+        "Beispiel: LINE 0,0 200,0 200,100 0,100 C   zeichnet ein geschlossenes Rechteck mit LINE.",
+        "Sie können einen LISP-Ausdruck in eine Zeile setzen, z. B. (setq r 10), und anschließend !r als Eingabe verwenden."
+      ],
+      "tips": [
+        "Ist ein Befehlsname falsch geschrieben, nennt die Fehlermeldung die Zeilennummer und schlägt den ähnlichsten Befehl vor (CIRCEL → CIRCLE)."
+      ]
+    },
+    "scripts-lisp": {
+      "categoryLabel": "Desktop-App, Leistung & FAQ",
+      "title": "CAD-LISP (.lsp): Syntax und Beispiele",
+      "summary": "LISP-Code steht in Klammern: (funktion argument …). Nutzen Sie ihn für Schleifen, Berechnungen und eigene Befehle.",
+      "keywords": [
+        "lisp",
+        "cadlisp",
+        "defun",
+        "ssget",
+        "entget",
+        "entmake",
+        "repeat",
+        "while",
+        "foreach",
+        "setq",
+        "syntax",
+        "beispiel"
+      ],
+      "steps": [
+        "Variablen: (setq r 10)   Mathematik: (+ 1 2) (* r 2) (sqrt 16)   Text: (strcat \"Bohrung \" (itoa 3))",
+        "Schleifen: (repeat 6 …)  (while (< i 6) … (setq i (1+ i)))  (foreach p liste …)",
+        "Zeichnen: (command \"CIRCLE\" '(50 50) 10)   Punkte sind Listen: '(x y) oder (list x y).",
+        "Auswahl: (ssget) oder (ssget \"I\") = vor Befehlsstart ausgewählte Objekte; (ssget \"X\" '((0 . \"CIRCLE\"))) = alle Kreise; (sslength ss), (ssname ss 0).",
+        "Objekte lesen und erzeugen: (entget e) liefert eine Liste aus (Code . Wert)-Paaren; (entmake (list '(0 . \"TEXT\") …)) erstellt ein Objekt auf dem aktuellen Layer.",
+        "Neuer Befehl: (defun c:BOHRUNGEN () … (princ)) — anschließend geben Sie BOHRUNGEN einfach in der Befehlszeile ein.",
+        "Bei aktivierten Vorschau-Funktionen setzen Sie nach dem Ausführen einer Datei den Haken bei „In jeder Zeichnung laden“, um deren Befehle für neue Zeichnungen und die nächste Sitzung zu behalten."
+      ],
+      "tips": [
+        "Beispiel – ausgewählte Kreise durchnummerieren: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
+        "Fehlermeldungen zeigen die Zeilennummer des fehlgeschlagenen Ausdrucks an."
+      ]
+    },
+    "scripts-js": {
+      "categoryLabel": "Desktop-App, Leistung & FAQ",
+      "title": "JavaScript-Makros (JSRUN): die cad-API",
+      "summary": "Schreiben Sie normales JavaScript (const, Arrow-Funktionen, `Template-${Strings}`, JSON, Klassen). Das Makro läuft in einem isolierten Worker ohne Internet-, Datei-, Speicher- oder Seitenzugriff und stoppt nach 10 Sekunden. Das Makro endet, sobald sein Code durchgelaufen ist — warten Sie daher auf Timer per await (await new Promise((r) => setTimeout(r, 100))), da später ausgelöste Callbacks ignoriert werden.",
+      "keywords": [
+        "javascript",
+        "js",
+        "jsrun",
+        "jsplugin",
+        "makro",
+        "api",
+        "cad.addline",
+        "getselection",
+        "sandbox"
+      ],
+      "steps": [
+        "Zeichnen: cad.addLine(x1, y1, x2, y2), cad.addCircle(cx, cy, r), cad.addArc(cx, cy, r, startDeg, endDeg), cad.addRect(x, y, w, h), cad.addPolyline([[x, y], …], closed), cad.addText(x, y, \"text\", height). Jeder Aufruf liefert die neue Objekt-ID zurück.",
+        "Stil: cad.setLayer(\"NAME\") (wird angelegt, falls nicht vorhanden), cad.setColor(\"#ff0000\").",
+        "Lesen: cad.getEntities({ type: \"circle\", layer: \"0\", selected: true }) und cad.getSelection() liefern Objekte mit Koordinaten (line x1,y1,x2,y2 · circle cx,cy,r · polyline points · text x,y,text) und bbox. cad.getInfo() liefert Einheiten, Layer und Stückzahlen. Makros sehen und ändern nur Objekte auf eingeschalteten und getauten Layern (getInfo().hiddenLayers listet die übrigen auf).",
+        "Ändern: cad.move(ids, dx, dy), cad.rotate(ids, cx, cy, deg), cad.scale(ids, cx, cy, factor), cad.deleteEntities(ids).",
+        "Ausgabe: cad.log(…) oder console.log(…).",
+        "Das gesamte Makro bildet einen einzelnen Rückgängig-Schritt. Ändert sich die Zeichnung während der Ausführung, wird das Ergebnis verworfen, statt Ihre Bearbeitung zu überschreiben."
+      ],
+      "tips": [
+        "Beispiel – ausgewählte Bohrungen durchnummerieren: cad.getSelection().filter((e) => e.type === \"circle\").forEach((h, i) => cad.addText(h.cx - 3, h.cy + 12, `${i + 1}`, 8));",
+        "„Laden…“ öffnet .js-Dateien und „Speichern…“ lädt Ihr Makro herunter."
+      ]
+    },
+    "command-aliases": {
+      "categoryLabel": "Desktop-App, Leistung & FAQ",
+      "title": "Eigene Befehlsabkürzungen (ALIASEDIT)",
+      "summary": "Legen Sie einen Kurznamen für beliebige Befehle an, z. B. LOCH → CIRCLE, oder eine Abkürzung für Ihren eigenen LISP-Befehl.",
+      "keywords": [
+        "alias",
+        "aliasedit",
+        "befehlsabkürzung",
+        "tastenkürzel",
+        "pgp",
+        "acad.pgp",
+        "cui"
+      ],
+      "steps": [
+        "Klicken Sie auf der Registerkarte „Werkzeuge“ in der Gruppe „Power-Werkzeuge & Aliase“ auf „Aliase“ (oder geben Sie ALIASEDIT ein). Geben Sie die gewünschte Abkürzung ein und wählen Sie den Befehl aus der Liste.",
+        "Desk2D prüft, ob der Befehl existiert. Ein eigener LISP-Befehl muss zuerst geladen sein.",
+        "Um einen eingebauten Befehl aus LISP heraus aufzurufen, verwenden Sie dessen Befehlsnamen in (command ...). Aliase funktionieren in der Befehlszeile sowie als Befehlswörter in .scr-Dateien.",
+        "Ist die Abkürzung bereits belegt (z. B. L = LINE), werden Sie vor dem Überschreiben gefragt.",
+        "Wählen Sie „Alle Zeichnungen“, um die Abkürzung auf diesem Computer für jede Zeichnung zu behalten, oder „Diese Zeichnung“, um sie nur in der .f2d-Datei zu speichern.",
+        "„.pgp importieren/exportieren“ liest und schreibt Standard-CAD-Aliasdateien (LOCH, *CIRCLE)."
+      ]
+    }
+  },
+  "shortcuts": {
+    "F1": {
+      "action": "Durchsuchbare Hilfe öffnen",
+      "context": "Global",
+      "keywords": [
+        "hilfe",
+        "handbuch",
+        "dokumentation",
+        "suche",
+        "f1"
+      ]
+    },
+    "F2": {
+      "action": "Erweitertes Befehlsprotokoll umschalten (TEXTSCR / GRAPHSCR)",
+      "context": "Global",
+      "keywords": [
+        "verlauf",
+        "protokoll",
+        "befehl",
+        "befehlszeile",
+        "textscr",
+        "graphscr",
+        "konsole",
+        "f2"
+      ]
+    },
+    "F3": {
+      "action": "2D-Objektfang (OSNAP) umschalten",
+      "context": "Konstruktion",
+      "keywords": [
+        "osnap",
+        "objektfang",
+        "fang",
+        "endpunkt",
+        "mittelpunkt",
+        "f3"
+      ]
+    },
+    "F5 / Ctrl+E": {
+      "action": "Isometrie-Ebene wechseln (Oben / Rechts / Links)",
+      "context": "Konstruktion",
+      "keywords": [
+        "isoplane",
+        "isometrie",
+        "isometrisch",
+        "ebene"
+      ]
+    },
+    "F6": {
+      "action": "Dynamische Live-Abhängigkeiten (CONSTR) umschalten",
+      "context": "Konstruktion",
+      "keywords": [
+        "abhängigkeit",
+        "abhängigkeiten",
+        "parametrisch",
+        "ableiten",
+        "constr",
+        "f6"
+      ]
+    },
+    "F7": {
+      "action": "Zeichnungsraster umschalten",
+      "context": "Konstruktion",
+      "keywords": [
+        "raster",
+        "grid",
+        "f7"
+      ]
+    },
+    "F8": {
+      "action": "Ortho-90°-Sperre umschalten",
+      "context": "Konstruktion",
+      "keywords": [
+        "ortho",
+        "gerade",
+        "lotrecht",
+        "rechtwinklig",
+        "f8"
+      ]
+    },
+    "F9": {
+      "action": "Rasterfang umschalten",
+      "context": "Konstruktion",
+      "keywords": [
+        "fang",
+        "raster",
+        "rasterfang",
+        "snap",
+        "grid",
+        "f9"
+      ]
+    },
+    "F10": {
+      "action": "Polare Spurverfolgung umschalten",
+      "context": "Konstruktion",
+      "keywords": [
+        "polar",
+        "winkel",
+        "spurverfolgung",
+        "tracking",
+        "f10"
+      ]
+    },
+    "F11": {
+      "action": "Objektfangspur (OTRACK) umschalten",
+      "context": "Konstruktion",
+      "keywords": [
+        "otrack",
+        "objektfangspur",
+        "ausrichtung",
+        "hilfslinie",
+        "f11"
+      ]
+    },
+    "F12": {
+      "action": "Dynamische Eingabe am Fadenkreuz (DYN) umschalten",
+      "context": "Konstruktion",
+      "keywords": [
+        "dyn",
+        "dynamisch",
+        "eingabe",
+        "fadenkreuz",
+        "hud",
+        "f12"
+      ]
+    },
+    "Ctrl+N (App) / Alt+N (Web)": {
+      "action": "Neue leere Zeichnungsregisterkarte erstellen",
+      "context": "Datei",
+      "keywords": [
+        "neu",
+        "leer",
+        "registerkarte",
+        "tab",
+        "dwg",
+        "dxf"
+      ]
+    },
+    "Ctrl+O": {
+      "action": ".DWG- / .DXF- / .F2D- / .PDF-Datei öffnen",
+      "context": "Datei",
+      "keywords": [
+        "öffnen",
+        "importieren",
+        "laden",
+        "datei"
+      ]
+    },
+    "Ctrl+S": {
+      "action": "Aktuelle Zeichnung speichern (aktives Format)",
+      "context": "Datei",
+      "keywords": [
+        "speichern",
+        "exportieren",
+        "datei"
+      ]
+    },
+    "Ctrl+P": {
+      "action": "Dialog „Plotten / Vektor-PDF“ öffnen",
+      "context": "Ausgabe",
+      "keywords": [
+        "plotten",
+        "plot",
+        "drucken",
+        "pdf"
+      ]
+    },
+    "Ctrl+Z / Ctrl+Y": {
+      "action": "Rückgängig / Wiederholen (auch schrittweise im laufenden Befehl)",
+      "context": "Bearbeiten",
+      "keywords": [
+        "rückgängig",
+        "wiederholen",
+        "undo",
+        "redo",
+        "verlauf"
+      ]
+    },
+    "Ctrl+C / Ctrl+V": {
+      "action": "Ausgewählte Geometrie kopieren / einfügen",
+      "context": "Bearbeiten",
+      "keywords": [
+        "kopieren",
+        "einfügen",
+        "zwischenablage"
+      ]
+    },
+    "Ctrl+A": {
+      "action": "Alle sichtbaren, entsperrten Objekte auswählen",
+      "context": "Auswahl",
+      "keywords": [
+        "auswählen",
+        "alle",
+        "alles"
+      ]
+    },
+    "Delete": {
+      "action": "Ausgewählte Objekte löschen",
+      "context": "Bearbeiten",
+      "keywords": [
+        "löschen",
+        "entfernen",
+        "erase"
+      ]
+    },
+    "Esc": {
+      "action": "Aktiven Befehl abbrechen / Auswahl aufheben",
+      "context": "Global",
+      "keywords": [
+        "abbrechen",
+        "escape",
+        "esc",
+        "stopp",
+        "auswahl aufheben"
+      ]
+    },
+    "Enter / Space": {
+      "action": "Eingabe bestätigen oder letzten Befehl wiederholen",
+      "context": "Befehlszeile",
+      "keywords": [
+        "bestätigen",
+        "wiederholen",
+        "enter",
+        "leertaste"
+      ]
+    },
+    "Scroll Wheel": {
+      "action": "Um den Cursor vergrößern / verkleinern (Zoom)",
+      "context": "Maus",
+      "keywords": [
+        "zoom",
+        "mausrad",
+        "scrollen",
+        "maus"
+      ]
+    },
+    "Middle Mouse Drag": {
+      "action": "Ansicht stufenlos verschieben (Pan)",
+      "context": "Maus",
+      "keywords": [
+        "pan",
+        "verschieben",
+        "mittlere maustaste",
+        "maus"
+      ]
+    },
+    "Double Middle-Click": {
+      "action": "Zoom Grenzen (gesamte Zeichnung einpassen)",
+      "context": "Maus",
+      "keywords": [
+        "zoom",
+        "grenzen",
+        "alles zeigen",
+        "einpassen",
+        "maus"
+      ]
+    },
+    "Right-Click": {
+      "action": "Befehl abschließen oder Kontextmenü öffnen",
+      "context": "Maus",
+      "keywords": [
+        "kontextmenü",
+        "menü",
+        "abschließen",
+        "rechtsklick",
+        "maus"
+      ]
+    },
+    "Drag L→R / R→L": {
+      "action": "Blaues Auswahlfenster / Grünes Kreuzen-Fenster",
+      "context": "Maus",
+      "keywords": [
+        "fenster",
+        "kreuzen",
+        "auswahl",
+        "auswahlrahmen"
+      ]
+    }
+  },
+  "videos": {
+    "tour": {
+      "categoryLabel": "Erste Schritte",
+      "title": "Desk2D in 3 Minuten kennenlernen — Ein Grundriss, sechs Stationen",
+      "summary": "Erkunden Sie den integrierten Grundriss: Navigieren Sie im Arbeitsbereich, messen Sie eine Wand mit DIST und OSNAP, schalten Sie Layer um, öffnen Sie die F1-Hilfe und exportieren Sie eine gestochen scharfe Vektor-PDF.",
+      "langNote": "Ton + Untertitel in 7 Sprachen",
+      "keywords": [
+        "tour",
+        "übersicht",
+        "start",
+        "erste schritte",
+        "einsteiger",
+        "einführung",
+        "grundriss",
+        "arbeitsbereich",
+        "zoom",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "measure": {
+      "categoryLabel": "Präzision & Konstruktion",
+      "title": "Abstand und Fläche messen",
+      "summary": "Messen Sie Wandlängen und Raumflächen direkt in einer Zeichnung mit DIST und AREA und nutzen Sie Objektfänge (OSNAP) für exakte Eckpunkte.",
+      "langNote": "Ton + Untertitel in 7 Sprachen",
+      "keywords": [
+        "messen",
+        "abstand",
+        "dist",
+        "fläche",
+        "area",
+        "umfang",
+        "länge",
+        "osnap",
+        "abfrage",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "layers": {
+      "categoryLabel": "Layer, Blöcke & Beschriftung",
+      "title": "Eine DWG öffnen und ihre Layer steuern",
+      "summary": "Öffnen Sie eine externe DWG-Zeichnung, schalten Sie störende Layer aus, isolieren Sie einen einzelnen Layer mit LAYISO und blenden Sie alles mit LAYON wieder ein.",
+      "langNote": "Ton + Untertitel in 7 Sprachen",
+      "keywords": [
+        "dwg",
+        "layer",
+        "layiso",
+        "layon",
+        "isolieren",
+        "ausblenden",
+        "einblenden",
+        "sichtbarkeit",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "pdf": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "Von der Zeichnung zur PDF im Maßstab 1:50",
+      "summary": "Plotten Sie eine gestochen scharfe Vektor-PDF im exakten Maßstab 1:50 unter Beibehaltung von Papierformat, Ausrichtung und Schriftfeld.",
+      "langNote": "Ton + Untertitel in 7 Sprachen",
+      "keywords": [
+        "pdf",
+        "plotten",
+        "plot",
+        "drucken",
+        "maßstab",
+        "1:50",
+        "schriftfeld",
+        "papier",
+        "exportieren",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "draw": {
+      "categoryLabel": "Zeichnen & Bearbeiten",
+      "title": "Exakte Linien und Rechtecke zeichnen",
+      "summary": "Aktivieren Sie ORTHO, zeichnen Sie exakte Längen mit LINE und platzieren Sie maßhaltige Räume oder Möbel mit RECTANG.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "zeichnen",
+        "linie",
+        "line",
+        "rectang",
+        "rechteck",
+        "ortho",
+        "exakt",
+        "koordinaten",
+        "länge",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "offset": {
+      "categoryLabel": "Zeichnen & Bearbeiten",
+      "title": "Versetzen, Stutzen und Ecken abrunden",
+      "summary": "Erstellen Sie parallele Kanten mit OFFSET, bereinigen Sie sich kreuzende Ecken mit TRIM und runden Sie Ecken sauber mit FILLET ab.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "versetzen",
+        "offset",
+        "stutzen",
+        "trim",
+        "abrunden",
+        "fillet",
+        "ecke",
+        "radius",
+        "parallel",
+        "ändern",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "dims": {
+      "categoryLabel": "Layer, Blöcke & Beschriftung",
+      "title": "Eine Zeichnung bemaßen",
+      "summary": "Setzen Sie lineare Bemaßungen mit DIMLINEAR, verketten Sie sie sauber als Kettenbemaßung mit DIMCONTINUE und bemaßen Sie Rundungen mit DIMRADIUS.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "bemaßung",
+        "bemaßungen",
+        "dim",
+        "dimlinear",
+        "dimcontinue",
+        "dimradius",
+        "beschriften",
+        "kettenbemaßung",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "hatch": {
+      "categoryLabel": "Zeichnen & Bearbeiten",
+      "title": "Eine Fläche schraffieren und Lücken finden",
+      "summary": "Füllen Sie geschlossene Bereiche mit HATCH, spüren Sie winzige Umgrenzungslücken mit HATCHLEAKS auf und überbrücken Sie kleine Öffnungen mit HPGAPTOL.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "schraffur",
+        "schraffieren",
+        "hatch",
+        "hatchleaks",
+        "hpgaptol",
+        "füllung",
+        "muster",
+        "lücke",
+        "spalt",
+        "umgrenzung",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "text": {
+      "categoryLabel": "Layer, Blöcke & Beschriftung",
+      "title": "Text und Hinweise hinzufügen",
+      "summary": "Beschriften Sie Räume mit TEXT, verweisen Sie mit LEADER-Führungslinien auf Details und ergänzen Sie mehrzeilige Hinweise mit MTEXT.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "text",
+        "mtext",
+        "führungslinie",
+        "leader",
+        "hinweise",
+        "beschriftung",
+        "positionsverweis",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "blocks": {
+      "categoryLabel": "Layer, Blöcke & Beschriftung",
+      "title": "Symbole mit Blöcken wiederverwenden",
+      "summary": "Wandeln Sie Geometrie mit BLOCK in ein wiederverwendbares Symbol um und setzen Sie Instanzen mit INSERT, Live-Geistervorschau und OSNAP ab.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "block",
+        "blöcke",
+        "insert",
+        "einfügen",
+        "symbol",
+        "wiederverwenden",
+        "bibliothek",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "copy": {
+      "categoryLabel": "Zeichnen & Bearbeiten",
+      "title": "Kopieren, Spiegeln und Reihe",
+      "summary": "Duplizieren Sie Objekte mit COPY, spiegeln Sie symmetrische Anordnungen mit MIRROR und verteilen Sie wiederkehrende Elemente gleichmäßig mit ARRAY.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "kopieren",
+        "copy",
+        "spiegeln",
+        "mirror",
+        "reihe",
+        "array",
+        "duplizieren",
+        "symmetrie",
+        "wiederholen",
+        "muster",
+        "ändern",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "pdfimport": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "Eine PDF-Zeichnung öffnen und messen",
+      "summary": "Importieren Sie eine Vektor-PDF als bearbeitbare CAD-Geometrie mit PDFIMPORT, kalibrieren Sie sie mit SCALE auf Originalgröße und messen Sie mit DIST.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "pdfimport",
+        "pdf",
+        "import",
+        "skalieren",
+        "scale",
+        "messen",
+        "dist",
+        "vektor",
+        "öffnen",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "export": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "Eine Zeichnung als DWG, DXF oder SVG weitergeben",
+      "summary": "Exportieren Sie Ihre fertige Zeichnung direkt über die Registerkarte „Ausgabe“ als binäre DWG, laserfertige DXF oder gestochen scharfe SVG.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "export",
+        "dwgout",
+        "dxfout",
+        "svgout",
+        "dwg",
+        "dxf",
+        "svg",
+        "speichern",
+        "teilen",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "image": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "Eine gescannte Skizze in CAD umwandeln",
+      "summary": "Fügen Sie einen Scan oder ein Foto mit IMAGEATTACH ein, beschneiden Sie es mit IMAGECLIP, wandeln Sie es per IMAGETRACE in Polylinien um und skalieren Sie es auf das echte Maß.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "bild",
+        "imageattach",
+        "imageclip",
+        "imagetrace",
+        "bildnachzeichnung",
+        "scan",
+        "skizze",
+        "vektorisieren",
+        "rasterbild",
+        "foto",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "props": {
+      "categoryLabel": "Layer, Blöcke & Beschriftung",
+      "title": "Viele Objekte gleichzeitig ändern",
+      "summary": "Filtern Sie passende Objekte mit QSELECT, bearbeiten Sie sie gemeinsam im Eigenschaften-Panel (PROPERTIES) und übertragen Sie Stile mit MATCHPROP.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "qselect",
+        "eigenschaften",
+        "properties",
+        "matchprop",
+        "eigenschaften übertragen",
+        "auswählen",
+        "mehrfach",
+        "layer",
+        "stil",
+        "stapel",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "parts": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "Normschrauben und Stirnräder einfügen",
+      "summary": "Erzeugen Sie parametrische ISO/DIN-Sechskantschrauben mit STDPART, platzieren Sie sie mit INSERT und generieren Sie Evolventen-Stirnräder mit GEAR.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "stdpart",
+        "gear",
+        "schraube",
+        "schrauben",
+        "mutter",
+        "unterlegscheibe",
+        "iso",
+        "din",
+        "zahnrad",
+        "stirnrad",
+        "normteile",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "edit": {
+      "categoryLabel": "Zeichnen & Bearbeiten",
+      "title": "Strecken, Skalieren und Ausrichten",
+      "summary": "Ändern Sie Bauteilabmessungen sauber mit STRETCH, korrigieren Sie den Zeichnungsmaßstab mit SCALE und richten Sie Objekte mit ALIGN an schrägen Kanten aus.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "strecken",
+        "stretch",
+        "skalieren",
+        "scale",
+        "ausrichten",
+        "align",
+        "größe ändern",
+        "drehen",
+        "winkel",
+        "ändern",
+        "bearbeiten",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "markup": {
+      "categoryLabel": "Layer, Blöcke & Beschriftung",
+      "title": "Eine Zeichnung prüfen und markieren",
+      "summary": "Heben Sie Änderungen mit einer Revisionswolke (REVCLOUD) hervor, verweisen Sie mit LEADER direkt auf eine Problemstelle und fügen Sie mit TEXT einen klaren Prüfhinweis ein.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "markierung",
+        "prüfung",
+        "revcloud",
+        "revisionswolke",
+        "revision",
+        "führungslinie",
+        "leader",
+        "text",
+        "korrektur",
+        "beschriften",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "tiles": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "Eine große Zeichnung auf mehreren A4-Blättern drucken",
+      "summary": "Teilen Sie eine Zeichnung im Maßstab 1:1 mit TILEDPLOT auf mehrere A4-Seiten mit Überlappung, Passmarken und Blattnummerierung auf.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "tiledplot",
+        "kacheln",
+        "kacheldruck",
+        "poster",
+        "a4",
+        "drucken",
+        "plotten",
+        "1:1",
+        "schablone",
+        "originalgröße",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "polyline": {
+      "categoryLabel": "Zeichnen & Bearbeiten",
+      "title": "Polylinien verbinden, aufbrechen und bearbeiten",
+      "summary": "Fügen Sie lose Linien mit JOIN zu einer geschlossenen Polylinie zusammen, schneiden Sie Öffnungen mit BREAK und legen Sie die Polylinienbreite mit PEDIT fest.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "polylinie",
+        "pline",
+        "verbinden",
+        "join",
+        "bruch",
+        "break",
+        "pedit",
+        "breite",
+        "geschlossen",
+        "umgrenzung",
+        "bearbeiten",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "select": {
+      "categoryLabel": "Zeichnen & Bearbeiten",
+      "title": "Genau die benötigten Objekte finden und isolieren",
+      "summary": "Wählen Sie mit QSELECT gezielt nur die benötigten Objekte aus, blenden Sie alles andere mit ISOLATEOBJECTS aus und stellen Sie mit UNISOLATEOBJECTS die gesamte Zeichnung wieder her.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "auswählen",
+        "qselect",
+        "isolieren",
+        "isolateobjects",
+        "unisolateobjects",
+        "filter",
+        "ausblenden",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "points": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "Vermessungspunkte aus einer CSV- oder TXT-Datei importieren",
+      "summary": "Importieren Sie Vermessungskoordinaten aus CSV oder TXT mit IMPORTPOINTS, zeichnen Sie Grenzen direkt über die Punkte mit PLINE und OSNAP und fügen Sie neue Punkte mit POINT hinzu.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "punkte",
+        "vermessung",
+        "csv",
+        "txt",
+        "koordinaten",
+        "importpoints",
+        "pline",
+        "point",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "units": {
+      "categoryLabel": "Erste Schritte",
+      "title": "Eine Zoll-Zeichnung in Millimeter umrechnen",
+      "summary": "Prüfen Sie die Zeichnungseinheiten mit UNITS, rechnen Sie den gesamten Zeichnungsmaßstab mit UNITSWITCH sauber um und führen Sie schnelle Berechnungen mit CAL durch.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "einheiten",
+        "units",
+        "unitswitch",
+        "zoll",
+        "inch",
+        "mm",
+        "millimeter",
+        "metrisch",
+        "imperial",
+        "umrechnen",
+        "cal",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "nest": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "Teile auf einer Tafel verschachteln und Verschnitt reduzieren",
+      "summary": "Ordnen Sie Teile mit der 2D-Verschachtelung (NEST) auf der Registerkarte „Ausgabe“ mit minimalem Verschnitt auf einer Tafel an, prüfen Sie die Ausnutzung und exportieren Sie eine saubere DXF.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "nest",
+        "2d-verschachtelung",
+        "verschachtelung",
+        "nesting",
+        "tafel",
+        "blech",
+        "verschnitt",
+        "cnc",
+        "laser",
+        "holz",
+        "dxf",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "deep-nestdeep": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "2D-Verschachtelung im Detail — Tafelgröße, Abstand, Drehung und DXF",
+      "summary": "Gehen Sie einen mehrteiligen Werkstatt-Verschachtelungsauftrag Schritt für Schritt durch: Auswahl, offene Konturen, Stückzahlen, Tafelgröße, Teileabstand und Rand, Faserrichtung sowie sauberer DXF-Export.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "nest",
+        "2d-verschachtelung",
+        "verschachtelung",
+        "detail",
+        "faserrichtung",
+        "drehung",
+        "abstand",
+        "rand",
+        "stückzahl",
+        "tafel",
+        "cnc",
+        "dxf",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "poweredit": {
+      "categoryLabel": "Zeichnen & Bearbeiten",
+      "title": "Eine Lieferanten-DXF mit Power-Edit-Werkzeugen bereinigen",
+      "summary": "Verwenden Sie Start → Ändern → PowerScale (CALIBRATE), um einen bekannten Abstand in einer Lieferanten-DXF exakt zu kalibrieren. Power Edit bietet außerdem SIMPLIFYCURVES für gezackte PDF-Kurven und SLOT für fehlende Langlöcher.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "power edit",
+        "poweredit",
+        "calibrate",
+        "kalibrierung",
+        "simplifycurves",
+        "slot",
+        "langloch",
+        "bereinigung",
+        "lieferant",
+        "dxf",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "xref": {
+      "categoryLabel": "Layer, Blöcke & Beschriftung",
+      "title": "Blöcke bearbeiten & Externe Referenzen (XREF) anhängen",
+      "summary": "Bearbeiten Sie alle Instanzen eines Blocks direkt mit BEDIT, ändern Sie ein einzelnes Attribut mit ATTEDIT, hängen Sie einen externen Grundriss mit XATTACH an und beschneiden Sie ihn sauber mit XCLIP.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "block",
+        "bedit",
+        "attedit",
+        "attribut",
+        "xref",
+        "externe referenz",
+        "xattach",
+        "xclip",
+        "referenz",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "engrave": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "DXF-Teile im Stapel gravieren: Namen kürzen, Stapeltext & Vollbild",
+      "summary": "Kürzen Sie lange Werkstatt-Dateinamen auf saubere Teilenummern, fügen Sie gemeinsamen Stapeltext hinzu, platzieren Sie Gravuren per Klick innerhalb oder außerhalb der Teile und prüfen Sie alles im Vollbild-Zoom mit ENGRAVETEXT.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "gravieren",
+        "engravetext",
+        "teilenummer",
+        "dateiname",
+        "kürzen",
+        "stapel",
+        "einlinien-schrift",
+        "laser",
+        "dxf",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "sheets": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "Papierbereich-Layouts und PDF",
+      "summary": "Erstellen Sie ein sauberes 1:50-Papierbereich-Layout mit LAYOUT, platzieren Sie Ansichtsfenster mit MVIEW, blenden Sie Layer pro Ansichtsfenster mit VPLAYER aus und exportieren Sie mit PUBLISH.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "blätter",
+        "papierbereich",
+        "layout",
+        "mview",
+        "ansichtsfenster",
+        "vplayer",
+        "publish",
+        "pdf",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "parametric": {
+      "categoryLabel": "Präzision & Konstruktion",
+      "title": "Parametrische 2D-Abhängigkeiten",
+      "summary": "Ändern Sie Bauteilabmessungen ohne Ecken oder Bohrungsausrichtungen zu zerstören — mit GEOMCONSTRAINT, steuernden Bemaßungen über DCDISTANCE und Live-Variablen in PARAMETERS.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "parametrisch",
+        "abhängigkeiten",
+        "geomconstraint",
+        "dcdistance",
+        "parameters",
+        "bemaßungen",
+        "solver",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "compare": {
+      "categoryLabel": "Layer, Blöcke & Beschriftung",
+      "title": "Revisionen vergleichen & Stückliste (BOM)",
+      "summary": "Erkennen Sie entfernte, hinzugefügte und verschobene Geometrie zwischen Revisionen mit DWGCOMPARE, zählen Sie Blöcke mit COUNT und exportieren Sie eine Stückliste (BOM) mit DATAEXTRACTION.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "vergleichen",
+        "dwgcompare",
+        "revision",
+        "diff",
+        "count",
+        "zählen",
+        "bom",
+        "stückliste",
+        "dataextraction",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "symbols": {
+      "categoryLabel": "Layer, Blöcke & Beschriftung",
+      "title": "Symbolbibliothek, intelligente Wandöffnungen und Leitungen",
+      "summary": "Stempeln Sie maßstäbliche Türen und Symbole aus der angedockten TOOLPALETTES-Bibliothek, schneiden Sie intelligente WALLOPENING-Wandöffnungen, die mit dem Block mitwandern, und verlegen Sie Leitungen mit WIRECONNECT.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "symbole",
+        "symbolbibliothek",
+        "toolpalettes",
+        "wallopening",
+        "wandöffnung",
+        "tür",
+        "wireconnect",
+        "elektro",
+        "architektur",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "regions": {
+      "categoryLabel": "Präzision & Konstruktion",
+      "title": "2D-Boolesche Operationen, SuperHatch & Übergang (Blend)",
+      "summary": "Vereinigen und subtrahieren Sie Formen mit REGION und SUBTRACT, zählen Sie Pflastersteine oder Fliesen mit SUPERHATCH, fügen Sie weiche GRADIENT-Farbverläufe hinzu und verbinden Sie gekrümmte Pfade mit BLEND.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "regionen",
+        "boolesch",
+        "union",
+        "subtract",
+        "intersect",
+        "superhatch",
+        "gradient",
+        "farbverlauf",
+        "blend",
+        "kurven",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "ailaser": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "Illustrator-Dateien (.ai) mit 1 Klick fürs Laserschneiden vorbereiten",
+      "summary": "Importieren Sie Adobe-Illustrator-Dateien (.ai) mit AIIMPORT und erstellen Sie laserfertige CUT-, SCORE- und ENGRAVE-Ausgaben in AILASER mit Lückenschluss, Schablonenstegen, Bogenanpassung und 5.000-%-Zoomvorschau.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "ai",
+        "illustrator",
+        "aiimport",
+        "ailaser",
+        "laser",
+        "schablone",
+        "steg",
+        "cut",
+        "score",
+        "engrave",
+        "dxf",
+        "svg",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "splitparts": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "Eine Mehrteil-DXF-Tafel in einzelne Teiledateien aufteilen",
+      "summary": "Gruppieren Sie Außenkonturen mit ihren Innenbohrungen, übertragen Sie Material- und Stückzahltexte in DXF-Eigenschaften und exportieren Sie einzelne Teiledateien samt CSV-Stückliste mit SPLITPARTS.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "trennen",
+        "teile trennen",
+        "splitparts",
+        "mehrteil",
+        "tafel",
+        "bom",
+        "stückliste",
+        "zip",
+        "dxf",
+        "laser",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "cam": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "CNC-Freistiche (Dogbone), Schnittspalt-Versatz, Zuschnittliste und G-Code",
+      "summary": "Fügen Sie Innenecken-Freistiche mit DOGBONE hinzu, versetzen Sie Konturen um den Schnittspalt mit KERFCOMP, erstellen Sie eine Zuschnittliste mit CUTLIST und exportieren Sie 2D-GRBL-G-Code mit Haltestegen über GCODEOUT.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "cam",
+        "cnc",
+        "freistich",
+        "dogbone",
+        "schnittspalt",
+        "kerf",
+        "kerfcomp",
+        "zuschnittliste",
+        "cutlist",
+        "gcode",
+        "gcodeout",
+        "grbl",
+        "fräse",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "scripts": {
+      "categoryLabel": "Desktop-App, Leistung & FAQ",
+      "title": "LISP, Skripte & JS-Makros",
+      "summary": "Automatisieren Sie wiederkehrende 2D-CAD-Arbeitsschritte mit CAD-LISP (APPLOAD), Befehlsskripten (SCRIPT), isolierten JavaScript-Makros (JSRUN) und eigenen Befehlsaliasen (ALIASEDIT).",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "lisp",
+        "appload",
+        "skript",
+        "skripte",
+        "jsrun",
+        "javascript",
+        "makro",
+        "aliasedit",
+        "automatisierung",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    },
+    "laserclean": {
+      "categoryLabel": "Dateien, Layouts & PDF-Plot",
+      "title": "DXF-Dateien fürs Laserschneiden bereinigen (Stapel)",
+      "summary": "Entfernen Sie Schriftfelder, Bemaßungen, Biegelinien und Nicht-Schneidlayer aus einem ganzen Stapel von DXF/DWG-Zeichnungen mit Vorher/Nachher-Prüfung über LASERCLEAN.",
+      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "keywords": [
+        "laser",
+        "laserclean",
+        "laser-bereinigung",
+        "bereinigung",
+        "stapel",
+        "schriftfeld",
+        "biegelinien",
+        "dxf",
+        "video",
+        "youtube",
+        "tutorial"
+      ]
+    }
+  }
+}

@@ -23,6 +23,7 @@ import {
   StandardPartKind,
 } from '@niche/index';
 import { SymbolSvgPreview } from './SymbolPreview';
+import { useUiI18n } from './UiLanguageContext';
 
 /**
  * The ONE Symbol Library UI (TOOLPALETTES / SYMBOLS / Insert › Symbol Library / BEDIT & INSERT
@@ -110,6 +111,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   docked = false,
   autoFocusSearch = false,
 }) => {
+  const { tr } = useUiI18n();
   const units = doc.settings.units;
   const [query, setQuery] = useState('');
   const [favorites, setFavorites] = useState<string[]>(() => readStarred());
@@ -263,17 +265,17 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       <input
         ref={searchRef}
         type="search"
-        aria-label="Search symbol library"
+        aria-label={tr("Search symbol library")}
         data-testid="symbol-search-input"
         className="symlib-search"
-        placeholder="Search: door, window, bed, socket, lamp, M10…"
+        placeholder={tr("Search: door, window, bed, socket, lamp, M10…")}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
           if (e.target.value.trim() && (cat === 'Recent' || cat === 'Favorites')) setCat('All');
         }}
       />
-      <div className="symlib-cats" role="tablist" aria-label="Symbol categories">
+      <div className="symlib-cats" role="tablist" aria-label={tr("Symbol categories")}>
         {CATEGORY_TABS.filter((c) => c.key !== 'Custom' || (counts.Custom ?? 0) > 0).map((c) => (
           <button
             key={c.key}
@@ -290,10 +292,10 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
         ))}
       </div>
       <div className="symlib-size-row">
-        <label title="100% = real size. Symbols are converted to your drawing units automatically.">
-          Size
+        <label title={tr("100% = real size. Symbols are converted to your drawing units automatically.")}>
+          {tr("Size")}
           <select
-            aria-label="Symbol size"
+            aria-label={tr("Symbol size")}
             data-testid="symbol-size-select"
             value={String(sizePct)}
             onChange={(e) => {
@@ -314,8 +316,8 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
             ))}
           </select>
         </label>
-        <span className="symlib-units" data-testid="symbol-drawing-units" title="Drawing units (change with UNITS)">
-          Drawing in <strong>{units}</strong>
+        <span className="symlib-units" data-testid="symbol-drawing-units" title={tr("Drawing units (change with UNITS)")}>
+          {tr("Drawing in")} <strong>{units}</strong>
         </span>
       </div>
       {showIsoBar && (
@@ -323,37 +325,37 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           {hasMetric && (
             <>
               <label>
-                Size
+                {tr("Size")}
                 <select
-                  aria-label="ISO Fastener Size"
+                  aria-label={tr("ISO Fastener Size")}
                   data-testid="symbol-iso-size-select"
                   value={isoSearch.effectiveSize}
                   onChange={(e) => handleIsoSizeChange(e.target.value as MetricSize)}
                 >
                   {METRIC_SIZES.map((sz) => (
                     <option key={sz} value={sz}>
-                      {sz} (s={METRIC_FASTENER_TABLE[sz].s} mm)
+                      {sz} (s={METRIC_FASTENER_TABLE[sz].s} {tr("mm)")}
                     </option>
                   ))}
                 </select>
               </label>
               <label>
-                View
+                {tr("View")}
                 <select
-                  aria-label="ISO Part View"
+                  aria-label={tr("ISO Part View")}
                   data-testid="symbol-iso-view-select"
                   value={isoSearch.effectiveView}
                   onChange={(e) => handleIsoViewChange(e.target.value as 'top' | 'side')}
                 >
-                  <option value="top">Top</option>
-                  <option value="side">Side</option>
+                  <option value="top">{tr("Top")}</option>
+                  <option value="side">{tr("Side")}</option>
                 </select>
               </label>
               {isoSearch.effectiveView === 'side' && (
                 <label>
-                  L (mm)
+                  {tr("L (mm)")}
                   <NumberInput
-                    aria-label="ISO Fastener Length mm"
+                    aria-label={tr("ISO Fastener Length mm")}
                     min={5}
                     max={500}
                     step={5}
@@ -367,7 +369,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           )}
           {onOpenStandardParts && (
             <button type="button" data-testid="symbol-open-stdpart-btn" className="mini-btn" onClick={() => onOpenStandardParts(preferredStdPartKind)}>
-              More ISO options ↗
+              {tr("More ISO options ↗")}
             </button>
           )}
         </div>
@@ -384,12 +386,12 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {cat !== 'All' && (
               <button type="button" className="mini-btn accent" onClick={() => setCat('All')}>
-                Show all symbols
+                {tr("Show all symbols")}
               </button>
             )}
             {hasQuery && (
               <button type="button" className="mini-btn" onClick={() => setQuery('')}>
-                Clear search
+                {tr("Clear search")}
               </button>
             )}
           </div>
@@ -433,18 +435,18 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       )}
       {onSaveFolder && Object.keys(doc.blocks).length > 0 && (
         <details className="symlib-save">
-          <summary>Save this drawing’s blocks as “My Blocks”…</summary>
+          <summary>{tr("Save this drawing’s blocks as “My Blocks”…")}</summary>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>
             <input
               type="text"
-              aria-label="Custom palette folder name"
+              aria-label={tr("Custom palette folder name")}
               style={{ width: 150 }}
               value={customFolderName}
               onChange={(e) => setCustomFolderName(e.target.value)}
-              placeholder="Folder name"
+              placeholder={tr("Folder name")}
             />
             <button type="button" className="mini-btn" onClick={() => onSaveFolder(customFolderName.trim() || 'My Blocks')}>
-              Save blocks
+              {tr("Save blocks")}
             </button>
           </div>
         </details>
@@ -490,11 +492,13 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   onDone,
   onClose,
   onRunCommand,
-}) => (
-  <aside className="cad-dock-panel right-dock symbol-palette" data-testid="symbol-palette" aria-label="Symbol Library">
+}) => {
+  const { tr } = useUiI18n();
+  return ((
+  <aside className="cad-dock-panel right-dock symbol-palette" data-testid="symbol-palette" aria-label={tr("Symbol Library")}>
     <div className="dock-header">
-      <span>Symbol Library</span>
-      <button type="button" className="dock-close" onClick={onClose} title="Close Symbol Library" aria-label="Close Symbol Library">
+      <span>{tr("Symbol Library")}</span>
+      <button type="button" className="dock-close" onClick={onClose} title={tr("Close Symbol Library")} aria-label={tr("Close Symbol Library")}>
         ✕
       </button>
     </div>
@@ -502,25 +506,25 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
       {placing ? (
         <>
           <div className="symbol-palette-status-text">
-            Placing <strong>{placing.blockName}</strong>
+            {tr("Placing")} <strong>{placing.blockName}</strong>
             {placing.count > 0 ? ` · ${placing.count} placed` : ''} · {placing.rotDeg}°{placing.flipped ? ' · flipped' : ''}
           </div>
           <div className="symbol-palette-actions">
-            <button type="button" className="mini-btn" onClick={() => onRotate(90)} title="Rotate 90° (R)" aria-label="Rotate 90 degrees (R)">
+            <button type="button" className="mini-btn" onClick={() => onRotate(90)} title={tr("Rotate 90° (R)")} aria-label={tr("Rotate 90 degrees (R)")}>
               ⟲ 90° <kbd>R</kbd>
             </button>
-            <button type="button" className="mini-btn" onClick={onFlip} title="Flip / mirror (F)" aria-label="Flip (F)">
-              ⇋ Flip <kbd>F</kbd>
+            <button type="button" className="mini-btn" onClick={onFlip} title={tr("Flip / mirror (F)")} aria-label={tr("Flip (F)")}>
+              {tr("⇋ Flip")} <kbd>F</kbd>
             </button>
-            <button type="button" className="mini-btn accent" onClick={onDone} title="Finish placing (Enter or Esc)">
-              Done <kbd>Esc</kbd>
+            <button type="button" className="mini-btn accent" onClick={onDone} title={tr("Finish placing (Enter or Esc)")}>
+              {tr("Done")} <kbd>Esc</kbd>
             </button>
           </div>
-          <div className="symbol-palette-hint">Click the drawing to stamp. Click another symbol to switch.</div>
+          <div className="symbol-palette-hint">{tr("Click the drawing to stamp. Click another symbol to switch.")}</div>
         </>
       ) : (
         <div className="symbol-palette-hint">
-          Click a symbol, then click the drawing to place it (it stays on the cursor for more). <kbd>R</kbd> rotates, <kbd>F</kbd> flips, <kbd>Esc</kbd> stops.
+          {tr("Click a symbol, then click the drawing to place it (it stays on the cursor for more).")} <kbd>R</kbd> {tr("rotates,")} <kbd>F</kbd> {tr("flips,")} <kbd>Esc</kbd> {tr("stops.")}
         </div>
       )}
     </div>
@@ -538,8 +542,8 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
       />
     </div>
     {onRunCommand && (
-      <div className="symbol-palette-tools" data-testid="symbol-palette-tools" role="group" aria-label="Next steps after placing symbols">
-        <span className="symbol-palette-tools-label">Next:</span>
+      <div className="symbol-palette-tools" data-testid="symbol-palette-tools" role="group" aria-label={tr("Next steps after placing symbols")}>
+        <span className="symbol-palette-tools-label">{tr("Next:")}</span>
         {PALETTE_FOLLOW_UP_TOOLS.map((t) => (
           <button
             key={t.cmd}
@@ -555,4 +559,5 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
       </div>
     )}
   </aside>
-);
+));
+};

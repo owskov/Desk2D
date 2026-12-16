@@ -20,6 +20,8 @@ import {
   readUpdateTelemetryConsent,
   resolveEffectiveAppUpdateMode,
 } from './libs/core/appPreferences';
+import { loadAppLanguage, readAppLanguage, trUi, trFmt } from './libs/core/i18n';
+import { readStartupPreferences } from './libs/core/startupPreferences';
 import './styles.css';
 
 installGlobalDiagnosticHandlers();
@@ -101,44 +103,51 @@ class AppErrorBoundary extends React.Component<
   };
 
   private handleDownload = (): void => {
+    const lang = readAppLanguage();
     const ok = downloadLocalDiagnosticReport(this.state.error, this.state.componentStack);
     this.setTemporaryStatus(
       ok
-        ? 'Downloaded local diagnostic JSON.'
-        : 'Download blocked by browser — try Copy Diagnostics instead.',
+        ? trUi('Downloaded local diagnostic JSON.', lang)
+        : trUi('Download blocked by browser — try Copy Diagnostics instead.', lang),
     );
   };
 
   /** Only runs on an explicit user click: sends the scrubbed, drawing-free crash summary to desk2d.com. */
   private handleSendReport = (): void => {
     if (this.state.reportState === 'sending' || this.state.reportState === 'sent') return;
+    const lang = readAppLanguage();
     this.setState({ reportState: 'sending' });
     const report = buildLocalDiagnosticReport(this.state.error, this.state.componentStack);
     void submitFeedbackMultipart({ meta: buildCrashReportMeta(report), diagnostics: report })
       .then((res) => {
         if (this.isUnmounted) return;
         if (res.ok) {
-          this.setState({ reportState: 'sent', actionStatus: 'Error report sent — thank you. You can reload now.' });
+          this.setState({ reportState: 'sent', actionStatus: trUi('Error report sent — thank you. You can reload now.', lang) });
         } else {
           this.setState({ reportState: 'failed' });
           this.setTemporaryStatus(
-            `Could not send the report (${res.error || 'server unavailable'}). Use Download Diagnostics JSON and attach it to a GitHub issue instead.`,
+            trFmt(
+              'Could not send the report ({reason}). Use Download Diagnostics JSON and attach it to a GitHub issue instead.',
+              { reason: res.error || trUi('server unavailable', lang) },
+              lang,
+            ),
           );
         }
       })
       .catch(() => {
         if (this.isUnmounted) return;
         this.setState({ reportState: 'failed' });
-        this.setTemporaryStatus('Could not send the report — you appear to be offline. Try Download Diagnostics JSON instead.');
+        this.setTemporaryStatus(trUi('Could not send the report — you appear to be offline. Try Download Diagnostics JSON instead.', lang));
       });
   };
 
   private handleCopy = (): void => {
+    const lang = readAppLanguage();
     void copyLocalDiagnosticReport(this.state.error, this.state.componentStack).then((ok) => {
       this.setTemporaryStatus(
         ok
-          ? 'Copied local diagnostics to clipboard.'
-          : 'Clipboard unavailable in this browser context — try Download Diagnostics JSON.',
+          ? trUi('Copied local diagnostics to clipboard.', lang)
+          : trUi('Clipboard unavailable in this browser context — try Download Diagnostics JSON.', lang),
       );
     });
   };
@@ -147,7 +156,8 @@ class AppErrorBoundary extends React.Component<
     if (!this.state.hasError) {
       return this.props.children;
     }
-    const safeMsg = sanitizeDiagnosticText(this.state.error?.message || 'Unknown error', 800);
+    const lang = readAppLanguage();
+    const safeMsg = sanitizeDiagnosticText(this.state.error?.message || trUi('Unknown error', lang), 800);
     return (
       <div
         role="alert"
@@ -175,13 +185,10 @@ class AppErrorBoundary extends React.Component<
           }}
         >
           <h1 style={{ margin: '0 0 10px', fontSize: 20, fontWeight: 600 }}>
-            Desk2D encountered an unexpected error
+            {trUi('Desk2D encountered an unexpected error', lang)}
           </h1>
           <p style={{ margin: '0 0 16px', fontSize: 14, lineHeight: 1.5, color: '#b9c6d6' }}>
-            Your autosaved drawings remain stored locally in your browser. Reload to restore your
-            workspace. You can help fix this by sending an error report: it contains a
-            privacy-scrubbed technical summary (error, browser/OS info, recent app events) and no drawing
-            data or file names. Nothing is sent unless you click Send Error Report.
+            {trUi('Your autosaved drawings remain stored locally in your browser. Reload to restore your workspace. You can help fix this by sending an error report: it contains a privacy-scrubbed technical summary (error, browser/OS info, recent app events) and no drawing data or file names. Nothing is sent unless you click Send Error Report.', lang)}
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
             <button
@@ -197,7 +204,7 @@ class AppErrorBoundary extends React.Component<
                 cursor: 'pointer',
               }}
             >
-              Reload Desk2D
+              {trUi('Reload Desk2D', lang)}
             </button>
             <button
               type="button"
@@ -215,10 +222,10 @@ class AppErrorBoundary extends React.Component<
               }}
             >
               {this.state.reportState === 'sending'
-                ? 'Sending…'
+                ? trUi('Sending…', lang)
                 : this.state.reportState === 'sent'
-                  ? 'Report Sent ✓'
-                  : 'Send Error Report'}
+                  ? trUi('Report Sent ✓', lang)
+                  : trUi('Send Error Report', lang)}
             </button>
             <button
               type="button"
@@ -232,7 +239,7 @@ class AppErrorBoundary extends React.Component<
                 cursor: 'pointer',
               }}
             >
-              Download Diagnostics JSON
+              {trUi('Download Diagnostics JSON', lang)}
             </button>
             <button
               type="button"
@@ -246,7 +253,7 @@ class AppErrorBoundary extends React.Component<
                 cursor: 'pointer',
               }}
             >
-              Copy Diagnostics
+              {trUi('Copy Diagnostics', lang)}
             </button>
           </div>
           <p
@@ -262,7 +269,7 @@ class AppErrorBoundary extends React.Component<
             {this.state.actionStatus}
           </p>
           <details style={{ fontSize: 12, color: '#9fb0c3' }}>
-            <summary style={{ cursor: 'pointer', marginBottom: 8 }}>Technical error summary</summary>
+            <summary style={{ cursor: 'pointer', marginBottom: 8 }}>{trUi('Technical error summary', lang)}</summary>
             <pre
               style={{
                 margin: 0,
@@ -283,13 +290,26 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <AppErrorBoundary>
-      <App />
-    </AppErrorBoundary>
-  </React.StrictMode>,
-);
+const initialUiLang = readStartupPreferences().language;
+if (typeof document !== 'undefined') {
+  document.documentElement.lang = initialUiLang;
+}
+
+const mountApp = () => {
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
+    </React.StrictMode>,
+  );
+};
+
+// Preload the active UI locale chunk (if lazy) with a tight 250ms ceiling so startup never stalls.
+void Promise.race([
+  loadAppLanguage(initialUiLang),
+  new Promise<void>((resolve) => window.setTimeout(resolve, 250)),
+]).finally(mountApp);
 
 // Register offline PWA service worker ONLY in standalone web production builds
 // (never interferes with Vite HMR in dev or Tauri WebView2 native desktop runtime)

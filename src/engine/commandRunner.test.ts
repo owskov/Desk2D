@@ -1,9 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps, pointInLoops } from '@core/index';
 import { syncAssociativeHatches } from '@parametric/index';
-import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
+import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
 
 describe('Command Engine — Interactive AutoCAD Workflows', () => {
+  it.each([
+    [3, 10, 0], [5, 50, 0], [7, 45, 28], [8, -20, -35], [128, 0, 40],
+  ])('previews exactly the committed %i-sided polygon on edge (%i,%i)', (n, dx, dy) => {
+    const doc = createBlankDocument();
+    const initial = startCommand('POLYGON', doc, new Set()).nextState!;
+    const sized = handleCommandInput(initial, String(n), doc, null, 0).nextState!;
+    const edge = handleCommandInput(sized, 'E', doc, null, 0).nextState!;
+    const a = { x: 10, y: -4 };
+    const b = { x: a.x + dx, y: a.y + dy };
+    const first = handleCommandPoint(edge, a, doc, 0).nextState!;
+    expect(computeCommandPreview(first, a, doc).entities).toHaveLength(0);
+    const ghost = computeCommandPreview(first, b, doc).entities[0];
+    const drawn = handleCommandPoint(first, b, doc, 0).docPatch!(doc).entities[0];
+    if (ghost.type !== 'polyline' || drawn.type !== 'polyline') throw new Error('Expected polygon outlines');
+    expect(ghost.closed).toBe(true);
+    expect(ghost.vertices).toHaveLength(n);
+    expect(ghost.vertices.slice(0, 2)).toEqual([a, b]);
+    expect(ghost.vertices).toEqual(drawn.vertices);
+  });
+
+  it('keeps invalid side counts editable and uses typed distances along an edge', () => {
+    const doc = createBlankDocument();
+    const initial = startCommand('POLYGON', doc, new Set()).nextState!;
+    for (const invalid of ['2', 'abc', '3.5', '129']) {
+      const result = handleCommandInput(initial, invalid, doc, null, 0);
+      expect(result.nextState).toEqual(initial);
+      expect(result.logs?.[0]).toContain('3 to 128');
+      expect(result.docPatch).toBeUndefined();
+    }
+    const edge = handleCommandInput(initial, 'E', doc, null, 0).nextState!;
+    const sized = handleCommandInput(edge, '5', doc, null, 0).nextState!;
+    expect(sized.mode).toBe('EDGE');
+    const first = handleCommandPoint(sized, { x: 0, y: 0 }, doc, 0).nextState!;
+    const result = handleCommandInput(first, '20', doc, { x: 10, y: 0 }, 0).docPatch!(doc).entities[0];
+    if (result.type !== 'polyline') throw new Error('Expected a polygon');
+    expect(result.vertices).toHaveLength(5);
+    expect(result.vertices.slice(0, 2)).toEqual([{ x: 0, y: 0 }, { x: 20, y: 0 }]);
+  });
+
   it.each([64, 65, 256])('hatches a preselected REGION with its hole at %i vertices', (segments) => {
     const doc = createBlankDocument();
     const ring = (radius: number) => Array.from({ length: segments }, (_, i) => ({
@@ -119,6 +158,67 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
 
     expect(res.nextState).toBeNull();
     expect(doc.entities).toHaveLength(3);
+  });
+
+  it.each(['5', ''])('gives center guidance after selecting polygon sides with "%s"', choice => {
+    const doc = createBlankDocument();
+    const initial = startCommand('POLYGON', doc, new Set()).nextState!;
+    const center = handleCommandInput(initial, choice, doc, null, 0).nextState!;
+    const invalid = handleCommandInput(center, 'abc', doc, null, 0);
+    expect(invalid.nextState).toEqual(center);
+    expect(invalid.logs?.[0]).toContain('center');
+    expect(invalid.logs?.[0]).toContain('Edge');
+    const radius = handleCommandPoint(center, { x: 0, y: 0 }, doc, 0).nextState!;
+    expect(handleCommandInput(radius, '-1', doc, { x: 1, y: 1 }, 0).logs?.[0]).toContain('Radius');
+    expect(handleCommandInput(radius, 'abc', doc, null, 0).logs?.[0]).toContain('radius');
+  });
+
+  it('keeps only the placed PLINE segments visible off canvas, including after arc undo', () => {
+    const doc = createBlankDocument();
+    const initial = startCommand('PLINE', doc, new Set()).nextState!;
+    const one = handleCommandPoint(initial, { x: 0, y: 0 }, doc, 0).nextState!;
+    expect(computeCommandPreview(one, null, doc).entities).toHaveLength(0);
+    const two = handleCommandPoint(one, { x: 20, y: 0 }, doc, 0).nextState!;
+    const arc = handleCommandInput(two, 'A', doc, null, 0).nextState!;
+    const three = handleCommandPoint(arc, { x: 25, y: 10 }, doc, 0).nextState!;
+    const preview = computeCommandPreview(three, null, doc);
+    expect(preview.entities).toMatchObject([{ type: 'polyline', vertices: three.polyVerts, closed: false }]);
+    expect(preview.rubberBands).toEqual([]);
+    const undo = handleCommandInput(three, 'U', doc, null, 0).nextState!;
+    expect(undo.polyVerts).toEqual(two.polyVerts);
+    expect(computeCommandPreview(undo, null, doc).entities[0]).toMatchObject({ vertices: two.polyVerts });
+    expect(three.polyVerts![1].bulge).toBeTruthy();
+    expect(doc.entities).toHaveLength(0);
+  });
+
+  it.each(['L', 'A'])('synchronizes PLINE %s prompts, actions and undo with the placed vertices', mode => {
+    const doc = createBlankDocument();
+    let state = startCommand('PLINE', doc, new Set()).nextState!;
+    const input = (value: string) => handleCommandInput(state, value, doc, null, 0);
+    const check = (count: number) => {
+      expect(state.step).toBe(count);
+      expect(state.options.some(o => o.keyword === 'C')).toBe(count >= 3);
+      expect(state.prompt.includes('Close')).toBe(count >= 3);
+      expect(state.promptDa?.includes('Luk')).toBe(count >= 3);
+      expect(state.prompt.includes('Enter')).toBe(count >= 2);
+      expect(state.promptDa?.includes('Enter')).toBe(count >= 2);
+      expect(input('abc').logs?.[0]).toContain('10,20');
+    };
+    expect(input('abc').logs?.[0]).toContain('10,20');
+    state = input('0,0').nextState!;
+    state = input(mode).nextState!;
+    check(1);
+    state = input('20,0').nextState!;
+    check(2);
+    expect(input('C').logs?.[0]).toContain('3 points');
+    state = input('25,10').nextState!;
+    check(3);
+    expect(input('C').docPatch!(doc).entities[0]).toMatchObject({ closed: true });
+    state = input('U').nextState!;
+    check(2);
+    expect(input('').docPatch!(doc).entities[0]).toMatchObject({ closed: false });
+    state = input('U').nextState!;
+    check(1);
   });
 
   it('draws a PLINE with Line + Arc + Close', () => {

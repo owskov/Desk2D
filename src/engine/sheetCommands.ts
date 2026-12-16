@@ -24,6 +24,7 @@ import {
   setLayerHiddenInViewport,
 } from '@core/paperSheet';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
+import { trBi } from '@core/i18n';
 
 /** Commands from this group that are safe (and meaningful) while a Paper Space sheet is active. */
 export const SHEET_PAPER_SPACE_SAFE_COMMANDS: readonly string[] = [
@@ -265,7 +266,7 @@ export function createPlaceEntitiesState(
     name: 'PLACEENTS',
     step: 0,
     mode: 'PLACE',
-    prompt: `${label}: ${uiLang === 'da' ? 'Klik, hvor det øverste venstre hjørne skal stå (OSNAP)' : 'Click to place the top-left corner (OSNAP)'}:`,
+    prompt: `${label}: ${trBi("Click to place the top-left corner (OSNAP)", "Klik, hvor det øverste venstre hjørne skal stå (OSNAP)", uiLang)}:`,
     options: [{ label: 'Cancel', labelDa: 'Annullér', keyword: 'CANCEL' }],
     points: [],
     pendingText: logTemplate,

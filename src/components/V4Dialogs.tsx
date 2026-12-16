@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { parsePatFile } from '@geom/index';
 import { CadDocument, parseLffFont } from '@core/index';
+import { useUiI18n } from './UiLanguageContext';
 
 export type V4StudioTab = 'styles';
 
@@ -23,6 +24,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
   onApplyDoc,
   onClose,
 }) => {
+  const { tr } = useUiI18n();
   const [tab, setTab] = useState<V4StudioTab>(initialTab);
 
   const mountedRef = useRef(true);
@@ -93,16 +95,16 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
         className="modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label="Desk2D Studio"
+        aria-label={tr("Desk2D Studio")}
         tabIndex={-1}
         style={{ width: 780, maxWidth: '94vw', maxHeight: '86vh', overflow: 'auto' }}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
           <div>
-            <h3 style={{ margin: 0 }}>Desk2D Studio</h3>
+            <h3 style={{ margin: 0 }}>{tr("Desk2D Studio")}</h3>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -125,11 +127,11 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
         {tab === 'styles' && (
           <div style={{ display: 'grid', gap: 10 }}>
             <p className="prop-hint" style={{ margin: 0 }}>
-              Section styles and text stroke fonts are managed in <strong>Annotate › Styles &amp; CTB</strong> (SECTIONSTYLE / STYLE).
+              {tr("Section styles and text stroke fonts are managed in")} <strong>{tr("Annotate › Styles &amp; CTB")}</strong> (SECTIONSTYLE / STYLE).
               This tab only imports custom .PAT hatch patterns and checks .LFF stroke fonts.
             </p>
             <label>
-              Import Custom `.PAT` Hatch Pattern:
+              {tr("Import Custom `.PAT` Hatch Pattern:")}
               <textarea rows={3} value={patInput} onChange={(e) => setPatInput(e.target.value)} style={{ width: '100%', fontFamily: 'monospace' }} />
             </label>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -160,7 +162,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                   );
                 }}
               >
-                Import .PAT Pattern(s)
+                {tr("Import .PAT Pattern(s)")}
               </button>
               <button
                 type="button"
@@ -171,7 +173,7 @@ export const V4StudioDialog: React.FC<V4StudioDialogProps> = ({
                   setStyleMsg(`Validated .LFF stroke font: ${glyphCount} glyph(s) parsed cleanly (letterSpacing=${parsedFont.letterSpacing.toFixed(2)}).`);
                 }}
               >
-                Validate .LFF Stroke Font
+                {tr("Validate .LFF Stroke Font")}
               </button>
             </div>
             <textarea rows={3} value={lffInput} onChange={(e) => setLffInput(e.target.value)} style={{ width: '100%', fontFamily: 'monospace', fontSize: 11 }} />

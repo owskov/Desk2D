@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { useUiI18n } from './UiLanguageContext';
 
 export interface ConfirmDialogRequest {
   title: string;
@@ -23,6 +24,7 @@ interface ConfirmDialogProps {
  * Supports 2 or 3 actions (e.g. Save & Close / Discard / Cancel) and focuses the safest button by default.
  */
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss }) => {
+  const { tr } = useUiI18n();
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -83,7 +85,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
       >
         <div className="modal-header">
           <h3 id="confirm-dialog-title">{request.title}</h3>
-          <button type="button" className="dock-close-btn" onClick={handleCancel} aria-label="Close">
+          <button type="button" className="dock-close-btn" onClick={handleCancel} aria-label={tr("Close")}>
             ×
           </button>
         </div>

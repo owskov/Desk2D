@@ -52,9 +52,11 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
 
 export interface AiAssistantSettings {
   preset: AiProviderPresetId;
+  endpoints?: Partial<Record<AiProviderPresetId, { baseUrl: string; model: string }>>;
   baseUrl: string;
   model: string;
   voiceLang: string;
+  followUiLanguage?: boolean;
   autoSpeak: boolean;
   useWhisperFallback: boolean;
   whisperModel: string;
@@ -95,6 +97,7 @@ export function getDefaultAiSettings(): AiAssistantSettings {
     baseUrl: defaultPreset.baseUrl,
     model: defaultPreset.defaultModel,
     voiceLang: 'da-DK',
+    followUiLanguage: true,
     autoSpeak: false,
     useWhisperFallback: false,
     whisperModel: 'whisper-1',
@@ -103,19 +106,56 @@ export function getDefaultAiSettings(): AiAssistantSettings {
   };
 }
 
-export function loadAiSettings(): AiAssistantSettings {
+export function switchAiPreset(settings: AiAssistantSettings, id: AiProviderPresetId): AiAssistantSettings {
+  const preset = AI_PROVIDER_PRESETS.find(p => p.id === id);
+  if (!preset || settings.preset === id) return settings;
+  // Retain provider configuration only. Credentials stay in session storage by origin.
+  const endpoints = { ...settings.endpoints, [settings.preset]: { baseUrl: settings.baseUrl, model: settings.model } };
+  const saved = endpoints[id];
+  return { ...settings, endpoints, preset: id, baseUrl: saved?.baseUrl ?? preset.baseUrl, model: saved?.model ?? preset.defaultModel };
+}
+
+export function aiRequestError(message: string, preset: AiProviderPresetId, da: boolean) {
+  if (/HTTP (401|403)\b/.test(message)) return da
+    ? 'Adgang afvist. Kontrollér API-nøglen og adgangen til modellen i Indstillinger.'
+    : 'Access denied. Check the API key and model access in Settings.';
+  if (!/Failed to fetch|NetworkError|ECONNREFUSED|Load failed/i.test(message)) return message;
+  if (preset === 'ollama' || preset === 'lmstudio') return da
+    ? 'Kontrollér, at den lokale server kører, og at adressen er korrekt.'
+    : 'Check that the local server is running and the endpoint is correct.';
+  const provider = preset === 'openai' ? 'OpenAI' : da ? 'Udbyderen' : 'Provider';
+  return provider + (da
+    ? ' kunne ikke kontaktes. Kontrollér API-nøgle, adresse og netværk. Browseren kan have blokeret svaret (CORS).'
+    : ' could not be reached. Check the API key, endpoint and network. The browser may have blocked the response (CORS).');
+}
+
+export function loadAiSettings(defaultVoiceLang?: string): AiAssistantSettings {
   const def = getDefaultAiSettings();
+  if (defaultVoiceLang) def.voiceLang = defaultVoiceLang;
   if (typeof window === 'undefined') return def;
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return def;
     const parsed = JSON.parse(raw) as Partial<AiAssistantSettings>;
     const validPreset = AI_PROVIDER_PRESETS.some((p) => p.id === parsed.preset) ? parsed.preset! : def.preset;
+    const endpoints: NonNullable<AiAssistantSettings['endpoints']> = {};
+    for (const { id } of AI_PROVIDER_PRESETS) {
+      const item = parsed.endpoints?.[id];
+      if (item && typeof item.baseUrl === 'string' && typeof item.model === 'string') {
+        endpoints[id] = { baseUrl: item.baseUrl, model: item.model };
+      }
+    }
+    // Keep an existing language choice from older versions until the user selects Auto.
+    const savedVoice = typeof parsed.voiceLang === 'string' ? parsed.voiceLang.trim() : '';
+    const followUiLanguage = parsed.followUiLanguage === true || !savedVoice;
+    const selected = AI_PROVIDER_PRESETS.find(p => p.id === validPreset)!;
     return {
+      ...(Object.keys(endpoints).length ? { endpoints } : {}),
       preset: validPreset,
-      baseUrl: typeof parsed.baseUrl === 'string' && parsed.baseUrl.trim() ? parsed.baseUrl.trim() : def.baseUrl,
-      model: typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : def.model,
-      voiceLang: typeof parsed.voiceLang === 'string' && parsed.voiceLang.trim() ? parsed.voiceLang.trim() : def.voiceLang,
+      baseUrl: typeof parsed.baseUrl === 'string' && parsed.baseUrl.trim() ? parsed.baseUrl.trim() : selected.baseUrl,
+      model: typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : selected.defaultModel,
+      voiceLang: followUiLanguage ? def.voiceLang : savedVoice,
+      followUiLanguage,
       autoSpeak: parsed.autoSpeak === true,
       useWhisperFallback: parsed.useWhisperFallback === true,
       whisperModel:
@@ -287,7 +327,7 @@ function buildCadSystemPrompt(
     : '';
 
   return [
-    'You are the built-in Free2dCad 2D CAD Drafting Assistant.',
+    'You are the built-in Desk2D 2D CAD Drafting Assistant.',
     'You work strictly in 2D Cartesian coordinates (X right, Y up; angles in degrees CCW).',
     'Reply concisely in the same language the user writes or speaks in (e.g. Danish or English).',
     'Always use the provided CAD tools (`cad_add_entities`, `cad_modify_entities`, `cad_manage_layers_blocks`, `cad_run_script`, `cad_run_lisp`, `cad_inspect_summary`, `cad_query_entities`, `cad_measure_and_check`, `cad_render_preview`, `cad_get_ui_context`) to inspect or edit the drawing rather than only describing steps.',

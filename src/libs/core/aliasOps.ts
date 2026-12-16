@@ -1,3 +1,4 @@
+import { trUi, type AppLanguage } from './i18n';
 import { COMMAND_CATALOG, resolveCommandName } from './commands';
 import type { PreferenceStorageLike } from './appPreferences';
 
@@ -54,6 +55,36 @@ function editDistance(a: string, b: string, cap = 3): number {
     if (rowMin > cap) return cap + 1;
   }
   return prev[b.length];
+}
+
+// Guide suggestions are never executed. Prefer a local tool label over a
+// similarly spelled command code, and show only the closest alternatives.
+export function suggestGuideCommands(input: string, lang: AppLanguage): string[] {
+  const q = input.trim().toUpperCase();
+  if (q.length < 2) return [];
+  let best = q.length <= 4 ? 1 : 2;
+  const matches: string[] = [];
+  if (q.includes(' ')) {
+    const phrases = [
+      { name: 'OFFSET', examples: ['PARALLEL KOPI', 'PARALLEL COPY'] },
+      { name: 'DIMLINEAR', examples: ['VANDRET MÅL', 'LODRET MÅL', 'HORIZONTAL DIMENSION', 'VERTICAL DIMENSION'] },
+    ];
+    for (const { name, examples } of phrases) {
+      if (examples.some(phrase => editDistance(q, phrase, 2) <= 2)) return [name];
+    }
+  }
+  for (const { name, label } of COMMAND_CATALOG) {
+    const local = trUi(label, lang, 'cmdLabel').toUpperCase();
+    const distance = Math.min(editDistance(q, local, 2), editDistance(q, name, 2));
+    // A transposition in a translated label (e.g. spjel → spejl) counts as one typo.
+    const i = distance === 2 && local.length === q.length ? [...q].findIndex((c, j) => c !== local[j]) : -1;
+    const cost = i >= 0 && q.slice(0, i) + q[i + 1] + q[i] + q.slice(i + 2) === local ? 1 : distance;
+    if (cost > best) continue;
+    if (cost < best) matches.length = 0;
+    best = cost;
+    matches.push(name);
+  }
+  return matches.slice(0, 3);
 }
 
 /** Closest known command names for a mistyped command (e.g. CIRCEL → CIRCLE). */

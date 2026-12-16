@@ -1,4 +1,5 @@
 import { bboxUnion, isBBoxValid } from '@geom/index';
+import { type AppLanguage } from './i18n';
 import { type CadDocument, type CadEntity, type LayoutConfig, type CircleEntity } from './types';
 import { computeDimensionGeometry, createId, entityBBox, makeBaseProps } from './entityOps';
 import { autoDimensionDocument } from './partDimensions';
@@ -25,7 +26,7 @@ export interface SheetProfile {
   tolerance: string;
   datum: SheetOrigin;
   standards: string[];
-  language: 'en' | 'da';
+  language: AppLanguage;
   borderMm: number;
   note: string;
   layer: string;

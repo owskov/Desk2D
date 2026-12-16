@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
 import {
   type AppLanguage,
+  trBi,
   AssociativeArrayMeta,
   CadDocument,
   CadEntity,
@@ -35,6 +36,8 @@ import type { CommandOutcomeBanner } from './CommandOutcomeBar';
 import { SectionStylesPanel } from './SectionStylesPanel';
 import { createVerbFirstPickState, placementBlockedReason } from '../engine/annotatePlacement';
 import type { ActiveCommandState } from '../engine/commandRunner';
+import { useUiI18n } from './UiLanguageContext';
+import { trFmt } from '@core/i18n';
 
 export interface FindMatchItem {
   key: string;
@@ -283,6 +286,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   onUxOverlayChange,
   onPublishOutcome,
 }) => {
+  const { tr } = useUiI18n();
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
   const [matchCase, setMatchCase] = useState(false);
@@ -344,7 +348,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     onLog([`FIND: Replaced 1 occurrence of "${query}" with "${replacement}".`]);
     onPublishOutcome({
       cmd: 'FIND',
-      summary: uiLang === 'da' ? `Erstattede 1 forekomst af "${query}"` : `Replaced 1 occurrence of "${query}"`,
+      summary: trFmt("Replaced 1 occurrence of \"{v0}\"", { v0: query }, uiLang),
       tone: 'success',
       changedIds: [target.entityId],
       bounds: target.bbox,
@@ -364,9 +368,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     onPublishOutcome({
       cmd: 'FIND',
       summary:
-        uiLang === 'da'
-          ? `Erstattede ${snap.count} forekomst(er) af "${query}" med "${replacement}"`
-          : `Replaced ${snap.count} occurrence(s) of "${query}" with "${replacement}"`,
+        trFmt("Replaced {v0} occurrence(s) of \"{v1}\" with \"{v2}\"", { v0: snap.count, v1: query, v2: replacement }, uiLang),
       tone: 'success',
       changedIds: snap.changedIds,
     });
@@ -375,7 +377,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   return (
     <ToolDock
       id="find"
-      title={uiLang === 'da' ? 'Find & erstat' : 'Find & Replace'}
+      title={tr("Find & Replace")}
       commandBadge="FIND"
       uiLang={uiLang}
       onClose={onClose}
@@ -388,7 +390,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
             data-testid="find-replace-one"
             onClick={handleReplaceOne}
           >
-            {uiLang === 'da' ? 'Erstat' : 'Replace'}
+            {tr("Replace")}
           </button>
           <button
             type="button"
@@ -397,14 +399,14 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
             data-testid="find-replace-all"
             onClick={handleReplaceAll}
           >
-            {uiLang === 'da' ? `Erstat alle (${matches.length})` : `Replace All (${matches.length})`}
+            {trFmt("Replace All ({v0})", { v0: matches.length }, uiLang)}
           </button>
         </div>
       }
     >
       <div className="tool-dock-form">
         <label>
-          {uiLang === 'da' ? 'Find tekst' : 'Find What'}
+          {tr("Find What")}
           <input
             type="text"
             data-autofocus="true"
@@ -420,11 +422,11 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
                 focusMatch(e.shiftKey ? safeIdx - 1 : safeIdx + 1);
               }
             }}
-            placeholder="TEXT, MTEXT, LEADER, TABLE, DIM, ATTR..."
+            placeholder={tr("TEXT, MTEXT, LEADER, TABLE, DIM, ATTR...")}
           />
         </label>
         <label>
-          {uiLang === 'da' ? 'Erstat med' : 'Replace With'}
+          {tr("Replace With")}
           <input
             type="text"
             data-testid="find-replace-input"
@@ -435,7 +437,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
         <div className="tool-dock-inline-options">
           <label className="check-inline">
             <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
-            {uiLang === 'da' ? 'Skeln store/små' : 'Match Case'}
+            {tr("Match Case")}
           </label>
           <label className="check-inline" title={selectedIds.size === 0 ? 'Select objects on canvas first' : undefined}>
             <input
@@ -444,7 +446,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
               checked={useSelection && selectedIds.size > 0}
               onChange={(e) => setUseSelection(e.target.checked)}
             />
-            {uiLang === 'da' ? `Kun markering (${selectedIds.size})` : `Selection (${selectedIds.size})`}
+            {trFmt("Selection ({v0})", { v0: selectedIds.size }, uiLang)}
           </label>
         </div>
 
@@ -452,12 +454,8 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           <span className="tool-dock-nav-count" data-testid="find-match-count">
             {matches.length === 0
               ? query
-                ? uiLang === 'da'
-                  ? '0 træffere'
-                  : '0 matches'
-                : uiLang === 'da'
-                  ? 'Skriv for at søge'
-                  : 'Type to search'
+                ? tr("0 matches")
+                : tr("Type to search")
               : `${safeIdx + 1} / ${matches.length}`}
           </span>
           <div className="tool-dock-nav-btns">
@@ -467,7 +465,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
               disabled={matches.length === 0}
               data-testid="find-prev-btn"
               onClick={() => focusMatch(safeIdx - 1)}
-              title={uiLang === 'da' ? 'Forrige (Shift+Enter)' : 'Previous (Shift+Enter)'}
+              title={tr("Previous (Shift+Enter)")}
             >
               ‹
             </button>
@@ -477,7 +475,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
               disabled={matches.length === 0}
               data-testid="find-next-btn"
               onClick={() => focusMatch(safeIdx + 1)}
-              title={uiLang === 'da' ? 'Næste (Enter)' : 'Next (Enter)'}
+              title={tr("Next (Enter)")}
             >
               ›
             </button>
@@ -488,7 +486,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
               data-testid="find-zoom-btn"
               onClick={() => focusMatch(safeIdx, true)}
             >
-              {uiLang === 'da' ? 'Zoom' : 'Zoom'}
+              {tr("Zoom")}
             </button>
           </div>
         </div>
@@ -531,13 +529,14 @@ export const NamedViewsPanel: React.FC<NamedViewsPanelProps> = ({
   onRestore,
   onDelete,
 }) => {
+  const { tr } = useUiI18n();
   const [name, setName] = useState(`View_${views.length + 1}`);
   return (
     <ToolDock
       id="views"
-      title={uiLang === 'da' ? 'Gemte udsnit' : 'Named Views'}
+      title={tr("Named Views")}
       commandBadge="VIEW"
-      subtitle={uiLang === 'da' ? 'Skift udsnit uden at lukke panelet' : 'Jump between saved views while inspecting'}
+      subtitle={tr("Jump between saved views while inspecting")}
       uiLang={uiLang}
       onClose={onClose}
     >
@@ -549,7 +548,7 @@ export const NamedViewsPanel: React.FC<NamedViewsPanelProps> = ({
             style={{ flex: 1, minWidth: 0 }}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={uiLang === 'da' ? 'Navn på udsnit…' : 'Bookmark name…'}
+            placeholder={tr("Bookmark name…")}
           />
           <button
             type="button"
@@ -561,14 +560,12 @@ export const NamedViewsPanel: React.FC<NamedViewsPanelProps> = ({
               setName(`View_${views.length + 2}`);
             }}
           >
-            + Save Current View
+            {tr("+ Save Current View")}
           </button>
         </div>
         {views.length === 0 ? (
           <p className="prop-hint">
-            {uiLang === 'da'
-              ? 'Ingen gemte udsnit endnu. Gem nuværende pan/zoom for 1-kliks navigation.'
-              : 'No saved views yet. Save your current pan/zoom position for 1-click navigation.'}
+            {tr("No saved views yet. Save your current pan/zoom position for 1-click navigation.")}
           </p>
         ) : (
           <div className="layer-list">
@@ -592,7 +589,7 @@ export const NamedViewsPanel: React.FC<NamedViewsPanelProps> = ({
                     style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                     onClick={() => onRestore(v.camera)}
                   >
-                    Go To
+                    {tr("Go To")}
                   </button>
                   <button type="button" className="mini-btn" style={{ flexShrink: 0 }} onClick={() => onDelete(v.id)}>
                     ×
@@ -608,6 +605,7 @@ export const NamedViewsPanel: React.FC<NamedViewsPanelProps> = ({
 };
 
 export const QuickCalcPanel: React.FC<{ uiLang: AppLanguage; onClose: () => void }> = ({ uiLang, onClose }) => {
+  const { tr } = useUiI18n();
   const [expr, setExpr] = useState('25.4 * 12');
   const [uVal, setUVal] = useState(100);
   const [fromU, setFromU] = useState<CadUnit>('mm');
@@ -620,32 +618,32 @@ export const QuickCalcPanel: React.FC<{ uiLang: AppLanguage; onClose: () => void
   return (
     <ToolDock
       id="calc"
-      title={uiLang === 'da' ? 'QuickCalc & Enheder' : 'CAD QuickCalc'}
+      title={tr("CAD QuickCalc")}
       commandBadge="CAL"
       uiLang={uiLang}
       onClose={onClose}
     >
       <div className="tool-dock-form">
         <label>
-          {uiLang === 'da' ? 'Regneudtryk (fx 1250/4 + 32.5)' : 'Arithmetic Expression (e.g. 1250/4 + 32.5)'}
+          {tr("Arithmetic Expression (e.g. 1250/4 + 32.5)")}
           <input type="text" data-autofocus="true" value={expr} onChange={(e) => setExpr(e.target.value)} />
         </label>
         <div className="prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4 }}>
-          <span>{uiLang === 'da' ? 'Resultat' : 'Result'}</span>
+          <span>{tr("Result")}</span>
           <strong style={{ color: 'var(--green)', fontSize: 14 }}>
             {result !== null ? Number(result.toFixed(6)) : 'Invalid expression'}
           </strong>
         </div>
         <div className="prop-section-title" style={{ marginTop: 8 }}>
-          {uiLang === 'da' ? 'Enhedsomregner' : 'Engineering Unit Converter'}
+          {tr("Engineering Unit Converter")}
         </div>
         <div className="grid-2">
           <label>
-            {uiLang === 'da' ? 'Værdi' : 'Value'}
+            {tr("Value")}
             <NumberInput value={uVal} onChange={(e) => setUVal(Number(e.target.value))} />
           </label>
           <label>
-            {uiLang === 'da' ? 'Fra' : 'From'}
+            {tr("From")}
             <select value={fromU} onChange={(e) => setFromU(e.target.value as CadUnit)}>
               <option value="mm">mm</option>
               <option value="cm">cm</option>
@@ -655,7 +653,7 @@ export const QuickCalcPanel: React.FC<{ uiLang: AppLanguage; onClose: () => void
             </select>
           </label>
           <label>
-            {uiLang === 'da' ? 'Til' : 'To'}
+            {tr("To")}
             <select value={toU} onChange={(e) => setToU(e.target.value as CadUnit)}>
               <option value="mm">mm</option>
               <option value="cm">cm</option>
@@ -665,7 +663,7 @@ export const QuickCalcPanel: React.FC<{ uiLang: AppLanguage; onClose: () => void
             </select>
           </label>
           <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', borderRadius: 4 }}>
-            <span>{uiLang === 'da' ? 'Omregnet' : 'Converted'}</span>
+            <span>{tr("Converted")}</span>
             <strong style={{ color: 'var(--accent)' }}>
               {converted.toFixed(4)} {toU}
             </strong>
@@ -693,6 +691,7 @@ export const PurgePanel: React.FC<PurgePanelProps> = ({
   onLog,
   onPublishOutcome,
 }) => {
+  const { tr } = useUiI18n();
   const candidates = useMemo(() => purgeDocument(doc), [doc]);
   const [checkedLayers, setCheckedLayers] = useState<Set<string>>(() => new Set(candidates.removedLayers));
   const [checkedBlocks, setCheckedBlocks] = useState<Set<string>>(() => new Set(candidates.removedBlocks));
@@ -742,9 +741,7 @@ export const PurgePanel: React.FC<PurgePanelProps> = ({
     onPublishOutcome({
       cmd: 'PURGE',
       summary:
-        uiLang === 'da'
-          ? `Fjernede ${preview.removedLayers.length} ubrugt(e) lag og ${preview.removedBlocks.length} blok(ke).`
-          : `Removed ${preview.removedLayers.length} unused layer(s) and ${preview.removedBlocks.length} unused block(s).`,
+        trFmt("Removed {v0} unused layer(s) and {v1} unused block(s).", { v0: preview.removedLayers.length, v1: preview.removedBlocks.length }, uiLang),
       tone: 'success',
       details,
     });
@@ -753,19 +750,17 @@ export const PurgePanel: React.FC<PurgePanelProps> = ({
   return (
     <ToolDock
       id="purge"
-      title={uiLang === 'da' ? 'Ryd ubrugte (Purge)' : 'Purge Unused'}
+      title={tr("Purge Unused")}
       commandBadge="PURGE"
       subtitle={
-        uiLang === 'da'
-          ? 'Vælg hvilke ubrugte lag og blokke der skal fjernes'
-          : 'Choose which unused layers and block definitions to remove'
+        tr("Choose which unused layers and block definitions to remove")
       }
       uiLang={uiLang}
       onClose={onClose}
       footer={
         <div className="tool-dock-footer-row">
           <button type="button" className="mini-btn" onClick={onClose}>
-            {uiLang === 'da' ? 'Luk' : 'Close'}
+            {tr("Close")}
           </button>
           <button
             type="button"
@@ -774,25 +769,21 @@ export const PurgePanel: React.FC<PurgePanelProps> = ({
             data-testid="purge-apply-btn"
             onClick={handlePurge}
           >
-            {uiLang === 'da' ? `Ryd valgte (${selectedTotal})` : `Purge Selected (${selectedTotal})`}
+            {trFmt("Purge Selected ({v0})", { v0: selectedTotal }, uiLang)}
           </button>
         </div>
       }
     >
       {totalCandidates === 0 ? (
         <p className="prop-hint" data-testid="purge-empty">
-          {uiLang === 'da'
-            ? '✓ Ingen ubrugte lag eller blokdefinitioner i tegningen.'
-            : '✓ No unused layers or block definitions in this drawing.'}
+          {tr("✓ No unused layers or block definitions in this drawing.")}
         </p>
       ) : (
         <div className="tool-dock-form">
           {candidates.removedLayers.length > 0 && (
             <div className="purge-section">
               <div className="prop-section-title">
-                {uiLang === 'da'
-                  ? `Ubrugte lag (${candidates.removedLayers.length})`
-                  : `Unused Layers (${candidates.removedLayers.length})`}
+                {trFmt("Unused Layers ({v0})", { v0: candidates.removedLayers.length }, uiLang)}
               </div>
               {candidates.removedLayers.map((layer) => (
                 <label key={layer} className="check-inline purge-item">
@@ -816,9 +807,7 @@ export const PurgePanel: React.FC<PurgePanelProps> = ({
           {candidates.removedBlocks.length > 0 && (
             <div className="purge-section">
               <div className="prop-section-title">
-                {uiLang === 'da'
-                  ? `Ubrugte blokke (${candidates.removedBlocks.length})`
-                  : `Unused Blocks (${candidates.removedBlocks.length})`}
+                {trFmt("Unused Blocks ({v0})", { v0: candidates.removedBlocks.length }, uiLang)}
               </div>
               {candidates.removedBlocks.map((blk) => (
                 <label key={blk} className="check-inline purge-item">
@@ -958,6 +947,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   onUxOverlayChange,
   onClose,
 }) => {
+  const { tr } = useUiI18n();
   const editMembers = editArrayId ? doc.entities.filter((e) => e.arrayMeta?.arrayId === editArrayId) : [];
   const editMeta = editMembers[0]?.arrayMeta;
   const defaultArrSp =
@@ -1070,7 +1060,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   useEffect(() => {
     const markers: UxInspectMarker[] = [];
     if (mode === 'polar' && Number.isFinite(cx) && Number.isFinite(cy)) {
-      markers.push({ point: { x: cx, y: cy }, kind: 'match', label: uiLang === 'da' ? 'Center' : 'Center' });
+      markers.push({ point: { x: cx, y: cy }, kind: 'match', label: tr("Center") });
     }
     const highlightIds =
       mode === 'path' && (editing ? editMeta?.pathEntityId : pathId)
@@ -1102,13 +1092,13 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
           : `Array (${selectedCount} selected object${selectedCount === 1 ? '' : 's'})`
       }
       commandBadge={editing ? 'ARRAYEDIT' : 'ARRAY'}
-      subtitle={uiLang === 'da' ? 'Live forhåndsvisning på tegningen' : 'Live preview on canvas before committing'}
+      subtitle={tr("Live preview on canvas before committing")}
       uiLang={uiLang}
       onClose={onClose}
       footer={
         <div className="tool-dock-footer-row">
           <button type="button" className="mini-btn" onClick={onClose}>
-            Cancel
+            {tr("Cancel")}
           </button>
           <button
             type="button"
@@ -1139,36 +1129,32 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
       <div className="tool-dock-form">
         <div className="modal-tabs" style={{ padding: 0, borderBottom: '1px solid var(--border)', marginBottom: 4 }}>
           <button type="button" className={mode === 'rect' ? 'active' : ''} disabled={editing && mode !== 'rect'} onClick={() => setMode('rect')}>
-            Rectangular
+            {tr("Rectangular")}
           </button>
           <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => setMode('polar')}>
-            Polar
+            {tr("Polar")}
           </button>
           <button type="button" className={mode === 'path' ? 'active' : ''} disabled={editing && mode !== 'path'} onClick={() => setMode('path')}>
-            Path Array
+            {tr("Path Array")}
           </button>
         </div>
 
         <div className="array-preview-pill" data-testid="array-preview-status">
           {preview.totalCopies > 0
             ? preview.truncated
-              ? uiLang === 'da'
-                ? `Live preview: viser ${ARRAY_PREVIEW_CAP} af ${preview.totalCopies} kopier`
-                : `Live preview: showing ${ARRAY_PREVIEW_CAP} of ${preview.totalCopies} copies`
+              ? trFmt("Live preview: showing {v0} of {v1} copies", { v0: ARRAY_PREVIEW_CAP, v1: preview.totalCopies }, uiLang)
               : uiLang === 'da'
                 ? `Live preview: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'kopi' : 'kopier'}`
                 : `Live preview: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'copy' : 'copies'}`
-            : uiLang === 'da'
-              ? 'Juster felterne for at se live preview'
-              : 'Adjust values to preview copies on canvas'}
+            : tr("Adjust values to preview copies on canvas")}
         </div>
 
         {mode === 'rect' ? (
           <div className="grid-2">
-            <label>Rows<NumberInput min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
-            <label>Columns<NumberInput min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
-            <label>Row Spacing (ΔY)<NumberInput step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
-            <label>Column Spacing (ΔX)<NumberInput step="any" {...numField('colSp', colSp, setColSp)} /></label>
+            <label>{tr("Rows")}<NumberInput min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+            <label>{tr("Columns")}<NumberInput min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+            <label>{tr("Row Spacing (ΔY)")}<NumberInput step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
+            <label>{tr("Column Spacing (ΔX)")}<NumberInput step="any" {...numField('colSp', colSp, setColSp)} /></label>
           </div>
         ) : mode === 'polar' ? (
           <div className="grid-2">
@@ -1179,27 +1165,23 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
               onClick={onStartPickCenter}
             >
               {pickingKind === 'array-center'
-                ? uiLang === 'da'
-                  ? 'Klik centerpunkt på tegningen… (Esc fortryd)'
-                  : 'Click center point on canvas… (Esc to cancel)'
-                : uiLang === 'da'
-                  ? '⌖ Vælg center på tegningen'
-                  : '⌖ Pick Center on Canvas'}
+                ? tr("Click center point on canvas… (Esc to cancel)")
+                : tr("⌖ Pick Center on Canvas")}
             </button>
-            <label>Center X<NumberInput step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
-            <label>Center Y<NumberInput step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
-            <label>Total Items<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
-            <label>Fill Angle (°)<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
+            <label>{tr("Center X")}<NumberInput step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
+            <label>{tr("Center Y")}<NumberInput step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
+            <label>{tr("Total Items")}<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
+            <label>{tr("Fill Angle (°)")}<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
             <label className="check-inline span-2">
               <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
-              Rotate items as copied
+              {tr("Rotate items as copied")}
             </label>
           </div>
         ) : editing ? (
           <div className="grid-2">
             {editPathMissing && (
               <p className="span-2" role="alert" style={{ color: 'var(--danger, #f87171)', margin: 0 }}>
-                The path curve of this array was erased, so it cannot be updated. Undo the erase, or use Array again on the objects to make a new array.
+                {tr("The path curve of this array was erased, so it cannot be updated. Undo the erase, or use Array again on the objects to make a new array.")}
               </p>
             )}
             <label className="span-2">
@@ -1208,7 +1190,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
             </label>
             <label className="check-inline span-2">
               <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
-              Align items tangent to path curve
+              {tr("Align items tangent to path curve")}
             </label>
           </div>
         ) : (
@@ -1220,27 +1202,23 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
               onClick={onStartPickPath}
             >
               {pickingKind === 'array-path'
-                ? uiLang === 'da'
-                  ? 'Klik en kurve på tegningen… (Esc fortryd)'
-                  : 'Click a curve on canvas… (Esc to cancel)'
-                : uiLang === 'da'
-                  ? '⌖ Vælg stikurve på tegningen'
-                  : '⌖ Pick Path Curve on Canvas'}
+                ? tr("Click a curve on canvas… (Esc to cancel)")
+                : tr("⌖ Pick Path Curve on Canvas")}
             </button>
             <label className="span-2">
-              Path Curve (Line / Polyline / Arc / Circle / Spline)
+              {tr("Path Curve (Line / Polyline / Arc / Circle / Spline)")}
               <select value={pathId} onChange={(e) => setPathId(e.target.value)}>
-                {pathCandidates.length === 0 && <option value="">No unselected curve in drawing</option>}
+                {pathCandidates.length === 0 && <option value="">{tr("No unselected curve in drawing")}</option>}
                 {pathCandidates.map((c, idx) => (
                   <option key={c.id} value={c.id}>{formatCandidate(c, idx)}</option>
                 ))}
               </select>
             </label>
             <label>
-              Distribution Mode
+              {tr("Distribution Mode")}
               <select value={pathMode} onChange={(e) => setPathMode(e.target.value as 'count' | 'distance')}>
-                <option value="count">Divide (Total Items)</option>
-                <option value="distance">Measure (Fixed Spacing)</option>
+                <option value="count">{tr("Divide (Total Items)")}</option>
+                <option value="distance">{tr("Measure (Fixed Spacing)")}</option>
               </select>
             </label>
             <label>
@@ -1249,14 +1227,14 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
             </label>
             <label className="check-inline span-2">
               <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
-              Align items tangent to path curve
+              {tr("Align items tangent to path curve")}
             </label>
           </div>
         )}
 
         {(fieldChecks.some((v) => !v) || (mode === 'polar' && !(centerOk(cxText) && centerOk(cyText)))) && (
           <p role="alert" style={{ color: 'var(--danger, #f87171)', margin: 0, fontSize: 11 }}>
-            Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.
+            {tr("Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.")}
           </p>
         )}
       </div>
@@ -1279,6 +1257,7 @@ export const QSelectPanel: React.FC<QSelectPanelProps> = ({
   onUxOverlayChange,
   onClose,
 }) => {
+  const { tr } = useUiI18n();
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [layerFilter, setLayerFilter] = useState<string>('ALL');
 
@@ -1306,15 +1285,15 @@ export const QSelectPanel: React.FC<QSelectPanelProps> = ({
   return (
     <ToolDock
       id="qselect"
-      title={uiLang === 'da' ? 'Hurtig markering' : 'Quick Select'}
+      title={tr("Quick Select")}
       commandBadge="QSELECT"
-      subtitle={uiLang === 'da' ? 'Matchende objekter fremhæves live på tegningen' : 'Matching objects highlight live on canvas'}
+      subtitle={tr("Matching objects highlight live on canvas")}
       uiLang={uiLang}
       onClose={onClose}
       footer={
         <div className="tool-dock-footer-row">
           <button type="button" className="mini-btn" onClick={onClose}>
-            Cancel
+            {tr("Cancel")}
           </button>
           <button
             type="button"
@@ -1326,32 +1305,32 @@ export const QSelectPanel: React.FC<QSelectPanelProps> = ({
               onClose();
             }}
           >
-            Select {matches.length} Object(s)
+            {tr("Select")} {matches.length} {tr("Object(s)")}
           </button>
         </div>
       }
     >
       <div className="tool-dock-form">
         <label>
-          Object Type
+          {tr("Object Type")}
           <select data-testid="qselect-type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-            <option value="ALL">All Object Types</option>
+            <option value="ALL">{tr("All Object Types")}</option>
             {QSELECT_ENTITY_TYPES.map((t) => (
               <option key={t} value={t}>{t.toUpperCase()}</option>
             ))}
           </select>
         </label>
         <label>
-          Layer
+          {tr("Layer")}
           <select data-testid="qselect-layer" value={layerFilter} onChange={(e) => setLayerFilter(e.target.value)}>
-            <option value="ALL">All Layers</option>
+            <option value="ALL">{tr("All Layers")}</option>
             {doc.layers.map((l) => (
               <option key={l.name} value={l.name}>{l.name}</option>
             ))}
           </select>
         </label>
         <p className="prop-hint" data-testid="qselect-match-count">
-          Matching objects highlighted on canvas: <strong>{matches.length}</strong>
+          {tr("Matching objects highlighted on canvas:")} <strong>{matches.length}</strong>
         </p>
       </div>
     </ToolDock>
@@ -1393,8 +1372,9 @@ const StylesPanel: React.FC<{
   onUxOverlayChange,
   onPublishOutcome,
 }) => {
+  const { tr: __tr } = useUiI18n();
   const da = uiLang === 'da';
-  const tr = (en: string, dk: string) => (da ? dk : en);
+  const tr = (en: string, dk: string) => trBi(en, dk, uiLang);
   type StylesTab = 'text' | 'dim' | 'section';
   const resolveTab = (raw?: string): StylesTab =>
     raw === 'dim' ? 'dim' : raw === 'section' ? 'section' : 'text';
@@ -1515,33 +1495,33 @@ const StylesPanel: React.FC<{
         {tab === 'text' && (
           <div className="tool-dock-form grid-2">
             <label>
-              Style Name
+              {__tr("Style Name")}
               <input type="text" data-autofocus="true" value={tsName} onChange={(e) => setTsName(e.target.value)} />
             </label>
             <label>
-              Font
+              {__tr("Font")}
               <select value={tsFont} onChange={(e) => setTsFont(e.target.value as 'sans' | 'mono' | 'serif')}>
-                <option value="sans">Sans</option>
-                <option value="mono">Technical Mono</option>
-                <option value="serif">Serif</option>
+                <option value="sans">{__tr("Sans")}</option>
+                <option value="mono">{__tr("Technical Mono")}</option>
+                <option value="serif">{__tr("Serif")}</option>
               </select>
             </label>
             <label>
-              Width Factor
+              {__tr("Width Factor")}
               <NumberInput step={0.05} value={tsWf} onChange={(e) => setTsWf(Number(e.target.value) || 1)} />
             </label>
             <label>
-              Oblique (°)
+              {__tr("Oblique (°)")}
               <NumberInput value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} />
             </label>
             <label className="span-2">
-              Single-line stroke font (for engraving / STROKEFONT)
+              {__tr("Single-line stroke font (for engraving / STROKEFONT)")}
               <select value={tsStroke} onChange={(e) => setTsStroke(e.target.value as NonNullable<TextStyle['strokeFont']>)}>
-                <option value="none">None (normal font)</option>
-                <option value="simplex">Simplex</option>
-                <option value="romans">RomanS</option>
+                <option value="none">{__tr("None (normal font)")}</option>
+                <option value="simplex">{__tr("Simplex")}</option>
+                <option value="romans">{__tr("RomanS")}</option>
                 <option value="iso">ISO</option>
-                <option value="gothic">Gothic</option>
+                <option value="gothic">{__tr("Gothic")}</option>
               </select>
             </label>
             <button
@@ -1564,14 +1544,14 @@ const StylesPanel: React.FC<{
                 setApplyMsg(`Saved & set current text style "${st.name}".`);
               }}
             >
-              Save & Set Current Text Style
+              {__tr("Save & Set Current Text Style")}
             </button>
             <div className="span-2">
               {textStyles.map((s) => (
                 <div key={s.name} className="layer-card" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <span style={{ fontSize: 12 }}>
-                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}, Obl={s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})
+                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})
                     </span>
                     <button
                       type="button"
@@ -1624,7 +1604,7 @@ const StylesPanel: React.FC<{
         {tab === 'dim' && (
           <div className="tool-dock-form grid-2">
             <p className="prop-hint span-2" style={{ margin: 0 }}>
-              Set the current style for new dimensions. Select dimensions on canvas to restyle them live.
+              {__tr("Set the current style for new dimensions. Select dimensions on canvas to restyle them live.")}
             </p>
             <button
               type="button"
@@ -1641,57 +1621,57 @@ const StylesPanel: React.FC<{
                 onStartCommandState(nextState);
               }}
             >
-              Select Dimensions on Canvas →
+              {__tr("Select Dimensions on Canvas →")}
             </button>
             <label>
-              Style Name
+              {__tr("Style Name")}
               <input type="text" data-autofocus="true" value={dsName} onChange={(e) => setDsName(e.target.value)} />
             </label>
             <label>
-              Tick Style
+              {__tr("Tick Style")}
               <select value={dsTick} onChange={(e) => setDsTick(e.target.value as DimStyle['tickStyle'])}>
-                <option value="arrow">Closed Arrow</option>
-                <option value="archtick">Architectural Tick</option>
-                <option value="dot">Dot</option>
+                <option value="arrow">{__tr("Closed Arrow")}</option>
+                <option value="archtick">{__tr("Architectural Tick")}</option>
+                <option value="dot">{__tr("Dot")}</option>
               </select>
             </label>
             <label>
-              Text Height
+              {__tr("Text Height")}
               <NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : doc.dimStyle.textHeight); }} />
             </label>
             <label>
-              Arrow Size
+              {__tr("Arrow Size")}
               <NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : doc.dimStyle.arrowSize); }} />
             </label>
             <label>
-              Precision
+              {__tr("Precision")}
               <NumberInput min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} />
             </label>
             <label>
-              Overall Scale
+              {__tr("Overall Scale")}
               <NumberInput min={0.001} max={1000000} step="any" value={dsScale} onChange={(e) => { const v = Number(e.target.value); setDsScale(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e6, v)) : 1); }} />
             </label>
             <label>
-              Unit Suffix
+              {__tr("Unit Suffix")}
               <input type="text" placeholder={doc.settings.units === 'in' ? 'e.g. in' : 'e.g. mm'} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
             </label>
             <label>
-              Tolerance Mode
+              {__tr("Tolerance Mode")}
               <select value={dsTolMode} onChange={(e) => setDsTolMode(e.target.value as NonNullable<DimStyle['toleranceMode']>)}>
-                <option value="none">None</option>
-                <option value="symmetrical">Symmetrical (±)</option>
-                <option value="deviation">Deviation (+ / -)</option>
-                <option value="limits">Limits (Max / Min)</option>
+                <option value="none">{__tr("None")}</option>
+                <option value="symmetrical">{__tr("Symmetrical (±)")}</option>
+                <option value="deviation">{__tr("Deviation (+ / -)")}</option>
+                <option value="limits">{__tr("Limits (Max / Min)")}</option>
               </select>
             </label>
             {dsTolMode !== 'none' && (
               <>
                 <label>
-                  Upper Tol
+                  {__tr("Upper Tol")}
                   <NumberInput step={0.01} value={dsTolUp} onChange={(e) => setDsTolUp(Number(e.target.value) || 0)} />
                 </label>
                 <label>
-                  Lower Tol
+                  {__tr("Lower Tol")}
                   <NumberInput step={0.01} value={dsTolLo} onChange={(e) => setDsTolLo(Number(e.target.value) || 0)} />
                 </label>
                 <p className="prop-hint span-2" style={{ margin: 0 }}>
@@ -1703,7 +1683,7 @@ const StylesPanel: React.FC<{
             )}
             <label className="check-inline span-2">
               <input type="checkbox" checked={dsAlt} onChange={(e) => setDsAlt(e.target.checked)} />
-              Show Alternate Units [in]
+              {__tr("Show Alternate Units [in]")}
             </label>
             <button
               type="button"
@@ -1731,7 +1711,7 @@ const StylesPanel: React.FC<{
                 setApplyMsg(`Saved & activated "${nextStyle.name}".`);
               }}
             >
-              Save & Set Current DimStyle
+              {__tr("Save & Set Current DimStyle")}
             </button>
             <div className="span-2">
               {dimStyles.map((ds: DimStyle) => (
@@ -1741,10 +1721,10 @@ const StylesPanel: React.FC<{
                       type="button"
                       className="mini-btn"
                       style={{ textAlign: 'left', flex: 1, background: 'transparent', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', fontSize: 12 }}
-                      title="Load this style's parameters into the form above"
+                      title={__tr("Load this style's parameters into the form above")}
                       onClick={() => loadDimStyleIntoForm(ds)}
                     >
-                      <strong>{ds.name}</strong> · H={ds.textHeight} · {ds.tickStyle} · Prec={ds.precision}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${ds.toleranceMode}` : ''}
+                      <strong>{ds.name}</strong> · H={ds.textHeight} · {ds.tickStyle} {__tr("· Prec=")}{ds.precision}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${ds.toleranceMode}` : ''}
                     </button>
                     <button
                       type="button"
@@ -1764,7 +1744,7 @@ const StylesPanel: React.FC<{
                       type="button"
                       className="mini-btn"
                       disabled={dimTargets.length === 0}
-                      title="Give only the selected dimensions this style"
+                      title={__tr("Give only the selected dimensions this style")}
                       onClick={() => {
                         const ids = new Set(dimTargets.map((e) => e.id));
                         onCommitDoc(
@@ -1823,8 +1803,9 @@ const SpellPanel: React.FC<{
   onUxOverlayChange,
   onPublishOutcome,
 }) => {
+  const { tr: __tr } = useUiI18n();
   const da = uiLang === 'da';
-  const tr = (en: string, dk: string) => (da ? dk : en);
+  const tr = (en: string, dk: string) => trBi(en, dk, uiLang);
   const [ignored, setIgnored] = useState<string[]>([]);
   const [customDict, setCustomDict] = useState<string[]>(() => loadCustomSpellDictionary());
   const [showCustomDict, setShowCustomDict] = useState(false);
@@ -1976,9 +1957,9 @@ const SpellPanel: React.FC<{
                     </button>
                     {group.length > 1 && (
                       <span className="preflight-stepper" data-testid="spell-stepper">
-                        <button type="button" className="mini-btn" onClick={() => locateIssue(group, currentPos - 1)} aria-label="Previous occurrence">‹</button>
+                        <button type="button" className="mini-btn" onClick={() => locateIssue(group, currentPos - 1)} aria-label={__tr("Previous occurrence")}>‹</button>
                         <span>{currentPos + 1}/{group.length}</span>
-                        <button type="button" className="mini-btn" onClick={() => locateIssue(group, currentPos + 1)} aria-label="Next occurrence">›</button>
+                        <button type="button" className="mini-btn" onClick={() => locateIssue(group, currentPos + 1)} aria-label={__tr("Next occurrence")}>›</button>
                       </span>
                     )}
                     <button
@@ -2001,7 +1982,7 @@ const SpellPanel: React.FC<{
                       onClick={() => setIgnored((prev) => [...prev, iss.word])}
                       title={`Skip every "${iss.word}" in this drawing until you close the checker`}
                     >
-                      Ignore all “{iss.word}”
+                      {__tr("Ignore all “")}{iss.word}”
                     </button>
                   </div>
 
@@ -2147,6 +2128,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
   onUxOverlayChange,
   onPublishOutcome,
 }) => {
+  const { tr } = useUiI18n();
   const simpleCommit = (patch: (d: CadDocument) => CadDocument, pushUndo = true, undoLabel?: string) => {
     onCommitDoc(patch, pushUndo, undoLabel ? { undoLabel } : undefined);
   };
@@ -2222,7 +2204,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
     return (
       <ToolDock
         id="trace"
-        title={uiLang === 'da' ? 'Gennemgangsspor (Trace)' : 'Review Trace'}
+        title={tr("Review Trace")}
         commandBadge="TRACE"
         uiLang={uiLang}
         onClose={onClose}
@@ -2284,7 +2266,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
     return (
       <ToolDock
         id="count"
-        title={uiLang === 'da' ? 'Optæl objekter & blokke' : 'Count Objects & Blocks'}
+        title={tr("Count Objects & Blocks")}
         commandBadge="COUNT"
         uiLang={uiLang}
         onClose={onClose}
@@ -2313,7 +2295,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
     return (
       <ToolDock
         id="preflight"
-        title={uiLang === 'da' ? 'Tjek før eksport' : 'Check Drawing Before Export'}
+        title={tr("Check Drawing Before Export")}
         commandBadge="PREEXPORTAUDIT"
         uiLang={uiLang}
         width="wide"

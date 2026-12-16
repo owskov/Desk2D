@@ -2,6 +2,43 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.26",
+      "storeNotesEn": "Choose from 11 interface languages. Desktop AI Chat keeps drafts separate when you switch clients. Polygon previews now match the edge you pick, and you can see your polyline while using Undo.",
+      "storeNotesDa": "Vælg mellem 11 sprog i brugerfladen. AI-chat på skrivebordet holder kladder adskilt ved klientskift. Polygonens forhåndsvisning følger den valgte kant, og polylinjen forbliver synlig, når du bruger Fortryd.",
+      "date": "2026-12-16",
+      "status": "released",
+      "headlineEn": "11 interface languages, clearer AI Chat and drawing previews",
+      "headlineDa": "11 sprog i brugerfladen, tydeligere AI-chat og forhåndsvisning",
+      "summaryEn": "Choose from 11 interface languages. Desktop AI Chat keeps drafts separate when you switch clients. Polygon previews now match the edge you pick, and you can see your polyline while using Undo.",
+      "summaryDa": "Vælg mellem 11 sprog i brugerfladen. AI-chat på skrivebordet holder kladder adskilt ved klientskift. Polygonens forhåndsvisning følger den valgte kant, og polylinjen forbliver synlig, når du bruger Fortryd.",
+      "highlights": [
+        {
+          "tagEn": "Language",
+          "tagDa": "Sprog",
+          "commands": [],
+          "en": "Use the language menu in the status bar to switch languages. Some commands and messages still use English.",
+          "da": "Skift sprog i statuslinjen. Nogle kommandoer og beskeder står fortsat på engelsk."
+        },
+        {
+          "tagEn": "AI Chat",
+          "tagDa": "AI-chat",
+          "commands": [],
+          "en": "In installed desktop editions, turn on Preview in Settings to use AI Chat. Review attached images and PDF excerpts before sending.",
+          "da": "I den installerede udgave kan du slå Preview til i Indstillinger for at bruge AI-chat. Gennemse billeder og PDF-uddrag, før du sender dem."
+        },
+        {
+          "tagEn": "Drawing",
+          "tagDa": "Tegning",
+          "commands": [
+            "POLYGON",
+            "PLINE"
+          ],
+          "en": "Preview a polygon from its edge. While drawing a polyline, press Enter to finish or close the shape after three points.",
+          "da": "Se polygonen ud fra den valgte kant. Når du tegner en polylinje, kan du afslutte med Enter eller lukke figuren efter tre punkter."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.25",
       "storeNotesEn": "On Windows, Ctrl+S can save simple edits in more DXF files, including drawings with tables and leaders. Desk2D keeps a backup and checks the result before replacing the file.",
       "storeNotesDa": "På Windows kan Ctrl+S nu gemme enkle ændringer direkte i flere DXF-filer, også tegninger med tabeller og henvisninger. Desk2D tager en sikkerhedskopi og kontrollerer resultatet, før filen erstattes.",

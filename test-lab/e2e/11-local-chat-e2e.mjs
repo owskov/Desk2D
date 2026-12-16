@@ -102,6 +102,26 @@ try {
   await page.getByRole('button', { name: 'Save Settings' }).click();
   await page.getByTestId('ribbon-ai').click();
   await ui('chat').waitFor();
+  // Non-English labels include functions for per-client setup and status.
+  await page.getByTestId('lang-toggle-btn').click();
+  await page.getByTestId('lang-opt-da').click();
+  const homeStrip = page.locator('.cad-ribbon-strip');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  assert.ok(await homeStrip.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1),
+    'Danish Home ribbon clipped at laptop size');
+  await ui('access').selectOption('full');
+  const accessText = await ui('access-confirm').locator('p').innerText();
+  assert.match(accessText, /^Fuld agentadgang/);
+  assert.doesNotMatch(accessText, /Full Agent/);
+  await ui('access-confirm').getByRole('button', { name: 'Annuller' }).click();
+  assert.equal(await ui('access').inputValue(), 'drawing');
+  await ui('chat').getByRole('button', { name: /Forbind ekstern AI/ }).click();
+  const connectDialog = page.getByTestId('agent-connect-dialog');
+  await connectDialog.locator('.agent-connect-body button').first().waitFor();
+  await connectDialog.locator('.modal-header button').click();
+  await page.getByTestId('lang-toggle-btn').click();
+  await page.getByTestId('lang-opt-en').click();
+  console.log('PASS Danish desktop connection dialog');
   // Exercise native folder operations directly in this isolated test profile.
   // Never send the temporary directory or its contents to a provider.
   const scope = path.join(profile, 'synthetic');
@@ -192,6 +212,7 @@ try {
   await message.fill('Second document only');
   const excerpt = ui('chat').locator('details textarea');
   await ui('reference').setInputFiles({ name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('Reference B') });
+  await ui('chat').locator('.local-excerpt summary').click();
   await excerpt.waitFor();
   await tabs.nth(original).click();
   assert.equal(await message.inputValue(), 'Keep this draft');
@@ -225,6 +246,16 @@ try {
   await message.fill('');
   assert.ok(await ui('send').isEnabled(), 'Pasted image alone can be sent');
   await thumbnail.click();
+  const preview = ui('chat').locator('dialog.local-image-preview');
+  await preview.waitFor();
+  assert.match(await preview.innerText(), /1100 × /);
+  assert.ok((await preview.locator('img').boundingBox()).width > 800);
+  await preview.getByRole('button', { name: '100 %' }).click();
+  assert.equal((await preview.locator('img').boundingBox()).width, 1100);
+  await page.keyboard.press('Escape');
+  await preview.waitFor({ state: 'hidden' });
+  assert.ok(await thumbnail.isVisible());
+  await ui('remove-image').click();
   await thumbnail.waitFor({ state: 'detached' });
   assert.ok(await ui('send').isDisabled(), 'Empty message remains disabled');
   await message.fill('Keep this draft');
@@ -233,7 +264,7 @@ try {
     assert.ok(!arg('--providers') && !arg('--web') && !arg('--full') && !arg('--guide') && !arg('--layout-model'));
     await message.press('Control+v');
     await until(() => thumbnail.evaluate(img => img.naturalWidth > 0));
-    await thumbnail.click();
+    await ui('remove-image').click();
     await thumbnail.waitFor({ state: 'detached' });
     console.log('PASS native Ctrl+V image and removal');
   }
@@ -254,7 +285,8 @@ try {
   await page.getByTestId('library-files').setInputFiles({ name: 'synthetic.txt', mimeType: 'text/plain', buffer: Buffer.from('Test profile') });
   await page.getByTestId('library-attach').click();
   assert.match(await ui('chat').locator('details textarea').inputValue(), /Test profile/);
-  await ui('chat').locator('details button').click();
+  await ui('chat').locator('.local-excerpt summary').click();
+  await ui('chat').locator('.local-excerpt').getByRole('button', {name:/^(Remove|Fjern)$/}).click();
   await ui('new-profile').click();
   await ui('profile-name').fill('Example');
   await ui('profile-layer').fill('SAMPLE_DIMS');

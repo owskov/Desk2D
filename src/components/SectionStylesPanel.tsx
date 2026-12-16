@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CadDocument, createId, SectionStyle } from '@core/index';
 import { parsePatFile } from '@geom/index';
 import { NumberInput } from './NumberInput';
+import { useUiI18n } from './UiLanguageContext';
 
 /**
  * Section styles (SECTIONSTYLE) inside Annotate › Styles & CTB, so all drawing styles live in one place
@@ -15,6 +16,7 @@ export const SectionStylesPanel: React.FC<{
   onAssignToSelection: (style: SectionStyle) => void;
   onPickObjects?: () => void;
 }> = ({ doc, selectedCount, onCommitDoc, onLog, onAssignToSelection, onPickObjects }) => {
+  const { tr } = useUiI18n();
   const [name, setName] = useState(`Section ${(doc.sectionStyles?.length ?? 0) + 1}`);
   const [stroke, setStroke] = useState('#38bdf8');
   const [fill, setFill] = useState('#38bdf8');
@@ -26,14 +28,13 @@ export const SectionStylesPanel: React.FC<{
   return (
     <div className="section-style-fields" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
       <p className="prop-hint" style={{ margin: 0 }}>
-        A section style gives closed areas (as in a cut view) a fill colour and outline. 1) Save a style. 2) Assign it to
-        closed objects — select them first, or use “Select Objects on Canvas →”.
+        {tr("A section style gives closed areas (as in a cut view) a fill colour and outline. 1) Save a style. 2) Assign it to closed objects — select them first, or use “Select Objects on Canvas →”.")}
       </p>
       <div className="grid-2">
-        <label>Style Name<input type="text" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label>Line Weight (mm)<NumberInput step={0.05} min={0} value={lw} onChange={(e) => setLw(Math.max(0, Number(e.target.value)))} /></label>
-        <label>Outline Colour<input type="color" value={stroke} onChange={(e) => setStroke(e.target.value)} /></label>
-        <label>Fill Colour<input type="color" value={fill} onChange={(e) => setFill(e.target.value)} /></label>
+        <label>{tr("Style Name")}<input type="text" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label>{tr("Line Weight (mm)")}<NumberInput step={0.05} min={0} value={lw} onChange={(e) => setLw(Math.max(0, Number(e.target.value)))} /></label>
+        <label>{tr("Outline Colour")}<input type="color" value={stroke} onChange={(e) => setStroke(e.target.value)} /></label>
+        <label>{tr("Fill Colour")}<input type="color" value={fill} onChange={(e) => setFill(e.target.value)} /></label>
         <button
           type="button"
           className="btn-secondary span-2"
@@ -46,13 +47,13 @@ export const SectionStylesPanel: React.FC<{
             setName(`Section ${styles.length + 2}`);
           }}
         >
-          + Save Section Style
+          {tr("+ Save Section Style")}
         </button>
       </div>
 
       <div>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-          <strong style={{ fontSize: 12 }}>Assign to {selectedCount} selected object(s)</strong>
+          <strong style={{ fontSize: 12 }}>{tr("Assign to")} {selectedCount} {tr("selected object(s)")}</strong>
           {onPickObjects && (
             <button type="button" className="mini-btn accent" style={{ flex: '0 0 auto' }} onClick={() => {
                 // Picking needs the Model tab (canvas clicks pan in a layout): explain instead of closing.
@@ -62,12 +63,12 @@ export const SectionStylesPanel: React.FC<{
                 }
                 onPickObjects();
               }}>
-              Select Objects on Canvas →
+              {tr("Select Objects on Canvas →")}
             </button>
           )}
         </div>
         {styles.length === 0 ? (
-          <p className="prop-hint" style={{ margin: 0 }}>No section styles yet — save one above.</p>
+          <p className="prop-hint" style={{ margin: 0 }}>{tr("No section styles yet — save one above.")}</p>
         ) : (
           styles.map((st) => (
             <div key={st.id} className="layer-card" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
@@ -83,7 +84,7 @@ export const SectionStylesPanel: React.FC<{
                 title={selectedCount === 0 ? 'Select closed objects first (or use “Select Objects on Canvas →”)' : `Assign to ${selectedCount} object(s) and close`}
                 onClick={() => onAssignToSelection(st)}
               >
-                Assign &amp; Close
+                {tr("Assign &amp; Close")}
               </button>
             </div>
           ))
@@ -91,7 +92,7 @@ export const SectionStylesPanel: React.FC<{
       </div>
 
       <details>
-        <summary style={{ cursor: 'pointer', fontSize: 12 }}>Import a custom .PAT hatch pattern</summary>
+        <summary style={{ cursor: 'pointer', fontSize: 12 }}>{tr("Import a custom .PAT hatch pattern")}</summary>
         <textarea rows={3} value={patText} onChange={(e) => setPatText(e.target.value)} style={{ width: '100%', fontFamily: 'monospace', marginTop: 6 }} />
         <button
           type="button"
@@ -113,7 +114,7 @@ export const SectionStylesPanel: React.FC<{
             setMsg(`Imported ${toAdd.map((p) => p.name).join(', ')}.`);
           }}
         >
-          Import .PAT Pattern(s)
+          {tr("Import .PAT Pattern(s)")}
         </button>
       </details>
       {msg && <div style={{ fontSize: 12, color: 'var(--accent)' }}>{msg}</div>}

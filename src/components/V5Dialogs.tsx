@@ -7,6 +7,7 @@ import {
   CadDocument,
   CadEntity,
   ImageEntity,
+  trBi,
   tUi,
 } from '@core/index';
 import {
@@ -41,6 +42,7 @@ import {
   MetricSize,
   StandardPartKind,
 } from '@niche/index';
+import { useUiI18n } from './UiLanguageContext';
 
 export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'stdpart';
 
@@ -166,6 +168,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   onAttachImage,
   onClose,
 }) => {
+  const { tr } = useUiI18n();
   const [tab, setTab] = useState<V5StudioTab>(initialTab);
   const [statusMsg, setStatusMsg] = useState('');
   const cardRef = useRef<HTMLDivElement>(null);
@@ -333,7 +336,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     SHEET_SET_DRAFTS.set(doc.id, { project: sheetSet, doc });
   }, [sheetSet, doc]);
   const sheetSetPdfBase = `${sheetSet.projectNumber ? `${sheetSet.projectNumber} ` : ''}${sheetSet.name || 'SheetSet'}`.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'SheetSet';
-  const tss = (en: string, dk: string) => (uiLang === 'da' ? dk : en);
+  const tss = (en: string, dk: string) => trBi(en, dk, uiLang);
   const [confirmNewSet, setConfirmNewSet] = useState(false);
   // Derived from the set itself, so the choice survives closing and reopening the studio.
   const offerOpenDrawing = isOpenDrawingDetached(sheetSet, currentSheetFileRef.current, doc);
@@ -424,10 +427,10 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   };
 
   const tabItems: Array<{ id: V5StudioTab; label: string }> = [
-    { id: 'trace', label: uiLang === 'da' ? 'Billedsporing' : 'Image Tracer' },
-    { id: 'points', label: uiLang === 'da' ? 'ASCII Punkter' : 'ASCII Points' },
-    { id: 'sheetset', label: uiLang === 'da' ? 'Tegningssæt' : 'Sheet Set' },
-    { id: 'stdpart', label: uiLang === 'da' ? 'ISO/DIN Dele & Tandhjul' : 'ISO/DIN Parts & Gears' },
+    { id: 'trace', label: tr("Image Tracer") },
+    { id: 'points', label: tr("ASCII Points") },
+    { id: 'sheetset', label: tr("Sheet Set") },
+    { id: 'stdpart', label: tr("ISO/DIN Parts & Gears") },
   ];
 
   return (
@@ -452,11 +455,11 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   ? tUi('dialog.sheetset.title', uiLang)
                   : tUi('dialog.stdpart.title', uiLang)}
           </h3>
-          <button type="button" onClick={onClose} aria-label={tUi('dialog.close', uiLang)} title="Close (Esc)">✕</button>
+          <button type="button" onClick={onClose} aria-label={tUi('dialog.close', uiLang)} title={tr("Close (Esc)")}>✕</button>
         </div>
 
         {!initialTab && (
-        <div className="modal-tabs" role="tablist" aria-label={uiLang === 'da' ? 'Værktøjer' : 'Tools'} style={{ flexWrap: 'wrap' }}>
+        <div className="modal-tabs" role="tablist" aria-label={tr("Tools")} style={{ flexWrap: 'wrap' }}>
           {tabItems.map((it) => (
             <button
               key={it.id}
@@ -477,7 +480,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             <div className="grid-2">
               {imageEntities.length === 0 ? (
                 <div style={{ gridColumn: '1 / -1', padding: 12 }}>
-                  No attached raster images in this drawing. Attach a PNG/JPG blueprint first with <code>IMAGEATTACH</code>, then run <code>IMAGETRACE</code>.
+                  {tr("No attached raster images in this drawing. Attach a PNG/JPG blueprint first with")} <code>IMAGEATTACH</code>{tr(", then run")} <code>IMAGETRACE</code>.
                 </div>
               ) : (
                 <>
@@ -487,7 +490,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     </div>
                   )}
                   <label>
-                    Attached Image
+                    {tr("Attached Image")}
                     <select value={activeTraceImage?.id ?? ''} onChange={(e) => setTraceImgId(e.target.value)}>
                       {imageEntities.map((im) => (
                         <option key={im.id} value={im.id}>{im.name} ({im.width.toFixed(0)} × {im.height.toFixed(0)})</option>
@@ -495,31 +498,31 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     </select>
                   </label>
                   <label>
-                    Target Layer
+                    {tr("Target Layer")}
                     <input type="text" value={traceLayer} onChange={(e) => setTraceLayer(e.target.value)} />
                   </label>
                   <label>
-                    Threshold ({traceThresh})
+                    {tr("Threshold (")}{traceThresh})
                     <input type="range" min={10} max={245} value={traceThresh} onChange={(e) => setTraceThresh(Number(e.target.value))} />
                   </label>
                   <label>
-                    Simplify Tolerance ({traceEps.toFixed(1)} px)
+                    {tr("Simplify Tolerance (")}{traceEps.toFixed(1)} {tr("px)")}
                     <input type="range" min={0.2} max={4} step={0.1} value={traceEps} onChange={(e) => setTraceEps(Number(e.target.value))} />
                   </label>
                   <label className="check-inline">
                     <input type="checkbox" checked={traceInvert} onChange={(e) => setTraceInvert(e.target.checked)} />
-                    Invert (bright lines on dark background)
+                    {tr("Invert (bright lines on dark background)")}
                   </label>
                   <label className="check-inline">
                     <input type="checkbox" checked={traceDespeckle} onChange={(e) => setTraceDespeckle(e.target.checked)} />
-                    Despeckle noise pixels
+                    {tr("Despeckle noise pixels")}
                   </label>
                   <label className="check-inline">
                     <input type="checkbox" checked={traceFitArcs} onChange={(e) => setTraceFitArcs(e.target.checked)} />
-                    Fit smooth circular arcs
+                    {tr("Fit smooth circular arcs")}
                   </label>
                   <div style={{ gridColumn: '1 / -1', fontSize: 12 }}>
-                    Preview contours detected: <strong>{tracePreview?.contourCount ?? 0}</strong> closed vector polyline(s).
+                    {tr("Preview contours detected:")} <strong>{tracePreview?.contourCount ?? 0}</strong> {tr("closed vector polyline(s).")}
                   </div>
                 </>
               )}
@@ -530,7 +533,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div className="grid-2">
                 <label>
-                  Upload .CSV / .TXT File
+                  {tr("Upload .CSV / .TXT File")}
                   <input
                     type="file"
                     accept=".csv,.txt,.xyz,.pts,.tsv"
@@ -542,44 +545,44 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   />
                 </label>
                 <label>
-                  Coordinate Format
+                  {tr("Coordinate Format")}
                   <select value={ptsFormat} onChange={(e) => setPtsFormat(e.target.value as AsciiPointFormat)}>
-                    <option value="auto">Auto-detect</option>
+                    <option value="auto">{tr("Auto-detect")}</option>
                     <option value="xy">X, Y</option>
                     <option value="xyz">X, Y, Z</option>
-                    <option value="id-xy">ID, X, Y</option>
-                    <option value="id-xyz">ID, X, Y, Z</option>
-                    <option value="id-xy-label">ID, X, Y, Label</option>
-                    <option value="pnezd">PNEZD (Pt#, Northing→Y, Easting→X, Z, Desc)</option>
-                    <option value="penzd">PENZD (Pt#, Easting→X, Northing→Y, Z, Desc)</option>
+                    <option value="id-xy">{tr("ID, X, Y")}</option>
+                    <option value="id-xyz">{tr("ID, X, Y, Z")}</option>
+                    <option value="id-xy-label">{tr("ID, X, Y, Label")}</option>
+                    <option value="pnezd">{tr("PNEZD (Pt#, Northing→Y, Easting→X, Z, Desc)")}</option>
+                    <option value="penzd">{tr("PENZD (Pt#, Easting→X, Northing→Y, Z, Desc)")}</option>
                   </select>
                 </label>
                 <label>
-                  Create Entities As
+                  {tr("Create Entities As")}
                   <select value={ptsMode} onChange={(e) => setPtsMode(e.target.value as AsciiPointImportMode)}>
-                    <option value="points">POINT markers</option>
-                    <option value="points-and-labels">POINT + Text Labels (with ID/Z)</option>
-                    <option value="polyline">Connected Open PLINE</option>
-                    <option value="closed-polyline">Closed Boundary PLINE</option>
+                    <option value="points">{tr("POINT markers")}</option>
+                    <option value="points-and-labels">{tr("POINT + Text Labels (with ID/Z)")}</option>
+                    <option value="polyline">{tr("Connected Open PLINE")}</option>
+                    <option value="closed-polyline">{tr("Closed Boundary PLINE")}</option>
                   </select>
                 </label>
                 <label>
-                  Target Layer
+                  {tr("Target Layer")}
                   <input type="text" value={ptsLayer} onChange={(e) => setPtsLayer(e.target.value)} />
                 </label>
                 <label>
-                  Coordinate Scale Factor
+                  {tr("Coordinate Scale Factor")}
                   <NumberInput step="any" min={0.0001} value={ptsScale} onChange={(e) => setPtsScale(Math.max(0.0001, Number(e.target.value) || 1))} />
                 </label>
                 <div style={{ alignSelf: 'end', fontSize: 12 }}>
-                  Parsed: <strong>{parsedPts.points.length}</strong> point(s) · Format: <code>{parsedPts.detectedFormat}</code>
+                  {tr("Parsed:")} <strong>{parsedPts.points.length}</strong> {tr("point(s) · Format:")} <code>{parsedPts.detectedFormat}</code>
                 </div>
               </div>
               {parsedPts.warnings.length > 0 && (
                 <div style={{ fontSize: 12, color: 'var(--amber)' }}>{parsedPts.warnings.join(' ')}</div>
               )}
               <label>
-                Coordinate Data (CSV / TSV / Whitespace)
+                {tr("Coordinate Data (CSV / TSV / Whitespace)")}
                 <textarea rows={6} value={ptsText} onChange={(e) => setPtsText(e.target.value)} style={{ fontFamily: 'monospace', width: '100%' }} />
               </label>
             </div>
@@ -732,56 +735,56 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             <div className="grid-2">
               <div style={{ gridColumn: '1 / -1' }}>
                 <PartSvgPreview block={previewPartBlock} />
-                <div style={{ fontSize: 11, marginTop: 4 }}>{previewPartBlock.description} (Block: <code>{previewPartBlock.name}</code>)</div>
+                <div style={{ fontSize: 11, marginTop: 4 }}>{previewPartBlock.description} {tr("(Block:")} <code>{previewPartBlock.name}</code>)</div>
               </div>
               <label>
-                Part Type
+                {tr("Part Type")}
                 <select value={partKind} onChange={(e) => setPartKind(e.target.value as StandardPartKind)}>
-                  <option value="iso4017-bolt">ISO 4017 / DIN 933 Hex Bolt</option>
-                  <option value="iso4032-nut">ISO 4032 / DIN 934 Hex Nut</option>
-                  <option value="iso7089-washer">ISO 7089 / DIN 125 Plain Washer</option>
-                  <option value="iso4762-shcs">ISO 4762 / DIN 912 Socket Head Cap Screw</option>
-                  <option value="iso273-hole">ISO 273 Clearance & Counterbore Hole</option>
-                  <option value="din867-gear">DIN 867 / ISO 53 Involute Spur Gear</option>
+                  <option value="iso4017-bolt">{tr("ISO 4017 / DIN 933 Hex Bolt")}</option>
+                  <option value="iso4032-nut">{tr("ISO 4032 / DIN 934 Hex Nut")}</option>
+                  <option value="iso7089-washer">{tr("ISO 7089 / DIN 125 Plain Washer")}</option>
+                  <option value="iso4762-shcs">{tr("ISO 4762 / DIN 912 Socket Head Cap Screw")}</option>
+                  <option value="iso273-hole">{tr("ISO 273 Clearance & Counterbore Hole")}</option>
+                  <option value="din867-gear">{tr("DIN 867 / ISO 53 Involute Spur Gear")}</option>
                 </select>
               </label>
               {partKind !== 'din867-gear' ? (
                 <>
                   <label>
-                    Metric Thread Size
+                    {tr("Metric Thread Size")}
                     <select value={partSize} onChange={(e) => setPartSize(e.target.value as MetricSize)}>
                       {(Object.keys(METRIC_FASTENER_TABLE) as MetricSize[]).map((sz) => (
-                        <option key={sz} value={sz}>{sz} (Ø{METRIC_FASTENER_TABLE[sz].d} mm)</option>
+                        <option key={sz} value={sz}>{sz} (Ø{METRIC_FASTENER_TABLE[sz].d} {tr("mm)")}</option>
                       ))}
                     </select>
                   </label>
                   <label>
-                    View
+                    {tr("View")}
                     <select value={partView} onChange={(e) => setPartView(e.target.value as 'top' | 'side')}>
-                      <option value="top">Top / Plan View</option>
-                      <option value="side">Side Elevation / Section</option>
+                      <option value="top">{tr("Top / Plan View")}</option>
+                      <option value="side">{tr("Side Elevation / Section")}</option>
                     </select>
                   </label>
                   {partView === 'side' && (partKind === 'iso4017-bolt' || partKind === 'iso4762-shcs' || partKind === 'iso273-hole') && (
                     <label>
-                      Length / Depth (mm)
+                      {tr("Length / Depth (mm)")}
                       <NumberInput min={5} max={500} value={partLen} onChange={(e) => setPartLen(Math.max(5, Number(e.target.value) || 25))} />
                     </label>
                   )}
                 </>
               ) : (
                 <>
-                  <label>Module m (mm)<NumberInput step={0.25} min={0.25} max={20} value={gearMod} onChange={(e) => setGearMod(Math.max(0.25, Number(e.target.value) || 2))} /></label>
-                  <label>Teeth z (8–120)<NumberInput min={8} max={120} value={gearTeeth} onChange={(e) => setGearTeeth(Math.max(8, Math.min(120, Number(e.target.value) || 20)))} /></label>
-                  <label>Bore Ø (mm)<NumberInput min={0} max={500} value={gearBore} onChange={(e) => setGearBore(Math.max(0, Number(e.target.value) || 0))} /></label>
+                  <label>{tr("Module m (mm)")}<NumberInput step={0.25} min={0.25} max={20} value={gearMod} onChange={(e) => setGearMod(Math.max(0.25, Number(e.target.value) || 2))} /></label>
+                  <label>{tr("Teeth z (8–120)")}<NumberInput min={8} max={120} value={gearTeeth} onChange={(e) => setGearTeeth(Math.max(8, Math.min(120, Number(e.target.value) || 20)))} /></label>
+                  <label>{tr("Bore Ø (mm)")}<NumberInput min={0} max={500} value={gearBore} onChange={(e) => setGearBore(Math.max(0, Number(e.target.value) || 0))} /></label>
                   <label className="check-inline">
                     <input type="checkbox" checked={gearKeyway} onChange={(e) => setGearKeyway(e.target.checked)} />
-                    Include DIN 6885-1 Keyway
+                    {tr("Include DIN 6885-1 Keyway")}
                   </label>
                 </>
               )}
-              <label>Insert X<NumberInput step="any" value={partX} onChange={(e) => setPartX(Number(e.target.value) || 0)} /></label>
-              <label>Insert Y<NumberInput step="any" value={partY} onChange={(e) => setPartY(Number(e.target.value) || 0)} /></label>
+              <label>{tr("Insert X")}<NumberInput step="any" value={partX} onChange={(e) => setPartX(Number(e.target.value) || 0)} /></label>
+              <label>{tr("Insert Y")}<NumberInput step="any" value={partY} onChange={(e) => setPartY(Number(e.target.value) || 0)} /></label>
             </div>
           )}
 
@@ -815,7 +818,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   onAttachImage();
                 }}
               >
-                Attach Image (PNG/JPG)… →
+                {tr("Attach Image (PNG/JPG)… →")}
               </button>
             ) : (
               <button
@@ -833,7 +836,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay). Exit TRACE to commit.');
                 }}
               >
-                Commit Traced Polylines
+                {tr("Commit Traced Polylines")}
               </button>
             )
           )}
@@ -853,7 +856,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay). Exit TRACE to import.');
               }}
             >
-              Import {parsedPts.points.length} Point(s)
+              {tr("Import")} {parsedPts.points.length} {tr("Point(s)")}
             </button>
           )}
           {tab === 'sheetset' && (
@@ -961,7 +964,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     onClose();
                   }}
                 >
-                  Place on Canvas
+                  {tr("Place on Canvas")}
                 </button>
               )}
               <button
@@ -992,7 +995,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   else setStatusMsg('Drawing is currently protected (e.g. active TRACE overlay).');
                 }}
               >
-                Insert Standard Part
+                {tr("Insert Standard Part")}
               </button>
             </>
           )}

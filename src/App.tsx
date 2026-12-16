@@ -7,7 +7,7 @@ import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
   bumpTestCmdRevision,
@@ -188,6 +188,16 @@ import {
   resolveDrawingFileFormat,
   enforcePure2DDocument,
   AppLanguage,
+  SUPPORTED_APP_LANGUAGES,
+  getAppLanguageInfo,
+  getAppLocaleRevision,
+  loadAppLanguage,
+  loadHelpLocale,
+  readAppLanguage,
+  subscribeAppLocale,
+  trFmt,
+  trUi,
+  tryParseAppLanguage,
   createPdfUnderlayEntity,
   powerTrimAlongStroke,
   purgeDocument,
@@ -375,8 +385,9 @@ import {
 } from './components/AiAssistantPanel';
 import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentConnectDialog';
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
-import { CommandBar } from './components/CommandBar';
+import { CommandBar, type CommandBarActions } from './components/CommandBar';
 import { StatusBar } from './components/StatusBar';
+import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type MTextDraft } from './components/Dialogs';
 import { ContextFeedbackHost } from './components/ContextFeedback';
@@ -398,6 +409,7 @@ import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engrave
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
+import { trBi } from '@core/i18n';
 
 /** A DXF import shows its progress banner (with Cancel) only once it has run this long. */
 const IMPORT_BANNER_DELAY_MS = 300;
@@ -516,9 +528,7 @@ const saveFailedMessage = (
 ): string => {
   if (res.tooLargeBytes !== undefined) {
     const mib = Math.ceil(res.tooLargeBytes / (1024 * 1024));
-    if (/\.dxf$/i.test(fileName)) return lang === 'da'
-      ? `Kunne ikke gemme "${fileName}". DXF-filen skal være under 2 GiB. Del tegningen op. Intet blev ændret.`
-      : `Could not save "${fileName}". DXF files must be smaller than 2 GiB. Split the drawing. Nothing was changed.`;
+    if (/\.dxf$/i.test(fileName)) return trFmt("Could not save \"{v0}\". DXF files must be smaller than 2 GiB. Split the drawing. Nothing was changed.", { v0: fileName }, lang);
     const limit = Math.round(desktopSaveLimit(fileName) / (1024 * 1024));
     const isF2d = /\.f2d$/i.test(fileName);
     return lang === 'da'
@@ -544,9 +554,7 @@ const freeMemoryBeforeLargeSave = async (): Promise<void> => {
 };
 
 const saveTooLargeMessage = (fileName: string, lang: AppLanguage): string =>
-  lang === 'da'
-    ? `Kunne ikke gemme "${fileName}": tegningen er for stor til at gemme i dette format på denne enhed. Intet blev ændret. Luk andre åbne tegninger (eller genstart Desk2D), og prøv igen — eller gem i et andet format, eller del tegningen op.`
-    : `Could not save "${fileName}": the drawing is too large to save in this format on this device. Nothing was changed. Close other open drawings (or restart Desk2D) and try again — or save in another format, or split the drawing.`;
+  trFmt("Could not save \"{v0}\": the drawing is too large to save in this format on this device. Nothing was changed. Close other open drawings (or restart Desk2D) and try again — or save in another format, or split the drawing.", { v0: fileName }, lang);
 
 function historySnapshot(doc: CadDocument, placementView?: PlacementView, camera = doc.camera): CadDocument {
   if (!placementView) return doc;
@@ -834,16 +842,16 @@ class CanvasErrorBoundary extends React.Component<
             textAlign: 'center',
           }}
         >
-          <strong style={{ fontSize: 14 }}>Canvas Render Recovery</strong>
+          <strong style={{ fontSize: 14 }}>{trUi("Canvas Render Recovery", readAppLanguage())}</strong>
           <p style={{ margin: 0, maxWidth: 480, fontSize: 12, color: '#9ca3af' }}>
-            The viewport hit an unexpected drawing error ({this.state.error.message}). Your open tabs and unsaved work are still intact—you can Save/Export or reload the viewport.
+            {trUi("The viewport hit an unexpected drawing error (", readAppLanguage())}{this.state.error.message}{trUi("). Your open tabs and unsaved work are still intact—you can Save/Export or reload the viewport.", readAppLanguage())}
           </p>
           <button
             type="button"
             className="mini-btn accent"
             onClick={() => this.setState({ error: null })}
           >
-            Reload Viewport
+            {trUi("Reload Viewport", readAppLanguage())}
           </button>
         </div>
       );
@@ -1480,6 +1488,7 @@ export const App: React.FC = () => {
   const hasAutosave = bootRecoveryQueue.length > 0;
 
   const cliInputRef = useRef<HTMLInputElement>(null);
+  const cliActions = useRef<CommandBarActions>(null);
   /** Late-bound command runner for dialogs/host actions created before `runCommandByName`. */
   const runCommandByNameRef = useRef<((name: string) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1489,6 +1498,12 @@ export const App: React.FC = () => {
   const svgImportInputRef = useRef<HTMLInputElement>(null);
   const aiImportInputRef = useRef<HTMLInputElement>(null);
   const uiLang = setup?.language ?? defaults.language;
+  const localeRev = useSyncExternalStore(subscribeAppLocale, getAppLocaleRevision, getAppLocaleRevision);
+  void localeRev;
+  useEffect(() => {
+    if (typeof document !== 'undefined') document.documentElement.lang = uiLang;
+    void loadAppLanguage(uiLang);
+  }, [uiLang]);
   const saveDefaults = useCallback((prefs: StartupPreferences) => {
     const saved = {...prefs, configured: true};
     saveStartupPreferences(saved);
@@ -1729,6 +1744,15 @@ export const App: React.FC = () => {
         };
       }
 
+      // Fit the first API drawing on the active blank sheet only. Leave existing
+      // views, user navigation during the request and other tabs untouched.
+      const fitFirstPart = ENABLE_AI && req.source === 'ai' && req.commitId && !req.undoTurn &&
+        req.tabId === activeTabIdRef.current && liveTab.doc.entities.length === 0 &&
+        req.nextDoc.entities.length > 0 && liveTab.doc.camera === req.baseDoc?.camera &&
+        isBBoxValid(documentBBox(req.nextDoc));
+      const firstPartCamera = fitFirstPart
+        ? fitCameraForDoc(req.nextDoc, canvasRef.current?.clientWidth || 900, canvasRef.current?.clientHeight || 600)
+        : undefined;
       const buildCommittedAgentTab = (tab: DocTabState): DocTabState => {
         // Preserve live non-geometry user state (camera, drafting settings, tiledVports, and untouched layer/views/layouts)!
         const agentChangedUnits = req.baseDoc
@@ -1784,7 +1808,7 @@ export const App: React.FC = () => {
           blocks: blocksUnchanged ? tab.doc.blocks : req.nextDoc.blocks,
           ...(tracesUnchanged ? { traces: tab.doc.traces } : {}),
           ...(constraintsUnchanged ? { constraints: tab.doc.constraints } : {}),
-          camera: tab.doc.camera,
+          camera: firstPartCamera ?? tab.doc.camera,
           tiledVports: tab.doc.tiledVports,
           settings: mergedSettings,
           currentLayer: mergedCurrentLayer,
@@ -1887,7 +1911,7 @@ export const App: React.FC = () => {
     agentWindowBridge.current = {
       guideCommand: async (name, mode, current) => {
         const { showCommandGuide } = await import('./components/AgentGuide');
-        return showCommandGuide(name, mode, current, cliInputRef.current, () => !!activeCommandRef.current, uiLang, showPreviewFeatures);
+        return showCommandGuide(name, mode, current, cliInputRef.current, () => !!activeCommandRef.current, uiLang);
       },
       startCommand: async (name, stillCurrent) => {
         const accepted = await getTauriInvoke()?.('local_confirm', { name });
@@ -2482,9 +2506,7 @@ export const App: React.FC = () => {
           // 1. Active Trace non-destructive routing & base-drawing protection (no-op undo prevented on block!)
           const traceRes = routeAndProtectActiveTrace(tab.doc, nextDoc);
           if (traceRes.blockedBaseEdit) {
-            warningSet.add(uiLang === 'da'
-              ? 'Trace er aktiv: Grundtegningen er skrivebeskyttet. Afslut Trace for at redigere geometrien.'
-              : 'TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.');
+            warningSet.add(trBi("TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.", "Trace er aktiv: Grundtegningen er skrivebeskyttet. Afslut Trace for at redigere geometrien.", uiLang));
             recordOutcome(false, Array.from(warningSet), true);
             return prev;
           }
@@ -3507,11 +3529,11 @@ export const App: React.FC = () => {
       setShowPreviewFeatures(saved);
       appendLogs([
         saved
-          ? 'Settings: Preview / Experimental Features ENABLED.'
-          : 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).',
+          ? trBi('Settings: Preview / Experimental Features ENABLED.', 'Indstillinger: Eksperimentelle funktioner er slået til.', uiLang)
+          : trBi('Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).', 'Indstillinger: Eksperimentelle funktioner er slået fra.', uiLang),
       ]);
     },
-    [appendLogs],
+    [appendLogs, uiLang],
   );
 
   const handleUpdateHiddenRibbonTabs = useCallback(
@@ -3520,16 +3542,12 @@ export const App: React.FC = () => {
       setHiddenRibbonTabs(saved);
       if (saved.length === 0) {
         appendLogs([
-          uiLang === 'da'
-            ? 'Topmenu: Alle værktøjsfaner vises.'
-            : 'Top Menu: All Ribbon tabs shown.',
+          trBi("Top Menu: All Ribbon tabs shown.", "Topmenu: Alle værktøjsfaner vises.", uiLang),
         ]);
       } else {
         const names = saved.map((t) => getRibbonTabLabel(t, uiLang)).join(', ');
         appendLogs([
-          uiLang === 'da'
-            ? `Topmenu: Skjulte faner (${names}). Alle kommandoer virker stadig i kommandolinjen.`
-            : `Top Menu: Hidden tabs (${names}). All commands remain available in the Command Line.`,
+          trFmt("Top Menu: Hidden tabs ({v0}). All commands remain available in the Command Line.", { v0: names }, uiLang),
         ]);
       }
     },
@@ -3760,10 +3778,10 @@ export const App: React.FC = () => {
   const renewActivation = useCallback((name: string) => {
     const da = uiLang === 'da';
     return new Promise<boolean>(resolve => setDownloadQuestion({
-      title: da ? 'Filen er klar til at blive gemt' : 'File ready to save',
+      title: trBi("File ready to save", "Filen er klar til at blive gemt", uiLang),
       message: da ? 'Vælg, hvor du vil gemme “' + name + '”.' : 'Choose where to save “' + name + '”.',
-      confirmLabel: da ? 'Vælg placering' : 'Choose location',
-      cancelLabel: da ? 'Annuller' : 'Cancel',
+      confirmLabel: trBi("Choose location", "Vælg placering", uiLang),
+      cancelLabel: trBi("Cancel", "Annuller", uiLang),
       onCancel: () => resolve(false), onConfirm: () => resolve(true),
     }));
   }, [uiLang]);
@@ -3844,15 +3862,15 @@ export const App: React.FC = () => {
       ? 'Kontrollér, at “' + name + '” er hentet og ligger i din mappe, før du lukker tegningen.'
       : 'Check that “' + name + '” finished downloading and is in your folder before closing.';
     if (!closing && !rename) {
-      setFileNotice(message + (da ? ' Gendannelseskopien bevares.' : ' Recovery is retained.'));
+      setFileNotice(message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
       return Promise.resolve(false);
     }
     return new Promise<boolean>(resolve => setDownloadQuestion({
-      title: da ? 'Er filen hentet?' : 'Did the download finish?',
+      title: trBi("Did the download finish?", "Er filen hentet?", uiLang),
       message, confirmTone: 'danger',
-      confirmLabel: closing ? (da ? 'Filen er hentet – luk' : 'Download verified – close')
-        : (da ? 'Filen er hentet' : 'Download verified'),
-      cancelLabel: da ? 'Ikke bekræftet' : 'Not verified',
+      confirmLabel: closing ? (trBi("Download verified – close", "Filen er hentet – luk", uiLang))
+        : (trBi("Download verified", "Filen er hentet", uiLang)),
+      cancelLabel: trBi("Not verified", "Ikke bekræftet", uiLang),
       onCancel: () => resolve(false), onConfirm: () => resolve(true),
     }));
   }, [uiLang]);
@@ -3880,15 +3898,14 @@ export const App: React.FC = () => {
   const [checkingSave, setCheckingSave] = useState(false);
   const runSave = useCallback(async <T,>(work: () => Promise<T>): Promise<T | false> => {
     if (saving.current) {
-      setFileNotice(uiLang === 'da' ? 'En gemning er i gang. Prøv igen om lidt.' : 'A save is in progress. Try again shortly.');
+      setFileNotice(trBi("A save is in progress. Try again shortly.", "En gemning er i gang. Prøv igen om lidt.", uiLang));
       return false;
     }
     saving.current = true;
     try {
       return await work();
     } catch (error) {
-      setFileNotice(uiLang === 'da' ? 'Gemning mislykkedes. Prøv Gem som, og kontrollér mappen.' :
-        'Save failed. Try Save As and check the folder.');
+      setFileNotice(trBi("Save failed. Try Save As and check the folder.", "Gemning mislykkedes. Prøv Gem som, og kontrollér mappen.", uiLang));
       appendLogs([String(error)]);
       return false;
     } finally {
@@ -3898,15 +3915,13 @@ export const App: React.FC = () => {
   }, [uiLang, appendLogs]);
 
   const copyRequiredTab = useRef<string | null>(null);
-  const copyRequiredNotice = uiLang === 'da'
-    ? 'Originalen er urørt. Denne rettelse kan ikke gemmes sikkert i den oprindelige DXF. Gem en kopi med et nyt navn.'
-    : 'Original unchanged. This edit cannot be safely saved in the original DXF. Save a copy with a new name.';
+  const copyRequiredNotice = trBi("Original unchanged. This edit cannot be safely saved in the original DXF. Save a copy with a new name.", "Originalen er urørt. Denne rettelse kan ikke gemmes sikkert i den oprindelige DXF. Gem en kopi med et nyt navn.", uiLang);
   const handleSaveProject = useCallback(
     async (overrideDoc?: CadDocument, keepDirty = false, forceFormat?: DefaultDrawingFormat,
       target = currentTab, closing = false): Promise<boolean> => runSave(async () => {
       const snapshotBedit = target.beditSession;
       if (closing && (target.beditSession?.dirty || !tabsRef.current.some(t => t.tabId === target.tabId && t.editRevision === target.editRevision))) {
-        setFileNotice(uiLang === 'da' ? 'Fanen er ændret. Kontrollér tegningen inden lukning.' : 'The tab changed. Review it before closing.');
+        setFileNotice(trBi("The tab changed. Review it before closing.", "Fanen er ændret. Kontrollér tegningen inden lukning.", uiLang));
         return false;
       }
       const targetDoc = snapshotBedit
@@ -3956,9 +3971,7 @@ export const App: React.FC = () => {
               ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
               : `Saved ASCII DXF "${savedName}" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
             ...(simplifications.length > 0
-              ? [uiLang === 'da'
-                ? `DXF-format (AC1015): ${simplifications.join('; ')}. Gem som .f2d for at bevare alle Desk2D-data.`
-                : `DXF save notice (AC1015 compatibility): ${simplifications.join('; ')}. Unsaved Desk2D metadata kept in autosave — save as .f2d to keep full Desk2D metadata.`]
+              ? [trFmt("DXF save notice (AC1015 compatibility): {v0}. Unsaved Desk2D metadata kept in autosave — save as .f2d to keep full Desk2D metadata.", { v0: simplifications.join('; ') }, uiLang)]
               : []),
           ];
         } else {
@@ -3987,22 +4000,18 @@ export const App: React.FC = () => {
       const direct = lossless && !forceFormat && !overrideDoc && !origin.protectExisting;
       if (direct && origin.destination?.key && origin.destination.name === savedName) {
         if (!await verifyDrawingSave(targetDoc, blobToSave, savedName)) {
-          const message = uiLang === 'da'
-            ? 'Den gemte kopi kunne ikke verificeres. Originalen er urørt. Brug Gem som med et nyt navn.'
-            : 'Could not verify the saved drawing. Original unchanged. Use Save As with a new name.';
+          const message = trBi("Could not verify the saved drawing. Original unchanged. Use Save As with a new name.", "Den gemte kopi kunne ikke verificeres. Originalen er urørt. Brug Gem som med et nyt navn.", uiLang);
           setFileNotice(message);
           appendLogs([message]);
           target.saveOrigin!.protectExisting = true;
           return false;
         }
       } else if (getTauriInvoke() && (origin.protectExisting || !lossless)) {
-        setFileNotice(uiLang === 'da'
-          ? 'Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.'
-          : 'Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.');
+        setFileNotice(trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", uiLang));
       }
       const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct, renewActivation });
       if (saveRes.cancelled) {
-        if (getTauriInvoke()) setFileNotice(uiLang === 'da' ? 'Gemning annulleret.' : 'Save cancelled.');
+        if (getTauriInvoke()) setFileNotice(trBi("Save cancelled.", "Gemning annulleret.", uiLang));
         appendLogs([`Save cancelled ("${savedName}").`]);
         return false;
       }
@@ -4029,13 +4038,10 @@ export const App: React.FC = () => {
       }
       if (saveRes.via === 'browser') saveLogs[0] = 'Download started for “' + savedName + '”.';
       appendLogs(saveLogs);
-      if (!lossless) setFileNotice(uiLang === 'da'
-        ? 'Kopien indeholder ikke alle ændringer. Afslut evt. blokredigering og gem som .f2d.'
-        : 'The copy omits changes. Finish any block edits and save as .f2d.');
-      else if (confirmed && !settled) setFileNotice(uiLang === 'da'
-        ? 'Tegningen blev ændret under gemning. Gem igen.' : 'Drawing changed while saving. Save again.');
+      if (!lossless) setFileNotice(trBi("The copy omits changes. Finish any block edits and save as .f2d.", "Kopien indeholder ikke alle ændringer. Afslut evt. blokredigering og gem som .f2d.", uiLang));
+      else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang));
       else if (settled && direct && origin.destination?.key) {
-        setFileNotice((uiLang === 'da' ? 'Gemt · ' : 'Saved · ') + confirmedName);
+        setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName);
       }
       return settled;
     }),
@@ -4080,9 +4086,7 @@ export const App: React.FC = () => {
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
         ...(simplifications.length > 0
-          ? [uiLang === 'da'
-            ? `DXF-format (AC1015): ${simplifications.join('; ')}. Gem som .f2d for at bevare alle Desk2D-data.`
-            : `DXF export notice (AC1015 compatibility): ${simplifications.join('; ')}. Save as .f2d to keep full Desk2D metadata.`]
+          ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: simplifications.join('; ') }, uiLang)]
           : []),
       ]);
     },
@@ -4290,9 +4294,7 @@ export const App: React.FC = () => {
       const tooLargeFailure = (err: unknown) => {
         const msg = isSaveTooLargeError(err)
           ? saveTooLargeMessage(`${sanitizeDrawingBaseName(baseName, 'Drawing1')}.${format}`, uiLang)
-          : uiLang === 'da'
-            ? `Kunne ikke gemme: ${(err as Error).message}`
-            : `Could not save: ${(err as Error).message}`;
+          : trFmt("Could not save: {v0}", { v0: (err as Error).message }, uiLang);
         reportSaveAsFailure(msg);
         appendLogs([isSaveTooLargeError(err) ? saveTooLargeLogLine(msg, err) : `SAVEAS error: ${(err as Error).message}`]);
       };
@@ -4358,9 +4360,7 @@ export const App: React.FC = () => {
             : serialized.fileName;
         const confirmedBase = confirmedName === serialized.fileName ? baseName : confirmedName.replace(/\.[^.]+$/, '');
         const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, false, true));
-        if (serialized.notices.length) setFileNotice(uiLang === 'da'
-          ? 'Kopien indeholder ikke alle ændringer. Gem som .f2d for at bevare dem.'
-          : 'The copy omits changes. Save as .f2d to keep them.');
+        if (serialized.notices.length) setFileNotice(trBi("The copy omits changes. Save as .f2d to keep them.", "Kopien indeholder ikke alle ændringer. Gem som .f2d for at bevare dem.", uiLang));
         if (associate && confirmed) {
           const nextTabs = tabsRef.current.map((t) => {
             // A tab edited (or renamed) while the save ran keeps its state: what was written is older.
@@ -4433,9 +4433,7 @@ export const App: React.FC = () => {
       notifyDesktopNudgeSaveOrExport();
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
         ...artifacts.flatMap(a => a.notices.map(n => a.fileName + ': ' + n)).slice(0, 3)]);
-      if (!complete) setFileNotice(uiLang === 'da'
-        ? 'Nogle ændringer mangler i kopien. Afslut blokredigering og gem som .f2d.'
-        : 'The copy omits changes. Finish block edits and save as .f2d.');
+      if (!complete) setFileNotice(trBi("The copy omits changes. Finish block edits and save as .f2d.", "Nogle ændringer mangler i kopien. Afslut blokredigering og gem som .f2d.", uiLang));
       if (options?.preserveRecovery) return confirmed && complete;
       // Archives and folder exports are copies. Never rebind tabs to deduplicated archive member names.
       const settled = settleDrawingSaves(artifacts.map(a => {
@@ -4444,7 +4442,7 @@ export const App: React.FC = () => {
       }));
       return complete && settled;
     } catch (err) {
-      const message = (err as Error).name === 'AbortError' ? (uiLang === 'da' ? 'Gem alle annulleret.' : 'SAVEALL cancelled.')
+      const message = (err as Error).name === 'AbortError' ? (trBi("SAVEALL cancelled.", "Gem alle annulleret.", uiLang))
         : uiLang === 'da' && String(err).includes('already exists')
           ? 'En fil med samme navn findes allerede. Vælg en tom mappe.'
           : 'SAVEALL: ' + String(err);
@@ -4586,17 +4584,14 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
-  const updatedNotice = uiLang === 'da' ? `Desk2D er opdateret til v${appUpdate.currentVersion}.`
-    : `Desk2D updated to v${appUpdate.currentVersion}.`;
+  const updatedNotice = trFmt("Desk2D updated to v{v0}.", { v0: appUpdate.currentVersion }, uiLang);
   useEffect(() => {
     if (appUpdate.storeReceipt === 'verified') {
       setFileNotice(updatedNotice);
     } else if (appUpdate.storeReceipt === 'submitted') {
-      setFileNotice(uiLang === 'da' ? 'Hvis Desk2D ikke genstarter efter installationen, så åbn appen fra Start.'
-        : 'If Desk2D does not restart after installation, open it from Start.');
+      setFileNotice(trBi("If Desk2D does not restart after installation, open it from Start.", "Hvis Desk2D ikke genstarter efter installationen, så åbn appen fra Start.", uiLang));
     } else if (appUpdate.storeReceipt === 'unchanged') {
-      setFileNotice(uiLang === 'da' ? 'Samme version kører stadig. Tjek opdateringen i Microsoft Store.'
-        : 'The same version is still running. Check the update in Microsoft Store.');
+      setFileNotice(trBi("The same version is still running. Check the update in Microsoft Store.", "Samme version kører stadig. Tjek opdateringen i Microsoft Store.", uiLang));
     }
   }, [appUpdate.storeReceipt, updatedNotice, uiLang]);
   /** Large-file import progress (DXF streams in slices so the UI stays responsive and can cancel). */
@@ -5012,11 +5007,24 @@ export const App: React.FC = () => {
     [appendLogs, commitDocChange],
   );
 
+  const handleSelectLanguage = useCallback(
+    (language: AppLanguage) => {
+      void loadAppLanguage(language).then(() => {
+        appendLogs([tUi('lang.switched', language)]);
+      });
+      if (dialog === 'help') {
+        void loadHelpLocale(language);
+      }
+      saveDefaults({ ...defaults, language });
+    },
+    [appendLogs, defaults, dialog, saveDefaults],
+  );
+
   const handleToggleLanguage = useCallback(() => {
-    const language = uiLang === 'en' ? 'da' : 'en';
-    saveDefaults({...defaults, language});
-    appendLogs([tUi('lang.switched', language)]);
-  }, [appendLogs, defaults, saveDefaults, uiLang]);
+    const idx = SUPPORTED_APP_LANGUAGES.indexOf(uiLang);
+    const language = SUPPORTED_APP_LANGUAGES[(idx + 1) % SUPPORTED_APP_LANGUAGES.length];
+    handleSelectLanguage(language);
+  }, [handleSelectLanguage, uiLang]);
 
   const handlePowerTrim = useCallback(
     (strokePts: Point2D[], extendMode: boolean) => {
@@ -5502,10 +5510,8 @@ export const App: React.FC = () => {
             const unit = doc.settings.units || 'mm';
             const gapLabel =
               hatchOffer.measuredGap != null
-                ? `${uiLang === 'da' ? 'Gab' : 'Gap'} ~${Number(hatchOffer.measuredGap.toFixed(2))} ${unit}`
-                : uiLang === 'da'
-                  ? 'Gab'
-                  : 'Gap';
+                ? `${trBi("Gap", "Gab", uiLang)} ~${Number(hatchOffer.measuredGap.toFixed(2))} ${unit}`
+                : trBi("Gap", "Gab", uiLang);
             setUxOverlay({
               markers: res.outcome.gapPoints.slice(0, 12).map((p, idx) => ({
                 point: p,
@@ -5523,17 +5529,11 @@ export const App: React.FC = () => {
                   const tolStr = Number(tol.toFixed(2));
                   const verb =
                     hatchOffer.command === 'GRADIENT'
-                      ? uiLang === 'da'
-                        ? 'fyld gradient'
-                        : 'fill gradient'
-                      : uiLang === 'da'
-                        ? 'skravér'
-                        : 'hatch';
+                      ? trBi("fill gradient", "fyld gradient", uiLang)
+                      : trBi("hatch", "skravér", uiLang);
                   return {
                     label:
-                      uiLang === 'da'
-                        ? `Luk gab (tol. ${tolStr} ${unit}) & ${verb}`
-                        : `Close gap (tol. ${tolStr} ${unit}) & ${verb}`,
+                      trFmt("Close gap (tol. {v0} {v1}) & {v2}", { v0: tolStr, v1: unit, v2: verb }, uiLang),
                     tone: 'primary' as const,
                     testId: 'outcome-hatch-bridge-btn',
                     onClick: () => {
@@ -5564,9 +5564,7 @@ export const App: React.FC = () => {
                               {
                                 cmd: hatchOffer.command,
                                 summary:
-                                  uiLang === 'da'
-                                    ? `Skravéret med engangstolerance (${tolStr} ${unit}) — standardindstilling uændret.`
-                                    : `Filled with one-shot ${tolStr} ${unit} gap bridge (default tolerance unchanged).`,
+                                  trFmt("Filled with one-shot {v0} {v1} gap bridge (default tolerance unchanged).", { v0: tolStr, v1: unit }, uiLang),
                                 tone: 'success',
                                 changedIds: [ent.id],
                               },
@@ -5596,7 +5594,7 @@ export const App: React.FC = () => {
                 hatchExtraAction ??
                 (res.outcome.cmd === 'OVERKILL' && res.outcome.scope === 'selection' && res.outcome.zero
                   ? {
-                      label: uiLang === 'da' ? 'Kør på hele tegningen' : 'Run on whole drawing',
+                      label: trBi("Run on whole drawing", "Kør på hele tegningen", uiLang),
                       onClick: () => {
                         setSelectedIds(new Set());
                         setTimeout(() => runCommandByNameRef.current?.('OVERKILL'), 0);
@@ -5968,7 +5966,7 @@ export const App: React.FC = () => {
           appendLogs(['> PURGE', 'PURGE: No unused layers or block definitions found.']);
           publishOutcome({
             cmd: 'PURGE',
-            summary: uiLang === 'da' ? 'Ingen ubrugte lag eller blokke fundet.' : 'No unused layers or blocks found.',
+            summary: trBi("No unused layers or blocks found.", "Ingen ubrugte lag eller blokke fundet.", uiLang),
             tone: 'info',
             zero: true,
           });
@@ -6035,16 +6033,14 @@ export const App: React.FC = () => {
         return;
       }
       if (ENABLE_MCP && (resolved === 'AICHAT' || resolved === 'AICONNECT') && !aiEnabled) {
-        appendLogs([uiLang === 'da'
-          ? 'AI er eksperimentel. Slå “Show Preview / Experimental Features” til under Settings i desktopappen.'
-          : 'AI is experimental. Enable “Show Preview / Experimental Features” in desktop Settings.']);
+        appendLogs([trBi("AI is experimental. Enable “Show Preview / Experimental Features” in desktop Settings.", "AI er eksperimentel. Slå “Show Preview / Experimental Features” til under Settings i desktopappen.", uiLang)]);
         return;
       }
       if (ENABLE_MCP && resolved === 'AICONNECT') {
         recordUsageCommand(resolved, effectiveSource);
         emitAcceptedCliSpotlight('AICONNECT');
         setShowAgentConnect(true);
-        appendLogs(['> AICONNECT', 'Opened Connect AI Agent: press Connect next to your AI app (or copy the message into it) to let it work in Desk2D.']);
+        appendLogs(['> AICONNECT', trBi('Opened Connect AI Agent. Check connection options for this edition.', 'Forbind AI-agent er åbnet. Se mulighederne for denne udgave.', uiLang)]);
         return;
       }
       if ((ENABLE_AI || LOCAL_CHAT) && resolved === 'AICHAT') {
@@ -6191,6 +6187,8 @@ export const App: React.FC = () => {
       effectiveAliases,
       handleRevealEntities,
       stepConsoleAsideForResult,
+      handleSelectLanguage,
+      uiLang,
     ],
   );
   runCommandByNameRef.current = runCommandByName;
@@ -6259,7 +6257,27 @@ export const App: React.FC = () => {
           const tUp = trimmed.toUpperCase();
           const tCmd = isReservedDashLayerToken(tUp) ? '-LAYER' : resolveCommandName(trimmed, effectiveAliases);
           if (tCmd && TRANSPARENT_COMMANDS.has(tCmd)) {
-            runCommandByName(trimmed, true);
+            // Direct one-line language switch: `LANGUAGE de`, `LANG sv`, `LANGUAGE norsk`, etc.
+      if (!activeCommand && trimmed) {
+        const langMatch = trimmed.match(/^(?:LANGUAGE|LANG)\s+(.+)$/i);
+        if (langMatch) {
+          const parsed = tryParseAppLanguage(langMatch[1]);
+          if (parsed) {
+            handleSelectLanguage(parsed);
+          } else {
+            const codes = SUPPORTED_APP_LANGUAGES.map((c) => c.toUpperCase()).join(', ');
+            appendLogs([
+              trFmt(
+                'LANGUAGE: Unknown language "{input}". Available: {codes}.',
+                { input: langMatch[1].trim(), codes },
+                uiLang,
+              ),
+            ]);
+          }
+          return;
+        }
+      }
+      runCommandByName(trimmed, true);
             return;
           }
         }
@@ -6271,7 +6289,27 @@ export const App: React.FC = () => {
             pendingWorkflowDoneRef.current = null;
             setActiveCommand(null);
           }
-          runCommandByName(trimmed, true);
+          // Direct one-line language switch: `LANGUAGE de`, `LANG sv`, `LANGUAGE norsk`, etc.
+      if (!activeCommand && trimmed) {
+        const langMatch = trimmed.match(/^(?:LANGUAGE|LANG)\s+(.+)$/i);
+        if (langMatch) {
+          const parsed = tryParseAppLanguage(langMatch[1]);
+          if (parsed) {
+            handleSelectLanguage(parsed);
+          } else {
+            const codes = SUPPORTED_APP_LANGUAGES.map((c) => c.toUpperCase()).join(', ');
+            appendLogs([
+              trFmt(
+                'LANGUAGE: Unknown language "{input}". Available: {codes}.',
+                { input: langMatch[1].trim(), codes },
+                uiLang,
+              ),
+            ]);
+          }
+          return;
+        }
+      }
+      runCommandByName(trimmed, true);
           return;
         }
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
@@ -6345,6 +6383,26 @@ export const App: React.FC = () => {
         for (const ha of hostActions) handleRunHostAction(ha.action, ha.doc, ha.keepDirty);
         return;
       }
+      // Direct one-line language switch: `LANGUAGE de`, `LANG sv`, `LANGUAGE norsk`, etc.
+      if (!activeCommand && trimmed) {
+        const langMatch = trimmed.match(/^(?:LANGUAGE|LANG)\s+(.+)$/i);
+        if (langMatch) {
+          const parsed = tryParseAppLanguage(langMatch[1]);
+          if (parsed) {
+            handleSelectLanguage(parsed);
+          } else {
+            const codes = SUPPORTED_APP_LANGUAGES.map((c) => c.toUpperCase()).join(', ');
+            appendLogs([
+              trFmt(
+                'LANGUAGE: Unknown language "{input}". Available: {codes}.',
+                { input: langMatch[1].trim(), codes },
+                uiLang,
+              ),
+            ]);
+          }
+          return;
+        }
+      }
       runCommandByName(trimmed, true);
     },
     [
@@ -6374,6 +6432,8 @@ export const App: React.FC = () => {
       selectedIds,
       handleRevealEntities,
       stepConsoleAsideForResult,
+      handleSelectLanguage,
+      uiLang,
     ],
   );
 
@@ -6601,7 +6661,7 @@ export const App: React.FC = () => {
       patch: { expression?: string; targetValue?: number; parameterName?: string },
     ): boolean | string => {
       if (currentTab.beditSession) {
-        const msg = (uiLang === 'da' ? 'Bindinger er ikke tilgængelige i blok-editoren (BEDIT).' : 'Parametric constraints are not available inside Block Editor (BEDIT).');
+        const msg = (trBi("Parametric constraints are not available inside Block Editor (BEDIT).", "Bindinger er ikke tilgængelige i blok-editoren (BEDIT).", uiLang));
         appendLogs([`CONSTRAINT: ${msg}`]);
         return msg;
       }
@@ -6689,7 +6749,7 @@ export const App: React.FC = () => {
   const handleDeleteConstraint = useCallback(
     (constraintId: string) => {
       if (currentTab.beditSession) {
-        appendLogs([`CONSTRAINT: ${(uiLang === 'da' ? 'Bindinger er ikke tilgængelige i blok-editoren (BEDIT).' : 'Parametric constraints are not available inside Block Editor (BEDIT).')}`]);
+        appendLogs([`CONSTRAINT: ${(trBi("Parametric constraints are not available inside Block Editor (BEDIT).", "Bindinger er ikke tilgængelige i blok-editoren (BEDIT).", uiLang))}`]);
         return;
       }
       if (doc.activeTraceId) {
@@ -6719,7 +6779,7 @@ export const App: React.FC = () => {
         return msg;
       };
       if (currentTab.beditSession) {
-        return fail(uiLang === 'da' ? 'Bindinger er ikke tilgængelige i blok-editoren (BEDIT).' : 'Parametric constraints are not available inside Block Editor (BEDIT).');
+        return fail(trBi("Parametric constraints are not available inside Block Editor (BEDIT).", "Bindinger er ikke tilgængelige i blok-editoren (BEDIT).", uiLang));
       }
       if (doc.activeTraceId) return fail(paramMsg('pickTrace', undefined, uiLang));
       const num = expression !== undefined ? Number(expression) : undefined;
@@ -7096,7 +7156,7 @@ export const App: React.FC = () => {
         ]);
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
-          appendLogs([uiLang === 'da' ? `Åbning af "${file.name}" annulleret — intet er ændret.` : `Opening "${file.name}" cancelled — nothing was changed.`]);
+          appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);
           return;
         }
         if (err instanceof DxfImportTooLargeError) {
@@ -7113,7 +7173,7 @@ export const App: React.FC = () => {
         const msg = (err as Error).message || String(err);
         const failLower = file.name.toLowerCase();
         if (failLower.endsWith('.dxf')) {
-          setFileNotice(uiLang === 'da' ? `Kunne ikke åbne "${file.name}". Se kommandologgen.` : `Could not open "${file.name}". See command history.`);
+          setFileNotice(trFmt("Could not open \"{v0}\". See command history.", { v0: file.name }, uiLang));
         }
         const failKey = failLower.endsWith('.dwg')
           ? 'import_failed_dwg'
@@ -7168,7 +7228,7 @@ export const App: React.FC = () => {
                   if (item.error === 'too-large' && typeof item.size === 'number') {
                     await checkDxf({ name: item.name, size: item.size });
                   } else if (item.error) {
-                    const message = uiLang === 'da' ? 'Filen kunne ikke læses. Prøv Filer → Åbn.' : 'Cannot read file. Try File → Open.';
+                    const message = trBi("Cannot read file. Try File → Open.", "Filen kunne ikke læses. Prøv Filer → Åbn.", uiLang);
                     setFileNotice(message);
                     appendLogs([message]);
                   } else if (typeof item.token === 'number' && typeof item.size === 'number') {
@@ -8149,6 +8209,7 @@ export const App: React.FC = () => {
           return;
         }
         e.preventDefault();
+        if (!isTextInput && cliInputRef.current?.value) cliActions.current?.clear();
         handleCancel();
         return;
       }
@@ -8171,7 +8232,8 @@ export const App: React.FC = () => {
         if ((e.key === ' ' || e.key === 'Enter') && !onInteractiveControl && !inCli) {
           if (onPointerFocusedHeaderBtn && target instanceof HTMLElement) target.blur();
           e.preventDefault();
-          handleCliSubmit('');
+          if (cliInputRef.current?.value) cliActions.current?.submit();
+          else handleCliSubmit('');
           return;
         }
         // R/F followed quickly by a letter that continues a command name (RO -> ROTATE, FI -> FILLET):
@@ -8237,6 +8299,15 @@ export const App: React.FC = () => {
       }
     };
 
+    // Chromium shares native undo history across inputs. Once a field's undo
+    // stack runs out, beforeinput targets a different field *before* moving
+    // focus there. Keep undo/redo in the editor the user is still typing in.
+    const keepTextHistoryLocal = (event: InputEvent) => {
+      if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
+      const focused = document.activeElement;
+      if ((focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) &&
+        event.target !== focused && !focused.contains(event.target as Node)) event.preventDefault();
+    };
     // Mark docked-panel fields the user has typed in since focusing them (see the Escape rule above).
     const onPanelInput = (ev: Event) => {
       const el = ev.target as HTMLElement | null;
@@ -8246,11 +8317,13 @@ export const App: React.FC = () => {
       const el = ev.target as HTMLElement | null;
       if (el?.dataset && el.dataset.d2dTyped) delete el.dataset.d2dTyped;
     };
+    document.addEventListener('beforeinput', keepTextHistoryLocal, true);
     document.addEventListener('input', onPanelInput, true);
     document.addEventListener('focusin', onPanelFocus, true);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('beforeinput', keepTextHistoryLocal, true);
       document.removeEventListener('input', onPanelInput, true);
       document.removeEventListener('focusin', onPanelFocus, true);
     };
@@ -8329,19 +8402,15 @@ export const App: React.FC = () => {
         ? `block "${targetTab.beditSession.blockName}" in "${targetTab.doc.name}"`
         : `"${targetTab?.doc.name}"`;
       setConfirmRequest({
-        title: uiLang === 'da' ? 'Luk tegning med ugemte ændringer?' : 'Close drawing with unsaved changes?',
+        title: trBi("Close drawing with unsaved changes?", "Luk tegning med ugemte ændringer?", uiLang),
         message:
-          uiLang === 'da'
-            ? `Vil du lukke ${label} uden at gemme dine ændringer?`
-            : `Close ${label} with unsaved changes?`,
-        confirmLabel: uiLang === 'da' ? 'Kassér & luk' : 'Discard & Close',
+          trFmt("Close {v0} with unsaved changes?", { v0: label }, uiLang),
+        confirmLabel: trBi("Discard & Close", "Kassér & luk", uiLang),
         confirmTone: 'danger',
         secondaryLabel: !targetTab?.beditSession
-          ? uiLang === 'da'
-            ? 'Gem & luk'
-            : 'Save & Close'
+          ? trBi("Save & Close", "Gem & luk", uiLang)
           : undefined,
-        cancelLabel: uiLang === 'da' ? 'Annullér' : 'Cancel',
+        cancelLabel: trBi("Cancel", "Annullér", uiLang),
         onSecondary: !targetTab?.beditSession
           ? () => {
               void handleSaveProject(undefined, false, undefined, targetTab, true).then((saved) => {
@@ -8568,6 +8637,7 @@ export const App: React.FC = () => {
   });
 
   return (
+    <UiLanguageProvider lang={uiLang} onChangeLanguage={handleSelectLanguage}>
     <div
       className="cad-app"
       data-theme={theme}
@@ -8629,6 +8699,7 @@ export const App: React.FC = () => {
       {dxfDialog}
       {welcome && showingWelcome && (
         <QuickSetup value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
+          onSkip={() => saveDefaults({ ...defaults, language: welcome.draft.language })}
           onDismiss={() => welcome.manual || defaults.configured ? setWelcome(null) : saveDefaults(defaults)}
           onAccept={() => {
             const {draft, manual} = welcome;
@@ -8646,8 +8717,8 @@ export const App: React.FC = () => {
       {isFileDragActive && (
         <div className="cad-drop-overlay" aria-live="polite">
           <div className="cad-drop-overlay-card">
-            <div className="cad-drop-overlay-title">Drop drawing file to open in Desk2D</div>
-            <div className="cad-drop-overlay-sub">.DWG · .DXF · .F2D · .DWT · .PDF · .AI · .SVG · Images</div>
+            <div className="cad-drop-overlay-title">{trUi("Drop drawing file to open in Desk2D", uiLang)}</div>
+            <div className="cad-drop-overlay-sub">{trUi(".DWG · .DXF · .F2D · .DWT · .PDF · .AI · .SVG · Images", uiLang)}</div>
           </div>
         </div>
       )}
@@ -8801,12 +8872,12 @@ export const App: React.FC = () => {
                     ? `This markup file was made for a drawing called "${drawing.name}", but maybe another copy or an older version of it. Check that the comments land in the right places.`
                     : `This markup file was made for ${from}, not for "${drawing.name}". The comments may land in the wrong places.`;
                 setConfirmRequest({
-                  title: uiLang === 'da' ? 'Importér bemærkninger fra anden tegning?' : 'Import markup from another drawing?',
-                  message: uiLang === 'da' ? `Markeringen "${f.name}" stammer fra ${from}.` : `Markup file "${f.name}" belongs to ${from}.`,
+                  title: trBi("Import markup from another drawing?", "Importér bemærkninger fra anden tegning?", uiLang),
+                  message: trFmt("Markup file \"{v0}\" belongs to {v1}.", { v0: f.name, v1: from }, uiLang),
                   detail,
-                  confirmLabel: uiLang === 'da' ? 'Importér alligevel' : 'Import Anyway',
+                  confirmLabel: trBi("Import Anyway", "Importér alligevel", uiLang),
                   confirmTone: 'primary',
-                  cancelLabel: uiLang === 'da' ? 'Annullér' : 'Cancel',
+                  cancelLabel: trBi("Cancel", "Annullér", uiLang),
                   onConfirm: commitRedlines,
                   onCancel: () => appendLogs([`IMPORTREDLINES: Not imported — "${f.name}" belongs to ${from}.`]),
                 });
@@ -8840,7 +8911,7 @@ export const App: React.FC = () => {
           try {
             const item = await invoke('read_drawing_version', {id}) as {name: string; size: number; token?: number};
             if (item.token === undefined) throw new Error();
-            const name = item.name.replace(/(\.[^.]+)$/, (uiLang === 'da' ? ' - gendannet' : ' - restored') + '$1');
+            const name = item.name.replace(/(\.[^.]+)$/, (trBi(" - restored", " - gendannet", uiLang)) + '$1');
             const source: DesktopDxf = {name, size: item.size, token: item.token, invoke};
             try {
               const file = /\.dxf$/i.test(name) ? source : new File([
@@ -8851,8 +8922,7 @@ export const App: React.FC = () => {
               await invoke('close_pending_dxf', {token: item.token}).catch(() => {});
             }
           } catch {
-            setFileNotice(uiLang === 'da' ? 'Kopien kunne ikke åbnes. Vælg en anden version.'
-              : 'Unable to open this copy. Choose another version.');
+            setFileNotice(trBi("Unable to open this copy. Choose another version.", "Kopien kunne ikke åbnes. Vælg en anden version.", uiLang));
           }
         }} />}
       <Ribbon
@@ -8990,7 +9060,7 @@ export const App: React.FC = () => {
                     e.stopPropagation();
                     closeTab(i);
                   }}
-                  title="Close Drawing Tab"
+                  title={trUi("Close Drawing Tab", uiLang)}
                 >
                   ×
                 </button>
@@ -9002,7 +9072,7 @@ export const App: React.FC = () => {
           {!setup && defaults.drawing === 'sample' && currentTab.tabId === initialTabId && !currentTab.dirty &&
             <button type="button" className="mini-btn startup-blank"
               onClick={() => saveDefaults({...defaults, drawing: 'blank'})}>
-              {uiLang === 'da' ? 'Start med tom tegning næste gang' : 'Start blank next time'}
+              {trBi("Start blank next time", "Start med tom tegning næste gang", uiLang)}
             </button>}
           <button
             type="button"
@@ -9032,9 +9102,7 @@ export const App: React.FC = () => {
               );
             }}
             title={
-              uiLang === 'da'
-                ? 'Fanehandlinger: Gem alle, Eksportér alle som PDF, Luk andre, Luk alle…'
-                : 'Tab Actions: Save All, Export All as PDF, Close Others, Close All…'
+              trBi("Tab Actions: Save All, Export All as PDF, Close Others, Close All…", "Fanehandlinger: Gem alle, Eksportér alle som PDF, Luk andre, Luk alle…", uiLang)
             }
           >
             ▾
@@ -9045,9 +9113,9 @@ export const App: React.FC = () => {
               className="mini-btn"
               style={{ flex: '0 0 auto', fontSize: 10 }}
               onClick={handleRestoreAutosave}
-              title="Open last autosaved drawing from browser storage"
+              title={trUi("Open last autosaved drawing from browser storage", uiLang)}
             >
-              ↺ Restore Autosave
+              {trUi("↺ Restore Autosave", uiLang)}
             </button>
           )}
         </div>
@@ -9508,7 +9576,7 @@ export const App: React.FC = () => {
                 step: 0,
                 points: [],
                 options: [],
-                prompt: uiLang === 'da' ? 'ARRAY: Klik centerpunkt på tegningen (OSNAP aktiv · Esc fortryd):' : 'ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):',
+                prompt: trBi("ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):", "ARRAY: Klik centerpunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
               });
             }}
             onStartPickArrayPath={() => {
@@ -9518,7 +9586,7 @@ export const App: React.FC = () => {
                 step: 0,
                 points: [],
                 options: [],
-                prompt: uiLang === 'da' ? 'ARRAYPATH: Klik en linje, bue, cirkel, polylinje eller spline på tegningen (Esc fortryd):' : 'ARRAYPATH: Click a line, arc, circle, polyline or spline on canvas (Esc to cancel):',
+                prompt: trBi("ARRAYPATH: Click a line, arc, circle, polyline or spline on canvas (Esc to cancel):", "ARRAYPATH: Klik en linje, bue, cirkel, polylinje eller spline på tegningen (Esc fortryd):", uiLang),
               });
             }}
             onArrayRect={(rows, cols, rowSp, colSp) => {
@@ -9700,6 +9768,7 @@ export const App: React.FC = () => {
               drawings={fileTabSummaries}
               bridge={agentWindowBridge.current} invoke={getTauriInvoke()!}
               workerDisplay={workerDisplay} canvas={canvasRef} theme={theme} onOpen={() => { setLegacyChat(false); openAiPanel(); }}
+              onCancelCommand={activeCommand ? handleCancel : undefined}
               onUndo={() => handleUndo(true)} onClose={() => setShowAiPanel(false)}
               onConnect={() => setShowAgentConnect(true)}
               onLegacy={ENABLE_AI ? () => setLegacyChat(true) : undefined} />
@@ -9746,17 +9815,17 @@ export const App: React.FC = () => {
           <span className="agent-activity-dot" aria-hidden="true" />
           <strong>
             {agentStatus.state === 'disconnected'
-              ? uiLang === 'da' ? 'AI-agent afbrudt' : 'AI agent disconnected'
+              ? trBi("AI agent disconnected", "AI-agent afbrudt", uiLang)
               : agentStatus.state === 'working'
-                ? uiLang === 'da' ? 'AI-agent arbejder' : 'AI agent working'
-                : uiLang === 'da' ? 'AI-agent forbundet' : 'AI agent connected'}
+                ? trBi("AI agent working", "AI-agent arbejder", uiLang)
+                : trBi("AI agent connected", "AI-agent forbundet", uiLang)}
           </strong>
           {agentStatus.layoutWarning && <strong role="alert">{agentStatus.layoutWarning === 'issues'
-            ? uiLang === 'da' ? 'Layoutproblemer fundet' : 'Layout issues reported'
-            : uiLang === 'da' ? 'Visuel kontrol mangler' : 'Visual review missing'}</strong>}
+            ? trBi("Layout issues reported", "Layoutproblemer fundet", uiLang)
+            : trBi("Visual review missing", "Visuel kontrol mangler", uiLang)}</strong>}
           <span className="agent-activity-text">{agentStatus.lastAction}</span>
           <button type="button" className="agent-activity-btn" onClick={() => setShowAgentConnect(true)}>
-            {uiLang === 'da' ? 'Detaljer' : 'Details'}
+            {trBi("Details", "Detaljer", uiLang)}
           </button>
         </div>
       )}
@@ -9766,6 +9835,7 @@ export const App: React.FC = () => {
 
       {/* Interactive Command Line */}
       <CommandBar
+        actionsRef={cliActions}
         logs={logs}
         activeCommand={activeCommand}
         customAliases={effectiveAliases}
@@ -9804,7 +9874,7 @@ export const App: React.FC = () => {
                           openModal('feedback', 'bug');
                         }}
                       >
-                        {uiLang === 'da' ? 'Se og send…' : 'Review & send…'}
+                        {trBi("Review & send…", "Se og send…", uiLang)}
                       </button>
                       <button
                         type="button"
@@ -9812,7 +9882,7 @@ export const App: React.FC = () => {
                         data-testid="error-report-dismiss"
                         onClick={() => setErrorReportOffer(null)}
                       >
-                        {uiLang === 'da' ? 'Ikke nu' : 'Not now'}
+                        {trBi("Not now", "Ikke nu", uiLang)}
                       </button>
                       <button
                         type="button"
@@ -9823,7 +9893,7 @@ export const App: React.FC = () => {
                           setErrorReportOffer(null);
                         }}
                       >
-                        {uiLang === 'da' ? 'Spørg ikke igen' : "Don't ask again"}
+                        {trBi("Don't ask again", "Spørg ikke igen", uiLang)}
                       </button>
                     </div>
                   </div>
@@ -9835,12 +9905,12 @@ export const App: React.FC = () => {
                       <button type="button" className="sw-update-banner__btn" onClick={() => {
                         setFileNotice(null);
                         handleOpenSaveAs();
-                      }}>{uiLang === 'da' ? 'Gem som…' : 'Save As…'}</button>
+                      }}>{trBi("Save As…", "Gem som…", uiLang)}</button>
                     )}
                     {fileNotice === updatedNotice && (
                       <button type="button" className="sw-update-banner__btn" data-testid="update-whats-new"
                         onClick={() => void openAllowedUpdateUrl(uiLang === 'da' ? DESK2D_CHANGELOG_URL_DA : DESK2D_CHANGELOG_URL_EN)}>
-                        {uiLang === 'da' ? 'Se nyheder' : 'What’s new'}
+                        {trBi("What’s new", "Se nyheder", uiLang)}
                       </button>
                     )}
                     <button type="button" className="sw-update-banner__btn" onClick={() => setFileNotice(null)}>
@@ -9878,6 +9948,7 @@ export const App: React.FC = () => {
         onOpenUnits={() => openModal('units')}
         uiLang={uiLang}
         onToggleLanguage={handleToggleLanguage}
+        onSelectLanguage={handleSelectLanguage}
         onResetUcs={() => {
           const isCustom =
             Math.abs(doc.ucs.origin.x) > 1e-6 ||
@@ -10179,14 +10250,12 @@ export const App: React.FC = () => {
           };
           if (doc.blocks[name] && !allowRedefine) {
             setConfirmRequest({
-              title: uiLang === 'da' ? `Omdefinér blok "${name}"?` : `Redefine block "${name}"?`,
+              title: trFmt("Redefine block \"{v0}\"?", { v0: name }, uiLang),
               message:
-                uiLang === 'da'
-                  ? `Blokken "${name}" findes allerede. Vil du opdatere alle eksisterende forekomster med den nye geometri?`
-                  : `Block "${name}" already exists. Update all existing insertions with the new definition?`,
-              confirmLabel: uiLang === 'da' ? 'Omdefinér blok' : 'Redefine Block',
+                trFmt("Block \"{v0}\" already exists. Update all existing insertions with the new definition?", { v0: name }, uiLang),
+              confirmLabel: trBi("Redefine Block", "Omdefinér blok", uiLang),
               confirmTone: 'primary',
-              cancelLabel: uiLang === 'da' ? 'Annullér' : 'Cancel',
+              cancelLabel: trBi("Cancel", "Annullér", uiLang),
               onConfirm: finishCreateBlock,
               onCancel: () => appendLogs([`BLOCK: Cancelled redefinition of existing block "${name}".`]),
             });
@@ -10331,7 +10400,7 @@ export const App: React.FC = () => {
             step: 0,
             points: [],
             options: [],
-            prompt: uiLang === 'da' ? 'BLOCK: Klik basispunkt på tegningen (OSNAP aktiv · Esc fortryd):' : 'BLOCK: Click base point on canvas (OSNAP active · Esc to cancel):',
+            prompt: trBi("BLOCK: Click base point on canvas (OSNAP active · Esc to cancel):", "BLOCK: Klik basispunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
         }}
         blockCreateDraft={blockCreateDraft}
@@ -10344,7 +10413,7 @@ export const App: React.FC = () => {
             step: 0,
             points: [],
             options: [],
-            prompt: uiLang === 'da' ? 'MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):' : 'MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):',
+            prompt: trBi("MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):", "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
         }}
         onOpenPreExportCheck={() => openToolPanel('preflight')}
@@ -10453,14 +10522,12 @@ export const App: React.FC = () => {
             appendLogs([`BEDIT: Deleted block "${name}" and ${refCount} model insertion(s).`]);
           };
           setConfirmRequest({
-            title: uiLang === 'da' ? `Slet blok "${name}"?` : `Delete block "${name}"?`,
+            title: trFmt("Delete block \"{v0}\"?", { v0: name }, uiLang),
             message:
-              uiLang === 'da'
-                ? `Slet blokdefinitionen "${name}" og alle dens forekomster (${refCount} i modelrum samt indlejrede blokke, layouts og traces)?`
-                : `Delete block "${name}" and all its references (${refCount} in model space plus nested blocks, paper space, and traces)?`,
-            confirmLabel: uiLang === 'da' ? 'Slet blok' : 'Delete Block',
+              trFmt("Delete block \"{v0}\" and all its references ({v1} in model space plus nested blocks, paper space, and traces)?", { v0: name, v1: refCount }, uiLang),
+            confirmLabel: trBi("Delete Block", "Slet blok", uiLang),
             confirmTone: 'danger',
-            cancelLabel: uiLang === 'da' ? 'Annullér' : 'Cancel',
+            cancelLabel: trBi("Cancel", "Annullér", uiLang),
             onConfirm: performDeleteBlock,
             onCancel: () => appendLogs([`BEDIT: Cancelled deletion of block "${name}".`]),
           });
@@ -10948,8 +11015,7 @@ export const App: React.FC = () => {
             const latest = tabsRef.current;
             const remaining = latest.filter(t => t.tabId !== keep?.tabId);
             if (!canCloseSavedTabs(remaining, targets, true) || (keep && !latest.some(t => t.tabId === keep.tabId))) {
-              setFileNotice(uiLang === 'da' ? 'Fanerne blev ændret. Kontrollér dem inden lukning.'
-                : 'Tabs changed while saving. Review them before closing.');
+              setFileNotice(trBi("Tabs changed while saving. Review them before closing.", "Fanerne blev ændret. Kontrollér dem inden lukning.", uiLang));
               return;
             }
             if (keep) executeCloseOtherTabs(latest.findIndex(t => t.tabId === keep.tabId));
@@ -11026,5 +11092,6 @@ export const App: React.FC = () => {
         </div>
       )}
     </div>
+    </UiLanguageProvider>
   );
 };

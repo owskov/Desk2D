@@ -1,3 +1,4 @@
+import { type AppLanguage } from '@core/i18n';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
 import {
@@ -68,6 +69,7 @@ import {
 import { evaluateFieldText } from '@scripting/index';
 import { isFullEllipseSweep } from './declaredUnits';
 import { SaveTooLargeError } from '@core/memoryGuard';
+import { trBi } from '@core/i18n';
 
 /** Per-file writer state shared by every builder of one DXF. */
 interface HandleSeq {
@@ -2677,7 +2679,7 @@ function* buildDxfSteps(
  * Summarize any v3 entities that are exported as AC1015-compatible primitives in DXFOUT
  * so the command log is transparent whenever simplifications occur.
  */
-export function summarizeDxfExportSimplifications(doc: CadDocument, lang: 'en' | 'da' = 'en'): string[] {
+export function summarizeDxfExportSimplifications(doc: CadDocument, lang: AppLanguage = 'en'): string[] {
   const notes: string[] = [];
   // Large drawings need just one scan and a bounded set of kinds, not a second flat entity list.
   const kinds = new Set<CadEntity['type']>();
@@ -2706,12 +2708,10 @@ export function summarizeDxfExportSimplifications(doc: CadDocument, lang: 'en' |
   if (primitiveDimensions) {
     notes.push('arc-length/jogged dimensions exported as primitives');
   }
-  if (loaded) notes.push(loaded + (lang === 'da' ? ' XREF indlejret som geometri' : ' XREFs bound inline'));
-  if (unloaded) notes.push(unloaded + (lang === 'da' ? ' XREF udeladt, da de ikke er indlæst' : ' unloaded XREFs omitted'));
+  if (loaded) notes.push(loaded + (trBi(" XREFs bound inline", " XREF indlejret som geometri", lang)));
+  if (unloaded) notes.push(unloaded + (trBi(" unloaded XREFs omitted", " XREF udeladt, da de ikke er indlæst", lang)));
   if (doc.constraints?.length || doc.parameters?.length) {
-    notes.push(lang === 'da'
-      ? 'DXF indeholder den beregnede geometri. Bindinger og variabler gemmes i .f2d'
-      : 'DXF contains the solved geometry. Constraints and variables are saved in .f2d');
+    notes.push(trBi("DXF contains the solved geometry. Constraints and variables are saved in .f2d", "DXF indeholder den beregnede geometri. Bindinger og variabler gemmes i .f2d", lang));
   }
   return notes;
 }

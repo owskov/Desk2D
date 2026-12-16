@@ -1,6 +1,6 @@
 import { getTauriInvoke } from './appPreferences';
 import { POWER_EDIT_RIBBON_GROUPS, POWER_EDIT_TOOLS } from './powerEditCatalog';
-import type { CommandMeta } from './commands';
+import { localizeCommandMeta, type CommandMeta } from './commands';
 import {
   getVisibleRibbonTabs,
   isCommandVisibleInUi,
@@ -8,6 +8,7 @@ import {
   type FeatureGroupId,
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
+import { type AppLanguage, getLoadedHelpLocale, trUi } from './i18n';
 
 export type HelpArticleCategory =
   | 'getting-started'
@@ -1359,34 +1360,114 @@ export function getVisibleHelpArticles(showPreviewFeatures: boolean): HelpArticl
   return visible;
 }
 
-export function getVisibleHelpShortcuts(showPreviewFeatures: boolean): HelpShortcut[] {
-  if (showPreviewFeatures) return [...HELP_SHORTCUTS];
-  return HELP_SHORTCUTS.filter(
-    (sc) =>
-      !helpTextMentionsHiddenFeature(sc.action, false) &&
-      !helpTextMentionsHiddenFeature(sc.keywords.join(' ').toUpperCase(), false),
-  );
+export function getLocalizedHelpCategoryLabels(lang: AppLanguage = 'en'): Record<HelpArticleCategory, string> {
+  if (lang === 'en') return { ...HELP_CATEGORY_LABELS };
+  const bundle = getLoadedHelpLocale(lang);
+  const out = {} as Record<HelpArticleCategory, string>;
+  for (const [k, v] of Object.entries(HELP_CATEGORY_LABELS) as Array<[HelpArticleCategory, string]>) {
+    out[k] = bundle?.categoryLabels?.[k] ?? trUi(v, lang, 'helpCategory');
+  }
+  return out;
 }
 
-export function getVisibleHelpVideos(showPreviewFeatures: boolean): HelpVideoTutorial[] {
-  if (showPreviewFeatures) return [...HELP_VIDEO_TUTORIALS];
-  const visible: HelpVideoTutorial[] = [];
-  for (const vid of HELP_VIDEO_TUTORIALS) {
-    if (vid.requiresFeatures && !vid.requiresFeatures.some((f) => isFeatureEnabled(f, false))) continue;
-    if (helpTextMentionsHiddenFeature(vid.title, false) || helpTextMentionsHiddenFeature(vid.summary, false)) continue;
-    visible.push({
-      ...vid,
-      relatedCommands: vid.relatedCommands.filter((c) => isCommandVisibleInUi(c, false)),
-    });
+export function getLocalizedHelpQuickTopics(lang: AppLanguage = 'en'): readonly { query: string; label: string }[] {
+  const bundle = lang === 'en' ? null : getLoadedHelpLocale(lang);
+  return HELP_QUICK_TOPICS.map((topic) => ({
+    query: topic,
+    label: lang === 'en' ? topic : (bundle?.quickTopics?.[topic] ?? trUi(topic, lang, 'helpTopic')),
+  }));
+}
+
+function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFeatures: boolean): HelpArticle {
+  if (lang === 'en') return art;
+  const bundle = getLoadedHelpLocale(lang);
+  const tr = bundle?.articles?.[art.id];
+  const catLabel = bundle?.categoryLabels?.[art.category] ?? tr?.categoryLabel ?? art.categoryLabel;
+  if (!tr) {
+    return catLabel !== art.categoryLabel ? { ...art, categoryLabel: catLabel } : art;
   }
-  return visible;
+  const title = !showPreviewFeatures && tr.coreTitle ? tr.coreTitle : (tr.title ?? art.title);
+  const summary = !showPreviewFeatures && tr.coreSummary ? tr.coreSummary : (tr.summary ?? art.summary);
+  // Keep original English keywords merged with localized keywords so bilingual search always hits!
+  const mergedKeywords = tr.keywords && tr.keywords.length > 0
+    ? [...tr.keywords, ...art.keywords]
+    : art.keywords;
+  return {
+    ...art,
+    categoryLabel: catLabel,
+    title,
+    summary,
+    keywords: mergedKeywords,
+    steps: tr.steps && tr.steps.length === art.steps.length ? tr.steps : (tr.steps && showPreviewFeatures ? tr.steps : art.steps),
+    tips: tr.tips && art.tips && tr.tips.length === art.tips.length ? tr.tips : (tr.tips && showPreviewFeatures ? tr.tips : art.tips),
+  };
+}
+
+function localizeHelpShortcut(sc: HelpShortcut, lang: AppLanguage): HelpShortcut {
+  if (lang === 'en') return sc;
+  const bundle = getLoadedHelpLocale(lang);
+  const tr = bundle?.shortcuts?.[sc.keys];
+  if (!tr) return sc;
+  return {
+    ...sc,
+    action: tr.action ?? sc.action,
+    context: tr.context ?? sc.context,
+    keywords: tr.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...sc.keywords] : sc.keywords,
+  };
+}
+
+function localizeHelpVideo(vid: HelpVideoTutorial, lang: AppLanguage): HelpVideoTutorial {
+  if (lang === 'en') return vid;
+  const bundle = getLoadedHelpLocale(lang);
+  const tr = bundle?.videos?.[vid.slug];
+  const catLabel = bundle?.categoryLabels?.[vid.category] ?? tr?.categoryLabel ?? vid.categoryLabel;
+  if (!tr) {
+    return catLabel !== vid.categoryLabel ? { ...vid, categoryLabel: catLabel } : vid;
+  }
+  return {
+    ...vid,
+    categoryLabel: catLabel,
+    title: tr.title ?? vid.title,
+    summary: tr.summary ?? vid.summary,
+    langNote: tr.langNote ?? vid.langNote,
+    keywords: tr.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
+  };
+}
+
+export function getVisibleHelpShortcuts(showPreviewFeatures: boolean, lang: AppLanguage = 'en'): HelpShortcut[] {
+  const base = showPreviewFeatures
+    ? [...HELP_SHORTCUTS]
+    : HELP_SHORTCUTS.filter(
+        (sc) =>
+          !helpTextMentionsHiddenFeature(sc.action, false) &&
+          !helpTextMentionsHiddenFeature(sc.keywords.join(' ').toUpperCase(), false),
+      );
+  return lang === 'en' ? base : base.map((sc) => localizeHelpShortcut(sc, lang));
+}
+
+export function getVisibleHelpVideos(showPreviewFeatures: boolean, lang: AppLanguage = 'en'): HelpVideoTutorial[] {
+  const base: HelpVideoTutorial[] = [];
+  if (showPreviewFeatures) {
+    base.push(...HELP_VIDEO_TUTORIALS);
+  } else {
+    for (const vid of HELP_VIDEO_TUTORIALS) {
+      if (vid.requiresFeatures && !vid.requiresFeatures.some((f) => isFeatureEnabled(f, false))) continue;
+      if (helpTextMentionsHiddenFeature(vid.title, false) || helpTextMentionsHiddenFeature(vid.summary, false)) continue;
+      base.push({
+        ...vid,
+        relatedCommands: vid.relatedCommands.filter((c) => isCommandVisibleInUi(c, false)),
+      });
+    }
+  }
+  return lang === 'en' ? base : base.map((vid) => localizeHelpVideo(vid, lang));
 }
 
 export function getVideosForHelpArticle(
   articleId: string,
   showPreviewFeatures: boolean,
+  lang: AppLanguage = 'en',
 ): HelpVideoTutorial[] {
-  return getVisibleHelpVideos(showPreviewFeatures).filter((v) => v.articleIds.includes(articleId));
+  return getVisibleHelpVideos(showPreviewFeatures, lang).filter((v) => v.articleIds.includes(articleId));
 }
 
 function scoreTokens(tokens: string[], weightedFields: Array<{ text: string; weight: number }>): number {
@@ -1418,13 +1499,15 @@ export function searchHelpContent(
   query: string,
   commands: readonly CommandMeta[],
   showPreviewFeatures = true,
+  lang: AppLanguage = 'en',
 ): HelpSearchResults {
-  const helpArticles = getVisibleHelpArticles(showPreviewFeatures);
-  const helpVideos = getVisibleHelpVideos(showPreviewFeatures);
-  const helpShortcuts = getVisibleHelpShortcuts(showPreviewFeatures);
+  const helpArticles = getVisibleHelpArticles(showPreviewFeatures).map((a) => localizeHelpArticle(a, lang, showPreviewFeatures));
+  const helpVideos = getVisibleHelpVideos(showPreviewFeatures, lang);
+  const helpShortcuts = getVisibleHelpShortcuts(showPreviewFeatures, lang);
   if (!showPreviewFeatures) {
     commands = commands.filter((c) => isCommandVisibleInUi(c.name, false));
   }
+  const localizedCommands = lang === 'en' ? [...commands] : commands.map((c) => localizeCommandMeta(c, lang));
   const trimmed = query.trim();
   const tokens = trimmed
     .toLowerCase()
@@ -1436,9 +1519,9 @@ export function searchHelpContent(
       query: '',
       articles: [...helpArticles],
       videos: [...helpVideos],
-      commands: [...commands],
+      commands: localizedCommands,
       shortcuts: [...helpShortcuts],
-      totalMatches: helpArticles.length + helpVideos.length + commands.length + helpShortcuts.length,
+      totalMatches: helpArticles.length + helpVideos.length + localizedCommands.length + helpShortcuts.length,
     };
   }
 
@@ -1472,14 +1555,18 @@ export function searchHelpContent(
   scoredVideos.sort((a, b) => b.score - a.score);
 
   const scoredCommands: Array<{ item: CommandMeta; score: number }> = [];
-  for (const cmd of commands) {
+  for (let i = 0; i < localizedCommands.length; i++) {
+    const cmd = localizedCommands[i];
+    const orig = commands[i];
     const aliasFields = cmd.aliases.map((a) => ({ text: a.toLowerCase(), weight: 11 }));
     const score = scoreTokens(tokens, [
       { text: cmd.name.toLowerCase(), weight: 12 },
       ...aliasFields,
       { text: cmd.label.toLowerCase(), weight: 8 },
+      { text: orig.label.toLowerCase(), weight: 7 },
       { text: cmd.category.toLowerCase(), weight: 4 },
       { text: cmd.description.toLowerCase(), weight: 3 },
+      { text: orig.description.toLowerCase(), weight: 2 },
       { text: (cmd.shortcut ?? '').toLowerCase(), weight: 6 },
     ]);
     if (score > 0) scoredCommands.push({ item: cmd, score });

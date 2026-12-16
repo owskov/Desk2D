@@ -14,6 +14,7 @@ import {
   type HostHistoryState,
   type UndoControlMode,
 } from '@scripting/index';
+import { useUiI18n } from './UiLanguageContext';
 
 export type ScriptLang = 'lisp' | 'scr' | 'js';
 
@@ -224,6 +225,7 @@ function errorLineOf(msg: string): number | null {
 }
 
 export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => {
+  const { tr } = useUiI18n();
   const { lang, buffers, doc, selectedIds } = props;
   const buf = buffers[lang];
   const info = SCRIPT_LANG_INFO[lang];
@@ -632,7 +634,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     <aside
       className="cad-dock-panel right-dock script-dock"
       data-testid="script-console"
-      aria-label="Scripts and macros"
+      aria-label={tr("Scripts and macros")}
       onKeyDown={(e) => {
         // Esc: stop a running macro first, otherwise close the console (the code is kept).
         if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -643,18 +645,18 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       }}
     >
       <div className="dock-header">
-        <span>Scripts &amp; Macros</span>
+        <span>{tr("Scripts &amp; Macros")}</span>
         <span style={{ display: 'inline-flex', gap: 4 }}>
-          <button type="button" className="dock-close" title="Help for this language (F1)" aria-label="Help" onClick={() => props.onOpenHelp(info.help)}>
+          <button type="button" className="dock-close" title={tr("Help for this language (F1)")} aria-label={tr("Help")} onClick={() => props.onOpenHelp(info.help)}>
             ?
           </button>
-          <button type="button" className="dock-close" title="Close (Esc) — your code is kept" aria-label="Close script console" onClick={() => props.onClose()}>
+          <button type="button" className="dock-close" title={tr("Close (Esc) — your code is kept")} aria-label={tr("Close script console")} onClick={() => props.onClose()}>
             ✕
           </button>
         </span>
       </div>
       <div className="dock-body script-dock-body">
-        <div className="script-lang-tabs" role="tablist" aria-label="Language">
+        <div className="script-lang-tabs" role="tablist" aria-label={tr("Language")}>
           {LANG_ORDER.map((l) => (
             <button
               key={l}
@@ -672,7 +674,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         <p className="prop-hint script-intro">{info.intro}</p>
         <div className="mini-row script-toolbar">
           <button type="button" className="mini-btn" onClick={() => fileRef.current?.click()} data-testid="script-load">
-            Load…
+            {tr("Load…")}
           </button>
           <input
             ref={fileRef}
@@ -683,11 +685,11 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             onChange={onLoadFile}
           />
           <button type="button" className="mini-btn" onClick={onSaveFile} data-testid="script-save">
-            Save…
+            {tr("Save…")}
           </button>
           <select
             className="script-example-select"
-            aria-label="Insert example"
+            aria-label={tr("Insert example")}
             value=""
             onChange={(e) => {
               const ex = SCRIPT_EXAMPLES[lang][Number(e.target.value)];
@@ -701,7 +703,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               }
             }}
           >
-            <option value="">Example…</option>
+            <option value="">{tr("Example…")}</option>
             {SCRIPT_EXAMPLES[lang].map((ex, i) => (
               <option key={ex.label} value={i}>
                 {ex.label}
@@ -709,7 +711,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             ))}
           </select>
         </div>
-        {buf.fileName && <div className="prop-hint script-file-name">File: {buf.fileName}</div>}
+        {buf.fileName && <div className="prop-hint script-file-name">{tr("File:")} {buf.fileName}</div>}
         <div className="script-editor">
           <div className="script-gutter" ref={gutterRef} aria-hidden="true">
             {Array.from({ length: lineCount }, (_, i) => (
@@ -736,7 +738,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         </div>
         <div className="script-context">
           <label>
-            New objects go on layer{' '}
+            {tr("New objects go on layer")}{' '}
             <select value={doc.currentLayer || '0'} onChange={(e) => props.onSetCurrentLayer(e.target.value)} data-testid="script-layer">
               {doc.layers.map((l) => (
                 <option key={l.name} value={l.name}>
@@ -766,13 +768,13 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           </button>
           {jsBusy && (
             <button type="button" className="btn-secondary" onClick={cancelJs}>
-              Cancel
+              {tr("Cancel")}
             </button>
           )}
         </div>
         {lang === 'js' && !isJsMacroSupported() && (
           <div className="prop-hint" data-testid="script-js-unsupported">
-            This browser cannot run JavaScript macros (it has no Web Workers). Switch to the LISP or .scr tab — they work here.
+            {tr("This browser cannot run JavaScript macros (it has no Web Workers). Switch to the LISP or .scr tab — they work here.")}
           </div>
         )}
         {output.length > 0 && (
@@ -786,15 +788,14 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         )}
         {lang === 'lisp' && loadedNewCommands.length < newCommands.length && (
           <div className="prop-hint" data-testid="script-cmds-other-drawing">
-            {newCommands.filter((c) => !loadedNewCommands.includes(c)).join(', ')} {newCommands.length - loadedNewCommands.length === 1 ? 'is' : 'are'} loaded in
-            another drawing only — run the file again here to use {newCommands.length - loadedNewCommands.length === 1 ? 'it' : 'them'} in this drawing.
+            {newCommands.filter((c) => !loadedNewCommands.includes(c)).join(', ')} {newCommands.length - loadedNewCommands.length === 1 ? 'is' : 'are'} {tr("loaded in another drawing only — run the file again here to use")} {newCommands.length - loadedNewCommands.length === 1 ? 'it' : 'them'} {tr("in this drawing.")}
           </div>
         )}
         {lang === 'lisp' && loadedNewCommands.length > 0 && (
           <div className="script-newcmds">
             {loadedNewCommands.map((c) => (
               <button key={c} type="button" className="mini-btn accent" data-testid={`script-run-cmd-${c}`} disabled={jsBusy} onClick={() => runNewCommand(c)}>
-                Run {c}
+                {tr("Run")} {c}
               </button>
             ))}
             <label className="check-inline">
@@ -806,7 +807,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
                 data-testid="script-startup-toggle"
               />
               <span className="script-startup-name">
-                Load {startupName} in every drawing
+                {tr("Load")} {startupName} {tr("in every drawing")}
                 {!props.startupActive
                   ? <span className="prop-hint"> (enable Preview features in Settings first)</span>
                   : !inStartup && ranCode !== buf.code && <span className="prop-hint"> (run the edited code first)</span>}
@@ -830,7 +831,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         )}
         {lang === 'js' && (
           <details className="script-details">
-            <summary>cad API</summary>
+            <summary>{tr("cad API")}</summary>
             <pre className="script-api">{JS_MACRO_API_DOC}</pre>
           </details>
         )}

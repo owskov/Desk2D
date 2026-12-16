@@ -8,6 +8,8 @@ import {
   LinetypeName,
   STANDARD_LINEWEIGHTS,
 } from '@core/index';
+import { useUiI18n } from './UiLanguageContext';
+import { trFmt } from '@core/i18n';
 
 interface LayerManagerProps {
   doc: CadDocument;
@@ -51,6 +53,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   dockFlyout = false,
   dockControls,
 }) => {
+  const { tr } = useUiI18n();
   const [newName, setNewName] = useState('');
   const layerStates = doc.layerStates ?? [];
   const [lsName, setLsName] = useState(`State_${layerStates.length + 1}`);
@@ -116,19 +119,19 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
       className={`cad-dock-panel ${dockSide}-dock layers-dock${dockFlyout ? ' dock-flyout' : ''}`}
       data-testid="layer-manager"
       data-side-panel="layers"
-      aria-label={uiLang === 'da' ? 'Lag' : 'Layers'}
+      aria-label={tr("Layers")}
       tabIndex={-1}
     >
       <div className="dock-header">
-        <span className="dock-title">Layer Properties Manager</span>
+        <span className="dock-title">{tr("Layer Properties Manager")}</span>
         <div className="dock-header-actions">
           {dockControls}
           <button
             type="button"
             className="dock-close"
             onClick={onClose}
-            title={uiLang === 'da' ? 'Luk Lag — åbn igen fra fanen i kanten' : 'Close Layers'}
-            aria-label={uiLang === 'da' ? 'Luk Lag' : 'Close Layers'}
+            title={tr("Close Layers")}
+            aria-label={tr("Close Layers")}
           >
             ✕
           </button>
@@ -145,7 +148,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
               data-testid="layer-states-toggle"
               onClick={toggleStates}
             >
-              <span>{statesOpen ? '▾' : '▸'} {da ? 'Lagtilstande' : 'Layer States'}</span>
+              <span>{statesOpen ? '▾' : '▸'} {tr("Layer States")}</span>
               <span className="layer-states-count">{layerStates.length}</span>
             </button>
             {statesOpen && (
@@ -164,17 +167,15 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     data-testid="layer-state-name-input"
                     value={lsName}
                     onChange={(e) => setLsName(e.target.value)}
-                    placeholder={da ? 'Navn på lagtilstand…' : 'Snapshot name…'}
+                    placeholder={tr("Snapshot name…")}
                   />
                   <button type="submit" className="mini-btn accent" data-testid="layer-state-save-btn">
-                    {da ? '+ Gem' : '+ Save'}
+                    {tr("+ Save")}
                   </button>
                 </form>
                 {layerStates.length === 0 ? (
                   <div className="layer-states-empty">
-                    {da
-                      ? 'Gem et øjebliksbillede af tændt/slukket/frosset/låst og gendan senere med ét klik.'
-                      : 'Save a snapshot of layer visibility/freeze/lock and restore it in one click.'}
+                    {tr("Save a snapshot of layer visibility/freeze/lock and restore it in one click.")}
                   </div>
                 ) : (
                   <div className="layer-states-list">
@@ -182,7 +183,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                       <div key={ls.id} className="layer-state-row" data-testid={`layer-state-${ls.name}`}>
                         <div className="layer-state-meta">
                           <strong>{ls.name}</strong>
-                          <span>{ls.layers.length} {da ? 'lag' : 'layers'}</span>
+                          <span>{ls.layers.length} {tr("layers")}</span>
                         </div>
                         <div className="layer-state-actions">
                           {onRestoreLayerState && (
@@ -192,14 +193,14 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                               data-testid="layer-state-restore-btn"
                               onClick={() => onRestoreLayerState(ls.id)}
                             >
-                              {da ? 'Gendan' : 'Restore'}
+                              {tr("Restore")}
                             </button>
                           )}
                           {onDeleteLayerState && (
                             <button
                               type="button"
                               className="mini-btn"
-                              aria-label={da ? `Slet ${ls.name}` : `Delete ${ls.name}`}
+                              aria-label={trFmt("Delete {v0}", { v0: ls.name }, uiLang)}
                               onClick={() => onDeleteLayerState(ls.id)}
                             >
                               ×
@@ -219,13 +220,13 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
           <input
             type="text"
             data-testid="layer-add-input"
-            placeholder="New layer name..."
+            placeholder={tr("New layer name...")}
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
           />
-          <button type="submit" data-testid="layer-add-btn" className="mini-btn accent">+ Add</button>
-          <button type="button" className="mini-btn" onClick={onShowAllLayers} title="Turn On & Thaw All Layers">
-            All On
+          <button type="submit" data-testid="layer-add-btn" className="mini-btn accent">{tr("+ Add")}</button>
+          <button type="button" className="mini-btn" onClick={onShowAllLayers} title={tr("Turn On & Thaw All Layers")}>
+            {tr("All On")}
           </button>
         </form>
 
@@ -240,7 +241,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     type="button"
                     className={`layer-cur-btn ${isCurrent ? 'active' : ''}`}
                     onClick={() => onSetCurrentLayer(layer.name)}
-                    title="Set as Current Layer"
+                    title={tr("Set as Current Layer")}
                   >
                     {isCurrent ? '✓' : '○'}
                   </button>
@@ -250,7 +251,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     className="layer-color-input"
                     value={layer.color}
                     onChange={(e) => onUpdateLayer(layer.name, { color: e.target.value })}
-                    title="Layer Color"
+                    title={tr("Layer Color")}
                   />
 
                   <span
@@ -292,7 +293,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                       type="button"
                       className="ltog"
                       onClick={() => onIsolateLayer(layer.name)}
-                      title="Isolate Only This Layer"
+                      title={tr("Isolate Only This Layer")}
                     >
                       ◎
                     </button>
@@ -301,7 +302,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                         type="button"
                         className="ltog danger"
                         onClick={() => onDeleteLayer(layer.name)}
-                        title="Delete Layer (moves entities to layer 0)"
+                        title={tr("Delete Layer (moves entities to layer 0)")}
                       >
                         ×
                       </button>
@@ -315,7 +316,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     onChange={(e) =>
                       onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'> })
                     }
-                    title="Layer Linetype"
+                    title={tr("Layer Linetype")}
                   >
                     {ALL_LINETYPES.map((lt) => (
                       <option key={lt} value={lt}>{lt}</option>
@@ -324,28 +325,28 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                   <select
                     value={layer.lineweight}
                     onChange={(e) => onUpdateLayer(layer.name, { lineweight: parseFloat(e.target.value) })}
-                    title="Layer Lineweight"
+                    title={tr("Layer Lineweight")}
                   >
                     {STANDARD_LINEWEIGHTS.map((w) => (
                       <option key={w} value={w}>{w.toFixed(2)} mm</option>
                     ))}
                   </select>
-                  <label className="print-check" title="Plot / Print this layer to PDF">
+                  <label className="print-check" title={tr("Plot / Print this layer to PDF")}>
                     <input
                       type="checkbox"
                       checked={layer.printable}
                       onChange={(e) => onUpdateLayer(layer.name, { printable: e.target.checked })}
                     />
-                    Plot
+                    {tr("Plot")}
                   </label>
                   {doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0 && (
                     <select
                       value={layer.plotStyleName ?? ''}
                       onChange={(e) => onUpdateLayer(layer.name, { plotStyleName: e.target.value || undefined })}
-                      title="Named Plot Style (.STB)"
+                      title={tr("Named Plot Style (.STB)")}
                       aria-label={`Plot style for layer ${layer.name}`}
                     >
-                      <option value="">Normal (.STB)</option>
+                      <option value="">{tr("Normal (.STB)")}</option>
                       {(doc.stbTable ?? []).map((st) => (
                         <option key={st.name} value={st.name}>{st.name}</option>
                       ))}

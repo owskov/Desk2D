@@ -8,6 +8,7 @@ import type { AppLanguage } from '../core/i18n';
 import type { ParametricConstraint, UserParameter } from '../core/types';
 import { dimensionValueMustBePositive, evalParamExpr, exprUsesVariable, replaceVariable, resolveParameters } from './expressions';
 import { paramMsg } from './parametricText';
+import { trBi, trFmt } from '@core/i18n';
 
 
 /** True when a dimensional constraint is driven by any of the given variable names (label or formula). */
@@ -52,7 +53,7 @@ export function planVariableDelete(
   const substitute = (expr: string): string => (expr.trim() === name ? valueText : replaceVariable(expr, name, replacement));
   const refused = (why: string): VariableDeletePlan => ({
     ok: false,
-    error: (lang === 'da' ? `"${name}" blev ikke slettet: ` : `"${name}" was not deleted: `) + why,
+    error: (trFmt("\"{v0}\" was not deleted: ", { v0: name }, lang)) + why,
   });
 
   const nextParams = params
@@ -67,7 +68,7 @@ export function planVariableDelete(
   if (check.errors.length > 0) return refused(localizeParamErrors(check.errors, lang));
   // Every surviving variable must keep exactly the value it had (the promise of the delete dialog).
   if (nextParams.some((x) => !Number.isFinite(check.values[x.name]) || !same(check.values[x.name], values[x.name]))) {
-    return refused(lang === 'da' ? 'en formel ville skifte værdi eller blive ugyldig.' : 'a formula would change value or become invalid.');
+    return refused(trBi("a formula would change value or become invalid.", "en formel ville skifte værdi eller blive ugyldig.", lang));
   }
 
   const names = new Set([name]);

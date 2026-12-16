@@ -1,3 +1,5 @@
+import { type AppLanguage, trUi, tUi } from './i18n';
+
 /**
  * Single source of truth for the Power Edit & CAD Utilities preview group (`power_edit_tools`):
  * Ribbon groups, button labels, plain-language tooltips and the F1 "when to use" help.
@@ -117,6 +119,14 @@ export function getPowerEditTool(cmd: string): PowerEditTool | undefined {
   return BY_CMD.get(cmd.toUpperCase());
 }
 
+export function getLocalizedPowerEditGroupTitle(group: Pick<PowerEditRibbonGroup, 'title'>, lang: AppLanguage = 'en'): string {
+  return trUi(group.title, lang, 'powerEditGroup');
+}
+
+export function getLocalizedPowerEditLabel(tool: Pick<PowerEditTool, 'label'>, lang: AppLanguage = 'en'): string {
+  return trUi(tool.label, lang, 'powerEditLabel');
+}
+
 /**
  * Ribbon tooltip: full name and when to use it. With command-learning hints on (the default) it adds the
  * command to type plus the user's own alias(es) for it — never the cryptic built-in short aliases.
@@ -125,13 +135,18 @@ export function formatPowerEditTooltip(
   tool: Pick<PowerEditTool, 'label' | 'cmd' | 'when'>,
   hintsEnabled = true,
   customAliases?: Readonly<Record<string, string>>,
+  lang: AppLanguage = 'en',
 ): string {
-  const base = `${tool.label} — ${tool.when}`;
+  const label = trUi(tool.label, lang, 'powerEditLabel');
+  const when = trUi(tool.when, lang, 'powerEditWhen');
+  const base = `${label} — ${when}`;
   if (!hintsEnabled) return base;
   const aliases = Object.entries(customAliases ?? {}).map(([a, t]) => [a.trim().toUpperCase(), t.trim().toUpperCase()] as const);
   const mine = aliases.filter(([alias, target]) => target === tool.cmd && alias !== tool.cmd).map(([alias]) => alias);
   // A custom alias can re-map the command name itself (e.g. LASSO → LINE): then only show tokens that really start the tool.
   const nameShadowed = aliases.some(([alias, target]) => alias === tool.cmd && target !== tool.cmd);
   const tokens = [...(nameShadowed ? [] : [tool.cmd]), ...mine];
-  return tokens.length ? `${base} (Type ${tokens.join(' or ')})` : base;
+  const typeWord = tUi('cli.hint.prefix', lang);
+  const orWord = tUi('cli.hint.or', lang);
+  return tokens.length ? `${base} (${typeWord} ${tokens.join(` ${orWord} `)})` : base;
 }

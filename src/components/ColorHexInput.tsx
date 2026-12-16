@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { type AppLanguage, trBi } from '@core/i18n';
 
 /** Normalise "#F00", "f00", "#ff0000" → "#ff0000"; returns null when not a hex colour. */
 export function normalizeHexColor(raw: string): string | null {
@@ -86,7 +87,7 @@ export const ColorHexInput: React.FC<{
  * (which fixes the pen-weight inputs) merges without touching the same lines.
  */
 export const PlotStyleHelpRow: React.FC<{
-  uiLang?: 'en' | 'da';
+  uiLang?: AppLanguage;
   isStbMode: boolean;
   layers: ReadonlyArray<{ name: string; color: string }>;
   srcColor: string | null;
@@ -95,7 +96,7 @@ export const PlotStyleHelpRow: React.FC<{
   onOutColor: (hex: string) => void;
 }> = ({ uiLang, isStbMode, layers, srcColor, outColor, onSrcColor, onOutColor }) => {
   const da = uiLang === 'da';
-  const t = (en: string, dk: string) => (da ? dk : en);
+  const t = (en: string, dk: string) => trBi(en, dk, uiLang);
   return (
     <div className="span-2" data-testid="plotstyle-help" style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 4 }}>
       <p className="prop-hint" style={{ margin: 0 }}>

@@ -1,3 +1,6 @@
+import { type AppLanguage, trFmt, trUi } from '../core/i18n';
+import { trBi } from '@core/i18n';
+
 /**
  * Texts and snippets for "Connect AI Agent": how a local AI app (T3 Code, Claude Code, Antigravity,
  * Cursor, Codex, …) starts Desk2D as an MCP server. Pure helpers — no engine imports.
@@ -222,15 +225,15 @@ export function buildAgentCliCommand(client: AgentCliClient, options: AgentLaunc
  * What an existing connection was made with, in the user's words ("hidden window · folder C:\Jobs ·
  * read only"), so a row that offers "Update" says what would change.
  */
-export function describeAgentClientChoices(client: AgentClientStatus, lang: 'en' | 'da'): string {
+export function describeAgentClientChoices(client: AgentClientStatus, lang: AppLanguage): string {
   const da = lang === 'da';
   const at = client.args.indexOf('--workspace');
   const folder = at >= 0 ? client.args[at + 1] ?? '' : '';
-  const parts = [client.args.includes('--silent') ? (da ? 'skjult vindue' : 'hidden window') : da ? 'synligt vindue' : 'visible window'];
-  if (folder) parts.push(da ? `kun mappen ${folder}` : `only the folder ${folder}`);
-  if (client.args.includes('--read-only')) parts.push(da ? 'kun læsning' : 'read only');
-  if (client.autoApprove === true) parts.push(da ? 'uden at spørge før hvert trin' : 'without asking before every step');
-  if (client.autoApprove === false) parts.push(da ? 'spørger før hvert trin' : 'asks before every step');
+  const parts = [client.args.includes('--silent') ? (trBi("hidden window", "skjult vindue", lang)) : trBi("visible window", "synligt vindue", lang)];
+  if (folder) parts.push(trFmt("only the folder {v0}", { v0: folder }, lang));
+  if (client.args.includes('--read-only')) parts.push(trBi("read only", "kun læsning", lang));
+  if (client.autoApprove === true) parts.push(trBi("without asking before every step", "uden at spørge før hvert trin", lang));
+  if (client.autoApprove === false) parts.push(trBi("asks before every step", "spørger før hvert trin", lang));
   return parts.join(' · ');
 }
 
@@ -284,7 +287,7 @@ export const AGENT_CONNECT_ERROR_CODES: readonly string[] = Object.keys(DA_CONNE
  * A failure from the desktop shell (`[code] English message`) as a sentence in the user's language.
  * The code never reaches the user; an unknown code falls back to the English message.
  */
-export function localizeAgentConnectError(raw: string, lang: 'en' | 'da', appName: string): string {
+export function localizeAgentConnectError(raw: string, lang: AppLanguage, appName: string): string {
   const match = /^\[([a-z-]+)\] ([\s\S]*)$/.exec(raw);
   const code = match ? match[1] : '';
   const message = (match ? match[2] : raw).trim();
@@ -300,7 +303,7 @@ export function localizeAgentConnectError(raw: string, lang: 'en' | 'da', appNam
  * The message the user pastes into their AI app. The agent registers the server itself with the
  * app's own mechanism, so the same text works in every MCP-capable app.
  */
-export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: 'en' | 'da' = 'en'): string {
+export function buildAgentConnectPrompt(options: AgentLaunchOptions, lang: AppLanguage = 'en'): string {
   const args = buildAgentLaunchArgs(options).map(quoteLaunchArg).join(' ');
   if (lang === 'da') {
     return [
@@ -359,7 +362,7 @@ export interface AgentSetupTexts {
  * cannot be used. A text without the limit would look complete and quietly give the agent every
  * folder, so nothing is offered to copy until the folder is corrected or cleared.
  */
-export function buildAgentSetupTexts(options: AgentLaunchOptions, lang: 'en' | 'da' = 'en'): AgentSetupTexts | null {
+export function buildAgentSetupTexts(options: AgentLaunchOptions, lang: AppLanguage = 'en'): AgentSetupTexts | null {
   const folder = options.workspace?.trim() ?? '';
   if (!isValidAgentFolder(folder, options.exePath)) return null;
   const launch = { ...options, workspace: folder };
@@ -414,22 +417,29 @@ export const AGENT_EXAMPLE_PROMPTS: readonly AgentExamplePrompt[] = [
 ];
 
 /** Batch jobs always write files. Offer inspection instead on a read-only connection. */
-export function agentExamples(readOnly: boolean, workspace: string, lang: 'en' | 'da') {
+export function agentExamples(readOnly: boolean, workspace: string, lang: AppLanguage) {
   const folder = normalizeLaunchFolder(workspace);
-  const sample = lang === 'da' ? 'den mappe, jeg angiver' : 'the folder I specify';
+  const sampleEn = 'the folder I specify';
+  const sampleTr = trUi(sampleEn, lang, 'agentConnect');
+  const sample = sampleTr !== sampleEn ? sampleTr : (lang === 'da' ? 'den mappe, jeg angiver' : sampleEn);
   const destination = folder ? `"${folder}"` : sample;
   const examples = AGENT_EXAMPLE_PROMPTS
     .filter(({ id }) => !readOnly || (id !== 'laser' && id !== 'dimension'))
-    .map((ex) => ({
-      id: ex.id,
-      text: folder ? ex[lang].replace(/C:\\Jobs\\(?:Laser|Parts)/, () => destination) : ex[lang],
-    }));
+    .map((ex) => {
+      const tr = lang === 'en' ? ex.en : trUi(ex.en, lang, 'agentConnect');
+      const raw = tr !== ex.en ? tr : (lang === 'da' ? ex.da : ex.en);
+      return {
+        id: ex.id,
+        text: folder ? raw.replace(/C:\\Jobs\\(?:Laser|Parts)/, () => destination) : raw,
+      };
+    });
   if (readOnly) {
+    const listEn = 'Use Desk2D to list the drawings in {destination}. Do not save or export any files.';
+    const listTr = lang === 'en' ? listEn : trUi(listEn, lang, 'agentConnect');
+    const listTpl = listTr !== listEn ? listTr : (lang === 'da' ? 'Brug Desk2D til at vise tegningerne i {destination}. Gem eller eksportér ingen filer.' : listEn);
     examples.unshift({
       id: 'list',
-      text: lang === 'da'
-        ? `Brug Desk2D til at vise tegningerne i ${destination}. Gem eller eksportér ingen filer.`
-        : `Use Desk2D to list the drawings in ${destination}. Do not save or export any files.`,
+      text: listTpl.replace('{destination}', destination),
     });
   }
   return examples;

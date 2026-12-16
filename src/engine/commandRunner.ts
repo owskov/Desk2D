@@ -2080,8 +2080,9 @@ export function startCommand(
           mode: 'I',
           numbers: [doc.settings.polygonSides || 6],
           prompt: `POLYGON Enter number of sides <${doc.settings.polygonSides || 6}>, [Edge], or click center:`,
+          promptDa: `POLYGON Angiv antal sider <${doc.settings.polygonSides || 6}>, vælg kant [E] eller klik på centrum:`,
           options: [
-            { label: 'Edge', keyword: 'E' },
+            { label: 'Edge', labelDa: 'Kant', keyword: 'E' },
             { label: '3', keyword: '3' },
             { label: '5', keyword: '5' },
             { label: '6', keyword: '6' },
@@ -2548,6 +2549,35 @@ function smartSelectionPrompt(count: number) {
   return `${count} selected. Click more objects, choose Done or press Enter.`;
 }
 
+function polygonCenter(state: ActiveCommandState, sides: number): ActiveCommandState {
+  return {
+    ...state,
+    mode: 'CENTER',
+    numbers: [sides],
+    prompt: `POLYGON (${sides} sides) Specify center of polygon or [Edge]:`,
+    promptDa: `POLYGON (${sides} sider) Angiv polygonens centrum eller vælg kant [E]:`,
+    options: [{ label: 'Edge', labelDa: 'Kant', keyword: 'E' }],
+  };
+}
+
+// Update both command surfaces together after a point, a mode change or Undo.
+function polylineGuidance(count: number, mode: string | undefined) {
+  const arc = mode === 'arc';
+  const canClose = count >= 3;
+  const finish = count >= 2;
+  const toggle = arc ? { label: 'Line', labelDa: 'Linje', keyword: 'L' } : { label: 'Arc', labelDa: 'Bue', keyword: 'A' };
+  return {
+    step: count,
+    prompt: `PLINE ${arc ? 'Specify arc endpoint' : 'Specify next point'} [${toggle.label}${canClose ? '/Close' : ''}/Undo]${finish ? ' (Enter to finish)' : ''}:`,
+    promptDa: `PLINE Angiv ${arc ? 'buens endepunkt' : 'næste punkt'}, ${toggle.labelDa} [${toggle.keyword}]${canClose ? ', Luk [C]' : ''} eller Fortryd [U]${finish ? ' (Enter afslutter)' : ''}:`,
+    options: [
+      toggle,
+      ...(canClose ? [{ label: 'Close', labelDa: 'Luk', keyword: 'C' }] : []),
+      { label: 'Undo', labelDa: 'Fortryd', keyword: 'U' },
+    ],
+  };
+}
+
 /**
  * Handle a canvas click at `worldPt` (already snapped!) during an active command.
  */
@@ -2991,7 +3021,7 @@ export function handleCommandPoint(
         return {
           nextState: {
             ...state,
-            step: 1,
+            ...polylineGuidance(1, 'line'),
             mode: 'line',
             polyVerts: [{ x: worldPt.x, y: worldPt.y }],
             basePoint: worldPt,
@@ -3004,11 +3034,6 @@ export function handleCommandPoint(
             plineSegDims: [],
             plineExactAxisSegments: [],
             plineTypedVertices: pointMeta?.typedPoint ? [0] : [],
-            prompt: 'PLINE Specify next point or [Arc/Undo]:',
-            options: [
-              { label: 'Arc', keyword: 'A' },
-              { label: 'Undo', keyword: 'U' },
-            ],
           },
         };
       }
@@ -3033,7 +3058,6 @@ export function handleCommandPoint(
       }
       verts.push({ x: worldPt.x, y: worldPt.y });
       const newVertIdx = verts.length - 1;
-      const nextMode = state.mode ?? 'line';
       const nextPreviews = [
         ...(state.inferredPreviews ?? []),
         ...(pointMeta?.suppressConstraints ? [] : (pointMeta?.inferredPreviews ?? [])),
@@ -3116,7 +3140,7 @@ export function handleCommandPoint(
       return {
         nextState: {
           ...state,
-          step: verts.length,
+          ...polylineGuidance(verts.length, state.mode),
           polyVerts: verts,
           basePoint: worldPt,
           inferredPreviews: nextPreviews,
@@ -3125,12 +3149,6 @@ export function handleCommandPoint(
           plineSegDims: nextDims,
           plineExactAxisSegments: nextExactAxisSegs,
           plineTypedVertices: nextTypedVerts,
-          prompt: `PLINE (${nextMode === 'arc' ? 'ARC' : 'LINE'}) Specify next point or [${nextMode === 'arc' ? 'Line' : 'Arc'}/Close/Undo]:`,
-          options: [
-            { label: nextMode === 'arc' ? 'Line' : 'Arc', keyword: nextMode === 'arc' ? 'L' : 'A' },
-            ...(verts.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
-            { label: 'Undo', keyword: 'U' },
-          ],
         },
       };
     }
@@ -3527,6 +3545,7 @@ export function handleCommandPoint(
               points: [worldPt],
               basePoint: worldPt,
               prompt: `POLYGON (${sides} sides, Edge) Specify second endpoint of edge:`,
+              promptDa: `POLYGON (${sides} sider, kant) Angiv kantens andet endepunkt:`,
               options: [],
             },
           };
@@ -3549,9 +3568,10 @@ export function handleCommandPoint(
             points: [worldPt],
             basePoint: worldPt,
             prompt: `POLYGON (${sides} sides, ${state.mode === 'C' ? 'Circumscribed' : 'Inscribed'}) Specify radius or [Inscribed/Circumscribed]:`,
+            promptDa: `POLYGON (${sides} sider, ${state.mode === 'C' ? 'omskrevet' : 'indskrevet'}) Angiv radius, eller vælg indskrevet [I] eller omskrevet [C]:`,
             options: [
-              { label: 'Inscribed', keyword: 'I' },
-              { label: 'Circumscribed', keyword: 'C' },
+              { label: 'Inscribed', labelDa: 'Indskrevet', keyword: 'I' },
+              { label: 'Circumscribed', labelDa: 'Omskrevet', keyword: 'C' },
             ],
           },
         };
@@ -5800,17 +5820,9 @@ function handleCommandInputInner(
         docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: defDist } }),
       };
     }
-    if (state.name === 'POLYGON' && state.step === 0 && state.mode !== 'CENTER') {
+    if (state.name === 'POLYGON' && state.step === 0 && state.mode === 'I') {
       const defSides = state.numbers?.[0] ?? doc.settings.polygonSides ?? 6;
-      return {
-        nextState: {
-          ...state,
-          mode: 'CENTER',
-          numbers: [defSides],
-          prompt: `POLYGON (${defSides} sides) Specify center of polygon:`,
-          options: [],
-        },
-      };
+      return { nextState: polygonCenter(state, defSides) };
     }
     if (state.name === 'FILLET' && state.mode === 'R') {
       const curR = state.numbers?.[0] ?? doc.settings.filletRadius;
@@ -6092,39 +6104,18 @@ function handleCommandInputInner(
   // PLINE options
   if (state.name === 'PLINE') {
     const verts = state.polyVerts ?? [];
-    if (upper === 'A' || upper === 'ARC') {
-      return {
-        nextState: {
-          ...state,
-          mode: 'arc',
-          prompt: 'PLINE (ARC) Specify endpoint of arc or [Line/Close/Undo]:',
-          options: [
-            { label: 'Line', keyword: 'L' },
-            ...(verts.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
-            { label: 'Undo', keyword: 'U' },
-          ],
-        },
-      };
-    }
-    if (upper === 'L' || upper === 'LINE') {
-      return {
-        nextState: {
-          ...state,
-          mode: 'line',
-          prompt: 'PLINE (LINE) Specify next point or [Arc/Close/Undo]:',
-          options: [
-            { label: 'Arc', keyword: 'A' },
-            ...(verts.length >= 3 ? [{ label: 'Close', keyword: 'C' }] : []),
-            { label: 'Undo', keyword: 'U' },
-          ],
-        },
-      };
+    if (verts.length && ['A', 'ARC', 'L', 'LINE'].includes(upper)) {
+      const mode = upper.startsWith('A') ? 'arc' : 'line';
+      return { nextState: { ...state, mode, ...polylineGuidance(verts.length, mode) } };
     }
     if (upper === 'U') {
       const cleanState = clearCommandPointModifier(state)!;
       if (verts.length > 1) {
         const nextV = verts.slice(0, -1);
         const removedSegIdx = nextV.length - 1;
+        // An arc's bulge belongs to its starting vertex, which survives undo.
+        const last = nextV[removedSegIdx];
+        if (last.bulge !== undefined) nextV[removedSegIdx] = { x: last.x, y: last.y };
         const removedVertIdx = nextV.length;
         const nextSuppressed = (cleanState.suppressedSegments ?? []).filter((idx) => idx < removedSegIdx);
         const nextSuppressedVerts = (cleanState.suppressedVertices ?? []).filter((idx) => idx < removedVertIdx);
@@ -6138,6 +6129,7 @@ function handleCommandInputInner(
         return {
           nextState: {
             ...cleanState,
+            ...polylineGuidance(nextV.length, cleanState.mode),
             polyVerts: nextV,
             basePoint: nextV[nextV.length - 1],
             suppressedSegments: nextSuppressed,
@@ -6154,7 +6146,8 @@ function handleCommandInputInner(
         logs: ['All polyline segments already undone.'],
       };
     }
-    if (upper === 'C' && verts.length >= 3) {
+    if (upper === 'C' || upper === 'CLOSE') {
+      if (verts.length < 3) return { nextState: state, logs: ['PLINE: Place at least 3 points to close the polyline.'] };
       const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
       const closeExactSegs = new Set<number>(state.plineExactAxisSegments ?? []);
       // Closing segment connects two already-placed vertices (matches LINE Close 1:1): only infer H/V on exact cardinal angles (1e-9).
@@ -6644,33 +6637,33 @@ function handleCommandInputInner(
 
   // POLYGON sides / Edge / inscribed / radius number
   if (state.name === 'POLYGON') {
-    if (state.step === 0 && (upper === 'E' || upper === 'EDGE')) {
-      const sides = state.numbers?.[0] ?? doc.settings.polygonSides ?? 6;
-      return {
-        nextState: { ...state, mode: 'EDGE', prompt: `POLYGON (${sides} sides, Edge) Specify first endpoint of edge:`, options: [] },
-      };
+    const enteringSides = state.step === 0 && parsed.kind === 'number';
+    if (enteringSides && (!Number.isInteger(parsed.value) || parsed.value < 3 || parsed.value > 128)) {
+      return { nextState: state, logs: ['POLYGON: Enter a whole number of sides from 3 to 128.'] };
     }
-    if (state.step === 0 && parsed.kind === 'number' && parsed.value >= 3) {
-      const sides = Math.min(128, Math.round(parsed.value));
+    if (state.step === 0 && (upper === 'E' || upper === 'EDGE' || (state.mode === 'EDGE' && enteringSides))) {
+      const sides = enteringSides ? parsed.value : state.numbers?.[0] ?? doc.settings.polygonSides ?? 6;
       return {
         nextState: {
-          ...state,
-          numbers: [sides],
-          prompt: `POLYGON (${sides} sides) Specify center of polygon or [Edge]:`,
-          options: [{ label: 'Edge', keyword: 'E' }],
+          ...state, mode: 'EDGE', numbers: [sides], options: [],
+          prompt: `POLYGON (${sides} sides, Edge) Specify first endpoint of edge:`,
+          promptDa: `POLYGON (${sides} sider, kant) Angiv kantens første endepunkt:`,
         },
       };
     }
-    if (state.step === 1 && (upper === 'I' || upper === 'C')) {
+    if (enteringSides) return { nextState: polygonCenter(state, parsed.value) };
+    if (state.mode !== 'EDGE' && state.step === 1 && (upper === 'I' || upper === 'C')) {
       return {
         nextState: {
           ...state,
           mode: upper,
           prompt: `POLYGON (${state.numbers?.[0] ?? 6} sides, ${upper === 'C' ? 'Circumscribed' : 'Inscribed'}) Specify radius:`,
+          promptDa: `POLYGON (${state.numbers?.[0] ?? 6} sider, ${upper === 'C' ? 'omskrevet' : 'indskrevet'}) Angiv radius:`,
         },
       };
     }
-    if (state.step === 1 && parsed.kind === 'number' && parsed.value > 0) {
+    if (state.mode !== 'EDGE' && state.step === 1 && parsed.kind === 'number') {
+      if (parsed.value <= 0) return { nextState: state, logs: ['Radius must be > 0.'] };
       const sides = state.numbers?.[0] ?? 6;
       const verts = regularPolygonVertices(state.points[0], sides, parsed.value, 0, state.mode === 'C');
       const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
@@ -7357,6 +7350,16 @@ function handleCommandInputInner(
     return handleCommandPoint(state, pt, doc, pickTol, directMeta);
   }
 
+  if (state.name === 'POLYGON') {
+    const message = state.mode === 'EDGE' ? 'POLYGON: Specify an endpoint of the edge.'
+      : state.step === 0 && state.mode === 'CENTER' ? 'POLYGON: Click the center, enter coordinates or choose Edge [E].'
+      : state.step === 0 ? 'POLYGON: Enter a whole number of sides from 3 to 128.'
+      : 'POLYGON: Specify a positive radius or a point.';
+    return { nextState: state, logs: [message] };
+  }
+  if (state.name === 'PLINE') {
+    return { nextState: state, logs: ['PLINE: Click a point or enter coordinates, e.g. 10,20.'] };
+  }
   return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
 }
 
@@ -7426,6 +7429,12 @@ export function computeCommandPreview(
   // Cursor-independent previews (GEOMDOCTOR "Apply?", ARCTEXT / STROKEFONT / DIMAUTOSPACE options) stay visible while
   // the mouse is over the Ribbon or the command-line chips.
   if (!cursor) {
+    if (state.name === 'PLINE' && state.polyVerts && state.polyVerts.length >= 2) {
+      return {
+        entities: [{ ...makeBaseProps(doc), type: 'polyline', vertices: state.polyVerts, closed: false }],
+        rubberBands: [],
+      };
+    }
     return tryComputeCursorFreeCamPreview(state, doc) ?? tryComputeCursorFreeAnnotatePreview(state, doc) ?? { entities: [], rubberBands: [] };
   }
   const bxPrev = tryComputeBlockXrefPreview(state, cursor, doc);
@@ -7556,9 +7565,14 @@ export function computeCommandPreview(
 
     case 'POLYGON':
       if (state.points.length === 1) {
-        const sides = state.numbers?.[0] ?? 6;
+        const sides = state.numbers?.[0] ?? doc.settings.polygonSides ?? 6;
+        if (state.mode === 'EDGE') {
+          const vertices = polygonFromEdge(state.points[0], cursor, sides);
+          if (vertices.length >= 3) entities.push({ ...base(), type: 'polyline', vertices, closed: true });
+          break;
+        }
         const r = dist(state.points[0], cursor);
-        if (r > 1e-4) {
+        if (r >= 1e-4) {
           const verts = regularPolygonVertices(state.points[0], sides, r, angleBetweenPoints(state.points[0], cursor), state.mode === 'C');
           entities.push({ ...base(), type: 'polyline', vertices: verts, closed: true });
           rubberBands.push({ p1: state.points[0], p2: cursor });

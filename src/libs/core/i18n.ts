@@ -1,484 +1,343 @@
 import type { PreferenceStorageLike } from './appPreferences';
+import enUiRaw from '../../locales/ui/en.json';
+import daUiRaw from '../../locales/ui/da.json';
 
-export type AppLanguage = 'en' | 'da';
+export const SUPPORTED_APP_LANGUAGES = [
+  'en',
+  'da',
+  'de',
+  'es',
+  'fr',
+  'it',
+  'nl',
+  'pl',
+  'pt',
+  'sv',
+  'no',
+] as const;
+
+export type AppLanguage = (typeof SUPPORTED_APP_LANGUAGES)[number];
+
+export interface AppLanguageInfo {
+  readonly code: AppLanguage;
+  readonly nativeName: string;
+  readonly englishName: string;
+  readonly shortCode: string;
+}
+
+export const APP_LANGUAGES: readonly AppLanguageInfo[] = [
+  { code: 'en', nativeName: 'English', englishName: 'English', shortCode: 'EN' },
+  { code: 'da', nativeName: 'Dansk', englishName: 'Danish', shortCode: 'DA' },
+  { code: 'de', nativeName: 'Deutsch', englishName: 'German', shortCode: 'DE' },
+  { code: 'es', nativeName: 'Español', englishName: 'Spanish', shortCode: 'ES' },
+  { code: 'fr', nativeName: 'Français', englishName: 'French', shortCode: 'FR' },
+  { code: 'it', nativeName: 'Italiano', englishName: 'Italian', shortCode: 'IT' },
+  { code: 'nl', nativeName: 'Nederlands', englishName: 'Dutch', shortCode: 'NL' },
+  { code: 'pl', nativeName: 'Polski', englishName: 'Polish', shortCode: 'PL' },
+  { code: 'pt', nativeName: 'Português', englishName: 'Portuguese', shortCode: 'PT' },
+  { code: 'sv', nativeName: 'Svenska', englishName: 'Swedish', shortCode: 'SV' },
+  { code: 'no', nativeName: 'Norsk', englishName: 'Norwegian', shortCode: 'NO' },
+];
 
 export const APP_LANGUAGE_STORAGE_KEY = 'desk2d_ui_language_v1';
 export const DEFAULT_APP_LANGUAGE: AppLanguage = 'en';
 
+export interface HelpArticleTranslation {
+  categoryLabel?: string;
+  title?: string;
+  summary?: string;
+  keywords?: readonly string[];
+  steps?: readonly string[];
+  tips?: readonly string[];
+  coreTitle?: string;
+  coreSummary?: string;
+}
+
+export interface HelpShortcutTranslation {
+  action?: string;
+  context?: string;
+  keywords?: readonly string[];
+}
+
+export interface HelpVideoTranslation {
+  categoryLabel?: string;
+  title?: string;
+  summary?: string;
+  langNote?: string;
+  keywords?: readonly string[];
+}
+
+export interface HelpLocaleBundle {
+  categoryLabels?: Record<string, string>;
+  quickTopics?: Record<string, string>;
+  articles?: Record<string, HelpArticleTranslation>;
+  shortcuts?: Record<string, HelpShortcutTranslation>;
+  videos?: Record<string, HelpVideoTranslation>;
+}
+
+const enDict: Record<string, string> = { ...(enUiRaw as Record<string, string>) };
+const daDict: Record<string, string> = { ...(daUiRaw as Record<string, string>) };
+
 export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
-  en: {
-    'app.subtitle': '2D CAD Studio',
-    'tab.home': 'Home',
-    'tab.annotate': 'Annotate',
-    'tab.parametric': 'Parametric',
-    'tab.blocks': 'Blocks',
-    'tab.view': 'View',
-    'tab.manage': 'Manage',
-    'tab.express': 'Express',
-    'tab.file': 'File',
-    'group.draw': 'Draw',
-    'group.modify': 'Modify',
-    'group.annotation': 'Annotation',
-    'group.layers': 'Layers',
-    'group.blocks': 'Blocks & XREF',
-    'group.cam': 'CAM & Niche',
-    'panel.layers': 'Layers',
-    'panel.properties': 'Properties',
-    'panel.noSelection': 'No objects selected',
-    'cli.placeholder': 'Type command or coordinates (e.g. LINE, CIRCLE, @100,0, @50<45)...',
-    'cli.ready': 'Command:',
-    'cli.history.title': 'Command History (F2)',
-    'cli.history.expand': 'Expand Command History (F2)',
-    'cli.history.collapse': 'Collapse Command History (F2)',
-    'cli.history.copy': 'Copy',
-    'cli.history.copied': 'Copied',
-    'cli.history.clear': 'Clear',
-    'cli.history.empty': 'No command history yet.',
-    'cli.hint.prefix': 'Type',
-    'cli.hint.or': 'or',
-    'cli.hint.tooltipPrefix': 'Command line',
-    'settings.commandHints.title': 'Command & Ribbon Learning Hints',
-    'settings.commandHints.desc': 'Highlight matching Ribbon icons when typing commands, and show command & alias tips (e.g. Line / L) in the Command Line when clicking tools.',
-    'ribbon.customize.title': 'Customize Top Menu Tabs',
-    'ribbon.customize.buttonTitle': 'Customize top menu tabs (show/hide)',
-    'ribbon.customize.subtitle': 'Choose which tool tabs appear in the top menu bar. Commands always remain available in the Command Line.',
-    'ribbon.customize.showAll': 'Show all',
-    'ribbon.customize.lastTabHint': 'At least one tab must remain visible',
-    'settings.ribbonTabs.title': 'Top Menu / Ribbon Tabs',
-    'settings.ribbonTabs.desc': 'Turn individual tool tabs on or off in the top menu bar. Hidden tabs can still be accessed anytime via the Command Line or re-enabled here.',
-    'settings.updates.section': 'App Updates & Privacy',
-    'settings.updates.modeLabel': 'Update behavior',
-    'settings.updates.modeNotify': 'Ask me first (notify in top bar)',
-    'settings.updates.modeAuto': 'Automatic (recommended)',
-    'settings.updates.modeOff': 'Off (manual check only)',
-    'settings.updates.privacyHint': 'Checks read a small static manifest from desk2d.com (and signed packages from GitHub Releases on desktop) with zero cookies or user IDs. Unsaved edits or open drawings are never closed automatically.',
-    'settings.updates.checkBtn': 'Check for Updates…',
-    'settings.updates.telemetryToggle': 'Share anonymous update statistics (OS, version, country — no drawings, no IP, no personal ID)',
-    'settings.updates.telemetryDesc': 'Optional and off by default — automatic and 1-click updates work without it. When enabled, shares only OS, CPU architecture, app/package type, update trigger (manual/auto), from/to version, UI language, screen size bucket, and server-derived country/region (no IP stored). Never shares drawings, filenames, or email.',
-    'settings.updates.usageCounterToggle': 'Anonymous daily usage & feature counter (no ID, no IP, no drawings)',
-    'settings.updates.usageCounterDesc': 'On by default (takes effect immediately). Sends at most one ID-free active-day ping per UTC day (platform, desktop app vs. browser, package type, CPU architecture, version, language, and country) plus aggregated allowlisted feature, file-format, workflow, F1 Help, friction/error enum counts, and coarse workspace settings (units, theme, Preview toggle, drawing-size bucket) to help prioritize development and guides — never cookies, user/device IDs, IP addresses, drawings, filenames, or search text. Turn off anytime with one click (clears local counters immediately).',
-    'settings.updates.storeManagedHint': 'Automatic mode downloads updates in the background when Windows allows it and installs them when you close Desk2D. Windows may ask for permission.',
-    'update.dialog.storeUpToDateBody': 'Microsoft Store keeps Desk2D up to date automatically — there is nothing you need to do.',
-    'update.dialog.storeNotYet': 'Not in the Store yet? Microsoft is still checking the new version — try again later. Nothing is lost by waiting.',
-    'update.dialog.storeStep3': 'Start Desk2D again when the Store says the update is installed.',
-    'update.dialog.storeStep2': 'Select Update next to Desk2D in Microsoft Store.',
-    'update.dialog.storeStep1': 'Save your drawings and click "Open Microsoft Store".',
-    'update.dialog.storeAvailableBody': 'A new release was announced. Check whether Microsoft Store offers it on this PC.',
-    'update.dialog.storeAvailableTitle': 'New version available',
-    'update.dialog.close': 'Close',
-    'settings.updates.storeAutoTitle': 'Microsoft Store',
-    'settings.updates.manualOnlyTitle': 'This installer type updates by download',
-    'settings.updates.manualOnlyHint': 'Desk2D installed with the MSI package can\'t update itself inside the app, so Automatic and 1-click updates aren\'t available here. Desk2D tells you in the top bar when a new version is out — download it from the website and run it.',
-    'settings.updates.manualOnlyHintGeneric': 'This Desk2D installation can\'t update itself inside the app, so Automatic and 1-click updates aren\'t available here. Desk2D tells you in the top bar when a new version is out — download it from the website and run it.',
-    'settings.updates.manualOnlyStatsHint': 'This install type doesn\'t use update statistics. You turned them on earlier — untick to turn them off.',
-    'settings.updates.modeNotifyStore': 'Notify me',
-    'settings.updates.modeLabelStore': 'Check for updates in Desk2D',
-    'update.btn.available': 'Update',
-    'update.btn.restart': 'Restart',
-    'update.btn.downloading': 'Downloading…',
-    'update.btn.installing': 'Updating…',
-    'update.btn.tooltip': 'New Desk2D version ready — click to review release notes and update',
-    'update.btn.restartTooltip': 'Update downloaded and ready — click to restart and install',
-    'update.dialog.title': 'Update Desk2D',
-    'update.dialog.currentVersion': 'Installed version',
-    'update.dialog.latestVersion': 'Available version',
-    'update.dialog.idle': 'Click "Check Again" to check for a new Desk2D release.',
-    'update.dialog.checking': 'Checking for updates…',
-    'update.dialog.upToDate': 'You are running the latest version of Desk2D.',
-    'update.dialog.availableTitle': 'A new version of Desk2D is available',
-    'update.dialog.readyTitle': 'Update downloaded and ready to finish',
-    'update.dialog.downloading': 'Downloading and verifying signed update…',
-    'update.dialog.installing': 'Installing update and restarting Desk2D…',
-    'update.dialog.errorCheckTitle': 'Could not check for updates',
-    'update.dialog.errorDownloadTitle': 'Update download failed',
-    'update.dialog.errorInstallTitle': 'Update installation failed',
-    'update.dialog.errorOffline': 'Could not reach the update server (offline or unavailable in this environment).',
-    'update.dialog.errorBusy': 'Another update check or download is already in progress.',
-    'update.dialog.errorSwNotReady': 'The new browser version is still being prepared in the background. Wait a moment and click "Check Again".',
-    'update.dialog.errorMultiInstance': 'Close all other open Desk2D windows or background AI/MCP sessions before installing, then click "Recheck Windows".',
-    'update.dialog.errorOtherSessions': 'Desk2D is currently running in another Windows/RDS user session. Ask other users to close Desk2D first to avoid losing their work.',
-    'update.dialog.errorInstanceProbe': 'Could not verify whether other Desk2D windows are running. Close any other Desk2D windows or use the website download link.',
-    'update.dialog.unsavedWarn': 'You have unsaved drawing changes. Save a backup before updating so nothing is lost.',
-    'update.dialog.saveAllBtn': 'Download Backup of All Drawings',
-    'update.dialog.backupHint': 'Backup download started for all open drawings. Verify the file finished saving (your unsaved changes and crash-recovery copy remain intact), then confirm below to proceed.',
-    'update.dialog.beditNote': 'Active Block Editor (BEDIT) edits are not included in backups until saved with BSAVE.',
-    'update.dialog.confirmDiscard': 'I have verified my saved files (or accept losing unsaved changes) — proceed with update',
-    'update.dialog.multiInstanceWarn': 'Other Desk2D windows or background AI/MCP sessions are running in your session. Close them before installing so open work is not interrupted.',
-    'update.dialog.otherSessionsWarn': 'Desk2D is open in another Windows/RDS user session on this machine. In-app installation is paused until all other sessions close Desk2D.',
-    'update.dialog.instanceProbeWarn': 'Windows process verification was unavailable. In-app installation is paused to protect any other open Desk2D windows.',
-    'update.dialog.recheckWindowsBtn': 'Recheck Windows',
-    'update.dialog.deferredDrawing': 'Downloaded in the background. It installs when you close Desk2D — or restart now.',
-    'update.dialog.installOnExit': 'Downloaded in the background. It installs automatically when you close Desk2D — or restart now.',
-    'update.dialog.deferredMultiInstance': 'Auto-update downloaded this release in the background and paused the restart because another Desk2D window or session is open.',
-    'update.dialog.deferredModeChanged': 'Update downloaded in the background and is ready when you choose to restart.',
-    'update.dialog.actionReload': 'Update & Reload Now',
-    'update.dialog.actionInstall': 'Update Now',
-    'update.dialog.actionRestart': 'Restart to Finish Update',
-    'update.dialog.actionDownloadFallback': 'Open desk2d.com/#download',
-    'update.dialog.actionManualDownloadNoStats': 'Open desk2d.com/#download',
-    'update.dialog.actionManualWebNoStats': 'Open desk2d.com/#download',
-    'update.dialog.modeAutoTitle': 'Automatic',
-    'update.dialog.modeAutoDesc': 'Downloads in the background and installs when you close Desk2D or start it with no drawing open. Never over unsaved edits.',
-    'update.dialog.modeOneClickTitle': 'Ask me first',
-    'update.dialog.modeOneClickDesc': 'Tells you when a new version is out — you update with 1 click when it suits you.',
-    'update.dialog.recommendedBadge': 'Recommended',
-    'update.dialog.manualDownloadLink': 'Download manually',
-    'update.dialog.statsOptIn': 'Share anonymous update statistics (optional — OS, version, country; never drawings, file names or IP)',
-    'update.dialog.actionAutoSummary': 'Automatic updates enabled going forward + install update now',
-    'update.dialog.actionAutoSummarySub': 'Safe: never restarts over unsaved edits or open drawings.',
-    'update.dialog.actionOneClickSummary': '1-click in-app update now (you decide on future releases)',
-    'update.dialog.actionOneClickSummarySub': 'Downloads and installs directly inside Desk2D without leaving the app.',
-    'update.dialog.actionOneClickWebSummarySub': 'Activates the new browser build right away without leaving Desk2D.',
-    'update.dialog.actionManualSummary': 'Manual download from the website download section',
-    'update.dialog.actionUnsupportedInAppSub': 'This package type updates manually via the download section on desk2d.com.',
-    'update.dialog.storeManagedTitle': 'Updates managed by Microsoft Store',
-    'update.dialog.storeManagedSub': 'Microsoft Store installs Desk2D updates automatically in the background. Open Microsoft Store to check for updates right now.',
-    'update.dialog.storeManagedAvailableSub': 'A newer Desk2D release exists. Microsoft Store delivers updates automatically once published — open Microsoft Store to check or install now.',
-    'update.dialog.openMicrosoftStore': 'Open Microsoft Store',
-    'update.dialog.savePrefBtn': 'Save Preference',
-    'update.dialog.prefActiveBadge': 'Active setting',
-    'update.dialog.prefSavedCue': 'Saved — Active setting',
-    'update.dialog.prefSavedAuto': 'New versions install by themselves when it is safe — your drawings are never closed for an update.',
-    'update.dialog.prefSavedOneClick': 'Desk2D will notify you so you can update with 1 click in the app.',
-    'update.dialog.whatsNew': "What's new in",
-    'update.dialog.checkAgain': 'Check Again',
-    'update.dialog.skipVersion': 'Skip This Version',
-    'update.dialog.fullChangelog': 'Full Changelog ↗',
-    'update.dialog.autoToggle': 'Automatically update Desk2D when the workspace is clean',
-    'update.dialog.channelNative': 'Native Desktop Updater (Ed25519 signature verified)',
-    'update.dialog.channelWeb': 'Browser Edition (Offline PWA)',
-    'update.dialog.channelDownload': 'Website Download (desk2d.com/#download)',
-    'status.model': 'Model',
-    'status.grid': 'GRID',
-    'status.snap': 'SNAP',
-    'status.ortho': 'ORTHO',
-    'status.polar': 'POLAR',
-    'status.osnap': 'OSNAP',
-    'status.otrack': 'OTRACK',
-    'status.dyn': 'DYN',
-    'status.lwt': 'LWT',
-    'status.lang': 'Language',
-    'dialog.close': 'Close dialog',
-    'dialog.cancel': 'Cancel',
-    'dialog.apply': 'Apply',
-    'dialog.plot.title': 'Plot & Export Vector PDF',
-    'dialog.plot.tiled': '1:1 Tiled / Poster Print (multi-sheet)',
-    'dialog.plot.ocg': 'Include toggleable CAD Layers (PDF OCG)',
-    'dialog.plot.pdfa': 'Archival Metadata (XMP + sRGB ICC)',
-    'dialog.plot.overlap': 'Sheet Overlap (mm)',
-    'dialog.plot.cropMarks': 'Registration & Cut Marks',
-    'dialog.plot.download': 'Download Vector PDF',
-    'dialog.imagetrace.title': 'Image Tracer — Raster to Vector (IMAGETRACE)',
-    'dialog.points.title': 'Import ASCII / CSV Points (IMPORTPOINTS)',
-    'dialog.sheetset.title': 'Multi-File Sheet Set Manager (SHEETSET)',
-    'dialog.stdpart.title': 'ISO / DIN Standard Parts & Gears (STDPART)',
-    'dialog.datalink.title': 'CSV / Excel Data Link (DATALINK)',
-    'dialog.isoproj.title': '2D Isometric / Oblique / Cylinder Projection (ISOPROJECT)',
-    'dialog.ailaser.title': 'AI → Laser Studio (AILASER)',
-    'lang.switched': 'UI language switched to English (international CAD commands remain active).',
-    'desktopNudge.ariaLabel': 'Free Desk2D desktop app recommendation',
-    'desktopNudge.title': 'Get the free Desk2D Desktop App',
-    'desktopNudge.body': 'Direct Ctrl+S to disk, faster DWG/DXF opening, double-click file association, more workspace without browser tabs — 100% free and offline.',
-    'desktopNudge.ctaWindows': 'Download for Windows',
-    'desktopNudge.ctaMacos': 'Download for macOS',
-    'desktopNudge.ctaLinux': 'Download for Linux',
-    'desktopNudge.ctaGeneric': 'Download Desktop App',
-    'desktopNudge.allPlatforms': 'All platforms',
-    'desktopNudge.closeAria': 'Dismiss desktop app suggestion',
-    'feedback.attach.heading': 'Attachments & Diagnostics',
-    'feedback.attach.optional': 'optional',
-    'feedback.diag.title': 'Technical diagnostics',
-    'feedback.diag.detail': 'Desk2D v{version}, OS/browser, entity counts, last {commands}',
-    'feedback.diag.command': '{count} command',
-    'feedback.diag.commands': '{count} commands',
-    'feedback.diag.error': '{count} recent error',
-    'feedback.diag.errors': '{count} recent errors',
-    'feedback.diag.noGeometry': 'no drawing geometry or text',
-    'feedback.diag.inspect': 'Inspect exact diagnostic metadata before sending',
-    'feedback.drawing.headingSingle': 'Your drawing',
-    'feedback.drawing.headingTwo': 'Your drawing — 2 versions of the same drawing',
-    'feedback.drawing.introTwo': 'The same drawing, saved two ways. Tick one or both — nothing is sent unless you tick it.',
-    'feedback.drawing.current': 'As it looks in Desk2D now (with your edits)',
-    'feedback.drawing.currentSingle': 'Attach your drawing as it looks in Desk2D now',
-    'feedback.drawing.original': 'The original file you opened (unchanged {ext})',
-    'feedback.drawing.originalHint': 'Recommended for import or split problems — lets us open exactly the file you opened.',
-    'feedback.drawing.originalUnavailable': 'Cannot be attached here.',
-    'feedback.drawing.fileWord': 'file',
-    'feedback.drawing.originalF2d': 'The saved file you opened (as it was before your edits)',
-    'feedback.drawing.originalTooLarge': 'Too large to keep automatically ({size}) — add it with “+ Attach another file” below (max {limit}).',
-    'feedback.drawing.originalReleased': 'Released to save memory (many files open) — add it with “+ Attach another file” below.',
-    'feedback.drawing.originalTooLargeToSend': 'Too large to send with a report ({size}; max {limit}).',
-    'feedback.drawing.headingSplit': 'Your drawing — a part split from the file you opened',
-    'feedback.drawing.introSplit': 'This part was split out of a file you opened. Tick one or both — nothing is sent unless you tick it.',
-    'feedback.drawing.currentPart': 'This part as it looks in Desk2D now',
-    'feedback.drawing.originalSplit': 'The original file this part was split from (unchanged {ext})',
-    'feedback.failedOpen.label': 'The file that failed to open',
-    'feedback.failedOpen.hint': 'Recommended — lets us reproduce the import error.',
-    'feedback.toolFile.note':
-      '{tool} is working on {file}, a file loaded inside the tool. It is not attached below — the options below are the drawing open in Desk2D. To include {file}, use “+ Attach another file”.',
-    'feedback.drawing.entity': 'entity',
-    'feedback.drawing.entities': 'entities',
-    'feedback.shot.title': 'Attach viewport screenshot',
-    'feedback.shot.detail': 'PNG snapshot of current canvas',
-    'feedback.shot.previewAlt': 'Captured canvas screenshot preview',
-    'feedback.extra.attachOther': '+ Attach another file (image, PDF, other drawing…)',
-    'feedback.extra.attachOtherTitle': 'Add a different file — the drawing you have open is already offered above',
-    'feedback.extra.paste': '+ Paste screenshot (Ctrl+V)',
-    'feedback.extra.pasteTitle': 'Read an image from your clipboard, or press Ctrl+V anywhere in this dialog',
-    'feedback.extra.notOpenDrawing': 'For other files only — the drawing you have open can be attached under “Your drawing” above.',
-    'feedback.extra.anyFile': 'For screenshots, the original DWG/DXF file or any other file that helps explain the problem.',
-    'feedback.extra.addOriginalManually': 'Use this for other files — and for the original file you opened, which could not be included automatically above.',
-    'feedback.extra.tipBefore': 'Tip: Press',
-    'feedback.extra.tipAfter': 'anywhere in this dialog to paste a screenshot directly, or drag & drop files here (max {max} extra files).',
-    'feedback.extra.alreadyOffered': '“{name}” is already offered above as “{label}” — ticked it there instead of attaching it twice.',
-    'feedback.extra.alreadyOfferedBoth': '“{name}” and “{name2}” are already offered above (“{label}” and “{label2}”) — ticked both there instead of attaching them twice.',
-    'feedback.extra.removeAria': 'Remove {name}',
-    'feedback.extra.pastedOne': 'Pasted {name}',
-    'feedback.extra.pastedMany': 'Pasted {count} screenshots',
-    'feedback.extra.errMax': 'You can attach up to {max} extra files.',
-    'feedback.extra.errEmpty': '“{name}” is empty (0 B) and cannot be attached.',
-    'feedback.extra.errTooLarge': '“{name}” exceeds the {limit} upload limit.',
-    'feedback.extra.errTotal': 'Attachments exceed the {limit} upload limit.',
-    'feedback.extra.previewAlt': 'Preview of {name}',
-    'feedback.privacyNote': 'Local-first privacy: nothing leaves your device until you click Send. Your drawing is never attached unless you tick it under “Your drawing” above.',
-  },
-  da: {
-    'app.subtitle': '2D CAD-studie',
-    'tab.home': 'Start',
-    'tab.annotate': 'Annotation',
-    'tab.parametric': 'Parametrisk',
-    'tab.blocks': 'Blokke',
-    'tab.view': 'Visning',
-    'tab.manage': 'Styring',
-    'tab.express': 'Ekspres',
-    'tab.file': 'Filer',
-    'group.draw': 'Tegn',
-    'group.modify': 'Rediger',
-    'group.annotation': 'Mål & Tekst',
-    'group.layers': 'Lag',
-    'group.blocks': 'Blokke & XREF',
-    'group.cam': 'CAM & Niche',
-    'panel.layers': 'Lagstyring',
-    'panel.properties': 'Egenskaber',
-    'panel.noSelection': 'Ingen objekter valgt',
-    'cli.placeholder': 'Skriv kommando eller koordinater (f.eks. LINE, CIRCLE, @100,0, @50<45)...',
-    'cli.ready': 'Kommando:',
-    'cli.history.title': 'Kommandohistorik (F2)',
-    'cli.history.expand': 'Udvid kommandohistorik (F2)',
-    'cli.history.collapse': 'Skjul kommandohistorik (F2)',
-    'cli.history.copy': 'Kopiér',
-    'cli.history.copied': 'Kopieret',
-    'cli.history.clear': 'Ryd',
-    'cli.history.empty': 'Ingen kommandohistorik endnu.',
-    'cli.hint.prefix': 'Skriv',
-    'cli.hint.or': 'eller',
-    'cli.hint.tooltipPrefix': 'Kommandolinje',
-    'settings.commandHints.title': 'Kommando- og Ribbon-læringshints',
-    'settings.commandHints.desc': 'Fremhæv matchende Ribbon-ikoner når du skriver kommandoer, og vis kommando- og aliastips (f.eks. Line / L) i kommandolinjen ved klik på værktøjer.',
-    'ribbon.customize.title': 'Tilpas værktøjsmenuen i toppen',
-    'ribbon.customize.buttonTitle': 'Tilpas topmenu-faner (tænd/sluk)',
-    'ribbon.customize.subtitle': 'Tænd eller sluk for hvilke værktøjsfaner der vises i toppen. Alle kommandoer virker fortsat i kommandolinjen.',
-    'ribbon.customize.showAll': 'Vis alle',
-    'ribbon.customize.lastTabHint': 'Mindst én fane skal være synlig',
-    'settings.ribbonTabs.title': 'Værktøjsmenu i toppen (faner)',
-    'settings.ribbonTabs.desc': 'Tænd eller sluk for de enkelte værktøjsfaner i toppen. Skjulte faner kan stadig bruges via kommandolinjen eller slås til igen her.',
-    'settings.updates.section': 'Opdateringer & privatliv',
-    'settings.updates.modeLabel': 'Opdateringstilstand',
-    'settings.updates.modeNotify': 'Spørg mig først (besked i topbaren)',
-    'settings.updates.modeAuto': 'Automatisk (anbefalet)',
-    'settings.updates.modeOff': 'Fra (kun manuelt tjek)',
-    'settings.updates.privacyHint': 'Versionstjek læser en lille statisk udgivelsesfil fra desk2d.com (samt signerede pakker fra GitHub Releases på desktop) uden cookies eller bruger-ID. Ugemte ændringer eller åbne tegninger lukkes aldrig automatisk.',
-    'settings.updates.checkBtn': 'Tjek for opdateringer…',
-    'settings.updates.telemetryToggle': 'Del anonym opdateringsstatistik (OS, version, land — ingen tegninger, ingen IP, intet bruger-ID)',
-    'settings.updates.telemetryDesc': 'Valgfri og slået fra som standard — automatiske og 1-kliks opdateringer virker uden. Når tilvalgt deles kun OS, CPU-arkitektur, app-/pakketype, udløsning (manuel/auto), fra-/til-version, sprog, skærmstørrelse samt land/region udledt på serveren (ingen IP gemmes). Deler aldrig tegninger, filnavne eller e-mail.',
-    'settings.updates.usageCounterToggle': 'Anonym daglig brugs- og funktionstæller (intet ID, ingen IP, ingen tegninger)',
-    'settings.updates.usageCounterDesc': 'Slået til som standard (træder i kraft med det samme). Sender højst ét ID-frit aktiv-dag-ping pr. UTC-dag (OS/platform, desktop-app vs. browser, pakketype, CPU-arkitektur, version, sprog og land) samt samlede, tilladte tællere for brugte funktioner, filformater, arbejdsgange, F1-guides, fejlkode-kategorier og grove arbejdsrumsindstillinger (enheder, tema, Preview-tilstand, tegningsstørrelse) til prioritering af udvikling og vejledninger — aldrig cookies, bruger-/enheds-ID, IP, tegninger, filnavne eller søgetekst. Slås fra med ét klik (sletter lokale tællere med det samme).',
-    'settings.updates.storeManagedHint': 'I automatisk tilstand hentes opdateringer i baggrunden, når Windows tillader det, og installeres, når du lukker Desk2D. Windows kan bede om godkendelse.',
-    'update.dialog.storeUpToDateBody': 'Microsoft Store holder Desk2D opdateret automatisk — du skal ikke gøre noget.',
-    'update.dialog.storeNotYet': 'Ikke i Store endnu? Microsoft kontrollerer stadig den nye version — prøv igen senere. Du mister intet ved at vente.',
-    'update.dialog.storeStep3': 'Start Desk2D igen, når Store skriver, at opdateringen er installeret.',
-    'update.dialog.storeStep2': 'Vælg Opdater ved Desk2D i Microsoft Store.',
-    'update.dialog.storeStep1': 'Gem dine tegninger, og klik på "Åbn Microsoft Store".',
-    'update.dialog.storeAvailableBody': 'En ny version er udgivet. Se, om Microsoft Store tilbyder den på denne pc.',
-    'update.dialog.storeAvailableTitle': 'Ny version klar',
-    'update.dialog.close': 'Luk',
-    'settings.updates.storeAutoTitle': 'Microsoft Store',
-    'settings.updates.manualOnlyTitle': 'Denne installationstype opdateres ved download',
-    'settings.updates.manualOnlyHint': 'Desk2D installeret med MSI-pakken kan ikke opdatere sig selv inde i appen, så Automatisk og 1-kliks opdatering findes ikke her. Desk2D giver besked i topbaren, når der er en ny version — hent den på hjemmesiden og kør den.',
-    'settings.updates.manualOnlyHintGeneric': 'Denne Desk2D-installation kan ikke opdatere sig selv inde i appen, så Automatisk og 1-kliks opdatering findes ikke her. Desk2D giver besked i topbaren, når der er en ny version — hent den på hjemmesiden og kør den.',
-    'settings.updates.manualOnlyStatsHint': 'Denne installationstype bruger ikke opdateringsstatistik. Du har slået den til tidligere — fjern fluebenet for at slå den fra.',
-    'settings.updates.modeNotifyStore': 'Giv mig besked',
-    'settings.updates.modeLabelStore': 'Søg efter opdateringer i Desk2D',
-    'update.btn.available': 'Opdater',
-    'update.btn.restart': 'Genstart',
-    'update.btn.downloading': 'Henter…',
-    'update.btn.installing': 'Opdaterer…',
-    'update.btn.tooltip': 'Ny Desk2D-version er klar — klik for at se nyheder og opdatere',
-    'update.btn.restartTooltip': 'Opdatering hentet og klar — klik for at genstarte og installere',
-    'update.dialog.title': 'Opdatér Desk2D',
-    'update.dialog.currentVersion': 'Installeret version',
-    'update.dialog.latestVersion': 'Ny version klar',
-    'update.dialog.idle': 'Klik "Tjek igen" for at søge efter en ny udgivelse af Desk2D.',
-    'update.dialog.checking': 'Tjekker for opdateringer…',
-    'update.dialog.upToDate': 'Du bruger allerede den nyeste version af Desk2D.',
-    'update.dialog.availableTitle': 'En ny version af Desk2D er klar',
-    'update.dialog.readyTitle': 'Opdateringen er hentet og klar til at færdiggøre',
-    'update.dialog.downloading': 'Henter og verificerer signeret opdatering…',
-    'update.dialog.installing': 'Installerer opdatering og genstarter Desk2D…',
-    'update.dialog.errorCheckTitle': 'Kunne ikke tjekke for opdateringer',
-    'update.dialog.errorDownloadTitle': 'Hentning af opdatering fejlede',
-    'update.dialog.errorInstallTitle': 'Installation af opdatering fejlede',
-    'update.dialog.errorOffline': 'Kunne ikke kontakte opdateringsserveren (offline eller utilgængelig i dette miljø).',
-    'update.dialog.errorBusy': 'Et andet opdateringstjek eller en hentning er allerede i gang.',
-    'update.dialog.errorSwNotReady': 'Den nye browser-version klargøres stadig i baggrunden. Vent et øjeblik og klik "Tjek igen".',
-    'update.dialog.errorMultiInstance': 'Luk alle andre åbne Desk2D-vinduer eller AI/MCP-baggrundssessioner før installation, og klik derefter "Tjek vinduer igen".',
-    'update.dialog.errorOtherSessions': 'Desk2D kører i en anden Windows-/RDS-brugersession. Bed andre brugere lukke Desk2D først, så deres arbejde ikke går tabt.',
-    'update.dialog.errorInstanceProbe': 'Kunne ikke verificere om andre Desk2D-vinduer kører. Luk eventuelle andre vinduer eller brug download-linket til hjemmesiden.',
-    'update.dialog.unsavedWarn': 'Du har ugemte ændringer i en eller flere tegninger. Gem en sikkerhedskopi før opdatering, så intet går tabt.',
-    'update.dialog.saveAllBtn': 'Hent sikkerhedskopi af alle tegninger',
-    'update.dialog.backupHint': 'Sikkerhedskopi-download startet for alle åbne tegninger. Kontrollér at filen blev gemt (dine ugemte ændringer og autosave bevares), og bekræft derefter nedenfor.',
-    'update.dialog.beditNote': 'Igangværende Block Editor (BEDIT)-ændringer medtages ikke i sikkerhedskopien, før de gemmes med BSAVE.',
-    'update.dialog.confirmDiscard': 'Jeg har kontrolleret mine gemte filer (eller accepterer at ugemte ændringer går tabt) — fortsæt opdatering',
-    'update.dialog.multiInstanceWarn': 'Andre Desk2D-vinduer eller AI/MCP-baggrundssessioner kører i din session. Luk dem før installation, så åbent arbejde ikke afbrydes.',
-    'update.dialog.otherSessionsWarn': 'Desk2D er åben i en anden Windows-/RDS-brugersession på denne maskine. Indbygget opdatering er sat på pause, indtil alle andre sessioner har lukket Desk2D.',
-    'update.dialog.instanceProbeWarn': 'Windows-proceskontrol var utilgængelig. Indbygget opdatering er sat på pause for at beskytte eventuelle andre åbne Desk2D-vinduer.',
-    'update.dialog.recheckWindowsBtn': 'Tjek vinduer igen',
-    'update.dialog.deferredDrawing': 'Hentet i baggrunden. Den installeres, når du lukker Desk2D — eller genstart nu.',
-    'update.dialog.installOnExit': 'Hentet i baggrunden. Den installeres automatisk, når du lukker Desk2D — eller genstart nu.',
-    'update.dialog.deferredMultiInstance': 'Auto-opdatering har hentet udgivelsen i baggrunden og sat genstart på pause, fordi et andet Desk2D-vindue eller en anden session er åben.',
-    'update.dialog.deferredModeChanged': 'Opdateringen er hentet i baggrunden og klar når du vælger at genstarte.',
-    'update.dialog.actionReload': 'Opdatér & genindlæs nu',
-    'update.dialog.actionInstall': 'Opdatér nu',
-    'update.dialog.actionRestart': 'Genstart for at opdatere',
-    'update.dialog.actionDownloadFallback': 'Gå til desk2d.com/da/#download',
-    'update.dialog.actionManualDownloadNoStats': 'Gå til desk2d.com/da/#download',
-    'update.dialog.actionManualWebNoStats': 'Gå til desk2d.com/da/#download',
-    'update.dialog.modeAutoTitle': 'Automatisk',
-    'update.dialog.modeAutoDesc': 'Henter i baggrunden og installerer, når du lukker Desk2D eller starter uden åben tegning. Aldrig over ugemte ændringer.',
-    'update.dialog.modeOneClickTitle': 'Spørg mig først',
-    'update.dialog.modeOneClickDesc': 'Giver besked, når der er en ny version — du opdaterer med 1 klik, når det passer dig.',
-    'update.dialog.recommendedBadge': 'Anbefalet',
-    'update.dialog.manualDownloadLink': 'Hent manuelt',
-    'update.dialog.statsOptIn': 'Del anonym opdateringsstatistik (valgfrit — OS, version, land; aldrig tegninger, filnavne eller IP)',
-    'update.dialog.actionAutoSummary': 'Automatisk opdatering fremover + installér nu',
-    'update.dialog.actionAutoSummarySub': 'Sikker: genstarter aldrig over ugemte ændringer eller åbne tegninger.',
-    'update.dialog.actionOneClickSummary': '1-kliks opdatering nu (du bestemmer selv ved fremtidige versioner)',
-    'update.dialog.actionOneClickSummarySub': 'Henter og installerer direkte i Desk2D uden at åbne browseren.',
-    'update.dialog.actionOneClickWebSummarySub': 'Aktiverer den nye browser-udgave direkte uden at forlade Desk2D.',
-    'update.dialog.actionManualSummary': 'Manuel download fra hjemmesidens download-sektion',
-    'update.dialog.actionUnsupportedInAppSub': 'Denne pakketype opdateres manuelt via download-sektionen på desk2d.com.',
-    'update.dialog.storeManagedTitle': 'Opdateringer styres af Microsoft Store',
-    'update.dialog.storeManagedSub': 'Microsoft Store installerer opdateringer til Desk2D automatisk i baggrunden. Åbn Microsoft Store for at tjekke for opdateringer nu.',
-    'update.dialog.storeManagedAvailableSub': 'Der findes en nyere Desk2D-version. Microsoft Store installerer opdateringen automatisk når den er udgivet — åbn Microsoft Store for at tjekke eller installere nu.',
-    'update.dialog.openMicrosoftStore': 'Åbn Microsoft Store',
-    'update.dialog.savePrefBtn': 'Gem valg',
-    'update.dialog.prefActiveBadge': 'Aktivt valg',
-    'update.dialog.prefSavedCue': 'Gemt — Aktivt valg',
-    'update.dialog.prefSavedAuto': 'Nye versioner installeres af sig selv, når det er sikkert — dine tegninger lukkes aldrig for en opdatering.',
-    'update.dialog.prefSavedOneClick': 'Desk2D giver besked, så du kan opdatere med 1 klik i appen.',
-    'update.dialog.whatsNew': 'Hvad er nyt i',
-    'update.dialog.checkAgain': 'Tjek igen',
-    'update.dialog.skipVersion': 'Spring denne version over',
-    'update.dialog.fullChangelog': 'Fuld ændringslog ↗',
-    'update.dialog.autoToggle': 'Opdater Desk2D automatisk når arbejdsrummet er tomt',
-    'update.dialog.channelNative': 'Indbygget Desktop-opdatering (Ed25519-signatur verificeret)',
-    'update.dialog.channelWeb': 'Browser-udgave (Offline PWA)',
-    'update.dialog.channelDownload': 'Hjemmeside-download (desk2d.com/da/#download)',
-    'status.model': 'Model',
-    'status.grid': 'GITTER',
-    'status.snap': 'SNAP',
-    'status.ortho': 'ORTO',
-    'status.polar': 'POLAR',
-    'status.osnap': 'OSNAP',
-    'status.otrack': 'OTRACK',
-    'status.dyn': 'DYN',
-    'status.lwt': 'LWT',
-    'status.lang': 'Sprog',
-    'dialog.close': 'Luk dialog',
-    'dialog.cancel': 'Annuller',
-    'dialog.apply': 'Anvend',
-    'dialog.plot.title': 'Plot & Eksportér Vektor-PDF',
-    'dialog.plot.tiled': '1:1 Plakat- / Fliseprint (flere ark)',
-    'dialog.plot.ocg': 'Medtag tænd/sluk CAD-lag (PDF OCG)',
-    'dialog.plot.pdfa': 'Arkiv-metadata (XMP + sRGB ICC)',
-    'dialog.plot.overlap': 'Ark-overlap (mm)',
-    'dialog.plot.cropMarks': 'Pasmærker & skæremærker',
-    'dialog.plot.download': 'Hent Vektor-PDF',
-    'dialog.imagetrace.title': 'Billedsporing — Raster til Vektor (IMAGETRACE)',
-    'dialog.points.title': 'Importér ASCII / CSV-punkter (IMPORTPOINTS)',
-    'dialog.sheetset.title': 'Tegningssæt (SHEETSET)',
-    'dialog.stdpart.title': 'ISO / DIN-normdele & Tandhjul (STDPART)',
-    'dialog.datalink.title': 'CSV / Excel Data Link (DATALINK)',
-    'dialog.isoproj.title': '2D Isometrisk / Skrå / Cylinder-projektion (ISOPROJECT)',
-    'dialog.ailaser.title': 'AI → Laser Studio (AILASER)',
-    'lang.switched': 'Brugerfladesprog skiftet til Dansk (internationale CAD-kommandoer virker fortsat).',
-    'desktopNudge.ariaLabel': 'Anbefaling af gratis Desk2D desktop-app',
-    'desktopNudge.title': 'Hent den gratis Desk2D Desktop-app',
-    'desktopNudge.body': 'Direkte Ctrl+S til disk, hurtigere åbning af DWG/DXF, dobbeltklik-filtilknytning, mere skærmplads uden browserfaner — 100 % gratis offline-brug.',
-    'desktopNudge.ctaWindows': 'Hent til Windows',
-    'desktopNudge.ctaMacos': 'Hent til macOS',
-    'desktopNudge.ctaLinux': 'Hent til Linux',
-    'desktopNudge.ctaGeneric': 'Hent Desktop-app',
-    'desktopNudge.allPlatforms': 'Alle platforme',
-    'desktopNudge.closeAria': 'Skjul forslag om desktop-app',
-    'feedback.attach.heading': 'Vedhæftninger & diagnostik',
-    'feedback.attach.optional': 'valgfrit',
-    'feedback.diag.title': 'Teknisk diagnostik',
-    'feedback.diag.detail': 'Desk2D v{version}, OS/browser, antal objekter, seneste {commands}',
-    'feedback.diag.command': '{count} kommando',
-    'feedback.diag.commands': '{count} kommandoer',
-    'feedback.diag.error': '{count} nylig fejl',
-    'feedback.diag.errors': '{count} nylige fejl',
-    'feedback.diag.noGeometry': 'ingen tegningsgeometri eller tekst',
-    'feedback.diag.inspect': 'Se præcis hvilke diagnostikdata der sendes',
-    'feedback.drawing.headingSingle': 'Din tegning',
-    'feedback.drawing.headingTwo': 'Din tegning — 2 versioner af samme tegning',
-    'feedback.drawing.introTwo': 'Den samme tegning, gemt på to måder. Sæt flueben ved den ene eller begge — intet sendes, uden at du sætter flueben.',
-    'feedback.drawing.current': 'Som den ser ud i Desk2D nu (med dine ændringer)',
-    'feedback.drawing.currentSingle': 'Vedhæft din tegning, som den ser ud i Desk2D nu',
-    'feedback.drawing.original': 'Den originale fil, du åbnede (uændret {ext})',
-    'feedback.drawing.originalHint': 'Anbefales ved import- eller split-problemer — så kan vi åbne præcis den fil, du åbnede.',
-    'feedback.drawing.originalUnavailable': 'Kan ikke vedhæftes her.',
-    'feedback.drawing.fileWord': 'fil',
-    'feedback.drawing.originalF2d': 'Den gemte fil, du åbnede (som den var før dine ændringer)',
-    'feedback.drawing.originalTooLarge': 'For stor til at blive gemt automatisk ({size}) — tilføj den med “+ Vedhæft en anden fil” nedenfor (maks. {limit}).',
-    'feedback.drawing.originalReleased': 'Frigivet for at spare hukommelse (mange åbne filer) — tilføj den med “+ Vedhæft en anden fil” nedenfor.',
-    'feedback.drawing.originalTooLargeToSend': 'For stor til at sende med en rapport ({size}; maks. {limit}).',
-    'feedback.drawing.headingSplit': 'Din tegning — en del, der er delt ud af den fil, du åbnede',
-    'feedback.drawing.introSplit': 'Denne del er delt ud af en fil, du åbnede. Sæt flueben ved den ene eller begge — intet sendes, uden at du sætter flueben.',
-    'feedback.drawing.currentPart': 'Denne del, som den ser ud i Desk2D nu',
-    'feedback.drawing.originalSplit': 'Den originale fil, delen er delt ud af (uændret {ext})',
-    'feedback.failedOpen.label': 'Filen, der ikke kunne åbnes',
-    'feedback.failedOpen.hint': 'Anbefales — så kan vi genskabe importfejlen.',
-    'feedback.toolFile.note':
-      '{tool} arbejder på {file}, en fil indlæst i værktøjet. Den er ikke vedhæftet nedenfor — valgene nedenfor er tegningen, der er åben i Desk2D. Brug “+ Vedhæft en anden fil” for at tage {file} med.',
-    'feedback.drawing.entity': 'objekt',
-    'feedback.drawing.entities': 'objekter',
-    'feedback.shot.title': 'Vedhæft skærmbillede af tegnefladen',
-    'feedback.shot.detail': 'PNG-billede af det aktuelle lærred',
-    'feedback.shot.previewAlt': 'Forhåndsvisning af skærmbillede af tegnefladen',
-    'feedback.extra.attachOther': '+ Vedhæft en anden fil (billede, PDF, anden tegning…)',
-    'feedback.extra.attachOtherTitle': 'Tilføj en anden fil — den tegning, du har åben, tilbydes allerede ovenfor',
-    'feedback.extra.paste': '+ Indsæt skærmbillede (Ctrl+V)',
-    'feedback.extra.pasteTitle': 'Læs et billede fra udklipsholderen, eller tryk Ctrl+V hvor som helst i denne dialog',
-    'feedback.extra.notOpenDrawing': 'Kun til andre filer — den tegning, du har åben, kan vedhæftes under “Din tegning” ovenfor.',
-    'feedback.extra.anyFile': 'Til skærmbilleder, den originale DWG/DXF-fil eller andre filer, der hjælper med at forklare problemet.',
-    'feedback.extra.addOriginalManually': 'Brug denne til andre filer — og til den originale fil, du åbnede, som ikke kunne tages med automatisk ovenfor.',
-    'feedback.extra.tipBefore': 'Tip: Tryk',
-    'feedback.extra.tipAfter': 'hvor som helst i denne dialog for at indsætte et skærmbillede direkte, eller træk og slip filer her (maks. {max} ekstra filer).',
-    'feedback.extra.alreadyOffered': '“{name}” tilbydes allerede ovenfor som “{label}” — satte flueben dér i stedet for at vedhæfte den to gange.',
-    'feedback.extra.alreadyOfferedBoth': '“{name}” og “{name2}” tilbydes allerede ovenfor (“{label}” og “{label2}”) — satte flueben ved begge dér i stedet for at vedhæfte dem to gange.',
-    'feedback.extra.removeAria': 'Fjern {name}',
-    'feedback.extra.pastedOne': 'Indsatte {name}',
-    'feedback.extra.pastedMany': 'Indsatte {count} skærmbilleder',
-    'feedback.extra.errMax': 'Du kan højst vedhæfte {max} ekstra filer.',
-    'feedback.extra.errEmpty': '“{name}” er tom (0 B) og kan ikke vedhæftes.',
-    'feedback.extra.errTooLarge': '“{name}” er større end upload-grænsen på {limit}.',
-    'feedback.extra.errTotal': 'Vedhæftningerne er samlet større end upload-grænsen på {limit}.',
-    'feedback.extra.previewAlt': 'Forhåndsvisning af {name}',
-    'feedback.privacyNote': 'Lokal-først privatliv: intet forlader din enhed, før du klikker Send. Din tegning vedhæftes aldrig, medmindre du sætter flueben under “Din tegning” ovenfor.',
-  },
+  en: enDict,
+  da: daDict,
+  de: {},
+  es: {},
+  fr: {},
+  it: {},
+  nl: {},
+  pl: {},
+  pt: {},
+  sv: {},
+  no: {},
 };
+
+const loadedUiLangs = new Set<AppLanguage>(['en', 'da']);
+const pendingUiLoads = new Map<AppLanguage, Promise<void>>();
+
+const helpBundles: Partial<Record<AppLanguage, HelpLocaleBundle>> = {};
+const loadedHelpLangs = new Set<AppLanguage>(['en']);
+const pendingHelpLoads = new Map<AppLanguage, Promise<HelpLocaleBundle | null>>();
+
+let localeRevision = 0;
+const localeListeners = new Set<() => void>();
+
+function notifyLocaleListeners(): void {
+  localeRevision += 1;
+  for (const fn of localeListeners) {
+    try {
+      fn();
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
+
+export function getAppLocaleRevision(): number {
+  return localeRevision;
+}
+
+export function subscribeAppLocale(listener: () => void): () => void {
+  localeListeners.add(listener);
+  return () => {
+    localeListeners.delete(listener);
+  };
+}
+
+type JsonModule = { default: Record<string, string> };
+type HelpJsonModule = { default: HelpLocaleBundle };
+
+const UI_LOCALE_LOADERS: Partial<Record<AppLanguage, () => Promise<JsonModule>>> = {
+  de: () => import('../../locales/ui/de.json'),
+  es: () => import('../../locales/ui/es.json'),
+  fr: () => import('../../locales/ui/fr.json'),
+  it: () => import('../../locales/ui/it.json'),
+  nl: () => import('../../locales/ui/nl.json'),
+  pl: () => import('../../locales/ui/pl.json'),
+  pt: () => import('../../locales/ui/pt.json'),
+  sv: () => import('../../locales/ui/sv.json'),
+  no: () => import('../../locales/ui/no.json'),
+};
+
+const HELP_LOCALE_LOADERS: Partial<Record<AppLanguage, () => Promise<HelpJsonModule>>> = {
+  da: () => import('../../locales/help/da.json'),
+  de: () => import('../../locales/help/de.json'),
+  es: () => import('../../locales/help/es.json'),
+  fr: () => import('../../locales/help/fr.json'),
+  it: () => import('../../locales/help/it.json'),
+  nl: () => import('../../locales/help/nl.json'),
+  pl: () => import('../../locales/help/pl.json'),
+  pt: () => import('../../locales/help/pt.json'),
+  sv: () => import('../../locales/help/sv.json'),
+  no: () => import('../../locales/help/no.json'),
+};
+
+export function isAppLanguageLoaded(lang: AppLanguage): boolean {
+  return loadedUiLangs.has(lang);
+}
+
+/** Lazy-load UI strings for a supported language and notify subscribed React trees. */
+export function loadAppLanguage(lang: AppLanguage): Promise<void> {
+  if (loadedUiLangs.has(lang)) return Promise.resolve();
+  const existing = pendingUiLoads.get(lang);
+  if (existing) return existing;
+  const loader = UI_LOCALE_LOADERS[lang];
+  if (!loader) {
+    loadedUiLangs.add(lang);
+    return Promise.resolve();
+  }
+  const p = loader()
+    .then((mod) => {
+      const data = mod?.default ?? (mod as unknown as Record<string, string>);
+      if (data && typeof data === 'object') {
+        Object.assign(UI_TRANSLATIONS[lang], data);
+      }
+      loadedUiLangs.add(lang);
+      notifyLocaleListeners();
+    })
+    .catch(() => {
+      // Keep English fallback gracefully if a chunk fails to load offline.
+    })
+    .finally(() => {
+      pendingUiLoads.delete(lang);
+    });
+  pendingUiLoads.set(lang, p);
+  return p;
+}
+
+export function getLoadedHelpLocale(lang: AppLanguage): HelpLocaleBundle | null {
+  return helpBundles[lang] ?? null;
+}
+
+/** Lazy-load localized F1 Help articles, shortcuts, and tutorial descriptions for a language. */
+export function loadHelpLocale(lang: AppLanguage): Promise<HelpLocaleBundle | null> {
+  if (lang === 'en') return Promise.resolve(null);
+  if (loadedHelpLangs.has(lang)) return Promise.resolve(helpBundles[lang] ?? null);
+  const existing = pendingHelpLoads.get(lang);
+  if (existing) return existing;
+  const loader = HELP_LOCALE_LOADERS[lang];
+  if (!loader) {
+    loadedHelpLangs.add(lang);
+    return Promise.resolve(null);
+  }
+  const p = loader()
+    .then((mod) => {
+      const data = mod?.default ?? (mod as unknown as HelpLocaleBundle);
+      if (data && typeof data === 'object') {
+        helpBundles[lang] = data;
+      }
+      loadedHelpLangs.add(lang);
+      notifyLocaleListeners();
+      return helpBundles[lang] ?? null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      pendingHelpLoads.delete(lang);
+    });
+  pendingHelpLoads.set(lang, p);
+  return p;
+}
+
+const LANGUAGE_ALIASES: Readonly<Record<string, AppLanguage>> = {
+  en: 'en',
+  eng: 'en',
+  english: 'en',
+  engelsk: 'en',
+  da: 'da',
+  dk: 'da',
+  dan: 'da',
+  dansk: 'da',
+  danish: 'da',
+  de: 'de',
+  deu: 'de',
+  ger: 'de',
+  deutsch: 'de',
+  german: 'de',
+  tysk: 'de',
+  es: 'es',
+  spa: 'es',
+  espanol: 'es',
+  'español': 'es',
+  spanish: 'es',
+  spansk: 'es',
+  fr: 'fr',
+  fra: 'fr',
+  fre: 'fr',
+  francais: 'fr',
+  'français': 'fr',
+  french: 'fr',
+  fransk: 'fr',
+  it: 'it',
+  ita: 'it',
+  italiano: 'it',
+  italian: 'it',
+  italiensk: 'it',
+  nl: 'nl',
+  nld: 'nl',
+  dut: 'nl',
+  nederlands: 'nl',
+  dutch: 'nl',
+  hollandsk: 'nl',
+  pl: 'pl',
+  pol: 'pl',
+  polski: 'pl',
+  polish: 'pl',
+  polsk: 'pl',
+  pt: 'pt',
+  por: 'pt',
+  portugues: 'pt',
+  'português': 'pt',
+  portuguese: 'pt',
+  portugisisk: 'pt',
+  sv: 'sv',
+  se: 'sv',
+  swe: 'sv',
+  svenska: 'sv',
+  swedish: 'sv',
+  svensk: 'sv',
+  no: 'no',
+  nb: 'no',
+  nn: 'no',
+  nor: 'no',
+  nob: 'no',
+  nno: 'no',
+  norsk: 'no',
+  norwegian: 'no',
+  bokmal: 'no',
+  'bokmål': 'no',
+  nynorsk: 'no',
+};
+
+export function isAppLanguage(value: unknown): value is AppLanguage {
+  return typeof value === 'string' && (SUPPORTED_APP_LANGUAGES as readonly string[]).includes(value);
+}
+
+/** Parse any user/CLI/BCP-47 language token into a supported AppLanguage, or null if unrecognized. */
+export function tryParseAppLanguage(raw: unknown): AppLanguage | null {
+  if (typeof raw !== 'string') return null;
+  const clean = raw.trim().toLowerCase().replace(/_/g, '-');
+  if (!clean) return null;
+  const direct = LANGUAGE_ALIASES[clean];
+  if (direct) return direct;
+  const primary = clean.split('-')[0];
+  return LANGUAGE_ALIASES[primary] ?? null;
+}
+
+export function normalizeAppLanguage(raw: unknown): AppLanguage {
+  return tryParseAppLanguage(raw) ?? DEFAULT_APP_LANGUAGE;
+}
+
+/** Pick the first supported Desk2D UI language from browser/OS `navigator.languages` (or `navigator.language`). */
+export function detectBrowserAppLanguage(
+  languages?: readonly string[] | string | null,
+): AppLanguage {
+  const candidates: string[] = [];
+  if (typeof languages === 'string') {
+    candidates.push(languages);
+  } else if (Array.isArray(languages)) {
+    for (const item of languages) {
+      if (typeof item === 'string') candidates.push(item);
+    }
+  } else if (typeof navigator !== 'undefined') {
+    if (Array.isArray(navigator.languages)) {
+      for (const item of navigator.languages) {
+        if (typeof item === 'string') candidates.push(item);
+      }
+    }
+    if (typeof navigator.language === 'string') {
+      candidates.push(navigator.language);
+    }
+  }
+  for (const tag of candidates) {
+    const matched = tryParseAppLanguage(tag);
+    if (matched) return matched;
+  }
+  return DEFAULT_APP_LANGUAGE;
+}
+
+export function getAppLanguageInfo(lang: AppLanguage): AppLanguageInfo {
+  return APP_LANGUAGES.find((entry) => entry.code === lang) ?? APP_LANGUAGES[0];
+}
 
 /** Replace `{name}` placeholders in a translated UI string. Unknown placeholders are left as-is. */
 export function formatUi(template: string, vars: Record<string, string | number>): string {
@@ -487,18 +346,60 @@ export function formatUi(template: string, vars: Record<string, string | number>
   );
 }
 
-export function normalizeAppLanguage(raw: unknown): AppLanguage {
-  if (typeof raw === 'string') {
-    const clean = raw.trim().toLowerCase();
-    if (clean === 'da' || clean === 'dk' || clean === 'dansk' || clean === 'danish') return 'da';
-    if (clean === 'en' || clean === 'english' || clean === 'engelsk') return 'en';
+/** Key-based translation lookup with English fallback. */
+export function tUi(key: string, lang: AppLanguage = 'en', fallback?: string): string {
+  const dict = UI_TRANSLATIONS[lang];
+  if (dict && Object.prototype.hasOwnProperty.call(dict, key)) {
+    return dict[key];
   }
-  return DEFAULT_APP_LANGUAGE;
+  if (Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key)) {
+    return UI_TRANSLATIONS.en[key];
+  }
+  return fallback ?? key;
 }
 
-export function tUi(key: string, lang: AppLanguage = 'en', fallback?: string): string {
-  const dict = UI_TRANSLATIONS[lang] ?? UI_TRANSLATIONS.en;
-  return dict[key] ?? UI_TRANSLATIONS.en[key] ?? fallback ?? key;
+/**
+ * Phrase-based translation lookup (Qt `tr()` / gettext style).
+ * Returns the exact English source verbatim when `lang === 'en'` or if a key is not yet loaded.
+ * Pass `ctx` to disambiguate short CAD homonyms (e.g. `trUi('Close', lang, 'polyline')`).
+ */
+export function trUi(text: string, lang: AppLanguage = 'en', ctx?: string): string {
+  // Legacy JSX extraction left escaped ampersands in phrase keys. Preserve the
+  // lookup key, but React text nodes need the literal character on fallback.
+  const fallback = text?.includes('&amp;') ? text.replaceAll('&amp;', '&') : text;
+  if (lang === 'en' || !text) return fallback;
+  const dict = UI_TRANSLATIONS[lang];
+  if (!dict) return fallback;
+  if (ctx) {
+    const ctxKey = `${ctx}::${text}`;
+    if (Object.prototype.hasOwnProperty.call(dict, ctxKey)) {
+      return dict[ctxKey];
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(dict, text)) {
+    return dict[text];
+  }
+  return fallback;
+}
+
+/** Phrase-based translation + `{var}` interpolation. */
+export function trFmt(
+  template: string,
+  vars: Record<string, string | number>,
+  lang: AppLanguage = 'en',
+  ctx?: string,
+): string {
+  return formatUi(trUi(template, lang, ctx), vars);
+}
+
+/**
+ * Bridge for existing `(en, da)` bilingual helpers: resolves `en` in all 11 languages via `trUi`
+ * while preserving the inline Danish wording as a fallback if not yet overridden in `da.json`.
+ */
+export function trBi(en: string, da: string, lang: AppLanguage = 'en'): string {
+  if (lang === 'en') return en;
+  const hit = trUi(en, lang);
+  return hit !== en ? hit : (lang === 'da' ? da : en);
 }
 
 export function readAppLanguage(storage?: PreferenceStorageLike | null): AppLanguage {

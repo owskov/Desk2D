@@ -1,5 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import type { AppLanguage } from '@core/index';
+import { useUiI18n } from './UiLanguageContext';
+import { trFmt } from '@core/i18n';
 
 export type ToolPanelId =
   | 'preflight'
@@ -61,6 +63,7 @@ export const ToolDock: React.FC<ToolDockProps> = ({
   footer,
   children,
 }) => {
+  const { tr } = useUiI18n();
   const asideRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -96,8 +99,8 @@ export const ToolDock: React.FC<ToolDockProps> = ({
           type="button"
           className="dock-close-btn tool-dock-close"
           onClick={onClose}
-          title={uiLang === 'da' ? 'Luk værktøj (Esc)' : 'Close tool panel (Esc)'}
-          aria-label={uiLang === 'da' ? `Luk ${title}` : `Close ${title}`}
+          title={tr("Close tool panel (Esc)")}
+          aria-label={trFmt("Close {v0}", { v0: title }, uiLang)}
         >
           ×
         </button>

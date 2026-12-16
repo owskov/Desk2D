@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BBox } from '@geom/index';
-import { CadDocument } from '@core/index';
+import { BBox, isBBoxValid } from '@geom/index';
+import { CadDocument, documentBBox } from '@core/index';
 import {
   isMutantActive,
   registerTestHookProviders,
@@ -10,6 +10,9 @@ import {
 } from '@core/testHooks';
 import {
   AI_PROVIDER_PRESETS,
+  switchAiPreset,
+  aiRequestError,
+  validateEndpointBaseUrl,
   AgentUiContext,
   AiAssistantSettings,
   AiChatMessage,
@@ -35,6 +38,47 @@ import {
   stopSpeaking,
   transcribeAudioViaWhisperEndpoint,
 } from '@agent/index';
+import { useUiI18n } from './UiLanguageContext';
+
+const toolLabels: Record<string, string> = {
+  cad_add_entities: 'Tilføj objekter',
+  cad_modify_entities: 'Redigér objekter',
+  cad_inspect_summary: 'Tegningsoversigt',
+  cad_query_entities: 'Find objekter',
+  cad_measure_and_check: 'Måling og kontrol',
+  cad_get_ui_context: 'Aktiv tegning',
+  cad_manage_layers_blocks: 'Lag og blokke',
+  cad_run_script: 'Kør script',
+  cad_run_lisp: 'Kør LISP',
+  cad_render_preview: 'Forhåndsvisning',
+};
+
+function ToolTrace({ trace, da }: { trace: AiToolTrace; da: boolean }) {
+  const summary = da ? trace.summary.replace(
+    /^Added (\d+) 2D entit(?:y|ies)(?: \(auto-created (\d+) layer\(s\)\))?\. Total: (\d+)\.$/,
+    (_, count, layers, total) => count + (count === '1' ? ' objekt tilføjet' : ' objekter tilføjet')
+      + (layers ? ' · ' + layers + (layers === '1' ? ' nyt lag' : ' nye lag') : '') + ' · I alt ' + total,
+  ) : trace.summary;
+  return <div className={trace.ok ? 'ai-tool-pill ok' : 'ai-tool-pill fail'}>
+    <strong title={trace.name}>{da ? toolLabels[trace.name] ?? 'CAD-værktøj' : trace.name}</strong>
+    <span>{summary}</span>
+  </div>;
+}
+
+function inspectionSummary(doc: CadDocument, da: boolean): string {
+  const box = documentBBox(doc);
+  const format = new Intl.NumberFormat(da ? 'da-DK' : 'en-US', { maximumFractionDigits: 6 });
+  const size = doc.entities.length && isBBoxValid(box)
+    ? format.format(box.maxX - box.minX) + ' × ' + format.format(box.maxY - box.minY) + ' ' + doc.settings.units
+    : da ? 'ingen udstrækning' : 'no extents';
+  return [
+    da ? 'Lokal oversigt' : 'Local summary',
+    doc.settings.units,
+    doc.layers.length + (da ? ' lag' : ' layers'),
+    doc.entities.length + (da ? ' objekter' : ' objects'),
+    size,
+  ].join(' · ');
+}
 
 export interface ApplyAgentDocumentRequest {
   tabId: string;
@@ -85,11 +129,17 @@ function makeMsgId(): string {
   return `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+const DANISH_STARTER_PROMPTS = [
+  { label: 'Undersøg tegningen', readOnly: 'inspect', prompt: 'Undersøg den aktive tegning, og opsummér enheder, lag, antal objekter og udstrækning.' },
+  { label: '500 × 300 plade med mål', prompt: 'Tegn en 500 × 300 mm monteringsplade med centrum i (0,0), fire Ø20 bolthuller 40 mm fra hvert hjørne og udvendige mål på laget DIMENSIONS.' },
+  { label: 'Kontrollér tegningen', readOnly: true, prompt: 'Kontrollér tegningen med AUDIT og OVERKILL uden at ændre den. Beskriv eventuelle problemer.' },
+  { label: 'Forklar markeringen', readOnly: true, prompt: 'Undersøg de markerede objekter. Angiv type, lag, mål og koordinater.' },
+];
 const STARTER_PROMPTS = [
-  { label: 'Inspect drawing', prompt: 'Inspect the active drawing and summarize units, layers, entity counts, and extents.' },
+  { label: 'Inspect drawing', readOnly: 'inspect', prompt: 'Inspect the active drawing and summarize units, layers, entity counts, and extents.' },
   { label: '500x300 plate + dims', prompt: 'Draw a 500x300 mm mounting plate centered at (0,0) with four Ø20 bolt holes 40 mm from each corner and add outer dimensions on layer DIMENSIONS.' },
-  { label: 'Audit & check', prompt: 'Run an audit and overkill check (read-only first) and report any issues found.' },
-  { label: 'Explain selection', prompt: 'Inspect my currently selected entities and report their type, layer, dimensions, and coordinates.' },
+  { label: 'Audit & check', readOnly: true, prompt: 'Run an audit and overkill check (read-only first) and report any issues found.' },
+  { label: 'Explain selection', readOnly: true, prompt: 'Inspect my currently selected entities and report their type, layer, dimensions, and coordinates.' },
 ];
 
 export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
@@ -111,13 +161,26 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   onTestBridgeState,
   onClose,
 }) => {
-  const [settings, setSettings] = useState<AiAssistantSettings>(() => loadAiSettings());
+  const { tr, lang } = useUiI18n();
+  const da = lang === 'da';
+  const autoVoice = VOICE_LANGUAGES.find(v => v.code.startsWith((lang === 'no' ? 'nb' : lang) + '-'))?.code ?? 'en-US';
+  const [settings, setSettings] = useState<AiAssistantSettings>(() => loadAiSettings(autoVoice));
+  useEffect(() => {
+    setSettings(prev => prev.followUiLanguage && prev.voiceLang !== autoVoice ? { ...prev, voiceLang: autoVoice } : prev);
+  }, [autoVoice]);
   const endpointOrigin = useMemo(() => extractEndpointOrigin(settings.baseUrl) ?? '', [settings.baseUrl]);
   const [apiKey, setApiKey] = useState<string>(() => loadSessionApiKey(settings.baseUrl));
   const [handsFreeVoice, setHandsFreeVoice] = useState(false);
 
+  const [showExamples, setShowExamples] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showBridge, setShowBridge] = useState(false);
+  const probe = useRef<AbortController | null>(null);
+  const [probeResult, setProbeResult] = useState('');
+  useEffect(() => {
+    setProbeResult('');
+    return () => { probe.current?.abort(); probe.current = null; };
+  }, [settings.baseUrl, settings.preset, settings.model, apiKey, showSettings, hidden, lang]);
 
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -272,12 +335,13 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
 
   const handleApiKeyChange = (val: string) => {
     setApiKey(val);
+    if (val.trim()) setVoiceError(null);
     apiKeyRef.current = val;
     saveSessionApiKey(settingsRef.current.baseUrl, val);
   };
 
   useEffect(() => {
-    if (!hidden) {
+    if (!hidden && messages.length) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }, [messages, liveTraces, hidden]);
@@ -837,18 +901,58 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   }, []);
 
   const handlePresetChange = (presetId: AiProviderPresetId) => {
-    const preset = AI_PROVIDER_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
-    updateSettings({
-      preset: preset.id,
-      baseUrl: preset.baseUrl,
-      model: preset.defaultModel,
-    });
-    // Immediately switch active key to the target origin's session key (empty by default for local/custom!)
-    const nextKey = loadSessionApiKey(preset.baseUrl);
+    const next = switchAiPreset(settings, presetId);
+    setSettings(next);
+    const nextKey = loadSessionApiKey(next.baseUrl);
     setApiKey(nextKey);
     apiKeyRef.current = nextKey;
-    prevOriginRef.current = extractEndpointOrigin(preset.baseUrl) ?? '';
+    prevOriginRef.current = extractEndpointOrigin(next.baseUrl) ?? '';
+    setVoiceError(null);
+  };
+
+  // Only an explicit click may contact the models endpoint. Never send the
+  // drawing or infer that chat/tool use works from this lightweight check.
+  const testConnection = async () => {
+    if (probe.current) return;
+    if (!endpointOrigin || endpointOrigin !== prevOriginRef.current) {
+      setProbeResult(da ? 'Kontrollér udbyderens adresse.' : 'Check the provider URL.');
+      return;
+    }
+    if (settings.preset === 'openai' && !apiKey.trim()) {
+      setProbeResult(da ? 'Indtast din OpenAI API-nøgle.' : 'Enter your OpenAI API key.');
+      return;
+    }
+    const controller = new AbortController();
+    probe.current = controller;
+    setProbeResult(da ? 'Henter modeller…' : 'Checking models…');
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(validateEndpointBaseUrl(settings.baseUrl) + '/models', {
+        headers: apiKey.trim() ? { Authorization: 'Bearer ' + apiKey.trim() } : {},
+        signal: controller.signal, credentials: 'omit', redirect: 'error', cache: 'no-store',
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const body = await response.json().catch(() => null);
+      if (probe.current !== controller) return;
+      if (!Array.isArray(body?.data)) {
+        setProbeResult(da ? 'Udbyderen returnerede ingen modelliste.' : 'No model list returned by the provider.');
+      } else {
+        const listed = body.data.some((item: { id?: string }) => item?.id === settings.model.trim());
+        setProbeResult(listed
+          ? (da ? 'Forbundet. Modellen står på listen.' : 'Connected. Model listed.')
+          : (da ? 'Forbundet. Modellen står ikke på listen.' : 'Connected. Model not listed.'));
+      }
+    } catch (e) {
+      if (probe.current !== controller) return;
+      const message = e instanceof Error ? e.message : '';
+      setProbeResult(controller.signal.aborted ? (da ? 'Tidsfristen udløb.' : 'Connection timed out.')
+        : /^HTTP (?!401|403)/.test(message)
+          ? (da ? 'Modellisten kunne ikke hentes. ' : 'Could not retrieve the model list. ') + message
+          : aiRequestError(message, settings.preset, da));
+    } finally {
+      clearTimeout(timer);
+      if (probe.current === controller) probe.current = null;
+    }
   };
 
   const handleSpeakMessage = useCallback(
@@ -884,6 +988,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       explicitOriginTabId?: string,
       capturedVisionSnapshot?: string | null,
       clearComposer = !viaVoice,
+      readOnly: boolean | 'inspect' = false,
     ) => {
       const prompt = rawPrompt.trim();
       if (!prompt) return;
@@ -912,6 +1017,17 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         return;
       }
 
+      const curSettings = settingsRef.current;
+      const curOriginKey = loadSessionApiKey(curSettings.baseUrl) ||
+        (prevOriginRef.current === extractEndpointOrigin(curSettings.baseUrl) ? apiKeyRef.current : '');
+      if (curSettings.preset === 'openai' && !curOriginKey.trim()) {
+        if (!clearComposer) setInput(prompt);
+        setShowBridge(false);
+        setShowSettings(true);
+        setVoiceError(da ? 'Indtast din OpenAI API-nøgle før afsendelse.' : 'Enter your OpenAI API key before sending.');
+        return;
+      }
+      setShowSettings(false);
       busyRef.current = true;
       stopSpeaking();
       setSpeakingMsgId(null);
@@ -923,11 +1039,10 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
 
       const originBaseRevision = originSnap.editRevision;
       const originDoc = originSnap.doc;
-      const originBlockReason = originSnap.mutationBlockReason;
+      const originBlockReason = originSnap.mutationBlockReason || (readOnly
+        ? (da ? 'Denne forespørgsel er skrivebeskyttet.' : 'This request is read-only.')
+        : null);
       const originActiveCommits = new Set(originSnap.activeCommitIds ?? activeCommitIdSetRef.current);
-      const curSettings = settingsRef.current;
-      const curOriginKey = loadSessionApiKey(curSettings.baseUrl) || apiKeyRef.current;
-
       const userMsg: AiChatMessage = {
         id: makeMsgId(),
         role: 'user',
@@ -970,7 +1085,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         let committedId: string | undefined;
         const assistantId = makeMsgId();
 
-        if (result.mutated) {
+        if (result.mutated && !originBlockReason) {
           const toolNames = Array.from(
             new Set(result.toolTraces.filter((t) => t.mutated).map((t) => t.name)),
           ).join(', ');
@@ -994,17 +1109,28 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               commitRes.reason ||
               'Changes were NOT applied because the drawing changed while AI was running.';
           }
-        } else if (originBlockReason && result.toolTraces.some((t) => !t.ok)) {
+        } else if (originBlockReason && (result.mutated || result.toolTraces.some((t) => !t.ok))) {
           // Even if the model replies optimistically after an editing-mode guard blocked its tool, show a prominent warning!
-          warningMsg = `No changes were applied: ${originBlockReason}`;
+          warningMsg = (da ? 'Ingen ændringer blev udført. ' : 'No changes were applied: ') + originBlockReason;
         }
 
+        const blockedWrite = readOnly && !originSnap.mutationBlockReason &&
+          result.toolTraces.some(trace => !trace.ok && trace.summary === originBlockReason);
+        if (blockedWrite) {
+          warningMsg = da
+            ? 'Modellen forsøgte at ændre tegningen. Forespørgslen er skrivebeskyttet, så intet blev ændret.'
+            : 'The model tried to edit the drawing. This request is read-only, so nothing changed.';
+        }
+        // A provider can claim success even though its write was blocked during inspection.
+        const reply = readOnly === 'inspect' && warningMsg ? inspectionSummary(originDoc, da) : result.reply;
         const assistantMsg: AiChatMessage = {
           id: assistantId,
           role: 'assistant',
-          content: result.reply,
+          content: reply,
           timestamp: new Date().toISOString(),
-          toolTraces: result.toolTraces,
+          toolTraces: blockedWrite
+            ? result.toolTraces.filter(trace => trace.ok || trace.summary !== originBlockReason)
+            : result.toolTraces,
           mutatedDoc: appliedMutation,
           ...(committedId ? { commitId: committedId, commitTabId: originTabId } : {}),
           ...(warningMsg ? { warning: warningMsg } : {}),
@@ -1014,7 +1140,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         }
 
         if (curSettings.autoSpeak && voiceCaps.speechSynthesis && mountedRef.current) {
-          speakText(warningMsg ? `${warningMsg}. ${result.reply}` : result.reply, {
+          speakText(warningMsg ? `${warningMsg}. ${reply}` : reply, {
             lang: curSettings.voiceLang,
             onStart: () => {
               if (mountedRef.current) setSpeakingMsgId(assistantId);
@@ -1030,11 +1156,8 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       } catch (err) {
         const isAbort = err instanceof DOMException && err.name === 'AbortError';
         const rawErr = err instanceof Error ? err.message : String(err);
-        const friendlyErr = isAbort
-          ? 'Request cancelled.'
-          : /Failed to fetch|NetworkError|ECONNREFUSED/i.test(rawErr)
-            ? `Cannot reach ${curSettings.baseUrl}. Start your local Ollama/LM Studio server or configure another endpoint in Settings.`
-            : rawErr;
+        const friendlyErr = isAbort ? (da ? 'Anmodning annulleret.' : 'Request cancelled.')
+          : aiRequestError(rawErr, curSettings.preset, da);
 
         if (mountedRef.current) {
           setMessages((prev) => [
@@ -1058,7 +1181,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         }
       }
     },
-    [buildUiContext, voiceCaps.speechSynthesis],
+    [buildUiContext, voiceCaps.speechSynthesis, da],
   );
 
   const handleStopGeneration = () => {
@@ -1119,7 +1242,8 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         const transcript = await transcribeAudioViaWhisperEndpoint({
           blob,
           baseUrl: curSettings.baseUrl,
-          apiKey: loadSessionApiKey(curSettings.baseUrl) || apiKeyRef.current,
+          apiKey: loadSessionApiKey(curSettings.baseUrl) ||
+            (prevOriginRef.current === extractEndpointOrigin(curSettings.baseUrl) ? apiKeyRef.current : ''),
           model: curSettings.whisperModel,
           lang: curSettings.voiceLang,
           signal: transcribeAc.signal,
@@ -2589,6 +2713,10 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       });
   }, [bridgeStatus, bridgeBoundTabId, boundTabExists]);
 
+  const capability = (available: boolean) => available ? (da ? 'Klar' : 'Ready') : (da ? 'Ikke tilgængelig' : 'N/A');
+  const presetLabel = (p: typeof AI_PROVIDER_PRESETS[number]) => da
+    ? ({ custom: 'Egen OpenAI-kompatibel', ollama: 'Ollama (lokal / privat)', lmstudio: 'LM Studio (lokal)', openai: p.label })[p.id]
+    : p.label;
   const activePreset = AI_PROVIDER_PRESETS.find((p) => p.id === settings.preset) ?? AI_PROVIDER_PRESETS[0];
   // Strictly bind Undo AI Step to the EXACT AI commit revision on the active tab (outside BEDIT/TRACE/Paper Space!) so it NEVER undoes manual user work!
   const canUndoLastAiCommit =
@@ -2633,19 +2761,46 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
     bridgeDetail,
   ]);
 
+  const examples = (
+    <div className="ai-starter-list">
+      {(da ? DANISH_STARTER_PROMPTS : STARTER_PROMPTS).map((s) => (
+        <button
+          key={s.label}
+          type="button"
+          className="ai-starter-chip"
+          disabled={busy || voiceModeState === 'transcribing'}
+          onClick={() => {
+            if (!busy && voiceModeState !== 'transcribing') {
+              setShowExamples(false);
+              void sendPrompt(s.prompt, false, undefined, undefined, false, s.readOnly === 'inspect' ? 'inspect' : !!s.readOnly);
+            }
+          }}
+        >
+          {s.label}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <aside
       data-testid="ai-panel"
       className="cad-dock-panel right-dock ai-dock"
-      aria-label="AI & Voice Drafting Assistant"
+      aria-label={tr("AI & Voice Drafting Assistant")}
+      onKeyDown={e => {
+        if (e.key === 'Escape' && showExamples) {
+          e.stopPropagation(); setShowExamples(false);
+        } else if (e.key === 'Escape' && (showSettings || showBridge)) {
+          e.stopPropagation(); setShowSettings(false); setShowBridge(false);
+        }
+      }}
       style={hidden ? { display: 'none' } : undefined}
     >
       <div className="dock-header ai-dock-header">
         <div className="ai-title-wrap">
           <span className="ai-badge">AI</span>
-          <span>AI &amp; Voice</span>
-          <span className="ai-provider-chip" title={`${activePreset.label} · ${settings.model}`}>
-            {settings.preset === 'ollama' ? 'Local' : settings.preset.toUpperCase()}
+          <span>{tr("AI &amp; Voice")}</span>
+          <span className="ai-provider-chip" title={`${presetLabel(activePreset)} · ${settings.model}`}>
+            {settings.preset === 'ollama' ? (da ? 'Lokal' : 'Local') : da && settings.preset === 'custom' ? 'Egen' : settings.preset.toUpperCase()}
           </span>
         </div>
         <div className="ai-header-actions">
@@ -2660,8 +2815,8 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               }
               updateSettings({ autoSpeak: next });
             }}
-            title={settings.autoSpeak ? 'Voice Replies ON (Click to mute)' : 'Read AI replies aloud (TTS)'}
-            aria-label="Toggle read replies aloud"
+            title={settings.autoSpeak ? (da ? 'Oplæsning er slået til (klik for at slå fra)' : 'Voice Replies ON (Click to mute)') : (da ? 'Læs AI-svar op' : 'Read AI replies aloud (TTS)')}
+            aria-label={tr("Toggle read replies aloud")}
           >
             {settings.autoSpeak ? '🔊' : '🔇'}
           </button>
@@ -2673,8 +2828,8 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               setShowBridge((v) => !v);
               setShowSettings(false);
             }}
-            title="Live Co-pilot Bridge (External MCP sync)"
-            aria-label="Toggle Live Co-pilot Bridge settings"
+            title={tr("Live Co-pilot Bridge (External MCP sync)")}
+            aria-label={tr("Toggle Live Co-pilot Bridge settings")}
           >
             ⇄
           </button>
@@ -2686,12 +2841,12 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               setShowSettings((v) => !v);
               setShowBridge(false);
             }}
-            title="AI Provider & Voice Settings"
-            aria-label="Toggle AI Settings"
+            title={tr("AI Provider & Voice Settings")}
+            aria-label={tr("Toggle AI Settings")}
           >
             ⚙
           </button>
-          <button type="button" className="dock-close" onClick={onClose} title="Hide AI Assistant" aria-label="Close AI Assistant">
+          <button type="button" className="dock-close" onClick={onClose} title={tr("Hide AI Assistant")} aria-label={tr("Close AI Assistant")}>
             ×
           </button>
         </div>
@@ -2700,15 +2855,16 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       {/* Mode notice banner when editing is currently protected (TRACE / BEDIT / Paper Space) */}
       {mutationBlockReason && (
         <div className="ai-mode-banner" role="status">
-          Read-only mode: {mutationBlockReason}
+          {tr("Read-only mode:")} {mutationBlockReason}
         </div>
       )}
 
+      <div className="ai-scroll" key={showSettings ? 'settings' : showBridge ? 'bridge' : 'chat'}>
       {/* Collapsible Provider & Voice Settings */}
       {showSettings && (
-        <div className="ai-drawer" role="region" aria-label="AI Provider and Voice Settings">
+        <div className="ai-drawer" role="region" aria-label={tr("AI Provider and Voice Settings")}>
           <div className="ai-field">
-            <label htmlFor="ai-preset-select">Provider Preset</label>
+            <label htmlFor="ai-preset-select">{tr("Provider Preset")}</label>
             <select
               id="ai-preset-select"
               value={settings.preset}
@@ -2716,13 +2872,13 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             >
               {AI_PROVIDER_PRESETS.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.label}
+                  {presetLabel(p)}
                 </option>
               ))}
             </select>
           </div>
           <div className="ai-field">
-            <label htmlFor="ai-base-url">OpenAI-Compatible Base URL</label>
+            <label htmlFor="ai-base-url">{tr("OpenAI-Compatible Base URL")}</label>
             <input
               id="ai-base-url"
               type="text"
@@ -2732,36 +2888,42 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             />
           </div>
           <div className="ai-field">
-            <label htmlFor="ai-model-input">Model</label>
+            <label htmlFor="ai-model-input">{tr("Model")}</label>
             <input
               id="ai-model-input"
               type="text"
               value={settings.model}
               onChange={(e) => updateSettings({ model: e.target.value })}
-              placeholder="qwen2.5:14b"
+              placeholder={tr("qwen2.5:14b")}
             />
           </div>
           <div className="ai-field">
             <label htmlFor="ai-api-key">
-              API Key ({endpointOrigin || 'endpoint'} · sessionStorage only)
+              {tr("API Key (")}{endpointOrigin || 'endpoint'} {tr("· sessionStorage only)")}
             </label>
             <input
               id="ai-api-key"
               type="password"
               value={apiKey}
               onChange={(e) => handleApiKeyChange(e.target.value)}
-              placeholder={activePreset.requiresKey ? 'sk-...' : 'Optional for local Ollama / LM Studio'}
+              placeholder={activePreset.requiresKey ? 'sk-...' : da ? 'Afhænger af udbyderen' : 'Depends on provider'}
               autoComplete="off"
             />
           </div>
+          {!activePreset.localFirst && <div className="ai-probe">
+            <button type="button" className="mini-btn" disabled={!!probe.current || busy}
+              onClick={() => void testConnection()}>{da ? 'Test forbindelse' : 'Test connection'}</button>
+            <span role="status">{probeResult || (da ? 'Kun modelliste. Ingen tegning sendes.' : 'Model list only. No drawing sent.')}</span>
+          </div>}
           <div className="ai-field-row">
             <div className="ai-field">
-              <label htmlFor="ai-voice-lang">Voice Language</label>
+              <label htmlFor="ai-voice-lang">{tr("Voice Language")}</label>
               <select
                 id="ai-voice-lang"
-                value={settings.voiceLang}
-                onChange={(e) => updateSettings({ voiceLang: e.target.value })}
+                value={settings.followUiLanguage ? '' : settings.voiceLang}
+                onChange={(e) => updateSettings({ voiceLang: e.target.value || autoVoice, followUiLanguage: !e.target.value })}
               >
+                <option value="">Auto ({autoVoice})</option>
                 {VOICE_LANGUAGES.map((v) => (
                   <option key={v.code} value={v.code}>
                     {v.label}
@@ -2770,7 +2932,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               </select>
             </div>
             <div className="ai-field">
-              <label htmlFor="ai-whisper-model">Whisper Model</label>
+              <label htmlFor="ai-whisper-model">{tr("Whisper Model")}</label>
               <input
                 id="ai-whisper-model"
                 type="text"
@@ -2786,24 +2948,24 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               checked={settings.useWhisperFallback}
               onChange={(e) => updateSettings({ useWhisperFallback: e.target.checked })}
             />
-            <span>Use Whisper audio-upload fallback (for RDS / offline speech)</span>
+            <span>{tr("Use Whisper audio-upload fallback (for RDS / offline speech)")}</span>
           </label>
           <div className="ai-cap-row">
-            <span>STT: {voiceCaps.webSpeechRecognition ? 'Web Speech' : 'Fallback'}</span>
-            <span>TTS: {voiceCaps.speechSynthesis ? 'Ready' : 'N/A'}</span>
-            <span>Mic Rec: {voiceCaps.mediaRecorder ? 'Ready' : 'N/A'}</span>
+            <span>{tr("STT:")} {voiceCaps.webSpeechRecognition ? 'Web Speech' : (da ? 'Reserve' : 'Fallback')}</span>
+            <span>{tr("TTS:")} {capability(voiceCaps.speechSynthesis)}</span>
+            <span>{tr("Mic Rec:")} {capability(voiceCaps.mediaRecorder)}</span>
           </div>
         </div>
       )}
 
       {/* Collapsible Live Co-pilot Bridge Drawer */}
       {showBridge && (
-        <div className="ai-drawer" role="region" aria-label="Live Co-pilot Bridge">
+        <div className="ai-drawer" role="region" aria-label={tr("Live Co-pilot Bridge")}>
           <div className="ai-drawer-note">
-            Connect opt-in to a local Free2dCad MCP server started with <code>--bridge-port 0</code>. Loopback (<code>127.0.0.1</code>) only; syncs session <code>default</code>.
+            {tr("Connect opt-in to a local Desk2D MCP server started with")} <code>--bridge-port 0</code>{tr(". Loopback (")}<code>127.0.0.1</code>{tr(") only; syncs session")} <code>default</code>.
           </div>
           <div className="ai-field">
-            <label htmlFor="bridge-url-input">Loopback Bridge URL</label>
+            <label htmlFor="bridge-url-input">{tr("Loopback Bridge URL")}</label>
             <input
               id="bridge-url-input"
               data-testid="bridge-url-input"
@@ -2814,14 +2976,14 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             />
           </div>
           <div className="ai-field">
-            <label htmlFor="bridge-token-input">Per-Session Bridge Token</label>
+            <label htmlFor="bridge-token-input">{tr("Per-Session Bridge Token")}</label>
             <input
               id="bridge-token-input"
               data-testid="bridge-token-input"
               type="password"
               value={bridgeToken}
               onChange={(e) => setBridgeToken(e.target.value)}
-              placeholder="Paste token from MCP stderr"
+              placeholder={tr("Paste token from MCP stderr")}
               autoComplete="off"
             />
           </div>
@@ -2853,13 +3015,13 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                     className="mini-btn"
                     disabled={bridgeManualOp !== null}
                     onClick={() => void handlePushToBridge(true)}
-                    title="Rebind Live Bridge to the currently open tab"
+                    title={tr("Rebind Live Bridge to the currently open tab")}
                   >
                     {bridgeManualOp === 'push' ? 'Binding…' : 'Bind This Tab'}
                   </button>
                 )}
                 <button type="button" data-testid="bridge-disconnect-btn" className="mini-btn ai-danger-btn" onClick={() => handleDisconnectBridge()}>
-                  Disconnect
+                  {tr("Disconnect")}
                 </button>
               </>
             ) : (
@@ -2875,7 +3037,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                 </button>
                 {bridgeStatus === 'connecting' && (
                   <button type="button" className="mini-btn ai-danger-btn" onClick={() => handleDisconnectBridge()}>
-                    Cancel
+                    {tr("Cancel")}
                   </button>
                 )}
               </>
@@ -2883,7 +3045,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
           </div>
           {hasBridgeHandle && bridgeBoundTabName && (
             <div className="ai-drawer-note">
-              Bound tab: <strong>{bridgeBoundTabName}</strong>
+              {tr("Bound tab:")} <strong>{bridgeBoundTabName}</strong>
               {!boundTabExists
                 ? ' (closed — click "Bind This Tab" or Disconnect)'
                 : bridgeBoundTabId !== activeTabId
@@ -2892,7 +3054,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             </div>
           )}
           <div data-testid="bridge-status" className={`ai-bridge-status status-${bridgeHasConflict ? 'error' : bridgeStatus}`}>
-            Status: <strong>{bridgeHasConflict ? 'conflict' : bridgeStatus}</strong> — {bridgeDetail}
+            {tr("Status:")} <strong>{bridgeHasConflict ? 'conflict' : bridgeStatus}</strong> — {bridgeDetail}
           </div>
         </div>
       )}
@@ -2901,45 +3063,35 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       <div className="ai-messages">
         {messages.length === 0 ? (
           <div className="ai-empty-state">
-            <div className="ai-empty-title">2D CAD AI &amp; Voice Assistant</div>
+            <div className="ai-empty-title">{tr("2D CAD AI &amp; Voice Assistant")}</div>
             <p className="ai-empty-desc">
-              Draft, dimension, audit, or inspect your drawing by typing or speaking. Active endpoint:{' '}
-              <strong>{activePreset.label}</strong> (<code>{settings.model}</code>).
+              {tr("Draft, dimension, audit, or inspect your drawing by typing or speaking. Active endpoint:")}{' '}
+              <strong>{presetLabel(activePreset)}</strong> (<code>{settings.model}</code>).
             </p>
-            <div className="ai-starter-list">
-              {STARTER_PROMPTS.map((s) => (
-                <button
-                  key={s.label}
-                  type="button"
-                  className="ai-starter-chip"
-                  disabled={busy || voiceModeState === 'transcribing'}
-                  onClick={() => {
-                    if (!busy && voiceModeState !== 'transcribing') {
-                      void sendPrompt(s.prompt, false, undefined, undefined, false);
-                    }
-                  }}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
+            <small className="ai-provider-note">
+              {da ? 'Udbyderen kan modtage beskeder, tegningsdata og valgte billeder.' : 'Your provider may receive messages, drawing data and selected images.'}
+            </small>
+            {!showSettings && <button type="button" className="ai-starter-chip" onClick={() => { setShowBridge(false); setShowSettings(true); }}>
+              {da ? 'Vælg AI-udbyder' : 'Choose AI provider'}
+            </button>}
+            {examples}
           </div>
         ) : (
           messages.map((m) => (
             <div key={m.id} className={`ai-msg ai-msg-${m.role} ${m.error ? 'ai-msg-error' : ''}`}>
               <div className="ai-msg-meta">
                 <span>
-                  {m.role === 'user' ? (m.viaVoice ? '🎤 You (Voice)' : 'You') : 'Free2dCad AI'}
+                  {m.role === 'user' ? (m.viaVoice ? (da ? '🎤 Du (stemme)' : '🎤 You (Voice)') : da ? 'Du' : 'You') : 'Desk2D AI'}
                 </span>
                 {m.role === 'assistant' && !m.error && voiceCaps.speechSynthesis && (
                   <button
                     type="button"
                     className="ai-speak-btn"
                     onClick={() => handleSpeakMessage(m.id, m.content)}
-                    title={speakingMsgId === m.id ? 'Stop speaking' : 'Read aloud'}
-                    aria-label={speakingMsgId === m.id ? 'Stop speaking' : 'Read reply aloud'}
+                    title={speakingMsgId === m.id ? (da ? 'Stop oplæsning' : 'Stop speaking') : (da ? 'Læs op' : 'Read aloud')}
+                    aria-label={speakingMsgId === m.id ? (da ? 'Stop oplæsning' : 'Stop speaking') : (da ? 'Læs svaret op' : 'Read reply aloud')}
                   >
-                    {speakingMsgId === m.id ? '⏹ Stop' : '🔊 Speak'}
+                    {speakingMsgId === m.id ? '⏹ Stop' : da ? '🔊 Læs op' : '🔊 Speak'}
                   </button>
                 )}
               </div>
@@ -2952,20 +3104,19 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                   m.commitId &&
                     (targetCommits ? !targetCommits.includes(m.commitId) : !activeCommitIdSet.has(m.commitId)),
                 );
-                const bannerText = m.warning || (isUndone ? 'Undone by user.' : '');
+                const bannerText = m.warning || (isUndone ? (da ? 'Fortrudt af dig.' : 'Undone by user.') : '');
                 return bannerText ? <div className="ai-msg-warning">⚠ {bannerText}</div> : null;
               })()}
               {m.toolTraces && m.toolTraces.length > 0 && (
                 <div className="ai-tool-traces">
                   {m.toolTraces.map((t) => (
-                    <div key={t.id} className={`ai-tool-pill ${t.ok ? 'ok' : 'fail'}`}>
-                      <strong>{t.name}</strong>
-                      <span>{t.summary}</span>
-                    </div>
+                    <ToolTrace key={t.id} trace={t} da={da} />
                   ))}
                 </div>
               )}
-              <div className="ai-msg-body">{m.content}</div>
+              {!!m.toolTraces?.length && /\{\s*"ok"\s*:\s*(true|false),\s*"summary"\s*:/.test(m.content)
+                ? <details className="ai-msg-body"><summary>{da ? 'Vis udbyderens fulde svar' : 'View full provider reply'}</summary>{m.content}</details>
+                : <div className="ai-msg-body">{m.content}</div>}
             </div>
           ))
         )}
@@ -2973,15 +3124,12 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         {busy && (
           <div className="ai-msg ai-msg-assistant ai-msg-working">
             <div className="ai-msg-meta">
-              <span>Free2dCad AI · Working…</span>
+              <span>{tr("Desk2D AI · Working…")}</span>
             </div>
             {liveTraces.length > 0 && (
               <div className="ai-tool-traces">
                 {liveTraces.map((t) => (
-                  <div key={t.id} className={`ai-tool-pill ${t.ok ? 'ok' : 'fail'}`}>
-                    <strong>{t.name}</strong>
-                    <span>{t.summary}</span>
-                  </div>
+                  <ToolTrace key={t.id} trace={t} da={da} />
                 ))}
               </div>
             )}
@@ -2990,15 +3138,19 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
+      </div>
       {/* Undo & Utility Strip */}
       {(messages.length > 0 || voiceError || interimTranscript) && (
         <div className="ai-status-strip">
           {interimTranscript && (
-            <div className="ai-interim">🎤 Listening: “{interimTranscript}”</div>
+            <div className="ai-interim">{tr("🎤 Listening: “")}{interimTranscript}”</div>
           )}
           {voiceError && <div className="ai-voice-error">{voiceError}</div>}
+          {messages.length > 0 && showExamples && !busy && examples}
           {messages.length > 0 && (
             <div className="ai-quick-actions">
+              <button type="button" className="mini-btn" disabled={busy} aria-expanded={showExamples}
+                onClick={() => setShowExamples(v => !v)}>{da ? 'Eksempler' : 'Examples'}</button>
               {canUndoLastAiCommit && (
                 <button
                   type="button"
@@ -3006,9 +3158,9 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                   onClick={() => {
                     onUndo();
                   }}
-                  title="Undo last AI drawing change (Ctrl+Z)"
+                  title={tr("Undo last AI drawing change (Ctrl+Z)")}
                 >
-                  ↶ Undo AI Step
+                  {tr("↶ Undo AI Step")}
                 </button>
               )}
               <button
@@ -3019,10 +3171,11 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                   stopSpeaking();
                   setSpeakingMsgId(null);
                   setLastAiCommit(null);
+                  setShowExamples(false);
                   setMessages([]);
                 }}
               >
-                Clear Chat
+                {tr("Clear Chat")}
               </button>
             </div>
           )}
@@ -3032,29 +3185,29 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
       {/* Composer & Voice Controls */}
       <div className="ai-composer">
         <div className="ai-context-toggles">
-          <label className="ai-checkbox-inline" title="Include currently selected entity IDs in AI context">
+          <label className="ai-checkbox-inline" title={tr("Include currently selected entity IDs in AI context")}>
             <input
               type="checkbox"
               checked={settings.includeSelection}
               onChange={(e) => updateSettings({ includeSelection: e.target.checked })}
             />
-            <span>Sel ({selectedIds.size})</span>
+            <span>{tr("Sel (")}{selectedIds.size})</span>
           </label>
-          <label className="ai-checkbox-inline" title="Attach a PNG canvas screenshot for vision-capable models">
+          <label className="ai-checkbox-inline" title={tr("Attach a PNG canvas screenshot for vision-capable models")}>
             <input
               type="checkbox"
               checked={settings.attachVisionSnapshot}
               onChange={(e) => updateSettings({ attachVisionSnapshot: e.target.checked })}
             />
-            <span>Vision</span>
+            <span>{da ? 'Billede' : tr("Vision")}</span>
           </label>
-          <label className="ai-checkbox-inline" title="Automatically send dictated voice commands without pressing Send">
+          <label className="ai-checkbox-inline" title={tr("Automatically send dictated voice commands without pressing Send")}>
             <input
               type="checkbox"
               checked={handsFreeVoice}
               onChange={(e) => setHandsFreeVoice(e.target.checked)}
             />
-            <span>Hands-free</span>
+            <span>{tr("Hands-free")}</span>
           </label>
         </div>
 
@@ -3077,14 +3230,14 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
             }}
             placeholder={
               busy
-                ? 'AI is working… press Stop to cancel'
+                ? (da ? 'AI arbejder… tryk på Stop for at afbryde' : 'AI is working… press Stop to cancel')
                 : voiceModeState === 'listening'
-                  ? 'Listening… speak your 2D CAD instruction'
+                  ? (da ? 'Lytter… sig din tegneinstruktion' : 'Listening… speak your 2D CAD instruction')
                   : voiceModeState === 'recording'
-                    ? 'Recording audio clip… click mic to transcribe'
-                    : 'Ask AI to draft, dimension, inspect, or speak with mic…'
+                    ? (da ? 'Optager… klik på mikrofonen for at få teksten' : 'Recording audio clip… click mic to transcribe')
+                    : (da ? 'Bed AI om at tegne, målsætte eller kontrollere, eller brug mikrofonen…' : 'Ask AI to draft, dimension, inspect, or speak with mic…')
             }
-            aria-label="AI prompt input"
+            aria-label={tr("AI prompt input")}
           />
           <div className="ai-composer-btns">
             <button
@@ -3094,20 +3247,20 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
               disabled={(busy && voiceModeState === 'idle') || voiceModeState === 'transcribing'}
               title={
                 voiceModeState === 'listening'
-                  ? 'Stop voice listening'
+                  ? (da ? 'Stop diktering' : 'Stop voice listening')
                   : voiceModeState === 'recording'
-                    ? 'Stop recording & transcribe'
+                    ? (da ? 'Stop optagelsen og vis teksten' : 'Stop recording & transcribe')
                     : voiceModeState === 'transcribing'
-                      ? 'Transcribing audio...'
-                      : `Voice Input (${settings.voiceLang})`
+                      ? (da ? 'Omsætter tale til tekst…' : 'Transcribing audio...')
+                      : `${da ? 'Stemmeinput' : 'Voice Input'} (${settings.voiceLang})`
               }
-              aria-label="Toggle voice input"
+              aria-label={tr("Toggle voice input")}
             >
               {voiceModeState === 'transcribing' ? '…' : voiceModeState === 'idle' ? '🎤' : '⏹'}
             </button>
             {busy ? (
-              <button type="button" className="ai-send-btn stop" onClick={handleStopGeneration} title="Stop generation">
-                Stop
+              <button type="button" className="ai-send-btn stop" onClick={handleStopGeneration} title={tr("Stop generation")}>
+                {tr("Stop")}
               </button>
             ) : (
               <button
@@ -3116,9 +3269,9 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
                 className="ai-send-btn"
                 disabled={!input.trim() || voiceModeState === 'transcribing'}
                 onClick={() => void sendPrompt(input, false)}
-                title="Send prompt (Enter)"
+                title={tr("Send prompt (Enter)")}
               >
-                Send
+                {tr("Send")}
               </button>
             )}
           </div>

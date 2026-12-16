@@ -2,6 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import type { CadDocument } from '@core/index';
 import type { UxCanvasOverlay } from '@renderer/index';
 import { autoNumberWireNets, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, wireReportToTableEntity } from '@niche/index';
+import { useUiI18n } from './UiLanguageContext';
 
 export interface WireReportDialogProps {
   doc: CadDocument;
@@ -30,6 +31,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   onRunHostAction,
   onUxOverlayChange,
 }) => {
+  const { tr: __tr } = useUiI18n();
   const report = useMemo(() => generateElectricalCrossRefReport(doc), [doc]);
   const duplicates = useMemo(() => findDuplicateDesignators(doc), [doc]);
   const rows = report.wires;
@@ -52,15 +54,14 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   return (
     <>
       <div className="modal-header">
-        <h3>Wire List (WIREREPORT)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{__tr("Wire List (WIREREPORT)")}</h3>
+        <button type="button" onClick={onClose} aria-label={__tr("Close dialog")} title={__tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body" data-testid="wire-report-dialog">
         {rows.length === 0 ? (
           <div data-testid="wire-report-empty" style={{ display: 'grid', gap: 10, fontSize: 12.5 }}>
             <p style={{ margin: 0 }}>
-              No wires in this drawing yet. Place <strong>Electrical</strong> symbols from the Symbol Library, then connect
-              their pin ends with <strong>Connect Wire</strong> (WIRECONNECT). Each wire gets a number (W001 …) shown on the drawing.
+              {__tr("No wires in this drawing yet. Place")} <strong>{__tr("Electrical")}</strong> {__tr("symbols from the Symbol Library, then connect their pin ends with")} <strong>{__tr("Connect Wire")}</strong> {__tr("(WIRECONNECT). Each wire gets a number (W001 …) shown on the drawing.")}
             </p>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {onOpenSymbolLibrary && (
@@ -72,7 +73,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                     onOpenSymbolLibrary();
                   }}
                 >
-                  Open Symbol Library →
+                  {__tr("Open Symbol Library →")}
                 </button>
               )}
               {onRunHostAction && (
@@ -84,7 +85,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                     onRunHostAction('command:WIRECONNECT');
                   }}
                 >
-                  Connect Wires on Canvas →
+                  {__tr("Connect Wires on Canvas →")}
                 </button>
               )}
             </div>
@@ -92,13 +93,12 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
         ) : (
           <>
             <p className="prop-hint" style={{ margin: '0 0 8px' }}>
-              {rows.length} wire{rows.length === 1 ? '' : 's'}. Components are named by their designation (F1, S1, H1 …) —
-              edit it in Properties (attribute TAG).
+              {rows.length} {__tr("wire")}{rows.length === 1 ? '' : 's'}{__tr(". Components are named by their designation (F1, S1, H1 …) — edit it in Properties (attribute TAG).")}
             </p>
             {duplicates.length > 0 && (
               <div className="prop-hint" data-testid="wire-report-duplicates" style={{ margin: '0 0 8px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <span>
-                  ⚠ Same designation on several components: <strong>{duplicates.join(', ')}</strong> (copied symbols?).
+                  {__tr("⚠ Same designation on several components:")} <strong>{duplicates.join(', ')}</strong> (copied symbols?).
                 </span>
                 <button
                   type="button"
@@ -110,7 +110,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                     onLog([`WIREREPORT: Gave ${res.changed} component(s) a unique designation.`]);
                   }}
                 >
-                  Fix designations
+                  {__tr("Fix designations")}
                 </button>
               </div>
             )}
@@ -160,18 +160,18 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{__tr("Close")}</button>
         {rows.length > 0 && needsRenumber && (
           <button
             type="button"
             className="btn-secondary"
-            title="Renumber all wires W001, W002 … in drawing order (AUTOWIRENUM)"
+            title={__tr("Renumber all wires W001, W002 … in drawing order (AUTOWIRENUM)")}
             onClick={() => {
               onCommitDoc((d) => autoNumberWireNets(d).doc, true);
               onLog([`AUTOWIRENUM: Renumbered ${rows.length} wire(s).`]);
             }}
           >
-            Renumber W001…
+            {__tr("Renumber W001…")}
           </button>
         )}
         {rows.length > 0 && (
@@ -184,7 +184,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
               onLog([`WIREREPORT: Downloaded "${fileBase}_wires.csv" (${rows.length} wires).`]);
             }}
           >
-            Download CSV
+            {__tr("Download CSV")}
           </button>
         )}
         {rows.length > 0 && (
@@ -192,7 +192,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
             type="button"
             className="btn-primary"
             data-testid="wire-report-insert-table"
-            title="Close this list and click on the drawing where the table goes (live preview + OSNAP)"
+            title={__tr("Close this list and click on the drawing where the table goes (live preview + OSNAP)")}
             onClick={() => {
               if (onRunHostAction) {
                 onClose();
@@ -207,7 +207,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
               onClose();
             }}
           >
-            Place Table on Drawing →
+            {__tr("Place Table on Drawing →")}
           </button>
         )}
       </div>

@@ -2155,6 +2155,8 @@ html, body, #root {
   border: 1px solid var(--border);
   border-radius: 5px;
 }
+.file-assoc-row:has(.file-assoc-guidance) { flex-wrap: wrap; row-gap: 4px; }
+.file-assoc-guidance { flex-basis: 100%; color: var(--text-dim); line-height: 1.4; }
 .file-assoc-row label {
   flex-direction: row !important;
   align-items: center;
@@ -3589,6 +3591,17 @@ html, body, #root {
   border-color: var(--accent);
   color: var(--accent);
 }
+.ai-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.ai-dock > :is(.ai-dock-header, .ai-composer, .ai-status-strip) { flex-shrink: 0; }
+.ai-dock-header { flex-wrap: wrap; }
+.ai-dock-header .ai-header-actions { margin-left: auto; }
+.ai-scroll .ai-messages { overflow: visible; }
 .ai-drawer {
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
@@ -3596,8 +3609,6 @@ html, body, #root {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 290px;
-  overflow-y: auto;
 }
 .ai-drawer-note {
   font-size: 11px;
@@ -3650,6 +3661,9 @@ html, body, #root {
   color: var(--text-dim);
   cursor: pointer;
 }
+.ai-probe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-dim); font-size: 11px; }
+.ai-probe .mini-btn { flex: 0 0 auto; white-space: nowrap; min-height: 24px; height: auto; }
+.ai-probe [role="status"] { min-width: 0; overflow-wrap: anywhere; }
 .ai-cap-row {
   display: flex;
   justify-content: space-between;
@@ -3708,6 +3722,7 @@ html, body, #root {
   color: var(--text-dim);
   line-height: 1.45;
 }
+.ai-provider-note { color: var(--text-dim); line-height: 1.4; }
 .ai-empty-desc code {
   font-family: var(--font-mono);
   color: var(--accent);
@@ -3769,6 +3784,7 @@ html, body, #root {
   border-color: var(--accent);
   color: var(--accent);
 }
+.ai-msg-body summary { cursor: pointer; color: var(--accent); }
 .ai-msg-body {
   font-size: 12px;
   line-height: 1.45;
@@ -10512,6 +10528,23 @@ div.ribbon-smart-wide {
   .ribbon-row:has(.ribbon-welcome) .cad-tool-btn.large { min-width: 36px; padding-inline: 3px; }
   .ribbon-row:has(.ribbon-welcome) .ribbon-group { padding-inline: 2px; }
 }
+/* Leave room for translated labels without reducing the click height. */
+@media (min-width: 1261px) and (max-width: 1599px) {
+  .ribbon-row:not(:lang(en)) .ribbon-group { padding-inline: 2px; }
+  .ribbon-row:not(:lang(en)) .cad-tool-btn.compact { min-width: 40px; padding-inline: 1px; gap: 1px; font-size: 9.5px; }
+  .ribbon-row:not(:lang(en)) .cad-tool-btn.large { min-width: 30px; padding-inline: 2px; font-size: 9.5px; }
+  .ribbon-row:not(:lang(en)) .ribbon-group-body { gap: 1px; }
+  .ribbon-row:not(:lang(en)) .layer-quick-col { width: 100px; }
+  .ribbon-row:not(:lang(en)) .mini-btn { padding-inline: 3px; }
+  .ribbon-row:not(:lang(en)) .ribbon-welcome { padding-inline: 6px; margin-inline: 4px; }
+}
+@media (min-width: 1261px) and (max-width: 1380px) {
+  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-ribbon-strip { gap: 1px; padding-inline: 3px; }
+  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.compact { padding-inline: 0; }
+  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.compact svg { width: 13px; }
+  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.large { padding-inline: 1px; }
+  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .ribbon-group { padding-inline: 1px; }
+}
 .ribbon-welcome:is(:hover, :focus-visible), .ribbon-welcome[data-pending="true"] { border-color: var(--accent); }
 @media (prefers-reduced-motion: no-preference) {
   .ribbon-welcome[data-pending="true"] { animation: welcome-pulse 2.6s ease-in-out infinite; }
@@ -10528,6 +10561,7 @@ div.ribbon-smart-wide {
 }
 .quick-setup h3 { margin: 0; font-size: 19px; }
 .quick-setup p { color: var(--text-muted); margin: 6px 0 18px; }
+.quick-setup .quick-ai-hint { font-size: 12px; line-height: 1.4; }
 .startup-defaults summary { cursor:pointer; color:var(--accent); font-weight:600; padding:6px 0; }
 .startup-fields { display:grid; gap:10px; margin-block:10px; }
 .startup-fields label { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap:8px; align-items:center; }

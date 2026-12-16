@@ -54,6 +54,8 @@ export {
 } from './voice';
 export {
   AI_PROVIDER_PRESETS,
+  switchAiPreset,
+  aiRequestError,
   extractEndpointOrigin,
   getDefaultAiSettings,
   loadAiSettings,

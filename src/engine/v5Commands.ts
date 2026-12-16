@@ -65,12 +65,12 @@ export function tryStartV5Command(
         logs: ['IMPORTPOINTS: Opened ASCII / CSV Point & Coordinate Importer.'],
       };
 
-    // GAP-06: Multilingual UI Toggle / Selector (EN / DA)
+    // GAP-06: Multilingual UI Toggle / Selector (11 languages)
     case 'LANGUAGE':
       return {
         nextState: null,
         exportAction: 'toggleLanguage',
-        logs: ['LANGUAGE: Toggled UI language (EN ↔ DA). International English CAD commands remain active.'],
+        logs: ['LANGUAGE: Switched UI language (EN/DA/DE/ES/FR/IT/NL/PL/PT/SV/NO). International English CAD commands remain active.'],
       };
 
     // GAP-07: Live PDF Underlay Attach & Clip

@@ -12,6 +12,8 @@ import {
   SaveAsFormat,
   supportsSaveToDirectoryPicker,
 } from '@export/index';
+import { useUiI18n } from './UiLanguageContext';
+import { trFmt } from '@core/i18n';
 
 export interface FileTabSummary {
   readonly tabId: string;
@@ -96,6 +98,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
   closableSavedTabCount,
   ...actions
 }) => {
+  const { tr } = useUiI18n();
   const menuRef = useRef<HTMLDivElement>(null);
   const da = uiLang === 'da';
   const canPickFolder = useMemo(() => supportsSaveToDirectoryPicker(), []);
@@ -143,45 +146,45 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       className="cad-file-menu"
       data-testid="file-menu-dropdown"
       role="menu"
-      aria-label={da ? 'Filhandlinger' : 'File Actions'}
+      aria-label={tr("File Actions")}
       style={{ top: pos.top, left: pos.left }}
     >
-      <div className="file-menu-section-label">{da ? 'Ny & Åbn' : 'New & Open'}</div>
+      <div className="file-menu-section-label">{tr("New & Open")}</div>
       <button type="button" role="menuitem" data-testid="file-menu-new" onClick={run(actions.onNewBlank)}>
-        <span className="file-menu-item-label">{da ? 'Ny tom tegning' : 'New Blank Drawing'}</span>
+        <span className="file-menu-item-label">{tr("New Blank Drawing")}</span>
         <span className="file-menu-shortcut">Ctrl+N</span>
       </button>
       <button type="button" role="menuitem" data-testid="file-menu-open" onClick={run(actions.onOpenFiles)}>
-        <span className="file-menu-item-label">{da ? 'Åbn filer… (flere mulige)' : 'Open Files… (Multi-select)'}</span>
+        <span className="file-menu-item-label">{tr("Open Files… (Multi-select)")}</span>
         <span className="file-menu-shortcut">Ctrl+O</span>
       </button>
       {actions.onDrawingVersions && (
         <button type="button" role="menuitem" data-testid="file-menu-versions" onClick={run(actions.onDrawingVersions)}>
-          <span className="file-menu-item-label">{da ? 'Gendan tidligere version…' : 'Restore previous version…'}</span>
+          <span className="file-menu-item-label">{tr("Restore previous version…")}</span>
         </button>
       )}
       {actions.hasAutosave && actions.onRestoreAutosave && (
         <button type="button" role="menuitem" data-testid="file-menu-restore-autosave" onClick={run(actions.onRestoreAutosave)}>
-          <span className="file-menu-item-label">{da ? 'Gendan autosave' : 'Restore Autosave'}</span>
+          <span className="file-menu-item-label">{tr("Restore Autosave")}</span>
           <span className="file-menu-shortcut">↺</span>
         </button>
       )}
 
       <div className="ctx-sep" />
-      <div className="file-menu-section-label">{da ? 'Gem' : 'Save'}</div>
+      <div className="file-menu-section-label">{tr("Save")}</div>
       <button type="button" role="menuitem" data-testid="file-menu-save" onClick={run(actions.onSave)}>
         <span className="file-menu-item-label">
-          {da ? `Gem (.${activeSaveFormat})` : `Save (.${activeSaveFormat})`}
+          {trFmt("Save (.{v0})", { v0: activeSaveFormat }, uiLang)}
         </span>
         <span className="file-menu-shortcut">Ctrl+S</span>
       </button>
       <button type="button" role="menuitem" data-testid="file-menu-save-as" onClick={run(actions.onOpenSaveAs)}>
-        <span className="file-menu-item-label">{da ? 'Gem som…' : 'Save As…'}</span>
+        <span className="file-menu-item-label">{tr("Save As…")}</span>
         <span className="file-menu-shortcut">Ctrl+Shift+S</span>
       </button>
       <button type="button" role="menuitem" data-testid="file-menu-save-all" onClick={run(actions.onSaveAll)}>
         <span className="file-menu-item-label">
-          {da ? `Gem alle (${saveAllBadge})` : `Save All (${saveAllBadge})`}
+          {trFmt("Save All ({v0})", { v0: saveAllBadge }, uiLang)}
         </span>
         <span className="file-menu-shortcut">Ctrl+Alt+S</span>
       </button>
@@ -193,86 +196,86 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
           onClick={run(actions.onSaveAllToFolder)}
         >
           <span className="file-menu-item-label">
-            {da ? 'Gem alle til mappe…' : 'Save All to Folder…'}
+            {tr("Save All to Folder…")}
           </span>
           <span className="file-menu-shortcut">DIR</span>
         </button>
       )}
       <button type="button" role="menuitem" data-testid="file-menu-save-template" onClick={run(actions.onSaveTemplate)}>
-        <span className="file-menu-item-label">{da ? 'Gem som skabelon (.dwt)' : 'Save as Template (.dwt)'}</span>
+        <span className="file-menu-item-label">{tr("Save as Template (.dwt)")}</span>
         <span className="file-menu-shortcut">.DWT</span>
       </button>
 
       <div className="ctx-sep" />
-      <div className="file-menu-section-label">{da ? 'Eksport & Batch' : 'Export & Batch'}</div>
+      <div className="file-menu-section-label">{tr("Export & Batch")}</div>
       <button type="button" role="menuitem" data-testid="file-menu-plot" onClick={run(actions.onOpenPlot)}>
-        <span className="file-menu-item-label">{da ? 'Plot / Eksportér PDF…' : 'Plot / Export PDF…'}</span>
+        <span className="file-menu-item-label">{tr("Plot / Export PDF…")}</span>
         <span className="file-menu-shortcut">Ctrl+P</span>
       </button>
       <button type="button" role="menuitem" data-testid="file-menu-export-all-pdf" onClick={run(actions.onOpenBatchPdf)}>
         <span className="file-menu-item-label">
-          {da ? `Eksportér alle som PDF… (${tabCount})` : `Export All as PDF… (${tabCount})`}
+          {trFmt("Export All as PDF… ({v0})", { v0: tabCount }, uiLang)}
         </span>
         <span className="file-menu-shortcut">PDF</span>
       </button>
       <button type="button" role="menuitem" data-testid="file-menu-batch-export" onClick={run(actions.onOpenBatchExport)}>
         <span className="file-menu-item-label">
-          {da ? 'Batch-eksportér alle (DWG/DXF/SVG/F2D)…' : 'Batch Export All (DWG/DXF/SVG/F2D)…'}
+          {tr("Batch Export All (DWG/DXF/SVG/F2D)…")}
         </span>
         <span className="file-menu-shortcut">ZIP</span>
       </button>
       {actions.onOpenSplitParts && (
         <button type="button" role="menuitem" data-testid="file-menu-split-parts" onClick={run(actions.onOpenSplitParts)}>
           <span className="file-menu-item-label">
-            {da ? 'Opdel emner til individuelle filer…' : 'Split Parts to Individual Files…'}
+            {tr("Split Parts to Individual Files…")}
           </span>
           <span className="file-menu-shortcut">SPLIT</span>
         </button>
       )}
-      <div className="file-menu-inline-row" role="group" aria-label={da ? 'Hurtig eksport af aktiv tegning' : 'Quick export active drawing'}>
-        <button type="button" role="menuitem" onClick={run(actions.onExportDwg)} title="Export active drawing as binary .dwg">
+      <div className="file-menu-inline-row" role="group" aria-label={tr("Quick export active drawing")}>
+        <button type="button" role="menuitem" onClick={run(actions.onExportDwg)} title={tr("Export active drawing as binary .dwg")}>
           DWG
         </button>
-        <button type="button" role="menuitem" onClick={run(actions.onExportDxf)} title="Export active drawing as ASCII .dxf">
+        <button type="button" role="menuitem" onClick={run(actions.onExportDxf)} title={tr("Export active drawing as ASCII .dxf")}>
           DXF
         </button>
-        <button type="button" role="menuitem" onClick={run(actions.onExportSvg)} title="Export active drawing as vector .svg">
+        <button type="button" role="menuitem" onClick={run(actions.onExportSvg)} title={tr("Export active drawing as vector .svg")}>
           SVG
         </button>
-        <button type="button" role="menuitem" onClick={run(actions.onExportPng)} title="Export viewport snapshot as .png">
+        <button type="button" role="menuitem" onClick={run(actions.onExportPng)} title={tr("Export viewport snapshot as .png")}>
           PNG
         </button>
-        <button type="button" role="menuitem" onClick={run(actions.onExportETransmit)} title="Package DWG + DXF + F2D + manifest (.zip)">
+        <button type="button" role="menuitem" onClick={run(actions.onExportETransmit)} title={tr("Package DWG + DXF + F2D + manifest (.zip)")}>
           eTransmit
         </button>
       </div>
 
       <div className="ctx-sep" />
-      <div className="file-menu-section-label">{da ? 'Tegning & Faner' : 'Drawing & Tabs'}</div>
+      <div className="file-menu-section-label">{tr("Drawing & Tabs")}</div>
       <button type="button" role="menuitem" data-testid="file-menu-rename" onClick={run(actions.onOpenRename)}>
-        <span className="file-menu-item-label">{da ? 'Omdøb tegning…' : 'Rename Drawing…'}</span>
+        <span className="file-menu-item-label">{tr("Rename Drawing…")}</span>
         <span className="file-menu-shortcut">REN</span>
       </button>
       <button type="button" role="menuitem" data-testid="file-menu-duplicate" onClick={run(actions.onDuplicateTab)}>
-        <span className="file-menu-item-label">{da ? 'Duplikér fane' : 'Duplicate Drawing Tab'}</span>
-        <span className="file-menu-shortcut">COPY</span>
+        <span className="file-menu-item-label">{tr("Duplicate Drawing Tab")}</span>
+        <span className="file-menu-shortcut">{tr("COPY")}</span>
       </button>
 
       {COMPILE_ENABLE_MCP && actions.onOpenAgentConnect && (
         <>
           <div className="ctx-sep" />
           <button type="button" role="menuitem" data-testid="file-menu-agent-connect" onClick={run(actions.onOpenAgentConnect)}>
-            <span className="file-menu-item-label">{da ? 'Forbind AI-agent…' : 'Connect AI Agent…'}</span>
+            <span className="file-menu-item-label">{tr("Connect AI Agent…")}</span>
             <span className="file-menu-shortcut">MCP</span>
           </button>
         </>
       )}
 
       <div className="ctx-sep" />
-      <div className="file-menu-section-label">{da ? 'Luk' : 'Close'}</div>
+      <div className="file-menu-section-label">{tr("Close")}</div>
       <button type="button" role="menuitem" data-testid="file-menu-close" onClick={run(actions.onCloseActiveTab)}>
-        <span className="file-menu-item-label">{da ? 'Luk fane' : 'Close Tab'}</span>
-        <span className="file-menu-shortcut">CLOSE</span>
+        <span className="file-menu-item-label">{tr("Close Tab")}</span>
+        <span className="file-menu-shortcut">{tr("CLOSE")}</span>
       </button>
       <button
         type="button"
@@ -281,7 +284,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         disabled={tabCount <= 1}
         onClick={run(actions.onCloseOtherTabs)}
       >
-        <span className="file-menu-item-label">{da ? 'Luk andre faner' : 'Close Other Tabs'}</span>
+        <span className="file-menu-item-label">{tr("Close Other Tabs")}</span>
         <span className="file-menu-shortcut">{tabCount > 1 ? `${tabCount - 1}` : ''}</span>
       </button>
       <button
@@ -291,7 +294,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         disabled={closableSavedTabCount === 0}
         onClick={run(actions.onCloseSavedTabs)}
       >
-        <span className="file-menu-item-label">{da ? 'Luk gemte faner' : 'Close Saved Tabs'}</span>
+        <span className="file-menu-item-label">{tr("Close Saved Tabs")}</span>
         <span className="file-menu-shortcut">{closableSavedTabCount > 0 ? `${closableSavedTabCount}` : ''}</span>
       </button>
       <button
@@ -301,7 +304,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         className="danger"
         onClick={run(actions.onCloseAllTabs)}
       >
-        <span className="file-menu-item-label">{da ? `Luk alle faner (${tabCount})` : `Close All Tabs (${tabCount})`}</span>
+        <span className="file-menu-item-label">{trFmt("Close All Tabs ({v0})", { v0: tabCount }, uiLang)}</span>
         <span className="file-menu-shortcut">CLOSEALL</span>
       </button>
     </div>
@@ -357,6 +360,7 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
   onOpenBatchPdf,
   onOpenBatchExport,
 }) => {
+  const { tr } = useUiI18n();
   const menuRef = useRef<HTMLDivElement>(null);
   const da = uiLang === 'da';
 
@@ -420,47 +424,45 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
             {targetTab.displayFileName}
           </div>
           <button type="button" role="menuitem" onClick={run(() => onSaveTab(targetTab.index))}>
-            <span className="file-menu-item-label">{da ? 'Gem fane' : 'Save Tab'}</span>
+            <span className="file-menu-item-label">{tr("Save Tab")}</span>
             <span className="file-menu-shortcut">Ctrl+S</span>
           </button>
           <button type="button" role="menuitem" onClick={run(() => onSaveAsTab(targetTab.index))}>
-            <span className="file-menu-item-label">{da ? 'Gem som…' : 'Save As…'}</span>
+            <span className="file-menu-item-label">{tr("Save As…")}</span>
           </button>
           <button type="button" role="menuitem" onClick={run(() => onExportPdfTab(targetTab.index))}>
-            <span className="file-menu-item-label">{da ? 'Eksportér PDF…' : 'Export PDF…'}</span>
+            <span className="file-menu-item-label">{tr("Export PDF…")}</span>
           </button>
           <button type="button" role="menuitem" onClick={run(() => onRenameTab(targetTab.index))}>
-            <span className="file-menu-item-label">{da ? 'Omdøb…' : 'Rename…'}</span>
+            <span className="file-menu-item-label">{tr("Rename…")}</span>
           </button>
           <button type="button" role="menuitem" onClick={run(() => onDuplicateTab(targetTab.index))}>
-            <span className="file-menu-item-label">{da ? 'Duplikér fane' : 'Duplicate Tab'}</span>
+            <span className="file-menu-item-label">{tr("Duplicate Tab")}</span>
           </button>
           <div className="ctx-sep" />
         </>
       )}
 
-      <div className="file-menu-section-label">{da ? 'Alle faner' : 'All Tabs'}</div>
+      <div className="file-menu-section-label">{tr("All Tabs")}</div>
       <button type="button" role="menuitem" onClick={run(onSaveAll)}>
         <span className="file-menu-item-label">
-          {da
-            ? `Gem alle (${dirtyTabCount > 0 ? `${dirtyTabCount}*` : tabCount})`
-            : `Save All (${dirtyTabCount > 0 ? `${dirtyTabCount}*` : tabCount})`}
+          {trFmt("Save All ({v0})", { v0: dirtyTabCount > 0 ? `${dirtyTabCount}*` : tabCount }, uiLang)}
         </span>
         <span className="file-menu-shortcut">ZIP</span>
       </button>
       <button type="button" role="menuitem" onClick={run(onOpenBatchPdf)}>
-        <span className="file-menu-item-label">{da ? 'Eksportér alle som PDF…' : 'Export All as PDF…'}</span>
+        <span className="file-menu-item-label">{tr("Export All as PDF…")}</span>
         <span className="file-menu-shortcut">PDF</span>
       </button>
       <button type="button" role="menuitem" onClick={run(onOpenBatchExport)}>
-        <span className="file-menu-item-label">{da ? 'Batch-eksportér alle…' : 'Batch Export All…'}</span>
+        <span className="file-menu-item-label">{tr("Batch Export All…")}</span>
         <span className="file-menu-shortcut">ZIP</span>
       </button>
 
       <div className="ctx-sep" />
       {targetTab && (
         <button type="button" role="menuitem" onClick={run(() => onCloseTab(targetTab.index))}>
-          <span className="file-menu-item-label">{da ? 'Luk fane' : 'Close Tab'}</span>
+          <span className="file-menu-item-label">{tr("Close Tab")}</span>
         </button>
       )}
       <button
@@ -469,7 +471,7 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
         disabled={tabCount <= 1}
         onClick={run(() => onCloseOtherTabs(targetTab ? targetTab.index : -1))}
       >
-        <span className="file-menu-item-label">{da ? 'Luk andre faner' : 'Close Other Tabs'}</span>
+        <span className="file-menu-item-label">{tr("Close Other Tabs")}</span>
       </button>
       <button
         type="button"
@@ -477,10 +479,10 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
         disabled={closableSavedTabCount === 0}
         onClick={run(onCloseSavedTabs)}
       >
-        <span className="file-menu-item-label">{da ? 'Luk gemte faner' : 'Close Saved Tabs'}</span>
+        <span className="file-menu-item-label">{tr("Close Saved Tabs")}</span>
       </button>
       <button type="button" role="menuitem" className="danger" onClick={run(onCloseAllTabs)}>
-        <span className="file-menu-item-label">{da ? 'Luk alle faner' : 'Close All Tabs'}</span>
+        <span className="file-menu-item-label">{tr("Close All Tabs")}</span>
       </button>
     </div>
   );
@@ -565,6 +567,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   onClose,
   onConfirm,
 }) => {
+  const { tr } = useUiI18n();
   const da = uiLang === 'da';
   const [name, setName] = useState(() => sanitizeDrawingBaseName(initialName, 'Drawing1'));
   const [format, setFormat] = useState<SaveAsFormat>(initialFormat);
@@ -605,12 +608,12 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
         data-testid="save-as-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label={da ? 'Gem tegning som' : 'Save Drawing As'}
+        aria-label={tr("Save Drawing As")}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h3>{da ? 'Gem tegning som… (SAVEAS)' : 'Save Drawing As… (SAVEAS)'}</h3>
-          <button type="button" className="dock-close" onClick={onClose} aria-label={da ? 'Luk dialog' : 'Close dialog'}>
+          <h3>{tr("Save Drawing As… (SAVEAS)")}</h3>
+          <button type="button" className="dock-close" onClick={onClose} aria-label={tr("Close dialog")}>
             ×
           </button>
         </div>
@@ -618,31 +621,29 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
           <div className="modal-body">
             {beditBlockName && (
               <div className="file-action-notice">
-                {da
-                  ? `Block Editor (${beditBlockName}) er aktiv — gemmer seneste tegning før BEDIT. Brug BSAVE for at gemme blokændringer.`
-                  : `Block Editor (${beditBlockName}) is active — saving the pre-BEDIT drawing. Use BSAVE to commit block edits.`}
+                {trFmt("Block Editor ({v0}) is active — saving the pre-BEDIT drawing. Use BSAVE to commit block edits.", { v0: beditBlockName }, uiLang)}
               </div>
             )}
 
             <label className="form-field">
-              <span>{da ? 'Filnavn' : 'File Name'}</span>
+              <span>{tr("File Name")}</span>
               <input
                 ref={inputRef}
                 type="text"
                 data-testid="save-as-filename-input"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Drawing1"
+                placeholder={tr("Drawing1")}
               />
             </label>
 
             {(desktop || typeof (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') && (
               <div className="file-action-notice" data-testid="save-as-destination-hint">
-                {da ? 'Vælg mappe og bekræft filnavnet i næste vindue.' : 'Choose the folder and confirm the filename in the next window.'}
+                {tr("Choose the folder and confirm the filename in the next window.")}
               </div>
             )}
 
-            <div className="file-format-grid" role="radiogroup" aria-label={da ? 'Filformat' : 'File format'}>
+            <div className="file-format-grid" role="radiogroup" aria-label={tr("File format")}>
               {SAVE_AS_FORMAT_OPTIONS.map((opt) => (
                 <button
                   key={opt.format}
@@ -663,9 +664,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
             {offer2018 && (
               <label className="check-row" style={{ marginTop: 10 }}>
                 <input type="checkbox" checked={r2018} disabled={busy} onChange={e => setR2018(e.target.checked)} />
-                <span>{da
-                  ? 'Gem en DWG 2018-kopi via en lokalt installeret CAD-konsol (accoreconsole.exe). Fanen forbliver uændret.'
-                  : 'Save a DWG 2018 copy using a local CAD Core Console (accoreconsole.exe). This tab stays unchanged.'}</span>
+                <span>{tr("Save a DWG 2018 copy using a local CAD Core Console (accoreconsole.exe). This tab stays unchanged.")}</span>
               </label>
             )}
             {isNativeEditable && !copy2018 && (
@@ -676,9 +675,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
                   onChange={(e) => setRenameTab(e.target.checked)}
                 />
                 <span>
-                  {da
-                    ? `Opdatér fanens navn og format til "${safePreview}"`
-                    : `Update this tab’s name and format to "${safePreview}"`}
+                  {trFmt("Update this tab’s name and format to \"{v0}\"", { v0: safePreview }, uiLang)}
                 </span>
               </label>
             )}
@@ -695,10 +692,10 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
             </span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn-secondary" onClick={onClose}>
-                {da ? 'Annuller' : 'Cancel'}
+                {tr("Cancel")}
               </button>
               <button type="submit" className="btn-primary" data-testid="save-as-confirm-btn" disabled={busy} aria-busy={busy}>
-                {busy ? (da ? 'Gemmer …' : 'Saving …') : da ? `Gem ${safePreview}` : `Save ${safePreview}`}
+                {busy ? (tr("Saving …")) : trFmt("Save {v0}", { v0: safePreview }, uiLang)}
               </button>
             </div>
           </div>
@@ -760,6 +757,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   onClose,
   onExport,
 }) => {
+  const { tr } = useUiI18n();
   const da = uiLang === 'da';
   const [format, setFormat] = useState<BatchExportFormat>(initialFormat);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(tabs.map((t) => t.tabId)));
@@ -838,20 +836,16 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
         data-testid="batch-export-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label={da ? 'Batch-eksportér alle tegninger' : 'Batch Export All Drawings'}
+        aria-label={tr("Batch Export All Drawings")}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
           <h3>
             {isPdf
-              ? da
-                ? 'Eksportér alle som PDF (EXPORTALLPDF)'
-                : 'Export All as PDF (EXPORTALLPDF)'
-              : da
-                ? 'Batch-eksportér alle tegninger (BATCHEXPORT)'
-                : 'Batch Export All Drawings (BATCHEXPORT)'}
+              ? tr("Export All as PDF (EXPORTALLPDF)")
+              : tr("Batch Export All Drawings (BATCHEXPORT)")}
           </h3>
-          <button type="button" className="dock-close" onClick={onClose} aria-label={da ? 'Luk dialog' : 'Close dialog'}>
+          <button type="button" className="dock-close" onClick={onClose} aria-label={tr("Close dialog")}>
             ×
           </button>
         </div>
@@ -876,9 +870,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
 
             <div className="batch-tab-list-header">
               <span>
-                {da
-                  ? `Tegninger (${selectedTabs.length} af ${tabs.length} valgt)`
-                  : `Drawings (${selectedTabs.length} of ${tabs.length} selected)`}
+                {trFmt("Drawings ({v0} of {v1} selected)", { v0: selectedTabs.length, v1: tabs.length }, uiLang)}
               </span>
               <div className="batch-select-actions">
                 <button
@@ -886,7 +878,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                   className="mini-btn"
                   onClick={() => setSelectedIds(new Set(tabs.map((t) => t.tabId)))}
                 >
-                  {da ? 'Vælg alle' : 'All'}
+                  {tr("All")}
                 </button>
                 <button
                   type="button"
@@ -894,14 +886,14 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                   onClick={() => setSelectedIds(new Set(tabs.filter((t) => t.dirty).map((t) => t.tabId)))}
                   disabled={!tabs.some((t) => t.dirty)}
                 >
-                  {da ? 'Kun ændrede' : 'Modified'}
+                  {tr("Modified")}
                 </button>
                 <button
                   type="button"
                   className="mini-btn"
                   onClick={() => setSelectedIds(new Set())}
                 >
-                  {da ? 'Ingen' : 'None'}
+                  {tr("None")}
                 </button>
               </div>
             </div>
@@ -922,8 +914,8 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                       {t.beditBlockName ? ` [BEDIT: ${t.beditBlockName}]` : ''}
                     </span>
                     <span className="batch-tab-meta">
-                      {t.entityCount} {da ? 'obj.' : 'ent.'}
-                      {isPdf && t.layoutCount > 1 ? ` · ${t.layoutCount} ${da ? 'ark' : 'sheets'}` : ''}
+                      {t.entityCount} {tr("ent.")}
+                      {isPdf && t.layoutCount > 1 ? ` · ${t.layoutCount} ${tr("sheets")}` : ''}
                     </span>
                   </label>
                 );
@@ -933,16 +925,14 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
             {selectedTabs.length === 0 && (
               <div className="file-action-notice warning">
                 <span>
-                  {da
-                    ? 'Ingen tegninger er valgt. Vælg mindst én fane for at eksportere.'
-                    : 'No drawings selected. Choose at least one tab to export.'}
+                  {tr("No drawings selected. Choose at least one tab to export.")}
                 </span>
                 <button
                   type="button"
                   className="mini-btn"
                   onClick={() => setSelectedIds(new Set(tabs.map((t) => t.tabId)))}
                 >
-                  {da ? 'Vælg alle faner' : 'Select All Tabs'}
+                  {tr("Select All Tabs")}
                 </button>
               </div>
             )}
@@ -956,35 +946,33 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                     onChange={(e) => setUseDocLayoutSettings(e.target.checked)}
                   />
                   <span>
-                    {da
-                      ? 'Brug hver tegnings egne layout-/papirindstillinger'
-                      : "Use each drawing's own layout & paper settings"}
+                    {tr("Use each drawing's own layout & paper settings")}
                   </span>
                 </label>
 
                 {!useDocLayoutSettings && (
                   <div className="form-grid-2" style={{ marginTop: 8 }}>
                     <label className="form-field">
-                      <span>{da ? 'Papirstørrelse' : 'Paper Size'}</span>
+                      <span>{tr("Paper Size")}</span>
                       <select
                         value={paperSize}
                         onChange={(e) => setPaperSize(e.target.value as PaperSizeName)}
                       >
                         {PAPER_KEYS.map((k) => (
                           <option key={k} value={k}>
-                            {k} ({PAPER_SIZES_MM[k].width}×{PAPER_SIZES_MM[k].height} mm)
+                            {k} ({PAPER_SIZES_MM[k].width}×{PAPER_SIZES_MM[k].height} {tr("mm)")}
                           </option>
                         ))}
                       </select>
                     </label>
                     <label className="form-field">
-                      <span>{da ? 'Orientering' : 'Orientation'}</span>
+                      <span>{tr("Orientation")}</span>
                       <select
                         value={orientation}
                         onChange={(e) => setOrientation(e.target.value as 'landscape' | 'portrait')}
                       >
-                        <option value="landscape">{da ? 'Liggende (Landscape)' : 'Landscape'}</option>
-                        <option value="portrait">{da ? 'Stående (Portrait)' : 'Portrait'}</option>
+                        <option value="landscape">{tr("Landscape")}</option>
+                        <option value="portrait">{tr("Portrait")}</option>
                       </select>
                     </label>
                   </div>
@@ -995,7 +983,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                     <>
                       <label className="check-row">
                         <input type="checkbox" checked={monochrome} onChange={(e) => setMonochrome(e.target.checked)} />
-                        <span>{da ? 'Monokrom (sort/hvid)' : 'Monochrome (B&W)'}</span>
+                        <span>{tr("Monochrome (B&W)")}</span>
                       </label>
                       <label className="check-row">
                         <input
@@ -1003,17 +991,17 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                           checked={includeTitleBlock}
                           onChange={(e) => setIncludeTitleBlock(e.target.checked)}
                         />
-                        <span>{da ? 'Tegningshoved (Title Block)' : 'Include Title Block'}</span>
+                        <span>{tr("Include Title Block")}</span>
                       </label>
                     </>
                   )}
                   <label className="check-row">
                     <input type="checkbox" checked={includeLayers} onChange={(e) => setIncludeLayers(e.target.checked)} />
-                    <span>{da ? 'CAD-lag i PDF (OCG)' : 'Toggleable CAD Layers (OCG)'}</span>
+                    <span>{tr("Toggleable CAD Layers (OCG)")}</span>
                   </label>
                   <label className="check-row">
                     <input type="checkbox" checked={pdfA} onChange={(e) => setPdfA(e.target.checked)} />
-                    <span>{da ? 'sRGB-farveprofil + dokumentinfo (ikke certificeret PDF/A)' : 'sRGB colour profile + document info (not certified PDF/A)'}</span>
+                    <span>{tr("sRGB colour profile + document info (not certified PDF/A)")}</span>
                   </label>
                   <label className="check-row">
                     <input
@@ -1021,14 +1009,14 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                       checked={includeAllLayouts}
                       onChange={(e) => setIncludeAllLayouts(e.target.checked)}
                     />
-                    <span>{da ? 'Medtag alle layouts pr. tegning' : 'Include all layouts per drawing'}</span>
+                    <span>{tr("Include all layouts per drawing")}</span>
                   </label>
                 </div>
               </div>
             )}
 
             <label className="form-field" style={{ marginTop: 10 }}>
-              <span>{da ? 'Output-filnavn' : 'Output File Name'}</span>
+              <span>{tr("Output File Name")}</span>
               <input
                 type="text"
                 data-testid="batch-export-filename"
@@ -1049,7 +1037,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
             </span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn-secondary" onClick={onClose}>
-                {da ? 'Annuller' : 'Cancel'}
+                {tr("Cancel")}
               </button>
               <button
                 type="submit"
@@ -1058,16 +1046,10 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                 disabled={selectedTabs.length === 0}
               >
                 {format === 'pdf-merged'
-                  ? da
-                    ? 'Eksportér samlet PDF'
-                    : 'Export Merged PDF'
+                  ? tr("Export Merged PDF")
                   : format === 'pdf-zip'
-                    ? da
-                      ? 'Eksportér PDF-ZIP'
-                      : 'Export PDF ZIP'
-                    : da
-                      ? 'Eksportér ZIP'
-                      : 'Export ZIP'}
+                    ? tr("Export PDF ZIP")
+                    : tr("Export ZIP")}
               </button>
             </div>
           </div>
@@ -1100,17 +1082,14 @@ export const CloseAllConfirmDialog: React.FC<CloseAllConfirmDialogProps> = ({
   onSaveAndClose,
   onDiscardAndClose,
 }) => {
+  const { tr } = useUiI18n();
   const da = uiLang === 'da';
   if (!open) return null;
 
   const title =
     mode === 'all'
-      ? da
-        ? `Luk alle faner (${totalToClose})?`
-        : `Close All Tabs (${totalToClose})?`
-      : da
-        ? `Luk andre faner (${totalToClose})?`
-        : `Close Other Tabs (${totalToClose})?`;
+      ? trFmt("Close All Tabs ({v0})?", { v0: totalToClose }, uiLang)
+      : trFmt("Close Other Tabs ({v0})?", { v0: totalToClose }, uiLang);
 
   return (
     <div className="modal-backdrop" onClick={onCancel}>
@@ -1124,7 +1103,7 @@ export const CloseAllConfirmDialog: React.FC<CloseAllConfirmDialogProps> = ({
       >
         <div className="modal-header">
           <h3>{title}</h3>
-          <button type="button" className="dock-close" onClick={onCancel} aria-label={da ? 'Luk dialog' : 'Close dialog'}>
+          <button type="button" className="dock-close" onClick={onCancel} aria-label={tr("Close dialog")}>
             ×
           </button>
         </div>
@@ -1140,7 +1119,7 @@ export const CloseAllConfirmDialog: React.FC<CloseAllConfirmDialogProps> = ({
                 <strong>{t.displayFileName}</strong>
                 {t.beditBlockName && (
                   <span className="unsaved-bedit-badge">
-                    {da ? `BEDIT: ${t.beditBlockName}` : `BEDIT: ${t.beditBlockName}`}
+                    {trFmt("BEDIT: {v0}", { v0: t.beditBlockName }, uiLang)}
                   </span>
                 )}
               </li>
@@ -1149,7 +1128,7 @@ export const CloseAllConfirmDialog: React.FC<CloseAllConfirmDialogProps> = ({
         </div>
         <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
           <button type="button" className="btn-secondary" onClick={onCancel}>
-            {da ? 'Annuller' : 'Cancel'}
+            {tr("Cancel")}
           </button>
           <div style={{ display: 'flex', gap: 8 }}>
             <button
@@ -1158,7 +1137,7 @@ export const CloseAllConfirmDialog: React.FC<CloseAllConfirmDialogProps> = ({
               data-testid="close-all-discard-btn"
               onClick={onDiscardAndClose}
             >
-              {da ? 'Kassér & luk' : 'Discard & Close'}
+              {tr("Discard & Close")}
             </button>
             <button
               type="button"
@@ -1166,7 +1145,7 @@ export const CloseAllConfirmDialog: React.FC<CloseAllConfirmDialogProps> = ({
               data-testid="close-all-save-btn"
               onClick={onSaveAndClose}
             >
-              {da ? 'Gem alle & luk' : 'Save All & Close'}
+              {tr("Save All & Close")}
             </button>
           </div>
         </div>
@@ -1194,6 +1173,7 @@ export const RenameDrawingDialog: React.FC<RenameDrawingDialogProps> = ({
   onClose,
   onConfirm,
 }) => {
+  const { tr } = useUiI18n();
   const da = uiLang === 'da';
   const [name, setName] = useState(() => sanitizeDrawingBaseName(initialName, 'Drawing1'));
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1223,26 +1203,26 @@ export const RenameDrawingDialog: React.FC<RenameDrawingDialogProps> = ({
         data-testid="rename-drawing-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label={da ? 'Omdøb tegning' : 'Rename Drawing'}
+        aria-label={tr("Rename Drawing")}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h3>{da ? 'Omdøb tegning (RENAMEDWG)' : 'Rename Drawing (RENAMEDWG)'}</h3>
-          <button type="button" className="dock-close" onClick={onClose} aria-label={da ? 'Luk dialog' : 'Close dialog'}>
+          <h3>{tr("Rename Drawing (RENAMEDWG)")}</h3>
+          <button type="button" className="dock-close" onClick={onClose} aria-label={tr("Close dialog")}>
             ×
           </button>
         </div>
         <form onSubmit={submit}>
           <div className="modal-body">
             <label className="form-field">
-              <span>{da ? 'Nyt tegningsnavn' : 'New Drawing Name'}</span>
+              <span>{tr("New Drawing Name")}</span>
               <input
                 ref={inputRef}
                 type="text"
                 data-testid="rename-drawing-input"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Drawing1"
+                placeholder={tr("Drawing1")}
               />
             </label>
           </div>
@@ -1250,10 +1230,10 @@ export const RenameDrawingDialog: React.FC<RenameDrawingDialogProps> = ({
             <span className="file-action-preview-pill">{preview}</span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn-secondary" onClick={onClose}>
-                {da ? 'Annuller' : 'Cancel'}
+                {tr("Cancel")}
               </button>
               <button type="submit" className="btn-primary" data-testid="rename-drawing-confirm-btn">
-                {da ? 'Omdøb' : 'Rename'}
+                {tr("Rename")}
               </button>
             </div>
           </div>

@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "desk2d"
-version = "1.0.0-beta.25"
+version = "1.0.0-beta.26"
 dependencies = [
  "reqwest",
  "rustls",

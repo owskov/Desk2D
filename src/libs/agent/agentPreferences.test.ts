@@ -55,10 +55,15 @@ describe('local assistant preferences', () => {
     const diameter = doc.entities.find(e => e.type === 'dimension' && e.dimType === 'diameter');
     expect(diameter?.type === 'dimension' && doc.dimStyles?.find(s => s.name === diameter.styleName)?.precision).toBe(1);
   });
-  it.each(['LINE','CIRCLE','ARC','PLINE','RECTANG','POLYGON','COPY','MOVE','ROTATE','SCALE'])('renders a distinct second demonstration step for %s', name => {
+  it.each(['LINE','CIRCLE','ARC','PLINE','RECTANG','POLYGON','COPY','MOVE','ROTATE','SCALE','OFFSET','TRIM','DIMLINEAR'])('renders a distinct second demonstration step for %s', name => {
     const [a,b] = sampleFrames(name);
     expect(a.count).toBe(1);
     expect(b.count).toBe(['MOVE','ROTATE','SCALE'].includes(name) ? 1 : 2);
     expect(b.image).not.toBe(a.image);
+    if (name === 'TRIM') {
+      const trimmed = sampleFrames(name)[2];
+      expect(trimmed.count).toBe(2);
+      expect(trimmed.image).not.toBe(b.image);
+    }
   });
 });

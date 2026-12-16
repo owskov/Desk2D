@@ -66,6 +66,8 @@ import {
   polylinePointsAttr,
   type MapView,
 } from './splitPartsView';
+import { useUiI18n } from './UiLanguageContext';
+import { trFmt } from '@core/i18n';
 
 export interface SplitPartsDialogProps {
   doc: CadDocument;
@@ -251,6 +253,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   onLog,
   onClose,
 }) => {
+  const { tr } = useUiI18n();
   const da = uiLang === 'da';
   const canPickFolder = useMemo(() => supportsSaveToDirectoryPicker(), []);
   const isLightTheme = useMemo(() => detectLightTheme(), []);
@@ -857,18 +860,18 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const holes = part.openOutline?.enclosedPartIds.length ?? 0;
     const widest = Math.max(...gaps.map((gap) => gap.length));
     const what = gaps.length === 1
-      ? (da ? `mellemrum ${formatGapWidth(widest)}` : `gap ${formatGapWidth(widest)}`)
-      : (da ? `${gaps.length} mellemrum, op til ${formatGapWidth(widest)}` : `${gaps.length} gaps, up to ${formatGapWidth(widest)}`);
+      ? (trFmt("gap {v0}", { v0: formatGapWidth(widest) }, uiLang))
+      : (trFmt("{v0} gaps, up to {v1}", { v0: gaps.length, v1: formatGapWidth(widest) }, uiLang));
     const effect = holes > 0
       ? (da
         ? `${holes} ${holes === 1 ? 'hul' : 'huller'} indeni eksporteres som ${holes === 1 ? 'separat emne' : 'separate emner'}`
         : `${holes} ${holes === 1 ? 'hole' : 'holes'} inside ${holes === 1 ? 'is' : 'are'} exported as ${holes === 1 ? 'a separate part' : 'separate parts'}`)
-      : (da ? 'ikke en lukket skærekontur' : 'not a closed cutting contour');
+      : (tr("not a closed cutting contour"));
     // An open slot or cutout inside a closed plate: the part's own outline is closed, the contour inside it is not
     if (part.openOutline?.insideClosedOutline) {
-      return da ? `Indre kontur ikke lukket (${what}) — ${effect}` : `Contour inside not closed (${what}) — ${effect}`;
+      return trFmt("Contour inside not closed ({v0}) — {v1}", { v0: what, v1: effect }, uiLang);
     }
-    return da ? `Kontur ikke lukket (${what}) — ${effect}` : `Outline not closed (${what}) — ${effect}`;
+    return trFmt("Outline not closed ({v0}) — {v1}", { v0: what, v1: effect }, uiLang);
   };
 
   /**
@@ -932,9 +935,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         setGapLines((prev) => prev.filter((g) => !idSet.has(g.id)));
         setStatusNotice({
           level: 'error',
-          text: da
-            ? 'Kunne ikke lukke mellemrummene: Skift til Model Space uden aktiv Trace først.'
-            : 'Could not close the gaps: Switch to Model Space with no active Trace overlay first.',
+          text: tr("Could not close the gaps: Switch to Model Space with no active Trace overlay first."),
         });
       },
       { recordUsage: false },
@@ -1001,9 +1002,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         gapFollowUpRef.current = null;
         setStatusNotice({
           level: 'error',
-          text: da
-            ? 'Kunne ikke fortryde: Skift til Model Space uden aktiv Trace først (eller brug Ctrl+Z).'
-            : 'Could not undo: Switch to Model Space with no active Trace overlay first (or use Ctrl+Z).',
+          text: tr("Could not undo: Switch to Model Space with no active Trace overlay first (or use Ctrl+Z)."),
         });
       },
       { recordUsage: false },
@@ -1213,7 +1212,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       ...cloneProfile(profile),
       id: existing ? existing.id : `custom-${Date.now().toString(36)}`,
       name,
-      description: profile.description || (da ? 'Gemt kundeprofil' : 'Saved customer profile'),
+      description: profile.description || (tr("Saved customer profile")),
       builtIn: false,
     };
     const next = existing
@@ -1228,7 +1227,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setShowSaveProfileRow(false);
     setStatusNotice({
       level: 'info',
-      text: da ? `Kundeprofil "${name}" gemt.` : `Saved customer profile "${name}".`,
+      text: trFmt("Saved customer profile \"{v0}\".", { v0: name }, uiLang),
     });
   };
 
@@ -1243,7 +1242,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setProfile(createDefaultSplitProfile());
     setStatusNotice({
       level: 'info',
-      text: da ? `Slettede profil "${cur.name}".` : `Deleted profile "${cur.name}".`,
+      text: trFmt("Deleted profile \"{v0}\".", { v0: cur.name }, uiLang),
     });
   };
 
@@ -1258,7 +1257,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       const parsed = JSON.parse(text);
       const valid = validateSplitProfile(parsed);
       if (!valid) {
-        setStatusNotice({ level: 'error', text: da ? 'Ugyldig profil-JSON.' : 'Invalid profile JSON.' });
+        setStatusNotice({ level: 'error', text: tr("Invalid profile JSON.") });
         return;
       }
       const imported: SplitCustomerProfile = {
@@ -1274,10 +1273,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       setProfile(cloneProfile(imported));
       setStatusNotice({
         level: 'info',
-        text: da ? `Importerede profil "${imported.name}".` : `Imported profile "${imported.name}".`,
+        text: trFmt("Imported profile \"{v0}\".", { v0: imported.name }, uiLang),
       });
     } catch {
-      setStatusNotice({ level: 'error', text: da ? 'Kunne ikke læse profilfil.' : 'Failed to read profile file.' });
+      setStatusNotice({ level: 'error', text: tr("Failed to read profile file.") });
     }
   };
 
@@ -1447,7 +1446,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setFramedIds(null);
     setStatusNotice({
       level: 'info',
-      text: da ? `Samlede ${ids.length} emner til 1 fil.` : `Merged ${ids.length} parts into 1 output file.`,
+      text: trFmt("Merged {v0} parts into 1 output file.", { v0: ids.length }, uiLang),
     });
   };
 
@@ -1490,7 +1489,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     setFramedIds(null);
     setStatusNotice({
       level: 'info',
-      text: da ? `Opdelt: ${toRemove.size} emner er separate filer igen.` : `Unmerged: ${toRemove.size} parts are separate files again.`,
+      text: trFmt("Unmerged: {v0} parts are separate files again.", { v0: toRemove.size }, uiLang),
     });
   };
 
@@ -1528,9 +1527,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     });
     setStatusNotice({
       level: 'info',
-      text: da
-        ? `Anvendte "${textItem.cleanText.slice(0, 40)}" på alle ${resolvedParts.length} emner.`
-        : `Applied "${textItem.cleanText.slice(0, 40)}" across all ${resolvedParts.length} parts.`,
+      text: trFmt("Applied \"{v0}\" across all {v1} parts.", { v0: textItem.cleanText.slice(0, 40), v1: resolvedParts.length }, uiLang),
     });
   };
 
@@ -1688,9 +1685,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       level: failed.length > 0 ? 'warn' : 'info',
       text:
         failed.length > 0
-          ? da
-            ? `Gemte ${written}/${totalExpected} filer (${failed.length} fejlede).`
-            : `Saved ${written}/${totalExpected} files (${failed.length} failed).`
+          ? trFmt("Saved {v0}/{v1} files ({v2} failed).", { v0: written, v1: totalExpected, v2: failed.length }, uiLang)
           : da
             ? `Gemte ${written} filer direkte i mappen "${dirHandle.name || ''}"${renamed > 0 ? ` (${renamed} omdøbt for at bevare eksisterende filer)` : ''}.`
             : `Saved ${written} files directly to folder "${dirHandle.name || ''}"${renamed > 0 ? ` (${renamed} auto-renamed to preserve existing files)` : ''}.`,
@@ -1779,12 +1774,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         level: 'error',
         text:
           res.propertyLimitReason === 'length'
-            ? da
-              ? 'Rensning blokeret: En eller flere brugerdefinerede egenskaber overskrider længdegrænsen (256 tegn pr. nøgle / 16 KB pr. værdi) — forkort nøglen, teksten eller skabelonen først.'
-              : 'Cleanup blocked: One or more custom properties exceed the length limit (256-char key / 16 KB value) — shorten the key, text, or template first.'
-            : da
-              ? 'Rensning blokeret: Tegningen vil overskride grænsen på 256 brugerdefinerede egenskaber — slet overflødige egenskaber først for at undgå datatab.'
-              : 'Cleanup blocked: Drawing would exceed the 256 custom property limit — remove unused properties first so no text metadata is lost.',
+            ? tr("Cleanup blocked: One or more custom properties exceed the length limit (256-char key / 16 KB value) — shorten the key, text, or template first.")
+            : tr("Cleanup blocked: Drawing would exceed the 256 custom property limit — remove unused properties first so no text metadata is lost."),
       });
       return;
     }
@@ -1793,12 +1784,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         level: 'warn',
         text:
           res.skippedLockedCount > 0
-            ? da
-              ? `Ingen tekster ændret (${res.skippedLockedCount} ligger på låste lag).`
-              : `No texts modified (${res.skippedLockedCount} are on locked layers).`
-            : da
-              ? 'Ingen matchede tekster at slette eller flytte med den valgte teksthandling.'
-              : 'No matched text entities to delete or move under the current text action.',
+            ? trFmt("No texts modified ({v0} are on locked layers).", { v0: res.skippedLockedCount }, uiLang)
+            : tr("No matched text entities to delete or move under the current text action."),
       });
       return;
     }
@@ -1854,9 +1841,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         } else {
           setStatusNotice({
             level: 'error',
-            text: da
-              ? 'Rensning afbrudt: Skift til Model Space uden aktiv Trace først.'
-              : 'Cleanup blocked: Switch to Model Space with no active Trace overlay first.',
+            text: tr("Cleanup blocked: Switch to Model Space with no active Trace overlay first."),
           });
         }
       },
@@ -1878,10 +1863,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const isZoomedIn = mapView !== null;
   // Manual view with nothing in focus: say what changed (zoomed in/out, or only panned at overview scale)
   const zoomLabel = mapView === null || Math.abs(mapView.upp - fitAllView.upp) <= fitAllView.upp * 1e-6
-    ? (da ? 'Panoreret' : 'Panned')
+    ? (tr("Panned"))
     : mapView.upp > fitAllView.upp
-      ? (da ? 'Zoomet ud' : 'Zoomed out')
-      : (da ? 'Zoomet ind' : 'Zoomed in');
+      ? (tr("Zoomed out"))
+      : (tr("Zoomed in"));
   const isFocusedFramed = Boolean(focusedPart && framedGroupCount === 1 && framedIds?.[0] === focusedPart.id);
   let selectedCount = 0;
   for (const id of selectedPartIds) if (partById.has(id)) selectedCount++;
@@ -1890,10 +1875,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const showSelectionGroup = framedGroupCount <= 1 && selectedCount > 1 && !isFocusedFramed;
   // The focused part is not necessarily selected (arrow keys after Space-marking): call it "Current" then
   const focusedWord = isFocusedFramed
-    ? (da ? 'Viser' : 'Viewing')
+    ? (tr("Viewing"))
     : focusedPart && selectedPartIds.has(focusedPart.id)
-      ? (da ? 'Valgt' : 'Selected')
-      : (da ? 'Aktuel' : 'Current');
+      ? (tr("Selected"))
+      : (tr("Current"));
   /**
    * Zoom to selected: frame the selected parts. The current part (close-up, chip) must be one of them, so it moves to
    * the selected part — or to the first selected part in list order when the current one is not selected.
@@ -1908,14 +1893,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     frameMapOnParts(ids);
   };
   const mapStatusText = framedGroupCount > 1
-    ? `${da ? 'Viser' : 'Viewing'} ${framedGroupCount} ${da ? 'valgte emner' : 'selected parts'}`
+    ? `${tr("Viewing")} ${framedGroupCount} ${tr("selected parts")}`
     : showSelectionGroup
-      ? `${selectedCount} ${da ? 'valgte emner' : 'selected parts'}`
+      ? `${selectedCount} ${tr("selected parts")}`
       : focusedResolved
         ? `${focusedWord} ${focusedResolved.partName}`
         : isZoomedIn
           ? zoomLabel
-          : (da ? 'Viser alle emner' : 'Showing all parts');
+          : (tr("Showing all parts"));
 
   // Close-up of the focused part: its lines exactly as drawn (display only; hole count comes from the part detection)
   const closeUp = useMemo(() => {
@@ -2054,14 +2039,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         <div className="modal-header split-header">
           <div className="split-header-left">
             <h3 id="split-parts-dialog-title">
-              {da ? 'Opdel emner' : 'Split Parts'}
+              {tr("Split Parts")}
             </h3>
             <div className="split-header-pills">
               <span className="split-pill accent" data-testid="split-part-count-pill">
                 {analysis.parts.length} {da ? (analysis.parts.length === 1 ? 'emne' : 'emner') : (analysis.parts.length === 1 ? 'part' : 'parts')}
               </span>
               <span className="split-pill">
-                {analysis.texts.length - unassignedTexts.length}/{analysis.texts.length} {da ? 'tekster matchet' : 'texts matched'}
+                {analysis.texts.length - unassignedTexts.length}/{analysis.texts.length} {tr("texts matched")}
               </span>
               {analysis.frames.length > 0 && (
                 <span className="split-pill warn">
@@ -2072,16 +2057,16 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           </div>
 
           <div className="split-header-actions">
-            <label className="split-profile-picker" title={da ? 'Vælg kundeprofil' : 'Select customer profile'}>
+            <label className="split-profile-picker" title={tr("Select customer profile")}>
               <span>
-                {da ? 'Profil:' : 'Profile:'}
+                {tr("Profile:")}
               </span>
               <select
                 data-testid="split-profile-select"
                 value={selectedProfileId}
                 onChange={(e) => handleSelectProfile(e.target.value)}
               >
-                <optgroup label={da ? 'Indbyggede profiler' : 'Built-in Profiles'}>
+                <optgroup label={tr("Built-in Profiles")}>
                   {BUILTIN_SPLIT_PROFILES.map((p) => (
                     <option key={p.id} value={p.id}>
                       {da ? BUILTIN_PROFILE_DA[p.id] ?? p.name : p.name}
@@ -2089,7 +2074,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   ))}
                 </optgroup>
                 {customProfiles.length > 0 && (
-                  <optgroup label={da ? 'Gemte kundeprofiler' : 'Saved Customer Profiles'}>
+                  <optgroup label={tr("Saved Customer Profiles")}>
                     {customProfiles.map((p) => (
                       <option key={p.id} value={p.id}>{p.name}</option>
                     ))}
@@ -2099,24 +2084,24 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             </label>
             {isProfileModified && (
               <span className="split-profile-modified" role="status">
-                {da ? 'Ugemte profilændringer' : 'Unsaved profile changes'}
+                {tr("Unsaved profile changes")}
               </span>
             )}
             <button
               type="button"
               className="mini-btn"
               onClick={() => fileInputRef.current?.click()}
-              title={da ? `Indlæs kunde-CAD-fil (${NESTING_SUPPORTED_EXT_LABEL})` : `Load customer CAD file (${NESTING_SUPPORTED_EXT_LABEL})`}
+              title={trFmt("Load customer CAD file ({v0})", { v0: NESTING_SUPPORTED_EXT_LABEL }, uiLang)}
             >
-              + {da ? 'Indlæs fil…' : 'Load File…'}
+              + {tr("Load File…")}
             </button>
             <ContextFeedbackButton
               toolId="splitParts"
-              toolLabel={da ? 'Opdel emner' : 'Split Parts'}
+              toolLabel={tr("Split Parts")}
               da={da}
               workingFileName={activeExtDoc?.fileName ?? null}
             />
-            <button type="button" className="dock-close" onClick={requestClose} aria-label={da ? 'Luk' : 'Close'}>
+            <button type="button" className="dock-close" onClick={requestClose} aria-label={tr("Close")}>
               ✕
             </button>
           </div>
@@ -2126,16 +2111,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         {confirmClosePending && (
           <div className="split-confirm-bar" role="alert">
             <span>
-              {da
-                ? 'Du har ugemte ændringer til profil eller emner. Vil du kassere dem og lukke?'
-                : 'You have unsaved changes to this profile or these parts. Discard changes and close?'}
+              {tr("You have unsaved changes to this profile or these parts. Discard changes and close?")}
             </span>
             <div style={{ display: 'flex', gap: 6 }}>
               <button type="button" className="mini-btn" onClick={() => setConfirmClosePending(false)}>
-                {da ? 'Bliv her' : 'Keep Editing'}
+                {tr("Keep Editing")}
               </button>
               <button type="button" className="btn-danger" onClick={() => onClose()}>
-                {da ? 'Kassér & luk' : 'Discard & Close'}
+                {tr("Discard & Close")}
               </button>
             </div>
           </div>
@@ -2144,10 +2127,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         {/* Active Drawing Cleanup Confirmation Banner */}
         {confirmCleanPending && (
           <div className="split-confirm-bar" role="alert" data-testid="split-clean-preview">
-            <span>{da ? 'Disse tekster ændres i tegningen. Ctrl+Z fortryder.' : 'These texts will change in the drawing. Ctrl+Z undoes the cleanup.'}</span>
+            <span>{tr("These texts will change in the drawing. Ctrl+Z undoes the cleanup.")}</span>
             <div style={{ display: 'flex', gap: 6 }}>
               <button type="button" className="mini-btn" onClick={() => setConfirmCleanPending(false)}>
-                {da ? 'Annuller' : 'Cancel'}
+                {tr("Cancel")}
               </button>
               <button
                 type="button"
@@ -2156,19 +2139,19 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 disabled={cleanupTexts.length === 0}
                 onClick={handleConfirmCleanActiveDoc}
               >
-                {da ? 'Bekræft rensning' : 'Confirm Cleanup'}
+                {tr("Confirm Cleanup")}
               </button>
             </div>
-            <ul className="split-clean-targets" tabIndex={0} aria-label={da ? 'Tekster til rensning' : 'Texts to clean'}>
+            <ul className="split-clean-targets" tabIndex={0} aria-label={tr("Texts to clean")}>
               {cleanupTexts.map(({ id, text, layer, action }) => (
                 <li key={id}>
-                  <strong>{action === 'delete' ? (da ? 'Slet' : 'Delete') : (da ? `Flyt til ${cleanupTargetLayer}` : `Move to ${cleanupTargetLayer}`)}</strong>
+                  <strong>{action === 'delete' ? (tr("Delete")) : (trFmt("Move to {v0}", { v0: cleanupTargetLayer }, uiLang))}</strong>
                   {' · '}{layer}{' · '}{text}
                 </li>
               ))}
             </ul>
             {cleanupPreview.skippedLockedCount > 0 && (
-              <span>{da ? `Tekster bevaret på låste lag: ${cleanupPreview.skippedLockedCount}` : `Texts kept on locked layers: ${cleanupPreview.skippedLockedCount}`}</span>
+              <span>{trFmt("Texts kept on locked layers: {v0}", { v0: cleanupPreview.skippedLockedCount }, uiLang)}</span>
             )}
           </div>
         )}
@@ -2183,7 +2166,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             </span>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button type="button" className="mini-btn" onClick={() => setPendingFolderSave(null)}>
-                {da ? 'Annuller' : 'Cancel'}
+                {tr("Cancel")}
               </button>
               <button
                 type="button"
@@ -2197,7 +2180,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   )
                 }
               >
-                {da ? 'Overskriv eksisterende' : 'Overwrite Existing'}
+                {tr("Overwrite Existing")}
               </button>
               <button
                 type="button"
@@ -2211,7 +2194,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   )
                 }
               >
-                {da ? 'Behold eksisterende (omdøb _2)' : 'Keep Existing (Auto-rename _2)'}
+                {tr("Keep Existing (Auto-rename _2)")}
               </button>
             </div>
           </div>
@@ -2227,7 +2210,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 title={doc.name}
                 onClick={() => switchSource('active-all')}
               >
-                {da ? 'Aktiv tegning' : 'Active Drawing'}
+                {tr("Active Drawing")}
               </button>
               {selectedIds.size > 0 && (
                 <button
@@ -2235,7 +2218,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   className={`mini-btn${activeSourceId === 'active-selection' ? ' accent' : ''}`}
                   onClick={() => switchSource('active-selection')}
                 >
-                  {da ? `Markering (${selectedIds.size})` : `Selection (${selectedIds.size})`}
+                  {trFmt("Selection ({v0})", { v0: selectedIds.size }, uiLang)}
                 </button>
               )}
               {externalDocs.map((ext) => (
@@ -2250,7 +2233,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   <button
                     type="button"
                     className="split-chip-x"
-                    aria-label={`${da ? 'Fjern' : 'Remove'} ${ext.fileName}`}
+                    aria-label={`${tr("Remove")} ${ext.fileName}`}
                     onClick={() => {
                       setExternalDocs((prev) => prev.filter((x) => x.id !== ext.id));
                       if (activeSourceId === ext.id) switchSource('active-all');
@@ -2264,16 +2247,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             {analysis.skippedLooseGeoCount > 0 && (
               <div className="split-notice warn">
                 <span>
-                  {da
-                    ? `${analysis.skippedLooseGeoCount} løse objekter uden for blokke udeladt.`
-                    : `${analysis.skippedLooseGeoCount} loose non-block entities omitted.`}
+                  {trFmt("{v0} loose non-block entities omitted.", { v0: analysis.skippedLooseGeoCount }, uiLang)}
                 </span>
                 <button
                   type="button"
                   className="mini-btn"
                   onClick={() => updateProfile({ detectionMode: 'contours-and-proximity', resolveBlocks: true })}
                 >
-                  {da ? 'Skift til Auto' : 'Switch to Auto'}
+                  {tr("Switch to Auto")}
                 </button>
               </div>
             )}
@@ -2290,9 +2271,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   className="mini-btn"
                   data-testid="split-open-outline-show-btn"
                   onClick={showOpenOutlines}
-                  title={da ? 'Zoom kortet ind på mellemrummene' : 'Zoom the map onto the gaps'}
+                  title={tr("Zoom the map onto the gaps")}
                 >
-                  {da ? 'Vis' : 'Show'}
+                  {tr("Show")}
                 </button>
                 <button
                   type="button"
@@ -2300,11 +2281,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   className="mini-btn"
                   data-testid="split-close-all-gaps-btn"
                   onClick={() => closeOutlineGapsOf(openOutlineParts)}
-                  title={da
-                    ? 'Tegn en ret linje over hvert vist mellemrum (på konturens lag), så hullerne hører til pladen. Kan fortrydes.'
-                    : 'Draw a straight line across each gap shown (on the outline\'s layer) so the holes belong to the plate. Undoable.'}
+                  title={tr("Draw a straight line across each gap shown (on the outline's layer) so the holes belong to the plate. Undoable.")}
                 >
-                  {da ? 'Luk alle mellemrum' : 'Close all gaps'}
+                  {tr("Close all gaps")}
                 </button>
               </div>
             )}
@@ -2316,20 +2295,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     <strong id="split-gaps-undo-unavailable" data-testid="split-gaps-undo-unavailable">
                       {' '}
                       {activeExtDoc
-                        ? (da
-                          ? `Fortryd er ikke tilgængelig efter et profilskift — de lukkende linjer bliver i ${activeExtDoc.fileName}.`
-                          : `Undo is not available after a profile change — the closing lines stay in ${activeExtDoc.fileName}.`)
-                        : (da
-                          ? 'Fortryd er ikke tilgængelig efter et profilskift — brug Ctrl+Z i tegningen, når Opdel emner er lukket.'
-                          : 'Undo is not available after a profile change — use Ctrl+Z in the drawing once Split Parts is closed.')}
+                        ? (trFmt("Undo is not available after a profile change — the closing lines stay in {v0}.", { v0: activeExtDoc.fileName }, uiLang))
+                        : (tr("Undo is not available after a profile change — use Ctrl+Z in the drawing once Split Parts is closed."))}
                     </strong>
                   )}
                   {!gapUndoEnded[activeSourceId] && gapUndoPlan.revertsLaterChanges && (
                     <strong data-testid="split-gaps-undo-reverts">
                       {' '}
-                      {da
-                        ? 'Fortryd sætter også de sammenlægninger, teksttilknytninger, navne og indstillinger tilbage, som er ændret siden.'
-                        : 'Undo also reverts the merges, text links, names and settings changed since then.'}
+                      {tr("Undo also reverts the merges, text links, names and settings changed since then.")}
                     </strong>
                   )}
                 </span>
@@ -2342,7 +2315,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   disabled={Boolean(gapUndoEnded[activeSourceId])}
                   aria-describedby={gapUndoEnded[activeSourceId] ? 'split-gaps-undo-unavailable' : undefined}
                 >
-                  {da ? 'Fortryd' : 'Undo'}
+                  {tr("Undo")}
                 </button>
                 <button
                   type="button"
@@ -2350,7 +2323,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     setGapUndo((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== activeSourceId)));
                     forgetGapUndoEnded((key) => key !== activeSourceId);
                   }}
-                  aria-label={da ? 'Luk besked' : 'Dismiss'}
+                  aria-label={tr("Dismiss")}
                 >
                   ×
                 </button>
@@ -2359,18 +2332,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             {statusNotice && (
               <div className={`split-notice ${statusNotice.level}`} role="status">
                 <span>{statusNotice.text}</span>
-                <button type="button" onClick={() => setStatusNotice(null)} aria-label={da ? 'Luk besked' : 'Dismiss'}>×</button>
+                <button type="button" onClick={() => setStatusNotice(null)} aria-label={tr("Dismiss")}>×</button>
               </div>
             )}
             {cleanupPreview.blockedByPropertyLimit && (
               <div className="split-notice warn" role="alert">
                 {cleanupPreview.propertyLimitReason === 'length'
-                  ? da
-                    ? 'Rens aktiv tegning er blokeret: En eller flere brugerdefinerede egenskaber overskrider længdegrænsen (256 tegn pr. nøgle / 16 KB pr. værdi).'
-                    : 'Clean Active Drawing blocked: One or more custom properties exceed the length limit (256-char key / 16 KB value).'
-                  : da
-                    ? 'Rens aktiv tegning er blokeret: Tegningen vil overskride grænsen på 256 brugerdefinerede egenskaber.'
-                    : 'Clean Active Drawing blocked: Drawing would exceed the 256 custom property limit.'}
+                  ? tr("Clean Active Drawing blocked: One or more custom properties exceed the length limit (256-char key / 16 KB value).")
+                  : tr("Clean Active Drawing blocked: Drawing would exceed the 256 custom property limit.")}
               </div>
             )}
             {analysis.regexWarnings.length > 0 && (
@@ -2397,8 +2366,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   data-testid="split-zoom-in-btn"
                   disabled={analysis.parts.length === 0}
                   onClick={() => zoomMapAt(1.4, mapSize.w / 2, mapSize.h / 2)}
-                  title={da ? 'Zoom ind' : 'Zoom In'}
-                  aria-label={da ? 'Zoom ind' : 'Zoom In'}
+                  title={tr("Zoom In")}
+                  aria-label={tr("Zoom In")}
                 >
                   +
                 </button>
@@ -2408,8 +2377,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   data-testid="split-zoom-out-btn"
                   disabled={analysis.parts.length === 0}
                   onClick={() => zoomMapAt(1 / 1.4, mapSize.w / 2, mapSize.h / 2)}
-                  title={da ? 'Zoom ud' : 'Zoom Out'}
-                  aria-label={da ? 'Zoom ud' : 'Zoom Out'}
+                  title={tr("Zoom Out")}
+                  aria-label={tr("Zoom Out")}
                 >
                   −
                 </button>
@@ -2422,9 +2391,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     setFramedIds(null);
                     setMapView(null);
                   }}
-                  title={da ? 'Vis alle emner' : 'Fit all parts'}
+                  title={tr("Fit all parts")}
                 >
-                  {da ? 'Vis alle' : 'Fit all'}
+                  {tr("Fit all")}
                 </button>
                 <button
                   type="button"
@@ -2435,9 +2404,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     if (selectedCount > 0) frameSelection();
                     else if (focusedResolved) frameMapOnParts([focusedResolved.part.id]);
                   }}
-                  title={da ? 'Zoom til de valgte emner' : 'Zoom to the selected parts'}
+                  title={tr("Zoom to the selected parts")}
                 >
-                  {da ? 'Zoom til valgte' : 'Zoom to selected'}
+                  {tr("Zoom to selected")}
                 </button>
                 <label className="split-inline-check">
                   <input
@@ -2445,7 +2414,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     checked={showTextLinks}
                     onChange={(e) => setShowTextLinks(e.target.checked)}
                   />
-                  <span>{da ? 'Tekst-koblinger' : 'Text links'}</span>
+                  <span>{tr("Text links")}</span>
                 </label>
                 <label className="split-inline-check">
                   <input
@@ -2454,7 +2423,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     checked={showCloseUp}
                     onChange={(e) => setShowCloseUp(e.target.checked)}
                   />
-                  <span>{da ? 'Nærbillede' : 'Close-up'}</span>
+                  <span>{tr("Close-up")}</span>
                 </label>
               </div>
               <div className="split-map-tools-right">
@@ -2464,13 +2433,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   data-testid="split-merge-btn"
                   disabled={selectedCount < 2}
                   onClick={handleMergeSelected}
-                  title={da ? 'Vælg 2+ emner (Ctrl/Shift-klik eller "Vælg"-knap) for at samle dem i én fil' : 'Select 2+ parts (Ctrl/Shift-click or Select button) to merge them into 1 file'}
+                  title={tr("Select 2+ parts (Ctrl/Shift-click or Select button) to merge them into 1 file")}
                 >
-                  {da ? `Saml (${selectedCount})` : `Merge (${selectedCount})`}
+                  {trFmt("Merge ({v0})", { v0: selectedCount }, uiLang)}
                 </button>
                 {canUnmergeSelected && (
                   <button type="button" className="mini-btn" onClick={handleUnmergeSelected}>
-                    {da ? 'Opdel gruppe' : 'Unmerge'}
+                    {tr("Unmerge")}
                   </button>
                 )}
               </div>
@@ -2479,9 +2448,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             {reassigningTextId && (
               <div className="split-reassign-banner" data-testid="split-reassign-banner">
                 <span>
-                  {da
-                    ? `Klik på et emne på kortet for at tilknytte teksten "${textById.get(reassigningTextId)?.cleanText.slice(0, 42) ?? ''}"`
-                    : `Click any part on the map to assign text "${textById.get(reassigningTextId)?.cleanText.slice(0, 42) ?? ''}"`}
+                  {trFmt("Click any part on the map to assign text \"{v0}\"", { v0: textById.get(reassigningTextId)?.cleanText.slice(0, 42) ?? '' }, uiLang)}
                 </span>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button
@@ -2489,10 +2456,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     className="mini-btn"
                     onClick={() => handleAssignText(reassigningTextId, null)}
                   >
-                    {da ? 'Fjern kobling' : 'Unassign'}
+                    {tr("Unassign")}
                   </button>
                   <button type="button" className="mini-btn" onClick={() => setReassigningTextId(null)}>
-                    {da ? 'Annuller' : 'Cancel'}
+                    {tr("Cancel")}
                   </button>
                 </div>
               </div>
@@ -2563,15 +2530,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               {analysis.parts.length === 0 ? (
                 <div className="split-empty-map" data-testid="split-empty-state">
                   <div className="split-empty-icon">⬡</div>
-                  <h4>{da ? 'Ingen emner fundet endnu' : 'No parts detected yet'}</h4>
+                  <h4>{tr("No parts detected yet")}</h4>
                   <p>
                     {activeSourceId === 'active-selection'
-                      ? da
-                        ? 'Din markering indeholder ingen geometri-emner. Skift til hele den aktive tegning, eller indlæs en ekstern fil.'
-                        : 'Your selection contains no part geometry. Switch to the whole active drawing or load an external CAD file.'
-                      : da
-                        ? 'Træk en DXF/DWG/F2D/SVG-fil med flere emner hertil, eller tilpas lagfilter og gruppering under fanen "Detektion & Kunderegler".'
-                        : 'Drop a multi-part DXF/DWG/F2D/SVG customer file here, or adjust layer filters & grouping under "Detection & Rules".'}
+                      ? tr("Your selection contains no part geometry. Switch to the whole active drawing or load an external CAD file.")
+                      : tr("Drop a multi-part DXF/DWG/F2D/SVG customer file here, or adjust layer filters & grouping under \"Detection & Rules\".")}
                   </p>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                     {activeSourceId === 'active-selection' && (
@@ -2580,7 +2543,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         className="btn-primary"
                         onClick={() => switchSource('active-all')}
                       >
-                        {da ? 'Analysér hele tegningen' : 'Analyze Whole Drawing'}
+                        {tr("Analyze Whole Drawing")}
                       </button>
                     )}
                     <button
@@ -2588,7 +2551,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       className={activeSourceId === 'active-selection' ? 'btn-secondary' : 'btn-primary'}
                       onClick={() => fileInputRef.current?.click()}
                     >
-                      {da ? 'Indlæs CAD-fil(er)…' : 'Load CAD File(s)…'}
+                      {tr("Load CAD File(s)…")}
                     </button>
                   </div>
                 </div>
@@ -2598,7 +2561,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   viewBox={mapGeometry.viewBox}
                   preserveAspectRatio="xMidYMid meet"
                   role="img"
-                  aria-label={da ? 'Interaktivt kort over fundne emner og tekster' : 'Interactive map of detected parts and texts'}
+                  aria-label={tr("Interactive map of detected parts and texts")}
                 >
                   {/* Frames, parts and text markers: skipped while panning (only the viewBox changes) */}
                   <RenderGate
@@ -2639,7 +2602,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                               key={item.part.id}
                               tabIndex={0}
                               role="button"
-                              aria-label={`${da ? 'Emne' : 'Part'} #${item.part.index}: ${item.partName}`}
+                              aria-label={`${tr("Part")} #${item.part.index}: ${item.partName}`}
                               aria-pressed={isSel}
                               data-focused={isFocused ? 'true' : undefined}
                               className={`split-svg-part${isSel ? ' selected' : ''}${isFocused ? ' focused' : ''}${isDimmed ? ' dimmed' : ''}${!item.enabled ? ' disabled' : ''}`}
@@ -2770,7 +2733,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 key={t.id}
                                 tabIndex={0}
                                 role="button"
-                                aria-label={`${da ? 'Tekst' : 'Text'}: ${t.cleanText}`}
+                                aria-label={`${tr("Text")}: ${t.cleanText}`}
                                 style={{ cursor: 'pointer' }}
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -2864,21 +2827,21 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 <div className="split-map-focus-chip" data-testid="split-map-focus-chip">
                   {framedGroupCount > 1 ? (
                     <span className="split-map-focus-label">
-                      {da ? 'Viser' : 'Viewing'} <strong>{framedGroupCount} {da ? 'valgte emner' : 'selected parts'}</strong>
+                      {tr("Viewing")} <strong>{framedGroupCount} {tr("selected parts")}</strong>
                     </span>
                   ) : showSelectionGroup ? (
                     <>
                       <span className="split-map-focus-label">
-                        <strong>{selectedCount} {da ? 'valgte emner' : 'selected parts'}</strong>
+                        <strong>{selectedCount} {tr("selected parts")}</strong>
                       </span>
                       <button
                         type="button"
                         className="mini-btn"
                         data-testid="split-zoom-group-btn"
                         onClick={frameSelection}
-                        title={da ? 'Zoom kortet ind på de valgte emner' : 'Zoom the map onto the selected parts'}
+                        title={tr("Zoom the map onto the selected parts")}
                       >
-                        {da ? 'Zoom til valgte' : 'Zoom to selected'}
+                        {tr("Zoom to selected")}
                       </button>
                     </>
                   ) : focusedResolved ? (
@@ -2899,9 +2862,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           className="mini-btn"
                           data-testid="split-zoom-focused-btn"
                           onClick={() => frameMapOnParts([focusedResolved.part.id])}
-                          title={da ? 'Zoom kortet ind på dette emne' : 'Zoom the map onto this part'}
+                          title={tr("Zoom the map onto this part")}
                         >
-                          {da ? 'Zoom til emne' : 'Zoom to part'}
+                          {tr("Zoom to part")}
                         </button>
                       )}
                     </>
@@ -2915,9 +2878,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       className="mini-btn"
                       data-testid="split-show-all-btn"
                       onClick={showAllParts}
-                      title={da ? 'Tilbage til oversigten over alle emner (Esc)' : 'Back to the overview of all parts (Esc)'}
+                      title={tr("Back to the overview of all parts (Esc)")}
                     >
-                      ← {da ? 'Alle emner' : 'All parts'}
+                      ← {tr("All parts")}
                     </button>
                   )}
                 </div>
@@ -2930,7 +2893,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 <section
                   className="split-closeup"
                   data-testid="split-closeup"
-                  aria-label={da ? `Nærbillede af emne #${focusedResolved.part.index}` : `Close-up of part #${focusedResolved.part.index}`}
+                  aria-label={trFmt("Close-up of part #{v0}", { v0: focusedResolved.part.index }, uiLang)}
                 >
                   <div className="split-closeup-view">
                     <svg
@@ -2991,29 +2954,29 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       <span title={focusedResolved.partName}>{focusedResolved.partName}</span>
                     </div>
                     <dl className="split-closeup-facts">
-                      <dt>{da ? 'Mål' : 'Size'}</dt>
+                      <dt>{tr("Size")}</dt>
                       <dd>
                         {focusedResolved.part.width.toFixed(1)} × {focusedResolved.part.height.toFixed(1)} {workingDoc.settings.units}
                       </dd>
-                      <dt>{da ? 'Huller' : 'Holes'}</dt>
+                      <dt>{tr("Holes")}</dt>
                       <dd data-testid="split-closeup-holes">{focusedResolved.part.holeCount}</dd>
                       {focusedResolved.part.openOutline && (
                         <>
-                          <dt>{da ? 'Kontur' : 'Outline'}</dt>
+                          <dt>{tr("Outline")}</dt>
                           <dd className="split-closeup-open" data-testid="split-closeup-outline">⚠ {describeOpenOutline(focusedResolved.part)}</dd>
                         </>
                       )}
-                      <dt>{da ? 'Materiale' : 'Material'}</dt>
+                      <dt>{tr("Material")}</dt>
                       <dd>{[focusedResolved.material, focusedResolved.thickness].filter(Boolean).join(' · ') || '—'}</dd>
-                      <dt>{da ? 'Antal' : 'Qty'}</dt>
+                      <dt>{tr("Qty")}</dt>
                       <dd>{focusedResolved.quantity}</dd>
-                      <dt>{da ? 'Fil' : 'File'}</dt>
+                      <dt>{tr("File")}</dt>
                       <dd><code>{focusedResolved.fileName}</code></dd>
                     </dl>
                     {focusedResolved.matchedTexts.length === 0 ? (
-                      <div className="split-muted">{da ? 'Ingen tekst tilknyttet.' : 'No matched text.'}</div>
+                      <div className="split-muted">{tr("No matched text.")}</div>
                     ) : (
-                      <ul className="split-closeup-texts" aria-label={da ? 'Tilknyttede tekster' : 'Matched texts'}>
+                      <ul className="split-closeup-texts" aria-label={tr("Matched texts")}>
                         {focusedResolved.matchedTexts.map((t) => (
                           <li key={t.id}>
                             <span className="split-text-tag">{formatMatchReasonLabel(t.matchReason, da)}</span>
@@ -3026,9 +2989,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 </section>
               ) : (
                 <div className="split-closeup is-empty" data-testid="split-closeup-empty">
-                  {da
-                    ? 'Klik på en række eller et emne på kortet for at se et nærbillede af tegningen med mål, huller og tekster.'
-                    : 'Click a row or a part on the map to see a close-up of its drawing with size, holes and texts.'}
+                  {tr("Click a row or a part on the map to see a close-up of its drawing with size, holes and texts.")}
                 </div>
               )
             )}
@@ -3055,12 +3016,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       />
                       <span>
                         {fr.autoSuggested && !fr.ignored
-                          ? da ? 'Mulig yderramme (beholdt — afkryds for at ignorere)' : 'Possible border frame (kept — check to ignore)'
+                          ? tr("Possible border frame (kept — check to ignore)")
                           : fr.reasonCode === 'title-block'
-                            ? da ? 'Ignorér tegningshoved' : 'Ignore title block'
+                            ? tr("Ignore title block")
                             : fr.reasonCode === 'parts-list'
-                              ? da ? 'Ignorér stykliste' : 'Ignore parts list'
-                              : da ? 'Ignorér yderramme' : 'Ignore border frame'}
+                              ? tr("Ignore parts list")
+                              : tr("Ignore border frame")}
                         {fr.reasonCode !== 'title-block' && fr.reasonCode !== 'parts-list' && ` (${formatFrameReason(fr, da)})`}
                       </span>
                     </label>
@@ -3069,13 +3030,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
               )}
               <span
                 className="split-map-hint"
-                title={da
-                  ? 'Klik på en række for at zoome til emnet (↑/↓ skifter, mellemrum vælger til samling) · Dobbeltklik et emne for zoom · Esc går tilbage til alle emner · Rul for zoom · Træk baggrund eller midterknap for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
-                  : 'Click a row to zoom to that part (↑/↓ to step, Space to pick for merge) · Double-click a part to zoom · Esc returns to all parts · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
+                title={tr("Click a row to zoom to that part (↑/↓ to step, Space to pick for merge) · Double-click a part to zoom · Esc returns to all parts · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign")}
               >
-                {da
-                  ? 'Tip: Klik på en række for at zoome til emnet (↑/↓ skifter, mellemrum vælger til samling) · Dobbeltklik et emne for zoom · Esc går tilbage til alle emner · Rul for zoom · Træk baggrund eller midterknap for pan · Ctrl-klik 2+ emner for at samle · Klik på en tekstboks for at flytte den'
-                  : 'Tip: Click a row to zoom to that part (↑/↓ to step, Space to pick for merge) · Double-click a part to zoom · Esc returns to all parts · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign'}
+                {tr("Tip: Click a row to zoom to that part (↑/↓ to step, Space to pick for merge) · Double-click a part to zoom · Esc returns to all parts · Scroll to zoom · Drag background or middle mouse to pan · Ctrl-click 2+ parts to merge · Click a text badge to reassign")}
               </span>
             </div>
           </div>
@@ -3086,12 +3043,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             data-testid="split-resizer"
             role="separator"
             aria-orientation="vertical"
-            aria-label={da ? 'Justér bredden af kort og emneliste' : 'Resize map and parts list'}
+            aria-label={tr("Resize map and parts list")}
             aria-valuemin={Math.round(shareBounds.min * 100)}
             aria-valuemax={Math.round(shareBounds.max * 100)}
             aria-valuenow={Math.round(effectiveMapShare * 100)}
             tabIndex={0}
-            title={da ? 'Træk for at ændre bredden · dobbeltklik nulstiller' : 'Drag to resize · double-click to reset'}
+            title={tr("Drag to resize · double-click to reset")}
             onPointerDown={(e) => {
               if (e.button !== 0) return;
               e.preventDefault();
@@ -3146,7 +3103,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 className={`split-tab-btn${activeTab === 'parts' ? ' active' : ''}`}
                 onClick={() => setActiveTab('parts')}
               >
-                {da ? `1. Emner & Tekst (${analysis.parts.length})` : `1. Parts & Text (${analysis.parts.length})`}
+                {trFmt("1. Parts & Text ({v0})", { v0: analysis.parts.length }, uiLang)}
               </button>
               <button
                 type="button"
@@ -3156,7 +3113,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 className={`split-tab-btn${activeTab === 'rules' ? ' active' : ''}`}
                 onClick={() => setActiveTab('rules')}
               >
-                {da ? '2. Detektion & Kunderegler' : '2. Detection & Rules'}
+                {tr("2. Detection & Rules")}
               </button>
               <button
                 type="button"
@@ -3166,7 +3123,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 className={`split-tab-btn${activeTab === 'export' ? ' active' : ''}`}
                 onClick={() => setActiveTab('export')}
               >
-                {da ? '3. Egenskaber & Eksport' : '3. Properties & Export'}
+                {tr("3. Properties & Export")}
               </button>
             </div>
 
@@ -3190,7 +3147,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                               setPartEdits(next);
                             }}
                           >
-                            {da ? 'Alle' : 'All'}
+                            {tr("All")}
                           </button>
                           <button
                             type="button"
@@ -3202,7 +3159,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                               setPartEdits(next);
                             }}
                           >
-                            {da ? 'Ingen' : 'None'}
+                            {tr("None")}
                           </button>
                           {hasUnsavedOverrides && (
                             <button
@@ -3217,9 +3174,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 setFramedIds(null);
                                 setConfirmClosePending(false);
                               }}
-                              title={da ? 'Nulstil manuelle rettelser, sammenlægninger og tekstkoblinger' : 'Reset all manual edits, merges, and text reassignments'}
+                              title={tr("Reset all manual edits, merges, and text reassignments")}
                             >
-                              ↺ {da ? 'Nulstil' : 'Reset'}
+                              ↺ {tr("Reset")}
                             </button>
                           )}
                           {unassignedTexts.length > 0 && (
@@ -3233,37 +3190,35 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 sheetNotesButtonRef.current?.focus({ preventScroll: true });
                               }}
                             >
-                              {da ? `Arknoter (${unassignedTexts.length})` : `Sheet Notes (${unassignedTexts.length})`}
+                              {trFmt("Sheet Notes ({v0})", { v0: unassignedTexts.length }, uiLang)}
                             </button>
                           )}
                         </div>
                         <label className="split-quick-action">
-                          <span>{da ? 'Tekst:' : 'Text:'}</span>
+                          <span>{tr("Text:")}</span>
                           <select
                             data-testid="split-quick-text-action"
                             value={profile.textAction}
                             onChange={(e) => updateProfile({ textAction: e.target.value as SplitTextAction })}
                           >
                             <option value="move-to-property">
-                              {da ? `Slet & flyt til "${profile.freeFieldName || 'PartInfo'}"` : `Delete & move to "${profile.freeFieldName || 'PartInfo'}"`}
+                              {trFmt("Delete & move to \"{v0}\"", { v0: profile.freeFieldName || 'PartInfo' }, uiLang)}
                             </option>
                             <option value="delete-only">
-                              {da ? 'Slet tekst helt (kun geometri)' : 'Delete text completely (geometry only)'}
+                              {tr("Delete text completely (geometry only)")}
                             </option>
                             <option value="move-to-layer">
-                              {da ? `Flyt tekst til lag "${profile.targetTextLayer}"` : `Move text to layer "${profile.targetTextLayer}"`}
+                              {trFmt("Move text to layer \"{v0}\"", { v0: profile.targetTextLayer }, uiLang)}
                             </option>
                             <option value="keep">
-                              {da ? 'Behold tekst i tegningen' : 'Keep text in geometry'}
+                              {tr("Keep text in geometry")}
                             </option>
                           </select>
                         </label>
                       </div>
 
                       <span id="split-rows-keyboard-hint" className="split-sr-only">
-                        {da
-                          ? 'Pil op/ned skifter emne og zoomer kortet, Enter zoomer, Mellemrum markerer til sammenlægning, Esc viser alle emner.'
-                          : 'Up/Down arrows move between parts and zoom the map, Enter zooms, Space marks for merging, Esc shows all parts.'}
+                        {tr("Up/Down arrows move between parts and zoom the map, Enter zooms, Space marks for merging, Esc shows all parts.")}
                       </span>
                       <div className={`split-parts-list${resolvedParts.length > 40 ? ' is-long' : ''}`} data-testid="split-parts-list">
                         {resolvedParts.map((item, idx) => {
@@ -3291,7 +3246,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                               className={`split-part-card${isSelected ? ' selected' : ''}${isRowFocused ? ' focused' : ''}${!item.enabled ? ' disabled' : ''}`}
                               data-testid={`split-part-row-${item.part.index}`}
                               role="group"
-                              aria-label={`${da ? 'Emne' : 'Part'} #${item.part.index}: ${item.partName}`}
+                              aria-label={`${tr("Part")} #${item.part.index}: ${item.partName}`}
                               aria-current={isRowFocused ? 'true' : undefined}
                               aria-describedby="split-rows-keyboard-hint"
                               tabIndex={isRowFocused || (focusedRowIdx < 0 && idx === 0) ? 0 : -1}
@@ -3312,7 +3267,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 <input
                                   type="checkbox"
                                   checked={item.enabled}
-                                  aria-label={`${da ? 'Medtag emne' : 'Include part'} ${item.part.index}`}
+                                  aria-label={`${tr("Include part")} ${item.part.index}`}
                                   onChange={(e) => updatePartEdit(item.part.id, { enabled: e.target.checked })}
                                 />
                                 <button
@@ -3320,7 +3275,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                   className={`split-swatch-btn${isSelected ? ' selected' : ''}`}
                                   style={{ background: color }}
                                   aria-pressed={isSelected}
-                                  title={da ? 'Vælg/fravælg til sammenlægning (Merge)' : 'Toggle selection for Merge'}
+                                  title={tr("Toggle selection for Merge")}
                                   onClick={() => toggleMergeSelection(item.part.id)}
                                 >
                                   {item.part.index}
@@ -3328,7 +3283,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 <input
                                   type="text"
                                   className="split-input-name"
-                                  aria-label={`${da ? 'Emnenavn' : 'Part name'} ${item.part.index}`}
+                                  aria-label={`${tr("Part name")} ${item.part.index}`}
                                   value={rawPartName}
                                   onChange={(e) => updatePartEdit(item.part.id, { partName: e.target.value })}
                                   onBlur={() => {
@@ -3339,9 +3294,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                       });
                                     }
                                   }}
-                                  placeholder={da ? 'Emnenavn' : 'Part name'}
+                                  placeholder={tr("Part name")}
                                 />
-                                <span className="split-dim-badge" title={da ? 'Mål (B × H)' : 'Bounding box size'}>
+                                <span className="split-dim-badge" title={tr("Bounding box size")}>
                                   {item.part.width.toFixed(1)}×{item.part.height.toFixed(1)} {workingDoc.settings.units}
                                   {item.part.holeCount > 0 ? ` · ${item.part.holeCount}h` : ''}
                                 </span>
@@ -3349,9 +3304,9 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                   type="button"
                                   className="mini-btn"
                                   onClick={() => setExpandedPartId(isExpanded ? null : item.part.id)}
-                                  title={da ? 'Vis tilknyttede tekster og egenskaber' : 'Show matched texts & properties'}
+                                  title={tr("Show matched texts & properties")}
                                 >
-                                  {item.matchedTexts.length} {da ? 'tekst' : 'txt'} {isExpanded ? '▾' : '▸'}
+                                  {item.matchedTexts.length} {tr("txt")} {isExpanded ? '▾' : '▸'}
                                 </button>
                               </div>
 
@@ -3363,27 +3318,25 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                     className="mini-btn"
                                     data-testid={`split-show-gap-btn-${item.part.index}`}
                                     onClick={() => frameMapOnGaps(item.part.id, item.part.openOutline?.gaps ?? [])}
-                                    title={da ? 'Zoom kortet ind på mellemrummet' : 'Zoom the map onto the gap'}
+                                    title={tr("Zoom the map onto the gap")}
                                   >
-                                    {da ? 'Vis' : 'Show'}
+                                    {tr("Show")}
                                   </button>
                                   <button
                                     type="button"
                                     className="mini-btn"
                                     data-testid={`split-close-gaps-btn-${item.part.index}`}
                                     onClick={() => closeOutlineGapsOf([item.part])}
-                                    title={da
-                                      ? 'Tegn en ret linje over mellemrummet (på konturens lag), så hullerne hører til pladen. Kan fortrydes.'
-                                      : 'Draw a straight line across the gap (on the outline\'s layer) so the holes belong to the plate. Undoable.'}
+                                    title={tr("Draw a straight line across the gap (on the outline's layer) so the holes belong to the plate. Undoable.")}
                                   >
-                                    {(item.part.openOutline?.gaps.length ?? 0) === 1 ? (da ? 'Luk mellemrum' : 'Close gap') : (da ? 'Luk mellemrummene' : 'Close gaps')}
+                                    {(item.part.openOutline?.gaps.length ?? 0) === 1 ? (tr("Close gap")) : (tr("Close gaps"))}
                                   </button>
                                 </div>
                               )}
 
                               <div className="split-part-fields">
                                 <label>
-                                  <span>{da ? 'Materiale' : 'Material'}</span>
+                                  <span>{tr("Material")}</span>
                                   <input
                                     type="text"
                                     value={rawMaterial}
@@ -3397,11 +3350,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                   />
                                 </label>
                                 <label className="narrow">
-                                  <span>{da ? 'Tykkelse' : 'Thick.'}</span>
+                                  <span>{tr("Thick.")}</span>
                                   <input
                                     type="text"
                                     value={rawThickness}
-                                    placeholder="5mm"
+                                    placeholder={tr("5mm")}
                                     onChange={(e) => updatePartEdit(item.part.id, { thickness: e.target.value })}
                                     onBlur={() => {
                                       if (edit?.thickness !== undefined) {
@@ -3411,7 +3364,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                   />
                                 </label>
                                 <label className="tiny">
-                                  <span>{da ? 'Antal' : 'Qty'}</span>
+                                  <span>{tr("Qty")}</span>
                                   <input
                                     type="number"
                                     min={1}
@@ -3436,9 +3389,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
                               {isDeleteOnly ? (
                                 <div className="split-muted" style={{ fontSize: 11 }}>
-                                  {da
-                                    ? 'Tekst slettes helt — intet frit egenskabsfelt skrives.'
-                                    : 'Text deleted completely — no custom property field written.'}
+                                  {tr("Text deleted completely — no custom property field written.")}
                                 </div>
                               ) : (
                                 <div className="split-part-free-row">
@@ -3448,7 +3399,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                       rows={freeRows}
                                       data-testid={`split-part-freefield-${item.part.index}`}
                                       value={rawFreeField}
-                                      placeholder={da ? 'Frit egenskabsfelt…' : 'Free property field…'}
+                                      placeholder={tr("Free property field…")}
                                       onChange={(e) => updatePartEdit(item.part.id, { freeFieldValue: e.target.value })}
                                     />
                                   </label>
@@ -3463,7 +3414,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                               {isExpanded && (
                                 <div className="split-part-expanded">
                                   <div className="split-expanded-row">
-                                    <span>{da ? 'Teksthandling for dette emne:' : 'Text action override:'}</span>
+                                    <span>{tr("Text action override:")}</span>
                                     <select
                                       value={partEdits[item.part.id]?.textActionOverride ?? 'default'}
                                       onChange={(e) =>
@@ -3485,7 +3436,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                   </div>
                                   {item.matchedTexts.length === 0 ? (
                                     <div className="split-muted">
-                                      {da ? 'Ingen tekst tilknyttet dette emne.' : 'No text matched to this part.'}
+                                      {tr("No text matched to this part.")}
                                     </div>
                                   ) : (
                                     <div className="split-matched-texts">
@@ -3494,13 +3445,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                           <span className="split-text-tag">{formatMatchReasonLabel(t.matchReason, da)}</span>
                                           <span className="split-text-body" title={t.cleanText}>{t.cleanText}</span>
                                           <select
-                                            aria-label={`${da ? 'Flyt tekst' : 'Reassign text'} ${t.cleanText}`}
+                                            aria-label={`${tr("Reassign text")} ${t.cleanText}`}
                                             value={item.part.id}
                                             onChange={(e) =>
                                               handleAssignText(t.id, e.target.value === '__UNASSIGN__' ? null : e.target.value)
                                             }
                                           >
-                                            <option value="__UNASSIGN__">{da ? '— Fjern kobling —' : '— Unassign —'}</option>
+                                            <option value="__UNASSIGN__">{tr("— Unassign —")}</option>
                                             {analysis.parts.map((p) => (
                                               <option key={p.id} value={p.id}>
                                                 #{p.index} {partEdits[p.id]?.partName ?? p.parsed.partName}
@@ -3529,9 +3480,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                             onClick={() => setShowUnassignedDrawer((v) => !v)}
                           >
                             <span>
-                              {da
-                                ? `Ikke-tilknyttede tekster / arknoter (${unassignedTexts.length})`
-                                : `Unassigned Texts / Sheet Notes (${unassignedTexts.length})`}
+                              {trFmt("Unassigned Texts / Sheet Notes ({v0})", { v0: unassignedTexts.length }, uiLang)}
                             </span>
                             <span>{showUnassignedDrawer ? '▾' : '▸'}</span>
                           </button>
@@ -3546,20 +3495,20 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                       <button
                                         type="button"
                                         className="mini-btn"
-                                        title={da ? 'Anvend materiale/tykkelse/note fra denne arknote på alle emner' : 'Apply material/thickness/note from this sheet note to all parts'}
+                                        title={tr("Apply material/thickness/note from this sheet note to all parts")}
                                         onClick={() => handleApplySheetNoteToAll(t)}
                                       >
-                                        {da ? 'Alle' : 'All'}
+                                        {tr("All")}
                                       </button>
                                     )}
                                     <select
-                                      aria-label={`${da ? 'Tilknyt tekst' : 'Assign unassigned text'} ${t.cleanText}`}
+                                      aria-label={`${tr("Assign unassigned text")} ${t.cleanText}`}
                                       value="__UNASSIGN__"
                                       onChange={(e) =>
                                         handleAssignText(t.id, e.target.value === '__UNASSIGN__' ? null : e.target.value)
                                       }
                                     >
-                                      <option value="__UNASSIGN__">{da ? 'Ignoreret (arknote)' : 'Ignored (sheet note)'}</option>
+                                      <option value="__UNASSIGN__">{tr("Ignored (sheet note)")}</option>
                                       {analysis.parts.map((p) => (
                                         <option key={p.id} value={p.id}>
                                           → #{p.index} {partEdits[p.id]?.partName ?? p.parsed.partName}
@@ -3583,21 +3532,21 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 <div className="split-settings-panel">
                   {/* Customer Profile Save/Import/Export */}
                   <div className="split-section">
-                    <div className="split-section-title">{da ? 'Kundeprofiler (genbrug pr. kunde)' : 'Customer Profiles (Save per Customer)'}</div>
+                    <div className="split-section-title">{tr("Customer Profiles (Save per Customer)")}</div>
                     <div className="split-btn-row">
                       <button type="button" className="mini-btn accent" onClick={() => setShowSaveProfileRow((v) => !v)}>
-                        {da ? 'Gem som kundeprofil…' : 'Save as Customer Profile…'}
+                        {tr("Save as Customer Profile…")}
                       </button>
                       {isCustomProfileSelected && (
                         <button type="button" className="mini-btn" onClick={handleDeleteCustomProfile}>
-                          {da ? 'Slet profil' : 'Delete Profile'}
+                          {tr("Delete Profile")}
                         </button>
                       )}
                       <button type="button" className="mini-btn" onClick={handleExportProfileJson}>
-                        {da ? 'Eksportér JSON' : 'Export JSON'}
+                        {tr("Export JSON")}
                       </button>
                       <button type="button" className="mini-btn" onClick={() => profileImportRef.current?.click()}>
-                        {da ? 'Importér JSON' : 'Import JSON'}
+                        {tr("Import JSON")}
                       </button>
                     </div>
                     {showSaveProfileRow && (
@@ -3605,7 +3554,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         <input
                           type="text"
                           data-testid="split-profile-name-input"
-                          placeholder={da ? 'Fx "Kunde A - Pos/Mat/Stk"' : 'e.g. "Customer A - Laser Sheet"'}
+                          placeholder={tr("e.g. \"Customer A - Laser Sheet\"")}
                           value={saveProfileName}
                           onChange={(e) => setSaveProfileName(e.target.value)}
                           onKeyDown={(e) => {
@@ -3613,7 +3562,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           }}
                         />
                         <button type="button" className="btn-primary" disabled={!saveProfileName.trim()} onClick={handleSaveCustomProfile}>
-                          {da ? 'Gem' : 'Save'}
+                          {tr("Save")}
                         </button>
                       </div>
                     )}
@@ -3621,23 +3570,23 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
                   {/* Geometry Detection */}
                   <div className="split-section">
-                    <div className="split-section-title">{da ? 'Emne-detektion & gruppering' : 'Part Detection & Grouping'}</div>
+                    <div className="split-section-title">{tr("Part Detection & Grouping")}</div>
                     <div className="split-form-grid">
                       <label>
-                        <span>{da ? 'Grupperingsmetode' : 'Detection Mode'}</span>
+                        <span>{tr("Detection Mode")}</span>
                         <select
                           data-testid="split-detection-mode"
                           value={profile.detectionMode}
                           onChange={(e) => updateProfile({ detectionMode: e.target.value as SplitDetectionMode })}
                         >
-                          <option value="contours-and-proximity">{da ? 'Auto: Konturer + Huller + Nærhed' : 'Auto: Contours + Holes + Proximity'}</option>
-                          <option value="proximity-clusters">{da ? 'Nærhedsklynger (åbne profiler / bukkelinjer)' : 'Proximity Clusters (open profiles / bend lines)'}</option>
-                          <option value="by-block">{da ? 'Pr. blok-indsættelse (INSERT)' : 'By Block Insert (INSERT)'}</option>
-                          <option value="by-layer">{da ? 'Pr. CAD-lag' : 'By CAD Layer'}</option>
+                          <option value="contours-and-proximity">{tr("Auto: Contours + Holes + Proximity")}</option>
+                          <option value="proximity-clusters">{tr("Proximity Clusters (open profiles / bend lines)")}</option>
+                          <option value="by-block">{tr("By Block Insert (INSERT)")}</option>
+                          <option value="by-layer">{tr("By CAD Layer")}</option>
                         </select>
                       </label>
                       <label>
-                        <span>{da ? `Nærhedsafstand (${workingDoc.settings.units}, 0=auto)` : `Proximity Gap (${workingDoc.settings.units}, 0=auto)`}</span>
+                        <span>{trFmt("Proximity Gap ({v0}, 0=auto)", { v0: workingDoc.settings.units }, uiLang)}</span>
                         <input
                           type="number"
                           min={0}
@@ -3653,30 +3602,30 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     <div className="split-check-grid">
                       <label className="split-inline-check">
                         <input type="checkbox" checked={profile.groupHoles} onChange={(e) => updateProfile({ groupHoles: e.target.checked })} />
-                        <span>{da ? 'Gruppér indre huller med ydre kontur' : 'Group interior holes with outer contour'}</span>
+                        <span>{tr("Group interior holes with outer contour")}</span>
                       </label>
                       <label className="split-inline-check">
                         <input type="checkbox" checked={profile.autoChainOpenContours} onChange={(e) => updateProfile({ autoChainOpenContours: e.target.checked })} />
-                        <span>{da ? 'Saml løse linjer/buer til lukkede emner' : 'Chain open LINE/ARC contours'}</span>
+                        <span>{tr("Chain open LINE/ARC contours")}</span>
                       </label>
                       <label className="split-inline-check">
                         <input type="checkbox" checked={profile.resolveBlocks} onChange={(e) => updateProfile({ resolveBlocks: e.target.checked })} />
-                        <span>{da ? 'Opløs blokke (INSERT)' : 'Resolve Block Inserts'}</span>
+                        <span>{tr("Resolve Block Inserts")}</span>
                       </label>
                       <label className="split-inline-check">
                         <input type="checkbox" checked={profile.ignoreEnclosingFrames} onChange={(e) => updateProfile({ ignoreEnclosingFrames: e.target.checked })} />
-                        <span>{da ? 'Ignorér ydre tegningsramme automatisk' : 'Auto-ignore enclosing border frame'}</span>
+                        <span>{tr("Auto-ignore enclosing border frame")}</span>
                       </label>
                       <label className="split-inline-check">
                         <input type="checkbox" checked={Boolean(profile.keepDimensions)} onChange={(e) => updateProfile({ keepDimensions: e.target.checked })} />
-                        <span>{da ? 'Behold målsætninger i eksporterede filer' : 'Keep dimension entities in exported parts'}</span>
+                        <span>{tr("Keep dimension entities in exported parts")}</span>
                       </label>
                     </div>
                   </div>
 
                   {/* Layer Filter */}
                   <div className="split-section">
-                    <div className="split-section-title">{da ? 'Lagfilter (klik for at inkludere/ekskludere geometri & tekst)' : 'Layer Filter (click to include/exclude geometry & text)'}</div>
+                    <div className="split-section-title">{tr("Layer Filter (click to include/exclude geometry & text)")}</div>
                     <div className="split-layer-chips">
                       {analysis.layerStats.map((ls) => (
                         <button
@@ -3694,27 +3643,25 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
                   {/* Text Association */}
                   <div className="split-section">
-                    <div className="split-section-title">{da ? 'Tekst-kobling til emner' : 'Text-to-Part Association'}</div>
+                    <div className="split-section-title">{tr("Text-to-Part Association")}</div>
                     <div className="split-form-grid">
                       <label>
-                        <span>{da ? 'Retningspræference' : 'Direction Preference'}</span>
+                        <span>{tr("Direction Preference")}</span>
                         <select
                           value={profile.textDirection}
                           onChange={(e) => updateProfile({ textDirection: e.target.value as SplitTextAssociationDirection })}
                         >
-                          <option value="any">{da ? 'Alle retninger (nærmeste)' : 'Any direction (nearest)'}</option>
-                          <option value="inside">{da ? 'Kun inde i emnet' : 'Inside part only'}</option>
-                          <option value="below">{da ? 'Under emnet' : 'Below part'}</option>
-                          <option value="above">{da ? 'Over emnet' : 'Above part'}</option>
-                          <option value="right">{da ? 'Til højre for emnet' : 'Right of part'}</option>
-                          <option value="left">{da ? 'Til venstre for emnet' : 'Left of part'}</option>
+                          <option value="any">{tr("Any direction (nearest)")}</option>
+                          <option value="inside">{tr("Inside part only")}</option>
+                          <option value="below">{tr("Below part")}</option>
+                          <option value="above">{tr("Above part")}</option>
+                          <option value="right">{tr("Right of part")}</option>
+                          <option value="left">{tr("Left of part")}</option>
                         </select>
                       </label>
                       <label>
                         <span>
-                          {da
-                            ? `Maks. søgeafstand (${workingDoc.settings.units})`
-                            : `Max Search Distance (${workingDoc.settings.units})`}
+                          {trFmt("Max Search Distance ({v0})", { v0: workingDoc.settings.units }, uiLang)}
                         </span>
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                           <label className="split-inline-check" style={{ whiteSpace: 'nowrap' }}>
@@ -3727,7 +3674,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 })
                               }
                             />
-                            <span>Auto ({analysis.effectiveSearchDistance.toFixed(0)})</span>
+                            <span>{tr("Auto (")}{analysis.effectiveSearchDistance.toFixed(0)})</span>
                           </label>
                           {profile.textSearchDistance !== 'auto' && (
                             <input
@@ -3751,7 +3698,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           checked={profile.includeBlockAttributes}
                           onChange={(e) => updateProfile({ includeBlockAttributes: e.target.checked })}
                         />
-                        <span>{da ? 'Læs blok-attributter (ATTRIB)' : 'Read Block Attributes (ATTRIB)'}</span>
+                        <span>{tr("Read Block Attributes (ATTRIB)")}</span>
                       </label>
                       <label className="split-inline-check">
                         <input
@@ -3759,7 +3706,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           checked={profile.includeDimensionsAsText}
                           onChange={(e) => updateProfile({ includeDimensionsAsText: e.target.checked })}
                         />
-                        <span>{da ? 'Medtag målsætningstekst (overrides)' : 'Include dimension text overrides'}</span>
+                        <span>{tr("Include dimension text overrides")}</span>
                       </label>
                       {activeSourceId === 'active-selection' && (
                         <label className="split-inline-check">
@@ -3768,7 +3715,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                             checked={Boolean(profile.onlySelectedTexts)}
                             onChange={(e) => updateProfile({ onlySelectedTexts: e.target.checked })}
                           />
-                          <span>{da ? 'Kun tekster i markeringen' : 'Only texts inside selection'}</span>
+                          <span>{tr("Only texts inside selection")}</span>
                         </label>
                       )}
                     </div>
@@ -3776,33 +3723,33 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
                   {/* Customer Text Parsing Rules + Live Preview */}
                   <div className="split-section">
-                    <div className="split-section-title">{da ? 'Tolkning af materiale & antal' : 'Material & Quantity Text Parser'}</div>
+                    <div className="split-section-title">{tr("Material & Quantity Text Parser")}</div>
                     <div className="split-form-grid">
                       <label>
-                        <span>{da ? 'Tolkningsmetode' : 'Parse Mode'}</span>
+                        <span>{tr("Parse Mode")}</span>
                         <select
                           data-testid="split-parse-mode"
                           value={profile.parseMode}
                           onChange={(e) => updateProfile({ parseMode: e.target.value as SplitTextParseMode })}
                         >
-                          <option value="smart-auto">Smart Auto (DK / EN / DE / ISO)</option>
-                          <option value="delimiter">{da ? 'Fast opdeling (linjer / separator)' : 'Fixed Delimiter / Line Order'}</option>
-                          <option value="custom-regex">{da ? 'Brugerdefineret Regex' : 'Custom Regex Rules'}</option>
+                          <option value="smart-auto">{tr("Smart Auto (DK / EN / DE / ISO)")}</option>
+                          <option value="delimiter">{tr("Fixed Delimiter / Line Order")}</option>
+                          <option value="custom-regex">{tr("Custom Regex Rules")}</option>
                         </select>
                       </label>
                       {profile.parseMode === 'delimiter' && (
                         <label>
-                          <span>{da ? 'Separator' : 'Delimiter'}</span>
+                          <span>{tr("Delimiter")}</span>
                           <select
                             value={profile.delimiter}
                             onChange={(e) => updateProfile({ delimiter: e.target.value as SplitCustomerProfile['delimiter'] })}
                           >
-                            <option value={'\n'}>{da ? 'Linjeskift (linje 1, 2, 3…)' : 'Newline (Line 1, 2, 3…)'}</option>
-                            <option value="/">{da ? 'Skråstreg ( / )' : 'Slash ( / )'}</option>
-                            <option value=";">{da ? 'Semikolon ( ; )' : 'Semicolon ( ; )'}</option>
-                            <option value=",">{da ? 'Komma ( , )' : 'Comma ( , )'}</option>
-                            <option value="|">{da ? 'Lodret streg ( | )' : 'Pipe ( | )'}</option>
-                            <option value="-">{da ? 'Bindestreg ( - )' : 'Dash ( - )'}</option>
+                            <option value={'\n'}>{tr("Newline (Line 1, 2, 3…)")}</option>
+                            <option value="/">{tr("Slash ( / )")}</option>
+                            <option value=";">{tr("Semicolon ( ; )")}</option>
+                            <option value=",">{tr("Comma ( , )")}</option>
+                            <option value="|">{tr("Pipe ( | )")}</option>
+                            <option value="-">{tr("Dash ( - )")}</option>
                           </select>
                         </label>
                       )}
@@ -3813,7 +3760,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                         <div className="split-slot-grid">
                           {profile.delimiterSlots.map((slotVal, slotIdx) => (
                             <label key={slotIdx}>
-                              <span>{da ? `Felt ${slotIdx + 1}` : `Slot ${slotIdx + 1}`}</span>
+                              <span>{trFmt("Slot {v0}", { v0: slotIdx + 1 }, uiLang)}</span>
                               <div style={{ display: 'flex', gap: 4 }}>
                                 <select
                                   style={{ flex: 1 }}
@@ -3857,7 +3804,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                               updateProfile({ delimiterSlots: [...profile.delimiterSlots, 'freeField'] })
                             }
                           >
-                            + {da ? 'Tilføj felt' : 'Add Slot'} ({profile.delimiterSlots.length}/8)
+                            + {tr("Add Slot")} ({profile.delimiterSlots.length}/8)
                           </button>
                         )}
                       </>
@@ -3866,37 +3813,37 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     {profile.parseMode === 'custom-regex' && (
                       <div className="split-form-grid" style={{ marginTop: 8 }}>
                         <label>
-                          <span>{da ? 'Emnenavn Regex' : 'Part Name Regex'}</span>
+                          <span>{tr("Part Name Regex")}</span>
                           <input
                             type="text"
-                            placeholder="Pos\s*(\d+)"
+                            placeholder={tr("Pos\\s*(\\d+)")}
                             value={profile.customRegex.partName}
                             onChange={(e) => updateProfile({ customRegex: { ...profile.customRegex, partName: e.target.value } })}
                           />
                         </label>
                         <label>
-                          <span>{da ? 'Materiale Regex' : 'Material Regex'}</span>
+                          <span>{tr("Material Regex")}</span>
                           <input
                             type="text"
-                            placeholder="(S235|304L?|Alu\s*\d+)"
+                            placeholder={tr("(S235|304L?|Alu\\s*\\d+)")}
                             value={profile.customRegex.material}
                             onChange={(e) => updateProfile({ customRegex: { ...profile.customRegex, material: e.target.value } })}
                           />
                         </label>
                         <label>
-                          <span>{da ? 'Tykkelse Regex' : 'Thickness Regex'}</span>
+                          <span>{tr("Thickness Regex")}</span>
                           <input
                             type="text"
-                            placeholder="(\d+(?:[.,]\d+)?\s*mm)"
+                            placeholder={tr("(\\d+(?:[.,]\\d+)?\\s*mm)")}
                             value={profile.customRegex.thickness}
                             onChange={(e) => updateProfile({ customRegex: { ...profile.customRegex, thickness: e.target.value } })}
                           />
                         </label>
                         <label>
-                          <span>{da ? 'Antal Regex' : 'Quantity Regex'}</span>
+                          <span>{tr("Quantity Regex")}</span>
                           <input
                             type="text"
-                            placeholder="(\d+)\s*(?:stk|x|pcs)"
+                            placeholder={tr("(\\d+)\\s*(?:stk|x|pcs)")}
                             value={profile.customRegex.quantity}
                             onChange={(e) => updateProfile({ customRegex: { ...profile.customRegex, quantity: e.target.value } })}
                           />
@@ -3907,14 +3854,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     {sampleParsedPart && sampleParsedPart.parsed.rawCombined && (
                       <div className="split-live-parse-box" data-testid="split-live-parse-preview">
                         <div className="split-live-parse-raw">
-                          <strong>{da ? `Live-test (Emne #${sampleParsedPart.index}):` : `Live Test (Part #${sampleParsedPart.index}):`}</strong>{' '}
+                          <strong>{trFmt("Live Test (Part #{v0}):", { v0: sampleParsedPart.index }, uiLang)}</strong>{' '}
                           <code>{sampleParsedPart.parsed.rawCombined.replace(/\n/g, ' ↵ ')}</code>
                         </div>
                         <div className="split-live-parse-out">
-                          <span>{da ? 'Navn' : 'Name'}: <b>{sampleParsedPart.parsed.partName}</b></span>
-                          <span>{da ? 'Mat.' : 'Mat'}: <b>{sampleParsedPart.parsed.material || '—'}</b></span>
-                          <span>{da ? 'Tyk.' : 'Thk'}: <b>{sampleParsedPart.parsed.thickness || '—'}</b></span>
-                          <span>{da ? 'Antal' : 'Qty'}: <b>{sampleParsedPart.parsed.quantity}</b></span>
+                          <span>{tr("Name")}: <b>{sampleParsedPart.parsed.partName}</b></span>
+                          <span>{tr("Mat")}: <b>{sampleParsedPart.parsed.material || '—'}</b></span>
+                          <span>{tr("Thk")}: <b>{sampleParsedPart.parsed.thickness || '—'}</b></span>
+                          <span>{tr("Qty")}: <b>{sampleParsedPart.parsed.quantity}</b></span>
                         </div>
                       </div>
                     )}
@@ -3927,7 +3874,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 <div className="split-settings-panel">
                   <div className="split-section">
                     <div className="split-section-title">
-                      {da ? 'Handling for materiale- & antalstekst ved emnerne' : 'Action for Material & Quantity Text Next to Parts'}
+                      {tr("Action for Material & Quantity Text Next to Parts")}
                     </div>
                     <div className="split-radio-cards">
                       {(
@@ -3983,7 +3930,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     {profile.textAction === 'move-to-layer' && (
                       <div className="split-form-grid" style={{ marginTop: 8 }}>
                         <label>
-                          <span>{da ? 'Mållag til tekst' : 'Target Text Layer'}</span>
+                          <span>{tr("Target Text Layer")}</span>
                           <input
                             type="text"
                             value={profile.targetTextLayer}
@@ -3999,21 +3946,21 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   {profile.textAction !== 'delete-only' && (
                     <div className="split-section">
                       <div className="split-section-title">
-                        {da ? 'Frit egenskabsfelt (Custom Property)' : 'Free Property Field (Custom Property)'}
+                        {tr("Free Property Field (Custom Property)")}
                       </div>
                       <div className="split-form-grid">
                         <label>
-                          <span>{da ? 'Feltnavn (frit valg)' : 'Free Field Name'}</span>
+                          <span>{tr("Free Field Name")}</span>
                           <input
                             type="text"
                             data-testid="split-free-field-name"
                             value={profile.freeFieldName}
                             onChange={(e) => updateProfile({ freeFieldName: e.target.value })}
-                            placeholder="PartInfo / Notes / KundeInfo"
+                            placeholder={tr("PartInfo / Notes / KundeInfo")}
                           />
                         </label>
                         <label>
-                          <span>{da ? 'Indholdsskabelon' : 'Field Value Template'}</span>
+                          <span>{tr("Field Value Template")}</span>
                           <input
                             type="text"
                             data-testid="split-free-field-template"
@@ -4043,7 +3990,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       </div>
                       {freeFieldPreview && (
                         <div className="split-preview-line">
-                          <span>{da ? 'Eksempel (Emne #1):' : 'Preview (Part #1):'}</span>
+                          <span>{tr("Preview (Part #1):")}</span>
                           <code>{profile.freeFieldName || 'PartInfo'} = {freeFieldPreview.replace(/\n/g, ' ↵ ')}</code>
                         </div>
                       )}
@@ -4054,15 +4001,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           onChange={(e) => updateProfile({ writeStructuredProperties: e.target.checked })}
                         />
                         <span>
-                          {da
-                            ? 'Skriv også strukturerede felter (PartName, Material, Thickness, Quantity, PartSize)'
-                            : 'Also write structured fields (PartName, Material, Thickness, Quantity, PartSize)'}
+                          {tr("Also write structured fields (PartName, Material, Thickness, Quantity, PartSize)")}
                         </span>
                       </label>
 
                       <div className="split-extra-props">
                         <div className="split-extra-hdr">
-                          <span>{da ? 'Ekstra brugerdefinerede felter' : 'Extra Custom Properties'}</span>
+                          <span>{tr("Extra Custom Properties")}</span>
                           <button
                             type="button"
                             className="mini-btn"
@@ -4072,14 +4017,14 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                               })
                             }
                           >
-                            + {da ? 'Tilføj felt' : 'Add Field'}
+                            + {tr("Add Field")}
                           </button>
                         </div>
                         {profile.extraProperties.map((ep, idx) => (
                           <div key={idx} className="split-extra-row">
                             <input
                               type="text"
-                              placeholder={da ? 'Feltnavn (fx Kunde)' : 'Field key (e.g. Customer)'}
+                              placeholder={tr("Field key (e.g. Customer)")}
                               value={ep.key}
                               onChange={(e) => {
                                 const next = profile.extraProperties.map((x, i) =>
@@ -4090,7 +4035,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                             />
                             <input
                               type="text"
-                              placeholder={da ? 'Værdi eller {token}' : 'Value or {token}'}
+                              placeholder={tr("Value or {token}")}
                               value={ep.value}
                               onChange={(e) => {
                                 const next = profile.extraProperties.map((x, i) =>
@@ -4102,7 +4047,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                             <button
                               type="button"
                               className="mini-btn"
-                              aria-label={da ? 'Fjern ekstra felt' : 'Remove extra property'}
+                              aria-label={tr("Remove extra property")}
                               onClick={() =>
                                 updateProfile({
                                   extraProperties: profile.extraProperties.filter((_, i) => i !== idx),
@@ -4119,38 +4064,38 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
                   {/* Format, Origin & Filename */}
                   <div className="split-section">
-                    <div className="split-section-title">{da ? 'Filformat, nulpunkt & filnavne' : 'Format, Origin & Filenames'}</div>
+                    <div className="split-section-title">{tr("Format, Origin & Filenames")}</div>
                     <div className="split-form-grid">
                       <label>
-                        <span>{da ? 'Eksportformat' : 'Export Format'}</span>
+                        <span>{tr("Export Format")}</span>
                         <select
                           data-testid="split-export-format"
                           value={profile.exportFormat}
                           onChange={(e) => updateProfile({ exportFormat: e.target.value as SplitExportFormat })}
                         >
                           <option value="dxf">
-                            {da ? 'DXF (.dxf — med $CUSTOMPROPERTY)' : 'DXF (.dxf — with $CUSTOMPROPERTY)'}
+                            {tr("DXF (.dxf — with $CUSTOMPROPERTY)")}
                           </option>
                           <option value="dwg">
-                            {da ? 'DWG (.dwg — geometri uden $CUSTOMPROPERTY)' : 'DWG (.dwg — geometry only, no $CUSTOMPROPERTY)'}
+                            {tr("DWG (.dwg — geometry only, no $CUSTOMPROPERTY)")}
                           </option>
                           <option value="f2d">
-                            {da ? 'Desk2D-projekt (.f2d — fulde egenskaber)' : 'Desk2D Project (.f2d — full properties)'}
+                            {tr("Desk2D Project (.f2d — full properties)")}
                           </option>
                           <option value="svg">
-                            {da ? 'SVG-vektor (.svg — 1:1 med metadata)' : 'SVG Vector (.svg — 1:1 with metadata)'}
+                            {tr("SVG Vector (.svg — 1:1 with metadata)")}
                           </option>
                         </select>
                       </label>
                       <label>
-                        <span>{da ? 'Koordinat-nulpunkt' : 'Part Origin Alignment'}</span>
+                        <span>{tr("Part Origin Alignment")}</span>
                         <select
                           value={profile.originMode}
                           onChange={(e) => updateProfile({ originMode: e.target.value as SplitOriginMode })}
                         >
-                          <option value="origin-bottom-left">{da ? 'Flyt bund-venstre til (0, 0)' : 'Move bottom-left to (0, 0)'}</option>
-                          <option value="origin-center">{da ? 'Centrér på (0, 0)' : 'Center on (0, 0)'}</option>
-                          <option value="keep-world">{da ? 'Behold originale koordinater' : 'Keep original coordinates'}</option>
+                          <option value="origin-bottom-left">{tr("Move bottom-left to (0, 0)")}</option>
+                          <option value="origin-center">{tr("Center on (0, 0)")}</option>
+                          <option value="keep-world">{tr("Keep original coordinates")}</option>
                         </select>
                       </label>
                     </div>
@@ -4165,9 +4110,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       return (
                         <div className="split-notice warn" style={{ marginTop: 8 }} role="note">
                           <span>
-                            {da
-                              ? 'Bemærk: Binær .dwg gemmer ikke brugerdefinerede egenskabsfelter indeni filen — egenskaber gemmes i BOM CSV / Manifest JSON.'
-                              : 'Note: Legacy binary .dwg does not embed custom property fields — custom properties are preserved in BOM CSV / Manifest JSON.'}
+                            {tr("Note: Legacy binary .dwg does not embed custom property fields — custom properties are preserved in BOM CSV / Manifest JSON.")}
                           </span>
                         </div>
                       );
@@ -4175,13 +4118,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
 
                     <div className="split-form-grid" style={{ marginTop: 8 }}>
                       <label style={{ gridColumn: '1 / -1' }}>
-                        <span>{da ? 'Filnavnsskabelon' : 'Filename Template'}</span>
+                        <span>{tr("Filename Template")}</span>
                         <input
                           type="text"
                           data-testid="split-filename-template"
                           value={profile.fileNameTemplate}
                           onChange={(e) => updateProfile({ fileNameTemplate: e.target.value })}
-                          placeholder="{part}_{material}_{thickness}_{qty}x"
+                          placeholder={tr("{part}_{material}_{thickness}_{qty}x")}
                         />
                       </label>
                     </div>
@@ -4205,7 +4148,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     </div>
                     {enabledParts.length > 0 && (
                       <div className="split-preview-line">
-                        <span>{da ? 'Eksempler:' : 'Preview:'}</span>
+                        <span>{tr("Preview:")}</span>
                         <code>
                           {enabledParts
                             .slice(0, 3)
@@ -4223,7 +4166,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           checked={profile.includeBomCsv}
                           onChange={(e) => updateProfile({ includeBomCsv: e.target.checked })}
                         />
-                        <span>{da ? 'Medtag stykliste (parts_bom.csv til Excel)' : 'Include parts_bom.csv (Excel UTF-8)'}</span>
+                        <span>{tr("Include parts_bom.csv (Excel UTF-8)")}</span>
                       </label>
                       <label className="split-inline-check">
                         <input
@@ -4231,19 +4174,19 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                           checked={profile.includeManifestJson}
                           onChange={(e) => updateProfile({ includeManifestJson: e.target.checked })}
                         />
-                        <span>{da ? 'Medtag parts_manifest.json' : 'Include parts_manifest.json'}</span>
+                        <span>{tr("Include parts_manifest.json")}</span>
                       </label>
                     </div>
                     {profile.includeBomCsv && (
                       <div className="split-form-grid" style={{ marginTop: 6 }}>
                         <label>
-                          <span>{da ? 'CSV-separator (Excel)' : 'CSV Delimiter (Excel)'}</span>
+                          <span>{tr("CSV Delimiter (Excel)")}</span>
                           <select
                             value={profile.csvDelimiter ?? ';'}
                             onChange={(e) => updateProfile({ csvDelimiter: e.target.value as ',' | ';' })}
                           >
-                            <option value=";">{da ? 'Semikolon ( ; ) — Dansk / Europæisk Excel' : 'Semicolon ( ; ) — DK / DE / EU Excel'}</option>
-                            <option value=",">{da ? 'Komma ( , ) — International / US Excel' : 'Comma ( , ) — US / International Excel'}</option>
+                            <option value=";">{tr("Semicolon ( ; ) — DK / DE / EU Excel")}</option>
+                            <option value=",">{tr("Comma ( , ) — US / International Excel")}</option>
                           </select>
                         </label>
                       </div>
@@ -4260,19 +4203,15 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           <div className="split-confirm-bar" role="alert" data-testid="split-dwg-dataloss-bar">
             <span>
               {dwgFooterAlert === 'loss-risk'
-                ? da
-                  ? 'Advarsel: Binær .dwg gemmer ikke egenskabsfelter indeni filen, og BOM CSV / Manifest JSON er slået fra — valgt "flyt til egenskabsfelt" mister tekstmetadata ved eksport.'
-                  : 'Warning: Legacy binary .dwg cannot embed custom property fields and BOM CSV / Manifest JSON are off — parts using "move to property" will lose extracted text metadata on export.'
-                : da
-                  ? 'Bemærk: Binær .dwg gemmer ikke brugerdefinerede egenskabsfelter indeni filen, og BOM CSV / Manifest JSON er slået fra — egenskabsfelter udelades i eksporten.'
-                  : 'Note: Legacy binary .dwg does not embed custom property fields and BOM CSV / Manifest JSON are off — custom properties will be omitted from export.'}
+                ? tr("Warning: Legacy binary .dwg cannot embed custom property fields and BOM CSV / Manifest JSON are off — parts using \"move to property\" will lose extracted text metadata on export.")
+                : tr("Note: Legacy binary .dwg does not embed custom property fields and BOM CSV / Manifest JSON are off — custom properties will be omitted from export.")}
             </span>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button type="button" className="mini-btn" onClick={() => updateProfile({ includeBomCsv: true })}>
-                {da ? 'Aktivér BOM CSV' : 'Enable BOM CSV'}
+                {tr("Enable BOM CSV")}
               </button>
               <button type="button" className="btn-primary" onClick={() => updateProfile({ exportFormat: 'dxf' })}>
-                {da ? 'Skift til DXF' : 'Switch to DXF'}
+                {tr("Switch to DXF")}
               </button>
             </div>
           </div>
@@ -4283,25 +4222,25 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           <div className="split-footer-summary">
             <strong>
               {enabledParts.length}/{analysis.parts.length}{' '}
-              {analysis.parts.length === 1 ? (da ? 'emne valgt' : 'part selected') : (da ? 'emner valgt' : 'parts selected')}
+              {analysis.parts.length === 1 ? (tr("part selected")) : (tr("parts selected"))}
             </strong>
             <span>·</span>
             <span>{profile.exportFormat.toUpperCase()}</span>
             <span>·</span>
             <span>
               {profile.textAction === 'move-to-property'
-                ? `${da ? 'Tekst → ' : 'Text → '}${profile.freeFieldName || 'PartInfo'}`
+                ? `${tr("Text → ")}${profile.freeFieldName || 'PartInfo'}`
                 : profile.textAction === 'delete-only'
-                  ? da ? 'Slet tekst' : 'Delete text'
+                  ? tr("Delete text")
                   : profile.textAction === 'move-to-layer'
-                    ? `${da ? 'Lag: ' : 'Layer: '}${profile.targetTextLayer}`
-                    : da ? 'Behold tekst' : 'Keep text'}
+                    ? `${tr("Layer: ")}${profile.targetTextLayer}`
+                    : tr("Keep text")}
             </span>
           </div>
 
           <div className="split-footer-buttons">
             <button type="button" className="btn-secondary" onClick={requestClose}>
-              {da ? 'Luk' : 'Close'}
+              {tr("Close")}
             </button>
 
             {analysis.parts.length === 0 ? (
@@ -4312,7 +4251,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     className="btn-secondary"
                     onClick={() => switchSource('active-all')}
                   >
-                    {da ? 'Analysér hele tegningen' : 'Analyze Whole Drawing'}
+                    {tr("Analyze Whole Drawing")}
                   </button>
                 )}
                 <button
@@ -4321,7 +4260,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   data-testid="split-load-files-cta"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  {da ? 'Indlæs CAD-fil(er)…' : 'Load CAD File(s)…'}
+                  {tr("Load CAD File(s)…")}
                 </button>
               </>
             ) : (
@@ -4340,18 +4279,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     title={
                       cleanupPreview.blockedByPropertyLimit
                         ? cleanupPreview.propertyLimitReason === 'length'
-                          ? da
-                            ? 'Blokeret: En brugerdefineret egenskab overskrider længdegrænsen (256 tegn pr. nøgle / 16 KB pr. værdi).'
-                            : 'Blocked: A custom property exceeds the length limit (256-char key / 16 KB value).'
-                          : da
-                            ? 'Blokeret: Tegningen vil overskride grænsen på 256 brugerdefinerede egenskaber.'
-                            : 'Blocked: Drawing would exceed the 256 custom property limit.'
-                        : da
-                          ? 'Fjern eller flyt matchede tekster direkte i den aktive tegning (bevarer eksportmetadata)'
-                          : 'Delete or move matched texts directly in the active drawing (preserves export metadata)'
+                          ? tr("Blocked: A custom property exceeds the length limit (256-char key / 16 KB value).")
+                          : tr("Blocked: Drawing would exceed the 256 custom property limit.")
+                        : tr("Delete or move matched texts directly in the active drawing (preserves export metadata)")
                     }
                   >
-                    {da ? `Rens aktiv tegning (${cleanupPreview.affectedTextCount})` : `Clean Active Drawing (${cleanupPreview.affectedTextCount})`}
+                    {trFmt("Clean Active Drawing ({v0})", { v0: cleanupPreview.affectedTextCount }, uiLang)}
                   </button>
                 )}
                 <button
@@ -4362,9 +4295,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   onClick={handleOpenInTabs}
                   title={
                     enabledParts.length > 20
-                      ? da
-                        ? `Åbner de første 20 faner (brug Eksportér ZIP for alle ${enabledParts.length})`
-                        : `Opens first 20 tabs (use Export ZIP for all ${enabledParts.length})`
+                      ? trFmt("Opens first 20 tabs (use Export ZIP for all {v0})", { v0: enabledParts.length }, uiLang)
                       : undefined
                   }
                 >
@@ -4380,7 +4311,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     disabled={enabledParts.length === 0}
                     onClick={() => void handleSaveToFolder()}
                   >
-                    {da ? 'Gem i mappe…' : 'Save to Folder…'}
+                    {tr("Save to Folder…")}
                   </button>
                 )}
                 <button
@@ -4390,7 +4321,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   disabled={enabledParts.length === 0}
                   onClick={handleExportZip}
                 >
-                  {da ? `Eksportér ZIP (${enabledParts.length})` : `Export ZIP (${enabledParts.length})`}
+                  {trFmt("Export ZIP ({v0})", { v0: enabledParts.length }, uiLang)}
                 </button>
               </>
             )}

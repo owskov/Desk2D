@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Point2D, RAD2DEG } from '@geom/index';
 import {
+  APP_LANGUAGES,
   AppLanguage,
   CadDocument,
   DrawingSettings,
   isCommandVisibleInUi,
   isFeatureEnabled,
   OsnapModes,
+  trFmt,
+  trUi,
   tUi,
   worldToUcs,
 } from '@core/index';
@@ -20,6 +23,7 @@ interface StatusBarProps {
   activeZoom?: number;
   uiLang?: AppLanguage;
   onToggleLanguage?: () => void;
+  onSelectLanguage?: (lang: AppLanguage) => void;
   onUpdateSettings: (patch: Partial<DrawingSettings>) => void;
   onUpdateOsnap: (patch: Partial<OsnapModes>) => void;
   onRunCommand?: (cmd: string) => void;
@@ -41,6 +45,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   activeZoom,
   uiLang = 'en',
   onToggleLanguage,
+  onSelectLanguage,
   onUpdateSettings,
   onUpdateOsnap,
   onRunCommand,
@@ -53,7 +58,29 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const [showOsnapMenu, setShowOsnapMenu] = useState(false);
   const [showPolarMenu, setShowPolarMenu] = useState(false);
   const [showConstrMenu, setShowConstrMenu] = useState(false);
+  const [showLangMenu, setShowLangMenu] = useState(false);
+  const langWrapRef = useRef<HTMLDivElement | null>(null);
+  const tr = (text: string, ctx?: string) => trUi(text, uiLang, ctx);
   const s = doc.settings;
+
+  useEffect(() => {
+    if (!showLangMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (langWrapRef.current && !langWrapRef.current.contains(e.target as Node)) {
+        setShowLangMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowLangMenu(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [showLangMenu]);
+
   // Preview toggles stay visible if the drawing already uses them, so state is never stranded.
   const showConstrToggle =
     isFeatureEnabled('parametric_constraints', showPreviewFeatures) ||
@@ -104,29 +131,38 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const initialDisp = ucsCustom ? worldToUcs(lastWorldRef.current, doc.ucs) : lastWorldRef.current;
 
   const osnapItems: Array<{ key: keyof OsnapModes; label: string }> = [
-    { key: 'endpoint', label: 'Endpoint (END)' },
-    { key: 'midpoint', label: 'Midpoint (MID)' },
-    { key: 'center', label: 'Center (CEN)' },
-    { key: 'geometricCenter', label: 'Geometric Center' },
-    { key: 'quadrant', label: 'Quadrant (QUA)' },
-    { key: 'intersection', label: 'Intersection (INT)' },
-    { key: 'perpendicular', label: 'Perpendicular (PER)' },
-    { key: 'tangent', label: 'Tangent (TAN)' },
-    { key: 'extension', label: 'Extension (EXT)' },
-    { key: 'parallel', label: 'Parallel (PAR)' },
-    { key: 'insertion', label: 'Insertion (INS)' },
-    { key: 'node', label: 'Node (NOD)' },
-    { key: 'nearest', label: 'Nearest (NEA)' },
+    { key: 'endpoint', label: tr('Endpoint (END)') },
+    { key: 'midpoint', label: tr('Midpoint (MID)') },
+    { key: 'center', label: tr('Center (CEN)') },
+    { key: 'geometricCenter', label: tr('Geometric Center') },
+    { key: 'quadrant', label: tr('Quadrant (QUA)') },
+    { key: 'intersection', label: tr('Intersection (INT)') },
+    { key: 'perpendicular', label: tr('Perpendicular (PER)') },
+    { key: 'tangent', label: tr('Tangent (TAN)') },
+    { key: 'extension', label: tr('Extension (EXT)') },
+    { key: 'parallel', label: tr('Parallel (PAR)') },
+    { key: 'insertion', label: tr('Insertion (INS)') },
+    { key: 'node', label: tr('Node (NOD)') },
+    { key: 'nearest', label: tr('Nearest (NEA)') },
   ];
 
   return (
     <footer className="cad-statusbar" data-testid="statusbar">
       {/* Live World / UCS Coordinates */}
-      <div className="status-coords" title={ucsCustom ? `UCS Coordinates (${(doc.ucs.rotation * RAD2DEG).toFixed(1)}°)` : 'World Coordinates (X, Y)'}>
+      <div
+        className="status-coords"
+        title={
+          ucsCustom
+            ? trFmt('UCS Coordinates ({deg}°)', { deg: (doc.ucs.rotation * RAD2DEG).toFixed(1) }, uiLang)
+            : tr('World Coordinates (X, Y)')
+        }
+      >
         <span ref={xSpanRef}>{ucsCustom ? 'uX:' : 'X:'} {initialDisp.x.toFixed(safePrec)}</span>
         <span ref={ySpanRef}>{ucsCustom ? 'uY:' : 'Y:'} {initialDisp.y.toFixed(safePrec)}</span>
         <span className="status-sel-badge" data-testid="status-sel-badge">
-          {selectedCount > 0 ? `${selectedCount} sel` : `${doc.entities.length} obj`}
+          {selectedCount > 0
+            ? trFmt('{count} sel', { count: selectedCount }, uiLang)
+            : trFmt('{count} obj', { count: doc.entities.length }, uiLang)}
         </span>
       </div>
 
@@ -138,7 +174,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`space-tab ${doc.activeSpace === 'model' ? 'active' : ''}`}
           onClick={() => onSwitchSpace('model')}
         >
-          Model
+          {tUi('status.model', uiLang)}
         </button>
         {doc.layouts.map((l) => (
           <button
@@ -159,7 +195,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           type="button"
           className={`st-btn ${s.gridVisible ? 'on' : ''}`}
           onClick={() => onUpdateSettings({ gridVisible: !s.gridVisible })}
-          title="Display Drawing Grid (F7)"
+          title={tr('Display Drawing Grid (F7)')}
         >
           {tUi('status.grid', uiLang)}
         </button>
@@ -167,15 +203,15 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           type="button"
           className={`st-btn ${s.snapEnabled ? 'on' : ''}`}
           onClick={() => onUpdateSettings({ snapEnabled: !s.snapEnabled })}
-          title="Snap to Grid (F9)"
+          title={tr('Snap to Grid (F9)')}
         >
-          SNAP
+          {tUi('status.snap', uiLang)}
         </button>
         <button
           type="button"
           className={`st-btn ${s.ortho ? 'on' : ''}`}
           onClick={() => onUpdateSettings({ ortho: !s.ortho, polar: s.ortho ? s.polar : false })}
-          title="Restrict Cursor Orthogonally (F8)"
+          title={tr('Restrict Cursor Orthogonally (F8)')}
         >
           {tUi('status.ortho', uiLang)}
         </button>
@@ -186,9 +222,9 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             type="button"
             className={`st-btn ${s.polar ? 'on' : ''}`}
             onClick={() => onUpdateSettings({ polar: !s.polar, ortho: s.polar ? s.ortho : false })}
-            title="Polar Tracking (F10)"
+            title={tr('Polar Tracking (F10)')}
           >
-            POLAR {s.polarAngleDeg}°
+            {tUi('status.polar', uiLang)} {s.polarAngleDeg}°
           </button>
           <button
             type="button"
@@ -197,14 +233,15 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
               setShowPolarMenu((v) => !v);
               setShowOsnapMenu(false);
               setShowConstrMenu(false);
+              setShowLangMenu(false);
             }}
-            title="Polar Angle Increment"
+            title={tr('Polar Angle Increment')}
           >
             ▾
           </button>
           {showPolarMenu && (
             <div className="st-popover">
-              <div className="st-pop-title">Polar Tracking Angle</div>
+              <div className="st-pop-title">{tr('Polar Tracking Angle')}</div>
               {[15, 30, 45, 90].map((deg) => (
                 <button
                   key={deg}
@@ -215,7 +252,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                     setShowPolarMenu(false);
                   }}
                 >
-                  {deg}° increments ({deg}, {deg * 2}, {deg * 3}...)
+                  {trFmt('{deg}° increments ({a}, {b}, {c}...)', { deg, a: deg, b: deg * 2, c: deg * 3 }, uiLang)}
                 </button>
               ))}
             </div>
@@ -228,9 +265,9 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             type="button"
             className={`st-btn ${s.osnapEnabled ? 'on' : ''}`}
             onClick={() => onUpdateSettings({ osnapEnabled: !s.osnapEnabled })}
-            title="2D Object Snap (F3)"
+            title={tr('2D Object Snap (F3)')}
           >
-            OSNAP
+            {tUi('status.osnap', uiLang)}
           </button>
           <button
             type="button"
@@ -239,14 +276,15 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
               setShowOsnapMenu((v) => !v);
               setShowPolarMenu(false);
               setShowConstrMenu(false);
+              setShowLangMenu(false);
             }}
-            title="Configure Object Snap Modes"
+            title={tr('Configure Object Snap Modes')}
           >
             ▾
           </button>
           {showOsnapMenu && (
             <div className="st-popover osnap-pop">
-              <div className="st-pop-title">Object Snap Modes (F3)</div>
+              <div className="st-pop-title">{tr('Object Snap Modes (F3)')}</div>
               {osnapItems.map((it) => (
                 <label key={it.key} className="st-check-row">
                   <input
@@ -265,17 +303,17 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           type="button"
           className={`st-btn ${s.otrack ? 'on' : ''}`}
           onClick={() => onUpdateSettings({ otrack: !s.otrack })}
-          title="Object Snap Tracking Alignment Guides (F11)"
+          title={tr('Object Snap Tracking Alignment Guides (F11)')}
         >
-          OTRACK
+          {tUi('status.otrack', uiLang)}
         </button>
         <button
           type="button"
           className={`st-btn ${s.dynInput ? 'on' : ''}`}
           onClick={() => onUpdateSettings({ dynInput: !s.dynInput })}
-          title="Dynamic Input HUD near Crosshair (F12)"
+          title={tr('Dynamic Input HUD near Crosshair (F12)')}
         >
-          DYN
+          {tUi('status.dyn', uiLang)}
         </button>
 
         {/* Dynamic Live Constraints (CONSTR / F6) with Popover — Preview group only */}
@@ -301,7 +339,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                 });
               }
             }}
-            title="Dynamic Live Constraints while Drawing (F6 · Hold Ctrl to temporarily skip)"
+            title={tr('Dynamic Live Constraints while Drawing (F6 · Hold Ctrl to temporarily skip)')}
           >
             {dofDotColor && (
               <span
@@ -326,14 +364,15 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
               setShowConstrMenu((v) => !v);
               setShowOsnapMenu(false);
               setShowPolarMenu(false);
+              setShowLangMenu(false);
             }}
-            title={uiLang === 'da' ? 'Indstil live-bindinger og DOF-status' : 'Configure Dynamic Constraints & DOF Status'}
+            title={tr('Configure Dynamic Constraints & DOF Status')}
           >
             ▾
           </button>
           {showConstrMenu && (
             <div className="st-popover constr-pop" data-testid="status-constr-popover">
-              <div className="st-pop-title">{uiLang === 'da' ? 'Live-bindinger (F6)' : 'Dynamic Constraints (F6)'}</div>
+              <div className="st-pop-title">{tr('Dynamic Constraints (F6)')}</div>
               <label className="st-check-row">
                 <input
                   type="checkbox"
@@ -349,7 +388,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                     }
                   }}
                 />
-                <span>{uiLang === 'da' ? 'Find bindinger mens du tegner' : 'Live Infer while drawing'}</span>
+                <span>{tr('Live Infer while drawing')}</span>
               </label>
               <label className="st-check-row">
                 <input
@@ -357,7 +396,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                   checked={s.autoDimConstraints !== false}
                   onChange={(e) => onUpdateSettings({ autoDimConstraints: e.target.checked })}
                 />
-                <span>{uiLang === 'da' ? 'Auto-mål ved tastede længder' : 'Auto-Dim on typed input'}</span>
+                <span>{tr('Auto-Dim on typed input')}</span>
               </label>
               <label className="st-check-row">
                 <input
@@ -365,14 +404,12 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                   checked={s.showConstraints !== false}
                   onChange={(e) => onUpdateSettings({ showConstraints: e.target.checked })}
                 />
-                <span>{uiLang === 'da' ? 'Vis symboler og DOF-farver' : 'Show Badges & DOF Colors'}</span>
+                <span>{tr('Show Badges & DOF Colors')}</span>
               </label>
               <div className="st-pop-dof">
                 {dofInfo
                   ? paramMsg('dofSummary', { full: dofInfo.fullyConstrainedIds.length, under: dofInfo.underConstrainedIds.length, over: dofInfo.overConstrainedIds.length }, uiLang)
-                  : uiLang === 'da'
-                    ? 'Ingen bindinger endnu. Slå live-bindinger til og tegn!'
-                    : 'No constraints yet. Turn Live Infer ON and draw!'}
+                  : tr('No constraints yet. Turn Live Infer ON and draw!')}
               </div>
               {onRunCommand && (
                 <div className="st-pop-actions">
@@ -384,7 +421,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                       setShowConstrMenu(false);
                     }}
                   >
-                    {uiLang === 'da' ? 'Parametre og bindinger…' : 'Parameters & constraints…'}
+                    {tr('Parameters & constraints…')}
                   </button>
                 </div>
               )}
@@ -396,9 +433,9 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           type="button"
           className={`st-btn ${s.showLineweights ? 'on' : ''}`}
           onClick={() => onUpdateSettings({ showLineweights: !s.showLineweights })}
-          title="Show/Hide Lineweights"
+          title={tr('Show/Hide Lineweights')}
         >
-          LWT
+          {tUi('status.lwt', uiLang)}
         </button>
         {showIsoToggle && (
         <button
@@ -410,7 +447,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             const next = s.isometricSnap ? order[(order.indexOf(cur) + 1) % 3] : 'top';
             onUpdateSettings({ isometricSnap: !(s.isometricSnap && cur === 'left'), isoplane: next });
           }}
-          title="Isometric Grid & Isoplane (ISOPLANE)"
+          title={tr('Isometric Grid & Isoplane (ISOPLANE)')}
         >
           {s.isometricSnap ? `ISO:${(s.isoplane ?? 'top')[0].toUpperCase()}` : 'ISO'}
         </button>
@@ -423,7 +460,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             const cur = s.annotativeScale ?? 1;
             onUpdateSettings({ annotativeScale: scales[(scales.indexOf(cur) + 1) % scales.length] });
           }}
-          title="Annotative Scale (CANNOSCALE)"
+          title={tr('Annotative Scale (CANNOSCALE)')}
         >
           1:{s.annotativeScale ?? 1}
         </button>
@@ -431,25 +468,68 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           type="button"
           className={`st-btn ${ucsCustom ? 'on' : ''}`}
           onClick={onResetUcs}
-          title={ucsCustom ? 'Custom UCS active — click to reset to World (WCS)' : 'World Coordinate System (type UCS to move/rotate)'}
+          title={
+            ucsCustom
+              ? tr('Custom UCS active — click to reset to World (WCS)')
+              : tr('World Coordinate System (type UCS to move/rotate)')
+          }
         >
           {ucsCustom ? `UCS ${(doc.ucs.rotation * RAD2DEG).toFixed(0)}°` : 'WCS'}
         </button>
-        <button type="button" className="st-btn" onClick={onOpenUnits} title="Drawing Units & DimStyle (UN)">
+        <button type="button" className="st-btn" onClick={onOpenUnits} title={tr('Drawing Units & DimStyle (UN)')}>
           {s.units.toUpperCase()}
         </button>
-        {onToggleLanguage && (
-          <button
-            type="button"
-            className="st-btn"
-            data-testid="lang-toggle-btn"
-            onClick={onToggleLanguage}
-            title={`${tUi('status.lang', uiLang)} (LANGUAGE: EN / DA)`}
-          >
-            {uiLang.toUpperCase()}
-          </button>
+        {(onSelectLanguage || onToggleLanguage) && (
+          <div className="st-pop-wrap" ref={langWrapRef}>
+            <button
+              type="button"
+              className={`st-btn ${showLangMenu ? 'on' : ''}`}
+              data-testid="lang-toggle-btn"
+              aria-haspopup="menu"
+              aria-expanded={showLangMenu}
+              onClick={() => {
+                if (onSelectLanguage) {
+                  setShowLangMenu((v) => !v);
+                  setShowOsnapMenu(false);
+                  setShowPolarMenu(false);
+                  setShowConstrMenu(false);
+                } else {
+                  onToggleLanguage?.();
+                }
+              }}
+              title={`${tUi('status.lang', uiLang)} (LANGUAGE)`}
+            >
+              {uiLang.toUpperCase()} ▾
+            </button>
+            {showLangMenu && onSelectLanguage && (
+              <div className="st-popover lang-pop" role="menu" data-testid="lang-picker-popover">
+                <div className="st-pop-title">{tUi('status.lang', uiLang)}</div>
+                {APP_LANGUAGES.map((entry) => (
+                  <button
+                    key={entry.code}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={entry.code === uiLang}
+                    data-testid={`lang-opt-${entry.code}`}
+                    className={`st-pop-opt ${entry.code === uiLang ? 'active' : ''}`}
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+                    onClick={() => {
+                      onSelectLanguage(entry.code);
+                      setShowLangMenu(false);
+                    }}
+                  >
+                    <span>{entry.nativeName}</span>
+                    <span style={{ opacity: 0.7, fontSize: 10 }}>
+                      {entry.code === uiLang ? '✓ ' : ''}
+                      {entry.shortCode}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
-        <button type="button" className="st-btn" onClick={onZoomExtents} title="Click for Zoom Extents">
+        <button type="button" className="st-btn" onClick={onZoomExtents} title={tr('Click for Zoom Extents')}>
           {Math.round((activeZoom ?? doc.camera.zoom) * 100)}%
         </button>
       </div>

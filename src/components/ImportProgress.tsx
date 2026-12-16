@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useUiI18n } from './UiLanguageContext';
 
 export interface DrawingImport {
   id: number;
@@ -22,18 +23,19 @@ function Elapsed({ startedAt }: {startedAt: number}) {
 }
 
 export function ImportProgress({progress, da}: {progress: DrawingImport; da: boolean}) {
+  const { tr } = useUiI18n();
   const {name, phase, percent, controller, startedAt} = progress;
   const stage = {
-    read: da ? 'Læser fil' : 'Reading file',
-    parse: da ? 'Indlæser DXF' : 'Loading DXF',
-    index: da ? 'Opbygger tegningsindeks' : 'Indexing drawing',
-    display: da ? 'Klargør til visning' : 'Preparing for display',
+    read: tr("Reading file"),
+    parse: tr("Loading DXF"),
+    index: tr("Indexing drawing"),
+    display: tr("Preparing for display"),
   }[phase];
   return <div className="cli-import-overlay">
     <div className="sw-update-banner import-progress-banner" role="status" aria-live="polite" data-testid="import-progress" data-phase={phase}>
       <span className="import-spinner" aria-hidden="true"/>
       <div className="import-progress-banner__body">
-        <strong className="import-filename" title={name}>{da ? 'Åbner' : 'Opening'} "{name}"</strong>
+        <strong className="import-filename" title={name}>{tr("Opening")} "{name}"</strong>
         <div className="import-details">
           <span>{stage}{percent !== null && ` · ${percent} %`}</span>
           <Elapsed key={progress.id} startedAt={startedAt}/>
@@ -45,7 +47,7 @@ export function ImportProgress({progress, da}: {progress: DrawingImport; da: boo
       </div>
       {phase !== 'display' && <button type="button" className="sw-update-banner__btn"
         data-testid="import-progress-cancel" onClick={() => controller.abort()}>
-        {da ? 'Annullér' : 'Cancel'}
+        {tr("Cancel")}
       </button>}
     </div>
   </div>;

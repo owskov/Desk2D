@@ -1,3 +1,5 @@
+import { type AppLanguage, trUi } from './i18n';
+
 /**
  * Complete AutoCAD-compatible 2D Command Registry & Aliases
  */
@@ -30,7 +32,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'CIRCLE', aliases: ['C'], label: 'Circle', category: 'draw', description: 'Draw circle (Center-Radius, Diameter, 2P, 3P)' },
   { name: 'ARC', aliases: ['A'], label: 'Arc', category: 'draw', description: 'Draw 3-point or Center-Start-End arc' },
   { name: 'RECTANG', aliases: ['REC', 'RECT', 'RECTANGLE'], label: 'Rectangle', category: 'draw', description: 'Draw rectangular polyline from two opposite corners or Dimensions' },
-  { name: 'POLYGON', aliases: ['POL'], label: 'Polygon', category: 'draw', description: 'Draw regular N-sided polygon (Inscribed/Circumscribed)' },
+  { name: 'POLYGON', aliases: ['POL', 'POLY'], label: 'Polygon', category: 'draw', description: 'Draw regular N-sided polygon (Inscribed/Circumscribed)' },
   { name: 'ELLIPSE', aliases: ['EL'], label: 'Ellipse', category: 'draw', description: 'Draw ellipse by center, major axis, and minor radius' },
   { name: 'SPLINE', aliases: ['SPL'], label: 'Spline', category: 'draw', description: 'Draw smooth fit-point cubic spline curve' },
   { name: 'XLINE', aliases: ['XL'], label: 'XLine', category: 'draw', description: 'Draw infinite construction line (2pt, Hor, Ver, Ang)' },
@@ -430,6 +432,7 @@ export function searchCommands(
   if (!q) return [];
   const exact: CommandMeta[] = [];
   const starts: CommandMeta[] = [];
+  const aliasStarts: CommandMeta[] = [];
   const contains: CommandMeta[] = [];
   const addedNames = new Set<string>();
 
@@ -455,11 +458,11 @@ export function searchCommands(
     if (addedNames.has(cmd.name)) continue;
     if (cmd.name === q || cmd.aliases.includes(q)) {
       exact.push(cmd);
-    } else if (
-      cmd.name.startsWith(q) ||
-      cmd.aliases.some((a) => a.startsWith(q))
-    ) {
+    } else if (cmd.name.startsWith(q)) {
       starts.push(cmd);
+    } else if (cmd.aliases.some(a => a.startsWith(q))) {
+      // A partial alias such as POLYLINE should not outrank the name POLYGON.
+      aliasStarts.push(cmd);
     } else if (
       cmd.name.includes(q) ||
       cmd.label.toUpperCase().includes(q) ||
@@ -468,5 +471,61 @@ export function searchCommands(
       contains.push(cmd);
     }
   }
-  return [...exact, ...starts, ...contains].slice(0, limit);
+  return [...exact, ...starts, ...aliasStarts, ...contains].slice(0, limit);
+}
+
+export function localizeCommandMeta(meta: CommandMeta, lang: AppLanguage = 'en'): CommandMeta {
+  if (lang === 'en') return meta;
+  return {
+    ...meta,
+    label: trUi(meta.label, lang, 'cmdLabel'),
+    description: trUi(meta.description, lang, 'cmdDesc'),
+  };
+}
+
+// Search phrases belong to the guide only. Do not feed a sentence or a fuzzy
+// match into the command parser. Only return a known command from the catalog.
+const dimensionWords = new Set([
+  'MÅL', 'MÅLET', 'MÅLSÆT', 'MÅLSÆTTER', 'MÅLSÆTNING', 'MÅLSÆTNINGEN', 'MÅLLINJE', 'MÅLLINJEN',
+  'DIM', 'DIMENSION', 'DIMENSIONS', 'DIMENSIONING', 'MEASUREMENT', 'MEASUREMENTS',
+]);
+const directionWords = new Set([
+  'VANDRET', 'VANDRETTE', 'LODRET', 'LODRETTE', 'HORISONTAL', 'HORISONTALT', 'VERTIKAL', 'VERTIKALT',
+  'HORIZONTAL', 'HORIZONTALLY', 'VERTICAL', 'VERTICALLY', 'LINEÆR', 'LINEÆRT', 'LINEÆRE', 'LINEAR',
+]);
+const guideFillers = new Set((
+  'VIS MIG HVORDAN KAN JEG VIL GERNE DU HJÆLP MED AT HVOR ER FIND KNAPPEN TIL PÅ PEG LAV LAVER TEGN TEGNER ' +
+  'ET EN DEN DET DE SÆT SÆTTE SÆTTER INDSÆT INDSÆTTE INDSÆTTER PLACER PLACERER BRUG BRUGER MAN FOR ' +
+  'SHOW ME HOW DO CAN I WANT TO PLEASE HELP WITH WHERE IS FIND THE BUTTON FOR A AN PLACE PUT ' +
+  'DRAW MAKE ADD CREATE INSERT USE TOOL COMMAND'
+).split(' '));
+
+export function resolveGuideCommand(input: string, lang: AppLanguage): string | null {
+  const key = input.trim().toUpperCase();
+  if (!key) return null;
+  const name = resolveCommandName(key);
+  if (name && COMMAND_CATALOG.some(c => c.name === name)) return name;
+  const words = key.replace(/^POINT TO /, '').match(/[\p{L}\d]+/gu)?.filter(word => !guideFillers.has(word)) ?? [];
+  if (!words.length) return null;
+  const subject = words.join(' ');
+  const copy = words.includes('KOPI') || words.includes('COPY');
+  if (copy && words.some(word => ['PARALLEL', 'SIDEN', 'BESIDE', 'NEXT', 'ALONGSIDE'].includes(word))) return 'OFFSET';
+  const sizeWords = ['WIDE', 'TALL', 'BRED', 'HØJ', 'WIDTH', 'HEIGHT', 'BREDDE', 'HØJDE'];
+  if (words.some(word => sizeWords.includes(word)) && words.every(word => sizeWords.includes(word) ||
+    ['OF', 'AF', 'THIS', 'DENNE', 'PART', 'OBJECT', 'EMNET', 'EMNE', 'DEL', 'DELEN', 'OBJEKT'].includes(word))) return 'DIMLINEAR';
+  if (subject === trUi('Dim', lang).toUpperCase()) return 'DIMLINEAR';
+  const directed = words.some(word => directionWords.has(word));
+  if (words.some(word => dimensionWords.has(word)) || directed) {
+    if (words.every(word => directionWords.has(word) || dimensionWords.has(word)
+      || (directed && ['MEASURE', 'DISTANCE', 'AFSTAND', 'MÅLE', 'MÅLER'].includes(word)))) return 'DIMLINEAR';
+  }
+  const match = COMMAND_CATALOG.find(c => c.name === subject || c.label.toUpperCase() === subject
+    || trUi(c.label, lang, 'cmdLabel').toUpperCase() === subject);
+  if (match) return match.name;
+  return null;
+}
+
+export function localizeCommandCatalog(catalog: readonly CommandMeta[], lang: AppLanguage = 'en'): CommandMeta[] {
+  if (lang === 'en') return [...catalog];
+  return catalog.map((m) => localizeCommandMeta(m, lang));
 }

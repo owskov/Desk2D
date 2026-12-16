@@ -1,6 +1,6 @@
 import type { Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, ParametricConstraint } from '../core/types';
-import { readAppLanguage, type AppLanguage } from '../core/i18n';
+import { readAppLanguage, trUi, type AppLanguage } from '../core/i18n';
 import { evalParamExpr, resolveParameters } from './expressions';
 
 /**
@@ -10,7 +10,7 @@ import { evalParamExpr, resolveParameters } from './expressions';
 
 type Kind = ParametricConstraint['kind'];
 
-export const CONSTRAINT_KIND_NAMES: Record<AppLanguage, Record<Kind, string>> = {
+export const CONSTRAINT_KIND_NAMES: Partial<Record<AppLanguage, Record<Kind, string>>> & { en: Record<Kind, string>; da: Record<Kind, string> } = {
   en: {
     horizontal: 'Horizontal',
     vertical: 'Vertical',
@@ -53,7 +53,7 @@ export const CONSTRAINT_KIND_NAMES: Record<AppLanguage, Record<Kind, string>> = 
   },
 };
 
-export const CONSTRAINT_KIND_HELP: Record<AppLanguage, Record<Kind, string>> = {
+export const CONSTRAINT_KIND_HELP: Partial<Record<AppLanguage, Record<Kind, string>>> & { en: Record<Kind, string>; da: Record<Kind, string> } = {
   en: {
     horizontal: 'Makes a line horizontal.',
     vertical: 'Makes a line vertical.',
@@ -96,7 +96,7 @@ export const CONSTRAINT_KIND_HELP: Record<AppLanguage, Record<Kind, string>> = {
   },
 };
 
-const MESSAGES: Record<AppLanguage, Record<string, string>> = {
+const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Record<string, string>; da: Record<string, string> } = {
   en: {
     autoNone: 'No new constraints needed — the selection is already described (or nothing lines up exactly).',
     autoConflict: 'The found constraints conflict with existing constraints; nothing was added.',
@@ -349,17 +349,34 @@ export function paramLang(lang?: AppLanguage): AppLanguage {
 
 export function paramMsg(key: string, vars?: Record<string, string | number>, lang?: AppLanguage): string {
   const l = paramLang(lang);
-  let text = MESSAGES[l][key] ?? MESSAGES.en[key] ?? key;
+  const enBase = MESSAGES.en[key] ?? key;
+  let text: string;
+  if (l === 'en') {
+    text = enBase;
+  } else {
+    const tr = trUi(enBase, l, 'param');
+    text = tr !== enBase ? tr : (MESSAGES[l]?.[key] ?? enBase);
+  }
   if (vars) for (const [k, v] of Object.entries(vars)) text = text.split(`{${k}}`).join(String(v));
   return text;
 }
 
 export function constraintKindName(kind: Kind, lang?: AppLanguage): string {
-  return CONSTRAINT_KIND_NAMES[paramLang(lang)][kind] ?? kind;
+  const l = paramLang(lang);
+  const enBase = CONSTRAINT_KIND_NAMES.en[kind] ?? kind;
+  if (l === 'en') return enBase;
+  const tr = trUi(enBase, l, 'constraintKind');
+  if (tr !== enBase) return tr;
+  return CONSTRAINT_KIND_NAMES[l]?.[kind] ?? enBase;
 }
 
 export function constraintKindHelp(kind: Kind, lang?: AppLanguage): string {
-  return CONSTRAINT_KIND_HELP[paramLang(lang)][kind] ?? '';
+  const l = paramLang(lang);
+  const enBase = CONSTRAINT_KIND_HELP.en[kind] ?? '';
+  if (l === 'en') return enBase;
+  const tr = trUi(enBase, l, 'constraintHelp');
+  if (tr !== enBase) return tr;
+  return CONSTRAINT_KIND_HELP[l]?.[kind] ?? enBase;
 }
 
 function fmt(n: number, prec = 2): string {
@@ -368,39 +385,47 @@ function fmt(n: number, prec = 2): string {
 
 /** Plain object-type noun ("line" / "linje"). */
 export function entityTypeName(type: string, lang?: AppLanguage): string {
-  const da = paramLang(lang) === 'da';
+  const l = paramLang(lang);
   const names: Record<string, [string, string]> = {
     line: ['line', 'linje'], circle: ['circle', 'cirkel'], arc: ['arc', 'bue'], polyline: ['polyline', 'polylinje'],
     point: ['point', 'punkt'], ellipse: ['ellipse', 'ellipse'], spline: ['spline', 'spline'], text: ['text', 'tekst'],
     mtext: ['text', 'tekst'], insert: ['block', 'blok'], hatch: ['hatch', 'skravering'], dimension: ['dimension', 'målsætning'],
   };
   const n = names[type];
-  return n ? n[da ? 1 : 0] : type;
+  if (!n) return type;
+  if (l === 'en') return n[0];
+  const tr = trUi(n[0], l, 'entityNoun');
+  return tr !== n[0] ? tr : (l === 'da' ? n[1] : n[0]);
 }
 
 /** Use position as well as size to distinguish objects of the same type. */
 export function describeEntity(e: CadEntity | undefined, lang?: AppLanguage, prec = 2): string {
-  const da = paramLang(lang) === 'da';
-  if (!e) return da ? '(slettet objekt)' : '(deleted object)';
+  const l = paramLang(lang);
+  const tr = (en: string, daFallback: string) => {
+    if (l === 'en') return en;
+    const t = trUi(en, l, 'entityDesc');
+    return t !== en ? t : (l === 'da' ? daFallback : en);
+  };
+  if (!e) return tr('(deleted object)', '(slettet objekt)');
   const at = (p: Point2D | undefined) => p ? ` (${fmt(p.x, prec)}, ${fmt(p.y, prec)})` : '';
   switch (e.type) {
     case 'line':
-      return `${da ? 'Linje' : 'Line'} ${fmt(Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y), prec)}${at({
+      return `${tr('Line', 'Linje')} ${fmt(Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y), prec)}${at({
         x: (e.p1.x + e.p2.x) / 2,
         y: (e.p1.y + e.p2.y) / 2,
       })}`;
     case 'circle':
-      return `${da ? 'Cirkel' : 'Circle'} Ø${fmt(e.radius * 2, prec)}${at(e.center)}`;
+      return `${tr('Circle', 'Cirkel')} Ø${fmt(e.radius * 2, prec)}${at(e.center)}`;
     case 'arc':
-      return `${da ? 'Bue' : 'Arc'} R${fmt(e.radius, prec)}${at(e.center)}`;
+      return `${tr('Arc', 'Bue')} R${fmt(e.radius, prec)}${at(e.center)}`;
     case 'polyline':
-      return `${da ? 'Polylinje' : 'Polyline'} (${e.vertices.length} ${da ? 'pkt.' : 'pts'})${at(e.vertices[0])}`;
+      return `${tr('Polyline', 'Polylinje')} (${e.vertices.length} ${tr('pts', 'pkt.')})${at(e.vertices[0])}`;
     case 'point':
-      return `${da ? 'Punkt' : 'Point'}${at(e.position)}`;
+      return `${tr('Point', 'Punkt')}${at(e.position)}`;
     case 'ellipse':
-      return `Ellipse${at(e.center)}`;
+      return `${tr('Ellipse', 'Ellipse')}${at(e.center)}`;
     case 'spline':
-      return `Spline${at(e.points[0])}`;
+      return `${tr('Spline', 'Spline')}${at(e.points[0])}`;
     default:
       return e.type;
   }
@@ -411,8 +436,12 @@ export function describeConstraint(c: ParametricConstraint, doc: CadDocument, la
   const l = paramLang(lang);
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const objects = [...new Set(c.entityIds)].map((id) => describeEntity(byId.get(id), l, doc.settings.precision)).join(' + ');
+  const pointNoteEn = ' (one point only)';
+  const pointNoteTr = l === 'en' ? pointNoteEn : trUi(pointNoteEn, l, 'entityDesc');
   const pointNote =
-    c.kind === 'fix' && c.anchorPoints?.length ? (l === 'da' ? ' (kun ét punkt)' : ' (one point only)') : '';
+    c.kind === 'fix' && c.anchorPoints?.length
+      ? (pointNoteTr !== pointNoteEn ? pointNoteTr : (l === 'da' ? ' (kun ét punkt)' : pointNoteEn))
+      : '';
   return `${constraintKindName(c.kind, l)}${pointNote}${constraintValueText(c, doc)} · ${objects}`;
 }
 

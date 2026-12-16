@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { createToleranceEntity, GDT_SYMBOL_CHAR, getToleranceDisplayRows, type CadDocument, type GdtSymbol, type ToleranceEntity } from '@core/index';
+import { createToleranceEntity, GDT_SYMBOL_CHAR, getToleranceDisplayRows, normalizeAppLanguage, trBi, type CadDocument, type GdtSymbol, type ToleranceEntity } from '@core/index';
 import { annotationLayerFor, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
+import { useUiI18n } from './UiLanguageContext';
 
 type Row = Pick<ToleranceEntity, 'symbol' | 'diameterSymbol' | 'toleranceValue' | 'materialCondition' | 'datum1' | 'datum2' | 'datum3'>;
 type Draft = { rows: Row[]; height: number; withLeader: boolean };
@@ -28,8 +29,9 @@ const MC: Record<string, string> = { M: 'Ⓜ', L: 'Ⓛ', S: 'Ⓢ' };
 
 /** Build a stacked feature-control frame with symbol and datum menus. Placement uses the existing canvas workflow. */
 export const ToleranceBuilder: React.FC<Props> = ({ doc, uiLang, onClose, onStartPlaceEntities }) => {
+  const { tr: __tr } = useUiI18n();
   const da = uiLang === 'da';
-  const tr = (en: string, dk: string) => da ? dk : en;
+  const tr = (en: string, dk: string) => trBi(en, dk, normalizeAppLanguage(uiLang));
   const draft = useDialogDraft<Draft>('TOLERANCE');
   const newRow = (): Row => ({ symbol: 'position', diameterSymbol: true, toleranceValue: doc.settings.units === 'in' ? '0.002' : doc.settings.units === 'm' ? '0.001' : '0.05', materialCondition: 'M', datum1: 'A', datum2: 'B' });
   const [rows, setRows] = useState<Row[]>(draft.rows?.length ? draft.rows : [newRow()]);
@@ -86,7 +88,7 @@ export const ToleranceBuilder: React.FC<Props> = ({ doc, uiLang, onClose, onStar
       <div className="grid-2">
         <label>{tr('Tolerance Value', 'Toleranceværdi')}<NumberInput key={active} min={0} step="any" value={row.toleranceValue} onChange={(e) => updateRow({ toleranceValue: e.target.value })} /></label>
         <label>{tr('Material Condition', 'Materialebetingelse')}<select aria-label={tr('Material Condition', 'Materialebetingelse')} value={row.materialCondition} onChange={(e) => updateRow({ materialCondition: e.target.value as Row['materialCondition'] })}>
-          <option value="">{tr('None (RFS)', 'Ingen (RFS)')}</option><option value="M">Ⓜ MMC</option><option value="L">Ⓛ LMC</option><option value="S">Ⓢ RFS</option>
+          <option value="">{tr('None (RFS)', 'Ingen (RFS)')}</option><option value="M">{__tr("Ⓜ MMC")}</option><option value="L">{__tr("Ⓛ LMC")}</option><option value="S">{__tr("Ⓢ RFS")}</option>
         </select></label>
         <label className="check-inline span-2"><input type="checkbox" checked={row.diameterSymbol} onChange={(e) => updateRow({ diameterSymbol: e.target.checked })} />{tr('Include Diameter Symbol (Ø)', 'Medtag diametersymbol (Ø)')}</label>
         {(['datum1', 'datum2', 'datum3'] as const).map((key, i) => {

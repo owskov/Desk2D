@@ -1,3 +1,4 @@
+import { commandPrompt } from '@core/commandDisplay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   bumpTestOverlayPaintRevision,
@@ -76,6 +77,8 @@ import {
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { computePaperSheetTransform, paperMmToScreen, screenToPaperMm, snapPaperPoint } from '@core/paperSheet';
+import { useUiI18n } from './UiLanguageContext';
+import { trFmt } from '@core/i18n';
 
 function ensureCanvasSize(
   canvas: HTMLCanvasElement,
@@ -222,6 +225,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onRunCommand,
   canvasRefExternal,
 }) => {
+  const { tr: __tr } = useUiI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneSnapshotRef = useRef<HTMLCanvasElement | null>(null);
@@ -757,6 +761,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    // The symbol palette is a placement tool: keep its full stamping area
+    // reachable, then reverse only its own fit if the user hasn't zoomed.
+    let paletteFit: { zoom: number; fitted: number } | undefined;
+    // Anchor a series of resizes to the last user-selected view. Multiplying
+    // adjacent aspect ratios would progressively shrink a round trip.
+    let resizeBase: { width: number; height: number; zoom: number; applied: number } | undefined;
     let windowWidth = window.innerWidth;
     let windowHeight = window.innerHeight;
     const update = () => {
@@ -764,17 +774,34 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const next = { width: Math.max(100, Math.floor(rect.width)), height: Math.max(100, Math.floor(rect.height)) };
       const prev = prevSizeRef.current;
       const windowResized = windowWidth !== window.innerWidth || windowHeight !== window.innerHeight;
-      windowWidth = window.innerWidth;
-      windowHeight = window.innerHeight;
       // When the command dock wraps, keep the same world point at the top of the canvas.
-      if (prev && (Math.abs(next.width - prev.width) > 4 || (windowResized && Math.abs(next.height - prev.height) > 4))) {
-        const scale = Math.min(next.width / prev.width, next.height / prev.height);
-        if (Number.isFinite(scale) && scale > 0.2 && scale < 5 && Math.abs(scale - 1) > 0.01) {
-          const cur = camRef.current;
-          onCamChangeRef.current({
-            ...cur,
-            zoom: Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, cur.zoom * scale)),
-          });
+      // Dock width changes only move the screen centre. Scaling on every shrink
+      // loses zoom because the unchanged height caps the scale on expansion.
+      if (prev && windowResized) {
+        paletteFit = undefined;
+        const cur = camRef.current;
+        if (!resizeBase || cur.zoom !== resizeBase.applied) {
+          // A responsive dock can reflow in a second observer callback. Only
+          // window dimensions are stable across those separate layout passes.
+          resizeBase = { width: windowWidth, height: windowHeight, zoom: cur.zoom, applied: cur.zoom };
+        }
+        const scale = Math.min(window.innerWidth / resizeBase.width, window.innerHeight / resizeBase.height);
+        const zoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, resizeBase.zoom * scale));
+        if (Number.isFinite(zoom) && zoom !== cur.zoom) {
+          resizeBase.applied = zoom;
+          camRef.current = { ...cur, zoom };
+          onCamChangeRef.current(camRef.current);
+        }
+      } else if (prev && !windowResized && next.width !== prev.width) {
+        const cur = camRef.current;
+        const placing = el.closest('.cad-workspace')?.querySelector(':scope > .symbol-palette');
+        if (placing && !paletteFit && next.width < prev.width) {
+          const fitted = Math.max(MIN_CAMERA_ZOOM, cur.zoom * next.width / prev.width);
+          paletteFit = { zoom: cur.zoom, fitted };
+          onCamChangeRef.current({ ...cur, zoom: fitted });
+        } else if (!placing && paletteFit) {
+          if (cur.zoom === paletteFit.fitted) onCamChangeRef.current({ ...cur, zoom: paletteFit.zoom });
+          paletteFit = undefined;
         }
       } else if (prev && !windowResized && next.width === prev.width && next.height !== prev.height) {
         const cur = camRef.current;
@@ -782,6 +809,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         camRef.current = anchored;
         onCamChangeRef.current(anchored);
       }
+      windowWidth = window.innerWidth;
+      windowHeight = window.innerHeight;
       // ResizeObserver also reports the initial measurement and fractional CSS changes.
       if (prev?.width === next.width && prev.height === next.height) return;
       prevSizeRef.current = next;
@@ -2244,7 +2273,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!selectedConstraintHit || !onUpdateConstraint) return;
     const expr = badgeEditExpr.trim();
     if (!expr) {
-      setBadgeEditError(uiLang === 'da' ? 'Skriv en værdi eller formel' : 'Enter a value or formula');
+      setBadgeEditError(__tr("Enter a value or formula"));
       return;
     }
     const num = Number(expr);
@@ -2267,7 +2296,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     if (result === false) {
-      setBadgeEditError(uiLang === 'da' ? 'Ugyldig eller modstridende værdi' : 'Invalid or conflicting value');
+      setBadgeEditError(__tr("Invalid or conflicting value"));
       return;
     }
     setBadgeEditError(null);
@@ -2279,7 +2308,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const typed = quickDimPending.value.trim();
     const expr = quickDimPending.exact && typed === quickDimPending.shown ? quickDimPending.exact : typed;
     if (!expr) {
-      setQuickDimPending({ ...quickDimPending, error: uiLang === 'da' ? 'Skriv en værdi' : 'Enter a value' });
+      setQuickDimPending({ ...quickDimPending, error: __tr("Enter a value") });
       return;
     }
     const res = onQuickApplyConstraint('dimensional', quickDimPending.kind, quickConstrainModel.entityIds, expr);
@@ -2288,7 +2317,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     if (res === false) {
-      setQuickDimPending({ ...quickDimPending, error: uiLang === 'da' ? 'Modstrid — se kommandolinjen for en løsning' : 'Conflict — see the command line for a fix' });
+      setQuickDimPending({ ...quickDimPending, error: __tr("Conflict — see the command line for a fix") });
       return;
     }
     setQuickDimPending(null);
@@ -2511,16 +2540,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             <span className="cmd-badge" style={{ background: '#22c55e' }}>BEDIT</span>
             {beditCloseConfirm ? (
               <>
-                <span role="alert" data-testid="bclose-confirm">Discard unsaved changes?</span>
-                <button type="button" className="mini-btn" data-testid="bclose-discard-btn" onClick={() => onConfirmCloseBedit?.(true)}>Discard</button>
-                <button type="button" className="mini-btn" onClick={() => onConfirmCloseBedit?.(false)}>Keep Editing</button>
-                <button type="button" className="mini-btn accent" onClick={onSaveBedit}>Save Block (BSAVE)</button>
+                <span role="alert" data-testid="bclose-confirm">{__tr("Discard unsaved changes?")}</span>
+                <button type="button" className="mini-btn" data-testid="bclose-discard-btn" onClick={() => onConfirmCloseBedit?.(true)}>{__tr("Discard")}</button>
+                <button type="button" className="mini-btn" onClick={() => onConfirmCloseBedit?.(false)}>{__tr("Keep Editing")}</button>
+                <button type="button" className="mini-btn accent" onClick={onSaveBedit}>{__tr("Save Block (BSAVE)")}</button>
               </>
             ) : (
               <>
-                <span>Editing "{activeBeditBlock}"{blockEditorFields?.size ? ' · Drag a field grip' : ''}</span>
-                <button type="button" className="mini-btn accent" onClick={onSaveBedit}>Save Block (BSAVE)</button>
-                <button type="button" className="mini-btn" onClick={onCloseBedit}>Cancel (BCLOSE)</button>
+                <span>{__tr("Editing \"")}{activeBeditBlock}"{blockEditorFields?.size ? ' · Drag a field grip' : ''}</span>
+                <button type="button" className="mini-btn accent" onClick={onSaveBedit}>{__tr("Save Block (BSAVE)")}</button>
+                <button type="button" className="mini-btn" onClick={onCloseBedit}>{__tr("Cancel (BCLOSE)")}</button>
               </>
             )}
           </div>
@@ -2529,8 +2558,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {activeTraceName && doc.activeSpace === 'model' && (
           <div className="canvas-command-banner paper-banner" style={{ borderColor: '#06b6d4' }}>
             <span className="cmd-badge" style={{ background: '#06b6d4' }}>TRACE</span>
-            <span>Drawing on review layer "{activeTraceName}" — the drawing itself is not changed</span>
-            <button type="button" className="mini-btn" data-testid="trace-exit-btn" onClick={onExitTrace}>Exit Trace</button>
+            <span>{__tr("Drawing on review layer \"")}{activeTraceName}{__tr("\" — the drawing itself is not changed")}</span>
+            <button type="button" className="mini-btn" data-testid="trace-exit-btn" onClick={onExitTrace}>{__tr("Exit Trace")}</button>
           </div>
         )}
 
@@ -2538,15 +2567,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           <div className="canvas-command-banner" data-testid="canvas-selection-box-banner">
             <span className="cmd-badge">{selectionBox.crossing ? 'CROSSING' : 'WINDOW'}</span>
             <span className="cmd-prompt">
-              {uiLang === 'da'
-                ? 'Klik modsatte hjørne for at markere · Esc annullerer'
-                : 'Specify opposite corner — click to select · Esc to cancel'}
+              {__tr("Specify opposite corner — click to select · Esc to cancel")}
             </span>
             <button
               type="button"
               className="cmd-cancel-x"
               onClick={() => setSelectionBox(null)}
-              title="Cancel selection box (Esc)"
+              title={__tr("Cancel selection box (Esc)")}
             >
               ✕
             </button>
@@ -2556,13 +2583,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {activeCommand && doc.activeSpace === 'model' && (
           <div className="canvas-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
-            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
+            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
             {doc.settings.inferConstraints &&
               ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC'].includes(activeCommand.name) && (
                 <span
                   className={`constr-live-pill${ctrlHeld ? ' paused' : ''}`}
                   data-testid="canvas-constr-live-pill"
-                  title="Dynamic Live Constraints active — hold Ctrl to temporarily skip"
+                  title={__tr("Dynamic Live Constraints active — hold Ctrl to temporarily skip")}
                 >
                   {ctrlHeld
                     ? 'CONSTR PAUSED'
@@ -2571,7 +2598,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                       : 'CONSTR ON · Ctrl: skip'}
                 </span>
               )}
-            <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title="Cancel (Esc)">
+            <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
               ✕
             </button>
           </div>
@@ -2605,8 +2632,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {paperPickCommand && activeCommand && (
           <div className="canvas-command-banner" data-testid="paper-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
-            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, activeCommand.prompt)}</span>
-            <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title="Cancel (Esc)">
+            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
+            <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
               ✕
             </button>
           </div>
@@ -2622,19 +2649,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             </span>
             {(paperView.zoom !== 1 || paperView.panX !== 0 || paperView.panY !== 0) && (
               <button type="button" className="mini-btn" onClick={() => setPaperView({ panX: 0, panY: 0, zoom: 1 })}>
-                Reset Fit
+                {__tr("Reset Fit")}
               </button>
             )}
             <button
               type="button"
               className="mini-btn"
               onClick={() => onRunCommand('MVIEW')}
-              title="Click two corners on the sheet to place a viewport (MVIEW)"
+              title={__tr("Click two corners on the sheet to place a viewport (MVIEW)")}
             >
-              + Viewport (MVIEW)
+              {__tr("+ Viewport (MVIEW)")}
             </button>
             <button type="button" className="mini-btn accent" onClick={() => onRunCommand('PLOT')}>
-              Plot / Vector PDF
+              {__tr("Plot / Vector PDF")}
             </button>
           </div>
         )}
@@ -2648,33 +2675,33 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           onMouseDown={(e) => e.stopPropagation()}
         >
           <button type="button" onClick={() => { setContextMenu(null); onFinishOrRepeat(); }}>
-            Repeat Last Command <span>Enter</span>
+            {__tr("Repeat Last Command")} <span>Enter</span>
           </button>
           <button type="button" onClick={() => { setContextMenu(null); onZoomExtents(); }}>
-            Zoom Extents <span>ZE</span>
+            {__tr("Zoom Extents")} <span>ZE</span>
           </button>
           <div className="ctx-sep" />
           <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('MOVE'); }}>
-            Move <span>M</span>
+            {__tr("Move")} <span>M</span>
           </button>
           <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('COPY'); }}>
-            Copy <span>CO</span>
+            {__tr("Copy")} <span>CO</span>
           </button>
           <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('ROTATE'); }}>
-            Rotate <span>RO</span>
+            {__tr("Rotate")} <span>RO</span>
           </button>
           <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('MIRROR'); }}>
-            Mirror <span>MI</span>
+            {__tr("Mirror")} <span>MI</span>
           </button>
           <div className="ctx-sep" />
           <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onCopyClip(); }}>
-            Copy to Clipboard <span>Ctrl+C</span>
+            {__tr("Copy to Clipboard")} <span>Ctrl+C</span>
           </button>
           <button type="button" onClick={() => { setContextMenu(null); onPasteClip(); }}>
-            Paste <span>Ctrl+V</span>
+            {__tr("Paste")} <span>Ctrl+V</span>
           </button>
           <button type="button" className="danger" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onEraseSelected(); }}>
-            Erase Selected <span>Del</span>
+            {__tr("Erase Selected")} <span>Del</span>
           </button>
         </div>
       )}
@@ -2724,7 +2751,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           >
             <input
               ref={dynDistRef}
-              aria-label="Dynamic Distance"
+              aria-label={__tr("Dynamic Distance")}
               value={
                 dynFieldFocused === 'dist' || dynDist
                   ? dynDist
@@ -2779,7 +2806,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             <span style={{ opacity: 0.7 }}>∠</span>
             <input
               ref={dynAngRef}
-              aria-label="Dynamic Angle"
+              aria-label={__tr("Dynamic Angle")}
               value={
                 dynFieldFocused === 'ang' || dynAng
                   ? dynAng
@@ -2852,7 +2879,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           onMouseDown={(e) => e.stopPropagation()}
         >
           <div style={{ padding: '4px 10px', fontSize: 11, opacity: 0.65, fontWeight: 600 }}>
-            ONE-SHOT OSNAP OVERRIDE {oneShotOsnap ? `(${oneShotOsnap.toUpperCase()})` : ''}
+            {__tr("ONE-SHOT OSNAP OVERRIDE")} {oneShotOsnap ? `(${oneShotOsnap.toUpperCase()})` : ''}
           </div>
           {(
             [
@@ -2921,10 +2948,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 <input
                   ref={badgeInputRef}
                   className="constraint-inline-input"
-                  aria-label={uiLang === 'da' ? 'Værdi, variabel eller formel' : 'Value, variable or formula'}
-                  title={uiLang === 'da' ? 'Tal, variabel (fx bredde) eller formel (fx bredde/2). Enter = anvend.' : 'Number, variable (e.g. width) or formula (e.g. width/2). Enter = apply.'}
+                  aria-label={__tr("Value, variable or formula")}
+                  title={__tr("Number, variable (e.g. width) or formula (e.g. width/2). Enter = apply.")}
                   value={badgeEditExpr}
-                  placeholder={uiLang === 'da' ? 'tal / variabel / formel' : 'number / variable / formula'}
+                  placeholder={__tr("number / variable / formula")}
                   style={badgeEditError ? { borderColor: '#f87171' } : undefined}
                   onChange={(e) => {
                     setBadgeEditExpr(e.target.value);
@@ -2943,7 +2970,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                     }
                   }}
                 />
-                <button type="button" className="mini-btn accent" onClick={commitBadgeEdit} title={uiLang === 'da' ? 'Anvend og regn om (Enter)' : 'Apply & solve (Enter)'}>
+                <button type="button" className="mini-btn accent" onClick={commitBadgeEdit} title={__tr("Apply & solve (Enter)")}>
                   OK
                 </button>
                 {onDeleteConstraint && (
@@ -2955,8 +2982,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                       setBadgeEditError(null);
                       setSelectedConstraintHit(null);
                     }}
-                    title={uiLang === 'da' ? 'Slet binding (Delete)' : 'Delete constraint (Del)'}
-                    aria-label={uiLang === 'da' ? 'Slet binding' : 'Delete constraint'}
+                    title={__tr("Delete constraint (Del)")}
+                    aria-label={__tr("Delete constraint")}
                   >
                     ×
                   </button>
@@ -2982,9 +3009,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                     setBadgeEditError(null);
                     setSelectedConstraintHit(null);
                   }}
-                  title={uiLang === 'da' ? 'Slet binding (Delete)' : 'Delete constraint (Del)'}
+                  title={__tr("Delete constraint (Del)")}
                 >
-                  {uiLang === 'da' ? 'Slet ×' : 'Delete ×'}
+                  {__tr("Delete ×")}
                 </button>
               )}
             </div>
@@ -3003,17 +3030,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         >
           <span
             className={`qc-dof-pill ${quickConstrainModel.status}`}
-            title={uiLang === 'da' ? 'Frihedsgrader (DOF) for markeringen' : 'Parametric Degrees of Freedom status for selection'}
+            title={__tr("Parametric Degrees of Freedom status for selection")}
           >
             {quickConstrainModel.status === 'full'
-              ? uiLang === 'da' ? '✓ Bestemt' : '✓ Full'
+              ? __tr("✓ Full")
               : quickConstrainModel.status === 'over'
-                ? uiLang === 'da' ? '⚠ Overbestemt' : '⚠ Over'
+                ? __tr("⚠ Over")
                 : quickConstrainModel.status === 'under'
                   ? quickConstrainModel.remainingTotal === null
-                    ? uiLang === 'da' ? 'Kan flytte sig' : 'Can still move'
+                    ? __tr("Can still move")
                     : `DOF ${quickConstrainModel.remainingTotal}`
-                  : uiLang === 'da' ? `${quickConstrainModel.entities.length} valgt` : `${quickConstrainModel.entities.length} sel`}
+                  : trFmt("{v0} sel", { v0: quickConstrainModel.entities.length }, uiLang)}
           </span>
 
           {quickDimPending ? (
@@ -3022,7 +3049,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               <input
                 ref={quickDimInputRef}
                 className="constraint-inline-input"
-                aria-label={uiLang === 'da' ? 'Værdi for hurtig binding' : 'Quick constraint value'}
+                aria-label={__tr("Quick constraint value")}
                 aria-invalid={quickDimPending.error ? true : undefined}
                 value={quickDimPending.value}
                 style={quickDimPending.error ? { borderColor: '#f87171' } : undefined}
@@ -3041,13 +3068,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 }}
               />
               <button type="button" className="mini-btn accent" onClick={commitQuickDim}>
-                {uiLang === 'da' ? 'Anvend' : 'Apply'}
+                {__tr("Apply")}
               </button>
               <button
                 type="button"
                 className="mini-btn"
                 onClick={() => setQuickDimPending(null)}
-                aria-label={uiLang === 'da' ? 'Fortryd' : 'Cancel'}
+                aria-label={__tr("Cancel")}
               >
                 ✕
               </button>

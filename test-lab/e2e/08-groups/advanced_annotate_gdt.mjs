@@ -462,7 +462,7 @@ async function runWorkflow(ctx, page) {
     await screenshot('FIELD-result');
 
     const tablesBefore = await idsOf('table');
-    await cli('LANGUAGE');
+    await cli('LANGUAGE da');
     await clickRibbonTool(page, /^(Table|Tabel)$/i);
     await page.waitForSelector('.modal-card', { timeout: 3000 });
     const tLabels = await page.locator('.modal-card label').allTextContents();
@@ -470,12 +470,12 @@ async function runWorkflow(ctx, page) {
     const header = await page.locator('.modal-card input').evaluateAll((fields) => fields.map((field) => field.value));
     assert(['POS.', 'BESKRIVELSE', 'ANTAL'].every((value) => header.includes(value)), 'TABLE does not show Danish column headers');
     await screenshot('TABLE-Danish');
-    await placeFromDialog(/Place on Canvas/i);
+    await placeFromDialog(/Placér på lærredet/i);
     await clickWorld(200, -20);
     await waitForNoCommand(page);
     const [tbl] = await newest('table', tablesBefore);
     assert(tbl && Math.hypot(tbl.position.x - 200, tbl.position.y + 20) < 3, `TABLE not at the clicked point: ${JSON.stringify(tbl?.position)}`);
-    await cli('LANGUAGE');
+    await cli('LANGUAGE en');
 
     // Esc while the ghost is shown: nothing placed, back in the dialog with the typed title kept.
     await clickRibbonTool(page, /^Table$/i);

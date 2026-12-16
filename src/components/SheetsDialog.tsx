@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   type AppLanguage,
+  trBi,
   type CadDocument,
   createId,
   type LayoutConfig,
@@ -21,6 +22,7 @@ import {
 } from '@core/paperSheet';
 import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
 import { DecimalInput } from './DecimalInput';
+import { useUiI18n } from './UiLanguageContext';
 
 /**
  * Sheets & Viewports dialog (LAYOUT / PAGESETUP / PUBLISH) for preview group `sheets_publish_packaging`.
@@ -109,8 +111,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   onDownloadBlob,
   onRunCommand,
 }) => {
+  const { tr } = useUiI18n();
   const da = uiLang === 'da';
-  const t = (en: string, dk: string) => (da ? dk : en);
+  const t = (en: string, dk: string) => trBi(en, dk, uiLang);
   const [section, setSection] = useState<SheetsSection>(resolveSheetsSection(initialTab));
   useEffect(() => setSection(resolveSheetsSection(initialTab)), [initialTab]);
 
@@ -321,7 +324,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       <div className="modal-header">
         <h3>
           {t('Sheets & Viewports', 'Ark og viewports')}{' '}
-          <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-dim)' }}>LAYOUT · PAGESETUP · MVIEW · PUBLISH</span>
+          <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-dim)' }}>{tr("LAYOUT · PAGESETUP · MVIEW · PUBLISH")}</span>
         </h3>
         <button type="button" onClick={onClose} aria-label={t('Close dialog', 'Luk vindue')} title={t('Close (Esc)', 'Luk (Esc)')}>✕</button>
       </div>

@@ -24,7 +24,7 @@ import {
 import { COMMAND_CATALOG } from './commands';
 import { FEATURE_REGISTRY, getFeatureForCommand } from './featureRegistry';
 import { HELP_ARTICLES } from './helpContent';
-import { AppLanguage, readAppLanguage } from './i18n';
+import { AppLanguage, normalizeAppLanguage, readAppLanguage } from './i18n';
 import {
   detectTelemetryOs,
   formatUtcDayKey,
@@ -3028,7 +3028,7 @@ export function buildUsageSummaryPayload(
       runtime,
       os,
       version: sanitizeTelemetrySemver(meta.currentVersion),
-      lang: lang === 'da' ? 'da' : 'en',
+      lang: normalizeAppLanguage(lang),
       cont: contFlag,
       ctx: sanitizeContext(bucket.ctx),
     };

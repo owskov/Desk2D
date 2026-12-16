@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
-import { CadDocument, CadEntity, entityBBox, isEntityVisible, type AppLanguage } from '@core/index';
+import { CadDocument, CadEntity, entityBBox, isEntityVisible, trBi, type AppLanguage } from '@core/index';
 import { writeDxf } from '@dxf/index';
 import { exportDocumentToSvg } from '@export/index';
 import {
@@ -28,6 +28,7 @@ import {
   planKerfToolpaths,
   simulateGcodeToolpath,
 } from '@cam/index';
+import { useUiI18n } from './UiLanguageContext';
 
 /**
  * CNC / CAM Studio (GCODEOUT) — one guided workflow:
@@ -149,7 +150,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   onOpenNesting,
   onClose,
 }) => {
-  const tr = (en: string, da: string) => uiLang === 'da' ? da : en;
+  const { tr: __tr } = useUiI18n();
+  const tr = (en: string, da: string) => trBi(en, da, uiLang);
   const units = doc.settings.units;
   const toDocUnits = (mm: number) => Number((mm / UNIT_TO_MM[units]).toPrecision(4));
   const initialCam = useMemo(() => getDefaultCamParamsForUnits(units), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1008,8 +1010,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   {tr('Cutter', 'Værktøj')}
                   <select style={control} value={cutter} onChange={(e) => setCutter(e.target.value as CutterChoice)}>
                     <option value="tool">{tr('Router: step 4 bit', 'Fræser fra trin 4')} Ø{toDocUnits(tool.diameterMm)} {units}</option>
-                    <option value="laser">Laser ({laserKerf} {units})</option>
-                    <option value="plasma">Plasma ({plasmaKerf} {units})</option>
+                    <option value="laser">{__tr("Laser (")}{laserKerf} {units})</option>
+                    <option value="plasma">{__tr("Plasma (")}{plasmaKerf} {units})</option>
                     <option value="custom">{tr('Custom width', 'Egen snitbredde')}</option>
                   </select>
                 </label>
@@ -1071,10 +1073,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     }}
                   >
                     <option value="grbl">{tr('GRBL (most hobby routers)', 'GRBL (de fleste hobbyfræsere)')}</option>
-                    <option value="linuxcnc">LinuxCNC</option>
+                    <option value="linuxcnc">{__tr("LinuxCNC")}</option>
                     <option value="mach3">Mach3 / Mach4</option>
-                    <option value="fanuc">Fanuc</option>
-                    <option value="marlin">Marlin</option>
+                    <option value="fanuc">{__tr("Fanuc")}</option>
+                    <option value="marlin">{__tr("Marlin")}</option>
                   </select>
                 </label>
                 <div style={field}>
@@ -1309,7 +1311,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   onClick={onOpenNesting}
               title={tr('Arrange the parts on sheets before cutting (2D Nesting)', 'Fordel emnerne på plader før skæring (2D Nesting)')}
                 >
-                  2D Nesting…
+                  {__tr("2D Nesting…")}
                 </button>
               )}
             </span>

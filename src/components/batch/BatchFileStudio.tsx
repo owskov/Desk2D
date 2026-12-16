@@ -27,6 +27,8 @@ import {
   type BatchSource,
   type BatchStatusFilter,
 } from '../../libs/batch/batchModel';
+import { useUiI18n } from '../UiLanguageContext';
+import { trFmt } from '@core/i18n';
 
 export interface BatchColumn<R> {
   id: string;
@@ -329,6 +331,7 @@ function effectiveCanSave<R>(op: BatchOperation<R>): (item: BatchItem<R>) => boo
 }
 
 export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactElement {
+  const { tr: __tr } = useUiI18n();
   const { operation, onClose, onDownload, onLog } = props;
   const operationRef = useRef(operation);
   operationRef.current = operation;
@@ -983,24 +986,20 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       // Only a real change makes the batch "unsaved" (a dropped .png or duplicate changes nothing).
       if (added.length > 0 || autoExcluded > 0) setEditRev((r) => r + 1);
       const parts: string[] = [];
-      if (res.added.length > 0) parts.push(da ? `Tilføjede ${countFiles(res.added.length)}.` : `Added ${countFiles(res.added.length)}.`);
+      if (res.added.length > 0) parts.push(trFmt("Added {v0}.", { v0: countFiles(res.added.length) }, props.uiLang));
       if (autoExcluded > 0)
         parts.push(
           opRef.current.saveCustomSources === false
             ? da
               ? `Den åbne tegning ændres direkte med “${opRef.current.applyToDrawing?.label ?? 'Anvend'}” og gemmes ikke med batchen.`
               : `The open drawing is changed in place with “${opRef.current.applyToDrawing?.label ?? 'Apply'}”, not saved with the batch.`
-            : da
-              ? 'Den åbne tegning er ikke med i batch-gem (sæt flueben på rækken for at medtage den).'
-              : 'The open drawing is not part of the batch save (tick its row to include it).',
+            : __tr("The open drawing is not part of the batch save (tick its row to include it)."),
         );
       if (res.skippedDuplicate.length > 0)
-        parts.push(da ? `${res.skippedDuplicate.length} findes allerede på listen.` : `${res.skippedDuplicate.length} already in the list.`);
+        parts.push(trFmt("{v0} already in the list.", { v0: res.skippedDuplicate.length }, props.uiLang));
       if (res.skippedUnsupported.length > 0)
         parts.push(
-          da
-            ? `${res.skippedUnsupported.length} sprunget over (ikke ${opRef.current.acceptLabel}): ${res.skippedUnsupported.slice(0, 3).join(', ')}${res.skippedUnsupported.length > 3 ? '…' : ''}.`
-            : `${res.skippedUnsupported.length} skipped (not ${opRef.current.acceptLabel}): ${res.skippedUnsupported.slice(0, 3).join(', ')}${res.skippedUnsupported.length > 3 ? '…' : ''}.`,
+          trFmt("{v0} skipped (not {v1}): {v2}{v3}.", { v0: res.skippedUnsupported.length, v1: opRef.current.acceptLabel, v2: res.skippedUnsupported.slice(0, 3).join(', '), v3: res.skippedUnsupported.length > 3 ? '…' : '' }, props.uiLang),
         );
       const isCleanQuietAdd =
         Boolean(opRef.current.quietAddSuccess) &&
@@ -1011,7 +1010,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       if (isCleanQuietAdd) {
         setBanner(null);
       } else {
-        setBanner({ kind: res.added.length > 0 ? 'info' : 'warn', text: parts.join(' ') || (da ? 'Ingen filer tilføjet.' : 'No files added.') });
+        setBanner({ kind: res.added.length > 0 ? 'info' : 'warn', text: parts.join(' ') || (__tr("No files added.")) });
       }
       if (res.added.length > 0) {
         if (!selectedId || firstFiles) pick(res.added[0].id);
@@ -1369,7 +1368,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const notSavedBanner = (snap: SaveSnapshot, msg: string): { kind: 'ok' | 'warn'; text: string } => {
     const left = [...snap.failed, ...snap.blocked];
     return left.length > 0
-      ? { kind: 'warn', text: `${msg} ${da ? 'Ikke gemt' : 'Not saved'}: ${left.join(', ')}` }
+      ? { kind: 'warn', text: `${msg} ${__tr("Not saved")}: ${left.join(', ')}` }
       : { kind: 'ok', text: msg };
   };
 
@@ -1384,9 +1383,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       if (built === 'changed') {
         setBanner({
           kind: 'warn',
-          text: da
-            ? 'Indstillinger eller filer ændrede sig under gemning — intet blev gemt. Vent til behandlingen er færdig, og tryk Gem igen.'
-            : 'Settings or files changed while saving — nothing was written. Wait for processing to finish, then Save again.',
+          text: __tr("Settings or files changed while saving — nothing was written. Wait for processing to finish, then Save again."),
         });
         return;
       }
@@ -1396,9 +1393,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           kind: 'warn',
           text:
             items.length === 0
-              ? da
-                ? `Intet at gemme endnu — klik “+ Tilføj filer…” eller træk ${operation.acceptLabel}-filer herind.`
-                : `Nothing to save yet — click “+ Add Files…” or drop ${operation.acceptLabel} files here.`
+              ? trFmt("Nothing to save yet — click “+ Add Files…” or drop {v0} files here.", { v0: operation.acceptLabel }, props.uiLang)
               : items.every((it) => isSaveExcluded(it))
                 ? da
                   ? `Den åbne tegning ændres direkte med “${operation.applyToDrawing?.label ?? 'Anvend'}” (ét fortryd-trin). Tilføj ${operation.acceptLabel}-filer for batch-gem.`
@@ -1407,9 +1402,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   ? da
                     ? `Intet at gemme — ${snap.blocked.slice(0, 3).join('; ')}${snap.blocked.length > 3 ? ` (+${snap.blocked.length - 3} mere)` : ''}. Ret de rækker (filter “Til tjek”) først.`
                     : `Nothing to save — ${snap.blocked.slice(0, 3).join('; ')}${snap.blocked.length > 3 ? ` (+${snap.blocked.length - 3} more)` : ''}. Fix those rows (filter “To check”) first.`
-                  : da
-                    ? `Intet at gemme — alle filer er udeladt, under behandling eller uden output${snap.failed.length > 0 ? ` (${snap.failed.join(', ')})` : ''}. Sæt flueben i “Gem” eller ret fejlene først.`
-                    : `Nothing to save — every file is excluded, still processing or has no output${snap.failed.length > 0 ? ` (${snap.failed.join(', ')})` : ''}. Tick “Save” on a row or fix the errors first.`,
+                  : trFmt("Nothing to save — every file is excluded, still processing or has no output{v0}. Tick “Save” on a row or fix the errors first.", { v0: snap.failed.length > 0 ? ` (${snap.failed.join(', ')})` : '' }, props.uiLang),
         });
         return;
       }
@@ -1420,7 +1413,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         } catch {
           setBanner({
             kind: 'info',
-            text: da ? 'Valg af mappe annulleret — intet blev gemt.' : 'Folder selection cancelled — nothing was written.',
+            text: __tr("Folder selection cancelled — nothing was written."),
           });
           return;
         }
@@ -1428,9 +1421,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         if (!snapshotCurrent(snap)) {
           setBanner({
             kind: 'info',
-            text: da
-              ? 'Noget ændrede sig mens mappen blev tjekket — intet blev gemt. Tryk Gem igen.'
-              : 'Something changed while the folder was checked — nothing was written. Press Save again.',
+            text: __tr("Something changed while the folder was checked — nothing was written. Press Save again."),
           });
           return;
         }
@@ -1447,7 +1438,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           single.fileName,
         );
         markSaved(snap);
-        const msg = da ? `Gemte ${single.fileName}.` : `Saved ${single.fileName}.`;
+        const msg = trFmt("Saved {v0}.", { v0: single.fileName }, props.uiLang);
         setBanner(notSavedBanner(snap, msg));
         onLog?.(`${operation.title}: ${msg}`);
       } else {
@@ -1725,9 +1716,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
     setBanner({
       kind: 'ok',
-      text: da
-        ? `${applyAction.label}: udført (Ctrl+Z fortryder). Studiet forbliver åbent for dine øvrige filer.`
-        : `${applyAction.label}: done (Ctrl+Z undoes it). The studio stays open for your other files.`,
+      text: trFmt("{v0}: done (Ctrl+Z undoes it). The studio stays open for your other files.", { v0: applyAction.label }, props.uiLang),
     });
   };
 
@@ -1743,7 +1732,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         type="button"
         className="bfs-sort-btn"
         data-testid={`bfs-sort-${key}`}
-        title={title ?? (da ? `Sortér efter ${label}` : `Sort by ${label}`)}
+        title={title ?? (trFmt("Sort by {v0}", { v0: label }, props.uiLang))}
         onClick={() => toggleSort(key)}
       >
         {label}
@@ -1771,7 +1760,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   rowActionsRef.current = { pick, patchItem, setNote, setFields, removeItem };
   const tableRows = useMemo(() => {
     const statusMap = da ? STATUS_LABEL_DA : STATUS_LABEL_EN;
-    const applyLabel = operation.applyToDrawing?.label ?? (da ? 'Anvend' : 'Apply');
+    const applyLabel = operation.applyToDrawing?.label ?? (__tr("Apply"));
     return visible.map((it) => {
       const isSel = it.id === selectedId;
       const excludedFromSave = operation.saveCustomSources === false && it.source.kind === 'custom';
@@ -1795,11 +1784,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 className="bfs-inplace"
                 data-testid="bfs-inplace"
                 title={
-                  da
-                    ? `Ikke med i batch-gem — brug “${applyLabel}” for at ændre den åbne tegning direkte`
-                    : `Not part of the batch Save — use “${applyLabel}” to change the open drawing in place`
+                  trFmt("Not part of the batch Save — use “{v0}” to change the open drawing in place", { v0: applyLabel }, props.uiLang)
                 }
-                aria-label={da ? 'Ændres direkte, gemmes ikke i batchen' : 'Changed in place, not saved with the batch'}
+                aria-label={__tr("Changed in place, not saved with the batch")}
               >
                 ✎
               </span>
@@ -1807,7 +1794,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               <>
                 <input
                   type="checkbox"
-                  aria-label={da ? `Gem ${it.fileName}` : `Save ${it.fileName}`}
+                  aria-label={trFmt("Save {v0}", { v0: it.fileName }, props.uiLang)}
                   data-testid="bfs-include"
                   checked={it.include}
                   onChange={(e) => rowActionsRef.current.patchItem(it.id, { include: e.target.checked })}
@@ -1817,8 +1804,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   <span
                     className="bfs-blocked"
                     data-testid="bfs-blocked"
-                    title={da ? `Udelades ved gem indtil rettet: ${blocked}` : `Left out of Save until fixed: ${blocked}`}
-                    aria-label={da ? `Udelades ved gem: ${blocked}` : `Left out of Save: ${blocked}`}
+                    title={trFmt("Left out of Save until fixed: {v0}", { v0: blocked }, props.uiLang)}
+                    aria-label={trFmt("Left out of Save: {v0}", { v0: blocked }, props.uiLang)}
                   >
                     ⛔
                   </span>
@@ -1830,9 +1817,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           <td className="bfs-file" title={it.relPath ?? it.fileName}>
             <span className="bfs-file-name">{it.fileName}</span>
             {it.sizeBytes !== undefined && <span className="bfs-dim"> · {formatBatchBytes(it.sizeBytes)}</span>}
-            {it.savedAs && <span className="bfs-saved" title={da ? `Gemt som ${it.savedAs}` : `Saved as ${it.savedAs}`}> ✓ {da ? 'gemt' : 'saved'}</span>}
+            {it.savedAs && <span className="bfs-saved" title={trFmt("Saved as {v0}", { v0: it.savedAs }, props.uiLang)}> ✓ {__tr("saved")}</span>}
             {!it.reviewed && (it.status === 'ready' || it.status === 'warning') && (
-              <span className="bfs-unseen" title={da ? 'Ikke gennemset endnu' : 'Not reviewed yet'} aria-label={da ? 'Ikke gennemset endnu' : 'Not reviewed yet'}>
+              <span className="bfs-unseen" title={__tr("Not reviewed yet")} aria-label={__tr("Not reviewed yet")}>
                 ●
               </span>
             )}
@@ -1848,8 +1835,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               className="bfs-note"
               data-testid="bfs-note-input"
               data-bfs-cell="note"
-              aria-label={da ? `Note til ${it.fileName}` : `Note for ${it.fileName}`}
-              placeholder="Note…"
+              aria-label={trFmt("Note for {v0}", { v0: it.fileName }, props.uiLang)}
+              placeholder={__tr("Note…")}
               value={it.note}
               onFocus={() => rowActionsRef.current.pick(it.id)}
               onChange={(e) => rowActionsRef.current.setNote(it.id, e.target.value)}
@@ -1881,8 +1868,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       type="button"
                       className="bfs-remove"
                       data-testid={`bfs-reset-${c.id}`}
-                      aria-label={da ? `Nulstil ${c.header} for ${it.fileName}` : `Reset ${c.header} for ${it.fileName}`}
-                      title={da ? 'Tilbage til automatisk værdi' : 'Back to the automatic value'}
+                      aria-label={trFmt("Reset {v0} for {v1}", { v0: c.header, v1: it.fileName }, props.uiLang)}
+                      title={__tr("Back to the automatic value")}
                       onClick={(e) => {
                         e.stopPropagation();
                         rowActionsRef.current.setFields(it.id, { [c.id]: undefined });
@@ -1904,8 +1891,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             <button
               type="button"
               className="bfs-remove"
-              aria-label={da ? `Fjern ${it.fileName} fra listen` : `Remove ${it.fileName} from list`}
-              title={da ? 'Fjern fra listen (Del)' : 'Remove from list (Del)'}
+              aria-label={trFmt("Remove {v0} from list", { v0: it.fileName }, props.uiLang)}
+              title={__tr("Remove from list (Del)")}
               onClick={(e) => {
                 e.stopPropagation();
                 rowActionsRef.current.removeItem(it.id);
@@ -1979,9 +1966,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         {dragOver && (
           <div className="bfs-drop-overlay" aria-live="polite">
             <div className="bfs-drop-card">
-              {da
-                ? `Slip ${operation.acceptLabel}-filer eller en mappe for at tilføje dem`
-                : `Drop ${operation.acceptLabel} files or a folder to add them`}
+              {trFmt("Drop {v0} files or a folder to add them", { v0: operation.acceptLabel }, props.uiLang)}
             </div>
           </div>
         )}
@@ -1990,16 +1975,16 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           <div className="bfs-title">
             <h3 id={titleId} style={{ margin: 0 }}>{operation.title}</h3>
             <span className="bfs-subtitle" data-testid="bfs-summary">
-              {countFiles(summary.total)} · {summary.ready} OK · {summary.warning} {da ? 'til tjek' : 'to check'} · {countErrors(summary.error)} · {summary.reviewed}/{summary.total} {da ? 'gennemset' : 'reviewed'}
-              {processingCount > 0 ? ` · ${da ? 'behandler' : 'processing'} ${summary.total - processingCount}/${summary.total}…` : ''}
+              {countFiles(summary.total)} · {summary.ready} {__tr("OK ·")} {summary.warning} {__tr("to check")} · {countErrors(summary.error)} · {summary.reviewed}/{summary.total} {__tr("reviewed")}
+              {processingCount > 0 ? ` · ${__tr("processing")} ${summary.total - processingCount}/${summary.total}…` : ''}
             </span>
           </div>
           <ContextFeedbackButton toolId={`batch:${operation.id}`} toolLabel={operation.title} da={da} />
           <button
             type="button"
             className="mini-btn"
-            aria-label={da ? 'Luk' : 'Close'}
-            title={da ? 'Luk (Esc)' : 'Close (Esc)'}
+            aria-label={__tr("Close")}
+            title={__tr("Close (Esc)")}
             onClick={requestClose}
           >
             ✕
@@ -2008,27 +1993,27 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
         <div className="bfs-toolbar">
           <button type="button" className="mini-btn accent" data-testid="bfs-add-files" onClick={() => fileInputRef.current?.click()}>
-            {da ? '+ Tilføj filer…' : '+ Add Files…'}
+            {__tr("+ Add Files…")}
           </button>
           <button type="button" className="mini-btn" data-testid="bfs-add-folder" onClick={() => folderInputRef.current?.click()}>
-            {da ? '+ Tilføj mappe…' : '+ Add Folder…'}
+            {__tr("+ Add Folder…")}
           </button>
           <input
             type="search"
             className="bfs-search"
-            placeholder={da ? 'Søg fil, note, advarsel…' : 'Search file, note, warning…'}
-            aria-label={da ? 'Søg i filer' : 'Search files'}
+            placeholder={__tr("Search file, note, warning…")}
+            aria-label={__tr("Search files")}
             data-testid="bfs-search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <div className="bfs-chips" role="group" aria-label="Filter">
-            {filterChip('all', da ? 'Alle' : 'All', summary.total)}
-            {filterChip('warnings', da ? 'Til tjek' : 'To check', summary.warning)}
-            {filterChip('errors', da ? 'Fejl' : 'Errors', summary.error)}
-            {filterChip('unreviewed', da ? 'Ikke gennemset' : 'Not reviewed', summary.total - summary.reviewed)}
-            {filterChip('noted', `${da ? 'Med note' : 'With note'} (${notedCount})`)}
-            {filterChip('excluded', da ? 'Udeladt' : 'Excluded', summary.total - summary.included)}
+          <div className="bfs-chips" role="group" aria-label={__tr("Filter")}>
+            {filterChip('all', __tr("All"), summary.total)}
+            {filterChip('warnings', __tr("To check"), summary.warning)}
+            {filterChip('errors', __tr("Errors"), summary.error)}
+            {filterChip('unreviewed', __tr("Not reviewed"), summary.total - summary.reviewed)}
+            {filterChip('noted', `${__tr("With note")} (${notedCount})`)}
+            {filterChip('excluded', __tr("Excluded"), summary.total - summary.included)}
           </div>
           {operation.settingsPanel && (
             <button
@@ -2038,7 +2023,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               data-testid="bfs-toggle-settings"
               onClick={() => setShowSettings((s) => !s)}
             >
-              {da ? 'Regler & Output' : 'Rules & Output'} {showSettings ? '▴' : '▾'}
+              {__tr("Rules & Output")} {showSettings ? '▴' : '▾'}
             </button>
           )}
         </div>
@@ -2048,7 +2033,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         {banner && (
           <div className={`bfs-banner bfs-banner-${banner.kind}`} role="status" data-testid="bfs-banner">
             <span>{banner.text}</span>
-            <button type="button" className="mini-btn" aria-label={da ? 'Skjul besked' : 'Dismiss message'} onClick={() => setBanner(null)}>
+            <button type="button" className="mini-btn" aria-label={__tr("Dismiss message")} onClick={() => setBanner(null)}>
               ✕
             </button>
           </div>
@@ -2059,27 +2044,17 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {operation.renderListTools?.(items)}
             {items.length === 0 ? (
               <div className="bfs-empty" data-testid="bfs-empty">
-                <div className="bfs-empty-title">{da ? 'Ingen filer endnu' : 'No files yet'}</div>
+                <div className="bfs-empty-title">{__tr("No files yet")}</div>
                 <div>
-                  {da ? (
-                    <>
-                      Træk {operation.acceptLabel}-filer eller en hel mappe herind, eller brug knapperne nedenfor. 100+ filer er helt fint —
-                      intet gemmes før du trykker <b>Gem</b>.
-                    </>
-                  ) : (
-                    <>
-                      Drop {operation.acceptLabel} files or a whole folder here, or use the buttons below. 100+ files are fine — nothing is
-                      written until you press <b>Save</b>.
-                    </>
-                  )}
+                  {__tr("Drop")} {operation.acceptLabel} {__tr("files or a whole folder here, or use the buttons below. 100+ files are fine — nothing is written until you press")} <b>{__tr("Save")}</b>.
                 </div>
                 {operation.emptyHint && <div className="bfs-dim" data-testid="bfs-empty-hint">{operation.emptyHint}</div>}
                 <div className="bfs-empty-actions">
                   <button type="button" className="mini-btn accent" onClick={() => fileInputRef.current?.click()}>
-                    {da ? '+ Tilføj filer…' : '+ Add Files…'}
+                    {__tr("+ Add Files…")}
                   </button>
                   <button type="button" className="mini-btn" onClick={() => folderInputRef.current?.click()}>
-                    {da ? '+ Tilføj mappe…' : '+ Add Folder…'}
+                    {__tr("+ Add Folder…")}
                   </button>
                 </div>
               </div>
@@ -2089,7 +2064,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 className="bfs-table-wrap"
                 tabIndex={0}
                 role="grid"
-                aria-label={da ? 'Filer' : 'Files'}
+                aria-label={__tr("Files")}
                 aria-rowcount={visible.length}
                 data-testid="bfs-list"
                 onKeyDown={onListKeyDown}
@@ -2097,14 +2072,14 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 <table className="bfs-table">
                   <thead>
                     <tr>
-                      <th scope="col" className="bfs-th bfs-th-plain bfs-center" title={da ? 'Medtag ved gem' : 'Include when saving'}>
-                        {da ? 'Gem' : 'Save'}
+                      <th scope="col" className="bfs-th bfs-th-plain bfs-center" title={__tr("Include when saving")}>
+                        {__tr("Save")}
                       </th>
-                      {headerCell('#', '#', da ? 'Oprindelig rækkefølge' : 'Original order', 'right')}
-                      {headerCell('file', da ? 'Fil' : 'File')}
+                      {headerCell('#', '#', __tr("Original order"), 'right')}
+                      {headerCell('file', __tr("File"))}
                       {headerCell('status', 'Status')}
                       {headerCell('note', 'Note')}
-                      {headerCell('warnings', da ? 'Advarsler' : 'Warnings')}
+                      {headerCell('warnings', __tr("Warnings"))}
                       {operation.columns.map((c) =>
                         c.sortable === false ? (
                           <th key={c.id} scope="col" data-col={c.id} className={`bfs-th ${c.align ? `bfs-${c.align}` : ''}`} title={c.title}>
@@ -2114,7 +2089,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                           headerCell(c.id, c.header, c.title, c.align)
                         ),
                       )}
-                      <th scope="col" className="bfs-th" aria-label={da ? 'Fjern' : 'Remove'} />
+                      <th scope="col" className="bfs-th" aria-label={__tr("Remove")} />
                     </tr>
                   </thead>
                   <tbody>
@@ -2122,7 +2097,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     {visible.length === 0 && (
                       <tr>
                         <td colSpan={8 + operation.columns.length} className="bfs-dim" style={{ padding: 16 }}>
-                          {da ? 'Ingen filer matcher søgningen/filteret.' : 'No files match the search/filter.'}{' '}
+                          {__tr("No files match the search/filter.")}{' '}
                           <button
                             type="button"
                             className="mini-btn"
@@ -2131,7 +2106,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                               setFilter('all');
                             }}
                           >
-                            {da ? 'Vis alle' : 'Show all'}
+                            {__tr("Show all")}
                           </button>
                         </td>
                       </tr>
@@ -2141,25 +2116,21 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               </div>
             )}
             <div className="bfs-list-hint bfs-dim">
-              {da
-                ? '↑/↓ gennemse · Mellemrum = medtag/udelad · Enter = rediger tekst / note · Del = fjern · Esc = luk'
-                : '↑/↓ browse · Space = include/exclude · Enter = edit text / note · Del = remove · Esc = close'}
+              {__tr("↑/↓ browse · Space = include/exclude · Enter = edit text / note · Del = remove · Esc = close")}
             </div>
           </div>
 
           <div ref={previewRef} className="bfs-preview-pane" data-testid="bfs-preview">
             <div className="bfs-preview-bar">
               <button type="button" className="mini-btn" data-testid="bfs-prev" disabled={selIdx <= 0} onClick={() => selIdx > 0 && pick(visible[selIdx - 1].id)}>
-                {da ? '◀ Forrige' : '◀ Prev'}
+                {__tr("◀ Prev")}
               </button>
               <span className="bfs-preview-name" data-testid="bfs-preview-name" title={selected?.fileName}>
                 {selected
                   ? selIdx >= 0
                     ? `${selIdx + 1}/${visible.length} · ${selected.fileName}`
-                    : `${selected.fileName} ${da ? '(skjult af søgning/filter)' : '(hidden by search/filter)'}`
-                  : da
-                    ? 'Ingen fil valgt'
-                    : 'No file selected'}
+                    : `${selected.fileName} ${__tr("(hidden by search/filter)")}`
+                  : __tr("No file selected")}
               </span>
               <button
                 type="button"
@@ -2168,25 +2139,25 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 disabled={selIdx < 0 || selIdx >= visible.length - 1}
                 onClick={() => selIdx >= 0 && selIdx < visible.length - 1 && pick(visible[selIdx + 1].id)}
               >
-                {da ? 'Næste ▶' : 'Next ▶'}
+                {__tr("Next ▶")}
               </button>
-              <div className="bfs-seg" role="group" aria-label={da ? 'Sammenligningstilstand' : 'Compare mode'}>
+              <div className="bfs-seg" role="group" aria-label={__tr("Compare mode")}>
                 <button type="button" className={`bfs-seg-btn ${viewMode === 'side' ? 'active' : ''}`} aria-pressed={viewMode === 'side'} data-testid="bfs-view-side" onClick={() => setViewMode('side')}>
-                  {da ? 'Side om side' : 'Side by side'}
+                  {__tr("Side by side")}
                 </button>
                 <button type="button" className={`bfs-seg-btn ${viewMode === 'slider' ? 'active' : ''}`} aria-pressed={viewMode === 'slider'} data-testid="bfs-view-slider" onClick={() => setViewMode('slider')}>
-                  {da ? 'Skyder' : 'Slider'}
+                  {__tr("Slider")}
                 </button>
               </div>
               {zoomPanEnabled && canZoomSelected && (
-                <div className="bfs-seg bfs-zoom-group" role="group" aria-label={da ? 'Forhåndsvisningszoom' : 'Preview zoom controls'}>
+                <div className="bfs-seg bfs-zoom-group" role="group" aria-label={__tr("Preview zoom controls")}>
                   <button
                     type="button"
                     className="bfs-seg-btn"
                     data-testid="bfs-zoom-out"
                     disabled={pvZoom <= 1.001}
-                    title={da ? 'Zoom ud (−)' : 'Zoom out (−)'}
-                    aria-label={da ? 'Zoom ud' : 'Zoom out'}
+                    title={__tr("Zoom out (−)")}
+                    aria-label={__tr("Zoom out")}
                     onClick={() => zoomPreviewAt(1 / 1.4, 0, 0)}
                   >
                     −
@@ -2195,7 +2166,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     type="button"
                     className="bfs-seg-btn bfs-zoom-readout"
                     data-testid="bfs-zoom-reset"
-                    title={da ? 'Nulstil zoom og panorering (0 / dobbeltklik)' : 'Reset zoom and pan (0 / double-click)'}
+                    title={__tr("Reset zoom and pan (0 / double-click)")}
                     onClick={resetPreviewZoom}
                   >
                     {Math.round(pvZoom * 100)}%
@@ -2205,8 +2176,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     className="bfs-seg-btn"
                     data-testid="bfs-zoom-in"
                     disabled={pvZoom >= 49.9}
-                    title={da ? 'Zoom ind (+ / musehjul)' : 'Zoom in (+ / scroll wheel)'}
-                    aria-label={da ? 'Zoom ind' : 'Zoom in'}
+                    title={__tr("Zoom in (+ / scroll wheel)")}
+                    aria-label={__tr("Zoom in")}
                     onClick={() => zoomPreviewAt(1.4, 0, 0)}
                   >
                     +
@@ -2221,24 +2192,20 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   aria-pressed={previewExpanded}
                   title={
                     previewExpanded
-                      ? da
-                        ? 'Afslut fuld visning (F / Esc)'
-                        : 'Exit full view (F / Esc)'
-                      : da
-                        ? 'Vis før/efter i næsten fuld browser (F)'
-                        : 'Expand before/after to near-full browser (F)'
+                      ? __tr("Exit full view (F / Esc)")
+                      : __tr("Expand before/after to near-full browser (F)")
                   }
                   onClick={() => setPreviewExpanded((v) => !v)}
                 >
-                  {previewExpanded ? (da ? '⤡ Tilbage' : '⤡ Split') : da ? '⤢ Fuld' : '⤢ Full'}
+                  {previewExpanded ? (__tr("⤡ Split")) : __tr("⤢ Full")}
                 </button>
               )}
             </div>
 
             {!selected ? (
-              <div className="bfs-preview-empty bfs-dim">{da ? 'Vælg en fil for at se før / efter.' : 'Select a file to see before / after.'}</div>
+              <div className="bfs-preview-empty bfs-dim">{__tr("Select a file to see before / after.")}</div>
             ) : selected.status === 'queued' || selected.status === 'processing' ? (
-              <div className="bfs-preview-empty bfs-dim">{da ? `Behandler ${selected.fileName}…` : `Processing ${selected.fileName}…`}</div>
+              <div className="bfs-preview-empty bfs-dim">{trFmt("Processing {v0}…", { v0: selected.fileName }, props.uiLang)}</div>
             ) : selected.status === 'error' ? (
               <div className="bfs-preview-empty">
                 <div className="bfs-err-text" data-testid="bfs-preview-error">
@@ -2246,17 +2213,17 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 </div>
                 <div className="bfs-empty-actions">
                   <button type="button" className="mini-btn accent" onClick={retryErrors}>
-                    {da ? 'Prøv fejlede filer igen' : 'Retry failed files'}
+                    {__tr("Retry failed files")}
                   </button>
                   <button type="button" className="mini-btn" onClick={() => removeItem(selected.id)}>
-                    {da ? 'Fjern fra listen' : 'Remove from list'}
+                    {__tr("Remove from list")}
                   </button>
                 </div>
               </div>
             ) : viewMode === 'side' ? (
               <div className="bfs-compare-side">
                 <figure className="bfs-fig" data-testid="bfs-before">
-                  <figcaption>{da ? 'Før' : 'Before'}</figcaption>
+                  <figcaption>{__tr("Before")}</figcaption>
                   <div
                     ref={beforeCanvasRef}
                     className={`bfs-canvas ${zoomPanEnabled ? 'bfs-zoomable' : ''} ${zoomPanEnabled && pvZoom > 1.001 ? (pvPanning ? 'is-panning' : leftClickPlaces ? '' : 'can-pan') : ''}`}
@@ -2271,7 +2238,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   </div>
                 </figure>
                 <figure className="bfs-fig" data-testid="bfs-after">
-                  <figcaption>{da ? 'Efter' : 'After'}</figcaption>
+                  <figcaption>{__tr("After")}</figcaption>
                   <div
                     ref={afterCanvasRef}
                     className={`bfs-canvas ${zoomPanEnabled ? 'bfs-zoomable' : ''} ${zoomPanEnabled && pvZoom > 1.001 ? (pvPanning ? 'is-panning' : leftClickPlaces ? '' : 'can-pan') : ''}`}
@@ -2310,7 +2277,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       style={{ left: `${sliderPct}%` }}
                       data-testid="bfs-slider-handle"
                       role="slider"
-                      aria-label={da ? 'Træk for at sammenligne før og efter' : 'Drag to compare before and after'}
+                      aria-label={__tr("Drag to compare before and after")}
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={Math.round(sliderPct)}
@@ -2353,25 +2320,17 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   ) : (
                     <div className="bfs-slider-line" style={{ left: `${sliderPct}%` }} aria-hidden="true" />
                   )}
-                  <span className="bfs-slider-tag bfs-slider-tag-l">{da ? 'Før' : 'Before'}</span>
-                  <span className="bfs-slider-tag bfs-slider-tag-r">{da ? 'Efter' : 'After'}</span>
+                  <span className="bfs-slider-tag bfs-slider-tag-l">{__tr("Before")}</span>
+                  <span className="bfs-slider-tag bfs-slider-tag-r">{__tr("After")}</span>
                   {zoomPanEnabled && (
                     <span className="bfs-zoom-hint" aria-hidden="true">
                       {leftClickPlaces
                         ? pvZoom > 1.001
-                          ? da
-                            ? `${Math.round(pvZoom * 100)}% · Klik = placér · Shift/midter-træk = pan · Hjul = zoom`
-                            : `${Math.round(pvZoom * 100)}% · Click = place · Shift/mid-drag = pan · Wheel = zoom`
-                          : da
-                            ? 'Klik = placér · Musehjul = zoom · Træk midterlinje'
-                            : 'Click = place · Scroll wheel = zoom · Drag divider'
+                          ? trFmt("{v0}% · Click = place · Shift/mid-drag = pan · Wheel = zoom", { v0: Math.round(pvZoom * 100) }, props.uiLang)
+                          : __tr("Click = place · Scroll wheel = zoom · Drag divider")
                         : pvZoom > 1.001
-                          ? da
-                            ? `${Math.round(pvZoom * 100)}% · Træk for panorering · Hjul = zoom · Dobbeltklik = tilpas`
-                            : `${Math.round(pvZoom * 100)}% · Drag to pan · Wheel = zoom · Double-click = fit`
-                          : da
-                            ? 'Musehjul = zoom · Dobbeltklik = zoom ind · Træk midterlinje'
-                            : 'Scroll wheel = zoom · Double-click = zoom in · Drag divider'}
+                          ? trFmt("{v0}% · Drag to pan · Wheel = zoom · Double-click = fit", { v0: Math.round(pvZoom * 100) }, props.uiLang)
+                          : __tr("Scroll wheel = zoom · Double-click = zoom in · Drag divider")}
                     </span>
                   )}
                 </div>
@@ -2381,7 +2340,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   max={100}
                   step={0.5}
                   value={sliderPct}
-                  aria-label={da ? 'Før / efter-deling' : 'Before / after split'}
+                  aria-label={__tr("Before / after split")}
                   data-testid="bfs-slider"
                   onChange={(e) => setSliderPct(Number(e.target.value))}
                 />
@@ -2400,7 +2359,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 )}
                 {!selected.reviewed && (
                   <button type="button" className="mini-btn bfs-mark-reviewed" data-testid="bfs-mark-reviewed" onClick={() => pick(selected.id)}>
-                    {da ? 'Marker forhåndsvisning gennemset' : 'Mark preview reviewed'}
+                    {__tr("Mark preview reviewed")}
                   </button>
                 )}
               </div>
@@ -2409,7 +2368,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {selected && rules.length > 0 && (
               <details className="bfs-overrides" open={Object.keys(selected.overrides).length > 0 || undefined}>
                 <summary>
-                  {da ? 'Undtagelser for denne fil' : 'Exceptions for this file'}
+                  {__tr("Exceptions for this file")}
                   {Object.keys(selected.overrides).length > 0 ? ` (${Object.keys(selected.overrides).length})` : ''}
                 </summary>
                 <div className="bfs-override-grid">
@@ -2425,7 +2384,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                           onChange={(e) => setOverride(selected, r.id, e.target.checked === r.defaultOn ? undefined : e.target.checked)}
                         />
                         {r.label}
-                        {ov !== undefined && <span className="bfs-dim">{da ? ' (kun denne fil)' : ' (this file only)'}</span>}
+                        {ov !== undefined && <span className="bfs-dim">{__tr(" (this file only)")}</span>}
                       </label>
                     );
                   })}
@@ -2448,7 +2407,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               data-testid="bfs-overwrite-confirm"
               onClick={() => void confirmOverwrite()}
             >
-              {da ? `Overskriv ${overwritePrompt.existing.length}` : `Overwrite ${overwritePrompt.existing.length}`}
+              {trFmt("Overwrite {v0}", { v0: overwritePrompt.existing.length }, props.uiLang)}
             </button>
             <button
               type="button"
@@ -2458,13 +2417,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 setNaming((n) => ({ ...n, mode: 'suffix', suffix: n.suffix || operation.defaultSuffix }));
                 setBanner({
                   kind: 'info',
-                  text: da
-                    ? 'Intet gemt. Brug et suffiks eller vælg en tom mappe, og tryk Gem igen.'
-                    : 'Nothing written. Use a suffix or pick an empty folder, then Save again.',
+                  text: __tr("Nothing written. Use a suffix or pick an empty folder, then Save again."),
                 });
               }}
             >
-              {da ? 'Annuller' : 'Cancel'}
+              {__tr("Cancel")}
             </button>
           </div>
         )}
@@ -2474,12 +2431,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             <span>
               {saving
                 ? operation.downloadOnly
-                  ? da
-                    ? 'Lukning annullerer den igangværende download.'
-                    : 'Closing cancels the pending download.'
-                  : da
-                    ? 'En gemning er stadig i gang — lukning stopper den (allerede gemte filer forbliver i mappen).'
-                    : 'A save is still running — closing stops it (files already written stay in the folder).'
+                  ? __tr("Closing cancels the pending download.")
+                  : __tr("A save is still running — closing stops it (files already written stay in the folder).")
                 : outputUnsaved
                   ? da
                     ? `${countFiles(summary.saveable)} (${itemVerb}) er ikke gemt endnu.`
@@ -2487,13 +2440,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   : da
                     ? `Dine noter på ${countFiles(notedCount)} er endnu ikke gemt i en rapport (Gem med “Rapport”, eller CSV/JSON).`
                     : `Your notes on ${countLabel(notedCount, 'file')} are not in a saved report yet (Save with “Report”, or CSV/JSON).`}{' '}
-              {da ? 'Luk alligevel?' : 'Close anyway?'}
+              {__tr("Close anyway?")}
             </span>
             <button type="button" className="mini-btn" data-testid="bfs-confirm-discard" onClick={onClose}>
-              {da ? 'Kassér & luk' : 'Discard & Close'}
+              {__tr("Discard & Close")}
             </button>
             <button type="button" className="mini-btn accent" onClick={() => setConfirmClose(false)}>
-              {da ? 'Fortsæt arbejde' : 'Keep working'}
+              {__tr("Keep working")}
             </button>
           </div>
         )}
@@ -2503,38 +2456,34 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {operation.downloadOnly ? (
               <span data-testid="bfs-download-mode">
                 {operation.directSingleFileDownload && summary.saveable === 1 && !includeReport
-                  ? da
-                    ? `Direkte fil (${operation.outputExt.replace(/^\./, '').toUpperCase()})`
-                    : `Direct file (${operation.outputExt.replace(/^\./, '').toUpperCase()})`
-                  : da
-                    ? 'ZIP · Udpak til en separat mappe'
-                    : 'ZIP · Extract to a separate folder'}
+                  ? trFmt("Direct file ({v0})", { v0: operation.outputExt.replace(/^\./, '').toUpperCase() }, props.uiLang)
+                  : __tr("ZIP · Extract to a separate folder")}
               </span>
             ) : (
               <label>
-                {da ? 'Gem til' : 'Save to'}{' '}
+                {__tr("Save to")}{' '}
                 <select data-testid="bfs-save-target" value={saveTarget} onChange={(e) => setSaveTarget(e.target.value as SaveTarget)}>
-                  <option value="zip">{da ? 'ZIP-download' : 'ZIP download'}</option>
-                  {supportsDirectoryPicker() && <option value="folder">{da ? 'Mappe…' : 'Folder…'}</option>}
+                  <option value="zip">{__tr("ZIP download")}</option>
+                  {supportsDirectoryPicker() && <option value="folder">{__tr("Folder…")}</option>}
                 </select>
               </label>
             )}
             <label>
-              {da ? 'Navn' : 'Name'}{' '}
+              {__tr("Name")}{' '}
               <select
                 data-testid="bfs-naming-mode"
                 value={naming.mode}
                 onChange={(e) => setNaming((n) => ({ ...n, mode: e.target.value as BatchOutputNaming['mode'] }))}
               >
-                <option value="suffix">{da ? 'original + suffiks' : 'original + suffix'}</option>
-                <option value="same">{da ? 'samme som original' : 'same as original'}</option>
+                <option value="suffix">{__tr("original + suffix")}</option>
+                <option value="same">{__tr("same as original")}</option>
               </select>
             </label>
             {naming.mode === 'suffix' && (
               <input
                 type="text"
                 className="bfs-suffix"
-                aria-label={da ? 'Filnavns-suffiks' : 'File name suffix'}
+                aria-label={__tr("File name suffix")}
                 data-testid="bfs-suffix"
                 value={naming.suffix}
                 onChange={(e) => setNaming((n) => ({ ...n, suffix: e.target.value }))}
@@ -2542,7 +2491,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             )}
             <label className="bfs-inline-check">
               <input type="checkbox" data-testid="bfs-include-report" checked={includeReport} onChange={(e) => setIncludeReport(e.target.checked)} />
-              <span>{da ? 'Rapport' : 'Report'}</span>
+              <span>{__tr("Report")}</span>
             </label>
             <button type="button" className="mini-btn" data-testid="bfs-report-csv" disabled={items.length === 0} onClick={() => downloadReport('csv')}>
               CSV
@@ -2553,12 +2502,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           </div>
           <div className="bfs-footer-actions">
             {unreviewedSaveable > 0 && processingCount === 0 && (
-              <span className="bfs-dim" data-testid="bfs-unreviewed-note" title={da ? 'Filer du endnu ikke har åbnet i forhåndsvisningen' : 'Files you have not opened in the preview yet'}>
-                {unreviewedSaveable} {da ? 'ikke gennemset' : 'not reviewed'}
+              <span className="bfs-dim" data-testid="bfs-unreviewed-note" title={__tr("Files you have not opened in the preview yet")}>
+                {unreviewedSaveable} {__tr("not reviewed")}
               </span>
             )}
             <button type="button" className="btn-secondary" data-testid="bfs-footer-add" onClick={() => fileInputRef.current?.click()}>
-              {da ? '+ Tilføj filer…' : '+ Add Files…'}
+              {__tr("+ Add Files…")}
             </button>
             {applyAllowedForSelected && applyAction && (
               <button
@@ -2568,18 +2517,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 disabled={!canApplySelected}
                 title={
                   canApplySelected
-                    ? da
-                      ? 'Anvend på den åbne tegning (ét fortryd-trin)'
-                      : 'Apply to the open drawing (one Undo step)'
+                    ? __tr("Apply to the open drawing (one Undo step)")
                     : selected && applyAction.oneShot !== false && applied.has(selected.id)
-                      ? da
-                        ? 'Allerede anvendt på tegningen — åbn værktøjet igen for at anvende på ny'
-                        : 'Already applied to the drawing — reopen the tool to clean the drawing again'
+                      ? __tr("Already applied to the drawing — reopen the tool to clean the drawing again")
                       : selected && blockedReason(selected)
-                        ? `${da ? 'Kan ikke anvende' : 'Cannot apply'}: ${blockedReason(selected)}`
-                        : da
-                          ? 'Vent til filen er behandlet — eller intet at anvende'
-                          : 'Wait until the drawing is processed — or nothing to change'
+                        ? `${__tr("Cannot apply")}: ${blockedReason(selected)}`
+                        : __tr("Wait until the drawing is processed — or nothing to change")
                 }
                 onClick={applySelected}
               >
@@ -2587,7 +2530,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               </button>
             )}
             <button type="button" className="btn-secondary" onClick={requestClose}>
-              {da ? 'Luk' : 'Close'}
+              {__tr("Close")}
             </button>
             <button
               type="button"
@@ -2596,28 +2539,22 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               disabled={saving || summary.saveable === 0 || processingCount > 0 || notesPending > 0}
               title={
                 processingCount > 0 || notesPending > 0
-                  ? da
-                    ? 'Vent til alle filer er behandlet'
-                    : 'Wait until all files are processed'
+                  ? __tr("Wait until all files are processed")
                   : summary.saveable === 0
                     ? items.length === 0
-                      ? da
-                        ? 'Tilføj filer først'
-                        : 'Add files first'
+                      ? __tr("Add files first")
                       : items.every((it) => isSaveExcluded(it))
                         ? da
                           ? `Den åbne tegning ændres direkte med “${applyAction?.label ?? 'Anvend'}” — tilføj filer for batch-gem`
                           : `The open drawing is changed in place with “${applyAction?.label ?? 'Apply'}” — add files for a batch Save`
-                        : da
-                          ? 'Intet kan gemmes endnu — tjek rækkerne under “Til tjek” / “Fejl”'
-                          : 'Nothing can be saved yet — check the rows under “To check” / “Errors”'
+                        : __tr("Nothing can be saved yet — check the rows under “To check” / “Errors”")
                     : da
                       ? `Gem ${countFiles(summary.saveable)}`
                       : `Write the ${itemVerb} files`
               }
               onClick={() => void handleSave()}
             >
-              {saving ? (da ? 'Gemmer…' : 'Saving…') : da ? `Gem ${countFiles(summary.saveable)}` : `Save ${countFiles(summary.saveable)}`}
+              {saving ? (__tr("Saving…")) : trFmt("Save {v0}", { v0: countFiles(summary.saveable) }, props.uiLang)}
             </button>
           </div>
         </div>

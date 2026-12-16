@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   type AppLanguage,
+  trBi,
   type CadDocument,
   type CadEntity,
   type DimensionalConstraintKind,
@@ -93,7 +94,7 @@ const KIND_GLYPH: Record<ParametricConstraint['kind'], string> = {
   angle: '∠',
 };
 
-const t = (lang: AppLanguage, en: string, da: string) => (lang === 'da' ? da : en);
+const t = (lang: AppLanguage, en: string, da: string) => trBi(en, da, lang);
 const objectCount = (n: number, lang: AppLanguage) =>
   `${n} ${n === 1 ? t(lang, 'object', 'objekt') : t(lang, 'objects', 'objekter')}`;
 

@@ -1,3 +1,4 @@
+import { useUiI18n } from './UiLanguageContext';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -43,6 +44,8 @@ import {
   getPreExportCheck,
   getRibbonTabLabel,
   getTauriInvoke,
+  getLocalizedHelpCategoryLabels,
+  getLocalizedHelpQuickTopics,
   getVideosForHelpArticle,
   getVisibleRibbonTabs,
   HELP_CATEGORY_LABELS,
@@ -53,6 +56,7 @@ import {
   isFeatureEnabled,
   isFeatureGraduated,
   LayoutConfig,
+  loadHelpLocale,
   NamedView,
   getManualDownloadSectionUrl,
   openAllowedUpdateUrl,
@@ -867,7 +871,7 @@ const PlotModal: React.FC<{
   onExportPdf: (l: LayoutConfig) => void;
   onOpenPreExportCheck?: () => void;
 }> = ({ doc, uiLang = 'en', initialTiled = false, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck }) => {
-  const da = uiLang === 'da';
+  const { tr, trFmt } = useUiI18n();
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
   const [cfg, setCfg] = useState<LayoutConfig>({
@@ -942,8 +946,8 @@ const PlotModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>Plot & Export Vector PDF</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{tr("Plot & Export Vector PDF")}</h3>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body plot-modal-split">
         <div className="plot-modal-controls grid-2">
@@ -953,12 +957,8 @@ const PlotModal: React.FC<{
           >
             <span>
               {precheckIssues.length > 0
-                ? da
-                  ? `⚠ ${precheckIssues.length} punkt(er) at tjekke før eksport`
-                  : `⚠ ${precheckIssues.length} ${precheckIssues.length === 1 ? 'item' : 'items'} to check before export`
-                : da
-                  ? '✓ Tegningen bestod tjek før eksport'
-                  : '✓ Drawing passed pre-export check'}
+                ? '⚠ ' + trFmt(precheckIssues.length === 1 ? '{count} item to check before export' : '{count} items to check before export', { count: precheckIssues.length })
+                : tr("✓ Drawing passed pre-export check")}
             </span>
             {precheckIssues.length > 0 && onOpenPreExportCheck && (
               <button
@@ -970,29 +970,29 @@ const PlotModal: React.FC<{
                   onOpenPreExportCheck();
                 }}
               >
-                {da ? 'Åbn tjek →' : 'Pre-Export Check →'}
+                {tr("Pre-Export Check →")}
               </button>
             )}
           </div>
           <label>
-            Paper Size
+            {tr("Paper Size")}
             <select value={cfg.paperSize} onChange={(e) => setCfg({ ...cfg, paperSize: e.target.value as PaperSizeName })}>
               {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((sz) => (
                 <option key={sz} value={sz}>
-                  {sz} ({PAPER_SIZES_MM[sz].width} × {PAPER_SIZES_MM[sz].height} mm)
+                  {sz} ({PAPER_SIZES_MM[sz].width} × {PAPER_SIZES_MM[sz].height} {tr("mm)")}
                 </option>
               ))}
             </select>
           </label>
           <label>
-            Orientation
+            {tr("Orientation")}
             <select value={cfg.orientation} onChange={(e) => setCfg({ ...cfg, orientation: e.target.value as 'landscape' | 'portrait' })}>
-              <option value="landscape">Landscape</option>
-              <option value="portrait">Portrait</option>
+              <option value="landscape">{tr("Landscape")}</option>
+              <option value="portrait">{tr("Portrait")}</option>
             </select>
           </label>
           <label>
-            Plot Scale (0 = Fit to Paper, or 1:N)
+            {tr("Plot Scale (0 = Fit to Paper, or 1:N)")}
             <NumberInput
               min={0}
               step={1}
@@ -1001,25 +1001,25 @@ const PlotModal: React.FC<{
             />
           </label>
           <label>
-            Drawing Title
+            {tr("Drawing Title")}
             <input type="text" value={cfg.title} onChange={(e) => setCfg({ ...cfg, title: e.target.value })} />
           </label>
           <label>
-            Drawing Number
+            {tr("Drawing Number")}
             <input type="text" value={cfg.drawingNumber} onChange={(e) => setCfg({ ...cfg, drawingNumber: e.target.value })} />
           </label>
           <label>
-            Author / Designer
+            {tr("Author / Designer")}
             <input type="text" value={cfg.author} onChange={(e) => setCfg({ ...cfg, author: e.target.value })} />
           </label>
           <label className="span-2">
-            Revision
+            {tr("Revision")}
             <input type="text" value={cfg.revision} onChange={(e) => setCfg({ ...cfg, revision: e.target.value })} />
           </label>
           <div className="modal-checks span-2">
             <label className="check-inline">
               <input type="checkbox" checked={cfg.monochrome} onChange={(e) => setCfg({ ...cfg, monochrome: e.target.checked })} />
-              Monochrome (Black & White CTB)
+              {tr("Monochrome (Black & White CTB)")}
             </label>
             <label className="check-inline" title={cfg.monochrome ? 'Already black & white in Monochrome mode' : 'Improves legibility of yellow, cyan, and pale colors on white paper'}>
               <input
@@ -1029,32 +1029,32 @@ const PlotModal: React.FC<{
                 checked={cfg.autoDarkenLightColors !== false}
                 onChange={(e) => setCfg({ ...cfg, autoDarkenLightColors: e.target.checked })}
               />
-              {da ? 'Gør lyse farver mørkere på hvidt papir' : 'Auto-darken light colors on white paper'}
+              {tr("Auto-darken light colors on white paper")}
               {paleColorCount > 0 && !cfg.monochrome && (
                 <span className="plot-pale-badge">({paleColorCount})</span>
               )}
             </label>
             <label className="check-inline">
               <input type="checkbox" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
-              Include Engineering Title Block
+              {tr("Include Engineering Title Block")}
             </label>
             <label className="check-inline">
               <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => setCfg({ ...cfg, includeLayers: e.target.checked })} />
-              Include Toggleable CAD Layers (PDF OCG)
+              {tr("Include Toggleable CAD Layers (PDF OCG)")}
             </label>
             <label className="check-inline">
               <input type="checkbox" checked={Boolean(cfg.pdfA)} onChange={(e) => setCfg({ ...cfg, pdfA: e.target.checked })} />
-              Archival XMP + Embedded sRGB ICC Metadata (unembedded Base14 fonts)
+              {tr("Archival XMP + Embedded sRGB ICC Metadata (unembedded Base14 fonts)")}
             </label>
             <label className="check-inline">
               <input type="checkbox" checked={Boolean(cfg.tiledPrint)} onChange={(e) => setCfg({ ...cfg, tiledPrint: e.target.checked })} />
-              1:1 Tiled / Poster Print (multi-sheet)
+              {tr("1:1 Tiled / Poster Print (multi-sheet)")}
             </label>
           </div>
           {cfg.tiledPrint && (
             <>
               <label>
-                Tiled Scale (1:N, 1 = true 1:1)
+                {tr("Tiled Scale (1:N, 1 = true 1:1)")}
                 <NumberInput
                   min={0.1}
                   step={0.5}
@@ -1063,7 +1063,7 @@ const PlotModal: React.FC<{
                 />
               </label>
               <label>
-                Tile Overlap (mm)
+                {tr("Tile Overlap (mm)")}
                 <NumberInput
                   min={0}
                   max={40}
@@ -1074,11 +1074,11 @@ const PlotModal: React.FC<{
               </label>
               <label className="check-inline span-2">
                 <input type="checkbox" checked={cfg.tileCropMarks ?? true} onChange={(e) => setCfg({ ...cfg, tileCropMarks: e.target.checked })} />
-                Print Registration Crosshairs, Cut Marks & Tile Labels
+                {tr("Print Registration Crosshairs, Cut Marks & Tile Labels")}
               </label>
               {tileGrid && (
                 <div className="span-2" style={{ fontSize: 12 }}>
-                  Tiled Poster Grid: <strong>{tileGrid.cols} × {tileGrid.rows} = {tileGrid.totalSheets} {cfg.paperSize} sheet(s)</strong> (1:{tileGrid.scale}, overlap {tileGrid.overlapMm} mm).
+                  {tr("Tiled Poster Grid:")} <strong>{tileGrid.cols} × {tileGrid.rows} = {tileGrid.totalSheets} {cfg.paperSize} {tr("sheet(s)")}</strong> (1:{tileGrid.scale}{tr(", overlap")} {tileGrid.overlapMm} {tr("mm).")}
                 </div>
               )}
             </>
@@ -1087,11 +1087,11 @@ const PlotModal: React.FC<{
 
         <div className="plot-modal-preview-pane">
           <div className="plot-preview-header">
-            <strong>{da ? 'Live side-forhåndsvisning' : 'Live Page Preview'}</strong>
+            <strong>{tr("Live Page Preview")}</strong>
             <span data-testid="plot-preview-meta">
               {cfg.tiledPrint && tileGrid
                 ? `${tileGrid.cols}×${tileGrid.rows} ${cfg.paperSize} (1:${tileGrid.scale})`
-                : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? 'Landscape' : 'Portrait'} · ${cfg.scale > 0 ? `1:${cfg.scale}` : 'Fit'}`}
+                : `${cfg.paperSize} ${cfg.orientation === 'landscape' ? tr('Landscape') : tr('Portrait')} · ${cfg.scale > 0 ? `1:${cfg.scale}` : tr('Fit')}`}
             </span>
           </div>
           <canvas
@@ -1105,27 +1105,23 @@ const PlotModal: React.FC<{
             <span>{sheetDimText}</span>
             <span>
               {cfg.monochrome
-                ? 'Monochrome'
+                ? tr('Monochrome')
                 : cfg.autoDarkenLightColors !== false
-                  ? da
-                    ? 'Farve (auto-mørknet)'
-                    : 'Color (auto-darkened)'
-                  : da
-                    ? 'Farve (rå)'
-                    : 'Color (raw)'}
+                  ? tr("Color (auto-darkened)")
+                  : tr("Color (raw)")}
             </span>
           </div>
         </div>
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>
-          Cancel
+          {tr("Cancel")}
         </button>
         <button type="button" className="btn-secondary" data-commit="" onClick={() => { onSaveLayout(cfg); onClose(); }}>
-          {doc.layouts.length ? 'Update Layout Sheet' : 'Add Layout Sheet'}
+          {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
         </button>
         <button type="button" className="btn-primary" onClick={() => { if (doc.layouts.length) onSaveLayout(cfg); onExportPdf(cfg); onClose(); }}>
-          {cfg.tiledPrint ? 'Download Tiled PDF' : 'Download Vector PDF'}
+          {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}
         </button>
       </div>
     </>
@@ -1144,6 +1140,7 @@ const ArrayModal: React.FC<{
   editArrayId?: string;
   onUpdate?: (arrayId: string, patch: Partial<AssociativeArrayMeta>) => void;
 }> = ({ doc, selectedIds, selectedCount, defaultCenter, onClose, onRect, onPolar, onPath, editArrayId, onUpdate }) => {
+  const { tr } = useUiI18n();
   const editMembers = editArrayId ? doc.entities.filter((e) => e.arrayMeta?.arrayId === editArrayId) : [];
   const editMeta = editMembers[0]?.arrayMeta;
   const defaultArrSp =
@@ -1215,36 +1212,36 @@ const ArrayModal: React.FC<{
             ? `Edit Array (${editMembers.length} items)`
             : `Array (${selectedCount} selected object${selectedCount === 1 ? '' : 's'})`}
         </h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-tabs">
         <button type="button" className={mode === 'rect' ? 'active' : ''} disabled={editing && mode !== 'rect'} onClick={() => setMode('rect')}>
-          Rectangular
+          {tr("Rectangular")}
         </button>
         <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => setMode('polar')}>
-          Polar
+          {tr("Polar")}
         </button>
         <button type="button" className={mode === 'path' ? 'active' : ''} disabled={editing && mode !== 'path'} onClick={() => setMode('path')}>
-          Path Array
+          {tr("Path Array")}
         </button>
       </div>
       {mode === 'rect' ? (
         <div className="modal-body grid-2">
-          <label>Rows<NumberInput min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
-          <label>Columns<NumberInput min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
-          <label>Row Spacing (ΔY)<NumberInput step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
-          <label>Column Spacing (ΔX)<NumberInput step="any" {...numField('colSp', colSp, setColSp)} /></label>
+          <label>{tr("Rows")}<NumberInput min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+          <label>{tr("Columns")}<NumberInput min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+          <label>{tr("Row Spacing (ΔY)")}<NumberInput step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
+          <label>{tr("Column Spacing (ΔX)")}<NumberInput step="any" {...numField('colSp', colSp, setColSp)} /></label>
         </div>
       ) : mode === 'polar' ? (
         <div className="modal-body grid-2">
           {/* Shown rounded; the exact stored center is kept until the user edits the field. */}
-          <label>Center X<NumberInput step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
-          <label>Center Y<NumberInput step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
-          <label>Total Items<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
-          <label>Fill Angle (°)<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
+          <label>{tr("Center X")}<NumberInput step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
+          <label>{tr("Center Y")}<NumberInput step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
+          <label>{tr("Total Items")}<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
+          <label>{tr("Fill Angle (°)")}<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
           <label className="check-inline">
             <input type="checkbox" checked={rotateItems} onChange={(e) => setRotateItems(e.target.checked)} />
-            Rotate items as copied
+            {tr("Rotate items as copied")}
           </label>
         </div>
       ) : editing ? (
@@ -1252,7 +1249,7 @@ const ArrayModal: React.FC<{
         <div className="modal-body grid-2">
           {editPathMissing && (
             <p className="span-2" role="alert" style={{ color: "var(--danger, #f87171)", margin: 0 }}>
-              The path curve of this array was erased, so it cannot be updated. Undo the erase, or use Array again on the objects to make a new array.
+              {tr("The path curve of this array was erased, so it cannot be updated. Undo the erase, or use Array again on the objects to make a new array.")}
             </p>
           )}
           <label>
@@ -1261,25 +1258,25 @@ const ArrayModal: React.FC<{
           </label>
           <label className="check-inline span-2">
             <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
-            Align items tangent to path curve
+            {tr("Align items tangent to path curve")}
           </label>
         </div>
       ) : (
         <div className="modal-body grid-2">
           <label className="span-2">
-            Path Curve (Line / Polyline / Arc / Circle / Spline)
+            {tr("Path Curve (Line / Polyline / Arc / Circle / Spline)")}
             <select value={pathId} onChange={(e) => setPathId(e.target.value)}>
-              {pathCandidates.length === 0 && <option value="">No unselected curve in drawing</option>}
+              {pathCandidates.length === 0 && <option value="">{tr("No unselected curve in drawing")}</option>}
               {pathCandidates.map((c) => (
-                <option key={c.id} value={c.id}>{c.type.toUpperCase()} ({c.id}) — Layer {c.layer}</option>
+                <option key={c.id} value={c.id}>{c.type.toUpperCase()} ({c.id}{tr(") — Layer")} {c.layer}</option>
               ))}
             </select>
           </label>
           <label>
-            Distribution Mode
+            {tr("Distribution Mode")}
             <select value={pathMode} onChange={(e) => setPathMode(e.target.value as any)}>
-              <option value="count">Divide (Total Items)</option>
-              <option value="distance">Measure (Fixed Spacing)</option>
+              <option value="count">{tr("Divide (Total Items)")}</option>
+              <option value="distance">{tr("Measure (Fixed Spacing)")}</option>
             </select>
           </label>
           <label>
@@ -1288,17 +1285,17 @@ const ArrayModal: React.FC<{
           </label>
           <label className="check-inline span-2">
             <input type="checkbox" checked={pathAlign} onChange={(e) => setPathAlign(e.target.checked)} />
-            Align items tangent to path curve
+            {tr("Align items tangent to path curve")}
           </label>
         </div>
       )}
       {(fieldChecks.some((v) => !v) || (mode === 'polar' && !(centerOk(cxText) && centerOk(cyText)))) && (
         <p role="alert" style={{ color: 'var(--danger, #f87171)', margin: '0 16px' }}>
-          Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.
+          {tr("Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.")}
         </p>
       )}
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
         <button
           type="button"
           className="btn-primary"
@@ -1340,6 +1337,7 @@ const BlockCreateModal: React.FC<{
   onStartPick?: (draft: BlockCreateDraft) => void;
   onStartPickBase?: (draft: BlockCreateDraft) => void;
 }> = ({ selectedCount, defaultBase, existingBlockNames, initialDraft, onClose, onCreate, onStartPick, onStartPickBase }) => {
+  const { tr } = useUiI18n();
   const [name, setName] = useState(initialDraft?.name ?? 'BLOCK_1');
   const [desc, setDesc] = useState(initialDraft?.desc ?? '');
   const [bx, setBx] = useState(initialDraft?.bx ?? Number(defaultBase.x.toFixed(2)));
@@ -1353,17 +1351,17 @@ const BlockCreateModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>Create Block Definition (BLOCK)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{tr("Create Block Definition (BLOCK)")}</h3>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
         {selectedCount === 0 && (
           <p className="span-2 prop-hint" style={{ margin: 0 }}>
-            No objects selected yet. Click <strong>Select Objects on Canvas</strong> below to pick geometry directly on your drawing.
+            {tr("No objects selected yet. Click")} <strong>{tr("Select Objects on Canvas")}</strong> {tr("below to pick geometry directly on your drawing.")}
           </p>
         )}
         <label className="span-2">
-          Block Name
+          {tr("Block Name")}
           <input
             type="text"
             value={name}
@@ -1380,15 +1378,15 @@ const BlockCreateModal: React.FC<{
               checked={confirmRedefine}
               onChange={(e) => setConfirmRedefine(e.target.checked)}
             />
-            Block "{normalizedName}" already exists — confirm to redefine it
+            {tr("Block \"")}{normalizedName}{tr("\" already exists — confirm to redefine it")}
           </label>
         )}
         <label className="span-2">
-          Description
-          <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional notes..." />
+          {tr("Description")}
+          <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={tr("Optional notes...")} />
         </label>
-        <label>Base Point X<NumberInput step="any" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
-        <label>Base Point Y<NumberInput step="any" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
+        <label>{tr("Base Point X")}<NumberInput step="any" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
+        <label>{tr("Base Point Y")}<NumberInput step="any" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
         {onStartPickBase && (
           <button
             type="button"
@@ -1399,16 +1397,16 @@ const BlockCreateModal: React.FC<{
               onStartPickBase({ name, desc, bx, by, convert });
             }}
           >
-            ⌖ Pick Base Point on Canvas →
+            {tr("⌖ Pick Base Point on Canvas →")}
           </button>
         )}
         <label className="check-inline span-2">
           <input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} />
-          Convert selected {selectedCount} object(s) into a Block Insert
+          {tr("Convert selected")} {selectedCount} {tr("object(s) into a Block Insert")}
         </label>
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
         {selectedCount === 0 && onStartPick ? (
           <button
             type="button"
@@ -1419,7 +1417,7 @@ const BlockCreateModal: React.FC<{
               onStartPick({ name, desc, bx, by, convert });
             }}
           >
-            Select Objects on Canvas →
+            {tr("Select Objects on Canvas →")}
           </button>
         ) : (
           <button
@@ -1448,6 +1446,7 @@ const BlockInsertModal: React.FC<{
   onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number) => void;
   onOpenSymbolLibrary?: () => void;
 }> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onOpenSymbolLibrary }) => {
+  const { tr } = useUiI18n();
   // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
   const names = Object.keys(doc.blocks).filter(
     (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
@@ -1462,8 +1461,8 @@ const BlockInsertModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>Insert Block Reference (INSERT)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{tr("Insert Block Reference (INSERT)")}</h3>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
         {names.length === 0 ? (
@@ -1475,25 +1474,25 @@ const BlockInsertModal: React.FC<{
         ) : (
           <>
             <label className="span-2">
-              Select Block
+              {tr("Select Block")}
               <select value={selected} onChange={(e) => setSelected(e.target.value)}>
                 {names.map((n) => (
                   <option key={n} value={n}>
-                    {n} ({doc.blocks[n].entities.length} entities){doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
+                    {n} ({doc.blocks[n].entities.length} {tr("entities)")}{doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
                   </option>
                 ))}
               </select>
             </label>
-            <label>Insert X (for X,Y mode)<NumberInput value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
-            <label>Insert Y (for X,Y mode)<NumberInput value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
-            <label>Scale X<NumberInput step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
-            <label>Scale Y<NumberInput step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
-            <label className="span-2">Rotation (degrees)<NumberInput step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+            <label>{tr("Insert X (for X,Y mode)")}<NumberInput value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+            <label>{tr("Insert Y (for X,Y mode)")}<NumberInput value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+            <label>{tr("Scale X")}<NumberInput step={0.1} value={sx} onChange={(e) => setSx(Number(e.target.value))} /></label>
+            <label>{tr("Scale Y")}<NumberInput step={0.1} value={sy} onChange={(e) => setSy(Number(e.target.value))} /></label>
+            <label className="span-2">{tr("Rotation (degrees)")}<NumberInput step={15} value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
           </>
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
         {names.length === 0 && onOpenSymbolLibrary ? (
           <button
             type="button"
@@ -1504,7 +1503,7 @@ const BlockInsertModal: React.FC<{
               onOpenSymbolLibrary();
             }}
           >
-            Browse Symbol Library →
+            {tr("Browse Symbol Library →")}
           </button>
         ) : (
           <>
@@ -1519,7 +1518,7 @@ const BlockInsertModal: React.FC<{
                   onOpenSymbolLibrary();
                 }}
               >
-                Symbol Library →
+                {tr("Symbol Library →")}
               </button>
             )}
             {selected && onStartPlace && (
@@ -1532,7 +1531,7 @@ const BlockInsertModal: React.FC<{
                   onClose();
                 }}
               >
-                Insert Block at X,Y
+                {tr("Insert Block at X,Y")}
               </button>
             )}
             <button
@@ -1601,6 +1600,7 @@ const HatchModal: React.FC<{
   onClose: () => void;
   onSave: (p: Partial<DrawingSettings>) => void;
 }> = ({ settings, initialTab = 'pattern', showGradient = false, onClose, onSave }) => {
+  const { tr } = useUiI18n();
   const [tab, setTab] = useState<'pattern' | 'gradient'>(showGradient ? initialTab : 'pattern');
   const [pattern, setPattern] = useState<HatchPatternName>(settings.hatchPattern);
   const [scale, setScale] = useState(settings.hatchScale);
@@ -1615,15 +1615,15 @@ const HatchModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>{showGradient ? 'Hatch & Gradient Settings (HATCH / GRADIENT)' : 'Hatch Pattern Settings (HATCH)'}</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       {showGradient && (
         <div className="modal-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'pattern'} className={tab === 'pattern' ? 'active' : ''} onClick={() => setTab('pattern')}>
-            Pattern (HATCH)
+            {tr("Pattern (HATCH)")}
           </button>
           <button type="button" role="tab" aria-selected={tab === 'gradient'} className={tab === 'gradient' ? 'active' : ''} onClick={() => setTab('gradient')}>
-            Gradient (GRADIENT)
+            {tr("Gradient (GRADIENT)")}
           </button>
         </div>
       )}
@@ -1647,19 +1647,19 @@ const HatchModal: React.FC<{
           <div className="hatch-live-preview" data-testid="hatch-live-preview">
             <div className="hatch-live-preview-meta">
               <strong>{pattern}</strong>
-              <span>Scale {Number.isFinite(scale) ? scale : 1} · {Number.isFinite(angle) ? angle : 0}°</span>
+              <span>{tr("Scale")} {Number.isFinite(scale) ? scale : 1} · {Number.isFinite(angle) ? angle : 0}°</span>
             </div>
             <HatchPatternSvg pattern={pattern} width={220} height={46} angleDeg={angle} scale={scale} />
           </div>
           <div className="grid-2" style={{ marginTop: 10 }}>
-            <label>Pattern Scale<NumberInput step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
-            <label>Pattern Angle (°)<NumberInput step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
+            <label>{tr("Pattern Scale")}<NumberInput step="any" min={0.001} value={scale} onChange={(e) => setScale(Number(e.target.value))} /></label>
+            <label>{tr("Pattern Angle (°)")}<NumberInput step={15} value={angle} onChange={(e) => setAngle(Number(e.target.value))} /></label>
           </div>
         </div>
       ) : (
         <div className="modal-body">
           <p className="prop-hint" style={{ marginTop: 0 }}>
-            Used by the next GRADIENT fills. Both commands find the area the same way: click inside it, holes are kept, and the fill follows its outline when the shape is edited.
+            {tr("Used by the next GRADIENT fills. Both commands find the area the same way: click inside it, holes are kept, and the fill follows its outline when the shape is edited.")}
           </p>
           <div
             aria-hidden="true"
@@ -1677,22 +1677,22 @@ const HatchModal: React.FC<{
           />
           <div className="grid-2" style={{ marginTop: 12 }}>
             <label>
-              Style
+              {tr("Style")}
               <select value={gStyle} onChange={(e) => setGStyle(e.target.value as typeof gStyle)}>
-                <option value="linear">Linear</option>
-                <option value="radial">Radial</option>
-                <option value="cylindrical">Cylindrical</option>
+                <option value="linear">{tr("Linear")}</option>
+                <option value="radial">{tr("Radial")}</option>
+                <option value="cylindrical">{tr("Cylindrical")}</option>
               </select>
             </label>
-            <label>Angle (°)<input type="number" step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} /></label>
-            <label>Colour 1<input type="color" value={gColor1} onChange={(e) => setGColor1(e.target.value)} /></label>
-            <label>Colour 2<input type="color" value={gColor2} onChange={(e) => setGColor2(e.target.value)} /></label>
-            <label>Opacity (%)<input type="number" min={5} max={100} step={5} value={gOpacity} onChange={(e) => setGOpacity(Number(e.target.value))} /></label>
+            <label>{tr("Angle (°)")}<input type="number" step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} /></label>
+            <label>{tr("Colour 1")}<input type="color" value={gColor1} onChange={(e) => setGColor1(e.target.value)} /></label>
+            <label>{tr("Colour 2")}<input type="color" value={gColor2} onChange={(e) => setGColor2(e.target.value)} /></label>
+            <label>{tr("Opacity (%)")}<input type="number" min={5} max={100} step={5} value={gOpacity} onChange={(e) => setGOpacity(Number(e.target.value))} /></label>
           </div>
         </div>
       )}
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
         <button
           type="button"
           className="btn-primary"
@@ -1730,6 +1730,8 @@ const FileAssociationChecklist: React.FC<{
   readOnly?: boolean;
   onToggle: (ext: CadAssociationExt) => void;
 }> = ({ status, selected, disabled, readOnly = false, onToggle }) => {
+  const { tr, lang } = useUiI18n();
+  const da = lang === 'da';
   const items =
     status && status.items.length > 0
       ? status.items
@@ -1748,7 +1750,13 @@ const FileAssociationChecklist: React.FC<{
   return (
     <div className="file-assoc-list" data-testid="file-assoc-list">
       {items.map((item) => {
-        const badge = describeFileAssociationItem(item);
+        const badge = describeFileAssociationItem(item, da);
+        const description = da ? {
+          '.dwg': 'Binær 2D-tegning (.dwg)',
+          '.dxf': 'ASCII-tegning (.dxf)',
+          '.f2d': 'Desk2D-projekt (.f2d)',
+          '.dwt': 'Tegningsskabelon (.dwt)',
+        }[item.ext] : item.description;
         const badgeClass =
           badge.tone === 'ok'
             ? 'file-assoc-badge active'
@@ -1765,7 +1773,7 @@ const FileAssociationChecklist: React.FC<{
             {readOnly ? (
               <span className="file-assoc-label">
                 <span className="file-assoc-ext">{item.ext}</span>
-                <span className="file-assoc-desc">{item.description}</span>
+                <span className="file-assoc-desc">{description}</span>
               </span>
             ) : (
               <label>
@@ -1776,12 +1784,13 @@ const FileAssociationChecklist: React.FC<{
                   onChange={() => onToggle(item.ext)}
                 />
                 <span className="file-assoc-ext">{item.ext}</span>
-                <span className="file-assoc-desc">{item.description}</span>
+                <span className="file-assoc-desc">{description}</span>
               </label>
             )}
             <span className={badgeClass} title={badge.title}>
               {badge.text}
             </span>
+            {badge.showHint && <small className="file-assoc-guidance">{badge.title}</small>}
           </div>
         );
       })}
@@ -1791,8 +1800,7 @@ const FileAssociationChecklist: React.FC<{
             .filter((it) => it.available === false)
             .map((it) => it.ext)
             .join(', ')}
-          : this Microsoft Store version of Desk2D can&apos;t be chosen for these yet. Update Desk2D in Microsoft Store
-          (Library → Get updates) to add them; until then, open these files with <strong>File → Open</strong> in Desk2D.{' '}
+          {tr(": this Microsoft Store version of Desk2D can&apos;t be chosen for these yet. Update Desk2D in Microsoft Store (Library → Get updates) to add them; until then, open these files with")} <strong>{tr("File → Open")}</strong> {tr("in Desk2D.")}{' '}
           <button
             type="button"
             className="link-btn"
@@ -1801,7 +1809,7 @@ const FileAssociationChecklist: React.FC<{
               void openAllowedUpdateUrl(DESK2D_MS_STORE_APP_URL);
             }}
           >
-            Open Microsoft Store
+            {tr("Open Microsoft Store")}
           </button>
         </p>
       )}
@@ -1817,55 +1825,54 @@ const FileAssociationSteps: React.FC<{
   /** Unticked types Windows still opens in Desk2D after the last apply (only Windows Settings can change them). */
   keptExts?: readonly string[];
   disabled?: boolean;
-}> = ({ settingsOnly, onOpenWindowsSettings, keptExts = [], disabled }) => (
+}> = ({ settingsOnly, onOpenWindowsSettings, keptExts = [], disabled }) => {
+  const { tr } = useUiI18n();
+  return ((
   <div className="file-assoc-steps" data-testid="file-assoc-steps">
-    <strong className="file-assoc-steps-title">How it works</strong>
+    <strong className="file-assoc-steps-title">{tr("How it works")}</strong>
     {settingsOnly ? (
       <ol>
         <li>
-          Click <strong>Open Windows Settings</strong>. It opens on Desk2D&apos;s own <em>Default apps</em> page.
+          {tr("Click")} <strong>{tr("Open Windows Settings")}</strong>{tr(". It opens on Desk2D&apos;s own")} <em>{tr("Default apps")}</em> {tr("page.")}
         </li>
         <li>
-          Click a file type listed there, choose <strong>Desk2D</strong>, then click{' '}
-          <strong>Set default</strong>. Repeat for each type you want.
+          {tr("Click a file type listed there, choose")} <strong>Desk2D</strong>{tr(", then click")}{' '}
+          <strong>{tr("Set default")}</strong>{tr(". Repeat for each type you want.")}
         </li>
-        <li>Come back to Desk2D — the status above turns green by itself.</li>
+        <li>{tr("Come back to Desk2D — the status above turns green by itself.")}</li>
       </ol>
     ) : (
       <ol>
         <li>
-          Click <strong>Set as default</strong>. Desk2D registers the ticked file types (no administrator rights
-          needed). An unticked type that opens in Desk2D today goes back to the program it used before — unless
-          you picked Desk2D for it in Windows Settings; then change it there.
+          {tr("Click")} <strong>{tr("Set as default")}</strong>{tr(". Desk2D registers the ticked file types (no administrator rights needed). An unticked type that opens in Desk2D today goes back to the program it used before — unless you picked Desk2D for it in Windows Settings; then change it there.")}
         </li>
         {keptExts.length > 0 ? (
           <li data-testid="file-assoc-kept-step">
-            Windows still opens {keptExts.join(', ')} in Desk2D. In Windows Settings → <em>Default apps</em>, type it
-            under <strong>Set a default for a file type</strong> and choose the program you want.{' '}
+            {tr("Windows still opens")} {keptExts.join(', ')} {tr("in Desk2D. In Windows Settings →")} <em>{tr("Default apps")}</em>{tr(", type it under")} <strong>{tr("Set a default for a file type")}</strong> {tr("and choose the program you want.")}{' '}
             <button type="button" className="link-btn" disabled={disabled} onClick={onOpenWindowsSettings}>
-              Open Windows Settings
+              {tr("Open Windows Settings")}
             </button>
           </li>
         ) : (
           <li>
-            If Windows asks you to confirm, Settings opens on Desk2D&apos;s page: click each file type, choose{' '}
-            <strong>Desk2D</strong>, then <strong>Set default</strong>.{' '}
+            {tr("If Windows asks you to confirm, Settings opens on Desk2D&apos;s page: click each file type, choose")}{' '}
+            <strong>Desk2D</strong>{tr(", then")} <strong>{tr("Set default")}</strong>.{' '}
             <button type="button" className="link-btn" disabled={disabled} onClick={onOpenWindowsSettings}>
-              Open Windows Settings
+              {tr("Open Windows Settings")}
             </button>
           </li>
         )}
-        <li>Come back to Desk2D — the status above turns green by itself.</li>
+        <li>{tr("Come back to Desk2D — the status above turns green by itself.")}</li>
       </ol>
     )}
     {settingsOnly && (
       <p className="file-assoc-steps-note">
-        Desk2D is installed from Microsoft Store, so Windows only lets <em>you</em> pick default apps — Desk2D can&apos;t
-        change them for you.
+        {tr("Desk2D is installed from Microsoft Store, so Windows only lets")} <em>{tr("you")}</em> {tr("pick default apps — Desk2D can&apos;t change them for you.")}
       </p>
     )}
   </div>
-);
+));
+};
 
 const DefaultAppsModal: React.FC<{
   fileAssocStatus: FileAssociationStatusResponse | null;
@@ -1893,6 +1900,7 @@ const DefaultAppsModal: React.FC<{
   onOpenWindowsDefaultApps,
   onSaveSuppressDefaultAppPrompt,
 }) => {
+  const { tr } = useUiI18n();
   // Start from the user's last applied choice (so a type they handed back is not re-ticked) PLUS every type
   // that opens in Desk2D right now (so the dialog never offers to hand back what the user wants).
   const [storedSelection, setStoredSelection] = useState<CadAssociationExt[] | null>(() => readFileAssocSelection());
@@ -2061,8 +2069,8 @@ const DefaultAppsModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3 id="desk2d-modal-title">Open CAD Files with Desk2D</h3>
-        <button type="button" onClick={handleDismiss} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3 id="desk2d-modal-title">{tr("Open CAD Files with Desk2D")}</h3>
+        <button type="button" onClick={handleDismiss} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body" data-testid="default-apps-dialog">
         <p className="prop-hint" style={{ marginTop: 0, marginBottom: 10 }}>
@@ -2073,8 +2081,8 @@ const DefaultAppsModal: React.FC<{
 
         {fileAssocStatus && !supported ? (
           <div className="file-assoc-banner">
-            File types can only be registered from the installed <strong>Desk2D desktop app</strong> (or the local{' '}
-            <strong>Desk2D (Web)</strong> launcher, which can run <code>desktop\Register-FileAssociations.ps1</code>).
+            {tr("File types can only be registered from the installed")} <strong>{tr("Desk2D desktop app")}</strong> (or the local{' '}
+            <strong>{tr("Desk2D (Web)")}</strong> {tr("launcher, which can run")} <code>desktop\Register-FileAssociations.ps1</code>).
           </div>
         ) : (
           <>
@@ -2099,7 +2107,7 @@ const DefaultAppsModal: React.FC<{
                         setSelected(new Set(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)));
                       }}
                     >
-                      Select all
+                      {tr("Select all")}
                     </button>
                     <button
                       type="button"
@@ -2111,7 +2119,7 @@ const DefaultAppsModal: React.FC<{
                         setSelected(new Set());
                       }}
                     >
-                      Clear
+                      {tr("Clear")}
                     </button>
                   </>
                 )}
@@ -2122,7 +2130,7 @@ const DefaultAppsModal: React.FC<{
                   disabled={fileAssocBusy || fileAssocLoading}
                   onClick={onRefreshFileAssociations}
                 >
-                  ↻ Check again
+                  {tr("↻ Check again")}
                 </button>
               </div>
             </div>
@@ -2166,7 +2174,7 @@ const DefaultAppsModal: React.FC<{
               onSaveSuppressDefaultAppPrompt(checked);
             }}
           />
-          <span>Don&apos;t ask again on startup (you can always change this in Settings)</span>
+          <span>{tr("Don&apos;t ask again on startup (you can always change this in Settings)")}</span>
         </label>
       </div>
       <div className="modal-footer">
@@ -2281,6 +2289,8 @@ const UnitsModal: React.FC<{
   onSaveSettings,
   onOpenDimStyles,
 }) => {
+  const { tr: __tr, lang } = useUiI18n();
+  const da = lang === 'da';
   const [s, setS] = useState<DrawingSettings>({ ...settings });
   const [startupDraft, setStartupDraft] = useState(startup);
   const unitsRef = useRef<HTMLSelectElement>(null);
@@ -2341,6 +2351,7 @@ const UnitsModal: React.FC<{
     allSet: assocAllSet,
   } = settingsFileAssocView(fileAssocStatus, assocSelected, assocLastAppliedKey, assocBaselineKey);
   const assocTouchedRef = useRef(false);
+  const assocAction = da && assocApplyLabel === 'Apply changes' ? 'Anvend ændringer' : __tr(assocApplyLabel);
   const [assocLastApplyHandedBack, setAssocLastApplyHandedBack] = useState(false);
   // Same rule as the dialog: editing the ticks makes the last result/guidance message stale until the next action.
   const [assocMessageStale, setAssocMessageStale] = useState(false);
@@ -2427,31 +2438,31 @@ const UnitsModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>Settings — File Associations, Format, Units & Dimension Style</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{__tr("Settings — File Associations, Format, Units & Dimension Style")}</h3>
+        <button type="button" onClick={onClose} aria-label={__tr("Close dialog")} title={__tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
         {startupDraft && <details className="span-2 startup-defaults">
-          <summary>{uiLang === 'da' ? 'Opstart og standarder · Velkomstskærm' : 'Startup & defaults · Welcome screen'}</summary>
+          <summary>{__tr("Startup & defaults · Welcome screen")}</summary>
           <StartupFields value={startupDraft} onChange={setStartupDraft}/>
         </details>}
-        <div className="span-2 prop-section-title">New Drawing & File Defaults</div>
+        <div className="span-2 prop-section-title">{__tr("New Drawing & File Defaults")}</div>
         <label className="span-2">
-          Default New Drawing File Type (Ctrl+N / + New / Save)
+          {__tr("Default New Drawing File Type (Ctrl+N / + New / Save)")}
           <select
             value={newFileFormat}
             onChange={(e) => setNewFileFormat(e.target.value as DefaultDrawingFormat)}
           >
-            <option value="dwg">DWG (.dwg) — Binary CAD Drawing</option>
-            <option value="dxf">DXF (.dxf) — ASCII DXF Drawing</option>
-            <option value="f2d">F2D (.f2d) — Desk2D Native Project</option>
+            <option value="dwg">{__tr("DWG (.dwg) — Binary CAD Drawing")}</option>
+            <option value="dxf">{__tr("DXF (.dxf) — ASCII DXF Drawing")}</option>
+            <option value="f2d">{__tr("F2D (.f2d) — Desk2D Native Project")}</option>
           </select>
         </label>
         <p className="span-2 prop-hint" style={{ marginTop: -4, marginBottom: 4 }}>
-          Ctrl+N (Desktop App) and Alt+N (Web Browser) open a new blank drawing in this format. Ctrl+S saves each tab in its active format.
+          {__tr("Ctrl+N (Desktop App) and Alt+N (Web Browser) open a new blank drawing in this format. Ctrl+S saves each tab in its active format.")}
         </p>
 
-        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Workspace &amp; Preview Features</div>
+        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>{__tr("Workspace &amp; Preview Features")}</div>
         <div className="span-2 feature-gate-box">
           <label className="check-inline">
             <input
@@ -2475,23 +2486,21 @@ const UnitsModal: React.FC<{
               onChange={(e) => setPreviewEnabled(e.target.checked)}
             />
             <span>
-              <strong>Show Preview / Experimental Features</strong>{' '}
+              <strong>{__tr("Show Preview / Experimental Features")}</strong>{' '}
               <span className="preview-badge">
                 {graduationSummary.pendingPreviewGroups}{' '}
-                {graduationSummary.pendingPreviewGroups === 1 ? 'preview group' : 'preview groups'}
+                {uiLang === 'da'
+                  ? (graduationSummary.pendingPreviewGroups === 1 ? 'forsøgsgruppe' : 'forsøgsgrupper')
+                  : (graduationSummary.pendingPreviewGroups === 1 ? 'preview group' : 'preview groups')}
               </span>
             </span>
           </label>
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
-            By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal
-            CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup
-            while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.
+            {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
           </p>
           {__DESK2D_ENABLE_MCP__ && (
             <p className="prop-hint" data-testid="settings-preview-ai">
-              {uiLang === 'da'
-                ? 'AI-chat er eksperimentel. Slå Preview til, og vælg AI i topbjælken. Din valgte AI-klient kan modtage tekst, billeder og tegningsdata.'
-                : 'AI Chat is experimental. Enable Preview, then choose AI on the top bar. Your chosen AI client may receive messages, images and drawing data.'}
+              {__tr("AI Chat is experimental. Enable Preview, then choose AI on the top bar. Your chosen AI client may receive messages, images and drawing data.")}
             </p>
           )}
           <div className="settings-ribbon-tabs-section">
@@ -2539,15 +2548,15 @@ const UnitsModal: React.FC<{
           </div>
           <details className="feature-gate-details">
             <summary>
-              Core &amp; Preview feature availability
+              {__tr("Core &amp; Preview feature availability")}
             </summary>
             <table className="help-table feature-gate-table">
               <thead>
                 <tr>
-                  <th>Feature Group</th>
-                  <th>Status</th>
-                  <th>Verified</th>
-                  <th>Released</th>
+                  <th>{__tr("Feature Group")}</th>
+                  <th>{__tr("Status")}</th>
+                  <th>{__tr("Verified")}</th>
+                  <th>{__tr("Released")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -2560,11 +2569,11 @@ const UnitsModal: React.FC<{
                       </td>
                       <td>
                         {spec.tier === 'core' ? (
-                          <span className="gate-status core">Core</span>
+                          <span className="gate-status core">{__tr("Core")}</span>
                         ) : graduated ? (
-                          <span className="gate-status core">Approved</span>
+                          <span className="gate-status core">{__tr("Approved")}</span>
                         ) : (
-                          <span className="gate-status preview">Preview</span>
+                          <span className="gate-status preview">{__tr("Preview")}</span>
                         )}
                       </td>
                       <td>{spec.l3TestLabVerified ? '✓' : '—'}</td>
@@ -2609,7 +2618,7 @@ const UnitsModal: React.FC<{
                     >
                       {!isManualOnly && (
                         <option value="auto">{isMsixStore
-                          ? (uiLang === 'da' ? 'Automatisk ved lukning' : 'Automatic on close')
+                          ? (__tr("Automatic on close"))
                           : tUi('settings.updates.modeAuto', uiLang)}</option>
                       )}
                       <option value="notify">
@@ -2676,7 +2685,7 @@ const UnitsModal: React.FC<{
                           void openAllowedUpdateUrl(getManualDownloadSectionUrl(uiLang));
                         }}
                       >
-                        {uiLang === 'da' ? 'desk2d.com/da/#download' : 'desk2d.com/#download'} ↗
+                        {__tr("desk2d.com/#download")} ↗
                       </button>
                     </div>
                   )}
@@ -2733,7 +2742,7 @@ const UnitsModal: React.FC<{
           </p>
         </div>
 
-        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Windows Default App & File Associations</div>
+        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>{__tr("Windows Default App & File Associations")}</div>
         <div className="span-2">
           {fileAssocStatus?.supported ? (
             <>
@@ -2756,7 +2765,7 @@ const UnitsModal: React.FC<{
                       onOpenWindowsDefaultApps();
                     }}
                   >
-                    Open Windows Settings
+                    {__tr("Open Windows Settings")}
                   </button>
                 ) : (
                   <>
@@ -2767,12 +2776,12 @@ const UnitsModal: React.FC<{
                       disabled={fileAssocBusy || !assocHasChanges || assocOnlyStuckReleases}
                       title={
                         assocOnlyStuckReleases
-                          ? 'Windows still opens these types in Desk2D — only Windows Settings can change that.'
+                          ? da ? 'Kun Windows-indstillinger kan ændre, at disse filtyper åbnes i Desk2D.' : 'Windows still opens these types in Desk2D — only Windows Settings can change that.'
                           : assocHasChanges
                             ? undefined
                             : assocSelected.size === 0
-                              ? 'Tick the file types you want, or use Select all.'
-                              : 'The ticked types already open in Desk2D — tick or untick a type to change it.'
+                              ? da ? 'Markér filtyperne, eller vælg alle.' : 'Tick the file types you want, or use Select all.'
+                              : da ? 'De markerede filtyper åbnes allerede i Desk2D. Markér en type, eller fjern markeringen for at ændre valget.' : 'The ticked types already open in Desk2D — tick or untick a type to change it.'
                       }
                       onClick={() => {
                         if (suppressPrompt !== suppressDefaultAppPrompt) {
@@ -2799,20 +2808,21 @@ const UnitsModal: React.FC<{
                         });
                       }}
                     >
-                      {fileAssocBusy ? 'Applying…' : assocApplyLabel}
+                      {fileAssocBusy ? (da ? 'Anvender…' : __tr('Applying…'))
+                        : assocAction}
                     </button>
                     {!fileAssocBusy && assocHasChanges && !assocOnlyStuckReleases && assocAdds === 0 && assocReleases === 0 && (
                       <span className="file-assoc-apply-hint" data-testid="settings-file-assoc-apply-hint">
-                        Saves your choice — no Windows default changes.
+                        {__tr("Saves your choice — no Windows default changes.")}
                       </span>
                     )}
                     {!fileAssocBusy && (!assocHasChanges || assocOnlyStuckReleases) && (
                       <span className="file-assoc-apply-hint" data-testid="settings-file-assoc-apply-hint">
                         {assocOnlyStuckReleases
-                          ? 'Windows still opens these types in Desk2D — change them in Windows Settings.'
+                          ? da ? 'Disse filtyper åbnes stadig i Desk2D. Skift standardapp i Windows-indstillinger.' : 'Windows still opens these types in Desk2D — change them in Windows Settings.'
                           : assocSelected.size === 0
-                            ? 'Nothing to change — tick a file type (or Select all) first.'
-                            : 'The ticked types already open in Desk2D — tick or untick a type to change it.'}
+                            ? da ? 'Markér først en filtype, eller vælg alle.' : 'Nothing to change — tick a file type (or Select all) first.'
+                            : da ? 'De markerede filtyper åbnes allerede i Desk2D. Markér en type, eller fjern markeringen for at ændre valget.' : 'The ticked types already open in Desk2D — tick or untick a type to change it.'}
                       </span>
                     )}
                     <button
@@ -2825,7 +2835,7 @@ const UnitsModal: React.FC<{
                         setAssocSelected(new Set(CAD_FILE_ASSOCIATION_DEFAULTS.map((d) => d.ext)));
                       }}
                     >
-                      Select all
+                      {__tr("Select all")}
                     </button>
                     <button
                       type="button"
@@ -2842,11 +2852,11 @@ const UnitsModal: React.FC<{
                       }}
                       title={
                         assocKeptAfterApply.length > 0
-                          ? 'Open Windows Settings → Default apps (search a file type there)'
-                          : "Open Windows Settings → Default apps on Desk2D's page"
+                          ? da ? 'Åbn Standardapps i Windows-indstillinger og søg efter filtypen.' : 'Open Windows Settings → Default apps (search a file type there)'
+                          : da ? 'Åbn Desk2D under Standardapps i Windows-indstillinger.' : "Open Windows Settings → Default apps on Desk2D's page"
                       }
                     >
-                      Open Windows Settings
+                      {__tr("Open Windows Settings")}
                     </button>
                   </>
                 )}
@@ -2859,15 +2869,15 @@ const UnitsModal: React.FC<{
                     onRefreshFileAssociations();
                   }}
                 >
-                  ↻ Check again
+                  {__tr("↻ Check again")}
                 </button>
               </div>
               <p className="prop-hint" style={{ margin: '6px 0 0' }}>
                 {fileAssocStatus.settingsOnly
                   ? assocAllSet
-                    ? 'Installed from Microsoft Store: to change a default app later, use "Open Windows Settings".'
-                    : 'Installed from Microsoft Store: Windows lets only you choose default apps. Click "Open Windows Settings", click a file type Desk2D offers, choose Desk2D, then "Set default". The status updates when you come back.'
-                  : 'Tick the types to open in Desk2D and click "Set as default" or "Apply changes" (applies right away — Save/Cancel below do not change it). If Windows asks you to confirm, choose Desk2D for each type in the Settings window that opens. The status updates when you come back.'}
+                    ? da ? 'Du kan ændre standardappen senere via “Åbn Windows Indstillinger”.' : 'Installed from Microsoft Store: to change a default app later, use "Open Windows Settings".'
+                    : da ? 'Du har installeret Desk2D fra Microsoft Store. Vælg “Åbn Windows Indstillinger”, vælg en filtype og derefter Desk2D som standardapp. Status opdateres, når du vender tilbage.' : 'Installed from Microsoft Store: Windows lets only you choose default apps. Click "Open Windows Settings", click a file type Desk2D offers, choose Desk2D, then "Set default". The status updates when you come back.'
+                  : da ? `Markér de filtyper, som Desk2D skal åbne. Klik på “${assocAction}”. Valget gælder straks, også hvis du senere klikker på Annuller. Hvis Windows beder om bekræftelse, skal du vælge Desk2D for hver filtype. Status opdateres, når du vender tilbage.` : `Tick the types to open in Desk2D and click "${assocAction}" (applies right away — Save/Cancel below do not change it). If Windows asks you to confirm, choose Desk2D for each type in the Settings window that opens. The status updates when you come back.`}
               </p>
               {/* Once everything is set, earlier "Windows Settings is open…" guidance is stale: show the result instead. */}
               {fileAssocMessage && !assocMessageStale && (!assocAllSet || assocLastApplyHandedBack) && (
@@ -2877,15 +2887,15 @@ const UnitsModal: React.FC<{
               )}
               {assocAllSet && (
                 <div className="file-assoc-banner is-ok" role="status" data-testid="settings-file-assoc-all-set">
-                  ✓ {assocDesk2DExts.join(', ')} {assocDesk2DExts.length === 1 ? 'opens' : 'open'} in Desk2D — all set.
+                  ✓ {assocDesk2DExts.join(', ')} {da ? 'åbnes' : assocDesk2DExts.length === 1 ? 'opens' : 'open'} {__tr("in Desk2D — all set.")}
                 </div>
               )}
             </>
           ) : (
             <p className="prop-hint" style={{ margin: '2px 0 6px' }}>
               {fileAssocLoading
-                ? 'Checking Windows file association service…'
-                : 'Open the Desk2D Desktop App (or run desktop\\Register-FileAssociations.ps1) to register .dwg, .dxf, .f2d, and .dwt file associations directly in Windows.'}
+                ? da ? 'Kontrollerer filtilknytninger i Windows…' : 'Checking Windows file association service…'
+                : da ? 'Åbn Desk2D til Windows for at knytte .dwg, .dxf, .f2d og .dwt til programmet.' : 'Open the Desk2D Desktop App (or run desktop\\Register-FileAssociations.ps1) to register .dwg, .dxf, .f2d, and .dwt file associations directly in Windows.'}
             </p>
           )}
           <label className="check-inline" style={{ marginTop: 8 }}>
@@ -2894,36 +2904,36 @@ const UnitsModal: React.FC<{
               checked={!suppressPrompt}
               onChange={(e) => setSuppressPrompt(!e.target.checked)}
             />
-            <span>Ask on startup until the chosen CAD file types open in Desk2D</span>
+            <span>{__tr("Ask on startup until the chosen CAD file types open in Desk2D")}</span>
           </label>
         </div>
 
-        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>Drawing Units & Drafting Aids</div>
+        <div className="span-2 prop-section-title" style={{ marginTop: 6 }}>{__tr("Drawing Units & Drafting Aids")}</div>
         <label>
-          Units
+          {__tr("Units")}
           <select data-autofocus={focusUnits ? 'true' : undefined} ref={unitsRef} value={s.units} onChange={(e) => setS({ ...s, units: e.target.value as CadUnit })}>
-            <option value="mm">Millimeters (mm)</option>
-            <option value="cm">Centimeters (cm)</option>
-            <option value="m">Meters (m)</option>
-            <option value="in">Inches (in)</option>
-            <option value="ft">Feet (ft)</option>
+            <option value="mm">{__tr("Millimeters (mm)")}</option>
+            <option value="cm">{__tr("Centimeters (cm)")}</option>
+            <option value="m">{__tr("Meters (m)")}</option>
+            <option value="in">{__tr("Inches (in)")}</option>
+            <option value="ft">{__tr("Feet (ft)")}</option>
           </select>
         </label>
-        <label>Display Precision (decimals)<NumberInput min={0} max={6} value={s.precision} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, precision: Number.isFinite(v) ? Math.max(0, Math.min(6, Math.round(v))) : 2 }); }} /></label>
-        <label>Grid Spacing<NumberInput min={0.001} max={1000000000} step="any" value={s.gridSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, gridSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.gridSpacing }); }} /></label>
-        <label>Grid Snap Spacing<NumberInput min={0.001} max={1000000000} step="any" value={s.snapSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, snapSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.snapSpacing }); }} /></label>
-        <label>Global LTSCALE<NumberInput step="any" min={0.001} max={1000000} value={s.ltscale} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, ltscale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : s.ltscale }); }} /></label>
+        <label>{__tr("Display Precision (decimals)")}<NumberInput min={0} max={6} value={s.precision} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, precision: Number.isFinite(v) ? Math.max(0, Math.min(6, Math.round(v))) : 2 }); }} /></label>
+        <label>{__tr("Grid Spacing")}<NumberInput min={0.001} max={1000000000} step="any" value={s.gridSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, gridSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.gridSpacing }); }} /></label>
+        <label>{__tr("Grid Snap Spacing")}<NumberInput min={0.001} max={1000000000} step="any" value={s.snapSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, snapSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.snapSpacing }); }} /></label>
+        <label>{__tr("Global LTSCALE")}<NumberInput step="any" min={0.001} max={1000000} value={s.ltscale} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, ltscale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : s.ltscale }); }} /></label>
         <label>
-          Point Marker Style (PDMODE)
+          {__tr("Point Marker Style (PDMODE)")}
           <select value={s.pdmode} onChange={(e) => setS({ ...s, pdmode: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })}>
-            <option value={0}>Dot (0)</option>
-            <option value={2}>Cross + (2)</option>
-            <option value={3}>X Marker (3)</option>
-            <option value={34}>Circle + Cross (34)</option>
+            <option value={0}>{__tr("Dot (0)")}</option>
+            <option value={2}>{__tr("Cross + (2)")}</option>
+            <option value={3}>{__tr("X Marker (3)")}</option>
+            <option value={34}>{__tr("Circle + Cross (34)")}</option>
           </select>
         </label>
 
-        <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>Dimension Style ({dimStyle.name})</div>
+        <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>{__tr("Dimension Style (")}{dimStyle.name})</div>
         <div
           className="span-2 layer-card"
           data-testid="settings-dimstyle-summary"
@@ -2931,11 +2941,11 @@ const UnitsModal: React.FC<{
         >
           <div style={{ fontSize: 12 }}>
             <div>
-              <strong>{dimStyle.name}</strong> · H={dimStyle.textHeight} · Arrow={dimStyle.arrowSize} · {dimStyle.tickStyle} · Prec={dimStyle.precision}
-              {dimStyle.unitSuffix ? ` · Suffix="${dimStyle.unitSuffix}"` : ''} · Scale={dimStyle.scale ?? 1}
+              <strong>{dimStyle.name}</strong> · H={dimStyle.textHeight} {__tr("· Arrow=")}{dimStyle.arrowSize} · {da ? { arrow: 'pil', archtick: 'skråstreg', dot: 'punkt' }[dimStyle.tickStyle] : dimStyle.tickStyle} {__tr("· Prec=")}{dimStyle.precision}
+              {dimStyle.unitSuffix ? ` · ${da ? 'Endelse' : 'Suffix'}="${dimStyle.unitSuffix}"` : ''} {__tr("· Scale=")}{dimStyle.scale ?? 1}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>
-              Dimension styles are edited in the live Text &amp; Dim Styles panel so you can see updates directly on the canvas.
+              {__tr("Dimension styles are edited in the live Text &amp; Dim Styles panel so you can see updates directly on the canvas.")}
             </div>
           </div>
           {onOpenDimStyles && (
@@ -2949,13 +2959,13 @@ const UnitsModal: React.FC<{
                 onOpenDimStyles();
               }}
             >
-              Edit Dimension Styles →
+              {__tr("Edit Dimension Styles →")}
             </button>
           )}
         </div>
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{__tr("Cancel")}</button>
         <button
           type="button"
           className="btn-primary"
@@ -2964,7 +2974,7 @@ const UnitsModal: React.FC<{
             onClose();
           }}
         >
-          Save Settings
+          {__tr("Save Settings")}
         </button>
       </div>
     </>
@@ -2976,6 +2986,7 @@ const QSelectModal: React.FC<{
   onClose: () => void;
   onSelect: (ids: Set<string>) => void;
 }> = ({ doc, onClose, onSelect }) => {
+  const { tr } = useUiI18n();
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [layerFilter, setLayerFilter] = useState<string>('ALL');
 
@@ -2988,28 +2999,28 @@ const QSelectModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>Quick Select (QSELECT)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{tr("Quick Select (QSELECT)")}</h3>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
         <label>
-          Object Type
+          {tr("Object Type")}
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-            <option value="ALL">All Object Types</option>
+            <option value="ALL">{tr("All Object Types")}</option>
             {ENTITY_TYPES.map((t) => <option key={t} value={t}>{t.toUpperCase()}</option>)}
           </select>
         </label>
         <label>
-          Layer
+          {tr("Layer")}
           <select value={layerFilter} onChange={(e) => setLayerFilter(e.target.value)}>
-            <option value="ALL">All Layers</option>
+            <option value="ALL">{tr("All Layers")}</option>
             {doc.layers.map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}
           </select>
         </label>
-        <p className="span-2 prop-hint">Matching objects in drawing: <strong>{matches.length}</strong></p>
+        <p className="span-2 prop-hint">{tr("Matching objects in drawing:")} <strong>{matches.length}</strong></p>
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
         <button
           type="button"
           className="btn-primary"
@@ -3018,7 +3029,7 @@ const QSelectModal: React.FC<{
             onClose();
           }}
         >
-          Select {matches.length} Object(s)
+          {tr("Select")} {matches.length} {tr("Object(s)")}
         </button>
       </div>
     </>
@@ -3034,6 +3045,7 @@ const MTextModal: React.FC<{
   onCreate: (text: string, pos: Point2D, height: number, width: number, rotDeg: number) => void;
   onStartPickPoint?: (draft: MTextDraft) => void;
 }> = ({ defaultPos, defaultHeight, units, initialDraft, onClose, onCreate, onStartPickPoint }) => {
+  const { tr } = useUiI18n();
   const unitWord =
     units === 'in'
       ? 'INCHES'
@@ -3075,23 +3087,23 @@ const MTextModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>Multiline Text (MTEXT)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{tr("Multiline Text (MTEXT)")}</h3>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
         <div className="span-2" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          <button type="button" className="mini-btn" onClick={() => wrapSelection('{\\fInter|b1;', '}', 'Bold')}><b>B</b> Bold</button>
-          <button type="button" className="mini-btn" onClick={() => wrapSelection('{\\fInter|i1;', '}', 'Italic')}><i>I</i> Italic</button>
-          <button type="button" className="mini-btn" onClick={() => wrapSelection('\\L', '\\l', 'Underlined')}><u>U</u> Underline</button>
-          <button type="button" className="mini-btn" onClick={() => wrapSelection('\\S', ';', '1/2')}>½ Fraction</button>
-          <button type="button" className="mini-btn" onClick={() => wrapSelection('\n- ', '', 'Bullet item')}>• Bullet</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('{\\fInter|b1;', '}', 'Bold')}><b>B</b> {tr("Bold")}</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('{\\fInter|i1;', '}', 'Italic')}><i>I</i> {tr("Italic")}</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('\\L', '\\l', 'Underlined')}><u>U</u> {tr("Underline")}</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('\\S', ';', '1/2')}>{tr("½ Fraction")}</button>
+          <button type="button" className="mini-btn" onClick={() => wrapSelection('\n- ', '', 'Bullet item')}>{tr("• Bullet")}</button>
         </div>
         <label className="span-2">
-          Text Content (supports CAD \L, \f|b1|i1;, \Snum/den; & bullets)
+          {tr("Text Content (supports CAD \\L, \\f|b1|i1;, \\Snum/den; & bullets)")}
           <textarea ref={textareaRef} rows={4} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
-        <label>Position X<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
-        <label>Position Y<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+        <label>{tr("Position X")}<NumberInput step="any" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+        <label>{tr("Position Y")}<NumberInput step="any" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
         {onStartPickPoint && (
           <button
             type="button"
@@ -3102,15 +3114,15 @@ const MTextModal: React.FC<{
               onStartPickPoint({ text, px, py, height, width, rot });
             }}
           >
-            ⌖ Pick Position on Canvas →
+            {tr("⌖ Pick Position on Canvas →")}
           </button>
         )}
-        <label>Text Height<NumberInput min={0.001} step="any" value={height} onChange={(e) => setHeight(Number(e.target.value))} /></label>
-        <label>Box Width<NumberInput min={0.001} step="any" value={width} onChange={(e) => setWidth(Number(e.target.value))} /></label>
-        <label className="span-2">Rotation (°)<NumberInput step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
+        <label>{tr("Text Height")}<NumberInput min={0.001} step="any" value={height} onChange={(e) => setHeight(Number(e.target.value))} /></label>
+        <label>{tr("Box Width")}<NumberInput min={0.001} step="any" value={width} onChange={(e) => setWidth(Number(e.target.value))} /></label>
+        <label className="span-2">{tr("Rotation (°)")}<NumberInput step="any" value={rot} onChange={(e) => setRot(Number(e.target.value))} /></label>
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
         <button
           type="button"
           className="btn-primary"
@@ -3120,7 +3132,7 @@ const MTextModal: React.FC<{
             onClose();
           }}
         >
-          Place MText
+          {tr("Place MText")}
         </button>
       </div>
     </>
@@ -3154,6 +3166,19 @@ const HelpModal: React.FC<{
   onOpenFeedback,
   initialArticleId,
 }) => {
+  const { tr: __tr } = useUiI18n();
+  const { lang: helpLang, localeRev: helpLocaleRev } = useUiI18n();
+  useEffect(() => {
+    void loadHelpLocale(helpLang);
+  }, [helpLang]);
+  const categoryLabels = useMemo(
+    () => getLocalizedHelpCategoryLabels(helpLang),
+    [helpLang, helpLocaleRev],
+  );
+  const quickTopics = useMemo(
+    () => getLocalizedHelpQuickTopics(helpLang),
+    [helpLang, helpLocaleRev],
+  );
   const [q, setQ] = useState('');
   const [activeTab, setActiveTab] = useState<HelpTabId>('guides');
   const [guideCategory, setGuideCategory] = useState<'all' | HelpArticleCategory>(
@@ -3173,8 +3198,8 @@ const HelpModal: React.FC<{
   }, [initialArticleId]);
 
   const results = useMemo(
-    () => searchHelpContent(q, COMMAND_CATALOG, showPreviewFeatures),
-    [q, showPreviewFeatures],
+    () => searchHelpContent(q, COMMAND_CATALOG, showPreviewFeatures, helpLang),
+    [q, showPreviewFeatures, helpLang, helpLocaleRev],
   );
   const isSearching = q.trim().length > 0;
   const effectiveTab: HelpTabId = isSearching && activeTab === 'guides' && results.articles.length === 0
@@ -3241,8 +3266,8 @@ const HelpModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>Desk2D Help Center — Guides, Videos, Commands & Shortcuts (English)</h3>
-        <button type="button" onClick={onClose} aria-label="Close Help" title="Close (Esc)">✕</button>
+        <h3>{__tr("Desk2D Help Center — Guides, Videos, Commands & Shortcuts (English)")}</h3>
+        <button type="button" onClick={onClose} aria-label={__tr("Close Help")} title={__tr("Close (Esc)")}>✕</button>
       </div>
 
       {/* Live Search Bar & Quick Topic Chips */}
@@ -3251,8 +3276,8 @@ const HelpModal: React.FC<{
           <input
             type="text"
             className="help-search"
-            placeholder="Search guides, video tutorials, CAD commands, aliases, shortcuts, DWG/DXF, plotting..."
-            aria-label="Search Help"
+            placeholder={__tr("Search guides, video tutorials, CAD commands, aliases, shortcuts, DWG/DXF, plotting...")}
+            aria-label={__tr("Search Help")}
             value={q}
             onChange={(e) => {
               const next = e.target.value;
@@ -3270,25 +3295,25 @@ const HelpModal: React.FC<{
                 setQ('');
                 setActiveTab('guides');
               }}
-              title="Clear search"
+              title={__tr("Clear search")}
             >
               ✕
             </button>
           )}
         </div>
         <div className="help-quick-chips">
-          <span className="help-chip-label">Quick topics:</span>
-          {HELP_QUICK_TOPICS.map((topic) => (
+          <span className="help-chip-label">{__tr("Quick topics:")}</span>
+          {quickTopics.map((topic) => (
             <button
-              key={topic}
+              key={topic.query}
               type="button"
-              className={`help-chip ${q.toLowerCase() === topic.toLowerCase() ? 'active' : ''}`}
+              className={`help-chip ${q.toLowerCase() === topic.query.toLowerCase() ? 'active' : ''}`}
               onClick={() => {
-                setQ(topic);
+                setQ(topic.query);
                 setActiveTab('all');
               }}
             >
-              {topic}
+              {topic.label}
             </button>
           ))}
         </div>
@@ -3301,50 +3326,50 @@ const HelpModal: React.FC<{
           className={effectiveTab === 'all' ? 'active' : ''}
           onClick={() => setActiveTab('all')}
         >
-          All ({results.totalMatches})
+          {__tr("All (")}{results.totalMatches})
         </button>
         <button
           type="button"
           className={effectiveTab === 'guides' ? 'active' : ''}
           onClick={() => setActiveTab('guides')}
         >
-          Guides ({results.articles.length})
+          {__tr("Guides (")}{results.articles.length})
         </button>
         <button
           type="button"
           className={effectiveTab === 'videos' ? 'active' : ''}
           onClick={() => setActiveTab('videos')}
         >
-          <HelpPlayIcon /> Videos ({results.videos.length})
+          <HelpPlayIcon /> {__tr("Videos (")}{results.videos.length})
         </button>
         <button
           type="button"
           className={effectiveTab === 'commands' ? 'active' : ''}
           onClick={() => setActiveTab('commands')}
         >
-          Commands ({results.commands.length})
+          {__tr("Commands (")}{results.commands.length})
         </button>
         <button
           type="button"
           className={effectiveTab === 'shortcuts' ? 'active' : ''}
           onClick={() => setActiveTab('shortcuts')}
         >
-          Shortcuts & Mouse ({results.shortcuts.length})
+          {__tr("Shortcuts & Mouse (")}{results.shortcuts.length})
         </button>
       </div>
 
       <div className="modal-body help-body">
         {results.totalMatches === 0 && (
           <div className="help-empty">
-            <p>No help guides, commands, or shortcuts matched <strong>&ldquo;{q}&rdquo;</strong>.</p>
-            <p>Try simpler terms like <code>dwg</code>, <code>zoom</code>, <code>osnap</code>, <code>layer</code>, <code>block</code>, <code>pdf</code>, or <code>autosave</code>.</p>
+            <p>{__tr("No help guides, commands, or shortcuts matched")} <strong>{__tr("&ldquo;")}{q}{__tr("&rdquo;")}</strong>.</p>
+            <p>{__tr("Try simpler terms like")} <code>dwg</code>, <code>zoom</code>, <code>osnap</code>, <code>layer</code>, <code>block</code>, <code>pdf</code>{__tr(", or")} <code>autosave</code>.</p>
           </div>
         )}
 
         {/* GUIDES & WORKFLOWS */}
         {(effectiveTab === 'guides' || (effectiveTab === 'all' && visibleArticles.length > 0)) && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">Guides & Workflows ({visibleArticles.length})</h4>}
+            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("Guides & Workflows (")}{visibleArticles.length})</h4>}
             {effectiveTab === 'guides' && !isSearching && (
               <div className="help-filter-row">
                 <button
@@ -3352,7 +3377,7 @@ const HelpModal: React.FC<{
                   className={`help-filter-pill ${guideCategory === 'all' ? 'active' : ''}`}
                   onClick={() => setGuideCategory('all')}
                 >
-                  All Topics
+                  {__tr("All Topics")}
                 </button>
                 {(Object.keys(HELP_CATEGORY_LABELS) as HelpArticleCategory[]).map((cat) => (
                   <button
@@ -3361,7 +3386,7 @@ const HelpModal: React.FC<{
                     className={`help-filter-pill ${guideCategory === cat ? 'active' : ''}`}
                     onClick={() => setGuideCategory(cat)}
                   >
-                    {HELP_CATEGORY_LABELS[cat]}
+                    {categoryLabels[cat]}
                   </button>
                 ))}
               </div>
@@ -3396,7 +3421,7 @@ const HelpModal: React.FC<{
                     </button>
                     <p className="help-article-summary">{art.summary}</p>
                     {artVideos.length > 0 && (
-                      <div className="help-article-videos" role="group" aria-label="YouTube tutorials">
+                      <div className="help-article-videos" role="group" aria-label={__tr("YouTube tutorials")}>
                         {artVideos.map((vid) => (
                           <a
                             key={vid.slug}
@@ -3425,13 +3450,13 @@ const HelpModal: React.FC<{
                         {art.tips && art.tips.length > 0 && (
                           <div className="help-tip-box">
                             {art.tips.map((tip, i) => (
-                              <div key={i}><strong>Tip:</strong> {tip}</div>
+                              <div key={i}><strong>{__tr("Tip:")}</strong> {tip}</div>
                             ))}
                           </div>
                         )}
                         {art.relatedCommands && art.relatedCommands.length > 0 && (
                           <div className="help-rel-cmds">
-                            <span>Related commands:</span>
+                            <span>{__tr("Related commands:")}</span>
                             {art.relatedCommands.map((cmd) => (
                               <button
                                 key={cmd}
@@ -3457,11 +3482,11 @@ const HelpModal: React.FC<{
         {/* YOUTUBE VIDEO TUTORIALS */}
         {(effectiveTab === 'videos' || (effectiveTab === 'all' && visibleVideos.length > 0)) && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">Video Tutorials on YouTube ({visibleVideos.length})</h4>}
+            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("Video Tutorials on YouTube (")}{visibleVideos.length})</h4>}
             {effectiveTab === 'videos' && (
               <div className="help-video-banner">
                 <span>
-                  Short walkthroughs with multi-language audio &amp; subtitles. Links open YouTube in your browser.
+                  {__tr("Short walkthroughs with multi-language audio &amp; subtitles. Links open YouTube in your browser.")}
                 </span>
                 <a
                   href={HELP_VIDEO_CHANNEL_URL}
@@ -3470,7 +3495,7 @@ const HelpModal: React.FC<{
                   className="help-video-channel-link"
                   onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
                 >
-                  <HelpPlayIcon /> Open YouTube Channel ↗
+                  <HelpPlayIcon /> {__tr("Open YouTube Channel ↗")}
                 </a>
               </div>
             )}
@@ -3481,7 +3506,7 @@ const HelpModal: React.FC<{
                   className={`help-filter-pill ${videoCategory === 'all' ? 'active' : ''}`}
                   onClick={() => setVideoCategory('all')}
                 >
-                  All Videos ({results.videos.length})
+                  {__tr("All Videos (")}{results.videos.length})
                 </button>
                 {videoCategories.map((cat) => (
                   <button
@@ -3490,7 +3515,7 @@ const HelpModal: React.FC<{
                     className={`help-filter-pill ${videoCategory === cat ? 'active' : ''}`}
                     onClick={() => setVideoCategory(cat)}
                   >
-                    {HELP_CATEGORY_LABELS[cat]}
+                    {categoryLabels[cat]}
                   </button>
                 ))}
               </div>
@@ -3500,7 +3525,7 @@ const HelpModal: React.FC<{
                 <article key={vid.slug} className={`help-video-card ${vid.featured ? 'featured' : ''}`}>
                   <div className="help-video-card-top">
                     <span className="help-cat-badge">{vid.categoryLabel}</span>
-                    {vid.featured && <span className="help-video-start-badge">Start here</span>}
+                    {vid.featured && <span className="help-video-start-badge">{__tr("Start here")}</span>}
                     <span className="help-video-duration">{vid.duration}</span>
                   </div>
                   <strong className="help-video-title">{vid.title}</strong>
@@ -3531,7 +3556,7 @@ const HelpModal: React.FC<{
                       aria-label={`Watch ${vid.title} on YouTube (opens in browser)`}
                       title={`Watch "${vid.title}" on YouTube`}
                     >
-                      <HelpPlayIcon /> Watch on YouTube ↗
+                      <HelpPlayIcon /> {__tr("Watch on YouTube ↗")}
                     </a>
                   </div>
                 </article>
@@ -3543,7 +3568,7 @@ const HelpModal: React.FC<{
         {/* COMMANDS & ALIASES */}
         {(effectiveTab === 'commands' || (effectiveTab === 'all' && visibleCommands.length > 0)) && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">CAD Commands & Aliases ({visibleCommands.length})</h4>}
+            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("CAD Commands & Aliases (")}{visibleCommands.length})</h4>}
             {effectiveTab === 'commands' && !isSearching && (
               <div className="help-filter-row">
                 <button
@@ -3551,7 +3576,7 @@ const HelpModal: React.FC<{
                   className={`help-filter-pill ${cmdCategory === 'all' ? 'active' : ''}`}
                   onClick={() => setCmdCategory('all')}
                 >
-                  All ({COMMAND_CATALOG.length})
+                  {__tr("All (")}{COMMAND_CATALOG.length})
                 </button>
                 {commandCategories.map((cat) => (
                   <button
@@ -3569,11 +3594,11 @@ const HelpModal: React.FC<{
               <table className="help-table">
                 <thead>
                   <tr>
-                    <th>Command</th>
-                    <th>Aliases</th>
-                    <th>Category</th>
-                    <th>Description</th>
-                    {onRunCommand && <th style={{ width: 58 }}>Run</th>}
+                    <th>{__tr("Command")}</th>
+                    <th>{__tr("Aliases")}</th>
+                    <th>{__tr("Category")}</th>
+                    <th>{__tr("Description")}</th>
+                    {onRunCommand && <th style={{ width: 58 }}>{__tr("Run")}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -3591,7 +3616,7 @@ const HelpModal: React.FC<{
                             onClick={() => launchCmd(c.name)}
                             title={`Run ${c.name}`}
                           >
-                            Run
+                            {__tr("Run")}
                           </button>
                         </td>
                       )}
@@ -3606,14 +3631,14 @@ const HelpModal: React.FC<{
         {/* KEYBOARD & MOUSE SHORTCUTS */}
         {(effectiveTab === 'shortcuts' || (effectiveTab === 'all' && results.shortcuts.length > 0)) && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">Keyboard & Mouse Shortcuts ({results.shortcuts.length})</h4>}
+            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("Keyboard & Mouse Shortcuts (")}{results.shortcuts.length})</h4>}
             <div className="help-table-wrap">
               <table className="help-table">
                 <thead>
                   <tr>
-                    <th>Shortcut / Input</th>
-                    <th>Action</th>
-                    <th>Context</th>
+                    <th>{__tr("Shortcut / Input")}</th>
+                    <th>{__tr("Action")}</th>
+                    <th>{__tr("Context")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3633,7 +3658,7 @@ const HelpModal: React.FC<{
 
       <div className="modal-footer help-footer">
         <span className="help-version-meta">
-          Desk2D v{HELP_APP_VERSION} · Strictly 2D CAD · Press F1 anytime
+          {__tr("Desk2D v")}{HELP_APP_VERSION} {__tr("· Strictly 2D CAD · Press F1 anytime")}
         </span>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <a
@@ -3642,9 +3667,9 @@ const HelpModal: React.FC<{
             rel="noopener noreferrer"
             className="btn-secondary help-footer-link"
             onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
-            title="Open Desk2D learning videos on YouTube"
+            title={__tr("Open Desk2D learning videos on YouTube")}
           >
-            <HelpPlayIcon /> YouTube Tutorials ↗
+            <HelpPlayIcon /> {__tr("YouTube Tutorials ↗")}
           </a>
           {onOpenFeedback && (
             <button
@@ -3652,10 +3677,10 @@ const HelpModal: React.FC<{
               className="btn-secondary"
               onClick={() => onOpenFeedback('bug')}
             >
-              ⚑ Report Bug / Feature
+              {__tr("⚑ Report Bug / Feature")}
             </button>
           )}
-          <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+          <button type="button" className="btn-primary" onClick={onClose}>{__tr("Close")}</button>
         </div>
       </div>
     </>
@@ -3670,6 +3695,7 @@ const TableModal: React.FC<{
   onClose: () => void;
   onCreate: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
 }> = ({ defaultPos, defaultHeight, doc, uiLang, onClose, onCreate }) => {
+  const { tr: __tr } = useUiI18n();
   // Start from an empty parts list (header + numbered rows) instead of sample data that must be overwritten.
   const draft = useDialogDraft<{ title: string; rows: number; cols: number; th: number; cells: string[][] }>('TABLE');
   const [title, setTitle] = useState(draft.title ?? '');
@@ -3703,16 +3729,16 @@ const TableModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>Insert CAD Table (TABLE)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{__tr("Insert CAD Table (TABLE)")}</h3>
+        <button type="button" onClick={onClose} aria-label={__tr("Close dialog")} title={__tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
-        <label className="span-2">Title (optional)<input type="text" placeholder="e.g. PARTS LIST" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-        <label>Rows<NumberInput min={1} max={20} value={rows} onChange={(e) => resizeCells(Number(e.target.value), cols)} /></label>
-        <label>Columns<NumberInput min={1} max={10} value={cols} onChange={(e) => resizeCells(rows, Number(e.target.value))} /></label>
+        <label className="span-2">{__tr("Title (optional)")}<input type="text" placeholder={__tr("e.g. PARTS LIST")} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <label>{__tr("Rows")}<NumberInput min={1} max={20} value={rows} onChange={(e) => resizeCells(Number(e.target.value), cols)} /></label>
+        <label>{__tr("Columns")}<NumberInput min={1} max={10} value={cols} onChange={(e) => resizeCells(rows, Number(e.target.value))} /></label>
         <div className="span-2 mini-row" style={{ alignItems: 'end' }}>
-          <label>Text Height<NumberInput min={0.001} step="any" style={{ width: 90 }} value={th} onChange={(e) => setTh(Number(e.target.value))} /></label>
-          <button type="button" className="mini-btn" onClick={() => csvInput.current?.click()}>Import CSV into this table</button>
+          <label>{__tr("Text Height")}<NumberInput min={0.001} step="any" style={{ width: 90 }} value={th} onChange={(e) => setTh(Number(e.target.value))} /></label>
+          <button type="button" className="mini-btn" onClick={() => csvInput.current?.click()}>{__tr("Import CSV into this table")}</button>
           <input ref={csvInput} type="file" accept=".csv,.txt" hidden onChange={async (e) => {
             const file = e.currentTarget.files?.[0];
             e.currentTarget.value = '';
@@ -3725,7 +3751,7 @@ const TableModal: React.FC<{
             }
           }} />
         </div>
-        <p className="prop-hint span-2">For a total, enter <code>=SUM(C2:C4)</code> in a cell.</p>
+        <p className="prop-hint span-2">{__tr("For a total, enter")} <code>=SUM(C2:C4)</code> {__tr("in a cell.")}</p>
         <div className="span-2" style={{ overflowX: 'auto' }}>
           <table className="help-table">
             <tbody>
@@ -3751,7 +3777,7 @@ const TableModal: React.FC<{
         </div>
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{__tr("Cancel")}</button>
         {placeBlock && (
           <p className="prop-hint" role="alert" style={{ margin: 0, color: 'var(--red, #ef4444)' }}>
             {placeBlock}
@@ -3806,9 +3832,9 @@ const TableModal: React.FC<{
             });
             onClose();
           }}
-          title="Close the dialog and place the table on the canvas (ghost preview + OSNAP)"
+          title={__tr("Close the dialog and place the table on the canvas (ghost preview + OSNAP)")}
         >
-          Place on Canvas →
+          {__tr("Place on Canvas →")}
         </button>
       </div>
     </>
@@ -3850,6 +3876,7 @@ const BlockEditorModal: React.FC<{
   onZoomWindow,
   onUxOverlayChange,
 }) => {
+  const { tr } = useUiI18n();
   const names = Object.keys(doc.blocks);
   const namedBlocks = names.filter((n) => !n.startsWith('*'));
   const hasAnon = names.length !== namedBlocks.length;
@@ -3897,7 +3924,7 @@ const BlockEditorModal: React.FC<{
 
   const blockPicker = (
     <label className="span-2">
-      Block
+      {tr("Block")}
       <select value={selected} onChange={(e) => pick(e.target.value)} data-testid="bedit-block-select">
         {names.map((n) => (
           <option key={n} value={n}>{n} ({describeBlockContents(doc.blocks[n])})</option>
@@ -3910,10 +3937,10 @@ const BlockEditorModal: React.FC<{
     <>
       <div className="modal-header">
         <h3>{tab === 'anon' ? 'Name Blocks (RENAMEANONBLOCKS)' : 'Block Editor (BEDIT)'}</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       {names.length > 0 && (
-        <div role="tablist" aria-label="Block Editor sections" style={{ display: 'flex', gap: 6, padding: '0 16px', flexWrap: 'wrap' }}>
+        <div role="tablist" aria-label={tr("Block Editor sections")} style={{ display: 'flex', gap: 6, padding: '0 16px', flexWrap: 'wrap' }}>
           {(
             [
               ['block', 'Block'],
@@ -3937,7 +3964,7 @@ const BlockEditorModal: React.FC<{
       )}
       <div className="modal-body grid-2">
         {names.length === 0 ? (
-          <p className="span-2 prop-hint">No blocks defined in this drawing yet.</p>
+          <p className="span-2 prop-hint">{tr("No blocks defined in this drawing yet.")}</p>
         ) : tab === 'dynamic' ? (
           <>
             {blockPicker}
@@ -3962,8 +3989,7 @@ const BlockEditorModal: React.FC<{
             {blockPicker}
             <p className="span-2 prop-hint" style={{ margin: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span>
-                <strong>Edit Geometry in Canvas</strong> shows only this block so you can draw, move or erase its lines; Save Block (BSAVE)
-                updates all <strong>{insertCount}</strong> cop{insertCount === 1 ? 'y' : 'ies'}.
+                <strong>{tr("Edit Geometry in Canvas")}</strong> {tr("shows only this block so you can draw, move or erase its lines; Save Block (BSAVE) updates all")} <strong>{insertCount}</strong> {tr("cop")}{insertCount === 1 ? 'y' : 'ies'}.
               </span>
               {insertCount > 0 && onSelectIds && (
                 <button
@@ -3976,19 +4002,19 @@ const BlockEditorModal: React.FC<{
                     onUxOverlayChange?.({ highlightIds: new Set(ids) });
                   }}
                 >
-                  ⌖ Select {insertCount} insert{insertCount === 1 ? '' : 's'}
+                  {tr("⌖ Select")} {insertCount} {tr("insert")}{insertCount === 1 ? '' : 's'}
                 </button>
               )}
             </p>
-            <label className="span-2">Rename Block<input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
+            <label className="span-2">{tr("Rename Block")}<input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
             {renameCollision && (
               <p className="span-2 prop-hint" style={{ color: 'var(--red)' }}>
-                A block named "{normalizedNewName}" already exists. Choose a unique name to avoid overwriting it.
+                {tr("A block named \"")}{normalizedNewName}{tr("\" already exists. Choose a unique name to avoid overwriting it.")}
               </p>
             )}
-            <label className="span-2">Description<input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
-            <label>Base Point X<NumberInput value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
-            <label>Base Point Y<NumberInput value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
+            <label className="span-2">{tr("Description")}<input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
+            <label>{tr("Base Point X")}<NumberInput value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
+            <label>{tr("Base Point Y")}<NumberInput value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
           </>
         )}
       </div>
@@ -4005,17 +4031,17 @@ const BlockEditorModal: React.FC<{
               onClose();
             }}
           >
-            Delete Block
+            {tr("Delete Block")}
           </button>
         )}
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
         {names.length === 0 && onOpenCreateBlock && (
           <button
             type="button"
             className="btn-secondary"
             onClick={() => { onClose(); onOpenCreateBlock(); }}
           >
-            Create Block →
+            {tr("Create Block →")}
           </button>
         )}
         {names.length === 0 && onOpenSymbolLibrary && (
@@ -4025,7 +4051,7 @@ const BlockEditorModal: React.FC<{
             className="btn-primary"
             onClick={() => { onClose(); onOpenSymbolLibrary(); }}
           >
-            Browse Symbol Library →
+            {tr("Browse Symbol Library →")}
           </button>
         )}
         {blk && tab === 'block' && (
@@ -4035,7 +4061,7 @@ const BlockEditorModal: React.FC<{
               className="btn-secondary"
               data-testid="bedit-save-props-btn"
               disabled={!propsChanged || !normalizedNewName || renameCollision}
-              title="Save the new name, description or base point"
+              title={tr("Save the new name, description or base point")}
               onClick={() => {
                 if (!blk || renameCollision) return;
                 onUpdate(selected, {
@@ -4047,7 +4073,7 @@ const BlockEditorModal: React.FC<{
                 onClose();
               }}
             >
-              Save Block Changes
+              {tr("Save Block Changes")}
             </button>
             <button
               type="button"
@@ -4058,7 +4084,7 @@ const BlockEditorModal: React.FC<{
                 onClose();
               }}
             >
-              Edit Geometry in Canvas →
+              {tr("Edit Geometry in Canvas →")}
             </button>
           </>
         )}
@@ -4072,6 +4098,7 @@ const FindReplaceModal: React.FC<{
   onClose: () => void;
   onApply: (q: string, r: string, cs: boolean) => void;
 }> = ({ doc, onClose, onApply }) => {
+  const { tr } = useUiI18n();
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
   const [cs, setCs] = useState(false);
@@ -4095,20 +4122,20 @@ const FindReplaceModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>Find & Replace Text (FIND)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{tr("Find & Replace Text (FIND)")}</h3>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
-        <label className="span-2">Find What<input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search TEXT, MTEXT, LEADER, TABLE, DIM..." /></label>
-        <label className="span-2">Replace With<input type="text" value={replacement} onChange={(e) => setReplacement(e.target.value)} /></label>
+        <label className="span-2">{tr("Find What")}<input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Search TEXT, MTEXT, LEADER, TABLE, DIM...")} /></label>
+        <label className="span-2">{tr("Replace With")}<input type="text" value={replacement} onChange={(e) => setReplacement(e.target.value)} /></label>
         <label className="check-inline span-2">
           <input type="checkbox" checked={cs} onChange={(e) => setCs(e.target.checked)} />
-          Match Case
+          {tr("Match Case")}
         </label>
-        <p className="span-2 prop-hint">Matches found across drawing: <strong>{matchCount}</strong></p>
+        <p className="span-2 prop-hint">{tr("Matches found across drawing:")} <strong>{matchCount}</strong></p>
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
         <button
           type="button"
           className="btn-primary"
@@ -4118,7 +4145,7 @@ const FindReplaceModal: React.FC<{
             onClose();
           }}
         >
-          Replace All ({matchCount})
+          {tr("Replace All (")}{matchCount})
         </button>
       </div>
     </>
@@ -4132,16 +4159,17 @@ const NamedViewsModal: React.FC<{
   onRestore: (cam: CameraState) => void;
   onDelete: (id: string) => void;
 }> = ({ views, onClose, onSave, onRestore, onDelete }) => {
+  const { tr } = useUiI18n();
   const [name, setName] = useState(`View_${views.length + 1}`);
   return (
     <>
       <div className="modal-header">
-        <h3>Named Views Manager (VIEW)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{tr("Named Views Manager (VIEW)")}</h3>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body">
         <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
-          <input type="text" style={{ flex: 1 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Bookmark name..." />
+          <input type="text" style={{ flex: 1 }} value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("Bookmark name...")} />
           <button
             type="button"
             className="btn-primary"
@@ -4151,11 +4179,11 @@ const NamedViewsModal: React.FC<{
               setName(`View_${views.length + 2}`);
             }}
           >
-            + Save Current View
+            {tr("+ Save Current View")}
           </button>
         </div>
         {views.length === 0 ? (
-          <p className="prop-hint">No saved views yet. Save your current pan/zoom position for 1-click navigation.</p>
+          <p className="prop-hint">{tr("No saved views yet. Save your current pan/zoom position for 1-click navigation.")}</p>
         ) : (
           <div className="layer-list">
             {views.map((v) => (
@@ -4163,11 +4191,11 @@ const NamedViewsModal: React.FC<{
                 <div>
                   <strong>{v.name}</strong>
                   <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                    Center ({v.camera.x.toFixed(1)}, {v.camera.y.toFixed(1)}) · Zoom {Math.round(v.camera.zoom * 100)}%
+                    {tr("Center (")}{v.camera.x.toFixed(1)}, {v.camera.y.toFixed(1)}{tr(") · Zoom")} {Math.round(v.camera.zoom * 100)}%
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
-                  <button type="button" className="mini-btn accent" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => { onRestore(v.camera); onClose(); }}>Go To</button>
+                  <button type="button" className="mini-btn accent" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => { onRestore(v.camera); onClose(); }}>{tr("Go To")}</button>
                   <button type="button" className="mini-btn" style={{ flexShrink: 0 }} onClick={() => onDelete(v.id)}>×</button>
                 </div>
               </div>
@@ -4176,13 +4204,14 @@ const NamedViewsModal: React.FC<{
         )}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Close")}</button>
       </div>
     </>
   );
 };
 
 const CalculatorModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { tr } = useUiI18n();
   const [expr, setExpr] = useState('25.4 * 12');
   const [uVal, setUVal] = useState(100);
   const [fromU, setFromU] = useState<CadUnit>('mm');
@@ -4195,42 +4224,42 @@ const CalculatorModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   return (
     <>
       <div className="modal-header">
-        <h3>CAD QuickCalc & Unit Converter (CAL)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{tr("CAD QuickCalc & Unit Converter (CAL)")}</h3>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
         <label className="span-2">
-          Arithmetic Expression (e.g. 1250/4 + 32.5)
+          {tr("Arithmetic Expression (e.g. 1250/4 + 32.5)")}
           <input type="text" value={expr} onChange={(e) => setExpr(e.target.value)} />
         </label>
         <div className="span-2 prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4 }}>
-          <span>Result</span>
+          <span>{tr("Result")}</span>
           <strong style={{ color: 'var(--green)', fontSize: 14 }}>
             {result !== null ? Number(result.toFixed(6)) : 'Invalid expression'}
           </strong>
         </div>
 
-        <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>Engineering Unit Converter</div>
-        <label>Value<NumberInput value={uVal} onChange={(e) => setUVal(Number(e.target.value))} /></label>
+        <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>{tr("Engineering Unit Converter")}</div>
+        <label>{tr("Value")}<NumberInput value={uVal} onChange={(e) => setUVal(Number(e.target.value))} /></label>
         <label>
-          From
+          {tr("From")}
           <select value={fromU} onChange={(e) => setFromU(e.target.value as CadUnit)}>
             <option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option><option value="ft">ft</option>
           </select>
         </label>
         <label>
-          To
+          {tr("To")}
           <select value={toU} onChange={(e) => setToU(e.target.value as CadUnit)}>
             <option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option><option value="ft">ft</option>
           </select>
         </label>
         <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', borderRadius: 4 }}>
-          <span>Converted</span>
+          <span>{tr("Converted")}</span>
           <strong style={{ color: 'var(--accent)' }}>{converted.toFixed(4)} {toU}</strong>
         </div>
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        <button type="button" className="btn-primary" onClick={onClose}>{tr("Close")}</button>
       </div>
     </>
   );

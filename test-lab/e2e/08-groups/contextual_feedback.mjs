@@ -1,3 +1,4 @@
+import { selectLanguage } from '../select-language.mjs';
 /**
  * Suite 08 · 8.G[contextual_feedback] — "⚑ Feedback" inside tool dialogs (report D2D-20261211-C98E74).
  *
@@ -207,9 +208,7 @@ export default {
       });
 
       await recordStep('Feedback from Split Parts in Danish UI', 'Status bar EN→DA > SPLITPARTS > ⚑ Feedback > Esc', 'Language consistency', async () => {
-        const lang = page.getByTestId('lang-toggle-btn');
-        await lang.click();
-        await page.waitForFunction(() => document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent?.trim() === 'DA', null, { timeout: 3000 });
+        await selectLanguage(page, 'da');
         try {
           await ctx.submitCli(page, 'SPLITPARTS');
           await page.waitForSelector('[data-testid="split-parts-dialog"]', { timeout: 5000 });
@@ -219,8 +218,7 @@ export default {
           await page.keyboard.press('Escape');
           await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 3000 });
         } finally {
-          await lang.click();
-          await page.waitForFunction(() => document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent?.trim() === 'EN', null, { timeout: 3000 });
+          await selectLanguage(page, 'en');
         }
         return 'Danish button "Feedback om Opdel emner" opens English dialog "Feedback on Split Parts"';
       });

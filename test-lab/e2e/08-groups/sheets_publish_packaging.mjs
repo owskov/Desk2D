@@ -1,3 +1,4 @@
+import { selectLanguage } from '../select-language.mjs';
 // Suite 08 · 8.G[sheets_publish_packaging] — Sheets, viewports, publish & packaging (L3, mouse-first).
 // Test cases follow the group's internal review checklist (§6) and AGENTS.md §7 (README.md here).
 // Also covers ISOPLANE / VPORTS, which moved from this group to `view_drafting_aids` on the same branch.
@@ -794,8 +795,7 @@ export default {
       });
 
       await recordStep('Danish labels in the sheet and CAD styles dialogs', 'Danish UI › Sheet commands', 'Visible localization', async () => {
-        await page.getByTestId('lang-toggle-btn').click();
-        await page.waitForFunction(() => document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent === 'DA');
+        await selectLanguage(page, 'da');
         await submitCli(page, 'PLOTSTYLE');
         assert(await page.getByText('Pennetykkelse på papir (mm)', { exact: true }).isVisible(), 'Danish pen-width label missing');
         assert(await page.getByText('Farvestyrke (%)', { exact: true }).isVisible(), 'Danish ink-strength label missing');

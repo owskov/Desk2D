@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.26] - 2026-12-16
+
+### Added
+- Interface and help translations for German, Spanish, French, Italian, Dutch, Polish, Portuguese, Swedish and Norwegian. Choose a language from the status bar or with LANGUAGE.
+- Image and PDF excerpt review in experimental desktop AI Chat, separate client drafts and guided command demonstrations.
+
+### Fixed
+- Fixed the Danish external AI connection dialog, chat layout on smaller screens and zoom changes when reopening panels.
+- Kept text undo separate from drawing undo and corrected keyboard selection of command suggestions.
+- Matched polygon previews to the chosen edge, added POLY as an alias, and clarified side and point validation.
+- Kept polyline segments visible outside the canvas and updated Close after Undo.
+
 ## [1.0.0-beta.25] - 2026-12-15
 
 ### Fixed

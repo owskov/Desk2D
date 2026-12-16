@@ -4,6 +4,7 @@ import { applyDataLinkToDocument, parseDelimitedTable, parseXlsxWorkbook } from 
 import { annotationLayerFor, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
 import { NumberInput } from './NumberInput';
+import { useUiI18n } from './UiLanguageContext';
 
 interface SourceHandle {
   getFile(): Promise<File>;
@@ -36,6 +37,7 @@ interface Props {
 }
 
 export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStartPlaceEntities, onLog }: Props) {
+  const { tr } = useUiI18n();
   const draft = useDialogDraft<{ source: SourceFile; sheet: string; height?: number }>('DATALINK');
   const allTables = doc.entities.filter((e): e is TableEntity => e.type === 'table');
   const tables = allTables.filter((table) => table.dataLinkMeta);
@@ -184,8 +186,8 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
   return (
     <>
       <div className="modal-header">
-        <h3>CSV / Excel Data Link (DATALINK)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{tr("CSV / Excel Data Link (DATALINK)")}</h3>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
         <div className="span-2 mini-row">
@@ -206,19 +208,19 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
               });
               if (fileHandle) await loadFile(await fileHandle.getFile(), fileHandle);
             });
-          }}>Choose CSV, TSV or Excel file…</button>
+          }}>{tr("Choose CSV, TSV or Excel file…")}</button>
           <input ref={fileInput} type="file" accept=".xlsx,.csv,.tsv,.txt" hidden onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = '';
             if (file) void readFile(() => loadFile(file));
           }} />
-          {handle && <button type="button" className="btn-secondary" disabled={busy} onClick={refresh}>Read Changes from Linked File</button>}
-          {offerUpload && <button type="button" className="btn-secondary" disabled={busy} onClick={() => fileInput.current?.click()}>Import a File Copy</button>}
-          <button type="button" className="btn-secondary" disabled={busy} onClick={() => setPasting(!pasting)}>Paste CSV / TSV</button>
+          {handle && <button type="button" className="btn-secondary" disabled={busy} onClick={refresh}>{tr("Read Changes from Linked File")}</button>}
+          {offerUpload && <button type="button" className="btn-secondary" disabled={busy} onClick={() => fileInput.current?.click()}>{tr("Import a File Copy")}</button>}
+          <button type="button" className="btn-secondary" disabled={busy} onClick={() => setPasting(!pasting)}>{tr("Paste CSV / TSV")}</button>
         </div>
         {pasting && (
           <div className="span-2">
-            <label>CSV / TSV to paste into a new table
+            <label>{tr("CSV / TSV to paste into a new table")}
               <textarea rows={5} value={pastedRows} onChange={(event) => setPastedRows(event.target.value)} />
             </label>
             <button type="button" className="mini-btn" disabled={!pastedRows.trim() || busy} onClick={() => {
@@ -233,16 +235,16 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
               setHeight(undefined);
               setPasting(false);
               setStatus('Loaded pasted rows.');
-            }}>Use Pasted Rows</button>
+            }}>{tr("Use Pasted Rows")}</button>
           </div>
         )}
         <label>
-          Target Table
+          {tr("Target Table")}
           <select value={targetId} disabled={busy} onChange={(event) => {
             setTargetId(event.target.value);
             setHeight(undefined);
           }}>
-            <option value="">Create New Linked Table</option>
+            <option value="">{tr("Create New Linked Table")}</option>
             {linked.map((table) => <option key={table.id} value={table.id}>{table.title || table.dataLinkMeta?.sourceName}</option>)}
             {otherTables.length > 0 && (
               <optgroup label="Replace another table with this source">
@@ -251,27 +253,27 @@ export function DataLinkDialog({ doc, selectedIds, onClose, onCommitDoc, onStart
             )}
           </select>
         </label>
-        <label>Text Height<NumberInput min={0.001} step="any" disabled={busy}
+        <label>{tr("Text Height")}<NumberInput min={0.001} step="any" disabled={busy}
           value={height ?? target?.textHeight ?? defaultHeight} onChange={(event) => setHeight(Math.max(0.001, Number(event.target.value)))} />
         </label>
         {source && source.sheets.length > 0 && (
-          <label className="span-2">Excel Worksheet
+          <label className="span-2">{tr("Excel Worksheet")}
             <select value={sheet} disabled={busy} onChange={(event) => chooseSheet(source, event.target.value, targetId)}>
               {source.sheets.map((name) => <option key={name}>{name}</option>)}
             </select>
           </label>
         )}
         {source && typeof source.data === 'string' && (
-          <label className="span-2">CSV / TSV Content ({source.name})
+          <label className="span-2">{tr("CSV / TSV Content (")}{source.name})
             <textarea rows={5} value={source.data} onChange={(event) => setSource({ ...source, data: event.target.value })} />
           </label>
         )}
-        {target && !handle && <p className="span-2 prop-hint">Choose the source file to update this table. In browsers with local file access, it can then be read again during this session.</p>}
+        {target && !handle && <p className="span-2 prop-hint">{tr("Choose the source file to update this table. In browsers with local file access, it can then be read again during this session.")}</p>}
         {(status || busy) && <p className="span-2 prop-hint" role="status">{busy ? 'Reading the file…' : status}</p>}
-        {source && linked.length > 1 && !targetId && <p className="span-2 prop-hint">Several tables use this source. Choose the table to update, or create a new one.</p>}
+        {source && linked.length > 1 && !targetId && <p className="span-2 prop-hint">{tr("Several tables use this source. Choose the table to update, or create a new one.")}</p>}
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Close")}</button>
         {source && <button type="button" className="btn-primary" disabled={busy} onClick={apply}>
           {target ? 'Update Linked Table' : 'Place Table on Canvas →'}
         </button>}

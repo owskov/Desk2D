@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import type { Point2D } from '@geom/index';
 import type { AppLanguage, CadEntity } from '@core/index';
+import { useUiI18n } from './UiLanguageContext';
+import { trFmt } from '@core/i18n';
 
 export interface CommandOutcomeAction {
   label: string;
@@ -57,6 +59,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   onUndo,
   onDismiss,
 }) => {
+  const { tr } = useUiI18n();
   const [paused, setPaused] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
 
@@ -106,12 +109,8 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
               data-testid="outcome-details-btn"
             >
               {showDetails
-                ? uiLang === 'da'
-                  ? 'Skjul'
-                  : 'Hide'
-                : uiLang === 'da'
-                  ? `Detaljer (${outcome.details.length})`
-                  : `Details (${outcome.details.length})`}
+                ? tr("Hide")
+                : trFmt("Details ({v0})", { v0: outcome.details.length }, uiLang)}
             </button>
           )}
           {outcome.bounds && onZoom && (
@@ -121,7 +120,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
               onClick={onZoom}
               data-testid="outcome-zoom-btn"
             >
-              {uiLang === 'da' ? 'Vis' : 'Show'}
+              {tr("Show")}
             </button>
           )}
           {outcome.extraAction && (
@@ -142,11 +141,11 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
                 onClick={onUndo}
                 data-testid="outcome-undo-btn"
               >
-                {uiLang === 'da' ? 'Fortryd' : 'Undo'}
+                {tr("Undo")}
               </button>
             ) : (
               <span className="command-outcome-stale-undo">
-                {uiLang === 'da' ? 'Brug Ctrl+Z' : 'Use Ctrl+Z'}
+                {tr("Use Ctrl+Z")}
               </span>
             )
           )}
@@ -154,7 +153,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
             type="button"
             className="dock-close-btn outcome-close-btn"
             onClick={onDismiss}
-            aria-label={uiLang === 'da' ? 'Luk besked' : 'Dismiss'}
+            aria-label={tr("Dismiss")}
             data-testid="outcome-dismiss-btn"
           >
             ×

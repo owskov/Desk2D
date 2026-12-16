@@ -232,7 +232,7 @@ function attachCf(req, cf) {
         arch: 'sparc',
         fromVersion: '/workspace/client/v1.0.0',
         toVersion: '01.0.0',
-        lang: 'fr',
+        lang: 'xx',
         vw: 500,
         errorCode: 'Error at /workspace/client/app.ts:42',
       }),

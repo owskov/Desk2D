@@ -11,6 +11,7 @@ import {
   type AliasValidation,
   type CadDocument,
 } from '@core/index';
+import { useUiI18n } from './UiLanguageContext';
 
 export interface AliasEditorProps {
   doc: CadDocument;
@@ -29,6 +30,7 @@ type Scope = 'user' | 'drawing';
 
 /** ALIASEDIT: create, check and manage command shortcuts. */
 export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, userAliasesActive = true, onSetUserAliases, lispCommands, onCommitDoc, onLog, onDownloadBlob, onClose }) => {
+  const { tr } = useUiI18n();
   const [alias, setAlias] = useState('');
   const [target, setTarget] = useState('');
   // With Preview off only drawing shortcuts are active, so never offer a save that would not work.
@@ -247,16 +249,16 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
   return (
     <>
       <div className="modal-header">
-        <h3>Command Shortcuts (ALIASEDIT)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{tr("Command Shortcuts (ALIASEDIT)")}</h3>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body" style={{ display: 'grid', gap: 8 }}>
         <p className="prop-hint" style={{ margin: 0 }}>
-          A shortcut is a short name you type in the command line instead of the full command, e.g. <code>HUL</code> → <code>CIRCLE</code>. Letters are not case sensitive.
+          {tr("A shortcut is a short name you type in the command line instead of the full command, e.g.")} <code>HUL</code> → <code>CIRCLE</code>{tr(". Letters are not case sensitive.")}
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr auto', gap: 6, alignItems: 'end' }}>
           <label>
-            Shortcut
+            {tr("Shortcut")}
             <input
               type="text"
               data-testid="alias-input"
@@ -266,12 +268,12 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
                 setProblem(null);
                 setPendingOverride(null);
               }}
-              placeholder="e.g. HUL"
+              placeholder={tr("e.g. HUL")}
               autoCapitalize="characters"
             />
           </label>
           <label>
-            Runs command
+            {tr("Runs command")}
             <input
               type="text"
               list="alias-command-list"
@@ -285,7 +287,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
               onKeyDown={(e) => {
                 if (e.key === 'Enter') bind();
               }}
-              placeholder="Pick or type, e.g. CIRCLE"
+              placeholder={tr("Pick or type, e.g. CIRCLE")}
             />
             <datalist id="alias-command-list">
               {lispNames.map((n) => (
@@ -297,21 +299,21 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
             </datalist>
           </label>
           <button type="button" className="btn-primary" data-testid="alias-bind" disabled={!alias.trim() || !target.trim()} onClick={bind}>
-            Add
+            {tr("Add")}
           </button>
         </div>
-        <div className="mini-row" role="radiogroup" aria-label="Where to save">
+        <div className="mini-row" role="radiogroup" aria-label={tr("Where to save")}>
           <label className="check-inline">
-            <input type="radio" name="alias-scope" data-testid="alias-scope-user" checked={scope === 'user'} disabled={!userAliasesActive} onChange={() => changeScope('user')} /> All drawings (this computer)
-            {!userAliasesActive && <span className="prop-hint"> — needs Scripts &amp; Macros (Settings → Preview features)</span>}
+            <input type="radio" name="alias-scope" data-testid="alias-scope-user" checked={scope === 'user'} disabled={!userAliasesActive} onChange={() => changeScope('user')} /> {tr("All drawings (this computer)")}
+            {!userAliasesActive && <span className="prop-hint"> {tr("— needs Scripts &amp; Macros (Settings → Preview features)")}</span>}
           </label>
           <label className="check-inline">
-            <input type="radio" name="alias-scope" checked={scope === 'drawing'} onChange={() => changeScope('drawing')} /> This drawing only (saved in .f2d)
+            <input type="radio" name="alias-scope" checked={scope === 'drawing'} onChange={() => changeScope('drawing')} /> {tr("This drawing only (saved in .f2d)")}
           </label>
         </div>
         {liveMeaning && !pendingOverride && !problem && (
           <div className="prop-hint" style={{ margin: 0, color: 'var(--amber)' }} data-testid="alias-live-warning">
-            Note: {aliasUp} already runs {liveMeaning.current}
+            {tr("Note:")} {aliasUp} {tr("already runs")} {liveMeaning.current}
             {liveMeaning.builtin ? ' (built-in shortcut)' : ''}.
           </div>
         )}
@@ -320,29 +322,29 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
             {problem.error}{' '}
             {(problem.suggestions ?? []).map((s) => (
               <button key={s} type="button" className="mini-btn" onClick={() => { setTarget(s); setProblem(null); setPendingOverride(null); }}>
-                Use {s}
+                {tr("Use")} {s}
               </button>
             ))}
           </div>
         )}
         {pendingOverride && (
           <div role="alert" data-testid="alias-override-confirm" style={{ border: '1px solid var(--amber)', borderRadius: 4, padding: 8, fontSize: 12 }}>
-            <strong>{pendingOverride.alias}</strong> already runs <strong>{pendingOverride.overrides!.current}</strong>
-            {pendingOverride.overrides!.kind === 'builtin' ? ' (a built-in shortcut many users rely on)' : ''}. Change it to{' '}
+            <strong>{pendingOverride.alias}</strong> {tr("already runs")} <strong>{pendingOverride.overrides!.current}</strong>
+            {pendingOverride.overrides!.kind === 'builtin' ? ' (a built-in shortcut many users rely on)' : ''}{tr(". Change it to")}{' '}
             <strong>{pendingOverride.target}</strong>?
             <div className="mini-row" style={{ marginTop: 6 }}>
               <button type="button" className="mini-btn accent" data-testid="alias-override-yes" onClick={() => save(pendingOverride)}>
-                Yes, change {pendingOverride.alias}
+                {tr("Yes, change")} {pendingOverride.alias}
               </button>
               <button type="button" className="mini-btn" onClick={() => setPendingOverride(null)}>
-                Cancel
+                {tr("Cancel")}
               </button>
             </div>
           </div>
         )}
         {pendingImport && (
           <div role="alert" data-testid="alias-import-confirm" style={{ border: '1px solid var(--amber)', borderRadius: 4, padding: 8, fontSize: 12 }}>
-            {pendingImport.file} would change {pendingImport.overrides.length} existing shortcut{pendingImport.overrides.length === 1 ? '' : 's'}:{' '}
+            {pendingImport.file} {tr("would change")} {pendingImport.overrides.length} {tr("existing shortcut")}{pendingImport.overrides.length === 1 ? '' : 's'}:{' '}
             {pendingImport.overrides.slice(0, 8).map((o) => `${o.alias} (${o.current} → ${o.target})`).join(', ')}
             {pendingImport.overrides.length > 8 ? ' …' : ''}
             <div className="mini-row" style={{ marginTop: 6 }}>
@@ -354,7 +356,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
                   finishImport(pendingImport.file, { ...pendingImport.ok, ...Object.fromEntries(pendingImport.overrides.map((o) => [o.alias, o.target])) }, pendingImport.note)
                 }
               >
-                Import all, change them
+                {tr("Import all, change them")}
               </button>
               <button
                 type="button"
@@ -362,10 +364,10 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
                 data-testid="alias-import-skip"
                 onClick={() => finishImport(pendingImport.file, pendingImport.ok, [pendingImport.note, `kept ${pendingImport.overrides.length} existing`].filter(Boolean).join('; '))}
               >
-                Import the rest, keep existing
+                {tr("Import the rest, keep existing")}
               </button>
               <button type="button" className="mini-btn" onClick={() => setPendingImport(null)}>
-                Cancel
+                {tr("Cancel")}
               </button>
             </div>
           </div>
@@ -373,9 +375,9 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
         {notice && <div className="prop-hint" style={{ margin: 0, color: 'var(--green)' }} role="status">{notice}</div>}
 
         <div>
-          <strong style={{ fontSize: 12 }}>Your shortcuts</strong>
+          <strong style={{ fontSize: 12 }}>{tr("Your shortcuts")}</strong>
           {rows.length === 0 ? (
-            <p className="prop-hint" style={{ margin: '4px 0' }}>None yet.</p>
+            <p className="prop-hint" style={{ margin: '4px 0' }}>{tr("None yet.")}</p>
           ) : (
             rows.map(({ a, t, from }) => {
               // The shortcut's own name is now a loaded LISP command: the LISP command wins when typed.
@@ -391,18 +393,18 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
                   <span>
                     <code>{a}</code> → <code>{t}</code>{' '}
                     <span className="prop-hint" style={{ margin: 0 }}>{from === 'user' ? 'all drawings' : 'this drawing'}</span>
-                    {unknown && <span style={{ color: 'var(--amber)', fontSize: 11 }}> · command not loaded</span>}
-                    {clash && <span style={{ color: 'var(--amber)', fontSize: 11 }}> · a loaded LISP command has the same name and wins</span>}
+                    {unknown && <span style={{ color: 'var(--amber)', fontSize: 11 }}> {tr("· command not loaded")}</span>}
+                    {clash && <span style={{ color: 'var(--amber)', fontSize: 11 }}> {tr("· a loaded LISP command has the same name and wins")}</span>}
                     {inactive && (
                       <span style={{ color: 'var(--amber)', fontSize: 11 }} data-testid={`alias-inactive-${a}`}>
                         {' '}
-                        · inactive (turn on Scripts &amp; Macros in Preview features)
+                        {tr("· inactive (turn on Scripts &amp; Macros in Preview features)")}
                       </span>
                     )}
                     {shadowed && (
                       <span style={{ color: 'var(--amber)', fontSize: 11 }} data-testid={`alias-shadowed-${a}`}>
                         {' '}
-                        · this drawing uses {a} → {drawingAliases[a]}
+                        {tr("· this drawing uses")} {a} → {drawingAliases[a]}
                       </span>
                     )}
                   </span>
@@ -415,7 +417,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
           )}
         </div>
         <div className="mini-row">
-          <button type="button" className="mini-btn" onClick={() => pgpRef.current?.click()}>Import .pgp…</button>
+          <button type="button" className="mini-btn" onClick={() => pgpRef.current?.click()}>{tr("Import .pgp…")}</button>
           <input ref={pgpRef} type="file" accept=".pgp,.txt" style={{ display: 'none' }} onChange={importPgp} />
           <button
             type="button"
@@ -423,12 +425,12 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
             disabled={Object.keys(merged).length === 0}
             onClick={() => onDownloadBlob(new Blob([formatPgp(merged)], { type: 'text/plain;charset=utf-8' }), 'desk2d-aliases.pgp')}
           >
-            Export .pgp…
+            {tr("Export .pgp…")}
           </button>
         </div>
         <details>
-          <summary style={{ cursor: 'pointer' }}>Built-in shortcuts ({builtins.length})</summary>
-          <input type="search" className="alias-shortcut-filter" placeholder="Filter, e.g. L or CIRCLE" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <summary style={{ cursor: 'pointer' }}>{tr("Built-in shortcuts (")}{builtins.length})</summary>
+          <input type="search" className="alias-shortcut-filter" placeholder={tr("Filter, e.g. L or CIRCLE")} value={filter} onChange={(e) => setFilter(e.target.value)} />
           <div style={{ maxHeight: 180, overflow: 'auto', fontSize: 12, display: 'grid', gridTemplateColumns: '70px 1fr', gap: '2px 8px' }}>
             {shownBuiltins.map((b) => (
               <React.Fragment key={`${b.alias}-${b.command}`}>
@@ -442,7 +444,7 @@ export const AliasEditor: React.FC<AliasEditorProps> = ({ doc, userAliases, user
         </details>
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-primary" onClick={onClose}>Close</button>
+        <button type="button" className="btn-primary" onClick={onClose}>{tr("Close")}</button>
       </div>
     </>
   );

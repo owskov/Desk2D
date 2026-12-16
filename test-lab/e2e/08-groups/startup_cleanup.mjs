@@ -1,3 +1,4 @@
+import { selectLanguage } from '../select-language.mjs';
 /** Fresh profile through first drawing, measurement, cleanup and recovery. */
 export default {
   id: 'startup_cleanup',
@@ -33,17 +34,33 @@ export default {
       assert(await pulse() === 'none', 'Welcome ignored reduced motion');
       await page.emulateMedia({reducedMotion:'no-preference'});
       await hide.check();
+      await setup.getByTestId('settings-language-select').selectOption('de');
       await setup.locator('.btn-secondary').click();
+      await page.locator('.cad-ribbon-strip').getByText('Kreis', { exact: true }).first().waitFor();
       assert(await pulse() === 'welcome-pulse', 'Skip confirmed the setup');
+      const originalSize = page.viewportSize();
+      await page.setViewportSize({ width: 1280, height: 800 });
+      for (const [code, label] of Object.entries({
+        fr: 'Cercle', it: 'Cerchio', es: 'Círculo', pt: 'Círculo', nl: 'Cirkel',
+        pl: 'Okrąg', sv: 'Cirkel', no: 'Sirkel', de: 'Kreis',
+      })) {
+        await selectLanguage(page, code);
+        const strip = page.locator('.cad-ribbon-strip');
+        await strip.getByText(label, { exact: true }).first().waitFor();
+        await waitRaf(page);
+        assert(await strip.evaluate(el => el.scrollWidth <= el.clientWidth + 1), code + ' Home exceeds 1280px');
+      }
+      await page.setViewportSize(originalSize);
       await page.reload();
       await setup.waitFor();
+      assert(await setup.getByTestId('settings-language-select').inputValue() === 'de', 'Skip lost the selected language');
       assert(!await hide.isChecked() && await pulse() === 'welcome-pulse', 'Skip saved an unconfirmed choice');
       const selects = setup.locator('select');
       await selects.nth(0).selectOption('blank');
       await selects.nth(1).selectOption('light');
       await selects.nth(2).selectOption('da');
       await selects.nth(3).selectOption('in');
-      assert(await setup.getByText('Kom godt i gang').isVisible(), 'Language did not change immediately');
+      assert(await setup.getByRole('heading', { name: 'Hurtigopsætning', exact: true }).isVisible(), 'Language did not change immediately');
       await capture('setup');
       await setup.locator('.btn-primary').click();
       await waitRaf(page);
@@ -113,18 +130,18 @@ export default {
       await cli('RECTANG','0,0','100,50');
       await cli('RECTANG','200,0','300,50');
       await clickRibbonTab(page,'Annotation');
-      await page.locator('.cad-tool-btn').filter({hasText:'Working Drawing'}).first().click();
+      await page.locator('.cad-tool-btn').filter({hasText:'Arbejdstegning'}).first().click();
       await capture('recovery');
-      await page.locator('.modal-card').getByText('Pick part',{exact:true}).click();
+      await page.locator('.modal-card').getByText('Vælg emne',{exact:true}).click();
       await cli('W','199,-1','301,51','');
-      await page.locator('.modal-card').getByText('Create sheet',{exact:true}).waitFor({timeout:3000});
+      await page.locator('.modal-card').getByText('Opret ark',{exact:true}).waitFor({timeout:3000});
       await capture('pick');
       await esc();
       await cli('UNITS');
       assert(await page.locator('.modal-card select[data-autofocus]').evaluate(el => el === document.activeElement), 'UNITS did not focus drawing units');
       await page.locator('.startup-defaults summary').click();
       await page.locator('.startup-defaults select').nth(3).selectOption('cm');
-      await page.locator('.modal-card').getByText('Save Settings',{exact:true}).click();
+      await page.locator('.modal-card').getByText('Gem indstillinger',{exact:true}).click();
       await waitRaf(page);
       assert((await getActiveDoc(page)).settings.units === 'in', 'Changed current units when changing defaults');
       await page.getByTestId('ribbon-new').click();

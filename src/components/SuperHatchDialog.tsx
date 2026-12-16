@@ -24,6 +24,7 @@ import {
 import type { Point2D } from '@geom/index';
 import { SymbolSvgPreview } from './SymbolPreview';
 import './SuperHatchDialog.css';
+import { useUiI18n } from './UiLanguageContext';
 
 type Source = 'drawing' | 'library' | 'selection';
 
@@ -64,6 +65,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
   onStartPickItem,
   onFillSelected,
 }) => {
+  const { tr } = useUiI18n();
   const units = doc.settings.units;
   const last = getLastSuperHatchOptions();
   const lastPending = getLastSuperHatchPendingDefs(units);
@@ -257,20 +259,20 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
   return (
     <>
       <div className="modal-header">
-        <h3>SuperHatch — fill an area with items (SUPERHATCH)</h3>
-        <button type="button" onClick={onClose} aria-label="Close dialog" title="Close (Esc)">✕</button>
+        <h3>{tr("SuperHatch — fill an area with items (SUPERHATCH)")}</h3>
+        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body sh-body">
-        <section className="sh-items" aria-label="Item to fill with">
+        <section className="sh-items" aria-label={tr("Item to fill with")}>
           <div className="modal-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={source === 'drawing'} className={source === 'drawing' ? 'active' : ''} onClick={() => setSource('drawing')}>
-              Blocks in drawing ({drawingBlocks.length})
+              {tr("Blocks in drawing (")}{drawingBlocks.length})
             </button>
             <button type="button" role="tab" data-testid="sh-tab-library" aria-selected={source === 'library'} className={source === 'library' ? 'active' : ''} onClick={() => setSource('library')}>
-              Symbol library
+              {tr("Symbol library")}
             </button>
             <button type="button" role="tab" data-testid="sh-tab-own" aria-selected={source === 'selection'} className={source === 'selection' ? 'active' : ''} onClick={() => setSource('selection')}>
-              Your own geometry
+              {tr("Your own geometry")}
             </button>
           </div>
           {source !== 'selection' && (
@@ -280,20 +282,20 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
               data-testid="sh-search"
               placeholder={source === 'library' ? 'Search symbols (e.g. plant, tree, chair)…' : 'Search blocks…'}
               value={query}
-              aria-label="Search items"
+              aria-label={tr("Search items")}
               onChange={(e) => setQuery(e.target.value)}
             />
           )}
           {source === 'drawing' && (
             <div className="sh-grid">
               {filteredDrawing.map((b) => card(b.name, b, b.name))}
-              {drawingBlocks.length > 0 && filteredDrawing.length === 0 && <p className="prop-hint sh-empty">No blocks match “{query}”.</p>}
+              {drawingBlocks.length > 0 && filteredDrawing.length === 0 && <p className="prop-hint sh-empty">{tr("No blocks match “")}{query}”.</p>}
               {drawingBlocks.length === 0 && (
                 <p className="prop-hint sh-empty">
-                  No blocks in this drawing yet. Use a symbol from the library, or draw the item yourself and pick it.
+                  {tr("No blocks in this drawing yet. Use a symbol from the library, or draw the item yourself and pick it.")}
                   <span className="sh-empty-actions">
-                    <button type="button" className="btn-secondary" onClick={() => setSource('library')}>Browse Symbol Library →</button>
-                    <button type="button" className="btn-secondary" onClick={() => { remember(); onStartPickItem(); }}>Pick Objects on Canvas →</button>
+                    <button type="button" className="btn-secondary" onClick={() => setSource('library')}>{tr("Browse Symbol Library →")}</button>
+                    <button type="button" className="btn-secondary" onClick={() => { remember(); onStartPickItem(); }}>{tr("Pick Objects on Canvas →")}</button>
                   </span>
                 </p>
               )}
@@ -302,31 +304,31 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
           {source === 'library' && (
             <div className="sh-grid">
               {libraryResults.map((s) => card(s.block.name, s.block, s.name, s.category))}
-              {libraryResults.length === 0 && <p className="prop-hint sh-empty">No symbols match “{query}”.</p>}
+              {libraryResults.length === 0 && <p className="prop-hint sh-empty">{tr("No symbols match “")}{query}”.</p>}
             </div>
           )}
           {source === 'selection' && (
             <div className="sh-own">
               <p className="prop-hint">
-                Draw one item (a tile, a paving stone, a plant…) and use it as the fill item. A block is made automatically; your drawing is not changed.
+                {tr("Draw one item (a tile, a paving stone, a plant…) and use it as the fill item. A block is made automatically; your drawing is not changed.")}
               </p>
               {selectedIds.size > 0 && (
                 <button type="button" className="btn-primary" onClick={useSelectionAsItem}>
-                  Use the {selectedIds.size} selected object{selectedIds.size === 1 ? '' : 's'} as the item
+                  {tr("Use the")} {selectedIds.size} {tr("selected object")}{selectedIds.size === 1 ? '' : 's'} {tr("as the item")}
                 </button>
               )}
               <button type="button" className="btn-secondary" onClick={() => { remember(); onStartPickItem(); }}>
-                Pick Objects on Canvas →
+                {tr("Pick Objects on Canvas →")}
               </button>
             </div>
           )}
-          <p className="prop-hint sh-tip">Tip: Ctrl+click several items to mix them (e.g. two plant types or two tile colours).</p>
+          <p className="prop-hint sh-tip">{tr("Tip: Ctrl+click several items to mix them (e.g. two plant types or two tile colours).")}</p>
         </section>
 
-        <section className="sh-layout" aria-label="Pattern and spacing">
+        <section className="sh-layout" aria-label={tr("Pattern and spacing")}>
           <div className="sh-chosen" aria-live="polite">
-            <strong>Item{items.length > 1 ? 's' : ''}:</strong>{' '}
-            {items.length === 0 ? <em>choose one on the left</em> : items.join(' + ')}
+            <strong>{tr("Item")}{items.length > 1 ? 's' : ''}:</strong>{' '}
+            {items.length === 0 ? <em>{tr("choose one on the left")}</em> : items.join(' + ')}
             {firstSize && (
               <span className="sh-size">
                 {' '}
@@ -336,10 +338,10 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
           </div>
 
           <fieldset className="sh-fieldset">
-            <legend>Spacing ({units})</legend>
+            <legend>{tr("Spacing (")}{units})</legend>
             <div className="sh-radio-row">
-              <label><input type="radio" name="sh-spacing" checked={spacingMode === 'joint'} onChange={() => switchSpacingMode('joint')} /> Joint (gap)</label>
-              <label><input type="radio" name="sh-spacing" checked={spacingMode === 'center'} onChange={() => switchSpacingMode('center')} /> Centre-to-centre</label>
+              <label><input type="radio" name="sh-spacing" checked={spacingMode === 'joint'} onChange={() => switchSpacingMode('joint')} /> {tr("Joint (gap)")}</label>
+              <label><input type="radio" name="sh-spacing" checked={spacingMode === 'center'} onChange={() => switchSpacingMode('center')} /> {tr("Centre-to-centre")}</label>
             </div>
             <div className="grid-2">
               <label>
@@ -348,7 +350,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
               </label>
               {!linked && (
                 <label>
-                  Across rows ({units})
+                  {tr("Across rows (")}{units})
                   <input type="number" min={0} step="any" value={spacingY} onChange={(e) => setSpacingY(Number(e.target.value))} />
                 </label>
               )}
@@ -362,7 +364,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
                   setLinked(e.target.checked);
                 }}
               />{' '}
-              Same both ways
+              {tr("Same both ways")}
             </label>
             {spacingError && <p className="sh-error" role="alert">{spacingError}</p>}
             {firstSize && !spacingError && (
@@ -378,44 +380,44 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
 
           <div className="grid-2">
             <label>
-              Pattern
+              {tr("Pattern")}
               <select value={pattern} onChange={(e) => setPattern(e.target.value as SuperHatchOptions['pattern'])}>
-                <option value="grid">Grid (stack bond)</option>
-                <option value="running">Running bond (½ offset)</option>
-                <option value="third">⅓ offset bond</option>
+                <option value="grid">{tr("Grid (stack bond)")}</option>
+                <option value="running">{tr("Running bond (½ offset)")}</option>
+                <option value="third">{tr("⅓ offset bond")}</option>
               </select>
             </label>
             <label>
-              Rotation (°)
+              {tr("Rotation (°)")}
               <input type="number" step={15} value={angleDeg} onChange={(e) => setAngleDeg(Number(e.target.value))} />
             </label>
             <label>
-              At the edge
+              {tr("At the edge")}
               <select value={edge} onChange={(e) => setEdge(e.target.value as SuperHatchOptions['edge'])}>
-                <option value="cut">Cut at edge (tiles)</option>
-                <option value="whole">Only whole items</option>
-                <option value="center">Centre inside (plants)</option>
+                <option value="cut">{tr("Cut at edge (tiles)")}</option>
+                <option value="whole">{tr("Only whole items")}</option>
+                <option value="center">{tr("Centre inside (plants)")}</option>
               </select>
             </label>
             <label>
-              Start from
+              {tr("Start from")}
               <select value={align} onChange={(e) => setAlign(e.target.value as SuperHatchOptions['align'])}>
-                <option value="corner">Lower-left corner of the area</option>
-                <option value="center">Centre of the area</option>
+                <option value="corner">{tr("Lower-left corner of the area")}</option>
+                <option value="center">{tr("Centre of the area")}</option>
               </select>
             </label>
             {items.length > 1 && (
               <label>
-                Mix
+                {tr("Mix")}
                 <select value={mix} onChange={(e) => setMix(e.target.value as SuperHatchOptions['mix'])}>
-                  <option value="alternate">Alternate</option>
-                  <option value="random">Random</option>
+                  <option value="alternate">{tr("Alternate")}</option>
+                  <option value="random">{tr("Random")}</option>
                 </select>
               </label>
             )}
             {edge !== 'cut' && (
               <label className="sh-check">
-                <input type="checkbox" checked={randomRotation} onChange={(e) => setRandomRotation(e.target.checked)} /> Random rotation (natural look)
+                <input type="checkbox" checked={randomRotation} onChange={(e) => setRandomRotation(e.target.checked)} /> {tr("Random rotation (natural look)")}
               </label>
             )}
           </div>
@@ -423,7 +425,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
           {selectedAreas.length > 0 && (
             <div className="sh-result" data-testid="sh-result" aria-live="polite">
               <strong>
-                Result for the {selectedAreas.length} selected area{selectedAreas.length === 1 ? '' : 's'}
+                {tr("Result for the")} {selectedAreas.length} {tr("selected area")}{selectedAreas.length === 1 ? '' : 's'}
                 {holeCount > 0 ? ` (${holeCount} selected shape${holeCount === 1 ? '' : 's'} inside used as hole${holeCount === 1 ? '' : 's'})` : ''}:
               </strong>{' '}
               {liveStats?.error ? <span className="sh-error">{liveStats.error}</span> : summary ?? (spacingError ? spacingError : '—')}
@@ -446,10 +448,10 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
         </section>
       </div>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
         {items.length === 0 && (
           <button type="button" className="btn-secondary" onClick={() => { remember(); onStartPickItem(); }}>
-            Pick Objects on Canvas →
+            {tr("Pick Objects on Canvas →")}
           </button>
         )}
         {selectedAreas.length > 0 && (
@@ -464,7 +466,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
               onFillSelected(opts, usedPending, selectedAreas);
             }}
           >
-            Fill {selectedAreas.length} selected area{selectedAreas.length === 1 ? '' : 's'}
+            {tr("Fill")} {selectedAreas.length} {tr("selected area")}{selectedAreas.length === 1 ? '' : 's'}
           </button>
         )}
         <button
@@ -478,7 +480,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
             onStartFill(opts, usedPending);
           }}
         >
-          Click Areas on Canvas →
+          {tr("Click Areas on Canvas →")}
         </button>
       </div>
     </>

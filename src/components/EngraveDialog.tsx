@@ -31,6 +31,7 @@ import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import type { EngravePlacePayload } from '../engine/engraveCommands';
 import { takeLastEngravePlacement } from '../engine/engraveCommands';
+import { useUiI18n } from './UiLanguageContext';
 
 export interface EngraveResult {
   plan: EngravePlan;
@@ -556,6 +557,7 @@ const DraftInput = React.forwardRef<
 });
 
 export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
+  const { tr } = useUiI18n();
   const [profile, setProfileState] = useState<EngraveProfile>(() => sanitizeEngraveProfile(loadJson(PROFILE_KEY, DEFAULT_ENGRAVE_PROFILE)));
   const [presetRevision, setPresetRevision] = useState(0);
   const [presets, setPresets] = useState<EngraveProfile[]>(() => {
@@ -814,7 +816,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     <div className="eng-settings" data-testid="eng-settings">
       <div className="eng-row">
         <label>
-          Preset{' '}
+          {tr("Preset")}{' '}
           <select
             data-testid="eng-preset-select"
             value=""
@@ -837,7 +839,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           </select>
         </label>
         <label>
-          Name{' '}
+          {tr("Name")}{' '}
           <DraftInput type="text" className="eng-w-md" data-testid="eng-preset-name" value={profile.name} onCommit={(v) => setProfile({ name: v })} />
         </label>
         <button
@@ -851,7 +853,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             props.onLog(`ENGRAVETEXT: Saved preset "${profile.name}".`);
           }}
         >
-          Save preset
+          {tr("Save preset")}
         </button>
         {presets.some((p) => p.name === profile.name) && (
           <button
@@ -864,7 +866,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               saveJson(PRESETS_KEY, next);
             }}
           >
-            Delete preset
+            {tr("Delete preset")}
           </button>
         )}
         <span className="bfs-dim eng-live-example" data-testid="eng-template-example">
@@ -885,56 +887,56 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       </div>
       <div className="eng-row">
         <label>
-          Layer{' '}
+          {tr("Layer")}{' '}
           <DraftInput type="text" className="eng-w-md" data-testid="eng-layer" value={profile.layer} onCommit={(v) => setProfile({ layer: v })} />
         </label>
-        <label title="Pen number = CAD colour index (ACI 1–255), written to each engraving object (and to the layer when Desk2D creates it — an existing layer keeps its colour and the row warns if it differs)">
-          Pen / colour{' '}
+        <label title={tr("Pen number = CAD colour index (ACI 1–255), written to each engraving object (and to the layer when Desk2D creates it — an existing layer keeps its colour and the row warns if it differs)")}>
+          {tr("Pen / colour")}{' '}
           <DraftInput type="number" className="eng-w-sm" min={1} max={255} data-testid="eng-pen" value={profile.aci} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ aci: num(v) })} />
           <span className="eng-swatch" style={{ background: aciToHex(profile.aci) }} aria-hidden="true" />
         </label>
         <label>
-          Font{' '}
+          {tr("Font")}{' '}
           <select data-testid="eng-font" value={profile.font} onChange={(e) => setProfile({ font: e.target.value as EngraveProfile['font'] })}>
-            <option value="simplex">Simplex (single line)</option>
-            <option value="romans">Romans (single line)</option>
-            <option value="iso">ISO (single line)</option>
-            <option value="gothic">Gothic (double line)</option>
+            <option value="simplex">{tr("Simplex (single line)")}</option>
+            <option value="romans">{tr("Romans (single line)")}</option>
+            <option value="iso">{tr("ISO (single line)")}</option>
+            <option value="gothic">{tr("Gothic (double line)")}</option>
           </select>
           {!engraveFontHasLowercase(profile.font) && (
-            <span className="bfs-dim" data-testid="eng-caps-note" title="The built-in single-line fonts have capitals only">
-              capitals only
+            <span className="bfs-dim" data-testid="eng-caps-note" title={tr("The built-in single-line fonts have capitals only")}>
+              {tr("capitals only")}
             </span>
           )}
         </label>
         <label>
-          Output{' '}
+          {tr("Output")}{' '}
           <select
             data-testid="eng-output"
-            title="TEXT is drawn by the machine's own SHX font, whose widths can differ slightly from the preview; exploded lines are exactly what you see"
+            title={tr("TEXT is drawn by the machine's own SHX font, whose widths can differ slightly from the preview; exploded lines are exactly what you see")}
             value={profile.output} onChange={(e) => setProfile({ output: e.target.value as EngraveProfile['output'] })}>
-            <option value="text">TEXT (SHX single-line font)</option>
-            <option value="polylines">Exploded lines (no TEXT, exact margins)</option>
+            <option value="text">{tr("TEXT (SHX single-line font)")}</option>
+            <option value="polylines">{tr("Exploded lines (no TEXT, exact margins)")}</option>
           </select>
         </label>
-        <label title="Replaces existing text on this layer inside the part and strokes created there by Engrave Name. Unmarked strokes are kept.">
-          <input type="checkbox" data-testid="eng-replace" checked={profile.replaceExisting} onChange={(e) => setProfile({ replaceExisting: e.target.checked })} /> Replace old engraving
+        <label title={tr("Replaces existing text on this layer inside the part and strokes created there by Engrave Name. Unmarked strokes are kept.")}>
+          <input type="checkbox" data-testid="eng-replace" checked={profile.replaceExisting} onChange={(e) => setProfile({ replaceExisting: e.target.checked })} /> {tr("Replace old engraving")}
         </label>
-        <label title="Comma-separated reference layers to exclude from part detection in every file. Their geometry stays in the drawing.">
-          Frame layers{' '}
+        <label title={tr("Comma-separated reference layers to exclude from part detection in every file. Their geometry stays in the drawing.")}>
+          {tr("Frame layers")}{' '}
           <DraftInput
             type="text"
             className="eng-w-md"
             data-testid="eng-frame-layers"
-            placeholder="none"
+            placeholder={tr("none")}
             value={profile.frameLayers}
             onCommit={(v) => setProfile({ frameLayers: v })}
           />
         </label>
       </div>
       <div className="eng-row">
-        <label title="Preferred placement rule inside the part contour (edges and holes are still avoided with Margin)">
-          Placement{' '}
+        <label title={tr("Preferred placement rule inside the part contour (edges and holes are still avoided with Margin)")}>
+          {tr("Placement")}{' '}
           <select
             data-testid="eng-placement"
             value={profile.placement}
@@ -947,7 +949,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             ))}
           </select>
         </label>
-        <div className="eng-pos-grid" role="group" aria-label="Placement position" data-testid="eng-placement-grid">
+        <div className="eng-pos-grid" role="group" aria-label={tr("Placement position")} data-testid="eng-placement-grid">
           {PLACEMENT_GRID.map((pos) => (
             <button
               key={pos}
@@ -962,15 +964,15 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           ))}
         </div>
         <label>
-          Height (mm){' '}
+          {tr("Height (mm)")}{' '}
           <DraftInput type="number" className="eng-w-sm" min={0.1} step={0.5} data-testid="eng-height" value={profile.textHeightMm} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ textHeightMm: num(v) })} />
         </label>
-        <label title="Shrink down to this height when the text does not fit">
-          Min height{' '}
+        <label title={tr("Shrink down to this height when the text does not fit")}>
+          {tr("Min height")}{' '}
           <DraftInput type="number" className="eng-w-sm" min={0.1} step={0.5} data-testid="eng-minheight" value={profile.minTextHeightMm} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ minTextHeightMm: num(v) })} />
         </label>
-        <label title="Sub-line height as a percentage of the main text height">
-          Sub %{' '}
+        <label title={tr("Sub-line height as a percentage of the main text height")}>
+          {tr("Sub %")}{' '}
           <DraftInput
             type="number"
             className="eng-w-xs"
@@ -985,16 +987,16 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             }}
           />
         </label>
-        <label title="0 = only limited by the part">
-          Max width{' '}
+        <label title={tr("0 = only limited by the part")}>
+          {tr("Max width")}{' '}
           <DraftInput type="number" className="eng-w-sm" min={0} step={1} data-testid="eng-maxwidth" value={profile.maxWidthMm} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ maxWidthMm: num(v) })} />
         </label>
-        <label title="Clearance from the text to every edge and hole">
-          Margin{' '}
+        <label title={tr("Clearance from the text to every edge and hole")}>
+          {tr("Margin")}{' '}
           <DraftInput type="number" className="eng-w-sm" min={0} step={0.5} data-testid="eng-margin" value={profile.marginMm} onCommit={(v) => Number.isFinite(num(v)) && setProfile({ marginMm: num(v) })} />
         </label>
         <label>
-          Rotation{' '}
+          {tr("Rotation")}{' '}
           <select
             data-testid="eng-rotation"
             value={rotationMode}
@@ -1004,15 +1006,15 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               setProfile({ rotation: mode === 'auto' ? 'auto' : typeof profile.rotation === 'number' ? profile.rotation : 0 });
             }}
           >
-            <option value="auto">Auto (0° / 90° / long edge)</option>
-            <option value="fixed">Fixed angle</option>
+            <option value="auto">{tr("Auto (0° / 90° / long edge)")}</option>
+            <option value="fixed">{tr("Fixed angle")}</option>
           </select>
           {rotationMode === 'fixed' && (
             <DraftInput
               type="number"
               className="eng-w-sm"
               step={15}
-              aria-label="Rotation angle in degrees"
+              aria-label={tr("Rotation angle in degrees")}
               data-testid="eng-rotation-deg"
               value={typeof profile.rotation === 'number' ? profile.rotation : 0}
               onCommit={(v) => Number.isFinite(num(v)) && setProfile({ rotation: num(v) })}
@@ -1020,17 +1022,17 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           )}
         </label>
         <label>
-          Align{' '}
+          {tr("Align")}{' '}
           <select data-testid="eng-align" value={profile.align} onChange={(e) => setProfile({ align: e.target.value as EngraveProfile['align'] })}>
-            <option value="center">Center</option>
-            <option value="left">Left</option>
-            <option value="right">Right</option>
+            <option value="center">{tr("Center")}</option>
+            <option value="left">{tr("Left")}</option>
+            <option value="right">{tr("Right")}</option>
           </select>
         </label>
       </div>
       <div className="eng-row eng-rules-bar" data-testid="eng-name-rules">
-        <span className="eng-label" title="Extract part of each file name before rendering {base} — e.g. 1_1234-rev3_dex2.dxf → 1234-rev3">
-          Filename rules
+        <span className="eng-label" title={tr("Extract part of each file name before rendering {base} — e.g. 1_1234-rev3_dex2.dxf → 1234-rev3")}>
+          {tr("Filename rules")}
         </span>
         <button
           type="button"
@@ -1044,7 +1046,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           }
           onClick={() => addNameRule({ kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true })}
         >
-          + Trim left
+          {tr("+ Trim left")}
         </button>
         <button
           type="button"
@@ -1058,7 +1060,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           }
           onClick={() => addNameRule({ kind: 'trim-right-delim', delim: '_', count: 1, from: 'right', includeDelim: true })}
         >
-          + Trim right
+          {tr("+ Trim right")}
         </button>
         <button
           type="button"
@@ -1072,24 +1074,24 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           }
           onClick={() => addNameRule({ kind: 'replace', find: '_', replaceWith: ' ', regex: false, ignoreCase: false })}
         >
-          + Replace
+          {tr("+ Replace")}
         </button>
         {profile.nameRules.length > 0 && (
           <button type="button" className="mini-btn" data-testid="eng-rule-clear" onClick={() => setProfile({ nameRules: [] })}>
-            Clear ({profile.nameRules.length})
+            {tr("Clear (")}{profile.nameRules.length})
           </button>
         )}
         <span className="eng-sep" aria-hidden="true" />
         <label
           className="eng-extra-wrap"
-          title="Text added to every file without a per-file override on that line (click ↺ on edited rows to inherit; supports tokens like {date})"
+          title={tr("Text added to every file without a per-file override on that line (click ↺ on edited rows to inherit; supports tokens like {date})")}
         >
-          Add to all files{' '}
+          {tr("Add to all files")}{' '}
           <DraftInput
             ref={extraTextRef}
             type="text"
             className="eng-extra-input"
-            placeholder="e.g. charge 41235"
+            placeholder={tr("e.g. charge 41235")}
             data-testid="eng-extra-text"
             debounceMs={250}
             value={profile.extraText}
@@ -1097,16 +1099,16 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             onCommit={(v) => setProfile({ extraText: v })}
           />
         </label>
-        <label aria-label="Extra text placement">
+        <label aria-label={tr("Extra text placement")}>
           <select
             data-testid="eng-extra-pos"
-            aria-label="Where to place extra text"
+            aria-label={tr("Where to place extra text")}
             value={profile.extraTextPosition}
             onChange={(e) => setProfile({ extraTextPosition: e.target.value as EngraveExtraTextPosition })}
           >
-            <option value="after">After text (same line)</option>
-            <option value="below">Below text (2nd line)</option>
-            <option value="before">Before text (same line)</option>
+            <option value="after">{tr("After text (same line)")}</option>
+            <option value="below">{tr("Below text (2nd line)")}</option>
+            <option value="before">{tr("Before text (same line)")}</option>
           </select>
         </label>
       </div>
@@ -1121,11 +1123,11 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 value={rule.kind}
                 onChange={(e) => changeNameRuleKind(idx, e.target.value as EngraveNameRule['kind'])}
               >
-                <option value="trim-left-delim">Trim left at delimiter</option>
-                <option value="trim-right-delim">Trim right at delimiter</option>
-                <option value="trim-left-chars">Trim left N chars</option>
-                <option value="trim-right-chars">Trim right N chars</option>
-                <option value="replace">Find &amp; replace</option>
+                <option value="trim-left-delim">{tr("Trim left at delimiter")}</option>
+                <option value="trim-right-delim">{tr("Trim right at delimiter")}</option>
+                <option value="trim-left-chars">{tr("Trim left N chars")}</option>
+                <option value="trim-right-chars">{tr("Trim right N chars")}</option>
+                <option value="replace">{tr("Find &amp; replace")}</option>
               </select>
               {(rule.kind === 'trim-left-delim' || rule.kind === 'trim-right-delim') && (
                 <>
@@ -1152,11 +1154,11 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     value={rule.from}
                     onChange={(e) => updateNameRule(idx, { ...rule, from: e.target.value === 'right' ? 'right' : 'left' })}
                   >
-                    <option value="left">from left</option>
-                    <option value="right">from right</option>
+                    <option value="left">{tr("from left")}</option>
+                    <option value="right">{tr("from right")}</option>
                   </select>
                   <label>
-                    sep{' '}
+                    {tr("sep")}{' '}
                     <DraftInput
                       type="text"
                       className="eng-w-xs eng-mono"
@@ -1168,14 +1170,14 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       onCommit={(v) => updateNameRule(idx, { ...rule, delim: v })}
                     />
                   </label>
-                  <label title="Also remove the delimiter itself">
+                  <label title={tr("Also remove the delimiter itself")}>
                     <input
                       type="checkbox"
                       data-testid="eng-rule-include-delim"
                       checked={rule.includeDelim}
                       onChange={(e) => updateNameRule(idx, { ...rule, includeDelim: e.target.checked })}
                     />{' '}
-                    incl. sep
+                    {tr("incl. sep")}
                   </label>
                 </>
               )}
@@ -1195,7 +1197,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       if (Number.isFinite(c) && c >= 0) updateNameRule(idx, { ...rule, count: c });
                     }}
                   />{' '}
-                  chars
+                  {tr("chars")}
                 </label>
               )}
               {rule.kind === 'replace' && (
@@ -1205,7 +1207,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     className="eng-w-sm eng-mono"
                     data-testid="eng-rule-find"
                     aria-label={`Rule ${idx + 1} find`}
-                    placeholder="find…"
+                    placeholder={tr("find…")}
                     debounceMs={250}
                     value={rule.find}
                     onCommit={(v) => updateNameRule(idx, { ...rule, find: v })}
@@ -1216,28 +1218,28 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     className="eng-w-sm eng-mono"
                     data-testid="eng-rule-replace"
                     aria-label={`Rule ${idx + 1} replace with`}
-                    placeholder="replace…"
+                    placeholder={tr("replace…")}
                     debounceMs={250}
                     value={rule.replaceWith}
                     onCommit={(v) => updateNameRule(idx, { ...rule, replaceWith: v })}
                   />
-                  <label title="Interpret Find as a regular expression">
+                  <label title={tr("Interpret Find as a regular expression")}>
                     <input
                       type="checkbox"
                       data-testid="eng-rule-regex"
                       checked={Boolean(rule.regex)}
                       onChange={(e) => updateNameRule(idx, { ...rule, regex: e.target.checked })}
                     />{' '}
-                    Regex
+                    {tr("Regex")}
                   </label>
-                  <label title="Case-insensitive match">
+                  <label title={tr("Case-insensitive match")}>
                     <input
                       type="checkbox"
                       data-testid="eng-rule-icase"
                       checked={Boolean(rule.ignoreCase)}
                       onChange={(e) => updateNameRule(idx, { ...rule, ignoreCase: e.target.checked })}
                     />{' '}
-                    Ignore case
+                    {tr("Ignore case")}
                   </label>
                 </>
               )}
@@ -1248,7 +1250,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       type="button"
                       className="bfs-remove"
                       aria-label={`Move rule ${idx + 1} up`}
-                      title="Move up"
+                      title={tr("Move up")}
                       disabled={idx === 0}
                       onClick={() => moveNameRule(idx, -1)}
                     >
@@ -1258,7 +1260,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       type="button"
                       className="bfs-remove"
                       aria-label={`Move rule ${idx + 1} down`}
-                      title="Move down"
+                      title={tr("Move down")}
                       disabled={idx === profile.nameRules.length - 1}
                       onClick={() => moveNameRule(idx, 1)}
                     >
@@ -1271,7 +1273,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                   className="bfs-remove"
                   data-testid="eng-rule-remove"
                   aria-label={`Remove rule ${idx + 1}`}
-                  title="Remove rule"
+                  title={tr("Remove rule")}
                   onClick={() => removeNameRule(idx)}
                 >
                   ✕
@@ -1283,34 +1285,34 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       )}
       <div className="eng-row">
         <label className="eng-grow">
-          Text template{' '}
+          {tr("Text template")}{' '}
           <DraftInput
             ref={templateRef}
             type="text"
             className="eng-template"
             data-testid="eng-template"
-            title="Applied to all files on Enter or when you leave the field"
+            title={tr("Applied to all files on Enter or when you leave the field")}
             value={profile.template}
             onFocus={() => setLastFocusedTemplate('template')}
             onCommit={(v) => setProfile({ template: v })}
           />
         </label>
         <label className="eng-grow">
-          Sub line template{' '}
+          {tr("Sub line template")}{' '}
           <DraftInput
             ref={subTemplateRef}
             type="text"
             className="eng-template"
-            placeholder="empty = no sub line (free text per file in the list)"
+            placeholder={tr("empty = no sub line (free text per file in the list)")}
             data-testid="eng-subtemplate"
-            title="Applied to all files on Enter or when you leave the field"
+            title={tr("Applied to all files on Enter or when you leave the field")}
             value={profile.subTemplate}
             onFocus={() => setLastFocusedTemplate('subTemplate')}
             onCommit={(v) => setProfile({ subTemplate: v })}
           />
         </label>
       </div>
-      <div className="eng-row eng-tokens" role="group" aria-label="Insert template token">
+      <div className="eng-row eng-tokens" role="group" aria-label={tr("Insert template token")}>
         {ENGRAVE_TEMPLATE_TOKENS.filter((t) => t.token !== '{base|upper}' || engraveFontHasLowercase(profile.font)).map((t) => (
           <button key={t.token} type="button" className="bfs-chip" title={t.help} data-testid={`eng-token-${t.token.replace(/[^a-z0-9]+/gi, '')}`} onClick={() => insertToken(t.token)}>
             {t.token}
@@ -1447,7 +1449,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
         <div className="eng-details" data-testid="eng-details" key={item.id}>
           {unknownUnits ? (
             <div className="bfs-err-text" data-testid="eng-units-blocked">
-              Unsupported drawing units. Open a corrected file with verified units to engrave it.
+              {tr("Unsupported drawing units. Open a corrected file with verified units to engrave it.")}
             </div>
           ) : (
             <div className="eng-detail-actions">
@@ -1462,25 +1464,25 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                   api.setFields(manualField({ x: p.center.x, y: p.center.y, r: r2 }));
                 }}
               >
-                Rotate 90°
+                {tr("Rotate 90°")}
               </button>
               <button
                 type="button"
                 className="mini-btn"
                 data-testid="eng-auto"
-                title="Reset manual position back to the active Placement rule"
+                title={tr("Reset manual position back to the active Placement rule")}
                 disabled={!manual || blockPlacement}
                 onClick={() => api.setFields({ [MANUAL_KEY]: undefined })}
               >
-                Auto place
+                {tr("Auto place")}
               </button>
               {/* Exact spot for any file (e.g. measured from a corner or hole): text centre in drawing units. */}
-              <span className="eng-xy" title="Exact text centre in drawing coordinates — type a value and press Enter">
+              <span className="eng-xy" title={tr("Exact text centre in drawing coordinates — type a value and press Enter")}>
                 X{' '}
                 <DraftInput
                   className="bfs-edit eng-xy-input"
                   data-testid="eng-x"
-                  aria-label="Text centre X"
+                  aria-label={tr("Text centre X")}
                   inputMode="decimal"
                   disabled={blockPlacement}
                   value={Number(p.center.x.toFixed(3))}
@@ -1494,7 +1496,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 <DraftInput
                   className="bfs-edit eng-xy-input"
                   data-testid="eng-y"
-                  aria-label="Text centre Y"
+                  aria-label={tr("Text centre Y")}
                   inputMode="decimal"
                   disabled={blockPlacement}
                   value={Number(p.center.y.toFixed(3))}
@@ -1510,12 +1512,12 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 const clearManualHeight =
                   manual?.h !== undefined || manual?.baseH !== undefined ? manualField({ x: manual.x, y: manual.y, r: manual.r }) : {};
                 return (
-                  <span className="eng-xy" title="Text height in mm for this file only — clear or click ↺ to use the global Height">
+                  <span className="eng-xy" title={tr("Text height in mm for this file only — clear or click ↺ to use the global Height")}>
                     H{' '}
                     <DraftInput
                       className={`bfs-edit eng-xy-input eng-h-input ${heightOverride !== undefined ? 'bfs-edited' : ''}`}
                       data-testid="eng-item-height"
-                      aria-label="Text height (mm) for this file"
+                      aria-label={tr("Text height (mm) for this file")}
                       inputMode="decimal"
                       disabled={blockPlacement}
                       value={heightOverride !== undefined ? Number(heightOverride.toFixed(2)) : Number((p.height * toMm).toFixed(2))}
@@ -1536,8 +1538,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                         type="button"
                         className="bfs-remove"
                         data-testid="eng-item-height-reset"
-                        aria-label="Reset file text height to global setting"
-                        title="Back to global Height (mm)"
+                        aria-label={tr("Reset file text height to global setting")}
+                        title={tr("Back to global Height (mm)")}
                         onClick={() => api.setFields({ [HEIGHT_KEY]: undefined, ...clearManualHeight })}
                       >
                         ↺
@@ -1556,7 +1558,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     blockPlacement ||
                     (!profile.replaceExisting && liveOwnIds().length > 0)
                   }
-                  title="Hide the studio and click the position on the drawing (ghost preview + object snaps, R = rotate, Esc = cancel). With other files in the list the studio comes back afterwards."
+                  title={tr("Hide the studio and click the position on the drawing (ghost preview + object snaps, R = rotate, Esc = cancel). With other files in the list the studio comes back afterwards.")}
                   onClick={() => {
                     takeLastEngravePlacement(); // drop any stale record from an earlier placement
                     awaitingPlaceRef.current = { rotationDeg: p.rotationDeg };
@@ -1578,14 +1580,14 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     );
                   }}
                 >
-                  Place on Canvas →
+                  {tr("Place on Canvas →")}
                 </button>
               )}
             </div>
           )}
           {!unknownUnits && (
             <div className="bfs-dim">
-              {FIT_LABEL[p.status]} · height {(p.height * toMm).toFixed(1)} mm · rotation {Number(p.rotationDeg.toFixed(1))}° · clearance{' '}
+              {FIT_LABEL[p.status]} {tr("· height")} {(p.height * toMm).toFixed(1)} {tr("mm · rotation")} {Number(p.rotationDeg.toFixed(1))}{tr("° · clearance")}{' '}
               {p.outsidePart
                 ? 'outside part / in hole'
                 : p.clearance === Infinity
@@ -1593,7 +1595,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                   : p.clearance < 0
                     ? 'overlaps an edge/hole'
                     : `${(p.clearance * toMm).toFixed(1)} mm`}{' '}
-              · layer <b>{profile.layer}</b> pen <b>{profile.aci}</b>
+              {tr("· layer")} <b>{profile.layer}</b> {tr("pen")} <b>{profile.aci}</b>
               {p.holeCount > 0 ? ` · ${p.holeCount} hole(s) avoided` : ''}
               {!blockPlacement ? ' · click or drag preview to place' : ''}
             </div>
@@ -1605,7 +1607,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                 : `${p.conflictIds.length} closed shape(s) on layer ${profile.layer} (red in Before). `}
               {p.marksConfirmed ? (
                 <button type="button" className="mini-btn" data-testid="eng-marks-undo" onClick={() => api.setFields({ [MARKS_OK_KEY]: '' })}>
-                  Undo confirmation
+                  {tr("Undo confirmation")}
                 </button>
               ) : p.conflictConfirmable ? (
                 <>
@@ -1613,15 +1615,15 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                   type="button"
                   className="mini-btn"
                   data-testid="eng-marks-ok"
-                  title="Only if they are marking dots, logos or old engraving — cut holes must not share the engraving layer."
+                  title={tr("Only if they are marking dots, logos or old engraving — cut holes must not share the engraving layer.")}
                   onClick={() => api.setFields({ [MARKS_OK_KEY]: JSON.stringify({ layer: profile.layer, ids: p.conflictIds }) })}
                 >
-                  These are marks, not cuts — keep them and engrave
+                  {tr("These are marks, not cuts — keep them and engrave")}
                 </button>
                 <span className="bfs-dim"> (this file only — every file's shapes are checked on their own)</span>
                 </>
               ) : (
-                <span>They include the part outline, a shape outside the part or a block — pick another engraving layer.</span>
+                <span>{tr("They include the part outline, a shape outside the part or a block — pick another engraving layer.")}</span>
               )}
             </div>
           )}
@@ -1640,7 +1642,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     type="button"
                     className="mini-btn"
                     data-testid="eng-frame-ok"
-                    title="Only if that shape is a drawing/reference frame — if it is a cut-out, the engraving would land on scrap."
+                    title={tr("Only if that shape is a drawing/reference frame — if it is a cut-out, the engraving would land on scrap.")}
                     onClick={() => api.setFields({
                       [FRAME_OK_KEY]: JSON.stringify({ layer: p.frameLayer, ids: p.frameIds, signature: p.frameSignature }),
                       ...(p.outerFrame ? { [MANUAL_KEY]: undefined } : {}),
@@ -1657,77 +1659,76 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                         [FRAME_OK_KEY]: JSON.stringify({ layer: p.frameLayer, ids: p.frameIds, signature: p.frameSignature, keepOuter: true }),
                       })}
                     >
-                      Use outer contour
+                      {tr("Use outer contour")}
                     </button>
                   )}{' '}
                   {p.frameLayer !== '0' && <button
                     type="button"
                     className="mini-btn"
                     data-testid="eng-frame-ok-all"
-                    title="Adds the layer to “Frame layers” in the settings: its closed shapes are reference frames in every file"
+                    title={tr("Adds the layer to “Frame layers” in the settings: its closed shapes are reference frames in every file")}
                     onClick={() => {
                       setProfile((current) => ({ frameLayers: [current.frameLayers, p.frameLayer].filter(Boolean).join(', ') }));
                       props.onLog?.(`ENGRAVETEXT: Layer ${p.frameLayer} treated as reference frames in all files (Settings → Frame layers).`);
                     }}
                   >
-                    …in all files
+                    {tr("…in all files")}
                   </button>}
                 </>
               ) : (
                 <button type="button" className="mini-btn" data-testid="eng-frame-undo" onClick={() => api.setFields({ [FRAME_OK_KEY]: '' })}>
-                  Undo confirmation
+                  {tr("Undo confirmation")}
                 </button>
               )}
             </div>
           )}
           {!isDrawing && blockReason(item) && (
             <div className="bfs-err-text" data-testid="eng-blocked">
-              Not included in Save until fixed: {blockReason(item)}.
+              {tr("Not included in Save until fixed:")} {blockReason(item)}.
             </div>
           )}
           {isDrawing && props.drawingActive === false && (
             <div className="bfs-err-text" data-testid="eng-other-tab">
-              Another drawing tab is active now — close the studio and switch back to “{item.fileName}” to change it in place.
+              {tr("Another drawing tab is active now — close the studio and switch back to “")}{item.fileName}{tr("” to change it in place.")}
             </div>
           )}
           {isDrawing && !unknownUnits && (
             <div className="bfs-dim" data-testid="eng-inplace-note">
-              Open drawing: changed in place with “Apply to Drawing” or “Place on Canvas” (one Undo step) — not part of the batch Save.
+              {tr("Open drawing: changed in place with “Apply to Drawing” or “Place on Canvas” (one Undo step) — not part of the batch Save.")}
             </div>
           )}
           {isDrawing && !profile.replaceExisting && liveOwnIds().length > 0 && (
             <div className="bfs-dim" data-testid="eng-done">
-              ✓ Engraved in this drawing (Ctrl+Z undoes it). To move it, turn on “Replace old engraving” and place it again — with Replace off
-              another Apply would add a second copy.
+              {tr("✓ Engraved in this drawing (Ctrl+Z undoes it). To move it, turn on “Replace old engraving” and place it again — with Replace off another Apply would add a second copy.")}
             </div>
           )}
           {isDrawing && existing > 0 && (profile.replaceExisting || liveOwnIds().length === 0) && (
             <div className="bfs-dim" data-testid="eng-already">
-              ✓ The drawing already has {existing} object(s) on layer {profile.layer} (shown in Before).{' '}
+              {tr("✓ The drawing already has")} {existing} {tr("object(s) on layer")} {profile.layer} (shown in Before).{' '}
               {profile.replaceExisting ? replacementNote : 'Apply adds another engraving (Replace old engraving is off).'}
             </div>
           )}
           {lossy && (
             <div className="bfs-err-text eng-lossy" data-testid="eng-lossy">
-              {lossy} — those objects cannot be written back and would be MISSING from the saved file.{' '}
+              {lossy} {tr("— those objects cannot be written back and would be MISSING from the saved file.")}{' '}
               {item.fields?.[LOSSY_OK_KEY] || confirmedLossyIds.has(item.id) ? (
-                <span>Confirmed: Save will omit these unreadable objects.</span>
+                <span>{tr("Confirmed: Save will omit these unreadable objects.")}</span>
               ) : (
                 <>
                   <button type="button" className="mini-btn" data-testid="eng-lossy-ok" onClick={() => api.setFields({ [LOSSY_OK_KEY]: '1' })}>
-                    Save anyway without them
+                    {tr("Save anyway without them")}
                   </button>{' '}
                   <button
                     type="button"
                     className="mini-btn"
                     data-testid="eng-lossy-ok-all"
-                    title="Confirm saving without unreadable objects for the files already checked"
+                    title={tr("Confirm saving without unreadable objects for the files already checked")}
                     onClick={() => {
                       const ids = [...docCache].filter(([, entry]) => lossyWarning(entry.warnings)).map(([id]) => id);
                       setConfirmedLossyIds((previous) => new Set([...previous, ...ids]));
                     }}
                   >
-                    …for all such files
+                    {tr("…for all such files")}
                   </button>
                 </>
               )}
@@ -1736,14 +1737,13 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           {unknownUnits && isDrawing && (
             <div className="eng-detail-actions">
               <button type="button" className="mini-btn accent" data-testid="eng-place-canvas" disabled>
-                Place on Canvas →
+                {tr("Place on Canvas →")}
               </button>
             </div>
           )}
           {profile.output === 'text' && p.fits && (
             <div className="bfs-dim" data-testid="eng-shx-note">
-              Fit measured with Desk2D’s single-line {profile.font.toUpperCase()} — the file stores TEXT with an SHX font reference. A CAM program that
-              draws it with another font can come out wider; choose Output “Exploded lines” for exact geometry.
+              {tr("Fit measured with Desk2D’s single-line")} {profile.font.toUpperCase()} {tr("— the file stores TEXT with an SHX font reference. A CAM program that draws it with another font can come out wider; choose Output “Exploded lines” for exact geometry.")}
             </div>
           )}
         </div>

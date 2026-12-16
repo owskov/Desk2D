@@ -15,6 +15,25 @@ interface Props {
 export function AgentDrawingPicker({ drawings, active, members, locked, apply, t }: Props) {
   const [selection, select] = useState<Set<string>>();
   const trigger = useRef<HTMLButtonElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!selection) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (!picker.current?.contains(event.target as Node)) select(undefined);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      select(undefined);
+      trigger.current?.focus();
+    };
+    document.addEventListener('pointerdown', dismissOutside, true);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside, true);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [selection]);
   const close = () => { select(undefined); trigger.current?.focus(); };
   const shared = active && members?.has(active);
   const paused = members?.size === 0;
@@ -23,10 +42,9 @@ export function AgentDrawingPicker({ drawings, active, members, locked, apply, t
   const summary = paused ? t('Ingen · Vælg…', 'None · Select…')
     : shared && members ? t('Fælles chat', 'Shared chat') + ' · ' + members.size + '/' + drawings.length
     : t('Egen chat', 'Separate chat') + ' · 1/' + drawings.length;
-  return <div className="local-picker" onBlur={e => {
-    if (!e.currentTarget.contains(e.relatedTarget)) select(undefined);
-  }} onKeyDown={e => {
-    if (selection && e.key === 'Escape') { e.stopPropagation(); close(); }
+  return <div ref={picker} className="local-picker" onBlur={e => {
+    // Clicking a label first blurs the trigger with no related target.
+    if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) select(undefined);
   }}>
     <button ref={trigger} data-testid="local-drawings" disabled={locked} aria-expanded={!!selection}
       title={name} onClick={() => select(selection ? undefined : new Set(members ?? (active ? [active] : [])))}>

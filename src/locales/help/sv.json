@@ -1,0 +1,2322 @@
+{
+  "categoryLabels": {
+    "getting-started": "Kom igång",
+    "drafting": "Precision och ritning",
+    "editing": "Rita och redigera",
+    "layers-blocks": "Lager, block och annotering",
+    "files-plot": "Filer, layouter och PDF-plottning",
+    "desktop-tips": "Skrivbordsapp, prestanda och FAQ"
+  },
+  "quickTopics": {
+    "DWG": "DWG",
+    "Zoom": "Zoom",
+    "OSNAP": "OSNAP",
+    "Layers": "Lager",
+    "Blocks": "Block",
+    "Dimensions": "Måttsättningar",
+    "PDF Plot": "PDF-plottning",
+    "Shortcuts": "Kortkommandon",
+    "Autosave": "Autospara",
+    "File Associations": "Filassociationer"
+  },
+  "articles": {
+    "getting-started-overview": {
+      "title": "Översikt av arbetsytan och komma igång",
+      "summary": "Lär känna huvuddelarna i 2D CAD-arbetsytan: menyflikar, ritningsflikar, rityta, Egenskaper, Lager, Kommandorad och statusfält.",
+      "keywords": [
+        "start",
+        "översikt",
+        "arbetsyta",
+        "menyflik",
+        "ribbon",
+        "gränssnitt",
+        "nybörjare",
+        "intro",
+        "flikar",
+        "kommandorad"
+      ],
+      "steps": [
+        "Använd snabbåtkomstfältet högst upp för att skapa en ny tom ritning (+ Ny), öppna en DWG-/DXF-/F2D-fil, spara, exportera DWG/PDF eller ångra/gör om.",
+        "Växla mellan menyflikarna (Hem, Infoga, Annotera, Parametrisk, Vy, Verktyg, Utdata) för att nå alla 2D-ritverktyg, eller skriv ett kommando eller alias direkt i kommandoraden längst ned.",
+        "Öppna flera ritningar samtidigt i ritningsflikfältet ovanför vyfönstret.",
+        "Granska eller redigera markerad geometri i panelen Egenskaper till vänster och hantera lager i Lagerhanteraren till höger.",
+        "Har du stängt en sidopanel? En smal flik för Egenskaper eller Lager blir kvar i skärmkanten — klicka på den för att visa panelen igen. I panelhuvudet växlar nålknappen mellan fastnålad (dockad) och dölj automatiskt (glider fram när du pekar på kantfliken), och pilknappen flyttar panelen till motsatt sida.",
+        "Slå på/av rithjälpmedel (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) och växla mellan Modellrymd och layouter i Pappersrymd längs statusfältet längst ned."
+      ],
+      "tips": [
+        "Ctrl+1 visar eller döljer Egenskaper; din panellayout (sida, fastnålad eller dölj automatiskt) sparas på den här datorn.",
+        "Tryck på Enter eller mellanslag i viloläge för att upprepa ditt senaste CAD-kommando.",
+        "Tryck på Esc när som helst för att avbryta aktivt kommando eller rensa den aktuella markeringen."
+      ]
+    },
+    "new-open-save": {
+      "title": "Skapa, öppna och spara ritningar (DWG, DXF, F2D, PDF, AI, SVG)",
+      "summary": "Öppna binära .DWG-, .DXF-, .F2D-, .DWT-mallar, vektor-PDF:er, Adobe Illustrator (.ai) eller SVG-filer, välj standardfilformat och spara säkert.",
+      "coreTitle": "Skapa, öppna och spara ritningar (DWG, DXF, F2D, PDF, SVG)",
+      "coreSummary": "Öppna binära .DWG-, .DXF-, .F2D-, .DWT-mallar, vektor-PDF:er eller SVG-filer, välj standardfilformat och spara säkert.",
+      "keywords": [
+        "ny",
+        "öppna",
+        "spara",
+        "dwg",
+        "dxf",
+        "f2d",
+        "dwt",
+        "mall",
+        "importera",
+        "exportera",
+        "pdf",
+        "ai",
+        "illustrator",
+        "aiimport",
+        "svg",
+        "laser",
+        "dra",
+        "släpp",
+        "standardformat",
+        "ctrl+n",
+        "ctrl+s",
+        "ctrl+o"
+      ],
+      "steps": [
+        "Skapa en tom ritning med + Ny, Ctrl+N (appläge), Alt+N (webbläge) eller kommandot NEW / QNEW.",
+        "I snabbinställningen väljer du exempelritning eller tom ritning, tema, språk och enheter. Den visas vid start tills du markerar ”Visa inte välkomstskärmen vid start” och bekräftar. Hoppa över stänger den bara för den här sessionen. Använd Hem → Välkommen för att öppna den igen, eller Inställningar → Start och standardvärden. Avmarkera kryssrutan och spara för att visa den vid start igen. Standardenheten påverkar bara nya ritningar. Använd UNITS för den aktuella ritningen.",
+        "Välj önskat standardfilformat (.dwg, .dxf eller .f2d) i Inställningar (⚙ Inställningar eller OPTIONS) → Standardfiltyp för ny ritning.",
+        "Öppna befintliga filer med Ctrl+O, Öppna filer…, Infoga → PDF-import / SVG-import, eller genom att dra och släppa .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- eller rasterbilder direkt på ritytan.",
+        "Importera Adobe Illustrator-filer (.ai) via Infoga → AI-import (AIIMPORT) eller dra-och-släpp.",
+        "I Windows kan Ctrl+S spara en verifierad DXF, R2000 DWG eller F2D direkt på plats. Om konvertering kan ta bort data, använd ett nytt filnamn. Ctrl+Shift+S öppnar Spara som. Arkiv → Återställ tidigare version öppnar en lokal säkerhetskopia i en ny flik. Äldre kopior rensas vid sparning efter 30 dagar eller när lagringsgränsen (4 GiB som standard) överskrids. Behåll egna oberoende säkerhetskopior.",
+        "För DXF-filer med tabeller eller hänvisningslinjer kan Spara bevara originalposterna intakta medan du redigerar enkel modellgeometri. Om en ändring inte kan verifieras lämnas originalet orört. Välj Spara som för att skapa en separat kopia.",
+        "Tryck på Ctrl+S (eller Spara) för att spara i ritningens aktiva format, eller använd DWGOUT, DXFOUT, SVGOUT, PNG och PLOT för explicit export."
+      ],
+      "tips": [
+        "DWG sparas som R2000. I skrivbordsappen för Windows kan Spara som skapa en verifierad 2018-kopia med en installerad CAD Core Console (accoreconsole.exe). Behåll .f2d-filen för redigerbara Desk2D-data.",
+        "AIIMPORT bevarar Adobe Illustrator-lager (Cut, Engrave, Score…), känner igen jämna cirkelbågar/cirklar för laserskärning och stöder både PDF-kompatibla CS+-filer och äldre PostScript-.ai-filer. Låt ”Create PDF Compatible File” vara aktiverat när du sparar i Illustrator.",
+        "Använd AI → Laser Studio (Verktyg → AI → Laser eller AILASER) för att automatiskt förvandla komplexa .ai-filer till 100 % laserfärdiga DXF-/SVG-filer (stänger glipor automatiskt, styr öppna inre detaljer till SCORE, slår ihop överlappande snitt, lägger till schablonbryggor på flytande öar och anpassar mjuka bågar).",
+        "Använd TEMPLATE (DWT) för att spara företagets lager, textstilar, måttstilar och ritningshuvuden som en återanvändbar mall."
+      ]
+    },
+    "navigation-zoom-pan": {
+      "title": "Zooma, panorera och delade vyfönster",
+      "summary": "Förflytta dig smidigt mellan små mekaniska detaljer och 400 meter breda fabriksplanritningar med musnavigering, Zooma allt och delade VPORTS.",
+      "coreTitle": "Zooma, panorera och namngivna vyer",
+      "coreSummary": "Förflytta dig smidigt mellan små mekaniska detaljer och 400 meter breda fabriksplanritningar med musnavigering och Zooma allt.",
+      "keywords": [
+        "zoom",
+        "zooma",
+        "panorera",
+        "pan",
+        "zooma allt",
+        "extents",
+        "fönster",
+        "skroll",
+        "hjul",
+        "mittenknapp",
+        "mus",
+        "navigera",
+        "vyfönster",
+        "vports",
+        "stor ritning",
+        "anpassa"
+      ],
+      "steps": [
+        "Skrolla mushjulet uppåt eller nedåt för att zooma mjukt kring markörens position.",
+        "Håll ned mittenknappen och dra för att panorera vyn (eller kör kommandot PAN och dra med vänster musknapp).",
+        "Dubbelklicka på mittenknappen — eller skriv ZE / klicka på zoom %-knappen i statusfältet — för att köra Zooma allt så att hela ritningen ryms.",
+        "Skriv ZW (Zoom Window) och klicka i två hörn för att zooma in tätt på en specifik detalj.",
+        "Använd VPORTS på fliken Vy för att dela upp Modellrymd i 2 eller 4 oberoende vyfönster (t.ex. full översikt sida vid sida med en detaljvy)."
+      ],
+      "tips": [
+        "På mycket stora millimeterlayouter (hundratals meter breda) skalar Zooma allt automatiskt ned till 0,00001x zoom så att hela planritningen alltid får plats.",
+        "Använd VIEW för att spara och återställa namngivna kamerabokmärken i en ritning."
+      ]
+    },
+    "selection-modes": {
+      "title": "Markera objekt: Fönster, korsande, lasso och snabbmarkering",
+      "summary": "Markera enstaka objekt, grupper, rektangulära områden, frihandslasson eller filtrera objekt efter lager och typ.",
+      "coreTitle": "Markera objekt: Fönster, korsande och snabbmarkering",
+      "coreSummary": "Markera enstaka objekt, grupper, rektangulära områden eller filtrera objekt efter lager och typ.",
+      "keywords": [
+        "markera",
+        "markering",
+        "fönster",
+        "korsande",
+        "blå",
+        "grön",
+        "ram",
+        "lasso",
+        "staket",
+        "fence",
+        "shift",
+        "grupp",
+        "qselect",
+        "liknande",
+        "avmarkera"
+      ],
+      "steps": [
+        "Klicka direkt på ett objekt för att markera det. Håll ned Shift medan du klickar för att lägga till eller ta bort objekt ur markeringen.",
+        "Klicka på en tom yta och dra från vänster till höger för en blå fönstermarkering (markerar bara objekt som ligger helt innanför ramen).",
+        "Klicka på en tom yta och dra från höger till vänster för en grön korsande markering (markerar objekt som ligger innanför eller vidrör ramen).",
+        "Använd QSELECT för att filtrera objekt efter typ, lager eller färg.",
+        "Använd SELECTSIMILAR för att automatiskt markera matchande objekt.",
+        "Använd GROUP / UNGROUP för att samla tillhörande objekt i en gemensamt markerbar grupp.",
+        "Använd LASSO eller FENCE för oregelbundna markeringsgränser."
+      ],
+      "tips": [
+        "Tryck på Ctrl+A för att markera alla synliga olåsta objekt i Modellrymd, eller Esc för att rensa markeringen."
+      ]
+    },
+    "coordinates-input": {
+      "title": "Exakta koordinater, relativ och polär inmatning samt eget UCS",
+      "summary": "Ange exakta CAD-koordinater eller avstånd när du ritar linjer, cirklar och bågar eller flyttar och kopierar objekt.",
+      "keywords": [
+        "koordinater",
+        "koordinat",
+        "absolut",
+        "relativ",
+        "polär",
+        "vinkel",
+        "avstånd",
+        "direkt avståndsinmatning",
+        "ucs",
+        "wcs",
+        "origo",
+        "dynamisk inmatning",
+        "f12"
+      ],
+      "steps": [
+        "Absoluta koordinater: skriv X,Y (till exempel 100,50) för att placera en punkt relativt origo (0,0).",
+        "Relativa koordinater: inled med @ (till exempel @50,25) för att mäta från föregående punkt.",
+        "Polära koordinater: skriv @avstånd<vinkel i grader moturs (till exempel @120<45).",
+        "Direkt avståndsinmatning: rikta markören längs en Orto- eller Polär-hjälplinje, skriv ett tal (till exempel 250) och tryck på Enter.",
+        "Använd UCS för att flytta eller rotera arbetskoordinatsystemets origo för snedställda flyglar eller vridna delmontage; klicka på UCS-knappen i statusfältet för att återgå till WCS."
+      ],
+      "tips": [
+        "Ha DYN (F12) aktiverat för att se levande längd- och vinkelvärden bredvid hårkorset."
+      ]
+    },
+    "osnap-precision": {
+      "title": "Objektfångst (OSNAP), Orto, Polär, Rutnät och Isometriskt läge",
+      "summary": "Snäpp exakt till ändpunkter, mittpunkter, centrum, skärningspunkter, vinkelräta punkter, tangenter och justeringslinjer.",
+      "coreTitle": "Objektfångst (OSNAP), Orto, Polär och Rutnät",
+      "keywords": [
+        "osnap",
+        "snap",
+        "objektfångst",
+        "ändpunkt",
+        "mittpunkt",
+        "centrum",
+        "kvadrant",
+        "skärningspunkt",
+        "vinkelrät",
+        "tangent",
+        "närmaste",
+        "insättningspunkt",
+        "förlängning",
+        "parallell",
+        "orto",
+        "polär",
+        "otrack",
+        "rutnät",
+        "isometrisk",
+        "isoplane",
+        "f3",
+        "f7",
+        "f8",
+        "f9",
+        "f10",
+        "f11"
+      ],
+      "steps": [
+        "Tryck på F3 (eller klicka på OSNAP i statusfältet) för att slå på/av 2D-objektfångst. Klicka på pilen (▾) bredvid OSNAP för att aktivera eller inaktivera enskilda fångstlägen (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
+        "Tryck på F8 för ORTHO (låser rörelsen till 0°/90°/180°/270°) eller F10 för POLAR-spårning med valbara vinkelsteg (15°, 30°, 45°, 90°).",
+        "Tryck på F11 för OTRACK och hovra över befintliga snäppunkter för att hämta tillfälliga projektionslinjer för justering.",
+        "Tryck på F7 för att visa/dölja rutnätet och F9 för rutnätssnap.",
+        "Tryck på F5 (eller Ctrl+E / ISOPLANE) för att aktivera isometriskt snap och växla mellan ovansida, höger och vänster isoplan."
+      ],
+      "tips": [
+        "Du kan slå på och av rithjälpmedel transparent mitt i ett kommando med F3/F7/F8/F9/F10/F11/F12 eller genom att skriva 'ORTHO / 'OSNAP."
+      ]
+    },
+    "drawing-geometry": {
+      "title": "Rita 2D-geometri: Linjer, polylinjer, bågar, cirklar, splines och skrafferingar",
+      "summary": "Skapa teknisk geometri med standardkommandon och alias för 2D CAD.",
+      "keywords": [
+        "rita",
+        "linje",
+        "line",
+        "polylinje",
+        "pline",
+        "cirkel",
+        "circle",
+        "båge",
+        "arc",
+        "rektangel",
+        "rectang",
+        "polygon",
+        "ellips",
+        "spline",
+        "skraffering",
+        "hatch",
+        "gradient",
+        "mline",
+        "täckyta",
+        "wipeout",
+        "revisionsmoln",
+        "revcloud",
+        "donut",
+        "xline",
+        "stråle",
+        "ray",
+        "punkt",
+        "point"
+      ],
+      "steps": [
+        "LINE (L) ritar fristående linjesegment; PLINE (PL) ritar en sammanhängande polylinje med stöd för bågsegment och konstant bredd.",
+        "CIRCLE (C) stöder Centrum-Radie, Diameter, 2P, 3P och TTR; ARC (A) ritar trepunkts- eller centrumbaserade cirkelbågar.",
+        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor.",
+        "SPLINECV ritar splines genom att placera styrpunkter (kontrollpunkter).",
+        "HATCH (H) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas.",
+        "GRADIENT fyller ytan du klickar i med en mjuk tvåfärgad övertoning (samma ytdetektering som HATCH).",
+        "Använd MLINE för parallella dubbelväggar, WIPEOUT (täckyta) för att dölja underliggande geometri och REVCLOUD för revisionsmoln."
+      ]
+    },
+    "regions-fills-curves": {
+      "title": "Regioner, 2D-booleska operationer, SuperHatch, gradient och specialkurvor",
+      "summary": "Skär ut hål och kombinera former, fyll ytor med plattor, växter eller egna objekt inklusive materialantal, och rita frihand, spiraler och mjuka kurvor.",
+      "keywords": [
+        "region",
+        "union",
+        "subtract",
+        "intersect",
+        "boolesk",
+        "hål",
+        "superhatch",
+        "plattor",
+        "marksten",
+        "växter",
+        "materiallista",
+        "gradient",
+        "frihand",
+        "sketch",
+        "spiral",
+        "helix",
+        "blend",
+        "ellipsbåge",
+        "cv spline"
+      ],
+      "steps": [
+        "En region är en fylld, sluten 2D-yta (hål tillåts). REGION omvandlar slutna polylinjer, cirklar, ellipser och slutna splines till regioner; AREA mäter dem.",
+        "UNION slår ihop former, INTERSECT behåller endast deras överlappning. Starta kommandot och klicka på formerna (eller markera först) och tryck på Enter.",
+        "SUBTRACT skär ut hål: klicka först på basformen, sedan på hålen, och tryck på Enter. Om ordningen skulle ge ett tomt resultat återgår Subtract till första steget så att du kan välja igen.",
+        "Knappen Klar visar vad som händer med de valda formerna. Slå på ”Behåll original” för att lägga till resultatet och behålla källformerna i denna operation. Varje ny operation startar med ”Ersätt original”.",
+        "SUPERHATCH (Infoga › Fyllningar & Regioner › SuperHatch) fyller en yta med objekt: block i ritningen, symboler från biblioteket eller egen geometri (Egen geometri › Välj objekt på ritytan — ett block skapas åt dig).",
+        "Välj Fog (mellanrum mellan objekt) eller Centrum-till-centrum-avstånd i ritningsenheter, Rutnät / Halvförband / ⅓-förband, rotation och hur kanterna ska hanteras: kapade objekt (plattor), bara hela objekt eller varje objekt vars centrum ligger innanför (växter). Ctrl+klicka på flera objekt för att blanda dem.",
+        "Klicka inne i ytor i ritningen: hål och öar lämnas tomma, förhandsvisningen visar resultatet först och kommandoraden listar antalet (hela + kapade) samt arean — använd ”Kopiera materiallista” i dialogen för kalkylblad.",
+        "GRADIENT använder samma ytdetektering som HATCH: den streckade konturen visar vad som fylls, hål bevaras och fyllningen följer sin kontur när formen redigeras. Färger och vinkel finns på fliken Gradient i inställningarna för Skraffering och gradient.",
+        "Hem › Rita · Fler kurvor: Frihand (SKETCH — håll musknappen nedtryckt och dra), CV-spline (styrpunktsspline), Ellipsbåge (del av ellips), Blend (mjuk övergång mellan öppna kurvändar) och Spiral (plan 2D-spiral med varv och riktning).",
+        "Blend lägger som standard till en tangerande spline. Välj ”Resultat: Sammanfogad polylinje” för att ersätta två kurvor med samma bredd med en enda redigerbar bana med den bredden. Den sammanfogade banan ärver visningsegenskaper från den första kurvan. Splinedelar approximeras med polylinjesegment."
+      ],
+      "tips": [
+        "När lager 0 är aktivt används lagret HATCH för fyllningar. Frihand, CV-spline, Ellipsbåge och Spiral använder ett synligt, olåst aktivt lager eller faller tillbaka till CURVES. Om CURVES inte är tillgängligt används ett numrerat CURVES-lager. Blend använder den första kurvans lager.",
+        "En SuperHatch-fyllning är en grupp: klicka på ett objekt för att markera hela fyllningen. I DXF förblir hela objekt blockreferenser medan kapade objekt exporteras beskurna.",
+        "Alias: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+      ]
+    },
+    "editing-modifying": {
+      "title": "Redigera geometri: Flytta, Kopiera, Trimma, Förläng, Avrunda, Förskjut, Matris och Grepp",
+      "summary": "Redigera befintliga ritningar snabbt med fullständiga CAD-redigeringskommandon och direkt greppdragning.",
+      "keywords": [
+        "redigera",
+        "modifiera",
+        "flytta",
+        "move",
+        "kopiera",
+        "copy",
+        "rotera",
+        "rotate",
+        "spegla",
+        "mirror",
+        "skala",
+        "scale",
+        "sträck",
+        "stretch",
+        "trimma",
+        "trim",
+        "förläng",
+        "extend",
+        "avrundning",
+        "avrunda",
+        "fillet",
+        "avfasning",
+        "chamfer",
+        "förskjutning",
+        "offset",
+        "bryt",
+        "break",
+        "sammanfoga",
+        "join",
+        "explodera",
+        "explode",
+        "matris",
+        "array",
+        "grepp",
+        "grip",
+        "radera",
+        "erase",
+        "oops",
+        "matchprop",
+        "overkill",
+        "pedit"
+      ],
+      "steps": [
+        "Transformera markerade objekt med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) och STRETCH (S).",
+        "Städa upp korsningar med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) och JOIN (J).",
+        "Använd BREAKATPOINT för att dela ett objekt vid en enskild vald punkt.",
+        "Skapa parallell geometri med OFFSET (O) eller mönsterkopior med ARRAY (rektangulär, polär eller längs bana).",
+        "Markera valfritt objekt i viloläge för att visa blå grepp; klicka på ett grepp för att sträcka ändpunkter, centrum eller radier direkt.",
+        "Använd MATCHPROP (MA) för att kopiera lager/färg/linjetyp mellan objekt och OVERKILL för att ta bort överlappande dubblettlinjer.",
+        "Använd OOPS för att återställa de senast raderade objekten."
+      ]
+    },
+    "layers-properties": {
+      "title": "Lager, färger, linjetyper, linjetjocklekar och egenskaper",
+      "summary": "Organisera ritningar prydligt med Lagerhanteraren, ByLayer-arv och lagertillstånd.",
+      "coreSummary": "Organisera ritningar prydligt med Lagerhanteraren och ByLayer-arv.",
+      "keywords": [
+        "lager",
+        "färg",
+        "linjetyp",
+        "streckad",
+        "linjetjocklek",
+        "lwt",
+        "frys",
+        "tina",
+        "lås",
+        "lås upp",
+        "isolera",
+        "dölj",
+        "visa",
+        "bylayer",
+        "egenskaper",
+        "rensa oanvända",
+        "purge",
+        "layerstate"
+      ],
+      "steps": [
+        "Öppna Lagerhanteraren (LA eller knappen Lager) för att skapa lager, ange aktivt lager och tilldela standardfärg, linjetyp, linjetjocklek och plottsynlighet.",
+        "Använd lagerreglagen för att slå lager På/Av (☀), Frysa/Tina (❄), Låsa/Låsa upp (🔒) eller Isolera ett enskilt lager (◎ / LAYISO). Återställ isolerade lager med LAYUNISO eller Alla på.",
+        "Låt objektens färg, linjetyp och linjetjocklek stå på BYLAYER så att ändringar på ett lager uppdaterar alla objekt på lagret konsekvent.",
+        "Slå på LWT i statusfältet för att förhandsgranska verkliga linjetjocklekar i millimeter på skärmen.",
+        "Kör PURGE för att rensa oanvända lager, block och stilar ur tunga importerade ritningar."
+      ]
+    },
+    "blocks-xrefs": {
+      "title": "Block, dynamiska block, attribut och externa referenser (XREF)",
+      "summary": "Återanvänd standardkomponenter, redigera blockdefinitioner direkt på plats med BEDIT och bifoga externa DWG-/DXF-referenser.",
+      "coreTitle": "Block: Skapa och infoga återanvändbara komponenter",
+      "coreSummary": "Återanvänd standardkomponenter genom att lagra dem som block och placera dem var som helst i ritningen.",
+      "keywords": [
+        "block",
+        "insert",
+        "bedit",
+        "wblock",
+        "dynamiskt block",
+        "grepp",
+        "sträck",
+        "attribut",
+        "fält",
+        "attdef",
+        "attedit",
+        "attsync",
+        "burst",
+        "explodera",
+        "xref",
+        "extern referens",
+        "xattach",
+        "xclip",
+        "xbind",
+        "anonym",
+        "ncopy",
+        "symbol"
+      ],
+      "steps": [
+        "Markera objekt och kör BLOCK (B) för att spara en återanvändbar blockdefinition med baspunkt, och placera sedan instanser med INSERT (I).",
+        "Infoga › Blockredigerare (BEDIT) › Redigera geometri på ritytan öppnar blocket. Du kan rita, radera eller flytta en fältetikett på ritytan. Spara block (BSAVE) uppdaterar varje kopia. Lägg till grepp (DYNBLOCKEDITOR) lägger till sträck-, vänd- eller rotationsgrepp. Klicka på blocket där greppet ska sitta. Förhandsvisningen visar vad som rör sig.",
+        "Infoga › Lägg till fält (ATTDEF) placerar ett gemensamt fält i blocket med dess texthöjd. Redigera värden (ATTEDIT) eller Egenskaper ändrar värdet på en kopia och lägger till ett saknat värde automatiskt. Synka fält (ATTSYNC) förhandsgranskar vilka kopior som får eller förlorar fält innan du tillämpar uppdateringen.",
+        "WBlock sparar ett block (med dess fält och grepp), markerade objekt eller hela ritningen som en .DWG-fil (R2000-format, öppnas i andra CAD-program); utan markering frågar kommandot vad som ska sparas, baspunkt och filnamn.",
+        "Infoga › Bifoga Xref (XATTACH) låter dig klicka där filen ska ligga eller trycka Enter för 0,0. Klipp Xref (XCLIP) och Bind Xref (XBIND) ber dig välja en referens när inget är markerat. I Bind Xref väljer du Infoga för att slå ihop dess lager med dina eller Bind för att hålla dess lager separata. Namnge block (RENAMEANONBLOCKS) låter dig namnge *U…-block från andra CAD-program."
+      ]
+    },
+    "symbol-library-domain-tools": {
+      "title": "Symbolbibliotek, väggöppningar, rumsetiketter och elledningar",
+      "summary": "Stämpla snabbt många dörrar, fönster, möbler och elsymboler från det dockade symbolbiblioteket, skär väggöppningar, märk rum och rita numrerade ledningar med ledningslista.",
+      "keywords": [
+        "symbol",
+        "symboler",
+        "bibliotek",
+        "palett",
+        "toolpalettes",
+        "dörr",
+        "fönster",
+        "möbler",
+        "el",
+        "vägg",
+        "öppning",
+        "rum",
+        "etikett",
+        "area",
+        "ledning",
+        "ledningar",
+        "csv",
+        "beteckning"
+      ],
+      "steps": [
+        "Fliken Infoga → Symbolbibliotek (TOOLPALETTES) öppnar en dockad palett som hålls öppen: välj kategori eller sök och klicka sedan på en symbol. Den följer markören med live-förhandsvisning och OSNAP — klicka för att stämpla och fortsätt klicka för fler.",
+        "Under placering trycker du på R för att rotera 90° (Shift+R åt andra hållet) och F för att spegelvända. Klicka på en annan symbol i paletten för att byta utan att avbryta. Enter eller Esc avslutar; ytterligare ett Esc stänger paletten.",
+        "Symboler ritas i verklig storlek och räknas automatiskt om till dina ritningsenheter (en 90 cm dörr blir 900 i en mm-ritning). Varje ruta visar storleken; använd Storlek % för andra mått. Senaste och ★ Favoriter håller dina vanligaste symboler ett klick bort.",
+        "Annotera → Rum och ledningar → Väggöppning (WALLOPENING): klicka på en dörr eller ett fönster placerat på en vägg — väggen hittas automatiskt, dörren centreras i den och en rak öppning skärs ut. På MLINE-väggar följer öppningen dörren vid MOVE och stängs när dörren tas bort. Väggar ritade med LINE/PLINE får ett engångssnitt genom båda sidorna; om flera parallella linjer löper längs dörren klickar du på ena väggsidan och sedan på den andra (parallella vägg-/luftspaltslinjer mellan sidorna skärs också av över öppningen). Rumsetikett mäter till väggsidorna: varje linje som går från vägg till vägg (en mellanvägg eller bänkskivelinje) delar rummet.",
+        "DXF- och DWG-export sparar MLINE-öppningar som fast vägggeometri. Behåll en Desk2D .f2d-fil för att bevara kopplingen mellan väggen och dess dörr eller fönster.",
+        "Annotera → Rumsetikett (ROOMTAG): skriv ett rumsnamn och klicka inne i rummet, eller markera först en sluten rumskontur och skriv namnet. Namn och area skalas efter rummet och placeras på lagret A-ROOM. Fortsätt klicka för att märka fler rum. Vid automatisk detektering kan synlig konturgeometri som en ritad pelare minska den uppmätta arean. Dölj lager med möbler och golvmönster för att utesluta dem från detekteringen. För att mäta hela arean inom en sluten kontur markerar du den och väljer Använd konturarea innan du skriver namnet.",
+        "Annotera → Anslut ledning (WIRECONNECT): anslutningsstift tänds under markören; klicka på första stiftet och sedan på det andra. En streckad förhandsvisning visar dragningen. Ett stift kan anslutas till flera olika stift. Om två stift redan delar ledning visar verktyget dess nummer och låter dig välja ett annat andra stift. Ledningar får unika nummer (W001 …) som visas i ritningen på lagret E-WIRE. Elsymboler betecknas automatiskt (F1, S1, H1 …).",
+        "Annotera → Ledningslista (WIREREPORT) visar varje ledning i en tabell med beteckningar, låter dig ladda ned CSV eller placerar listan som en tabell i ritningen (klicka där den ska ligga). Omnumrera (AUTOWIRENUM) omnumrerar W001… i ritningsordning."
+      ],
+      "tips": [
+        "Om du skriver ett annat kommando medan Väggöppning eller Anslut ledning väntar avslutas verktyget automatiskt och det nya kommandot startas. I Rumsetikett tolkas skriven text som rumsnamn: tryck Enter eller Esc först.",
+        "Markera två elsymboler först och kör Anslut ledning: klicka på önskade stift eller tryck Enter för att koppla ihop de närmaste lediga stiften."
+      ]
+    },
+    "dimensions-annotation": {
+      "title": "Måttsättningar, text, hänvisningslinjer, tabeller och GD&T-toleranser",
+      "summary": "Annotera ritningar exakt med associativa måttsättningar, flerradig text, hänvisningslinjer, formeltabeller och geometriska toleranser.",
+      "coreTitle": "Måttsättningar, text och hänvisningslinjer",
+      "coreSummary": "Annotera ritningar exakt med associativa måttsättningar, flerradig text och hänvisningslinjer.",
+      "keywords": [
+        "måttsättning",
+        "mått",
+        "dim",
+        "linjär",
+        "justerad",
+        "vinkel",
+        "radie",
+        "diameter",
+        "dimstyle",
+        "stil",
+        "stavning",
+        "spell",
+        "stavningskontroll",
+        "text",
+        "mtext",
+        "hänvisningslinje",
+        "leader",
+        "mleader",
+        "tabell",
+        "bom",
+        "stycklista",
+        "formel",
+        "csv",
+        "tolerans",
+        "gdt",
+        "arctext",
+        "skala"
+      ],
+      "steps": [
+        "Annotera → Smart måttsättning (SMARTDIM) förhandsgranskar en plan detalj i Modell. Markera konturen och alla hål först eller använd Välj detalj. Från referens (Baslinje) mäter från vänster- och nederkant, Kedja från föregående centrum. Verkställ eller Enter lägger till redigerbara måttsättningar, centrummarkeringar för hål samt verifierade horisontella eller vertikala symmetriaxlar på lagret CENTER. Esc avbryter och Ctrl+Z ångrar. Justera roterade detaljer först. Kontrollera referenser, spårhål, radier, urtag och toleranser separat.",
+        "Annotera → Tillverkningsritning anpassar en komplett detalj till ett ritningsblad. Börja i Modell och markera eventuellt konturen och alla hål. Granska förhandsvisningen och varningar, välj en lokal bladsprofil eller ange material och tolerans, och klicka sedan på Skapa blad. Använd Plotta för PDF eller Spara som för DXF. Ångra tar bort bladet och de nya måttsättningarna tillsammans.",
+        "Auto använder håltabell vid trånga lägen och rundade ändar utan raka referenskanter. En virtuell nedre vänsterpunkt är hörnet på omskrivande rektangel. Bekräfta bearbetningsreferensen separat. P-rader följer en sluten trappstegskontur. Spårhål visar bredd × totallängd och vinkel från X. Avfasade hörn visar horisontell × vertikal katet vid ursprungshörnet. Uppdatera tabeller efter ändringar.",
+        "Tillverkningsritning → Ritningsassistent jämför modellen med en tidigare öppen flik. Välj upp till tio exempelflikar för att föreslå vanliga presentationsinställningar. Granska dem, välj Använd föreslagen stil och spara en namngiven profil för återanvändning. Standarder fungerar som påminnelser för lokal kontroll. Verifiera specifikationer och datumreferenser med konstruktören.",
+        "Företagsmall och referenser styr ritningsram, bladspråk, anteckning och måttstil. Ett valt XY-origo tvingar fram en tabell med teckenförsedda avstånd längs ritningens axlar. P-rader följer konturens brytpunkter i ordning. Ett par B-rader anger ändpunkter för en linje på ett bockningslager. Verifiera bockningsuppgifter separat. Detaljförslag använder modellkoordinater.",
+        "Skapa associativa måttsättningar med DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) och DIMORDINATE (DOR).",
+        "Konfigurera textstilar, måttexthöjd, pil-/streckstil, toleranser och precision direkt i sidopanelen med STYLE och DIMSTYLE (nås även via Inställningar → Redigera måttstilar).",
+        "Kontrollera stavfel i ritningsannoteringar med den levande SPELL-panelen — klicka på ett markerat ord för att zooma till det på ritytan, välj verkstadsförslag eller lägg till facktermer i din bestående egna ordlista.",
+        "Placera enradig TEXT (DT), radbruten flerradig MTEXT (MT) eller hänvisningslinjer med LEADER / MLEADER.",
+        "Använd ARCTEXT för att placera text längs en båge.",
+        "Infoga stycklistor med TABLE (stöder levande formler som =SUM(C2:C4) och CSV-import via DATALINK). TOLERANCE öppnar en GD&T-rambyggare: välj form-/lägessymbol, diameter, tolerans, materialvillkor och referensbeteckningar i menyerna. Lägg till kontrollrader för staplade ramar; förhandsvisningen visar varje ruta före placering.",
+        "TABLE, FIELD, TOLERANCE och DATALINK placeras direkt på ritytan: efter dialogen följer objektet markören som en spökförhandsvisning med OSNAP — klicka för att placera (eller skriv x,y), Esc avbryter. En GD&T-ram kan ha en hänvisningspil — klicka först på hålet eller kanten, sedan där ramen ska ligga.",
+        "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT och STROKEFONT fungerar med eller utan markering: utan markering ombeds du välja objekt på ritytan och trycka Enter. QDIM visar sedan kedjemåtten som en spökförhandsvisning tills du klickar där måttlinjen ska gå. ARCTEXT, DIMJOGGED och DIMBREAK kräver ett objekt: klicka på det (inget Enter behövs), eller markera det först.",
+        "Annotera › Mått-, hänvisnings- och dataverktyg: Måttbrott (DIMBREAK — klicka på ett mått för manuell glipa eller välj Automatisk för att bryta korsningar i markerade eller alla synliga måttsättningar). Autoavstånd (DIMAUTOSPACE) placerar kortare mått innanför längre och flyttar ut trång text eller korsande måttgränslinjer; ändringar förhandsgranskas innan de tillämpas på hela ritningen. Kontrollmått (DIMINSPECT) anger etikett, frekvens och form; Justera hänvisningslinjer (MLEADERALIGN) justerar mot en klickad linje; Numrera objekt (TCOUNT) och Arbetsblad (WORKSHEET) använder ritningsgeometri. Graveringstext (STROKEFONT) behåller en redigerbar kopia på ett dolt lager."
+      ]
+    },
+    "parametric-constraints": {
+      "title": "Parametriska 2D-villkor, mätningar och stycklisteexport",
+      "summary": "Lås geometriska samband mellan objekt och mät avstånd, areor och antal objekt på ett ögonblick.",
+      "coreTitle": "Mäta avstånd, areor och koordinater",
+      "coreSummary": "Mät avstånd, vinklar, areor och punktkoordinater på ett ögonblick.",
+      "keywords": [
+        "parametrisk",
+        "villkor",
+        "sammanfallande",
+        "parallell",
+        "vinkelrät",
+        "lika",
+        "fixera",
+        "avstånd",
+        "dist",
+        "area",
+        "mät",
+        "snabbmätning",
+        "measuregeom",
+        "count",
+        "bom",
+        "stycklista",
+        "dataextraction",
+        "calc",
+        "kalkylator"
+      ],
+      "steps": [
+        "Använd fliken Parametrisk för att lägga till levande 2D-villkor (Sammanfallande, Parallell, Vinkelrät, Horisontell, Vertikal, Lika, Koncentrisk, Tangent, Fixera) och hantera variabler i PARAMETERS.",
+        "Slå på Snabbmätning (MEASUREGEOM) på fliken Vy för att se fria avstånd och vinklar direkt när du hovrar i rum eller mellanrum.",
+        "Kör DIST (DI) för punkt-till-punkt-avstånd och vinkel, AREA (AA) för omkrets och area, ID för punktkoordinater och CAL för den inbyggda QuickCalc-kalkylatorn.",
+        "Använd COUNT för att räkna block och geometri i hela ritningen, eller DATAEXTRACTION (DX) för att exportera en strukturerad CSV-/stycklistetabell."
+      ]
+    },
+    "layouts-plotting-pdf": {
+      "title": "Layouter i Pappersrymd, vyfönster (MVIEW) och vektor-PDF-plottning",
+      "summary": "Förbered skalade utskriftsblad i Pappersrymd och exportera skarpa vektor-PDF-, SVG-, PNG- eller eTransmit-paket.",
+      "coreTitle": "Vektor-PDF-plottning och export",
+      "coreSummary": "Exportera skarpa vektor-PDF-, SVG- eller PNG-filer direkt från ritningen.",
+      "keywords": [
+        "layout",
+        "pappersrymd",
+        "pspace",
+        "mspace",
+        "mview",
+        "vyfönster",
+        "plotta",
+        "plot",
+        "skriv ut",
+        "pdf",
+        "publish",
+        "skala",
+        "svartvit",
+        "ritningshuvud",
+        "svg",
+        "png",
+        "etransmit",
+        "zip"
+      ],
+      "steps": [
+        "Växla från Modell till en layoutflik (t.ex. Layout1 / Layout2) i statusfältet längst ned för att förhandsgranska bladet med ramar och ritningshuvud.",
+        "Använd LAYOUT och MVIEW för att ställa in pappersformat (A4–A0, ANSI/Arch), orientering, skala (1:1, 1:50, 1:100, Anpassa), monokrom plottstil och flera skalade vyfönster.",
+        "Tryck på Ctrl+P eller kör PLOT för att exportera en skarp, sökbar vektor-PDF direkt från webbläsaren eller skrivbordsappen.",
+        "Använd PUBLISH för att exportera flera layouter samtidigt, eller ETRANSMIT för att paketera DWG, DXF, F2D, rasterunderlag och innehållsförteckning i ett ZIP-arkiv."
+      ]
+    },
+    "sheets-publish-package": {
+      "title": "Blad, vyfönster, publicering och paketering (Utdata › Blad & Publicera)",
+      "summary": "Skapa utskriftsblad med skalade vyfönster, dölj lager per vyfönster, publicera flera blad till en PDF och paketera eller utbyt ritningen.",
+      "keywords": [
+        "blad",
+        "layout",
+        "vyfönster",
+        "mview",
+        "vplayer",
+        "vp-frysning",
+        "sidinställning",
+        "publish",
+        "ritningsuppsättning",
+        "sheet set",
+        "innehållstabell",
+        "plotstyle",
+        "ctb",
+        "stb",
+        "penntabell",
+        "etransmit",
+        "zip",
+        "mall",
+        "dwt",
+        "f2dt",
+        "dwg",
+        "git"
+      ],
+      "steps": [
+        "Utdata › Blad & Publicera › Blad (LAYOUT) listar dina blad. Desk2D startar varje ritning med två automatiska blad; byt namn på ett eller lägg till ett vyfönster så blir det ditt eget.",
+        "MVIEW placerar ett vyfönster med musen: klicka två hörn på bladet. Hörnen snäpper mot bladkant, marginal, ritningshuvud och andra vyfönster. Skriv 50 för 1:50 eller FIT för automatisk skala; ARRANGE fyller bladet med jämna vyfönster. Enter eller Esc avslutar.",
+        "VPLAYER döljer eller visar ett lager i endast ett vyfönster: skriv lagernamnet (t.ex. FURNITURE). Skriv det igen för att visa det. Fungerar även från Modellrymd — Desk2D växlar automatiskt till bladet.",
+        "PAGESETUP ställer in pappersformat, orientering, skala, ritningshuvud, bladtitel och ritningsnummer. PLOTSTYLE ställer in penntabellen: skärmfärg → pappersfärg och pennbredd.",
+        "PUBLISH sparar markerade blad som en samlad PDF (med PDF-lager). SHEETSET gör samma sak över flera ritningar, numrerar bladen och kan placera en innehållstabell på ritytan.",
+        "Paketera & Utbyt: ETRANSMIT skapar en ZIP med ritningen, DXF, penntabeller och en fillista; TEMPLATE sparar en .dwt (DWG-mall) och valfritt en .f2dt; SAVEGIT sparar ett textformat för versionshantering (gör aldrig commit); DWGOUTMODERN sparar DWG + DXF och visar vilken DWG-version som skrevs."
+      ],
+      "tips": [
+        "Varje export visar exakt vad som skrevs (filer, storlekar, DWG-version) — ingenting laddas ned i tysthet.",
+        "Öppna en .dwt eller .f2dt med Öppna för att starta en ny ritning från mallen."
+      ]
+    },
+    "scripting-automation": {
+      "title": "CAD LISP (.lsp), batchskript (.scr), DWG-jämförelse och granskning",
+      "summary": "Automatisera återkommande ritmoment, jämför ritningsrevisioner visuellt och reparera skadade importer.",
+      "keywords": [
+        "lisp",
+        "cadlisp",
+        "appload",
+        "skript",
+        "scr",
+        "makro",
+        "automatisering",
+        "jämför",
+        "dwgcompare",
+        "revision",
+        "trace",
+        "audit",
+        "recover",
+        "alias",
+        "aliasedit"
+      ],
+      "steps": [
+        "Skriv valfritt CAD LISP-uttryck som börjar med ( direkt i kommandoraden. För längre kod använder du Skriptkonsolen (Verktyg → LISP, Kör skript eller JS-makro) — se ”Skript och makron: upprepa arbete automatiskt”.",
+        "Använd DWGCOMPARE för att visuellt lägga två ritningar över varandra (röda/gröna skillnader + revisionsmoln) och granska ändringar mellan revisioner.",
+        "Använd TRACE för att lägga till icke-förstörande granskningsmarkeringar ovanpå en skyddad basritning utan att ändra originalgeometrin.",
+        "Skapa egna kortkommandon med ALIASEDIT och kör AUDIT för att kontrollera och reparera ritningsdatabasens integritet."
+      ]
+    },
+    "compare-bom-review": {
+      "title": "Jämför revisioner, räkna objekt, stycklista (BOM) och kundgranskning",
+      "summary": "Se vad som ändrats mellan två revisioner, räkna block, skapa en stycklista med antal, kontrollera ritningen före export och samla in kundkommentarer.",
+      "keywords": [
+        "jämför",
+        "dwgcompare",
+        "revision",
+        "flyttad",
+        "räkna",
+        "count",
+        "bom",
+        "stycklista",
+        "dataextraction",
+        "csv",
+        "attribut",
+        "trace",
+        "granskning",
+        "rödmarkering",
+        "markup",
+        "shareviewer",
+        "importredlines",
+        "preexportaudit",
+        "förkontroll",
+        "audit"
+      ],
+      "steps": [
+        "Verktyg › DWG-jämförelse: öppna båda revisionerna och klicka på Jämför; dialogen gissar utifrån filnamnen vilken ritning som är äldre (ändra vid behov). Röd = borttagen, grön = tillagd, blå = flyttad, räknat från den äldre till den nyare ritningen. Resultatkortet ligger kvar bredvid ritningen med filter, Exportera CSV och ”Kopiera tillagda objekt” (hoppar över dubbletter och nolllängdslinjer).",
+        "Verktyg › Räkna: räknar hela ritningen eller din markering, varnar för block staplade ovanpå varandra (”Markera de extra kopiorna” och tryck sedan Delete) och placerar en räknetabell där du klickar.",
+        "Verktyg › Stycklista (BOM): en rad per block med Antal och en kolumn per attribut (t.ex. artikelnummer). Välj rader, blocktyper och kolumner, ladda sedan ned CSV (använd ”;” för svensk/europeisk Excel) eller placera tabellen på ritytan med spökförhandsvisning och objektfångst.",
+        "Verktyg › Kontroll före export → Rensa och förbered förhandsgranskar reparationer, överlappande linjer och valfri sammanfogning på samma lager (0,001 mm). Verkställ en gång, ångra med Ctrl+Z. Granska kvarstående avvikelser före DXF-export. Kontrollen listar ritningsfel, nolllängdsobjekt, höjdvärden (Z), lösa linjeändar, överlappande måttsättningar och staplade kopior — varje punkt har ”Markera och zooma” samt en åtgärd. Granska och laga frågar alltid innan något raderas (Ctrl+Z ångrar).",
+        "Vy › Granskningsspår: ett rött kommentarslager ovanpå ritningen; själva ritningen ändras aldrig. Verktyg › Dela för granskning sparar en fristående HTML-sida åt din kund; deras sparade .json tas tillbaka med Importera markeringar som ett nytt (inaktivt) granskningslager."
+      ]
+    },
+    "autosave-recovery": {
+      "title": "Autospara, kraschåterställning och prestanda för stora DWG-filer",
+      "summary": "Förstå hur autospara för flera fönster skyddar ditt arbete och hur 2D-motorn håller DWG-ritningar med 140 000+ objekt responsiva.",
+      "keywords": [
+        "autospara",
+        "autosave",
+        "återställning",
+        "krasch",
+        "återställ",
+        "indexeddb",
+        "lagring",
+        "kvot",
+        "prestanda",
+        "långsam",
+        "lagg",
+        "fps",
+        "tung",
+        "stor",
+        "rds",
+        "flera fönster"
+      ],
+      "steps": [
+        "Varje öppet fönster har en egen isolerad autosparplats (säkert för flera flikar och Windows RDS-fleranvändarservrar).",
+        "Små och medelstora ritningar autosparas snabbt till webbläsarlagring; stora ritningar (4 000+ toppnivåobjekt eller 12 000+ blockobjekt) växlar automatiskt till asynkron IndexedDB-autosparning så att skrivning och panorering aldrig hackar.",
+        "Om ett fönster stängs oväntat med osparade ändringar klickar du på Återställ autosparning i ritningsflikfältet vid nästa start.",
+        "Stora ritningar använder ett spatialt 2D BVH-index, stilbatchad Canvas2D-rendering, frustum culling och tvålagers canvasuppdatering så att hovring, snäppning, panorering och zoomning förblir mjuka."
+      ],
+      "tips": [
+        "Kom ihåg att spara färdigt arbete till disk med Ctrl+S — webbläsarens autosparning är avsedd för kraschåterställning, inte permanent arkivering."
+      ]
+    },
+    "desktop-associations-faq": {
+      "title": "Windows skrivbordsapp, webbläge och standardfilassociationer",
+      "summary": "Växla mellan dedikerat appläge och webbläge i webbläsare, installera genvägar i Start-menyn och öppna .DWG/.DXF-filer genom att dubbelklicka i Utforskaren.",
+      "keywords": [
+        "windows",
+        "skrivbord",
+        "app",
+        "webb",
+        "genväg",
+        "startmeny",
+        "standardapp",
+        "filassociation",
+        "filassociationer",
+        "utforskaren",
+        "dubbelklicka",
+        "microsoft store",
+        "store",
+        "öppna med",
+        "ange som standard",
+        "ctrl+n",
+        "ctrl+w",
+        "port",
+        "offline",
+        "faq",
+        "felsökning"
+      ],
+      "steps": [
+        "Appläge (Desk2D-App.cmd) öppnar ett ramlöst dedikerat fönster på lokal port 42741 där Ctrl+N, Ctrl+W och Ctrl+S hanteras direkt av CAD-redigeraren i stället för webbläsaren.",
+        "Webbläge (Desk2D-Web.cmd) öppnar Desk2D som en vanlig webbläsarflik på lokal port 42740 (använd Alt+N för en ny tom ritningsflik).",
+        "För att öppna .dwg-, .dxf-, .f2d- och .dwt-filer direkt från Windows Utforskaren öppnar du Inställningar (⚙ Inställningar eller OPTIONS) → Standardapp och filassociationer i Windows, kryssar i filtyperna och klickar på Ange som standard. Varje rad visar vilket program som öppnar filtypen idag.",
+        "Microsoft Store-versionen: Windows tillåter bara att du själv väljer standardappar. Klicka på Öppna Windows-inställningar (öppnar Desk2D:s sida under Standardappar), klicka på en filtyp som .dxf, välj Desk2D och klicka på Ange som standard. Statusen i Desk2D uppdateras när du återvänder.",
+        "Microsoft Store-versionen: uppdateringar installeras automatiskt via Microsoft Store. För att uppdatera direkt öppnar du Microsoft Store → Bibliotek → Hämta uppdateringar.",
+        "Inga administratörsrättigheter krävs för ”Ange som standard” i appen: filtyperna registreras för din Windows-användare. MSI-installationsprogrammet registrerar dessutom Desk2D för alla användare på datorn; Windows ber fortfarande varje användare att bekräfta standardvalet i Inställningar.",
+        "Desk2D uppdateras automatiskt som standard: nya versioner hämtas i bakgrunden och installeras när du stänger Desk2D eller startar programmet utan någon öppen ritning — aldrig över osparade ändringar. Ändra beteendet (Automatisk, Fråga mig först eller Av) under Inställningar (OPTIONS) → Appuppdateringar och integritet, eller sök direkt med kommandot CHECKUPDATE (UPDATE). Fönstertiteln visar den öppna ritningen och din Desk2D-version.",
+        "När du stänger det sista applägesfönstret avslutas den lokala loopback-tjänsten automatiskt efter 30 sekunders inaktivitet."
+      ],
+      "tips": [
+        "Om en fil fortfarande öppnas i ett annat program kräver Windows att du bekräftar ändringen: klicka på Öppna Windows-inställningar, välj Desk2D för den filtypen och klicka på Ange som standard.",
+        "Anonym uppdateringsstatistik (OS, version, land — aldrig ritningar eller IP) är en separat, valfri kryssruta; automatiska uppdateringar fungerar utan den.",
+        "Installationsversionen: för att återställa en filtyp avmarkerar du den och klickar på Verkställ ändringar så återgår den till tidigare program. Om du valde Desk2D i Windows-inställningar ändrar du i stället där (Standardappar → Ange en standard för en filtyp)."
+      ]
+    },
+    "dynamic-parametric-constraints": {
+      "title": "Dynamiska parametriska villkor under ritning (CONSTR / F6)",
+      "summary": "Härled geometriska och måttsatta villkor i realtid medan du skissar, dra i grepp med live-lösning och klicka på märken direkt på ritytan för att redigera eller ta bort villkor.",
+      "keywords": [
+        "villkor",
+        "constraint",
+        "parametrisk",
+        "härled",
+        "dynamisk",
+        "dof",
+        "frihetsgrader",
+        "horisontell",
+        "vertikal",
+        "vinkelrät",
+        "parallell",
+        "tangent",
+        "sammanfallande",
+        "koncentrisk",
+        "lika",
+        "fixera",
+        "f6"
+      ],
+      "steps": [
+        "Slå på/av Live-villkor (CONSTR) i statusfältet, på menyfliken Parametrisk eller tryck på F6 (eller skriv CONSTRAINTINFER).",
+        "Rita med LINE, PLINE, RECTANG, CIRCLE eller ARC — levande härledningsmärken (H, V, ⊥, ∥, T, ●, ◎) förhandsvisas och riktar in geometrin magnetiskt när du flyttar markören.",
+        "Håll ned Ctrl medan du ritar för att tillfälligt pausa villkorshärledning för en enskild punkt.",
+        "Skriv in en exakt längd, radie, diameter eller rektangelmått för att automatiskt koppla en styrande måttsättning (reglaget Auto-mått). Autovillkor är något annat: det lägger till de formregler som befintlig geometri redan uppfyller, utan dubbletter.",
+        "Klicka på ett villkorsmärke på ritytan för att markera det och tryck på Delete för att ta bort bara det; klicka på ett måttmärke igen för att redigera värdet. Flera regler på samma punkt fälls ihop till ett ”+N”-märke.",
+        "Parametrar (fliken Parametrisk) listar variabler och varje villkor tillsammans med objektet det sitter på: redigera en variabel i tabellen så uppdateras ritningen bredvid panelen; klicka på en rad för att markera det villkoret på ritytan.",
+        "Ett måttvärde kan vara ett tal, en variabel (width) eller en formel (width/2 + 10). När en ny regel skapar konflikt anger meddelandet vilken regel som står i vägen och erbjuder borttagning med ett klick.",
+        "Ta bort villkor (DELCONSTRAINT) tar bort villkoren för de objekt du väljer; borttagning av alla kräver bekräftelse först. Frihetsgradskontroll (DOF Check) namnger objekt som fortfarande kan röra sig eller har för många regler (rött/blått på ritytan); dess brickor markerar dem vid behov."
+      ],
+      "tips": [
+        "Villkorsstyrd geometri färgkodas efter frihetsgrader: ljusblå = kan fortfarande röra sig, grön = fullt bestämd, röd = överbestämd/konflikt (växla med Märken).",
+        "Nya måttsättningar håller det först valda objektet stilla, så ändring av en bredd flyttar inte motsatt sida eller höjden.",
+        "Dra i grepp på villkorsstyrda former för att se anslutna linjer och bågar följa med i realtid."
+      ]
+    },
+    "2d-sheet-nesting": {
+      "title": "2D-nästlingsstudio (NEST)",
+      "summary": "Packa slutna 2D-detaljer på råplåt/skivor med batchimport av flera filer, Excel-liknande detaljtabell, styrning av fiberriktning/rotation och DXF-export per ark.",
+      "keywords": [
+        "nest",
+        "nästling",
+        "2d-nästling",
+        "ark",
+        "plåt",
+        "layout",
+        "detaljer",
+        "batch",
+        "dxf",
+        "dwg",
+        "svg",
+        "fiberriktning",
+        "snittbredd",
+        "kerf",
+        "laser",
+        "plasma",
+        "plywood",
+        "kalkylblad"
+      ],
+      "steps": [
+        "Öppna Utdata → 2D-nästling (eller skriv NEST / NESTING i kommandoraden).",
+        "Använd geometri från den aktuella ritningen eller importera flera .dxf-, .dwg-, .svg- eller .f2d-detaljfiler i en batch direkt i 2D-nästlingsstudion.",
+        "Redigera antal, tillåtna rotationer, låsning av fiberriktning, prioritet samt arkstorlek och marginaler i den Excel-liknande detaljtabellen.",
+        "Kör sannforms-nästling i bakgrunden (invändiga skruvhål förblir låsta till sin moderdetalj) och exportera sedan Ark-DXF per ark eller klicka på Verkställ på ritning."
+      ]
+    },
+    "engrave-file-name": {
+      "title": "Gravera filnamn på DXF-detaljer (ENGRAVETEXT)",
+      "summary": "Placera filnamnet, en del av det eller fri text inuti varje detalj som enlinjegravering på ett eget lager och egen pennfärg — för den öppna ritningen eller en batch med 100+ DXF-filer, granskade fil för fil innan något sparas.",
+      "keywords": [
+        "gravera",
+        "gravering",
+        "engrave",
+        "engravetext",
+        "filnamn",
+        "etikett",
+        "artikelnummer",
+        "laser",
+        "batch",
+        "dxf",
+        "penna",
+        "lager",
+        "enlinjesteckensnitt",
+        "enkel linje",
+        "märkning"
+      ],
+      "steps": [
+        "Öppna Utdata → Gravera namn (eller skriv ENGRAVETEXT / ENGRAVE). Markera en detalj först för att begränsa texten till den detaljen; annars används den största slutna konturen i den öppna ritningen.",
+        "Under Regler & Utdata väljer du graveringslager, pennnummer (färg), enlinjesteckensnitt, placeringsregel (Auto eller valfritt hörn/kant som Nedre vänster), texthöjd, minimihöjd, underrad %, marginal och rotation. Spara som förinställning till nästa gång.",
+        "Använd Filnamnsregler (+ Klipp vänster, + Klipp höger, + Ersätt) för att hämta ut en del av varje filnamn — t.ex. 1_1234-rev3_dex2.dxf → 1234-rev3 genom att klippa vänster vid 1:a ”_” från vänster och höger vid 1:a ”_” från höger. Använd ”Lägg till på alla filer” för att lägga till batchgemensam text före, efter eller under (t.ex. ”charge 41235”), eller anpassa mallen med platshållare som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
+        "Klicka på + Lägg till filer eller + Lägg till mapp (eller släpp filer) för att lägga till en batch. Varje rad visar filnamnet, texten som ska graveras (redigera direkt i raden), underrad, höjd, passform och varningar.",
+        "Bläddra med piltangenterna eller Föreg./Nästa och jämför Före / Efter. Klicka var som helst i förhandsvisningen (eller dra i Efter) för att placera graveringen för just den filen; Rotera 90°, Autoplacera, exakt X / Y och individuell höjd (H) finns under förhandsvisningen.",
+        "För den öppna ritningen klickar du på Verkställ på ritning (ett ångrasteg) eller Placera på ritytan för att själv klicka positionen med spökförhandsvisning och objektfångst (en röd ruta placeras inte; R roterar, Esc avbryter och återgår till batchen). Den öppna ritningen ändras endast på plats. För batchfiler klickar du på Spara: ingenting skrivs innan dess, original skrivs aldrig över utan fråga och en rapport (CSV/JSON) ingår."
+      ],
+      "tips": [
+        "Text som inte får plats vid minimihöjden, eller saknar sluten kontur, markeras som ”Att granska” och sparas inte förrän du flyttar den eller ändrar inställningarna.",
+        "Välj ”Exploderade linjer” om laser-/CAM-programvaran inte läser TEXT-objekt. TEXT använder motsvarande SHX-enlinjesteckensnitt (simplex.shx, romans.shx …).",
+        "Ersätt gammal gravering tar bort text och identifierade Desk2D-graveringsstreck i detaljen. Omärkta linjer och polylinjer behålls, inklusive streck från äldre exporter.",
+        "Graveringslagret hålls separat från skärlagret så att maskinen kan koppla det till en märkpenna. Om en ritning redan har sin skärkontur på det lagret blockeras raden tills du väljer ett annat lager.",
+        "De inbyggda enlinjesteckensnitten innehåller endast versaler, så texten visas och skrivs i versaler. Tecken som teckensnittet inte kan rita blockerar raden tills texten redigeras."
+      ]
+    },
+    "ai-to-laser-studio": {
+      "title": "AI → Laser Studio — Illustrator (.ai) till laserfärdiga filer (AILASER)",
+      "summary": "Förbered automatiskt komplexa Adobe Illustrator- (.ai), SVG-, PDF- eller öppna CAD-ritningar för laserskärning utan detaljförlust: lager-/operationsmappning (CUT / SCORE / ENGRAVE), stängning av mikroglipor, sammanslagning av överlappningar, automatiska schablonbryggor på flytande öar, mjuk tangentbåganpassning och DXF-/SVG-export med 1 klick.",
+      "keywords": [
+        "ai",
+        "illustrator",
+        "ailaser",
+        "laser",
+        "cut",
+        "score",
+        "gravera",
+        "engrave",
+        "schablon",
+        "brygga",
+        "hållbrygga",
+        "ö",
+        "överlappning",
+        "union",
+        "glipa",
+        "båge",
+        "r12",
+        "svg",
+        "lightburn",
+        "batch",
+        "ändringar",
+        "skillnad",
+        "diff",
+        "jämför"
+      ],
+      "steps": [
+        "Öppna Verktyg → AI → Laser (eller skriv AILASER / AILASERSTUDIO). Med en öppen ritning eller markerade objekt laddas den direkt; på en tom ritning klickar du på + Lägg till filer eller släpper en eller flera .ai-/.svg-/.pdf-filer.",
+        "Jämför Före och Efter sida vid sida eller med svepreglaget. Visa ändringar (på som standard) gråtonar allt oförändrat i Efter och framhäver endast det som ändrats — borttagna dubbelskär (streckat, ✕), stängda glipor och sammanfogade segment (○), banor flyttade till SCORE/ENGRAVE (◇), reparerade eller sammanslagna konturer (□), tillagda schablonbryggor (■) samt punkter som fortfarande kräver uppmärksamhet (▲) — var och en med egen färg, linjestil och symbol. Utjämnade banor (kurvor omanpassade som bågar, prickat) är också en kategori. Klicka på en teckenförklaringsbricka för att dölja eller visa en kategori; stäng av Visa ändringar för normala CUT/SCORE/ENGRAVE-färger. I Före förklarar teckenförklaringen även problemmarkeringarna i originalet: flytande öar (streckat lila), öppna ändar (röda punkter) och korsningar (orange ringar).",
+        "Klicka på valfri rad i ändringssammanfattningen (t.ex. ”Tog bort 1 dubblett…”) för att zooma Före och Efter exakt dit det hände; klicka igen för att hoppa till nästa ställe (1/3, 2/3 …). Tryck på Esc eller Anpassa allt för att rensa markeringen och zooma ut.",
+        "Granska statuspanelen (Öppna snitt, Korsningar, Öar, Anpassade bågar, Noder, Storlek i mm) och åsidosätt valfri Illustrator-lagerroll direkt (Auto / CUT / SCORE / ENGRAVE / Ignorera).",
+        "Välj en förinställning (Auto Cut + Score, Endast Cut eller Bevara exakta kurvor), justera bryggbredd, gliptolerans, kurvtolerans (standard 0,03 mm) eller valfri målbredd i mm.",
+        "Klicka på Verkställ på ritning för att ersätta den aktiva ritytan med rena CUT-/SCORE-/ENGRAVE-lager i ett ångrasteg (Ctrl+Z), eller klicka på Spara för att exportera laserfärdig DXF R12, DXF R2000 eller 1:1 mm SVG (enskild fil eller batch-ZIP + CSV-/JSON-rapport)."
+      ],
+      "tips": [
+        "Öppna inre linjer inuti slutna former (dekorativa detaljer, nerver, bocklinjer) styrs automatiskt till SCORE så att ingen fin detalj går förlorad medan CUT förblir 100 % sluten.",
+        "Flytande inre öar (djup ≥ 2 inuti ett utskuret hål) förankras automatiskt med skarpa motstående schablonbryggor så att ingenting faller ut vid skärningen.",
+        "Mjuk tangentbåganpassning ersätter tunga splines och täta mikrosegment med äkta cirkelbågar (≤ 0,03 mm kordfel), vilket ger snabb, svedjefri G02/G03-laserskärning i både DXF R12 och SVG.",
+        "Utjämnade banor (kurvor anpassade till bågar) påverkar oftast nästan varje bana och är därför dolda från början i Visa ändringar — om inte utjämning är den enda geometriska ändringen i filen. Klicka på dess bricka för att se vilka kurvor som anpassades.",
+        "Märket visar ✓ Laserfärdig endast när inget kräver kontroll (import- eller rensningsvarningar); annars står det ⚠ Laserfärdig — kontrollera varningar, i linje med kontrollstatusen i fillistan."
+      ]
+    },
+    "dxf-laser-cleanup": {
+      "title": "DXF-laserrensning — en ritning eller en batch (LASERCLEAN)",
+      "summary": "Ta bort ritningshuvud, texter, måttsättningar, bockningslinjer, försänknings- och gängsymboler, centrumlinjer och skrafferingar så att bara skärgeometrin återstår — för den öppna ritningen eller 100+ DXF-/DWG-filer med lista, anteckningar och före/efter-granskning innan du sparar.",
+      "keywords": [
+        "laser",
+        "laserclean",
+        "dxfclean",
+        "laserrensning",
+        "rensa",
+        "batch",
+        "skärning",
+        "ritningshuvud",
+        "måttsättning",
+        "bockning",
+        "bockningslinje",
+        "försänkning",
+        "gänga",
+        "plåt",
+        "r12"
+      ],
+      "steps": [
+        "Öppna Utdata → Laserrensning (eller skriv LASERCLEAN / DXFCLEAN). Med objekt markerade rensas bara markeringen; utan markering listas hela den öppna ritningen.",
+        "Klicka på + Lägg till filer… eller + Lägg till mapp… (eller släpp filer/mappar i fönstret) för att rensa många DXF-/DWG-filer samtidigt — ingenting skrivs ännu.",
+        "Bläddra i listan med ↑/↓ (eller Föreg./Nästa) och jämför Före/Efter sida vid sida eller med reglaget; borttagna objekt visas streckade i färg per kategori och röda punkter markerar öppna konturer.",
+        "Skriv en anteckning i kolumnen Anteckning, avmarkera Spara för filer du vill hoppa över och använd Undantag för att slå av eller på en regel för enbart en fil.",
+        "Under Regler & Utdata väljer du profil, slår regler på/av, anger Behåll lager / Ta även bort lager / färger, kontursammanfogning och utdata (DXF R12 eller R2000, ett lager och en färg); spara din egen profil.",
+        "Klicka på Spara för att ladda ned en ZIP med de rensade DXF-filerna och suffixet _laser. Packa upp den i din utdatamapp. Den valfria CSV-/JSON-rapporten listar vad som togs bort ur varje fil.",
+        "Om en fil har fel enhetsangivelse och koordinaterna redan avser millimeter väljer du Korrigera källenheter till mm under Undantag för den filen.",
+        "För den öppna ritningen kan du i stället klicka på Verkställ på ritning — objekten raderas i ett steg och ett Ångra (Ctrl+Z) tar tillbaka dem."
+      ],
+      "tips": [
+        "Regler märkta ◆ använder geometriheuristik (ramdetektering, försänkning, gängans ¾-båge, bockningslinjer, centrummarkeringar) — granska efter-förhandsvisningen och använd Undantag om någon träff blev fel.",
+        "Osäkra fall markerar filen som ”Kontrollera”: försänkningsringar eller gängbågar utan CSK/M8-text vid hålet, en enkel linje över ett hål, slutna former i streckad/centrumlinjetyp eller på ett fryst lager. Profilen Försiktig stänger av all geometrigissning och använder enbart lager-/blocknamn, objekttyper och linjetyper.",
+        "Behållen skärgeometri flyttas eller skalas aldrig; lösa segment sammanfogas endast när ändpunkterna ligger närmare än sammanfogningstoleransen (standard 0,001 mm).",
+        "Om en fil slutar med ”Ingen skärgeometri kvar”, lägg till dess detaljlager under Behåll lager eller slå av den matchande regeln för den filen.",
+        "En ritning med många detaljer? Dela upp den först med Dela upp detaljer (SPLITPARTS) och spara detaljerna som DXF-filer, släpp dem sedan i Laserrensning."
+      ]
+    },
+    "cnc-cam-workflow": {
+      "title": "CNC-/Laserflöde: Rensa → Hörnfrigångar (Dogbone) → Snittbredd → G-kod (Förhandsvisning)",
+      "summary": "Förbered slutna detaljkonturer för fräs, laser eller plasmaskärare i fyra steg, simulera sedan verktygsbanan och exportera G-kod. Varje steg arbetar på markeringen, eller på hela ritningen när inget är markerat.",
+      "keywords": [
+        "cnc",
+        "cam",
+        "fräs",
+        "laser",
+        "plasma",
+        "gcode",
+        "g-kod",
+        "snittbredd",
+        "kerf",
+        "dogbone",
+        "hörnfrigång",
+        "tbone",
+        "geometridoktor",
+        "kaplista",
+        "cutlist",
+        "grbl",
+        "verktygsbana",
+        "plywood"
+      ],
+      "steps": [
+        "Öppna fliken Utdata → gruppen CNC, Laser & Nästling. Knapparna följer arbetsflödet: Geometridoktor, Hörnfrigångar (Dogbone), Snittbreddsförskjutning, CNC / CAM (G-kod) och Kaplista.",
+        "1. Geometridoktor (GEOMDOCTOR) — använd först, särskilt på DXF-filer från andra program: sammanfogar lösa linjer till slutna konturer, stänger små glipor, tar bort dubblett- och nolllängdslinjer samt dubbla hörnpunkter. Rektanglar och polygoner förblir skarpa. Granska reparerade konturer och rödstreckade objekt markerade för borttagning, välj sedan Verkställ eller Avbryt. Ctrl+Z ångrar.",
+        "2. Hörnfrigångar (DOGBONE) — endast för fräs, före snittbreddssteget: markera slutna konturer och ange verktygsdiametern (t.ex. 6 = en 6 mm fräs). Auto-hörn (standard) ger hål och fickor frigång i varje hörn men detaljers ytterkonturer bara i invändiga hörn — utvändiga hörn skärs aldrig. Hoppa över detta steg för laser eller plasma.",
+        "3. Snittbreddsförskjutning (KERFCOMP) — före G-kod: verktyget tar bort en materialremsa (snittbredden): en laser ca 0,15 mm, plasma ca 1,2 mm och en fräs hela sin diameter. Verktygsbanor skrivs till lagret CAM_KERF (ytterkonturer +½ snittbredd, hål −½ snittbredd); dina konturer förblir oförändrade och en ny körning ersätter gamla banor. I studion följer fräsens snittbredd valt verktyg.",
+        "4. CNC / CAM (GCODEOUT) — sist: välj vad som ska skäras (markerade eller alla detaljer), verktyg, maskin, skärdjup, djup per passering, matning F, spindel S och hållbryggor. Simulera verktygsbana visar banan (skrolla för zoom, dra för panorering) och uppskattad maskintid; Exportera G-kod (.nc) skriver kurvor som G2/G3-bågar och använder snittbreddsbanorna automatiskt. För laser eller plasma exporterar du i stället DXF/SVG efter steg 3.",
+        "Kaplista (CUTLIST) — vid materialplanering: välj material och tjocklek och klicka sedan där tabellen ska placeras. Hål inuti en skiva räknas till den skivan, och öppna konturer får en 1-klicksfix via Geometridoktor. Namnge detaljer och ange antal samt fiberriktning i panelen Egenskaper (Kaplistedetalj)."
+      ],
+      "tips": [
+        "Torrkör alltid ny G-kod ovanför skivan (upphöjt Z) före det första riktiga snittet och kontrollera nollpunkt, matning och spindelvarvtal för ditt material.",
+        "G-kod skrivs i mm (G21) för metriska ritningar och i tum (G20) för tumritningar.",
+        "Ordningen spelar roll: rensa → hörnfrigångar → snittbredd → G-kod. Hörnfrigångar som läggs till efter snittbreddssteget gör snittbreddsbanorna inaktuella (Studion blockerar export tills du förskjuter snittbredden igen); G-kod före snittbredd gör detaljer en halv snittbredd för små."
+      ]
+    },
+    "v5-studio-production-tools": {
+      "title": "Bildspårning, 1:1 uppdelad utskrift, PowerTrim, ritningsuppsättningar, ISO-delar och utökad CAM",
+      "summary": "Bildspåra bifogade ritningar, skriv ut 1:1-affischer över flera ark med passmärken, PowerTrim genom att dra, importera CSV-/XLSX-tabeller och punkter, bifoga PDF-underlag, importera .ctb/.stb-plottstilar, projicera 2D-vyer, infoga ISO/DIN-standarddelar och simulera CNC G-kod.",
+      "coreTitle": "Bildspårning, 1:1 uppdelad utskrift, PDF-underlag och ISO-delar",
+      "coreSummary": "Bildspåra bifogade ritningar, skriv ut 1:1-affischer över flera ark med passmärken, importera mätpunkter, bifoga PDF-underlag och infoga ISO/DIN-standarddelar.",
+      "keywords": [
+        "imagetrace",
+        "tracebitmap",
+        "bildspårning",
+        "uppdelad utskrift",
+        "affisch",
+        "powertrim",
+        "importpoints",
+        "csv",
+        "ocg",
+        "pdf/a",
+        "språk",
+        "svenska",
+        "pdfattach",
+        "pdfclip",
+        "ctb",
+        "stb",
+        "sheetset",
+        "ritningsuppsättning",
+        "isoproject",
+        "datalink",
+        "xlsx",
+        "excel",
+        "mtext",
+        "stdpart",
+        "standarddelar",
+        "gear",
+        "kugghjul",
+        "iso",
+        "din",
+        "cam",
+        "g41",
+        "g81",
+        "g83",
+        "simulator"
+      ],
+      "steps": [
+        "IMAGETRACE (TRACEBITMAP) omvandlar bifogade IMAGEATTACH-rasterritningar till slutna vektorpolylinjer med live-reglage för tröskelvärde och båganpassning.",
+        "TILEDPLOT (eller kryssrutan 1:1 uppdelad utskrift i PLOT) delar upp fullskaleritningar över flera A4-/A3-/Letter-ark med överlappsmarginaler och passmärken i hörnen; aktivera PDF OCG-lager eller arkiverings-XMP + sRGB ICC-profil i samma dialog.",
+        "Under TRIM håller du ned vänster musknapp och drar över oönskade segment för frihandstrimning med PowerTrim (håll ned Shift för att förlänga i stället).",
+        "IMPORTPOINTS läser in CSV-/TXT-inmätningskoordinater som POINT, PLINE eller märkta punkter.",
+        "DATALINK kopplar .csv-, .tsv- eller Excel .xlsx-ark till en CAD-tabell. Välj texthöjd innan du placerar den. När webbläsaren stöder direkt filåtkomst öppnar du Data Link igen och väljer Läs ändringar från länkad fil under samma session.",
+        "PDFATTACH infogar ett flersidigt PDF-underlag med OSNAP-fångst och rektangulär beskärning via PDFCLIP.",
+        "PLOTSTYLE importerar och exporterar standardfiler i .ctb- och namngivna .stb-format.",
+        "SHEETSET samlar flera .f2d-/.dxf-filer i ett autonumrerat paket med innehållsförteckning och sammanslagen PDF-export.",
+        "ISOPROJECT projicerar 2D-geometri till isometriska, dimetriska, kabinett-, kavaljer- eller cylindriska vyer med exakt omvandling från cirkel till ellips.",
+        "STDPART / GEAR infogar parametriska ISO/DIN-skruvar, muttrar, brickor, hål och cylindriska evolventkugghjul.",
+        "LANGUAGE växlar gränssnittsspråk samtidigt som alla internationella CAD-kommandon förblir aktiva."
+      ]
+    },
+    "split-parts-to-files": {
+      "title": "Dela upp detaljer",
+      "summary": "Dela automatiskt kundark med flera detaljer i separata DXF-/DWG-/F2D-/SVG-filer samtidigt som material- och antalstext raderas eller flyttas till fria egna egenskapsfält.",
+      "keywords": [
+        "dela upp",
+        "splitparts",
+        "detaljer",
+        "flera detaljer",
+        "material",
+        "antal",
+        "egna egenskaper",
+        "dwgprops",
+        "kundprofil",
+        "bom",
+        "stycklista",
+        "zip",
+        "laser",
+        "cnc"
+      ],
+      "steps": [
+        "Öppna en ritning med flera detaljer (eller klicka på Utdata / Verktyg → Dela upp detaljer, eller skriv SPLITPARTS / SPLIT) och släpp valfritt externa kundfiler i DXF/DWG/F2D/SVG direkt i studion.",
+        "Granska hittade detaljer och färgkodade textkopplingar på den interaktiva helskärmskartan: skrolla för att zooma mot markören, dra bakgrunden eller håll mittenknappen för att panorera och använd Anpassa alla / Zooma till markerad. Klicka på en detaljrad (eller stega med ↑/↓) för att zooma in på den detaljen med markering och närbild exakt som ritad, komplett med mått, antal hål, matchade texter och egenskaper; klicka på Alla detaljer (eller tryck Esc) för att återgå till hela arket; ett andra Esc stänger Dela upp detaljer. Tryck mellanslag på en rad för att märka den för sammanslagning, stega till andra rader och tryck mellanslag för att lägga till dem. Ctrl-klicka på 2+ detaljer för att slå ihop dem, klicka på valfri textbricka för att omfördela den eller slå av/på omslutande ritningsramar.",
+        "Under Detektering & Regler finjusterar du gruppering (Auto konturer + hål, Närhetskluster, Blockinfogningar eller Per lager), lagerfilter, textsökningsriktning och tolkningsläge (Smart Auto DK/EN/DE, Avgränsare eller Eget regex) — spara sedan återanvändbara kundprofiler.",
+        "Under Egenskaper & Export väljer du om material- och antalstext bredvid detaljer ska raderas helt, tas bort från skärgeometrin och flyttas till valt fritt egenskapsfält (lagras i DXF $CUSTOMPROPERTY och F2D customProperties), eller flyttas till ett graveringslager.",
+        "Anpassa filnamnsmallen (t.ex. {part}_{material}_{thickness}_{qty}x), origojustering (0,0) och exportera som ZIP-arkiv med Excel-stycklista (CSV), spara direkt till en lokal mapp eller öppna uppdelade detaljer som Desk2D-flikar."
+      ],
+      "tips": [
+        "När du öppnar en uppdelad DXF- eller F2D-fil i Desk2D utan markering visas dess fria egna egenskapsfält i Egenskaper under Egna egenskaper.",
+        "Använd Spara som kundprofil och Exportera/Importera JSON för att standardisera uppdelningsregler för olika kunder.",
+        "Dra avdelaren mellan kartan och detaljlistan (eller fokusera den och använd ←/→) för att ge kartan mer utrymme; dubbelklicka för att återställa. Avmarkera Närbild för att dölja närbildspanelen.",
+        "En detalj märkt ”Kontur ej sluten (glipa …)” har linjer som slutar upp till 0,5 mm innan de möts, så hål inuti den delas av som egna detaljer. Klicka på Visa för att zooma till glipan och sedan på Stäng glipa (eller Stäng alla glipor högst upp) för att rita en rak linje över exakt den glipan: hålen kopplas till plåten och linjen exporteras. Ångra (eller Ctrl+Z) tar bort den igen. Ingenting stängs förrän du klickar.",
+        "Inför laserskärning släpper du de exporterade detalj-DXF-filerna i Laserrensning (LASERCLEAN) för att ta bort ritningshuvuden, måttsättningar, bockningslinjer och symboler — med lista, anteckningar och före/efter-granskning för alla detaljer samtidigt."
+      ]
+    },
+    "power-edit-tools": {
+      "title": "Power Edit-verktyg: När ska du använda vilket",
+      "summary": "Fliken Power Edit › Power Select, Power Modify, Power Draw, Text, Block & Länkar samt Rensning & Skala — vad varje verktyg gör och när det hjälper.",
+      "keywords": [
+        "power edit",
+        "lasso",
+        "fence",
+        "liknande",
+        "dubbletter",
+        "noll",
+        "vänd riktning",
+        "riktning",
+        "oops",
+        "återställ raderat",
+        "spårhål",
+        "slot",
+        "kalibrering",
+        "calibrate",
+        "skala pdf",
+        "förenkla",
+        "platta ut",
+        "flatten",
+        "z",
+        "iso",
+        "projektion",
+        "ncopy",
+        "nästlad",
+        "burst",
+        "hyperlänk",
+        "url",
+        "spline",
+        "anpassa",
+        "cv",
+        "matrisredigering",
+        "avrundningsradie"
+      ],
+      "tips": [
+        "Varje verktyg fungerar på båda sätten: markera objekt först och klicka på knappen, eller klicka på knappen först och välj objekten på ritytan när du blir ombedd.",
+        "Kalibrera skala skalar aldrig hela ritningen i tysthet: välj objekt (eller uttryckligen Hela ritningen) och bekräfta det förhandsvisade resultatet med Verkställ.",
+        "Redigera spline förhandsgranskar en anpassningsapproximation och visar hur många redigeringsgrepp som behövs innan du verkställer. Avbryt behåller ursprungliga kontrollpunkter.",
+        "Isoprojektion och Kopiera nästlat följer musen som en spökförhandsvisning — klicka för att placera, eller tryck på Enter för att lägga projektionen bredvid originalet."
+      ]
+    },
+    "scripts-console": {
+      "categoryLabel": "Skrivbordsapp, prestanda och FAQ",
+      "title": "Skript och makron: upprepa arbete automatiskt",
+      "summary": "Skriptkonsolen kör tre typer av automatisering: kommandoskript (.scr), CAD LISP (.lsp) och JavaScript-makron (.js). Den öppnas som en sidopanel så att din ritning förblir synlig.",
+      "keywords": [
+        "skript",
+        "makro",
+        "automatisering",
+        "konsol",
+        "lisp",
+        "scr",
+        "javascript",
+        "js",
+        "appload",
+        "jsrun",
+        "batch"
+      ],
+      "steps": [
+        "På fliken Verktyg, i gruppen ”Automatisering, Jämför & Data”, klickar du på LISP, Kör skript (för .scr-filer) eller JS-makro. Du kan också skriva APPLOAD, SCRIPT eller JSRUN.",
+        "Välj språkflik högst upp i panelen. Varje flik behåller sin egen text så att växling aldrig blandar ihop LISP- och skriptkod.",
+        "Använd Ladda… för att öppna en fil, Exempel för ett fungerande exempel och Spara… för att ladda ned din kod.",
+        "Markera objekt först om koden ska arbeta på dem: LISP (ssget) / (ssget \"I\") och JavaScript cad.getSelection() hämtar den aktuella markeringen.",
+        "Klicka på Kör (eller Ctrl+Enter). Nya objekt hamnar på lagret som visas i panelen. Ett Ctrl+Z ångrar normalt hela körningen. För kommandoskript och LISP kan explicita UNDO-steg eller ritningens UNDO-inställningar ändra detta.",
+        "Fel visar radnummer och placerar markören på den raden."
+      ],
+      "tips": [
+        ".scr = samma text som du skulle skriva i kommandoraden, ett kommando per rad. Inga variabler eller loopar.",
+        "LISP = klassiskt CAD-programmeringsspråk. (defun c:NAMN …) skapar ett nytt kommando som du kan skriva in.",
+        "JavaScript = vanlig modern JavaScript med ett litet cad.*-API. Det körs isolerat: inget internet, inga filer, ingen åtkomst till annan data."
+      ]
+    },
+    "scripts-scr": {
+      "categoryLabel": "Skrivbordsapp, prestanda och FAQ",
+      "title": "Kommandoskript (.scr): syntax och exempel",
+      "summary": "En .scr-fil är en lista med kommandoradsinmatning. Varje mellanslag eller radbrytning fungerar som att trycka på Enter.",
+      "keywords": [
+        "scr",
+        "skript",
+        "batch",
+        "syntax",
+        "exempel"
+      ],
+      "steps": [
+        "Skriv ett kommando och dess indata per rad, exakt som du skulle skriva det, t.ex. CIRCLE 35,60 6",
+        "Koordinater skrivs x,y utan mellanslag. En tom rad eller ett mellanslag betyder Enter.",
+        "Rader som börjar med ; är kommentarer.",
+        "Exempel: LINE 0,0 200,0 200,100 0,100 C   ritar en sluten rektangel med LINE.",
+        "Du kan lägga ett LISP-uttryck på en rad, t.ex. (setq r 10), och sedan använda !r som indata."
+      ],
+      "tips": [
+        "Om ett kommandonamn är felstavat visar felet radnumret och föreslår närmaste kommando (CIRCEL → CIRCLE)."
+      ]
+    },
+    "scripts-lisp": {
+      "categoryLabel": "Skrivbordsapp, prestanda och FAQ",
+      "title": "CAD LISP (.lsp): syntax och exempel",
+      "summary": "LISP-kod skrivs inom parenteser: (funktion argument …). Använd den för loopar, matematik och egna kommandon.",
+      "keywords": [
+        "lisp",
+        "cadlisp",
+        "defun",
+        "ssget",
+        "entget",
+        "entmake",
+        "repeat",
+        "while",
+        "foreach",
+        "setq",
+        "syntax",
+        "exempel"
+      ],
+      "steps": [
+        "Variabler: (setq r 10)   Matematik: (+ 1 2) (* r 2) (sqrt 16)   Text: (strcat \"Hål \" (itoa 3))",
+        "Loopar: (repeat 6 …)  (while (< i 6) … (setq i (1+ i)))  (foreach p lista …)",
+        "Rita: (command \"CIRCLE\" '(50 50) 10)   Punkter är listor: '(x y) eller (list x y).",
+        "Markeringar: (ssget) eller (ssget \"I\") = objekt markerade innan kommandot startade; (ssget \"X\" '((0 . \"CIRCLE\"))) = alla cirklar; (sslength ss), (ssname ss 0).",
+        "Läs och skapa objekt: (entget e) ger en lista med (kod . värde); (entmake (list '(0 . \"TEXT\") …)) skapar ett på aktivt lager.",
+        "Nytt kommando: (defun c:HAL () … (princ)) — skriv sedan HAL i kommandoraden.",
+        "Med Förhands- / experimentella funktioner aktiverat kan du kryssa i ”Ladda i varje ritning” efter att en fil körts för att behålla dess kommandon i nya ritningar och nästa session."
+      ],
+      "tips": [
+        "Exempel – numrera markerade cirklar: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
+        "Fel visar radnumret för uttrycket som misslyckades."
+      ]
+    },
+    "scripts-js": {
+      "categoryLabel": "Skrivbordsapp, prestanda och FAQ",
+      "title": "JavaScript-makron (JSRUN): cad-API:t",
+      "summary": "Skriv vanlig JavaScript (const, pilfunktioner, `template ${strings}`, JSON, klasser). Makrot körs i en isolerad worker utan åtkomst till internet, filer, lagring eller sida och stoppas efter 10 sekunder. Makrot avslutas när koden körts klart, så vänta in eventuella timers med await (await new Promise((r) => setTimeout(r, 100))) — en callback som körs senare ignoreras.",
+      "keywords": [
+        "javascript",
+        "js",
+        "jsrun",
+        "jsplugin",
+        "makro",
+        "api",
+        "cad.addline",
+        "getselection",
+        "sandlåda"
+      ],
+      "steps": [
+        "Rita: cad.addLine(x1, y1, x2, y2), cad.addCircle(cx, cy, r), cad.addArc(cx, cy, r, startDeg, endDeg), cad.addRect(x, y, w, h), cad.addPolyline([[x, y], …], closed), cad.addText(x, y, \"text\", height). Varje anrop returnerar det nya id:t.",
+        "Stil: cad.setLayer(\"NAME\") (skapas om det saknas), cad.setColor(\"#ff0000\").",
+        "Läsa: cad.getEntities({ type: \"circle\", layer: \"0\", selected: true }) och cad.getSelection() returnerar objekt med koordinater (line x1,y1,x2,y2 · circle cx,cy,r · polyline points · text x,y,text) och bbox. cad.getInfo() ger enheter, lager och antal. Makron ser och ändrar bara objekt på lager som är tända och tinade (getInfo().hiddenLayers listar övriga).",
+        "Ändra: cad.move(ids, dx, dy), cad.rotate(ids, cx, cy, deg), cad.scale(ids, cx, cy, factor), cad.deleteEntities(ids).",
+        "Utdata: cad.log(…) eller console.log(…).",
+        "Hela makrot är ett enda ångrasteg. Om ritningen ändras medan det körs kasseras resultatet i stället för att skriva över din redigering."
+      ],
+      "tips": [
+        "Exempel – numrera markerade hål: cad.getSelection().filter((e) => e.type === \"circle\").forEach((h, i) => cad.addText(h.cx - 3, h.cy + 12, `${i + 1}`, 8));",
+        "Ladda… öppnar .js-filer och Spara… laddar ned ditt makro."
+      ]
+    },
+    "command-aliases": {
+      "categoryLabel": "Skrivbordsapp, prestanda och FAQ",
+      "title": "Egna kortkommandon för kommandon (ALIASEDIT)",
+      "summary": "Skapa ett kort alias för valfritt kommando, t.ex. HAL → CIRCLE, eller en genväg för ditt eget LISP-kommando.",
+      "keywords": [
+        "alias",
+        "aliasedit",
+        "kortkommando",
+        "genväg",
+        "pgp",
+        "acad.pgp",
+        "cui"
+      ],
+      "steps": [
+        "På fliken Verktyg, i gruppen ”Power Tools & Alias”, klickar du på Alias (eller skriver ALIASEDIT). Skriv kortkommandot och välj kommandot i listan.",
+        "Desk2D kontrollerar att kommandot finns. Ett LISP-kommando måste vara inläst först.",
+        "För att anropa ett inbyggt kommando från LISP använder du dess riktiga kommandonamn i (command ...). Alias fungerar i kommandoraden och som kommandoord i .scr-filer.",
+        "Om kortkommandot redan betyder något (till exempel L = LINE) får du en fråga innan det ändras.",
+        "Välj ”Alla ritningar” för att behålla aliaset på den här datorn för alla ritningar, eller ”Denna ritning” för att bara spara det i .f2d-filen.",
+        "Importera/Exportera .pgp läser och skriver standardiserade CAD-aliasfiler (HAL, *CIRCLE)."
+      ]
+    }
+  },
+  "shortcuts": {
+    "F1": {
+      "action": "Öppna sökbart hjälpcenter",
+      "context": "Globalt",
+      "keywords": [
+        "hjälp",
+        "manual",
+        "dokumentation",
+        "sök",
+        "help"
+      ]
+    },
+    "F2": {
+      "action": "Visa/dölj utökat kommandohistorikfönster (TEXTSCR / GRAPHSCR)",
+      "context": "Globalt",
+      "keywords": [
+        "historik",
+        "logg",
+        "kommando",
+        "textscr",
+        "graphscr",
+        "konsol",
+        "f2"
+      ]
+    },
+    "F3": {
+      "action": "Slå på/av 2D-objektfångst (OSNAP)",
+      "context": "Ritning",
+      "keywords": [
+        "osnap",
+        "snap",
+        "objektfångst",
+        "ändpunkt",
+        "mittpunkt"
+      ]
+    },
+    "F5 / Ctrl+E": {
+      "action": "Växla isometriskt plan (Ovansida / Höger / Vänster)",
+      "context": "Ritning",
+      "keywords": [
+        "isoplane",
+        "isometrisk",
+        "isometriskt plan"
+      ]
+    },
+    "F6": {
+      "action": "Slå på/av dynamiska live-villkor (CONSTR)",
+      "context": "Ritning",
+      "keywords": [
+        "villkor",
+        "parametrisk",
+        "härled",
+        "constr",
+        "constraint"
+      ]
+    },
+    "F7": {
+      "action": "Visa/dölj rutnät",
+      "context": "Ritning",
+      "keywords": [
+        "rutnät",
+        "grid"
+      ]
+    },
+    "F8": {
+      "action": "Slå på/av Orto 90°-låsning",
+      "context": "Ritning",
+      "keywords": [
+        "orto",
+        "ortho",
+        "rak",
+        "vinkelrät"
+      ]
+    },
+    "F9": {
+      "action": "Slå på/av rutnätssnap",
+      "context": "Ritning",
+      "keywords": [
+        "snap",
+        "rutnät",
+        "grid"
+      ]
+    },
+    "F10": {
+      "action": "Slå på/av polär spårning för vinklar",
+      "context": "Ritning",
+      "keywords": [
+        "polär",
+        "polar",
+        "vinkel",
+        "spårning"
+      ]
+    },
+    "F11": {
+      "action": "Slå på/av objektfångstspårning (OTRACK)",
+      "context": "Ritning",
+      "keywords": [
+        "otrack",
+        "justering",
+        "hjälplinje",
+        "spårning"
+      ]
+    },
+    "F12": {
+      "action": "Slå på/av dynamisk inmatning vid hårkorset",
+      "context": "Ritning",
+      "keywords": [
+        "dyn",
+        "dynamisk",
+        "hud",
+        "inmatning"
+      ]
+    },
+    "Ctrl+N (App) / Alt+N (Web)": {
+      "action": "Skapa ny tom ritningsflik",
+      "context": "Fil",
+      "keywords": [
+        "ny",
+        "tom",
+        "flik",
+        "dwg",
+        "dxf",
+        "new"
+      ]
+    },
+    "Ctrl+O": {
+      "action": "Öppna .DWG- / .DXF- / .F2D- / .PDF-fil",
+      "context": "Fil",
+      "keywords": [
+        "öppna",
+        "importera",
+        "ladda",
+        "open"
+      ]
+    },
+    "Ctrl+S": {
+      "action": "Spara aktuell ritning (aktivt format)",
+      "context": "Fil",
+      "keywords": [
+        "spara",
+        "exportera",
+        "save"
+      ]
+    },
+    "Ctrl+P": {
+      "action": "Öppna dialogen Plotta / Vektor-PDF",
+      "context": "Utdata",
+      "keywords": [
+        "plotta",
+        "skriv ut",
+        "pdf",
+        "plot"
+      ]
+    },
+    "Ctrl+Z / Ctrl+Y": {
+      "action": "Ångra / Gör om (ångrar stegvis mitt i kommando)",
+      "context": "Redigera",
+      "keywords": [
+        "ångra",
+        "gör om",
+        "historik",
+        "undo",
+        "redo"
+      ]
+    },
+    "Ctrl+C / Ctrl+V": {
+      "action": "Kopiera / Klistra in markerad geometri",
+      "context": "Redigera",
+      "keywords": [
+        "kopiera",
+        "klistra in",
+        "urklipp",
+        "copy",
+        "paste"
+      ]
+    },
+    "Ctrl+A": {
+      "action": "Markera alla synliga olåsta objekt",
+      "context": "Markering",
+      "keywords": [
+        "markera",
+        "alla",
+        "select",
+        "all"
+      ]
+    },
+    "Delete": {
+      "action": "Radera markerade objekt",
+      "context": "Redigera",
+      "keywords": [
+        "radera",
+        "ta bort",
+        "erase",
+        "delete"
+      ]
+    },
+    "Esc": {
+      "action": "Avbryt aktivt kommando / rensa markering",
+      "context": "Globalt",
+      "keywords": [
+        "avbryt",
+        "escape",
+        "stopp",
+        "rensa",
+        "cancel"
+      ]
+    },
+    "Enter / Space": {
+      "action": "Bekräfta inmatning eller upprepa senaste kommando",
+      "context": "Kommandorad",
+      "keywords": [
+        "bekräfta",
+        "upprepa",
+        "enter",
+        "mellanslag",
+        "space"
+      ]
+    },
+    "Scroll Wheel": {
+      "action": "Zooma in / ut kring markören",
+      "context": "Mus",
+      "keywords": [
+        "zoom",
+        "zooma",
+        "skrollhjul",
+        "mus"
+      ]
+    },
+    "Middle Mouse Drag": {
+      "action": "Panorera vyfönstret mjukt",
+      "context": "Mus",
+      "keywords": [
+        "panorera",
+        "pan",
+        "flytta",
+        "mittenknapp",
+        "mus"
+      ]
+    },
+    "Double Middle-Click": {
+      "action": "Zooma allt (anpassa hela ritningen)",
+      "context": "Mus",
+      "keywords": [
+        "zoom",
+        "zooma allt",
+        "extents",
+        "anpassa",
+        "mus"
+      ]
+    },
+    "Right-Click": {
+      "action": "Avsluta kommando eller öppna snabbmeny",
+      "context": "Mus",
+      "keywords": [
+        "snabbmeny",
+        "meny",
+        "avsluta",
+        "högerklick",
+        "mus"
+      ]
+    },
+    "Drag L→R / R→L": {
+      "action": "Blå fönstermarkering / Grön korsande markering",
+      "context": "Mus",
+      "keywords": [
+        "fönster",
+        "korsande",
+        "markera",
+        "ram",
+        "window",
+        "crossing"
+      ]
+    }
+  },
+  "videos": {
+    "tour": {
+      "categoryLabel": "Kom igång",
+      "title": "Lär känna Desk2D på 3 minuter — En planritning, sex hållplatser",
+      "summary": "Gå igenom den inbyggda planritningen: navigera i arbetsytan, mät en vägg med DIST och OSNAP, växla lager, öppna F1 Hjälp och exportera en skarp vektor-PDF.",
+      "langNote": "Ljud + undertexter på 7 språk",
+      "keywords": [
+        "rundtur",
+        "översikt",
+        "start",
+        "kom igång",
+        "nybörjare",
+        "intro",
+        "planritning",
+        "arbetsyta",
+        "zoom",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "measure": {
+      "categoryLabel": "Precision och ritning",
+      "title": "Mät avstånd och area",
+      "summary": "Mät vägglängder och rumsareor direkt i en ritning med DIST och AREA med hjälp av objektfångst för exakta hörn.",
+      "langNote": "Ljud + undertexter på 7 språk",
+      "keywords": [
+        "mät",
+        "avstånd",
+        "dist",
+        "area",
+        "omkrets",
+        "längd",
+        "osnap",
+        "förfrågan",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "layers": {
+      "categoryLabel": "Lager, block och annotering",
+      "title": "Öppna en DWG och styr dess lager",
+      "summary": "Öppna en inkommande DWG-ritning, släck störande lager, isolera ett enskilt lager med LAYISO och återställ allt med LAYON.",
+      "langNote": "Ljud + undertexter på 7 språk",
+      "keywords": [
+        "dwg",
+        "lager",
+        "layiso",
+        "layon",
+        "isolera",
+        "dölj",
+        "visa",
+        "synlighet",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "pdf": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Från ritning till PDF i skala 1:50",
+      "summary": "Plotta en skarp vektor-PDF i exakt skala 1:50 med pappersformat, orientering och ritningshuvud bevarat.",
+      "langNote": "Ljud + undertexter på 7 språk",
+      "keywords": [
+        "pdf",
+        "plotta",
+        "skriv ut",
+        "skala",
+        "1:50",
+        "ritningshuvud",
+        "papper",
+        "exportera",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "draw": {
+      "categoryLabel": "Rita och redigera",
+      "title": "Rita exakta linjer och rektanglar",
+      "summary": "Slå på ORTHO, rita exakta längder med LINE och placera måttsatta rum eller möbler med RECTANG.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "rita",
+        "linje",
+        "line",
+        "rectang",
+        "rektangel",
+        "orto",
+        "ortho",
+        "exakt",
+        "koordinater",
+        "längd",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "offset": {
+      "categoryLabel": "Rita och redigera",
+      "title": "Förskjut, trimma och runda hörn",
+      "summary": "Skapa parallella kanter med OFFSET, rensa korsande hörn med TRIM och runda hörn mjukt med FILLET.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "förskjutning",
+        "offset",
+        "trimma",
+        "trim",
+        "avrundning",
+        "fillet",
+        "runda",
+        "hörn",
+        "radie",
+        "parallell",
+        "redigera",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "dims": {
+      "categoryLabel": "Lager, block och annotering",
+      "title": "Måttsätt en ritning",
+      "summary": "Placera linjära måttsättningar med DIMLINEAR, kedja dem snyggt med DIMCONTINUE och ange radie på rundade hörn med DIMRADIUS.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "måttsättning",
+        "måttsättningar",
+        "mått",
+        "dim",
+        "dimlinear",
+        "dimcontinue",
+        "dimradius",
+        "annotera",
+        "kedjemått",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "hatch": {
+      "categoryLabel": "Rita och redigera",
+      "title": "Skraffera en yta och hitta läckan",
+      "summary": "Fyll slutna konturer med HATCH, lokalisera små konturglipor med HATCHLEAKS och överbrygga små öppningar med HPGAPTOL.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "skraffering",
+        "hatch",
+        "hatchleaks",
+        "hpgaptol",
+        "fyllning",
+        "mönster",
+        "glipa",
+        "läcka",
+        "kontur",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "text": {
+      "categoryLabel": "Lager, block och annotering",
+      "title": "Lägg till text och anteckningar",
+      "summary": "Märk rum med TEXT, peka på detaljer med hänvisningslinjer via LEADER och lägg till flerradiga anteckningar med MTEXT.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "text",
+        "mtext",
+        "leader",
+        "hänvisningslinje",
+        "anteckningar",
+        "etikett",
+        "annotering",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "blocks": {
+      "categoryLabel": "Lager, block och annotering",
+      "title": "Återanvänd symboler med block",
+      "summary": "Omvandla geometri till en återanvändbar symbol med BLOCK och stämpla kopior med INSERT, live-spökförhandsvisning och OSNAP.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "block",
+        "insert",
+        "symbol",
+        "återanvänd",
+        "stämpla",
+        "bibliotek",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "copy": {
+      "categoryLabel": "Rita och redigera",
+      "title": "Kopiera, spegla och skapa matris",
+      "summary": "Duplicera objekt med COPY, vänd symmetriska layouter med MIRROR och fördela upprepade element jämnt med ARRAY.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "kopiera",
+        "copy",
+        "spegla",
+        "mirror",
+        "matris",
+        "array",
+        "duplicera",
+        "vända",
+        "upprepa",
+        "mönster",
+        "redigera",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "pdfimport": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Öppna en PDF-ritning och mät i den",
+      "summary": "Importera en vektor-PDF som redigerbar CAD-geometri med PDFIMPORT, kalibrera den till full skala med SCALE och mät med DIST.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "pdfimport",
+        "pdf",
+        "importera",
+        "skala",
+        "scale",
+        "mät",
+        "dist",
+        "vektor",
+        "öppna",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "export": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Skicka en ritning som DWG, DXF eller SVG",
+      "summary": "Exportera din färdiga ritning som binär DWG, laserfärdig DXF eller skarp SVG direkt från fliken Utdata.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "exportera",
+        "dwgout",
+        "dxfout",
+        "svgout",
+        "dwg",
+        "dxf",
+        "svg",
+        "spara",
+        "dela",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "image": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Gör om en skannad skiss till CAD",
+      "summary": "Infoga en skanning eller ett foto med IMAGEATTACH, beskär med IMAGECLIP, bildspåra till polylinjer med IMAGETRACE och skala till verklig storlek.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "bild",
+        "imageattach",
+        "imageclip",
+        "imagetrace",
+        "bildspårning",
+        "skanning",
+        "skiss",
+        "spåra",
+        "bitmap",
+        "foto",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "props": {
+      "categoryLabel": "Lager, block och annotering",
+      "title": "Ändra många objekt samtidigt",
+      "summary": "Filtrera matchande objekt med QSELECT, redigera dem tillsammans i PROPERTIES och kopiera egenskaper med MATCHPROP.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "qselect",
+        "properties",
+        "egenskaper",
+        "matchprop",
+        "matcha egenskaper",
+        "markera",
+        "massredigera",
+        "lager",
+        "stil",
+        "batch",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "parts": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Infoga standardskruvar och cylindriska kugghjul",
+      "summary": "Infoga parametriska ISO/DIN-sexkantsskruvar med STDPART, placera dem med INSERT och generera evolventkugghjul med GEAR.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "stdpart",
+        "gear",
+        "kugghjul",
+        "skruv",
+        "bult",
+        "mutter",
+        "bricka",
+        "iso",
+        "din",
+        "standarddelar",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "edit": {
+      "categoryLabel": "Rita och redigera",
+      "title": "Sträck, skala och justera",
+      "summary": "Ändra storlek snyggt med STRETCH, korrigera ritningsskala med SCALE och justera objekt mot vinklade kanter med ALIGN.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "sträck",
+        "stretch",
+        "skala",
+        "scale",
+        "justera",
+        "align",
+        "ändra storlek",
+        "rotera",
+        "vinkel",
+        "redigera",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "markup": {
+      "categoryLabel": "Lager, block och annotering",
+      "title": "Gör granskningsmarkeringar på en ritning",
+      "summary": "Markera ändringar med ett revisionsmoln (REVCLOUD), peka direkt på ett problem med LEADER och lämna en tydlig granskningsanteckning med TEXT.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "granskning",
+        "markup",
+        "revcloud",
+        "revisionsmoln",
+        "revision",
+        "leader",
+        "hänvisningslinje",
+        "text",
+        "rödmarkering",
+        "annotera",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "tiles": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Skriv ut en stor ritning på flera A4-ark",
+      "summary": "Dela upp en fullskalig 1:1-ritning över flera A4-sidor med överlappning, passmärken och sidetiketter med TILEDPLOT.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "tiledplot",
+        "uppdelad utskrift",
+        "affisch",
+        "a4",
+        "skriv ut",
+        "plotta",
+        "1:1",
+        "mall",
+        "full skala",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "polyline": {
+      "categoryLabel": "Rita och redigera",
+      "title": "Sammanfoga, bryt och redigera polylinjer",
+      "summary": "Slå ihop lösa linjer till en sluten polylinje med JOIN, klipp upp öppningar med BREAK och ställ in polylinjebredd med PEDIT.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "polylinje",
+        "polyline",
+        "pline",
+        "sammanfoga",
+        "join",
+        "bryt",
+        "break",
+        "pedit",
+        "bredd",
+        "sluten",
+        "kontur",
+        "redigera",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "select": {
+      "categoryLabel": "Rita och redigera",
+      "title": "Hitta och isolera det du behöver",
+      "summary": "Plocka bara ut de exakta objekt du behöver med QSELECT, dölj allt annat med ISOLATEOBJECTS och återställ hela ritningen med UNISOLATEOBJECTS.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "markera",
+        "select",
+        "qselect",
+        "isolera",
+        "isolateobjects",
+        "unisolateobjects",
+        "filtrera",
+        "dölj",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "points": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Importera mätpunkter från en CSV- eller TXT-fil",
+      "summary": "Hämta in inmätningskoordinater från CSV eller TXT med IMPORTPOINTS, rita konturer direkt på punkterna med PLINE och OSNAP och lägg till nya punkter med POINT.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "punkter",
+        "mätpunkter",
+        "inmätning",
+        "csv",
+        "txt",
+        "koordinater",
+        "importpoints",
+        "pline",
+        "point",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "units": {
+      "categoryLabel": "Kom igång",
+      "title": "Konvertera en tumritning till millimeter",
+      "summary": "Kontrollera ritningsenheter med UNITS, konvertera hela ritningens skala rent med UNITSWITCH och gör snabba beräkningar med CAL.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "enheter",
+        "units",
+        "unitswitch",
+        "tum",
+        "inch",
+        "mm",
+        "millimeter",
+        "metrisk",
+        "imperial",
+        "konvertera",
+        "cal",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "nest": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Nästla detaljer på en plåt och minska spillet",
+      "summary": "Packa detaljer på en plåt med minimalt spill med 2D-nästling (NEST) på fliken Utdata, kontrollera materialutnyttjandet och exportera en ren DXF.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "nest",
+        "nästling",
+        "2d-nästling",
+        "plåt",
+        "ark",
+        "spill",
+        "cnc",
+        "laser",
+        "trä",
+        "dxf",
+        "packa",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "deep-nestdeep": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "2D-nästling på djupet — Arkstorlek, avstånd, rotation och DXF",
+      "summary": "Gå steg för steg igenom ett verkstadsjobb med flera detaljer: markering, öppna konturer, antal, arkstorlek, mellanrum och marginal, fiberriktning och ren DXF-export.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "nest",
+        "nästling",
+        "fördjupning",
+        "fiberriktning",
+        "rotation",
+        "mellanrum",
+        "marginal",
+        "antal",
+        "ark",
+        "plåt",
+        "cnc",
+        "dxf",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "poweredit": {
+      "categoryLabel": "Rita och redigera",
+      "title": "Städa upp en leverantörs-DXF med Power Edit-verktyg",
+      "summary": "Använd Hem → Redigera → PowerScale (CALIBRATE) för att ange ett känt avstånd i en leverantörs-DXF. Power Edit erbjuder även SIMPLIFYCURVES för hackiga PDF-kurvor och SLOT för ett saknat spårhål.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "power edit",
+        "poweredit",
+        "kalibrering",
+        "calibrate",
+        "simplifycurves",
+        "slot",
+        "spårhål",
+        "rensa",
+        "leverantör",
+        "dxf",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "xref": {
+      "categoryLabel": "Lager, block och annotering",
+      "title": "Redigera block och bifoga XREF:er",
+      "summary": "Redigera alla kopior av ett block direkt på plats med BEDIT, uppdatera ett enskilt attribut med ATTEDIT, bifoga en extern planritning med XATTACH och klipp den snyggt med XCLIP.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "block",
+        "bedit",
+        "attedit",
+        "attribut",
+        "xref",
+        "extern referens",
+        "xattach",
+        "xclip",
+        "referens",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "engrave": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Batchgravera DXF-detaljer: klipp namn, batchtext och helskärm",
+      "summary": "Korta ned långa verkstadsfilnamn till rena artikelkoder, lägg till gemensam batchtext, klicka för att placera gravering innanför eller utanför detaljer och granska i helskärmszoom med ENGRAVETEXT.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "gravera",
+        "engrave",
+        "engravetext",
+        "artikelnamn",
+        "filnamn",
+        "klipp",
+        "batch",
+        "enlinjesteckensnitt",
+        "laser",
+        "dxf",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "sheets": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Ritningsblad i pappersrymd och PDF",
+      "summary": "Skapa ett prydligt blad i skala 1:50 i pappersrymd med LAYOUT, placera vyfönster med MVIEW, dölj lager per vyfönster med VPLAYER och exportera med PUBLISH.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "blad",
+        "pappersrymd",
+        "layout",
+        "mview",
+        "vyfönster",
+        "vplayer",
+        "publish",
+        "pdf",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "parametric": {
+      "categoryLabel": "Precision och ritning",
+      "title": "Parametriska 2D-villkor",
+      "summary": "Ändra storlek på en detalj utan att förstöra hörn eller hålplacering med GEOMCONSTRAINT, styrande måttsättningar via DCDISTANCE och levande variabler i PARAMETERS.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "parametrisk",
+        "villkor",
+        "geomconstraint",
+        "dcdistance",
+        "parameters",
+        "måttsättningar",
+        "lösare",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "compare": {
+      "categoryLabel": "Lager, block och annotering",
+      "title": "Jämför revisioner och skapa stycklista",
+      "summary": "Hitta borttagen, tillagd och flyttad geometri mellan revisioner med DWGCOMPARE, räkna block med COUNT och exportera en stycklista / BOM med DATAEXTRACTION.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "jämför",
+        "dwgcompare",
+        "revision",
+        "diff",
+        "count",
+        "bom",
+        "stycklista",
+        "dataextraction",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "symbols": {
+      "categoryLabel": "Lager, block och annotering",
+      "title": "Symbolbibliotek, smarta väggöppningar och ledningar",
+      "summary": "Stämpla skalade dörrar och symboler från det dockade TOOLPALETTES-biblioteket, skär ut smarta WALLOPENING-öppningar som följer blocket och dra levande ledningar med WIRECONNECT.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "symboler",
+        "symbolbibliotek",
+        "toolpalettes",
+        "wallopening",
+        "dörr",
+        "wireconnect",
+        "el",
+        "arkitektur",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "regions": {
+      "categoryLabel": "Precision och ritning",
+      "title": "2D-booleska operationer, SuperHatch och Blend",
+      "summary": "Slå ihop och subtrahera former med REGION och SUBTRACT, räkna marksten med SUPERHATCH, lägg till mjuka GRADIENT-fyllningar och sammanbind kurvor med BLEND.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "regioner",
+        "boolesk",
+        "union",
+        "subtract",
+        "intersect",
+        "superhatch",
+        "gradient",
+        "blend",
+        "kurvor",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "ailaser": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Gör Illustrator-filer (.ai) laserfärdiga med 1 klick",
+      "summary": "Importera Adobe Illustrator-filer (.ai) med AIIMPORT och förbered laserfärdig CUT-, SCORE- och ENGRAVE-utdata i AILASER med glipreparation, schablonbryggor, båganpassning och 5 000 % zoomförhandsvisning.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "ai",
+        "illustrator",
+        "aiimport",
+        "ailaser",
+        "laser",
+        "schablon",
+        "brygga",
+        "cut",
+        "score",
+        "gravera",
+        "engrave",
+        "dxf",
+        "svg",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "splitparts": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Dela upp ett DXF-ark med flera detaljer i separata filer",
+      "summary": "Gruppera ytterkonturer med sina inre hål, flytta material- och antalstext till DXF-egenskaper och exportera enskilda detaljfiler plus en CSV-stycklista med SPLITPARTS.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "dela upp",
+        "dela upp detaljer",
+        "splitparts",
+        "flera detaljer",
+        "ark",
+        "bom",
+        "stycklista",
+        "zip",
+        "dxf",
+        "laser",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "cam": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "CNC-hörnfrigångar (Dogbone), snittbredd, kaplista och G-kod",
+      "summary": "Lägg till invändiga hörnfrigångar med DOGBONE, förskjut konturer för snittbredd med KERFCOMP, skapa en skivkaplista med CUTLIST och exportera 2D GRBL G-kod med hållbryggor via GCODEOUT.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "cam",
+        "cnc",
+        "dogbone",
+        "hörnfrigång",
+        "snittbredd",
+        "kerf",
+        "kerfcomp",
+        "kaplista",
+        "cutlist",
+        "gcode",
+        "g-kod",
+        "gcodeout",
+        "grbl",
+        "fräs",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "scripts": {
+      "categoryLabel": "Skrivbordsapp, prestanda och FAQ",
+      "title": "LISP, skript och JS-makron",
+      "summary": "Automatisera återkommande 2D CAD-moment med CAD LISP (APPLOAD), kommandoskript (SCRIPT), isolerade JavaScript-makron (JSRUN) och egna kommandoalias (ALIASEDIT).",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "lisp",
+        "appload",
+        "skript",
+        "script",
+        "jsrun",
+        "javascript",
+        "makro",
+        "aliasedit",
+        "automatisering",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    },
+    "laserclean": {
+      "categoryLabel": "Filer, layouter och PDF-plottning",
+      "title": "Laserrensa DXF-filer för laserskärning (batch)",
+      "summary": "Ta bort ritningshuvuden, måttsättningar, bockningslinjer och icke-skärande lager i en hel batch av DXF-/DWG-ritningar med före/efter-granskning i LASERCLEAN.",
+      "langNote": "Ljud + undertexter på 9 språk",
+      "keywords": [
+        "laser",
+        "laserclean",
+        "laserrensning",
+        "rensa",
+        "batch",
+        "ritningshuvud",
+        "bockningslinjer",
+        "dxf",
+        "video",
+        "youtube",
+        "guide"
+      ]
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppLanguage, getManualDownloadSectionUrl, getTauriInvoke, openAllowedUpdateUrl } from '@core/index';
+import { AppLanguage, getManualDownloadSectionUrl, getTauriInvoke, openAllowedUpdateUrl, trUi } from '@core/index';
 import {
   AGENT_APPROVAL_CLIENTS,
   AGENT_CONNECTION_CHECK,
@@ -236,8 +236,37 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, agentStatus, onClose }) => {
-  const lang: 'en' | 'da' = uiLang === 'da' ? 'da' : 'en';
-  const t = TEXT[lang];
+  const lang: AppLanguage = uiLang;
+  const t = useMemo(() => {
+    if (lang === 'en') return TEXT.en;
+    const daRec = TEXT.da as unknown as Record<string, unknown>;
+    const translateVal = (enVal: string, daVal: unknown): string => {
+      const tr = trUi(enVal, lang, 'agentConnect');
+      return tr !== enVal ? tr : (lang === 'da' && typeof daVal === 'string' ? daVal : enVal);
+    };
+    // Keep dynamic labels callable when translating the static strings below.
+    const out: Record<string, unknown> = { ...(lang === 'da' ? TEXT.da : TEXT.en) };
+    for (const [k, v] of Object.entries(TEXT.en)) {
+      if (typeof v === 'string') {
+        out[k] = translateVal(v, daRec[k]);
+      } else if (v && typeof v === 'object') {
+        const subOut: Record<string, string> = {};
+        const daSub = (daRec[k] ?? {}) as Record<string, string>;
+        for (const [sk, sv] of Object.entries(v as Record<string, string>)) {
+          subOut[sk] = translateVal(sv, daSub[sk]);
+        }
+        out[k] = subOut;
+      }
+    }
+    return out as unknown as typeof TEXT.en;
+  }, [lang]);
+  const connectionCheckText =
+    lang === 'en'
+      ? AGENT_CONNECTION_CHECK.en
+      : (() => {
+          const tr = trUi(AGENT_CONNECTION_CHECK.en, lang, 'agentConnect');
+          return tr !== AGENT_CONNECTION_CHECK.en ? tr : (lang === 'da' ? AGENT_CONNECTION_CHECK.da : AGENT_CONNECTION_CHECK.en);
+        })();
   const [info, setInfo] = useState<AgentHostInfo | null | 'web'>(null);
   const [silent, setSilent] = useState(false);
   const [autoApprove, setAutoApprove] = useState(true);
@@ -483,7 +512,7 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
               <strong>{desktop.isStorePackage ? t.storeTitle : t.unsupportedTitle}</strong>
               <p>{desktop.isStorePackage ? t.store : t.unsupported}</p>
               <button type="button" className="btn-primary" onClick={openDownload} data-testid="agent-connect-download">
-                {t.getDesktop}
+                {desktop.isStorePackage ? (lang === 'da' ? 'Hent installationsprogrammet →' : 'Get the standalone installer →') : t.getDesktop}
               </button>
             </div>
           )}
@@ -611,14 +640,14 @@ export const AgentConnectDialog: React.FC<AgentConnectDialogProps> = ({ uiLang, 
                 <p className="agent-connect-hint">{t.checkHint}</p>
                 <div className="agent-connect-actions">
                   <button type="button" className="btn-secondary" data-testid="agent-connect-check"
-                    onClick={() => void copy('check', AGENT_CONNECTION_CHECK[lang])}>
+                    onClick={() => void copy('check', connectionCheckText)}>
                     {copiedKey === 'check' ? t.copied : t.check}
                   </button>
                 </div>
                 {copyError === 'check' && (
                   <>
                     <p role="alert" className="agent-connect-error">{t.copyFailed}</p>
-                    <textarea readOnly aria-label={t.check} className="agent-connect-prompt" value={AGENT_CONNECTION_CHECK[lang]} onFocus={(e) => e.currentTarget.select()} />
+                    <textarea readOnly aria-label={t.check} className="agent-connect-prompt" value={connectionCheckText} onFocus={(e) => e.currentTarget.select()} />
                   </>
                 )}
                 <h5 className="agent-connect-subtitle">{t.otherTitle}</h5>

@@ -1,5 +1,11 @@
 import type { CadUnit } from './types';
-import { APP_LANGUAGE_STORAGE_KEY, readAppLanguage, writeAppLanguage, type AppLanguage } from './i18n';
+import {
+  APP_LANGUAGE_STORAGE_KEY,
+  detectBrowserAppLanguage,
+  readAppLanguage,
+  writeAppLanguage,
+  type AppLanguage,
+} from './i18n';
 
 export interface StartupPreferences {
   drawing: 'blank' | 'sample';
@@ -20,7 +26,9 @@ export function readStartupPreferences(): StartupPreferences {
   let language = readAppLanguage();
   try {
     prefs = JSON.parse(localStorage.getItem(key) ?? '{}') ?? {};
-    if (!localStorage.getItem(APP_LANGUAGE_STORAGE_KEY) && /^da(-|$)/i.test(navigator.language)) language = 'da';
+    if (!localStorage.getItem(APP_LANGUAGE_STORAGE_KEY)) {
+      language = detectBrowserAppLanguage();
+    }
   } catch { /* Settings are optional on restricted devices. */ }
   return {
     drawing: prefs.drawing === 'blank' ? 'blank' : 'sample',

@@ -4,6 +4,7 @@ import { isBBoxValid } from '@geom/index';
 import { entityBBox, isEntityVisible, type CadDocument, type CadEntity } from '@core/index';
 import { renderCadScene, worldToScreen } from '@renderer/index';
 import { formatClock, stage, type ActivityState } from '../libs/agent/agentProgress';
+import { useUiI18n } from './UiLanguageContext';
 
 export interface Reveal {
   tabId: string;
@@ -132,8 +133,11 @@ interface Props {
   open(): void;
   skip(): void;
   stop?(): void;
+  permission?: string;
+  permit?(allow: boolean): void;
 }
-export function AgentProgress({ state, reveal, viewport, theme, hidden, silent, t, open, skip, stop }: Props) {
+export function AgentProgress({ state, reveal, viewport, theme, hidden, silent, t, open, skip, stop, permission, permit }: Props) {
+  const { tr } = useUiI18n();
   const [now, tick] = useState(() => performance.now());
   const [frame, setFrame] = useState({ shown: 0, stage: 0 });
   const onFrame = React.useCallback((shown: number, stage: number) => setFrame({ shown, stage }), []);
@@ -161,7 +165,7 @@ export function AgentProgress({ state, reveal, viewport, theme, hidden, silent, 
   const tone = attention ? 'attention' : state.phase === 'done' ? 'finished' : state.phase === 'inspecting' ? 'review' : '';
   const count = batch ? batch.done + '/' + batch.total + t(' filer', ' files') +
     (batch.failed ? ' · ' + batch.failed + t(' fejl', ' failed') : '') :
-    state.added ? '+' + state.added + t(' objekter', ' objects') : '';
+    state.added ? '+' + state.added + (state.added === 1 ? t(' objekt', ' object') : t(' objekter', ' objects')) : '';
   const [finishedNotice, setFinishedNotice] = useState(false);
   useEffect(() => {
     if (running || !hidden || !stop || silent) { setFinishedNotice(false); return; }
@@ -178,7 +182,7 @@ export function AgentProgress({ state, reveal, viewport, theme, hidden, silent, 
         ? <progress aria-label={phase} value={batch.done} max={batch.total}/>
         : <div className="agent-live-track" aria-hidden="true"/>)}
       <small className="agent-live-meta">
-        {state.calls} {t('kald', 'calls')} · {state.toolMs < 1000 ? Math.round(state.toolMs) + ' ms' : (state.toolMs / 1000).toFixed(1) + ' s'} {t('i CAD', 'in CAD')}
+        {state.calls} {state.calls === 1 ? t('kald', 'call') : t('kald', 'calls')} · {state.toolMs < 1000 ? Math.round(state.toolMs) + ' ms' : (state.toolMs / 1000).toFixed(1) + ' s'} {t('i CAD', 'in CAD')}
         {state.failedTool && t(' · Kald fejlede', ' · Failed call')}
         {estimate > 0 && ' · ~' + estimate + t(' s tilbage', ' s left')}
         {state.review === 'clear' && t(' · Billedkontrol ✓', ' · Visual check ✓')}
@@ -196,8 +200,13 @@ export function AgentProgress({ state, reveal, viewport, theme, hidden, silent, 
           title={stop ? t('Vis AI-chat', 'Show AI chat') : t('Vis forbindelsen', 'Show connection')}>
           <span aria-hidden="true">✦</span> <b>{fileLabel || headline}</b> <time>{clock}</time>
         </button>
+        {running && hidden && permission && permit && <div className="agent-live-permission" role="alert">
+          <span>{t('Tillad én gang?', 'Allow once?')} {permission}</span>
+          <button onClick={() => permit(false)}>{t('Afvis', 'Deny')}</button>
+          <button onClick={() => permit(true)}>{t('Tillad', 'Allow')}</button>
+        </div>}
         {reveal && <button data-testid="local-skip" onClick={skip}>{t('Vis straks', 'Show now')}</button>}
-        {running && stop && <button data-testid="local-canvas-stop" onClick={stop}>■ Stop</button>}
+        {running && stop && <button data-testid="local-canvas-stop" onClick={stop}>{tr("■ Stop")}</button>}
       </div>
     </>, viewport)}
   </>;

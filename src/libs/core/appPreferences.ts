@@ -704,30 +704,42 @@ export function friendlyFileHandlerName(item: Pick<FileAssociationItem, 'current
 export type FileAssociationBadgeTone = 'ok' | 'warn' | 'muted';
 
 /** Status badge shown next to each file type in the Default App dialog and Settings. */
-export function describeFileAssociationItem(item: FileAssociationItem): {
+export function describeFileAssociationItem(item: FileAssociationItem, da = false): {
   tone: FileAssociationBadgeTone;
+  showHint?: boolean;
   text: string;
   title: string;
 } {
   if (item.isDefault) {
-    return { tone: 'ok', text: '✓ Opens in Desk2D', title: `${item.ext} files open in Desk2D.` };
+    return { tone: 'ok', text: da ? '✓ Åbnes i Desk2D' : '✓ Opens in Desk2D', title: da ? `Filer af typen ${item.ext} åbnes i Desk2D.` : `${item.ext} files open in Desk2D.` };
   }
   if (item.available === false) {
     return {
       tone: 'muted',
-      text: 'Not in this Store version',
-      title: `This Microsoft Store version of Desk2D cannot be chosen for ${item.ext} yet — it arrives with the next Microsoft Store update. Until then open ${item.ext} files with File → Open inside Desk2D.`,
+      text: da ? 'Ikke i denne Store-version' : 'Not in this Store version',
+      title: da ? `Brug Filer → Åbn til ${item.ext} indtil næste opdatering fra Microsoft Store.` : `This Microsoft Store version of Desk2D cannot be chosen for ${item.ext} yet — it arrives with the next Microsoft Store update. Until then open ${item.ext} files with File → Open inside Desk2D.`,
     };
   }
   const handler = friendlyFileHandlerName(item);
+  if (handler.toLowerCase() === 'desk2d') {
+    // Windows can return the same display name for a different registered handler.
+    return {
+      tone: 'warn',
+      showHint: true,
+      text: da ? 'Desk2D · ikke bekræftet' : 'Desk2D · unconfirmed',
+      title: da
+        ? `Windows viser Desk2D, men tilknytningen er ikke bekræftet. Kontrollér ${item.ext} under Standardapps i Windows.`
+        : `Windows reports Desk2D, but the association is unconfirmed. Check ${item.ext} under Default apps in Windows.`,
+    };
+  }
   if (handler) {
     return {
       tone: 'warn',
-      text: `Opens in ${handler}`,
-      title: `${item.ext} files currently open in ${handler}${item.currentHandler && item.currentHandler !== handler ? ` (${item.currentHandler})` : ''}.`,
+      text: da ? `Åbnes i ${handler}` : `Opens in ${handler}`,
+      title: da ? `Filer af typen ${item.ext} åbnes i ${handler}.` : `${item.ext} files currently open in ${handler}${item.currentHandler && item.currentHandler !== handler ? ` (${item.currentHandler})` : ''}.`,
     };
   }
-  return { tone: 'muted', text: 'No default app', title: `No program is set to open ${item.ext} files.` };
+  return { tone: 'muted', text: da ? 'Ingen standardapp' : 'No default app', title: da ? `Ingen standardapp er valgt til ${item.ext}.` : `No program is set to open ${item.ext} files.` };
 }
 
 /**

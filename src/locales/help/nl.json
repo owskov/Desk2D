@@ -1,0 +1,2310 @@
+{
+  "categoryLabels": {
+    "getting-started": "Aan de slag",
+    "drafting": "Precisie & tekenen",
+    "editing": "Tekenen & bewerken",
+    "layers-blocks": "Lagen, blokken & annotatie",
+    "files-plot": "Bestanden, lay-outs & PDF-plot",
+    "desktop-tips": "Desktop-app, prestaties & FAQ"
+  },
+  "quickTopics": {
+    "DWG": "DWG",
+    "Zoom": "Zoom",
+    "OSNAP": "OSNAP",
+    "Layers": "Lagen",
+    "Blocks": "Blokken",
+    "Dimensions": "Maatvoering",
+    "PDF Plot": "PDF-plot",
+    "Shortcuts": "Sneltoetsen",
+    "Autosave": "Automatisch opslaan",
+    "File Associations": "Bestandskoppelingen"
+  },
+  "articles": {
+    "getting-started-overview": {
+      "title": "Overzicht van de werkruimte & Aan de slag",
+      "summary": "Leer de belangrijkste onderdelen van de 2D CAD-werkruimte kennen: Lint-tabbladen, tekeningtabbladen, tekenveld, Eigenschappen, Lagen, Opdrachtregel en Statusbalk.",
+      "keywords": [
+        "start",
+        "overzicht",
+        "werkruimte",
+        "lint",
+        "ribbon",
+        "ui",
+        "interface",
+        "beginner",
+        "introductie",
+        "tabbladen",
+        "opdrachtregel",
+        "command line",
+        "eigenschappen",
+        "lagen",
+        "statusbalk"
+      ],
+      "steps": [
+        "Gebruik de werkbalk Snelle toegang bovenaan om een nieuwe lege tekening te maken (+ Nieuw), een DWG/DXF/F2D-bestand te openen, op te slaan, naar DWG/PDF te exporteren of Ongedaan maken / Opnieuw uit te voeren.",
+        "Wissel tussen de Lint-tabbladen (Start, Invoegen, Annoteren, Parametrisch, Beeld, Extra, Uitvoer) voor alle 2D-tekengereedschappen, of typ een opdracht of alias rechtstreeks in de Opdrachtregel onderaan.",
+        "Open meerdere tekeningen tegelijk in de balk met tekeningtabbladen boven de viewport.",
+        "Inspecteer of bewerk geselecteerde geometrie in het paneel Eigenschappen links en beheer lagen in Laageigenschappen beheren rechts.",
+        "Een zijpaneel gesloten? Er blijft een smal tabblad Eigenschappen of Lagen aan de schermrand staan — klik erop om het paneel terug te halen. Met de punaise in de paneelkop schakel je tussen vastgezet (gedockt) en automatisch verbergen (schuift uit wanneer je het randtabblad aanwijst), en met de pijlknop verplaats je het paneel naar de andere kant.",
+        "Schakel tekenhulpmiddelen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) in of uit en wissel tussen Modelruimte en Papierruimte-lay-outs op de Statusbalk onderaan."
+      ],
+      "tips": [
+        "Met Ctrl+1 toon of verberg je Eigenschappen; je paneelindeling (zijde, vastgezet of automatisch verbergen) wordt op deze computer onthouden.",
+        "Druk op Enter of de spatiebalk wanneer er geen opdracht actief is om je laatste CAD-opdracht te herhalen.",
+        "Druk op elk moment op Esc om de actieve opdracht te annuleren of de huidige selectie te wissen."
+      ]
+    },
+    "new-open-save": {
+      "title": "Tekeningen maken, openen & opslaan (DWG, DXF, F2D, PDF, AI, SVG)",
+      "summary": "Open binaire .DWG-, .DXF-, .F2D-, .DWT-sjablonen, vector-PDF's, Adobe Illustrator (.ai)- of SVG-bestanden, stel je standaard bestandsformaat in en sla betrouwbaar op.",
+      "coreTitle": "Tekeningen maken, openen & opslaan (DWG, DXF, F2D, PDF, SVG)",
+      "coreSummary": "Open binaire .DWG-, .DXF-, .F2D-, .DWT-sjablonen, vector-PDF's of SVG-bestanden, stel je standaard bestandsformaat in en sla betrouwbaar op.",
+      "keywords": [
+        "nieuw",
+        "openen",
+        "opslaan",
+        "dwg",
+        "dxf",
+        "f2d",
+        "dwt",
+        "sjabloon",
+        "template",
+        "importeren",
+        "exporteren",
+        "pdf",
+        "ai",
+        "illustrator",
+        "aiimport",
+        "svg",
+        "laser",
+        "slepen",
+        "standaardformaat",
+        "ctrl+n",
+        "ctrl+s",
+        "ctrl+o"
+      ],
+      "steps": [
+        "Maak een lege tekening met + Nieuw, Ctrl+N (App-modus), Alt+N (Webmodus) of de opdracht NEW / QNEW.",
+        "Met Snelle instelling kies je een voorbeeld- of lege tekening, thema, taal en eenheden. Dit scherm keert bij het opstarten terug totdat je “Welkomstscherm niet tonen bij opstarten” aanvinkt en bevestigt. Overslaan sluit het alleen voor deze sessie. Gebruik Start → Welkom om het opnieuw te openen, of Instellingen → Opstarten & standaardwaarden. Vink het vakje uit en sla op om het weer bij opstarten te tonen. De standaardeenheid geldt alleen voor nieuwe tekeningen. Gebruik UNITS voor de huidige tekening.",
+        "Kies je gewenste standaard bestandstype (.dwg, .dxf of .f2d) via Instellingen (⚙ Instellingen of OPTIONS) → Standaard bestandstype nieuwe tekening.",
+        "Open bestaande bestanden met Ctrl+O, Bestanden openen…, Invoegen → PDF importeren / SVG importeren, of door .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- of rasterafbeeldingen rechtstreeks naar het tekenveld te slepen.",
+        "Importeer Adobe Illustrator (.ai)-ontwerpen via Invoegen → AI importeren (AIIMPORT) of via slepen en neerzetten.",
+        "Onder Windows kan Ctrl+S een geverifieerde DXF, R2000 DWG of F2D rechtstreeks op dezelfde locatie opslaan. Als conversie gegevens kan verwijderen, gebruik dan een nieuwe naam. Ctrl+Shift+S opent Opslaan als. Bestand → Vorige versie herstellen opent een lokale back-up op een nieuw tabblad. Oudere kopieën worden bij opslaan opgeschoond na 30 dagen of bij overschrijding van de opslaglimiet (standaard 4 GiB). Maak altijd aparte back-ups.",
+        "Voor DXF-bestanden met tabellen of verwijslijnen kan Opslaan de oorspronkelijke records intact houden terwijl je eenvoudige modelgeometrie bewerkt. Als een bewerking niet kan worden geverifieerd, blijft het origineel ongewijzigd. Kies Opslaan als om een aparte kopie te maken.",
+        "Druk op Ctrl+S (of klik op Opslaan) om in het actieve formaat van de tekening op te slaan, of gebruik DWGOUT, DXFOUT, SVGOUT, PNG en PLOT voor gerichte exports."
+      ],
+      "tips": [
+        "DWG-bestanden worden opgeslagen als R2000. In de Windows desktop-app kan Opslaan als een geverifieerde 2018-kopie maken via een geïnstalleerde CAD Core Console (accoreconsole.exe). Bewaar het .f2d-bestand voor bewerkbare Desk2D-gegevens.",
+        "AIIMPORT behoudt Adobe Illustrator-lagen (Cut, Engrave, Score…), herkent vloeiende cirkelbogen/cirkels voor lasersnijden en ondersteunt zowel PDF-compatibele CS+-bestanden als oudere PostScript .ai-bestanden. Laat in Illustrator \"PDF-compatibel bestand maken\" ingeschakeld bij het opslaan.",
+        "Gebruik AI → Laser Studio (Extra → AI → Laser of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
+        "Gebruik TEMPLATE (DWT) om je bedrijfslagen, tekststijlen, maatvoeringsstijlen en onderhoeken op te slaan als herbruikbaar sjabloon."
+      ]
+    },
+    "navigation-zoom-pan": {
+      "title": "Zoomen, pannen & gesplitste viewports",
+      "summary": "Navigeer moeiteloos door kleine mechanische onderdelen én fabriekshallen van 400 meter met muisnavigatie, Zoom alles en naast elkaar geplaatste VPORTS.",
+      "coreTitle": "Zoomen, pannen & opgeslagen weergaven",
+      "coreSummary": "Navigeer moeiteloos door kleine mechanische onderdelen én fabriekshallen van 400 meter met muisnavigatie en Zoom alles.",
+      "keywords": [
+        "zoom",
+        "zoomen",
+        "pan",
+        "pannen",
+        "zoom alles",
+        "extents",
+        "venster",
+        "scroll",
+        "muiswiel",
+        "middelste muisknop",
+        "navigeren",
+        "viewport",
+        "vports",
+        "grote tekening",
+        "passend"
+      ],
+      "steps": [
+        "Scroll met het muiswiel omhoog of omlaag om vloeiend in en uit te zoomen rond de cursorpositie.",
+        "Houd de middelste muisknop ingedrukt en sleep om het beeld te pannen (of start de opdracht PAN en sleep met de linkermuisknop).",
+        "Dubbelklik op de middelste muisknop — of typ ZE / klik op de zoom-%-knop op de Statusbalk — voor Zoom alles om de volledige tekening in beeld te brengen.",
+        "Typ ZW (Zoom venster) en klik op twee hoekpunten om precies op een detail in te zoomen.",
+        "Gebruik VPORTS op het tabblad Beeld om de Modelruimte te splitsen in 2 of 4 onafhankelijke viewports (bijv. het totaaloverzicht naast een detailweergave)."
+      ],
+      "tips": [
+        "Bij zeer grote millimetertekeningen (honderden meters breed) schaalt Zoom alles automatisch terug tot 0,00001x zoom zodat de volledige plattegrond altijd past.",
+        "Gebruik VIEW om benoemde cameraweergaven binnen een tekening op te slaan en terug te halen."
+      ]
+    },
+    "selection-modes": {
+      "title": "Objecten selecteren: Venster, Kruisend, Lasso & Snel selecteren",
+      "summary": "Selecteer losse objecten, groepen, rechthoekige gebieden en vrije lasso's, of filter objecten op laag en type.",
+      "coreTitle": "Objecten selecteren: Venster, Kruisend & Snel selecteren",
+      "coreSummary": "Selecteer losse objecten, groepen en rechthoekige gebieden, of filter objecten op laag en type.",
+      "keywords": [
+        "selecteren",
+        "selectie",
+        "venster",
+        "window",
+        "kruisend",
+        "crossing",
+        "blauw",
+        "groen",
+        "kader",
+        "lasso",
+        "fence",
+        "shift",
+        "groep",
+        "qselect",
+        "vergelijkbaar",
+        "deselecteren"
+      ],
+      "steps": [
+        "Klik rechtstreeks op een object om het te selecteren. Houd Shift ingedrukt tijdens het klikken om objecten aan de selectie toe te voegen of eruit te verwijderen.",
+        "Klik in een leeg gebied en sleep van links naar rechts voor een blauw Venster-kader (selecteert alleen objecten die volledig binnen het kader liggen).",
+        "Klik in een leeg gebied en sleep van rechts naar links voor een groen Kruisend kader (selecteert objecten die binnen het kader liggen of de rand raken).",
+        "Gebruik QSELECT om objecten te filteren op type, laag of kleur.",
+        "Gebruik SELECTSIMILAR om automatisch vergelijkbare objecten te selecteren.",
+        "Gebruik GROUP / UNGROUP om bij elkaar horende objecten als één selecteerbare groep te koppelen of de groep op te heffen.",
+        "Gebruik LASSO of FENCE voor onregelmatige selectiegebieden."
+      ],
+      "tips": [
+        "Druk op Ctrl+A om alle zichtbare, niet-vergrendelde objecten in de Modelruimte te selecteren, of op Esc om de selectie te wissen."
+      ]
+    },
+    "coordinates-input": {
+      "title": "Exacte coördinaten, relatieve & polaire invoer en aangepast UCS",
+      "summary": "Typ exacte CAD-coördinaten of afstanden tijdens het tekenen van lijnen, cirkels en bogen, of bij verplaatsen en kopiëren.",
+      "keywords": [
+        "coördinaten",
+        "coord",
+        "absoluut",
+        "relatief",
+        "polair",
+        "hoek",
+        "afstand",
+        "directe afstand",
+        "ucs",
+        "wcs",
+        "oorsprong",
+        "dynamische invoer",
+        "f12"
+      ],
+      "steps": [
+        "Absolute coördinaten: typ X,Y (bijvoorbeeld 100,50) om een punt ten opzichte van de oorsprong (0,0) te plaatsen.",
+        "Relatieve coördinaten: zet @ voor de waarden (bijvoorbeeld @50,25) om vanaf het vorige punt te meten.",
+        "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",
+        "Directe afstandsinvoer: wijs met de cursor langs een Ortho- of Polaire hulplijn, typ één getal (bijvoorbeeld 250) en druk op Enter.",
+        "Gebruik UCS om de oorsprong van het werkcoördinatenstelsel te verplaatsen of te roteren voor schuine vleugels of gedraaide samenstellingen; klik op de UCS-knop in de Statusbalk om terug te keren naar WCS."
+      ],
+      "tips": [
+        "Laat DYN (F12) ingeschakeld om live lengte- en hoekwaarden naast het dradenkruis te zien."
+      ]
+    },
+    "osnap-precision": {
+      "title": "Objectsnaps (OSNAP), Ortho, Polair, Raster & Isometrische modus",
+      "summary": "Snap nauwkeurig op eindpunten, middens, middelpunten, snijpunten, loodrechte punten, raaklijnen en uitlijnhulplijnen.",
+      "coreTitle": "Objectsnaps (OSNAP), Ortho, Polair & Raster",
+      "keywords": [
+        "osnap",
+        "snap",
+        "eindpunt",
+        "midden",
+        "middelpunt",
+        "kwadrant",
+        "snijpunt",
+        "loodrecht",
+        "raaklijn",
+        "dichtstbij",
+        "invoegpunt",
+        "verlenging",
+        "evenwijdig",
+        "ortho",
+        "polair",
+        "otrack",
+        "raster",
+        "grid",
+        "isometrisch",
+        "isoplane",
+        "f3",
+        "f7",
+        "f8",
+        "f9",
+        "f10",
+        "f11"
+      ],
+      "steps": [
+        "Druk op F3 (of klik op OSNAP op de Statusbalk) om 2D Objectsnaps aan of uit te zetten. Klik op het pijltje (▾) naast OSNAP om afzonderlijke snapmodi te kiezen (END Eindpunt, MID Midden, CEN Middelpunt, QUA Kwadrant, INT Snijpunt, PER Loodrecht, TAN Raaklijn, EXT Verlenging, PAR Evenwijdig, INS Invoegpunt, NOD Knooppunt, NEA Dichtstbij).",
+        "Druk op F8 voor ORTHO (vergrendelt beweging op 0°/90°/180°/270°) of F10 voor POLAR-tracking op instelbare hoekstappen (15°, 30°, 45°, 90°).",
+        "Druk op F11 voor OTRACK om over bestaande snappunten te zweven en tijdelijke uitlijnprojecties op te pikken.",
+        "Druk op F7 om het zichtbare raster te schakelen en F9 voor Rastersnap.",
+        "Druk op F5 (of Ctrl+E / ISOPLANE) om Isometrische snap in te schakelen en te wisselen tussen Boven-, Rechts- en Links-isoplane."
+      ],
+      "tips": [
+        "Je kunt tekenhulpmiddelen transparant midden in een opdracht schakelen met F3/F7/F8/F9/F10/F11/F12 of door 'ORTHO / 'OSNAP te typen."
+      ]
+    },
+    "drawing-geometry": {
+      "title": "2D-geometrie tekenen: Lijnen, Polylijnen, Bogen, Cirkels, Splines & Arceringen",
+      "summary": "Teken technische geometrie met standaard 2D CAD-opdrachten en aliassen.",
+      "keywords": [
+        "tekenen",
+        "lijn",
+        "line",
+        "polylijn",
+        "polyline",
+        "pline",
+        "cirkel",
+        "circle",
+        "boog",
+        "arc",
+        "rechthoek",
+        "rectang",
+        "veelhoek",
+        "polygon",
+        "ellips",
+        "ellipse",
+        "spline",
+        "arcering",
+        "hatch",
+        "verloop",
+        "gradient",
+        "mline",
+        "maskeren",
+        "wipeout",
+        "revisiewolk",
+        "revcloud",
+        "donut",
+        "constructielijn",
+        "xline",
+        "straal",
+        "ray",
+        "punt",
+        "point"
+      ],
+      "steps": [
+        "LINE (L) tekent losse lijnsegmenten; PLINE (PL) tekent een doorlopende polylijn uit meerdere segmenten met ondersteuning voor boogsegmenten en constante breedte.",
+        "CIRCLE (C) ondersteunt Middelpunt-Straal, Diameter, 2P, 3P en TTR; ARC (A) tekent 3-punts of op middelpunt gebaseerde cirkelbogen.",
+        "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) en SPLINE maken gesloten profielen en vloeiende NURBS-curven.",
+        "SPLINECV tekent splines door controlepunten (CV's) te plaatsen.",
+        "HATCH (H) vult gesloten begrenzingen met standaard CAD-arceringspatronen (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX enz.) en blijft associatief wanneer begrenzingen verschuiven.",
+        "GRADIENT vult het gebied waarin je klikt met een vloeiend kleurverloop van twee kleuren (met dezelfde gebiedsdetectie als HATCH).",
+        "Gebruik MLINE voor evenwijdige dubbele wanden, WIPEOUT om onderliggende geometrie te maskeren en REVCLOUD voor revisiewolken."
+      ]
+    },
+    "regions-fills-curves": {
+      "title": "Regio's, 2D Booleans, SuperHatch, Kleurverloop & Speciale curven",
+      "summary": "Snijd gaten uit en combineer vormen, vul vlakken met tegels, planten of eigen objecten inclusief materiaaltelling, en teken uit de vrije hand, spiralen en vloeiende overgangen.",
+      "keywords": [
+        "regio",
+        "region",
+        "union",
+        "subtract",
+        "intersect",
+        "boolean",
+        "gat",
+        "superhatch",
+        "tegels",
+        "bestrating",
+        "planten",
+        "materiaallijst",
+        "kleurverloop",
+        "gradient",
+        "vrije hand",
+        "sketch",
+        "spiraal",
+        "helix",
+        "blend",
+        "ellipsboog",
+        "cv spline"
+      ],
+      "steps": [
+        "Een regio is een gevuld, gesloten 2D-oppervlak (gaten zijn toegestaan). REGION zet gesloten polylijnen, cirkels, ellipsen en gesloten splines om in regio's; AREA meet de oppervlakte.",
+        "UNION voegt vormen samen, INTERSECT behoudt alleen de overlap. Start de opdracht, klik de vormen aan (of selecteer vooraf) en druk op Enter.",
+        "SUBTRACT snijdt gaten uit: klik eerst op de basisvorm, daarna op de gaten en druk op Enter. Als de volgorde een leeg resultaat zou geven, keert Subtract terug naar de eerste stap zodat je opnieuw kunt kiezen.",
+        "De knop Gereed geeft aan wat er met de gekozen vormen gebeurt. Schakel \"Originelen behouden\" in om het resultaat toe te voegen en die vormen voor deze bewerking te behouden. Elke nieuwe bewerking start met \"Originelen vervangen\".",
+        "SUPERHATCH (Invoegen › Vullingen & Regio's › SuperHatch) vult een gebied met objecten: blokken in de tekening, symbolen uit de bibliotheek of je eigen geometrie (Eigen geometrie › Objecten op tekenveld kiezen — er wordt automatisch een blok aangemaakt).",
+        "Kies Voeg (tussenruimte) of Hart-op-hart-afstand in tekeningeenheden, Raster / Halfsteensverband / ⅓-verband, rotatie en randafwerking: gesneden objecten (tegels), alleen hele objecten, of elk object waarvan het middelpunt binnen ligt (planten). Ctrl+klik op meerdere objecten om ze te mengen.",
+        "Klik binnen gebieden in de tekening: gaten en eilanden blijven vrij, het voorbeeld toont eerst het resultaat en de opdrachtregel geeft de telling (heel + gesneden) en oppervlakte — gebruik \"Materiaallijst kopiëren\" in het dialoogvenster voor een spreadsheet.",
+        "GRADIENT gebruikt dezelfde gebiedsdetectie als HATCH: de stippellijn toont wat gevuld wordt, gaten blijven open en de vulling volgt de begrenzing wanneer de vorm wordt aangepast. Kleuren en hoek stel je in op het tabblad Kleurverloop van de instellingen voor Arcering & Kleurverloop.",
+        "Start › Tekenen · Meer curven: Vrije hand (SKETCH — muisknop ingedrukt houden en slepen), CV-spline (controlepunt-spline), Ellipsboog (deel van een ellips), Overgang / Blend (vloeiende overgang tussen open curve-uiteinden) en Spiraal (vlakke 2D-spiraal met windingen en draairichting).",
+        "Blend voegt standaard een rakende spline toe. Kies \"Resultaat: Samengevoegde polylijn\" om twee curven met gelijke breedte te vervangen door één bewerkbaar pad met die breedte. Het samengevoegde pad neemt de weergave-eigenschappen van de eerste curve over. Splinedelen worden benaderd met polylijnsegmenten."
+      ],
+      "tips": [
+        "Wanneer laag 0 actief is, gebruiken vullingen de laag HATCH. Vrije hand, CV-spline, Ellipsboog en Spiraal gebruiken een zichtbare, niet-vergrendelde huidige laag of vallen terug op CURVES. Als CURVES niet beschikbaar is, gebruiken ze een genummerde laag CURVES. Blend neemt de laag van de eerste curve over.",
+        "Een SuperHatch-vulling is één groep: klik op één element om de hele vulling te selecteren. In DXF blijven hele elementen blokreferenties en worden gesneden elementen bijgesneden geëxporteerd.",
+        "Aliassen: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+      ]
+    },
+    "editing-modifying": {
+      "title": "Geometrie bewerken: Verplaatsen, Kopiëren, Trimmen, Verlengen, Afronden, Offset, Reeks & Grips",
+      "summary": "Bewerk bestaande tekeningen snel met volledige CAD-bewerkingsopdrachten en direct slepen met grips.",
+      "keywords": [
+        "bewerken",
+        "wijzigen",
+        "verplaatsen",
+        "move",
+        "kopiëren",
+        "copy",
+        "roteren",
+        "rotate",
+        "spiegelen",
+        "mirror",
+        "schalen",
+        "scale",
+        "rekken",
+        "stretch",
+        "trimmen",
+        "trim",
+        "verlengen",
+        "extend",
+        "afronden",
+        "fillet",
+        "afschuinen",
+        "chamfer",
+        "offset",
+        "breken",
+        "break",
+        "samenvoegen",
+        "join",
+        "exploderen",
+        "explode",
+        "reeks",
+        "array",
+        "grip",
+        "grips",
+        "wissen",
+        "erase",
+        "oops",
+        "matchprop",
+        "overkill",
+        "pedit"
+      ],
+      "steps": [
+        "Transformeer geselecteerde objecten met MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) en STRETCH (S).",
+        "Werk kruisingen en hoeken netjes af met TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) en JOIN (J).",
+        "Gebruik BREAKATPOINT om een object op één aangeklikt punt te splitsen.",
+        "Maak evenwijdige geometrie met OFFSET (O) of herhaalde patronen met ARRAY (Rechthoekig, Polair of langs Pad).",
+        "Selecteer een object wanneer er geen opdracht actief is om blauwe Grips te tonen; klik op een grip om eindpunten, middelpunten of stralen rechtstreeks te verplaatsen of aan te passen.",
+        "Gebruik MATCHPROP (MA) om laag, kleur en lijntype tussen objecten over te nemen en OVERKILL om dubbele overlappende lijnen te verwijderen.",
+        "Gebruik OOPS om de laatst gewiste objecten terug te halen."
+      ]
+    },
+    "layers-properties": {
+      "title": "Lagen, Kleuren, Lijntypen, Lijndikten & Eigenschappen",
+      "summary": "Organiseer tekeningen overzichtelijk met Laageigenschappen beheren, ByLayer-overerving en Laagstatussen.",
+      "coreSummary": "Organiseer tekeningen overzichtelijk met Laageigenschappen beheren en ByLayer-overerving.",
+      "keywords": [
+        "laag",
+        "lagen",
+        "layer",
+        "kleur",
+        "lijntype",
+        "gestreept",
+        "lijndikte",
+        "lwt",
+        "bevriezen",
+        "ontdooien",
+        "vergrendelen",
+        "ontgrendelen",
+        "isoleren",
+        "verbergen",
+        "tonen",
+        "bylayer",
+        "eigenschappen",
+        "opschonen",
+        "purge",
+        "layerstate"
+      ],
+      "steps": [
+        "Open Laageigenschappen beheren (LA of de knop Lagen) om lagen aan te maken, de actieve laag te kiezen en standaardkleur, lijntype, lijndikte en plotzichtbaarheid in te stellen.",
+        "Gebruik de laagschakelaars om lagen Aan/Uit te zetten (☀), te Bevriezen/Ontdooien (❄), te Vergrendelen/Ontgrendelen (🔒) of één laag te Isoleren (◎ / LAYISO). Herstel geïsoleerde lagen met LAYUNISO of Alles aan.",
+        "Houd kleur, lijntype en lijndikte van objecten ingesteld op BYLAYER zodat een wijziging aan een laag alle objecten op die laag consequent bijwerkt.",
+        "Schakel LWT op de Statusbalk in om echte millimeterlijndikten op het scherm weer te geven.",
+        "Voer PURGE uit om ongebruikte lagen, blokken en stijlen uit zware geïmporteerde tekeningen op te schonen."
+      ]
+    },
+    "blocks-xrefs": {
+      "title": "Blokken, Dynamische blokken, Attributen & Externe referenties (XREF)",
+      "summary": "Hergebruik standaardcomponenten, bewerk blokdefinities direct op locatie met BEDIT en koppel externe DWG/DXF-referenties.",
+      "coreTitle": "Blokken: Herbruikbare componenten maken & invoegen",
+      "coreSummary": "Hergebruik standaardcomponenten door ze als blokken op te slaan en overal in je tekening in te voegen.",
+      "keywords": [
+        "blok",
+        "blokken",
+        "block",
+        "invoegen",
+        "insert",
+        "bedit",
+        "wblock",
+        "dynamisch blok",
+        "grip",
+        "rekken",
+        "attribuut",
+        "veld",
+        "attdef",
+        "attedit",
+        "attsync",
+        "burst",
+        "exploderen",
+        "explode",
+        "xref",
+        "externe referentie",
+        "xattach",
+        "xclip",
+        "xbind",
+        "anoniem",
+        "ncopy",
+        "symbool"
+      ],
+      "steps": [
+        "Selecteer objecten en voer BLOCK (B) uit om een herbruikbare blokdefinitie met een basispunt op te slaan, en plaats exemplaren met INSERT (I).",
+        "Invoegen › Blokeditor (BEDIT) › Geometrie op tekenveld bewerken opent het blok. Je kunt direct tekenen, wissen of een veldlabel verplaatsen op het tekenveld. Blok opslaan (BSAVE) werkt elk exemplaar bij. Grips toevoegen (DYNBLOCKEDITOR) voegt rek-, spiegel- of rotatiegrips toe. Klik op het blok waar de grip moet komen; het voorbeeld toont wat er meebeweegt.",
+        "Invoegen › Veld toevoegen (ATTDEF) plaatst een gedeeld veld in het blok met de bijbehorende teksthoogte. Waarden bewerken (ATTEDIT) of Eigenschappen past de waarde van één exemplaar aan en voegt een ontbrekende waarde automatisch toe. Velden synchroniseren (ATTSYNC) toont vooraf bij welke exemplaren velden worden toegevoegd of verwijderd voordat je de update toepast.",
+        "WBlock slaat een blok (inclusief velden en grips), geselecteerde objecten of de hele tekening op als .DWG-bestand (R2000-formaat, te openen in andere CAD-programma's); zonder selectie vraagt het wat je wilt opslaan, het basispunt en de bestandsnaam.",
+        "Met Invoegen › Xref koppelen (XATTACH) klik je waar het bestand moet komen of druk je op Enter voor 0,0. Xref bijsnijden (XCLIP) en Xref binden (XBIND) vragen om een referentie aan te wijzen als er niets is geselecteerd. Kies in Xref binden voor Invoegen om de lagen samen te voegen met je eigen lagen, of voor Binden om de lagen apart te houden. Blokken benoemen (RENAMEANONBLOCKS) geeft een naam aan *U…-blokken uit andere CAD-programma's."
+      ]
+    },
+    "symbol-library-domain-tools": {
+      "title": "Symboolbibliotheek, Wandopeningen, Ruimtelabels & Elektrische leidingen",
+      "summary": "Plaats snel deuren, ramen, meubels en elektrosymbolen vanuit de gedockte Symboolbibliotheek, snijd wandopeningen uit, label ruimtes en teken genummerde draden met een draadlijst.",
+      "keywords": [
+        "symbool",
+        "symbolen",
+        "bibliotheek",
+        "palet",
+        "toolpalettes",
+        "deur",
+        "raam",
+        "meubel",
+        "elektra",
+        "wand",
+        "muur",
+        "opening",
+        "ruimte",
+        "label",
+        "oppervlakte",
+        "draad",
+        "leiding",
+        "csv",
+        "codering"
+      ],
+      "steps": [
+        "Tabblad Invoegen → Symboolbibliotheek (TOOLPALETTES) opent een gedockt palet dat open blijft staan: kies een categorie of zoek, en klik op een symbool. Het volgt de cursor met een live voorbeeld en OSNAP — klik om te plaatsen en klik door voor meer exemplaren.",
+        "Druk tijdens het plaatsen op R om 90° te roteren (Shift+R de andere kant op) en op F om te spiegelen. Klik op een ander symbool in het palet om direct te wisselen. Enter of Esc rondt af; een tweede keer Esc sluit het palet.",
+        "Symbolen zijn op ware grootte getekend en worden automatisch naar je tekeningeenheden omgerekend (een deur van 90 cm wordt 900 in een mm-tekening). Elke tegel toont de maat; gebruik Grootte % voor andere maten. Met Recent en ★ Favorieten heb je veelgebruikte symbolen met één klik bij de hand.",
+        "Annoteren → Ruimtes & Bedrading → Wandopening (WALLOPENING): klik op een deur of raam dat op een wand staat — de wand wordt automatisch herkend, de deur wordt gecentreerd en er wordt een haakse opening uitgesneden. Bij MLINE-wanden beweegt de opening mee bij MOVE en sluit de wand weer als je de deur verwijdert. Wanden van LINE/PLINE krijgen een eenmalige uitsnijding aan beide zijden; lopen er meerdere evenwijdige lijnen langs de deur, klik dan eerst de ene wandzijde aan en daarna de andere (tussenliggende spouw- of parallelle wandlijnen worden ook doorgesneden). Ruimtelabel meet tot de wandvlakken: elke lijn van wand tot wand (zoals een scheidingswand of aanrechtlijn) deelt de ruimte op.",
+        "DXF- en DWG-exports behouden MLINE-openingen als vaste wandgeometrie. Bewaar een Desk2D .f2d-project om de koppeling tussen de wand en de deur of het raam te behouden.",
+        "Annoteren → Ruimtelabel (ROOMTAG): typ een ruimtenaam en klik binnen de ruimte, of selecteer eerst een gesloten ruimtecontour en typ de naam. De naam en oppervlakte worden passend bij de ruimte geschaald en op laag A-ROOM geplaatst. Blijf klikken om meer ruimtes te labelen. Bij automatische detectie kan zichtbare begrenzingsgeometrie zoals een getekende kolom de gemeten oppervlakte verkleinen. Verberg meubel- en vloerpatroonlagen om die geometrie uit te sluiten. Om de volledige oppervlakte binnen een gesloten contour te meten, selecteer je deze en kies je Contouroppervlakte gebruiken voordat je de naam typt.",
+        "Annoteren → Draad verbinden (WIRECONNECT): aansluitpinnen lichten op onder de cursor; klik op de eerste pin en daarna op de tweede. Een stippellijn toont de route vooraf. Eén pin kan met meerdere andere pinnen worden verbonden. Hebben twee pinnen al een draad, dan toont het gereedschap het draadnummer en kun je een andere tweede pin kiezen. Draden krijgen unieke nummers (W001 …) op laag E-WIRE. Elektrosymbolen krijgen automatisch componentcodes (F1, S1, H1 …).",
+        "Annoteren → Draadlijst (WIREREPORT) toont elke draad met coderingen in een tabel, laat je een CSV downloaden of plaatst de lijst als tabel op de tekening (klik waar deze moet komen). Hernummeren (AUTOWIRENUM) nummert W001… opnieuw in tekenvolgorde."
+      ],
+      "tips": [
+        "Typ je een andere opdracht terwijl Wandopening of Draad verbinden wacht, dan wordt het gereedschap automatisch afgesloten en start de nieuwe opdracht. Bij Ruimtelabel is getypte tekst de ruimtenaam: druk eerst op Enter of Esc.",
+        "Selecteer eerst twee elektrosymbolen en start Draad verbinden: klik op de gewenste pinnen, of druk op Enter om de dichtstbijzijnde vrije pinnen te verbinden."
+      ]
+    },
+    "dimensions-annotation": {
+      "title": "Maatvoeringen, Tekst, Verwijslijnen, Tabellen & GD&T-toleranties",
+      "summary": "Annoteer tekeningen nauwkeurig met associatieve maatvoeringen, meerregelige tekst, verwijslijnen, formuledatabellen en vorm- en plaatstoleranties.",
+      "coreTitle": "Maatvoeringen, Tekst & Verwijslijnen",
+      "coreSummary": "Annoteer tekeningen nauwkeurig met associatieve maatvoeringen, meerregelige tekst en verwijslijnen.",
+      "keywords": [
+        "maatvoering",
+        "maat",
+        "dimension",
+        "dim",
+        "lineair",
+        "uitgelijnd",
+        "hoek",
+        "straal",
+        "diameter",
+        "dimstyle",
+        "stijl",
+        "spell",
+        "spellingcontrole",
+        "tekst",
+        "mtext",
+        "verwijslijn",
+        "leader",
+        "mleader",
+        "tabel",
+        "bom",
+        "stuklijst",
+        "formule",
+        "csv",
+        "tolerantie",
+        "gdt",
+        "arctext",
+        "schaal"
+      ],
+      "steps": [
+        "Annoteren → Slimme maatvoering (SMARTDIM) toont een voorbeeld voor één vlak onderdeel in Modelruimte. Selecteer eerst de contour en alle gaten of gebruik Onderdeel kiezen. Vanaf referentie (Basislijn) meet vanaf de linker- en onderrand, Ketting vanaf het vorige middelpunt. Toepassen of Enter voegt bewerkbare maatvoeringen, middelpuntmarkeringen voor gaten en geverifieerde horizontale of verticale symmetrieassen toe op laag CENTER. Esc annuleert en Ctrl+Z maakt ongedaan. Lijn gedraaide onderdelen eerst uit. Controleer referenties, sleuven, stralen, uitsparingen en toleranties afzonderlijk.",
+        "Annoteren → Werktekening plaatst een compleet onderdeel passend op een blad. Start in Modelruimte en selecteer eventueel de contour en alle gaten. Controleer het voorbeeld en de waarschuwingen, kies een lokaal bladprofiel of vul materiaal en tolerantie in, en klik op Blad maken. Gebruik Plotten voor PDF of Opslaan als voor DXF. Ongedaan maken verwijdert het blad en de nieuwe maatvoeringen samen.",
+        "Auto gebruikt een gatentabel voor dicht op elkaar liggende posities en gebogen uiteinden zonder rechte referentieranden. Een virtueel punt linksonder is de hoek van het begrenzingskader. Bevestig het bewerkingsnulpunt afzonderlijk. P-rijen volgen een gesloten getrapte contour. Sleuven tonen breedte × totale lengte en hoek vanaf X. Afschuiningen tonen horizontale × verticale benen bij de oorspronkelijke hoek. Werk tabellen na wijzigingen bij.",
+        "Werktekening → Tekenassistent vergelijkt het model met een eerder geopend tabblad. Selecteer maximaal tien voorbeeldtabbladen om gangbare presentatie-instellingen voor te stellen. Controleer ze, kies Voorgestelde stijl gebruiken en sla een benoemd profiel op voor hergebruik. Normen dienen als aandachtspunten voor lokale controle. Verifieer specificaties en referentiepunten met de constructeur.",
+        "Bedrijfssjabloon en referenties regelt kader, bladtaal, opmerkingen en maatvoeringsstijl. Een gekozen XY-oorsprong dwingt een tabel af met getekende offsets langs de tekenassen. P-rijen volgen de hoekpunten van de contour op volgorde. Een paar B-rijen geeft de eindpunten van een lijn op een buiglaag. Controleer buiggegevens afzonderlijk. Detailvoorstellen gebruiken Modelcoördinaten.",
+        "Maak associatieve maatvoeringen met DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) en DIMORDINATE (DOR).",
+        "Stel tekststijlen, teksthoogte van maatvoeringen, pijl-/streepstijl, toleranties en precisie live in via het zijpaneel met STYLE en DIMSTYLE (ook bereikbaar via Instellingen → Maatvoeringsstijlen bewerken).",
+        "Controleer tekeningannotaties op typfouten met het live SPELL-paneel — klik op een gemarkeerd woord om er op het tekenveld naartoe te zoomen, pas werkplaatssuggesties toe of voeg vakbegrippen toe aan je persoonlijke woordenboek.",
+        "Plaats enkelregelige TEXT (DT), meerregelige MTEXT (MT) met tekstterugloop, of verwijslijnen met LEADER / MLEADER.",
+        "Gebruik ARCTEXT om tekst langs een boog te plaatsen.",
+        "Voeg stuklijsten in met TABLE (ondersteunt live formules zoals =SUM(C2:C4) en CSV-import via DATALINK). TOLERANCE opent een GD&T-kaderbouwer: kies het kenmerksymbool, diameter, tolerantie, materiaalvoorwaarde en referentieletters via menu's. Voeg controlerijen toe voor een gestapeld kader; het voorbeeld toont elke cel vóór plaatsing.",
+        "TABLE, FIELD, TOLERANCE en DATALINK worden op het tekenveld geplaatst: na het dialoogvenster volgt het object de cursor als transparant voorbeeld met OSNAP; klik om te plaatsen (of typ x,y), Esc annuleert. Een GD&T-kader kan een verwijslijn met pijl tekenen — klik eerst op het gat of de rand, en daarna waar het kader moet komen.",
+        "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT en STROKEFONT werken mét of zonder voorafgaande selectie: zonder selectie vragen ze om objecten op het tekenveld aan te wijzen en op Enter te drukken. QDIM toont de kettingmaten daarna als voorbeeld totdat je klikt waar de maatlijn moet komen. ARCTEXT, DIMJOGGED en DIMBREAK hebben één object nodig: klik het aan (Enter niet nodig) of selecteer het vooraf.",
+        "Annoteren › Maat-, verwijslijn- & datagereedschappen: Maat onderbreken (DIMBREAK: klik op een maatvoering voor een handmatige onderbreking, of kies Automatisch om kruisingen in geselecteerde of alle zichtbare maatvoeringen te onderbreken). Auto-afstand (DIMAUTOSPACE) houdt kortere maten binnen langere en verplaatst krappe tekst of kruisende hulplijnen naar buiten; wijzigingen worden vooraf getoond voordat ze op de hele tekening worden toegepast. Controlemaat (DIMINSPECT) kiest label, frequentie en vorm; Verwijslijnen uitlijnen (MLEADERALIGN) lijnt uit op een aangeklikte lijn; Objecten nummeren (TCOUNT) en Werkblad (WORKSHEET) gebruiken tekeninggeometrie. Graveertekst (STROKEFONT) bewaart een bewerkbare kopie op een verborgen laag."
+      ]
+    },
+    "parametric-constraints": {
+      "title": "2D Parametrische beperkingen, Metingen & Stuklijstextractie (BOM)",
+      "summary": "Vergrendel geometrische relaties tussen objecten en meet direct afstanden, oppervlakten en aantallen objecten.",
+      "coreTitle": "Afstanden, oppervlakten & coördinaten meten",
+      "coreSummary": "Meet direct afstanden, hoeken, oppervlakten en puntcoördinaten.",
+      "keywords": [
+        "parametrisch",
+        "beperking",
+        "beperkingen",
+        "constraint",
+        "samenvallend",
+        "evenwijdig",
+        "loodrecht",
+        "gelijk",
+        "vastzetten",
+        "afstand",
+        "dist",
+        "oppervlakte",
+        "area",
+        "meten",
+        "snel meten",
+        "measuregeom",
+        "tellen",
+        "count",
+        "bom",
+        "stuklijst",
+        "dataextraction",
+        "rekenmachine",
+        "calc"
+      ],
+      "steps": [
+        "Gebruik het tabblad Parametrisch om live 2D-beperkingen toe te passen (Samenvallend, Evenwijdig, Loodrecht, Horizontaal, Verticaal, Gelijk, Concentrisch, Raaklijn, Vastzetten) en variabelen te beheren in PARAMETERS.",
+        "Schakel Snel meten (MEASUREGEOM) in op het tabblad Beeld om live tussenruimten en hoeken te zien door simpelweg binnen ruimtes of openingen te zweven.",
+        "Gebruik DIST (DI) voor afstand en hoek tussen twee punten, AREA (AA) voor omtrek en oppervlakte, ID voor puntcoördinaten en CAL voor de ingebouwde QuickCalc-rekenmachine.",
+        "Gebruik COUNT om blokken en geometrie in de hele tekening te tellen, of DATAEXTRACTION (DX) om een gestructureerde CSV- of stuklijsttabel (BOM) te exporteren."
+      ]
+    },
+    "layouts-plotting-pdf": {
+      "title": "Papierruimte-lay-outs, Viewports (MVIEW) & Vector-PDF plotten",
+      "summary": "Bereid op schaal gemaakte afdrukbladen voor in de Papierruimte en exporteer haarscherpe vector-PDF-, SVG-, PNG- of eTransmit-pakketten.",
+      "coreTitle": "Vector-PDF plotten & exporteren",
+      "coreSummary": "Exporteer haarscherpe vector-PDF-, SVG- of PNG-bestanden uit je tekening.",
+      "keywords": [
+        "lay-out",
+        "layout",
+        "papierruimte",
+        "pspace",
+        "mspace",
+        "mview",
+        "viewport",
+        "plotten",
+        "plot",
+        "afdrukken",
+        "pdf",
+        "publiceren",
+        "publish",
+        "schaal",
+        "monochroom",
+        "onderhoek",
+        "svg",
+        "png",
+        "etransmit",
+        "zip"
+      ],
+      "steps": [
+        "Schakel op de Statusbalk onderaan over van Model naar een Lay-out-tabblad (bijv. Layout1 / Layout2) om je blad met kader en onderhoek te bekijken.",
+        "Gebruik LAYOUT en MVIEW om papierformaat (A4–A0, ANSI/Arch), afdrukstand, schaal (1:1, 1:50, 1:100, Passend), monochrome plotstijl en meerdere geschaalde viewports in te stellen.",
+        "Druk op Ctrl+P of voer PLOT uit om rechtstreeks vanuit de browser of desktop-app een haarscherpe, doorzoekbare vector-PDF te exporteren.",
+        "Gebruik PUBLISH om meerdere lay-outs samen te exporteren, of ETRANSMIT om DWG, DXF, F2D, rasteronderleggers en een manifest in één ZIP-archief te bundelen."
+      ]
+    },
+    "sheets-publish-package": {
+      "title": "Bladen, Viewports, Publiceren & Pakket (Uitvoer › Bladen & Publiceren)",
+      "summary": "Maak afdrukbladen met geschaalde viewports, verberg lagen per viewport, publiceer meerdere bladen naar één PDF en verpak of wissel de tekening uit.",
+      "keywords": [
+        "blad",
+        "lay-out",
+        "layout",
+        "viewport",
+        "mview",
+        "vplayer",
+        "vp freeze",
+        "pagina-instelling",
+        "publiceren",
+        "publish",
+        "bladenset",
+        "sheetset",
+        "inhoudsopgave",
+        "plotstijl",
+        "ctb",
+        "stb",
+        "pentabel",
+        "etransmit",
+        "zip",
+        "sjabloon",
+        "dwt",
+        "f2dt",
+        "dwg",
+        "git"
+      ],
+      "steps": [
+        "Uitvoer › Bladen & Publiceren › Bladen (LAYOUT) toont je bladen. Desk2D start elke tekening met twee automatische bladen; hernoem er een of voeg een viewport toe en het wordt jouw eigen blad.",
+        "MVIEW plaatst een viewport met de muis: klik twee hoekpunten op het blad. Hoeken snappen op de bladrand, marge, onderhoek en andere viewports. Typ 50 voor 1:50 of FIT voor automatische schaal; ARRANGE vult het blad met gelijkmatige viewports. Enter of Esc rondt af.",
+        "VPLAYER verbergt of toont een laag in slechts één viewport: typ de laagnaam (bijv. MEUBELS). Typ de naam opnieuw om de laag weer te tonen. Werkt ook vanuit Modelruimte — Desk2D schakelt automatisch naar het blad.",
+        "PAGESETUP stelt papierformaat, afdrukstand, schaal, onderhoek, bladtitel en tekeningnummer in. PLOTSTYLE stelt de pentabel in: schermkleur → papierkleur en pendikte.",
+        "PUBLISH slaat de aangevinkte bladen op als één PDF (met PDF-lagen). SHEETSET doet hetzelfde over meerdere tekeningen heen, nummert de bladen en kan een bladoverzichtstabel op het tekenveld plaatsen.",
+        "Verpakken & Uitwisselen: ETRANSMIT maakt een ZIP met de tekening, DXF, pentabellen en bestandenlijst; TEMPLATE slaat een .dwt (DWG-sjabloon) en optioneel een .f2dt op; SAVEGIT slaat een tekstformaat op voor versiebeheer (voert nooit commits uit); DWGOUTMODERN slaat DWG + DXF op en toont de weggeschreven DWG-versie."
+      ],
+      "tips": [
+        "Elke export toont exact wat er is weggeschreven (bestanden, groottes, DWG-versie) — niets wordt stilzwijgend gedownload.",
+        "Open een .dwt of .f2dt via Openen om een nieuwe tekening vanaf dat sjabloon te starten."
+      ]
+    },
+    "scripting-automation": {
+      "title": "CAD LISP (.lsp), Batchscripts (.scr), DWG vergelijken & Controle (Audit)",
+      "summary": "Automatiseer terugkerend tekenwerk, vergelijk tekeningrevisies visueel en herstel beschadigde imports.",
+      "keywords": [
+        "lisp",
+        "cadlisp",
+        "appload",
+        "script",
+        "scr",
+        "macro",
+        "automatisering",
+        "vergelijken",
+        "dwgcompare",
+        "revisie",
+        "trace",
+        "audit",
+        "herstellen",
+        "alias",
+        "aliasedit"
+      ],
+      "steps": [
+        "Typ elke CAD LISP-expressie die begint met ( rechtstreeks in de Opdrachtregel. Gebruik voor langere code de Scriptconsole (Extra → LISP, Script uitvoeren of JS-macro) — zie “Scripts & macro's: werk automatisch herhalen”.",
+        "Gebruik DWGCOMPARE om twee tekeningen visueel over elkaar te leggen (rood/groene verschillen + revisiewolken) en wijzigingen tussen revisies te controleren.",
+        "Gebruik TRACE om niet-destructieve opmerkingen over een beschermde basistekening te tekenen zonder de oorspronkelijke geometrie te wijzigen.",
+        "Maak je eigen snelopdrachten met ALIASEDIT en voer AUDIT uit om de integriteit van de tekeningdatabase te controleren en te herstellen."
+      ]
+    },
+    "compare-bom-review": {
+      "title": "Revisies vergelijken, Tellen, Stuklijst (BOM) & Klantbeoordeling",
+      "summary": "Zie wat er tussen twee revisies is veranderd, tel blokken, maak een stuklijst met aantallen, controleer een tekening vóór export en verzamel opmerkingen van klanten.",
+      "keywords": [
+        "vergelijken",
+        "dwgcompare",
+        "revisie",
+        "verplaatst",
+        "tellen",
+        "count",
+        "bom",
+        "stuklijst",
+        "onderdelenlijst",
+        "dataextraction",
+        "csv",
+        "attributen",
+        "trace",
+        "beoordeling",
+        "review",
+        "redline",
+        "opmerkingen",
+        "shareviewer",
+        "importredlines",
+        "preexportaudit",
+        "preflight",
+        "audit"
+      ],
+      "steps": [
+        "Extra › DWG vergelijken: open beide revisies en klik op Vergelijken; het dialoogvenster schat op basis van de namen welke tekening ouder is (pas dit zo nodig aan). Rood = verwijderd, groen = toegevoegd, blauw = verplaatst, geteld van de oudere naar de nieuwere tekening. De resultatenkaart blijft naast de tekening staan met filters, CSV exporteren en \"Toegevoegde objecten kopiëren\" (slaat duplicaten en lijnen met lengte nul over).",
+        "Extra › Tellen: telt de hele tekening of je selectie, waarschuwt bij op elkaar gestapelde blokken (\"Extra kopieën selecteren\" en daarna Delete), en plaatst een tel-tabel op de plek waar je klikt.",
+        "Extra › Stuklijst (BOM): één rij per blok met Aantal en één kolom per attribuut (bijv. artikelnummer). Kies rijen, bloktypen en kolommen, en klik op CSV downloaden (gebruik \";\" voor Europese Excel-versies) of plaats de tabel op het tekenveld met transparant voorbeeld en objectsnaps.",
+        "Extra › Controle vóór export → Opschonen & voorbereiden toont vooraf reparaties, overlappende lijnen en optioneel Samenvoegen op dezelfde laag (0,001 mm). Pas eenmaal toe en maak ongedaan met Ctrl+Z. Controleer resterende meldingen vóór DXF-export. De controle meldt tekeningfouten, objecten met lengte nul, hoogtewaarden (Z), losse lijnuiteinden, overlappende maatvoeringen en gestapelde kopieën — elk met \"Selecteren & zoomen\" en een oplossing. Controleren & herstellen vraagt bevestiging voordat er iets wordt verwijderd (Ctrl+Z maakt ongedaan).",
+        "Beeld › Beoordelingstrace: een rode opmerkingenlaag boven op de tekening; de tekening zelf verandert nooit. Extra › Delen voor beoordeling slaat een offline HTML-pagina op voor je klant; het door hen opgeslagen .json-bestand komt via Opmerkingen importeren terug als een nieuwe (inactieve) beoordelingslaag."
+      ]
+    },
+    "autosave-recovery": {
+      "title": "Automatisch opslaan, Crashherstel & Prestaties bij grote DWG's",
+      "summary": "Begrijp hoe automatisch opslaan over meerdere vensters je werk beschermt en hoe de 2D-engine DWG's met 140.000+ objecten soepel houdt.",
+      "keywords": [
+        "automatisch opslaan",
+        "autosave",
+        "herstel",
+        "crash",
+        "terugzetten",
+        "indexeddb",
+        "opslag",
+        "quotum",
+        "prestaties",
+        "traag",
+        "haperen",
+        "fps",
+        "zwaar",
+        "groot",
+        "rds",
+        "meerdere vensters"
+      ],
+      "steps": [
+        "Elk geopend venster heeft een eigen geïsoleerde autosave-slot (veilig bij meerdere tabbladen en Windows RDS-servers met meerdere gebruikers).",
+        "Kleine en middelgrote tekeningen worden snel automatisch opgeslagen in de browseropslag; grote tekeningen (4.000+ hoofdniveau-objecten of 12.000+ blokobjecten) schakelen automatisch over op asynchroon opslaan in IndexedDB zodat typen en pannen nooit blokkeren.",
+        "Sluit een venster onverwacht met niet-opgeslagen wijzigingen, klik dan bij de volgende start op Autosave herstellen in de balk met tekeningtabbladen.",
+        "Grote tekeningen gebruiken een ruimtelijke 2D BVH-index, per stijl gegroepeerde Canvas2D-rendering, frustum culling en tweelaags canvas-updates zodat aanwijzen, snappen, pannen en zoomen vloeiend blijven."
+      ],
+      "tips": [
+        "Vergeet niet om afgerond werk met Ctrl+S op schijf op te slaan — automatisch opslaan is bedoeld voor crashherstel, niet voor permanente archivering."
+      ]
+    },
+    "desktop-associations-faq": {
+      "title": "Windows Desktop-app, Webmodus & Standaard bestandskoppelingen",
+      "summary": "Schakel tussen de eigen App-modus en Browser-webmodus, installeer Startmenu-snelkoppelingen en open .DWG/.DXF-bestanden door te dubbelklikken in Verkenner.",
+      "keywords": [
+        "windows",
+        "desktop",
+        "app",
+        "web",
+        "snelkoppeling",
+        "startmenu",
+        "standaardapp",
+        "bestandskoppeling",
+        "koppelingen",
+        "verkenner",
+        "dubbelklikken",
+        "microsoft store",
+        "store",
+        "openen met",
+        "als standaard instellen",
+        "ctrl+n",
+        "ctrl+w",
+        "poort",
+        "offline",
+        "faq",
+        "probleemoplossing"
+      ],
+      "steps": [
+        "App-modus (Desk2D-App.cmd) opent een strak eigen venster op lokale poort 42741 waarin Ctrl+N, Ctrl+W en Ctrl+S direct door de CAD-editor worden afgehandeld in plaats van door je browser.",
+        "Webmodus (Desk2D-Web.cmd) opent Desk2D als standaard browsertabblad op lokale poort 42740 (gebruik Alt+N voor een nieuw leeg tekeningtabblad).",
+        "Om .dwg-, .dxf-, .f2d- en .dwt-bestanden direct vanuit Windows Verkenner te openen, ga je naar Instellingen (⚙ Instellingen of OPTIONS) → Windows standaard-app & bestandskoppelingen, vink je de bestandstypen aan en klik je op Als standaard instellen. Elke rij toont welk programma dat type momenteel opent.",
+        "Microsoft Store-versie: Windows laat je standaard-apps alleen zelf kiezen. Klik op Windows-instellingen openen (opent direct op de pagina Standaard-apps voor Desk2D), klik op een bestandstype zoals .dxf, kies Desk2D en klik op Standaard instellen. De status in Desk2D wordt bijgewerkt zodra je terugkeert.",
+        "Microsoft Store-versie: updates worden automatisch via Microsoft Store geïnstalleerd. Om direct bij te werken open je Microsoft Store → Bibliotheek → Updates ophalen.",
+        "Voor \"Als standaard instellen\" in de app zijn geen beheerdersrechten nodig: bestandstypen worden voor jouw Windows-gebruiker geregistreerd. Het MSI-installatieprogramma registreert Desk2D daarnaast voor alle gebruikers van de pc; Windows vraagt elke gebruiker nog wel om de standaard in Instellingen te bevestigen.",
+        "Desk2D werkt zichzelf standaard automatisch bij: nieuwe versies worden op de achtergrond gedownload en geïnstalleerd wanneer je Desk2D sluit of start zonder open tekening — nooit over niet-opgeslagen bewerkingen heen. Pas dit aan (Automatisch, Eerst vragen of Uit) via Instellingen (OPTIONS) → App-updates & Privacy, of controleer direct met de opdracht CHECKUPDATE (UPDATE). De venstertitel toont de geopende tekening en je Desk2D-versie.",
+        "Wanneer je het laatste App-modus-venster sluit, stopt de lokale loopback-backend automatisch na 30 seconden inactiviteit."
+      ],
+      "tips": [
+        "Opent een bestand toch in een ander programma, dan wil Windows dat je de wijziging bevestigt: klik op Windows-instellingen openen, kies Desk2D voor dat bestandstype en klik op Standaard instellen.",
+        "Anonieme updatestatistieken (besturingssysteem, versie, land — nooit tekeningen of IP-adres) zijn een apart, optioneel selectievakje; automatische updates werken ook zonder.",
+        "Installatieversie: om een bestandstype terug te zetten vink je het uit en klik je op Wijzigingen toepassen: het keert terug naar het vorige programma. Heb je Desk2D ervoor gekozen in Windows-instellingen, wijzig het dan daar (Standaard-apps → Een standaard instellen voor een bestandstype)."
+      ]
+    },
+    "dynamic-parametric-constraints": {
+      "title": "Dynamische parametrische beperkingen tijdens het tekenen (CONSTR / F6)",
+      "summary": "Leid geometrische en maatbeperkingen live af tijdens het schetsen, sleep grips met realtime doorrekening en klik op badges op het tekenveld om beperkingen te bewerken of te verwijderen.",
+      "keywords": [
+        "beperking",
+        "beperkingen",
+        "constraint",
+        "parametrisch",
+        "afleiden",
+        "dynamisch",
+        "dof",
+        "vrijheidsgraden",
+        "horizontaal",
+        "verticaal",
+        "loodrecht",
+        "evenwijdig",
+        "raaklijn",
+        "samenvallend",
+        "concentrisch",
+        "gelijk",
+        "vastzetten",
+        "f6"
+      ],
+      "steps": [
+        "Schakel Live beperkingen (CONSTR) in via de Statusbalk, het Lint-tabblad Parametrisch of druk op F6 (of typ CONSTRAINTINFER).",
+        "Teken met LINE, PLINE, RECTANG, CIRCLE of ARC — live afleidingsbadges (H, V, ⊥, ∥, T, ●, ◎) geven een voorbeeld en lijnen geometrie magnetisch uit terwijl je de cursor beweegt.",
+        "Houd Ctrl ingedrukt tijdens het tekenen om het afleiden van beperkingen voor één klik tijdelijk te onderbreken.",
+        "Typ een exacte lengte, straal, diameter of rechthoekmaten om automatisch een sturende maatvoering toe te voegen (schakelaar Auto-Dim). Auto-beperken werkt anders: dat voegt de vormregels toe waaraan bestaande geometrie al voldoet, zonder duplicaten.",
+        "Klik op een beperkingsbadge op het tekenveld om deze te selecteren en druk op Delete om alleen die ene te verwijderen; klik nogmaals op een maatbadge om de waarde te wijzigen. Meerdere regels op één punt worden samengevouwen tot een \"+N\"-badge.",
+        "Parameters (tabblad Parametrisch) toont alle variabelen en elke beperking met het bijbehorende object: bewerk een variabele in de tabel en de tekening werkt direct naast het paneel bij; klik op een rij om die beperking op het tekenveld te selecteren.",
+        "Een maatwaarde kan een getal, een variabele (breedte) of een formule (breedte/2 + 10) zijn. Bij een conflict met een nieuwe regel noemt de melding de regel die in de weg zit en kun je die met één klik verwijderen.",
+        "Beperking verwijderen (DELCONSTRAINT) verwijdert de beperkingen van de gekozen objecten; alles verwijderen vraagt eerst om bevestiging. DOF-controle noemt de objecten die nog vrij kunnen bewegen of te veel regels hebben (rood/blauw op het tekenveld); met de chips selecteer je ze direct."
+      ],
+      "tips": [
+        "Geometrie met beperkingen krijgt een kleur volgens de vrijheidsgraden: lichtblauw = kan nog bewegen, groen = volledig bepaald, rood = overbepaald/conflict (aan/uit via Badges).",
+        "Nieuwe maatvoeringen houden het eerst gekozen object op zijn plaats, zodat het aanpassen van een breedte de tegenoverliggende zijde of hoogte niet verschuift.",
+        "Sleep grips van vormen met beperkingen om verbonden lijnen en bogen in realtime te zien meebewegen."
+      ]
+    },
+    "2d-sheet-nesting": {
+      "title": "2D Nesting Studio voor plaatmateriaal (NEST)",
+      "summary": "Plaats gesloten 2D-onderdelen zo efficiënt mogelijk op standaardplaten met batch-import van meerdere bestanden, een Excel-achtige onderdelentabel, nerf-/rotatie-instellingen en DXF-export per plaat.",
+      "keywords": [
+        "nest",
+        "nesting",
+        "2d nesting",
+        "plaat",
+        "lay-out",
+        "onderdelen",
+        "batch",
+        "dxf",
+        "dwg",
+        "svg",
+        "nerf",
+        "zaagsnede",
+        "kerf",
+        "laser",
+        "plasma",
+        "multiplex",
+        "spreadsheet"
+      ],
+      "steps": [
+        "Open Uitvoer → 2D Nesting (of typ NEST / NESTING in de Opdrachtregel).",
+        "Gebruik geometrie uit de huidige tekening of importeer meerdere .dxf-, .dwg-, .svg- of .f2d-onderdeelbestanden in één batch rechtstreeks in Nesting Studio.",
+        "Bewerk aantallen, toegestane rotaties, nerfvergrendeling, prioriteit en plaatafmetingen/marges in de Excel-achtige onderdelentabel.",
+        "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Toepassen op tekening."
+      ]
+    },
+    "engrave-file-name": {
+      "title": "Bestandsnaam graveren in DXF-onderdelen (ENGRAVETEXT)",
+      "summary": "Zet de bestandsnaam, een deel ervan of vrije tekst in elk onderdeel als enkelregelige graveertekst op een eigen laag en penkleur — voor de geopende tekening of een batch van 100+ DXF-bestanden, bestand voor bestand te controleren voordat er iets wordt opgeslagen.",
+      "keywords": [
+        "graveren",
+        "engrave",
+        "graveertekst",
+        "bestandsnaam",
+        "label",
+        "onderdeelnummer",
+        "laser",
+        "batch",
+        "dxf",
+        "pen",
+        "laag",
+        "stroke font",
+        "enkelregelig",
+        "markeren"
+      ],
+      "steps": [
+        "Open Uitvoer → Naam graveren (of typ ENGRAVETEXT / ENGRAVE). Selecteer eerst een onderdeel om de tekst tot dat onderdeel te beperken; anders wordt de grootste gesloten contour van de geopende tekening gebruikt.",
+        "Kies onder Regels & Uitvoer de graveerlaag, pennummer (kleur), enkelregelig lettertype, Plaatsingsregel (Auto of een hoek/rand zoals Linksonder), teksthoogte, minimumhoogte, subregel-%, marge en rotatie. Sla dit op als voorinstelling voor de volgende keer.",
+        "Gebruik Bestandsnaamregels (+ Links inkorten, + Rechts inkorten, + Vervangen) om een deel van elke bestandsnaam te extraheren — bijv. 1_1234-rev3_dex2.dxf → 1234-rev3 door links in te korten bij de 1e \"_\" vanaf links en rechts bij de 1e \"_\" vanaf rechts. Gebruik \"Aan alle bestanden toevoegen\" om batchbrede tekst (bijv. \"charge 41235\") voor, achter of onder de tekst te zetten, of pas het sjabloon aan met tokens zoals {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
+        "Klik op + Bestanden toevoegen of + Map toevoegen (of sleep bestanden) om een batch toe te voegen. Elke rij toont de bestandsnaam, de te graveren tekst (direct bewerkbaar), de subregel, hoogte, pasvorm en waarschuwingen.",
+        "Blader met de pijltjestoetsen of Vorige/Volgende en vergelijk Voor / Na. Klik ergens in het voorbeeld (of sleep in Na) om de gravure voor dat bestand te plaatsen; 90° roteren, Auto plaatsen, exacte X / Y en hoogte per bestand (H) staan onder het voorbeeld.",
+        "Klik voor de geopende tekening op Toepassen op tekening (één stap Ongedaan maken) of op Plaatsen op tekenveld om de positie zelf aan te klikken met voorbeeld en objectsnaps (een rood kader wordt niet geplaatst; R roteert, Esc annuleert en brengt de batch terug). De geopende tekening wordt alleen ter plekke aangepast. Klik voor batchbestanden op Opslaan: ervoor wordt niets weggeschreven, originelen worden nooit zonder vragen overschreven en er wordt een rapport (CSV/JSON) meegeleverd."
+      ],
+      "tips": [
+        "Tekst die niet past bij de minimumhoogte, of geen gesloten contour heeft, krijgt de status \"Controleren\" en wordt pas opgeslagen nadat je deze verplaatst of de instellingen aanpast.",
+        "Kies \"Geëxplodeerde lijnen\" wanneer de laser-/CAM-software geen TEXT-objecten leest. TEXT gebruikt het bijbehorende enkelregelige SHX-lettertype (simplex.shx, romans.shx …).",
+        "Oude gravure vervangen verwijdert tekst en herkende Desk2D-graveerlijnen binnen het onderdeel. Ongemarkeerde lijnen en polylijnen blijven behouden, inclusief lijnen uit oudere exports.",
+        "De graveerlaag blijft gescheiden van de snijlaag, zodat de machine er een markeerpen aan kan koppelen. Bevat een tekening al zijn snijcontour op die laag, dan wordt de rij geblokkeerd totdat je een andere laag kiest.",
+        "De ingebouwde enkelregelige lettertypen bevatten alleen hoofdletters, dus de tekst wordt in hoofdletters getoond en weggeschreven. Tekens die het lettertype niet kan tekenen blokkeren de rij totdat de tekst is aangepast."
+      ]
+    },
+    "ai-to-laser-studio": {
+      "title": "AI → Laser Studio — Illustrator (.ai) naar lasersnijklare bestanden (AILASER)",
+      "summary": "Bereid complexe Adobe Illustrator (.ai)-, SVG-, PDF- of open CAD-tekeningen automatisch voor op lasersnijden zonder detailverlies: laag-/bewerkingskoppeling (CUT / SCORE / ENGRAVE), micro-openingen sluiten, overlappen samenvoegen, automatische bruggen op losse eilanden, vloeiende rakende bogen fitten en DXF/SVG-export met één klik.",
+      "keywords": [
+        "ai",
+        "illustrator",
+        "ailaser",
+        "laser",
+        "cut",
+        "score",
+        "graveren",
+        "engrave",
+        "sjabloon",
+        "brug",
+        "tab",
+        "eiland",
+        "overlap",
+        "union",
+        "opening",
+        "boog",
+        "r12",
+        "svg",
+        "lightburn",
+        "batch",
+        "wijzigingen",
+        "verschil",
+        "diff",
+        "vergelijken"
+      ],
+      "steps": [
+        "Open Extra → AI → Laser (of typ AILASER / AILASERSTUDIO). Met een geopende tekening of geselecteerde objecten laadt de studio direct; klik bij een lege tekening op + Bestanden toevoegen of sleep een of meer .ai/.svg/.pdf-bestanden naar het venster.",
+        "Vergelijk Voor en Na naast elkaar of met de schuifregelaar. Wijzigingen tonen (standaard aan) maakt alles wat gelijk bleef in Na grijs en markeert alleen wat veranderde — verwijderde dubbele snijlijnen (gestreept, ✕), gesloten openingen en samengevoegde segmenten (○), paden verplaatst naar SCORE/ENGRAVE (◇), herstelde of samengevoegde contouren (□), toegevoegde bruggen (■) en plekken die nog aandacht vragen (▲) — elk met een eigen kleur, lijnstijl en symbool. Gladgemaakte paden (curven omgezet naar bogen, gestippeld) zijn ook een aparte categorie. Klik op een legenda-chip om een categorie te verbergen of te tonen; schakel Wijzigingen tonen uit voor de normale CUT/SCORE/ENGRAVE-kleuren. In Voor legt de legenda ook de gevonden probleemmarkeringen in het origineel uit: losse eilanden (paars gestreept), open uiteinden (rode stippen) en kruisingen (oranje ringen).",
+        "Klik op een regel in het wijzigingsoverzicht (bijvoorbeeld \"1 duplicaat verwijderd…\") om Voor en Na precies op die plek in te zoomen; klik opnieuw om naar het volgende punt te springen (1/3, 2/3 …). Druk op Esc of Volledig passend om de markering te wissen en uit te zoomen.",
+        "Controleer het scorebord (Open snijlijnen, Kruisingen, Eilanden, Gefitte bogen, Knooppunten, Afmeting in mm) en pas eventueel de rol van een Illustrator-laag direct aan (Auto / CUT / SCORE / ENGRAVE / Negeren).",
+        "Kies een voorinstelling (Auto Cut + Score, Alleen snijden of Exacte curven behouden), stel brugbreedte, openingstolerantie, curvetolerantie (standaard 0,03 mm) of een optionele doelbreedte in mm in.",
+        "Klik op Toepassen op tekening om het actieve tekenveld in één stap Ongedaan maken (Ctrl+Z) te vervangen door schone CUT/SCORE/ENGRAVE-lagen, of klik op Opslaan voor lasersnijklare DXF R12, DXF R2000 of 1:1 mm SVG (los bestand of batch-ZIP + CSV/JSON-rapport)."
+      ],
+      "tips": [
+        "Open binnendetails binnen gesloten vormen (decoratieve lijnen, nerven, vouwlijnen) worden automatisch naar SCORE gestuurd, zodat geen enkel fijn detail verloren gaat terwijl CUT 100% gesloten blijft.",
+        "Losse binneneilanden (diepte ≥ 2 binnen een uitgesneden gat) worden automatisch verankerd met strakke tegenoverliggende bruggen (tabs) zodat er niets uitvalt tijdens het snijden.",
+        "Vloeiend rakend boogfitten vervangt zware splines en dichte microsegmenten door echte cirkelbogen (<= 0,03 mm koordefout), voor snel en schroeivrij G02/G03-lasersnijden in zowel DXF R12 als SVG.",
+        "Gladgemaakte paden (curven opnieuw gefit als bogen) raken meestal bijna elk pad; daarom start die categorie verborgen in Wijzigingen tonen — behalve wanneer gladmaken de enige geometrische wijziging in dat bestand is. Klik op de chip om te zien welke curven zijn omgezet.",
+        "De badge toont alleen ✓ Lasersnijklaar wanneer niets controle vereist (import- of opschoningswaarschuwingen); anders staat er ⚠ Lasersnijklaar — controleer waarschuwingen, overeenkomstig de status Controleren in de bestandenlijst."
+      ]
+    },
+    "dxf-laser-cleanup": {
+      "title": "DXF Laser-opschoning — één tekening of een batch (LASERCLEAN)",
+      "summary": "Verwijder onderhoek, teksten, maatvoeringen, buiglijnen, verzink- en schroefdraadsymbolen, hartlijnen en arceringen zodat alleen snijgeometrie overblijft — voor de geopende tekening of 100+ DXF/DWG-bestanden met lijst, notities en voor/na-controle vóór het opslaan.",
+      "keywords": [
+        "laser",
+        "laserclean",
+        "dxfclean",
+        "opschonen",
+        "laser-opschoning",
+        "batch",
+        "snijden",
+        "onderhoek",
+        "maatvoering",
+        "buiglijn",
+        "verzonken",
+        "schroefdraad",
+        "plaatwerk",
+        "r12"
+      ],
+      "steps": [
+        "Open Uitvoer → Laser-opschoning (of typ LASERCLEAN / DXFCLEAN). Met geselecteerde objecten wordt alleen de selectie opgeschoond; zonder selectie wordt de hele geopende tekening opgenomen.",
+        "Klik op + Bestanden toevoegen… of + Map toevoegen… (of sleep bestanden/mappen naar het venster) om veel DXF/DWG-bestanden tegelijk op te schonen — er wordt nog niets weggeschreven.",
+        "Blader door de lijst met ↑/↓ (of Vorige/Volgende) en vergelijk Voor/Na naast elkaar of met de schuifregelaar; verwijderde objecten worden per categorie in kleur gestreept weergegeven en rode stippen markeren open contouren.",
+        "Typ een opmerking in de kolom Notitie, vink Opslaan uit voor bestanden die je wilt overslaan en gebruik Uitzonderingen om een regel voor één enkel bestand uit of aan te zetten.",
+        "Kies onder Regels & Uitvoer een profiel, schakel regels in/uit, stel Lagen behouden / Ook lagen/kleuren verwijderen, contoursamenvoeging en uitvoer (DXF R12 of R2000, één laag en kleur) in; sla je eigen profiel op.",
+        "Klik op Opslaan om een ZIP te downloaden met de opgeschoonde DXF-bestanden voorzien van het achtervoegsel _laser. Pak deze uit in je uitvoermap. Het optionele CSV/JSON-rapport vermeldt per bestand wat er is verwijderd.",
+        "Heeft een bestand een onjuiste eenheidsopgave terwijl de coördinaten al millimeters zijn, kies dan Broneenheden corrigeren naar mm bij Uitzonderingen voor dat bestand.",
+        "Voor de geopende tekening kun je in plaats daarvan op Toepassen op tekening klikken — de objecten worden in één stap verwijderd en met één keer Ongedaan maken (Ctrl+Z) weer teruggezet."
+      ],
+      "tips": [
+        "Regels met ◆ gebruiken geometrische heuristiek (kaderdetectie, verzinking, ¾-schroefdraadboog, buiglijnen, middelpuntmarkeringen) — controleer het na-voorbeeld en gebruik Uitzonderingen als er één onterecht is.",
+        "Twijfelgevallen markeren het bestand als “Controleren”: verzinkringen of schroefdraadbogen zonder CSK/M8-aanduiding bij dat gat, een enkele lijn door een gat, of gesloten vormen met een stippel-/hartlijntype of op een bevroren laag. Het profiel Conservatief schakelt alle geometrische gissingen uit en gebruikt alleen laag-/bloknamen, objecttypen en lijntypen.",
+        "Behouden snijgeometrie wordt nooit verplaatst of geschaald; losse segmenten worden alleen samengevoegd wanneer hun eindpunten dichter bij elkaar liggen dan de samenvoegtolerantie (standaard 0,001 mm).",
+        "Eindigt een bestand met “Geen snijgeometrie over”, voeg dan de onderdeellaag toe aan Lagen behouden of schakel de betreffende regel voor dat bestand uit.",
+        "Eén tekening met veel onderdelen? Splits deze eerst met Onderdelen splitsen (SPLITPARTS), sla de onderdelen op als DXF-bestanden en sleep die bestanden daarna in Laser-opschoning."
+      ]
+    },
+    "cnc-cam-workflow": {
+      "title": "CNC / Laser-workflow: Opschonen → Hoekuitsparingen (Dogbone) → Zaagsnede (Kerf) → G-code (Voorvertoning)",
+      "summary": "Bereid gesloten onderdeelcontouren in vier stappen voor op een frees, laser- of plasmasnijder, simuleer daarna het gereedschapspad en exporteer G-code. Elke stap werkt op de selectie, of op de hele tekening als er niets is geselecteerd.",
+      "keywords": [
+        "cnc",
+        "cam",
+        "frees",
+        "router",
+        "laser",
+        "plasma",
+        "gcode",
+        "g-code",
+        "zaagsnede",
+        "kerf",
+        "dogbone",
+        "hoekuitsparing",
+        "tbone",
+        "geometry doctor",
+        "zaaglijst",
+        "cutlist",
+        "grbl",
+        "gereedschapspad",
+        "multiplex"
+      ],
+      "steps": [
+        "Open het tabblad Uitvoer → groep CNC, Laser & Nesting. De knoppen volgen de workflow: Geometry Doctor, Hoekuitsparingen (Dogbone), Kerf-offset, CNC / CAM (G-code) en Zaaglijst.",
+        "1. Geometry Doctor (GEOMDOCTOR) — gebruik dit als eerste, vooral bij DXF-bestanden uit andere programma's: voegt losse lijnen samen tot gesloten contouren, sluit minieme openingen en verwijdert dubbele lijnen, lijnen met lengte nul en dubbele hoekpunten. Rechthoeken en veelhoeken blijven haaks. Controleer de herstelde contouren en de rood gestreepte objecten die worden verwijderd en kies Toepassen of Annuleren. Ctrl+Z maakt het ongedaan.",
+        "2. Hoekuitsparingen / Dogbone (DOGBONE) — alleen voor frezen, vóór de kerf-stap: selecteer gesloten contouren en typ je freesdiameter (bijv. 6 = een frees van 6 mm). Automatische hoeken (standaard) geeft gaten en kamers een uitsparing in elke hoek en buitenste contouren alleen in binnenhoeken — buitenhoeken worden nooit ingesneden. Sla deze stap over voor laser of plasma.",
+        "3. Kerf-offset (KERFCOMP) — vóór G-code: het snijgereedschap verwijdert een strook materiaal (de zaagsnede / kerf): een laser circa 0,15 mm, plasma circa 1,2 mm, een frees de volledige freesdiameter. Gereedschapspaden worden geschreven naar laag CAM_KERF (buitencontouren +½ kerf, gaten −½ kerf); je oorspronkelijke contouren blijven ongewijzigd en opnieuw uitvoeren vervangt de oude paden. In de studio volgt de frees-kerf de gekozen frees.",
+        "4. CNC / CAM (GCODEOUT) — als laatste: kies wat je wilt frezen (geselecteerde of alle onderdelen), de frees, machine, freesdiepte, diepte per stap, voeding F, spiltoerental S en houdbruggen (tabs). Gereedschapspad simuleren toont het pad (scroll om te zoomen, sleep om te pannen) en de geschatte machinetijd; G-code exporteren (.nc) schrijft bogen als G2/G3-bogen en gebruikt automatisch de kerf-gereedschapspaden. Exporteer voor laser of plasma in plaats daarvan DXF/SVG na stap 3.",
+        "Zaaglijst (CUTLIST) — voor materiaalplanning: kies materiaal en dikte en klik waar de tabel moet komen. Gaten in een paneel worden voor dat paneel meegeteld en open contouren krijgen een herstelknop met Geometry Doctor. Benoem onderdelen en stel aantal en nerfrichting in via het paneel Eigenschappen (Zaaglijst-onderdeel)."
+      ],
+      "tips": [
+        "Voer nieuwe G-code altijd eerst droog boven de plaat uit (Z verhoogd) vóór de eerste echte bewerking, en controleer nulpunt, voeding en spiltoerental voor je materiaal.",
+        "G-code wordt geschreven in mm (G21) voor metrische tekeningen en in inches (G20) voor inch-tekeningen.",
+        "De volgorde is belangrijk: opschonen → hoekuitsparingen (dogbone) → zaagsnede (kerf) → G-code. Hoekuitsparingen die na de kerf-stap worden toegevoegd maken de kerf-gereedschapspaden verouderd (de Studio blokkeert export totdat je kerf opnieuw toepast); G-code vóór de kerf snijdt onderdelen een halve zaagsnede te klein."
+      ]
+    },
+    "v5-studio-production-tools": {
+      "title": "Afbeelding traceren, 1:1 tegelafdruk, PowerTrim, Bladensets, ISO-normdelen & uitgebreide CAM",
+      "summary": "Traceer gekoppelde bouwtekeningen, druk 1:1 meerbladsposters af met snijtekens, trim met PowerTrim door te slepen, importeer CSV/XLSX-tabellen & punten, koppel live PDF-onderleggers, importeer .ctb/.stb-plotstijlen, projecteer 2D-aanzichten, voeg ISO/DIN-normdelen in en simuleer CNC G-code.",
+      "coreTitle": "Afbeelding traceren, 1:1 tegelafdruk, PDF-onderleggers & ISO-normdelen",
+      "coreSummary": "Traceer gekoppelde bouwtekeningen, druk 1:1 meerbladsposters af met snijtekens, importeer meetpunten, koppel live PDF-onderleggers en voeg ISO/DIN-normdelen in.",
+      "keywords": [
+        "imagetrace",
+        "tracebitmap",
+        "afbeelding traceren",
+        "tegelafdruk",
+        "poster",
+        "powertrim",
+        "importpoints",
+        "csv",
+        "ocg",
+        "pdf/a",
+        "taal",
+        "language",
+        "pdfattach",
+        "pdfclip",
+        "ctb",
+        "stb",
+        "bladenset",
+        "sheetset",
+        "isoproject",
+        "datalink",
+        "xlsx",
+        "excel",
+        "mtext",
+        "normdelen",
+        "stdpart",
+        "tandwiel",
+        "gear",
+        "iso",
+        "din",
+        "cam",
+        "g41",
+        "g81",
+        "g83",
+        "simulator"
+      ],
+      "steps": [
+        "IMAGETRACE (TRACEBITMAP) zet gekoppelde IMAGEATTACH-rasterafbeeldingen om in gesloten vectorpolylijnen met live drempelwaarde- en boogfit-regelaars.",
+        "TILEDPLOT (of het selectievakje 1:1 tegelafdruk in PLOT) verdeelt tekeningen op ware grootte over meerdere A4/A3/Letter-bladen met overlapmarges en pasmerktekens in de hoeken; schakel in hetzelfde dialoogvenster PDF OCG-lagen of Archival XMP + sRGB ICC-profiel in.",
+        "Houd tijdens TRIM de linkermuisknop ingedrukt en sleep over ongewenste segmenten voor PowerTrim uit de vrije hand (houd Shift ingedrukt om in plaats daarvan te verlengen).",
+        "IMPORTPOINTS laadt CSV/TXT-meetcoördinaten als POINT, PLINE of gelabelde punten.",
+        "DATALINK koppelt .csv-, .tsv- of Excel .xlsx-werkbladen aan een CAD-tabel. Kies de teksthoogte vóór plaatsing. Wanneer de browser directe bestandstoegang ondersteunt, open je Data Link opnieuw en kies je Wijzigingen uit gekoppeld bestand lezen binnen dezelfde sessie.",
+        "PDFATTACH voegt een live PDF-onderlegger met meerdere pagina's in, inclusief OSNAP-snapping en rechthoekig bijsnijden met PDFCLIP.",
+        "PLOTSTYLE importeert en exporteert standaard .ctb- en benoemde .stb-bestanden.",
+        "SHEETSET bundelt meerdere .f2d/.dxf-bestanden in één automatisch genummerd pakket met inhoudsopgave en samengevoegde PDF-export.",
+        "ISOPROJECT projecteert 2D-geometrie naar Isometrische, Dimetrische, Kabinet-, Cavalieri- of Cilinderprojecties met exacte cirkel-naar-ellips-conversie.",
+        "STDPART / GEAR voegt parametrische ISO/DIN-bouten, moeren, ringen, gaten en evolvente rechte tandwielen in.",
+        "LANGUAGE schakelt de taal van de gebruikersinterface om (tussen Engels en Deens en overige ondersteunde talen) terwijl alle internationale CAD-opdrachten actief blijven."
+      ]
+    },
+    "split-parts-to-files": {
+      "title": "Onderdelen splitsen",
+      "summary": "Splits klanttekeningen met meerdere onderdelen automatisch op in afzonderlijke DXF/DWG/F2D/SVG-bestanden, terwijl materiaal- en aantalaanduidingen worden verwijderd of verplaatst naar vrije aangepaste eigenschappenvelden.",
+      "keywords": [
+        "splitsen",
+        "splitparts",
+        "onderdelen",
+        "onderdelen splitsen",
+        "meerdere onderdelen",
+        "materiaal",
+        "aantal",
+        "aangepaste eigenschap",
+        "dwgprops",
+        "klantprofiel",
+        "bom",
+        "stuklijst",
+        "zip",
+        "laser",
+        "cnc"
+      ],
+      "steps": [
+        "Open een tekening met meerdere onderdelen (of klik op Uitvoer / Extra → Onderdelen splitsen, of typ SPLITPARTS / SPLIT) en sleep optioneel externe DXF/DWG/F2D/SVG-bestanden van klanten direct in de studio.",
+        "Controleer de herkende onderdelen en kleurgecodeerde tekstkoppelingen op de interactieve overzichtskaart op volledig scherm: scroll om naar de cursor toe te zoomen, sleep de achtergrond of houd de middelste muisknop ingedrukt om te pannen en gebruik Alles passend / Zoomen op selectie. Klik op een onderdeelrij (of stap met ↑/↓) om op dat onderdeel in te zoomen met markering en een close-up van de lijnen precies zoals getekend, met afmetingen, aantal gaten, gekoppelde teksten en eigenschappen; klik op Alle onderdelen (of druk op Esc) om terug te gaan naar het hele blad; een tweede Esc sluit Onderdelen splitsen. Druk op Spatie op een rij om deze voor samenvoegen te markeren, stap naar andere rijen en druk op Spatie om ze toe te voegen. Ctrl-klik op 2+ onderdelen om ze samen te voegen, klik op een tekstbadge om deze opnieuw toe te wijzen, of schakel omliggende tekeningkaders aan/uit.",
+        "Stel onder Detectie & Regels de groepering (Auto Contouren + Gaten, Nabijheidsclusters, Blokinvoegingen of Per laag), laagfilters, zoekrichting voor tekst en parseermodus (Slim Auto DK/EN/DE, Scheidingsteken of Aangepaste Regex) in — en sla herbruikbare Klantprofielen op.",
+        "Kies onder Eigenschappen & Export of materiaal- en aantalteksten naast onderdelen volledig worden verwijderd, uit de snijgeometrie worden gehaald en naar je gekozen vrije aangepaste eigenschappenveld worden verplaatst (opgeslagen in DXF $CUSTOMPROPERTY en F2D customProperties), of naar een graveerlaag worden verplaatst.",
+        "Pas het bestandsnaamsjabloon aan (bijv. {part}_{material}_{thickness}_{qty}x) en de oorsprongsuitlijning (0,0), en exporteer als ZIP-archief met Excel-stuklijst-CSV, sla direct op in een lokale map of open gesplitste onderdelen als Desk2D-tabbladen."
+      ],
+      "tips": [
+        "Wanneer je een gesplitst DXF- of F2D-bestand zonder selectie terug opent in Desk2D, verschijnen de vrije aangepaste eigenschappenvelden in het paneel Eigenschappen onder Aangepaste eigenschappen.",
+        "Gebruik Opslaan als klantprofiel en JSON exporteren/importeren om splitsregels per klant te standaardiseren.",
+        "Sleep de scheidingslijn tussen de kaart en de onderdelenlijst (of focus deze en gebruik ←/→) om de kaart meer ruimte te geven; dubbelklik om te resetten. Vink Close-up uit om het close-uppaneel te verbergen.",
+        "Een onderdeel met de melding \"Contour niet gesloten (opening …)\" heeft lijnen die tot 0,5 mm tekortkomen om te sluiten, waardoor gaten erin als losse onderdelen worden afgesplitst. Klik op Tonen om naar de opening te zoomen en vervolgens op Opening sluiten (of Alle openingen sluiten bovenaan) om precies over die opening een rechte lijn te tekenen: de gaten horen weer bij de plaat en de lijn wordt mee geëxporteerd. Ongedaan maken (of Ctrl+Z) verwijdert deze weer. Niets wordt gesloten zonder dat je klikt.",
+        "Sleep de geëxporteerde onderdeel-DXF's voor lasersnijden direct in Laser-opschoning (LASERCLEAN) om onderhoeken, maatvoeringen, buiglijnen en symbolen te verwijderen — met lijst, notities en voor/na-controle voor alle onderdelen tegelijk."
+      ]
+    },
+    "power-edit-tools": {
+      "title": "Power Edit-gereedschappen: Wanneer gebruik je welk gereedschap",
+      "summary": "Tabblad Power Edit › Power Select, Power Modify, Power Draw, Tekst, Blokken & Koppelingen en Opschonen & Schalen — wat elk gereedschap doet en wanneer het helpt.",
+      "keywords": [
+        "power edit",
+        "lasso",
+        "fence",
+        "vergelijkbaar",
+        "duplicaten",
+        "nul",
+        "omkeren",
+        "richting",
+        "oops",
+        "terughalen",
+        "sleuf",
+        "kalibreren",
+        "pdf schalen",
+        "vereenvoudigen",
+        "flatten",
+        "z",
+        "iso",
+        "projectie",
+        "ncopy",
+        "genest",
+        "burst",
+        "hyperlink",
+        "url",
+        "spline",
+        "fit",
+        "cv",
+        "reeks bewerken",
+        "afrondingsstraal"
+      ],
+      "tips": [
+        "Elk gereedschap werkt op twee manieren: selecteer eerst objecten en klik op de knop, of klik eerst op de knop en kies daarna de objecten op het tekenveld.",
+        "Schaal kalibreren schaalt de hele tekening nooit stilzwijgend: kies objecten (of expliciet Hele tekening) en bevestig het vooraf getoonde resultaat met Toepassen.",
+        "Spline bewerken toont een voorbeeld van een fit-benadering en laat zien hoeveel bewerkingsgrips nodig zijn voordat je toepast. Annuleren behoudt de oorspronkelijke controlepunten.",
+        "Iso-projectie en Genest kopiëren volgen de muis als transparant voorbeeld — klik om te plaatsen, of druk op Enter om de projectie naast het origineel te zetten."
+      ]
+    },
+    "scripts-console": {
+      "categoryLabel": "Desktop-app, prestaties & FAQ",
+      "title": "Scripts & macro's: werk automatisch herhalen",
+      "summary": "De Scriptconsole voert drie soorten automatisering uit: opdrachtscripts (.scr), CAD LISP (.lsp) en JavaScript-macro's (.js). De console opent als zijpaneel zodat je tekening zichtbaar blijft.",
+      "keywords": [
+        "script",
+        "macro",
+        "automatisering",
+        "console",
+        "lisp",
+        "scr",
+        "javascript",
+        "js",
+        "appload",
+        "jsrun",
+        "batch"
+      ],
+      "steps": [
+        "Klik op het tabblad Extra, in de groep “Automatisering, Vergelijken & Data”, op LISP, Script uitvoeren (voor .scr-bestanden) of JS-macro. Je kunt ook APPLOAD, SCRIPT of JSRUN typen.",
+        "Kies bovenaan het paneel het taaltabblad. Elk tabblad bewaart zijn eigen code, dus wisselen mengt nooit LISP- en scriptcode door elkaar.",
+        "Gebruik Laden… om een bestand te openen, Voorbeeld voor een werkend voorbeeld en Opslaan… om je code te downloaden.",
+        "Selecteer eerst objecten als de code daarop moet werken: LISP (ssget) / (ssget \"I\") en JavaScript cad.getSelection() halen de huidige selectie op.",
+        "Klik op Uitvoeren (of Ctrl+Enter). Nieuwe objecten komen op de laag die in het paneel staat. Eén keer Ctrl+Z maakt de uitvoering normaal ongedaan. Bij opdrachtscripts en LISP kunnen expliciete UNDO-stappen of de UNDO-instellingen van de tekening dit veranderen.",
+        "Fouten tonen het regelnummer en plaatsen de cursor op die regel."
+      ],
+      "tips": [
+        ".scr = dezelfde tekst die je in de opdrachtregel zou typen, één opdracht per regel. Geen variabelen of lussen.",
+        "LISP = klassieke CAD-programmeertaal. Met (defun c:NAAM …) maak je een nieuwe opdracht die je kunt typen.",
+        "JavaScript = normaal modern JavaScript met een compacte cad.*-API. Draait geïsoleerd: geen internet, geen bestanden en geen toegang tot andere gegevens."
+      ]
+    },
+    "scripts-scr": {
+      "categoryLabel": "Desktop-app, prestaties & FAQ",
+      "title": "Opdrachtscripts (.scr): syntaxis en voorbeeld",
+      "summary": "Een .scr-bestand is een lijst met opdrachtregelinvoer. Elke spatie of nieuwe regel werkt als drukken op Enter.",
+      "keywords": [
+        "scr",
+        "script",
+        "batch",
+        "syntaxis",
+        "voorbeeld"
+      ],
+      "steps": [
+        "Schrijf één opdracht en bijbehorende invoer per regel, precies zoals je die zou typen, bijv. CIRCLE 35,60 6",
+        "Coördinaten noteer je als x,y zonder spaties. Een lege regel of een spatie betekent Enter.",
+        "Regels die beginnen met ; zijn opmerkingen.",
+        "Voorbeeld: LINE 0,0 200,0 200,100 0,100 C   tekent een gesloten rechthoek met LINE.",
+        "Je kunt een LISP-expressie op een regel zetten, bijv. (setq r 10), en daarna !r als invoer gebruiken."
+      ],
+      "tips": [
+        "Bij een typfout in een opdrachtnaam meldt de foutmelding het regelnummer en stelt de dichtstbijzijnde opdracht voor (CIRCEL → CIRCLE)."
+      ]
+    },
+    "scripts-lisp": {
+      "categoryLabel": "Desktop-app, prestaties & FAQ",
+      "title": "CAD LISP (.lsp): syntaxis en voorbeelden",
+      "summary": "LISP-code schrijf je tussen haakjes: (functie argument …). Gebruik het voor lussen, berekeningen en je eigen opdrachten.",
+      "keywords": [
+        "lisp",
+        "cadlisp",
+        "defun",
+        "ssget",
+        "entget",
+        "entmake",
+        "repeat",
+        "while",
+        "foreach",
+        "setq",
+        "syntaxis",
+        "voorbeeld"
+      ],
+      "steps": [
+        "Variabelen: (setq r 10)   Rekenen: (+ 1 2) (* r 2) (sqrt 16)   Tekst: (strcat \"Gat \" (itoa 3))",
+        "Lussen: (repeat 6 …)  (while (< i 6) … (setq i (1+ i)))  (foreach p lijst …)",
+        "Tekenen: (command \"CIRCLE\" '(50 50) 10)   Punten zijn lijsten: '(x y) of (list x y).",
+        "Selecties: (ssget) of (ssget \"I\") = objecten die vóór de opdracht zijn geselecteerd; (ssget \"X\" '((0 . \"CIRCLE\"))) = alle cirkels; (sslength ss), (ssname ss 0).",
+        "Objecten lezen en maken: (entget e) geeft een lijst van (code . waarde); (entmake (list '(0 . \"TEXT\") …)) maakt een object aan op de actieve laag.",
+        "Nieuwe opdracht: (defun c:GATEN () … (princ)) — typ daarna GATEN in de opdrachtregel.",
+        "Met Voorvertoningsfuncties ingeschakeld vink je na het uitvoeren van een bestand \"In elke tekening laden\" aan om de opdrachten te behouden voor nieuwe tekeningen en de volgende sessie."
+      ],
+      "tips": [
+        "Voorbeeld – geselecteerde cirkels nummeren: (setq ss (ssget \"I\" '((0 . \"CIRCLE\")))) (setq i 0) (repeat (sslength ss) (setq pt (cdr (assoc 10 (entget (ssname ss i))))) (entmake (list '(0 . \"TEXT\") (cons 10 pt) '(40 . 8) (cons 1 (itoa (1+ i))))) (setq i (1+ i)))",
+        "Fouten tonen de regel van de expressie die mislukte."
+      ]
+    },
+    "scripts-js": {
+      "categoryLabel": "Desktop-app, prestaties & FAQ",
+      "title": "JavaScript-macro's (JSRUN): de cad-API",
+      "summary": "Schrijf standaard JavaScript (const, arrow-functies, `template ${strings}`, JSON, classes). De macro draait in een geïsoleerde worker zonder internet-, bestands-, opslag- of paginatoegang en stopt na 10 seconden. De macro eindigt zodra de code klaar is, dus gebruik await voor timers (await new Promise((r) => setTimeout(r, 100))) — een callback die later afgaat wordt genegeerd.",
+      "keywords": [
+        "javascript",
+        "js",
+        "jsrun",
+        "jsplugin",
+        "macro",
+        "api",
+        "cad.addline",
+        "getselection",
+        "sandbox"
+      ],
+      "steps": [
+        "Tekenen: cad.addLine(x1, y1, x2, y2), cad.addCircle(cx, cy, r), cad.addArc(cx, cy, r, startDeg, endDeg), cad.addRect(x, y, w, h), cad.addPolyline([[x, y], …], closed), cad.addText(x, y, \"tekst\", height). Elk geeft de nieuwe id terug.",
+        "Stijl: cad.setLayer(\"NAAM\") (wordt aangemaakt als deze nog niet bestaat), cad.setColor(\"#ff0000\").",
+        "Lezen: cad.getEntities({ type: \"circle\", layer: \"0\", selected: true }) en cad.getSelection() geven objecten met coördinaten (line x1,y1,x2,y2 · circle cx,cy,r · polyline points · text x,y,text) en bbox terug. cad.getInfo() geeft eenheden, lagen en aantallen. Macro's zien en wijzigen alleen objecten op lagen die aan en ontdooid zijn (getInfo().hiddenLayers toont de overige).",
+        "Wijzigen: cad.move(ids, dx, dy), cad.rotate(ids, cx, cy, deg), cad.scale(ids, cx, cy, factor), cad.deleteEntities(ids).",
+        "Uitvoer: cad.log(…) of console.log(…).",
+        "De hele macro is één stap voor Ongedaan maken. Als de tekening wijzigt terwijl de macro draait, wordt het resultaat verworpen in plaats van je bewerking te overschrijven."
+      ],
+      "tips": [
+        "Voorbeeld – geselecteerde gaten nummeren: cad.getSelection().filter((e) => e.type === \"circle\").forEach((h, i) => cad.addText(h.cx - 3, h.cy + 12, `${i + 1}`, 8));",
+        "Laden… opent .js-bestanden en Opslaan… downloadt je macro."
+      ]
+    },
+    "command-aliases": {
+      "categoryLabel": "Desktop-app, prestaties & FAQ",
+      "title": "Je eigen snelopdrachten (ALIASEDIT)",
+      "summary": "Maak een korte naam voor elke opdracht, bijv. GAT → CIRCLE, of een snelopdracht voor je eigen LISP-opdracht.",
+      "keywords": [
+        "alias",
+        "aliasedit",
+        "snelopdracht",
+        "sneltoets",
+        "pgp",
+        "acad.pgp",
+        "cui"
+      ],
+      "steps": [
+        "Klik op het tabblad Extra, in de groep “Power Tools & Aliassen”, op Aliassen (of typ ALIASEDIT). Typ de snelopdracht en kies de opdracht uit de lijst.",
+        "Desk2D controleert of de opdracht bestaat. Een LISP-opdracht moet eerst geladen zijn.",
+        "Om vanuit LISP een ingebouwde opdracht aan te roepen gebruik je de opdrachtnaam in (command ...). Snelopdrachten werken op de opdrachtregel en als opdrachtwoorden in .scr-bestanden.",
+        "Als de snelopdracht al een betekenis heeft (bijvoorbeeld L = LINE), wordt eerst gevraagd voordat deze wordt gewijzigd.",
+        "Kies \"Alle tekeningen\" om de snelopdracht op deze computer voor elke tekening te bewaren, of \"Deze tekening\" om deze alleen in het .f2d-bestand op te slaan.",
+        "Importeren/Exporteren van .pgp leest en schrijft standaard CAD-aliasbestanden (GAT, *CIRCLE)."
+      ]
+    }
+  },
+  "shortcuts": {
+    "F1": {
+      "action": "Doorzoekbaar Helpcentrum openen",
+      "context": "Algemeen",
+      "keywords": [
+        "help",
+        "handleiding",
+        "documentatie",
+        "zoeken"
+      ]
+    },
+    "F2": {
+      "action": "Uitgebreid opdrachtgeschiedenisvenster openen/sluiten (TEXTSCR / GRAPHSCR)",
+      "context": "Algemeen",
+      "keywords": [
+        "geschiedenis",
+        "log",
+        "opdracht",
+        "textscr",
+        "graphscr",
+        "console",
+        "f2"
+      ]
+    },
+    "F3": {
+      "action": "2D Object Snap (OSNAP) in-/uitschakelen",
+      "context": "Tekenen",
+      "keywords": [
+        "osnap",
+        "snap",
+        "eindpunt",
+        "midden"
+      ]
+    },
+    "F5 / Ctrl+E": {
+      "action": "Isometrisch vlak wisselen (Boven / Rechts / Links)",
+      "context": "Tekenen",
+      "keywords": [
+        "isoplane",
+        "isometrisch"
+      ]
+    },
+    "F6": {
+      "action": "Dynamische live beperkingen (CONSTR) in-/uitschakelen",
+      "context": "Tekenen",
+      "keywords": [
+        "beperking",
+        "parametrisch",
+        "afleiden",
+        "constr"
+      ]
+    },
+    "F7": {
+      "action": "Tekenraster weergeven/verbergen",
+      "context": "Tekenen",
+      "keywords": [
+        "raster",
+        "grid"
+      ]
+    },
+    "F8": {
+      "action": "Ortho 90°-vergrendeling in-/uitschakelen",
+      "context": "Tekenen",
+      "keywords": [
+        "ortho",
+        "recht",
+        "loodrecht"
+      ]
+    },
+    "F9": {
+      "action": "Raster-snap in-/uitschakelen",
+      "context": "Tekenen",
+      "keywords": [
+        "snap",
+        "raster",
+        "grid"
+      ]
+    },
+    "F10": {
+      "action": "Polaire trackinghoeken in-/uitschakelen",
+      "context": "Tekenen",
+      "keywords": [
+        "polair",
+        "hoek",
+        "tracking"
+      ]
+    },
+    "F11": {
+      "action": "Object Snap Tracking (OTRACK) in-/uitschakelen",
+      "context": "Tekenen",
+      "keywords": [
+        "otrack",
+        "uitlijning",
+        "hulplijn"
+      ]
+    },
+    "F12": {
+      "action": "Dynamische invoer-HUD bij kruisdraad in-/uitschakelen",
+      "context": "Tekenen",
+      "keywords": [
+        "dyn",
+        "dynamisch",
+        "hud"
+      ]
+    },
+    "Ctrl+N (App) / Alt+N (Web)": {
+      "action": "Nieuw leeg tekeningtabblad aanmaken",
+      "context": "Bestand",
+      "keywords": [
+        "nieuw",
+        "leeg",
+        "tabblad",
+        "dwg",
+        "dxf"
+      ]
+    },
+    "Ctrl+O": {
+      "action": ".DWG- / .DXF- / .F2D- / .PDF-bestand openen",
+      "context": "Bestand",
+      "keywords": [
+        "openen",
+        "importeren",
+        "laden"
+      ]
+    },
+    "Ctrl+S": {
+      "action": "Huidige tekening opslaan (actief formaat)",
+      "context": "Bestand",
+      "keywords": [
+        "opslaan",
+        "exporteren"
+      ]
+    },
+    "Ctrl+P": {
+      "action": "Dialoogvenster Plotten / Vector-PDF openen",
+      "context": "Uitvoer",
+      "keywords": [
+        "plotten",
+        "afdrukken",
+        "pdf"
+      ]
+    },
+    "Ctrl+Z / Ctrl+Y": {
+      "action": "Ongedaan maken / Opnieuw (stapsgewijs tijdens opdracht)",
+      "context": "Bewerken",
+      "keywords": [
+        "ongedaan maken",
+        "opnieuw",
+        "geschiedenis"
+      ]
+    },
+    "Ctrl+C / Ctrl+V": {
+      "action": "Geselecteerde geometrie kopiëren / plakken",
+      "context": "Bewerken",
+      "keywords": [
+        "kopiëren",
+        "plakken",
+        "klembord"
+      ]
+    },
+    "Ctrl+A": {
+      "action": "Alle zichtbare ontgrendelde objecten selecteren",
+      "context": "Selectie",
+      "keywords": [
+        "selecteren",
+        "alles"
+      ]
+    },
+    "Delete": {
+      "action": "Geselecteerde objecten wissen",
+      "context": "Bewerken",
+      "keywords": [
+        "verwijderen",
+        "wissen",
+        "delete"
+      ]
+    },
+    "Esc": {
+      "action": "Actieve opdracht annuleren / selectie wissen",
+      "context": "Algemeen",
+      "keywords": [
+        "annuleren",
+        "escape",
+        "stoppen",
+        "wissen"
+      ]
+    },
+    "Enter / Space": {
+      "action": "Invoer bevestigen of laatste opdracht herhalen",
+      "context": "Opdrachtregel",
+      "keywords": [
+        "bevestigen",
+        "herhalen",
+        "enter",
+        "spatie"
+      ]
+    },
+    "Scroll Wheel": {
+      "action": "In- / uitzoomen rond de cursor",
+      "context": "Muis",
+      "keywords": [
+        "zoomen",
+        "scrollwiel",
+        "muis"
+      ]
+    },
+    "Middle Mouse Drag": {
+      "action": "Viewport vloeiend pannen",
+      "context": "Muis",
+      "keywords": [
+        "pannen",
+        "verplaatsen",
+        "middelste",
+        "muis"
+      ]
+    },
+    "Double Middle-Click": {
+      "action": "Zoom alles (volledige tekening passend)",
+      "context": "Muis",
+      "keywords": [
+        "zoom",
+        "alles",
+        "passend",
+        "muis"
+      ]
+    },
+    "Right-Click": {
+      "action": "Opdracht voltooien of contextmenu openen",
+      "context": "Muis",
+      "keywords": [
+        "context",
+        "menu",
+        "voltooien",
+        "muis"
+      ]
+    },
+    "Drag L→R / R→L": {
+      "action": "Blauwe vensterselectie / Groene kruisende selectie",
+      "context": "Muis",
+      "keywords": [
+        "venster",
+        "kruisend",
+        "selecteren",
+        "kader"
+      ]
+    }
+  },
+  "videos": {
+    "tour": {
+      "categoryLabel": "Aan de slag",
+      "title": "Leer Desk2D kennen in 3 minuten — Eén plattegrond, zes haltes",
+      "summary": "Loop door de ingebouwde plattegrond: verken de werkruimte, meet een wand met DIST en OSNAP, schakel lagen, open F1 Help en exporteer een scherpe vector-PDF.",
+      "langNote": "Audio + ondertiteling in 7 talen",
+      "keywords": [
+        "rondleiding",
+        "overzicht",
+        "start",
+        "aan de slag",
+        "beginner",
+        "intro",
+        "plattegrond",
+        "werkruimte",
+        "zoom",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "measure": {
+      "categoryLabel": "Precisie & tekenen",
+      "title": "Afstand en oppervlakte meten",
+      "summary": "Meet wandlengtes en ruimteoppervlaktes rechtstreeks op een tekening met DIST en AREA met object snaps voor exacte hoeken.",
+      "langNote": "Audio + ondertiteling in 7 talen",
+      "keywords": [
+        "meten",
+        "afstand",
+        "dist",
+        "oppervlakte",
+        "area",
+        "omtrek",
+        "lengte",
+        "osnap",
+        "opvragen",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "layers": {
+      "categoryLabel": "Lagen, blokken & annotatie",
+      "title": "Een DWG openen en de lagen beheren",
+      "summary": "Open een ontvangen DWG-tekening, zet afleidende lagen uit, isoleer één laag met LAYISO en herstel alles weer met LAYON.",
+      "langNote": "Audio + ondertiteling in 7 talen",
+      "keywords": [
+        "dwg",
+        "laag",
+        "lagen",
+        "layiso",
+        "layon",
+        "isoleren",
+        "verbergen",
+        "tonen",
+        "zichtbaarheid",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "pdf": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "Van tekening naar PDF op schaal 1:50",
+      "summary": "Plot een haarscherpe vector-PDF op exacte schaal 1:50 met behoud van papierformaat, afdrukstand en titelblok.",
+      "langNote": "Audio + ondertiteling in 7 talen",
+      "keywords": [
+        "pdf",
+        "plotten",
+        "afdrukken",
+        "schaal",
+        "1:50",
+        "titelblok",
+        "papier",
+        "exporteren",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "draw": {
+      "categoryLabel": "Tekenen & bewerken",
+      "title": "Exacte lijnen en rechthoeken tekenen",
+      "summary": "Schakel ORTHO in, teken exacte lengtes met LINE en plaats ruimtes of meubels op maat met RECTANG.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "tekenen",
+        "lijn",
+        "line",
+        "rectang",
+        "rechthoek",
+        "ortho",
+        "exact",
+        "coördinaten",
+        "lengte",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "offset": {
+      "categoryLabel": "Tekenen & bewerken",
+      "title": "Offset, trimmen en hoeken afronden",
+      "summary": "Maak evenwijdige randen met OFFSET, werk snijdende hoeken bij met TRIM en rond hoeken vloeiend af met FILLET.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "offset",
+        "trimmen",
+        "trim",
+        "afronden",
+        "fillet",
+        "hoek",
+        "straal",
+        "evenwijdig",
+        "bewerken",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "dims": {
+      "categoryLabel": "Lagen, blokken & annotatie",
+      "title": "Een tekening van maatvoering voorzien",
+      "summary": "Plaats lineaire maatvoeringen met DIMLINEAR, koppel ze strak door met DIMCONTINUE en bemeten afgeronde hoeken met DIMRADIUS.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "maatvoering",
+        "maatvoeringen",
+        "dim",
+        "dimlinear",
+        "dimcontinue",
+        "dimradius",
+        "annoteren",
+        "ketting",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "hatch": {
+      "categoryLabel": "Tekenen & bewerken",
+      "title": "Een gebied arceren en het lek vinden",
+      "summary": "Vul gesloten gebieden met HATCH, spoor kleine openingen in de begrenzing op met HATCHLEAKS en overbrug kleine gaten met HPGAPTOL.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "arcering",
+        "arceren",
+        "hatch",
+        "hatchleaks",
+        "hpgaptol",
+        "vulling",
+        "patroon",
+        "opening",
+        "lek",
+        "begrenzing",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "text": {
+      "categoryLabel": "Lagen, blokken & annotatie",
+      "title": "Tekst en aantekeningen toevoegen",
+      "summary": "Label ruimtes met TEXT, wijs details aan met LEADER-verwijslijnen en voeg meerregelige aantekeningen toe met MTEXT.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "tekst",
+        "text",
+        "mtext",
+        "verwijslijn",
+        "leader",
+        "aantekeningen",
+        "label",
+        "bijschrift",
+        "annotatie",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "blocks": {
+      "categoryLabel": "Lagen, blokken & annotatie",
+      "title": "Symbolen hergebruiken met blokken",
+      "summary": "Zet geometrie om in een herbruikbaar symbool met BLOCK en stempel kopieën met INSERT, live voorvertoning en OSNAP.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "blok",
+        "blokken",
+        "block",
+        "insert",
+        "symbool",
+        "hergebruiken",
+        "stempelen",
+        "bibliotheek",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "copy": {
+      "categoryLabel": "Tekenen & bewerken",
+      "title": "Kopiëren, spiegelen en reeksen maken",
+      "summary": "Dupliceer objecten met COPY, spiegel symmetrische indelingen met MIRROR en verdeel herhalende elementen gelijkmatig met ARRAY.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "kopiëren",
+        "copy",
+        "spiegelen",
+        "mirror",
+        "reeks",
+        "array",
+        "dupliceren",
+        "omkeren",
+        "herhalen",
+        "patroon",
+        "bewerken",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "pdfimport": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "Een PDF-tekening openen en opmeten",
+      "summary": "Importeer een vector-PDF als bewerkbare CAD-geometrie met PDFIMPORT, kalibreer deze op ware grootte met SCALE en meet met DIST.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "pdfimport",
+        "pdf",
+        "importeren",
+        "schalen",
+        "scale",
+        "meten",
+        "dist",
+        "vector",
+        "openen",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "export": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "Een tekening verzenden als DWG, DXF of SVG",
+      "summary": "Exporteer je voltooide tekening rechtstreeks vanaf het tabblad Uitvoer als binaire DWG, laserklare DXF of scherpe SVG.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "exporteren",
+        "dwgout",
+        "dxfout",
+        "svgout",
+        "dwg",
+        "dxf",
+        "svg",
+        "opslaan",
+        "delen",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "image": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "Een gescande schets omzetten naar CAD",
+      "summary": "Koppel een scan of foto met IMAGEATTACH, snijd bij met IMAGECLIP, traceer naar polylijnen met IMAGETRACE en schaal naar ware grootte.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "afbeelding",
+        "imageattach",
+        "imageclip",
+        "imagetrace",
+        "scan",
+        "schets",
+        "traceren",
+        "bitmap",
+        "foto",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "props": {
+      "categoryLabel": "Lagen, blokken & annotatie",
+      "title": "Veel objecten tegelijk wijzigen",
+      "summary": "Filter overeenkomende objecten met QSELECT, bewerk ze gezamenlijk in PROPERTIES en neem stijlen over met MATCHPROP.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "qselect",
+        "eigenschappen",
+        "properties",
+        "matchprop",
+        "selecteren",
+        "bulk",
+        "laag",
+        "stijl",
+        "batch",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "parts": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "Normbouten en rechte tandwielen invoegen",
+      "summary": "Voeg parametrische ISO/DIN-zeskantbouten in met STDPART, plaats ze met INSERT en genereer evolvent-tandwielen met GEAR.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "stdpart",
+        "gear",
+        "tandwiel",
+        "bout",
+        "bouten",
+        "moer",
+        "ring",
+        "iso",
+        "din",
+        "normdelen",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "edit": {
+      "categoryLabel": "Tekenen & bewerken",
+      "title": "Rekken, schalen en uitlijnen",
+      "summary": "Pas vormen strak in maat aan met STRETCH, corrigeer de tekeningschaal met SCALE en lijn objecten uit op schuine randen met ALIGN.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "rekken",
+        "stretch",
+        "schalen",
+        "scale",
+        "uitlijnen",
+        "align",
+        "formaat wijzigen",
+        "roteren",
+        "hoek",
+        "bewerken",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "markup": {
+      "categoryLabel": "Lagen, blokken & annotatie",
+      "title": "Een tekening van opmerkingen voorzien",
+      "summary": "Markeer wijzigingen met een REVCLOUD, wijs direct naar een aandachtspunt met LEADER en plaats een duidelijke revisienotitie met TEXT.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "markering",
+        "beoordeling",
+        "revcloud",
+        "revisiewolk",
+        "revisie",
+        "verwijslijn",
+        "leader",
+        "tekst",
+        "redline",
+        "annoteren",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "tiles": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "Een grote tekening op meerdere A4-bladen afdrukken",
+      "summary": "Verdeel een tekening op ware grootte 1:1 over meerdere A4-pagina's met overlap, pasmarkeringen en bladlabels via TILEDPLOT.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "tiledplot",
+        "tegels",
+        "poster",
+        "a4",
+        "afdrukken",
+        "plotten",
+        "1:1",
+        "sjabloon",
+        "ware grootte",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "polyline": {
+      "categoryLabel": "Tekenen & bewerken",
+      "title": "Polylijnen samenvoegen, breken en bewerken",
+      "summary": "Voeg losse lijnen samen tot één gesloten polylijn met JOIN, maak openingen met BREAK en stel de lijnbreedte in met PEDIT.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "polylijn",
+        "polyline",
+        "pline",
+        "samenvoegen",
+        "join",
+        "breken",
+        "break",
+        "pedit",
+        "breedte",
+        "gesloten",
+        "begrenzing",
+        "bewerken",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "select": {
+      "categoryLabel": "Tekenen & bewerken",
+      "title": "Vind en isoleer precies wat je nodig hebt",
+      "summary": "Kies alleen de gewenste objecten met QSELECT, verberg al het overige met ISOLATEOBJECTS en herstel de volledige tekening met UNISOLATEOBJECTS.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "selecteren",
+        "qselect",
+        "isoleren",
+        "isolateobjects",
+        "unisolateobjects",
+        "filter",
+        "verbergen",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "points": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "Meetpunten importeren uit een CSV- of TXT-bestand",
+      "summary": "Haal landmeetcoördinaten binnen uit CSV of TXT met IMPORTPOINTS, teken grenzen direct over de punten met PLINE en OSNAP en voeg nieuwe punten toe met POINT.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "punten",
+        "landmeten",
+        "csv",
+        "txt",
+        "coördinaten",
+        "importpoints",
+        "pline",
+        "point",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "units": {
+      "categoryLabel": "Aan de slag",
+      "title": "Een inch-tekening omzetten naar millimeters",
+      "summary": "Controleer de tekeningeenheden met UNITS, schaal de hele tekening netjes om met UNITSWITCH en maak snelle berekeningen met CAL.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "eenheden",
+        "units",
+        "unitswitch",
+        "inch",
+        "mm",
+        "millimeters",
+        "metrisch",
+        "imperiaal",
+        "omrekenen",
+        "cal",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "nest": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "Onderdelen nesten op één plaat met minder afval",
+      "summary": "Plaats onderdelen zo compact mogelijk op een plaat met 2D Nesting (NEST) op het tabblad Uitvoer, bekijk de plaatbenutting en exporteer een schone DXF.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "nest",
+        "nesting",
+        "plaat",
+        "restmateriaal",
+        "cnc",
+        "laser",
+        "hout",
+        "dxf",
+        "indelen",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "deep-nestdeep": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "2D Nesting in detail — Plaatmaat, afstand, rotatie en DXF",
+      "summary": "Doorloop stap voor stap een werkplaatsopdracht met meerdere onderdelen: selectie, open contouren, aantallen, plaatformaat, speling en marge, nerfrotatie en schone DXF-export.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "nest",
+        "nesting",
+        "verdieping",
+        "nerf",
+        "rotatie",
+        "speling",
+        "marge",
+        "aantallen",
+        "plaat",
+        "cnc",
+        "dxf",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "poweredit": {
+      "categoryLabel": "Tekenen & bewerken",
+      "title": "Een leveranciers-DXF opschonen met Power Edit",
+      "summary": "Gebruik Start → Bewerken → PowerScale (CALIBRATE) om een bekende afstand in een leveranciers-DXF in te stellen. Power Edit biedt ook SIMPLIFYCURVES voor hoekige PDF-curven en SLOT voor een ontbrekende montagesleuf.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "power edit",
+        "poweredit",
+        "kalibratie",
+        "calibrate",
+        "simplifycurves",
+        "sleuf",
+        "slot",
+        "opschonen",
+        "leverancier",
+        "dxf",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "xref": {
+      "categoryLabel": "Lagen, blokken & annotatie",
+      "title": "Blokken bewerken & XREF's koppelen",
+      "summary": "Bewerk elke kopie van een blok direct met BEDIT, werk één attribuut bij met ATTEDIT, koppel een externe plattegrond met XATTACH en snijd deze netjes bij met XCLIP.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "blok",
+        "bedit",
+        "attedit",
+        "attribuut",
+        "xref",
+        "xattach",
+        "xclip",
+        "referentie",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "engrave": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "DXF-onderdelen in batch graveren: namen inkorten, batchtekst & volledig scherm",
+      "summary": "Kort lange werkplaats-bestandsnamen in tot nette onderdeelcodes, voeg gezamenlijke batchtekst toe, klik om gravures binnen of buiten onderdelen te plaatsen en controleer op volledig scherm met ENGRAVETEXT.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "graveren",
+        "engravetext",
+        "onderdeelnaam",
+        "bestandsnaam",
+        "inkorten",
+        "batch",
+        "lijnlettertype",
+        "laser",
+        "dxf",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "sheets": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "Papierruimte-bladen en PDF",
+      "summary": "Maak een strak 1:50 Papierruimte-blad met LAYOUT, plaats viewports met MVIEW, verberg lagen per viewport met VPLAYER en exporteer met PUBLISH.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "bladen",
+        "papierruimte",
+        "lay-out",
+        "layout",
+        "mview",
+        "viewport",
+        "vplayer",
+        "publish",
+        "pdf",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "parametric": {
+      "categoryLabel": "Precisie & tekenen",
+      "title": "Parametrische 2D-beperkingen",
+      "summary": "Pas de maat van een onderdeel aan zonder hoeken of gatuitlijning te verliezen met GEOMCONSTRAINT, sturende maatvoeringen met DCDISTANCE en live variabelen in PARAMETERS.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "parametrisch",
+        "beperkingen",
+        "geomconstraint",
+        "dcdistance",
+        "parameters",
+        "maatvoeringen",
+        "oplosser",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "compare": {
+      "categoryLabel": "Lagen, blokken & annotatie",
+      "title": "Revisies vergelijken & onderdelenlijst",
+      "summary": "Spoor verwijderde, toegevoegde en verplaatste geometrie tussen revisies op met DWGCOMPARE, tel blokken met COUNT en exporteer een onderdelenlijst / BOM met DATAEXTRACTION.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "vergelijken",
+        "dwgcompare",
+        "revisie",
+        "verschil",
+        "tellen",
+        "count",
+        "bom",
+        "onderdelenlijst",
+        "dataextraction",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "symbols": {
+      "categoryLabel": "Lagen, blokken & annotatie",
+      "title": "Symboolbibliotheek, slimme wandopeningen en draden",
+      "summary": "Stempel geschaalde deuren en symbolen uit de vastgezette TOOLPALETTES-bibliotheek, snijd slimme WALLOPENING-deuren die meebewegen met het blok en leg live WIRECONNECT-draden aan.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "symbolen",
+        "symboolbibliotheek",
+        "toolpalettes",
+        "wallopening",
+        "deur",
+        "wireconnect",
+        "elektro",
+        "bouwkunde",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "regions": {
+      "categoryLabel": "Precisie & tekenen",
+      "title": "2D-Booleans, SuperHatch & Overgang",
+      "summary": "Combineer vormen en snijd uitsparingen met REGION en SUBTRACT, tel bestratingstegels met SUPERHATCH, voeg vloeiende GRADIENT-vullingen toe en verbind gebogen paden met BLEND.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "regio's",
+        "boolean",
+        "union",
+        "subtract",
+        "intersect",
+        "superhatch",
+        "gradient",
+        "blend",
+        "curven",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "ailaser": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "Illustrator-bestanden (.ai) in 1 klik laserklaar maken",
+      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak laserklare CUT-, SCORE- en ENGRAVE-uitvoer in AILASER met herstel van openingen, sjabloonbruggen, boogpassing en 5.000% zoomvoorvertoning.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "ai",
+        "illustrator",
+        "aiimport",
+        "ailaser",
+        "laser",
+        "sjabloon",
+        "brug",
+        "snijden",
+        "rillen",
+        "graveren",
+        "dxf",
+        "svg",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "splitparts": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "Eén DXF-plaat met meerdere onderdelen splitsen in losse bestanden",
+      "summary": "Groepeer buitencontouren met hun binnengaten, verplaats materiaal- en aantalstekst naar DXF-eigenschappen en exporteer losse onderdeelbestanden plus een CSV-stuklijst met SPLITPARTS.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "splitsen",
+        "splitparts",
+        "meerdere onderdelen",
+        "plaat",
+        "bom",
+        "stuklijst",
+        "zip",
+        "dxf",
+        "laser",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "cam": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "CNC-hoekuitsparingen, kerf-offset, zaaglijst en G-code",
+      "summary": "Voeg binnenhoek-uitsparingen toe met DOGBONE, geef contouren een kerf-offset met KERFCOMP, genereer een paneel-CUTLIST en exporteer 2D GRBL G-code met houdbruggen via GCODEOUT.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "cam",
+        "cnc",
+        "dogbone",
+        "hoekuitsparing",
+        "kerf",
+        "zaagsnede",
+        "kerfcomp",
+        "cutlist",
+        "zaaglijst",
+        "gcode",
+        "gcodeout",
+        "grbl",
+        "frees",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "scripts": {
+      "categoryLabel": "Desktop-app, prestaties & FAQ",
+      "title": "LISP, scripts & JS-macro's",
+      "summary": "Automatiseer herhalende 2D CAD-stappen met CAD LISP (APPLOAD), opdrachtscripts (SCRIPT), geïsoleerde JavaScript-macro's (JSRUN) en eigen snelkoppelingen (ALIASEDIT).",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "lisp",
+        "appload",
+        "script",
+        "scripts",
+        "jsrun",
+        "javascript",
+        "macro",
+        "aliasedit",
+        "automatisering",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    },
+    "laserclean": {
+      "categoryLabel": "Bestanden, lay-outs & PDF-plot",
+      "title": "DXF-bestanden opschonen voor lasersnijden (batch)",
+      "summary": "Verwijder titelblokken, maatvoeringen, zetlijnen en niet-snijlagen over een hele batch DXF/DWG-tekeningen met vóór/na-controle via LASERCLEAN.",
+      "langNote": "Audio + ondertiteling in 9 talen",
+      "keywords": [
+        "laser",
+        "laserclean",
+        "opschoning",
+        "batch",
+        "titelblok",
+        "zetlijnen",
+        "dxf",
+        "video",
+        "youtube",
+        "handleiding"
+      ]
+    }
+  }
+}

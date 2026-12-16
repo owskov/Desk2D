@@ -8,6 +8,7 @@ import {
 } from './contextFeedbackStore';
 import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { FeedbackDialog, FeedbackDialogProps } from './FeedbackDialog';
+import { useUiI18n } from './UiLanguageContext';
 
 export interface ContextFeedbackButtonProps {
   /** Stable id for diagnostics, e.g. "splitParts" or "batch:ai-to-laser". */
@@ -42,6 +43,7 @@ export function feedbackDialogToolLabel(toolId: string, fallback: string): strin
  * pre-filled with which tool the user is in; the tool and its work stay open underneath.
  */
 export const ContextFeedbackButton: React.FC<ContextFeedbackButtonProps> = ({ toolId, toolLabel, da = false, workingFileName = null }) => {
+  const { tr } = useUiI18n();
   const name = da ? `Feedback om ${toolLabel}` : `Feedback on ${toolLabel}`;
   return (
     <button
@@ -56,7 +58,7 @@ export const ContextFeedbackButton: React.FC<ContextFeedbackButtonProps> = ({ to
         openContextFeedback({ toolId, toolLabel: feedbackDialogToolLabel(toolId, toolLabel) }, e.currentTarget, { workingFileName })
       }
     >
-      <span aria-hidden="true">⚑</span> Feedback
+      <span aria-hidden="true">⚑</span> {tr("Feedback")}
     </button>
   );
 };

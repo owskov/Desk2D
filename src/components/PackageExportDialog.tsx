@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { AppLanguage, CadDocument } from '@core/index';
+import { type AppLanguage, type CadDocument, trBi } from '@core/index';
 import { defaultPublishLayouts, drawingBaseName, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
 import {
   createETransmitPackageWithListing,
@@ -92,7 +92,7 @@ type SaveFilePicker = (options: {
 
 export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, initialTab, uiLang = 'en', onClose, onDownloadBlob, onLog }) => {
   const da = uiLang === 'da';
-  const t = (en: string, dk: string) => (da ? dk : en);
+  const t = (en: string, dk: string) => trBi(en, dk, uiLang);
   const [mode, setMode] = useState<PackageMode>(resolvePackageMode(initialTab));
   useEffect(() => setMode(resolvePackageMode(initialTab)), [initialTab]);
   const [baseName, setBaseName] = useState(sanitizeBase(drawingBaseName(doc.name)));

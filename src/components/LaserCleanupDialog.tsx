@@ -24,6 +24,7 @@ import {
   type LaserCleanupResult,
   type LaserRuleId,
 } from '../libs/laser/laserCleanup';
+import { useUiI18n } from './UiLanguageContext';
 
 const PROFILE_STORE_KEY = 'desk2d.laserCleanup.profiles.v1';
 const ACTIVE_PROFILE_KEY = 'desk2d.laserCleanup.activeProfile.v1';
@@ -112,10 +113,11 @@ const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
   thumb?: boolean;
   activeLayer?: string | null;
 }) {
+  const { tr } = useUiI18n();
   // Both sides always share one view box so side-by-side and the slider stay aligned.
   const layer = activeLayer == null ? undefined : result.preview.layers.get(activeLayer);
   const bb = (fit === 'part' ? result.preview.cutBBox : null) ?? result.preview.bbox;
-  if (!bb) return <div className="bfs-preview-empty bfs-dim">Nothing to draw.</div>;
+  if (!bb) return <div className="bfs-preview-empty bfs-dim">{tr("Nothing to draw.")}</div>;
   const w = Math.max(bb.maxX - bb.minX, 1e-6);
   const h = Math.max(bb.maxY - bb.minY, 1e-6);
   const pad = Math.max(w, h) * 0.04;
@@ -159,6 +161,7 @@ function BatchLayers({
   toggleLayer: (layer: string) => void;
   resetRemovals: () => void;
 }) {
+  const { tr } = useUiI18n();
   const layers = useMemo(() => {
     const used = new Map<string, { name: string; count: number }>();
     for (const item of items) {
@@ -175,13 +178,13 @@ function BatchLayers({
   return (
     <>
     <details className="laser-batch-layers" data-testid="laser-batch-layers">
-      <summary>Batch layers ({layers.length}){removedLayers.size > 0 && ` · ${removedLayers.size} set to remove`}</summary>
-      <p className="bfs-dim">Select a layer to highlight matching files and its geometry in Before. Remove affects every matching file in this batch.</p>
+      <summary>{tr("Batch layers (")}{layers.length}){removedLayers.size > 0 && ` · ${removedLayers.size} set to remove`}</summary>
+      <p className="bfs-dim">{tr("Select a layer to highlight matching files and its geometry in Before. Remove affects every matching file in this batch.")}</p>
       {(layers.length > 0 || activeLayer !== null || removedLayers.size > 0) && (
         <div className="laser-layer-tools">
-          <input type="search" className="bfs-search" aria-label="Search batch layers" placeholder="Search layers…" value={query} onChange={(event) => setQuery(event.target.value)} />
-          {activeLayer !== null && <button type="button" className="mini-btn" onClick={() => selectLayer(null)}>Clear highlight</button>}
-          {removedLayers.size > 0 && <button type="button" className="mini-btn" onClick={resetRemovals}>Reset removals</button>}
+          <input type="search" className="bfs-search" aria-label={tr("Search batch layers")} placeholder={tr("Search layers…")} value={query} onChange={(event) => setQuery(event.target.value)} />
+          {activeLayer !== null && <button type="button" className="mini-btn" onClick={() => selectLayer(null)}>{tr("Clear highlight")}</button>}
+          {removedLayers.size > 0 && <button type="button" className="mini-btn" onClick={resetRemovals}>{tr("Reset removals")}</button>}
         </div>
       )}
       <ul className="laser-layer-list">
@@ -193,17 +196,17 @@ function BatchLayers({
             </button>
             <label>
               <input type="checkbox" checked={removedLayers.has(key)} aria-label={`Remove layer ${name} from the batch`} onChange={() => toggleLayer(key)} />
-              Remove
+              {tr("Remove")}
             </label>
           </li>
         ))}
       </ul>
-      {layers.length === 0 && <p className="bfs-dim">Layer names appear as drawings are read.</p>}
+      {layers.length === 0 && <p className="bfs-dim">{tr("Layer names appear as drawings are read.")}</p>}
       {items.some((item) => item.status === 'error' && !item.result) &&
-        <p className="bfs-dim">Files that could not be read are missing from the layer list.</p>}
+        <p className="bfs-dim">{tr("Files that could not be read are missing from the layer list.")}</p>}
     </details>
     <label className="laser-category-columns">
-      <input type="checkbox" /> Show category columns
+      <input type="checkbox" /> {tr("Show category columns")}
     </label>
     </>
   );
@@ -239,6 +242,7 @@ function withCorrectedUnits(doc: CadDocument): CadDocument {
 }
 
 export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactElement {
+  const { tr } = useUiI18n();
   const { doc, selectedIds, onApplyDoc, onDownload, onLog, onClose } = props;
   const [customProfiles, setCustomProfiles] = useState<LaserCleanupProfile[]>(loadCustomProfiles);
   const [profile, setProfile] = useState<LaserCleanupProfile>(() => loadInitialProfile(customProfiles));
@@ -408,8 +412,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       title: 'DXF Laser Cleanup',
       emptyHint: (
         <>
-          One drawing with many parts? Split it first with <b>Split Parts</b> (SPLITPARTS), save the parts as DXF files and drop
-          them here.
+          {tr("One drawing with many parts? Split it first with")} <b>{tr("Split Parts")}</b> {tr("(SPLITPARTS), save the parts as DXF files and drop them here.")}
         </>
       ),
       accept: '.dxf,.dwg',
@@ -465,8 +468,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
               ? selectedLayer.path ? `Layer ${selectedLayer.name} highlighted in Before` : `Layer ${selectedLayer.name} has no previewable geometry`
               : 'This file does not use the selected layer.'}</div>}
             <div>
-              <b>{r.kept.length}</b> cut object(s): {r.closedContours} closed{r.openContours > 0 ? <span className="bfs-err-text">, {r.openContours} open</span> : ''}
-              {r.joinedSegments > 0 ? ` · ${r.joinedSegments} segments joined` : ''} · removed {r.removedTotal}: {summarizeLaserCounts(r.counts)}
+              <b>{r.kept.length}</b> {tr("cut object(s):")} {r.closedContours} {tr("closed")}{r.openContours > 0 ? <span className="bfs-err-text">, {r.openContours} {tr("open")}</span> : ''}
+              {r.joinedSegments > 0 ? ` · ${r.joinedSegments} segments joined` : ''} {tr("· removed")} {r.removedTotal}: {summarizeLaserCounts(r.counts)}
             </div>
             {r.notes.length > 0 && (
               <ul className="laser-notes" data-testid="laser-notes">
@@ -475,13 +478,13 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 ))}
               </ul>
             )}
-            <div className="laser-legend" aria-label="Legend">
-              <span className="bfs-seg" role="group" aria-label="Preview zoom">
+            <div className="laser-legend" aria-label={tr("Legend")}>
+              <span className="bfs-seg" role="group" aria-label={tr("Preview zoom")}>
                 <button type="button" className={`bfs-seg-btn ${fit === 'sheet' ? 'active' : ''}`} aria-pressed={fit === 'sheet'} data-testid="laser-fit-sheet" onClick={() => setFit('sheet')}>
-                  Fit sheet
+                  {tr("Fit sheet")}
                 </button>
                 <button type="button" className={`bfs-seg-btn ${fit === 'part' ? 'active' : ''}`} aria-pressed={fit === 'part'} data-testid="laser-fit-part" onClick={() => setFit('part')}>
-                  Fit part
+                  {tr("Fit part")}
                 </button>
               </span>
               {(['keep', ...LASER_RULES.map((x) => x.id), 'custom', 'unsupported'] as Array<LaserCategory | 'keep'>)
@@ -552,7 +555,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         <div className="laser-settings" data-testid="laser-settings">
           <div className="laser-settings-row">
             <label>
-              Profile{' '}
+              {tr("Profile")}{' '}
               <select data-testid="laser-profile" value={baseProfileId} onChange={(e) => selectProfile(e.target.value)}>
                 {allProfiles.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -561,62 +564,62 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 ))}
               </select>
             </label>
-            {modified && <span className="bfs-dim" data-testid="laser-profile-modified">(modified)</span>}
+            {modified && <span className="bfs-dim" data-testid="laser-profile-modified">{tr("(modified)")}</span>}
             <input
               type="text"
-              placeholder="New profile name…"
-              aria-label="New profile name"
+              placeholder={tr("New profile name…")}
+              aria-label={tr("New profile name")}
               data-testid="laser-profile-name"
               value={newProfileName}
               onChange={(e) => setNewProfileName(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && saveAsProfile()}
             />
             <button type="button" className="mini-btn" data-testid="laser-profile-save" disabled={!newProfileName.trim()} onClick={saveAsProfile}>
-              Save profile
+              {tr("Save profile")}
             </button>
             {customProfiles.some((p) => p.id === baseProfileId) && (
               <button type="button" className="mini-btn" onClick={deleteProfile}>
-                Delete profile
+                {tr("Delete profile")}
               </button>
             )}
           </div>
-          <div className="laser-rules" role="group" aria-label="Remove">
-            <span className="laser-rules-title">Remove:</span>
+          <div className="laser-rules" role="group" aria-label={tr("Remove")}>
+            <span className="laser-rules-title">{tr("Remove:")}</span>
             {LASER_RULES.map((r) => (
               <label key={r.id} title={r.description} className="laser-rule">
                 <input type="checkbox" data-testid={`laser-rule-${r.id}`} checked={profile.rules[r.id]} onChange={(e) => setRule(r.id, e.target.checked)} />
-                {r.label}
-                {r.heuristic && <span className="bfs-dim" title="Geometry heuristic — check the preview"> ◆</span>}
+                {tr(r.label)}
+                {r.heuristic && <span className="bfs-dim" title={tr("Geometry heuristic — check the preview")}> ◆</span>}
               </label>
             ))}
           </div>
           <div className="laser-settings-row">
-            <label title="Keep cut geometry on these layers. Dashed and centre marks inside blocks still follow the linetype rules unless their own layer is listed. Comma separated, * wildcard.">
-              Keep layers{' '}
+            <label title={tr("Keep cut geometry on these layers. Dashed and centre marks inside blocks still follow the linetype rules unless their own layer is listed. Comma separated, * wildcard.")}>
+              {tr("Keep layers")}{' '}
               <input
                 type="text"
                 data-testid="laser-keep-layers"
-                placeholder="e.g. CUT, KONTUR*"
+                placeholder={tr("e.g. CUT, KONTUR*")}
                 defaultValue={profile.keepLayers}
                 key={`keep-${baseProfileId}`}
                 onKeyDown={blurOnEnter}
                 onBlur={(e) => e.target.value !== profile.keepLayers && patchProfile({ keepLayers: e.target.value })}
               />
             </label>
-            <label title="Extra layers to remove. Comma separated, * wildcard.">
-              Also remove layers{' '}
+            <label title={tr("Extra layers to remove. Comma separated, * wildcard.")}>
+              {tr("Also remove layers")}{' '}
               <input
                 type="text"
                 data-testid="laser-remove-layers"
-                placeholder="e.g. MARK*, ENGRAVE"
+                placeholder={tr("e.g. MARK*, ENGRAVE")}
                 defaultValue={profile.removeLayers}
                 key={`remove-${baseProfileId}`}
                 onKeyDown={blurOnEnter}
                 onBlur={(e) => e.target.value !== profile.removeLayers && patchProfile({ removeLayers: e.target.value })}
               />
             </label>
-            <label title="CAD colour numbers (ACI 1–255) to remove, e.g. 1 = red.">
-              Remove colours{' '}
+            <label title={tr("CAD colour numbers (ACI 1–255) to remove, e.g. 1 = red.")}>
+              {tr("Remove colours")}{' '}
               <input
                 type="text"
                 className="laser-short"
@@ -638,16 +641,14 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             </label>
           </div>
           <div className="laser-settings-row">
-            <label title="Frame detection, ¾ thread arcs, centre marks, countersink rings and dashed bend lines are recognised from the geometry (◆). Off = names, types and linetypes only.">
-              <input type="checkbox" data-testid="laser-geometry" checked={profile.useGeometry} onChange={(e) => patchProfile({ useGeometry: e.target.checked })} /> Geometry
-              rules ◆
+            <label title={tr("Frame detection, ¾ thread arcs, centre marks, countersink rings and dashed bend lines are recognised from the geometry (◆). Off = names, types and linetypes only.")}>
+              <input type="checkbox" data-testid="laser-geometry" checked={profile.useGeometry} onChange={(e) => patchProfile({ useGeometry: e.target.checked })} /> {tr("Geometry rules ◆")}
             </label>
             <label>
-              <input type="checkbox" data-testid="laser-join" checked={profile.joinContours} onChange={(e) => patchProfile({ joinContours: e.target.checked })} /> Join loose segments
-              into contours
+              <input type="checkbox" data-testid="laser-join" checked={profile.joinContours} onChange={(e) => patchProfile({ joinContours: e.target.checked })} /> {tr("Join loose segments into contours")}
             </label>
-            <label title="End points closer than this are treated as touching (mm). Kept geometry is never moved more than this.">
-              tolerance{' '}
+            <label title={tr("End points closer than this are treated as touching (mm). Kept geometry is never moved more than this.")}>
+              {tr("tolerance")}{' '}
               <input
                 type="number"
                 className="laser-short"
@@ -667,14 +668,14 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             </label>
             <span className="laser-sep" />
             <label>
-              Output{' '}
+              {tr("Output")}{' '}
               <select data-testid="laser-format" value={profile.output.format} onChange={(e) => patchProfile({ output: { ...profile.output, format: e.target.value === 'R2000' ? 'R2000' : 'R12' } })}>
-                <option value="R12">DXF R12 (most compatible)</option>
-                <option value="R2000">DXF R2000</option>
+                <option value="R12">{tr("DXF R12 (most compatible)")}</option>
+                <option value="R2000">{tr("DXF R2000")}</option>
               </select>
             </label>
             <label>
-              layer{' '}
+              {tr("layer")}{' '}
               <input
                 type="text"
                 className="laser-short"
@@ -689,8 +690,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 }}
               />
             </label>
-            <label title="CAD colour number (ACI) of the cut layer (7 = white/black, 1 = red, 3 = green, 5 = blue)">
-              colour{' '}
+            <label title={tr("CAD colour number (ACI) of the cut layer (7 = white/black, 1 = red, 3 = green, 5 = blue)")}>
+              {tr("colour")}{' '}
               <input
                 type="number"
                 className="laser-short"

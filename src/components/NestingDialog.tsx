@@ -43,6 +43,7 @@ import {
   NESTING_SUPPORTED_EXT_LABEL,
   parseExternalCadFileForNesting,
 } from './nestingFileLoader';
+import { useUiI18n } from './UiLanguageContext';
 
 export interface NestingOpenTabOption {
   id: string;
@@ -180,6 +181,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   onDownloadText,
   onClose,
 }) => {
+  const { tr: __tr } = useUiI18n();
   const hw = useMemo(() => detectHardwareCapabilities(), []);
   const presets = useMemo(() => getSheetPresetsForUnits(doc.settings.units), [doc.settings.units]);
   const camDefaults = useMemo(() => getDefaultCamParamsForUnits(doc.settings.units), [doc.settings.units]);
@@ -1566,7 +1568,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         className={`modal-card nest-studio-modal ${isDragOver ? 'drag-over' : ''}`}
         role="dialog"
         aria-modal="true"
-        aria-label="2D True-Shape Nesting Studio"
+        aria-label={__tr("2D True-Shape Nesting Studio")}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -1592,9 +1594,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               <div className="nest-drop-overlay-icon" aria-hidden="true">
                 ⬇
               </div>
-              <div className="nest-drop-overlay-title">Drop part files to add to Nesting Sheet</div>
+              <div className="nest-drop-overlay-title">{__tr("Drop part files to add to Nesting Sheet")}</div>
               <div className="nest-drop-overlay-sub">
-                {NESTING_SUPPORTED_EXT_LABEL} · Multiple files supported
+                {NESTING_SUPPORTED_EXT_LABEL} {__tr("· Multiple files supported")}
               </div>
             </div>
           </div>
@@ -1603,15 +1605,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         {/* Header */}
         <div className="modal-header nest-studio-header">
           <div className="nest-header-title">
-            <h3 style={{ margin: 0 }}>2D True-Shape Nesting Studio</h3>
+            <h3 style={{ margin: 0 }}>{__tr("2D True-Shape Nesting Studio")}</h3>
             <span className="nest-header-meta">
-              {doc.settings.units} · {composite.parts.length} part(s) detected
+              {doc.settings.units} · {composite.parts.length} {__tr("part(s) detected")}
               {externalSources.length > 0 ? ` (${externalSources.length} added file/tab)` : ''} ·{' '}
               {hw.workerSupported ? `Web Worker (${hw.hardwareConcurrency} cores)` : 'Main Thread'}
             </span>
           </div>
           <div className="nest-header-controls">
-            <div className="nest-seg-group" role="group" aria-label="Part Source Scope">
+            <div className="nest-seg-group" role="group" aria-label={__tr("Part Source Scope")}>
               <button
                 type="button"
                 aria-pressed={effectiveScope === 'selection'}
@@ -1623,7 +1625,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 }}
                 title={selectedIds.size > 0 ? `Use ${selectedIds.size} selected entities (+ added files)` : 'No entities selected in drawing'}
               >
-                Selected ({selectedIds.size})
+                {__tr("Selected (")}{selectedIds.size})
               </button>
               <button
                 type="button"
@@ -1633,9 +1635,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   scopeTouchedRef.current = true;
                   setScope('all');
                 }}
-                title="Include active drawing + any added files"
+                title={__tr("Include active drawing + any added files")}
               >
-                Whole Drawing ({doc.entities.length})
+                {__tr("Whole Drawing (")}{doc.entities.length})
               </button>
               {externalSources.length > 0 && (
                 <button
@@ -1647,9 +1649,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     scopeTouchedRef.current = true;
                     setScope('files-only');
                   }}
-                  title="Nest only external files added to this session (ignore active drawing)"
+                  title={__tr("Nest only external files added to this session (ignore active drawing)")}
                 >
-                  Files Only ({externalSources.length})
+                  {__tr("Files Only (")}{externalSources.length})
                 </button>
               )}
             </div>
@@ -1658,8 +1660,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               type="button"
               className="icon-btn"
               onClick={() => requestClose(false)}
-              aria-label="Close Nesting Studio"
-              title="Close (Esc)"
+              aria-label={__tr("Close Nesting Studio")}
+              title={__tr("Close (Esc)")}
             >
               ✕
             </button>
@@ -1670,7 +1672,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         {confirmClosePending && (
           <div className="nest-confirm-close-bar" data-testid="nest-confirm-close-bar" role="alert">
             <span>
-              Discard <strong>{externalSources.length} added file(s)</strong> and your Qty/Rotation sheet?
+              {__tr("Discard")} <strong>{externalSources.length} {__tr("added file(s)")}</strong> {__tr("and your Qty/Rotation sheet?")}
             </span>
             <div className="nest-confirm-close-actions">
               <button
@@ -1681,7 +1683,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   setStatusMsg('Returned to Nesting Studio.');
                 }}
               >
-                Keep Editing
+                {__tr("Keep Editing")}
               </button>
               <button
                 type="button"
@@ -1689,7 +1691,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 className="mini-btn danger"
                 onClick={() => requestClose(true)}
               >
-                Discard &amp; Close
+                {__tr("Discard &amp; Close")}
               </button>
             </div>
           </div>
@@ -1700,9 +1702,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           <div className="nest-top-bar">
             <div className="nest-top-group">
               <label className="nest-inline-field nest-preset-field">
-                <span>Sheet</span>
+                <span>{__tr("Sheet")}</span>
                 <select
-                  aria-label="Sheet Preset"
+                  aria-label={__tr("Sheet Preset")}
                   value={presetId}
                   onChange={(e) => {
                     const id = e.target.value;
@@ -1720,7 +1722,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       {pr.label}
                     </option>
                   ))}
-                  <option value="custom">Custom Size</option>
+                  <option value="custom">{__tr("Custom Size")}</option>
                 </select>
               </label>
               <label className="nest-inline-field nest-num-field">
@@ -1748,8 +1750,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   setSheetWStr(sheetHStr);
                   setSheetHStr(sheetWStr);
                 }}
-                aria-label="Swap sheet width and height"
-                title="Swap sheet width and height (Landscape / Portrait)"
+                aria-label={__tr("Swap sheet width and height")}
+                title={__tr("Swap sheet width and height (Landscape / Portrait)")}
               >
                 ⇄
               </button>
@@ -1774,8 +1776,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             <div className="nest-top-divider" aria-hidden="true" />
 
             <div className="nest-top-group">
-              <label className="nest-inline-field nest-num-sm" title="Minimum gap between adjacent parts">
-                <span>Gap</span>
+              <label className="nest-inline-field nest-num-sm" title={__tr("Minimum gap between adjacent parts")}>
+                <span>{__tr("Gap")}</span>
                 <input
                   type="number"
                   min="0"
@@ -1785,8 +1787,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   onBlur={() => setSpacingStr(String(partSpacing))}
                 />
               </label>
-              <label className="nest-inline-field nest-num-sm" title="Border clearance around outer edges of sheet">
-                <span>Margin</span>
+              <label className="nest-inline-field nest-num-sm" title={__tr("Border clearance around outer edges of sheet")}>
+                <span>{__tr("Margin")}</span>
                 <input
                   type="number"
                   min="0"
@@ -1796,8 +1798,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   onBlur={() => setMarginStr(String(sheetMargin))}
                 />
               </label>
-              <label className="nest-inline-field nest-num-sm" title="Extra laser/plasma/mill kerf allowance added to part gap">
-                <span>Kerf</span>
+              <label className="nest-inline-field nest-num-sm" title={__tr("Extra laser/plasma/mill kerf allowance added to part gap")}>
+                <span>{__tr("Kerf")}</span>
                 <input
                   type="number"
                   min="0"
@@ -1812,10 +1814,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             <div className="nest-top-divider" aria-hidden="true" />
 
             <div className="nest-top-group">
-              <label className="nest-inline-field nest-rot-global" title="Default rotation for parts set to Auto">
-                <span>Default Rot</span>
+              <label className="nest-inline-field nest-rot-global" title={__tr("Default rotation for parts set to Auto")}>
+                <span>{__tr("Default Rot")}</span>
                 <select
-                  aria-label="Default Rotation"
+                  aria-label={__tr("Default Rotation")}
                   value={rotationPreset}
                   onChange={(e) => setRotationPreset(e.target.value as NestRotationPresetId)}
                 >
@@ -1827,8 +1829,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </select>
               </label>
               <div className="nest-inline-field">
-                <span>Quality</span>
-                <div className="nest-seg-group" role="group" aria-label="Optimization Quality">
+                <span>{__tr("Quality")}</span>
+                <div className="nest-seg-group" role="group" aria-label={__tr("Optimization Quality")}>
                   {(['fast', 'balanced', 'high'] as NestQuality[]).map((q) => (
                     <button
                       key={q}
@@ -1850,9 +1852,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 aria-expanded={showAdvanced}
                 aria-controls="nest-advanced-drawer"
                 onClick={() => setShowAdvanced((v) => !v)}
-                title="Geometry, Gravity & Drawing Output Options"
+                title={__tr("Geometry, Gravity & Drawing Output Options")}
               >
-                ⚙ Options {showAdvanced ? '▴' : '▾'}
+                {__tr("⚙ Options")} {showAdvanced ? '▴' : '▾'}
               </button>
             </div>
           </div>
@@ -1861,45 +1863,45 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           {showAdvanced && (
             <div id="nest-advanced-drawer" className="nest-advanced-drawer">
               <div className="nest-adv-col">
-                <div className="nest-adv-title">Packing &amp; Geometry</div>
+                <div className="nest-adv-title">{__tr("Packing &amp; Geometry")}</div>
                 <label className="nest-field">
-                  <span>Gravity Direction</span>
+                  <span>{__tr("Gravity Direction")}</span>
                   <select value={gravity} onChange={(e) => setGravity(e.target.value as NestGravity)}>
-                    <option value="bottom-left">Bottom-Left (Rows)</option>
-                    <option value="left-bottom">Left-Bottom (Columns)</option>
+                    <option value="bottom-left">{__tr("Bottom-Left (Rows)")}</option>
+                    <option value="left-bottom">{__tr("Left-Bottom (Columns)")}</option>
                   </select>
                 </label>
                 <div className="nest-check-grid">
-                  <label className="nest-check" title="Nest smaller parts inside holes/cutouts of larger parts">
+                  <label className="nest-check" title={__tr("Nest smaller parts inside holes/cutouts of larger parts")}>
                     <input type="checkbox" checked={allowPartInHole} onChange={(e) => setAllowPartInHole(e.target.checked)} />
-                    <span>Part-in-hole nesting</span>
+                    <span>{__tr("Part-in-hole nesting")}</span>
                   </label>
-                  <label className="nest-check" title="Keep interior bolt holes rigidly attached to their parent part">
+                  <label className="nest-check" title={__tr("Keep interior bolt holes rigidly attached to their parent part")}>
                     <input type="checkbox" checked={groupHoles} onChange={(e) => setGroupHoles(e.target.checked)} />
-                    <span>Keep holes with part</span>
+                    <span>{__tr("Keep holes with part")}</span>
                   </label>
-                  <label className="nest-check" title="Stitch touching LINE, ARC, and open POLYLINE segments into closed parts">
+                  <label className="nest-check" title={__tr("Stitch touching LINE, ARC, and open POLYLINE segments into closed parts")}>
                     <input type="checkbox" checked={autoChain} onChange={(e) => setAutoChain(e.target.checked)} />
-                    <span>Auto-chain lines/arcs</span>
+                    <span>{__tr("Auto-chain lines/arcs")}</span>
                   </label>
-                  <label className="nest-check" title="Extract nestable parts inside block references (INSERT)">
+                  <label className="nest-check" title={__tr("Extract nestable parts inside block references (INSERT)")}>
                     <input type="checkbox" checked={resolveBlocks} onChange={(e) => setResolveBlocks(e.target.checked)} />
-                    <span>Resolve blocks</span>
+                    <span>{__tr("Resolve blocks")}</span>
                   </label>
-                  <label className="nest-check" title="Skip DEFPOINTS, CENTER, DIMENSIONS, HATCH, and hidden layers">
+                  <label className="nest-check" title={__tr("Skip DEFPOINTS, CENTER, DIMENSIONS, HATCH, and hidden layers")}>
                     <input type="checkbox" checked={excludeNonCutting} onChange={(e) => setExcludeNonCutting(e.target.checked)} />
-                    <span>Ignore non-cutting layers</span>
+                    <span>{__tr("Ignore non-cutting layers")}</span>
                   </label>
-                  <label className="nest-check" title="Fill remaining sheet space with maximum copies of enabled parts (up to 500)">
+                  <label className="nest-check" title={__tr("Fill remaining sheet space with maximum copies of enabled parts (up to 500)")}>
                     <input type="checkbox" checked={fillSheetMode} onChange={(e) => setFillSheetMode(e.target.checked)} />
-                    <span>Fill sheet (max copies)</span>
+                    <span>{__tr("Fill sheet (max copies)")}</span>
                   </label>
                 </div>
               </div>
 
               <div className="nest-adv-col">
                 <div className="nest-adv-head-row">
-                  <div className="nest-adv-title">Drawing Output &amp; Export</div>
+                  <div className="nest-adv-title">{__tr("Drawing Output &amp; Export")}</div>
                   <button
                     type="button"
                     className="mini-btn"
@@ -1907,39 +1909,39 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       setShowAdvanced(false);
                       window.requestAnimationFrame(() => optionsBtnRef.current?.focus());
                     }}
-                    aria-label="Close Options"
+                    aria-label={__tr("Close Options")}
                   >
-                    Done
+                    {__tr("Done")}
                   </button>
                 </div>
                 <label className="nest-field">
-                  <span>Placement Location</span>
+                  <span>{__tr("Placement Location")}</span>
                   <select value={placementMode} onChange={(e) => setPlacementMode(e.target.value as NestPlacementMode)}>
-                    <option value="next-to-drawing">Next to Drawing (Keep Originals)</option>
-                    <option value="origin">At Origin (0, 0) (Keep Originals)</option>
-                    <option value="replace-originals">Replace Drawing Source Parts at (0, 0)</option>
+                    <option value="next-to-drawing">{__tr("Next to Drawing (Keep Originals)")}</option>
+                    <option value="origin">{__tr("At Origin (0, 0) (Keep Originals)")}</option>
+                    <option value="replace-originals">{__tr("Replace Drawing Source Parts at (0, 0)")}</option>
                   </select>
                 </label>
                 <div className="nest-check-grid">
                   <label className="nest-check">
                     <input type="checkbox" checked={drawSheetFrames} onChange={(e) => setDrawSheetFrames(e.target.checked)} />
-                    <span>Sheet frames</span>
+                    <span>{__tr("Sheet frames")}</span>
                   </label>
                   <label className="nest-check">
                     <input type="checkbox" checked={drawSheetLabels} onChange={(e) => setDrawSheetLabels(e.target.checked)} />
-                    <span>Sheet title labels</span>
+                    <span>{__tr("Sheet title labels")}</span>
                   </label>
                   <label className="nest-check">
                     <input type="checkbox" checked={useDedicatedLayer} onChange={(e) => setUseDedicatedLayer(e.target.checked)} />
-                    <span>NESTED layer</span>
+                    <span>{__tr("NESTED layer")}</span>
                   </label>
                   <label className="nest-check">
                     <input type="checkbox" checked={zoomOnApply} onChange={(e) => setZoomOnApply(e.target.checked)} />
-                    <span>Zoom Extents on apply</span>
+                    <span>{__tr("Zoom Extents on apply")}</span>
                   </label>
-                  <label className="nest-check" title="Include outer sheet boundary rectangle and title in exported DXF">
+                  <label className="nest-check" title={__tr("Include outer sheet boundary rectangle and title in exported DXF")}>
                     <input type="checkbox" checked={includeFramesInDxf} onChange={(e) => setIncludeFramesInDxf(e.target.checked)} />
-                    <span>Frame in DXF export</span>
+                    <span>{__tr("Frame in DXF export")}</span>
                   </label>
                 </div>
               </div>
@@ -1950,16 +1952,16 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         {/* Main 2-Pane Split: Left = Files + Parts Spreadsheet | Right = Live Nest Preview */}
         <div className="nest-studio-body">
           {/* LEFT PANE: File Intake + Excel-Style Parts Spreadsheet */}
-          <section className="nest-parts-pane" aria-label="Parts and Files Spreadsheet">
+          <section className="nest-parts-pane" aria-label={__tr("Parts and Files Spreadsheet")}>
             {/* File Intake / Dropzone Bar */}
             {composite.parts.length === 0 && externalSources.length === 0 ? (
               <div data-testid="nest-dropzone" className="nest-dropzone prominent-full">
                 <div className="nest-dropzone-icon" aria-hidden="true">
                   📂
                 </div>
-                <strong className="nest-dropzone-title">Add or Drop Part Files to Nest</strong>
+                <strong className="nest-dropzone-title">{__tr("Add or Drop Part Files to Nest")}</strong>
                 <p className="nest-dropzone-sub">
-                  No closed 2D parts detected in {effectiveScope === 'selection' ? 'current selection' : 'drawing'}. Drop 1 or 50 CAD files here ({NESTING_SUPPORTED_EXT_LABEL}) — then edit Qty &amp; Rotation like a spreadsheet.
+                  {__tr("No closed 2D parts detected in")} {effectiveScope === 'selection' ? 'current selection' : 'drawing'}{__tr(". Drop 1 or 50 CAD files here (")}{NESTING_SUPPORTED_EXT_LABEL}{__tr(") — then edit Qty &amp; Rotation like a spreadsheet.")}
                 </p>
                 <div className="nest-dropzone-actions">
                   <button
@@ -1978,7 +1980,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       className="mini-btn"
                       onClick={handleImportOpenTabs}
                     >
-                      + From Open Tabs ({importableOpenTabs.length})
+                      {__tr("+ From Open Tabs (")}{importableOpenTabs.length})
                     </button>
                   )}
                   {effectiveScope === 'selection' && doc.entities.length > 0 && (
@@ -1990,7 +1992,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                         setScope('all');
                       }}
                     >
-                      Use Whole Drawing
+                      {__tr("Use Whole Drawing")}
                     </button>
                   )}
                 </div>
@@ -2014,21 +2016,21 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       data-testid="nest-import-tabs-btn"
                       className="mini-btn"
                       onClick={handleImportOpenTabs}
-                      title="Import parts from other open Desk2D drawing tabs"
+                      title={__tr("Import parts from other open Desk2D drawing tabs")}
                     >
-                      + Open Tabs ({importableOpenTabs.length})
+                      {__tr("+ Open Tabs (")}{importableOpenTabs.length})
                     </button>
                   )}
-                  <span className="nest-dropzone-hint">or drop {NESTING_SUPPORTED_EXT_LABEL} anywhere</span>
+                  <span className="nest-dropzone-hint">{__tr("or drop")} {NESTING_SUPPORTED_EXT_LABEL} {__tr("anywhere")}</span>
                   {externalSources.length > 0 && (
                     <button
                       type="button"
                       data-testid="nest-clear-files-btn"
                       className="mini-btn danger nest-clear-btn"
                       onClick={handleClearExternalSources}
-                      title="Remove all added external files from this nesting session"
+                      title={__tr("Remove all added external files from this nesting session")}
                     >
-                      Clear Files ({externalSources.length})
+                      {__tr("Clear Files (")}{externalSources.length})
                     </button>
                   )}
                 </div>
@@ -2038,14 +2040,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             {/* Undo strip after removing a file or clearing files */}
             {removedUndo && (
               <div className="nest-undo-strip" data-testid="nest-undo-strip" role="status">
-                <span>Removed {removedUndo.label}.</span>
+                <span>{__tr("Removed")} {removedUndo.label}.</span>
                 <button
                   type="button"
                   data-testid="nest-undo-remove-btn"
                   className="mini-btn"
                   onClick={handleUndoRemove}
                 >
-                  Undo
+                  {__tr("Undo")}
                 </button>
               </div>
             )}
@@ -2064,7 +2066,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     return (
                       <div key={src.sourceId} className="nest-notice-line warn">
                         <span>
-                          <strong>{src.fileName}</strong>: 0 closed parts detected
+                          <strong>{src.fileName}</strong>{__tr(": 0 closed parts detected")}
                           {skCount > 0 ? ` (${skCount} skipped)` : ''}.
                         </span>
                         <button
@@ -2073,7 +2075,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           onClick={() => handleRemoveExternalSource(src.sourceId)}
                           aria-label={`Remove ${src.fileName}`}
                         >
-                          Remove
+                          {__tr("Remove")}
                         </button>
                       </div>
                     );
@@ -2084,7 +2086,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     type="button"
                     className="icon-btn nest-banner-close"
                     onClick={() => setImportNotices([])}
-                    aria-label="Dismiss import notices"
+                    aria-label={__tr("Dismiss import notices")}
                   >
                     ✕
                   </button>
@@ -2097,7 +2099,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               <div className="nest-sheet-toolbar">
                 <div className="nest-sheet-toolbar-left">
                   <strong className="nest-parts-count">
-                    Parts ({isFiltered ? `${visibleParts.length}/${composite.parts.length}` : composite.parts.length}) ·{' '}
+                    {__tr("Parts (")}{isFiltered ? `${visibleParts.length}/${composite.parts.length}` : composite.parts.length}) ·{' '}
                     {fillSheetMode ? 'Fill Sheet' : `${totalRequestedCopies} pcs`}
                   </strong>
                   {composite.parts.length >= 6 && (
@@ -2105,8 +2107,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       type="search"
                       data-testid="nest-part-filter"
                       className="nest-filter-input"
-                      placeholder="Filter files…"
-                      aria-label="Filter parts by filename or layer"
+                      placeholder={__tr("Filter files…")}
+                      aria-label={__tr("Filter parts by filename or layer")}
                       value={partFilter}
                       onChange={(e) => setPartFilter(e.target.value)}
                     />
@@ -2173,7 +2175,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     onClick={() => {
                       if (focusedCell) handleFillDownFromCell(focusedCell.partId, focusedCell.col);
                     }}
-                    title="Copy focused cell's Qty or Rotation down to all visible rows below (Ctrl+D)"
+                    title={__tr("Copy focused cell's Qty or Rotation down to all visible rows below (Ctrl+D)")}
                   >
                     {fillBtnLabel}
                   </button>
@@ -2186,13 +2188,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               <div className="nest-grid-scroll">
                 {visibleParts.length === 0 ? (
                   <div className="nest-empty-parts">
-                    <p style={{ margin: 0 }}>No parts match "{partFilter}".</p>
+                    <p style={{ margin: 0 }}>{__tr("No parts match \"")}{partFilter}".</p>
                     <button type="button" className="mini-btn" onClick={() => setPartFilter('')}>
-                      Clear Filter
+                      {__tr("Clear Filter")}
                     </button>
                   </div>
                 ) : (
-                  <table className="nest-grid-table" aria-label="Parts Quantity and Rotation Spreadsheet">
+                  <table className="nest-grid-table" aria-label={__tr("Parts Quantity and Rotation Spreadsheet")}>
                     <thead>
                       <tr>
                         <th className="col-check">
@@ -2200,7 +2202,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             ref={selectAllCheckboxRef}
                             type="checkbox"
                             checked={allVisibleEnabled}
-                            aria-label="Include all visible parts"
+                            aria-label={__tr("Include all visible parts")}
                             onChange={(e) => {
                               const checked = e.target.checked;
                               setPartEnabled((prev) => {
@@ -2212,17 +2214,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           />
                         </th>
                         <th className="col-part">Part / File</th>
-                        <th className="col-qty" title="Whole number 0–500 (0 excludes part). ↑↓/Enter move rows; Ctrl+V pastes from Excel.">
-                          Qty
+                        <th className="col-qty" title={__tr("Whole number 0–500 (0 excludes part). ↑↓/Enter move rows; Ctrl+V pastes from Excel.")}>
+                          {__tr("Qty")}
                         </th>
                         <th
                           className="col-rot"
-                          title="↑↓/Enter move rows · Space or Alt+↓ opens list · Keys: A=Auto, 0=Lock, 1=0/180°, 9=90°, 4=45°, 2=15°, 5=Free"
+                          title={__tr("↑↓/Enter move rows · Space or Alt+↓ opens list · Keys: A=Auto, 0=Lock, 1=0/180°, 9=90°, 4=45°, 2=15°, 5=Free")}
                         >
-                          Rotation
+                          {__tr("Rotation")}
                         </th>
-                        <th className="col-status">Nest</th>
-                        <th className="col-rm" aria-label="Remove file" />
+                        <th className="col-status">{__tr("Nest")}</th>
+                        <th className="col-rm" aria-label={__tr("Remove file")} />
                       </tr>
                     </thead>
                     <tbody>
@@ -2291,7 +2293,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                       <span className="nest-tag">{part.holes.length}h</span>
                                     )}
                                     {part.sourceKind === 'chained' && (
-                                      <span className="nest-tag chained">chained</span>
+                                      <span className="nest-tag chained">{__tr("chained")}</span>
                                     )}
                                     {meta?.unitConvertedFrom && (
                                       <span
@@ -2504,9 +2506,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               </div>
             ) : externalSources.length > 0 ? (
               <div className="nest-empty-parts">
-                <p style={{ margin: 0 }}>No closed 2D parts detected in added files.</p>
+                <p style={{ margin: 0 }}>{__tr("No closed 2D parts detected in added files.")}</p>
                 <p className="nest-empty-sub">
-                  Check the warnings above, or open ⚙ Options to toggle Auto-chain lines/arcs or Ignore non-cutting layers.
+                  {__tr("Check the warnings above, or open ⚙ Options to toggle Auto-chain lines/arcs or Ignore non-cutting layers.")}
                 </p>
               </div>
             ) : null}
@@ -2525,7 +2527,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   aria-expanded={showSkipped}
                   onClick={() => setShowSkipped((s) => !s)}
                 >
-                  {showSkipped ? '▾' : '▸'} Skipped ({composite.skipped.length})
+                  {showSkipped ? '▾' : '▸'} {__tr("Skipped (")}{composite.skipped.length})
                 </button>
               )}
             </div>
@@ -2540,22 +2542,22 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   </div>
                 ))}
                 {composite.skipped.length > 60 && (
-                  <div className="nest-skipped-more">… and {composite.skipped.length - 60} more</div>
+                  <div className="nest-skipped-more">{__tr("… and")} {composite.skipped.length - 60} {__tr("more")}</div>
                 )}
               </div>
             )}
           </section>
 
           {/* RIGHT PANE: Live KPI Bar + Interactive Sheet Preview */}
-          <section className="nest-preview-pane" aria-label="Nested Sheet Preview">
+          <section className="nest-preview-pane" aria-label={__tr("Nested Sheet Preview")}>
             {/* KPI Bar */}
             <div className="nest-kpi-bar">
               <div className="nest-kpi">
-                <span className="nest-kpi-label">Sheets Used</span>
+                <span className="nest-kpi-label">{__tr("Sheets Used")}</span>
                 <strong className="nest-kpi-val">{previewResult?.sheetsUsed ?? 0}</strong>
               </div>
               <div className="nest-kpi">
-                <span className="nest-kpi-label">Parts Placed</span>
+                <span className="nest-kpi-label">{__tr("Parts Placed")}</span>
                 <strong
                   className={`nest-kpi-val ${
                     previewResult && previewResult.unplacedIds.length > 0
@@ -2585,7 +2587,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 <strong className="nest-kpi-val">{kpiWaste.toFixed(1)}%</strong>
               </div>
               <div className="nest-kpi">
-                <span className="nest-kpi-label">Solver</span>
+                <span className="nest-kpi-label">{__tr("Solver")}</span>
                 <strong className="nest-kpi-val mono">
                   {busy
                     ? 'Running…'
@@ -2604,7 +2606,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
             {/* Sheet Tabs + Viewport Toolbar */}
             <div className="nest-preview-toolbar">
-              <div className="nest-sheet-tabs" role="tablist" aria-label="Nested Sheets">
+              <div className="nest-sheet-tabs" role="tablist" aria-label={__tr("Nested Sheets")}>
                 {(previewResult?.sheets ?? []).map((sh, tabIdx) => (
                   <button
                     key={sh.sheetIndex}
@@ -2618,7 +2620,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     onClick={() => setActiveSheetIdx(sh.sheetIndex)}
                     onKeyDown={(e) => handleSheetTabKeyDown(e, tabIdx)}
                   >
-                    Sheet {sh.sheetIndex + 1} <span>({sh.utilizationPct.toFixed(0)}%)</span>
+                    {__tr("Sheet")} {sh.sheetIndex + 1} <span>({sh.utilizationPct.toFixed(0)}%)</span>
                   </button>
                 ))}
                 {(previewResult?.sheets.length ?? 0) > 1 && (
@@ -2633,7 +2635,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     onClick={() => setActiveSheetIdx('all')}
                     onKeyDown={(e) => handleSheetTabKeyDown(e, sheetTabOrder.length - 1)}
                   >
-                    All ({previewResult?.sheetsUsed})
+                    {__tr("All (")}{previewResult?.sheetsUsed})
                   </button>
                 )}
               </div>
@@ -2643,38 +2645,38 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   className={`mini-btn ${fillSheetMode ? 'accent' : ''}`}
                   aria-pressed={fillSheetMode}
                   onClick={() => setFillSheetMode((v) => !v)}
-                  title="Fill sheet with maximum copies of enabled parts"
+                  title={__tr("Fill sheet with maximum copies of enabled parts")}
                 >
                   {fillSheetMode ? '✓ Fill Sheet' : '▦ Fill Sheet'}
                 </button>
                 <label className="nest-check compact">
                   <input type="checkbox" checked={showPartLabels} onChange={(e) => setShowPartLabels(e.target.checked)} />
-                  <span>Labels</span>
+                  <span>{__tr("Labels")}</span>
                 </label>
                 <button
                   type="button"
                   className="mini-btn"
-                  aria-label="Zoom out preview"
+                  aria-label={__tr("Zoom out preview")}
                   onClick={() => setPreviewZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-                  title="Zoom Out"
+                  title={__tr("Zoom Out")}
                 >
                   −
                 </button>
                 <button
                   type="button"
                   className="mini-btn"
-                  aria-label="Reset preview zoom to 100%"
+                  aria-label={__tr("Reset preview zoom to 100%")}
                   onClick={() => setPreviewZoom(1)}
-                  title="Fit Sheet (100%)"
+                  title={__tr("Fit Sheet (100%)")}
                 >
                   {Math.round(previewZoom * 100)}%
                 </button>
                 <button
                   type="button"
                   className="mini-btn"
-                  aria-label="Zoom in preview"
+                  aria-label={__tr("Zoom in preview")}
                   onClick={() => setPreviewZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
-                  title="Zoom In"
+                  title={__tr("Zoom In")}
                 >
                   +
                 </button>
@@ -2690,11 +2692,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       setStatusMsg('Nesting cancelled — click Re-Nest to compute fresh preview.');
                     }}
                   >
-                    Stop
+                    {__tr("Stop")}
                   </button>
                 ) : (
                   <button type="button" className="mini-btn accent" onClick={runPreview}>
-                    ↻ Re-Nest
+                    {__tr("↻ Re-Nest")}
                   </button>
                 )}
               </div>
@@ -2725,11 +2727,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   <span>
                     {hoveredPlacement.width.toFixed(dimPrec)} × {hoveredPlacement.height.toFixed(dimPrec)} {doc.settings.units}
                   </span>
-                  <span>Rot: {hoveredPlacement.rotationDeg}°</span>
+                  <span>{__tr("Rot:")} {hoveredPlacement.rotationDeg}°</span>
                   <span>
-                    Pos: ({hoveredPlacement.localX.toFixed(dimPrec)}, {hoveredPlacement.localY.toFixed(dimPrec)})
+                    {__tr("Pos: (")}{hoveredPlacement.localX.toFixed(dimPrec)}, {hoveredPlacement.localY.toFixed(dimPrec)})
                   </span>
-                  {hoveredPlacement.nestedInHole && <span className="nest-tag chained">Nested in Hole</span>}
+                  {hoveredPlacement.nestedInHole && <span className="nest-tag chained">{__tr("Nested in Hole")}</span>}
                 </div>
               )}
 
@@ -2753,7 +2755,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="nest-svg-scroller" tabIndex={0} aria-label="2D Nesting Sheet Preview Viewport">
+                <div className="nest-svg-scroller" tabIndex={0} aria-label={__tr("2D Nesting Sheet Preview Viewport")}>
                   <svg
                     className={`nest-preview-svg ${!isPreviewFresh ? 'stale' : ''}`}
                     viewBox={svgScene.viewBox}
@@ -2924,12 +2926,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               className="mini-btn"
               disabled={applyDisabled}
               onClick={handleExportSheetDxf}
-              title="Download active sheet zeroed at (0, 0) as clean DXF"
+              title={__tr("Download active sheet zeroed at (0, 0) as clean DXF")}
             >
-              Export Sheet DXF
+              {__tr("Export Sheet DXF")}
             </button>
             <button type="button" className="mini-btn" onClick={() => requestClose(false)}>
-              Cancel
+              {__tr("Cancel")}
             </button>
             <button
               type="button"

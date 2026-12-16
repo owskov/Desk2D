@@ -18,7 +18,7 @@ import {
   readUpdateTelemetryConsent,
   readUsageCounterEnabled,
 } from './appPreferences';
-import { AppLanguage, readAppLanguage } from './i18n';
+import { AppLanguage, normalizeAppLanguage, readAppLanguage } from './i18n';
 
 export type UpdateTelemetryEvent =
   | 'app_update_started'
@@ -578,7 +578,7 @@ export function buildUpdateTelemetryPayload(
     arch,
     fromVersion: sanitizeTelemetrySemver(input.fromVersion),
     toVersion: sanitizeTelemetrySemver(input.toVersion),
-    lang: lang === 'da' ? 'da' : 'en',
+    lang: normalizeAppLanguage(lang),
     vw,
   };
 
@@ -1083,7 +1083,7 @@ export function buildDailyUsagePingPayload(
     os,
     arch,
     version: sanitizeTelemetrySemver(input.currentVersion),
-    lang: lang === 'da' ? 'da' : 'en',
+    lang: normalizeAppLanguage(lang),
   };
 }
 

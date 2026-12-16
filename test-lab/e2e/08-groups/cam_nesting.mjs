@@ -1,3 +1,4 @@
+import { selectLanguage } from '../select-language.mjs';
 // Suite 08 · 8.G[cam_nesting] — CNC / CAM preview group, real mouse-first workflows (AGENTS.md §7).
 // Test cases follow the group's internal review checklist: Geometry Doctor keeps rectangles and removes double strokes,
 // Cut List counts holes inside their panel and places the table on the canvas, Dog-bones / Kerf Offset work verb-first
@@ -204,9 +205,8 @@ export default {
           const btn = group.locator('.cad-tool-btn', { hasText: label }).first();
           assert(await btn.isVisible(), `Ribbon button ${label} not visible on Output`);
         }
-        const languageToggle = page.getByTestId('lang-toggle-btn');
         for (const language of ['EN', 'DA']) {
-          if ((await languageToggle.innerText()) !== language) await languageToggle.click();
+          await selectLanguage(page, language.toLowerCase());
           for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
             await page.setViewportSize(size);
             await waitRaf(page);
@@ -236,7 +236,7 @@ export default {
         assert(await page.getByRole('dialog', { name: 'CNC/CAM-studie' }).isVisible(), 'Danish CAM Studio title missing');
         assert(await page.getByRole('button', { name: 'Simulér værktøjsbane', exact: true }).isVisible(), 'Danish simulation control missing');
         await page.getByRole('button', { name: 'Luk dialog', exact: true }).click();
-        await languageToggle.click();
+        await selectLanguage(page, 'en');
         await page.setViewportSize(viewport);
         await waitRaf(page);
         await capture('output-ribbon');
@@ -734,8 +734,7 @@ export default {
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         await undo();
         assert((await getActiveDoc(page)).entities.every((e) => e.layer !== 'DEFPOINTS'), 'Undo did not restore the border layer');
-        const languageToggle = page.getByTestId('lang-toggle-btn');
-        await languageToggle.click();
+        await selectLanguage(page, 'da');
         await page.locator('.cad-ribbon-strip').getByRole('button', { name: 'CNC/CAM-studie', exact: true }).click();
         await page.getByTestId('cam-border-to-defpoints').click();
         await page.waitForFunction(() => /Pladerammen er flyttet til DEFPOINTS/.test(document.querySelector('[data-testid="cam-status"]')?.textContent ?? ''), null, { timeout: 4000 });
@@ -753,7 +752,7 @@ export default {
         await cutDepth.fill(originalDepth);
         assert(await fieldError.count() === 0, 'Valid cut depth left a stale error');
         await page.getByRole('button', { name: 'Luk dialog', exact: true }).click();
-        await languageToggle.click();
+        await selectLanguage(page, 'en');
         return 'sheet border moved to DEFPOINTS, Undo restores it, Danish confirmation and cut-depth validation work through Simulate and Export';
       });
 

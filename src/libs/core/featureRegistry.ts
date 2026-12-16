@@ -16,6 +16,8 @@
  *        `FEATURE_GRADUATION_POLICY` to `'testlab_only'` in this single file.
  */
 
+import { type AppLanguage, trUi } from './i18n';
+
 export type FeatureTier = 'core' | 'preview';
 
 export type FeatureGraduationPolicy = 'testlab_and_owner' | 'testlab_only';
@@ -554,14 +556,28 @@ export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisp
   },
 };
 
-export function getRibbonTabLabel(tab: RibbonTabId, lang: 'en' | 'da' = 'en'): string {
+export function getRibbonTabLabel(tab: RibbonTabId, lang: AppLanguage = 'en'): string {
   const info = RIBBON_TAB_DISPLAY_INFO[tab];
+  if (lang === 'en') return info.labelEn;
+  const translated = trUi(info.labelEn, lang, 'ribbonTab');
+  if (translated !== info.labelEn) return translated;
   return lang === 'da' ? info.labelDa : info.labelEn;
 }
 
-export function getRibbonTabSummary(tab: RibbonTabId, lang: 'en' | 'da' = 'en'): string {
+export function getRibbonTabSummary(tab: RibbonTabId, lang: AppLanguage = 'en'): string {
   const info = RIBBON_TAB_DISPLAY_INFO[tab];
+  if (lang === 'en') return info.summaryEn;
+  const translated = trUi(info.summaryEn, lang, 'ribbonTabSummary');
+  if (translated !== info.summaryEn) return translated;
   return lang === 'da' ? info.summaryDa : info.summaryEn;
+}
+
+export function getFeatureGroupLabel(spec: Pick<FeatureGroupSpec, 'label'>, lang: AppLanguage = 'en'): string {
+  return trUi(spec.label, lang, 'featureGroup');
+}
+
+export function getFeatureGroupSummary(spec: Pick<FeatureGroupSpec, 'summary'>, lang: AppLanguage = 'en'): string {
+  return trUi(spec.summary, lang, 'featureGroupSummary');
 }
 
 const ALWAYS_VISIBLE_RIBBON_TABS: ReadonlySet<RibbonTabId> = new Set([

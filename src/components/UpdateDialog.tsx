@@ -15,6 +15,7 @@ import {
   refreshAppUpdateSafetyStatus,
   tUi,
 } from '@core/index';
+import { useUiI18n } from './UiLanguageContext';
 
 export interface UpdateDialogProps {
   updateState: AppUpdateState;
@@ -159,6 +160,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   onSaveAllDrawings,
   onReportUpdate,
 }) => {
+  const { tr } = useUiI18n();
   const isDa = uiLang === 'da';
   const notes = updateState.releaseNotes;
   const actionable = hasActionableAppUpdate(updateState);
@@ -256,7 +258,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     ? notes?.changelogUrlDa || DESK2D_CHANGELOG_URL_DA
     : notes?.changelogUrl || DESK2D_CHANGELOG_URL_EN;
   const downloadSectionUrl = getManualDownloadSectionUrl(uiLang);
-  const downloadSectionDisplay = isDa ? 'desk2d.com/da/#download' : 'desk2d.com/#download';
+  const downloadSectionDisplay = tr("desk2d.com/#download");
 
   const errorHeading =
     updateState.errorPhase === 'install'
@@ -418,7 +420,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
         {updateState.status === 'up-to-date' && (
           <div className="update-status-card update-status-card--ok" role="status" aria-live="polite">
             <strong>✓ {directStore
-              ? (isDa ? 'Microsoft Store tilbyder ingen nyere version på denne pc.' : 'Microsoft Store offers no newer version on this PC.')
+              ? (tr("Microsoft Store offers no newer version on this PC."))
               : tUi('update.dialog.upToDate', uiLang)}</strong>
           </div>
         )}
@@ -426,10 +428,10 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
         {isMsixStore && updateState.storeReceipt && (
           <div className="update-status-card" role="status" data-testid="store-receipt">
             {updateState.storeReceipt === 'verified'
-              ? (isDa ? 'Ny version bekræftet ved opstart' : 'New version verified at startup') + ' · v' + updateState.currentVersion
+              ? (tr("New version verified at startup")) + ' · v' + updateState.currentVersion
               : updateState.storeReceipt === 'submitted'
-                ? (isDa ? 'Genåbn Desk2D for at kontrollere den installerede version.' : 'Reopen Desk2D to verify the installed version.')
-                : (isDa ? 'Samme version kører stadig. Tjek igen i Microsoft Store.' : 'The same version is still running. Check Microsoft Store again.')}
+                ? (tr("Reopen Desk2D to verify the installed version."))
+                : (tr("The same version is still running. Check Microsoft Store again."))}
           </div>
         )}
         {updateState.status === 'idle' && !updateState.storeReceipt && (
@@ -447,7 +449,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
 
         {(showErrorCard || (directStore && (storeBlocked || updateState.status === 'up-to-date')) || updateState.storeReceipt === 'unchanged') && (
           <details className="update-store-card" data-testid="update-support">
-            <summary>{isDa ? 'Tekniske oplysninger og hjælp' : 'Technical details and help'}</summary>
+            <summary>{tr("Technical details and help")}</summary>
             <pre>{supportText}</pre>
             <div className="update-store-actions">
               <button type="button" className="update-ghost-btn" onClick={async () => {
@@ -456,9 +458,9 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                   const details = document.querySelector('[data-testid="update-support"] pre');
                   if (details) window.getSelection()?.selectAllChildren(details);
                 }
-              }}>{copied ? (isDa ? 'Kopieret' : 'Copied') : (isDa ? 'Kopiér til IT' : 'Copy for IT')}</button>
+              }}>{copied ? (tr("Copied")) : (tr("Copy for IT"))}</button>
               {onReportUpdate && <button type="button" className="update-ghost-btn" data-testid="update-report"
-                onClick={() => onReportUpdate(supportText)}>{isDa ? 'Gennemse fejlrapport' : 'Review error report'}</button>}
+                onClick={() => onReportUpdate(supportText)}>{tr("Review error report")}</button>}
             </div>
           </details>
         )}
@@ -526,23 +528,22 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             {directStore || !actionable ? (
               <>
                 <strong className="update-store-title">{storeReady
-                  ? (isDa ? 'Opdateringen er klar' : 'Update ready') : 'Microsoft Store · Desk2D'}</strong>
+                  ? (tr("Update ready")) : 'Microsoft Store · Desk2D'}</strong>
                 <p className="update-store-body">
                   {storeReady && updateState.installOnExitArmed
-                    ? (isDa ? 'Arbejder du videre, installeres opdateringen, når du lukker Desk2D. Windows kan bede om godkendelse.'
-                      : 'If you keep working, the update installs when you close Desk2D. Windows may ask for permission.')
+                    ? (tr("If you keep working, the update installs when you close Desk2D. Windows may ask for permission."))
                     : actionable
-                    ? (isDa ? 'Windows kan bede om godkendelse og genstarte Desk2D.' : 'Windows may ask for permission and restart Desk2D.')
+                    ? (tr("Windows may ask for permission and restart Desk2D."))
                     : tUi('settings.updates.storeManagedHint', uiLang)}
                 </p>
                 {actionable && hasUnsavedWork && (
                   <div className="update-unsaved-box" role="alert" data-testid="update-unsaved-warning">
                     {hasActiveBedit ? tUi('update.dialog.beditNote', uiLang)
-                      : (isDa ? 'Gem alle ændringer, før du fortsætter.' : 'Save all changes before continuing.')}
+                      : (tr("Save all changes before continuing."))}
                     {onSaveAllDrawings && !hasActiveBedit && (
                       <button type="button" className="mini-btn accent" data-testid="update-save-all-btn"
                         onClick={() => void onSaveAllDrawings()}>
-                        {isDa ? 'Gem ændrede tegninger' : 'Save changed drawings'}
+                        {tr("Save changed drawings")}
                       </button>
                     )}
                   </div>
@@ -555,7 +556,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
                   <div className="update-store-actions">
                     <button type="button" className="btn-primary update-primary-cta" data-testid="store-install" data-autofocus
                       disabled={hasUnsavedWork || storeBlocked} onClick={() => onApplyUpdate()}>
-                      {isDa ? 'Opdatér og genstart' : 'Update and restart'}
+                      {tr("Update and restart")}
                     </button>
                   </div>
                 )}
@@ -864,7 +865,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
             disabled={installing}
             onClick={onClose}
           >
-            {storeReady ? (isDa ? 'Arbejd videre' : 'Keep working') : tUi('update.dialog.close', uiLang)}
+            {storeReady ? (tr("Keep working")) : tUi('update.dialog.close', uiLang)}
           </button>
           {isMsixStore && !busy && ((!directStore && actionable) || showErrorCard || updateState.storeReceipt === 'unchanged') && (
             <a

@@ -32,6 +32,15 @@ function item(partial: Partial<FileAssociationItem> & { ext: FileAssociationItem
 }
 
 describe('Windows default-app UX (D2D-20261211-569F8A)', () => {
+  it('distinguishes a matching display name from a verified Desk2D association', () => {
+    const other = item({ ext: '.dxf', currentHandlerName: 'Desk2D', currentHandler: 'Other.dxf' });
+    expect(describeFileAssociationItem(other, true)).toMatchObject({
+      tone: 'warn', text: 'Desk2D · ikke bekræftet', title: expect.stringContaining('Standardapps'),
+    });
+    expect(describeFileAssociationItem(other).text).toContain('unconfirmed');
+    expect(describeFileAssociationItem({ ...other, isDefault: true }, true).tone).toBe('ok');
+  });
+
   it('normalizes Store/MSIX status fields and defaults items to available', () => {
     const st = normalizeFileAssociationStatus({
       supported: true,

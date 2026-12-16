@@ -32,6 +32,7 @@ import {
 } from '@core/index';
 import { buildFeedbackZipBundle, dataUrlToPngBytes, FeedbackBundleExtraFile } from '@export/index';
 import { registerFeedbackDismissGuard } from './feedbackDismissGuard';
+import { useUiI18n } from './UiLanguageContext';
 
 interface AttachedExtraFile extends FeedbackBundleExtraFile {
   id: string;
@@ -99,6 +100,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   context = null,
   toolWorkingFileName = null,
 }) => {
+  const { tr: __tr } = useUiI18n();
   const [kind, setKind] = useState<FeedbackKind>(initialMode);
   const [category, setCategory] = useState<FeedbackCategory>(() => updateReport ? 'other' : defaultCategoryForKind(initialMode));
   const [description, setDescription] = useState(initialDescription);
@@ -636,27 +638,27 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     <>
       <div className="modal-header" ref={headerRef} inert={showDiscardConfirm || undefined}>
         <h3 id="feedback-dialog-title">{context ? `Feedback on ${context.toolLabel}` : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
-        <button type="button" onClick={requestDismiss} aria-label="Close">✕</button>
+        <button type="button" onClick={requestDismiss} aria-label={__tr("Close")}>✕</button>
       </div>
 
       {submittedResult ? (
         <>
           <div className="modal-body feedback-body">
             <div className="feedback-success-card" data-testid="feedback-success">
-              <div className="feedback-success-title">Thank you — report received</div>
+              <div className="feedback-success-title">{__tr("Thank you — report received")}</div>
               {submittedResult.id && (
                 <div className="feedback-ref-id">
-                  Reference ID: <code>{submittedResult.id}</code>
+                  {__tr("Reference ID:")} <code>{submittedResult.id}</code>
                 </div>
               )}
               <p className="prop-hint" style={{ marginTop: 8 }}>
-                Your {kind === 'bug' ? 'bug report' : 'feature request'} ({submittedResult.fileCount} item
-                {submittedResult.fileCount === 1 ? '' : 's'} packaged) has been sent.
+                {__tr("Your")} {kind === 'bug' ? 'bug report' : 'feature request'} ({submittedResult.fileCount} {__tr("item")}
+                {submittedResult.fileCount === 1 ? '' : 's'} {__tr("packaged) has been sent.")}
               </p>
             </div>
             {fallbackState && (
               <div className="feedback-fallback-card" data-testid="feedback-fallback">
-                <div className="feedback-fallback-title">Attachments not archived — local ZIP ready</div>
+                <div className="feedback-fallback-title">{__tr("Attachments not archived — local ZIP ready")}</div>
                 <p className="prop-hint">{fallbackState.message}</p>
                 <div className="feedback-fallback-actions">
                   <button
@@ -671,7 +673,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                       onLog([`FEEDBACK: Downloaded fallback bundle "${fallbackState.fileName}".`]);
                     }}
                   >
-                    Download {fallbackState.fileName} ({formatBytes(fallbackState.zipBytes.length)})
+                    {__tr("Download")} {fallbackState.fileName} ({formatBytes(fallbackState.zipBytes.length)})
                   </button>
                 </div>
               </div>
@@ -688,12 +690,11 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           <div className="modal-body feedback-body">
             {context && (
               <p className="feedback-context-note" data-testid="feedback-context">
-                About: <strong>{context.toolLabel}</strong> — the report title starts with this tool&apos;s name. Your work there
-                stays open; Cancel discards this feedback and takes you back to it.
+                {__tr("About:")} <strong>{context.toolLabel}</strong> {__tr("— the report title starts with this tool&apos;s name. Your work there stays open; Cancel discards this feedback and takes you back to it.")}
               </p>
             )}
             {/* Mode Switcher */}
-            <div className="feedback-mode-row" role="tablist" aria-label="Report type">
+            <div className="feedback-mode-row" role="tablist" aria-label={__tr("Report type")}>
               <button
                 type="button"
                 role="tab"
@@ -702,7 +703,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 className={`feedback-mode-btn ${kind === 'bug' ? 'active bug' : ''}`}
                 onClick={() => handleSelectKind('bug')}
               >
-                Bug Report
+                {__tr("Bug Report")}
               </button>
               <button
                 type="button"
@@ -712,13 +713,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 className={`feedback-mode-btn ${kind === 'feature' ? 'active feature' : ''}`}
                 onClick={() => handleSelectKind('feature')}
               >
-                Feature Request
+                {__tr("Feature Request")}
               </button>
             </div>
 
             {/* 1-Click Category Chips */}
             <div className="feedback-section">
-              <span className="feedback-label">Area (1 click)</span>
+              <span className="feedback-label">{__tr("Area (1 click)")}</span>
               <div className="feedback-chips">
                 {categories.map((c) => (
                   <button
@@ -986,13 +987,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
             {/* Optional Contact */}
             <label className="feedback-section">
-              <span className="feedback-label">Email (optional — only if you want a follow-up)</span>
+              <span className="feedback-label">{__tr("Email (optional — only if you want a follow-up)")}</span>
               <input
                 type="text"
                 inputMode="email"
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
-                placeholder="name@example.com (leave blank to stay anonymous)"
+                placeholder={__tr("name@example.com (leave blank to stay anonymous)")}
               />
             </label>
 
@@ -1002,7 +1003,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
             {fallbackState && (
               <div className="feedback-fallback-card" data-testid="feedback-fallback">
-                <div className="feedback-fallback-title">Direct upload unavailable — 1-click offline package ready</div>
+                <div className="feedback-fallback-title">{__tr("Direct upload unavailable — 1-click offline package ready")}</div>
                 <p className="prop-hint">{fallbackState.message}</p>
                 <div className="feedback-fallback-actions">
                   <button
@@ -1017,7 +1018,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                       onLog([`FEEDBACK: Downloaded fallback bundle "${fallbackState.fileName}".`]);
                     }}
                   >
-                    Download {fallbackState.fileName} ({formatBytes(fallbackState.zipBytes.length)})
+                    {__tr("Download")} {fallbackState.fileName} ({formatBytes(fallbackState.zipBytes.length)})
                   </button>
                   <button
                     type="button"
@@ -1028,7 +1029,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                   </button>
                 </div>
                 <p className="prop-hint" style={{ marginTop: 6 }}>
-                  Drop the downloaded ZIP onto <strong>desk2d.com/feedback/</strong> from any browser, or share it with the maintainer.
+                  {__tr("Drop the downloaded ZIP onto")} <strong>desk2d.com/feedback/</strong> {__tr("from any browser, or share it with the maintainer.")}
                 </p>
               </div>
             )}
@@ -1040,13 +1041,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
               className="btn-secondary"
               data-testid="feedback-download-zip"
               onClick={handleDownloadZipOnly}
-              title="Save a local diagnostic ZIP without sending anything over the network"
+              title={__tr("Save a local diagnostic ZIP without sending anything over the network")}
             >
-              Download ZIP only
+              {__tr("Download ZIP only")}
             </button>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn-secondary" onClick={onClose}>
-                Cancel
+                {__tr("Cancel")}
               </button>
               <button
                 type="submit"
@@ -1077,14 +1078,14 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             aria-describedby="feedback-discard-desc"
             data-testid="feedback-discard-confirm"
           >
-            <h4 id="feedback-discard-title">Discard your feedback?</h4>
-            <p id="feedback-discard-desc">What you have typed or attached will be lost.</p>
+            <h4 id="feedback-discard-title">{__tr("Discard your feedback?")}</h4>
+            <p id="feedback-discard-desc">{__tr("What you have typed or attached will be lost.")}</p>
             <div className="feedback-discard-actions">
               <button type="button" className="btn-secondary" data-testid="feedback-discard-yes" onClick={onClose}>
-                Discard
+                {__tr("Discard")}
               </button>
               <button ref={keepEditingRef} type="button" className="btn-primary" data-testid="feedback-discard-keep" onClick={keepEditing}>
-                Keep editing
+                {__tr("Keep editing")}
               </button>
             </div>
           </div>

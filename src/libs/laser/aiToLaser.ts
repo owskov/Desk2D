@@ -45,6 +45,7 @@ import {
 } from '@core/index';
 import { writeDxf } from '@dxf/index';
 import { classifyCadName, hasCutWord, tokenizeCadName } from './laserCleanup';
+import { trBi, trFmt } from '@core/i18n';
 
 // ---------------------------------------------------------------------------------------------
 // Public Types & Presets
@@ -5758,7 +5759,7 @@ export function prepareAiForLaser(
   doc: CadDocument,
   options: AiLaserOptions = getAiLaserPreset('auto'),
   scopeIds?: ReadonlySet<string> | null,
-  lang: 'en' | 'da' = 'en',
+  lang: import('@core/i18n').AppLanguage = 'en',
 ): AiLaserResult {
   const da = lang === 'da';
   const warnings: string[] = [];
@@ -7615,15 +7616,11 @@ export function prepareAiForLaser(
 
   if (allEntities.length === 0) {
     warnings.push(
-      da
-        ? 'Ingen laser-geometri tilbage. Tjek lag-mapping eller slå "Ignorér skjulte lag" fra.'
-        : 'No laser output geometry remains. Check layer role overrides or uncheck "Ignore hidden layers".',
+      trBi("No laser output geometry remains. Check layer role overrides or uncheck \"Ignore hidden layers\".", "Ingen laser-geometri tilbage. Tjek lag-mapping eller slå \"Ignorér skjulte lag\" fra.", lang),
     );
   } else if (cutEntities.length === 0) {
     warnings.push(
-      da
-        ? 'Ingen lukkede CUT-konturer fundet — kun SCORE/ENGRAVE-baner tilbage.'
-        : 'No closed CUT contours found — only SCORE/ENGRAVE paths remain.',
+      trBi("No closed CUT contours found — only SCORE/ENGRAVE paths remain.", "Ingen lukkede CUT-konturer fundet — kun SCORE/ENGRAVE-baner tilbage.", lang),
     );
   }
   if (optCutOpen.length > 0) {
@@ -7799,9 +7796,7 @@ export function prepareAiForLaser(
   }
   if (Math.abs(scaleApplied - 1) > 1e-4) {
     notes.push(
-      da
-        ? `Skaleret ensartet med ${(scaleApplied * 100).toFixed(1)} % til målbredde ${options.targetWidthMm} mm.`
-        : `Scaled uniformly by ${(scaleApplied * 100).toFixed(1)}% to target width ${options.targetWidthMm} mm.`,
+      trFmt("Scaled uniformly by {v0}% to target width {v1} mm.", { v0: (scaleApplied * 100).toFixed(1), v1: options.targetWidthMm ?? '' }, lang),
     );
     noteLinks.push(null);
   }
@@ -7849,16 +7844,12 @@ export function prepareAiForLaser(
 
   if (qaIncomplete) {
     warnings.push(
-      da
-        ? 'Selvskæringstjekket ramte beregningsgrænsen på en ekstremt tæt kontur — gennemgå konturerne manuelt før skæring.'
-        : 'Self-intersection QA exceeded the pair-check budget on an extremely dense contour — inspect manually before cutting.',
+      trBi("Self-intersection QA exceeded the pair-check budget on an extremely dense contour — inspect manually before cutting.", "Selvskæringstjekket ramte beregningsgrænsen på en ekstremt tæt kontur — gennemgå konturerne manuelt før skæring.", lang),
     );
   }
   if (curveSamplingTruncated) {
     warnings.push(
-      da
-        ? 'Kurveinddelingen ramte punktbudgettet på en ekstremt kompleks NURBS-kurve — gennemgå tolerance eller brug Exact-tilstand.'
-        : 'Adaptive curve subdivision reached its point/depth budget on an extremely complex NURBS curve — inspect tolerance or export in Exact mode.',
+      trBi("Adaptive curve subdivision reached its point/depth budget on an extremely complex NURBS curve — inspect tolerance or export in Exact mode.", "Kurveinddelingen ramte punktbudgettet på en ekstremt kompleks NURBS-kurve — gennemgå tolerance eller brug Exact-tilstand.", lang),
     );
   }
 

@@ -1,3 +1,6 @@
+import { useFieldHistory } from './useFieldHistory';
+import { commandPrompt, commandHistoryLine } from '@core/commandDisplay';
+import { localizeCommandMeta } from '@core/commands';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
@@ -24,11 +27,18 @@ import {
   useCliCommandHint,
   useCommandLearningEnabled,
 } from './commandLearningStore';
+import { useUiI18n } from './UiLanguageContext';
 
 const CLI_PREVIEW_DEBOUNCE_MS = 160;
 const CLI_SHORT_PREFIX_DEBOUNCE_MS = 340;
 
+export interface CommandBarActions {
+  clear(): void;
+  submit(): void;
+}
+
 interface CommandBarProps {
+  actionsRef?: React.Ref<CommandBarActions>;
   logs: string[];
   activeCommand: ActiveCommandState | null;
   customAliases?: Record<string, string>;
@@ -48,7 +58,8 @@ interface CommandBarProps {
 }
 
 export const CommandBar: React.FC<CommandBarProps> = ({
-  logs,
+  actionsRef,
+  logs: rawLogs,
   activeCommand,
   customAliases,
   lispCommands,
@@ -65,11 +76,15 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   onOptionClick,
   onCancel,
 }) => {
+  const { tr, localeRev } = useUiI18n();
+  const logs = useMemo(() => uiLang === 'en' ? rawLogs : rawLogs.map(line => commandHistoryLine(line, uiLang)), [rawLogs, uiLang, localeRev]);
   const [text, setText] = useState('');
+  const [focused, setFocused] = useState(false);
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
-  const [selectedAuto, setSelectedAuto] = useState(0);
-  const [userPickedAuto, setUserPickedAuto] = useState(false);
+  // -1 means no explicit choice. Enter still submits the typed command.
+  const [selectedAuto, setSelectedAuto] = useState(-1);
+  const userPickedAuto = selectedAuto >= 0;
   const [copiedHistory, setCopiedHistory] = useState(false);
   const logEndRef = useRef<HTMLDivElement>(null);
   const expandedLogEndRef = useRef<HTMLDivElement>(null);
@@ -88,7 +103,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const isLispExpr = !activeCommand && text.trim().startsWith('(');
   const verifiedSuggestions: VerifiedAutocompleteSuggestion[] = useMemo(
     () =>
-      !activeCommand && !isLispExpr && text.trim().length > 0
+      focused && !activeCommand && !isLispExpr && text.trim().length > 0
         ? filterCommandAutocompleteSuggestions(
             searchCommands(text, 32, customAliases).filter((c) =>
               isCommandVisibleInUi(c.name, showPreviewFeatures),
@@ -97,7 +112,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             lispCommands,
           ).slice(0, 7)
         : [],
-    [activeCommand, isLispExpr, text, customAliases, lispCommands, showPreviewFeatures],
+    [focused, activeCommand, isLispExpr, text, customAliases, lispCommands, showPreviewFeatures],
   );
   const suggestionMetas = useMemo(() => verifiedSuggestions.map((s) => s.meta), [verifiedSuggestions]);
   const suggestionSubmitTokens = useMemo(
@@ -148,7 +163,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     if (text.length > 0) {
       clearCliHint();
     }
-    if (!learningEnabled || activeCommand || !text.trim()) {
+    if (!focused || !learningEnabled || activeCommand || !text.trim()) {
       activePreviewTargetRef.current = null;
       setCliPreviewCommand(null);
       return;
@@ -193,6 +208,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       setCliPreviewCommand(target);
     }, delayMs);
   }, [
+    focused,
     learningEnabled,
     activeCommand,
     text,
@@ -221,10 +237,16 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   };
 
   useEffect(() => {
-    setSelectedAuto(0);
-    setUserPickedAuto(false);
+    setSelectedAuto(-1);
   }, [text]);
 
+  const editor = useFieldHistory(text, setText, true);
+  const clearText = () => {
+    editor.reset();
+    setHistIdx(-1);
+    setSelectedAuto(-1);
+    setText('');
+  };
   const submitValue = (val: string, suppressConstraints = false) => {
     if (previewTimerRef.current !== null) {
       window.clearTimeout(previewTimerRef.current);
@@ -241,11 +263,12 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     if (!activeCommand) {
       setCliPreviewCommand(null);
     }
-    setHistIdx(-1);
-    setUserPickedAuto(false);
-    setText('');
+    inputRef.current?.dispatchEvent(new Event('desk2d:cli-submit'));
+    clearText();
     onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined);
   };
+
+  React.useImperativeHandle(actionsRef, () => ({ clear: clearText, submit: () => submitValue(text) }));
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
@@ -256,10 +279,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       clearRibbonHighlight();
       clearCliHint();
       // An idle command line has nothing to cancel before the surrounding UI handles Escape.
-      if (!activeCommand && text === '') return;
+      if (!activeCommand && text === '' && !editor.hasHistory()) return;
       e.preventDefault();
       e.stopPropagation();
-      setText('');
+      clearText();
       onCancel();
       return;
     }
@@ -286,30 +309,28 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     }
     if (e.key === 'Tab' && verifiedSuggestions.length > 0) {
       e.preventDefault();
-      setText(verifiedSuggestions[selectedAuto]?.submitToken ?? verifiedSuggestions[0].submitToken);
+      editor.edit(verifiedSuggestions[selectedAuto]?.submitToken ?? verifiedSuggestions[0].submitToken);
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (verifiedSuggestions.length > 0) {
-        setUserPickedAuto(true);
-        setSelectedAuto((prev) => (prev - 1 + verifiedSuggestions.length) % verifiedSuggestions.length);
+        setSelectedAuto(prev => prev <= 0 ? verifiedSuggestions.length - 1 : prev - 1);
       } else if (cmdHistory.length > 0) {
         const next = Math.min(cmdHistory.length - 1, histIdx + 1);
         setHistIdx(next);
-        setText(cmdHistory[next] ?? '');
+        editor.edit(cmdHistory[next] ?? '');
       }
       return;
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (verifiedSuggestions.length > 0) {
-        setUserPickedAuto(true);
         setSelectedAuto((prev) => (prev + 1) % verifiedSuggestions.length);
       } else if (histIdx > 0) {
         const next = histIdx - 1;
         setHistIdx(next);
-        setText(cmdHistory[next] ?? '');
+        editor.edit(cmdHistory[next] ?? '');
       } else {
         setHistIdx(-1);
         setText('');
@@ -403,9 +424,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                   <span className="cli-auto-alias">({entry.validAliases.join(', ')})</span>
                 )}
                 {showPreviewFeatures && isCommandInPreview(s.name) && (
-                  <span className="preview-badge">Preview</span>
+                  <span className="preview-badge">{tr("Preview")}</span>
                 )}
-                <span className="cli-auto-desc">{s.description}</span>
+                <span className="cli-auto-desc">{localizeCommandMeta(s, uiLang).description}</span>
               </button>
             );
           })}
@@ -426,12 +447,14 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {activeCommand
-            ? (uiLang === 'da' ? activeCommand.promptDa ?? activeCommand.prompt : activeCommand.prompt)
+            ? commandPrompt(activeCommand, uiLang)
             : uiLang === 'da'
               ? scriptingVisible
                 ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
                 : 'Kommando (skriv L, C, PL, TR, F, O...):'
-              : scriptingVisible
+              : uiLang !== 'en'
+                ? tr('Command') + (scriptingVisible ? ' (L, C, PL, TR, F, O, (lisp)...):' : ' (L, C, PL, TR, F, O...):')
+                : scriptingVisible
                 ? 'Command (type L, C, PL, TR, F, O, (lisp)...):'
                 : 'Command (type L, C, PL, TR, F, O...):'}
         </span>
@@ -439,7 +462,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         {activeCommand && activeCommand.options.length > 0 && (
           <div className="cli-options">
             {activeCommand.options.map((opt) => {
-              const label = uiLang === 'da' ? opt.labelDa ?? opt.label : opt.label;
+              const label = uiLang === 'da' ? opt.labelDa ?? tr(opt.label) : tr(opt.label);
               return <button
                 key={opt.keyword}
                 type="button"
@@ -453,7 +476,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 onClick={() => {
                   // Return keyboard control to the command before the option can open another UI.
                   inputRef.current?.focus({ preventScroll: true });
-                  setText('');
+                  clearText();
                   setHistIdx(-1);
                   onOptionClick(opt.keyword);
                 }}
@@ -475,21 +498,23 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           aria-labelledby="cli-prompt"
           aria-describedby={formattedCliHint && !text.trim() ? 'cli-command-hint' : undefined}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          {...editor.handlers}
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            editor.handlers.onBlur();
+            setFocused(false);
+            setSelectedAuto(-1);
+          }}
           onKeyDown={handleKeyDown}
           placeholder={
             activeCommand
               ? isObjectPickStep(activeCommand) || activeCommand.name === 'SMARTDIM'
                 ? undefined
                 : isCommandTextStep(activeCommand)
-                  ? uiLang === 'da'
-                    ? 'Skriv tekst og tryk Enter...'
-                    : 'Type text and press Enter...'
-                  : uiLang === 'da'
-                    ? 'Indtast koordinat, M2P, FROM, afstand eller valgmulighed...'
-                    : 'Enter coordinate, M2P, FROM, distance, or option...'
-              : uiLang === 'da'
-                ? tUi('cli.placeholder', 'da')
+                  ? tr("Type text and press Enter...")
+                  : tr("Enter coordinate, M2P, FROM, distance, or option...")
+              : uiLang !== 'en'
+                ? tUi('cli.placeholder', uiLang)
                 : scriptingVisible
                   ? 'Type a command, alias, or (CAD LISP)...'
                   : 'Type a drawing command or alias...'

@@ -1,3 +1,4 @@
+import { selectLanguage } from '../select-language.mjs';
 /**
  * Suite 08 · 8.G[parametric_constraints] — Parametric & 2D Constraints (Preview group).
  *
@@ -164,7 +165,7 @@ export default {
     try {
       if (evidenceDir) {
         await mkdir(evidenceDir, { recursive: true });
-        await page.getByTestId('lang-toggle-btn').click();
+        await selectLanguage(page, 'da');
         await waitRaf(page);
         const feedback = await page.getByTestId('ribbon-feedback').boundingBox();
         assert(feedback && feedback.x + feedback.width <= viewport.width, 'Danish preview top bar clips the Feedback button');
