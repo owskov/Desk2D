@@ -521,7 +521,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             }}
             title={tr("Open .dwg, .dxf, or .f2d files (Ctrl+O — supports multi-select)")}
           >
-            <CadIcon name="OPEN" size={14} /> {tr("Open")}
+            <CadIcon name="OPEN" size={14} /> {tr("Open", "action")}
           </button>
           <RibbonHintButton
             hintCmd="SAVE"

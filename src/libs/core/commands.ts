@@ -500,12 +500,28 @@ const guideFillers = new Set((
   'DRAW MAKE ADD CREATE INSERT USE TOOL COMMAND'
 ).split(' '));
 
+// Keep translated terms local to the guide so they cannot become executable CLI aliases.
+// Uppercasing folds both German Maß and Mass to MASS.
+const localDimensions: Partial<Record<AppLanguage, RegExp>> = {
+  de: /^(?:(?:HORIZONTAL|VERTIKAL|WAAGERECHT|SENKRECHT|LINEAR)(?:E|ES|EN)? )?(?:MASS|BEMASSUNG|LINEARBEMASSUNG|MASSLINIE|BEMASSEN)$/,
+  es: /^(?:COTA|ACOTACIÓN) (?:HORIZONTAL|VERTICAL|LINEAL)$/,
+  fr: /^(?:COTE|COTATION) (?:HORIZONTALE|VERTICALE|LINÉAIRE)$/,
+  it: /^(?:QUOTA|QUOTATURA) (?:ORIZZONTALE|VERTICALE|LINEARE)$/,
+  nl: /^(?:HORIZONTALE|VERTICALE|LINEAIRE) (?:MAAT|MAATVOERING)$/,
+  no: /^(?:VANNRETT|LODDRETT|HORISONTAL|VERTIKAL|LINEÆR) (?:MÅL|MÅLSETTING)$/,
+  pl: /^WYMIAR (?:POZIOMY|PIONOWY|LINIOWY)$/,
+  pt: /^(?:COTA|COTAGEM) (?:HORIZONTAL|VERTICAL|LINEAR)$/,
+  sv: /^(?:VÅGRÄTT|LODRÄTT|HORISONTELLT|VERTIKALT|LINJÄRT) MÅTT$/,
+};
+const germanGuideFillers = new Set('ZEIG ZEIGE MIR BITTE WIE KANN ICH EIN EINE EINEN DEN DIE DAS MACHE SETZE ERSTELLE ZEICHNE FÜR AUF SCHALTFLÄCHE'.split(' '));
+
 export function resolveGuideCommand(input: string, lang: AppLanguage): string | null {
   const key = input.trim().toUpperCase();
   if (!key) return null;
   const name = resolveCommandName(key);
   if (name && COMMAND_CATALOG.some(c => c.name === name)) return name;
-  const words = key.replace(/^POINT TO /, '').match(/[\p{L}\d]+/gu)?.filter(word => !guideFillers.has(word)) ?? [];
+  const words = key.replace(/^POINT TO /, '').match(/[\p{L}\d]+/gu)?.filter(word =>
+    !guideFillers.has(word) && !(lang === 'de' && germanGuideFillers.has(word))) ?? [];
   if (!words.length) return null;
   const subject = words.join(' ');
   const copy = words.includes('KOPI') || words.includes('COPY');
@@ -513,7 +529,7 @@ export function resolveGuideCommand(input: string, lang: AppLanguage): string | 
   const sizeWords = ['WIDE', 'TALL', 'BRED', 'HØJ', 'WIDTH', 'HEIGHT', 'BREDDE', 'HØJDE'];
   if (words.some(word => sizeWords.includes(word)) && words.every(word => sizeWords.includes(word) ||
     ['OF', 'AF', 'THIS', 'DENNE', 'PART', 'OBJECT', 'EMNET', 'EMNE', 'DEL', 'DELEN', 'OBJEKT'].includes(word))) return 'DIMLINEAR';
-  if (subject === trUi('Dim', lang).toUpperCase()) return 'DIMLINEAR';
+  if (subject === trUi('Dim', lang).toUpperCase().replace(/\.$/, '') || localDimensions[lang]?.test(subject)) return 'DIMLINEAR';
   const directed = words.some(word => directionWords.has(word));
   if (words.some(word => dimensionWords.has(word)) || directed) {
     if (words.every(word => directionWords.has(word) || dimensionWords.has(word)

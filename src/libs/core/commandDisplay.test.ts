@@ -4,6 +4,19 @@ import { resolveCommandName, resolveGuideCommand, searchCommands } from './comma
 import { commandPrompt, danishHistoryLine } from './commandDisplay';
 
 describe('command display during guided drafting', () => {
+  it('recognizes localized dimension prompts without expanding executable aliases', () => {
+    for (const [lang, text] of [
+      ['de', 'horizontales Maß'], ['de', 'horizontale Bemaßung'], ['de', 'Zeig mir eine waagerechte Bemaßung'],
+      ['de', 'vertikales Mass'], ['es', 'cota horizontal'], ['fr', 'cote horizontale'], ['it', 'quota orizzontale'],
+      ['nl', 'horizontale maat'], ['no', 'vannrett mål'], ['pl', 'wymiar poziomy'], ['pt', 'cota horizontal'],
+      ['sv', 'vågrätt mått'],
+    ] as const) {
+      expect(resolveGuideCommand(text, lang)).toBe('DIMLINEAR');
+      expect(resolveCommandName(text)).not.toBe('DIMLINEAR');
+    }
+    expect(resolveGuideCommand('horizontale Linie', 'de')).not.toBe('DIMLINEAR');
+  });
+
   it.each(['mål', 'Mål', 'DIM', 'dimension', 'lineært mål', 'vandret målsætning', 'vandret lineær målsætning',
     'hvordan sætter jeg et mål vandret?', 'lav en vandret målsætning', 'jeg vil sætte et vandret mål',
     'vis mig vandret mål', 'Peg på knappen til målsætning', 'Point to the dimension button', 'how do I dimension horizontally?',

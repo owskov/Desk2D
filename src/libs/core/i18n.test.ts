@@ -92,6 +92,9 @@ describe('Desk2D 11-language i18n engine & CAD glossary', () => {
         }
       }
       if (lang === 'de') {
+        expect(trUi('Point', lang, 'guide')).toBe('Zeigen');
+        expect(trUi('Point', lang, 'cmdLabel')).toBe('Punkt');
+        expect(trUi('Prepare', lang)).toBe('Vorbereiten');
         expect(trUi('Explode', lang)).toBe('Auflösen');
         expect(trUi('Boundary', lang)).toBe('Umgrenzung');
         expect(trUi('Properties', lang)).toBe('Eigenschaften');

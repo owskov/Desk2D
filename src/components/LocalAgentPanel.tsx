@@ -398,6 +398,11 @@ export default function LocalAgentPanel(p: Props) {
       pane.scrollTop = pane.scrollHeight;
     else pane.scrollTop = 0;
   }, [messages, code, error, busy, p.hidden, pending, settings, guideError, request, permission, image, !!reference, editing, library]);
+  // Suggestions and validation messages are generated in the language of the original query.
+  useEffect(() => {
+    setGuideError('');
+    setGuideOptions([]);
+  }, [p.lang]);
   useEffect(() => {
     if (!guide || p.hidden) return;
     return () => {
@@ -801,7 +806,7 @@ export default function LocalAgentPanel(p: Props) {
         <div className="local-guide-actions">
           {(['point','prepare','demo'] as const).map((mode,i) => <button key={mode} disabled={paused || locked} data-testid={'local-guide-'+mode}
             title={[t('Fremhæv knappen','Highlight the button'), t('Gør klar i kommandolinjen','Prepare in the command bar'), t('Vis et eksempel','Show an example')][i]}
-            onClick={() => void showCommand(mode)}>{[t('Peg','Point'),t('Klargør','Prepare'),'Demo'][i]}</button>)}
+            onClick={() => void showCommand(mode)}>{[tr('Point', 'guide'),t('Klargør','Prepare'),'Demo'][i]}</button>)}
         </div>
         {guideError && <div role="alert">{guideError}
           {guideOptions.map(option =>
