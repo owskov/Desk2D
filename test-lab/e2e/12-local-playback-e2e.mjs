@@ -211,6 +211,10 @@ try {
   assert.equal(await page.getByTestId('cli-input').inputValue(), 'DIMLINEAR');
   assert.match(await guideCard.innerText(), /Press Enter to start/);
   await page.getByTestId('cli-input').press('Escape');
+  assert.equal(await page.getByTestId('cli-input').inputValue(), '');
+  assert.match(await guideCard.innerText(), /90 mm/);
+  assert.ok(await guideCard.getByRole('button', { name: /Prepare DIMLINEAR/ }).isEnabled());
+  await page.keyboard.press('Escape');
   await guideCard.waitFor({state:'detached'});
   assert.equal(await page.getByTestId('cli-input').inputValue(), '');
   const commandBar = page.getByTestId('cli-input');

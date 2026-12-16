@@ -3527,13 +3527,12 @@ export const App: React.FC = () => {
     (enabled: boolean) => {
       const saved = writeShowPreviewFeatures(enabled);
       setShowPreviewFeatures(saved);
-      appendLogs([
-        saved
-          ? trBi('Settings: Preview / Experimental Features ENABLED.', 'Indstillinger: Eksperimentelle funktioner er slået til.', uiLang)
-          : trBi('Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).', 'Indstillinger: Eksperimentelle funktioner er slået fra.', uiLang),
-      ]);
+      // Keep canonical events in history so a later language switch updates them too.
+      appendLogs([saved
+        ? 'Settings: Preview / Experimental Features ENABLED.'
+        : 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).']);
     },
-    [appendLogs, uiLang],
+    [appendLogs],
   );
 
   const handleUpdateHiddenRibbonTabs = useCallback(

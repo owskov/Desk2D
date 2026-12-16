@@ -1,3 +1,4 @@
+import { commandHistoryLine, commandPrompt } from './commandDisplay';
 import { describe, expect, it } from 'vitest';
 import glossary from '../../locales/glossary.json';
 import enUi from '../../locales/ui/en.json';
@@ -95,6 +96,10 @@ describe('Desk2D 11-language i18n engine & CAD glossary', () => {
         expect(trUi('Point', lang, 'guide')).toBe('Zeigen');
         expect(trUi('Point', lang, 'cmdLabel')).toBe('Punkt');
         expect(trUi('Prepare', lang)).toBe('Vorbereiten');
+        expect(commandPrompt({ prompt: 'DIMLINEAR Specify first extension line origin:' }, lang)).toBe('DIMLINEAR Ersten Maßpunkt angeben:');
+        expect(commandHistoryLine('*Cancel*', lang)).toBe('*Abgebrochen*');
+        expect(commandHistoryLine('Settings: Preview / Experimental Features ENABLED.', lang)).toContain('aktiviert');
+        expect(commandHistoryLine('DIMLINEAR created (associative).', lang)).toBe('DIMLINEAR erstellt (assoziativ).');
         expect(trUi('Explode', lang)).toBe('Auflösen');
         expect(trUi('Boundary', lang)).toBe('Umgrenzung');
         expect(trUi('Properties', lang)).toBe('Eigenschaften');

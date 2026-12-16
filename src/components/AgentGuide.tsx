@@ -160,6 +160,13 @@ export async function showCommandGuide(name: string, mode: 'point' | 'prepare' |
           e.preventDefault();
           e.stopPropagation();
         }
+        // Cancel only the prepared command. The illustrated lesson stays on
+        // the current step until a second Escape or the explicit close button.
+        if (ownsInput && frames.length) {
+          cancelPrepared();
+          reset();
+          return;
+        }
         close();
       };
       const submit = () => {

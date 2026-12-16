@@ -71,7 +71,13 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);
   if (layer) return trFmt('Created layer "{name}".', { name: layer[1] }, lang);
+  if (line === '*Cancel*' || line === 'Settings: Preview / Experimental Features ENABLED.' ||
+      line === 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).') {
+    return trUi(line, lang);
+  }
   if (lang === 'da') return danishHistoryLine(line);
+  const dim = /^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/.exec(line);
+  if (dim) return trFmt(dim[2] ? '{cmd} created (associative).' : '{cmd} created.', { cmd: dim[1] }, lang);
   if (line === 'Nothing to undo.' || line === 'Nothing to redo.' || line === 'Zoomed to Extents.') return trUi(line, lang);
   return line;
 }
