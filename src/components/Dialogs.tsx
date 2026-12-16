@@ -3266,7 +3266,7 @@ const HelpModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>{__tr("Desk2D Help Center — Guides, Videos, Commands & Shortcuts (English)")}</h3>
+        <h3>{__tr("Desk2D Help Center — Guides, Videos, Commands & Shortcuts")}</h3>
         <button type="button" onClick={onClose} aria-label={__tr("Close Help")} title={__tr("Close (Esc)")}>✕</button>
       </div>
 

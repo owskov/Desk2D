@@ -49,6 +49,13 @@ export default {
         await strip.getByText(label, { exact: true }).first().waitFor();
         await waitRaf(page);
         assert(await strip.evaluate(el => el.scrollWidth <= el.clientWidth + 1), code + ' Home exceeds 1280px');
+        assert(await page.locator('.sample-select').evaluate(el => {
+          const ctx = document.createElement('canvas').getContext('2d');
+          const style = getComputedStyle(el);
+          ctx.font = style.font;
+          const available = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          return available >= ctx.measureText(el.selectedOptions[0].textContent).width + 15;
+        }), code + ' drawing picker clips its label');
       }
       await page.setViewportSize(originalSize);
       await page.reload();

@@ -75,11 +75,17 @@ function gateAiPanelForV1(enableAi: boolean, enableMcp: boolean): Plugin {
     transform(source, id) {
       if (enableMcp || !/\/src\/locales\/ui\/[a-z]+\.json$/.test(id)) return null;
       const messages = JSON.parse(source) as Record<string, string>;
-      for (const key of [
-        'AI & Voice Drafting Assistant', 'AI &amp; Voice', 'AI Chat (AICHAT)',
-        'AI Provider & Voice Settings', 'AI Provider and Voice Settings',
-        'To use AI Chat, go to Settings → Show Preview / Experimental Features.',
-      ]) delete messages[key];
+      for (const key of Object.keys(messages)) {
+        if (key.startsWith('agentConnect::') || key.includes('AICONNECT') ||
+            key.startsWith('Connect AI Agent') || key.includes('AI Chat') ||
+            key.startsWith('AI Agent') || key.startsWith('AI agent ') ||
+            key.startsWith('Your AI provider may receive') ||
+            key.startsWith('AI Provider') || key.startsWith('AI & Voice') ||
+            key.startsWith('AI &amp; Voice') || key.startsWith('2D CAD AI &amp; Voice') ||
+            key.startsWith('Live Co-pilot Bridge')) {
+          delete messages[key];
+        }
+      }
       return { code: JSON.stringify(messages), map: null };
     },
     resolveId(source) {

@@ -102,7 +102,7 @@ export async function verifyFrontend(profile, dir) {
     const assets = path.join(dir, 'assets');
     for (const file of fs.readdirSync(assets).filter(name => name.endsWith('.js'))) {
       const content = fs.readFileSync(path.join(assets, file), 'utf8');
-      assert(!/AI & Voice Drafting Assistant|AICHAT/.test(content), 'Unexpected AI panel text in ' + file);
+      assert(!/AI & Voice Drafting Assistant|AICHAT|AICONNECT|Connect AI Agent|mcp_next_request|sync-from-ui/.test(content), 'Unexpected AI panel text in ' + file);
     }
   }
   const actual = inspectBundle(dir);

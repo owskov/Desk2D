@@ -2,15 +2,10 @@ import React, { useEffect, useRef } from 'react';
 import type { AppLanguage } from '@core/i18n';
 import type { DockSide, SidePanelId } from '@core/sidePanelLayout';
 import { useUiI18n } from './UiLanguageContext';
-import { trFmt } from '@core/i18n';
-
-const PANEL_LABELS: Record<SidePanelId, { en: string; da: string }> = {
-  props: { en: 'Properties', da: 'Egenskaber' },
-  layers: { en: 'Layers', da: 'Lag' },
-};
+import { trFmt, trUi } from '@core/i18n';
 
 export function sidePanelLabel(id: SidePanelId, uiLang: AppLanguage | undefined): string {
-  return uiLang === 'da' ? PANEL_LABELS[id].da : PANEL_LABELS[id].en;
+  return trUi(id === 'props' ? 'Properties' : 'Layers', uiLang);
 }
 
 const PinIcon: React.FC<{ pinned: boolean }> = ({ pinned }) => (

@@ -328,11 +328,19 @@ html, body, #root {
   }
 }
 @media (max-width: 1380px) {
-  .cad-topbar:has([data-ribbon-tab='poweredit']) .ribbon-tab-btn {
-    padding: 0 4px;
+  /* Allow the translated drawing picker and Preview actions to coexist at laptop widths. */
+  .cad-topbar .qat-btn, .cad-topbar .ribbon-tab-btn {
+    font-size: 10.5px;
   }
-  .cad-topbar:has([data-ribbon-tab='poweredit']) .cad-ribbon-tabs {
-    gap: 1px;
+  .cad-topbar .sample-select {
+    padding-inline: 2px;
+    font-size: 10.5px;
+  }
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .ribbon-tab-btn {
+    padding: 0 3px;
+  }
+  .cad-topbar .cad-qat, .cad-topbar .cad-ribbon-tabs {
+    gap: 0;
   }
   .cad-topbar:has([data-ribbon-tab='poweredit']) .sample-select {
     max-width: 108px;
@@ -611,6 +619,8 @@ html, body, #root {
 /* When the top bar is full (1280 px window, Danish labels, update badge), the drawing picker narrows
    before anything is pushed out: Settings, Help and Feedback always stay inside the window. */
 .cad-topbar-right .sample-select {
+  /* Size the closed picker to its translated placeholder, not the longest sample name. */
+  field-sizing: content;
   flex: 0 1 auto;
   min-width: 44px;
 }

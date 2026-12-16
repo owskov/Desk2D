@@ -86,6 +86,17 @@ describe('Desk2D 11-language i18n engine & CAD glossary', () => {
       await loadAppLanguage(lang);
       expect(tUi('tab.home', lang).length).toBeGreaterThan(0);
       expect(tUi('lang.switched', lang).length).toBeGreaterThan(0);
+      if (lang !== 'en') {
+        for (const phrase of ['View image', 'Back to chat', 'Your AI provider may receive messages, images and drawing data through your account.']) {
+          expect(trUi(phrase, lang)).not.toBe(phrase);
+        }
+      }
+      if (lang === 'de') {
+        expect(trUi('Explode', lang)).toBe('Auflösen');
+        expect(trUi('Boundary', lang)).toBe('Umgrenzung');
+        expect(trUi('Properties', lang)).toBe('Eigenschaften');
+      }
+      if (lang === 'da') expect(trUi('Drawings…', lang)).toBe('Tegninger…');
       expect(trUi('Apply', lang).length).toBeGreaterThan(0);
       expect(trFmt('{count} obj', { count: 4 }, lang)).toContain('4');
       expect(trBi('Cancel', 'Annuller', lang).length).toBeGreaterThan(0);

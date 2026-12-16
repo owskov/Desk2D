@@ -748,7 +748,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="MLINE" label="MLine" icon="PLINE" />
-                  <ToolBtn cmd="BOUNDARY" label="Bound" icon="RECTANG" />
+                  <ToolBtn cmd="BOUNDARY" label="Boundary" icon="RECTANG" />
                   <ToolBtn cmd="WIPEOUT" label="Wipeout" icon="RECTANG" />
                 </div>
               </div>

@@ -88,6 +88,9 @@ $forbiddenMarkers = @(
   'Ollama / OpenAI',
   'Live MCP Co-pilot Bridge',
   'AICHAT',
+  'AICONNECT',
+  'Connect AI Agent',
+  'mcp_next_request',
   'sync-from-ui',
   '__DESK2D_TEST__',
   '__DESK2D_MUTANT_ACTIVE__'
