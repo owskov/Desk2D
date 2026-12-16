@@ -65,11 +65,23 @@ function stampSwCacheVersion(): Plugin {
  * so Rollup completely tree-shakes `AiAssistantPanel.tsx` and `src/libs/agent/` out of `dist/` while keeping
  * all v2 AI/MCP source files and Vitest unit tests 100% intact in git.
  */
-function gateAiPanelForV1(enableAi: boolean): Plugin {
+function gateAiPanelForV1(enableAi: boolean, enableMcp: boolean): Plugin {
   const stubPath = path.resolve(__dirname, 'src/components/AiAssistantPanelStub.tsx');
   return {
     name: 'gate-ai-panel-v1',
     enforce: 'pre',
+    // JSON dictionaries are dynamically indexed and cannot be tree-shaken like the panels.
+    // Drop desktop-only labels before Vite compiles each browser/portable language chunk.
+    transform(source, id) {
+      if (enableMcp || !/\/src\/locales\/ui\/[a-z]+\.json$/.test(id)) return null;
+      const messages = JSON.parse(source) as Record<string, string>;
+      for (const key of [
+        'AI & Voice Drafting Assistant', 'AI &amp; Voice', 'AI Chat (AICHAT)',
+        'AI Provider & Voice Settings', 'AI Provider and Voice Settings',
+        'To use AI Chat, go to Settings → Show Preview / Experimental Features.',
+      ]) delete messages[key];
+      return { code: JSON.stringify(messages), map: null };
+    },
     resolveId(source) {
       if (enableAi || process.env.VITEST) return null;
       const norm = source.replace(/\\/g, '/');
@@ -186,7 +198,7 @@ export default defineConfig({
     __FREE2DCAD_TEST_HOOKS__: JSON.stringify(enableTestHooks),
     __FREE2DCAD_MUTANT_HARNESS__: JSON.stringify(enableMutantHarness),
   },
-  plugins: [patchLibreDwgNoEval(), gateAiPanelForV1(enableAiBuild), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild)],
+  plugins: [patchLibreDwgNoEval(), gateAiPanelForV1(enableAiBuild, enableMcpBuild), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild)],
   resolve: {
     alias: {
       '@geom': path.resolve(__dirname, 'src/libs/geom'),

@@ -97,6 +97,14 @@ export async function verifyFrontend(profile, dir) {
   const all = profile === 'ai' ? expected : await readRegistry(true, true);
   const names = checkProfile(profile, expected, all);
   const buttons = ribbonIds(expected);
+  if (profile === 'clean') {
+    // Include lazy translations as well as modules reachable by static imports.
+    const assets = path.join(dir, 'assets');
+    for (const file of fs.readdirSync(assets).filter(name => name.endsWith('.js'))) {
+      const content = fs.readFileSync(path.join(assets, file), 'utf8');
+      assert(!/AI & Voice Drafting Assistant|AICHAT/.test(content), 'Unexpected AI panel text in ' + file);
+    }
+  }
   const actual = inspectBundle(dir);
   // A dialog-only button need not have a CLI entry. Exclude only gated commands.
   for (const { name } of all.commands) if (!names.has(name)) {
