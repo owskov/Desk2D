@@ -155,6 +155,7 @@ export interface RenderOverlayState {
   rubberBands: readonly { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[];
   selectionBox: SelectionBoxState | null;
   snap: SnapResult | null;
+  snapLabel?: string;
   cursorScreen: Point2D | null;
   cursorWorld: Point2D | null;
   basePoint: Point2D | null;
@@ -1572,7 +1573,7 @@ function renderModelPaneOverlay(
   // 9. Neon-Green OSNAP Marker + Tooltip
   if (isActivePane && overlay.snap && overlay.snap.kind && overlay.snap.kind !== 'grid') {
     const sp = toScreen(overlay.snap.point);
-    drawOsnapMarker(ctx, sp, overlay.snap.kind, overlay.snap.label, width, height);
+    drawOsnapMarker(ctx, sp, overlay.snap.kind, overlay.snapLabel ?? overlay.snap.label, width, height);
   }
 
   // 11. Full CAD Crosshair + Pickbox + Dynamic Input HUD

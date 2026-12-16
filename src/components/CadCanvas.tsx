@@ -1027,6 +1027,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       rubberBands,
       selectionBox,
       snap,
+      snapLabel: snap?.label ? __tr(snap.label, 'snap') : undefined,
       cursorScreen,
       cursorWorld,
       basePoint: activeGrip ? activeGrip.point : activeCommand?.basePoint ?? null,
@@ -1227,6 +1228,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     activeGrip,
     selectionBox,
     snap,
+    __tr,
     cursorScreen,
     cursorWorld,
     activeCommand,
@@ -2901,7 +2903,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 setOneShotOsnap(mode);
               }}
             >
-              {label} <span>{mode.slice(0, 3).toUpperCase()}</span>
+              {__tr(label, 'snap')} <span>{mode.slice(0, 3).toUpperCase()}</span>
             </button>
           ))}
           <div className="ctx-sep" />
