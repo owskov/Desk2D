@@ -1,6 +1,6 @@
 /* Keep the underlying example intact while a dialog or F2 owns focus. */
 body:has(.modal-backdrop:not(.modal-docked-host), .cli-history-drawer, [aria-modal="true"]) .agent-guide-layer { display: none; }
-.agent-pointer { position: fixed; z-index: 5999; pointer-events: none; outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; box-shadow: 0 0 0 7px var(--bg-panel); }
+.agent-pointer { position: fixed; z-index: 5999; pointer-events: none; outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 5px; }
 .agent-guide { position: fixed; z-index: 5998; overflow: auto; width: clamp(340px, 25vw, 440px); max-width: 90vw; color: var(--text-main); background: var(--bg-panel); border: 1px solid var(--accent); padding: 14px; border-radius: 9px; box-shadow: 0 12px 32px #0005; line-height: 1.5; font-size: 13px; overflow-wrap: anywhere; }
 .agent-guide header,.agent-guide footer { display: flex; align-items: center; gap: 8px; }
 .agent-guide strong,.agent-guide footer button:first-child { margin-right: auto; }

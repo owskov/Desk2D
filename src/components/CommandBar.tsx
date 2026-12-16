@@ -100,6 +100,13 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   );
 
   const scriptingVisible = isFeatureEnabled('automation_scripting', showPreviewFeatures);
+  // Preparation can be retried after either cancellation or normal completion.
+  // Observe the actual bar state, including edits and mouse-driven commands.
+  const idle = !activeCommand && !text.trim();
+  useEffect(() => {
+    if (idle) inputRef.current?.dispatchEvent(new Event('desk2d:cli-idle', { bubbles: true }));
+  }, [idle, inputRef]);
+
   const isLispExpr = !activeCommand && text.trim().startsWith('(');
   const verifiedSuggestions: VerifiedAutocompleteSuggestion[] = useMemo(
     () =>

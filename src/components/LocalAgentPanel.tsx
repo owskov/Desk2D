@@ -398,6 +398,12 @@ export default function LocalAgentPanel(p: Props) {
       pane.scrollTop = pane.scrollHeight;
     else pane.scrollTop = 0;
   }, [messages, code, error, busy, p.hidden, pending, settings, guideError, request, permission, image, !!reference, editing, library]);
+  useEffect(() => {
+    if (!guideError || guideOptions.length) return;
+    const clearWarning = () => setGuideError('');
+    document.addEventListener('desk2d:cli-idle', clearWarning);
+    return () => document.removeEventListener('desk2d:cli-idle', clearWarning);
+  }, [guideError, guideOptions.length]);
   // Suggestions and validation messages are generated in the language of the original query.
   useEffect(() => {
     setGuideError('');
@@ -792,7 +798,7 @@ export default function LocalAgentPanel(p: Props) {
         <button onClick={() => setPending(undefined)}>{t('Annullér','Cancel')}</button>
       </div> : chatAccess && <small>{accessNames[chatAccess]} · {t('kun denne chat','this chat only')} <button disabled={locked} onClick={() => { setNativeFolder(false); setChatAccess(undefined); }}>{t('Tilbage til ', 'Revert to ')}{accessNames[access]} ↩</button></small>}
       {guide && !settings && !pending && <section className="agent-notice">
-        <strong>{t('Hjælp uden redigering','Guidance without edits')}</strong>
+        <strong>{tr('Local guide · no search sent to AI')}</strong>
         <p>{t('Skriv opgave eller værktøj. Enter viser demo.', 'Type a task or tool. Enter shows a demo.')}</p>
         <input ref={guideInput} lang={p.lang} style={{width: '100%'}} data-testid="local-guide-name" aria-label={t('Kommando','Command')} disabled={locked}
           placeholder={t('Fx vis mig vandret mål', 'E.g. show me horizontal dimension')} value={command}

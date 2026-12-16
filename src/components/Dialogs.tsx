@@ -2489,9 +2489,7 @@ const UnitsModal: React.FC<{
               <strong>{__tr("Show Preview / Experimental Features")}</strong>{' '}
               <span className="preview-badge">
                 {graduationSummary.pendingPreviewGroups}{' '}
-                {uiLang === 'da'
-                  ? (graduationSummary.pendingPreviewGroups === 1 ? 'forsøgsgruppe' : 'forsøgsgrupper')
-                  : (graduationSummary.pendingPreviewGroups === 1 ? 'preview group' : 'preview groups')}
+                {graduationSummary.pendingPreviewGroups === 1 ? __tr('preview group') : __tr('preview groups')}
               </span>
             </span>
           </label>

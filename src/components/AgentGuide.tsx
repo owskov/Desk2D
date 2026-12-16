@@ -167,6 +167,7 @@ export async function showCommandGuide(name: string, mode: 'point' | 'prepare' |
         ownsInput = false;
         if (frames.length) { reset(); setCompact(true); } else close();
       };
+      const clearWarning = () => fail('');
       const edited = () => {
         if (!ownsInput) return;
         ownsInput = false;
@@ -184,6 +185,7 @@ export async function showCommandGuide(name: string, mode: 'point' | 'prepare' |
       window.addEventListener('scroll', update, true);
       target?.addEventListener('click', started);
       cli?.addEventListener('desk2d:cli-submit', submit);
+      cli?.addEventListener('desk2d:cli-idle', clearWarning);
       cli?.addEventListener('input', edited);
       return () => {
         observer.disconnect();
@@ -192,6 +194,7 @@ export async function showCommandGuide(name: string, mode: 'point' | 'prepare' |
         window.removeEventListener('scroll', update, true);
         target?.removeEventListener('click', started);
         cli?.removeEventListener('desk2d:cli-submit', submit);
+        cli?.removeEventListener('desk2d:cli-idle', clearWarning);
         cli?.removeEventListener('input', edited);
       };
     }, []);
@@ -217,7 +220,7 @@ export async function showCommandGuide(name: string, mode: 'point' | 'prepare' |
           {mode !== 'prepare' && <button disabled={ready} onClick={() => {
             try { prepare(); fail(''); setReady(true); }
             catch (e) { fail(e instanceof Error ? e.message : String(e)); }
-          }}>{t('Klargør', 'Prepare')} {name}</button>}
+          }}>{locale === 'de' ? name + ' vorbereiten' : t('Klargør', 'Prepare') + ' ' + name}</button>}
           {steps.length > 1 && <><button aria-label={t('Forrige trin','Previous step')} disabled={i === 0} onClick={() => step(i-1)}>←</button>
             <span>{i+1}/{steps.length}</span><button aria-label={i+1 === steps.length ? t('Afslut demo', 'Finish demo') : undefined} onClick={() => i+1 === steps.length ? close() : step(i+1)}>{i+1 === steps.length ? '✓' : t('Næste','Next') + ' →'}</button></>}
         </footer>
