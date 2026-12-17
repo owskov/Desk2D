@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.27] - 2026-12-17
+
 ### Added
 - Optional extended usage statistics in Quick Setup and Settings, including active time, repeat use and outcomes. Industry and purpose are optional, with a separate choice for industry milestones.
 

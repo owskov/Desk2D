@@ -2,6 +2,37 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.27",
+      "storeNotesEn": "Choose whether to share extended usage statistics in Quick Setup or Settings. The new option is off by default. CUTLIST and IMAGECLIP now explain what to do when a drawing has no suitable objects.",
+      "storeNotesDa": "Vælg i hurtig opsætning eller Indstillinger, om du vil dele udvidet brugsstatistik. Funktionen er slået fra som standard. CUTLIST og IMAGECLIP viser nu næste skridt, når tegningen mangler egnede objekter.",
+      "date": "2026-12-17",
+      "status": "released",
+      "headlineEn": "Optional usage statistics and clearer drawing guidance",
+      "headlineDa": "Valgfri brugsstatistik og tydeligere hjælp i tegningen",
+      "summaryEn": "Choose whether to share extended usage statistics in Quick Setup or Settings. The new option is off by default. CUTLIST and IMAGECLIP now explain what to do when a drawing has no suitable objects.",
+      "summaryDa": "Vælg i hurtig opsætning eller Indstillinger, om du vil dele udvidet brugsstatistik. Funktionen er slået fra som standard. CUTLIST og IMAGECLIP viser nu næste skridt, når tegningen mangler egnede objekter.",
+      "highlights": [
+        {
+          "tagEn": "Privacy",
+          "tagDa": "Privatliv",
+          "commands": [],
+          "en": "Share active time, repeat use and outcomes only if you opt in. Purpose and industry are optional. Turn sharing off to clear pending reports.",
+          "da": "Del aktiv tid, tilbagevenden og resultater ved at slå målingen til. Formål og branche er frivillige. Slå deling fra for at slette ventende rapporter."
+        },
+        {
+          "tagEn": "Drawing",
+          "tagDa": "Tegning",
+          "commands": [
+            "OVERKILL",
+            "CUTLIST",
+            "IMAGECLIP"
+          ],
+          "en": "Checking clean geometry for duplicates no longer counts as a rejected command. Empty cut lists and image selections now show the next step.",
+          "da": "Kontrol af en tegning uden dubletter tæller ikke længere som en afvist kommando. Tomme skærelister og manglende billeder giver nu vejledning."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.26",
       "storeNotesEn": "Choose from 11 interface languages. Desktop AI Chat keeps drafts separate when you switch clients. Polygon previews now match the edge you pick, and you can see your polyline while using Undo.",
       "storeNotesDa": "Vælg mellem 11 sprog i brugerfladen. AI-chat på skrivebordet holder kladder adskilt ved klientskift. Polygonens forhåndsvisning følger den valgte kant, og polylinjen forbliver synlig, når du bruger Fortryd.",
