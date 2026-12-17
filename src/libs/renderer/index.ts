@@ -13,6 +13,7 @@ export {
   type SelectionBoxState,
   type TiledPaneRect,
   type PaperViewTransform,
+  type StretchCommandOverlay,
   type UxCanvasOverlay,
   type UxInspectMarker,
   type UxOutcomeFlash,

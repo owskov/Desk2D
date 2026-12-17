@@ -15,11 +15,13 @@ import {
   BlockAttributeDef,
   CadDocument,
   CameraState,
+  collectStretchPointsInBoxes,
   computeQuickMeasure,
   documentBBox,
   DwgCompareResult,
   EntityGrip,
   entityMatchesBox,
+  findStretchAffectedIds,
   getDocumentSceneIndex,
   getDynamicBlockGrips,
   getEntityGrips,
@@ -59,6 +61,7 @@ import {
   ConstraintBadgeHit,
   getCachedConstraintBadges,
   LassoMode,
+  type StretchCommandOverlay,
   type UxCanvasOverlay,
   PaperViewTransform,
   paperSheetPlacement,
@@ -682,13 +685,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const commandBoxRef = useRef(false);
   const startingPartWindow = activeCommand?.name === 'SMARTDIM' &&
     (activeCommand.mode === 'SELECT_W' || activeCommand.mode === 'SELECT_C') && !activeCommand.points.length;
+  const startingStretchWindow =
+    (activeCommand?.name === 'STRETCH' && activeCommand.points.length === 0) ||
+    (activeCommand?.name === 'MSTRETCH' && activeCommand.mode === 'WINDOWS' && (activeCommand.clickPoints?.length ?? 0) % 2 === 0);
   useEffect(() => {
     // The command ended or moved on (Enter, Esc, chip) while a drag-box was open: drop the box.
-    if (commandBoxRef.current && activeCommand?.mode !== 'SELECT' && !startingPartWindow) {
+    if (commandBoxRef.current && activeCommand?.mode !== 'SELECT' && !startingPartWindow && !startingStretchWindow) {
       commandBoxRef.current = false;
       setSelectionBox(null);
     }
-  }, [activeCommand, startingPartWindow]);
+  }, [activeCommand, startingPartWindow, startingStretchWindow]);
 
   // Clear stuck PowerTrim drag if mouseup occurs outside the canvas
   useEffect(() => {
@@ -1017,6 +1023,82 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           }
         : renderDoc;
 
+    let effectiveSelectionBox = selectionBox;
+    let stretchOverlay: StretchCommandOverlay | null = null;
+    if (activeCommand && doc.activeSpace === 'model') {
+      if (activeCommand.name === 'STRETCH') {
+        const boxes: BBox[] = [];
+        let showLiveEntities = false;
+        let showVertices = false;
+        if (activeCommand.points.length === 0 && selectionBox && commandBoxRef.current) {
+          boxes.push(bboxFromRect(selectionBox.startWorld, selectionBox.endWorld));
+          showLiveEntities = true;
+          showVertices = true;
+        } else if (activeCommand.points.length === 1 && effectiveCursor) {
+          effectiveSelectionBox = { startWorld: activeCommand.points[0], endWorld: effectiveCursor, crossing: true };
+          boxes.push(bboxFromRect(activeCommand.points[0], effectiveCursor));
+          showLiveEntities = true;
+          showVertices = true;
+        } else if (activeCommand.points.length === 2) {
+          boxes.push(bboxFromRect(activeCommand.points[0], activeCommand.points[1]));
+          showVertices = true;
+        }
+        if (boxes.length > 0) {
+          const liveIds = showLiveEntities ? new Set(findStretchAffectedIds(doc, boxes)) : undefined;
+          const vertices: Point2D[] = [];
+          if (showVertices) {
+            const targetSet = liveIds ?? (activeCommand.entityIds ? new Set(activeCommand.entityIds) : null);
+            for (const e of doc.entities) {
+              if (targetSet && !targetSet.has(e.id)) continue;
+              if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
+              collectStretchPointsInBoxes(e, boxes, vertices, 120);
+              if (vertices.length >= 120) break;
+            }
+          }
+          if ((liveIds && liveIds.size > 0) || vertices.length > 0) {
+            stretchOverlay = { liveEntityIds: liveIds, vertices };
+          }
+        }
+      } else if (activeCommand.name === 'MSTRETCH') {
+        const clicks = activeCommand.clickPoints ?? [];
+        const boxes: BBox[] = [];
+        for (let i = 0; i + 1 < clicks.length; i += 2) {
+          boxes.push(bboxFromRect(clicks[i], clicks[i + 1]));
+        }
+        let showLiveEntities = false;
+        let showVertices = false;
+        if (activeCommand.mode === 'WINDOWS') {
+          showVertices = true;
+          if (clicks.length % 2 === 0 && selectionBox && commandBoxRef.current) {
+            boxes.push(bboxFromRect(selectionBox.startWorld, selectionBox.endWorld));
+            showLiveEntities = true;
+          } else if (clicks.length % 2 === 1 && effectiveCursor) {
+            effectiveSelectionBox = { startWorld: clicks[clicks.length - 1], endWorld: effectiveCursor, crossing: true };
+            boxes.push(bboxFromRect(clicks[clicks.length - 1], effectiveCursor));
+            showLiveEntities = true;
+          }
+        } else if (activeCommand.mode === 'MOVE' && activeCommand.step === 0) {
+          showVertices = true;
+        }
+        if (boxes.length > 0 && (showLiveEntities || showVertices)) {
+          const liveIds = showLiveEntities ? new Set(findStretchAffectedIds(doc, boxes)) : undefined;
+          const vertices: Point2D[] = [];
+          if (showVertices) {
+            const targetSet = liveIds ?? (activeCommand.entityIds ? new Set(activeCommand.entityIds) : null);
+            for (const e of doc.entities) {
+              if (targetSet && !targetSet.has(e.id)) continue;
+              if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
+              collectStretchPointsInBoxes(e, boxes, vertices, 120);
+              if (vertices.length >= 120) break;
+            }
+          }
+          if ((liveIds && liveIds.size > 0) || vertices.length > 0) {
+            stretchOverlay = { liveEntityIds: liveIds, vertices };
+          }
+        }
+      }
+    }
+
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
       selectedIds,
       hoveredId,
@@ -1025,7 +1107,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       previewEntities,
       previewDimStyles: activeCommand?.previewDimStyles,
       rubberBands,
-      selectionBox,
+      selectionBox: effectiveSelectionBox,
       snap,
       snapLabel: snap?.label ? __tr(snap.label, 'snap') : undefined,
       cursorScreen,
@@ -1038,6 +1120,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       quickMeasure: qmOverlay,
       compareOverlay: compareOverlay ?? null,
       uxOverlay: uxOverlay ?? null,
+      stretchOverlay,
       lassoOrFence,
       activePaneIdx,
       paneCameras,
@@ -1562,7 +1645,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Selection box drag update
     if (selectionBox) {
       const startSp = paneWorldToScreen(selectionBox.startWorld, pane);
-      const crossing = startingPartWindow ? activeCommand.mode === 'SELECT_C' : sp.x < startSp.x;
+      const crossing = startingPartWindow
+        ? activeCommand.mode === 'SELECT_C'
+        : startingStretchWindow
+          ? true
+          : sp.x < startSp.x;
       setSelectionBox({ ...selectionBox, endWorld: wp, crossing });
       onCursorMove(wp);
       return;
@@ -1575,7 +1662,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setSnap(null);
       onCursorMove(wp);
       setHoveredGrip(null);
-      setHoveredId(findEntityAtWorld(wp, paneCam.zoom));
+      const draggingStretchBox =
+        (activeCommand.name === 'STRETCH' && activeCommand.points.length === 1) ||
+        (activeCommand.name === 'MSTRETCH' && activeCommand.mode === 'WINDOWS' && (activeCommand.clickPoints?.length ?? 0) % 2 === 1);
+      setHoveredId(draggingStretchBox ? null : findEntityAtWorld(wp, paneCam.zoom));
       return;
     }
 
@@ -1829,10 +1919,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         commandBoxRef.current = false;
         setSelectionBox(null);
       }
-      if (startingPartWindow || (activeCommand.mode === 'SELECT' && isObjectPickStep(activeCommand) && !findEntityAtWorld(wp, paneCam.zoom))) {
-        // Empty spot in a "select objects" step: drag = window/crossing box (like plain selection), plain click = normal pick.
+      if (startingPartWindow || startingStretchWindow || (activeCommand.mode === 'SELECT' && isObjectPickStep(activeCommand) && !findEntityAtWorld(wp, paneCam.zoom))) {
+        // Empty spot in a "select objects" step (or STRETCH/MSTRETCH window corner): drag = box, plain click = corner/pick.
         commandBoxRef.current = true;
-        setSelectionBox({ startWorld: wp, endWorld: wp, crossing: false });
+        setSelectionBox({ startWorld: wp, endWorld: wp, crossing: startingStretchWindow });
         return;
       }
       const modHeld = e.ctrlKey || e.metaKey;
@@ -2019,7 +2109,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       commitLiveCamera();
       return;
     }
-    if (selectionBox && e.button === 0 && (activeCommand?.mode === 'SELECT' || startingPartWindow) && commandBoxRef.current) {
+    if (selectionBox && e.button === 0 && (activeCommand?.mode === 'SELECT' || startingPartWindow || startingStretchWindow) && commandBoxRef.current) {
       commandBoxRef.current = false;
       const sp = getLocalScreenPt(e);
       const pane = getActivePane();
@@ -2027,7 +2117,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const paneCam = getPaneCamera(pane);
       const pickTol = 10 / Math.max(paneCam.zoom, 1e-6);
       if (Math.hypot(sp.x - startSp.x, sp.y - startSp.y) > 12) {
-        onCommandPoint(selectionBox.startWorld, pickTol, { selectBoxTo: paneScreenToWorld(sp, pane), selectBoxCrossing: sp.x < startSp.x });
+        onCommandPoint(selectionBox.startWorld, pickTol, {
+          selectBoxTo: paneScreenToWorld(sp, pane),
+          selectBoxCrossing: startingStretchWindow ? true : sp.x < startSp.x,
+        });
       } else {
         onCommandPoint(selectionBox.startWorld, pickTol);
       }

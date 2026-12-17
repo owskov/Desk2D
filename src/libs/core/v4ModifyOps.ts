@@ -55,7 +55,7 @@ import {
   joinEntities,
   makeBaseProps,
   sampleSplineEntity,
-  stretchEntity,
+  stretchEntityMulti,
   translateEntity,
 } from './entityOps';
 import {
@@ -611,69 +611,14 @@ export function multiWindowStretch(
   delta: Point2D,
 ): { doc: CadDocument; stretchedCount: number } {
   if (windows.length === 0) return { doc, stretchedCount: 0 };
-  const inAny = (p: Point2D) =>
-    windows.some((w) => p.x >= w.minX && p.x <= w.maxX && p.y >= w.minY && p.y <= w.maxY);
   let stretchedCount = 0;
 
   const entities = doc.entities.map((ent) => {
     if (!isEntityVisible(ent, doc) || isEntityLocked(ent, doc)) return ent;
-    if (ent.type === 'line') {
-      const m1 = inAny(ent.p1);
-      const m2 = inAny(ent.p2);
-      if (!m1 && !m2) return ent;
+    const candidate = stretchEntityMulti(ent, windows, delta);
+    if (candidate !== ent) {
       stretchedCount++;
-      return {
-        ...ent,
-        p1: m1 ? { x: ent.p1.x + delta.x, y: ent.p1.y + delta.y } : ent.p1,
-        p2: m2 ? { x: ent.p2.x + delta.x, y: ent.p2.y + delta.y } : ent.p2,
-      };
-    }
-    if (ent.type === 'polyline') {
-      let hit = false;
-      const vertices = ent.vertices.map((v) => {
-        if (inAny(v)) {
-          hit = true;
-          return { ...v, x: v.x + delta.x, y: v.y + delta.y };
-        }
-        return v;
-      });
-      if (!hit) return ent;
-      stretchedCount++;
-      return { ...ent, vertices };
-    }
-    if (ent.type === 'spline') {
-      let hit = false;
-      const points = ent.points.map((p) => {
-        if (inAny(p)) {
-          hit = true;
-          return { x: p.x + delta.x, y: p.y + delta.y };
-        }
-        return p;
-      });
-      if (!hit) return ent;
-      stretchedCount++;
-      return { ...ent, points };
-    }
-    if (ent.type === 'mline') {
-      let hit = false;
-      const points = ent.points.map((p) => {
-        if (inAny(p)) {
-          hit = true;
-          return { x: p.x + delta.x, y: p.y + delta.y };
-        }
-        return p;
-      });
-      if (!hit) return ent;
-      stretchedCount++;
-      return { ...ent, points };
-    }
-    // Fallback for single-anchor entities: stretch once if inside any window
-    for (const w of windows) {
-      const candidate: CadEntity = stretchEntity(ent, w, delta);
-      if (candidate !== ent) {
-        stretchedCount++;
-        return candidate;
-      }
+      return candidate;
     }
     return ent;
   });

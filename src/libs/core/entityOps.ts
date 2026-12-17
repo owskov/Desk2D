@@ -98,7 +98,7 @@ import {
   UcsState,
   XrefEntity,
 } from './types';
-import { getLayer, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
 import { parseRichMText } from './richMtext';
 import {
   CompiledInsert,
@@ -5335,15 +5335,156 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
   return e;
 }
 
-/** AutoCAD STRETCH: move only vertices inside `box` by `delta`, keeping exterior vertices fixed! */
-export function stretchEntity<T extends CadEntity>(
+function pointInAnyBox(p: Point2D, boxes: readonly BBox[]): boolean {
+  for (let i = 0; i < boxes.length; i++) {
+    if (bboxContainsPoint(boxes[i], p)) return true;
+  }
+  return false;
+}
+
+/**
+ * Zero-allocation check: does `entity` have at least one stretchable vertex or anchor inside any of `boxes`?
+ * Matches `stretchEntity` / `stretchEntityMulti` 1:1.
+ */
+export function entityHasStretchPointInBoxes(entity: CadEntity, boxes: readonly BBox[]): boolean {
+  if (boxes.length === 0) return false;
+  switch (entity.type) {
+    case 'line':
+      return pointInAnyBox(entity.p1, boxes) || pointInAnyBox(entity.p2, boxes);
+    case 'polyline':
+      return entity.vertices.some((v) => pointInAnyBox(v, boxes));
+    case 'spline':
+      return entity.points.some((p) => pointInAnyBox(p, boxes));
+    case 'hatch':
+    case 'gradient':
+    case 'region':
+      if (entity.loops.some((loop) => loop.some((p) => pointInAnyBox(p, boxes)))) return true;
+      if (
+        entity.type !== 'region' &&
+        entity.associativeBoundary?.loops.some((loop) => loop.some((p) => pointInAnyBox(p, boxes)))
+      ) {
+        return true;
+      }
+      return false;
+    case 'dimension':
+      return (
+        pointInAnyBox(entity.p1, boxes) ||
+        pointInAnyBox(entity.p2, boxes) ||
+        (entity.p3 ? pointInAnyBox(entity.p3, boxes) : false) ||
+        pointInAnyBox(entity.textPos, boxes)
+      );
+    case 'leader':
+      if (entity.points.some((p) => pointInAnyBox(p, boxes))) return true;
+      if (entity.extraLeaders?.some((b) => b.some((p) => pointInAnyBox(p, boxes)))) return true;
+      return false;
+    case 'wipeout':
+    case 'mline':
+      return entity.points.some((p) => pointInAnyBox(p, boxes));
+    default:
+      return (
+        ('center' in entity && pointInAnyBox(entity.center, boxes)) ||
+        ('position' in entity && pointInAnyBox(entity.position, boxes))
+      );
+  }
+}
+
+/**
+ * Collect world positions of stretchable vertices/anchors of `entity` that fall inside any of `boxes`.
+ * Used for rendering live stretch-vertex markers on the overlay canvas.
+ */
+export function collectStretchPointsInBoxes(
+  entity: CadEntity,
+  boxes: readonly BBox[],
+  out: Point2D[],
+  cap = 120,
+): void {
+  if (boxes.length === 0 || out.length >= cap) return;
+  const pushIf = (p: Point2D) => {
+    if (out.length < cap && pointInAnyBox(p, boxes)) out.push(p);
+  };
+  switch (entity.type) {
+    case 'line':
+      pushIf(entity.p1);
+      pushIf(entity.p2);
+      break;
+    case 'polyline':
+      for (const v of entity.vertices) {
+        if (out.length >= cap) break;
+        pushIf(v);
+      }
+      break;
+    case 'spline':
+      for (const p of entity.points) {
+        if (out.length >= cap) break;
+        pushIf(p);
+      }
+      break;
+    case 'hatch':
+    case 'gradient':
+    case 'region':
+      for (const loop of entity.loops) {
+        for (const p of loop) {
+          if (out.length >= cap) return;
+          pushIf(p);
+        }
+      }
+      break;
+    case 'dimension':
+      pushIf(entity.p1);
+      pushIf(entity.p2);
+      if (entity.p3) pushIf(entity.p3);
+      pushIf(entity.textPos);
+      break;
+    case 'leader':
+      for (const p of entity.points) {
+        if (out.length >= cap) return;
+        pushIf(p);
+      }
+      if (entity.extraLeaders) {
+        for (const b of entity.extraLeaders) {
+          for (const p of b) {
+            if (out.length >= cap) return;
+            pushIf(p);
+          }
+        }
+      }
+      break;
+    case 'wipeout':
+    case 'mline':
+      for (const p of entity.points) {
+        if (out.length >= cap) break;
+        pushIf(p);
+      }
+      break;
+    default:
+      if ('center' in entity) pushIf(entity.center);
+      else if ('position' in entity) pushIf(entity.position);
+      break;
+  }
+}
+
+/** Return IDs of all visible, unlocked entities in `doc` that will be affected by stretching `boxes`. */
+export function findStretchAffectedIds(doc: CadDocument, boxes: readonly BBox[]): string[] {
+  if (boxes.length === 0) return [];
+  const ids: string[] = [];
+  for (const e of doc.entities) {
+    if (isEntityVisible(e, doc) && !isEntityLocked(e, doc) && entityHasStretchPointInBoxes(e, boxes)) {
+      ids.push(e.id);
+    }
+  }
+  return ids;
+}
+
+/** AutoCAD STRETCH / MSTRETCH: move only vertices inside any of `boxes` by `delta` in one atomic pass. */
+export function stretchEntityMulti<T extends CadEntity>(
   entity: T,
-  box: BBox,
+  boxes: readonly BBox[],
   delta: Point2D,
 ): T {
+  if (!entityHasStretchPointInBoxes(entity, boxes)) return entity;
   const e = cloneEntity(entity);
   const mvIf = (p: Point2D): Point2D =>
-    bboxContainsPoint(box, p) ? { x: p.x + delta.x, y: p.y + delta.y } : p;
+    pointInAnyBox(p, boxes) ? { x: p.x + delta.x, y: p.y + delta.y } : p;
 
   switch (e.type) {
     case 'line':
@@ -5360,6 +5501,8 @@ export function stretchEntity<T extends CadEntity>(
       e.points = e.points.map(mvIf);
       break;
     case 'hatch':
+    case 'gradient':
+    case 'region':
       transformFillLoops(e, mvIf);
       break;
     case 'dimension':
@@ -5377,15 +5520,24 @@ export function stretchEntity<T extends CadEntity>(
       e.points = e.points.map(mvIf);
       break;
     default:
-      // For circles, arcs, blocks, text: if center/position inside box, move whole entity
+      // For circles, arcs, blocks, text: if center/position inside any box, move whole entity
       if (
-        ('center' in e && bboxContainsPoint(box, e.center)) ||
-        ('position' in e && bboxContainsPoint(box, e.position))
+        ('center' in e && pointInAnyBox(e.center, boxes)) ||
+        ('position' in e && pointInAnyBox(e.position, boxes))
       ) {
         return translateEntity(e, delta.x, delta.y);
       }
   }
   return e;
+}
+
+/** AutoCAD STRETCH: move only vertices inside `box` by `delta`, keeping exterior vertices fixed! */
+export function stretchEntity<T extends CadEntity>(
+  entity: T,
+  box: BBox,
+  delta: Point2D,
+): T {
+  return stretchEntityMulti(entity, [box], delta);
 }
 
 // ---------- EXPLODE & JOIN ----------

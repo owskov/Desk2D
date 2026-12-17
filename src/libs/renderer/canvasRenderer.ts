@@ -145,6 +145,13 @@ export interface UxCanvasOverlay {
   flash?: UxOutcomeFlash | null;
 }
 
+export interface StretchCommandOverlay {
+  /** Entity IDs currently caught by an active crossing window (highlighted in PASS 2 before commit). */
+  liveEntityIds?: ReadonlySet<string>;
+  /** World coordinates of stretchable vertices/anchors caught inside the stretch window(s). */
+  vertices?: readonly Point2D[];
+}
+
 export interface RenderOverlayState {
   selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
@@ -190,6 +197,8 @@ export interface RenderOverlayState {
   hoveredConstraintId?: string | null;
   /** Non-mutating PASS 2 inspection highlights, markers, and post-action flashes */
   uxOverlay?: UxCanvasOverlay | null;
+  /** STRETCH / MSTRETCH live selection highlight and caught-vertex markers (PASS 2) */
+  stretchOverlay?: StretchCommandOverlay | null;
   selectedConstraintId?: string | null;
 }
 
@@ -1430,6 +1439,45 @@ function renderModelPaneOverlay(
   // 3c. Wave 1A non-mutating UX inspection markers, highlights, and post-action flashes (PASS 2 only)
   if (overlay.uxOverlay) {
     drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld);
+  }
+
+  // 3d. STRETCH / MSTRETCH live selection highlight & caught-vertex markers (PASS 2)
+  if (overlay.stretchOverlay) {
+    const so = overlay.stretchOverlay;
+    if (so.liveEntityIds && so.liveEntityIds.size > 0) {
+      const LIVE_CAP = 500;
+      const bulk = so.liveEntityIds.size > 150;
+      let drawn = 0;
+      for (const ent of doc.entities) {
+        if (!so.liveEntityIds.has(ent.id) || overlay.selectedIds.has(ent.id)) continue;
+        if (!isEntityVisible(ent, doc)) continue;
+        drawEntity(ctx, ent, doc, {
+          toScreen,
+          zoom: camera.zoom,
+          theme: overlay.theme,
+          selected: true,
+          hovered: false,
+          ghost: false,
+          viewDiagWorld,
+          bulkSelection: bulk,
+        });
+        if (++drawn >= LIVE_CAP) break;
+      }
+    }
+    if (so.vertices && so.vertices.length > 0) {
+      ctx.save();
+      ctx.fillStyle = isDark ? '#22c55e' : '#16a34a';
+      ctx.strokeStyle = isDark ? '#ffffff' : '#0f172a';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([]);
+      const sz = 7;
+      for (let i = 0; i < so.vertices.length; i++) {
+        const sp = toScreen(so.vertices[i]);
+        ctx.fillRect(sp.x - sz * 0.5, sp.y - sz * 0.5, sz, sz);
+        ctx.strokeRect(sp.x - sz * 0.5, sp.y - sz * 0.5, sz, sz);
+      }
+      ctx.restore();
+    }
   }
 
   // 4. Ghost Preview Entities (during active Draw / Modify command)

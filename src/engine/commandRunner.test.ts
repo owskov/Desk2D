@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, makeBaseProps, pointInLoops } from '@core/index';
+import { collectStretchPointsInBoxes, createBlankDocument, findStretchAffectedIds, makeBaseProps, pointInLoops } from '@core/index';
 import { syncAssociativeHatches } from '@parametric/index';
-import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
+import { computeCommandPreview, handleCommandInput, handleCommandPoint, isObjectPickStep, startCommand } from './commandRunner';
 
 describe('Command Engine — Interactive AutoCAD Workflows', () => {
   it.each([
@@ -566,5 +566,139 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     expect(graphScrRes.nextState).toBeNull();
     expect(graphScrRes.textScreenAction).toBe('close');
     expect(graphScrRes.logs?.[0]).toContain('GRAPHSCR');
+  });
+
+  it('STRETCH marks selected entities & vertices across click-click, click-drag, empty window, and persistentSelection', () => {
+    let doc = createBlankDocument();
+    const base = makeBaseProps(doc);
+    doc.layers.push({ name: 'LOCKED_L', color: '#888888', visible: true, frozen: false, locked: true, printable: true, linetype: 'CONTINUOUS', lineweight: 0.25 });
+    doc.entities.push(
+      // Bench top (0..1600, 0..800): right 2 vertices caught
+      { ...base, id: 'bench', type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 1600, y: 0 }, { x: 1600, y: 800 }, { x: 0, y: 800 }] },
+      // Right leg (1500..1560, 40..100): all 4 vertices caught
+      { ...base, id: 'leg_r', type: 'polyline', closed: true, vertices: [{ x: 1500, y: 40 }, { x: 1560, y: 40 }, { x: 1560, y: 100 }, { x: 1500, y: 100 }] },
+      // Left drawer bay (120..580, 60..740): outside window
+      { ...base, id: 'drawer', type: 'polyline', closed: true, vertices: [{ x: 120, y: 60 }, { x: 580, y: 60 }, { x: 580, y: 740 }, { x: 120, y: 740 }] },
+      // Locked entity inside window: must NOT be marked or stretched
+      { ...base, id: 'locked_line', layer: 'LOCKED_L', type: 'line', p1: { x: 1450, y: 200 }, p2: { x: 1550, y: 200 } },
+    );
+
+    // Start STRETCH clears any stale pre-selection
+    const startRes = startCommand('STRETCH', doc, new Set(['drawer']));
+    expect(startRes.selection?.size).toBe(0);
+    let st = startRes.nextState!;
+    expect(isObjectPickStep(st)).toBe(true);
+
+    // Empty crossing window retries cleanly without marking anything
+    const empty1 = handleCommandPoint(st, { x: 2000, y: 2000 }, doc, 5);
+    expect(isObjectPickStep(empty1.nextState!)).toBe(true);
+    const empty2 = handleCommandPoint(empty1.nextState!, { x: 2200, y: 2200 }, doc, 5);
+    expect(empty2.nextState?.step).toBe(0);
+    expect(empty2.nextState?.points).toHaveLength(0);
+    expect(empty2.selection?.size).toBe(0);
+
+    // Click-click crossing window around right end (1680, 840) -> (1320, -40)
+    const c1 = handleCommandPoint(st, { x: 1680, y: 840 }, doc, 5);
+    expect(isObjectPickStep(c1.nextState!)).toBe(true);
+    const c2 = handleCommandPoint(c1.nextState!, { x: 1320, y: -40 }, doc, 5);
+    expect(c2.selection).toEqual(new Set(['bench', 'leg_r']));
+    expect(c2.nextState?.entityIds).toEqual(['bench', 'leg_r']);
+    expect(c2.nextState?.step).toBe(2);
+    expect(isObjectPickStep(c2.nextState!)).toBe(false);
+
+    // Vertex collector returns the exact 2 bench corners + 4 right-leg corners
+    const pts: Array<{ x: number; y: number }> = [];
+    const box = { minX: 1320, minY: -40, maxX: 1680, maxY: 840 };
+    for (const e of doc.entities) {
+      if (c2.selection!.has(e.id)) collectStretchPointsInBoxes(e, [box], pts);
+    }
+    expect(pts).toHaveLength(6);
+
+    // Base point -> live preview stretches ONLY affected entities
+    const baseRes = handleCommandPoint(c2.nextState!, { x: 0, y: 0 }, doc, 5);
+    expect(baseRes.nextState?.step).toBe(3);
+    const prev = computeCommandPreview(baseRes.nextState!, { x: 400, y: 0 }, doc);
+    expect(prev.entities.map((e) => e.id)).toEqual(['bench', 'leg_r']);
+    expect(prev.rubberBands).toHaveLength(1);
+
+    // Commit stretches +400 mm and clears selection by default
+    const done = handleCommandPoint(baseRes.nextState!, { x: 400, y: 0 }, doc, 5);
+    expect(done.nextState).toBeNull();
+    expect(done.selection?.size).toBe(0);
+    const stretchedDoc = done.docPatch!(doc);
+    const bench = stretchedDoc.entities.find((e) => e.id === 'bench');
+    const legR = stretchedDoc.entities.find((e) => e.id === 'leg_r');
+    const drawer = stretchedDoc.entities.find((e) => e.id === 'drawer');
+    const locked = stretchedDoc.entities.find((e) => e.id === 'locked_line');
+    expect(bench?.type === 'polyline' && bench.vertices[1].x).toBeCloseTo(2000, 5);
+    expect(bench?.type === 'polyline' && bench.vertices[0].x).toBeCloseTo(0, 5);
+    expect(legR?.type === 'polyline' && legR.vertices[0].x).toBeCloseTo(1900, 5);
+    expect(drawer?.type === 'polyline' && drawer.vertices[0].x).toBeCloseTo(120, 5);
+    expect(locked?.type === 'line' && locked.p1.x).toBeCloseTo(1450, 5);
+
+    // Click-drag crossing window + persistentSelection keeps affected elements selected after commit
+    const persistDoc = { ...doc, settings: { ...doc.settings, persistentSelection: true } };
+    const dragStart = startCommand('STRETCH', persistDoc, new Set()).nextState!;
+    const dragPicked = handleCommandPoint(dragStart, { x: 1680, y: 840 }, persistDoc, 5, {
+      selectBoxTo: { x: 1320, y: -40 },
+      selectBoxCrossing: true,
+    });
+    expect(dragPicked.selection).toEqual(new Set(['bench', 'leg_r']));
+    expect(dragPicked.nextState?.step).toBe(2);
+    const dragBase = handleCommandPoint(dragPicked.nextState!, { x: 0, y: 0 }, persistDoc, 5).nextState!;
+    const dragDone = handleCommandPoint(dragBase, { x: 100, y: 0 }, persistDoc, 5);
+    expect(dragDone.selection).toEqual(new Set(['bench', 'leg_r']));
+  });
+
+  it('MSTRETCH marks affected entities across windows, updates selection on Undo, and previews stretched ghosts', () => {
+    const doc = createBlankDocument();
+    const base = makeBaseProps(doc);
+    doc.entities.push(
+      { ...base, id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+      { ...base, id: 'l2', type: 'line', p1: { x: 200, y: 0 }, p2: { x: 300, y: 0 } },
+      { ...base, id: 'c_out', type: 'circle', center: { x: 500, y: 500 }, radius: 10 },
+    );
+
+    const start = startCommand('MSTRETCH', doc, new Set(['c_out']));
+    expect(start.selection?.size).toBe(0);
+    let st = start.nextState!;
+    expect(isObjectPickStep(st)).toBe(true);
+
+    // Window 1 catches l1 right endpoint
+    st = handleCommandPoint(st, { x: 90, y: -10 }, doc, 5).nextState!;
+    const w1 = handleCommandPoint(st, { x: 110, y: 10 }, doc, 5);
+    expect(w1.selection).toEqual(new Set(['l1']));
+    st = w1.nextState!;
+
+    // Window 2 via click-drag catches l2 right endpoint too
+    const w2 = handleCommandPoint(st, { x: 290, y: -10 }, doc, 5, { selectBoxTo: { x: 310, y: 10 }, selectBoxCrossing: true });
+    expect(w2.selection).toEqual(new Set(['l1', 'l2']));
+    st = w2.nextState!;
+
+    // Undo last corner removes window 2 from selection
+    const und = handleCommandInput(st, 'U', doc, null, 5);
+    expect(und.selection).toEqual(new Set(['l1']));
+    st = handleCommandPoint(und.nextState!, { x: 310, y: 10 }, doc, 5).nextState!;
+    expect(findStretchAffectedIds(doc, [{ minX: 90, minY: -10, maxX: 110, maxY: 10 }, { minX: 290, minY: -10, maxX: 310, maxY: 10 }])).toEqual(['l1', 'l2']);
+
+    // Enter -> MOVE mode keeps both marked, disables object-pick mode
+    const moveRes = handleCommandInput(st, '', doc, null, 5);
+    expect(moveRes.selection).toEqual(new Set(['l1', 'l2']));
+    expect(isObjectPickStep(moveRes.nextState!)).toBe(false);
+
+    // Base point -> live stretched preview includes l1 & l2 only
+    const baseRes = handleCommandPoint(moveRes.nextState!, { x: 0, y: 0 }, doc, 5);
+    const prev = computeCommandPreview(baseRes.nextState!, { x: 50, y: 0 }, doc);
+    expect(prev.entities.map((e) => e.id)).toEqual(['l1', 'l2']);
+    expect(prev.rubberBands).toHaveLength(1);
+
+    // Commit stretches both and clears selection
+    const done = handleCommandPoint(baseRes.nextState!, { x: 50, y: 0 }, doc, 5);
+    expect(done.selection?.size).toBe(0);
+    const nextDoc = done.docPatch!(doc);
+    const nl1 = nextDoc.entities.find((e) => e.id === 'l1');
+    const nl2 = nextDoc.entities.find((e) => e.id === 'l2');
+    expect(nl1?.type === 'line' && nl1.p2.x).toBeCloseTo(150, 5);
+    expect(nl2?.type === 'line' && nl2.p2.x).toBeCloseTo(350, 5);
   });
 });

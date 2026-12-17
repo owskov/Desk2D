@@ -2795,6 +2795,9 @@ export const App: React.FC = () => {
         return;
       }
       if (hasPlacedSteps) {
+        if (activeCommand.name === 'STRETCH' || activeCommand.name === 'MSTRETCH') {
+          setSelectedIds(new Set());
+        }
         clearAllCommands();
         appendLogs(['*Cancel*']);
         return;
@@ -6619,7 +6622,7 @@ export const App: React.FC = () => {
         pendingWorkflowDoneRef.current = null;
         setActiveCommand(null);
         // Finish repeated drawing/placement in one Escape. Cancelling a preview keeps its input selection.
-        if (selectedIds.size && ['COPY', 'OFFSET', 'EXPLODE', 'PLACEBLOCK', 'LINE', 'PLINE', 'CIRCLE', 'RECTANG', 'SLOT', 'CENTERMARK'].includes(activeCommand.name)) {
+        if (selectedIds.size && ['COPY', 'OFFSET', 'EXPLODE', 'PLACEBLOCK', 'LINE', 'PLINE', 'CIRCLE', 'RECTANG', 'SLOT', 'CENTERMARK', 'STRETCH', 'MSTRETCH'].includes(activeCommand.name)) {
           setSelectedIds(new Set());
         }
         const back = sheetCommandCancelResult(activeCommand);

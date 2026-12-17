@@ -111,6 +111,7 @@ import {
   smartChamferTwoLines,
   smartFilletTwoLines,
   SnapResult,
+  findStretchAffectedIds,
   stretchEntity,
   translateEntity,
   trimEntityAtPoint,
@@ -981,6 +982,10 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
       return state.mode === 'TTR' && state.step < 2;
     case 'AREA':
       return state.mode === 'O';
+    case 'STRETCH':
+      return state.points.length < 2;
+    case 'MSTRETCH':
+      return state.mode === 'WINDOWS';
     default:
       return false;
   }
@@ -2361,7 +2366,9 @@ export function startCommand(
           prompt: 'STRETCH Specify first corner of crossing window around vertices to stretch:',
           options: [],
           points: [],
+          entityIds: [],
         },
+        selection: new Set(),
       };
 
     case 'BREAK':
@@ -2917,7 +2924,7 @@ export function handleCommandPoint(
   if (bxPt) return bxPt;
   const v3Pt = tryHandleV3CommandPoint(state, worldPt, doc, pickTol);
   if (v3Pt) return v3Pt;
-  const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol);
+  const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol, pointMeta);
   if (v4Pt) return v4Pt;
   const v5Pt = tryHandleV5CommandPoint(state, worldPt, doc);
   if (v5Pt) return v5Pt;
@@ -4492,17 +4499,72 @@ export function handleCommandPoint(
     }
 
     case 'STRETCH': {
+      const completeStretchWindow = (p0: Point2D, p1: Point2D): CommandActionResult => {
+        const box = bboxFromRect(p0, p1);
+        const affectedIds = findStretchAffectedIds(doc, [box]);
+        if (affectedIds.length === 0) {
+          return {
+            nextState: {
+              ...state,
+              step: 0,
+              points: [],
+              basePoint: null,
+              entityIds: [],
+              prompt: 'STRETCH No vertices inside window — specify first corner of crossing window:',
+            },
+            selection: new Set(),
+            logs: ['STRETCH: No stretchable vertices inside crossing window. Drag a crossing window over vertices to stretch.'],
+          };
+        }
+        return {
+          nextState: {
+            ...state,
+            step: 2,
+            points: [p0, p1],
+            basePoint: null,
+            entityIds: affectedIds,
+            prompt: `STRETCH (${affectedIds.length} object(s) selected) Specify base point:`,
+          },
+          selection: new Set(affectedIds),
+          logs: [`STRETCH: ${affectedIds.length} object(s) selected.`],
+        };
+      };
       if (state.points.length === 0) {
-        return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'STRETCH Specify opposite corner of stretch window:' } };
+        if (pointMeta?.selectBoxTo) {
+          return completeStretchWindow(worldPt, pointMeta.selectBoxTo);
+        }
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [worldPt],
+            basePoint: null,
+            prompt: 'STRETCH Specify opposite corner of stretch window:',
+          },
+        };
       }
       if (state.points.length === 1) {
-        return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: null, prompt: 'STRETCH Specify base point:' } };
+        return completeStretchWindow(state.points[0], worldPt);
       }
       if (state.points.length === 2) {
-        return { nextState: { ...state, step: 3, points: [...state.points, worldPt], basePoint: worldPt, prompt: 'STRETCH Specify second point of displacement:' } };
+        const count = state.entityIds?.length ?? 0;
+        return {
+          nextState: {
+            ...state,
+            step: 3,
+            points: [...state.points, worldPt],
+            basePoint: worldPt,
+            prompt:
+              count > 0
+                ? `STRETCH (${count} object(s)) Specify second point of displacement:`
+                : 'STRETCH Specify second point of displacement:',
+          },
+        };
       }
       const box = bboxFromRect(state.points[0], state.points[1]);
       const delta = sub(worldPt, state.points[2]);
+      const affectedIds =
+        state.entityIds && state.entityIds.length > 0 ? state.entityIds : findStretchAffectedIds(doc, [box]);
       return {
         nextState: null,
         docPatch: (d) => {
@@ -4513,7 +4575,8 @@ export function handleCommandPoint(
           return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
         },
         pushUndo: true,
-        logs: [`STRETCH: Stretched vertices inside window by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`],
+        selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
+        logs: [`STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`],
       };
     }
 
@@ -7732,15 +7795,15 @@ export function computeCommandPreview(
       break;
 
     case 'STRETCH':
-      if (state.points.length === 1) {
-        entities.push({ ...base(), type: 'polyline', vertices: makeRectVerts(state.points[0], cursor), closed: true });
-      } else if (state.points.length === 3) {
+      if (state.points.length === 3) {
         const box = bboxFromRect(state.points[0], state.points[1]);
         const delta = sub(cursor, state.points[2]);
+        const ids = state.entityIds && state.entityIds.length > 0 ? new Set(state.entityIds) : null;
         for (const e of doc.entities) {
+          if (ids && !ids.has(e.id)) continue;
           if (isEntityVisible(e, doc) && !isEntityLocked(e, doc)) {
             const st = stretchEntity(e, box, delta);
-            if (JSON.stringify(st) !== JSON.stringify(e)) entities.push(st);
+            if (st !== e) entities.push(st);
           }
         }
         rubberBands.push({ p1: state.points[2], p2: cursor });

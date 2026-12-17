@@ -14,7 +14,10 @@ import {
   enforcePure2DDocument,
   equalizeSlotEntities,
   explodeStrokeTextToPolylines,
+  findStretchAffectedIds,
   InsertEntity,
+  isEntityLocked,
+  isEntityVisible,
   makeBaseProps,
   multiWindowStretch,
   offsetEntitySymmetric,
@@ -29,6 +32,7 @@ import {
   selectOpenCurves,
   selectZeroLengthEntities,
   setViewportLayerOverride,
+  stretchEntityMulti,
   switchDocumentUnits,
   updateAssociativeArray,
   updateSmartFilletRadius,
@@ -55,7 +59,7 @@ import {
   generateElectricalCrossRefReport,
   insertSmartWallOpening,
 } from '@niche/index';
-import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import type { ActiveCommandState, CommandActionResult, CommandPointMeta, CommandPreview } from './commandRunner';
 import {
   computeSymbolDomainPreview,
   handleSymbolDomainInput,
@@ -245,8 +249,10 @@ export function tryStartV4Command(
           options: [{ label: 'Done Windows -> Move', keyword: 'DONE' }],
           points: [],
           clickPoints: [],
+          entityIds: [],
           mode: 'WINDOWS',
         },
+        selection: new Set(),
         logs: ['MSTRETCH: Click pairs of corners to add crossing windows, then press Enter/DONE to specify displacement.'],
       };
 
@@ -607,11 +613,20 @@ export function tryStartV4Command(
   }
 }
 
+function mstretchWindowsFromClicks(clicks: readonly Point2D[]): BBox[] {
+  const windows: BBox[] = [];
+  for (let i = 0; i + 1 < clicks.length; i += 2) {
+    windows.push(bboxFromRect(clicks[i], clicks[i + 1]));
+  }
+  return windows;
+}
+
 export function tryHandleV4CommandPoint(
   state: ActiveCommandState,
   worldPt: Point2D,
   doc: CadDocument,
   pickTol: number,
+  pointMeta?: CommandPointMeta,
 ): CommandActionResult | null {
   const camPt = tryHandleCamCommandPoint(state, worldPt, doc);
   if (camPt) return camPt;
@@ -758,28 +773,36 @@ export function tryHandleV4CommandPoint(
 
     case 'MSTRETCH': {
       if (state.mode === 'WINDOWS') {
-        const clicks = [...(state.clickPoints ?? []), worldPt];
+        const prevClicks = state.clickPoints ?? [];
+        const clicks =
+          prevClicks.length % 2 === 0 && pointMeta?.selectBoxTo
+            ? [...prevClicks, worldPt, pointMeta.selectBoxTo]
+            : [...prevClicks, worldPt];
         const winCount = Math.floor(clicks.length / 2);
+        const windows = mstretchWindowsFromClicks(clicks);
+        const affectedIds = findStretchAffectedIds(doc, windows);
         const prompt =
           clicks.length % 2 === 1
             ? `MSTRETCH: Specify opposite corner of crossing window #${winCount + 1}:`
-            : `MSTRETCH (${winCount} window(s) captured): Specify corner of window #${winCount + 1} or press Enter/DONE to move:`;
-        return { nextState: { ...state, clickPoints: clicks, prompt } };
+            : `MSTRETCH (${winCount} window(s), ${affectedIds.length} object(s)): Specify corner of window #${winCount + 1} or press Enter/DONE to move:`;
+        return {
+          nextState: { ...state, clickPoints: clicks, entityIds: affectedIds, prompt },
+          ...(clicks.length % 2 === 0 ? { selection: new Set(affectedIds) } : {}),
+        };
       }
       if (state.step === 0) {
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'MSTRETCH: Specify displacement destination point:' } };
       }
-      const clicks = state.clickPoints ?? [];
-      const windows: BBox[] = [];
-      for (let i = 0; i + 1 < clicks.length; i += 2) {
-        windows.push(bboxFromRect(clicks[i], clicks[i + 1]));
-      }
+      const windows = mstretchWindowsFromClicks(state.clickPoints ?? []);
       const delta = pt(worldPt.x - state.points[0].x, worldPt.y - state.points[0].y);
+      const affectedIds =
+        state.entityIds && state.entityIds.length > 0 ? state.entityIds : findStretchAffectedIds(doc, windows);
       const check = multiWindowStretch(doc, windows, delta);
       return {
         nextState: null,
         docPatch: check.stretchedCount > 0 ? (d) => multiWindowStretch(d, windows, delta).doc : undefined,
         pushUndo: check.stretchedCount > 0,
+        selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
         logs: [`MSTRETCH: Stretched ${check.stretchedCount} object(s) across ${windows.length} window(s).`],
       };
     }
@@ -973,17 +996,31 @@ export function tryHandleV4CommandInput(
         if (clicks.length === 0) return { nextState: state, logs: ['MSTRETCH: No window corner to undo.'] };
         const nextClicks = clicks.slice(0, -1);
         const winCount = Math.floor(nextClicks.length / 2);
+        const affectedIds = findStretchAffectedIds(doc, mstretchWindowsFromClicks(nextClicks));
         const prompt =
           nextClicks.length % 2 === 1
             ? `MSTRETCH: Specify opposite corner of crossing window #${winCount + 1}:`
-            : `MSTRETCH (${winCount} window(s) captured): Specify corner of window #${winCount + 1} or press Enter/DONE to move:`;
-        return { nextState: { ...state, clickPoints: nextClicks, prompt }, logs: ['MSTRETCH: Undid last crossing window corner.'] };
+            : `MSTRETCH (${winCount} window(s), ${affectedIds.length} object(s)): Specify corner of window #${winCount + 1} or press Enter/DONE to move:`;
+        return {
+          nextState: { ...state, clickPoints: nextClicks, entityIds: affectedIds, prompt },
+          selection: new Set(affectedIds),
+          logs: ['MSTRETCH: Undid last crossing window corner.'],
+        };
       }
       if (state.mode === 'WINDOWS' && (up === '' || up === 'DONE' || up === 'D')) {
-        const winCount = Math.floor((state.clickPoints?.length ?? 0) / 2);
-        if (winCount === 0) return { nextState: null, logs: ['MSTRETCH cancelled (no crossing windows defined).'] };
+        const windows = mstretchWindowsFromClicks(state.clickPoints ?? []);
+        const winCount = windows.length;
+        if (winCount === 0) return { nextState: null, selection: new Set(), logs: ['MSTRETCH cancelled (no crossing windows defined).'] };
+        const affectedIds = findStretchAffectedIds(doc, windows);
         return {
-          nextState: { ...state, mode: 'MOVE', step: 0, prompt: `MSTRETCH (${winCount} windows): Specify base point:` },
+          nextState: {
+            ...state,
+            mode: 'MOVE',
+            step: 0,
+            entityIds: affectedIds,
+            prompt: `MSTRETCH (${winCount} windows, ${affectedIds.length} object(s)): Specify base point:`,
+          },
+          selection: new Set(affectedIds),
         };
       }
       return null;
@@ -1221,13 +1258,22 @@ export function tryComputeV4Preview(
         ],
       });
     };
-    for (let i = 0; i + 1 < clicks.length; i += 2) {
-      pushWinRect(clicks[i], clicks[i + 1], '#22c55e');
-    }
-    if (state.mode === 'WINDOWS' && clicks.length % 2 === 1) {
-      pushWinRect(clicks[clicks.length - 1], cursor, '#38bdf8');
+    if (state.mode === 'WINDOWS') {
+      for (let i = 0; i + 1 < clicks.length; i += 2) {
+        pushWinRect(clicks[i], clicks[i + 1], '#22c55e');
+      }
     }
     if (state.mode === 'MOVE' && state.step === 1 && state.points.length === 1) {
+      const windows = mstretchWindowsFromClicks(clicks);
+      const delta = pt(cursor.x - state.points[0].x, cursor.y - state.points[0].y);
+      const ids = state.entityIds && state.entityIds.length > 0 ? new Set(state.entityIds) : null;
+      for (const e of doc.entities) {
+        if (ids && !ids.has(e.id)) continue;
+        if (isEntityVisible(e, doc) && !isEntityLocked(e, doc)) {
+          const st = stretchEntityMulti(e, windows, delta);
+          if (st !== e) entities.push(st);
+        }
+      }
       rubberBands.push({ p1: state.points[0], p2: cursor, color: '#f59e0b', dashed: true });
     }
     if (entities.length > 0 || rubberBands.length > 0) {
