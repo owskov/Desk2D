@@ -2,6 +2,29 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.29",
+      "storeNotesEn": "Press Esc once to cancel Radius and clear its selection. You can then change a line’s length without accidentally changing its distance to the circle.",
+      "storeNotesDa": "Tryk én gang på Esc for at afbryde Radius og fjerne markeringen. Nu kan du ændre en linjes længde uden utilsigtet at ændre afstanden til cirklen.",
+      "date": "2026-12-17",
+      "status": "released",
+      "headlineEn": "Cancel Radius with one press of Esc",
+      "headlineDa": "Afbryd Radius med ét tryk på Esc",
+      "summaryEn": "Press Esc once to cancel Radius and clear its selection. You can then change a line’s length without accidentally changing its distance to the circle.",
+      "summaryDa": "Tryk én gang på Esc for at afbryde Radius og fjerne markeringen. Nu kan du ændre en linjes længde uden utilsigtet at ændre afstanden til cirklen.",
+      "highlights": [
+        {
+          "tagEn": "Constraints",
+          "tagDa": "Bindinger",
+          "commands": [
+            "DCRADIUS",
+            "DCDISTANCE"
+          ],
+          "en": "The Length / distance prompt identifies a single line or the two objects you selected for a distance.",
+          "da": "Ved Længde / afstand viser kommandoteksten, om du har valgt én linje eller to objekter til en afstand."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.28",
       "storeNotesEn": "Pick a point near a circle without jumping to its center. Use 1× OSNAP to select the center from the rim for one click. STRETCH now highlights the vertices that will move.",
       "storeNotesDa": "Vælg et punkt ved en cirkel uden at springe til centrum. Brug 1× OSNAP til at vælge centrum fra kanten med ét klik. STRETCH viser nu, hvilke punkter der flyttes.",

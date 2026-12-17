@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.29] - 2026-12-17
+
+### Fixed
+
+- Press Esc once to cancel Radius and clear its selection. You can then change a line’s length without accidentally changing its distance to the circle. The Length / distance prompt identifies a single line or the two objects you selected for a distance.
+
 ## [1.0.0-beta.28] - 2026-12-17
 
 ### Fixed
