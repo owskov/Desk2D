@@ -2853,6 +2853,7 @@ export function recordUsageFriction(
   frictionKey: UsageFrictionKey,
   opts?: { nowMs?: number; env?: UpdateTelemetryEnvironmentOptions },
 ): boolean {
+  progress('friction');
   return recordCountInternal('se', frictionKey, opts?.nowMs, opts?.env);
 }
 

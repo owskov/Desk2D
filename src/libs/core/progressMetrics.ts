@@ -1,5 +1,5 @@
 import { resolveUpdateTelemetryEndpoint, shouldSkipTelemetryEnvironment } from './updateTelemetry';
-import { readUsageCounterEnabled } from './appPreferences';
+import { readUsageCounterEnabled, readShowPreviewFeatures } from './appPreferences';
 
 export const sectors = [
   'building',
@@ -19,6 +19,7 @@ type Signal =
   | 'open'
   | 'result'
   | 'preview'
+  | 'friction'
   | 'setup_done'
   | 'setup_skip'
   | 'blank'
@@ -51,6 +52,7 @@ type Batch = {
   receipt: string;
   sector?: Sector;
   purpose?: Purpose;
+  channel?: string;
 };
 type State = {
   start: number;
@@ -99,6 +101,12 @@ export function drainProgress(s: State, receipt: () => string) {
   const counts = s.pending;
   s.pending = {};
   s.queue.push({ day: s.day, startWeek: week(s.start), receipt: receipt(), counts });
+  // A separate receipt and no starting cohort for the coarse distribution report.
+  if (runtime && (counts.active || counts.preview || counts.friction || counts.export_fail)) {
+    const summary: Counts = {};
+    for (const k of ['active', 'preview', 'friction', 'export_fail']) if (counts[k]) summary[k] = counts[k];
+    s.queue.push({ day: s.day, startWeek: week(s.day), receipt: receipt(), counts: summary, channel });
+  }
   if (s.sector) {
     const shared: Counts = {};
     for (const k of ['start', 'return_7', 'value_7', 'first_week_repeat', 'first_week_heavy']) {
@@ -114,6 +122,10 @@ export function advanceProgress(s: State, d: number, signal: Signal, ms = 0, rec
   if (d !== s.day) {
     drainProgress(s, receipt);
     if (d - s.start > 13) delete s.sector;
+    if (new Date(d * DAY).getUTCMonth() !== new Date(s.day * DAY).getUTCMonth() || d - s.day >= 31) {
+      delete s.flags.monthly;
+      delete s.flags.preview_month;
+    }
     s.day = d;
     s.ms = 0;
     for (const key of Object.keys(s.flags)) if (key.startsWith('day:')) delete s.flags[key];
@@ -131,6 +143,11 @@ export function advanceProgress(s: State, d: number, signal: Signal, ms = 0, rec
   once(s, 'start');
   once(s, 'active', 'day:');
   once(s, 'weekly', 'week:');
+  once(s, 'monthly');
+  if (signal === 'preview') {
+    once(s, 'preview_week', 'week:');
+    once(s, 'preview_month');
+  }
   if (windowKey) once(s, 'return_' + windowKey);
   if (ms > 0) {
     const prev = Math.floor(s.ms / 60000);
@@ -194,6 +211,7 @@ let controller: AbortController | undefined;
 let generation = 0;
 let preview = false;
 let store = false;
+let channel = 'unknown';
 const today = () => Math.floor(Date.now() / DAY);
 export function progressEnabled() {
   try {
@@ -212,7 +230,12 @@ function allowed() {
   );
 }
 function encodeBatch(b: Batch) {
-  const { day, startWeek, counts, receipt, sector, purpose } = b;
+  const { day, startWeek, counts, receipt, sector, purpose, channel } = b;
+  if (
+    channel !== undefined &&
+    !['web', 'nsis', 'msi', 'dmg', 'appimage', 'deb', 'msix', 'pwa', 'unknown'].includes(channel)
+  )
+    return null;
   if (
     !Number.isInteger(day) ||
     !Number.isInteger(startWeek) ||
@@ -224,7 +247,17 @@ function encodeBatch(b: Batch) {
     )
   )
     return null;
-  return JSON.stringify({ event: 'app_progress', schema: 1, day, startWeek, counts, receipt, sector, purpose });
+  return JSON.stringify({
+    event: 'app_progress',
+    schema: 1,
+    day,
+    startWeek,
+    counts,
+    receipt,
+    sector,
+    purpose,
+    channel,
+  });
 }
 function readState(): State {
   const raw = localStorage.getItem(KEY);
@@ -250,11 +283,13 @@ async function update(change: (s: State) => void) {
 export function progress(signal: Signal, elapsed = 0) {
   if (!allowed()) return;
   const day = today();
+  const previewAtEvent = preview;
   void update((s) => {
     advanceProgress(s, day, signal, elapsed);
-    if (preview) advanceProgress(s, day, 'preview');
+    if (previewAtEvent) advanceProgress(s, day, 'preview');
     if (s.flags['day:channel'] !== true) {
       s.flags['day:channel'] = true;
+      if (previewAtEvent) count(s, 'preview_initial');
       count(s, runtime === 'tauri' ? 'desktop' : 'web');
       if (store) count(s, 'store');
       count(s, innerWidth < 600 ? 'small' : innerWidth < 1024 ? 'medium' : innerWidth < 1600 ? 'large' : 'wide');
@@ -366,6 +401,13 @@ export function setProgressOptIn(enabled: boolean, purpose?: Purpose, sector?: S
 export function startProgress(rt: string, disabled: boolean, bundle?: string) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   store = bundle === 'msix';
+  channel =
+    rt === 'web'
+      ? 'web'
+      : bundle && ['nsis', 'msi', 'dmg', 'appimage', 'deb', 'msix', 'pwa'].includes(bundle)
+        ? bundle
+        : 'unknown';
+  preview = readShowPreviewFeatures();
   runtime = !disabled && (rt === 'web' || rt === 'tauri') ? rt : null;
   if (!runtime) {
     generation++;

@@ -711,6 +711,9 @@ function attachCf(req, cf) {
   for(let i=0;i<2;i++)assert.equal((await post({filename:'test',sid:'ignored',version:'1.2.3'})).status,202);
   assert.equal(bucket.items.size,1);
   assert.deepEqual(Object.keys([...bucket.items.values()][0]).sort(),['counts','day','event','schema','startWeek']);
+  assert.equal((await post({channel:'web',sector:'wood',counts:{active:1}})).status,400);
+  assert.equal((await post({channel:'web',counts:{active:1,preview:1}})).status,202);
+  assert.deepEqual(Object.keys([...bucket.items.values()][0]).sort(),['channel','country','counts','day','event','schema']);
   assert.equal((await post({purpose:'work',sector:'metal',counts:{answer:1}})).status,202);
 }
 console.log('✔ /api/track function tests passed (15/15)');

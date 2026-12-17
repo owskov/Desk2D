@@ -47,8 +47,8 @@ export function ProgressSettings({ da }: { da: boolean }) {
       </summary>
       <p className="prop-hint">
         {da
-          ? 'Hjælp os med at forbedre Desk2D. Vi måler aktive minutter, startuge, tilbagevenden, resultater, fejl, vindueskategori og brug af funktioner inkl. AI, MCP og hjælp. Kun tællere, ingen tegninger, beskeder eller bruger-ID. Fravalg sletter lokale tællere og køen. Allerede sendte tal bevares.'
-          : 'Help improve Desk2D by sharing active minutes, starting week, return visits, outcomes, errors, window size category and feature use including AI, MCP and help. Counts only. No drawings, messages or user ID. Turning this off clears local counters and pending reports. Previously sent counts remain.'}
+          ? 'Hjælp os med at forbedre Desk2D. Vi måler aktive minutter, startuge, tilbagevenden, resultater, fejl, vindueskategori, udgivelsestype, land og brug af funktioner inkl. AI, MCP og hjælp. Kun tællere, ingen tegninger, beskeder eller bruger-ID. Fravalg sletter lokale tællere og køen. Allerede sendte tal bevares.'
+          : 'Help improve Desk2D by sharing active minutes, starting week, return visits, outcomes, errors, window size category, package, country and feature use including AI, MCP and help. Counts only. No drawings, messages or user ID. Turning this off clears local counters and pending reports. Previously sent counts remain.'}
       </p>
       {!enabled && (
         <>

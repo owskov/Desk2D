@@ -24,7 +24,7 @@ const APP_UPDATE_EVENTS = new Set([
 // Optional, explicitly enabled metrics. Never mix survey responses with ordinary
 // activity, site session, version, country or other client attributes.
 const progressKeys = new Set((
-  'start active weekly return_0 return_1 return_7 return_28 value_0 value_1 value_7 value_28 ' +
+  'monthly preview_week preview_month preview_initial friction start active weekly return_0 return_1 return_7 return_28 value_0 value_1 value_7 value_28 ' +
   'minutes min_5 min_30 min_60 min_120 heavy_week repeat_week first_week_repeat first_week_heavy ' +
   'result activated later first_5 first_15 first_30 first_plus areas_1 areas_2 areas_3 ' +
   'preview setup_done setup_skip blank sample own_file recovered chat mcp guide edit nesting laser plot compare exercise ' +
@@ -32,7 +32,7 @@ const progressKeys = new Set((
   'web store desktop small medium large wide'
 ).split(' '));
 const groupedKeys = new Set(['start','return_7','value_7','first_week_repeat','first_week_heavy']);
-function cleanProgress(body,now) {
+function cleanProgress(body,now,country) {
   const {day,startWeek,sector,purpose,counts,receipt}=body;
   const today=Math.floor(now.getTime()/86400000);
   if(body.schema!==1 || !Number.isInteger(day) || day>today || day<today-7 ||
@@ -40,6 +40,12 @@ function cleanProgress(body,now) {
     typeof receipt!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(receipt)||
     !counts || typeof counts!=='object' || Array.isArray(counts)||!Object.keys(counts).length) return null;
   const base={event:'app_progress',schema:1,day,startWeek,counts};
+  if(body.channel!==undefined){
+    if(sector!==undefined||purpose!==undefined||typeof body.channel!=='string'||
+      !(body.channel==='web'||ALLOWED_BUNDLE_KINDS.has(body.channel))||
+      !Object.entries(counts).every(([k,n])=>['active','preview','friction','export_fail'].includes(k)&&Number.isSafeInteger(n)&&n>0&&n<=9999))return null;
+    return {event:'app_progress',schema:1,day,counts,channel:body.channel,country};
+  }
   if(sector!==undefined){
     if(!['building','design','metal','wood','electrical','landscape','education','other','unknown'].includes(sector))return null;
     if(purpose!==undefined){
@@ -573,7 +579,7 @@ export async function onRequestPost({ request, env }) {
 
   let record;
   if(event==='app_progress') {
-    record=cleanProgress(body,now);
+    record=cleanProgress(body,now,country);
     if(!record) return new Response(JSON.stringify({ok:false,error:'invalid_progress'}),{status:400,headers:headers(validOrigin)});
   } else if (isUsageSummary) {
     const cleanCtx = cleanUsageContext(body.ctx);

@@ -31,6 +31,16 @@ describe('optional progress counters', () => {
     expect(total('min_120')).toBe(8);
     expect(total('value_1')).toBe(0);
   });
+  it('counts preview once per calendar window across New Year', () => {
+    const first = Math.floor(Date.UTC(2026, 11, 31) / DAY);
+    const s = initialProgress(first);
+    for (const n of [0, 0, 1, 1, 4, 4]) advanceProgress(s, first + n, 'preview');
+    drainProgress(s, () => crypto.randomUUID());
+    const total = (key: string) => s.queue.reduce((sum, b) => sum + (b.counts[key] || 0), 0);
+    expect(total('preview')).toBe(3);
+    expect(total('preview_week')).toBe(2);
+    expect(total('preview_month')).toBe(2);
+  });
   it('matches 1,000 known profiles across 90 days, including silent dropouts', () => {
     const total: Record<string, number> = {};
     for (let i = 0; i < 1000; i++) {
