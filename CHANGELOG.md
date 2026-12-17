@@ -7,8 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.28] - 2026-12-17
+
 ### Fixed
-- Object snaps on circles, arcs and donuts now prefer points on the curve over a center inferred from hovering on the rim.
+- Keep running snaps near the pointer on circles, arcs and donuts. Use 1× OSNAP to pick a center from the rim. Escape clears a pending override.
+- Allow point placement through the on-canvas prompt and keep snap labels clear of dynamic input near the top edge.
+- Highlight selected geometry and affected vertices during STRETCH and MSTRETCH.
 - Protect selected geometry while clearing the command line. Escape finishes repeated copy and placement without leaving the copies selected.
 - Choose polar centers and path curves directly on the canvas. Align and Divide are available on Home.
 - Trim against a single chosen boundary when adjacent contours would otherwise leave short stubs.

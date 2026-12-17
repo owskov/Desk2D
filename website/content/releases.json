@@ -2,6 +2,41 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.28",
+      "storeNotesEn": "Pick a point near a circle without jumping to its center. Use 1× OSNAP to select the center from the rim for one click. STRETCH now highlights the vertices that will move.",
+      "storeNotesDa": "Vælg et punkt ved en cirkel uden at springe til centrum. Brug 1× OSNAP til at vælge centrum fra kanten med ét klik. STRETCH viser nu, hvilke punkter der flyttes.",
+      "date": "2026-12-17",
+      "status": "released",
+      "headlineEn": "Precise circle snaps and clearer stretch previews",
+      "headlineDa": "Præcise cirkelsnap og tydeligere markering ved stræk",
+      "summaryEn": "Pick a point near a circle without jumping to its center. Use 1× OSNAP to select the center from the rim for one click. STRETCH now highlights the vertices that will move.",
+      "summaryDa": "Vælg et punkt ved en cirkel uden at springe til centrum. Brug 1× OSNAP til at vælge centrum fra kanten med ét klik. STRETCH viser nu, hvilke punkter der flyttes.",
+      "highlights": [
+        {
+          "tagEn": "Drawing",
+          "tagDa": "Tegning",
+          "commands": [
+            "LINE",
+            "OSNAP"
+          ],
+          "en": "Running snaps stay near the pointer. Select Center or Nearest for a single point. The on-canvas prompt makes room for snap labels and lets clicks reach the drawing.",
+          "da": "Markøren bliver tæt på det ønskede punkt. Vælg Center eller Nærmeste for ét punkt. Kommandoteksten giver plads til snapmærket og lader klik nå tegningen."
+        },
+        {
+          "tagEn": "Editing",
+          "tagDa": "Redigering",
+          "commands": [
+            "STRETCH",
+            "MSTRETCH",
+            "ARRAY",
+            "TRIM"
+          ],
+          "en": "See which vertices will move when stretching. Pick a polar array center directly on the canvas and trim to a single chosen boundary.",
+          "da": "Se hvilke punkter der flyttes ved stræk. Vælg centrum for et polært mønster direkte på tegningen, og trim mod én valgt skærekant."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.27",
       "storeNotesEn": "Choose whether to share extended usage statistics in Quick Setup or Settings. The new option is off by default. CUTLIST and IMAGECLIP now explain what to do when a drawing has no suitable objects.",
       "storeNotesDa": "Vælg i hurtig opsætning eller Indstillinger, om du vil dele udvidet brugsstatistik. Funktionen er slået fra som standard. CUTLIST og IMAGECLIP viser nu næste skridt, når tegningen mangler egnede objekter.",
