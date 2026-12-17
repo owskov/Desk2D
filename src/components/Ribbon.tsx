@@ -778,6 +778,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="SCALE" label="Scale" />
                 </div>
                 <div className="ribbon-col">
+                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title="Align objects using two pairs of points" />
+                  <ToolBtn cmd="DIVIDE" label="Divide" icon="POINT" title="Divide a curve into equal intervals" />
+                </div>
+                <div className="ribbon-col">
                   <ToolBtn cmd="TRIM" label="Trim" />
                   <ToolBtn cmd="EXTEND" label="Extend" />
                   <ToolBtn cmd="OFFSET" label="Offset" />

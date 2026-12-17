@@ -96,6 +96,8 @@ export interface NestOptions {
   allowPartInHole?: boolean;
   /** Group interior hole contours with their parent outer contour so parts move/rotate intact. Default true. */
   groupHoles?: boolean;
+  /** Carry closed fold and engraving paths on their original layers. Off for generic contour analysis. */
+  attachMarkings?: boolean;
   /** Automatically chain touching open LINE / ARC / open POLYLINE entities into closed parts. Default true. */
   autoChainOpenContours?: boolean;
   /** Tolerance for chaining open endpoints (in document units). Default 0.05 mm equivalent. */
@@ -145,6 +147,7 @@ export interface ExtractedNestPart {
   holes: ExtractedNestHole[];
   /** Exact CAD entities making up the outer contour (transformed rigidly on placement). */
   outerEntities: CadEntity[];
+  markingEntities?: CadEntity[];
   /**
    * Source LINE / open POLYLINE ids (outer + holes) whose drafting overshoot was cut off to close the contour,
    * with the points of the part that is kept. Top-level entities only: lines inside a resolved block are not reported.
@@ -2991,7 +2994,7 @@ export function extractNestableParts(
   entityIds?: readonly string[],
   options?: Pick<
     NestOptions,
-    'groupHoles' | 'autoChainOpenContours' | 'chainTolerance' | 'resolveBlocks' | 'excludeNonCuttingLayers'
+    'attachMarkings' | 'groupHoles' | 'autoChainOpenContours' | 'chainTolerance' | 'resolveBlocks' | 'excludeNonCuttingLayers'
   >,
 ): PartExtractionResult {
   const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
@@ -3247,7 +3250,17 @@ export function extractNestableParts(
   const parentIdx = new Int32Array(rawLoops.length).fill(-1);
   const depth = new Int32Array(rawLoops.length).fill(0);
 
-  if (groupHoles && rawLoops.length > 1) {
+  // Marking paths travel with the part, but never make a cavity for another part.
+  const markings = new Map<number, RawExtractedLoop[]>();
+  const markIndices = new Set<number>();
+  if (options?.attachMarkings) {
+    const markingLayer = /(?:^|[_ -])(?:crease|fold|bend|engrave|engraving|score|etch|buk|bukke|gravering)(?:$|[_ -])/i;
+    for (let i = 0; i < rawLoops.length; i++) {
+      if (markingLayer.test(rawLoops[i].layer)) markIndices.add(i);
+    }
+  }
+  const attached = new Set<number>();
+  if ((groupHoles || markIndices.size) && rawLoops.length > 1) {
     const isLoopStrictlyInside = (inner: RawExtractedLoop, outer: RawExtractedLoop): boolean => {
       const innerTopo = inner.topoMeta ?? inner.meta;
       const outerTopo = outer.topoMeta ?? outer.meta;
@@ -3310,16 +3323,26 @@ export function extractNestableParts(
     };
 
     for (let i = 0; i < rawLoops.length; i++) {
+      const marking = markIndices.has(i);
+      if (!groupHoles && !marking) continue;
       const srcI = sourceBoundaryKey(rawLoops[i].sourceEntityIds[0] ?? rawLoops[i].id);
       let bestParent = -1;
       let bestArea = Infinity;
       for (let j = 0; j < i; j++) {
+        if (markIndices.has(j)) continue;
         if (sourceBoundaryKey(rawLoops[j].sourceEntityIds[0] ?? rawLoops[j].id) !== srcI) continue;
         if (rawLoops[j].area <= rawLoops[i].area * 1.0001) continue;
         if (rawLoops[j].area < bestArea && isLoopStrictlyInside(rawLoops[i], rawLoops[j])) {
           bestParent = j;
           bestArea = rawLoops[j].area;
         }
+      }
+      if (marking && bestParent >= 0 && depth[bestParent] % 2 === 0) {
+        attached.add(i);
+        const paths = markings.get(bestParent) ?? [];
+        paths.push(rawLoops[i]);
+        markings.set(bestParent, paths);
+        continue;
       }
       parentIdx[i] = bestParent;
       depth[i] = bestParent >= 0 ? depth[bestParent] + 1 : 0;
@@ -3346,7 +3369,7 @@ export function extractNestableParts(
 
   const parts: ExtractedNestPart[] = [];
   for (let i = 0; i < rawLoops.length; i++) {
-    if (groupHoles && depth[i] % 2 === 1) continue;
+    if (attached.has(i) || (groupHoles && depth[i] % 2 === 1)) continue;
     const loop = rawLoops[i];
     const holes = holesByParent.get(i) ?? [];
 
@@ -3379,7 +3402,9 @@ export function extractNestableParts(
     const sz = loop.exactCircle
       ? { width: loop.exactCircle.radius * 2, height: loop.exactCircle.radius * 2 }
       : bboxSize(loop.meta.bbox);
+    const marks = markings.get(i);
     const srcIds = new Set<string>(loop.sourceEntityIds);
+    if (marks) for (const mark of marks) for (const id of mark.sourceEntityIds) srcIds.add(id);
     for (const h of holes) for (const sid of h.sourceEntityIds) srcIds.add(sid);
     let trimmedSourceGeometry = loop.trimmedSourceGeometry;
     for (const h of holes) {
@@ -3396,6 +3421,7 @@ export function extractNestableParts(
       outerPolygon: loop.collisionPolygon ?? loop.polygon,
       holes,
       outerEntities: loop.entities,
+      ...(marks ? { markingEntities: marks.flatMap((m) => m.entities) } : {}),
       trimmedSourceGeometry,
       width: sz.width,
       height: sz.height,
@@ -4641,6 +4667,7 @@ export function nestParts2D(
 
   const extraction = extractNestableParts(doc, entityIds, {
     groupHoles: options.groupHoles ?? true,
+    attachMarkings: options.attachMarkings ?? true,
     autoChainOpenContours: options.autoChainOpenContours ?? true,
     chainTolerance: options.chainTolerance,
     resolveBlocks: options.resolveBlocks ?? true,
@@ -4900,6 +4927,14 @@ export function nestParts2D(
         const tagged = transformed.type === 'polyline' ? { ...transformed, nestedOutput: true } : transformed;
         placedEntities.push(tagged);
         emittedIds.push(tagged.id);
+      }
+
+      // Never promote fold/engraving lines to the dedicated cutting layer.
+      for (const ent of item.prepared.part.markingEntities ?? []) {
+        const transformed = transformEntityForPlacement(ent, item.variant.rotCenter, item.variant.rad, shiftX, shiftY);
+        if (transformed.type === 'polyline') transformed.nestedOutput = true;
+        placedEntities.push(transformed);
+        emittedIds.push(transformed.id);
       }
 
       for (const hole of item.prepared.part.holes) {

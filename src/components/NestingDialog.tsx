@@ -181,7 +181,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   onDownloadText,
   onClose,
 }) => {
-  const { tr: __tr } = useUiI18n();
+  const { tr: __tr, lang } = useUiI18n();
   const hw = useMemo(() => detectHardwareCapabilities(), []);
   const presets = useMemo(() => getSheetPresetsForUnits(doc.settings.units), [doc.settings.units]);
   const camDefaults = useMemo(() => getDefaultCamParamsForUnits(doc.settings.units), [doc.settings.units]);
@@ -251,6 +251,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     () =>
       buildCompositeNestDocument(doc, baseEntityIds, includeBaseDoc, externalSources, {
         groupHoles,
+        attachMarkings: true,
         autoChainOpenContours: autoChain,
         resolveBlocks,
         excludeNonCuttingLayers: excludeNonCutting,
@@ -413,7 +414,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const openerRef = useRef<HTMLElement | null>(null);
   const openerWasKeyboardRef = useRef(false);
 
+  const unappliedRef = useRef(false);
   const requestClose = useCallback((force = false) => {
+    if (!force && unappliedRef.current && !confirmCloseRef.current) {
+      setConfirmClosePending(true);
+      return;
+    }
     if (!force && externalSourcesRef.current.length > 0 && !confirmCloseRef.current) {
       setConfirmClosePending(true);
       setStatusMsg(
@@ -991,7 +997,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
         setStatusMsg(
           relabeledResult.placedCount > 0
-            ? `Preview ready: ${relabeledResult.placedCount} part(s) across ${relabeledResult.sheetsUsed} sheet(s) · ${relabeledResult.utilizationPct.toFixed(1)}% ${overallLabel} (${relabeledResult.durationMs} ms${usedWorker ? ' · Worker' : ''})${fillNote}${budgetNote}.`
+            ? `Preview only — click Apply to Drawing to place ${relabeledResult.placedCount} part(s) across ${relabeledResult.sheetsUsed} sheet(s) · ${relabeledResult.utilizationPct.toFixed(1)}% ${overallLabel} (${relabeledResult.durationMs} ms${usedWorker ? ' · Worker' : ''})${fillNote}${budgetNote}.`
             : `0 parts placed — check sheet size vs part dimensions (${relabeledResult.unplacedIds.length} oversized).`,
         );
       })
@@ -1553,6 +1559,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       : '+ Add Files…';
   const placedCount = previewResult?.placedCount ?? 0;
   const applyDisabled = !isPreviewFresh || !previewResult || placedCount === 0;
+  // Auto-preview alone is not an edit. Warn on close only after settings have changed.
+  const initialSignature = useRef(configSignature);
+  unappliedRef.current = !applyDisabled && initialSignature.current !== configSignature;
 
   return (
     <div
@@ -1672,9 +1681,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         {confirmClosePending && (
           <div className="nest-confirm-close-bar" data-testid="nest-confirm-close-bar" role="alert">
             <span>
-              {__tr("Discard")} <strong>{externalSources.length} {__tr("added file(s)")}</strong> {__tr("and your Qty/Rotation sheet?")}
+              {!applyDisabled
+                ? lang === 'da'
+                  ? 'Kun forhåndsvisning. Overfør emnerne til tegningen, eller kassér visningen og de tilføjede filer.'
+                  : __tr("Preview only. Apply to Drawing to keep the parts, or discard the preview and added files.")
+                : <>{__tr("Discard")} <strong>{externalSources.length} {__tr("added file(s)")}</strong> {__tr("and your Qty/Rotation sheet?")}</>}
             </span>
             <div className="nest-confirm-close-actions">
+              {!applyDisabled && <button type="button" className="mini-btn accent" onClick={handleApplyToDrawing}>{lang === 'da' ? 'Overfør til tegning' : __tr("Apply to Drawing")}</button>}
               <button
                 type="button"
                 className="mini-btn"
@@ -1738,7 +1752,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     setPresetId('custom');
                     setSheetWStr(e.target.value);
                   }}
-                  onBlur={() => setSheetWStr(String(sheetW))}
+                  onBlur={(e) => setSheetWStr(String(parsePositiveNum(e.currentTarget.value, camDefaults.sheetW)))}
                 />
               </label>
               <button
@@ -1768,7 +1782,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     setPresetId('custom');
                     setSheetHStr(e.target.value);
                   }}
-                  onBlur={() => setSheetHStr(String(sheetH))}
+                  onBlur={(e) => setSheetHStr(String(parsePositiveNum(e.currentTarget.value, camDefaults.sheetH)))}
                 />
               </label>
             </div>
@@ -2940,7 +2954,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               disabled={applyDisabled}
               onClick={handleApplyToDrawing}
             >
-              {placedCount > 0 ? `Apply ${placedCount} Part(s) to Drawing` : 'Apply to Drawing'}
+              {lang === 'da'
+                ? placedCount > 0 ? `Overfør ${placedCount} ${placedCount === 1 ? 'emne' : 'emner'} til tegning` : 'Overfør til tegning'
+                : placedCount > 0 ? `Apply ${placedCount} Part(s) to Drawing` : 'Apply to Drawing'}
             </button>
           </div>
         </div>

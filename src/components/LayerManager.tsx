@@ -54,6 +54,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   dockControls,
 }) => {
   const { tr } = useUiI18n();
+  const [layerFilter, setLayerFilter] = useState('');
   const [newName, setNewName] = useState('');
   const layerStates = doc.layerStates ?? [];
   const [lsName, setLsName] = useState(`State_${layerStates.length + 1}`);
@@ -77,6 +78,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
       locked: false,
       printable: true,
     });
+    setLayerFilter('');
     setNewName('');
   };
 
@@ -230,8 +232,13 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
           </button>
         </form>
 
+        {(doc.layers.length > 6 || layerFilter) && (
+          <input type="search" className="layer-filter" value={layerFilter}
+            aria-label={da ? 'Filtrér lag' : 'Filter layers'} placeholder={da ? 'Filtrér lag…' : 'Filter layers…'}
+            onChange={(e) => setLayerFilter(e.currentTarget.value)} />
+        )}
         <div className="layer-list">
-          {doc.layers.map((layer) => {
+          {doc.layers.filter((layer) => layer.name.toLowerCase().includes(layerFilter.trim().toLowerCase())).map((layer) => {
             const isCurrent = doc.currentLayer === layer.name;
             const count = countByLayer.get(layer.name.toLowerCase()) ?? 0;
             return (

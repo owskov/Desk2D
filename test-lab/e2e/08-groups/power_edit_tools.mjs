@@ -112,6 +112,43 @@ export default {
 
     try {
       await ctx.startBlankViaRibbon(page);
+      await recordStep('Drafting shortcuts', 'Home > Align, Divide, Array', 'Selection safety and polar placement', async () => {
+        await cli('CIRCLE', '0,0', '30', 'LINE', '60,0', '75,0', '', 'ZOOM', 'W', '-80,-80', '120,80');
+        await clickRibbonTab(page, 'Home');
+        await clickWorld(68, 0);
+        const input = page.getByTestId('cli-input');
+        await input.click();
+        await page.keyboard.press('Control+a');
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        assert((await ents()).length === 2 && (await summary()).selectionIds.length === 1, 'Clearing the CLI changed geometry or selection');
+        await page.keyboard.type('ALIGN');
+        await physicalEnter();
+        assert((await summary()).activeCommand?.name === 'ALIGN', 'Selection lost during CLI input');
+        await page.keyboard.press('Escape');
+        await esc();
+        for (const command of ['ALIGN', 'DIVIDE']) {
+          await tool(command);
+          assert((await summary()).activeCommand?.name === command, command + ' failed from Home');
+          await page.keyboard.press('Escape');
+        }
+        await clickWorld(68, 0);
+        await tool('ARRAY');
+        const panel = page.locator('[data-tool-panel="array"]');
+        const grid = panel.locator('.grid-2').first();
+        assert(await grid.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Array inputs overflow their grid');
+        await panel.getByRole('button', { name: 'Polar', exact: true }).click();
+        await waitRaf(page);
+        assert((await summary()).activeCommand?.name === 'UX_PICK', 'Polar did not start picking');
+        await clickWorld(30, 0);
+        const center = panel.getByLabel('Center X');
+        assert(near(Number(await center.inputValue()), 30), 'Polar did not snap to the quadrant');
+        await page.getByTestId('array-submit-btn').click();
+        await waitRaf(page);
+        assert((await ents()).some(e => e.arrayMeta?.kind === 'polar' && near(e.arrayMeta.center.x, 30)), 'Array center was not committed');
+        return 'CLI deletion guard, Home tools and polar quadrant verified with real clicks';
+      });
+      await ctx.startBlankViaRibbon(page);
       // ---- Fixture: a supplier "plate" (same ideas as the review DXF) ----
       await cli('LINE', '0,0', '100,0', '');
       await cli('LINE', '100,0', '100,50', '');

@@ -283,6 +283,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['edit', 'modify', 'move', 'copy', 'rotate', 'mirror', 'scale', 'stretch', 'trim', 'extend', 'fillet', 'chamfer', 'offset', 'break', 'join', 'explode', 'array', 'grip', 'grips', 'erase', 'oops', 'matchprop', 'overkill', 'pedit'],
     steps: [
       'Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S).',
+      'In TRIM, use Pick boundary to limit the next cut to one contour. This helps when the original and an offset both cross the same circle.',
       'Clean up intersections with TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR), and JOIN (J).',
       'Use BREAKATPOINT to split an object at a single picked point.',
       'Create parallel geometry with OFFSET (O) or patterned copies with ARRAY (Rectangular, Polar, or Path).',

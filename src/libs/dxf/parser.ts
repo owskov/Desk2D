@@ -42,6 +42,8 @@ import {
   createBlankDocument,
   createDefaultDimStyle,
   createDefaultSettings,
+  entityBBox,
+  isEntityVisible,
   createId,
   DimStyle,
   DrawingSettings,
@@ -3765,6 +3767,7 @@ function* parseDxfCore(
   if (headerDimPatch.precision === undefined && headerLuprec !== undefined && dimStylesMap.size === 0) {
     headerDimPatch.precision = headerLuprec;
   }
+  const hasDimStyles = dimStylesMap.size > 0;
   const defaultUnitDim = createDefaultDimStyle(finalUnits);
   const activeKey = (headerDimStyleName || defaultUnitDim.name || 'ISO-25').toUpperCase();
   const baseActive =
@@ -3804,6 +3807,28 @@ function* parseDxfCore(
   }
   doc.blocks = blocks;
   doc.entities = entities;
+  // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.
+  if (entities.length && (headerSettingsPatch.textHeight === undefined || !hasDimStyles)) {
+    // Avoid constructing the scene index during streaming import.
+    let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
+    for (const entity of entities) {
+      if (entity.type === 'xline' || entity.type === 'ray' || !isEntityVisible(entity, doc)) continue;
+      const box = entityBBox(entity, doc, 0, true);
+      left = Math.min(left, box.minX);
+      bottom = Math.min(bottom, box.minY);
+      right = Math.max(right, box.maxX);
+      top = Math.max(top, box.maxY);
+    }
+    const span = Math.max(right - left, top - bottom);
+    if (Number.isFinite(span) && span > 0 && span <= 1e9) {
+      const height = headerSettingsPatch.textHeight ?? Number((span / 60).toPrecision(2));
+      if (headerSettingsPatch.textHeight === undefined) doc.settings.textHeight = height;
+      if (!hasDimStyles && !entities.some((e) => e.type === 'dimension') && !headerDimPatch.scale) {
+        if (headerDimPatch.textHeight === undefined) doc.dimStyle.textHeight = height;
+        if (headerDimPatch.arrowSize === undefined) doc.dimStyle.arrowSize = height * 0.6;
+      }
+    }
+  }
   if (auxiliaryHandles.size > 0) doc.dxfAuxiliaryHandles = [...auxiliaryHandles];
   if (Object.keys(headerCustomProperties).length > 0) {
     doc.customProperties = headerCustomProperties;

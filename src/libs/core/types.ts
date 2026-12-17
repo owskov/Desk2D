@@ -203,6 +203,7 @@ export interface DrawingSettings {
   polygonSides: number;
   donutInner: number;
   donutOuter: number;
+  slotWidth?: number;
   mlineWidth: number;
   mlineJustification: 'top' | 'zero' | 'bottom';
   wipeoutFrame: boolean;

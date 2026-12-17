@@ -74,6 +74,7 @@ import {
   entityToPrimitives,
   LAYER_HANDLE_PREFIX,
   explodeEntity,
+  resolveInsertEntities,
   extendEntityAtPoint,
   extractClosedLoop,
   filletLineAndArc,
@@ -231,6 +232,8 @@ export interface ActiveCommandState {
   /** Temporary numeric parameters */
   numbers?: number[];
   /** Pending text content for TEXT/LEADER */
+  textCentered?: boolean;
+  offsetLayer?: 'Source' | 'Current';
   pendingText?: string;
   /** CUTLIST table language, captured once for both the canvas ghost and the placed table. */
   cutListLanguage?: AppLanguage;
@@ -913,6 +916,7 @@ const SELECT_STEP_OWNERS: ReadonlySet<string> = new Set(['REGION', 'UNION', 'SUB
 
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
+  if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
   const powerPick = powerEditObjectPick(state);
   if (powerPick !== undefined) return powerPick;
@@ -1130,6 +1134,19 @@ export interface CommandActionResult {
   /** For commands asking for a simple text string (TEXT / LEADER) */
   expectText?: boolean;
 }
+
+function trimPickState(): ActiveCommandState {
+  return {
+    name: 'TRIM', step: 0, points: [],
+    prompt: 'TRIM Click a segment to trim at the nearest intersections or [Boundary] for one cut:',
+    options: [{ label: 'Pick boundary', labelDa: 'Vælg skærekant', keyword: 'Boundary' }],
+  };
+}
+
+const offsetLayerOptions = [
+  { label: 'Source layer', labelDa: 'Kildelag', keyword: 'Source' },
+  { label: 'Current layer', labelDa: 'Aktivt lag', keyword: 'Current' },
+];
 
 function pickEntityAt(
   doc: CadDocument,
@@ -2278,27 +2295,20 @@ export function startCommand(
           name: 'OFFSET',
           step: 0,
           numbers: [doc.settings.offsetDist || 10],
-          prompt: `OFFSET Specify offset distance <${doc.settings.offsetDist || 10}> or click object to offset:`,
+          prompt: `OFFSET Specify distance <${doc.settings.offsetDist || 10}> or click object · Layer: Current [Source/Current]:`,
           options: [
             { label: '5', keyword: '5' },
             { label: '10', keyword: '10' },
             { label: '25', keyword: '25' },
             { label: '50', keyword: '50' },
+            ...offsetLayerOptions,
           ],
           points: [],
         },
       };
 
     case 'TRIM':
-      return {
-        nextState: {
-          name: 'TRIM',
-          step: 0,
-          prompt: 'TRIM Click object segment to trim at intersections (Esc/Enter to finish):',
-          options: [],
-          points: [],
-        },
-      };
+      return { nextState: trimPickState() };
 
     case 'EXTEND':
       return {
@@ -2423,8 +2433,8 @@ export function startCommand(
           name: 'TEXT',
           step: 0,
           numbers: [doc.settings.textHeight || 12, 0],
-          prompt: `TEXT Specify start point (Height=${doc.settings.textHeight || 12}) or [Height]:`,
-          options: [{ label: 'Height', keyword: 'H' }],
+          prompt: `TEXT Specify start point (Height=${doc.settings.textHeight || 12}) or [Height/Center]:`,
+          options: [{ label: 'Height', keyword: 'H' }, { label: 'Center', labelDa: 'Centrér', keyword: 'C' }],
           points: [],
         },
       };
@@ -3982,9 +3992,10 @@ export function handleCommandPoint(
           step: 0,
           mode: 'PICK',
           entityIds: [],
-          prompt: `OFFSET (Dist=${distance}) Select next object to offset or type new distance:`,
+          prompt: `OFFSET (Dist=${distance}) Select next object to offset or type new distance · Layer: ${state.offsetLayer ?? 'Current'}:`,
+          options: offsetLayerOptions,
         },
-        docPatch: (d) => ({ ...d, entities: [...d.entities, res], settings: { ...d.settings, offsetDist: distance } }),
+        docPatch: (d) => ({ ...d, entities: [...d.entities, state.offsetLayer === 'Source' ? res : { ...res, layer: d.currentLayer }], settings: { ...d.settings, offsetDist: distance } }),
         pushUndo: true,
         logs: [`OFFSET: Created offset copy at distance ${distance}.`],
       };
@@ -3993,6 +4004,14 @@ export function handleCommandPoint(
     case 'TRIM': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
+      if (state.mode === 'BOUNDARY') {
+        if (!entityToPrimitives(hit, doc).length) return { nextState: state, logs: ['TRIM: Pick a curve as the cutting boundary.'] };
+        return { nextState: { ...state, mode: 'LIMITED', entityIds: [hit.id],
+          prompt: 'TRIM Click the segment to cut against this boundary only (Esc cancels):' } };
+      }
+      if (state.mode === 'LIMITED' && hit.id === state.entityIds?.[0]) {
+        return { nextState: state, logs: ['TRIM: Click a different object to trim against the boundary.'] };
+      }
       if (isEntityLocked(hit, doc)) {
         return { nextState: state, logs: ['TRIM: Object is on a locked layer.'] };
       }
@@ -4005,7 +4024,7 @@ export function handleCommandPoint(
           logs: ['TRIM: Trimming ELLIPSE entities is not supported directly — use ELLIPSEARC or edit via grips.'],
         };
       }
-      const res = trimEntityAtPoint(doc, hit, worldPt);
+      const res = trimEntityAtPoint(doc, hit, worldPt, state.mode === 'LIMITED' ? new Set(state.entityIds) : undefined);
       if (!res) return { nextState: state, logs: ['TRIM: No cutting intersections found on clicked entity.'] };
       const rm = new Set(res.removeIds);
       const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
@@ -4108,7 +4127,7 @@ export function handleCommandPoint(
       const nextTrimConIds = new Set((previewTrimDoc.constraints ?? []).map((c) => c.id));
       const removedCons = (doc.constraints ?? []).reduce((acc, c) => acc + (nextTrimConIds.has(c.id) ? 0 : 1), 0);
       return {
-        nextState: state,
+        nextState: state.mode === 'LIMITED' ? trimPickState() : state,
         docPatch: applyTrim,
         pushUndo: true,
         logs: [
@@ -4944,9 +4963,31 @@ export function handleCommandPoint(
     }
 
     case 'CENTERMARK': {
-      const hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'circle' || e.type === 'arc');
+      let hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'circle' || e.type === 'arc');
+      if (!hit) {
+        const block = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'insert');
+        if (block?.type === 'insert') {
+          const children = resolveInsertEntities(block, doc);
+          const childDoc = { ...doc, entities: children };
+          hit = pickBestEntity(childDoc, worldPt, pickTol, (e) => e.type === 'circle' || e.type === 'arc');
+          // A DIN 6885 keyway interrupts the bore. The generator represents it as a
+          // closed polyline with two corners outside the pitch-concentric bore.
+          if (!hit && block.blockName.startsWith('DIN867_GEAR_')) {
+            const bore = pickBestEntity(childDoc, worldPt, pickTol, e => e.type === 'polyline' && e.closed);
+            const pitch = children.find(e => e.type === 'circle');
+            if (pitch?.type === 'circle' && bore?.type === 'polyline' && bore.vertices.length >= 8) {
+              const radius = dist(pitch.center, bore.vertices[0]);
+              const tolerance = radius * 1e-6;
+              const rim = bore.vertices.filter(v => Math.abs(dist(pitch.center, v) - radius) <= tolerance);
+              if (radius > 0 && radius < pitch.radius && rim.length === bore.vertices.length - 2) {
+                hit = { ...pitch, radius };
+              }
+            }
+          }
+        }
+      }
       if (!hit || (hit.type !== 'circle' && hit.type !== 'arc')) {
-        return { nextState: state, logs: ['CENTERMARK: Click a Circle or Arc.'] };
+        return { nextState: state, logs: ['CENTERMARK: Click a circle or arc, including one in a block.'] };
       }
       const marks = createCenterMark(hit, doc);
       return {
@@ -5138,6 +5179,15 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  if (state.name === 'TRIM' && /^(b|boundary)$/i.test(rawInput.trim())) {
+    return { nextState: { ...trimPickState(), mode: 'BOUNDARY', options: [],
+      prompt: 'TRIM Click the cutting boundary to use for the next cut:' } };
+  }
+  if (state.name === 'OFFSET' && state.step === 0 && /^(s|source|c|current)$/i.test(rawInput.trim())) {
+    const offsetLayer = /^s/i.test(rawInput.trim()) ? 'Source' : 'Current';
+    return { nextState: { ...state, offsetLayer, options: offsetLayerOptions,
+      prompt: `OFFSET (Dist=${state.numbers?.[0]}) Select object or enter distance · Layer: ${offsetLayer} [Source/Current]:` } };
+  }
   if (state.name === 'PLACETABLE') {
     const t = rawInput.trim();
     if (!t || /^(CANCEL|C|DONE|D)$/i.test(t)) return { nextState: null, logs: ['PLACETABLE: Cancelled — no table placed.'] };
@@ -5228,7 +5278,7 @@ function handleCommandInputInner(
       text: trimmed,
       height: (activeStyle?.height && activeStyle.height > 0 ? activeStyle.height : state.numbers?.[0]) ?? doc.settings.textHeight,
       rotation: (state.numbers?.[1] ?? 0) * DEG2RAD,
-      align: 'left',
+      align: state.textCentered ? 'center' : 'left',
       ...(styleName ? { styleName } : {}),
       ...(activeStyle?.fontFamily ? { fontFamily: activeStyle.fontFamily } : {}),
       ...(activeStyle?.widthFactor ? { widthFactor: activeStyle.widthFactor } : {}),
@@ -5815,8 +5865,8 @@ function handleCommandInputInner(
           ...state,
           mode: 'PICK',
           numbers: [defDist],
-          prompt: `OFFSET (Dist=${defDist}) Select object to offset:`,
-          options: [],
+          prompt: `OFFSET (Dist=${defDist}) Select object to offset · Layer: ${state.offsetLayer ?? 'Current'}:`,
+          options: offsetLayerOptions,
         },
         docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: defDist } }),
       };
@@ -6775,7 +6825,8 @@ function handleCommandInputInner(
         ...state,
         mode: 'PICK',
         numbers: [parsed.value],
-        prompt: `OFFSET (Dist=${parsed.value}) Select object to offset:`,
+        prompt: `OFFSET (Dist=${parsed.value}) Select object to offset · Layer: ${state.offsetLayer ?? 'Current'}:`,
+        options: offsetLayerOptions,
       },
       docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: parsed.value } }),
     };
@@ -7240,12 +7291,15 @@ function handleCommandInputInner(
 
   // TEXT Height option
   if (state.name === 'TEXT' && state.step === 0) {
+    if (upper === 'C' || upper === 'CENTER') {
+      return { nextState: { ...state, textCentered: true, mode: undefined, prompt: 'TEXT Specify center point or [Height]:' } };
+    }
     if (upper === 'H') {
       return { nextState: { ...state, mode: 'H', prompt: 'TEXT Enter text height:', options: [] } };
     }
     if (state.mode === 'H' && parsed.kind === 'number' && parsed.value > 0) {
       return {
-        nextState: { ...state, mode: undefined, numbers: [parsed.value, 0], prompt: `TEXT Specify start point (Height=${parsed.value}):`, options: [{ label: 'Height', keyword: 'H' }] },
+        nextState: { ...state, mode: undefined, numbers: [parsed.value, 0], prompt: `TEXT Specify ${state.textCentered ? 'center' : 'start'} point (Height=${parsed.value}):`, options: [{ label: 'Height', keyword: 'H' }, { label: 'Center', labelDa: 'Centrér', keyword: 'C' }] },
         docPatch: (d) => ({ ...d, settings: { ...d.settings, textHeight: parsed.value } }),
       };
     }
@@ -7672,7 +7726,7 @@ export function computeCommandPreview(
         const target = doc.entities.find((e) => e.id === state.entityIds![0]);
         if (target) {
           const preview = offsetEntity(target, state.numbers?.[0] ?? doc.settings.offsetDist, cursor);
-          if (preview) entities.push(preview);
+          if (preview) entities.push(state.offsetLayer === 'Source' ? preview : { ...preview, layer: doc.currentLayer });
         }
       }
       break;

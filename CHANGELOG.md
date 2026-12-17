@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Object snaps on circles, arcs and donuts now prefer points on the curve over a center inferred from hovering on the rim.
+- Protect selected geometry while clearing the command line. Escape finishes repeated copy and placement without leaving the copies selected.
+- Choose polar centers and path curves directly on the canvas. Align and Divide are available on Home.
+- Trim against a single chosen boundary when adjacent contours would otherwise leave short stubs.
+- Preserve slot width on repeat, choose the offset layer, and place center marks on circular features inside blocks.
+- Improve DXF annotation defaults, table sizing, room area calculations, clipped image tracing and Fit viewport clearance above drawing titles.
+- Carry closed fold and engraving paths with nested parts, clarify preview placement and keep CAM actions within reach.
+
 ## [1.0.0-beta.27] - 2026-12-17
 
 ### Added

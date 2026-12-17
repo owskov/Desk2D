@@ -57,7 +57,7 @@ import {
   wrapDimLabel,
 } from '@core/index';
 import { resolvePlotColorSafe } from './v4Export';
-import { resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
+import { fitPlotViewport, resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
@@ -2582,7 +2582,8 @@ function renderLayoutPage(
   const ops: string[] = ['1 J 1 j'];
 
   if (layout.viewports && layout.viewports.length > 0) {
-    for (const vp of layout.viewports) {
+    for (const source of layout.viewports) {
+      const vp = fitPlotViewport(layout, source);
       const rect = viewportRect(vp);
       if (rect.width <= 0 || rect.height <= 0) continue;
       // VPCLIP boundary is given in sheet millimetres

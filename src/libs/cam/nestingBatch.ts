@@ -262,7 +262,7 @@ export function buildCompositeNestDocument(
   externalSources: readonly NestExternalSource[],
   extractOpts: Pick<
     NestOptions,
-    'groupHoles' | 'autoChainOpenContours' | 'chainTolerance' | 'resolveBlocks' | 'excludeNonCuttingLayers'
+    'attachMarkings' | 'groupHoles' | 'autoChainOpenContours' | 'chainTolerance' | 'resolveBlocks' | 'excludeNonCuttingLayers'
   >,
 ): CompositeNestBuildResult {
   const targetUnits = baseDoc.settings.units;

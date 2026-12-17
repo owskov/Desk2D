@@ -251,6 +251,8 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   ROTATE: [{ location: 'home' }],
   MIRROR: [{ location: 'home' }],
   SCALE: [{ location: 'home' }],
+  ALIGN: [{ location: 'home' }],
+  DIVIDE: [{ location: 'home' }],
   TRIM: [{ location: 'home' }],
   EXTEND: [{ location: 'home' }],
   OFFSET: [{ location: 'home' }],

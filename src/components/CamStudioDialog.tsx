@@ -804,7 +804,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         aria-modal="true"
         aria-labelledby="cam-studio-title"
         tabIndex={-1}
-        style={{ width: 980, maxWidth: '96vw', maxHeight: '92vh', boxSizing: 'border-box' }}
+        style={{ width: 1180, maxWidth: '96vw', maxHeight: '92vh', boxSizing: 'border-box' }}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
@@ -1034,11 +1034,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   ⚠ {fileBlocker} {tr('Apply again to update them.', 'Beregn banerne igen for at opdatere dem.')}
                 </p>
               )}
-              <div style={btnRow}>
-                <button type="button" className="mini-btn" data-testid="cam-apply-kerf" onClick={() => applyKerf()}>
-                  {tr('Apply Kerf Offset', 'Beregn kompenserede baner')}
-                </button>
-              </div>
             </section>
 
             <section style={{ ...stepCard, gridColumn: '1 / -1' }} aria-labelledby="cam-step-4">
@@ -1176,14 +1171,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   </button>
                 </div>
               )}
-              <div style={btnRow}>
-                <button type="button" className="mini-btn" data-testid="cam-simulate" onClick={simulate}>
-                  {tr('Simulate Toolpath', 'Simulér værktøjsbane')}
-                </button>
-                <button type="button" className="mini-btn accent" data-testid="cam-export-gcode" onClick={exportGcode}>
-                  {tr('Export G-code (.nc)', 'Eksportér G-kode (.nc)')}
-                </button>
-              </div>
               {camMsg && (
                 <div role="status" aria-live="polite" data-testid="cam-status" style={{ fontSize: 12, color: 'var(--accent)' }}>
                   {camMsg}
@@ -1315,19 +1302,23 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </button>
               )}
             </span>
-            {onZoomWindow && partIds.length > 0 && (
-              <button
-                type="button"
-                className="mini-btn"
-                onClick={() => {
-                  onClose();
-                  zoomTo(partIds);
-                }}
-              >
-                {tr('Close & show parts', 'Luk og vis emner')}
-              </button>
-            )}
           </div>
+        </div>
+        <div className="modal-footer" style={{ ...btnRow, flexShrink: 0 }}>
+          <button type="button" className="mini-btn" data-testid="cam-apply-kerf" onClick={() => applyKerf()}>
+            {tr('Apply Kerf Offset', 'Beregn kompenserede baner')}
+          </button>
+          <button type="button" className="mini-btn" data-testid="cam-simulate" onClick={simulate}>
+            {tr('Simulate Toolpath', 'Simulér værktøjsbane')}
+          </button>
+          <button type="button" className="mini-btn accent" data-testid="cam-export-gcode" onClick={exportGcode}>
+            {tr('Export G-code (.nc)', 'Eksportér G-kode (.nc)')}
+          </button>
+          {onZoomWindow && partIds.length > 0 && (
+            <button type="button" className="mini-btn" onClick={() => { onClose(); zoomTo(partIds); }}>
+              {tr('Close & show parts', 'Luk og vis emner')}
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -2292,7 +2292,12 @@ export const App: React.FC = () => {
     [],
   );
 
+  const stopArrayPick = useCallback(() => {
+    setActiveCommand((cmd) => cmd?.name === 'UX_PICK' && (cmd.mode === 'array-center' || cmd.mode === 'array-path') ? null : cmd);
+  }, []);
+
   const closeToolPanel = useCallback(() => {
+    stopArrayPick();
     setToolPanel(null);
     setUxOverlay((prev) => (prev?.flash ? { flash: prev.flash } : null));
     if (rightDockBeforeToolRef.current.symbols) {
@@ -2302,7 +2307,7 @@ export const App: React.FC = () => {
       rightDockBeforeToolRef.current = { layers: false, symbols: false };
       if (panelPinnedRef.current.layers) setShowLayersPanel(true);
     }
-  }, []);
+  }, [stopArrayPick]);
 
   const openModal = useCallback(
     (dlg: ActiveDialog, initialSubTab?: string) => {
@@ -6609,10 +6614,14 @@ export const App: React.FC = () => {
         pendingWorkflowDoneRef.current = null;
         const finished = handleCommandInput(activeCommand, '', doc, null, 0);
         applyActionResult(finished);
+        setSelectedIds(new Set());
       } else {
         pendingWorkflowDoneRef.current = null;
         setActiveCommand(null);
-        if (activeCommand.name === 'PLACEBLOCK' && activeCommand.fromSymbolLibrary) setSelectedIds(new Set());
+        // Finish repeated drawing/placement in one Escape. Cancelling a preview keeps its input selection.
+        if (selectedIds.size && ['COPY', 'OFFSET', 'EXPLODE', 'PLACEBLOCK', 'LINE', 'PLINE', 'CIRCLE', 'RECTANG', 'SLOT', 'CENTERMARK'].includes(activeCommand.name)) {
+          setSelectedIds(new Set());
+        }
         const back = sheetCommandCancelResult(activeCommand);
         if (back) commitDocChange(back.docPatch, false);
         appendLogs(
@@ -8217,7 +8226,7 @@ export const App: React.FC = () => {
       }
 
       if (e.key === 'Escape') {
-        if (target?.closest('.tool-dock') && !isTextInput && !isSelectInput) {
+        if (!activeCommand && target?.closest('.tool-dock') && !isTextInput && !isSelectInput) {
           e.preventDefault();
           closeToolPanel();
           return;
@@ -8230,7 +8239,7 @@ export const App: React.FC = () => {
 
       if (!blockedByInput && !isSelectInput) {
         if (e.key === 'Delete') {
-          if (selectedIds.size > 0) {
+          if (!e.repeat && !e.isComposing && !cliInputRef.current?.value && selectedIds.size > 0) {
             e.preventDefault();
             handleEraseSelected();
           }
@@ -9578,6 +9587,8 @@ export const App: React.FC = () => {
             defaultCenter={cursorWorldRef.current}
             uiLang={uiLang}
             editArrayId={toolPanel.tab?.startsWith('edit:') ? toolPanel.tab.slice(5) : undefined}
+            subscribeCursor={subscribeCursorWorld}
+            onStopPick={stopArrayPick}
             pickedArrayCenter={pickedArrayCenter}
             pickedArrayPathId={pickedArrayPathId}
             pickingKind={

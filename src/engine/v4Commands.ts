@@ -113,17 +113,17 @@ export function tryStartV4Command(
         nextState: {
           name: 'SLOT',
           step: 0,
-          prompt: slotPrompt('STRAIGHT', doc.settings.mlineWidth || 10, 0),
+          prompt: slotPrompt('STRAIGHT', doc.settings.slotWidth ?? (doc.settings.mlineWidth || 10), 0),
           options: [
             { label: 'Straight', keyword: 'S' },
             { label: 'Arc Slot', keyword: 'A' },
             { label: 'Width', keyword: 'W' },
           ],
           points: [],
-          numbers: [doc.settings.mlineWidth || 10],
+          numbers: [doc.settings.slotWidth ?? (doc.settings.mlineWidth || 10)],
           mode: 'STRAIGHT',
         },
-        logs: [`SLOT: Width is ${doc.settings.mlineWidth || 10} (type W to change). Pick the first center, then the second center; type A for a curved arc slot.`],
+        logs: [`SLOT: Width is ${doc.settings.slotWidth ?? (doc.settings.mlineWidth || 10)} (type W to change). Pick the first center, then the second center; type A for a curved arc slot.`],
       };
 
     case 'SLOTEQUAL': {
@@ -674,7 +674,7 @@ export function tryHandleV4CommandPoint(
         if (!slot) return { nextState: state, logs: ['SLOT (Arc): Invalid arc slot geometry.'] };
         return {
           nextState: null,
-          docPatch: (d) => ({ ...d, entities: [...d.entities, slot] }),
+          docPatch: (d) => ({ ...d, settings: { ...d.settings, slotWidth: width }, entities: [...d.entities, slot] }),
           pushUndo: true,
           logs: [`SLOT: Created curved arc slot (R=${midRadius.toFixed(2)}, width ${width}).`],
         };
@@ -688,7 +688,7 @@ export function tryHandleV4CommandPoint(
       if (!slot) return { nextState: state, logs: ['SLOT: Invalid slot centers or width.'] };
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, slot] }),
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, slotWidth: width }, entities: [...d.entities, slot] }),
         pushUndo: true,
         logs: [`SLOT: Created parametric slot (width ${width}).`],
       };

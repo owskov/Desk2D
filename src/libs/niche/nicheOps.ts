@@ -1403,7 +1403,9 @@ function roomDetectionDoc(doc: CadDocument): CadDocument {
   // electrical wires and their number labels are annotation, never room boundaries
   const wireIds = doc.wireNets && doc.wireNets.length > 0 ? new Set(doc.wireNets.map((n) => n.entityId)) : null;
   for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc) || wireIds?.has(e.id)) {
+    // Imported fixture outlines should behave like the matching library symbols.
+    const fixture = /(?:^|[-_ ])(?:furniture|furn|inventar|møbler|fixtures?|reception|display[-_ ]wall|back[-_ ]wall)(?:$|[-_ ])/i.test(e.layer);
+    if (!isEntityVisible(e, doc) || wireIds?.has(e.id) || (fixture && e.type !== 'mline' && e.type !== 'insert')) {
       changed = true;
       continue;
     }

@@ -1568,7 +1568,10 @@ export async function runCadWorkflowsSuite({
         await page.locator('[data-testid="attdef-default"]').fill('BRK-01');
         await page.locator('[data-testid="attdef-place-btn"]').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-        const fieldPt = await worldToPagePoint(page, 150, 10);
+        // Esc after stamping clears selection. Place inside the actual copy, independent of the block base point.
+        const placed = doc.entities.filter((e) => e.type === 'insert' && e.blockName === 'BRACKET_UX').at(-1);
+        const base = doc.blocks.BRACKET_UX.basePoint;
+        const fieldPt = await worldToPagePoint(page, placed.position.x + 25 - base.x, placed.position.y + 10 - base.y);
         await page.mouse.move(fieldPt.x, fieldPt.y, { steps: 2 });
         await page.mouse.click(fieldPt.x, fieldPt.y);
         await waitRaf(page);

@@ -92,7 +92,7 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
-import { computePaperSheetTransform, resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
+import { computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
 
 export interface SelectionBoxState {
   startWorld: Point2D;
@@ -3097,7 +3097,8 @@ function renderPaperSpaceLayout(
             : doc.settings.units === 'm'
               ? 1000
               : 1;
-    for (const vp of layout.viewports) {
+    for (const source of layout.viewports) {
+      const vp = paperView ? source : fitPlotViewport(layout, source, tbH / pxPerMm);
       // FIT viewports frame what is visible in THIS viewport (same rule and factor as the PDF plot).
       const fit = vp.scale > 0 ? null : viewportFitBox(doc, vp.frozenLayers);
       const vx = sx + vp.x * pxPerMm;

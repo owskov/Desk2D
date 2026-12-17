@@ -65,6 +65,8 @@ describe('command display during guided drafting', () => {
   it.each([
     ['PLINE Specify start point:', 'PLINE Angiv startpunkt:'],
     ['LINE Specify first point:', 'LINE Angiv første punkt:'],
+    ['TRIM Click a segment to trim at the nearest intersections or [Boundary] for one cut:', 'TRIM Klik på det stykke'],
+    ['OFFSET (Dist=5) Select object to offset · Layer: Current:', 'OFFSET (5) Vælg objekt eller angiv afstand · Lag: Aktivt lag:'],
     ['TRIM Click object segment to trim at intersections (Esc/Enter to finish):', 'TRIM Klik på det stykke'],
     ['DIMLINEAR Specify dimension line location:', 'DIMLINEAR Angiv mållinjens placering:'],
     ['OFFSET (Dist=4.5) Click side to offset:', 'OFFSET (4.5) Klik på den ønskede side:'],

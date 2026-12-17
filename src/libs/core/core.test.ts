@@ -71,6 +71,29 @@ describe('@free2dcad/core + dxf + export — Full CAD Pipeline', () => {
     expect(resolveCommandName('j')).toBe('JOIN');
   });
 
+  it.each(['circle', 'donut', 'arc'] as const)('prefers real %s snaps to an indirect rim center', (type) => {
+    const doc = createBlankDocument();
+    const center = { x: 0, y: 0 };
+    const base = { ...makeBaseProps(doc), center };
+    doc.entities.push(type === 'donut'
+      ? { ...base, type, outerRadius: 100, innerRadius: 50 }
+      : { ...base, type, radius: 100, startAngle: 0, endAngle: Math.PI * 1.5 });
+    Object.assign(doc.settings.osnapModes, { quadrant: true, center: true, nearest: true, perpendicular: true, tangent: true });
+    const snap = (x: number, y: number, from?: typeof center) => resolveSnap({ x, y }, doc, 1, from).kind;
+    expect(snap(0, 100)).toBe('quadrant');
+    expect(snap(9, 100)).toBe('quadrant');
+    expect(snap(0, 0)).toBe('center');
+    expect(snap(60, 80)).toBe('center');
+    expect(snap(60, 80, { x: 120, y: 160 })).toBe('perpendicular');
+    expect(snap(60, 80, { x: 140, y: 20 })).toBe('tangent');
+    if (type === 'arc') {
+      expect(snap(100, 0)).toBe('endpoint');
+      expect(snap(-70, 71)).toBe('midpoint');
+    }
+    doc.entities.push({ ...makeBaseProps(doc), type: 'line', p1: { x: 60, y: 0 }, p2: { x: 60, y: 150 } });
+    expect(snap(55, 84)).toBe('intersection');
+  });
+
   it('performs OSNAP endpoint, midpoint, center, and curve-curve intersection', () => {
     const doc = createBlankDocument();
     doc.entities.push(

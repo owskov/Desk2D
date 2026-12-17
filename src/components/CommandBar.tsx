@@ -271,13 +271,22 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       setCliPreviewCommand(null);
     }
     inputRef.current?.dispatchEvent(new Event('desk2d:cli-submit'));
+    editingLine.current = false;
     clearText();
     onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined);
   };
 
   React.useImperativeHandle(actionsRef, () => ({ clear: clearText, submit: () => submitValue(text) }));
 
+  // An explicitly focused editor owns edit keys even when its last character was removed.
+  const editingLine = useRef(false);
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (text || e.key === 'Backspace') editingLine.current = true;
+    if (editingLine.current && (e.key === 'Delete' || ((e.ctrlKey || e.metaKey) && ['a', 'x'].includes(e.key.toLowerCase())))) {
+      e.stopPropagation();
+      return;
+    }
+    if (e.key === 'Escape' || e.key === 'Enter') editingLine.current = false;
     if (e.key === 'Escape') {
       if (previewTimerRef.current !== null) {
         window.clearTimeout(previewTimerRef.current);
@@ -506,8 +515,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           aria-describedby={formattedCliHint && !text.trim() ? 'cli-command-hint' : undefined}
           value={text}
           {...editor.handlers}
+          onPointerDown={() => { editingLine.current = true; }}
           onFocus={() => setFocused(true)}
           onBlur={() => {
+            editingLine.current = false;
             editor.handlers.onBlur();
             setFocused(false);
             setSelectedAuto(-1);

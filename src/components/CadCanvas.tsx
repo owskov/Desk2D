@@ -1294,6 +1294,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return null;
   };
 
+  const selectHit = (hitId: string, shift: boolean) => {
+    const clicked = doc.entities.find((ent) => ent.id === hitId);
+    const idsToToggle =
+      clicked?.groupId
+        ? doc.entities.filter((ent) => ent.groupId === clicked.groupId).map((ent) => ent.id)
+        : [hitId];
+    const next = new Set(selectedIds);
+    if (shift) {
+      const already = idsToToggle.every((id) => next.has(id));
+      for (const id of idsToToggle) {
+        if (already) next.delete(id);
+        else next.add(id);
+      }
+    } else {
+      for (const id of idsToToggle) next.add(id);
+    }
+    onSelectChange(next);
+  };
+
   const findEntityAtWorld = (wp: Point2D, camZoom: number): string | null => {
     const tol = 8 / Math.max(camZoom, MIN_CAMERA_ZOOM);
     return pickBestEntity(doc, wp, tol)?.id ?? null;
@@ -1794,7 +1813,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
       // GAP-03: In TRIM (outside FENCE mode), arm PowerTrim drag so click trims single segment & drag trims continuously!
-      if (activeCommand.name === 'TRIM' && activeCommand.mode !== 'FENCE' && onPowerTrim) {
+      if (activeCommand.name === 'TRIM' && !activeCommand.mode && onPowerTrim) {
         powerTrimRef.current = {
           pts: [wp],
           screenPts: [sp],
@@ -1945,22 +1964,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Check direct entity click (auto-select entire GROUP if entity belongs to one!)
     const hitId = findEntityAtWorld(wp, paneCam.zoom);
     if (hitId) {
-      const clicked = doc.entities.find((ent) => ent.id === hitId);
-      const idsToToggle =
-        clicked?.groupId
-          ? doc.entities.filter((ent) => ent.groupId === clicked.groupId).map((ent) => ent.id)
-          : [hitId];
-      const next = new Set(selectedIds);
-      if (e.shiftKey) {
-        const already = idsToToggle.every((id) => next.has(id));
-        for (const id of idsToToggle) {
-          if (already) next.delete(id);
-          else next.add(id);
-        }
-      } else {
-        for (const id of idsToToggle) next.add(id);
-      }
-      onSelectChange(next);
+      selectHit(hitId, e.shiftKey);
       return;
     }
 
@@ -2043,6 +2047,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const effCrossing = typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M01_CROSSING_INVERT') ? !freshCrossing : freshCrossing;
         applyBoxSelection(box, effCrossing, e.shiftKey);
         setSelectionBox(null);
+      } else {
+        // Defer interior picking until release so dragging from inside a block still selects a window.
+        const block = pickBestEntity(doc, selectionBox.startWorld, 0, (ent) => ent.type === 'insert', true);
+        if (block) {
+          selectHit(block.id, e.shiftKey);
+          setSelectionBox(null);
+        }
       }
     }
   };

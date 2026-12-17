@@ -918,6 +918,8 @@ interface ArrayPanelProps {
   editArrayId?: string;
   pickedCenter?: { x: number; y: number; seq: number } | null;
   pickedPathId?: { id: string; seq: number } | null;
+  subscribeCursor?: (listener: (point: Point2D) => void) => () => void;
+  onStopPick?: () => void;
   pickingKind?: 'array-center' | 'array-path' | null;
   onStartPickCenter: () => void;
   onStartPickPath: () => void;
@@ -938,6 +940,8 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   pickedCenter,
   pickedPathId,
   pickingKind,
+  subscribeCursor,
+  onStopPick,
   onStartPickCenter,
   onStartPickPath,
   onRect,
@@ -997,8 +1001,17 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   const editPathMissing = editMeta?.kind === 'path' && !doc.entities.some((e) => e.id === editMeta.pathEntityId);
   const [pathAlign, setPathAlign] = useState(editMeta?.rotateItems ?? true);
 
+  const [hoverCenter, setHoverCenter] = useState<Point2D | null>(null);
+  useEffect(() => {
+    setHoverCenter(null);
+    if (pickingKind === 'array-center') return subscribeCursor?.(setHoverCenter);
+  }, [pickingKind, subscribeCursor]);
+  const previewCenter = pickingKind === 'array-center' ? hoverCenter : null;
+  const previewX = previewCenter?.x ?? cx;
+  const previewY = previewCenter?.y ?? cy;
+
   // Sync picked center from canvas OSNAP click
-  const lastCenterSeq = useRef(0);
+  const lastCenterSeq = useRef(pickedCenter?.seq ?? 0);
   useEffect(() => {
     if (!pickedCenter || pickedCenter.seq === lastCenterSeq.current) return;
     lastCenterSeq.current = pickedCenter.seq;
@@ -1009,7 +1022,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   }, [pickedCenter]);
 
   // Sync picked path curve from canvas click
-  const lastPathSeq = useRef(0);
+  const lastPathSeq = useRef(pickedPathId?.seq ?? 0);
   useEffect(() => {
     if (!pickedPathId || pickedPathId.seq === lastPathSeq.current) return;
     lastPathSeq.current = pickedPathId.seq;
@@ -1046,7 +1059,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
       return computeArrayGhostPreview(doc, selectedIds, { kind: 'rect', rows, cols, rowSp, colSp }, editing ? editArrayId : undefined);
     }
     if (mode === 'polar') {
-      return computeArrayGhostPreview(doc, selectedIds, { kind: 'polar', center: { x: cx, y: cy }, count, fillDeg, rotateItems }, editing ? editArrayId : undefined);
+      return computeArrayGhostPreview(doc, selectedIds, { kind: 'polar', center: { x: previewX, y: previewY }, count, fillDeg, rotateItems }, editing ? editArrayId : undefined);
     }
     return computeArrayGhostPreview(
       doc,
@@ -1054,13 +1067,13 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
       { kind: 'path', pathId: editing ? (editMeta?.pathEntityId ?? '') : pathId, pathMode: editing ? (editByDistance ? 'distance' : 'count') : pathMode, pathVal, pathAlign },
       editing ? editArrayId : undefined,
     );
-  }, [paramsValid, mode, doc, selectedIds, rows, cols, rowSp, colSp, cx, cy, count, fillDeg, rotateItems, pathId, pathMode, pathVal, pathAlign, editing, editArrayId, editMeta?.pathEntityId, editByDistance]);
+  }, [paramsValid, mode, doc, selectedIds, rows, cols, rowSp, colSp, previewX, previewY, count, fillDeg, rotateItems, pathId, pathMode, pathVal, pathAlign, editing, editArrayId, editMeta?.pathEntityId, editByDistance]);
 
   // Push live PASS 2 ghost preview + polar center marker / path curve highlight to canvas
   useEffect(() => {
     const markers: UxInspectMarker[] = [];
     if (mode === 'polar' && Number.isFinite(cx) && Number.isFinite(cy)) {
-      markers.push({ point: { x: cx, y: cy }, kind: 'match', label: tr("Center") });
+      markers.push({ point: { x: previewX, y: previewY }, kind: 'match', label: tr("Center") });
     }
     const highlightIds =
       mode === 'path' && (editing ? editMeta?.pathEntityId : pathId)
@@ -1075,7 +1088,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
       markers: markers.length > 0 ? markers : undefined,
       highlightIds,
     });
-  }, [preview.ghosts, mode, cx, cy, pathId, editing, editMeta, uiLang, onUxOverlayChange]);
+  }, [preview.ghosts, mode, previewX, previewY, pathId, editing, editMeta, uiLang, onUxOverlayChange]);
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
@@ -1128,13 +1141,13 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
     >
       <div className="tool-dock-form">
         <div className="modal-tabs" style={{ padding: 0, borderBottom: '1px solid var(--border)', marginBottom: 4 }}>
-          <button type="button" className={mode === 'rect' ? 'active' : ''} disabled={editing && mode !== 'rect'} onClick={() => setMode('rect')}>
+          <button type="button" className={mode === 'rect' ? 'active' : ''} disabled={editing && mode !== 'rect'} onClick={() => { onStopPick?.(); setMode('rect'); }}>
             {tr("Rectangular")}
           </button>
-          <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => setMode('polar')}>
+          <button type="button" className={mode === 'polar' ? 'active' : ''} disabled={editing && mode !== 'polar'} onClick={() => { setMode('polar'); if (!editing) onStartPickCenter(); }}>
             {tr("Polar")}
           </button>
-          <button type="button" className={mode === 'path' ? 'active' : ''} disabled={editing && mode !== 'path'} onClick={() => setMode('path')}>
+          <button type="button" className={mode === 'path' ? 'active' : ''} disabled={editing && mode !== 'path'} onClick={() => { setMode('path'); if (!editing) onStartPickPath(); }}>
             {tr("Path Array")}
           </button>
         </div>
@@ -1168,8 +1181,8 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
                 ? tr("Click center point on canvas… (Esc to cancel)")
                 : tr("⌖ Pick Center on Canvas")}
             </button>
-            <label>{tr("Center X")}<NumberInput step="any" aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
-            <label>{tr("Center Y")}<NumberInput step="any" aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
+            <label>{tr("Center X")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
+            <label>{tr("Center Y")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
             <label>{tr("Total Items")}<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
             <label>{tr("Fill Angle (°)")}<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
             <label className="check-inline span-2">
@@ -1207,7 +1220,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
             </button>
             <label className="span-2">
               {tr("Path Curve (Line / Polyline / Arc / Circle / Spline)")}
-              <select value={pathId} onChange={(e) => setPathId(e.target.value)}>
+              <select onFocus={onStopPick} value={pathId} onChange={(e) => setPathId(e.target.value)}>
                 {pathCandidates.length === 0 && <option value="">{tr("No unselected curve in drawing")}</option>}
                 {pathCandidates.map((c, idx) => (
                   <option key={c.id} value={c.id}>{formatCandidate(c, idx)}</option>
@@ -2068,6 +2081,8 @@ export interface ToolDockHostProps {
   editArrayId?: string;
   pickedArrayCenter?: { x: number; y: number; seq: number } | null;
   pickedArrayPathId?: { id: string; seq: number } | null;
+  subscribeCursor?: (listener: (point: Point2D) => void) => () => void;
+  onStopPick?: () => void;
   pickingKind?: 'array-center' | 'array-path' | null;
   onStartPickArrayCenter?: () => void;
   onStartPickArrayPath?: () => void;
@@ -2106,6 +2121,8 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
   pickedArrayCenter,
   pickedArrayPathId,
   pickingKind,
+  subscribeCursor,
+  onStopPick,
   onStartPickArrayCenter,
   onStartPickArrayPath,
   onArrayRect,
@@ -2178,6 +2195,8 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
         pickedCenter={pickedArrayCenter}
         pickedPathId={pickedArrayPathId}
         pickingKind={pickingKind}
+        subscribeCursor={subscribeCursor}
+        onStopPick={onStopPick}
         onStartPickCenter={onStartPickArrayCenter ?? (() => {})}
         onStartPickPath={onStartPickArrayPath ?? (() => {})}
         onRect={onArrayRect}

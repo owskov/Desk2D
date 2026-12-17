@@ -16,6 +16,9 @@ const instructions = new Map([
   ['WINDOW Specify first corner:', 'WINDOW Angiv første hjørne:'],
   ['Specify opposite corner:', 'Angiv modsat hjørne:'],
   ['Specify opposite corner (drag the window larger):', 'Angiv modsat hjørne (gør vinduet større):'],
+  ['Click a segment to trim at the nearest intersections or [Boundary] for one cut:', 'Klik på det stykke, der skal fjernes, eller vælg skærekant [Boundary] til næste snit:'],
+  ['Click the cutting boundary to use for the next cut:', 'Klik på skærekanten til næste snit:'],
+  ['Click the segment to cut against this boundary only (Esc cancels):', 'Klik på det stykke, der skal beskæres ved den valgte kant (Esc afbryder):'],
   ['Click object segment to trim at intersections (Esc/Enter to finish):', 'Klik på det stykke, der skal fjernes ved skæringspunkterne (Esc/Enter afslutter):'],
   ['Specify first extension line origin:', 'Angiv første målepunkt:'],
   ['Specify second extension line origin:', 'Angiv andet målepunkt:'],
@@ -33,8 +36,17 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
   if (translated !== prompt.slice(start) || lang !== 'da') return prompt.slice(0, start) + translated;
   const instruction = instructions.get(prompt.slice(start));
   if (instruction) return prompt.slice(0, start) + instruction;
+  if (prompt.startsWith('TEXT ')) return prompt
+    .replace('Specify start point', 'Angiv startpunkt')
+    .replace('Specify center point', 'Angiv centrum')
+    .replace('(Height=', '(Højde=')
+    .replace(' or [Height', ' eller [Height');
   if (!prompt.startsWith('OFFSET ')) return prompt;
   return prompt
+    .replace(/^OFFSET Specify distance <([^>]+)> or click object/, 'OFFSET Angiv afstand <$1> eller klik på objektet')
+    .replace(/^OFFSET \(Dist=([^)]+)\) (Select object or enter distance|Select object to offset|Select next object to offset or type new distance) ·/, 'OFFSET ($1) Vælg objekt eller angiv afstand ·')
+    .replace('Layer: Current', 'Lag: Aktivt lag')
+    .replace('Layer: Source', 'Lag: Kildelag')
     .replace(/^OFFSET Specify offset distance <([^>]+)> or click object to offset:$/, 'OFFSET Angiv afstand <$1> eller klik på objektet:')
     .replace(/^OFFSET \(Dist=([^)]+)\) Click side to offset:$/, 'OFFSET ($1) Klik på den ønskede side:')
     .replace(/^OFFSET \(Dist=([^)]+)\) Select object to offset:$/, 'OFFSET ($1) Vælg objekt:')

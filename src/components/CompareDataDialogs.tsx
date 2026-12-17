@@ -402,6 +402,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
     }),
     [doc, scopeIds, includeHidden, groupBy, blocksOnlyChoice, blockFilter],
   );
+  const [tableHeight, setTableHeight] = useState(String(doc.settings.textHeight));
   const blocksOnly = blocksOnlyChoice ?? bom.hasBlocks;
   const [columnKeys, setColumnKeys] = useState<string[] | null>(null);
   // Re-seed the chosen columns whenever the available columns change (new scope / attributes).
@@ -548,6 +549,10 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
         </div>
       </div>
       <div className="modal-footer bom-footer">
+        <label>{__tr("Text height")} ({doc.settings.units}){' '}
+          <input type="number" step="any" min="0" style={{ width: 82 }} value={tableHeight}
+            onChange={(e) => setTableHeight(e.currentTarget.value)} />
+        </label>
         <label className="inline-label" title={__tr("Danish/European Excel uses ; between columns")}>
           {__tr("CSV separator")}
           <select value={separator} onChange={(e) => setSeparator(e.target.value as ',' | ';')}>
@@ -572,9 +577,9 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
           type="button"
           className="btn-primary"
           data-testid="bom-place-table"
-          disabled={bom.rows.length === 0 || chosenCols.length === 0}
+          disabled={bom.rows.length === 0 || chosenCols.length === 0 || !(Number(tableHeight) > 0 && Number(tableHeight) <= 1e9)}
           onClick={() => {
-            const tbl = bomToTable(bom, chosen, doc, { x: 0, y: 0 });
+            const tbl = bomToTable(bom, chosen, { ...doc, settings: { ...doc.settings, textHeight: Number(tableHeight) } }, { x: 0, y: 0 });
             if (bom.rows.length > BOM_TABLE_MAX_ROWS) {
               onLog([`DATAEXTRACTION: The table holds the first ${BOM_TABLE_MAX_ROWS} of ${bom.rows.length} rows — the CSV has all of them.`]);
             }

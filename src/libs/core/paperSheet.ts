@@ -176,6 +176,16 @@ export function paperDrawingArea(
   return { x: m + 2, y: m + tb + 2, width: pw - 2 * m - 4, height: ph - 2 * m - tb - 4 };
 }
 
+/** Reserve the title strip when plotting a rectangular Fit viewport from a full-page layout.
+ * Fixed scales, custom clipping and the editable viewport itself are left untouched. */
+export function fitPlotViewport(layout: LayoutConfig, vp: PaperViewport, titleHeightMm = 22): PaperViewport {
+  if (!layout.showTitleBlock || vp.scale > 0 || vp.clipPolygon?.length) return vp;
+  const bottom = PAPER_SHEET_MARGIN_MM + titleHeightMm + 2;
+  const top = vp.y + vp.height;
+  if (vp.y >= bottom || top <= bottom) return vp;
+  return { ...vp, y: bottom, height: top - bottom };
+}
+
 /**
  * Re-tile `count` viewports so they fill the WHOLE drawing area (1 = full sheet, 2 = side by side,
  * 3–4 = 2×2, 5–6 = 3×2 …). Fixes the old fixed 2×2 grid that left the lower half of the sheet empty.

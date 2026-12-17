@@ -575,7 +575,9 @@ export function handleSymbolDomainPoint(
       const wall = wallHit;
       if (wall) {
         return {
-          nextState: wallOpeningState(count, 'WALLOPENING: Now click the door/window to set into this wall:', { step: 1, mode: 'DOOR', entityIds: [wall.id], points: [worldPt] }),
+          nextState: wallOpeningState(count, wall.type === 'mline'
+            ? 'WALLOPENING: Now click the door/window to set into this wall:'
+            : 'WALLOPENING: Click the door/window for a fixed cut. Use MLINE for an opening that follows the door:', { step: 1, mode: 'DOOR', entityIds: [wall.id], points: [worldPt] }),
         };
       }
       return { nextState: state, logs: ['WALLOPENING: Click a door/window symbol (or a wall). Draw walls with MLINE for openings that follow the door.'] };

@@ -4169,7 +4169,9 @@ export function pickBestEntity(
   worldPt: Point2D,
   pickTol: number,
   filter?: (e: CadEntity) => boolean,
+  pickBlockInterior = false,
 ): CadEntity | null {
+  let interior: CadEntity | null = null;
   let bestCurve: CadEntity | null = null;
   let bestCurveD = pickTol;
   let bestFill: CadEntity | null = null;
@@ -4213,6 +4215,19 @@ export function pickBestEntity(
       rawD = entityDistanceToPoint(e, worldPt, doc);
     }
 
+    // Selection only. Keep command hit tests on the geometry and let any direct hit win.
+    if (pickBlockInterior && !bestCurve && !bestFill && !interior && e.type === 'insert' && rawD > pickTol
+      && (!e.clipPolygon?.length || pointInPolygon(worldPt, e.clipPolygon))) {
+      const children = compiledIns?.leaves ?? resolveInsertEntities(e, doc);
+      for (const child of children) {
+        if (child.type !== 'polyline' || !child.closed || !isEntityVisible(child, doc)) continue;
+        if (child.vertices.some((v) => v.bulge)) continue;
+        if (pointInPolygon(worldPt, child.vertices)) {
+          interior = e;
+          break;
+        }
+      }
+    }
     if (!isFill) {
       // Strictly `<` when iterating back-to-front so exact ties favor the TOPMOST entity!
       if (rawD <= pickTol && (!bestCurve || rawD < bestCurveD - 1e-6)) {
@@ -4242,7 +4257,7 @@ export function pickBestEntity(
       const e = doc.entities[hitIndices[k]];
       evaluateCandidate(e, e.type === 'insert' ? idx.compiledInserts.get(e.id) : undefined);
     }
-    return bestCurve ?? bestFill;
+    return bestCurve ?? bestFill ?? interior;
   }
 
   for (let i = doc.entities.length - 1; i >= 0; i--) {
@@ -4251,7 +4266,7 @@ export function pickBestEntity(
     evaluateCandidate(e);
   }
 
-  return bestCurve ?? bestFill;
+  return bestCurve ?? bestFill ?? interior;
 }
 
 export function rotateEntity<T extends CadEntity>(

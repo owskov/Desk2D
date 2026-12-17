@@ -866,6 +866,7 @@ function isValidDrawingSettings(s: unknown): boolean {
   if (s.hatchAngle !== undefined && !isFiniteNum(s.hatchAngle)) return false;
   if (s.textHeight !== undefined && (!isFiniteNum(s.textHeight) || s.textHeight <= 0 || s.textHeight > 1e9)) return false;
   if (s.polygonSides !== undefined && (typeof s.polygonSides !== 'number' || !Number.isInteger(s.polygonSides) || s.polygonSides < 3 || s.polygonSides > 1024)) return false;
+  if (s.slotWidth !== undefined && (!isFiniteNum(s.slotWidth) || s.slotWidth <= 0)) return false;
   if (s.mlineWidth !== undefined && (!isFiniteNum(s.mlineWidth) || s.mlineWidth <= 0 || s.mlineWidth > 1e9)) return false;
   if (s.mlineJustification !== undefined && s.mlineJustification !== 'top' && s.mlineJustification !== 'zero' && s.mlineJustification !== 'bottom') return false;
   if (s.annotativeScale !== undefined && (!isFiniteNum(s.annotativeScale) || s.annotativeScale <= 0 || s.annotativeScale > 1e6)) return false;

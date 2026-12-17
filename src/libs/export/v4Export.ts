@@ -1,5 +1,6 @@
 import {
   booleanLoops2D,
+  polygonArea,
   dist,
   fitArcsToMicroSegments,
   Point2D,
@@ -282,6 +283,13 @@ export function traceImageUnderlayEntity(
 
     for (const worldPts of clippedLoops) {
       if (worldPts.length < 3) continue;
+      // Intersection can manufacture the entire crop frame from a surrounding background.
+      // Keep genuine contours that touch or cross only part of the clip.
+      if (image.clipPolygon && image.clipPolygon.length >= 3) {
+        const frameArea = Math.abs(polygonArea(image.clipPolygon));
+        if (frameArea > 0 && Math.abs(Math.abs(polygonArea(worldPts)) - frameArea) <= frameArea * 1e-8
+          && Math.abs(polygonArea(rawWorldPts)) > frameArea * (1 + 1e-8)) continue;
+      }
       const vertices = options?.fitArcs
         ? fitArcsToMicroSegments(worldPts, Math.max(0.05, eps * Math.max(scaleX, scaleY)))
         : worldPts;

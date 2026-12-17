@@ -1407,13 +1407,18 @@ html, body, #root {
   flex: 0 0 auto;
   height: 24px;
 }
+.layer-filter {
+  width: 100%;
+  margin-bottom: 4px;
+  box-sizing: border-box;
+}
 .layer-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
 }
 .layer-card {
-  padding: 6px;
+  padding: 3px 4px;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--bg-panel-alt);
@@ -7668,8 +7673,8 @@ html, body, #root {
 }
 .symlib-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 116px), 1fr));
+  gap: 4px;
   max-height: 420px;
   overflow-y: auto;
 }
@@ -7707,6 +7712,7 @@ html, body, #root {
 }
 .symlib-tile-main .symbol-svg-preview {
   width: 100%;
+  max-height: 60px;
 }
 .symlib-tile-title {
   font-size: 11.5px;
@@ -10034,6 +10040,19 @@ div.ribbon-smart-wide {
   gap: 8px;
 }
 
+.tool-dock-form .grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+.tool-dock-form .grid-2 > *,
+.tool-dock-form .grid-2 :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .tool-dock-form label {
   display: flex;
   flex-direction: column;
@@ -10534,7 +10553,9 @@ div.ribbon-smart-wide {
   border-radius: 6px; cursor: pointer;
 }
 @media (min-width: 1261px) and (max-width: 1380px) {
-  .ribbon-row:has(.ribbon-welcome) .cad-tool-btn.compact { min-width: 48px; padding-inline: 2px; gap: 2px; }
+  .ribbon-row:has(.ribbon-welcome) .layer-quick-col { width: 100px; }
+  .ribbon-row:has(.ribbon-welcome) .ribbon-group-body { gap: 1px; }
+  .ribbon-row:has(.ribbon-welcome) .cad-tool-btn.compact { min-width: 46px; padding-inline: 2px; gap: 2px; }
   .ribbon-row:has(.ribbon-welcome) .cad-tool-btn.large { min-width: 36px; padding-inline: 3px; }
   .ribbon-row:has(.ribbon-welcome) .ribbon-group { padding-inline: 2px; }
 }
@@ -10549,6 +10570,9 @@ div.ribbon-smart-wide {
   .ribbon-row:not(:lang(en)) .ribbon-welcome { padding-inline: 6px; margin-inline: 4px; }
 }
 @media (min-width: 1261px) and (max-width: 1380px) {
+  .ribbon-row:is(:lang(pt), :lang(de)):has(.ribbon-welcome) .ribbon-group-body { gap: 0; }
+  .ribbon-row:is(:lang(pt), :lang(de)):has(.ribbon-welcome) .cad-tool-btn.compact { gap: 0; min-width: 36px; }
+  .ribbon-row:is(:lang(pt), :lang(de)):has(.ribbon-welcome) .ribbon-welcome { padding-inline: 3px; margin-inline: 2px; }
   .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-ribbon-strip { gap: 1px; padding-inline: 3px; }
   .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.compact { padding-inline: 0; }
   .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.compact svg { width: 13px; }

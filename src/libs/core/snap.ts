@@ -89,6 +89,7 @@ export interface SnapResult {
 interface SnapCandidate {
   point: Point2D;
   kind: SnapKind;
+  rimCenter?: boolean;
   priority: number; // lower is higher priority
   dist: number;
   guides?: GuideRay[];
@@ -118,6 +119,7 @@ const SNAP_LABELS: Record<SnapKind, string> = {
 const INTERSECTABLE_SNAP_TYPES = new Set<CadEntity['type']>([
   'line',
   'circle',
+  'donut',
   'arc',
   'polyline',
   'xline',
@@ -497,7 +499,7 @@ function collectEntitySnapCandidates(
         const dCenter = dist(cursor, entity.center);
         const dRim = Math.abs(dCenter - r);
         if (dCenter <= aperture || dRim <= aperture * 0.8) {
-          out.push({ point: entity.center, kind: 'center', priority: 3, dist: Math.min(dCenter, dRim), entityId: topId, pointIndex: 2 });
+          out.push({ point: entity.center, kind: 'center', priority: 3, dist: Math.min(dCenter, dRim), rimCenter: dRim < dCenter && dRim <= aperture * 0.8, entityId: topId, pointIndex: 2 });
         }
       }
       if (m.quadrant) {
@@ -533,7 +535,7 @@ function collectEntitySnapCandidates(
         const dCenter = dist(cursor, entity.center);
         const dRim = closestPointOnArc(cursor, entity).dist;
         if (dCenter <= aperture || dRim <= aperture * 0.8) {
-          out.push({ point: entity.center, kind: 'center', priority: 3, dist: Math.min(dCenter, dRim), entityId: topId, pointIndex: 2 });
+          out.push({ point: entity.center, kind: 'center', priority: 3, dist: Math.min(dCenter, dRim), rimCenter: dRim < dCenter && dRim <= aperture * 0.8, entityId: topId, pointIndex: 2 });
         }
       }
       if (m.quadrant) {
@@ -549,6 +551,14 @@ function collectEntitySnapCandidates(
           const ang = angleBetweenPoints(entity.center, tp);
           if (isAngleOnArc(ang, entity.startAngle, entity.endAngle, !!entity.clockwise)) {
             push(tp, 'tangent', 4);
+          }
+        }
+      }
+      if (m.perpendicular && basePoint && dist(basePoint, entity.center) > 0) {
+        const angle = angleBetweenPoints(entity.center, basePoint);
+        for (const a of [angle, angle + Math.PI]) {
+          if (isAngleOnArc(a, entity.startAngle, entity.endAngle, !!entity.clockwise)) {
+            push(polarPoint(entity.center, entity.radius, a), 'perpendicular', 4);
           }
         }
       }
@@ -1073,7 +1083,9 @@ export function resolveSnap(
       };
 
       const extractNearPrims = (ent: CadEntity): EntryPrims => {
-        const raw = entityToPrimitives(ent, doc);
+        const raw: CurvePrimitive[] = ent.type === 'donut'
+          ? [{ kind: 'circle', center: ent.center, radius: ent.outerRadius }]
+          : entityToPrimitives(ent, doc);
         const bound: BoundPrim[] = [];
         for (const p of raw) {
           const bb = primBBox(p);
@@ -1122,6 +1134,8 @@ export function resolveSnap(
         // Prioritize geometric snaps over 'nearest', then pick closest
         if (a.kind === 'nearest' && b.kind !== 'nearest') return 1;
         if (b.kind === 'nearest' && a.kind !== 'nearest') return -1;
+        // Hovering over the rim is a shortcut to a remote center, never a competing point on the curve.
+        if (!!a.rimCenter !== !!b.rimCenter) return a.rimCenter ? 1 : -1;
         if (Math.abs(a.dist - b.dist) > apertureWorld * 0.25) return a.dist - b.dist;
         return a.priority - b.priority;
       });
