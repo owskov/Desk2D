@@ -2564,6 +2564,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   };
 
+  const splitView = doc.activeSpace === 'model' && doc.tiledVports && doc.tiledVports !== 'single';
+  // Leave room for the snap glyph and its label as the crosshair approaches the prompt.
+  // Keep the controls stationary so a user aiming for a button never chases it.
+  const nearPrompt = cursorScreen && (splitView ? size.height - cursorScreen.y : cursorScreen.y) < 90
+    && Math.abs(cursorScreen.x - size.width / 2) < 300;
+
   return (
     <div
       ref={containerRef}
@@ -2641,9 +2647,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onMouseDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
         data-testid="canvas-banner-stack"
-        className={`canvas-banner-stack${
-          doc.activeSpace === 'model' && doc.tiledVports && doc.tiledVports !== 'single' ? ' split-vports' : ''
-        }`}
+        className={`canvas-banner-stack${splitView ? ' split-vports' : ''}`}
       >
         {activeBeditBlock && (
           <div
@@ -2696,8 +2700,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
 
         {activeCommand && doc.activeSpace === 'model' && (
-          <div className="canvas-command-banner">
-            <span className="cmd-badge">{activeCommand.name}</span>
+          <div className={`canvas-command-banner drafting-prompt${nearPrompt ? ' clear-target' : ''}`}>
             {!isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
               <button
                 type="button"
@@ -2714,6 +2717,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 1× {oneShotOsnap ? __tr(oneShotOsnap.label, 'snap') : 'OSNAP'} ▾
               </button>
             )}
+            <span className="cmd-badge">{activeCommand.name}</span>
             <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
             {doc.settings.inferConstraints &&
               ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC'].includes(activeCommand.name) && (
@@ -2854,10 +2858,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             hudPos.x + gap + hudW <= size.width - margin
               ? Math.max(margin, hudPos.x + gap)
               : Math.max(margin, hudPos.x - gap - hudW);
-          const hudTop =
-            hudPos.y + gap + hudH <= size.height - margin
-              ? Math.max(margin, hudPos.y + gap)
-              : Math.max(margin, hudPos.y - gap - hudH);
+          // At the top edge the snap label flips below its marker. Allow for the
+          // 14 px snap aperture, 11 px label offset and 17 px label height.
+          const below = hudPos.y + gap + hudH <= size.height - margin;
+          const yGap = snap?.kind && !dynAnchor && (hudPos.y < 44 || !below) ? 48 : gap;
+          const hudTop = Math.max(margin, Math.min(size.height - margin - hudH,
+            below ? hudPos.y + yGap : hudPos.y - yGap - hudH));
           return (
           <div
             data-testid="dyn-input-hud"

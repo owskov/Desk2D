@@ -166,7 +166,26 @@ export default {
         assert(spoke.type === 'line' && near(spoke.p1.x, 0) && near(spoke.p1.y, 0),
           'Explicit Center did not pick the shared center from the rim');
         assert(near(spoke.p2.x, -48, 1) && near(spoke.p2.y, 36, 1), 'Center override persisted after a single click');
-        return 'Free pick, quadrant and one-shot Center verified in line geometry';
+        await cli('ZOOM', 'W', '-55,-50', '55,50');
+        await tool('LINE');
+        await clickWorld(0, 40);
+        const top = await worldToPagePoint(page, 0, 50);
+        const promptBox = await banner.locator('.cmd-prompt').boundingBox();
+        const bannerBox = await banner.boundingBox();
+        assert(top.x >= promptBox.x && top.x < promptBox.x + promptBox.width &&
+          top.y >= bannerBox.y && top.y < bannerBox.y + bannerBox.height, 'Zoom fixture missed the command prompt ' + JSON.stringify({top,promptBox,bannerBox}));
+        await page.mouse.move(top.x, top.y);
+        await waitRaf(page);
+        const count = (await ents()).length;
+        await page.mouse.click(top.x, top.y);
+        await waitRaf(page);
+        const placed = await ents();
+        const radial = placed.at(-1);
+        assert(placed.length === count + 1 && radial.type === 'line' &&
+          near(radial.p1.x, 0) && near(radial.p1.y, 40) && near(radial.p2.x, 0) && near(radial.p2.y, 50),
+          'The prompt intercepted the zoomed quadrant pick');
+        await esc();
+        return 'Free pick, quadrant under the prompt and one-shot Center verified in line geometry';
       });
       await ctx.startBlankViaRibbon(page);
       await recordStep('Drafting shortcuts', 'Home > Align, Divide, Array', 'Selection safety and polar placement', async () => {

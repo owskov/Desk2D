@@ -1028,6 +1028,25 @@ html, body, #root {
   border: 1px solid var(--accent);
   font-size: 11px;
 }
+/* Passive instructions must not intercept canvas picks. Only actual controls take clicks. */
+.canvas-command-banner.drafting-prompt {
+  pointer-events: none;
+}
+.drafting-prompt > button {
+  pointer-events: auto;
+}
+.drafting-prompt.clear-target:not(:hover):not(:focus-within) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.drafting-prompt.clear-target:not(:hover):not(:focus-within) > :not(button) {
+  opacity: 0;
+}
+.drafting-prompt.clear-target > .cmd-cancel-x {
+  background: var(--bg-banner);
+  border-radius: 4px;
+}
 .paper-banner {
   border-color: var(--amber);
 }
