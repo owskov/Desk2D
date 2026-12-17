@@ -1475,6 +1475,7 @@ export function startCommand(
         : `No duplicates or overlaps found (${hasSel ? selEntities.length : doc.entities.length} checked).`;
       return {
         nextState: null,
+        executed: true,
         docPatch: changed ? () => res.doc : undefined,
         pushUndo: changed,
         undoLabel: changed ? `Overkill (${res.removedCount + res.mergedCount})` : undefined,

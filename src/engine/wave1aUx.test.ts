@@ -18,6 +18,13 @@ import { classifyWorkspaceTier } from '../hooks/useWorkspaceLayout';
 import { isToolPanelId } from '../components/ToolDock';
 
 describe('Wave 1A UX core engine & helpers', () => {
+  it('distinguishes a clean result from missing input', () => {
+    const doc = createBlankDocument('Empty');
+    expect(startCommand('OVERKILL', doc, new Set()).executed).toBe(true);
+    expect(startCommand('CUTLIST', doc, new Set()).outcome?.summary).toContain('closed');
+    expect(startCommand('IMAGECLIP', doc, new Set()).outcome?.summary).toContain('IMAGEATTACH');
+  });
+
   it('OVERKILL keeps one rectangle even when its twin starts on another corner or runs backwards', () => {
     const doc = createBlankDocument('Rectangles');
     const vertices = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 20 }, { x: 0, y: 20 }];

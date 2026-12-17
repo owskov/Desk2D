@@ -1,3 +1,4 @@
+import { progress as trackActivity } from '@core/progressMetrics';
 import { useFieldHistory } from './useFieldHistory';
 import React, { useEffect, useRef, useState } from 'react';
 import { buildPrompt, imageOnlyMessage, startLocalSession, type Bridge, type Provider } from '../libs/agent/localSession';
@@ -509,6 +510,7 @@ export default function LocalAgentPanel(p: Props) {
     setSettings(false);
     if (!share) {
       if (granted && !remember && level !== actual) add('action', accessNames[level] + ' · ' + t('kun dette svar', 'this turn only'));
+      trackActivity('chat');
       add('user', (image ? '▧ ' : '') + (question.trim() || t('Billede', 'Image')), image);
       questionHistory.reset();
       setImage(undefined); setReference(''); setQuestion('');

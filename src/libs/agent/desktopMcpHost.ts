@@ -1,3 +1,4 @@
+import { progress as trackActivity } from '../core/progressMetrics';
 import { BBox } from '@geom/index';
 import { CadDocument } from '@core/index';
 import { summarizeDxfExportSimplifications } from '@dxf/index';
@@ -503,6 +504,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       publish('connected');
       return { jsonrpc: '2.0', id, error: { code: -32000, message: changed } };
     }
+    if(isToolCall) trackActivity('mcp');
     if (!isToolCall) {
       // A resource shows the drawing as it is in the window now, also after the user edited it by hand.
       if (req && typeof req === 'object' && (req.method === 'resources/read' || req.method === 'resources/list')) syncFromWindow(null);

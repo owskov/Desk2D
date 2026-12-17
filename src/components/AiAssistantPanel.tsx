@@ -1,3 +1,4 @@
+import { progress as trackActivity } from '@core/progressMetrics';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BBox, isBBoxValid } from '@geom/index';
 import { CadDocument, documentBBox } from '@core/index';
@@ -1043,6 +1044,7 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         ? (da ? 'Denne forespørgsel er skrivebeskyttet.' : 'This request is read-only.')
         : null);
       const originActiveCommits = new Set(originSnap.activeCommitIds ?? activeCommitIdSetRef.current);
+      trackActivity('chat');
       const userMsg: AiChatMessage = {
         id: makeMsgId(),
         role: 'user',

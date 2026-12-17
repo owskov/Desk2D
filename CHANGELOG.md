@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Optional extended usage statistics in Quick Setup and Settings, including active time, repeat use and outcomes. Industry and purpose are optional, with a separate choice for industry milestones.
+
+### Fixed
+- Running OVERKILL on clean geometry no longer reports a rejected command. Empty CUTLIST and IMAGECLIP operations now show next steps.
+
 ## [1.0.0-beta.26] - 2026-12-16
 
 ### Added

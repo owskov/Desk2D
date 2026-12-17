@@ -1,3 +1,5 @@
+import { ProgressSettings } from './ProgressSettings';
+import { progress as trackActivity } from '@core/progressMetrics';
 import { useUiI18n } from './UiLanguageContext';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
@@ -2734,6 +2736,7 @@ const UnitsModal: React.FC<{
           <p className="prop-hint" style={{ margin: '4px 0 0' }}>
             {tUi('settings.updates.usageCounterDesc', uiLang)}
           </p>
+          {usageCounter && <ProgressSettings da={uiLang==='da'} />}
           <p className="prop-hint" style={{ margin: '6px 0 0' }}>
             {appUpdate ? `Desk2D v${appUpdate.currentVersion} · ` : ''}
             {tUi('settings.updates.privacyHint', uiLang)}
@@ -3427,7 +3430,7 @@ const HelpModal: React.FC<{
                             target="_blank"
                             rel="noopener noreferrer"
                             className="help-video-inline-link"
-                            onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                            onClick={(e) => { trackActivity('guide'); handleExternalLinkClick(e, vid.url); }}
                             title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
                             aria-label={`Watch ${vid.title} on YouTube (${vid.duration}, opens in browser)`}
                           >
@@ -3550,7 +3553,7 @@ const HelpModal: React.FC<{
                       target="_blank"
                       rel="noopener noreferrer"
                       className="help-video-watch-btn"
-                      onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                      onClick={(e) => { trackActivity('guide'); handleExternalLinkClick(e, vid.url); }}
                       aria-label={`Watch ${vid.title} on YouTube (opens in browser)`}
                       title={`Watch "${vid.title}" on YouTube`}
                     >

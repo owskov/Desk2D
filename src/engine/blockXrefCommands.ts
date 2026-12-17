@@ -337,7 +337,7 @@ export function tryStartBlockXrefCommand(
         doc.entities.find((e) => selectedIds.has(e.id) && e.type === want) ?? doc.entities.find((e) => selectedIds.has(e.id) && isXrefOrImage(e));
       if (target) return startClip(cmd as 'XCLIP' | 'IMAGECLIP', target);
       if (!doc.entities.some(isXrefOrImage)) {
-        return { nextState: null, logs: [`${cmd}: There is no Xref or image in this drawing — attach one first (XATTACH / IMAGEATTACH).`] };
+        return { nextState: null, outcome:{cmd,summary:'Attach an image or Xref first (IMAGEATTACH / XATTACH).',tone:'warn',zero:true}, logs: [`${cmd}: There is no Xref or image in this drawing — attach one first (XATTACH / IMAGEATTACH).`] };
       }
       return { nextState: pickState(cmd) };
     }

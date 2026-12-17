@@ -17,6 +17,7 @@
  *   rollover, plus cooldown-gated optimistic `keepalive` delta on tab hide / page exit) so
  *   both active user-day reach and usage volume stay exact without any user identifier.
  */
+import { progress } from './progressMetrics';
 import {
   PreferenceStorageLike,
   readUsageCounterEnabled,
@@ -2800,6 +2801,7 @@ export function recordUsageFileOpen(
     new Date(typeof opts?.nowMs === 'number' && Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now()),
   );
   const delta = ensurePendingDelta(day, envOpts?.storage, envOpts);
+  progress(opts?.isSample?'sample':'own_file');
   if (opts?.isSample) {
     delta.sampleDelta = Math.min(MAX_SAMPLE_VALUE, delta.sampleDelta + 1);
   } else {
@@ -2841,6 +2843,8 @@ export function recordUsageWorkflowDone(
   workflowId: string,
   opts?: { nowMs?: number; env?: UpdateTelemetryEnvironmentOptions },
 ): boolean {
+  if(workflowId==='nesting'||workflowId==='compare'||workflowId==='plot') progress(workflowId);
+  if(workflowId==='laserClean') progress('laser');
   return recordCountInternal('sd', workflowId.trim(), opts?.nowMs, opts?.env);
 }
 

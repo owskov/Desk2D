@@ -1,3 +1,4 @@
+import { startProgress, setProgressOptIn } from './progressMetrics';
 /**
  * Unified Desk2D App Updater Coordinator (Web PWA + Native Tauri 2 + Portable ZIP).
  *
@@ -745,6 +746,7 @@ let tauriCapsResolved = false;
 
 function applyTauriCapabilitiesTelemetry(parsed: TauriUpdaterCapabilities | null): void {
   tauriCapsResolved = true;
+  if(parsed) startProgress(state.runtime,telemetryDisabledByHostEnv || !!parsed.telemetryDisabledByEnv,parsed.bundleKind);
   if (parsed?.telemetryDisabledByEnv) {
     telemetryDisabledByHostEnv = true;
     configureUsageAnalyticsRuntime(state.runtime, getTelemetryOptions());
@@ -2459,6 +2461,7 @@ export function flushAppUsageSummary(mode: UsageFlushMode = 'background'): void 
 export function setAppUsageCounterEnabled(enabled: boolean): boolean {
   const next = Boolean(enabled);
   usageCounterEnabledRuntime = next;
+  if(!next) setProgressOptIn(false);
   if (!next) {
     // Wipe analytics/telemetry keys FIRST to free localStorage quota before persisting the opt-out flag,
     // so opting out never fails silently with QuotaExceededError and re-enables on reload.
@@ -2517,6 +2520,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
     skippedVersion,
   };
   configureUsageAnalyticsRuntime(runtime, getTelemetryOptions());
+  if(runtime==='web') startProgress(runtime,telemetryDisabledByHostEnv);
   emit();
 
   // Resolve the install type (e.g. Microsoft Store MSIX) right away via local IPC — no network, no
@@ -2528,6 +2532,7 @@ export function initAppUpdater(options: InitAppUpdaterOptions): void {
       void capsInvoke('get_updater_capabilities')
         .then((raw) => {
           const parsed = normalizeCapabilities(raw, state.currentVersion);
+          if(parsed) applyTauriCapabilitiesTelemetry(parsed);
           if (parsed?.bundleKind === 'msix') {
             patchState({ windowsBuild: parsed.windowsBuild, storeReceipt: storeAttempt('read') });
           }

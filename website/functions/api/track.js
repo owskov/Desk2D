@@ -21,7 +21,40 @@ const APP_UPDATE_EVENTS = new Set([
   'app_update_failed',
 ]);
 
+// Optional, explicitly enabled metrics. Never mix survey responses with ordinary
+// activity, site session, version, country or other client attributes.
+const progressKeys = new Set((
+  'start active weekly return_0 return_1 return_7 return_28 value_0 value_1 value_7 value_28 ' +
+  'minutes min_5 min_30 min_60 min_120 heavy_week repeat_week first_week_repeat first_week_heavy ' +
+  'result activated later first_5 first_15 first_30 first_plus areas_1 areas_2 areas_3 ' +
+  'preview setup_done setup_skip blank sample own_file recovered chat mcp guide edit nesting laser plot compare exercise ' +
+  'export_ok download_start export_cancel export_fail fail_dxf fail_dwg fail_pdf fail_other too_large ' +
+  'web store desktop small medium large wide'
+).split(' '));
+const groupedKeys = new Set(['start','return_7','value_7','first_week_repeat','first_week_heavy']);
+function cleanProgress(body,now) {
+  const {day,startWeek,sector,purpose,counts,receipt}=body;
+  const today=Math.floor(now.getTime()/86400000);
+  if(body.schema!==1 || !Number.isInteger(day) || day>today || day<today-7 ||
+    !Number.isInteger(startWeek)||startWeek<20000||startWeek>day||(startWeek+3)%7!==0||
+    typeof receipt!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(receipt)||
+    !counts || typeof counts!=='object' || Array.isArray(counts)||!Object.keys(counts).length) return null;
+  const base={event:'app_progress',schema:1,day,startWeek,counts};
+  if(sector!==undefined){
+    if(!['building','design','metal','wood','electrical','landscape','education','other','unknown'].includes(sector))return null;
+    if(purpose!==undefined){
+      if(!['work','personal','study','mixed'].includes(purpose)||counts.answer!==1||Object.keys(counts).length!==1)return null;
+      return {...base,sector,purpose};
+    }
+    if(sector==='unknown'||day-startWeek>19||!Object.entries(counts).every(([k,n])=>groupedKeys.has(k)&&n===1))return null;
+    return {...base,sector};
+  }
+  if(purpose!==undefined||!Object.entries(counts).every(([k,n])=>progressKeys.has(k)&&Number.isInteger(n)&&n>0&&n<=(k==='minutes'?1440:9999)))return null;
+  return base;
+}
+
 const APP_USAGE_EVENTS = new Set([
+  'app_progress',
   'app_active_ping',
   'app_usage_summary',
 ]);
@@ -539,7 +572,10 @@ export async function onRequestPost({ request, env }) {
   }
 
   let record;
-  if (isUsageSummary) {
+  if(event==='app_progress') {
+    record=cleanProgress(body,now);
+    if(!record) return new Response(JSON.stringify({ok:false,error:'invalid_progress'}),{status:400,headers:headers(validOrigin)});
+  } else if (isUsageSummary) {
     const cleanCtx = cleanUsageContext(body.ctx);
     const cont = body.cont === true;
     const summaryRecord = {
@@ -625,7 +661,7 @@ export async function onRequestPost({ request, env }) {
   if (bucket && typeof bucket.put === 'function') {
     const rand = (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`).replace(/[^a-z0-9-]/gi, '');
     const keyPrefix = isActivePing ? 'ping-' : isUsageSummary ? 'usage-' : '';
-    const key = `analytics/${day}/${hour}/${keyPrefix}${Date.now()}-${rand.slice(0, 12)}.json`;
+    const key = event==='app_progress' ? `analytics/${day}/00/progress-${body.receipt}.json` : `analytics/${day}/${hour}/${keyPrefix}${Date.now()}-${rand.slice(0, 12)}.json`;
     try {
       await bucket.put(key, JSON.stringify(record), {
         httpMetadata: { contentType: 'application/json; charset=utf-8' },

@@ -867,6 +867,7 @@
       "Statistics/analytics cookies and event beacons only run if you actively click 'Accept analytics'. Before consent — or if you choose 'Necessary only' — no analytics cookies or tracking beacons are sent.",
       "We collect aggregate usage metrics (pages visited, referring domain, viewport category, language switches, and clicks on Launch App, Download and YouTube video links) to improve desk2d.com.",
       "Inside the Desk2D app (/app/ and desktop), zero cookies and zero user or device IDs are stored, and your drawings stay 100% local. An anonymous, ID-free daily usage and feature counter is on by default (at most one active-day ping per UTC calendar day with OS/platform, desktop app vs. browser, package type, CPU architecture, version, UI language, and server-derived country without IP storage, plus aggregated allowlisted feature, file-format, workflow, F1 Help, friction/error enum counts, and coarse workspace settings such as units, theme, Preview toggle, and drawing-size bucket — never drawings, filenames, or search text; can be disabled immediately with one click in Settings). Anonymous update statistics are a separate, optional opt-in in the Update dialog or Settings and are off by default; automatic and 1-click updates work without them.",
+      "Extended usage statistics are optional and off by default. With your opt-in in Settings we use local storage for start week, activity, milestones and a retry queue for up to seven days. To improve Desk2D we receive daily and weekly counts of active minutes, returns, outcomes, saves, errors, viewport category, platform and help, AI and MCP use. No drawings, messages or persistent user ID are sent. Purpose and industry are optional one-time answers. A separate choice includes industry in selected milestones during the first two weeks. You can withdraw at any time without losing functionality. Withdrawal clears the local counters and unsent reports. Previously received counts cannot be linked to an account and remain for statistics.",
       "We never sell data, never use advertising pixels, and never track you across other websites."
     ],
     "tableHeading": "Cookies & browser storage used on desk2d.com",
@@ -885,6 +886,13 @@
         "category": "Statistics",
         "duration": "30 min (session)",
         "purpose": "Anonymous random session ID used only after consent to group pageviews and CTA clicks without storing IP addresses or personal data."
+      },
+      {
+        "name": "Extended usage statistics in localStorage",
+        "provider": "Desk2D (/app/ and desktop)",
+        "category": "Optional analytics",
+        "duration": "Until withdrawal or clearing. Queued reports expire after seven UTC days.",
+        "purpose": "Stores your choice, start date and local totals. Each report gets a random one-off retry receipt that is never reused across reports."
       },
       {
         "name": "localStorage / IndexedDB / Cache",

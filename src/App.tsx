@@ -1,3 +1,4 @@
+import { progress, progressExport, progressPreview } from '@core/progressMetrics';
 import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
@@ -457,6 +458,7 @@ function trackSettling(ref: { current: Promise<unknown> | null }, run: Promise<u
 }
 
 interface DocTabState {
+  example?: boolean;
   tabId: string;
   doc: CadDocument;
   /** Original opened/saved filename including extension (e.g. `Plan.dwg`, `Plan.dxf`, `Plan.f2d`). */
@@ -1041,7 +1043,7 @@ export const App: React.FC = () => {
   const setup = welcome?.draft;
   const [startupReady, setStartupReady] = useState(() => !getTauriInvoke() && !('launchQueue' in window));
   const [tabs, setTabs] = useState<DocTabState[]>(() => [
-    makeFreshTab(defaults.drawing === 'blank' ? createBlankDocument('Drawing1', defaults.units) : createFloorPlanSample()),
+    { ...makeFreshTab(defaults.drawing === 'blank' ? createBlankDocument('Drawing1', defaults.units) : createFloorPlanSample()), example: defaults.drawing !== 'blank' },
   ]);
   const initialTabId = useRef(tabs[0].tabId).current;
   const startupFile = useRef(false);
@@ -1584,6 +1586,7 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  useEffect(() => { if(currentTab.editRevision>0 && !currentTab.example) progress('edit'); },[currentTab.tabId, currentTab.editRevision>0]);
 
   // Window / browser-tab title: active drawing, unsaved marker and the Desk2D version.
   const windowTitle = currentTab
@@ -2193,6 +2196,7 @@ export const App: React.FC = () => {
 
   const usageEntitySizeBucket = classifyEntitySizeBucket(doc.entities.length);
   useEffect(() => {
+    progressPreview(showPreviewFeatures);
     recordUsageContextSnapshot({
       preview: showPreviewFeatures,
       theme,
@@ -3787,8 +3791,9 @@ export const App: React.FC = () => {
 
   /** Record export format and optional workflow completion ONLY when the download/native save actually succeeded. */
   const downloadBlobWithUsage = useCallback(
-    async (blob: Blob, filename: string, formatHint?: string, workflowId?: UsageWorkflowId | string | null, origin?: SaveOrigin) => {
+    async (blob: Blob, filename: string, formatHint?: string, workflowId?: UsageWorkflowId | string | null, origin?: SaveOrigin, example = tabsRef.current.find(t=>t.tabId===currentTabIdRef.current)?.example) => {
       const res = await downloadBlobFile(blob, filename, { origin, renewActivation: origin?.choose ? renewActivation : undefined });
+      progressExport(res,formatHint??filename,!!example);
       if (res.saved) {
         recordUsageFileExport(formatHint ?? filename);
         if (workflowId) recordUsageWorkflowDone(workflowId);
@@ -3982,6 +3987,7 @@ export const App: React.FC = () => {
           ];
         }
       } catch (err) {
+        progressExport({saved:false,cancelled:false,via:'',tooLargeBytes:isSaveTooLargeError(err)?1:undefined},saveFormat,!!target.example);
         // The file text outgrew the engine's string limit or the memory the app can use.
         if (isSaveTooLargeError(err)) {
           const msg = saveTooLargeMessage(savedName, uiLang);
@@ -4009,6 +4015,7 @@ export const App: React.FC = () => {
         setFileNotice(trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", uiLang));
       }
       const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct, renewActivation });
+      progressExport(saveRes,saveFormat,!!target.example,!!target.dirty);
       if (saveRes.cancelled) {
         if (getTauriInvoke()) setFileNotice(trBi("Save cancelled.", "Gemning annulleret.", uiLang));
         appendLogs([`Save cancelled ("${savedName}").`]);
@@ -4031,6 +4038,7 @@ export const App: React.FC = () => {
       }
 
       const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing));
+      if (confirmed && saveRes.via==='browser' && target.dirty) progress(target.example?'exercise':'result');
       const settled = settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed, lossless }]);
       if (saveRes.via !== 'browser') {
         refreshSaveBinding(target, tabsRef.current.find(t => t.tabId === target.tabId), origin, settled, direct, confirmedName);
@@ -4316,6 +4324,7 @@ export const App: React.FC = () => {
           });
         }
       } catch (err) {
+        progressExport({saved:false,cancelled:false,via:'',tooLargeBytes:isSaveTooLargeError(err)?1:undefined},format,!!targetTab.example);
         tooLargeFailure(err);
         return;
       } finally {
@@ -4323,6 +4332,7 @@ export const App: React.FC = () => {
         setSaveAsBusy(false);
       }
       if (getTauriInvoke() && serialized.blob.size > desktopSaveLimit(serialized.fileName)) {
+        progressExport({saved:false,cancelled:false,via:'',tooLargeBytes:serialized.blob.size},format,!!targetTab.example);
         const msg = saveFailedMessage(serialized.fileName, { tooLargeBytes: serialized.blob.size }, uiLang);
         reportSaveAsFailure(msg);
         appendLogs([msg]);
@@ -4339,7 +4349,7 @@ export const App: React.FC = () => {
         const associate = !copy2018 && renameActiveTab && !serialized.notices.length && !targetTab.beditSession?.dirty &&
           (format === 'dwg' || format === 'dxf' || format === 'f2d');
         const origin = { ...targetTab.saveOrigin, copy: !associate, choose: true, dxfVersion: undefined };
-        const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName, format, undefined, origin);
+        const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName, format, undefined, origin, !!targetTab.example);
         if (res.cancelled) {
           appendLogs([`SAVEAS cancelled ("${serialized.fileName}").`]);
           return;
@@ -4359,6 +4369,7 @@ export const App: React.FC = () => {
             : serialized.fileName;
         const confirmedBase = confirmedName === serialized.fileName ? baseName : confirmedName.replace(/\.[^.]+$/, '');
         const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, false, true));
+        if (confirmed && res.via==='browser') progress(targetTab.example?'exercise':'result');
         if (serialized.notices.length) setFileNotice(trBi("The copy omits changes. Save as .f2d to keep them.", "Kopien indeholder ikke alle ændringer. Gem som .f2d for at bevare dem.", uiLang));
         if (associate && confirmed) {
           const nextTabs = tabsRef.current.map((t) => {
@@ -4422,7 +4433,7 @@ export const App: React.FC = () => {
         const origin = artifacts.length === 1 ? { ...snapshots[artifacts[0].tabIndex].saveOrigin, copy: true } : undefined;
         const result = await downloadBlob(new Blob([output.bytes as unknown as BlobPart], { type: output.mimeType }),
           output.fileName, origin);
-        if (result.cancelled) { appendLogs(['SAVEALL cancelled.']); return false; }
+        if (result.cancelled) { progress('export_cancel'); appendLogs(['SAVEALL cancelled.']); return false; }
         if (!result.saved) throw new Error(result.error ?? 'Could not write file.');
         recordUsageFileExport(output.fileName);
         destination = result.path ? basenameFromPath(result.path) : output.fileName;
@@ -4430,6 +4441,8 @@ export const App: React.FC = () => {
           (complete && await checkDownload(destination, Boolean(options?.closing)));
       }
       notifyDesktopNudgeSaveOrExport();
+      progress(confirmed?'export_ok':'download_start');
+      if(confirmed && complete && artifacts.some(a=>snapshots[a.tabIndex].dirty&&!snapshots[a.tabIndex].example)) progress('result');
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
         ...artifacts.flatMap(a => a.notices.map(n => a.fileName + ': ' + n)).slice(0, 3)]);
       if (!complete) setFileNotice(trBi("The copy omits changes. Finish block edits and save as .f2d.", "Nogle ændringer mangler i kopien. Afslut blokredigering og gem som .f2d.", uiLang));
@@ -4441,6 +4454,7 @@ export const App: React.FC = () => {
       }));
       return complete && settled;
     } catch (err) {
+      progressExport({saved:false,cancelled:(err as Error).name==='AbortError',via:''},'other',false);
       const message = (err as Error).name === 'AbortError' ? (trBi("SAVEALL cancelled.", "Gem alle annulleret.", uiLang))
         : uiLang === 'da' && String(err).includes('already exists')
           ? 'En fil med samme navn findes allerede. Vælg en tom mappe.'
@@ -7955,6 +7969,7 @@ export const App: React.FC = () => {
       });
       clearAllCommands();
 
+      progress('recovered');
       const summary =
         restoredDocs.length === 1
           ? `Restored autosaved drawing "${restoredDocs[0].name}" (${restoredDocs[0].entities.length} objects).`
@@ -8365,7 +8380,7 @@ export const App: React.FC = () => {
         : newDoc;
     const resolvedFileName = sourceFileName ?? formatDrawingFileName(fittedDoc.name, defaultDrawingFormat);
     setTabs((prev) => {
-      const next = [...prev, makeFreshTab(fittedDoc, resolvedFileName)];
+      const next = [...prev, {...makeFreshTab(fittedDoc, resolvedFileName), example:true}];
       setActiveTabIdx(next.length - 1);
       return next;
     });
@@ -8698,10 +8713,12 @@ export const App: React.FC = () => {
       {dxfDialog}
       {welcome && showingWelcome && (
         <QuickSetup value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
-          onSkip={() => saveDefaults({ ...defaults, language: welcome.draft.language })}
+          onSkip={() => { progress('setup_skip'); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
           onDismiss={() => welcome.manual || defaults.configured ? setWelcome(null) : saveDefaults(defaults)}
           onAccept={() => {
             const {draft, manual} = welcome;
+            progress('setup_done');
+            progress(draft.drawing==='blank'?'blank':'sample');
             confirmWelcome(draft);
             if (manual || currentTab.editRevision || currentTab.beditSession || currentTab.sourceFileName ||
                 currentTab.openedSourceFile || currentTab.undoStack.length) return;
@@ -8709,7 +8726,7 @@ export const App: React.FC = () => {
               const blank = createBlankDocument('Drawing1', draft.units);
               setTabs([makeFreshTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat))]);
             } else if (defaults.drawing === 'blank') {
-              setTabs([makeFreshTab(createFloorPlanSample())]);
+              setTabs([{...makeFreshTab(createFloorPlanSample()),example:true}]);
             }
           }}/>
       )}
@@ -10710,6 +10727,7 @@ export const App: React.FC = () => {
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('nesting');
+                  progress(currentTab.example?'exercise':'result');
                   if (nextSel) setSelectedIds(nextSel);
                   appendLogs([logMsg]);
                   if (zoomExtents) handleZoomExtents();
@@ -10830,6 +10848,7 @@ export const App: React.FC = () => {
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('laserClean');
+                  progress(currentTab.example?'exercise':'result');
                   setSelectedIds(new Set());
                   appendLogs([logMsg]);
                   handleZoomExtents();

@@ -698,4 +698,19 @@ function attachCf(req, cf) {
   assert.equal(wd.beaconCalls + wd.fetchCalls, 0);
 }
 
-console.log('✔ /api/track function tests passed (14/14)');
+{
+  const bucket=makeMockBucket();
+  const day=Math.floor(Date.now()/86400000);
+  const post=async extra=>onRequestPost({
+    request:new Request('https://desk2d.com/api/track',{method:'POST',headers:{Origin:'https://desk2d.com'},
+      body:JSON.stringify({event:'app_progress',schema:1,day,startWeek:day-(day+3)%7,
+        receipt:'fe69e63a-0218-4dab-bd98-6ed0eb6c606d',counts:{active:1,minutes:42},...extra})}),
+    env:{ANALYTICS_BUCKET:bucket}});
+  for(const payload of [{counts:{filename:1}},{counts:{minutes:1500}},{counts:{chat:'prompt'}},{sector:'metal'},
+    {purpose:'work'},{sector:'wood',counts:{chat:1}},{day:day-20},{receipt:'not-a-receipt'}])assert.equal((await post(payload)).status,400);
+  for(let i=0;i<2;i++)assert.equal((await post({filename:'test',sid:'ignored',version:'1.2.3'})).status,202);
+  assert.equal(bucket.items.size,1);
+  assert.deepEqual(Object.keys([...bucket.items.values()][0]).sort(),['counts','day','event','schema','startWeek']);
+  assert.equal((await post({purpose:'work',sector:'metal',counts:{answer:1}})).status,202);
+}
+console.log('✔ /api/track function tests passed (15/15)');

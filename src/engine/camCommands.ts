@@ -259,6 +259,7 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
     return {
       nextState: null,
       ...(borders.length > 0 ? { selection: new Set(borders) } : {}),
+      outcome: {cmd:'CUTLIST', summary:'No panels found. Draw a closed polyline, rectangle or circle, then run CUTLIST again.', tone:'warn',zero:true},
       logs: [`CUTLIST: No panels found. Draw each panel as a closed polyline, rectangle or circle — cut-outs inside a panel are counted as its holes automatically.${borderNote}`],
     };
   }
