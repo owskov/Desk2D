@@ -71,7 +71,40 @@ describe('@free2dcad/core + dxf + export — Full CAD Pipeline', () => {
     expect(resolveCommandName('j')).toBe('JOIN');
   });
 
-  it.each(['circle', 'donut', 'arc'] as const)('prefers real %s snaps to an indirect rim center', (type) => {
+  it.each([0.5, 1, 8])('keeps the cursor local across concentric circles at zoom %s', (zoom) => {
+    const doc = createBlankDocument();
+    const center = { x: 0, y: 0 };
+    for (const radius of [80, 90, 100]) {
+      doc.entities.push({ ...makeBaseProps(doc), type: 'circle', center, radius });
+    }
+    for (const radius of [80, 90, 100]) {
+      for (const px of [-11, -2, 0, 3, 10]) {
+        const r = radius + px / zoom;
+        const cursor = { x: 0.6 * r, y: 0.8 * r };
+        expect(resolveSnap(cursor, doc, zoom).point).toEqual(cursor);
+      }
+    }
+    expect(resolveSnap({ x: 3 / zoom, y: 4 / zoom }, doc, zoom).point).toEqual(center);
+  });
+
+  it('distinguishes a small hole from its center within a single snap aperture', () => {
+    const doc = createBlankDocument();
+    const center = { x: 0, y: 0 };
+    doc.entities.push({ ...makeBaseProps(doc), type: 'circle', center, radius: 10 });
+    const modes = doc.settings.osnapModes;
+    expect(resolveSnap({ x: 1, y: 2 }, doc, 1).kind).toBe('center');
+    expect(resolveSnap({ x: 10, y: 0 }, doc, 1).kind).toBe('quadrant');
+    modes.quadrant = false;
+    modes.nearest = true;
+    const rim = resolveSnap({ x: 6, y: 8 }, doc, 1);
+    expect(rim.kind).toBe('nearest');
+    expect(rim.point.x).toBeCloseTo(6);
+    expect(rim.point.y).toBeCloseTo(8);
+    modes.center = false;
+    expect(resolveSnap(center, doc, 1).kind).not.toBe('center');
+  });
+
+  it.each(['circle', 'donut', 'arc'] as const)('reserves remote %s centers for deliberate Center picks', (type) => {
     const doc = createBlankDocument();
     const center = { x: 0, y: 0 };
     const base = { ...makeBaseProps(doc), center };
@@ -83,7 +116,7 @@ describe('@free2dcad/core + dxf + export — Full CAD Pipeline', () => {
     expect(snap(0, 100)).toBe('quadrant');
     expect(snap(9, 100)).toBe('quadrant');
     expect(snap(0, 0)).toBe('center');
-    expect(snap(60, 80)).toBe('center');
+    expect(snap(60, 80)).toBe('nearest');
     expect(snap(60, 80, { x: 120, y: 160 })).toBe('perpendicular');
     expect(snap(60, 80, { x: 140, y: 20 })).toBe('tangent');
     if (type === 'arc') {
@@ -92,6 +125,12 @@ describe('@free2dcad/core + dxf + export — Full CAD Pipeline', () => {
     }
     doc.entities.push({ ...makeBaseProps(doc), type: 'line', p1: { x: 60, y: 0 }, p2: { x: 60, y: 150 } });
     expect(snap(55, 84)).toBe('intersection');
+    for (const key of Object.keys(doc.settings.osnapModes) as (keyof typeof doc.settings.osnapModes)[]) {
+      doc.settings.osnapModes[key] = key === 'center';
+    }
+    expect(snap(60, 80)).toBe('center');
+    expect(snap(0, 100)).toBe('center');
+    expect(snap(0, 115)).toBeNull();
   });
 
   it('performs OSNAP endpoint, midpoint, center, and curve-curve intersection', () => {

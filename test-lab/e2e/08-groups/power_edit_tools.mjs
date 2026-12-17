@@ -112,6 +112,63 @@ export default {
 
     try {
       await ctx.startBlankViaRibbon(page);
+      await recordStep('Drafting', 'Home > Line', 'Concentric circles and one-shot Center', async () => {
+        await cli('CIRCLE', '0,0', '40', 'CIRCLE', '0,0', '50', 'CIRCLE', '0,0', '60', 'ZOOM', 'W', '-80,-80', '80,80');
+        await clickRibbonTab(page, 'Home');
+        await tool('LINE');
+        await clickWorld(36, 48);
+        await clickWorld(0, 40);
+        await esc();
+        const line = (await ents()).at(-1);
+        assert(line.type === 'line' && near(line.p1.x, 36, 1) && near(line.p1.y, 48, 1),
+          'A free pick at the rim jumped to the shared center');
+        assert(near(line.p2.x, 0) && near(line.p2.y, 40), 'Missed the inner quadrant');
+        const banner = page.getByTestId('canvas-banner-stack');
+        const indicator = banner.getByRole('button', { name: /1× Center/ });
+        const picker = banner.getByRole('button', { name: /1× OSNAP/ });
+        const armCenter = async (viaMenu) => {
+          if (viaMenu) {
+            await picker.click({ timeout: 3000 });
+          } else {
+            const rim = await worldToPagePoint(page, -30, -40);
+            await page.keyboard.down('Shift');
+            await page.mouse.click(rim.x, rim.y, { button: 'right' });
+            await page.keyboard.up('Shift');
+          }
+          await page.getByRole('button', { name: /Center\s+CEN/i }).click({ timeout: 3000 });
+          await waitRaf(page);
+          assert(await indicator.isVisible(), 'The armed Center override is invisible');
+        };
+        const modes = page.getByRole('button', { name: 'Configure Object Snap Modes' });
+        await modes.click();
+        await clickWorld(-65, -65);
+        assert(!(await page.locator('.osnap-pop').isVisible()) && !(await page.getByTestId('canvas-selection-box-banner').isVisible()),
+          'Dismissing OSNAP started a selection or left the menu open');
+        await tool('LINE');
+        await modes.click();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert(!(await page.locator('.osnap-pop').isVisible()) && await picker.isVisible(), 'Esc should close only OSNAP');
+        await picker.click();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert(await picker.isVisible() && !(await page.locator('.cad-context-menu').isVisible()), 'Esc cancelled Line with the snap menu open');
+        await armCenter(false);
+        await esc();
+        await tool('LINE');
+        assert(!(await indicator.isVisible()), 'Cancelled Center override leaked into the next line');
+        await armCenter(true);
+        await clickWorld(-30, -40);
+        assert(!(await indicator.isVisible()), 'Used Center override still shown');
+        await clickWorld(-48, 36);
+        await esc();
+        const spoke = (await ents()).at(-1);
+        assert(spoke.type === 'line' && near(spoke.p1.x, 0) && near(spoke.p1.y, 0),
+          'Explicit Center did not pick the shared center from the rim');
+        assert(near(spoke.p2.x, -48, 1) && near(spoke.p2.y, 36, 1), 'Center override persisted after a single click');
+        return 'Free pick, quadrant and one-shot Center verified in line geometry';
+      });
+      await ctx.startBlankViaRibbon(page);
       await recordStep('Drafting shortcuts', 'Home > Align, Divide, Array', 'Selection safety and polar placement', async () => {
         await cli('CIRCLE', '0,0', '30', 'LINE', '60,0', '75,0', '', 'ZOOM', 'W', '-80,-80', '120,80');
         await clickRibbonTab(page, 'Home');

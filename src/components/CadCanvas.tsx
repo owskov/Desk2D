@@ -252,7 +252,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [snap, setSnap] = useState<SnapResult | null>(null);
   const [osnapMenu, setOsnapMenu] = useState<{ x: number; y: number } | null>(null);
   // FR-017: True one-shot OSNAP override armed via Shift+Right-Click and consumed on next pick
-  const [oneShotOsnap, setOneShotOsnap] = useState<keyof CadDocument['settings']['osnapModes'] | null>(null);
+  const [oneShotOsnap, setOneShotOsnap] = useState<{
+    mode: keyof CadDocument['settings']['osnapModes'];
+    label: string;
+  } | null>(null);
   // FR-016: Interactive editable Dynamic Input (DYNMODE) HUD fields
   const [dynDist, setDynDist] = useState('');
   const [dynAng, setDynAng] = useState('');
@@ -444,6 +447,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     trackedPoints.current = [];
   }, [cancelToken, blockEditorFields]);
 
+  // An unconsumed override must not leak into a new command or another drawing.
+  useLayoutEffect(() => {
+    setOneShotOsnap(null);
+  }, [cancelToken, blockEditorFields, doc.id, doc.activeSpace]);
+
   // Never leave a click-click selection box dangling across tab switches, space switches,
   // modal dialogs, zoom commands (ZE/ZW/Named Views), or non-SELECT commands.
   useLayoutEffect(() => {
@@ -530,7 +538,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if (e.defaultPrevented || document.querySelector('.modal-backdrop:not(.modal-docked-host), [aria-modal="true"], .ribbon-slideout')) return;
         const copyConfirmation = document.querySelector('.compare-import-confirm');
         if (contextMenu || osnapMenu) {
-          if (copyConfirmation) {
+          if (osnapMenu || copyConfirmation) {
             e.preventDefault();
             e.stopImmediatePropagation();
             setContextMenu(null);
@@ -1501,7 +1509,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const buildSnapDoc = (baseDoc: CadDocument, placingLeaderTip = false): CadDocument => {
     // At the leader tip, snap to the contour by default. A deliberate one-shot snap still takes precedence.
-    const mode = oneShotOsnap ?? (placingLeaderTip && baseDoc.settings.osnapEnabled ? 'nearest' : null);
+    const mode = oneShotOsnap?.mode ?? (placingLeaderTip && baseDoc.settings.osnapEnabled ? 'nearest' : null);
     return mode
       ? {
           ...baseDoc,
@@ -1804,6 +1812,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const handleMouseDown = (e: React.MouseEvent) => {
     setContextMenu(null);
     setOsnapMenu(null);
+    if (osnapMenu) return;
     // FR-018: Palm rejection — ignore single-finger touch drawing clicks when stylusOnlyDraw is enabled
     if (doc.settings.stylusOnlyDraw && lastPointerTypeRef.current === 'touch' && e.button === 0) {
       return;
@@ -2567,7 +2576,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       onMouseMove={handleMouseMove}
       onMouseDown={(e) => {
         handleMouseDown(e);
-        if (oneShotOsnap && e.button === 0) setOneShotOsnap(null);
+        if (oneShotOsnap && !osnapMenu && e.button === 0) setOneShotOsnap(null);
       }}
       onMouseUp={handleMouseUp}
       onMouseLeave={() => {
@@ -2689,6 +2698,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {activeCommand && doc.activeSpace === 'model' && (
           <div className="canvas-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
+            {!isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
+              <button
+                type="button"
+                className={oneShotOsnap ? 'cmd-badge snap-picker' : 'mini-btn snap-picker'}
+                title={__tr("ONE-SHOT OSNAP OVERRIDE")}
+                aria-expanded={!!osnapMenu}
+                onClick={(event) => {
+                  const canvas = containerRef.current?.getBoundingClientRect();
+                  if (!canvas) return;
+                  const button = event.currentTarget.getBoundingClientRect();
+                  setOsnapMenu(osnapMenu ? null : { x: button.left - canvas.left, y: button.bottom - canvas.top + 6 });
+                }}
+              >
+                1× {oneShotOsnap ? __tr(oneShotOsnap.label, 'snap') : 'OSNAP'} ▾
+              </button>
+            )}
             <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
             {doc.settings.inferConstraints &&
               ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC'].includes(activeCommand.name) && (
@@ -2981,11 +3006,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       {osnapMenu && (
         <div
           className="cad-context-menu"
-          style={{ left: Math.min(osnapMenu.x, size.width - 200), top: Math.min(osnapMenu.y, size.height - 320) }}
+          style={{
+            left: Math.max(0, Math.min(osnapMenu.x, size.width - 220)),
+            top: Math.max(0, Math.min(osnapMenu.y, size.height - 330)),
+            maxHeight: Math.min(size.height, 330), overflowY: 'auto',
+          }}
           onMouseDown={(e) => e.stopPropagation()}
         >
           <div style={{ padding: '4px 10px', fontSize: 11, opacity: 0.65, fontWeight: 600 }}>
-            {__tr("ONE-SHOT OSNAP OVERRIDE")} {oneShotOsnap ? `(${oneShotOsnap.toUpperCase()})` : ''}
+            {__tr("ONE-SHOT OSNAP OVERRIDE")} {oneShotOsnap ? `(${oneShotOsnap.mode.toUpperCase()})` : ''}
           </div>
           {(
             [
@@ -3004,7 +3033,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               type="button"
               onClick={() => {
                 setOsnapMenu(null);
-                setOneShotOsnap(mode);
+                setOneShotOsnap({ mode, label });
               }}
             >
               {__tr(label, 'snap')} <span>{mode.slice(0, 3).toUpperCase()}</span>

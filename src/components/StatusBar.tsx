@@ -60,6 +60,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const [showConstrMenu, setShowConstrMenu] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const langWrapRef = useRef<HTMLDivElement | null>(null);
+  const osnapWrapRef = useRef<HTMLDivElement | null>(null);
   const tr = (text: string, ctx?: string) => trUi(text, uiLang, ctx);
   const s = doc.settings;
 
@@ -80,6 +81,28 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [showLangMenu]);
+
+  useEffect(() => {
+    if (!showOsnapMenu) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (osnapWrapRef.current?.contains(event.target as Node)) return;
+      // Suppress the compatibility mousedown that would also place a point or start a window.
+      if (event.target instanceof Element && event.target.closest('.cad-viewport')) event.preventDefault();
+      setShowOsnapMenu(false);
+    };
+    const dismissEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setShowOsnapMenu(false);
+    };
+    window.addEventListener('pointerdown', dismissOutside, true);
+    window.addEventListener('keydown', dismissEscape, true);
+    return () => {
+      window.removeEventListener('pointerdown', dismissOutside, true);
+      window.removeEventListener('keydown', dismissEscape, true);
+    };
+  }, [showOsnapMenu]);
 
   // Preview toggles stay visible if the drawing already uses them, so state is never stranded.
   const showConstrToggle =
@@ -260,7 +283,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         </div>
 
         {/* OSNAP with snap mode checklist */}
-        <div className="st-pop-wrap">
+        <div className="st-pop-wrap" ref={osnapWrapRef}>
           <button
             type="button"
             className={`st-btn ${s.osnapEnabled ? 'on' : ''}`}
@@ -279,6 +302,8 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
               setShowLangMenu(false);
             }}
             title={tr('Configure Object Snap Modes')}
+            aria-label={tr('Configure Object Snap Modes')}
+            aria-expanded={showOsnapMenu}
           >
             ▾
           </button>

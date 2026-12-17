@@ -9462,12 +9462,18 @@ describe('Council R35 Regression Suite — Non-Leaking Nested INSERT Visibility,
     // Point on clipped-away rim at 225° is far outside pick tolerance
     const clippedRimPt = { x: 100 - 1000 * Math.SQRT1_2, y: 100 - 1000 * Math.SQRT1_2 };
     expect(entityDistanceToPoint(clippedCircleIns, clippedRimPt, doc)).toBeGreaterThan(100);
-    // Center OSNAP works both near center (100,100) and when hovering near visible rim!
+    // Running snaps acquire the center directly. Explicit Center also works from the visible rim.
     const snapCenter = resolveSnap({ x: 100.02, y: 99.98 }, doc, 1);
     expect(snapCenter.kind).toBe('center');
     expect(snapCenter.point.x).toBeCloseTo(100, 5);
     expect(snapCenter.point.y).toBeCloseTo(100, 5);
-    const snapFromRim = resolveSnap({ x: 100 + 1000 * Math.cos(0.4), y: 100 + 1000 * Math.sin(0.4) }, doc, 1);
+    const rim = { x: 100 + 1000 * Math.cos(0.4), y: 100 + 1000 * Math.sin(0.4) };
+    expect(resolveSnap(rim, doc, 1).kind).not.toBe('center');
+    for (const key of Object.keys(doc.settings.osnapModes) as (keyof typeof doc.settings.osnapModes)[]) {
+      doc.settings.osnapModes[key] = key === 'center';
+    }
+    expect(resolveSnap(clippedRimPt, doc, 1).kind).not.toBe('center');
+    const snapFromRim = resolveSnap(rim, doc, 1);
     expect(snapFromRim.kind).toBe('center');
     expect(snapFromRim.point.x).toBeCloseTo(100, 5);
     expect(snapFromRim.point.y).toBeCloseTo(100, 5);

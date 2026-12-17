@@ -89,7 +89,6 @@ export interface SnapResult {
 interface SnapCandidate {
   point: Point2D;
   kind: SnapKind;
-  rimCenter?: boolean;
   priority: number; // lower is higher priority
   dist: number;
   guides?: GuideRay[];
@@ -419,6 +418,39 @@ function collectCompositeChildEntities(
   return out;
 }
 
+// Shift + right-click > Center isolates this mode for one pick. With running
+// snaps, moving over a curve should never acquire a distant point instead.
+function centerOnly(modes: CadDocument['settings']['osnapModes']): boolean {
+  for (const key in modes) {
+    if (key !== 'center' && modes[key as keyof typeof modes]) return false;
+  }
+  return modes.center;
+}
+
+function collectCurveCenter(
+  entity: Extract<CadEntity, { type: 'circle' | 'donut' | 'arc' }>,
+  cursor: Point2D,
+  modes: CadDocument['settings']['osnapModes'],
+  aperture: number,
+  out: SnapCandidate[],
+  entityId?: string,
+): void {
+  const dCenter = dist(cursor, entity.center);
+  const allowRim = centerOnly(modes);
+  if (dCenter > aperture && !allowRim) return;
+  const dRim = entity.type === 'arc'
+    ? closestPointOnArc(cursor, entity).dist
+    : Math.abs(dCenter - (entity.type === 'circle' ? entity.radius : entity.outerRadius));
+  // On small holes both targets can fit in the aperture. Respect the closer one.
+  const direct = dCenter <= aperture && (dCenter <= dRim || allowRim);
+  const indirect = allowRim && dRim <= aperture * 0.8;
+  if (!direct && !indirect) return;
+  out.push({
+    point: entity.center, kind: 'center', priority: 3, entityId, pointIndex: 2,
+    dist: indirect ? Math.min(dCenter, dRim) : dCenter,
+  });
+}
+
 function collectEntitySnapCandidates(
   entity: CadEntity,
   cursor: Point2D,
@@ -494,14 +526,7 @@ function collectEntitySnapCandidates(
     case 'circle':
     case 'donut': {
       const r = entity.type === 'circle' ? entity.radius : entity.outerRadius;
-      if (m.center) {
-        // Also allow hovering near rim to snap to center (classic AutoCAD behavior!)
-        const dCenter = dist(cursor, entity.center);
-        const dRim = Math.abs(dCenter - r);
-        if (dCenter <= aperture || dRim <= aperture * 0.8) {
-          out.push({ point: entity.center, kind: 'center', priority: 3, dist: Math.min(dCenter, dRim), rimCenter: dRim < dCenter && dRim <= aperture * 0.8, entityId: topId, pointIndex: 2 });
-        }
-      }
+      if (m.center) collectCurveCenter(entity, cursor, m, aperture, out, topId);
       if (m.quadrant) {
         push({ x: entity.center.x + r, y: entity.center.y }, 'quadrant', 3);
         push({ x: entity.center.x - r, y: entity.center.y }, 'quadrant', 3);
@@ -531,13 +556,7 @@ function collectEntitySnapCandidates(
       if (m.midpoint) {
         push(arcMidpoint(entity), 'midpoint', 2);
       }
-      if (m.center) {
-        const dCenter = dist(cursor, entity.center);
-        const dRim = closestPointOnArc(cursor, entity).dist;
-        if (dCenter <= aperture || dRim <= aperture * 0.8) {
-          out.push({ point: entity.center, kind: 'center', priority: 3, dist: Math.min(dCenter, dRim), rimCenter: dRim < dCenter && dRim <= aperture * 0.8, entityId: topId, pointIndex: 2 });
-        }
-      }
+      if (m.center) collectCurveCenter(entity, cursor, m, aperture, out, topId);
       if (m.quadrant) {
         for (const ang of [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5]) {
           if (isAngleOnArc(ang, entity.startAngle, entity.endAngle, !!entity.clockwise)) {
@@ -1134,8 +1153,6 @@ export function resolveSnap(
         // Prioritize geometric snaps over 'nearest', then pick closest
         if (a.kind === 'nearest' && b.kind !== 'nearest') return 1;
         if (b.kind === 'nearest' && a.kind !== 'nearest') return -1;
-        // Hovering over the rim is a shortcut to a remote center, never a competing point on the curve.
-        if (!!a.rimCenter !== !!b.rimCenter) return a.rimCenter ? 1 : -1;
         if (Math.abs(a.dist - b.dist) > apertureWorld * 0.25) return a.dist - b.dist;
         return a.priority - b.priority;
       });
