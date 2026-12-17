@@ -99,6 +99,7 @@ import {
   anchorsForConstraints,
   explainConstraintFailure,
   constraintKindName,
+  dimensionTargetLabel,
   describeConstraint,
   paramLang,
   planMinimalAutoConstraints,
@@ -1797,7 +1798,7 @@ export function tryStartV3Command(
             entityIds: orderedSel.map((e) => e.id),
             numbers: [measured],
             points: [],
-            prompt: paramMsg('dcValue', { cmd, label: constraintKindName(dcSpec.kind), val: measured.toFixed(prec) }),
+            prompt: paramMsg('dcValue', { cmd, label: dimensionTargetLabel(dcSpec.kind, orderedSel), val: measured.toFixed(prec) }),
             options: [{ label: paramMsg('lockChip', { val: measured.toFixed(prec) }), keyword: exactValueText(measured) }],
           },
         };
@@ -3127,7 +3128,7 @@ export function tryHandleV3CommandPoint(
                 entityIds: [hit.id],
                 clickPoints: clicks1,
                 numbers: [measured1],
-                prompt: paramMsg('dcValueOrSecond', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: measured1.toFixed(prec) }),
+                prompt: paramMsg('dcValueOrSecond', { cmd: state.name, label: dimensionTargetLabel(dcSpec.kind, [hit]), val: measured1.toFixed(prec) }),
                 options: [{ label: paramMsg('lockChip', { val: measured1.toFixed(prec) }), keyword: exactValueText(measured1) }],
               },
             };
@@ -3160,7 +3161,7 @@ export function tryHandleV3CommandPoint(
               entityIds: [e1.id, hit.id],
               clickPoints: clicks2,
               numbers: [measured2],
-              prompt: paramMsg('dcValue', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: measured2.toFixed(prec) }),
+              prompt: paramMsg('dcValue', { cmd: state.name, label: dimensionTargetLabel(dcSpec.kind, [e1, hit]), val: measured2.toFixed(prec) }),
               options: [{ label: paramMsg('lockChip', { val: measured2.toFixed(prec) }), keyword: exactValueText(measured2) }],
             },
           };

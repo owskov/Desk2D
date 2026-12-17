@@ -944,7 +944,12 @@ export async function runCadWorkflowsSuite({
         await waitRaf(page);
         await openDimBuilder();
         await page.locator('[data-testid=\"constraint-kind-radius\"]').click();
-        await page.locator('[data-testid="constraint-value-input"]').fill('18');
+        // Let the measured radius settle before fill selects and replaces the current text.
+        const radiusInput = page.getByTestId('constraint-value-input');
+        await page.waitForFunction(() => document.querySelector('[data-testid="constraint-value-input"]')?.value === '32',
+          null, { timeout: 4000 });
+        await radiusInput.fill('18');
+        assert(await radiusInput.inputValue() === '18', 'Radius input should contain exactly 18 before Apply');
         await page.locator('[data-testid="constraint-primary-btn"]').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
         cir = (await getActiveDoc(page)).entities.find((e) => e.type === 'circle');

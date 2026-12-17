@@ -170,6 +170,76 @@ export default {
         const feedback = await page.getByTestId('ribbon-feedback').boundingBox();
         assert(feedback && feedback.x + feedback.width <= viewport.width, 'Danish preview top bar clips the Feedback button');
       }
+      await recordStep('Cancel Radius before sizing a line', 'Radius → Esc → Length', 'Both pick orders, intentional distance and Undo', async () => {
+        const original = page.viewportSize();
+        const checkPrompt = async (label, value) => {
+          const prompt = page.getByTestId('cli-prompt');
+          const text = await prompt.innerText();
+          assert(await prompt.isVisible() && text.includes(label), `Expected ${label} in visible prompt, got ${text}`);
+          const chip = page.locator('.cli-opt-chip').filter({ hasText: value });
+          assert(await chip.isVisible(), `Missing measured option ${value}: ${text}`);
+        };
+        try {
+          for (const size of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
+            await page.setViewportSize(size);
+            for (const preselect of [true, false]) {
+              const label = `${size.width} ${preselect ? 'circle first' : 'Radius first'}`;
+              const [top, leg, hole] = await sketch([
+                line('0,0', '75,0'), line('75,0', '75,-65'), circle('0,-85', 10),
+              ], ['-35,-115', '155,35']);
+              const initial = await getActiveDoc(page);
+              const unchanged = (doc) => {
+                const c = ent(doc, hole);
+                assert(near(c.center.x, 0) && near(c.center.y, -85) && near(c.radius, 10), `${label}: circle changed`);
+                assert(sameLine(ent(doc, leg), ent(initial, leg)), `${label}: vertical leg moved`);
+              };
+              if (preselect) await clickWorld(10, -85);
+              await ribbon('DCRADIUS');
+              if (!preselect) await clickWorld(10, -85);
+              await checkPrompt('Radius', '10.00');
+              await page.keyboard.press('Escape');
+              await waitRaf(page);
+              const cancelled = await summary();
+              assert(!cancelled.activeCommand && !cancelled.selectionIds.length, `${label}: one Esc left Radius or its selection active`);
+              await clickWorld(37.5, 0);
+              const selected = (await summary()).selectionIds;
+              assert(selected.length === 1 && selected[0] === top, `${label}: expected only the 75 mm line`);
+              await ribbon('DCDISTANCE');
+              await checkPrompt(danishReview ? 'Længde' : 'Length', '75.00');
+              await submitCli(page, '120');
+              await waitRaf(page);
+              const sized = await getActiveDoc(page);
+              const rule = cons(sized)[0];
+              assert(cons(sized).length === 1 && rule.kind === 'distance' && rule.entityIds.length === 1 && rule.entityIds[0] === top,
+                `${label}: expected one single-line dimension`);
+              assert(sameLine(ent(sized, top), { p1: { x: 0, y: 0 }, p2: { x: 120, y: 0 } }, 1e-3), `${label}: incorrect extension`);
+              unchanged(sized);
+              await visibleBadge([rule.id]);
+              await undo();
+              const restored = await getActiveDoc(page);
+              unchanged(restored);
+              assert(!cons(restored).length && sameLine(ent(restored, top), ent(initial, top)), `${label}: Undo failed`);
+            }
+            await escapeAll();
+            await clickWorld(10, -85);
+            await clickWorld(37.5, 0);
+            await ribbon('DCDISTANCE');
+            await checkPrompt(danishReview ? 'Afstand' : 'Distance', '85.00');
+            await page.keyboard.press('Enter');
+            await waitRaf(page);
+            const paired = await getActiveDoc(page);
+            const pair = cons(paired)[0];
+            assert(pair?.kind === 'distance' && pair.entityIds.length === 2 && near(len(paired.entities[0]), 75),
+              `${size.width}: intentional two-object distance failed`);
+            await undo();
+            assert(!cons(await getActiveDoc(page)).length, 'Undo did not remove the two-object distance');
+          }
+        } finally {
+          await page.setViewportSize(original);
+        }
+        return '1280×800 and 1920×1080, both orders: one Esc, length 75 → 120, circle fixed, intentional distance 85, Undo';
+      });
+
       // ── 1. Ribbon reachability + verb-first for all 25 commands ──────────────────────────────
       await recordStep('Parametric: every command on the Ribbon, verb-first with 0 selection', 'Ribbon > Parametric > each button', 'Verb-First (0 selection) + Esc', async () => {
         await sketch([line('0,0', '120,0'), circle('60,60', 10)]);

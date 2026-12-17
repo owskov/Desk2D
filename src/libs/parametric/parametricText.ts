@@ -370,6 +370,18 @@ export function constraintKindName(kind: Kind, lang?: AppLanguage): string {
   return CONSTRAINT_KIND_NAMES[l]?.[kind] ?? enBase;
 }
 
+/** Disambiguate the shared Length / distance tool once its targets are known. */
+export function dimensionTargetLabel(kind: Kind, targets: readonly CadEntity[], lang?: AppLanguage): string {
+  const l = paramLang(lang);
+  if (kind === 'distance') {
+    if (targets.length === 2) {
+      return `${trUi('Distance', l)} · ${entityTypeName(targets[0].type, l)} ↔ ${entityTypeName(targets[1].type, l)}`;
+    }
+    if (targets[0]?.type === 'line') return `${trUi('Length', l)} · ${entityTypeName('line', l)}`;
+  }
+  return constraintKindName(kind, l);
+}
+
 export function constraintKindHelp(kind: Kind, lang?: AppLanguage): string {
   const l = paramLang(lang);
   const enBase = CONSTRAINT_KIND_HELP.en[kind] ?? '';

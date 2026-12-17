@@ -9,7 +9,7 @@ import { deserializeProject, serializeProject } from '../export/projectIO';
 import { createConstrainPickCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { analyzeParametricDof, solveConstraintsSafe, solveGripPreviewComponent } from './dofAnalyzer';
 import { tryApplyConstraintSafely } from './constraintHelpers';
-import { describeConstraint } from './parametricText';
+import { describeConstraint, dimensionTargetLabel } from './parametricText';
 import { CONSTRAINT_SOLVE_TOLERANCE, movesPinnedPoint, solveConstraints } from './solver';
 import { measureJoinedLineAngle } from './inference';
 import { anchorsForConstraints } from './minimalSolver';
@@ -20,6 +20,26 @@ const L = (id: string, a: [number, number], b: [number, number]): CadEntity =>
   ({ ...base, id, type: 'line', p1: { x: a[0], y: a[1] }, p2: { x: b[0], y: b[1] } }) as CadEntity;
 const C = (id: string, c: [number, number], r: number): CadEntity =>
   ({ ...base, id, type: 'circle', center: { x: c[0], y: c[1] }, radius: r }) as CadEntity;
+
+it('distinguishes a line length from the distance to a circle before applying a value', () => {
+  const doc = createBlankDocument();
+  const top = L('top', [0, 0], [75, 0]);
+  const circle = C('hole', [0, -85], 10);
+  doc.entities = [top, circle];
+  const length = startCommand('DCDISTANCE', doc, new Set(['top'])).nextState!;
+  expect(length.prompt).toContain('Length · line');
+  expect(length.numbers).toEqual([75]);
+  const distance = startCommand('DCDISTANCE', doc, new Set(['hole', 'top'])).nextState!;
+  expect(distance.prompt).toContain('Distance · circle ↔ line');
+  expect(distance.numbers).toEqual([85]);
+  expect(dimensionTargetLabel('distance', [top], 'da')).toBe('Længde · linje');
+  expect(dimensionTargetLabel('distance', [circle, top], 'da')).toBe('Afstand · cirkel ↔ linje');
+  const picking = startCommand('DCDISTANCE', doc, new Set()).nextState!;
+  const first = handleCommandPoint(picking, { x: 25, y: 0 }, doc, 1).nextState!;
+  expect(first.prompt).toContain('Length · line');
+  const second = handleCommandPoint(first, { x: 10, y: -85 }, doc, 1).nextState!;
+  expect(second.prompt).toContain('Distance · line ↔ circle');
+});
 
 /** The plate (120 × 60, three holes) and the shelf bracket from the review film. */
 function fixture(): CadDocument {
