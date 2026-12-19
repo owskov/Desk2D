@@ -309,3 +309,32 @@ describe('Smart Dimension: synthetic DXF plates', () => {
     expect(mgr.getDocument().entities).toEqual(before.entities);
   });
 });
+
+describe('External radial labels', () => {
+  it('connects each outside label to the rim without moving its measured points', () => {
+    const doc = createBlankDocument();
+    for (const dimType of ['radius', 'diameter'] as const) {
+      for (const textPos of [{ x: 80, y: 20 }, { x: -55, y: 110 }, { x: 0, y: -70 }, { x: 6, y: 0 }]) {
+        const d: DimensionEntity = { ...makeBaseProps(doc), type: 'dimension', dimType,
+          p1: { x: 0, y: 0 }, p2: { x: 15, y: 0 }, textPos };
+        const before = structuredClone(d);
+        const g = computeDimensionGeometry(d, doc, true);
+        expect(computeDimensionGeometry(d, doc).ext1End).toBeUndefined();
+        expect(d).toEqual(before);
+        expect(g.value).toBe(dimType === 'radius' ? 15 : 30);
+        expect(g.textPoint).toEqual(textPos);
+        const len = Math.hypot(textPos.x, textPos.y);
+        if (len < 15) {
+          expect(g.ext1End).toBeUndefined();
+          continue;
+        }
+        expect(g.ext1Start).toEqual(g.dimLineEnd);
+        expect(Math.hypot(g.dimLineEnd.x, g.dimLineEnd.y)).toBeCloseTo(15, 8);
+        const end = g.ext1End!;
+        expect(end.x * textPos.y - end.y * textPos.x).toBeCloseTo(0, 8);
+        expect(Math.hypot(end.x, end.y)).toBeGreaterThan(15);
+        expect(Math.hypot(end.x, end.y)).toBeLessThan(len);
+      }
+    }
+  });
+});

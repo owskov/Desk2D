@@ -187,6 +187,11 @@ export function useSidePanelAutoHide(id: SidePanelId, side: DockSide, active: bo
       const t = e.target;
       if (!(t instanceof Element)) return;
       if (panel.contains(t) || tabEl?.contains(t)) return;
+      // Closing on pointerdown would move the command button before its click.
+      if (t.closest('.drafting-prompt > button, .drafting-prompt [data-testid="dyn-input-hud"]')) {
+        cancel();
+        return;
+      }
       // Ribbon toggles for this panel close it themselves on click; commit a field edit first anyway
       // (WebKit does not move focus to a clicked button).
       if (t.closest(`[data-dock-toggle="${id}"]`)) {

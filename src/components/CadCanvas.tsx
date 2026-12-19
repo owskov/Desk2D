@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { commandPrompt } from '@core/commandDisplay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -31,6 +32,7 @@ import {
   LineEntity,
   MAX_CAMERA_ZOOM,
   MIN_CAMERA_ZOOM,
+  parseCadInput,
   parseNumberExpr,
   pickBestEntity,
   resolveSnap,
@@ -109,6 +111,7 @@ interface ActiveGripState extends EntityGrip {
 }
 
 interface CadCanvasProps {
+  drawingTabId: string;
   doc: CadDocument;
   selectedIds: Set<string>;
   activeCommand: ActiveCommandState | null;
@@ -145,6 +148,10 @@ interface CadCanvasProps {
   onPowerTrim?: (strokePts: Point2D[], extendMode: boolean) => void;
   /** Freehand drag stroke for SKETCH (world points, world units per screen pixel). */
   onCommandStroke?: (strokePts: Point2D[], pixelSize: number) => void;
+  rotationDraft?: string;
+  submitRotationDraft?: () => void;
+  clearRotationDraft?: () => void;
+  onLeaveReferenceAngle?: (value: string, backwards: boolean) => void;
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
   onFinishOrRepeat: () => void;
   onCancelCommand: () => void;
@@ -177,12 +184,16 @@ interface CadCanvasProps {
   canvasRefExternal: React.RefObject<HTMLCanvasElement | null>;
 }
 
+// The angle editor is offset beyond the usual snap and polar adjustments.
+const angleHud = { width: 104, height: 34, gap: 48, margin: 8 };
+
 function stripLeadingCommandName(cmdName: string, prompt: string): string {
   const esc = cmdName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return prompt.replace(new RegExp(`^${esc}\\s*:?\\s*`, 'i'), '');
 }
 
 export const CadCanvas: React.FC<CadCanvasProps> = ({
+  drawingTabId,
   doc,
   selectedIds,
   activeCommand,
@@ -208,6 +219,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCommandPoint,
   onPowerTrim,
   onCommandStroke,
+  rotationDraft,
+  submitRotationDraft,
+  clearRotationDraft,
+  onLeaveReferenceAngle,
   onCommandInput,
   onFinishOrRepeat,
   onCancelCommand,
@@ -260,6 +275,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [dynDist, setDynDist] = useState('');
   const [dynAng, setDynAng] = useState('');
   const [dynFieldFocused, setDynFieldFocused] = useState<'dist' | 'ang' | null>(null);
+  const [angleOrigin, setAngleOrigin] = useState<Point2D | null>(null);
   const [dynAnchor, setDynAnchor] = useState<Point2D | null>(null);
   const dynDistRef = useRef<HTMLInputElement>(null);
   const dynAngRef = useRef<HTMLInputElement>(null);
@@ -452,24 +468,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setOneShotOsnap(null);
   }, [cancelToken, blockEditorFields, doc.id, doc.activeSpace]);
 
+  // A reopened F2D can have the same document id in a different tab.
   // Never leave a click-click selection box dangling across tab switches, space switches,
   // modal dialogs, zoom commands (ZE/ZW/Named Views), or non-SELECT commands.
   useLayoutEffect(() => {
     if (activeCommand?.mode === 'SELECT') return;
     setSelectionBox(null);
-  }, [doc.id, doc.activeSpace, modalOpen, zoomSignal, activeCommand?.name, activeCommand?.mode]);
+  }, [drawingTabId, doc.id, doc.activeSpace, modalOpen, zoomSignal, activeCommand?.name, activeCommand?.mode]);
 
   useLayoutEffect(() => {
     if (!activeGrip) return;
     const { entityId } = activeGrip;
-    if (selectedIds.has(entityId) && doc.entities.some((entity) => entity.id === entityId)) return;
-    // Cut, erase, and Undo can remove the owner without leaving the canvas or editor.
+    // A repeated command owns the next click even when the grip owner stays selected.
+    if (!activeCommand && selectedIds.has(entityId) && doc.entities.some((entity) => entity.id === entityId)) return;
     blockGripPress.current = null;
     setActiveGrip(null);
     setHoveredGrip(null);
     setSnap(null);
     trackedPoints.current = [];
-  }, [activeGrip, doc.entities, selectedIds]);
+  }, [activeCommand, activeGrip, doc.entities, selectedIds]);
 
   // Track Ctrl key state for temporary live constraint inference suspension while drawing,
   // and handle capture-phase Delete/Escape on active constraint badges before App's global keydown runs!
@@ -721,9 +738,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return () => window.removeEventListener('mouseup', onWinMouseUp);
   }, []);
 
-  // Clear snap & OTrack points when returning to idle
+  const needsReferenceAngle = activeCommand?.name === 'ROTATE' && activeCommand.mode === 'REF_BASE';
+
+  // Clear point aids when idle or waiting for the numeric reference angle.
   useEffect(() => {
-    if (!activeCommand && !activeGrip) {
+    if ((!activeCommand && !activeGrip) || needsReferenceAngle) {
       setSnap(null);
       setLiveInference(null);
       trackedPoints.current = [];
@@ -733,11 +752,31 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setDynDist('');
       setDynAng('');
     }
-  }, [activeCommand, activeGrip]);
+  }, [activeCommand, activeGrip, needsReferenceAngle]);
+
+  // A new reference direction takes an absolute angle. The engine subtracts the reference.
+  const referenceDirection = activeCommand?.name === 'ROTATE' && activeCommand.mode === 'REF_NEW';
+  const rotateDegrees = activeCommand?.name === 'ROTATE' && activeCommand.step === 1 &&
+    (referenceDirection || (!activeCommand.mode && activeCommand.pendingText !== 'COPY')) && !activeCommand.pointModifier;
+
+  useEffect(() => {
+    if (!rotateDegrees) setAngleOrigin(null);
+  }, [rotateDegrees]);
+
+  // A focused command line can receive degrees instead of the DYN editor.
+  // Use the same scalar as Enter for the preview, readout and placement click.
+  const cliAngle = useMemo(() => {
+    if (!rotateDegrees || !rotationDraft || !doc.settings.dynInput) return null;
+    const input = parseCadInput(rotationDraft);
+    return input.kind === 'number' ? input.value : null;
+  }, [rotateDegrees, rotationDraft, doc.settings.dynInput]);
+  const typedRotation = cliAngle ?? (rotateDegrees && dynFieldFocused === 'ang' && doc.settings.dynInput
+    ? parseNumberExpr(dynAng) : null);
 
   // FR-016: Capture Tab or numeric/sign keystrokes during base-point commands to focus Dynamic Input HUD directly
   useEffect(() => {
     const dynActive =
+      !needsReferenceAngle &&
       doc.activeSpace === 'model' &&
       doc.settings.dynInput &&
       !doc.settings.suppressCursorBadges &&
@@ -754,25 +793,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const isTab = e.key === 'Tab';
       const isNumLead = e.key.length === 1 && /^[0-9.\-]$/.test(e.key);
       if (!isTab && !isNumLead) return;
-      if (!dynDistRef.current) return;
+      const field = rotateDegrees ? dynAngRef.current : dynDistRef.current;
+      if (!field) return;
 
       e.preventDefault();
       e.stopPropagation();
       setDynAnchor((prev) => prev ?? cursorScreenRef.current ?? { x: sizeRef.current.width * 0.5, y: sizeRef.current.height * 0.5 });
       if (isNumLead) {
-        setDynDist(e.key);
-        dynDistRef.current.focus();
-      } else {
-        dynDistRef.current.focus();
-        dynDistRef.current.select();
+        if (rotateDegrees) setDynAng(e.key);
+        else setDynDist(e.key);
       }
+      field.focus();
+      if (isTab) field.select();
     };
     window.addEventListener('keydown', onKeyDownCapture, true);
     return () => window.removeEventListener('keydown', onKeyDownCapture, true);
-  }, [doc.activeSpace, doc.settings.dynInput, doc.settings.suppressCursorBadges, activeCommand?.basePoint, onCommandInput]);
+  }, [needsReferenceAngle, doc.activeSpace, doc.settings.dynInput, doc.settings.suppressCursorBadges, activeCommand?.basePoint, onCommandInput, rotateDegrees]);
 
-  // Observe container resize & scale zoom proportionally so fitted views stay inside viewport
-  useEffect(() => {
+  // A click can arrive after layout changes but before ResizeObserver runs.
+  // Share the observer's camera/size calculation with input, before hit testing.
+  const syncViewport = useRef<((rect?: DOMRect) => void) | null>(null);
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     // The symbol palette is a placement tool: keep its full stamping area
@@ -783,8 +824,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     let resizeBase: { width: number; height: number; zoom: number; applied: number } | undefined;
     let windowWidth = window.innerWidth;
     let windowHeight = window.innerHeight;
-    const update = () => {
-      const rect = el.getBoundingClientRect();
+    const update = (rect: DOMRect) => {
       const next = { width: Math.max(100, Math.floor(rect.width)), height: Math.max(100, Math.floor(rect.height)) };
       const prev = prevSizeRef.current;
       const windowResized = windowWidth !== window.innerWidth || windowHeight !== window.innerHeight;
@@ -830,10 +870,23 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       prevSizeRef.current = next;
       setSize(next);
     };
-    update();
-    const ro = new ResizeObserver(update);
+    update(el.getBoundingClientRect());
+    const sync = (rect = el.getBoundingClientRect()) => {
+      const prev = prevSizeRef.current;
+      if (windowWidth === window.innerWidth && windowHeight === window.innerHeight &&
+          prev?.width === Math.max(100, Math.floor(rect.width)) &&
+          prev.height === Math.max(100, Math.floor(rect.height))) return;
+      // Publish both before React dispatches the placement event. Stable frames
+      // take the fast path above without a state update or an extra render.
+      flushSync(() => update(rect));
+    };
+    syncViewport.current = sync;
+    const ro = new ResizeObserver(() => sync());
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      syncViewport.current = null;
+      ro.disconnect();
+    };
   }, []);
 
   // Pane geometry helpers (identical coordinate system for Single & Split VPORTS!)
@@ -946,6 +999,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     });
   });
 
+  // One solved preview feeds both the line and the length. The drawing stays untouched until the next click.
+  const lineEnd = useMemo(() => {
+    if (!activeGrip || activeCommand || activeGrip.isDynamic || doc.activeSpace !== 'model' ||
+        (activeGrip.gripId !== 'p1' && activeGrip.gripId !== 'p2')) return null;
+    const line = doc.entities.find(e => e.id === activeGrip.entityId);
+    if (line?.type !== 'line') return null;
+    const moved = applyEntityGripMove(line, activeGrip.gripId, snap?.point ?? activeGrip.point);
+    const entities = solveGripPreviewComponent(doc, line, moved);
+    const preview = entities.find(e => e.id === line.id);
+    return preview?.type === 'line' ? { entities, length: dist(preview.p1, preview.p2) } : null;
+  }, [activeGrip, activeCommand, doc, snap]);
+
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
   const drawOverlayRef = useRef<(camOverride?: CameraState | null) => void>(() => {});
   /** Pane under the mouse (index + zoom), updated on every pointer move */
@@ -972,7 +1037,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // On a layout the cursor is in paper millimetres (model snaps do not apply there).
     const effectiveCursor = doc.activeSpace !== 'model' ? cursorWorld : liveInference ? liveInference.point : snap ? snap.point : cursorWorld;
-    if (activeGrip && effectiveCursor) {
+    if (lineEnd) {
+      previewEntities = lineEnd.entities;
+    } else if (activeGrip && effectiveCursor) {
       const target = doc.entities.find((e) => e.id === activeGrip.entityId);
       if (target) {
         if (activeGrip.isDynamic && target.type === 'insert') {
@@ -1001,7 +1068,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           viewZoom = (active.index === 0 ? (activeCam ?? doc.camera) : (paneCameras[active.index] ?? active.defaultCamera)).zoom;
         }
       }
-      const prev = computeCommandPreview(activeCommand, effectiveCursor ?? null, doc, viewZoom);
+      // Keep the preview on the entered direction, including when the mouse hasn't moved.
+      let previewPoint = effectiveCursor;
+      if (typedRotation !== null && activeCommand.basePoint) {
+        const base = activeCommand.basePoint;
+        const radius = Math.max(1, effectiveCursor ? dist(base, effectiveCursor) : 0);
+        const angle = typedRotation * Math.PI / 180;
+        previewPoint = { x: base.x + radius * Math.cos(angle), y: base.y + radius * Math.sin(angle) };
+      }
+      const prev = computeCommandPreview(activeCommand, previewPoint ?? null, doc, viewZoom);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
     }
@@ -1113,6 +1188,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       hoveredGrip,
       activeGrip,
       previewEntities,
+      referenceDirection,
       previewDimStyles: activeCommand?.previewDimStyles,
       rubberBands,
       selectionBox: effectiveSelectionBox,
@@ -1317,11 +1393,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     hoveredId,
     hoveredGrip,
     activeGrip,
+    lineEnd,
     selectionBox,
     snap,
     __tr,
     cursorScreen,
     cursorWorld,
+    typedRotation,
+    referenceDirection,
     activeCommand,
     theme,
     quickMeasureActive,
@@ -1409,15 +1488,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return pickBestEntity(doc, wp, tol)?.id ?? null;
   };
 
+  const gripSnap = (grip: ActiveGripState, wp: Point2D, zoom: number) =>
+    resolveSnap(wp, buildSnapDoc(doc), zoom, grip.point,
+      trackedPoints.current, new Set([grip.entityId]), hoveredLineRef.current);
+
   const finishGripMove = (grip: ActiveGripState, wp: Point2D, paneCam: CameraState) => {
     // Both click placement and drag-release use the event's pane/camera and a fresh snap.
     const freshGripSnap =
       typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M04_SNAP_DISABLED')
         ? { point: wp, kind: null }
-        : resolveSnap(
-            wp, buildSnapDoc(doc), paneCam.zoom, grip.point,
-            trackedPoints.current, new Set([grip.entityId]), hoveredLineRef.current,
-          );
+        : gripSnap(grip, wp, paneCam.zoom);
     const rawTargetPt = freshGripSnap.point;
     const targetPt =
       typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M02_GRIP_DROP_OFFSET')
@@ -1573,12 +1653,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return { cursor: cur, rect, label, snapKind: pick.kind };
   })();
 
-  const processMouseMoveRef = useRef<(clientX: number, clientY: number) => void>(() => {});
-  processMouseMoveRef.current = (clientX: number, clientY: number) => {
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
+  const lastPointer = useRef<{ clientX: number; clientY: number } | null>(null);
+  const processMouseMoveRef = useRef<(clientX: number, clientY: number, rect: DOMRect, resize?: boolean) => void>(() => {});
+  processMouseMoveRef.current = (clientX, clientY, rect, resize = false) => {
     const sp: Point2D = { x: clientX - rect.left, y: clientY - rect.top };
     setCursorScreen(sp);
+    if (rotateDegrees && !referenceDirection && doc.settings.dynInput) {
+      // The live angle follows drafting motion, but leave a clear path to its
+      // editor. Hold only the HUD, never the snap point or the rotation preview.
+      setAngleOrigin(prev => {
+        if (!prev || resize) return sp;
+        const { width, height, gap, margin } = angleHud;
+        const dx = (sp.x - prev.x) * (prev.x + gap + width <= rect.width - margin ? 1 : -1);
+        const dy = (sp.y - prev.y) * (prev.y + gap + height <= rect.height - margin ? 1 : -1);
+        return dx >= -3 && dx <= gap + width && dy >= -3 && dy <= gap + height ? prev : sp;
+      });
+    }
 
     if (doc.activeSpace !== 'model') {
       if (paperPanState.current) {
@@ -1663,6 +1753,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
 
+    if (needsReferenceAngle) {
+      onCursorMove(wp);
+      setHoveredId(null);
+      setHoveredGrip(null);
+      return;
+    }
     // Object-pick command steps (TRIM, OFFSET pick, DIMRADIUS, CENTERMARK, verb-noun SELECT, etc.):
     // Bypass OSNAP / Polar / Ortho / Grid so rim clicks on circles/arcs are NEVER hijacked to center!
     if (activeCommand && (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM')) {
@@ -1683,7 +1779,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         (activeCommand!.name === 'LINE' || activeCommand!.name === 'PLINE') &&
         Boolean(doc.settings.inferConstraints)) ||
       (Boolean(activeCommand || activeGrip) && doc.settings.osnapEnabled && doc.settings.osnapModes.parallel);
-    if (wantParallelRef) {
+    if (wantParallelRef && !resize) {
       const hitId = findEntityAtWorld(wp, paneCam.zoom);
       if (hitId) {
         const hitEnt = doc.entities.find((ent) => ent.id === hitId);
@@ -1698,18 +1794,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Active command or active grip -> run full OSNAP/Extended/Isoplane/Polar/Ortho/OTrack + Live Constraint Inference!
     if (activeCommand || activeGrip) {
-      const basePt = activeGrip ? activeGrip.point : activeCommand?.basePoint ?? null;
-      const exclude = activeGrip ? new Set([activeGrip.entityId]) : undefined;
-      const snapDoc = buildSnapDoc(doc, !activeGrip && placingLeaderTip);
-      const res = resolveSnap(
-        wp,
-        snapDoc,
-        paneCam.zoom,
-        basePt,
-        trackedPoints.current,
-        exclude,
-        hoveredLineRef.current,
-      );
+      const res = activeGrip
+        ? gripSnap(activeGrip, wp, paneCam.zoom)
+        : resolveSnap(wp, buildSnapDoc(doc, placingLeaderTip), paneCam.zoom, activeCommand?.basePoint ?? null,
+            trackedPoints.current, undefined, hoveredLineRef.current);
       setSnap(res);
 
       let effPoint = res.point;
@@ -1753,7 +1841,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
       // Acquire OTrack reference points when hovering strong OSNAP markers
       if (
-        doc.settings.otrack &&
+        !resize && doc.settings.otrack &&
         res.kind &&
         ['endpoint', 'midpoint', 'center', 'quadrant', 'intersection', 'insertion'].includes(res.kind)
       ) {
@@ -1785,6 +1873,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setHoveredId(grip ? null : findEntityAtWorld(wp, paneCam.zoom));
   };
 
+  // A stationary pointer emits no move when the canvas changes size. Reproject
+  // the placement preview without adding tracking points or extending strokes.
+  useLayoutEffect(() => {
+    const pointer = lastPointer.current;
+    if (!pointer || !containerRef.current || doc.activeSpace !== 'model' ||
+        panState.current || powerTrimRef.current || selectionBox ||
+        (!activeGrip && (!activeCommand || isObjectPickStep(activeCommand)))) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const { clientX, clientY } = pointer;
+    if (clientX < rect.left || clientX >= rect.right || clientY < rect.top || clientY >= rect.bottom) return;
+    processMouseMoveRef.current(clientX, clientY, rect, true);
+  }, [size, lineEnd && doc.settings.ortho, lineEnd && doc.settings.osnapEnabled,
+    lineEnd && doc.camera.zoom, lineEnd && doc.camera.x, lineEnd && doc.camera.y]);
+
   // Coalesce high-frequency (e.g. 1000 Hz) mousemove bursts to at most 1 hit-test / snap per display frame
   const handleMouseMove = (e: React.MouseEvent) => {
     const modHeld = e.ctrlKey || e.metaKey;
@@ -1793,12 +1895,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setCtrlHeld(modHeld);
     }
     pendingMouseRef.current = { clientX: e.clientX, clientY: e.clientY };
+    lastPointer.current = pendingMouseRef.current;
     if (mouseMoveRafRef.current === null) {
       mouseMoveRafRef.current = window.requestAnimationFrame(() => {
         mouseMoveRafRef.current = null;
         const pt = pendingMouseRef.current;
         pendingMouseRef.current = null;
-        if (pt) processMouseMoveRef.current(pt.clientX, pt.clientY);
+        if (!pt || !containerRef.current) return;
+        const rect = containerRef.current.getBoundingClientRect();
+        syncViewport.current?.(rect);
+        processMouseMoveRef.current(pt.clientX, pt.clientY, rect);
       });
     }
   };
@@ -1893,6 +1999,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Active command click
     if (activeCommand) {
+      if (typedRotation !== null && e.button === 0) {
+        if (cliAngle !== null) submitRotationDraft?.();
+        else commitDynInput();
+        return;
+      }
       // SKETCH: hold the left button and drag to draw freehand; a plain click still adds a point.
       if (activeCommand.name === 'SKETCH' && !activeCommand.mode && onCommandStroke) {
         // The drag skips the normal snap update on mouse move. Release its last
@@ -1935,7 +2046,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
       const modHeld = e.ctrlKey || e.metaKey;
-      if (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM') {
+      if (needsReferenceAngle || isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM') {
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
         // while preserving Ctrl/Cmd suppression for FILLET/CHAMFER corner inference!
         onCommandPoint(wp, pickTol, modHeld ? { suppressConstraints: true } : undefined);
@@ -2073,10 +2184,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const handleMouseUp = (e: React.MouseEvent) => {
     if (e.button === 0 && blockGripPress.current) {
-      const { grip, screen, pane } = blockGripPress.current;
+      const { grip, screen, pane: startPane } = blockGripPress.current;
       blockGripPress.current = null;
       const release = getLocalScreenPt(e);
       if (activeGrip === grip && dist(screen, release) >= 6) {
+        const pane = getPanes().find(p => p.index === startPane.index) ?? getActivePane();
         finishGripMove(grip, paneScreenToWorld(release, pane), getPaneCamera(pane));
       }
       // Releasing at the grip keeps click-to-place active.
@@ -2481,7 +2593,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const aVal = rawAng ? Number(rawAng) : curAUcs;
     const hasExprPolar =
       (Boolean(rawDist) && !Number.isFinite(dVal)) || (Boolean(rawAng) && !Number.isFinite(aVal));
-    if (hasExprPolar) {
+    if (rotateDegrees && rawAng) {
+      // Send a scalar to ROTATE instead of constructing a point from a polar length.
+      onCommandInput(rawAng);
+    } else if (hasExprPolar) {
       const dynMeta: CommandPointMeta | undefined =
         !rawDist || !rawAng || effectiveSuppress
           ? {
@@ -2491,15 +2606,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             }
           : undefined;
       onCommandInput(`@${rawDist || curD}<${rawAng || curAUcs}`, dynMeta);
-      setDynDist('');
-      setDynAng('');
-      setDynFieldFocused(null);
-      setDynAnchor(null);
-      dynDistRef.current?.blur();
-      dynAngRef.current?.blur();
-      return;
-    }
-    if (Number.isFinite(dVal) && Number.isFinite(aVal)) {
+    } else if (Number.isFinite(dVal) && Number.isFinite(aVal)) {
       // For LINE/PLINE with Live Constraints ON and only distance typed, use direct distance entry AND forward
       // directional previews (e.g. H/V, hover-parallel), stripping ambient hover coincidences so typed length is preserved!
       const isDirectNumericCmd =
@@ -2555,13 +2662,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             : undefined;
         onCommandInput(`@${dVal}<${aVal}`, dynMeta);
       }
-      setDynDist('');
-      setDynAng('');
-      setDynFieldFocused(null);
-      setDynAnchor(null);
-      dynDistRef.current?.blur();
-      dynAngRef.current?.blur();
+    } else {
+      return;
     }
+    setDynDist('');
+    setDynAng('');
+    setDynFieldFocused(null);
+    setDynAnchor(null);
+    dynDistRef.current?.blur();
+    dynAngRef.current?.blur();
   };
 
   const splitView = doc.activeSpace === 'model' && doc.tiledVports && doc.tiledVports !== 'single';
@@ -2569,6 +2678,204 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Keep the controls stationary so a user aiming for a button never chases it.
   const nearPrompt = cursorScreen && (splitView ? size.height - cursorScreen.y : cursorScreen.y) < 90
     && Math.abs(cursorScreen.x - size.width / 2) < 300;
+
+  // Keep the clickable Reference editor in the prompt, out of the path of direction picks.
+  const dynamicEditor = !needsReferenceAngle && doc.activeSpace === 'model' &&
+        doc.settings.dynInput &&
+        !doc.settings.suppressCursorBadges &&
+        activeCommand?.basePoint &&
+        (rotateDegrees || ((dynAnchor || cursorScreen) && cursorWorld)) &&
+        onCommandInput && (() => {
+          // The Reference chip is outside the viewport. Keep Tab available before the next mouse move.
+          const hudPos = dynAnchor ?? (rotateDegrees ? angleOrigin : null) ?? cursorScreen ?? { x: size.width / 2, y: size.height - 70 };
+          const hudPoint = liveInference?.point ?? snap?.point ?? cursorWorld;
+          const hudW = rotateDegrees ? angleHud.width : 196;
+          const hudH = angleHud.height;
+          const gap = rotateDegrees ? angleHud.gap : 20;
+          const margin = angleHud.margin;
+          const hudLeft =
+            hudPos.x + gap + hudW <= size.width - margin
+              ? Math.max(margin, hudPos.x + gap)
+              : Math.max(margin, hudPos.x - gap - hudW);
+          // At the top edge the snap label flips below its marker. Allow for the
+          // 14 px snap aperture, 11 px label offset and 17 px label height.
+          const below = hudPos.y + gap + hudH <= size.height - margin;
+          const yGap = snap?.kind && !dynAnchor && (hudPos.y < 44 || !below) ? 48 : gap;
+          const hudTop = Math.max(margin, Math.min(size.height - margin - hudH,
+            below ? hudPos.y + yGap : hudPos.y - yGap - hudH));
+          return (
+          <div
+            data-testid="dyn-input-hud"
+            style={{
+              position: referenceDirection ? 'relative' : 'absolute',
+              flexShrink: 0,
+              left: referenceDirection ? undefined : hudLeft,
+              top: referenceDirection ? undefined : hudTop,
+              display: 'flex',
+              gap: 4,
+              alignItems: 'center',
+              background: 'rgba(15, 23, 42, 0.92)',
+              border: '1px solid #38bdf8',
+              borderRadius: 4,
+              padding: '3px 6px',
+              zIndex: 35,
+              pointerEvents: rotateDegrees || dynFieldFocused ? 'auto' : 'none',
+              cursor: rotateDegrees ? 'text' : undefined,
+              fontSize: 11,
+              color: '#e2e8f0',
+            }}
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              if (rotateDegrees && e.button === 0 && e.target !== dynAngRef.current) {
+                e.preventDefault();
+                dynAngRef.current?.focus();
+              }
+            }}
+            onMouseUp={(e) => e.stopPropagation()}
+            onMouseMove={(e) => e.stopPropagation()}
+          >
+            {!rotateDegrees && hudPoint && <input
+              ref={dynDistRef}
+              aria-label={__tr("Dynamic Distance")}
+              value={
+                dynFieldFocused === 'dist' || dynDist
+                  ? dynDist
+                  : dist(
+                      activeCommand.basePoint,
+                      hudPoint,
+                    ).toFixed(doc.settings.precision)
+              }
+              onFocus={() => {
+                setDynFieldFocused('dist');
+                setDynAnchor((prev) => prev ?? cursorScreen);
+              }}
+              onBlur={() => {
+                setDynFieldFocused((cur) => {
+                  const next = cur === 'dist' ? null : cur;
+                  if (next === null) setDynAnchor(null);
+                  return next;
+                });
+              }}
+              onChange={(e) => setDynDist(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Tab') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  dynAngRef.current?.focus();
+                  dynAngRef.current?.select();
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDynAnchor(null);
+                  commitDynInput(e.ctrlKey || e.metaKey || ctrlHeld);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDynDist('');
+                  setDynAng('');
+                  setDynAnchor(null);
+                  onCancelCommand();
+                }
+              }}
+              style={{
+                width: 64,
+                background: '#0f172a',
+                color: '#38bdf8',
+                border: '1px solid #334155',
+                borderRadius: 3,
+                padding: '1px 4px',
+                fontFamily: 'ui-monospace, Consolas, monospace',
+                fontSize: 11,
+              }}
+            />}
+            <span style={{ opacity: 0.7 }}>∠</span>
+            <input
+              ref={dynAngRef}
+              data-reference-angle={referenceDirection ? true : undefined}
+              title={rotateDegrees ? (uiLang === 'da' ? 'Skriv vinklen og tryk Enter' : 'Type the angle and press Enter') : undefined}
+              aria-label={__tr("Dynamic Angle")}
+              value={
+                cliAngle !== null ? String(cliAngle) : dynFieldFocused === 'ang' || dynAng
+                  ? dynAng
+                  : !hudPoint ? '' : (
+                      (((((Math.atan2(
+                        hudPoint.y - activeCommand.basePoint.y,
+                        hudPoint.x - activeCommand.basePoint.x,
+                      ) -
+                        (doc.ucs?.rotation || 0)) *
+                        180) /
+                        Math.PI) %
+                        360) +
+                        360) %
+                      360
+                    ).toFixed(1)
+              }
+              onFocus={() => {
+                if (cliAngle !== null) {
+                  setDynAng(String(cliAngle));
+                  clearRotationDraft?.();
+                }
+                setDynFieldFocused('ang');
+                setDynAnchor((prev) => prev ?? hudPos);
+              }}
+              onBlur={() => {
+                setDynFieldFocused((cur) => {
+                  const next = cur === 'ang' ? null : cur;
+                  if (next === null) setDynAnchor(null);
+                  return next;
+                });
+              }}
+              onChange={(e) => {
+                setDynAng(e.currentTarget.value);
+                // Return to the live cursor readout as soon as the last degree digit is erased.
+                if (rotateDegrees && !e.currentTarget.value) e.currentTarget.blur();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Tab') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (referenceDirection && onLeaveReferenceAngle) {
+                    onLeaveReferenceAngle(dynAng, e.shiftKey);
+                    setDynAng('');
+                    return;
+                  }
+                  const next = rotateDegrees ? dynAngRef.current : dynDistRef.current;
+                  next?.focus();
+                  next?.select();
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (rotateDegrees && !dynAng.trim()) {
+                    onCommandInput?.('');
+                    return;
+                  }
+                  setDynAnchor(null);
+                  commitDynInput(e.ctrlKey || e.metaKey || ctrlHeld);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDynDist('');
+                  setDynAng('');
+                  setDynAnchor(null);
+                  onCancelCommand();
+                }
+              }}
+              style={{
+                width: 52,
+                cursor: rotateDegrees ? 'text' : undefined,
+                background: '#0f172a',
+                color: '#fbbf24',
+                border: '1px solid #334155',
+                borderRadius: 3,
+                padding: '1px 4px',
+                fontFamily: 'ui-monospace, Consolas, monospace',
+                fontSize: 11,
+              }}
+            />
+            <span>°</span>
+          </div>
+          );
+        })();
 
   return (
     <div
@@ -2579,6 +2886,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       onPointerDown={(e) => {
         lastPointerTypeRef.current = e.pointerType || 'mouse';
       }}
+      onMouseDownCapture={() => syncViewport.current?.()}
+      onMouseUpCapture={() => syncViewport.current?.()}
       onMouseMove={handleMouseMove}
       onMouseDown={(e) => {
         handleMouseDown(e);
@@ -2586,6 +2895,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }}
       onMouseUp={handleMouseUp}
       onMouseLeave={() => {
+        lastPointer.current = null;
         if (blockGripPress.current) {
           blockGripPress.current = null;
           setActiveGrip(null);
@@ -2649,6 +2959,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         data-testid="canvas-banner-stack"
         className={`canvas-banner-stack${splitView ? ' split-vports' : ''}`}
       >
+        {lineEnd && (
+          <div className="canvas-command-banner drafting-prompt" data-testid="line-end-preview"
+            style={nearPrompt ? { transform: 'translateY(' + (splitView ? -1 : 1) * Math.max(100, size.height / 2) + 'px)' } : undefined}>
+            <strong>{uiLang === 'da' ? 'Længde' : 'Length'} {lineEnd.length.toFixed(doc.settings.precision)} {doc.settings.units}</strong>
+            <span className="cmd-prompt">{uiLang === 'da' ? 'Klik for at placere endepunktet · Esc afbryder' : 'Click to place endpoint · Esc cancels'}</span>
+          </div>
+        )}
         {activeBeditBlock && (
           <div
             className="canvas-command-banner paper-banner bedit-banner"
@@ -2700,8 +3017,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
 
         {activeCommand && doc.activeSpace === 'model' && (
-          <div className={`canvas-command-banner drafting-prompt${nearPrompt ? ' clear-target' : ''}`}>
-            {!isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
+          <div className={`canvas-command-banner drafting-prompt${nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}>
+            {!needsReferenceAngle && !isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
               <button
                 type="button"
                 className={oneShotOsnap ? 'cmd-badge snap-picker' : 'mini-btn snap-picker'}
@@ -2719,6 +3036,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             )}
             <span className="cmd-badge">{activeCommand.name}</span>
             <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
+            {referenceDirection && dynamicEditor}
             {doc.settings.inferConstraints &&
               ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC'].includes(activeCommand.name) && (
                 <span
@@ -2841,172 +3159,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </div>
       )}
 
-      {/* FR-016: Interactive Editable Dynamic Input (DYNMODE) HUD near cursor — flips away from edges & passes pointer through unless editing */}
-      {doc.activeSpace === 'model' &&
-        doc.settings.dynInput &&
-        !doc.settings.suppressCursorBadges &&
-        activeCommand?.basePoint &&
-        (dynAnchor || cursorScreen) &&
-        cursorWorld &&
-        onCommandInput && (() => {
-          const hudPos = dynFieldFocused || dynAnchor ? (dynAnchor ?? cursorScreen!) : cursorScreen!;
-          const hudW = 196;
-          const hudH = 34;
-          const gap = 20;
-          const margin = 8;
-          const hudLeft =
-            hudPos.x + gap + hudW <= size.width - margin
-              ? Math.max(margin, hudPos.x + gap)
-              : Math.max(margin, hudPos.x - gap - hudW);
-          // At the top edge the snap label flips below its marker. Allow for the
-          // 14 px snap aperture, 11 px label offset and 17 px label height.
-          const below = hudPos.y + gap + hudH <= size.height - margin;
-          const yGap = snap?.kind && !dynAnchor && (hudPos.y < 44 || !below) ? 48 : gap;
-          const hudTop = Math.max(margin, Math.min(size.height - margin - hudH,
-            below ? hudPos.y + yGap : hudPos.y - yGap - hudH));
-          return (
-          <div
-            data-testid="dyn-input-hud"
-            style={{
-              position: 'absolute',
-              left: hudLeft,
-              top: hudTop,
-              display: 'flex',
-              gap: 4,
-              alignItems: 'center',
-              background: 'rgba(15, 23, 42, 0.92)',
-              border: '1px solid #38bdf8',
-              borderRadius: 4,
-              padding: '3px 6px',
-              zIndex: 35,
-              pointerEvents: dynFieldFocused ? 'auto' : 'none',
-              fontSize: 11,
-              color: '#e2e8f0',
-            }}
-            onMouseDown={(e) => e.stopPropagation()}
-            onMouseMove={(e) => e.stopPropagation()}
-          >
-            <input
-              ref={dynDistRef}
-              aria-label={__tr("Dynamic Distance")}
-              value={
-                dynFieldFocused === 'dist' || dynDist
-                  ? dynDist
-                  : dist(
-                      activeCommand.basePoint,
-                      liveInference ? liveInference.point : snap ? snap.point : cursorWorld,
-                    ).toFixed(doc.settings.precision)
-              }
-              onFocus={() => {
-                setDynFieldFocused('dist');
-                setDynAnchor((prev) => prev ?? cursorScreen);
-              }}
-              onBlur={() => {
-                setDynFieldFocused((cur) => {
-                  const next = cur === 'dist' ? null : cur;
-                  if (next === null) setDynAnchor(null);
-                  return next;
-                });
-              }}
-              onChange={(e) => setDynDist(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Tab') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  dynAngRef.current?.focus();
-                  dynAngRef.current?.select();
-                } else if (e.key === 'Enter') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setDynAnchor(null);
-                  commitDynInput(e.ctrlKey || e.metaKey || ctrlHeld);
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setDynDist('');
-                  setDynAng('');
-                  setDynAnchor(null);
-                  onCancelCommand();
-                }
-              }}
-              style={{
-                width: 64,
-                background: '#0f172a',
-                color: '#38bdf8',
-                border: '1px solid #334155',
-                borderRadius: 3,
-                padding: '1px 4px',
-                fontFamily: 'ui-monospace, Consolas, monospace',
-                fontSize: 11,
-              }}
-            />
-            <span style={{ opacity: 0.7 }}>∠</span>
-            <input
-              ref={dynAngRef}
-              aria-label={__tr("Dynamic Angle")}
-              value={
-                dynFieldFocused === 'ang' || dynAng
-                  ? dynAng
-                  : (
-                      (((((Math.atan2(
-                        (liveInference ? liveInference.point : snap ? snap.point : cursorWorld).y - activeCommand.basePoint.y,
-                        (liveInference ? liveInference.point : snap ? snap.point : cursorWorld).x - activeCommand.basePoint.x,
-                      ) -
-                        (doc.ucs?.rotation || 0)) *
-                        180) /
-                        Math.PI) %
-                        360) +
-                        360) %
-                      360
-                    ).toFixed(1)
-              }
-              onFocus={() => {
-                setDynFieldFocused('ang');
-                setDynAnchor((prev) => prev ?? cursorScreen);
-              }}
-              onBlur={() => {
-                setDynFieldFocused((cur) => {
-                  const next = cur === 'ang' ? null : cur;
-                  if (next === null) setDynAnchor(null);
-                  return next;
-                });
-              }}
-              onChange={(e) => setDynAng(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Tab') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  dynDistRef.current?.focus();
-                  dynDistRef.current?.select();
-                } else if (e.key === 'Enter') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setDynAnchor(null);
-                  commitDynInput(e.ctrlKey || e.metaKey || ctrlHeld);
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setDynDist('');
-                  setDynAng('');
-                  setDynAnchor(null);
-                  onCancelCommand();
-                }
-              }}
-              style={{
-                width: 52,
-                background: '#0f172a',
-                color: '#fbbf24',
-                border: '1px solid #334155',
-                borderRadius: 3,
-                padding: '1px 4px',
-                fontFamily: 'ui-monospace, Consolas, monospace',
-                fontSize: 11,
-              }}
-            />
-            <span>°</span>
-          </div>
-          );
-        })()}
+      {!referenceDirection && dynamicEditor}
 
       {/* FR-017: Shift + Right-Click One-Shot OSNAP Override Menu */}
       {osnapMenu && (

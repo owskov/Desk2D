@@ -158,6 +158,7 @@ export interface RenderOverlayState {
   hoveredGrip: EntityGrip | null;
   activeGrip: EntityGrip | null;
   previewEntities: readonly CadEntity[];
+  referenceDirection?: boolean;
   previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;
   rubberBands: readonly { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[];
   selectionBox: SelectionBoxState | null;
@@ -1505,9 +1506,27 @@ function renderModelPaneOverlay(
       selected: false,
       hovered: false,
       ghost: true,
-      solidGhost: controlPoints !== null || (overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined),
+      referenceDirection: overlay.referenceDirection,
+      solidGhost: (ghost.type === 'line' && overlay.activeGrip?.entityId === ghost.id &&
+        (overlay.activeGrip.gripId === 'p1' || overlay.activeGrip.gripId === 'p2')) ||
+        controlPoints !== null || (overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined),
       viewDiagWorld,
     });
+    if (overlay.activeCommand === 'PLACEBLOCK' && ghost.type === 'insert') {
+      // The snapped insertion point can be outside the block's visible geometry.
+      const anchor = toScreen(ghost.position);
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(anchor.x, anchor.y, 10, 0, Math.PI * 2);
+      ctx.strokeStyle = isDark ? '#111827' : '#fff';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = isDark ? '#fbbf24' : '#92400e';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
     if (controlPoints) {
       ctx.save();
       ctx.fillStyle = isDark ? '#fbbf24' : '#92400e';
@@ -1803,6 +1822,7 @@ interface DrawCtx {
   hovered: boolean;
   ghost: boolean;
   solidGhost?: boolean;
+  referenceDirection?: boolean;
   viewDiagWorld: number;
   monochrome?: boolean;
   parentColor?: string;
@@ -1885,7 +1905,13 @@ function drawEntity(
   ctx.lineJoin = 'round';
 
   if (dc.ghost) {
-    if (dc.solidGhost) {
+    if (dc.referenceDirection) {
+      // Keep the result distinct from the dashed selection and the thin polar ray.
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = dc.theme === 'light' ? '#0369a1' : '#38bdf8';
+      ctx.lineWidth = Math.max(3.5, strokeWidth);
+      ctx.setLineDash([]);
+    } else if (dc.solidGhost) {
       ctx.globalAlpha = 1;
       ctx.strokeStyle = dc.theme === 'light' ? '#0369a1' : '#7dd3fc';
       ctx.lineWidth = Math.max(2.4, strokeWidth);
@@ -2341,7 +2367,7 @@ function drawEntity(
 
     case 'dimension': {
       const ds = resolveDimStyle(entity, doc);
-      const g = computeDimensionGeometry(entity, doc);
+      const g = computeDimensionGeometry(entity, doc, true);
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = ds.textHeight * sc;
       const arr = ds.arrowSize * sc;

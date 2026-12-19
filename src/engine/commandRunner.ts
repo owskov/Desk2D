@@ -77,6 +77,7 @@ import {
   resolveInsertEntities,
   extendEntityAtPoint,
   extractClosedLoop,
+  getEntityMetrics,
   filletLineAndArc,
   filletPolylineEntity,
   filletTwoLines,
@@ -1515,7 +1516,14 @@ export function startCommand(
     }
     case 'GROUP': {
       if (selEntities.length < 2) {
-        return { nextState: null, logs: ['GROUP: Select 2 or more objects first.'] };
+        return {
+          nextState: {
+            name, step: -1, mode: 'SELECT', points: [],
+            entityIds: selEntities.map(e => e.id),
+            prompt: 'GROUP Select at least two objects, then press Enter:',
+            options: [{ label: 'Done', keyword: 'DONE' }],
+          },
+        };
       }
       const gid = createId('grp');
       const ids = new Set(selEntities.map((e) => e.id));
@@ -1523,11 +1531,19 @@ export function startCommand(
         nextState: null,
         docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (ids.has(e.id) ? { ...e, groupId: gid } : e)) }),
         pushUndo: true,
-        logs: [`GROUP: Grouped ${ids.size} objects (${gid}).`],
+        logs: [`GROUP: Grouped ${ids.size} objects.`],
       };
     }
     case 'UNGROUP': {
-      if (selEntities.length === 0) return { nextState: null, logs: ['UNGROUP: Select grouped objects first.'] };
+      if (selEntities.length === 0) {
+        return {
+          nextState: {
+            name, step: -1, mode: 'SELECT', points: [], entityIds: [],
+            prompt: 'UNGROUP Select grouped objects, then press Enter:',
+            options: [{ label: 'Done', keyword: 'DONE' }],
+          },
+        };
+      }
       const gids = new Set(selEntities.map((e) => e.groupId).filter(Boolean));
       if (gids.size === 0) return { nextState: null, logs: ['UNGROUP: Selected objects are not in a group.'] };
       return {
@@ -2596,6 +2612,18 @@ function polylineGuidance(count: number, mode: string | undefined) {
   };
 }
 
+function rotationFromDirection(state: ActiveCommandState, target: Point2D): number {
+  const direction = angleBetweenPoints(state.points[0], target);
+  return state.mode === 'REF_NEW' ? direction - (state.numbers?.[0] ?? 0) * DEG2RAD : direction;
+}
+
+function requestReferenceAngle(state: ActiveCommandState): CommandActionResult {
+  return {
+    nextState: state,
+    logs: ['ROTATE: Type the reference angle in degrees and press Enter.'],
+  };
+}
+
 /**
  * Handle a canvas click at `worldPt` (already snapped!) during an active command.
  */
@@ -2606,6 +2634,8 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  if (state.name === 'ROTATE' && state.mode === 'REF_BASE') return requestReferenceAngle(state);
+
   // COUNT / BOM table placement on canvas (AGENTS.md §7.2: ghost preview + OSNAP, never dumped at the view centre)
   if (state.name === 'PLACETABLE') {
     const tpl = state.pendingEntity;
@@ -3883,9 +3913,7 @@ export function handleCommandPoint(
         };
       }
       const center = state.points[0];
-      const ang = state.mode === 'REF_NEW'
-        ? angleBetweenPoints(center, worldPt) - (state.numbers?.[0] ?? 0) * DEG2RAD
-        : angleBetweenPoints(center, worldPt);
+      const ang = rotationFromDirection(state, worldPt);
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
       return {
@@ -4852,11 +4880,20 @@ export function handleCommandPoint(
             logs: [`AREA (Region, ${hit.loops.length} boundary loop(s)): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
           };
         }
-        const loop = extractClosedLoop(hit);
-        if (!loop) return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
-        const area = polygonArea(loop);
-        let perim = 0;
-        for (let i = 0; i < loop.length; i++) perim += dist(loop[i], loop[(i + 1) % loop.length]);
+        // Measure circles before contour sampling loses the exact radius.
+        const circle = hit.type === 'circle' ? getEntityMetrics(hit, doc) : null;
+        let area: number;
+        let perim: number;
+        if (circle?.area !== undefined && circle.perimeter !== undefined) {
+          area = circle.area;
+          perim = circle.perimeter;
+        } else {
+          const loop = extractClosedLoop(hit);
+          if (!loop) return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
+          area = polygonArea(loop);
+          perim = 0;
+          for (let i = 0; i < loop.length; i++) perim += dist(loop[i], loop[(i + 1) % loop.length]);
+        }
         return {
           nextState: null,
           logs: [`AREA (Object): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
@@ -5242,6 +5279,18 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  // A reference angle is a scalar. Never interpret a point or empty Enter as a rotation.
+  if (state.name === 'ROTATE' && state.mode === 'REF_BASE') {
+    const parsed = parseCadInput(rawInput.trim(), state.basePoint, cursorWorld, doc.ucs);
+    if (parsed.kind !== 'number') return requestReferenceAngle(state);
+    return {
+      nextState: {
+        ...state, mode: 'REF_NEW', numbers: [parsed.value],
+        prompt: `ROTATE 2/2 · Ref ${parsed.value}° · Click direction or type absolute angle + Enter`,
+        promptDa: `ROTATE 2/2 · Ref ${parsed.value}° · Klik retning eller skriv absolut vinkel + Enter`,
+      },
+    };
+  }
   if (state.name === 'TRIM' && /^(b|boundary)$/i.test(rawInput.trim())) {
     return { nextState: { ...trimPickState(), mode: 'BOUNDARY', options: [],
       prompt: 'TRIM Click the cutting boundary to use for the next cut:' } };
@@ -5731,6 +5780,10 @@ function handleCommandInputInner(
           logs: [`BLOCK: Selected ${chosen.size} object(s) — enter block name and base point.`],
         };
       }
+      if (state.name === 'GROUP' && chosen.size < 2) {
+        const prompt = 'GROUP Select at least two objects, then press Enter:';
+        return { nextState: { ...state, prompt }, logs: [prompt] };
+      }
       const minNeeded = state.name === 'JOIN' ? 2 : 1;
       if (chosen.size < minNeeded) {
         if (state.name === 'SMARTDIM') {
@@ -5921,6 +5974,15 @@ function handleCommandInputInner(
 
   // Empty Enter finishes multi-point commands or accepts defaults
   if (!trimmed) {
+    // SELECT and numeric reference entry already handle Enter above.
+    if (state.name === 'ROTATE' && (state.step === 0 || state.step === 1)) {
+      const hint = state.step === 0
+        ? 'Pick the base point.'
+        : state.mode === 'REF_NEW'
+          ? 'Click a direction or enter the new absolute angle.'
+          : 'Click a direction or enter a relative angle.';
+      return { nextState: state, logs: [`ROTATE: ${hint} Esc cancels.`] };
+    }
     if (state.name === 'OFFSET' && state.step === 0 && state.mode !== 'PICK') {
       const defDist = state.numbers?.[0] ?? doc.settings.offsetDist ?? (doc.settings.units === 'in' ? 0.5 : 10);
       return {
@@ -6955,13 +7017,20 @@ function handleCommandInputInner(
       };
     }
     if (upper === 'R' || upper === 'REFERENCE') {
+      // Readout only. Never infer a reference from a click, an empty input or a selection.
+      const ids = state.entityIds;
+      const line = ids?.length === 1 ? doc.entities.find(e => e.id === ids[0]) : undefined;
+      let angle = '';
+      if (line?.type === 'line' && dist(line.p1, line.p2) > 1e-9) {
+        const degrees = normalizeAngle(Math.atan2(line.p2.y - line.p1.y, line.p2.x - line.p1.x)) * RAD2DEG;
+        angle = Number(degrees.toFixed(doc.settings.precision)) % 360 + '°';
+      }
       return {
-        nextState: { ...state, mode: 'REF_BASE', prompt: 'ROTATE (Reference) Enter reference angle in degrees <0>:', options: [] },
-      };
-    }
-    if (state.mode === 'REF_BASE' && parsed.kind === 'number') {
-      return {
-        nextState: { ...state, mode: 'REF_NEW', numbers: [parsed.value], prompt: `ROTATE (Ref=${parsed.value}°) Enter new absolute angle in degrees:` },
+        nextState: {
+          ...state, mode: 'REF_BASE', options: [],
+          prompt: `ROTATE 1/2 · ${angle ? 'Line ' + angle + ' · ' : ''}Type reference in degrees + Enter · No clicks`,
+          promptDa: `ROTATE 1/2 · ${angle ? 'Linje ' + angle + ' · ' : ''}Skriv reference i grader + Enter · Kun tal`,
+        },
       };
     }
     if (parsed.kind === 'number') {
@@ -7541,7 +7610,9 @@ export function computeCommandPreview(
   /** Zoom of the view the cursor is in (split viewports): pick-box sized previews match the click there */
   viewZoom?: number,
 ): CommandPreview {
-  if (!state) return { entities: [], rubberBands: [] };
+  if (!state || (state.name === 'ROTATE' && state.mode === 'REF_BASE')) {
+    return { entities: [], rubberBands: [] };
+  }
   const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
   if (powerPrev) return powerPrev;
   // Cursor-independent previews (GEOMDOCTOR "Apply?", ARCTEXT / STROKEFONT / DIMAUTOSPACE options) stay visible while
@@ -7754,7 +7825,7 @@ export function computeCommandPreview(
 
     case 'ROTATE':
       if (state.points.length === 1 && state.entityIds) {
-        const ang = angleBetweenPoints(state.points[0], cursor);
+        const ang = rotationFromDirection(state, cursor);
         const ids = new Set(state.entityIds);
         for (const e of doc.entities) {
           if (ids.has(e.id)) entities.push(rotateEntity(e, state.points[0], ang));

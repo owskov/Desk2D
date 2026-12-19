@@ -1992,7 +1992,15 @@ describe('Council R7 Regression Suite — Mirror Parity, Unified Resolver, Non-U
     // PDF includes attribute text inside page coordinates (not negative double-subtracted basePoint!)
     const pdfText = new TextDecoder('latin1').decode(exportDocumentToPdf(attDoc, attDoc.layouts[0]));
     expect(pdfText).toContain('(A-204)');
-    expect(pdfText).not.toContain('-19');
+    // Check the attribute's actual text matrix. The title block's ISO date can also contain "-19".
+    const page = pdfText.match(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/);
+    const label = pdfText.match(/([-\d.]+) ([-\d.]+) Tm \(A-204\) Tj/);
+    expect(page).not.toBeNull();
+    expect(label).not.toBeNull();
+    for (const axis of [1, 2]) {
+      expect(Number(label![axis])).toBeGreaterThanOrEqual(0);
+      expect(Number(label![axis])).toBeLessThan(Number(page![axis]));
+    }
     // EXPLODE preserves attribute text
     const exploded = explodeEntity(tagIns, attDoc) ?? [];
     expect(exploded.some((e) => e.type === 'text' && e.text === 'A-204')).toBe(true);

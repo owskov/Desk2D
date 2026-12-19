@@ -1404,8 +1404,22 @@ export const App: React.FC = () => {
       setIsNarrowViewport(narrow);
       setIsWideViewport(wide);
     };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    // A placement may precede the resize event. Settle the responsive docks
+    // before CadCanvas measures the viewport for this mouse event.
+    const syncDockLayout = () => {
+      if ((window.innerWidth <= 720) !== wasNarrowRef.current ||
+          (window.innerWidth >= WORKSPACE_WIDE_MIN_PX) !== wasWideRef.current) {
+        flushSync(onResize);
+      }
+    };
+    window.addEventListener('resize', syncDockLayout);
+    window.addEventListener('mousedown', syncDockLayout, true);
+    window.addEventListener('mouseup', syncDockLayout, true);
+    return () => {
+      window.removeEventListener('resize', syncDockLayout);
+      window.removeEventListener('mousedown', syncDockLayout, true);
+      window.removeEventListener('mouseup', syncDockLayout, true);
+    };
   }, []);
   const [showHistory, setShowHistory] = useState(false);
   const [dialog, setDialog] = useState<ActiveDialog>(null);
@@ -1491,6 +1505,7 @@ export const App: React.FC = () => {
 
   const cliInputRef = useRef<HTMLInputElement>(null);
   const cliActions = useRef<CommandBarActions>(null);
+  const [rotationDraft, setRotationDraft] = useState('');
   /** Late-bound command runner for dialogs/host actions created before `runCommandByName`. */
   const runCommandByNameRef = useRef<((name: string) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -6490,8 +6505,9 @@ export const App: React.FC = () => {
           setBlockCreateDraft((prev) => ({
             name: prev?.name ?? 'BLOCK_1',
             desc: prev?.desc ?? '',
-            bx: Number(worldPt.x.toFixed(3)),
-            by: Number(worldPt.y.toFixed(3)),
+            bx: worldPt.x,
+            by: worldPt.y,
+            explicitBase: true,
             convert: prev?.convert ?? true,
           }));
           setActiveCommand(null);
@@ -9218,6 +9234,11 @@ export const App: React.FC = () => {
 
         <CanvasErrorBoundary resetKey={currentTab.tabId}>
         <CadCanvas
+          drawingTabId={currentTab.tabId}
+          rotationDraft={rotationDraft}
+          submitRotationDraft={() => cliActions.current?.submit()}
+          clearRotationDraft={() => cliActions.current?.clear()}
+          onLeaveReferenceAngle={(value, backwards) => cliActions.current?.leaveReferenceAngle(value, backwards)}
           doc={doc}
           selectedIds={selectedIds}
           activeCommand={activeCommand}
@@ -9384,7 +9405,7 @@ export const App: React.FC = () => {
                 onOutcome: (applied) => {
                   if (applied) {
                     const field = currentTab.beditSession?.fields.get(entityId);
-                    appendLogs([field ? `BEDIT: Moved field "${field.tag}".` : `Grip edited on ${entityId}.`]);
+                    appendLogs([field ? `BEDIT: Moved field "${field.tag}".` : trBi('Grip edit applied.', 'Grebsændring udført.', uiLang)]);
                   }
                 },
               },
@@ -9868,6 +9889,7 @@ export const App: React.FC = () => {
       {/* Interactive Command Line */}
       <CommandBar
         actionsRef={cliActions}
+        onRotationDraft={setRotationDraft}
         logs={logs}
         activeCommand={activeCommand}
         customAliases={effectiveAliases}

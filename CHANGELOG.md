@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.30] - 2026-12-19
+
+### Fixed
+
+- The first click after resizing now uses the updated drawing view. This prevents a line, circle or grip from landing at the wrong point.
+- Starting a command ends an active grip edit. ROTATE uses the typed angle, waits for a reference angle and previews the selected direction.
+
 ## [1.0.0-beta.29] - 2026-12-17
 
 ### Fixed

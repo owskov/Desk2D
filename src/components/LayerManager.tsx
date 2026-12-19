@@ -84,37 +84,14 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
 
   const countByLayer = useMemo(() => {
     const map = new Map<string, number>();
-    const addRef = (layerName: string | undefined) => {
-      if (!layerName) return;
-      const key = layerName.toLowerCase();
+    // Match the model count in StatusBar. A block reference counts once,
+    // just like an xref. Layer deletion still checks all nested uses separately.
+    for (const entity of doc.entities) {
+      const key = entity.layer.toLowerCase();
       map.set(key, (map.get(key) ?? 0) + 1);
-    };
-    const walkEntity = (ent: CadDocument['entities'][number], depth = 0) => {
-      if (depth > 12) return;
-      addRef(ent.layer);
-      if (ent.type === 'insert' && ent.attributeOverrides) {
-        for (const ov of Object.values(ent.attributeOverrides)) {
-          if (ov?.layer) addRef(ov.layer);
-        }
-      } else if (ent.type === 'xref') {
-        for (const ch of ent.entities) walkEntity(ch, depth + 1);
-      }
-    };
-    for (const ent of doc.entities) walkEntity(ent);
-    for (const layout of doc.layouts) {
-      for (const ent of layout.paperEntities ?? []) walkEntity(ent);
-    }
-    for (const blk of Object.values(doc.blocks)) {
-      for (const ad of blk.attDefs ?? []) {
-        if (ad.layer) addRef(ad.layer);
-      }
-      for (const ent of blk.entities) walkEntity(ent);
-    }
-    for (const trace of doc.traces ?? []) {
-      for (const ent of trace.entities) walkEntity(ent);
     }
     return map;
-  }, [doc.entities, doc.layouts, doc.blocks, doc.traces]);
+  }, [doc.entities]);
 
   return (
     <aside
@@ -269,7 +246,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     {layer.name}
                   </span>
 
-                  <span className="layer-count">{count}</span>
+                  <span className="layer-count" title={da ? 'Modelobjekter på laget · hver indsættelse tæller én gang' : 'Model objects on this layer · each insert counts once'}>{count}</span>
 
                   <div className="layer-toggles">
                     <button

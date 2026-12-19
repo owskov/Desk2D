@@ -35,10 +35,12 @@ const CLI_SHORT_PREFIX_DEBOUNCE_MS = 340;
 export interface CommandBarActions {
   clear(): void;
   submit(): void;
+  leaveReferenceAngle(value: string, backwards: boolean): void;
 }
 
 interface CommandBarProps {
   actionsRef?: React.Ref<CommandBarActions>;
+  onRotationDraft?: (text: string) => void;
   logs: string[];
   activeCommand: ActiveCommandState | null;
   customAliases?: Record<string, string>;
@@ -59,6 +61,7 @@ interface CommandBarProps {
 
 export const CommandBar: React.FC<CommandBarProps> = ({
   actionsRef,
+  onRotationDraft,
   logs: rawLogs,
   activeCommand,
   customAliases,
@@ -79,6 +82,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const { tr, localeRev } = useUiI18n();
   const logs = useMemo(() => uiLang === 'en' ? rawLogs : rawLogs.map(line => commandHistoryLine(line, uiLang)), [rawLogs, uiLang, localeRev]);
   const [text, setText] = useState('');
+  const rotationDraft = activeCommand?.name === 'ROTATE' && activeCommand.step === 1 &&
+    !activeCommand.pointModifier && (activeCommand.mode === 'REF_NEW' ||
+      (!activeCommand.mode && activeCommand.pendingText !== 'COPY')) ? text.trim() : '';
+  React.useLayoutEffect(() => onRotationDraft?.(rotationDraft), [onRotationDraft, rotationDraft]);
   const [focused, setFocused] = useState(false);
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
@@ -276,7 +283,16 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined);
   };
 
-  React.useImperativeHandle(actionsRef, () => ({ clear: clearText, submit: () => submitValue(text) }));
+  React.useImperativeHandle(actionsRef, () => ({
+    clear: clearText,
+    submit: () => submitValue(text),
+    leaveReferenceAngle(value: string, backwards: boolean) {
+      editor.edit(value);
+      const input = inputRef.current;
+      const next = backwards ? input : input?.parentElement?.querySelector<HTMLButtonElement>('.cli-history-toggle');
+      (next ?? input)?.focus({ preventScroll: true });
+    },
+  }));
 
   // An explicitly focused editor owns edit keys even when its last character was removed.
   const editingLine = useRef(false);
@@ -327,6 +343,16 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       e.preventDefault();
       editor.edit(verifiedSuggestions[selectedAuto]?.submitToken ?? verifiedSuggestions[0].submitToken);
       return;
+    }
+    // Use the visible angle editor only when a new ROTATE direction is expected.
+    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !text &&
+        activeCommand?.name === 'ROTATE' && activeCommand.mode === 'REF_NEW') {
+      const angle = document.querySelector<HTMLInputElement>('[data-reference-angle]');
+      if (angle) {
+        e.preventDefault();
+        angle.focus({ preventScroll: true });
+        return;
+      }
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
@@ -460,7 +486,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}
-      <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
+      <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {activeCommand
             ? commandPrompt(activeCommand, uiLang)
@@ -526,7 +552,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           onKeyDown={handleKeyDown}
           placeholder={
             activeCommand
-              ? isObjectPickStep(activeCommand) || activeCommand.name === 'SMARTDIM'
+              ? isObjectPickStep(activeCommand) || activeCommand.name === 'SMARTDIM' ||
+                (activeCommand.name === 'ROTATE' && (activeCommand.mode === 'REF_BASE' || activeCommand.mode === 'REF_NEW'))
                 ? undefined
                 : isCommandTextStep(activeCommand)
                   ? tr("Type text and press Enter...")

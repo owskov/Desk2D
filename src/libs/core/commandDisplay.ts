@@ -2,6 +2,8 @@ import { trFmt, trUi, type AppLanguage } from './i18n';
 
 // Keep the parser's command names and option keywords intact in both UI surfaces.
 const instructions = new Map([
+  ['Type reference angle in degrees and press Enter', 'Indtast referencevinklen i grader og tryk Enter'],
+  ['Type reference angle in degrees + Enter · Esc cancels', 'Skriv referencevinklen i grader + Enter · Esc afbryder'],
   ['Specify start point:', 'Angiv startpunkt:'],
   ['Specify first point:', 'Angiv første punkt:'],
   ['Specify next point or [Undo]:', 'Angiv næste punkt eller [Undo]:'],
@@ -54,6 +56,7 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
 }
 
 const messages = new Map([
+  ['ROTATE: Type the reference angle in degrees and press Enter.', 'ROTATE: Indtast referencevinklen i grader og tryk Enter.'],
   ['Nothing to undo.', 'Intet at fortryde.'],
   ['Nothing to redo.', 'Intet at gentage.'],
   ['POLYGON: Enter a whole number of sides from 3 to 128.', 'POLYGON: Angiv antal sider som et helt tal fra 3 til 128.'],

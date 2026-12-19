@@ -1512,6 +1512,22 @@ export async function runCadWorkflowsSuite({
         return 'Rect (80x50) + Circle (R=12) drawn via Ribbon Home & framed';
       });
 
+      // One ungrouped object is a real rejection. A missing selection starts picking instead.
+      const single = await worldToPagePoint(page, 40, 0);
+      await page.mouse.click(single.x, single.y);
+      await waitRaf(page);
+      await clickRibbonTool(page, /^Ungrp$/);
+      await waitRaf(page);
+      assert(await page.getByTestId('cli-command-hint').count() === 0, 'Rejected UNGROUP must not show a hint');
+      await page.keyboard.press('Escape');
+      await page.mouse.click(single.x, single.y);
+      await waitRaf(page);
+      await clickRibbonTab(page, 'Insert');
+      await clickRibbonTool(page, /^Create Block$/i);
+      await page.locator('.modal-card button.btn-primary', { hasText: /^Create Block \(1 object\)$/ }).waitFor({ timeout: 3000 });
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+
       // B. Verb-First Create Block via REAL MOUSE CLICK + Draft Persistence + Interactive Mouse INSERT!
       await recordStep('Verb-First Block & Mouse Insert', 'Ribbon Insert -> Create Block / Insert Block', 'Mouse-Driven Verb-First', async () => {
         await page.keyboard.press('Escape');
@@ -1535,11 +1551,19 @@ export async function runCadWorkflowsSuite({
         await page.waitForSelector('.modal-card', { timeout: 4000 });
         const preservedName = await page.locator('.modal-card input[type="text"]').first().inputValue();
         assert(preservedName === 'BRACKET_UX', `BlockCreateModal lost typed name across canvas pick: got "${preservedName}"`);
-        const createBtn = page.locator('.modal-card button.btn-primary', { hasText: /Create Block \(2 objs\)/i });
-        assert(await createBtn.isEnabled(), 'Verb-first BLOCK did not enable Create Block (2 objs)');
-        await createBtn.click();
+        const createBtn = page.locator('.modal-card button.btn-primary', { hasText: /Create Block \(2 objects\)/i });
+        assert(await createBtn.isEnabled(), 'Verb-first BLOCK did not enable Create Block (2 objects)');
+        const nameInput = page.locator('.modal-card input[type="text"]').first();
+        await nameInput.fill('   ');
+        await nameInput.press('Enter');
+        assert(await createBtn.isDisabled() && await page.locator('#block-name-error').isVisible(), 'Missing block name guidance');
+        await nameInput.fill('BRACKET_UX');
+        await nameInput.press('Enter');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         let doc = await getActiveDoc(page);
+        const block = doc.blocks.BRACKET_UX;
+        assert(block?.basePoint.x === 0 && block.basePoint.y === 0, 'Expected lower-left base after canvas selection');
+        assert(doc.entities.length === 1 && doc.entities[0].position.x === 0 && doc.entities[0].position.y === 0, 'Convert moved the selection');
         assert(Boolean(doc.blocks['BRACKET_UX']), 'Verb-first BLOCK failed to create BRACKET_UX');
 
         // Insert Block -> Place on Canvas -> REAL MOUSE CLICK at (150, 25)!
@@ -1841,11 +1865,22 @@ export async function runCadWorkflowsSuite({
           await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace === 'model', null, { timeout: 4000 });
         }
 
-        // Engine-rejected action guard: clicking Group with empty selection MUST NOT leave a CLI hint
+        // Both grouping commands accept tool-first selection.
         await page.keyboard.press('Escape');
         await clickRibbonTool(page, /^Group$/);
         await waitRaf(page);
-        assert((await page.locator('[data-testid="cli-command-hint"]').count()) === 0, 'Rejected GROUP (0 selection) should not show CLI hint!');
+        assert(await page.locator('[data-testid="cli-command-hint"][data-hint-cmd="GROUP"]').count() === 1,
+          'Group should teach its command when started before selection');
+        assert((await page.getByTestId('cli-prompt').innerText()).includes('Select at least two objects'),
+          'Group should wait for selection');
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^Ungrp$/);
+        await waitRaf(page);
+        assert(await page.locator('[data-testid="cli-command-hint"][data-hint-cmd="UNGROUP"]').count() === 1,
+          'Ungroup should teach its command when started before selection');
+        assert((await page.getByTestId('cli-prompt').innerText()).includes('Select grouped objects'),
+          'Ungroup should wait for selection');
+        await page.keyboard.press('Escape');
 
         // Truthfulness check: Save .f2d on Output tab does NOT teach misleading SAVE command
         await clickRibbonTab(page, 'Output');

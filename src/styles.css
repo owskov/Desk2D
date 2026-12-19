@@ -627,6 +627,34 @@ html, body, #root {
 
 /* Ribbon Strip — fixed height across all 7 tabs so workspace never jumps! */
 .ribbon-row { display: flex; background: var(--bg-panel); }
+[data-home-clipped] { opacity: 0; pointer-events: none; }
+.home-scroll {
+  flex: 0 0 28px;
+  align-self: stretch;
+  margin: 5px 0;
+  padding: 0;
+  color: var(--accent);
+  background: var(--accent-subtle);
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.home-scroll[aria-disabled='true'] { color: var(--text-muted); background: transparent; cursor: default; }
+.home-scroll[aria-disabled='false']:hover { border-color: var(--accent); }
+.home-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* Leave room for a native scrollbar without changing the canvas height. */
+.ribbon-row:has(.home-scroll) .ribbon-group-expander {
+  min-height: 16px;
+  padding-block: 0;
+  line-height: 14px;
+}
+.ribbon-row:has(.home-scroll) .cad-tool-btn.compact { height: 17px; }
+.ribbon-row:has(.home-scroll) .ribbon-col { gap: 1px; }
+.ribbon-row:has(.home-scroll) .ribbon-group-title { margin-top: 1px; }
+.ribbon-row:has(.ribbon-welcome) .layer-quick-col .mini-btn {
+  white-space: nowrap;
+  padding-inline: 2px;
+}
 .cad-ribbon-strip {
   flex: 1; min-width: 0;
   display: flex;
@@ -1149,8 +1177,12 @@ html, body, #root {
 }
 
 /* ---------- DOCKED SIDE PANELS (PROPERTIES / LAYERS) ---------- */
+.cad-workspace {
+  --left-dock-width: 265px;
+  --right-dock-width: 290px;
+}
 .cad-dock-panel {
-  width: 265px;
+  width: var(--left-dock-width, 265px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -1163,7 +1195,7 @@ html, body, #root {
 }
 .right-dock {
   border-left: 1px solid var(--border);
-  width: 290px;
+  width: var(--right-dock-width, 290px);
 }
 
 .dock-header {
@@ -6362,6 +6394,13 @@ html, body, #root {
   max-width: calc(100% - 20px);
 }
 
+/* A floating dock can occupy 290px plus a 34px rail on either edge. */
+@media (min-width: 1001px) {
+  .cli-import-overlay:has(> [data-testid="file-notice"]) {
+    width: min(500px, calc(100vw - 2 * (290px + 34px + 8px)));
+  }
+}
+
 .dxf-open-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
 .dxf-open-dialog::backdrop { background: rgba(0, 0, 0, .55); }
 
@@ -10683,3 +10722,53 @@ div.ribbon-smart-wide {
 .drawing-versions-list button { text-align: left; margin-bottom: 5px; border-color: var(--border); line-height: 1.6; overflow-wrap: anywhere; }
 .drawing-versions-list button span:last-child { white-space: nowrap; color: var(--accent); }
 .drawing-versions button:hover { background: var(--bg-hover); border-color: var(--accent); }
+
+/* Preserve the drawing picker and Feedback at compact desktop widths. */
+@media (min-width: 1000px) and (max-width: 1120px) {
+  .cad-topbar { padding-inline: 3px; }
+  .cad-topbar .cad-topbar-right { flex-shrink: 0; gap: 2px; }
+  .cad-topbar .cad-topbar-right .sample-select { min-width: 82px; max-width: 90px; }
+  .cad-topbar .cad-qat, .cad-topbar .cad-ribbon-tabs { gap: 0; margin-left: 0; }
+  .cad-topbar .qat-btn, .cad-topbar .ribbon-tab-btn { padding-inline: 2px; }
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .qat-btn,
+  .cad-topbar:has([data-ribbon-tab='poweredit']) .ribbon-tab-btn { padding-inline: 2px; }
+}
+@media (min-width: 1200px) and (max-width: 1450px) {
+  .cli-place-block { gap: 4px; padding-inline: 6px; }
+  .cli-place-block .cli-options { gap: 3px; }
+  .cli-place-block .cli-opt-chip { padding-inline: 4px; }
+}
+
+.drafting-prompt > .snap-picker { white-space: nowrap; }
+/* Keep the opened snap menu above the live dynamic input (z-index 35). */
+.cad-viewport > .cad-context-menu { z-index: 36; }
+
+/* Pinned docks already shrink the canvas. Only floating docks cover the command controls. */
+@media (min-width: 1001px) {
+  .cad-workspace:has(> .dock-flyout.left-dock) { --prompt-left: var(--left-dock-width); }
+  .cad-workspace:has(> .dock-flyout.right-dock) { --prompt-right: var(--right-dock-width); }
+  .cad-workspace:has(> .dock-flyout) .canvas-banner-stack:has(> .drafting-prompt) {
+    left: var(--prompt-left, 0px);
+    right: var(--prompt-right, 0px);
+    margin-inline: auto;
+    transform: none;
+    max-width: calc(100% - var(--prompt-left, 0px) - var(--prompt-right, 0px) - 24px);
+  }
+}
+
+/* Let the prompt wrap within its own column. Keep the editor, hint and F2 together. */
+@media (min-width: 1000px) {
+  .cli-input-row.cli-place-block { flex-wrap: nowrap; }
+  .cli-place-block .cli-prompt { flex: 0 1 auto; }
+  .cli-place-block .cli-options, .cli-place-block .cli-history-toggle { flex-shrink: 0; }
+}
+@media (min-width: 1000px) and (max-width: 1120px) {
+  .status-toggles { gap: 2px; }
+  .status-toggles > .st-btn:last-child {
+    flex: none;
+    min-width: 44px;
+    font: 600 12px "Segoe UI", sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-main);
+  }
+}

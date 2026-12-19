@@ -242,8 +242,9 @@ describe('commandHints — formatting & alias truthfulness', () => {
     expect(isCommandStartRejected(startCommand('DIMAUTOSPACE', emptyDoc, emptySel))).toBe(false);
 
     // Rejected engine preconditions (empty selection / missing dimension / no touching endpoints)
-    expect(isCommandStartRejected(startCommand('GROUP', emptyDoc, emptySel))).toBe(true);
-    expect(isCommandStartRejected(startCommand('UNGROUP', emptyDoc, emptySel))).toBe(true);
+    // GROUP now starts the shared selection step before any objects are picked.
+    expect(isCommandStartRejected(startCommand('GROUP', emptyDoc, emptySel))).toBe(false);
+    expect(isCommandStartRejected(startCommand('UNGROUP', emptyDoc, emptySel))).toBe(false);
     expect(isCommandStartRejected(startCommand('DIMCONTINUE', emptyDoc, emptySel))).toBe(true);
     expect(isCommandStartRejected(startCommand('DIMBASELINE', emptyDoc, emptySel))).toBe(true);
     // QDIM is verb-first (AGENTS.md §7.1): with nothing selected it asks for objects instead of rejecting.

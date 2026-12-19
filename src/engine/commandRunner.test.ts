@@ -1,9 +1,146 @@
 import { describe, expect, it } from 'vitest';
-import { collectStretchPointsInBoxes, createBlankDocument, findStretchAffectedIds, makeBaseProps, pointInLoops } from '@core/index';
+import { collectStretchPointsInBoxes, createBlankDocument, findStretchAffectedIds, getEntityMetrics, makeBaseProps, pointInLoops, resolveCommandName } from '@core/index';
 import { syncAssociativeHatches } from '@parametric/index';
 import { computeCommandPreview, handleCommandInput, handleCommandPoint, isObjectPickStep, startCommand } from './commandRunner';
 
 describe('Command Engine — Interactive AutoCAD Workflows', () => {
+  it('previews the same rotation as a direction click, including Reference and Copy', () => {
+    const doc = createBlankDocument();
+    const rad = Math.PI / 180;
+    const point = (a: number) => ({ x: 100 * Math.cos(a * rad), y: 100 * Math.sin(a * rad) });
+    const line = { ...makeBaseProps(doc), type: 'line' as const, p1: { x: 0, y: 0 }, p2: point(23) };
+    const guide = { ...makeBaseProps(doc), type: 'line' as const, p1: line.p1, p2: { x: 150, y: 0 } };
+    doc.entities = [line, guide];
+    const original = structuredClone(doc.entities);
+    for (const [ref, direction] of [[23, 90], [0, 0], [-32, 45], [350, 14], [23, -61.5], [null, 90]] as const) {
+      for (const center of [line.p1, { x: 150, y: -7 }]) {
+        for (const copy of [false, true]) {
+          const start = startCommand('ROTATE', doc, new Set([line.id])).nextState!;
+          let state = handleCommandPoint(start, center, doc, 0).nextState!;
+          if (copy) state = handleCommandInput(state, 'C', doc, null, 0).nextState!;
+          if (ref !== null) {
+            state = handleCommandInput(state, 'R', doc, null, 0).nextState!;
+            state = handleCommandInput(state, String(ref), doc, null, 0).nextState!;
+            expect(state.mode).toBe('REF_NEW');
+          }
+          const cursor = { x: center.x + point(direction).x, y: center.y + point(direction).y };
+          const before = structuredClone(state);
+          const preview = computeCommandPreview(state, cursor, doc);
+          expect(preview.entities).toHaveLength(1);
+          expect(state).toEqual(before);
+          expect(doc.entities).toEqual(original);
+          const angle = (direction - (ref ?? 0)) * rad;
+          const c = Math.cos(angle), s = Math.sin(angle);
+          const expected = [line.p1, line.p2].map(p => ({
+            x: center.x + (p.x - center.x) * c - (p.y - center.y) * s,
+            y: center.y + (p.x - center.x) * s + (p.y - center.y) * c,
+          }));
+          const check = (entity: typeof preview.entities[number]) => {
+            if (entity.type !== 'line') throw new Error('Expected line');
+            for (const [i, p] of [entity.p1, entity.p2].entries()) {
+              expect(p.x).toBeCloseTo(expected[i].x, 9);
+              expect(p.y).toBeCloseTo(expected[i].y, 9);
+            }
+          };
+          check(preview.entities[0]);
+          for (const edit of [handleCommandPoint(state, cursor, doc, 0),
+            handleCommandInput(state, String(direction), doc, null, 0)]) {
+            expect(edit.pushUndo).toBe(true);
+            expect(edit.nextState).toBeNull();
+            const result = edit.docPatch!(doc).entities;
+            expect(result).toHaveLength(copy ? 3 : 2);
+            expect(result[1]).toEqual(guide);
+            if (copy) expect(result[0]).toEqual(line);
+            check(result[copy ? 2 : 0]);
+          }
+        }
+      }
+    }
+  });
+
+  it('keeps the active ROTATE step on empty Enter and accepts the next explicit input', () => {
+    const doc = createBlankDocument();
+    const origin = { x: 0, y: 0 };
+    const line = { ...makeBaseProps(doc), type: 'line' as const, p1: origin, p2: { x: 4, y: 3 } };
+    doc.entities = [line];
+    const start = startCommand('ROTATE', doc, new Set([line.id])).nextState!;
+    const angle = handleCommandPoint(start, origin, doc, 0).nextState!;
+    const copy = handleCommandInput(angle, 'C', doc, null, 0).nextState!;
+    const ref = handleCommandInput(copy, 'r', doc, null, 0).nextState!;
+    const target = handleCommandInput(ref, '23', doc, null, 0).nextState!;
+    for (const [step, hint] of [[start, 'base point'], [angle, 'relative angle'], [copy, 'relative angle'], [target, 'absolute angle']] as const) {
+      for (const raw of ['', '  ', '']) {
+        const res = handleCommandInput(step, raw, doc, line.p2, 0);
+        expect(res.nextState).toBe(step);
+        expect(res.logs?.[0]).toContain(hint);
+        expect(res.docPatch).toBeUndefined();
+        expect(res.pushUndo).toBeFalsy();
+      }
+    }
+    expect(target.numbers).toEqual([23]);
+    expect(target.pendingText).toBe('COPY');
+    for (const keyword of ['r', 'R', 'Reference']) {
+      expect(handleCommandInput(angle, keyword, doc, null, 0).nextState?.mode).toBe('REF_BASE');
+    }
+    const result = handleCommandInput(target, '0', doc, null, 0);
+    expect(result.nextState).toBeNull();
+    expect(result.pushUndo).toBe(true);
+    expect(result.logs?.[0]).toContain('-23.00°');
+  });
+
+  it('keeps ROTATE in numeric reference entry until the user supplies an angle', () => {
+    const doc = createBlankDocument();
+    const origin = { x: 0, y: 0 };
+    const a = 23 * Math.PI / 180;
+    const end = { x: 100 * Math.cos(a), y: 100 * Math.sin(a) };
+    const line = { ...makeBaseProps(doc), type: 'line' as const, p1: origin, p2: end };
+    const guide = { ...makeBaseProps(doc), type: 'line' as const, p1: origin, p2: { x: 150, y: 0 } };
+    doc.entities = [line, guide];
+    const start = startCommand('ROTATE', doc, new Set([line.id])).nextState!;
+    const base = handleCommandPoint(start, origin, doc, 0).nextState!;
+    const ref = handleCommandInput(base, 'R', doc, null, 0).nextState!;
+    expect(ref.mode).toBe('REF_BASE');
+    expect(ref.prompt).toContain('Line 23°');
+    expect(ref.promptDa).toContain('Linje 23°');
+    expect(handleCommandInput({ ...base, entityIds: [line.id, guide.id] }, 'R', doc, null, 0).nextState?.prompt).not.toContain('Line');
+    expect(handleCommandInput({ ...base, entityIds: [guide.id] }, 'R', doc, null, 0).nextState?.prompt).toContain('Line 0°');
+    for (const result of [
+      handleCommandPoint(ref, end, doc, 0),
+      handleCommandPoint(ref, origin, doc, 0),
+      handleCommandPoint(ref, guide.p2, doc, 0),
+      ...['', '  ', 'invalid', '@10<45', 'FROM'].map(input => handleCommandInput(ref, input, doc, end, 0)),
+    ]) {
+      expect(result.nextState?.mode).toBe('REF_BASE');
+      expect(result.nextState?.points).toEqual([origin]);
+      expect(result.nextState?.entityIds).toEqual([line.id]);
+      expect(result.nextState?.prompt).toMatch(/degrees.*Enter/i);
+      expect(result.pushUndo).toBeFalsy();
+      expect(result.docPatch).toBeUndefined();
+    }
+    expect(computeCommandPreview(ref, end, doc)).toEqual({ entities: [], rubberBands: [] });
+    const angle = handleCommandInput(ref, '23', doc, end, 0);
+    expect(angle.nextState?.mode).toBe('REF_NEW');
+    expect(angle.nextState?.prompt).toMatch(/2\/2.*Click.*absolute angle.*Enter/);
+    expect(angle.nextState?.promptDa).toMatch(/Klik.*absolut vinkel/);
+    expect(angle.pushUndo).toBeFalsy();
+    expect(angle.docPatch).toBeUndefined();
+    expect(handleCommandInput(ref, '0', doc, end, 0).nextState?.numbers).toEqual([0]);
+    for (const result of [
+      handleCommandInput(angle.nextState!, '0', doc, null, 0),
+      handleCommandPoint(angle.nextState!, guide.p2, doc, 0),
+    ]) {
+      expect(result.pushUndo).toBe(true);
+      expect(result.nextState).toBeNull();
+      const [moved, other] = result.docPatch!(doc).entities;
+      expect(other).toEqual(guide);
+      if (moved.type !== 'line') throw new Error('Expected rotated line');
+      expect(moved.p1).toEqual(origin);
+      expect(moved.p2.x).toBeCloseTo(100, 9);
+      expect(moved.p2.y).toBeCloseTo(0, 9);
+    }
+    expect(handleCommandPoint(base, end, doc, 0).pushUndo).toBe(true);
+  });
+
   it.each([
     [3, 10, 0], [5, 50, 0], [7, 45, 28], [8, -20, -35], [128, 0, 40],
   ])('previews exactly the committed %i-sided polygon on edge (%i,%i)', (n, dx, dy) => {
@@ -239,6 +376,55 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
       expect(pl.closed).toBe(true);
       expect(pl.vertices[1].bulge).toBeTruthy();
     }
+  });
+
+  it.each([6, 8, 12.5, 40])('measures a picked circle of radius %s analytically at drawing precision', (radius) => {
+    const doc = createBlankDocument();
+    const center = radius === 40 ? { x: 0, y: 0 } : { x: 117, y: -36 };
+    const circle = { ...makeBaseProps(doc), type: 'circle' as const, center, radius };
+    doc.entities = [circle];
+    const pick = { x: center.x + radius, y: center.y };
+    for (const units of ['mm', 'in'] as const) {
+      for (const precision of [2, 4]) {
+        doc.settings = { ...doc.settings, units, precision };
+        const before = structuredClone(doc);
+        const area = (Math.PI * radius ** 2).toFixed(precision);
+        const perimeter = (2 * Math.PI * radius).toFixed(precision);
+        const metrics = getEntityMetrics(circle, doc);
+        expect(metrics.area?.toFixed(precision)).toBe(area);
+        expect(metrics.perimeter?.toFixed(precision)).toBe(perimeter);
+        for (const command of ['AREA', 'AA']) {
+          for (const option of ['O', 'OBJECT']) {
+            const start = startCommand(resolveCommandName(command)!, doc, new Set()).nextState!;
+            const object = handleCommandInput(start, option, doc, null, 0).nextState!;
+            const result = handleCommandPoint(object, pick, doc, 0.01);
+            expect(result.logs).toEqual([
+              `AREA (Object): Area = ${area} ${units}² | Perimeter = ${perimeter} ${units}`,
+            ]);
+            expect(result.nextState).toBeNull();
+            expect(result.docPatch).toBeUndefined();
+          }
+        }
+        expect(doc).toEqual(before);
+      }
+    }
+  });
+
+  it('keeps AREA object measurements for polylines and a region with a hole', () => {
+    const doc = createBlankDocument();
+    const vertices = [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 20 }, { x: 0, y: 20 }];
+    const hole = [{ x: 5, y: 5 }, { x: 15, y: 5 }, { x: 15, y: 10 }, { x: 5, y: 10 }];
+    const start = startCommand('AREA', doc, new Set()).nextState!;
+    const object = handleCommandInput(start, 'O', doc, null, 0).nextState!;
+    const measure = () => handleCommandPoint(object, { x: 10, y: 0 }, doc, 0.01);
+    const polyline = { ...makeBaseProps(doc), type: 'polyline' as const, vertices, closed: true };
+    doc.entities = [polyline];
+    expect(measure().logs).toEqual(['AREA (Object): Area = 600.00 mm² | Perimeter = 100.00 mm']);
+    doc.entities = [{ ...polyline, closed: false }];
+    expect(measure().nextState).toBe(object);
+    expect(measure().logs).toEqual(['AREA: Object is not a closed boundary.']);
+    doc.entities = [{ ...makeBaseProps(doc), type: 'region', loops: [vertices, hole] }];
+    expect(measure().logs).toEqual(['AREA (Region, 2 boundary loop(s)): Area = 550.00 mm² | Perimeter = 130.00 mm']);
   });
 
   it('draws CIRCLE by diameter and RECTANG + HATCH + DIST + AREA', () => {
@@ -700,5 +886,56 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     const nl2 = nextDoc.entities.find((e) => e.id === 'l2');
     expect(nl1?.type === 'line' && nl1.p2.x).toBeCloseTo(150, 5);
     expect(nl2?.type === 'line' && nl2.p2.x).toBeCloseTo(350, 5);
+  });
+});
+
+describe('GROUP selection', () => {
+  it('UNGROUP uses the same group members in either order and leaves other groups intact', () => {
+    const doc = createBlankDocument();
+    doc.entities = [0, 10, 20, 30, 40].map(y => ({
+      ...makeBaseProps(doc), type: 'line' as const, p1: { x: 0, y }, p2: { x: 30, y },
+      groupId: y < 20 ? 'a' : y < 40 ? 'b' : undefined,
+    }));
+    const first = startCommand('UNGROUP', doc, new Set());
+    expect(first.nextState?.mode).toBe('SELECT');
+    expect(first.pushUndo).toBeFalsy();
+    const picked = handleCommandPoint(first.nextState!, { x: 12, y: 10 }, doc, 0.1);
+    expect(picked.pushUndo).toBeFalsy();
+    for (const result of [
+      handleCommandInput(picked.nextState!, 'DONE', doc, null, 0),
+      startCommand('UNGROUP', doc, new Set([doc.entities[1].id])),
+    ]) {
+      expect(result.nextState).toBeNull();
+      expect(result.pushUndo).toBe(true);
+      expect(result.docPatch!(doc).entities.map(e => e.groupId)).toEqual([undefined, undefined, 'b', 'b', undefined]);
+      expect(doc.entities[0].groupId).toBe('a');
+    }
+    const invalid = startCommand('UNGROUP', doc, new Set([doc.entities[4].id]));
+    expect(invalid.docPatch).toBeUndefined();
+    expect(invalid.pushUndo).toBeFalsy();
+    expect(invalid.logs?.join(' ')).toContain('not in a group');
+  });
+
+  it('accepts both orders and keeps a partial selection until Done', () => {
+    const doc = createBlankDocument();
+    const lines = [0, 20].map(y => ({ ...makeBaseProps(doc), type: 'line' as const, p1: { x: 0, y }, p2: { x: 60, y } }));
+    doc.entities = lines;
+    for (const n of [0, 1, 2]) {
+      let result = startCommand('GROUP', doc, new Set(lines.slice(0, n).map(e => e.id)));
+      for (const line of lines.slice(n)) {
+        const partial = handleCommandInput(result.nextState!, '', doc, null, 0);
+        expect(partial.nextState?.mode).toBe('SELECT');
+        expect(partial.pushUndo).toBeFalsy();
+        result = handleCommandPoint(partial.nextState!, line.p1, doc, 0.1);
+      }
+      if (n < 2) result = handleCommandInput(result.nextState!, 'DONE', doc, null, 0);
+      expect(result.nextState).toBeNull();
+      expect(result.pushUndo).toBe(true);
+      const grouped = result.docPatch!(doc);
+      expect(grouped.entities[0].groupId).toBeTruthy();
+      expect(grouped.entities[0].groupId).toBe(grouped.entities[1].groupId);
+      expect(result.logs?.join(' ')).not.toContain('grp_');
+      expect(doc.entities[0].groupId).toBeUndefined();
+    }
   });
 });

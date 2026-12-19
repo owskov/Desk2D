@@ -1824,7 +1824,7 @@ function resolveDimLabel(override: string | undefined, computed: string): string
   return trimmed;
 }
 
-export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument): ComputedDimension {
+export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument, showRadialLeader = false): ComputedDimension {
   const ds = resolveDimStyle(dim, doc);
   const sc = dim.dimScale ?? ds.scale ?? 1;
   const extOff = ds.extOffset * sc;
@@ -1905,7 +1905,9 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument)
     // The label sits above textPos. A downward leader must stop above the
     // lettering, otherwise it runs through its own diameter value.
     let leaderEnd: Point2D | undefined;
-    if (dim.dimType === 'diameter' && dim.diameterLeader && dist(dim.p1, dim.textPos) > r) {
+    // Manual radial and diametric annotations also need a visible path from
+    // the arrow to an external label. No change to measured points or file flags.
+    if ((showRadialLeader || dim.diameterLeader) && dim.dimType !== 'jogged' && dist(dim.p1, dim.textPos) > r) {
       const h = ds.textHeight * sc;
       const rows = wrapDimLabel(label, (ds.multilineWrapWidth || 0) * sc, h);
       const verticalGap = (Math.sin(ang) < 0 ? 1.65 : 0.1) + (rows.length - 1) * 0.65;

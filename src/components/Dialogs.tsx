@@ -17,6 +17,7 @@ import {
   ApplyAppUpdateOptions,
   BlockDefinition,
   blockReferencesTarget,
+  entityBBox,
   CAD_FILE_ASSOCIATION_DEFAULTS,
   CadAssociationExt,
   CadDocument,
@@ -96,6 +97,7 @@ import { UpdateDialog } from './UpdateDialog';
 import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
 
 export interface BlockCreateDraft {
+  explicitBase?: boolean;
   name: string;
   desc: string;
   bx: number;
@@ -585,7 +587,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'block' && (
           <BlockCreateModal
             selectedCount={selectedIds.size}
-            defaultBase={cursorWorld}
+            defaultBase={() => selectionBase(doc, selectedIds)}
             existingBlockNames={Object.keys(doc.blocks)}
             initialDraft={props.blockCreateDraft ?? null}
             onClose={onClose}
@@ -1329,9 +1331,22 @@ const ArrayModal: React.FC<{
   );
 };
 
+// Use drawing coordinates, without the padding used when zooming to a selection.
+function selectionBase(doc: CadDocument, ids: ReadonlySet<string>): Point2D {
+  let x = Infinity, y = Infinity;
+  for (const entity of doc.entities) {
+    if (!ids.has(entity.id)) continue;
+    const { minX, minY } = entityBBox(entity, doc);
+    if (!Number.isFinite(minX) || !Number.isFinite(minY)) continue;
+    x = Math.min(x, minX);
+    y = Math.min(y, minY);
+  }
+  return Number.isFinite(x) ? { x, y } : { x: 0, y: 0 };
+}
+
 const BlockCreateModal: React.FC<{
   selectedCount: number;
-  defaultBase: Point2D;
+  defaultBase: () => Point2D;
   existingBlockNames: string[];
   initialDraft?: BlockCreateDraft | null;
   onClose: () => void;
@@ -1339,16 +1354,25 @@ const BlockCreateModal: React.FC<{
   onStartPick?: (draft: BlockCreateDraft) => void;
   onStartPickBase?: (draft: BlockCreateDraft) => void;
 }> = ({ selectedCount, defaultBase, existingBlockNames, initialDraft, onClose, onCreate, onStartPick, onStartPickBase }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
+  const da = lang === 'da';
+  const action = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState(initialDraft?.name ?? 'BLOCK_1');
   const [desc, setDesc] = useState(initialDraft?.desc ?? '');
-  const [bx, setBx] = useState(initialDraft?.bx ?? Number(defaultBase.x.toFixed(2)));
-  const [by, setBy] = useState(initialDraft?.by ?? Number(defaultBase.y.toFixed(2)));
+  const [base, setBase] = useState(() => initialDraft?.explicitBase
+    ? { x: initialDraft.bx, y: initialDraft.by, explicit: true }
+    : { ...defaultBase(), explicit: false });
+  const { x: bx, y: by } = base;
   const [convert, setConvert] = useState(initialDraft?.convert ?? true);
   const [confirmRedefine, setConfirmRedefine] = useState(false);
 
   const normalizedName = name.trim().toUpperCase();
-  const alreadyExists = normalizedName.length > 0 && existingBlockNames.includes(normalizedName);
+  const alreadyExists = existingBlockNames.includes(normalizedName);
+  const nameError = !normalizedName
+    ? (da ? 'Skriv et bloknavn.' : 'Enter a block name.')
+    : /[<>/\\":;?*|,=]/.test(normalizedName) && !alreadyExists
+      ? (da ? 'Brug et navn uden specialtegn, fx BESLAG_1.' : 'Use a name without reserved characters, e.g. BRACKET_1.')
+      : '';
 
   return (
     <>
@@ -1367,12 +1391,22 @@ const BlockCreateModal: React.FC<{
           <input
             type="text"
             value={name}
+            aria-invalid={Boolean(nameError)}
+            aria-describedby={nameError ? 'block-name-error' : undefined}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+              e.preventDefault();
+              e.stopPropagation();
+              // Reuse button validation, including number fields and overwrite confirmation.
+              if (!e.repeat && !nameError) action.current?.click();
+            }}
             onChange={(e) => {
               setName(e.target.value);
               setConfirmRedefine(false);
             }}
           />
         </label>
+        {nameError && <span id="block-name-error" role="alert" className="span-2">{nameError}</span>}
         {alreadyExists && (
           <label className="check-inline span-2" style={{ color: 'var(--amber)' }}>
             <input
@@ -1387,8 +1421,13 @@ const BlockCreateModal: React.FC<{
           {tr("Description")}
           <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder={tr("Optional notes...")} />
         </label>
-        <label>{tr("Base Point X")}<NumberInput step="any" value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
-        <label>{tr("Base Point Y")}<NumberInput step="any" value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
+        <label>{tr("Base Point X")}<NumberInput step="any" value={bx} onChange={(e) => setBase({ ...base, x: Number(e.target.value), explicit: true })} /></label>
+        <label>{tr("Base Point Y")}<NumberInput step="any" value={by} onChange={(e) => setBase({ ...base, y: Number(e.target.value), explicit: true })} /></label>
+        <p className="span-2 prop-hint" style={{ margin: 0 }}>
+          {base.explicit ? (da ? 'Valgt basispunkt' : 'Custom base point')
+            : (da ? 'Automatisk basispunkt ved valgets nederste venstre hjørne' : 'Automatic base point at the lower left of the selection')}
+          {da ? ' · Ringen viser indsætningspunktet.' : ' · The ring marks the insertion point.'}
+        </p>
         {onStartPickBase && (
           <button
             type="button"
@@ -1396,7 +1435,7 @@ const BlockCreateModal: React.FC<{
             data-testid="block-pick-base-btn"
             onClick={() => {
               onClose();
-              onStartPickBase({ name, desc, bx, by, convert });
+              onStartPickBase({ name, desc, bx, by, convert, explicitBase: base.explicit });
             }}
           >
             {tr("⌖ Pick Base Point on Canvas →")}
@@ -1412,11 +1451,12 @@ const BlockCreateModal: React.FC<{
         {selectedCount === 0 && onStartPick ? (
           <button
             type="button"
+            ref={action}
             data-testid="block-pick-objects-btn"
             className="btn-primary"
             onClick={() => {
               onClose();
-              onStartPick({ name, desc, bx, by, convert });
+              onStartPick({ name, desc, bx, by, convert, explicitBase: base.explicit });
             }}
           >
             {tr("Select Objects on Canvas →")}
@@ -1425,13 +1465,14 @@ const BlockCreateModal: React.FC<{
           <button
             type="button"
             className="btn-primary"
-            disabled={selectedCount === 0 || !normalizedName || (alreadyExists && !confirmRedefine)}
+            ref={action}
+            disabled={selectedCount === 0 || Boolean(nameError) || (alreadyExists && !confirmRedefine)}
             onClick={() => {
               onCreate(normalizedName, desc, { x: bx, y: by }, convert, alreadyExists && confirmRedefine);
               onClose();
             }}
           >
-            {alreadyExists ? `Redefine Block (${selectedCount} objs)` : `Create Block (${selectedCount} objs)`}
+            {alreadyExists ? 'Redefine Block' : 'Create Block'} ({selectedCount} {selectedCount === 1 ? 'object' : 'objects'})
           </button>
         )}
       </div>

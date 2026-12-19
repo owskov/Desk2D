@@ -446,6 +446,64 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const feat = (id: FeatureGroupId) => isFeatureEnabled(id, showPreview);
   const narrowRibbon = useNarrowRibbon();
   const uiLang: AppLanguage = props.uiLang ?? 'en';
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
+  const showArrows = activeTab === 'home' && (scrollEdges.left || scrollEdges.right);
+
+  React.useLayoutEffect(() => {
+    const strip = rowRef.current?.querySelector<HTMLElement>('.cad-ribbon-strip');
+    if (!strip || activeTab !== 'home') return;
+    strip.scrollLeft = 0;
+    const update = () => {
+      // Count the space the arrows would give back, so they disappear once Home fits.
+      const reserved = strip.parentElement!.querySelectorAll<HTMLElement>('.home-scroll');
+      const available = strip.clientWidth + Array.from(reserved).reduce((sum, el) => sum + el.offsetWidth, 0);
+      const overflow = strip.scrollWidth > available;
+      const left = overflow && strip.scrollLeft > 0.5;
+      const right = overflow && strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 0.5;
+      // Keep boundary groups in the tab order, but don't leave half a button clickable.
+      const bounds = strip.getBoundingClientRect();
+      for (const group of strip.children) {
+        const rect = group.getBoundingClientRect();
+        const cut = rect.left < bounds.left - 0.5 || rect.right > bounds.right + 0.5;
+        group.toggleAttribute('data-home-clipped', overflow && cut && rect.width <= strip.clientWidth);
+      }
+      setScrollEdges(prev => prev.left === left && prev.right === right ? prev : { left, right });
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(strip);
+    for (const group of strip.children) observer.observe(group);
+    strip.addEventListener('scroll', update);
+    update();
+    return () => {
+      observer.disconnect();
+      strip.removeEventListener('scroll', update);
+      for (const group of strip.children) group.removeAttribute('data-home-clipped');
+      strip.scrollLeft = 0;
+    };
+  }, [activeTab, showPreview, uiLang, localeRev]);
+
+  const scrollButton = (side: 'left' | 'right') => {
+    const left = side === 'left';
+    const label = left ? (da ? 'Rul båndet til venstre' : 'Scroll ribbon left')
+      : (da ? 'Rul båndet til højre' : 'Scroll ribbon right');
+    return (
+      <button type="button" className="home-scroll" data-testid={'home-scroll-' + side}
+        aria-label={label} title={label} aria-disabled={!scrollEdges[side]}
+        onClick={event => {
+          if (event.detail > 0) event.currentTarget.blur();
+          const strip = rowRef.current?.querySelector<HTMLElement>('.cad-ribbon-strip');
+          if (!strip || !scrollEdges[side]) return;
+          const widest = Math.max(...Array.from(strip.children, el => el.clientWidth));
+          strip.scrollBy((left ? -1 : 1) * Math.max(80, strip.clientWidth - widest), 0);
+        }}>
+        <svg width="16" height="22" viewBox="0 0 16 22" fill="none" stroke="currentColor"
+          strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d={left ? 'M11 4 4 11l7 7' : 'M5 4l7 7-7 7'} />
+        </svg>
+      </button>
+    );
+  };
   const toolCtx = useMemo(
     () => ({
       activeCommand,
@@ -726,7 +784,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       </div>
 
       {/* Ribbon Content Strip */}
-      <div className="ribbon-row" lang={uiLang}>
+      <div className="ribbon-row" lang={uiLang} ref={rowRef} onFocusCapture={event => {
+        if (showArrows && event.target instanceof HTMLElement && event.target.matches(':focus-visible')) {
+          const group = event.target.closest('.ribbon-group');
+          if (!group) return;
+          const target = group.clientWidth <= group.parentElement!.clientWidth ? group : event.target;
+          target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }}>
+      {showArrows && scrollButton('left')}
       <div className="cad-ribbon-strip">
         {activeTab === 'home' && (
           <>
@@ -1645,6 +1711,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </>
         )}
       </div>
+      {showArrows && scrollButton('right')}
         {activeTab === 'home' && (
           <button type="button" className="ribbon-welcome" data-testid="open-welcome"
             data-pending={!props.welcomeConfirmed} aria-haspopup="dialog" aria-controls="quick-setup"
