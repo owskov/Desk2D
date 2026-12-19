@@ -2023,7 +2023,13 @@ export function startCommand(
 
     case 'LIST': {
       if (selectedIds.size === 0) {
-        return { nextState: null, logs: ['LIST: Select one or more objects first.'] };
+        return {
+          nextState: {
+            name, step: -1, mode: 'SELECT', points: [], entityIds: [],
+            prompt: LIST_PICK_PROMPT,
+            options: [{ label: 'Done', labelDa: 'Færdig', keyword: 'DONE' }],
+          },
+        };
       }
       const lines = ['--- LIST REPORT ---'];
       for (const e of doc.entities) {
@@ -2579,6 +2585,8 @@ export function startCommand(
   }
 }
 
+const LIST_PICK_PROMPT = 'LIST Click objects or drag a box. Enter lists, Esc cancels.';
+
 function smartSelectionPrompt(count: number) {
   return `${count} selected. Click more objects, choose Done or press Enter.`;
 }
@@ -2871,6 +2879,12 @@ export function handleCommandPoint(
     if (!hit && state.name === 'SMARTDIM') {
       return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
         prompt: 'Click the opposite corner to select objects fully inside the box.' } };
+    }
+    if (!hit && state.name === 'LIST') {
+      return {
+        nextState: { ...state, prompt: LIST_PICK_PROMPT },
+        logs: ['LIST: No object here. Drag a box or type W for two corners.'],
+      };
     }
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
     if (isEntityLocked(hit, doc)) {
@@ -5778,6 +5792,12 @@ function handleCommandInputInner(
           selection: chosen,
           openDialog: 'block',
           logs: [`BLOCK: Selected ${chosen.size} object(s) — enter block name and base point.`],
+        };
+      }
+      if (state.name === 'LIST' && chosen.size === 0) {
+        return {
+          nextState: { ...state, prompt: LIST_PICK_PROMPT },
+          logs: ['LIST: Select at least one object. Esc cancels.'],
         };
       }
       if (state.name === 'GROUP' && chosen.size < 2) {

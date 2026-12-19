@@ -2,6 +2,7 @@ import { trFmt, trUi, type AppLanguage } from './i18n';
 
 // Keep the parser's command names and option keywords intact in both UI surfaces.
 const instructions = new Map([
+  ['Click objects or drag a box. Enter lists, Esc cancels.', 'Klik på objekter eller træk en ramme. Enter viser listen, Esc afbryder.'],
   ['Type reference angle in degrees and press Enter', 'Indtast referencevinklen i grader og tryk Enter'],
   ['Type reference angle in degrees + Enter · Esc cancels', 'Skriv referencevinklen i grader + Enter · Esc afbryder'],
   ['Specify start point:', 'Angiv startpunkt:'],
@@ -56,6 +57,8 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
 }
 
 const messages = new Map([
+  ['LIST: No object here. Drag a box or type W for two corners.', 'LIST: Intet objekt her. Træk en ramme eller skriv W for at vælge to hjørner.'],
+  ['LIST: Select at least one object. Esc cancels.', 'LIST: Vælg mindst ét objekt. Esc afbryder.'],
   ['ROTATE: Type the reference angle in degrees and press Enter.', 'ROTATE: Indtast referencevinklen i grader og tryk Enter.'],
   ['Nothing to undo.', 'Intet at fortryde.'],
   ['Nothing to redo.', 'Intet at gentage.'],

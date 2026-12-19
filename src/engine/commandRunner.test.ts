@@ -889,6 +889,88 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
   });
 });
 
+describe('LIST selection', () => {
+  it('explains empty picks without starting a window or losing an existing selection', () => {
+    const doc = createBlankDocument();
+    const line = { ...makeBaseProps(doc), type: 'line' as const, p1: { x: 0, y: 0 }, p2: { x: 30, y: 0 } };
+    doc.entities = [line];
+    const start = startCommand('LIST', doc, new Set()).nextState!;
+    expect(start.prompt).toContain('drag a box');
+    const first = handleCommandPoint(start, { x: -5, y: 5 }, doc, 0.1);
+    const second = handleCommandPoint(first.nextState!, { x: 35, y: -5 }, doc, 0.1);
+    for (const miss of [first, second]) {
+      expect(miss.nextState).toEqual(start);
+      expect(miss.logs?.[0]).toContain('type W');
+      expect(miss.docPatch).toBeUndefined();
+      expect(miss.pushUndo).toBeFalsy();
+    }
+    const picked = handleCommandPoint(start, { x: 10, y: 0 }, doc, 0.1);
+    const miss = handleCommandPoint(picked.nextState!, { x: 10, y: 5 }, doc, 0.1);
+    expect(handleCommandInput(miss.nextState!, '', doc, null, 0))
+      .toEqual(startCommand('LIST', doc, new Set([line.id])));
+  });
+
+  it.each(['W', 'C'])('matches explicit %s corners and dragging across a partially enclosed line', keyword => {
+    const doc = createBlankDocument();
+    doc.entities = [10, 30].map(x => ({
+      ...makeBaseProps(doc), type: 'line' as const, p1: { x: 0, y: x / 10 }, p2: { x, y: x / 10 },
+    }));
+    const start = startCommand('LIST', doc, new Set()).nextState!;
+    const crossing = keyword === 'C';
+    const a = { x: crossing ? 20 : -5, y: 8 };
+    const b = { x: crossing ? -5 : 20, y: -5 };
+    const box = handleCommandInput(start, keyword, doc, null, 0).nextState!;
+    const corner = handleCommandPoint(box, a, doc, 0.1).nextState!;
+    expect(corner.points).toEqual([a]);
+    const ids = new Set(doc.entities.slice(0, crossing ? 2 : 1).map(e => e.id));
+    for (const result of [
+      handleCommandPoint(corner, b, doc, 0.1),
+      handleCommandPoint(start, a, doc, 0.1, { selectBoxTo: b, selectBoxCrossing: crossing }),
+    ]) {
+      expect(result.selection).toEqual(ids);
+      expect(result.nextState?.mode).toBe('SELECT');
+      expect(handleCommandInput(result.nextState!, 'DONE', doc, null, 0)).toEqual(startCommand('LIST', doc, ids));
+    }
+  });
+
+  it('keeps waiting on empty Enter and reports the same objects once in either order', () => {
+    const doc = createBlankDocument();
+    doc.entities = [0, 10, 20].map(y => ({
+      ...makeBaseProps(doc), type: 'line' as const, p1: { x: 0, y }, p2: { x: 30, y },
+    }));
+    const original = structuredClone(doc.entities);
+    const start = startCommand('LIST', doc, new Set());
+    expect(start.nextState?.mode).toBe('SELECT');
+    const empty = handleCommandInput(start.nextState!, '', doc, null, 0);
+    expect(empty.nextState?.mode).toBe('SELECT');
+    expect(empty.nextState?.prompt).toContain('Esc');
+    expect(empty.logs?.[0]).toContain('at least one object');
+    const one = handleCommandPoint(empty.nextState!, { x: 12, y: 0 }, doc, 0.1);
+    const two = handleCommandPoint(one.nextState!, { x: 12, y: 10 }, doc, 0.1);
+    for (const step of [start, empty, one, two]) {
+      expect(step.docPatch).toBeUndefined();
+      expect(step.pushUndo).toBeFalsy();
+      expect(step.executed).toBeFalsy();
+    }
+    for (const [index, picked] of [one, two].entries()) {
+      const ids = new Set(doc.entities.slice(0, index + 1).map(e => e.id));
+      expect(picked.selection).toEqual(ids);
+      const direct = startCommand('LIST', doc, ids);
+      for (const input of ['', 'DONE']) {
+        const report = handleCommandInput(picked.nextState!, input, doc, null, 0);
+        expect(report).toEqual(direct);
+        expect(report.nextState).toBeNull();
+        expect(report.executed).toBe(true);
+        expect(report.logs?.filter(row => row === '--- LIST REPORT ---')).toHaveLength(1);
+        expect(report.logs?.filter(row => row.includes('Length='))).toHaveLength(ids.size);
+        expect(report.docPatch).toBeUndefined();
+        expect(report.pushUndo).toBeFalsy();
+      }
+    }
+    expect(doc.entities).toEqual(original);
+  });
+});
+
 describe('GROUP selection', () => {
   it('UNGROUP uses the same group members in either order and leaves other groups intact', () => {
     const doc = createBlankDocument();

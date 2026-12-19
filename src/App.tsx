@@ -1476,6 +1476,7 @@ export const App: React.FC = () => {
   const [clipboard, setClipboard] = useState<ClipboardPayload | null>(null);
   const [quickMeasureActive, setQuickMeasureActive] = useState(false);
   const [cancelToken, setCancelToken] = useState(0);
+  const [gripCancelToken, setGripCancelToken] = useState(0);
   const [zoomSignal, setZoomSignal] = useState<{
     id: number;
     kind: 'extents' | 'window';
@@ -6175,6 +6176,9 @@ export const App: React.FC = () => {
       const replacesPlacement = !isTransparent && activeCommand?.name === 'PLACEBLOCK';
       if (replacesPlacement && selectedIds.size > 0) setSelectedIds(new Set());
       const res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
+      // LIST finishes synchronously. There is no active command for the
+      // canvas to observe, and the reported objects must stay selected.
+      if (resolved === 'LIST' && res.executed) setGripCancelToken(n => n + 1);
       const rejectedAtStart = isCommandStartRejected(res);
       if (isTransparent && res.nextState !== null) {
         // Multi-step transparent command ('ZOOM, 'ZW, 'PAN, '-LAYER): push onto suspendedStack & resume automatically when done!
@@ -9326,6 +9330,7 @@ export const App: React.FC = () => {
           activeBeditBlock={currentTab.beditSession?.blockName ?? null}
           activeTraceName={activeTrace?.name ?? null}
           cancelToken={cancelToken}
+          gripCancelToken={gripCancelToken}
           zoomSignal={zoomSignal}
           onActiveZoomChange={setActivePaneZoom}
           onSaveBedit={handleSaveBedit}
