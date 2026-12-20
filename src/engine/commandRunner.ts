@@ -4355,9 +4355,9 @@ export function handleCommandPoint(
           docPatch: applyFillet,
           pushUndo: true,
           logs: [
-            removedCons > 0
-              ? `FILLET: Applied smart radius ${radius} (removed ${removedCons} invalidated constraint(s); corner memory saved — use RESTORECORNER to undo).`
-              : `FILLET: Applied smart radius ${radius} (corner memory saved — use RESTORECORNER to undo).`,
+            (res.arc ? `FILLET: Applied radius ${radius}` : 'FILLET: Sharp corner created') +
+              (removedCons > 0 ? ` (removed ${removedCons} invalidated constraint(s)).` : '.') +
+              (res.arc?.filletMemory ? ' Use RESTORECORNER to restore the sharp intersection.' : ''),
           ],
         };
       }
