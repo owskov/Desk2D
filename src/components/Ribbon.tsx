@@ -149,6 +149,8 @@ function splitViewLabel(mode: string | undefined, lang: AppLanguage | undefined)
 }
 
 const ToolBtn: React.FC<{
+  /** A verified compound boundary for a translated Annotate label. */
+  annotateWord?: string;
   cmd: string;
   label: string;
   icon?: string;
@@ -161,7 +163,7 @@ const ToolBtn: React.FC<{
   suppressHintOnClick?: boolean;
   /** Plain-language explanation shown in the tooltip before the command hint. */
   desc?: string;
-}> = React.memo(({ cmd, label, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc }) => {
+}> = React.memo(({ cmd, label, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc, annotateWord }) => {
   const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
@@ -174,6 +176,9 @@ const ToolBtn: React.FC<{
         ? 'cli-hint-match'
         : '';
   const localizedLabel = trUi(label, uiLang, cmd === 'POINT' ? 'cmdLabel' : undefined);
+  // Only mark the exact translation. A revised or custom label stays intact.
+  const parts = (uiLang === 'de' || uiLang === 'da') && annotateWord?.replace('-', '') === localizedLabel
+    ? annotateWord.split('-') : null;
   const localizedDesc = desc ? trUi(desc, uiLang) : undefined;
   const localizedTitle = title ? trUi(title, uiLang) : undefined;
   const computedTitle = describe
@@ -191,6 +196,7 @@ const ToolBtn: React.FC<{
     <button
       type="button"
       data-ribbon-cmd={effectiveHintCmd ?? undefined}
+      aria-label={parts ? localizedLabel : undefined}
       data-cli-highlight={highlight ?? undefined}
       className={`cad-tool-btn ${large ? 'large' : 'compact'} ${active ? 'active' : ''}${highlightClass ? ` ${highlightClass}` : ''}`}
       onClick={(e) => {
@@ -207,7 +213,9 @@ const ToolBtn: React.FC<{
       title={computedTitle}
     >
       <CadIcon name={icon ?? cmd} size={large ? 20 : 15} />
-      <span>{localizedLabel}</span>
+      {parts ? (
+        <span data-annotate-word={cmd}>{parts[0]}<span aria-hidden="true" />{parts[1]}</span>
+      ) : <span>{localizedLabel}</span>}
     </button>
   );
 });
@@ -1089,7 +1097,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="TEXT" label="Single Text" large />
+                <ToolBtn cmd="TEXT" annotateWord="Enkelt-tekst" label="Single Text" large />
                 <ToolBtn cmd="MTEXT" label="MText" large onClick={() => props.onOpenDialog('mtext')} />
                 {feat('advanced_annotate_gdt') && (
                   <>
@@ -1098,11 +1106,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   </>
                 )}
                 <div className="ribbon-col">
-                  <ToolBtn cmd="LEADER" label="Leader" />
+                  <ToolBtn cmd="LEADER" annotateWord="Führungs-linie" label="Leader" />
                   {feat('advanced_annotate_gdt') && (
                     <>
                       <ToolBtn cmd="FIELD" label="Field" icon="TEXT" onClick={() => props.onOpenDialog('field')} />
-                      <ToolBtn cmd="DATALINK" label="Data Link" icon="ARRAY" />
+                      <ToolBtn cmd="DATALINK" annotateWord="Daten-verknüpfung" label="Data Link" icon="ARRAY" />
                       <ToolBtn cmd="ARCTEXT" label="ArcText" icon="ARC" />
                     </>
                   )}
@@ -1116,16 +1124,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-body">
                 <div className="ribbon-col">
                   <ToolBtn cmd="SMARTDIM" label="Smart Dimension" icon="DIMLINEAR" />
-                  <ToolBtn cmd="WORKINGDRAWING" label="Working Drawing" icon="PLOT" hintCmd={null}
+                  <ToolBtn cmd="WORKINGDRAWING" annotateWord="Werkstatt-zeichnung" label="Working Drawing" icon="PLOT" hintCmd={null}
                     desc="Preview one part on a scaled sheet with dimensions, title block and hole table"
                     onClick={() => props.onOpenDialog('workingDrawing')} />
                   <ToolBtn cmd="DIMLINEAR" label="Linear" />
                 </div>
-                <ToolBtn cmd="DIMALIGNED" label="Aligned" large />
+                <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" large />
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIMANGULAR" label="Angular" />
                   <ToolBtn cmd="DIMRADIUS" label="Radius" />
-                  <ToolBtn cmd="DIMDIAMETER" label="Diameter" />
+                  <ToolBtn cmd="DIMDIAMETER" annotateWord="Durch-messer" label="Diameter" />
                 </div>
                 <div className="ribbon-col">
                   {feat('advanced_annotate_gdt') && <ToolBtn cmd="QDIM" label="QuickDim" icon="DIMLINEAR" />}
@@ -1149,7 +1157,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
                   <div className="ribbon-col">
-                    <ToolBtn cmd="DIMBREAK" label="Dim Break" icon="BREAK" />
+                    <ToolBtn cmd="DIMBREAK" annotateWord="Bemaßungs-bruch" label="Dim Break" icon="BREAK" />
                     <ToolBtn cmd="DIMINSPECT" label="Inspect Dim" icon="DIST" />
                     <ToolBtn cmd="DIMAUTOSPACE" label="Auto Space" icon="MOVE" />
                   </div>
@@ -1169,7 +1177,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
                 {(feat('annotation_styles_qa') || feat('advanced_annotate_gdt')) && (
                   <div className="ribbon-col">
-                    {feat('annotation_styles_qa') && <ToolBtn cmd="DIMSTYLE" label="Dim Style" icon="DIMLINEAR" />}
+                    {feat('annotation_styles_qa') && <ToolBtn cmd="DIMSTYLE" annotateWord="Bemaßungs-stil" label="Dim Style" icon="DIMLINEAR" />}
                     {feat('advanced_annotate_gdt') && (
                       <>
                         <ToolBtn cmd="SECTIONSTYLE" label="Section Style" icon="HATCH" />
@@ -1181,7 +1189,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="FIND" label="Find/Repl" icon="TEXT" onClick={() => props.onOpenDialog('find')} />
                   {feat('annotation_styles_qa') && (
-                    <ToolBtn cmd="SPELL" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
+                    <ToolBtn cmd="SPELL" annotateWord="Recht-schreibung" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
                   )}
                   {feat('advanced_annotate_gdt') && (
                     <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
@@ -1199,8 +1207,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {!narrowRibbon && (
                     <div className="ribbon-smart-wide">
                       <div className="ribbon-col">
-                        <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
-                        <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                        <ToolBtn cmd="WALLOPENING" annotateWord="Wand-öffnung" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
+                        <ToolBtn cmd="ROOMTAG" annotateWord="Raum-stempel" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
                       </div>
                       <div className="ribbon-col">
                         <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />

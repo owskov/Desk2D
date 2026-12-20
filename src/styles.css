@@ -9776,13 +9776,57 @@ div.ribbon-smart-wide {
   border-radius: 0;
 }
 
-/* Balance compound words on the label, independently of the icon. */
+/* Keep compound names intact for text lookup and assistive technology.
+   The empty marker paints a hyphen and line break only where needed. */
+[data-annotate-word] { overflow-wrap: normal; }
+[data-annotate-word] > span::before {
+  content: var(--annotate-break-mark, none);
+  white-space: pre;
+}
+@media (max-width: 1260px) {
+  [data-annotate-word="TEXT"], [data-annotate-word="DIMALIGNED"] { --annotate-break-mark: "-\A"; }
+}
+
+/* Preserve the hit box when the longest word no longer sizes the column. */
+@media (min-width: 1261px) {
+  .cad-tool-btn:has(> :is([data-annotate-word="DATALINK"], [data-annotate-word="SPELL"])) {
+    --annotate-break-mark: "-\A";
+    width: var(--annotate-column, 100px);
+  }
+}
+@media (min-width: 1261px) and (max-width: 1640px) {
+  .cad-tool-btn:has(> [data-annotate-word="WORKINGDRAWING"]) {
+    --annotate-break-mark: "-\A";
+    width: var(--annotate-column, 100px);
+  }
+}
+@media (min-width: 1400px) {
+  .cad-tool-btn:has(> :is([data-annotate-word="LEADER"], [data-annotate-word="WALLOPENING"], [data-annotate-word="ROOMTAG"])) {
+    --annotate-break-mark: "-\A";
+    width: var(--annotate-column);
+  }
+}
+@media (min-width: 1400px) and (max-width: 1640px) {
+  .cad-tool-btn:has(> :is([data-annotate-word="DIMDIAMETER"], [data-annotate-word="DIMSTYLE"])) {
+    --annotate-break-mark: "-\A";
+    width: var(--annotate-column);
+  }
+}
+@media (width > 1640px) {
+  .cad-tool-btn:has(> [data-annotate-word="DIMBREAK"]) {
+    --annotate-break-mark: "-\A";
+    width: var(--annotate-column);
+  }
+}
+
 .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:is(:lang(da), :lang(de)) .cad-tool-btn > span {
   text-wrap: balance;
 }
 @media (max-width: 1260px) {
-  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:is(:lang(da), :lang(de)) [data-ribbon-cmd="TEXT"] {
-    padding-inline: 8px;
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:is(:lang(da), :lang(de)) [data-ribbon-cmd="TEXT"],
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:lang(de) [data-ribbon-cmd="DIMALIGNED"] {
+    width: 54px;
+    padding-inline: 1px;
   }
 }
 
@@ -9844,26 +9888,23 @@ div.ribbon-smart-wide {
   }
 }
 
-@media (min-width: 1261px) and (max-width: 1399px) {
-  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:lang(de) .ribbon-col
-    .cad-tool-btn:is([data-ribbon-cmd="DATALINK"], [data-ribbon-cmd="SPELL"]) {
-    padding-inline-end: 1.5em;
-  }
-}
-
 /* Two-row columns can trade more width for height than three-row columns.
    Allow for the larger desktop font above 1640px. */
 @media (min-width: 1400px) {
   .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:lang(de) {
     --annotate-column: 81px;
     --annotate-pair: 64px;
-    --annotate-dimension: 90px;
+    --annotate-leader: 73px;
+    --annotate-data: 85px;
+    --annotate-dimension: 82px;
     --annotate-break: 108px;
     --annotate-align: 110px;
     --annotate-wire: 90px;
     @media (width > 1640px) {
       --annotate-column: 98px;
-      --annotate-pair: 78px;
+      --annotate-pair: 70px;
+      --annotate-leader: 78px;
+      --annotate-data: 94px;
       --annotate-dimension: 131px;
       --annotate-break: 102px;
       --annotate-align: 138px;
@@ -9875,6 +9916,10 @@ div.ribbon-smart-wide {
         max-width: none;
       }
     }
+    @media (max-width: 1640px) {
+      & .ribbon-col:has(> [data-ribbon-cmd="DIMDIAMETER"]) { --annotate-column: 74px; }
+      & .ribbon-col:has(> [data-ribbon-cmd="DIMSTYLE"]) { --annotate-column: 84px; }
+    }
     & .ribbon-col:has(> [data-ribbon-cmd="SMARTDIM"]) { --annotate-column: var(--annotate-dimension); }
     & .ribbon-col:has(> [data-ribbon-cmd="DIMBREAK"]) { --annotate-column: var(--annotate-break); }
     & .ribbon-col:has(> [data-ribbon-cmd="MLEADERALIGN"]) { --annotate-column: var(--annotate-align); }
@@ -9882,6 +9927,12 @@ div.ribbon-smart-wide {
     & .ribbon-col:has(> [data-ribbon-cmd="ARCTEXT"], > [data-ribbon-cmd="ROOMTAG"]) {
       --annotate-column: var(--annotate-pair);
       & .cad-tool-btn.compact { min-height: 35px; }
+    }
+    & .ribbon-col:has(> [data-ribbon-cmd="ARCTEXT"]) {
+      --annotate-column: var(--annotate-data);
+      & .cad-tool-btn:is([data-ribbon-cmd="LEADER"], [data-ribbon-cmd="FIELD"]) {
+        --annotate-column: var(--annotate-leader);
+      }
     }
     & .ribbon-col .cad-tool-btn.compact { max-width: var(--annotate-column); }
   }
