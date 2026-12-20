@@ -3,6 +3,8 @@ import { createBlankDocument, type CadDocument } from '@core/index';
 import { startCommand } from '../engine/commandRunner';
 import { createSheetSetProject, parseSheetSet, serializeSheetSet } from '@export/sheetSetOps';
 import { hiddenPdfSources } from './PdfExportButton';
+import { batchSelectionIsCurrent, batchSource } from './batchSelection';
+import { buildBatchPdfExport } from '@export/batchFileOps';
 
 function drawing(): CadDocument {
   const doc = createBlankDocument('Part');
@@ -19,6 +21,43 @@ function run(doc: CadDocument, command: string, id = '0') {
 }
 
 describe('PDF visibility warning', () => {
+  it('refuses partial, duplicate or replaced selections even with identical names and ids', () => {
+    const doc = drawing();
+    const a = { tabId: 'a', doc, sourceFileName: 'part.f2d' };
+    const b = { ...a, tabId: 'b' };
+    const selection = [a, b].map(batchSource);
+    expect(batchSelectionIsCurrent(selection, [b, a])).toBe(true);
+    expect(batchSelectionIsCurrent(selection, [b])).toBe(false);
+    expect(batchSelectionIsCurrent(selection, [a, { ...b, doc: { ...doc } }])).toBe(false);
+    expect(batchSelectionIsCurrent(selection, [a, { ...b, sourceFileName: 'other.f2d' }])).toBe(false);
+    expect(batchSelectionIsCurrent([selection[0], selection[0]], [a, b])).toBe(false);
+    expect(batchSelectionIsCurrent([], [a, b])).toBe(false);
+  });
+
+  it.each(['merged', 'zip'] as const)('uses the same saved drawing for warnings and %s PDF in BEDIT', mode => {
+    const doc = drawing();
+    const savedDoc = run(doc, 'ISOLATEOBJECTS');
+    const editor = run(doc, 'HIDEOBJECTS');
+    const tabs = [
+      { tabId: 'a', doc: editor, beditSession: { savedDoc } },
+      { tabId: 'b', doc: editor },
+      { tabId: 'c', doc },
+    ];
+    const selection = tabs.map(batchSource);
+    expect(selection[0].doc).toBe(savedDoc);
+    expect(batchSelectionIsCurrent(selection, tabs)).toBe(true);
+    expect(batchSelectionIsCurrent(selection, [{ ...tabs[0], beditSession: undefined }, ...tabs.slice(1)])).toBe(false);
+    const entries = selection.map(s => ({ ...s, fileName: 'part.f2d', sheetNumber: '' }));
+    expect(hiddenPdfSources(entries).map(w => w.hidden)).toEqual([10, 1]);
+    expect(hiddenPdfSources([entries[0], { ...entries[0], tabId: 'copy' }])).toHaveLength(2);
+    expect(hiddenPdfSources(entries.slice(2))).toEqual([]);
+    const pdf = buildBatchPdfExport(selection, mode, {
+      paperSize: 'A3', orientation: 'landscape', monochrome: false, includeTitleBlock: false,
+      includeLayers: true, pdfA: false, useDocLayoutSettings: true, includeAllLayouts: true,
+    });
+    expect(pdf.count).toBe(3 * doc.layouts.length);
+  });
+
   it('distinguishes hidden objects from off, frozen and non-printing layers', () => {
     const doc = drawing();
     doc.layers[0].visible = false;

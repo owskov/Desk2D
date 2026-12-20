@@ -350,6 +350,7 @@ import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefComm
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
+import { batchSelectionIsCurrent, batchSource, type BatchSource } from './components/batchSelection';
 import {
   BatchExportDialog,
   CloseAllConfirmDialog,
@@ -4255,6 +4256,10 @@ export const App: React.FC = () => {
     [tabs, defaultDrawingFormat],
   );
 
+  const batchTabs = useMemo(() => dialog === 'batchExport'
+    ? fileTabSummaries.map((summary, i) => ({ ...summary, source: batchSource(tabs[i]) }))
+    : [], [dialog, fileTabSummaries, tabs]);
+
   const dirtyTabCount = useMemo(
     () => fileTabSummaries.reduce((acc, t) => acc + (t.dirty ? 1 : 0), 0),
     [fileTabSummaries],
@@ -4500,24 +4505,12 @@ export const App: React.FC = () => {
 
   const handleBatchExport = useCallback(
     (
-      selectedTabIds: string[],
+      sources: BatchSource[],
       format: BatchExportFormat,
       pdfConfig: BatchPdfConfig,
       archiveBaseName: string,
     ) => {
-      const selectedSet = new Set(selectedTabIds);
-      const sources = tabsRef.current
-        .filter((t) => selectedSet.has(t.tabId))
-        .map((t) => ({
-          tabId: t.tabId,
-          doc: t.beditSession ? t.beditSession.savedDoc : t.doc,
-          sourceFileName: t.sourceFileName,
-          dirty: t.dirty,
-        }));
-      if (sources.length === 0) {
-        appendLogs(['BATCHEXPORT: Select at least one open drawing to export.']);
-        return;
-      }
+      if (!batchSelectionIsCurrent(sources, tabsRef.current)) return false;
       try {
         const result =
           format === 'pdf-merged'
@@ -4541,8 +4534,10 @@ export const App: React.FC = () => {
           `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
           ...result.notices.slice(0, 3).map((n) => `Batch export notice: ${n}.`),
         ]);
+        return true;
       } catch (err) {
         appendLogs([`Batch export error: ${(err as Error).message}`]);
+        return false;
       }
     },
     [appendLogs],
@@ -11047,7 +11042,7 @@ export const App: React.FC = () => {
       <BatchExportDialog
         open={dialog === 'batchExport'}
         initialFormat={batchExportInitialFormat}
-        tabs={fileTabSummaries}
+        tabs={batchTabs}
         uiLang={uiLang}
         onClose={() => setDialog(null)}
         onExport={handleBatchExport}

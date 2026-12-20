@@ -2,17 +2,19 @@ import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { AppLanguage, CadDocument } from '@core/index';
 import type { SheetSetEntry } from '@export/sheetSetOps';
 
-type Source = CadDocument | readonly Pick<SheetSetEntry, 'doc' | 'fileName' | 'sheetNumber'>[] | null;
+type Source = CadDocument | readonly (Pick<SheetSetEntry, 'doc' | 'fileName' | 'sheetNumber'> & { tabId?: string })[] | null;
 type Warning = { name: string; hidden: number; sheets: string[] };
 
 // Count the same top-level flags as Show All. Neither layer states nor page count affect this number.
 export function hiddenPdfSources(source: Source): Warning[] {
   if (!source) return [];
   const entries = 'entities' in source ? [{ doc: source, fileName: source.name, sheetNumber: '' }] : source;
-  const seen = new Map<CadDocument, Warning | null>();
+  const seen = new Map<CadDocument | string, Warning | null>();
   const groups: { doc: CadDocument; row: Warning }[] = [];
-  for (const { doc, fileName, sheetNumber } of entries) {
-    let row = seen.get(doc);
+  for (const entry of entries) {
+    const { doc, fileName, sheetNumber } = entry;
+    const key = ('tabId' in entry && entry.tabId) || doc;
+    let row = seen.get(key);
     if (row === undefined) {
       let hidden = 0;
       for (const e of doc.entities) if (e.visible === false) hidden++;
@@ -20,14 +22,14 @@ export function hiddenPdfSources(source: Source): Warning[] {
       if (hidden) {
         // Loading a saved sheet set creates a separate copy per sheet. Only compare snapshots
         // for ambiguous copies, since even an id and file name can refer to different revisions.
-        row = groups.find(g => g.doc.id === doc.id && g.row.name === fileName && g.row.hidden === hidden
+        row = key !== doc ? null : groups.find(g => g.doc.id === doc.id && g.row.name === fileName && g.row.hidden === hidden
           && JSON.stringify(g.doc) === JSON.stringify(doc))?.row ?? null;
         if (!row) {
           row = { name: fileName, hidden, sheets: [] };
           groups.push({ doc, row });
         }
       }
-      seen.set(doc, row);
+      seen.set(key, row);
     }
     if (row && sheetNumber) row.sheets.push(sheetNumber);
   }
@@ -54,6 +56,7 @@ interface Props {
   lang: AppLanguage;
   onExport: () => void;
   disabled?: boolean;
+  type?: 'button' | 'submit';
   children: React.ReactNode;
   'data-testid'?: string;
 }
@@ -94,7 +97,8 @@ export function PdfExportButton({ source, lang, onExport, children, ...buttonPro
   return (
     <>
       <button
-        {...buttonProps} type="button" ref={trigger} className="btn-primary" onClick={request}
+        type="button" {...buttonProps} ref={trigger} className="btn-primary"
+        onClick={e => { e.preventDefault(); request(); }}
         onKeyDown={e => { if (e.repeat && (e.key === 'Enter' || e.key === 'Escape')) e.preventDefault(); }}
       >
         {children}
