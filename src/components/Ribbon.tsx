@@ -220,14 +220,23 @@ const ToolBtn: React.FC<{
 function useNarrowRibbon(): boolean {
   const query = '(max-width: 1399px)';
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  const restoreFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const mq = window.matchMedia?.(query);
     if (!mq) return;
-    const on = () => setNarrow(mq.matches);
+    const on = () => {
+      // The focused Rooms button is replaced when the ribbon crosses the breakpoint.
+      restoreFocus.current = document.activeElement?.closest<HTMLElement>('.ribbon-rooms') ?? null;
+      setNarrow(mq.matches);
+    };
     on();
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);
   }, []);
+  React.useLayoutEffect(() => {
+    restoreFocus.current?.querySelector('button')?.focus();
+    restoreFocus.current = null;
+  }, [narrow]);
   return narrow;
 }
 
@@ -252,6 +261,9 @@ const RibbonSlideOut: React.FC<{
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.modal-backdrop:not(.modal-docked-host), [aria-modal="true"]')) return;
       e.preventDefault();
+      if (popRef.current?.closest('.ribbon-rooms') && popRef.current.contains(document.activeElement)) {
+        btnRef.current?.focus();
+      }
       setAnchor(null);
     };
     window.addEventListener('pointerdown', onDown, true);
@@ -785,7 +797,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
       {/* Ribbon Content Strip */}
       <div className="ribbon-row" lang={uiLang} ref={rowRef} onFocusCapture={event => {
-        if (showArrows && event.target instanceof HTMLElement && event.target.matches(':focus-visible')) {
+        if ((showArrows || activeTab === 'annotate') && event.target instanceof HTMLElement && event.target.matches(':focus-visible')) {
           const group = event.target.closest('.ribbon-group');
           if (!group) return;
           const target = group.clientWidth <= group.parentElement!.clientWidth ? group : event.target;
@@ -1181,7 +1193,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               </div>
             </div>
             {feat('symbol_library') && (
-              <div className="ribbon-group" data-testid="ribbon-group-smart-tools">
+              <div className="ribbon-group ribbon-rooms" data-testid="ribbon-group-smart-tools">
                 <div className="ribbon-group-body">
                   {/* wide screens: the five tools; narrower than 1400 px: one button with the same tools in a slide-out */}
                   {!narrowRibbon && (

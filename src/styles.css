@@ -9760,6 +9760,53 @@ div.ribbon-smart-wide {
   display: flex;
   gap: 2px;
 }
+/* Four text tools need two short columns above the Annotate caption. */
+.ribbon-col:has(> [data-ribbon-cmd="ARCTEXT"]) {
+  display: grid;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-flow: column;
+}
+.cad-header:has([data-ribbon-tab="annotate"].active) .cad-tool-btn.large {
+  overflow-wrap: anywhere;
+}
+
+/* Preserve the five direct Rooms & Wiring actions on desktop. */
+@media (min-width: 1261px) and (max-width: 1640px) {
+  .cad-header:has([data-ribbon-tab="annotate"].active) .cad-ribbon-strip {
+    gap: 1px;
+    padding-inline: 3px;
+  }
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-group { padding-inline: 1px; }
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-group-body { gap: 0; }
+  .cad-header:has([data-ribbon-tab="annotate"].active) .cad-tool-btn.compact {
+    min-width: 40px;
+    padding-inline: 1px;
+    gap: 1px;
+  }
+  .cad-header:has([data-ribbon-tab="annotate"].active) .cad-tool-btn.large {
+    min-width: 30px;
+    padding-inline: 1px;
+  }
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:not(:lang(en)) .ribbon-col .cad-tool-btn.compact {
+    max-width: 100px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    line-height: 1;
+    font-size: 9.5px;
+  }
+}
+
+/* Keep the last group's menu inside the viewport after horizontal scrolling. */
+.ribbon-rooms .ribbon-slideout-trigger { anchor-name: --rooms-trigger; }
+@supports (left: anchor(center)) {
+  .ribbon-rooms .ribbon-slideout {
+    position-anchor: --rooms-trigger;
+    width: 150px;
+    left: clamp(4px, calc(anchor(center) - 75px), calc(100vw - 154px)) !important;
+    top: calc(anchor(bottom) + 4px) !important;
+  }
+}
 .cad-tool-btn.large.ribbon-slideout-trigger {
   max-width: 46px;
   min-width: 30px;
