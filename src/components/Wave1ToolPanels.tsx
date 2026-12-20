@@ -638,7 +638,7 @@ export const QuickCalcPanel: React.FC<{ uiLang: AppLanguage; onClose: () => void
           {tr("Engineering Unit Converter")}
         </div>
         <div className="grid-2">
-          <label>
+          <label className="span-2">
             {tr("Value")}
             <NumberInput value={uVal} onChange={(e) => setUVal(Number(e.target.value))} />
           </label>
@@ -662,9 +662,9 @@ export const QuickCalcPanel: React.FC<{ uiLang: AppLanguage; onClose: () => void
               <option value="ft">ft</option>
             </select>
           </label>
-          <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', borderRadius: 4 }}>
-            <span>{tr("Converted")}</span>
-            <strong style={{ color: 'var(--accent)' }}>
+          <div className="span-2 prop-kv" style={{ flexWrap: 'wrap', gap: '4px 8px', padding: '6px 8px', background: 'var(--bg-chrome)', borderRadius: 4 }}>
+            <span style={{ whiteSpace: 'nowrap' }}>{tr("Converted")}</span>
+            <strong style={{ color: 'var(--accent)', whiteSpace: 'nowrap' }}>
               {converted.toFixed(4)} {toU}
             </strong>
           </div>

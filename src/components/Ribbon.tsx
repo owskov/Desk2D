@@ -1703,7 +1703,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="PURGE" label={tr("Purge")} icon="ERASE" />
                   <ToolBtn cmd="OVERKILL" label={tr("Overkill")} icon="TRIM" />
-                  <ToolBtn cmd="UNITS" label={tr("Units & Scale")} onClick={() => props.onOpenDialog('units')} />
+                  <ToolBtn cmd="UNITS" label={tr("Units & Scale")} onClick={() => props.onOpenDialog('units', 'drawingUnits')} />
                 </div>
               </div>
               <div className="ribbon-group-title">{tr("Cleanup & Setup")}</div>
