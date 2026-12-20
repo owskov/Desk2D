@@ -165,6 +165,7 @@ interface DialogsProps {
   doc: CadDocument;
   otherDocs: CadDocument[];
   otherTabIds?: string[];
+  currentTabIndex?: number;
   previousCompare?: CompareSession;
   selectedIds: Set<string>;
   cursorWorld: Point2D;
@@ -815,6 +816,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             doc={doc}
             otherDocs={props.otherDocs}
             otherTabIds={props.otherTabIds}
+            currentTabIndex={props.currentTabIndex}
             previousCompare={props.previousCompare}
             selectedIds={selectedIds}
             cursorWorld={cursorWorld}

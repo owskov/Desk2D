@@ -9268,6 +9268,8 @@ export const App: React.FC = () => {
               {currentTab.compareSession ? (
                 <CompareResultsPanel
                   session={currentTab.compareSession}
+                  currentTabNumber={safeIdx + 1}
+                  comparedTabNumber={tabs.findIndex(t => t.tabId === currentTab.compareSession?.comparedTabId) + 1}
                   doc={doc}
                   hasActiveCommand={Boolean(activeCommand)}
                   parametricDockOpen={dialog === 'parameters' || dialog === 'constraints'}
@@ -9276,6 +9278,8 @@ export const App: React.FC = () => {
                     const s = currentTab.compareSession;
                     const byTab = s?.comparedTabId ? tabs.find((t) => t.tabId === s.comparedTabId && t !== currentTab) : undefined;
                     if (byTab) return byTab.beditSession ? byTab.beditSession.savedDoc : byTab.doc;
+                    // Closing the chosen tab must not silently substitute a copy with the same document id.
+                    if (s?.comparedTabId) return null;
                     const docs = tabs.filter((t) => t !== currentTab).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc)).filter((d) => d.id === s?.comparedDocId);
                     return docs.find((d) => d.name === s?.comparedName) ?? docs[0] ?? null;
                   })()}
@@ -10054,6 +10058,7 @@ export const App: React.FC = () => {
         onSaveStartup={confirmWelcome}
         doc={doc}
         otherDocs={tabs.filter((_, i) => i !== safeIdx).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc))}
+        currentTabIndex={safeIdx}
         otherTabIds={tabs.filter((_, i) => i !== safeIdx).map((t) => t.tabId)}
         previousCompare={dialog === 'compare' && dialogTab === 'retry' ? currentTab.compareSession ?? undefined : undefined}
         selectedIds={selectedIds}

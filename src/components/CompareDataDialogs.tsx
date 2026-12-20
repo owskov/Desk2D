@@ -48,6 +48,7 @@ export interface CompareDataDialogProps {
   otherDocs: CadDocument[];
   /** Tab ids, same order as otherDocs. */
   otherTabIds?: string[];
+  currentTabIndex?: number;
   previousCompare?: CompareSession;
   selectedIds: Set<string>;
   /** True when rendered inside the modeless right ToolDock (no modal header/backdrop, stays open on Select & zoom). */
@@ -95,16 +96,30 @@ function useDefaultSeparator(): ',' | ';' {
 // =============================================================================================
 
 export const CompareDialog: React.FC<CompareDataDialogProps> = ({
-  doc, otherDocs, otherTabIds, previousCompare, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
+  doc, otherDocs, otherTabIds, currentTabIndex, previousCompare, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
 }) => {
   const { tr } = useUiI18n();
-  const [targetIdx, setTargetIdx] = useState(() => {
+  const [selection, setSelection] = useState(() => {
+    const index = initialTarget();
+    return { index, id: otherTabIds?.[index] };
+  });
+  function initialTarget() {
     if (!previousCompare) return Math.max(0, pickDefaultCompareIndex(doc, otherDocs, SAMPLE_DRAWING_NAMES));
     if (previousCompare.comparedTabId) return otherTabIds?.indexOf(previousCompare.comparedTabId) ?? -1;
     return otherDocs.findIndex((other) => other.id === previousCompare.comparedDocId && other.name === previousCompare.comparedName);
-  });
+  }
+  const targetIdx = selection.id ? otherTabIds?.indexOf(selection.id) ?? -1 : selection.index;
   const [skipHidden, setSkipHidden] = useState(() => !previousCompare || previousCompare.raw.skippedHidden !== undefined);
   const target = otherDocs[targetIdx] ?? null;
+  const tabLabel = (name: string, otherIndex?: number) => {
+    if (currentTabIndex === undefined) return name;
+    const index = otherIndex === undefined ? currentTabIndex : otherIndex < currentTabIndex ? otherIndex : otherIndex + 1;
+    return `#${index + 1} ${name}`;
+  };
+  const countLabel = (d: CadDocument) =>
+    `${d.entities.length} ${d.entities.length === 1 ? tr("object") : tr("objects")}`;
+  const currentLabel = tabLabel(doc.name);
+  const targetLabel = target ? tabLabel(target.name, targetIdx) : '';
   // Which one is older? Guessed from the names (rev A < rev B, v2 < v3), always shown and changeable.
   const [newerChoice, setNewerChoice] = useState<boolean | null>(() =>
     targetIdx >= 0 ? previousCompare?.currentIsNewer ?? null : null);
@@ -159,11 +174,15 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
               <span className="compare-legend-chip moved">{tr("● Blue = moved")}</span>
             </div>
             <label>
-              <span>{tr("Compare this drawing (")}<strong>{doc.name}</strong>{tr(") with:")}</span>
-              <select data-testid="compare-target-select" value={String(targetIdx)} onChange={(e) => { setTargetIdx(Number(e.target.value)); setNewerChoice(null); }}>
+              <span>{tr("Compare this drawing (")}<strong>{currentLabel}</strong>{tr(") with:")}</span>
+              <select data-testid="compare-target-select" value={String(targetIdx)} onChange={(e) => {
+                const index = Number(e.target.value);
+                setSelection({ index, id: otherTabIds?.[index] });
+                setNewerChoice(null);
+              }}>
                 {targetIdx < 0 && <option value="-1" disabled>{tr("Select the drawing to compare")}</option>}
                 {otherDocs.map((d, i) => (
-                  <option key={i} value={String(i)}>{d.name} ({d.entities.length} {tr("objects)")}</option>
+                  <option key={i} value={String(i)}>{tabLabel(d.name, i)} ({countLabel(d)})</option>
                 ))}
               </select>
             </label>
@@ -171,8 +190,8 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
               <div className="compare-flow-card" data-testid="compare-flow-card">
                 <div className="compare-flow-side">
                   <span className="compare-flow-tag">{tr("Older (Base)")}</span>
-                  <strong>{currentIsNewer ? target.name : doc.name}</strong>
-                  <span className="compare-flow-count">{(currentIsNewer ? target : doc).entities.length} {tr("objects")}</span>
+                  <strong>{currentIsNewer ? targetLabel : currentLabel}</strong>
+                  <span className="compare-flow-count">{countLabel(currentIsNewer ? target : doc)}</span>
                 </div>
                 <button
                   type="button"
@@ -185,8 +204,8 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
                 </button>
                 <div className="compare-flow-side">
                   <span className="compare-flow-tag accent">{tr("Newer (Target)")}</span>
-                  <strong>{currentIsNewer ? doc.name : target.name}</strong>
-                  <span className="compare-flow-count">{(currentIsNewer ? doc : target).entities.length} {tr("objects")}</span>
+                  <strong>{currentIsNewer ? currentLabel : targetLabel}</strong>
+                  <span className="compare-flow-count">{countLabel(currentIsNewer ? doc : target)}</span>
                 </div>
               </div>
             )}

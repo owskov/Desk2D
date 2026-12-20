@@ -75,6 +75,8 @@ export function compareChangeWindow(res: DwgCompareResult, current: CadDocument,
 
 interface CompareResultsPanelProps {
   session: CompareSession;
+  currentTabNumber?: number;
+  comparedTabNumber?: number;
   doc: CadDocument;
   hasActiveCommand: boolean;
   parametricDockOpen: boolean;
@@ -100,6 +102,8 @@ const FILTERS: Array<{ key: CompareFilterKind; label: string }> = [
  */
 export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   session,
+  currentTabNumber,
+  comparedTabNumber,
   doc,
   hasActiveCommand,
   parametricDockOpen,
@@ -254,8 +258,10 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   const formatLocation = ({ x, y }: { x: number; y: number }) => `(${Number(x.toPrecision(10))}, ${Number(y.toPrecision(10))})`;
   const totalChanges = shown.onlyInA.length + shown.onlyInB.length + moved.length;
   const newer = Boolean(session.currentIsNewer);
-  const olderName = newer ? session.comparedName : session.currentName;
-  const newerName = newer ? session.currentName : session.comparedName;
+  const currentLabel = currentTabNumber ? `#${currentTabNumber} ${session.currentName}` : session.currentName;
+  const comparedLabel = comparedTabNumber ? `#${comparedTabNumber} ${session.comparedName}` : session.comparedName;
+  const olderName = newer ? comparedLabel : currentLabel;
+  const newerName = newer ? currentLabel : comparedLabel;
   const removedCount = newer ? shown.onlyInB.length : shown.onlyInA.length;
   const addedCount = newer ? shown.onlyInA.length : shown.onlyInB.length;
 
@@ -405,7 +411,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
       {importPreview && (
         <div className="compare-import-confirm" role="alertdialog" aria-label={tr("Confirm import")}>
           <p>
-            {tr("Copy")} <strong>{importPreview.res.imported}</strong> {importPreview.res.imported === 1 ? 'object' : 'objects'} {tr("from")} <strong>{session.comparedName}</strong> {tr("into")} <strong>{session.currentName}</strong>?
+            {tr("Copy")} <strong>{importPreview.res.imported}</strong> {importPreview.res.imported === 1 ? 'object' : 'objects'} {tr("from")} <strong>{comparedLabel}</strong> {tr("into")} <strong>{currentLabel}</strong>?
             {(importPreview.res.skippedDuplicates > 0 || importPreview.res.skippedEmpty > 0) && (
               <> {tr("Skipped:")} {importPreview.res.skippedDuplicates > 0 && `${importPreview.res.skippedDuplicates} ${importPreview.res.skippedDuplicates === 1 ? 'duplicate' : 'duplicates'}`}{importPreview.res.skippedDuplicates > 0 && importPreview.res.skippedEmpty > 0 && ', '}{importPreview.res.skippedEmpty > 0 && `${importPreview.res.skippedEmpty} zero-length ${importPreview.res.skippedEmpty === 1 ? 'object' : 'objects'}`}.</>
             )}
