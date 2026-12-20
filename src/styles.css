@@ -6383,6 +6383,20 @@ html, body, #root {
   border-color: var(--accent-strong);
 }
 
+.drawing-open-notice {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px auto;
+  width: min(760px, 96%);
+  max-width: 96%;
+  max-height: 32vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.drawing-open-notice ul { margin: 0; padding-left: 18px; }
+.drawing-open-notice .sw-update-banner__actions { flex-wrap: wrap; }
+
 /* Keep the drawing visible and the viewport stable while opening a file. */
 .cli-import-overlay {
   position: fixed;

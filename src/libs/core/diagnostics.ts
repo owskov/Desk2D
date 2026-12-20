@@ -554,7 +554,7 @@ export function subscribeDiagnosticErrors(listener: DiagnosticErrorListener): ()
   };
 }
 
-export function recordDiagnosticError(source: DiagnosticErrorSource, message: string, detail?: string): void {
+export function recordDiagnosticError(source: DiagnosticErrorSource, message: string, detail?: string, options?: { handled: boolean }): void {
   const entry: DiagnosticErrorEntry = {
     ts: new Date().toISOString(),
     source,
@@ -565,6 +565,8 @@ export function recordDiagnosticError(source: DiagnosticErrorSource, message: st
   if (errorBuffer.length > MAX_ERROR_BUFFER) {
     errorBuffer = errorBuffer.slice(errorBuffer.length - MAX_ERROR_BUFFER);
   }
+  // A handled error already has recovery instructions and a link to Feedback.
+  if (options?.handled) return;
   for (const listener of Array.from(errorListeners)) {
     try {
       listener(entry);
