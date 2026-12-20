@@ -4,6 +4,7 @@ import { polarPoint, arcSweepCCW } from '@geom/index';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { parseDwg } from '@dwg/reader';
+import { writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { writeDwg } from '@dwg/writer';
 import { serializeDrawingDwg } from './drawingDwg';
 import { exportDocumentToPdf } from './pdfExporter';
@@ -28,6 +29,17 @@ const read = {
   AC1004: async (doc: CadDocument) => (await parseDwg(writeDwg(doc))).doc,
 };
 const arcs = (doc: CadDocument) => doc.entities.filter(e => e.type === 'arc').filter(e => e.radius === 80);
+
+it.each(['arrow', 'dot', 'archtick'] as const)('R2000 reports the dimension, not its generated %s ticks', tickStyle => {
+  const doc = drawing(0, [at(20)]);
+  doc.dimStyle.tickStyle = tickStyle;
+  expect(writeDwgR2000WithReport(doc).simplified).toEqual({ dimension: 1 });
+  doc.entities.push({
+    ...makeBaseProps(doc), type: 'hatch', pattern: 'SOLID', angle: 0, scale: 1,
+    loops: [[{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 0, y: 5 }]],
+  });
+  expect(writeDwgR2000WithReport(doc).simplified).toEqual({ dimension: 1, hatch: 1 });
+});
 
 for (const [format, roundTrip] of Object.entries(read)) {
   const label = format === 'AC1004' ? 'ARC 94.25' : '⌒94.25';

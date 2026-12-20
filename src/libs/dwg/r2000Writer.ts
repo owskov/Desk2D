@@ -1346,6 +1346,10 @@ class R2000Builder {
       if (part.type === 'text') {
         this.pushText(out, this.styOf(part), part.position, height, evaluateFieldText(part.text, this.doc, part),
           part.rotation, part.align, part.styleName, part.widthFactor, part.obliqueDeg, { preserveArcSymbol: true });
+      } else if (part.type === 'hatch' && part.pattern === 'SOLID') {
+        // Generated arrowheads and dots belong to the dimension. Only source
+        // hatches should contribute a separate simplification notice.
+        this.pushFill(out, this.styOf(part), part.loops);
       } else {
         this.lowerSafe(out, part, depth, inBlock);
       }
