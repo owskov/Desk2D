@@ -3065,7 +3065,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
 
         {activeCommand && doc.activeSpace === 'model' && (
-          <div className={`canvas-command-banner drafting-prompt${nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}>
+          <div className={`canvas-command-banner drafting-prompt${activeCommand.name === 'FILLET' && !splitView ? ' fillet-prompt' : ''}${nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}>
             {!needsReferenceAngle && !isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
               <button
                 type="button"

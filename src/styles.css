@@ -1060,6 +1060,11 @@ html, body, #root {
 .canvas-command-banner.drafting-prompt {
   pointer-events: none;
 }
+/* Keep the top edge of a fitted drawing visible while FILLET awaits the next pair. */
+.drafting-prompt.fillet-prompt:only-child {
+  transform: translateY(-8px);
+  box-shadow: none;
+}
 .drafting-prompt > button {
   pointer-events: auto;
 }
