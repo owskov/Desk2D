@@ -152,7 +152,7 @@ const PartSvgPreview: React.FC<{ block: BlockDefinition }> = ({ block }) => {
 
 
 /** Sheet Set drafts per drawing id (session only) — survives closing/reopening the studio. */
-const SHEET_SET_DRAFTS = new Map<string, { project: SheetSetProject; doc: CadDocument }>();
+const SHEET_SET_DRAFTS = new Map<string, { project: SheetSetProject; doc: CadDocument; includeLayers: boolean; pdfA: boolean }>();
 const INDEX_SCALE_RANGE = { min: 0.01, max: 100000 };
 const INDEX_TEXT_MM_RANGE = { min: 0.1, max: 100 };
 
@@ -173,7 +173,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
 }) => {
   const { tr } = useUiI18n();
   const [tab, setTab] = useState<V5StudioTab>(initialTab);
-  const [statusMsg, setStatusMsg] = useState('');
+  const [statusMsg, setStatusMsg] = useState<string | { reset: SheetSetProject }>('');
   const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -335,9 +335,11 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     if (prevDoc === doc) return;
     setSheetSet((prev) => refreshSheetSetDocument({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, currentSheetFileRef.current, doc, prevDoc));
   }, [doc]);
+  const [ssmOcg, setSsmOcg] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.includeLayers ?? true);
+  const [ssmPdfA, setSsmPdfA] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.pdfA ?? false);
   useEffect(() => {
-    SHEET_SET_DRAFTS.set(doc.id, { project: sheetSet, doc });
-  }, [sheetSet, doc]);
+    SHEET_SET_DRAFTS.set(doc.id, { project: sheetSet, doc, includeLayers: ssmOcg, pdfA: ssmPdfA });
+  }, [sheetSet, doc, ssmOcg, ssmPdfA]);
   const sheetSetPdfBase = `${sheetSet.projectNumber ? `${sheetSet.projectNumber} ` : ''}${sheetSet.name || 'SheetSet'}`.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'SheetSet';
   const tss = (en: string, dk: string) => trBi(en, dk, uiLang);
   const sheetSetForDownload = (kind: 'pdf' | 'set') => {
@@ -358,13 +360,16 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     setStatusMsg(message + ' ' + next);
     return null;
   };
-  const [confirmNewSet, setConfirmNewSet] = useState(false);
+  const confirmNewSet = typeof statusMsg !== 'string' && statusMsg.reset === sheetSet;
+  const sheetStatus = confirmNewSet
+    ? tss('This discards the changes in the set. Click "Really start over?" to continue.', 'Det kasserer ændringerne i sættet. Klik "Start forfra?" for at fortsætte.')
+    : typeof statusMsg === 'string' ? statusMsg : '';
+  const indexBlocked = tss(
+    'Close this window and finish block editing with BSAVE or BCLOSE. Then reopen SHEETSET to place the index in the drawing.',
+    'Luk vinduet, og afslut blokredigeringen med BSAVE eller BCLOSE. Åbn derefter SHEETSET igen for at placere arklisten i tegningen.',
+  );
   // Derived from the set itself, so the choice survives closing and reopening the studio.
   const offerOpenDrawing = isOpenDrawingDetached(sheetSet, currentSheetFileRef.current, doc);
-  // The "Really start over?" confirmation only applies to the set as it was when it was asked.
-  useEffect(() => setConfirmNewSet(false), [sheetSet]);
-  const [ssmOcg, setSsmOcg] = useState(true);
-  const [ssmPdfA, setSsmPdfA] = useState(false);
   const [indexScale, setIndexScale] = useState(() => {
     const sheet = doc.layouts.find((layout) => layout.id === doc.activeSpace) ?? doc.layouts[0];
     return sheet?.viewports?.find((viewport) => viewport.scale > 0)?.scale || sheet?.scale || 1;
@@ -664,11 +669,11 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               </div>
               <div className="modal-checks">
                 <label className="check-inline">
-                  <input type="checkbox" checked={ssmOcg} onChange={(e) => setSsmOcg(e.target.checked)} />
+                  <input type="checkbox" checked={ssmOcg} onChange={(e) => { setSsmOcg(e.target.checked); setStatusMsg(''); }} />
                   {tss('PDF layers — CAD layers can be switched on/off in the PDF reader', 'PDF-lag — CAD-lag kan slås til/fra i PDF-læseren')}
                 </label>
                 <label className="check-inline">
-                  <input type="checkbox" checked={ssmPdfA} onChange={(e) => setSsmPdfA(e.target.checked)} />
+                  <input type="checkbox" checked={ssmPdfA} onChange={(e) => { setSsmPdfA(e.target.checked); setStatusMsg(''); }} />
                   {tss('Include colour profile and document details for archiving', 'Medtag farveprofil og dokumentoplysninger til arkivering')}
                 </label>
                 {ssmPdfA && <p className="prop-hint">{tss('PDF/A certification requires a separate check.', 'PDF/A-certificering kræver en separat kontrol.')}</p>}
@@ -809,7 +814,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             </div>
           )}
 
-          {statusMsg && (
+          {tab !== 'sheetset' && typeof statusMsg === 'string' && statusMsg && (
             <div style={{ marginTop: 10, fontSize: 12, color: 'var(--accent)' }}>{statusMsg}</div>
           )}
           {tab === 'sheetset' && offerOpenDrawing && (
@@ -827,6 +832,11 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           )}
         </div>
 
+        {tab === 'sheetset' && sheetStatus && (
+          <div role="status" style={{ flexShrink: 0, padding: '6px 16px', fontSize: 13, overflowWrap: 'anywhere' }}>
+            {sheetStatus}
+          </div>
+        )}
         <div className="modal-footer">
           <button type="button" className="btn-secondary" data-cancel="" onClick={onClose}>{tab === 'sheetset' ? tss('Close', 'Luk') : tUi('dialog.cancel', uiLang)}</button>
           {tab === 'trace' && (
@@ -899,13 +909,13 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 className="btn-secondary"
                 title={tss('Start over with only the current drawing', 'Start forfra med kun den aktuelle tegning')}
                 onClick={() => {
-                  const hasWork = isSheetSetModified(sheetSet, currentSheetFileRef.current, doc, drawingBaseName(doc.name || 'Project Sheet Set'));
+                  const hasWork = ssmPdfA || !ssmOcg || isSheetSetModified(sheetSet, currentSheetFileRef.current, doc, drawingBaseName(doc.name || 'Project Sheet Set'));
                   if (hasWork && !confirmNewSet) {
-                    setConfirmNewSet(true);
-                    setStatusMsg(tss('This throws away the changes in the set (other drawings, project info, numbering, order). Click "Really start over?" to continue.', 'Det kasserer ændringerne i sættet (andre tegninger, projektoplysninger, nummerering, rækkefølge). Klik "Start forfra?" for at fortsætte.'));
+                    setStatusMsg({ reset: sheetSet });
                     return;
                   }
-                  setConfirmNewSet(false);
+                  setSsmOcg(true);
+                  setSsmPdfA(false);
                   SHEET_SET_DRAFTS.delete(doc.id);
                   setSheetSet(createSheetSetProject(drawingBaseName(doc.name || 'Project Sheet Set'), [{ fileName: currentSheetFileRef.current, doc }]));
                   setStatusMsg(tss('Started a new sheet set with the current drawing.', 'Startede et nyt tegningssæt med den aktuelle tegning.'));
@@ -918,8 +928,12 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 className="btn-secondary"
                 data-commit=""
                 disabled={sheetSet.sheets.length === 0 || !validIndexScale || !validIndexText}
-                title={tss('Close this window and click where the sheet list table should go (switches to Model Space). Your sheet set is kept.', 'Luk vinduet og klik, hvor arklisten skal stå (skifter til Model). Dit tegningssæt bliver gemt.')}
+                title={beditSession ? indexBlocked : tss('Close this window and click where the sheet list table should go (switches to Model Space). Your sheet set is kept.', 'Luk vinduet og klik, hvor arklisten skal stå (skifter til Model). Dit tegningssæt bliver gemt.')}
                 onClick={() => {
+                  if (beditSession) {
+                    setStatusMsg(indexBlocked);
+                    return;
+                  }
                   const anchor = pt(0, 0);
                   const toc = generateSheetSetTocTable(doc, sheetSet, anchor, { scale: indexScale, textHeightMm: indexTextMm });
                   const started = onStartPlaceSheetIndex(
