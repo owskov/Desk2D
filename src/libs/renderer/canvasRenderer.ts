@@ -171,6 +171,7 @@ export interface RenderOverlayState {
   activeGrip: EntityGrip | null;
   previewEntities: readonly CadEntity[];
   referenceDirection?: boolean;
+  referenceAngleRad?: number;
   previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;
   rubberBands: readonly { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[];
   selectionBox: SelectionBoxState | null;
@@ -1589,14 +1590,17 @@ function renderModelPaneOverlay(
   }
 
   // 6. Polar / Ortho / OTrack / Extension / Parallel / Isoplane Guide Rays
-  if (isActivePane && overlay.snap && overlay.snap.guides.length > 0) {
+  const guides = overlay.referenceAngleRad !== undefined && overlay.basePoint && doc.settings.polar
+    ? [{ origin: overlay.basePoint, angleRad: overlay.referenceAngleRad }]
+    : overlay.snap?.guides;
+  if (isActivePane && guides?.length) {
     ctx.save();
     // Keep both strokes centred on the actual direction. The dark keyline
     // separates the green dashes from a coincident cyan reference preview.
-    const polarReference = overlay.referenceDirection && overlay.snap.kind === 'polar';
+    const polarReference = overlay.referenceDirection && (overlay.referenceAngleRad !== undefined || overlay.snap?.kind === 'polar');
     ctx.setLineDash(polarReference ? [9, 6] : [5, 5]);
     const far = Math.max(width, height) * 2;
-    for (const g of overlay.snap.guides) {
+    for (const g of guides) {
       const o = toScreen(g.origin);
       const dx = Math.cos(g.angleRad) * far;
       const dy = -Math.sin(g.angleRad) * far;

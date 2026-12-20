@@ -776,12 +776,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // A focused command line can receive degrees instead of the DYN editor.
   // Use the same scalar as Enter for the preview, readout and placement click.
   const cliAngle = useMemo(() => {
-    if (!rotateDegrees || !rotationDraft || !doc.settings.dynInput) return null;
+    if (!rotateDegrees || !rotationDraft || (!referenceDirection && !doc.settings.dynInput)) return null;
     const input = parseCadInput(rotationDraft);
     return input.kind === 'number' ? input.value : null;
-  }, [rotateDegrees, rotationDraft, doc.settings.dynInput]);
+  }, [rotateDegrees, referenceDirection, rotationDraft, doc.settings.dynInput]);
   const typedRotation = cliAngle ?? (rotateDegrees && dynFieldFocused === 'ang' && doc.settings.dynInput
     ? parseNumberExpr(dynAng) : null);
+  const typedReference = referenceDirection ? typedRotation : null;
 
   // FR-016: Capture Tab or numeric/sign keystrokes during base-point commands to focus Dynamic Input HUD directly
   useEffect(() => {
@@ -1216,10 +1217,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       activeGrip,
       previewEntities,
       referenceDirection,
+      referenceAngleRad: typedReference === null ? undefined : typedReference * Math.PI / 180,
       previewDimStyles: activeCommand?.previewDimStyles,
       rubberBands,
       selectionBox: effectiveSelectionBox,
-      snap,
+      // The typed target supersedes the cursor direction until the draft is cleared.
+      snap: typedReference === null ? snap : null,
       snapLabel: snap?.label ? __tr(snap.label, 'snap') : undefined,
       cursorScreen,
       cursorWorld,
