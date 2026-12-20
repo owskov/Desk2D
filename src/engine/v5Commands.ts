@@ -126,14 +126,23 @@ export function tryStartV5Command(
     case 'PDFCLIP': {
       let hasPdf = false;
       let canPick = false;
+      let selected: PdfUnderlayEntity | undefined;
       for (const entity of doc.entities) {
         if (entity.type !== 'pdfunderlay') continue;
         hasPdf = true;
         if (!isPickablePdf(entity, doc)) continue;
-        if (selectedIds.has(entity.id)) return startPdfClipCorners(entity);
         canPick = true;
         if (!selectedIds.size) break;
+        if (!selectedIds.has(entity.id)) continue;
+        if (selected) {
+          // Multiple editable PDFs need an explicit target, regardless of drawing order.
+          selected = undefined;
+          break;
+        }
+        selected = entity;
+        if (selectedIds.size === 1) break;
       }
+      if (selected) return startPdfClipCorners(selected);
       if (!canPick) {
         return {
           nextState: null,

@@ -19,6 +19,23 @@ function drawing(pageCount = 2, pageNumber = 1) {
 }
 
 describe('PDFCLIP object selection', () => {
+  it('asks which PDF to edit when multiple eligible underlays are selected', () => {
+    const { doc, line, a, b } = drawing();
+    for (const ids of [[a.id, b.id], [b.id, line.id, a.id]]) {
+      const start = startCommand('PDFCLIP', doc, new Set(ids));
+      expect(start.nextState?.mode).toBe('PICKOBJ');
+      expect(start.nextState?.entityIds).toBeUndefined();
+      expect(start.selection).toBeUndefined();
+      const pick = start.nextState!;
+      expect(handleCommandInput(pick, 'NEXT', doc, null, 1).nextState).toBe(pick);
+      expect(handleCommandPoint(pick, pt(350, 150), doc, 1).nextState).toBe(pick);
+      const target = handleCommandPoint(pick, pt(170, 20), doc, 1).nextState!;
+      expect(target.entityIds).toEqual([b.id]);
+      const change = handleCommandInput(target, 'NEXT', doc, null, 1);
+      expect(change.docPatch!(doc).entities).toEqual([line, a, { ...b, pageNumber: 2 }]);
+    }
+  });
+
   it('keeps picking through misses and text, then clips only the clicked PDF', () => {
     const { doc, line, b } = drawing();
     const pick = startCommand('PDFCLIP', doc, new Set([line.id])).nextState!;

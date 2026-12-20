@@ -1368,6 +1368,18 @@ html, body, #root {
   flex-direction: column;
   align-items: stretch;
 }
+.pdf-page-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: center;
+  width: 132px;
+  min-width: 0;
+}
+.prop-row .pdf-page-controls input[type="number"] {
+  width: 100%;
+  min-width: 0;
+}
 .prop-row label {
   color: var(--text-dim);
   font-size: 11px;

@@ -22,6 +22,7 @@ import {
 } from '@core/index';
 import {
   applyClipPolygon,
+  drawPdfClipBoundary,
   drawArcTextEntity,
   drawCompareOverlay,
   drawConstraintBadges,
@@ -494,6 +495,19 @@ describe('drawXrefFrame / applyClipPolygon', () => {
     expect(applyClipPolygon(ctx, square(10).slice(0, 2), toScreen)).toBe(false);
     expect(applyClipPolygon(ctx, [NAN, NAN, NAN], toScreen)).toBe(false);
     expect(rec.count('clip')).toBe(1);
+  });
+
+  it('strokes the clip boundary within the PDF page, including a fully inset clip', () => {
+    const inset = square(4).map(({ x, y }) => ({ x: x + 2, y: y + 2 }));
+    run(() => drawPdfClipBoundary(ctx, square(10), inset, toScreen));
+    expect(rec.count('clip')).toBe(1);
+    expect(rec.count('stroke')).toBe(1);
+    expect(rec.count('closePath')).toBe(2);
+    const moves = rec.calls.filter(c => c.name === 'moveTo');
+    const first = toScreen(inset[0]);
+    expect(moves[1].args).toEqual([first.x, first.y]);
+    run(() => drawPdfClipBoundary(ctx, square(10), [NAN, NAN, NAN], toScreen));
+    expect(rec.count('stroke')).toBe(1);
   });
 });
 
