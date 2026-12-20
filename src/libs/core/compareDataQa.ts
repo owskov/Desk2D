@@ -315,9 +315,19 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
     ...dimRes.unresolvedIds,
   ];
   const lockedDimCount = dimRes.unresolvedIds.length - dimRes.unresolvedCount;
-  const hiddenLayers = doc.layers.filter((l) => !l.printable || !l.visible || l.frozen).map((l) => l.name);
-  const hiddenSet = new Set(hiddenLayers);
-  const hiddenIds = doc.entities.filter((e) => hiddenSet.has(e.layer) || e.visible === false).map((e) => e.id);
+  const excludedLayers = new Set(doc.layers.filter(l => !l.printable || !l.visible || l.frozen).map(l => l.name));
+  const affectedLayers = new Set<string>();
+  const hiddenIds: string[] = [];
+  let hiddenObjects = 0;
+  for (const e of doc.entities) {
+    const excludedByLayer = excludedLayers.has(e.layer);
+    if (excludedByLayer) affectedLayers.add(e.layer);
+    if (e.visible === false) hiddenObjects++;
+    if (excludedByLayer || e.visible === false) hiddenIds.push(e.id);
+  }
+  const reasons = [];
+  if (hiddenObjects) reasons.push(`Hidden objects: ${hiddenObjects}. Use Show All in Model to restore them without changing layers.`);
+  if (affectedLayers.size) reasons.push(`Layers that are off, frozen or set not to print: ${[...affectedLayers].map(n => `"${n}"`).join(', ')}.`);
   const stacked = countDrawingObjects(doc).duplicates;
   const stackedExtra = stacked.flatMap((d) => d.extraIds);
   // Fix buttons never delete objects on locked layers (same rule as Delete); say how many are left alone.
@@ -397,11 +407,9 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
     {
       key: 'hidden',
       title: 'Hidden or non-printing objects',
-      explanation: hiddenLayers.length > 0
-        ? `On layers that are off, frozen or set not to print: ${hiddenLayers.map((n) => `"${n}"`).join(', ')}. They are not exported to PDF/print.`
-        : hiddenIds.length > 0
-          ? 'Objects that are hidden one by one (their layer is visible). They are not exported to PDF/print.'
-          : 'All layers are visible and printable.',
+      explanation: hiddenIds.length
+        ? `These objects are omitted from PDF/print. ${reasons.join(' ')}`
+        : 'No objects are excluded by visibility or layer settings.',
       count: hiddenIds.length,
       entityIds: hiddenIds,
       points: [],

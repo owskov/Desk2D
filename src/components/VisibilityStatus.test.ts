@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { type CadDocument, createBlankDocument, isEntityVisible } from '@core/index';
 import { deserializeProject, serializeProject } from '@export/projectIO';
-import { startCommand } from '../engine/commandRunner';
+import { handleCommandInput, handleCommandPoint, startCommand } from '../engine/commandRunner';
+import { runPreExportCheck } from '@core/compareDataQa';
 import { VisibilityStatus } from './VisibilityStatus';
 
 function drawing(): CadDocument {
@@ -29,6 +30,41 @@ function status(doc: CadDocument) {
 }
 
 describe('drawing visibility status', () => {
+  it.each(['ISOLATEOBJECTS', 'HIDEOBJECTS'])('picks on the canvas before applying %s', command => {
+    const doc = drawing();
+    const start = startCommand(command, doc, new Set());
+    expect(start.nextState?.mode).toBe('SELECT');
+    expect(start.docPatch).toBeUndefined();
+    const empty = handleCommandInput(start.nextState!, '', doc, null, 0.1);
+    expect(empty.docPatch).toBeUndefined();
+    const pick = handleCommandPoint(start.nextState!, { x: 50, y: 0 }, doc, 0.1);
+    expect(pick.nextState?.entityIds).toEqual(['0']);
+    expect(pick.docPatch).toBeUndefined();
+    const finish = handleCommandInput(pick.nextState!, 'DONE', doc, null, 0.1);
+    expect(finish.nextState).toBeNull();
+    expect(finish.pushUndo).toBe(true);
+    expect(finish.docPatch!(doc)).toEqual(run(doc, command, '0'));
+  });
+
+  it('explains only affected layers and counts overlapping visibility reasons once', () => {
+    const doc = drawing();
+    doc.layers.push({ ...doc.layers[0], name: 'DEFPOINTS', printable: false });
+    const check = (d: CadDocument) => runPreExportCheck(d).find(c => c.key === 'hidden')!;
+    expect(check(doc).count).toBe(0);
+    const hidden = run(doc, 'HIDEOBJECTS', '0');
+    expect(check(hidden).explanation).not.toContain('DEFPOINTS');
+    expect(check(hidden).explanation).toContain('Show All');
+    hidden.layers[0].visible = false;
+    hidden.layers[1].frozen = true;
+    const mixed = check(hidden);
+    expect(mixed.count).toBe(8);
+    expect(mixed.entityIds.filter(id => id === '0')).toHaveLength(1);
+    expect(mixed.explanation).toContain('Show All');
+    expect(mixed.explanation).toContain(`"${doc.layers[0].name}"`);
+    expect(mixed.explanation).toContain(`"${doc.layers[1].name}"`);
+    expect(mixed.explanation).not.toContain('DEFPOINTS');
+  });
+
   it.each([['ISOLATEOBJECTS', 10], ['HIDEOBJECTS', 1]] as const)(
     'reflects %s after reopening and clears after Show All', (command, count) => {
       const saved = serializeProject(run(drawing(), command, '0'));

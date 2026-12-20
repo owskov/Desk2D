@@ -136,11 +136,11 @@ export function PdfExportButton({ source, lang, onExport, children, ...buttonPro
           <div className="modal-header"><h3 id={id}>{heading}</h3></div>
           <div className="modal-body confirm-dialog-body" id={id + '-body'} tabIndex={-1}>
             <p className="confirm-dialog-message">{message}</p>
-            <ol style={{ margin: 0, paddingInlineStart: 22 }}>
+            <ul style={{ margin: 0, paddingInlineStart: 0, listStyle: 'none' }}>
               {pending.warnings.map(({ name, hidden, sheets }, index) => (
                 <li key={index}><bdi>{name}</bdi>{sheets.length > 0 && ` (${sheets.join(', ')})`} · <strong>{hidden}</strong></li>
               ))}
-            </ol>
+            </ul>
           </div>
           <div className="modal-footer" style={{ flexWrap: 'wrap' }}>
             <button type="button" className="btn-secondary" onClick={() => finish(false)}>{back}</button>
