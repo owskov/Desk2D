@@ -10826,6 +10826,7 @@ div.ribbon-smart-wide {
     & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 2px; gap: 2px; }
     @media (max-width: 1410px) {
       & .ribbon-group-body { gap: 0; }
+      & .ribbon-group-body:has(> [data-ribbon-cmd="LINE"]) { column-gap: 1px; }
       & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 1px; gap: 1px; }
     }
   }
