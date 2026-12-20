@@ -90,6 +90,14 @@ const messages = new Map([
   ['Zoomed to window.', 'Zoomet til vindue.'],
   ['Zoomed to Extents.', 'Zoomet til tegningens udstrækning.'],
   ['Zoomed to drawing extents.', 'Zoomet til tegningens udstrækning.'],
+  ['M2P: Mid Between 2 Points — pick or type two points.', 'M2P: Vælg eller indtast to punkter for at finde midtpunktet.'],
+  ['FROM: Pick base point, then enter relative offset @dx,dy.', 'FROM: Vælg basispunkt og angiv forskydningen @dx,dy.'],
+  ['FILLET: Click a Line or Arc entity (or choose Polyline option).', 'FILLET: Klik på en linje eller bue, eller vælg Polylinje [P].'],
+  ['FILLET: Object is on a locked layer.', 'FILLET: Objektet ligger på et låst lag.'],
+  ['FILLET: Parametric FIX constraint prevents filleting anchored line.', 'FILLET: Bindingen FIX forhindrer afrunding af den fastlåste linje.'],
+  ['FILLET: Rejected because retained parametric constraints could not be satisfied.', 'FILLET: Afrundingen kan ikke udføres med de resterende bindinger.'],
+  ['RESTORECORNER: Restored original intersecting corner.', 'RESTORECORNER: Den skarpe skæring er genskabt.'],
+  ['RESTORECORNER: No smart fillet/chamfer picked.', 'RESTORECORNER: Vælg en afrunding eller affasning med gemt hjørne.'],
   ['TRIM: Trimmed object.', 'TRIM: Objekt beskåret.'],
   ['TRIM: Object is on a locked layer.', 'TRIM: Objektet ligger på et låst lag.'],
   ['TRIM: No cutting intersections found on clicked entity.', 'TRIM: Det valgte objekt har ingen skæringspunkter at beskære ved.'],
@@ -122,6 +130,10 @@ function danishFilletPrompt(prompt: string): string {
 }
 
 function danishFilletResult(line: string): string {
+  const failed = /^FILLET: Cannot apply radius (\S+) \(radius too large for segments or lines are parallel\)\.$/.exec(line);
+  if (failed && isFilletRadius(failed[1])) {
+    return `FILLET: Radius ${failed[1]} er for stor til linjestykkerne, eller linjerne er parallelle.`;
+  }
   const match = /^FILLET: (?:Sharp corner created|Applied radius (\S+))(?: \(removed ([1-9]\d*) invalidated constraint\(s\)\))?\.( Use RESTORECORNER to restore the sharp intersection\.)?$/.exec(line);
   if (!match) return line;
   const [, radius, count, restore] = match;

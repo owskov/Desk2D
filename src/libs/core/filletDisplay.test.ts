@@ -72,6 +72,39 @@ it('does not infer corner memory from a positive radius or suggest Undo', () => 
     .toBe('FILLET: Afrunding med radius 12.5 oprettet. 12 bindinger fjernet.');
 });
 
+it('explains a missed FILLET pick in both Danish histories without changing the command or its log', () => {
+  const doc = createBlankDocument();
+  const activeCommand = startCommand('FILLET', doc, new Set()).nextState!;
+  const miss = handleCommandPoint(activeCommand, { x: 535, y: 150 }, doc, 0.1);
+  expect(miss.nextState).toBe(activeCommand);
+  const logs = miss.logs!;
+  const raw = 'FILLET: Click a Line or Arc entity (or choose Polyline option).';
+  const da = 'FILLET: Klik på en linje eller bue, eller vælg Polylinje [P].';
+  const render = (uiLang: 'da' | 'en') => renderToStaticMarkup(createElement(CommandBar, {
+    uiLang, activeCommand, logs, historyExpanded: true, inputRef: { current: null },
+    onSubmit() {}, onOptionClick() {}, onCancel() {},
+  }));
+  expect(render('en').split(raw)).toHaveLength(3);
+  expect(render('da').split(da)).toHaveLength(3);
+  expect(render('en').split(raw)).toHaveLength(3);
+  expect(logs).toEqual([raw]);
+  expect(handleCommandInput(activeCommand, 'P', doc, null, 0.1).nextState?.mode).toBe('P');
+  for (const other of ['> ' + raw, raw + '.f2d', raw.replace('FILLET', 'CHAMFER')]) {
+    expect(commandHistoryLine(other, 'da')).toBe(other);
+  }
+});
+
+it.each([
+  ['Object is on a locked layer.', 'Objektet ligger på et låst lag.'],
+  ['Parametric FIX constraint prevents filleting anchored line.', 'Bindingen FIX forhindrer afrunding af den fastlåste linje.'],
+  ['Rejected because retained parametric constraints could not be satisfied.', 'Afrundingen kan ikke udføres med de resterende bindinger.'],
+  ['Cannot apply radius 12.5 (radius too large for segments or lines are parallel).', 'Radius 12.5 er for stor til linjestykkerne, eller linjerne er parallelle.'],
+])('translates a FILLET line error: %s', (message, expected) => {
+  const raw = 'FILLET: ' + message;
+  expect(commandHistoryLine(raw, 'da')).toBe('FILLET: ' + expected);
+  expect(commandHistoryLine(raw, 'en')).toBe(raw);
+});
+
 it('leaves adjacent messages, user input and filenames alone', () => {
   for (const line of [
     '> FILLET: Sharp corner created.', 'FILLET: Sharp corner created.f2d', 'FILLET: Applied radius text.',
