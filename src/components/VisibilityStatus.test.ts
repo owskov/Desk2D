@@ -1,0 +1,84 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { type CadDocument, createBlankDocument, isEntityVisible } from '@core/index';
+import { deserializeProject, serializeProject } from '@export/projectIO';
+import { startCommand } from '../engine/commandRunner';
+import { VisibilityStatus } from './VisibilityStatus';
+
+function drawing(): CadDocument {
+  const doc = createBlankDocument();
+  doc.entities = Array.from({ length: 11 }, (_, i) => ({
+    id: String(i), type: 'line', p1: { x: 0, y: i }, p2: { x: 100, y: i },
+    layer: doc.layers[i % 3].name, color: 'BYLAYER', linetype: 'BYLAYER', ltscale: 1, lineweight: -1,
+  }));
+  return doc;
+}
+
+function run(doc: CadDocument, command: string, ...ids: string[]) {
+  const result = startCommand(command, doc, new Set(ids));
+  expect(result.pushUndo).toBe(true);
+  return result.docPatch!(doc);
+}
+
+function status(doc: CadDocument) {
+  return renderToStaticMarkup(createElement(VisibilityStatus, {
+    entities: doc.entities, layers: doc.layers, activeSpace: doc.activeSpace,
+    lang: 'da', onRunCommand: () => {},
+  }));
+}
+
+describe('drawing visibility status', () => {
+  it.each([['ISOLATEOBJECTS', 10], ['HIDEOBJECTS', 1]] as const)(
+    'reflects %s after reopening and clears after Show All', (command, count) => {
+      const saved = serializeProject(run(drawing(), command, '0'));
+      const reopened = deserializeProject(saved);
+      expect(reopened.entities).toHaveLength(11);
+      expect(status(reopened)).toContain(`Skjulte objekter ${count}<`);
+      expect(status(reopened)).toContain('>Vis alle</button>');
+      const restored = run(reopened, 'UNISOLATEOBJECTS');
+      expect(status(deserializeProject(serializeProject(restored)))).toBe('');
+    },
+  );
+
+  it('counts explicit flags once, independently of off, frozen and non-printing layers', () => {
+    const doc = drawing();
+    doc.layers[1].visible = false;
+    doc.layers[2].frozen = true;
+    doc.currentLayer = doc.layers[3].name;
+    expect(status(doc)).not.toContain('Vis alle');
+    const mixed = run(run(doc, 'HIDEOBJECTS', '0', '1'), 'HIDEOBJECTS', '1', '2');
+    expect(status(mixed)).toContain('Skjulte objekter 3<');
+    const restored = run(mixed, 'UNISOLATEOBJECTS');
+    expect(restored.currentLayer).toBe(doc.currentLayer);
+    expect(restored.layers).toBe(doc.layers);
+    expect(restored.entities.filter(e => isEntityVisible(e, restored))).toHaveLength(4);
+    expect(status(restored)).toContain('Slukkede lag 1<');
+    expect(status(restored)).toContain('Frosne lag 1<');
+    expect(status(restored)).not.toMatch(/Skjulte objekter|Vis alle/);
+  });
+
+  it('keeps both layer flags when a layer is off and frozen at the same time', () => {
+    const doc = drawing();
+    doc.layers[1].visible = false;
+    doc.layers[1].frozen = true;
+    const restored = run(run(doc, 'HIDEOBJECTS', '1'), 'UNISOLATEOBJECTS');
+    expect(status(restored)).toContain('Slukkede lag 1<');
+    expect(status(restored)).toContain('Frosne lag 1<');
+    expect(isEntityVisible(restored.entities[1], restored)).toBe(false);
+  });
+
+  it('follows replaced document snapshots and respects the paper space command guard', () => {
+    const original = drawing();
+    const isolated = run(original, 'ISOLATEOBJECTS', '0');
+    const allHidden = run(isolated, 'HIDEOBJECTS', '0');
+    const shown = run(allHidden, 'UNISOLATEOBJECTS');
+    expect([original, isolated, allHidden, shown, allHidden, shown, isolated, original]
+      .map(doc => Number(status(doc).match(/Skjulte objekter (\d+)/)?.[1] ?? 0)))
+      .toEqual([0, 10, 11, 0, 11, 0, 10, 0]);
+    const layout = status({ ...isolated, activeSpace: 'layout' });
+    expect(layout).toContain('Skjulte objekter 10<');
+    expect(layout).toContain('→ Vis alle');
+    expect(layout).not.toContain('<button');
+  });
+});
