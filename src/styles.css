@@ -9797,6 +9797,64 @@ div.ribbon-smart-wide {
   }
 }
 
+/* Use the space above the captions for translated labels. Keep the ribbon
+   height fixed, including when a scrollbar is needed on smaller screens. */
+@media (min-width: 1261px) {
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:is(:lang(da), :lang(de)) {
+    & .cad-ribbon-strip { padding: 0 3px; gap: 1px; }
+    & .ribbon-group { padding-inline: 1px; }
+    & .ribbon-group-body { gap: 0; }
+    & .ribbon-group-title { margin-top: 0; line-height: 12px; }
+    & .ribbon-col { gap: 1px; }
+    & .ribbon-col .cad-tool-btn.compact {
+      padding-inline: 1px;
+      gap: 1px;
+      height: auto;
+      min-height: 21px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: left;
+      line-height: 1;
+    }
+    @media (max-width: 1640px) {
+      & .ribbon-col:has(> [data-ribbon-cmd="MLEADERALIGN"]) .cad-tool-btn.compact { max-width: 110px; }
+    }
+    @media (min-width: 1400px) {
+      & .ribbon-col .cad-tool-btn.compact { min-height: 24px; }
+    }
+  }
+}
+
+/* Two-row columns can trade more width for height than three-row columns.
+   Allow for the larger desktop font above 1640px. */
+@media (min-width: 1400px) {
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:lang(de) {
+    --annotate-column: 81px;
+    --annotate-pair: 64px;
+    --annotate-dimension: 90px;
+    --annotate-break: 100px;
+    --annotate-align: 110px;
+    --annotate-wire: 90px;
+    @media (width > 1640px) {
+      --annotate-column: 98px;
+      --annotate-pair: 78px;
+      --annotate-dimension: 125px;
+      --annotate-break: 102px;
+      --annotate-align: 138px;
+      --annotate-wire: 105px;
+    }
+    & .ribbon-col:has(> [data-ribbon-cmd="SMARTDIM"]) { --annotate-column: var(--annotate-dimension); }
+    & .ribbon-col:has(> [data-ribbon-cmd="DIMBREAK"]) { --annotate-column: var(--annotate-break); }
+    & .ribbon-col:has(> [data-ribbon-cmd="MLEADERALIGN"]) { --annotate-column: var(--annotate-align); }
+    & .ribbon-col:has(> [data-ribbon-cmd="WIRECONNECT"]) { --annotate-column: var(--annotate-wire); }
+    & .ribbon-col:has(> [data-ribbon-cmd="ARCTEXT"], > [data-ribbon-cmd="ROOMTAG"]) {
+      --annotate-column: var(--annotate-pair);
+      & .cad-tool-btn.compact { min-height: 35px; }
+    }
+    & .ribbon-col .cad-tool-btn.compact { max-width: var(--annotate-column); }
+  }
+}
+
 /* Keep the last group's menu inside the viewport after horizontal scrolling. */
 .ribbon-rooms .ribbon-slideout-trigger { anchor-name: --rooms-trigger; }
 @supports (left: anchor(center)) {
