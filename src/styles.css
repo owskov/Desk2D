@@ -641,7 +641,11 @@ html, body, #root {
 }
 .home-scroll[aria-disabled='true'] { color: var(--text-muted); background: transparent; cursor: default; }
 .home-scroll[aria-disabled='false']:hover { border-color: var(--accent); }
-.home-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* Keep the focus ring inside the window and above the native scrollbar. */
+.cad-app .home-scroll:focus-visible { outline-offset: -3px; }
+.cad-app .ribbon-row:has(.ribbon-welcome) .ribbon-group-expander:focus-visible {
+  outline-offset: -1px;
+}
 /* Leave room for a native scrollbar without changing the canvas height. */
 .ribbon-row:has(.home-scroll) .ribbon-group-expander {
   min-height: 16px;
@@ -10811,6 +10815,20 @@ div.ribbon-smart-wide {
   .ribbon-row:has(.ribbon-welcome) .cad-tool-btn.compact { min-width: 46px; padding-inline: 2px; gap: 2px; }
   .ribbon-row:has(.ribbon-welcome) .cad-tool-btn.large { min-width: 36px; padding-inline: 3px; }
   .ribbon-row:has(.ribbon-welcome) .ribbon-group { padding-inline: 2px; }
+}
+/* Use the space between Home columns before reserving room for scroll buttons.
+   Keep the full-height rows when everything fits. */
+@media (min-width: 1280px) and (max-width: 1530px) {
+  .ribbon-row:lang(en):has(.ribbon-welcome) {
+    & .cad-ribbon-strip { padding-inline: 3px; gap: 1px; }
+    & .ribbon-group { padding-inline: 1px; }
+    & .ribbon-group-body { gap: 1px; }
+    & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 2px; gap: 2px; }
+    @media (max-width: 1410px) {
+      & .ribbon-group-body { gap: 0; }
+      & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 1px; gap: 1px; }
+    }
+  }
 }
 /* Leave room for translated labels without reducing the click height. */
 @media (min-width: 1261px) and (max-width: 1599px) {

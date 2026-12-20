@@ -474,11 +474,28 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     const strip = rowRef.current?.querySelector<HTMLElement>('.cad-ribbon-strip');
     if (!strip || activeTab !== 'home') return;
     strip.scrollLeft = 0;
+    let lastWidth = strip.clientWidth;
     const update = () => {
       // Count the space the arrows would give back, so they disappear once Home fits.
       const reserved = strip.parentElement!.querySelectorAll<HTMLElement>('.home-scroll');
       const available = strip.clientWidth + Array.from(reserved).reduce((sum, el) => sum + el.offsetWidth, 0);
       const overflow = strip.scrollWidth > available;
+      // A width change can hide the current keyboard target without a focus event.
+      // Leave manual scrolling alone when the width has not changed.
+      const focused = document.activeElement;
+      if (lastWidth !== strip.clientWidth) {
+        lastWidth = strip.clientWidth;
+        const group = focused?.closest<HTMLElement>('.ribbon-group');
+        if (overflow && group?.parentElement === strip && focused instanceof HTMLElement) {
+          const target = group.clientWidth <= lastWidth ? group : focused;
+          target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }
+      if (!overflow && reserved.length && (focused === reserved[0] || focused === reserved[1])) {
+        // The focused arrow is about to disappear. Stay at the same end of Home.
+        const tools = strip.querySelectorAll<HTMLButtonElement>('button:enabled');
+        tools[focused === reserved[0] ? 0 : tools.length - 1]?.focus({ preventScroll: true });
+      }
       const left = overflow && strip.scrollLeft > 0.5;
       const right = overflow && strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 0.5;
       // Keep boundary groups in the tab order, but don't leave half a button clickable.
@@ -491,12 +508,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       setScrollEdges(prev => prev.left === left && prev.right === right ? prev : { left, right });
     };
     const observer = new ResizeObserver(update);
+    window.addEventListener('resize', update);
     observer.observe(strip);
     for (const group of strip.children) observer.observe(group);
     strip.addEventListener('scroll', update);
     update();
     return () => {
       observer.disconnect();
+      window.removeEventListener('resize', update);
       strip.removeEventListener('scroll', update);
       for (const group of strip.children) group.removeAttribute('data-home-clipped');
       strip.scrollLeft = 0;
