@@ -10929,6 +10929,7 @@ export const App: React.FC = () => {
       {dialog === 'v5Studio' && (
         <V5StudioDialog
           doc={doc}
+          beditSession={currentTab.beditSession}
           selectedIds={selectedIds}
           initialTab={((dialogTab?.split(':')[0]) as V5StudioTab | undefined) ?? 'trace'}
           initialPartKind={

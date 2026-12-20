@@ -43,11 +43,13 @@ import {
   StandardPartKind,
 } from '@niche/index';
 import { useUiI18n } from './UiLanguageContext';
+import { resolveSheetSetPdf, type SheetSetBlockSession } from './v5SheetSetPdf';
 
 export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'stdpart';
 
 interface V5StudioDialogProps {
   doc: CadDocument;
+  beditSession: SheetSetBlockSession | null;
   selectedIds: ReadonlySet<string>;
   initialTab?: V5StudioTab;
   initialPartKind?: StandardPartKind;
@@ -156,6 +158,7 @@ const INDEX_TEXT_MM_RANGE = { min: 0.1, max: 100 };
 
 export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   doc,
+  beditSession,
   selectedIds,
   initialTab = 'trace',
   initialPartKind,
@@ -917,7 +920,22 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 disabled={sheetSet.sheets.length === 0}
                 onClick={() => {
                   try {
-                    const pdf = publishSheetSetToPdf(sheetSet, { includeLayers: ssmOcg, pdfA: ssmPdfA });
+                    const source = resolveSheetSetPdf(sheetSet, doc, beditSession, currentSheetFileRef.current);
+                    if (source === 'dirty') {
+                      setStatusMsg(tss(
+                        'No PDF created. Close this window and save the block changes with BSAVE or discard them with BCLOSE. Then reopen SHEETSET.',
+                        'Ingen PDF oprettet. Luk vinduet, og gem blokændringerne med BSAVE eller kassér dem med BCLOSE. Åbn derefter SHEETSET igen.',
+                      ));
+                      return;
+                    }
+                    if (source === 'unverified') {
+                      setStatusMsg(tss(
+                        'No PDF created. The drawing or its layouts could not be verified. Exit BEDIT, reopen SHEETSET and check the drawing and sheets.',
+                        'Ingen PDF oprettet. Tegningen eller dens layouts kunne ikke bekræftes. Afslut BEDIT, åbn SHEETSET igen, og kontrollér tegningen og arkene.',
+                      ));
+                      return;
+                    }
+                    const pdf = publishSheetSetToPdf(source, { includeLayers: ssmOcg, pdfA: ssmPdfA });
                     onDownloadBlob(`${sheetSetPdfBase}.pdf`, pdf, 'application/pdf');
                     setStatusMsg(
                       tss(
