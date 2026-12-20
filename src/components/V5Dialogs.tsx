@@ -49,6 +49,7 @@ export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'stdpart';
 
 interface V5StudioDialogProps {
   doc: CadDocument;
+  drawingTabName: string;
   beditSession: SheetSetBlockSession | null;
   selectedIds: ReadonlySet<string>;
   initialTab?: V5StudioTab;
@@ -152,12 +153,20 @@ const PartSvgPreview: React.FC<{ block: BlockDefinition }> = ({ block }) => {
 
 
 /** Sheet Set drafts per drawing id (session only) — survives closing/reopening the studio. */
-const SHEET_SET_DRAFTS = new Map<string, { project: SheetSetProject; doc: CadDocument; includeLayers: boolean; pdfA: boolean }>();
+const SHEET_SET_DRAFTS = new Map<string, {
+  project: SheetSetProject;
+  doc: CadDocument;
+  includeLayers: boolean;
+  pdfA: boolean;
+  indexScale?: number;
+  indexTextMm: number;
+}>();
 const INDEX_SCALE_RANGE = { min: 0.01, max: 100000 };
 const INDEX_TEXT_MM_RANGE = { min: 0.1, max: 100 };
 
 export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   doc,
+  drawingTabName,
   beditSession,
   selectedIds,
   initialTab = 'trace',
@@ -337,9 +346,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   }, [doc]);
   const [ssmOcg, setSsmOcg] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.includeLayers ?? true);
   const [ssmPdfA, setSsmPdfA] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.pdfA ?? false);
-  useEffect(() => {
-    SHEET_SET_DRAFTS.set(doc.id, { project: sheetSet, doc, includeLayers: ssmOcg, pdfA: ssmPdfA });
-  }, [sheetSet, doc, ssmOcg, ssmPdfA]);
   const sheetSetPdfBase = `${sheetSet.projectNumber ? `${sheetSet.projectNumber} ` : ''}${sheetSet.name || 'SheetSet'}`.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'SheetSet';
   const tss = (en: string, dk: string) => trBi(en, dk, uiLang);
   const sheetSetForDownload = (kind: 'pdf' | 'set') => {
@@ -370,13 +376,19 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   );
   // Derived from the set itself, so the choice survives closing and reopening the studio.
   const offerOpenDrawing = isOpenDrawingDetached(sheetSet, currentSheetFileRef.current, doc);
-  const [indexScale, setIndexScale] = useState(() => {
-    const sheet = doc.layouts.find((layout) => layout.id === doc.activeSpace) ?? doc.layouts[0];
-    return sheet?.viewports?.find((viewport) => viewport.scale > 0)?.scale || sheet?.scale || 1;
-  });
-  const [indexTextMm, setIndexTextMm] = useState(2.5);
+  const [customIndexScale, setIndexScale] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.indexScale);
+  const [indexTextMm, setIndexTextMm] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.indexTextMm ?? 2.5);
+  const sheet = doc.layouts.find((layout) => layout.id === doc.activeSpace) ?? doc.layouts[0];
+  const indexScale = customIndexScale ?? (sheet?.viewports?.find((viewport) => viewport.scale > 0)?.scale || sheet?.scale || 1);
   const validIndexScale = indexScale >= INDEX_SCALE_RANGE.min && indexScale <= INDEX_SCALE_RANGE.max;
   const validIndexText = indexTextMm >= INDEX_TEXT_MM_RANGE.min && indexTextMm <= INDEX_TEXT_MM_RANGE.max;
+  useEffect(() => {
+    SHEET_SET_DRAFTS.set(doc.id, {
+      project: sheetSet, doc, includeLayers: ssmOcg, pdfA: ssmPdfA,
+      indexScale: validIndexScale ? customIndexScale : undefined,
+      indexTextMm: validIndexText ? indexTextMm : 2.5,
+    });
+  }, [sheetSet, doc, ssmOcg, ssmPdfA, customIndexScale, indexTextMm, validIndexScale, validIndexText]);
 
   // --- GAP-14: ISO/DIN Standard Parts state ---
   const [partKind, setPartKind] = useState<StandardPartKind>(initialPartKind ?? 'iso4017-bolt');
@@ -467,6 +479,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="v5-dialog-title"
+        aria-describedby={tab === 'sheetset' ? 'sheet-set-owner' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
         style={{ maxWidth: 820, width: '94vw' }}
@@ -501,6 +514,13 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
         </div>
         )}
 
+        {tab === 'sheetset' && (
+          <div id="sheet-set-owner" style={{ padding: '10px 14px 0', fontSize: 13, overflowWrap: 'anywhere' }}>
+            <strong>{tss('Drawing tab', 'Tegningsfane')} · {drawingTabName}</strong>{' — '}
+            {tss('Each drawing has its own set. Return to its tab to continue.',
+              'Hver tegning har sit eget sæt. Vend tilbage til tegningens fane for at fortsætte.')}
+          </div>
+        )}
         <div className="modal-body" style={{ maxHeight: '64vh', overflowY: 'auto' }}>
           {tab === 'trace' && (
             <div className="grid-2">
@@ -617,8 +637,14 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           {tab === 'sheetset' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div className="grid-2">
-                <label>{tss('Project name (also the PDF name)', 'Projektnavn (også PDF-navnet)')}<input type="text" value={sheetSet.name} onChange={(e) => setSheetSet({ ...sheetSet, name: e.target.value })} /></label>
-                <label>{tss('Project number (optional)', 'Projektnummer (valgfrit)')}<input type="text" placeholder={tss('e.g. PRJ-001', 'fx PRJ-001')} value={sheetSet.projectNumber} onChange={(e) => setSheetSet({ ...sheetSet, projectNumber: e.target.value })} /></label>
+                <label>{tss('Project name', 'Projektnavn')}<input type="text" value={sheetSet.name} onChange={(e) => {
+                  setSheetSet({ ...sheetSet, name: e.target.value });
+                  setStatusMsg('');
+                }} /></label>
+                <label>{tss('Project number (optional)', 'Projektnummer (valgfrit)')}<input type="text" placeholder={tss('e.g. PRJ-001', 'fx PRJ-001')} value={sheetSet.projectNumber} onChange={(e) => {
+                  setSheetSet({ ...sheetSet, projectNumber: e.target.value });
+                  setStatusMsg('');
+                }} /></label>
                 <label>{tss('Author / studio', 'Tegnet af / tegnestue')}<input type="text" value={sheetSet.author} onChange={(e) => setSheetSet({ ...sheetSet, author: e.target.value })} /></label>
                 <label>{tss('Sheet number prefix', 'Præfiks for arknumre')}<input type="text" value={sheetSet.numberingPrefix} onChange={(e) => {
                   const next = { ...sheetSet, sheets: sheetSet.sheets.map((s) => ({ ...s })) };
@@ -751,7 +777,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   {!validIndexText && <span role="alert">{tss('Enter a text height between 0.1 and 100 mm.', 'Indtast en teksthøjde mellem 0,1 og 100 mm.')}</span>}
                 </label>
                 <p className="prop-hint span-2" style={{ margin: 0 }}>
-                  {tss('Use the print scale of the viewport where the index will appear.', 'Brug printmålestokken for den viewport, hvor arklisten skal vises.')}
+                  {tss('Match the viewport print scale. The index is a copy in Model Space. Replace it after changing the set.',
+                    'Brug viewportens printmålestok. Arklisten er en kopi i modelrummet. Erstat den, når du ændrer sættet.')}
                 </p>
               </div>
             </div>
@@ -832,9 +859,13 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           )}
         </div>
 
-        {tab === 'sheetset' && sheetStatus && (
+        {tab === 'sheetset' && (
           <div role="status" style={{ flexShrink: 0, padding: '6px 16px', fontSize: 13, overflowWrap: 'anywhere' }}>
-            {sheetStatus}
+            {sheetStatus || (
+              <div aria-live="off" title={`${sheetSetPdfBase}.pdf`} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                PDF · {sheetSetPdfBase}.pdf
+              </div>
+            )}
           </div>
         )}
         <div className="modal-footer">
@@ -909,13 +940,15 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 className="btn-secondary"
                 title={tss('Start over with only the current drawing', 'Start forfra med kun den aktuelle tegning')}
                 onClick={() => {
-                  const hasWork = ssmPdfA || !ssmOcg || isSheetSetModified(sheetSet, currentSheetFileRef.current, doc, drawingBaseName(doc.name || 'Project Sheet Set'));
+                  const hasWork = ssmPdfA || !ssmOcg || customIndexScale !== undefined || indexTextMm !== 2.5 || isSheetSetModified(sheetSet, currentSheetFileRef.current, doc, drawingBaseName(doc.name || 'Project Sheet Set'));
                   if (hasWork && !confirmNewSet) {
                     setStatusMsg({ reset: sheetSet });
                     return;
                   }
                   setSsmOcg(true);
                   setSsmPdfA(false);
+                  setIndexScale(undefined);
+                  setIndexTextMm(2.5);
                   SHEET_SET_DRAFTS.delete(doc.id);
                   setSheetSet(createSheetSetProject(drawingBaseName(doc.name || 'Project Sheet Set'), [{ fileName: currentSheetFileRef.current, doc }]));
                   setStatusMsg(tss('Started a new sheet set with the current drawing.', 'Startede et nyt tegningssæt med den aktuelle tegning.'));
