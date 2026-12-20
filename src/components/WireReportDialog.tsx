@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo } from 'react';
-import type { CadDocument } from '@core/index';
+import React, { useEffect, useMemo, useState } from 'react';
+import { entityBBox, isEntityVisible, type CadDocument } from '@core/index';
 import type { UxCanvasOverlay } from '@renderer/index';
 import { autoNumberWireNets, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, wireReportToTableEntity } from '@niche/index';
 import { useUiI18n } from './UiLanguageContext';
@@ -41,8 +41,6 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   const fileBase = (doc.name || 'drawing').replace(/[\\/:*?"<>|]+/g, '_');
   const needsRenumber = rows.some((w, i) => w.wireNumber !== `W${String(i + 1).padStart(3, '0')}`);
 
-  useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
-
   const wires = useMemo(() => {
     const byNumber = new Map<string, { line?: string; ids: Set<string> }>();
     for (const net of doc.wireNets ?? []) {
@@ -54,10 +52,36 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
     return byNumber;
   }, [doc.wireNets]);
 
+  const [previewNumber, setPreviewNumber] = useState<string | null>(null);
+  const selected = rows.filter(({ wireNumber }) => {
+    const line = wires.get(wireNumber)?.line;
+    return line && selectedIds.has(line);
+  });
+  const selectedNumber = selected.length === 1 ? selected[0].wireNumber : null;
+  const selectedLine = selectedNumber && wires.get(selectedNumber)?.line;
+  const preview = previewNumber && previewNumber !== selectedNumber ? wires.get(previewNumber) : null;
+
+  // Keep the selected wire outlined while the user inspects a different row.
+  const markers = useMemo(() => {
+    if (!selectedLine) return;
+    const line = doc.entities.find((entity) => entity.id === selectedLine);
+    const box = line && isEntityVisible(line, doc) && entityBBox(line, doc);
+    return box ? [{ kind: 'match' as const, box }] : undefined;
+  }, [doc, selectedLine]);
+  useEffect(() => {
+    onUxOverlayChange?.(markers || preview
+      ? { markers, highlightIds: preview?.ids, activeHighlightId: preview?.line }
+      : null);
+  }, [markers, preview, onUxOverlayChange]);
+  useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
+
   return (
     <>
       <div className="modal-header">
-        <h3>{__tr("Wire List (WIREREPORT)")}</h3>
+        <h3 title="WIREREPORT">{__tr("Wire List")}</h3>
+        <span className="wire-selection" role="status">
+          {selected.length > 0 && <>{__tr("Selected")} · {selectedNumber ?? selected.length}</>}
+        </span>
         <button type="button" onClick={onClose} aria-label={__tr("Close dialog")} title={__tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body" data-testid="wire-report-dialog">
@@ -131,31 +155,35 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                 <tbody>
                   {rows.map((w, i) => {
                     const wire = wires.get(w.wireNumber);
-                    const preview = () => {
-                      if (wire) onUxOverlayChange?.({ highlightIds: wire.ids, activeHighlightId: wire.line });
-                    };
-                    const clear = () => onUxOverlayChange?.(null);
-                    const select = () => {
-                      if (wire?.ids.size) onSelectIds(new Set(wire.ids));
-                    };
+                    const isSelected = !!wire?.line && selectedIds.has(wire.line);
+                    const show = () => setPreviewNumber(w.wireNumber);
+                    const clear = () => setPreviewNumber(null);
                     return (
                       <tr
                         key={`${w.wireNumber}-${i}`}
-                        onMouseEnter={preview}
+                        className={preview && previewNumber === w.wireNumber ? 'wire-preview' : undefined}
+                        onMouseEnter={show}
                         onMouseLeave={clear}
                         onClick={() => {
-                          select();
-                          preview();
+                          if (wire?.ids.size) onSelectIds(new Set(wire.ids));
                         }}
                       >
                         <td style={{ padding: '0 8px', fontFamily: 'var(--font-mono)' }}>
                           {wire?.ids.size ? (
                             <button
                               type="button"
-                              aria-pressed={!!wire.line && selectedIds.has(wire.line)}
-                              onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) preview(); }}
+                              aria-pressed={isSelected}
+                              onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) show(); }}
                               onBlur={clear}
+                              onKeyDown={(event) => {
+                                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                                event.preventDefault();
+                                const row = event.currentTarget.closest('tr');
+                                const next = event.key === 'ArrowUp' ? row?.previousElementSibling : row?.nextElementSibling;
+                                next?.querySelector('button')?.focus();
+                              }}
                             >
+                              <span aria-hidden="true" className="wire-check">{isSelected ? '✓' : ''}</span>
                               {w.wireNumber}
                             </button>
                           ) : w.wireNumber}

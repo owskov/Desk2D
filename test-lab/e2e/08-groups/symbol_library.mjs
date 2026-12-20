@@ -751,12 +751,36 @@ export default {
         await waitRaf(page);
         assert(await ghostPixels() === beforeHover, 'Wire highlight remained after leaving row');
         await secondWire.click();
+        const selectedWire = page.locator('.modal-header [role="status"]');
+        const checkSelection = async () => {
+          assert(await secondWire.getAttribute('aria-pressed') === 'true' &&
+            (await selectedWire.innerText()).includes('W002'), 'Wire selection is not identified');
+          assert(await secondWire.locator('[aria-hidden="true"]').isVisible(), 'Missing selection mark');
+        };
+        await checkSelection();
+        const thirdWire = list.getByRole('button', { name: 'W003' });
+        await thirdWire.hover();
+        await waitRaf(page);
+        await checkSelection();
+        const rowColor = (button) => button.evaluate((el) => getComputedStyle(el.closest('tr')).backgroundColor);
+        assert(await rowColor(secondWire) !== await rowColor(thirdWire), 'Selection and preview look alike');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'));
         let nets = doc.wireNets || [];
         const picked = (await summary()).selectionIds;
         assert(picked.length === 2 && picked.includes(nets[1].entityId) && picked.includes(nets[1].labelEntityId),
           'Closing the wire report lost the picked wire or its number');
+        await annotateTool(/^Wire List$/i);
+        await secondWire.waitFor({ state: 'visible' });
+        await checkSelection();
+        await secondWire.press('ArrowDown');
+        assert(await thirdWire.evaluate((button) => button === document.activeElement), 'ArrowDown did not inspect the next wire');
+        await checkSelection();
+        await page.keyboard.press('ArrowUp');
+        await page.keyboard.press('Enter');
+        await checkSelection();
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'));
         await esc();
         assert(nets.length === 7, `Expected 7 wires, got ${nets.length}`);
         assert(JSON.stringify(nets.map((n) => n.wireNumber)) === JSON.stringify(['W001', 'W002', 'W003', 'W004', 'W005', 'W006', 'W007']), `Numbers: ${nets.map((n) => n.wireNumber)}`);

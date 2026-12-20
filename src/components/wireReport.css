@@ -44,15 +44,35 @@
   cursor: pointer;
 }
 
-.wire-list tbody tr:has([aria-pressed='true']) {
-  background: var(--bg-active);
-  box-shadow: inset 3px 0 var(--accent);
+.wire-selection {
+  margin: 0 10px 0 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
 }
 
-.wire-list tbody tr:has(button):hover,
-.wire-list tbody tr:has(:focus-visible) {
+.wire-list tr:has([aria-pressed='true']) {
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.wire-list tbody tr.wire-preview {
   background: var(--amber);
   color: var(--text-on-accent);
+}
+
+.wire-check {
+  display: inline-block;
+  width: 1.25em;
+  text-align: left;
+}
+
+.wire-list button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
 }
 
 .wire-list button {
