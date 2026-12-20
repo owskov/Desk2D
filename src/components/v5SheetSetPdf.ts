@@ -7,8 +7,8 @@ export interface SheetSetBlockSession {
   dirty: boolean;
 }
 
-/** Resolve only the combined PDF. Keep the live draft and the block editor untouched. */
-export function resolveSheetSetPdf(
+/** Resolve the drawing for both the combined PDF and the embedded .f2dst snapshots. Keep the live draft and the block editor untouched. */
+export function resolveSheetSetOutput(
   project: SheetSetProject,
   canvas: CadDocument,
   session: SheetSetBlockSession | null,

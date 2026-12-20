@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, enterBlockEditorSession, makeBaseProps, type CadDocument } from '@core/index';
-import { createSheetSetProject, publishSheetSetToPdf, type SheetSetProject } from '@export/sheetSetOps';
-import { resolveSheetSetPdf } from './v5SheetSetPdf';
+import { createSheetSetProject, parseSheetSet, publishSheetSetToPdf, serializeSheetSet, type SheetSetProject } from '@export/sheetSetOps';
+import { resolveSheetSetOutput } from './v5SheetSetPdf';
 
 function fixture() {
   const savedDoc = createBlankDocument('Frame');
@@ -49,8 +49,8 @@ describe('V5 combined drawing PDF during block editing', () => {
   it('uses the in-memory model on both live layouts and keeps the added file with a shared layout id', () => {
     const { savedDoc, canvas, session, triangle, project, normal } = fixture();
     const before = structuredClone({ canvas, session, project });
-    expect(resolveSheetSetPdf(normal, savedDoc, null, 'Frame.f2d')).toBe(normal);
-    const source = resolveSheetSetPdf(project, canvas, session, 'Frame.f2d');
+    expect(resolveSheetSetOutput(normal, savedDoc, null, 'Frame.f2d')).toBe(normal);
+    const source = resolveSheetSetOutput(project, canvas, session, 'Frame.f2d');
     if (typeof source === 'string') throw new Error(source);
     expect(source.sheets[0].doc).toBe(savedDoc);
     expect(source.sheets[1].doc).toBe(savedDoc);
@@ -62,12 +62,22 @@ describe('V5 combined drawing PDF during block editing', () => {
     expect({ canvas, session, project }).toEqual(before);
   });
 
+  it('embeds the drawing in a saved set so it publishes correctly from another tab', () => {
+    const { canvas, session, project, normal } = fixture();
+    const source = resolveSheetSetOutput(project, canvas, session, 'Frame.f2d');
+    if (typeof source === 'string') throw new Error(source);
+    const reopened = parseSheetSet(serializeSheetSet(source));
+    expect(reopened.sheets.map(s => s.doc.entities)).toEqual(normal.sheets.map(s => s.doc.entities));
+    expect(pages(reopened)).toEqual(pages(normal));
+    expect(project.sheets[0].doc).toBe(canvas);
+  });
+
   it('refuses unsaved block changes without committing them or altering history', () => {
     const { canvas, session, project } = fixture();
     session.dirty = true;
     canvas.entities.pop();
     const before = structuredClone({ canvas, session, project });
-    expect(resolveSheetSetPdf(project, canvas, session, 'Frame.f2d')).toBe('dirty');
+    expect(resolveSheetSetOutput(project, canvas, session, 'Frame.f2d')).toBe('dirty');
     expect({ canvas, session, project }).toEqual(before);
   });
 
@@ -75,16 +85,16 @@ describe('V5 combined drawing PDF during block editing', () => {
     const { canvas, savedDoc, session, project, triangle } = fixture();
     for (const candidate of [undefined, canvas, triangle, { ...savedDoc, id: 'other' }]) {
       const state = { ...session, savedDoc: candidate as CadDocument };
-      expect(resolveSheetSetPdf(project, canvas, state, 'Frame.f2d')).toBe('unverified');
+      expect(resolveSheetSetOutput(project, canvas, state, 'Frame.f2d')).toBe('unverified');
     }
     project.sheets[1].doc = { ...canvas };
-    expect(resolveSheetSetPdf(project, canvas, session, 'Frame.f2d')).toBe('unverified');
+    expect(resolveSheetSetOutput(project, canvas, session, 'Frame.f2d')).toBe('unverified');
   });
 
   it('requires a unique matching layout on every active sheet, even after reordering', () => {
     const { canvas, session, project, savedDoc } = fixture();
     project.sheets.reverse();
-    const resolve = () => resolveSheetSetPdf(project, canvas, session, 'Frame.f2d');
+    const resolve = () => resolveSheetSetOutput(project, canvas, session, 'Frame.f2d');
     const source = resolve();
     if (typeof source === 'string') throw new Error(source);
     expect(source.sheets.map(s => s.id)).toEqual(project.sheets.map(s => s.id));
@@ -100,6 +110,6 @@ describe('V5 combined drawing PDF during block editing', () => {
   it('leaves sets of other files alone even with pending block edits', () => {
     const { canvas, session, project } = fixture();
     project.sheets = project.sheets.slice(2);
-    expect(resolveSheetSetPdf(project, canvas, { ...session, dirty: true }, 'Frame.f2d')).toBe(project);
+    expect(resolveSheetSetOutput(project, canvas, { ...session, dirty: true }, 'Frame.f2d')).toBe(project);
   });
 });

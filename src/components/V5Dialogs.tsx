@@ -43,7 +43,7 @@ import {
   StandardPartKind,
 } from '@niche/index';
 import { useUiI18n } from './UiLanguageContext';
-import { resolveSheetSetPdf, type SheetSetBlockSession } from './v5SheetSetPdf';
+import { resolveSheetSetOutput, type SheetSetBlockSession } from './v5SheetSetPdf';
 
 export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'stdpart';
 
@@ -340,6 +340,24 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   }, [sheetSet, doc]);
   const sheetSetPdfBase = `${sheetSet.projectNumber ? `${sheetSet.projectNumber} ` : ''}${sheetSet.name || 'SheetSet'}`.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'SheetSet';
   const tss = (en: string, dk: string) => trBi(en, dk, uiLang);
+  const sheetSetForDownload = (kind: 'pdf' | 'set') => {
+    const source = resolveSheetSetOutput(sheetSet, doc, beditSession, currentSheetFileRef.current);
+    if (typeof source !== 'string') return source;
+    const message = kind === 'pdf'
+      ? tss('No PDF created.', 'Ingen PDF oprettet.')
+      : tss('Sheet set not saved.', 'Arksættet blev ikke gemt.');
+    const next = source === 'dirty'
+      ? tss(
+          'Close this window and save the block changes with BSAVE or discard them with BCLOSE. Then reopen SHEETSET.',
+          'Luk vinduet, og gem blokændringerne med BSAVE eller kassér dem med BCLOSE. Åbn derefter SHEETSET igen.',
+        )
+      : tss(
+          'The drawing or its layouts could not be verified. Exit BEDIT, reopen SHEETSET and check the drawing and sheets.',
+          'Tegningen eller dens layouts kunne ikke bekræftes. Afslut BEDIT, åbn SHEETSET igen, og kontrollér tegningen og arkene.',
+        );
+    setStatusMsg(message + ' ' + next);
+    return null;
+  };
   const [confirmNewSet, setConfirmNewSet] = useState(false);
   // Derived from the set itself, so the choice survives closing and reopening the studio.
   const offerOpenDrawing = isOpenDrawingDetached(sheetSet, currentSheetFileRef.current, doc);
@@ -625,8 +643,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                       if (!f) return;
                       try {
                         const loadedSet = parseSheetSet(await f.text());
-                        const match = openDrawingMatch(loadedSet, currentSheetFileRef.current, doc);
-                        setSheetSet(attachOpenDrawing(loadedSet, currentSheetFileRef.current, doc));
+                        const match = openDrawingMatch(loadedSet, currentSheetFileRef.current, beditSession?.savedDoc ?? doc);
+                        setSheetSet(match === 'same' ? attachOpenDrawing(loadedSet, currentSheetFileRef.current, doc, true) : loadedSet);
                         setStatusMsg(
                           match === 'differs'
                             ? tss(
@@ -868,7 +886,9 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 type="button"
                 className="btn-secondary"
                 onClick={() => {
-                  onDownloadText(`${sheetSetPdfBase}.f2dst`, serializeSheetSet(sheetSet), 'application/json');
+                  const source = sheetSetForDownload('set');
+                  if (!source) return;
+                  onDownloadText(`${sheetSetPdfBase}.f2dst`, serializeSheetSet(source), 'application/json');
                   setStatusMsg(tss(`Saved "${sheetSetPdfBase}.f2dst" to your Downloads folder.`, `Gemt "${sheetSetPdfBase}.f2dst" i mappen Overførsler.`));
                 }}
               >
@@ -920,21 +940,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 disabled={sheetSet.sheets.length === 0}
                 onClick={() => {
                   try {
-                    const source = resolveSheetSetPdf(sheetSet, doc, beditSession, currentSheetFileRef.current);
-                    if (source === 'dirty') {
-                      setStatusMsg(tss(
-                        'No PDF created. Close this window and save the block changes with BSAVE or discard them with BCLOSE. Then reopen SHEETSET.',
-                        'Ingen PDF oprettet. Luk vinduet, og gem blokændringerne med BSAVE eller kassér dem med BCLOSE. Åbn derefter SHEETSET igen.',
-                      ));
-                      return;
-                    }
-                    if (source === 'unverified') {
-                      setStatusMsg(tss(
-                        'No PDF created. The drawing or its layouts could not be verified. Exit BEDIT, reopen SHEETSET and check the drawing and sheets.',
-                        'Ingen PDF oprettet. Tegningen eller dens layouts kunne ikke bekræftes. Afslut BEDIT, åbn SHEETSET igen, og kontrollér tegningen og arkene.',
-                      ));
-                      return;
-                    }
+                    const source = sheetSetForDownload('pdf');
+                    if (!source) return;
                     const pdf = publishSheetSetToPdf(source, { includeLayers: ssmOcg, pdfA: ssmPdfA });
                     onDownloadBlob(`${sheetSetPdfBase}.pdf`, pdf, 'application/pdf');
                     setStatusMsg(
