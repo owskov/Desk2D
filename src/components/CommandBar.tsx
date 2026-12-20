@@ -28,6 +28,7 @@ import {
   useCommandLearningEnabled,
 } from './commandLearningStore';
 import { useUiI18n } from './UiLanguageContext';
+import { correctedScroll, readPosition, resolvePosition, type ReadingPosition } from './commandHistory';
 
 const CLI_PREVIEW_DEBOUNCE_MS = 160;
 const CLI_SHORT_PREFIX_DEBOUNCE_MS = 340;
@@ -42,6 +43,8 @@ interface CommandBarProps {
   actionsRef?: React.Ref<CommandBarActions>;
   onRotationDraft?: (text: string) => void;
   logs: string[];
+  logIds: number[];
+  logReset: number;
   activeCommand: ActiveCommandState | null;
   customAliases?: Record<string, string>;
   lispCommands?: Record<string, string>;
@@ -59,10 +62,106 @@ interface CommandBarProps {
   onCancel: () => void;
 }
 
+interface HistoryProps {
+  lines: string[];
+  ids: number[];
+  reset: number;
+  emptyText?: string;
+}
+
+// Each pane owns its scroll intent. Snapshot the old DOM before React changes
+// the rows, even if a wheel/scrollbar movement hasn't delivered its event yet.
+class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition> {
+  private pane = React.createRef<HTMLDivElement>();
+  private observer?: ResizeObserver;
+  private anchor: ReadingPosition = null;
+  private scroll = 0;
+  private width = 0;
+  private height = 0;
+
+  private remember(ids: number[]) {
+    const pane = this.pane.current;
+    if (!pane || pane.scrollTop === this.scroll) return;
+    // A reflow can clamp scrollTop before ResizeObserver runs.
+    if (pane.clientWidth !== this.width || pane.clientHeight !== this.height) return;
+    const origin = pane.getBoundingClientRect().top + pane.clientTop;
+    this.scroll = pane.scrollTop;
+    this.anchor = readPosition(ids, this.scroll, pane.scrollHeight - pane.clientHeight, i => {
+      const rect = pane.children[i].getBoundingClientRect();
+      return { top: rect.top - origin, bottom: rect.bottom - origin };
+    });
+  }
+
+  private restore(before: number[], anchor: ReadingPosition) {
+    const pane = this.pane.current!;
+    const target = resolvePosition(anchor, before, this.props.ids);
+    if (target.kind === 'bottom') {
+      pane.scrollTop = pane.scrollHeight;
+      this.anchor = null;
+    } else {
+      const origin = pane.getBoundingClientRect().top + pane.clientTop;
+      const row = pane.children[target.index].getBoundingClientRect();
+      pane.scrollTop = correctedScroll(pane.scrollTop, { top: row.top - origin, height: row.height }, target.top);
+      this.anchor = { id: this.props.ids[target.index], top: target.top };
+    }
+    this.scroll = pane.scrollTop;
+    this.width = pane.clientWidth;
+    this.height = pane.clientHeight;
+  }
+
+  componentDidMount() {
+    this.restore([], null);
+    this.observer = new ResizeObserver(() => {
+      const pane = this.pane.current;
+      if (pane && (pane.clientWidth !== this.width || pane.clientHeight !== this.height)) {
+        this.restore(this.props.ids, this.anchor);
+      }
+    });
+    this.observer.observe(this.pane.current!);
+  }
+
+  componentWillUnmount() {
+    this.observer?.disconnect();
+  }
+
+  getSnapshotBeforeUpdate(prev: HistoryProps) {
+    if (prev.reset !== this.props.reset) return null;
+    this.remember(prev.ids);
+    return this.anchor;
+  }
+
+  componentDidUpdate(prev: HistoryProps, _state: {}, anchor?: ReadingPosition) {
+    this.restore(prev.ids, anchor ?? null);
+  }
+
+  render() {
+    const { lines, ids, emptyText } = this.props;
+    const expanded = emptyText !== undefined;
+    return (
+      <div
+        ref={this.pane}
+        onScroll={() => this.remember(ids)}
+        className={expanded ? 'cli-history-drawer-body' : 'cli-history'}
+        data-testid={expanded ? undefined : 'cli-history'}
+      >
+        {expanded && !lines.length && <div className="cli-history-empty">{emptyText}</div>}
+        {lines.map((line, i) => (
+          <div key={ids[i]} className={expanded && line.startsWith('> ') ? 'cli-log-line cli-log-cmd' : 'cli-log-line'}>
+            {line}
+          </div>
+        ))}
+        <div />
+      </div>
+    );
+  }
+}
+
 export const CommandBar: React.FC<CommandBarProps> = ({
   actionsRef,
   onRotationDraft,
   logs: rawLogs,
+  logIds,
+  logReset,
   activeCommand,
   customAliases,
   lispCommands,
@@ -81,6 +180,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 }) => {
   const { tr, localeRev } = useUiI18n();
   const logs = useMemo(() => uiLang === 'en' ? rawLogs : rawLogs.map(line => commandHistoryLine(line, uiLang)), [rawLogs, uiLang, localeRev]);
+  const compact = useMemo(() => ({ lines: logs.slice(-40), ids: logIds.slice(-40) }), [logs, logIds]);
   const [text, setText] = useState('');
   const rotationDraft = activeCommand?.name === 'ROTATE' && activeCommand.step === 1 &&
     !activeCommand.pointModifier && (activeCommand.mode === 'REF_NEW' ||
@@ -93,8 +193,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const [selectedAuto, setSelectedAuto] = useState(-1);
   const userPickedAuto = selectedAuto >= 0;
   const [copiedHistory, setCopiedHistory] = useState(false);
-  const logEndRef = useRef<HTMLDivElement>(null);
-  const expandedLogEndRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number | null>(null);
   const previewTimerRef = useRef<number | null>(null);
   const activePreviewTargetRef = useRef<string | null>(null);
@@ -138,16 +236,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     () => (learningEnabled && cliHint ? formatCommandAliasHint(cliHint.cmd, customAliases, lispCommands) : null),
     [learningEnabled, cliHint, customAliases, lispCommands],
   );
-
-  useEffect(() => {
-    logEndRef.current?.scrollIntoView({ behavior: 'auto' });
-  }, [logs]);
-
-  useEffect(() => {
-    if (historyExpanded) {
-      expandedLogEndRef.current?.scrollIntoView({ behavior: 'auto' });
-    }
-  }, [logs, historyExpanded]);
 
   useEffect(() => {
     const unsubCancel = subscribePreviewCancel(() => {
@@ -428,21 +516,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               )}
             </div>
           </div>
-          <div className="cli-history-drawer-body">
-            {logs.length === 0 ? (
-              <div className="cli-history-empty">{tUi('cli.history.empty', uiLang)}</div>
-            ) : (
-              logs.map((line, i) => (
-                <div
-                  key={i}
-                  className={`cli-log-line${line.startsWith('> ') ? ' cli-log-cmd' : ''}`}
-                >
-                  {line}
-                </div>
-              ))
-            )}
-            <div ref={expandedLogEndRef} />
-          </div>
+          <HistoryPane lines={logs} ids={logIds} reset={logReset} emptyText={tUi('cli.history.empty', uiLang)} />
         </div>
       )}
 
@@ -476,14 +550,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       )}
 
       {/* Command Log History */}
-      <div className="cli-history" data-testid="cli-history">
-        {logs.slice(-40).map((line, i) => (
-          <div key={i} className="cli-log-line">
-            {line}
-          </div>
-        ))}
-        <div ref={logEndRef} />
-      </div>
+      <HistoryPane {...compact} reset={logReset} />
 
       {/* Prompt + Clickable Option Chips + Input */}
       <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>

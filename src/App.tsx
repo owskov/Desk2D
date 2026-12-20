@@ -387,6 +387,7 @@ import {
 import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentConnectDialog';
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar, type CommandBarActions } from './components/CommandBar';
+import { appendHistory } from './components/commandHistory';
 import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
@@ -1087,8 +1088,11 @@ export const App: React.FC = () => {
   }, []);
   const prevSelectionByTabRef = useRef<Map<string, Set<string>>>(new Map());
   const [lastCommandName, setLastCommandName] = useState<string>('LINE');
-  const [logs, setLogs] = useState<string[]>(() =>
-    ENABLE_AI && readShowPreviewFeatures()
+  const [logSource] = useState(() => {
+    // Allocate once per occurrence, outside React's replayable state updates.
+    let serial = 0;
+    const group = (lines: string[]) => lines.map(raw => ({ id: ++serial, raw }));
+    const initial = group(ENABLE_AI && readShowPreviewFeatures()
       ? [
           `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/PDF/AI Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
           'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
@@ -1096,8 +1100,13 @@ export const App: React.FC = () => {
       : [
           `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.`,
           'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
-        ],
-  );
+        ]);
+    return { initial, group };
+  });
+  const [entries, setEntries] = useState(logSource.initial);
+  const [logReset, setLogReset] = useState(0);
+  const logs = useMemo(() => entries.map(entry => entry.raw), [entries]);
+  const logIds = useMemo(() => entries.map(entry => entry.id), [entries]);
   const [cliHistoryExpanded, setCliHistoryExpanded] = useState(false);
   const theme = setup?.theme ?? defaults.theme;
   const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
@@ -1689,10 +1698,14 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const writeLogs = useCallback((lines: string[], opening: boolean) => {
+    const batch = logSource.group(lines);
+    setEntries(prev => appendHistory(prev, batch, opening));
+  }, [logSource]);
   const appendLogs = useCallback((lines?: string[]) => {
     if (!lines || lines.length === 0) return;
-    setLogs((prev) => [...prev.slice(-500), ...lines]);
-  }, []);
+    writeLogs(lines, false);
+  }, [writeLogs]);
   // Turning Scripts & Macros on mid-session loads the startup LISP files into the open drawings
   // (makeFreshTab only does it for drawings opened while the group was already on).
   const prevScriptingEnabled = useRef(scriptingEnabled);
@@ -1739,7 +1752,8 @@ export const App: React.FC = () => {
   }, [scriptConsole.open, closeScriptConsole, appendLogs]);
 
   const clearLogs = useCallback(() => {
-    setLogs([]);
+    setEntries([]);
+    setLogReset(n => n + 1);
   }, []);
 
   const handleApplyAgentDocument = useCallback(
@@ -7011,11 +7025,10 @@ export const App: React.FC = () => {
           setFailedOpenFile(null);
           clearAllCommands();
           recordUsageFileOpen('svg');
-          setLogs((prev) => [
-            ...prev.filter((line) => !line.startsWith('Loaded sample "')).slice(-500),
+          writeLogs([
             `Opened "${file.name}" (${res.entityCount} entities, ${res.doc.layers.length} layers) [Vector SVG].`,
             ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
-          ]);
+          ], true);
           return;
         }
         let opened: CadDocument;
@@ -7196,11 +7209,10 @@ export const App: React.FC = () => {
         setFailedOpenFile(null);
         clearAllCommands();
         recordUsageFileOpen(lower);
-        setLogs((prev) => [
-          ...prev.filter((line) => !line.startsWith('Loaded sample "')).slice(-500),
+        writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${opened.entities.length} entities, ${sourceLayerCount ?? opened.layers.length} layers)${extraMsg}.`,
-        ]);
+        ], true);
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
           appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);
@@ -7244,7 +7256,7 @@ export const App: React.FC = () => {
         );
       }
     },
-    [appendLogs, checkDxf, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, uiLang],
+    [appendLogs, writeLogs, checkDxf, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, uiLang],
   );
 
   // Desktop / RDS file-association boot & macOS Finder open-while-running hook:
@@ -9896,6 +9908,8 @@ export const App: React.FC = () => {
         actionsRef={cliActions}
         onRotationDraft={setRotationDraft}
         logs={logs}
+        logIds={logIds}
+        logReset={logReset}
         activeCommand={activeCommand}
         customAliases={effectiveAliases}
         lispCommands={currentTab.lispCommands}
