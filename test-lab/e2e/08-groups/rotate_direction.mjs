@@ -28,7 +28,9 @@ export default {
           await move(0, 0);
           await click();
           await page.locator('.cli-opt-chip', { hasText: /Reference/i }).click();
-          await ctx.submitCli(page, '23');
+          await page.locator('.cli-opt-chip', { hasText: /^Use line 23°$/ }).click();
+          await waitRaf(page);
+          assert((await state()).activeCommand?.mode === 'REF_NEW', 'Line angle must still await a target');
           await move(0, 60);
           assert((await state()).activeCommand?.mode === 'REF_NEW', 'Expected direction step');
           // Check the outer part of the ghost beyond the cursor and rubber band.
@@ -40,18 +42,21 @@ export default {
             const y = Math.round((b.y - rect.top) * canvas.height / rect.height);
             const h = Math.round((a.y - b.y) * canvas.height / rect.height);
             const pixels = canvas.getContext('2d').getImageData(x - 2, y, 5, h).data;
-            let rows = 0;
+            let rows = 0, guideRows = 0;
             for (let j = 0; j < h; j++) {
+              let edge = false, guide = false;
               for (let i = 20 * j; i < 20 * j + 20; i += 4) {
-                if (pixels[i] < 85 && pixels[i + 1] > 170 && pixels[i + 2] > 215 && pixels[i + 3] > 35) {
-                  rows++;
-                  break;
-                }
+                if (pixels[i + 3] <= 35) continue;
+                if (pixels[i] < 85 && pixels[i + 1] > 170 && pixels[i + 2] > 215) edge = true;
+                if (pixels[i + 1] > 165 && pixels[i + 1] - pixels[i + 2] > 45) guide = true;
               }
+              if (edge) rows++;
+              if (guide) guideRows++;
             }
-            return rows / h;
+            return { edge: rows / h, guide: guideRows / h };
           }, { a, b });
-          assert(ink > 0.85, 'Missing vertical ghost beyond cursor: ' + ink);
+          assert(ink.edge > 0.85, 'Missing vertical ghost beyond cursor: ' + ink.edge);
+          assert(ink.guide > 0.25 && ink.guide < 0.85, 'Expected visible polar dashes: ' + ink.guide);
           assert((await state()).undoDepth === depth, 'Preview created history');
           assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(original), 'Preview edited drawing');
           await click();

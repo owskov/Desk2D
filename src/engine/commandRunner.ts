@@ -2630,6 +2630,14 @@ function rotationFromDirection(state: ActiveCommandState, target: Point2D): numb
   return state.mode === 'REF_NEW' ? direction - (state.numbers?.[0] ?? 0) * DEG2RAD : direction;
 }
 
+function selectedLineAngle(state: ActiveCommandState, doc: CadDocument): number | undefined {
+  const ids = state.entityIds;
+  if (ids?.length !== 1) return;
+  const line = doc.entities.find(e => e.id === ids[0]);
+  if (line?.type !== 'line' || !(dist(line.p1, line.p2) > 1e-9)) return;
+  return normalizeAngle(angleBetweenPoints(line.p1, line.p2)) * RAD2DEG;
+}
+
 function requestReferenceAngle(state: ActiveCommandState): CommandActionResult {
   return {
     nextState: state,
@@ -5392,13 +5400,18 @@ function handleCommandInputInner(
 ): CommandActionResult {
   // A reference angle is a scalar. Never interpret a point or empty Enter as a rotation.
   if (state.name === 'ROTATE' && state.mode === 'REF_BASE') {
-    const parsed = parseCadInput(rawInput.trim(), state.basePoint, cursorWorld, doc.ucs);
-    if (parsed.kind !== 'number') return requestReferenceAngle(state);
+    const raw = rawInput.trim();
+    const fromLine = raw.toUpperCase() === 'LINEANGLE';
+    const parsed = parseCadInput(raw, state.basePoint, cursorWorld, doc.ucs);
+    const angle = fromLine ? selectedLineAngle(state, doc) : parsed.kind === 'number' ? parsed.value : undefined;
+    if (angle === undefined) return requestReferenceAngle(state);
+    // Keep the measured direction at full precision even when the display rounds it.
+    const label = fromLine ? Number(angle.toFixed(doc.settings.precision)) % 360 : angle;
     return {
       nextState: {
-        ...state, mode: 'REF_NEW', numbers: [parsed.value],
-        prompt: `ROTATE 2/2 · Ref ${parsed.value}° · Click direction or type absolute angle + Enter`,
-        promptDa: `ROTATE 2/2 · Ref ${parsed.value}° · Klik retning eller skriv absolut vinkel + Enter`,
+        ...state, mode: 'REF_NEW', numbers: [angle], options: [],
+        prompt: `ROTATE 2/2 · Ref ${label}° · Click direction or type absolute angle + Enter`,
+        promptDa: `ROTATE 2/2 · Ref ${label}° · Klik retning eller skriv absolut vinkel + Enter`,
       },
     };
   }
@@ -7137,19 +7150,14 @@ function handleCommandInputInner(
       };
     }
     if (upper === 'R' || upper === 'REFERENCE') {
-      // Readout only. Never infer a reference from a click, an empty input or a selection.
-      const ids = state.entityIds;
-      const line = ids?.length === 1 ? doc.entities.find(e => e.id === ids[0]) : undefined;
-      let angle = '';
-      if (line?.type === 'line' && dist(line.p1, line.p2) > 1e-9) {
-        const degrees = normalizeAngle(Math.atan2(line.p2.y - line.p1.y, line.p2.x - line.p1.x)) * RAD2DEG;
-        angle = Number(degrees.toFixed(doc.settings.precision)) % 360 + '°';
-      }
+      const degrees = selectedLineAngle(state, doc);
+      const angle = degrees === undefined ? '' : Number(degrees.toFixed(doc.settings.precision)) % 360 + '°';
       return {
         nextState: {
-          ...state, mode: 'REF_BASE', options: [],
-          prompt: `ROTATE 1/2 · ${angle ? 'Line ' + angle + ' · ' : ''}Type reference in degrees + Enter · No clicks`,
-          promptDa: `ROTATE 1/2 · ${angle ? 'Linje ' + angle + ' · ' : ''}Skriv reference i grader + Enter · Kun tal`,
+          ...state, mode: 'REF_BASE',
+          options: angle ? [{ label: `Use line ${angle}`, labelDa: `Brug linje ${angle}`, keyword: 'LINEANGLE' }] : [],
+          prompt: `ROTATE 1/2 · ${angle ? 'Click “Use line ' + angle + '” below or type' : 'Type'} reference in degrees + Enter`,
+          promptDa: `ROTATE 1/2 · ${angle ? 'Klik på “Brug linje ' + angle + '” nederst eller skriv' : 'Skriv'} reference i grader + Enter`,
         },
       };
     }

@@ -88,7 +88,49 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     expect(result.logs?.[0]).toContain('-23.00°');
   });
 
-  it('keeps ROTATE in numeric reference entry until the user supplies an angle', () => {
+  it('uses the single selected line direction only on request, without rounding the rotation', () => {
+    const doc = createBlankDocument();
+    doc.settings.precision = 0;
+    const origin = { x: 0, y: 0 };
+    const line = { ...makeBaseProps(doc), type: 'line' as const, p1: origin, p2: { x: 0, y: 0 } };
+    const guide = { ...makeBaseProps(doc), type: 'line' as const, p1: origin, p2: { x: 150, y: 0 } };
+    doc.entities = [line, guide];
+    const start = startCommand('ROTATE', doc, new Set([line.id])).nextState!;
+    const base = handleCommandPoint(start, origin, doc, 0).nextState!;
+    const reference = (ids: string[]) => handleCommandInput({ ...base, entityIds: ids }, 'R', doc, null, 0).nextState!;
+    for (const ids of [[line.id], [guide.id, line.id], ['missing']]) {
+      const state = reference(ids);
+      expect(state.options).toEqual([]);
+      expect(handleCommandInput(state, 'LINEANGLE', doc, null, 0).nextState).toBe(state);
+    }
+    for (const degrees of [0, 23, 23.4567, 203, 359.999]) {
+      const a = degrees * Math.PI / 180;
+      line.p2 = { x: 100 * Math.cos(a), y: 100 * Math.sin(a) };
+      const ref = reference([line.id]);
+      expect(ref.options).toHaveLength(1);
+      expect(ref.options[0].label).toMatch(/^Use line /);
+      expect(ref.options[0].labelDa).toMatch(/^Brug linje/);
+      expect(handleCommandPoint(ref, line.p2, doc, 0).nextState).toBe(ref);
+      const choice = handleCommandInput(ref, ref.options[0].keyword, doc, null, 0);
+      expect(choice.pushUndo).toBeFalsy();
+      expect(choice.docPatch).toBeUndefined();
+      const target = choice.nextState!;
+      expect(target.mode).toBe('REF_NEW');
+      expect(target.options).toEqual([]);
+      expect(target.numbers?.[0]).toBeCloseTo(degrees, 10);
+      const up = { x: 0, y: 42 };
+      const preview = computeCommandPreview(target, up, doc).entities[0];
+      const result = handleCommandPoint(target, up, doc, 0).docPatch!(doc);
+      expect(result.entities[1]).toEqual(guide);
+      for (const edge of [preview, result.entities[0]]) {
+        if (edge.type !== 'line') throw new Error('Expected line');
+        expect(edge.p2.x).toBeCloseTo(0, 9);
+        expect(edge.p2.y).toBeCloseTo(100, 9);
+      }
+    }
+  });
+
+  it('keeps ROTATE in reference entry until the user supplies an angle', () => {
     const doc = createBlankDocument();
     const origin = { x: 0, y: 0 };
     const a = 23 * Math.PI / 180;
@@ -100,10 +142,10 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     const base = handleCommandPoint(start, origin, doc, 0).nextState!;
     const ref = handleCommandInput(base, 'R', doc, null, 0).nextState!;
     expect(ref.mode).toBe('REF_BASE');
-    expect(ref.prompt).toContain('Line 23°');
-    expect(ref.promptDa).toContain('Linje 23°');
-    expect(handleCommandInput({ ...base, entityIds: [line.id, guide.id] }, 'R', doc, null, 0).nextState?.prompt).not.toContain('Line');
-    expect(handleCommandInput({ ...base, entityIds: [guide.id] }, 'R', doc, null, 0).nextState?.prompt).toContain('Line 0°');
+    expect(ref.prompt).toContain('Use line 23°');
+    expect(ref.promptDa).toContain('Brug linje 23°');
+    expect(handleCommandInput({ ...base, entityIds: [line.id, guide.id] }, 'R', doc, null, 0).nextState?.prompt).not.toContain('Use line');
+    expect(handleCommandInput({ ...base, entityIds: [guide.id] }, 'R', doc, null, 0).nextState?.prompt).toContain('Use line 0°');
     for (const result of [
       handleCommandPoint(ref, end, doc, 0),
       handleCommandPoint(ref, origin, doc, 0),

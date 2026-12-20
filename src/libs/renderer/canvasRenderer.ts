@@ -1591,9 +1591,10 @@ function renderModelPaneOverlay(
   // 6. Polar / Ortho / OTrack / Extension / Parallel / Isoplane Guide Rays
   if (isActivePane && overlay.snap && overlay.snap.guides.length > 0) {
     ctx.save();
-    ctx.strokeStyle = '#4ade80';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([5, 5]);
+    // Keep both strokes centred on the actual direction. The dark keyline
+    // separates the green dashes from a coincident cyan reference preview.
+    const polarReference = overlay.referenceDirection && overlay.snap.kind === 'polar';
+    ctx.setLineDash(polarReference ? [9, 6] : [5, 5]);
     const far = Math.max(width, height) * 2;
     for (const g of overlay.snap.guides) {
       const o = toScreen(g.origin);
@@ -1602,6 +1603,13 @@ function renderModelPaneOverlay(
       ctx.beginPath();
       ctx.moveTo(o.x - dx, o.y - dy);
       ctx.lineTo(o.x + dx, o.y + dy);
+      if (polarReference) {
+        ctx.strokeStyle = isDark ? '#052e16' : '#dcfce7';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = polarReference && !isDark ? '#166534' : '#4ade80';
+      ctx.lineWidth = polarReference ? 1.75 : 1;
       ctx.stroke();
     }
     ctx.restore();
@@ -2063,7 +2071,7 @@ function drawEntity(
       // Keep the result distinct from the dashed selection and the thin polar ray.
       ctx.globalAlpha = 1;
       ctx.strokeStyle = dc.theme === 'light' ? '#0369a1' : '#38bdf8';
-      ctx.lineWidth = Math.max(3.5, strokeWidth);
+      ctx.lineWidth = Math.max(entity.type === 'line' ? 5 : 3.5, strokeWidth);
       ctx.setLineDash([]);
     } else if (dc.solidGhost) {
       ctx.globalAlpha = 1;
