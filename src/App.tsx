@@ -9999,7 +9999,7 @@ export const App: React.FC = () => {
           if (space !== doc.activeSpace) setSelectedIds(new Set());
           commitDocChange((d) => ({ ...d, activeSpace: space }), false);
         }}
-        onOpenUnits={() => openModal('units')}
+        onOpenUnits={() => openModal('units', 'drawingUnits')}
         uiLang={uiLang}
         onToggleLanguage={handleToggleLanguage}
         onSelectLanguage={handleSelectLanguage}
