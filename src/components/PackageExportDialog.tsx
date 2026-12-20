@@ -11,6 +11,7 @@ import {
 import { describeDwgVersion, exportDwgExchange } from '@export/dwgExchange';
 import { exportTemplateDwt } from '@export/templateIO';
 import type { DwgR2000WriteReport } from '@dwg/r2000Writer';
+import { PdfExportButton } from './PdfExportButton';
 
 /**
  * Package & Export (ETRANSMIT / TEMPLATE / SAVEGIT / DWGOUTMODERN) — preview group `sheets_publish_packaging`.
@@ -376,7 +377,12 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         {mode === 'git' && saveFilePicker && (
           <button type="button" className="btn-secondary" disabled={running} onClick={() => void run(true)}>{t('Save to file…', 'Gem i fil…')}</button>
         )}
-        <button type="button" className="btn-primary" disabled={running} data-testid="package-run" onClick={() => void run()}>{primaryLabel}</button>
+        <PdfExportButton
+          source={mode === 'etransmit' && includePdf ? doc : null}
+          lang={uiLang} disabled={running} data-testid="package-run" onExport={() => void run()}
+        >
+          {primaryLabel}
+        </PdfExportButton>
         <button type="button" className="btn-secondary" onClick={onClose}>{t('Close', 'Luk')}</button>
       </div>
     </>

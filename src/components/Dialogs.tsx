@@ -93,6 +93,7 @@ import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { SuperHatchDialog } from './SuperHatchDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
+import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
 import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
 
@@ -561,7 +562,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'workingDrawing' && <WorkingDrawingDialog {...props} />}
         {dialog === 'plot' && (
           <PlotModal
-            doc={doc}
+            doc={props.exportDoc ?? doc}
             uiLang={props.uiLang ?? 'en'}
             initialTiled={props.dialogTab === 'tiled'}
             onClose={onClose}
@@ -893,7 +894,8 @@ const PlotModal: React.FC<{
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckIssues = useMemo(
-    () => getPreExportCheck(doc).filter((c) => c.count > 0 && c.key !== 'hidden'),
+    // The audit also groups non-printing layers under "hidden". Only flag explicit hides here.
+    () => getPreExportCheck(doc).filter(c => c.count > 0 && (c.key !== 'hidden' || doc.entities.some(e => e.visible === false))),
     [doc],
   );
 
@@ -1124,9 +1126,13 @@ const PlotModal: React.FC<{
         <button type="button" className="btn-secondary" data-commit="" onClick={() => { onSaveLayout(cfg); onClose(); }}>
           {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
         </button>
-        <button type="button" className="btn-primary" onClick={() => { if (doc.layouts.length) onSaveLayout(cfg); onExportPdf(cfg); onClose(); }}>
+        <PdfExportButton source={doc} lang={uiLang} onExport={() => {
+          if (doc.layouts.length) onSaveLayout(cfg);
+          onExportPdf(cfg);
+          onClose();
+        }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}
-        </button>
+        </PdfExportButton>
       </div>
     </>
   );
