@@ -6660,6 +6660,8 @@ export const App: React.FC = () => {
       setSymbolPaletteOpen(false);
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
+    } else {
+      setDrawingFailures(failures => failures.length ? [] : failures);
     }
   }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
 
@@ -9091,6 +9093,7 @@ export const App: React.FC = () => {
                 className={`doc-tab ${i === safeIdx ? 'active' : ''}`}
                 title={`${tabFileName}${t.dirty ? ' *' : ''}${beditSuffix} — Right-click for actions · Double-click to rename`}
                 onClick={() => {
+                  if (i !== safeIdx) setDrawingFailures([]);
                   setActiveTabIdx(i);
                   clearAllCommands();
                 }}
@@ -9114,6 +9117,9 @@ export const App: React.FC = () => {
                   {tabFileName}{t.dirty ? ' *' : ''}
                   {beditSuffix}
                 </span>
+                {/\.(dwt|f2dt)$/i.test(tabFileName) && (
+                  <span className="doc-tab-template">{trBi("From template", "Fra skabelon", uiLang)}</span>
+                )}
                 <button
                   type="button"
                   className="doc-tab-close"
