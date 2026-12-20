@@ -1443,7 +1443,9 @@ const BlockCreateModal: React.FC<{
         )}
         <label className="check-inline span-2">
           <input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} />
-          {tr("Convert selected")} {selectedCount} {tr("object(s) into a Block Insert")}
+          {lang === 'da'
+            ? `Lav ${selectedCount === 1 ? 'det valgte objekt' : `de ${selectedCount} valgte objekter`} om til en blokreference`
+            : <>{tr("Convert selected")} {selectedCount} {tr("object(s) into a Block Insert")}</>}
         </label>
       </div>
       <div className="modal-footer">
@@ -3969,7 +3971,7 @@ const BlockEditorModal: React.FC<{
       {tr("Block")}
       <select value={selected} onChange={(e) => pick(e.target.value)} data-testid="bedit-block-select">
         {names.map((n) => (
-          <option key={n} value={n}>{n} ({describeBlockContents(doc.blocks[n])})</option>
+          <option key={n} value={n}>{n} ({describeBlockContents(doc.blocks[n], lang)})</option>
         ))}
       </select>
     </label>
@@ -3987,7 +3989,7 @@ const BlockEditorModal: React.FC<{
             [
               ['block', tr('Block')],
               ['dynamic', `${lang === 'da' ? 'Dynamiske greb' : 'Dynamic Grips'}${blk?.dynamicParams?.length ? ` (${blk.dynamicParams.length})` : ''}`],
-              ...(hasAnon ? [['anon', `Unnamed Blocks (${names.length - namedBlocks.length})`]] : []),
+              ...(hasAnon ? [['anon', `${lang === 'da' ? 'Unavngivne blokke' : 'Unnamed Blocks'} (${names.length - namedBlocks.length})`]] : []),
             ] as Array<[string, string]>
           ).map(([id, label]) => (
             <button
@@ -4031,7 +4033,12 @@ const BlockEditorModal: React.FC<{
             {blockPicker}
             <p className="span-2 prop-hint" style={{ margin: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span>
-                <strong>{tr("Edit Geometry in Canvas")}</strong> {tr("shows only this block so you can draw, move or erase its lines; Save Block (BSAVE) updates all")} <strong>{insertCount}</strong> {lang === 'da' ? (insertCount === 1 ? 'kopi' : 'kopier') : (insertCount === 1 ? 'copy' : 'copies')}.
+                <strong>{tr("Edit Geometry in Canvas")}</strong>{' '}
+                {lang === 'da'
+                  ? 'viser kun denne blok. Gem blok (BSAVE) opdaterer blokken og alle dens kopier.'
+                  : lang === 'en'
+                    ? 'shows only this block. Save Block (BSAVE) updates the block and all its copies.'
+                    : <>{tr("shows only this block so you can draw, move or erase its lines; Save Block (BSAVE) updates all")} <strong>{insertCount}</strong> {insertCount === 1 ? 'copy' : 'copies'}.</>}
               </span>
               {insertCount > 0 && onSelectIds && (
                 <button
@@ -4044,7 +4051,9 @@ const BlockEditorModal: React.FC<{
                     onUxOverlayChange?.({ highlightIds: new Set(ids) });
                   }}
                 >
-                  {tr("⌖ Select")} {insertCount} {tr("insert")}{insertCount === 1 ? '' : 's'}
+                  {lang === 'da'
+                    ? `Vælg ${insertCount} ${insertCount === 1 ? 'blokreference' : 'blokreferencer'}`
+                    : <>{tr("⌖ Select")} {insertCount} {tr("insert")}{insertCount === 1 ? '' : 's'}</>}
                 </button>
               )}
             </p>

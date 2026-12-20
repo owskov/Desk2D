@@ -110,6 +110,8 @@ export function danishHistoryLine(line: string): string {
   if (line === 'SAVEALL cancelled.') return 'Gem alle afbrudt.';
   if (line === 'CLOSE cancelled (drawing was not saved).') return 'Fanen forbliver åben. Tegningen blev ikke gemt.';
   if (line === 'CLOSE cancelled.') return 'Lukning annulleret.';
+  if (line.startsWith('BLOCK "')) return line.replace(/^BLOCK (".+") defined \((\d+) entities\)\.$/,
+    (_, name, n) => `BLOCK · Blokken ${name} oprettet med ${n} ${n === '1' ? 'objekt' : 'objekter'}.`);
   if (line.startsWith('BCLOSE: ')) return line
     .replace(/^BCLOSE: Block (".*") has unsaved changes .+$/, 'BCLOSE · Blokken $1 har ugemte ændringer. Vælg Kassér, Fortsæt redigering eller Gem blok i den grønne bjælke.')
     .replace(/^BCLOSE: Cancelled geometry edit for block (".*")\.$/, 'BCLOSE · Redigering af blokken $1 annulleret.')
@@ -119,7 +121,13 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,
-    (_, file, count, layers, details) => `Åbnede ${file} (${count} ${count === '1' ? 'objekt' : 'objekter'}, ${layers} lag i filen)${details}.`);
+    (_, file, count, layers, details: string) => {
+      const info = details.replace(/, (\d+) blocks?\b/g, (_, n) => `, ${n} ${n === '1' ? 'blok' : 'blokke'}`)
+        .replace(' paper space', ' i papirrum')
+        .replace(' skipped non-2D/proxy', ' ikke-2D- eller proxyobjekter sprunget over')
+        .replace('partial recovery error ', 'delvis gendannelse med fejlkode ');
+      return `Åbnede ${file} (${count} ${count === '1' ? 'objekt' : 'objekter'}, ${layers} lag i filen)${info}.`;
+    });
   if (/^AI Assistant updated drawing \([^)]+\)\.$/.test(line)) return 'AI-assistenten opdaterede tegningen.';
   if (/^(RECTANG|CIRCLE) created \(.+\)\.$/.test(line)) return line.replace(' created ', ' oprettet ');
   if (line.startsWith('PLINE ')) return line

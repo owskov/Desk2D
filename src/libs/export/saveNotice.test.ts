@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { createBlankDocument, describeBlockContents } from '@core/index';
 import { danishHistoryLine } from '@core/commandDisplay';
 import { copyWarning, interruptedSave, paletteNotice, saveDetail } from './saveNotice';
 
@@ -43,4 +44,14 @@ it('keeps filenames intact while translating drawing history', () => {
   expect(danishHistoryLine('SAVEAS cancelled ("Plate.dwg").')).toBe('Gemning afbrudt ("Plate.dwg").');
   expect(danishHistoryLine('Decoding binary DWG "Plate.dwg"...')).toBe('Indlæser binær DWG "Plate.dwg"...');
   expect(danishHistoryLine('SAVEALL: Download started for test.zip')).toBe('Gem alle · Overførsel startet for test.zip');
+});
+
+it('localizes block counts without changing a file or block name', () => {
+  const block = { name: '2 blocks', basePoint: { x: 0, y: 0 }, entities: createBlankDocument().entities };
+  expect(describeBlockContents(block, 'da')).toBe('0 objekter');
+  expect(describeBlockContents(block)).toBe('0 objects');
+  expect(danishHistoryLine('BLOCK "2 blocks" defined (1 entities).')).toBe('BLOCK · Blokken "2 blocks" oprettet med 1 objekt.');
+  expect(danishHistoryLine('Opened "1 blocks.dwg" (1 entities, 7 layers) [AC1015, 1 blocks].'))
+    .toBe('Åbnede "1 blocks.dwg" (1 objekt, 7 lag i filen) [AC1015, 1 blok].');
+  expect(danishHistoryLine('Opened "A.dwg" (2 entities, 7 layers) [AC1015, 2 blocks].')).toContain('[AC1015, 2 blokke]');
 });

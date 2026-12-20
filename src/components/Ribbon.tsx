@@ -595,7 +595,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-dwg"
             className="qat-btn"
             onClick={props.onExportDwg}
-            title="Export binary .dwg drawing (DWGOUT)"
+            title={da ? "Hent en DWG-kopi (DWGOUT)" : "Export binary .dwg drawing (DWGOUT)"}
           >
             DWG
           </RibbonHintButton>

@@ -4065,7 +4065,7 @@ export const App: React.FC = () => {
   );
 
   const handleExportDwg = useCallback(
-    (overrideDoc?: CadDocument) => {
+    async (overrideDoc?: CadDocument) => {
       try {
         const targetDoc = currentTab.beditSession
           ? currentTab.beditSession.savedDoc
@@ -4073,20 +4073,33 @@ export const App: React.FC = () => {
             ? overrideDoc
             : exportableDoc;
         const { bytes: dwgBytes, notices: simplifications } = serializeDrawingDwg(targetDoc);
-        void downloadBlobWithUsage(
+        const name = `${targetDoc.name}.dwg`;
+        const result = await downloadBlobWithUsage(
           new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
-          `${targetDoc.name}.dwg`,
-          'dwg',
+          name, 'dwg',
         );
-        appendLogs([
-          `Exported binary DWG "${targetDoc.name}.dwg" (AC1015, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
-          ...(simplifications.length ? [`DWG export warning (AC1015 compatibility): ${simplifications.join('; ')}. Use DXFOUT for full AC1015 DXF exchange.`] : []),
-        ]);
+        if (!result.saved) {
+          const message = result.cancelled ? interruptedSave(uiLang, !getTauriInvoke()) : saveFailedMessage(name, result, uiLang);
+          setFileNotice(message);
+          appendLogs([message]);
+          return;
+        }
+        const fileName = result.path ? basenameFromPath(result.path) : name;
+        const warning = copyWarning([{
+          fileName, notices: simplifications, pendingBlock: !!currentTab.beditSession?.dirty,
+        }], uiLang);
+        const status = result.via === 'browser'
+          ? `Download started for “${fileName}”.`
+          : trBi('Exported DWG copy · ', 'DWG-kopi gemt · ', uiLang) + fileName;
+        appendLogs([status, ...simplifications.map(n => saveDetail(n, uiLang)), ...(warning ? [warning] : [])]);
+        setFileNotice(warning || null);
       } catch (err) {
-        appendLogs([`DWG export error: ${(err as Error).message}`]);
+        const message = trBi('DWG export failed · ', 'DWG-eksport mislykkedes · ', uiLang) + (err as Error).message;
+        setFileNotice(message);
+        appendLogs([message]);
       }
     },
-    [exportableDoc, currentTab.beditSession, appendLogs],
+    [exportableDoc, currentTab.beditSession, appendLogs, downloadBlobWithUsage, uiLang],
   );
 
   const handleExportDxf = useCallback(
