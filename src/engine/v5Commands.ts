@@ -1,7 +1,11 @@
 import { bboxFromRect, Point2D, Projection2DMode } from '@geom/index';
 import {
   CadDocument,
+  CadEntity,
   ImageEntity,
+  isEntityLocked,
+  isEntityVisible,
+  pickBestEntity,
   PdfUnderlayEntity,
   projectEntities2D,
   setPdfUnderlayClip,
@@ -10,6 +14,29 @@ import {
 import { traceImageUnderlayEntity } from '@export/index';
 import { insertStandardPartInDocument, MetricSize, StandardPartKind } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
+
+function isPickablePdf(entity: CadEntity, doc: CadDocument): entity is PdfUnderlayEntity {
+  return entity.type === 'pdfunderlay' && isEntityVisible(entity, doc) && !isEntityLocked(entity, doc);
+}
+
+function startPdfClipCorners(pdfEnt: PdfUnderlayEntity): CommandActionResult {
+  return {
+    nextState: {
+      name: 'PDFCLIP',
+      step: 0,
+      prompt: `PDFCLIP (${pdfEnt.name}, p.${pdfEnt.pageNumber}/${pdfEnt.pageCount}): Pick first clip corner, or [OFF/NEXT/PREV/PAGE <n>]:`,
+      options: [
+        { label: 'Remove Clip', keyword: 'OFF' },
+        { label: 'Next Page', keyword: 'NEXT' },
+        { label: 'Prev Page', keyword: 'PREV' },
+        { label: 'Page #', keyword: 'PAGE' },
+      ],
+      points: [],
+      entityIds: [pdfEnt.id],
+    },
+    logs: [`PDFCLIP: Pick 2 corners to clip "${pdfEnt.name}", type OFF to remove clip, NEXT/PREV, or PAGE <n> (1..${pdfEnt.pageCount}).`],
+  };
+}
 
 /**
  * Desk2D v4.1 / v5.0 Competitor-Gap Commands (GAP-01 – GAP-15).
@@ -82,30 +109,34 @@ export function tryStartV5Command(
       };
 
     case 'PDFCLIP': {
-      const pdfEnt = doc.entities.find(
-        (e): e is PdfUnderlayEntity => e.type === 'pdfunderlay' && selectedIds.has(e.id),
-      );
-      if (!pdfEnt) {
+      let hasPdf = false;
+      let canPick = false;
+      for (const entity of doc.entities) {
+        if (entity.type !== 'pdfunderlay') continue;
+        hasPdf = true;
+        if (!isPickablePdf(entity, doc)) continue;
+        if (selectedIds.has(entity.id)) return startPdfClipCorners(entity);
+        canPick = true;
+        if (!selectedIds.size) break;
+      }
+      if (!canPick) {
         return {
           nextState: null,
-          logs: ['PDFCLIP: Select a PDF Underlay object first (attach one with PDFATTACH).'],
+          logs: [hasPdf
+            ? 'PDFCLIP: Make a PDF underlay visible and unlock or thaw its layer, then try again.'
+            : 'PDFCLIP: No PDF underlay in this drawing. Attach one with PDFATTACH.'],
         };
       }
       return {
         nextState: {
           name: 'PDFCLIP',
+          mode: 'PICKOBJ',
           step: 0,
-          prompt: `PDFCLIP (${pdfEnt.name}, p.${pdfEnt.pageNumber}/${pdfEnt.pageCount}): Pick first clip corner, or [OFF/NEXT/PREV/PAGE <n>]:`,
-          options: [
-            { label: 'Remove Clip', keyword: 'OFF' },
-            { label: 'Next Page', keyword: 'NEXT' },
-            { label: 'Prev Page', keyword: 'PREV' },
-            { label: 'Page #', keyword: 'PAGE' },
-          ],
+          prompt: 'PDFCLIP: Click the PDF underlay to clip or change pages:',
+          promptDa: 'PDFCLIP: Klik på PDF-underlaget for at beskære eller skifte side:',
+          options: [],
           points: [],
-          entityIds: [pdfEnt.id],
         },
-        logs: [`PDFCLIP: Pick 2 corners to clip "${pdfEnt.name}", type OFF to remove clip, NEXT/PREV, or PAGE <n> (1..${pdfEnt.pageCount}).`],
       };
     }
 
@@ -176,8 +207,15 @@ export function tryHandleV5CommandPoint(
   state: ActiveCommandState,
   worldPt: Point2D,
   doc: CadDocument,
+  pickTol: number,
 ): CommandActionResult | null {
   if (state.name === 'PDFCLIP') {
+    if (state.mode === 'PICKOBJ') {
+      const hit = pickBestEntity(doc, worldPt, pickTol, (e) => isPickablePdf(e, doc));
+      return hit?.type === 'pdfunderlay'
+        ? startPdfClipCorners(hit)
+        : { nextState: state, logs: ['PDFCLIP: No selectable PDF underlay there. Click on or inside a PDF underlay.'] };
+    }
     const id = state.entityIds?.[0];
     if (!id) return { nextState: null, logs: ['PDFCLIP: Missing target PDF underlay.'] };
     if (state.step === 0) {
@@ -236,6 +274,7 @@ export function tryHandleV5CommandInput(
   const upper = rawInput.trim().toUpperCase();
 
   if (state.name === 'PDFCLIP') {
+    if (state.mode === 'PICKOBJ') return { nextState: state, logs: [state.prompt] };
     const id = state.entityIds?.[0];
     const pdfEnt = doc.entities.find((e): e is PdfUnderlayEntity => e.id === id && e.type === 'pdfunderlay');
     if (!id || !pdfEnt) return { nextState: null, logs: ['PDFCLIP: Target PDF underlay no longer exists.'] };

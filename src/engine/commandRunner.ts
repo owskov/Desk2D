@@ -2956,7 +2956,7 @@ export function handleCommandPoint(
   if (v3Pt) return v3Pt;
   const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol, pointMeta);
   if (v4Pt) return v4Pt;
-  const v5Pt = tryHandleV5CommandPoint(state, worldPt, doc);
+  const v5Pt = tryHandleV5CommandPoint(state, worldPt, doc, pickTol);
   if (v5Pt) return v5Pt;
   const engravePt = tryHandleEngravePoint(state, worldPt, doc);
   if (engravePt) return engravePt;
