@@ -565,7 +565,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-new"
             className="qat-btn"
             onClick={() => props.onNewBlank()}
-            title={`New Blank ${props.defaultDrawingFormat.toUpperCase()} Drawing (Ctrl+N in App · Alt+N in Web)`}
+            title={da ? `Ny tom ${props.defaultDrawingFormat.toUpperCase()}-tegning (Ctrl+N i appen · Alt+N i browseren)` : `New Blank ${props.defaultDrawingFormat.toUpperCase()} Drawing (Ctrl+N in App · Alt+N in Web)`}
           >
             {tr("+ New")}
           </RibbonHintButton>
@@ -586,7 +586,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-save"
             className="qat-btn"
             onClick={props.onSaveProject}
-            title={`Save .${props.activeSaveFormat} drawing (Ctrl+S)`}
+            title={da ? `Gem .${props.activeSaveFormat}-tegning (Ctrl+S)` : `Save .${props.activeSaveFormat} drawing (Ctrl+S)`}
           >
             <CadIcon name="SAVE" size={14} /> {tr("Save")}
           </RibbonHintButton>

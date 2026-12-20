@@ -1,3 +1,4 @@
+import { paletteNotice } from './saveNotice';
 import { aciToHex, hexToClosestAci, type CadDocument, type CadEntity } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
@@ -24,7 +25,7 @@ export function serializeDrawingDwg(doc: CadDocument) {
   if (doc.traces?.length || doc.layerStates?.length || Object.keys(doc.groups ?? {}).length) notices.push('Drawing metadata omitted');
   const any = (test: (e: CadEntity) => boolean) => doc.entities.some(test)
     || doc.layouts.some(l => l.paperEntities?.some(test)) || Object.values(doc.blocks).some(b => b.entities.some(test));
-  if (doc.layers.some(changesColor) || any(changesColor)) notices.push('TrueColor mapped to indexed colors');
+  if (doc.layers.some(changesColor) || any(changesColor)) notices.push(paletteNotice);
   return { bytes: report.bytes, notices };
 }
 

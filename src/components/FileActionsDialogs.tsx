@@ -305,7 +305,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         onClick={run(actions.onCloseAllTabs)}
       >
         <span className="file-menu-item-label">{trFmt("Close All Tabs ({v0})", { v0: tabCount }, uiLang)}</span>
-        <span className="file-menu-shortcut">CLOSEALL</span>
+        <span className="file-menu-shortcut">{da ? 'LUK ALLE' : 'CLOSEALL'}</span>
       </button>
     </div>
   );

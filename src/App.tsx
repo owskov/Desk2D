@@ -377,7 +377,8 @@ import { ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
+import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
+import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -3964,22 +3965,15 @@ export const App: React.FC = () => {
         setFileNotice(uiLang === 'da' ? 'Kontrollerer og gemmer ' + savedName + '…' : 'Checking and saving ' + savedName + '…');
       }
       let saveLogs: string[];
-      let isLossySave = false;
+      let notes: string[] = [];
       let blobToSave: Blob;
       try {
         await freeMemoryBeforeLargeSave();
         if (saveFormat === 'dwg') {
           const { bytes: dwgBytes, notices: simplifications } = serializeDrawingDwg(targetDoc);
-          isLossySave = simplifications.length > 0;
+          notes = simplifications;
           blobToSave = new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' });
-          saveLogs = [
-            snapshotBedit
-              ? `Saved pre-BEDIT binary DWG "${savedName}" (AC1015, ${dwgBytes.length} bytes). (Use BSAVE to commit pending block edits.)`
-              : `Saved binary DWG "${savedName}" (AC1015, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
-            ...(simplifications.length > 0
-              ? [`DWG save notice (AC1015 compatibility): ${simplifications.join('; ')}. Unsaved Desk2D metadata kept in autosave — save as .f2d for lossless fidelity.`]
-              : []),
-          ];
+          saveLogs = [trBi('Saved DWG', 'Gemt DWG', uiLang) + ' "' + savedName + '" (AC1015, ' + dwgBytes.length + ' bytes).'];
         } else if (saveFormat === 'dxf') {
           const opened = !forceFormat && !overrideDoc && !keepDirty && !snapshotBedit?.dirty ? target.saveOrigin : undefined;
           const preserved = opened && hasComplexDxf(opened) ? await preserveComplexDxf(opened, targetDoc) : undefined;
@@ -3991,23 +3985,12 @@ export const App: React.FC = () => {
             appendLogs([copyRequiredNotice, ...simplifications]);
             return false;
           }
-          isLossySave = simplifications.length > 0;
+          notes = simplifications;
           blobToSave = preserved ?? await writeDxfBlobAsync(targetDoc, { version: target.saveOrigin?.dxfVersion, isMemoryExhausted: () => isJsHeapNearLimit() });
-          saveLogs = [
-            snapshotBedit
-              ? `Saved pre-BEDIT ASCII DXF "${savedName}". (Use BSAVE to commit pending block edits.)`
-              : `Saved ASCII DXF "${savedName}" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
-            ...(simplifications.length > 0
-              ? [trFmt("DXF save notice (AC1015 compatibility): {v0}. Unsaved Desk2D metadata kept in autosave — save as .f2d to keep full Desk2D metadata.", { v0: simplifications.join('; ') }, uiLang)]
-              : []),
-          ];
+          saveLogs = [trBi('Saved DXF', 'Gemt DXF', uiLang) + ' "' + savedName + '".'];
         } else {
           blobToSave = await serializeProjectBlob(targetDoc, { isMemoryExhausted: () => isJsHeapNearLimit() });
-          saveLogs = [
-            snapshotBedit
-              ? `Saved pre-BEDIT drawing "${savedName}". (Use BSAVE to commit pending block edits.)`
-              : `Saved project "${savedName}".`,
-          ];
+          saveLogs = [trBi('Saved project', 'Gemt projekt', uiLang) + ' "' + savedName + '".'];
         }
       } catch (err) {
         progressExport({saved:false,cancelled:false,via:'',tooLargeBytes:isSaveTooLargeError(err)?1:undefined},saveFormat,!!target.example);
@@ -4023,7 +4006,7 @@ export const App: React.FC = () => {
         return false;
       }
 
-      const lossless = !keepDirty && !isLossySave && !snapshotBedit?.dirty;
+      const lossless = !keepDirty && !notes.length && !snapshotBedit?.dirty;
       const origin = { ...target.saveOrigin, copy: !lossless };
       const direct = lossless && !forceFormat && !overrideDoc && !origin.protectExisting;
       if (direct && origin.destination?.key && origin.destination.name === savedName) {
@@ -4040,7 +4023,7 @@ export const App: React.FC = () => {
       const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct, renewActivation });
       progressExport(saveRes,saveFormat,!!target.example,!!target.dirty);
       if (saveRes.cancelled) {
-        if (getTauriInvoke()) setFileNotice(trBi("Save cancelled.", "Gemning annulleret.", uiLang));
+        setFileNotice(interruptedSave(uiLang, !getTauriInvoke()));
         appendLogs([`Save cancelled ("${savedName}").`]);
         return false;
       }
@@ -4067,8 +4050,11 @@ export const App: React.FC = () => {
         refreshSaveBinding(target, tabsRef.current.find(t => t.tabId === target.tabId), origin, settled, direct, confirmedName);
       }
       if (saveRes.via === 'browser') saveLogs[0] = 'Download started for “' + savedName + '”.';
-      appendLogs(saveLogs);
-      if (!lossless) setFileNotice(trBi("The copy omits changes. Finish any block edits and save as .f2d.", "Kopien indeholder ikke alle ændringer. Afslut evt. blokredigering og gem som .f2d.", uiLang));
+      const warning = lossless ? '' : copyWarning([{
+        fileName: confirmedName, notices: notes, pendingBlock: !!snapshotBedit?.dirty,
+      }], uiLang, { snapshot: keepDirty, closing });
+      appendLogs([...saveLogs, ...notes.map(n => saveDetail(n, uiLang)), ...(warning ? [warning] : [])]);
+      if (warning) setFileNotice(warning);
       else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang));
       else if (settled && direct && origin.destination?.key) {
         setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName);
@@ -4374,6 +4360,7 @@ export const App: React.FC = () => {
         const origin = { ...targetTab.saveOrigin, copy: !associate, choose: true, dxfVersion: undefined };
         const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName, format, undefined, origin, !!targetTab.example);
         if (res.cancelled) {
+          setFileNotice(interruptedSave(uiLang, !getTauriInvoke()));
           appendLogs([`SAVEAS cancelled ("${serialized.fileName}").`]);
           return;
         }
@@ -4393,7 +4380,8 @@ export const App: React.FC = () => {
         const confirmedBase = confirmedName === serialized.fileName ? baseName : confirmedName.replace(/\.[^.]+$/, '');
         const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, false, true));
         if (confirmed && res.via==='browser') progress(targetTab.example?'exercise':'result');
-        if (serialized.notices.length) setFileNotice(trBi("The copy omits changes. Save as .f2d to keep them.", "Kopien indeholder ikke alle ændringer. Gem som .f2d for at bevare dem.", uiLang));
+        const warning = copyWarning([{ fileName: confirmedName, notices: serialized.notices, pendingBlock: !!targetTab.beditSession?.dirty }], uiLang);
+        if (warning) setFileNotice(warning);
         if (associate && confirmed) {
           const nextTabs = tabsRef.current.map((t) => {
             // A tab edited (or renamed) while the save ran keeps its state: what was written is older.
@@ -4418,8 +4406,8 @@ export const App: React.FC = () => {
         const status = res.via === 'browser' ? 'Download started for' : 'Saved';
         appendLogs([
           `SAVEAS: ${status} "${confirmedName}" (${serialized.blob.size} bytes).`,
-          ...(targetTab.beditSession ? ['Saved the pre-BEDIT drawing. Use BSAVE to commit pending block edits.'] : []),
-          ...(serialized.notices.length > 0 ? [`SAVEAS notice: ${serialized.notices.join('; ')}.`] : []),
+          ...serialized.notices.map(n => saveDetail(n, uiLang)),
+          ...(warning ? [warning] : []),
         ]);
       } catch (err) {
         tooLargeFailure(err);
@@ -4442,6 +4430,7 @@ export const App: React.FC = () => {
       const complete = artifacts.every(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
       let confirmed = false;
       let destination: string;
+      let zip = false;
       if (options?.folder && supportsSaveToDirectoryPicker()) {
         const picker = (window as unknown as {
           showDirectoryPicker(opts: { mode: 'readwrite' }): Promise<BrowserDirectoryHandle>;
@@ -4452,11 +4441,12 @@ export const App: React.FC = () => {
         confirmed = true;
         for (const a of artifacts) recordUsageFileExport(a.fileName);
       } else {
+        zip = artifacts.length > 1;
         const output = artifacts.length === 1 ? artifacts[0] : buildSaveAllZip(artifacts);
         const origin = artifacts.length === 1 ? { ...snapshots[artifacts[0].tabIndex].saveOrigin, copy: true } : undefined;
         const result = await downloadBlob(new Blob([output.bytes as unknown as BlobPart], { type: output.mimeType }),
           output.fileName, origin);
-        if (result.cancelled) { progress('export_cancel'); appendLogs(['SAVEALL cancelled.']); return false; }
+        if (result.cancelled) { progress('export_cancel'); setFileNotice(interruptedSave(uiLang, !getTauriInvoke())); appendLogs(['SAVEALL cancelled.']); return false; }
         if (!result.saved) throw new Error(result.error ?? 'Could not write file.');
         recordUsageFileExport(output.fileName);
         destination = result.path ? basenameFromPath(result.path) : output.fileName;
@@ -4466,9 +4456,13 @@ export const App: React.FC = () => {
       notifyDesktopNudgeSaveOrExport();
       progress(confirmed?'export_ok':'download_start');
       if(confirmed && complete && artifacts.some(a=>snapshots[a.tabIndex].dirty&&!snapshots[a.tabIndex].example)) progress('result');
+      const warning = complete ? '' : copyWarning(artifacts.map(a => ({
+        fileName: a.fileName, notices: a.notices, pendingBlock: !!snapshots[a.tabIndex].beditSession?.dirty,
+      })), uiLang, { zip, closing: options?.closing });
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
-        ...artifacts.flatMap(a => a.notices.map(n => a.fileName + ': ' + n)).slice(0, 3)]);
-      if (!complete) setFileNotice(trBi("The copy omits changes. Finish block edits and save as .f2d.", "Nogle ændringer mangler i kopien. Afslut blokredigering og gem som .f2d.", uiLang));
+        ...artifacts.flatMap(a => a.notices.map(n => a.fileName + ' · ' + saveDetail(n, uiLang))),
+        ...(warning ? [warning] : [])]);
+      if (warning) setFileNotice(warning);
       if (options?.preserveRecovery) return confirmed && complete;
       // Archives and folder exports are copies. Never rebind tabs to deduplicated archive member names.
       const settled = settleDrawingSaves(artifacts.map(a => {
@@ -7183,6 +7177,9 @@ export const App: React.FC = () => {
         }
         const canvas = canvasRef.current;
         opened.camera = fitCameraForDoc(opened, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
+        if (opened.activeSpace === 'model' && (!opened.tiledVports || opened.tiledVports === 'single')) {
+          opened.camera = fitDockedCamera(opened.camera, canvas);
+        }
         if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
           const next = importTabs(prev, file, makeFreshTab(opened, file.name, openedSource, origin));
@@ -9069,12 +9066,13 @@ export const App: React.FC = () => {
           {tabs.map((t, i) => {
             const tabFileName = t.sourceFileName ?? formatDrawingFileName(t.doc.name, defaultDrawingFormat);
             const beditSuffix = t.beditSession ? ` [BEDIT: ${t.beditSession.blockName}]` : '';
+            const dirtyMark = t.dirty || t.beditSession?.dirty ? ' *' : '';
             return (
               <div
                 key={t.tabId}
                 ref={i === safeIdx ? activeTabElRef : null}
                 className={`doc-tab ${i === safeIdx ? 'active' : ''}`}
-                title={`${tabFileName}${t.dirty ? ' *' : ''}${beditSuffix} — Right-click for actions · Double-click to rename`}
+                title={`${tabFileName}${dirtyMark}${beditSuffix} — ${uiLang === 'da' ? 'Højreklik for handlinger · Dobbeltklik for at omdøbe' : 'Right-click for actions · Double-click to rename'}`}
                 onClick={() => {
                   setActiveTabIdx(i);
                   clearAllCommands();
@@ -9096,7 +9094,7 @@ export const App: React.FC = () => {
                 }}
               >
                 <span>
-                  {tabFileName}{t.dirty ? ' *' : ''}
+                  {tabFileName}{dirtyMark}
                   {beditSuffix}
                 </span>
                 <button
@@ -9124,7 +9122,7 @@ export const App: React.FC = () => {
             type="button"
             className="doc-tab-add"
             onClick={() => handleNewBlankDrawing()}
-            title={`New Blank ${defaultDrawingFormat.toUpperCase()} Tab (Ctrl+N in App · Alt+N in Web)`}
+            title={uiLang === 'da' ? `Ny tom ${defaultDrawingFormat.toUpperCase()}-fane (Ctrl+N i appen · Alt+N i browseren)` : `New Blank ${defaultDrawingFormat.toUpperCase()} Tab (Ctrl+N in App · Alt+N in Web)`}
           >
             +
           </button>

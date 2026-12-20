@@ -100,6 +100,22 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
+  if (line.startsWith('Download started for ')) return line.replace('Download started for ', 'Overførsel startet for ');
+  if (line.startsWith('Decoding binary DWG ')) return line.replace('Decoding binary DWG ', 'Indlæser binær DWG ');
+  if (line.startsWith('SAVEALL: ')) return line.replace(/^SAVEALL: Download started for /, 'Gem alle · Overførsel startet for ')
+    .replace(/^SAVEALL: Saved /, 'Gem alle · Gemt ');
+  if (line.startsWith('SAVEAS: ')) return line.replace(/^SAVEAS: Download started for /, 'Gem som · Overførsel startet for ')
+    .replace(/^SAVEAS: Saved /, 'Gem som · Gemt ');
+  if (/^(Save|SAVEAS) cancelled /.test(line)) return line.replace(/^(Save|SAVEAS) cancelled /, 'Gemning afbrudt ');
+  if (line === 'SAVEALL cancelled.') return 'Gem alle afbrudt.';
+  if (line === 'CLOSE cancelled (drawing was not saved).') return 'Fanen forbliver åben. Tegningen blev ikke gemt.';
+  if (line === 'CLOSE cancelled.') return 'Lukning annulleret.';
+  if (line.startsWith('BCLOSE: ')) return line
+    .replace(/^BCLOSE: Block (".*") has unsaved changes .+$/, 'BCLOSE · Blokken $1 har ugemte ændringer. Vælg Kassér, Fortsæt redigering eller Gem blok i den grønne bjælke.')
+    .replace(/^BCLOSE: Cancelled geometry edit for block (".*")\.$/, 'BCLOSE · Redigering af blokken $1 annulleret.')
+    .replace(/^BCLOSE: Kept editing\.$/, 'BCLOSE · Redigering fortsat.');
+  if (line.startsWith('BEDIT: Editing geometry')) return line.replace(/^BEDIT: Editing geometry of block (".*") in isolated canvas .+$/, 'BEDIT · Redigerer blokken $1. Gem blokken med BSAVE.');
+  if (line.startsWith('BSAVE: Saved ')) return line.replace(/^BSAVE: Saved .+ to (".*")\. All inserts updated\.$/, 'BSAVE · Blokken $1 er gemt. Alle indsættelser er opdateret.');
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,

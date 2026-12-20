@@ -1472,7 +1472,7 @@ const BlockCreateModal: React.FC<{
               onClose();
             }}
           >
-            {alreadyExists ? 'Redefine Block' : 'Create Block'} ({selectedCount} {selectedCount === 1 ? 'object' : 'objects'})
+            {tr(alreadyExists ? 'Redefine Block' : 'Create Block')} ({selectedCount} {lang === 'da' ? (selectedCount === 1 ? 'objekt' : 'objekter') : (selectedCount === 1 ? 'object' : 'objects')})
           </button>
         )}
       </div>
@@ -3918,7 +3918,7 @@ const BlockEditorModal: React.FC<{
   onZoomWindow,
   onUxOverlayChange,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   const names = Object.keys(doc.blocks);
   const namedBlocks = names.filter((n) => !n.startsWith('*'));
   const hasAnon = names.length !== namedBlocks.length;
@@ -3978,15 +3978,15 @@ const BlockEditorModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>{tab === 'anon' ? 'Name Blocks (RENAMEANONBLOCKS)' : 'Block Editor (BEDIT)'}</h3>
+        <h3>{tab === 'anon' ? 'Name Blocks (RENAMEANONBLOCKS)' : lang === 'da' ? 'Blokeditor (BEDIT)' : 'Block Editor (BEDIT)'}</h3>
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       {names.length > 0 && (
         <div role="tablist" aria-label={tr("Block Editor sections")} style={{ display: 'flex', gap: 6, padding: '0 16px', flexWrap: 'wrap' }}>
           {(
             [
-              ['block', 'Block'],
-              ['dynamic', `Dynamic Grips${blk?.dynamicParams?.length ? ` (${blk.dynamicParams.length})` : ''}`],
+              ['block', tr('Block')],
+              ['dynamic', `${lang === 'da' ? 'Dynamiske greb' : 'Dynamic Grips'}${blk?.dynamicParams?.length ? ` (${blk.dynamicParams.length})` : ''}`],
               ...(hasAnon ? [['anon', `Unnamed Blocks (${names.length - namedBlocks.length})`]] : []),
             ] as Array<[string, string]>
           ).map(([id, label]) => (
@@ -4031,7 +4031,7 @@ const BlockEditorModal: React.FC<{
             {blockPicker}
             <p className="span-2 prop-hint" style={{ margin: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span>
-                <strong>{tr("Edit Geometry in Canvas")}</strong> {tr("shows only this block so you can draw, move or erase its lines; Save Block (BSAVE) updates all")} <strong>{insertCount}</strong> {tr("cop")}{insertCount === 1 ? 'y' : 'ies'}.
+                <strong>{tr("Edit Geometry in Canvas")}</strong> {tr("shows only this block so you can draw, move or erase its lines; Save Block (BSAVE) updates all")} <strong>{insertCount}</strong> {lang === 'da' ? (insertCount === 1 ? 'kopi' : 'kopier') : (insertCount === 1 ? 'copy' : 'copies')}.
               </span>
               {insertCount > 0 && onSelectIds && (
                 <button

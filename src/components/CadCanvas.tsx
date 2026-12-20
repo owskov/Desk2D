@@ -1,3 +1,4 @@
+import { fitDockedCamera } from '../libs/ui/fitAroundPanels';
 import { flushSync } from 'react-dom';
 import { commandPrompt } from '@core/commandDisplay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -441,6 +442,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / Math.max(sz.width, 10), pane.h / Math.max(sz.height, 10)) * 0.85),
       );
       nextCam = { x: c.x, y: c.y, zoom };
+      if (panes.length === 1) nextCam = fitDockedCamera(nextCam, canvasRefExternal.current);
     }
     if (pane.index === 0) onCamChangeRef.current(nextCam);
     else setPaneCameras((prev) => ({ ...prev, [pane.index]: nextCam }));
