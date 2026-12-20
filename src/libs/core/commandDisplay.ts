@@ -30,6 +30,9 @@ const instructions = new Map([
 export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?: string }, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
   if (lang === 'da' && promptDa) return promptDa;
+  if (lang === 'da' && prompt === 'BOUNDARY Pick internal point inside any enclosed region of lines/arcs/polylines:') {
+    return 'BOUNDARY Klik inde i et lukket område af linjer, buer eller polylinjer:';
+  }
   const start = prompt.indexOf(' ') + 1;
   if (prompt.startsWith('HATCH Pick internal point (')) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));
@@ -100,6 +103,11 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
+  const boundary = /^BOUNDARY: No enclosed region found at click point\.(?: Open gap near (\(-?\d+\.\d{2}, -?\d+\.\d{2}\))\.)?$/.exec(line);
+  if (boundary) {
+    const hint = boundary[1] ? ' Åbning nær ' + boundary[1] + '.' : '';
+    return 'BOUNDARY: Intet lukket område ved klikpunktet.' + hint;
+  }
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,
