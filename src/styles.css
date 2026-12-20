@@ -1065,6 +1065,9 @@ html, body, #root {
   transform: translateY(-8px);
   box-shadow: none;
 }
+.drafting-prompt.fillet-prompt[data-fillet-radius]:only-child:has(> .snap-picker) {
+  padding-block: 3px;
+}
 .drafting-prompt > button {
   pointer-events: auto;
 }

@@ -3065,7 +3065,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
 
         {activeCommand && doc.activeSpace === 'model' && (
-          <div className={`canvas-command-banner drafting-prompt${activeCommand.name === 'FILLET' && !splitView ? ' fillet-prompt' : ''}${nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}>
+          <div
+            className={`canvas-command-banner drafting-prompt${activeCommand.name === 'FILLET' && !splitView ? ' fillet-prompt' : ''}${nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}
+            data-fillet-radius={activeCommand.name === 'FILLET' && !splitView && activeCommand.mode === 'R' && !activeCommand.pointModifier ? 'true' : undefined}
+          >
             {!needsReferenceAngle && !isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
               <button
                 type="button"
