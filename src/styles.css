@@ -712,6 +712,27 @@ html, body, #root {
   letter-spacing: 0.2px;
 }
 
+/* Preserve button dimensions and reserve the focus outline at both scroll edges. */
+.cad-header:has([data-ribbon-tab="insert"].active, [data-ribbon-tab="poweredit"].active) .cad-ribbon-strip .cad-tool-btn {
+  scroll-margin-inline: 3px;
+  &:focus-visible { outline-offset: -1px; z-index: 1; }
+}
+
+/* Above the narrow ribbon breakpoint, use the gaps until the full strip fits. */
+@media (min-width: 1261px) and (max-width: 1337px) {
+  .cad-header:has([data-ribbon-tab="insert"].active) .ribbon-row:lang(en) {
+    & .cad-ribbon-strip { padding-inline: 3px; gap: 1px; }
+    & .ribbon-group { padding-inline: 1px; }
+    & .ribbon-group-body { column-gap: 0; }
+  }
+}
+@media (min-width: 1261px) and (max-width: 1301px) {
+  .cad-header:has([data-ribbon-tab="poweredit"].active) .ribbon-row:lang(en) {
+    & .cad-ribbon-strip { gap: 3px; }
+    & .ribbon-group { padding-inline: 2px; }
+  }
+}
+
 .ribbon-group-expander {
   display: block;
   width: 100%;

@@ -481,6 +481,19 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const rowRef = useRef<HTMLDivElement>(null);
   const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
   const showArrows = activeTab === 'home' && (scrollEdges.left || scrollEdges.right);
+  const revealTools = activeTab === 'insert' || activeTab === 'poweredit';
+
+  React.useLayoutEffect(() => {
+    if (!revealTools) return;
+    const revealFocus = () => {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && rowRef.current?.contains(focused) && focused.matches(':focus-visible')) {
+        focused.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    };
+    window.addEventListener('resize', revealFocus);
+    return () => window.removeEventListener('resize', revealFocus);
+  }, [revealTools]);
 
   React.useLayoutEffect(() => {
     const strip = rowRef.current?.querySelector<HTMLElement>('.cad-ribbon-strip');
@@ -848,10 +861,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
       {/* Ribbon Content Strip */}
       <div className="ribbon-row" lang={uiLang} ref={rowRef} onFocusCapture={event => {
-        if ((showArrows || activeTab === 'annotate') && event.target instanceof HTMLElement && event.target.matches(':focus-visible')) {
+        if ((showArrows || activeTab === 'annotate' || revealTools) && event.target instanceof HTMLElement && event.target.matches(':focus-visible')) {
           const group = event.target.closest('.ribbon-group');
           if (!group) return;
-          const target = group.clientWidth <= group.parentElement!.clientWidth ? group : event.target;
+          const target = !revealTools && group.clientWidth <= group.parentElement!.clientWidth ? group : event.target;
           target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
       }}>
