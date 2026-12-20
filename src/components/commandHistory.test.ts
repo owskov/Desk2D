@@ -55,6 +55,37 @@ describe('command history occurrences', () => {
 });
 
 describe('independent history scroll positions', () => {
+  it('skips older rows revealed when opening a file filters out the entire compact window', () => {
+    const make = source();
+    const prior = make([...Array(500).fill('warning'), ...Array(40).fill('Loaded sample "x"')]);
+    const batch = make(['Opened "drawing.svg"', ...Array(23).fill('warning')]);
+    const next = appendHistory(prior, batch, true);
+    const compact = next.slice(-40);
+    const anchor = { id: prior[501].id, top: -5 };
+
+    expect(next).toHaveLength(524);
+    expect(resolvePosition(anchor, ids(prior), ids(next))).toEqual({ kind: 'lost', index: 499, top: 0 });
+    expect(next[499]).toBe(prior[499]);
+    expect(compact[0]).toBe(prior[484]);
+    expect(resolvePosition(anchor, ids(prior.slice(-40)), ids(compact))).toEqual({ kind: 'lost', index: 16, top: 0 });
+    expect(compact[16]).toBe(batch[0]);
+  });
+
+  it('finds the first visible addition across ID gaps and identical messages', () => {
+    const make = source();
+    const prior = make(['same', ...Array(40).fill('Loaded sample "x"')]);
+    const before = ids(prior.slice(-40));
+    const anchor = { id: before[1], top: -3 };
+    const batch = make(Array(43).fill('same')).map(entry => ({ ...entry, id: entry.id * 2 }));
+    const short = appendHistory(prior, batch.slice(0, 2), true).slice(-40);
+    const long = appendHistory(prior, batch, true).slice(-40);
+
+    expect(resolvePosition(anchor, before, ids(short))).toEqual({ kind: 'lost', index: 1, top: 0 });
+    expect(short[1]).toBe(batch[0]);
+    expect(resolvePosition(anchor, before, ids(long))).toEqual({ kind: 'lost', index: 0, top: 0 });
+    expect(long[0]).toBe(batch[3]);
+  });
+
   it('holds the middle LIST through a two-row append after scrolling away from the bottom', () => {
     const make = source();
     const report = ['> LIST', 'report', ...Array(6).fill('details')];

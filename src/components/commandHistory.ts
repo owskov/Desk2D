@@ -40,7 +40,11 @@ export function resolvePosition(
   for (let i = old - 1; i >= 0; i--) {
     if (survivors.has(before[i])) return { kind: 'lost', index: after.indexOf(before[i]), top: 0 } as const;
   }
-  return { kind: 'lost', index: 0, top: 0 } as const;
+  // Filtering can bring older rows back into the compact window. Both panes
+  // end at the newest occurrence, and IDs increase across batches.
+  const previousLastId = before[before.length - 1];
+  const firstNew = after.findIndex(id => id > previousLastId);
+  return { kind: 'lost', index: firstNew < 0 ? 0 : firstNew, top: 0 } as const;
 }
 
 // Use the measured position after layout, including any native scroll anchoring.
