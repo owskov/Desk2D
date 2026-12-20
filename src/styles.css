@@ -643,6 +643,12 @@ html, body, #root {
 .home-scroll[aria-disabled='false']:hover { border-color: var(--accent); }
 /* Keep the focus ring inside the window and above the native scrollbar. */
 .cad-app .home-scroll:focus-visible { outline-offset: -3px; }
+/* Home tools can sit just one pixel apart. Keep the ring clear of the
+   scroll edge and paint it above adjacent hover backgrounds. */
+.ribbon-row:has(.ribbon-welcome) .ribbon-group-body button:focus-visible {
+  outline-offset: -1px;
+  z-index: 1;
+}
 .cad-app .ribbon-row:has(.ribbon-welcome) .ribbon-group-expander:focus-visible {
   outline-offset: -1px;
 }
