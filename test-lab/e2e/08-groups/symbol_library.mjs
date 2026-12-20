@@ -733,9 +733,31 @@ export default {
         await submitCli(page, 'WIREREPORT');
         await page.getByTestId('wire-report-table').waitFor({ state: 'visible', timeout: 3000 });
         assert((await getActiveDoc(page)).entities.length === nBefore && !/Invalid input/i.test(await lastLogs(3)), 'WIREREPORT did not cleanly interrupt wire picking');
+        // The real drawing must stay legible while tracing a wire, before any selection.
+        const list = page.getByTestId('wire-report-table');
+        const panel = await page.locator('.modal-card').boundingBox();
+        const canvas = await scene.boundingBox();
+        assert(panel && canvas && canvas.x + canvas.width <= panel.x, 'Wire List covers the drawing');
+        assert(await list.evaluate((table) => {
+          const style = getComputedStyle(table.closest('.modal-backdrop'));
+          return style.backdropFilter === 'none' && style.backgroundColor === 'rgba(0, 0, 0, 0)';
+        }), 'Wire List obscures the drawing');
+        const secondWire = list.getByRole('button', { name: 'W002' });
+        const beforeHover = await ghostPixels();
+        await secondWire.hover();
+        await waitRaf(page);
+        assert(await ghostPixels() > beforeHover + 20, 'No visible wire highlight before click');
+        await page.locator('.modal-header h3').hover();
+        await waitRaf(page);
+        assert(await ghostPixels() === beforeHover, 'Wire highlight remained after leaving row');
+        await secondWire.click();
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'));
         let nets = doc.wireNets || [];
+        const picked = (await summary()).selectionIds;
+        assert(picked.length === 2 && picked.includes(nets[1].entityId) && picked.includes(nets[1].labelEntityId),
+          'Closing the wire report lost the picked wire or its number');
+        await esc();
         assert(nets.length === 7, `Expected 7 wires, got ${nets.length}`);
         assert(JSON.stringify(nets.map((n) => n.wireNumber)) === JSON.stringify(['W001', 'W002', 'W003', 'W004', 'W005', 'W006', 'W007']), `Numbers: ${nets.map((n) => n.wireNumber)}`);
         const checkWiresOnPins = (d) => {

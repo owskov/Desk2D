@@ -1,0 +1,67 @@
+/* Reserve space for the live canvas only while a populated wire list is open.
+   The viewport's ResizeObserver redraws both canvases at native resolution. */
+.cad-app:has(.wire-list) {
+  --wire-list-width: clamp(396px, 32vw, 480px);
+}
+
+.modal-backdrop:has(.wire-list) {
+  background: transparent;
+  backdrop-filter: none;
+  justify-content: flex-end;
+  padding-right: 10px;
+}
+
+.modal-card:has(.wire-list) {
+  width: var(--wire-list-width);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 28%);
+}
+
+.modal-card:has(.wire-list) .modal-footer {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.modal-card:has(.wire-list) .modal-footer button {
+  padding-inline: 9px;
+}
+
+@media (min-width: 760px) {
+  .cad-app:has(.wire-list) .cad-workspace {
+    background: var(--bg-chrome);
+  }
+
+  .cad-app:has(.wire-list) .cad-workspace > :not(.cad-viewport) {
+    visibility: hidden;
+  }
+
+  .cad-app:has(.wire-list) .cad-workspace > .cad-viewport {
+    position: absolute;
+    inset: 0 calc(var(--wire-list-width) + 20px) 0 0;
+  }
+}
+
+.wire-list tbody tr:has(button) {
+  cursor: pointer;
+}
+
+.wire-list tbody tr:has([aria-pressed='true']) {
+  background: var(--bg-active);
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.wire-list tbody tr:has(button):hover,
+.wire-list tbody tr:has(:focus-visible) {
+  background: var(--amber);
+  color: var(--text-on-accent);
+}
+
+.wire-list button {
+  scroll-margin-top: 28px;
+  background: none;
+  border: none;
+  padding: 5px 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
