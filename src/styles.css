@@ -6394,6 +6394,12 @@ html, body, #root {
   max-width: calc(100% - 20px);
 }
 
+/* Leave the Save Block and Cancel controls visible while explaining a pending edit. */
+.cli-import-overlay.bedit-file-notice {
+  top: auto;
+  bottom: min(150px, 24vh);
+}
+
 /* A floating dock can occupy 290px plus a 34px rail on either edge. */
 @media (min-width: 1001px) {
   .cli-import-overlay:has(> [data-testid="file-notice"]) {

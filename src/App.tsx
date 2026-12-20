@@ -9916,7 +9916,8 @@ export const App: React.FC = () => {
             {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}
             {(fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
               <div className={fileNotice && !importProgress && (!errorReportOffer || dialog === 'feedback')
-                ? 'cli-import-overlay' : 'cli-notices'}>
+                ? (currentTab.beditSession ? 'cli-import-overlay bedit-file-notice' : 'cli-import-overlay')
+                : 'cli-notices'}>
                 {errorReportOffer && dialog !== 'feedback' && (
                   <div
                     className="sw-update-banner error-report-banner"
