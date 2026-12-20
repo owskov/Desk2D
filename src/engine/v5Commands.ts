@@ -19,6 +19,21 @@ function isPickablePdf(entity: CadEntity, doc: CadDocument): entity is PdfUnderl
   return entity.type === 'pdfunderlay' && isEntityVisible(entity, doc) && !isEntityLocked(entity, doc);
 }
 
+function switchPdfClipPage(pdf: PdfUnderlayEntity, page: number): CommandActionResult {
+  if (page === pdf.pageNumber) {
+    return {
+      nextState: null,
+      logs: [`PDFCLIP: "${pdf.name}" is already on page ${page}/${pdf.pageCount}.`],
+    };
+  }
+  return {
+    nextState: null,
+    docPatch: (d) => setPdfUnderlayPage(d, pdf.id, page),
+    pushUndo: true,
+    logs: [`PDFCLIP: Switched "${pdf.name}" to page ${page}/${pdf.pageCount}.`],
+  };
+}
+
 function startPdfClipCorners(pdfEnt: PdfUnderlayEntity): CommandActionResult {
   return {
     nextState: {
@@ -290,12 +305,7 @@ export function tryHandleV5CommandInput(
       const nextPg = upper === 'NEXT'
         ? Math.min(pdfEnt.pageCount, pdfEnt.pageNumber + 1)
         : Math.max(1, pdfEnt.pageNumber - 1);
-      return {
-        nextState: null,
-        docPatch: (d) => setPdfUnderlayPage(d, id, nextPg),
-        pushUndo: true,
-        logs: [`PDFCLIP: Switched "${pdfEnt.name}" to page ${nextPg}/${pdfEnt.pageCount}.`],
-      };
+      return switchPdfClipPage(pdfEnt, nextPg);
     }
     if (upper === 'PAGE' || upper === 'P') {
       return {
@@ -312,12 +322,7 @@ export function tryHandleV5CommandInput(
     const pagePrefixM = /^(?:PAGE|P)\s+(\d+)$/.exec(upper);
     const pageNum = pagePrefixM ? parseInt(pagePrefixM[1], 10) : /^\d+$/.test(upper) ? parseInt(upper, 10) : NaN;
     if (Number.isInteger(pageNum) && pageNum >= 1 && pageNum <= pdfEnt.pageCount) {
-      return {
-        nextState: null,
-        docPatch: (d) => setPdfUnderlayPage(d, id, pageNum),
-        pushUndo: true,
-        logs: [`PDFCLIP: Switched "${pdfEnt.name}" to page ${pageNum}/${pdfEnt.pageCount}.`],
-      };
+      return switchPdfClipPage(pdfEnt, pageNum);
     }
     if (pagePrefixM || /^\d+$/.test(upper)) {
       return {

@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, createPdfUnderlayEntity, makeBaseProps } from '@core/index';
 import { pt } from '@geom/index';
+import { runCadScript } from '@scripting/scriptRunner';
 import { handleCommandInput, handleCommandPoint, isObjectPickStep, startCommand } from './commandRunner';
 
-function drawing() {
+function drawing(pageCount = 2, pageNumber = 1) {
   const base = createBlankDocument();
   const line = { ...makeBaseProps(base), type: 'line' as const, p1: pt(0, -25), p2: pt(80, -25) };
   base.entities.push(line);
   const size = { width: 100, height: 60 };
   const a = createPdfUnderlayEntity(base, { ...size, pageDimensions: [size, size], fileName: 'A.pdf', pages: [[], []] });
-  const b = createPdfUnderlayEntity(a.doc, { ...size, pageDimensions: [size, size], fileName: 'B.pdf', pages: [[], []], position: pt(150, 0) });
+  const b = createPdfUnderlayEntity(a.doc, {
+    fileName: 'B.pdf', position: pt(150, 0), pageNumber,
+    pages: Array.from({ length: pageCount }, () => []),
+    pageDimensions: Array.from({ length: pageCount }, () => size),
+  });
   return { doc: b.doc, line, a: a.entity, b: b.entity };
 }
 
@@ -54,5 +59,61 @@ describe('PDFCLIP object selection', () => {
     b.visible = false;
     expect(startCommand('PDFCLIP', doc, new Set()).nextState).toBeNull();
     expect(startCommand('PDFCLIP', createBlankDocument(), new Set()).logs?.join()).toContain('PDFATTACH');
+  });
+});
+
+describe('PDFCLIP page changes', () => {
+  it.each([
+    { count: 2, page: 1, inputs: ['PREV', 'PAGE 1', 'P 1', '1'] },
+    { count: 2, page: 2, inputs: ['NEXT', 'PAGE 2', 'P 2', '2'] },
+    { count: 1, page: 1, inputs: ['PREV', 'NEXT', 'PAGE 1', 'P 1', '1'] },
+  ])('finishes without editing on page $page of $count when the page stays the same', ({ count, page, inputs }) => {
+    const { doc, b } = drawing(count, page);
+    b.clipPolygon = [pt(160, 10), pt(225, 10), pt(225, 45), pt(160, 45)];
+    const original = structuredClone(doc);
+    const selected = new Set([b.id]);
+    for (const input of inputs) {
+      const state = startCommand('PDFCLIP', doc, selected).nextState!;
+      const result = handleCommandInput(state, input, doc, null, 1);
+      expect(result, input).toEqual({
+        nextState: null,
+        logs: [`PDFCLIP: "B" is already on page ${page}/${count}.`],
+      });
+    }
+    expect(doc).toEqual(original);
+    expect([...selected]).toEqual([b.id]);
+  });
+
+  it.each(['PAGE', 'P'])('keeps the %s prompt on invalid input and preserves redo on the current page', (keyword) => {
+    const { doc, b } = drawing();
+    const state = startCommand('PDFCLIP', doc, new Set([b.id])).nextState!;
+    const prompt = handleCommandInput(state, keyword, doc, null, 1).nextState!;
+    const invalid = handleCommandInput(prompt, '3', doc, null, 1);
+    expect(invalid.nextState).toBe(prompt);
+    expect(invalid.docPatch).toBeUndefined();
+    expect(invalid.pushUndo).toBeUndefined();
+    const next = handleCommandInput(state, 'NEXT', doc, null, 1).docPatch!(doc);
+    const redo = runCadScript(`PDFCLIP ${keyword} 1\nREDO\n`, doc, { undoStack: [], redoStack: [next] }, undefined, [b.id]);
+    expect(redo.error).toBeUndefined();
+    expect(redo.doc.entities).toEqual(next.entities);
+    expect(redo.undoStack).toEqual([doc]);
+    expect(redo.redoStack).toEqual([]);
+  });
+
+  it.each([
+    { page: 1, input: 'NEXT', target: 2 },
+    { page: 2, input: 'PREV', target: 1 },
+    { page: 1, input: 'PAGE 2', target: 2 },
+    { page: 2, input: 'P 1', target: 1 },
+  ])('changes only the selected PDF with one undo step for $input', ({ page, input, target }) => {
+    const { doc, b } = drawing(2, page);
+    b.clipPolygon = [pt(160, 10), pt(225, 10), pt(225, 45), pt(160, 45)];
+    const original = structuredClone(doc);
+    const result = runCadScript(`PDFCLIP ${input}\n`, doc, { undoStack: [], redoStack: [], undoAuto: false }, undefined, [b.id]);
+    expect(result.error).toBeUndefined();
+    expect(result.undoStack).toEqual([original]);
+    expect(result.redoStack).toEqual([]);
+    expect(result.doc.layers).toEqual(original.layers);
+    expect(result.doc.entities).toEqual(original.entities.map(e => e.id === b.id ? { ...e, pageNumber: target } : e));
   });
 });
