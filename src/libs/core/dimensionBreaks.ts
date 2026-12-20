@@ -50,7 +50,7 @@ function strokeParameter(stroke: Stroke, point: Point2D): number {
 }
 
 /** One projection and gap-width definition for both crossing detection and all renderers. */
-function dimensionStrokeBreaks(entity: DimensionEntity, g: Geometry, doc: CadDocument): StrokeBreaks[] {
+export function dimensionStrokeBreaks(entity: DimensionEntity, g: Geometry, doc: CadDocument): StrokeBreaks[] {
   const strokes = dimensionStrokes(g);
   const centers = strokes.map(() => [] as number[]);
   for (const point of entity.breaks ?? []) {
@@ -128,8 +128,13 @@ export function breakDimensionsAtCrossings(doc: CadDocument, onlyIds?: ReadonlyS
 
 /** Visible stroke pieces for canvas, SVG and PDF. Gaps remove the target stroke without painting over crossing geometry. */
 export function dimensionStrokeSegments(entity: DimensionEntity, g: Geometry, doc: CadDocument): Array<[Point2D, Point2D]> {
+  return sampleDimensionStrokes(dimensionStrokeBreaks(entity, g, doc));
+}
+
+/** Project break markers on all strokes before separating arcs from extension lines. */
+export function sampleDimensionStrokes(strokes: StrokeBreaks[]): Array<[Point2D, Point2D]> {
   const out: Array<[Point2D, Point2D]> = [];
-  dimensionStrokeBreaks(entity, g, doc).forEach(({ stroke: s, length, centers, halfGap }) => {
+  strokes.forEach(({ stroke: s, length, centers, halfGap }) => {
     const sweep = s.kind === 'arc' ? arcSweepCCW(s.startAngle, s.endAngle) : 0;
     if (!(length > 1e-9) || !Number.isFinite(length)) return;
     const at = (t: number): Point2D => s.kind === 'segment'

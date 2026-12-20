@@ -3,6 +3,7 @@ import {
   bboxCenter,
   bboxSize,
   bboxUnion,
+  clipSegmentToPolygons,
   computeMLineOutlines,
   decomposePolyline,
   emptyBBox,
@@ -22,7 +23,9 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  dimensionStrokeBreaks,
   dimensionStrokeSegments,
+  sampleDimensionStrokes,
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
@@ -815,6 +818,27 @@ function colorOps(hex: string): string {
 
 function pathOps(pts: readonly Point2D[]): string {
   return pts.map((p, i) => `${n(p.x)} ${n(p.y)} ${i === 0 ? 'm' : 'l'}`).join(' ');
+}
+
+/** Split the actual plotted chords so a PDF reader importing paths without
+ * clipping support cannot restore the line through the DIMARC text. */
+function outsideArcLabel(points: Point2D[], box: Point2D[]): Point2D[][] {
+  const paths: Point2D[][] = [];
+  let path = [points[0]];
+  const distinct = (a: Point2D, b: Point2D) => Math.hypot(a.x - b.x, a.y - b.y) > 1e-6;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const [inside] = clipSegmentToPolygons(a, b, [box]);
+    if (!inside) {
+      path.push(b);
+      continue;
+    }
+    if (distinct(a, inside.p1)) path.push(inside.p1);
+    if (path.length > 1) paths.push(path);
+    path = distinct(inside.p2, b) ? [inside.p2, b] : [b];
+  }
+  if (path.length > 1) paths.push(path);
+  return paths;
 }
 
 function textOp(
@@ -2136,7 +2160,28 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const th = ds.textHeight * sc;
       solid();
       const hasBreaks = !!entity.breaks?.length;
-      if (hasBreaks) {
+      const basePos = computeDimensionTextPos(g, th);
+      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+      const wrapped = wrapDimLabel(g.label, wrapW, th);
+      const lineStep = th * 1.2;
+      if (entity.dimType === 'arcLength' && g.arc && wrapped.some(line => line.trim())) {
+        // Same centered advance and font scale as text() below, in PDF points.
+        const font = Math.max(0.25, th * ptPerUnit * 1.15);
+        const pad = 0.12 * font + lwPt / 2;
+        const { x, y } = tx(basePos);
+        const w = wrapped.reduce((max, line) => Math.max(max, measurePdfTextEm(line)), 0) * font / 2 + pad;
+        const bottom = y - font * 0.25 - pad;
+        const top = y + (wrapped.length - 1) * lineStep * ptPerUnit + font + pad;
+        const box = [{ x: x - w, y: bottom }, { x: x + w, y: bottom },
+          { x: x + w, y: top }, { x: x - w, y: top }];
+        const cuts = hasBreaks ? dimensionStrokeBreaks(entity, g, doc) : [];
+        const paths = hasBreaks ? sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'arc'))
+          : [sampleArc(g.arc, undefined, 24)];
+        for (const path of paths) {
+          for (const part of outsideArcLabel(path.map(tx), box)) ops.push(`${pathOps(part)} S`);
+        }
+        for (const line of sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'segment'))) stroke(line);
+      } else if (hasBreaks) {
         for (const segment of dimensionStrokeSegments(entity, g, doc)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
         stroke(g.jogPath);
@@ -2156,10 +2201,6 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (!hasBreaks && g.ext1Start && g.ext1End) stroke([g.ext1Start, g.ext1End]);
       if (!hasBreaks && g.ext2Start && g.ext2End) stroke([g.ext2Start, g.ext2End]);
-      const basePos = computeDimensionTextPos(g, th);
-      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
-      const wrapped = wrapDimLabel(g.label, wrapW, th);
-      const lineStep = th * 1.2;
       const upX = -Math.sin(g.textAngle);
       const upY = Math.cos(g.textAngle);
       for (let li = 0; li < wrapped.length; li++) {
