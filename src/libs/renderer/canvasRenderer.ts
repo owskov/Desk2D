@@ -1854,6 +1854,30 @@ function getCachedDof(doc: CadDocument): ParametricDofAnalysis | null {
   return getCachedParametricDof(doc);
 }
 
+// DIMARC uses a horizontal label even on a diagonal radius. Exclude its ink
+// from this stroke only, without painting over the grid or other entities.
+function clipArcLengthLabel(
+  ctx: CanvasRenderingContext2D, center: Point2D, extent: number, baseline: Point2D,
+  lines: string[], fontSize: number, lineStep: number,
+): void {
+  let halfWidth = 0;
+  let ascent = 0;
+  let descent = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const m = ctx.measureText(lines[i]);
+    const above = (lines.length - 1 - i) * lineStep;
+    halfWidth = Math.max(halfWidth, m.width / 2, m.actualBoundingBoxLeft ?? 0, m.actualBoundingBoxRight ?? 0);
+    ascent = Math.max(ascent, above + (m.actualBoundingBoxAscent ?? fontSize));
+    descent = Math.max(descent, (m.actualBoundingBoxDescent ?? fontSize * 0.25) - above);
+  }
+  const gap = Math.max(2, fontSize * 0.12);
+  ctx.beginPath();
+  ctx.rect(center.x - extent, center.y - extent, 2 * extent, 2 * extent);
+  ctx.rect(baseline.x - halfWidth - gap, baseline.y - ascent - gap,
+    2 * (halfWidth + gap), ascent + descent + 2 * gap);
+  ctx.clip('evenodd');
+}
+
 function drawEntity(
   ctx: CanvasRenderingContext2D,
   entity: CadEntity,
@@ -2429,6 +2453,21 @@ function drawEntity(
         }
       };
 
+      const fontSize = dc.isPaperSpace ? Math.max(2.5, th * zoom * 1.05) : Math.max(6, th * zoom * 1.05);
+      const tp = toScreen(computeDimensionTextPos(g, th));
+      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+      const wrappedLines = wrapDimLabel(g.label, wrapW, th);
+      const lineStepPx = fontSize * 1.2;
+      ctx.save();
+      ctx.font = `600 ${fontSize}px "Inter", "Segoe UI", Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      const labelArc = entity.dimType === 'arcLength' && !dc.isPaperSpace && g.arc;
+      if (labelArc) {
+        ctx.save();
+        const extent = (labelArc.radius + Math.abs(ds.extExtend * sc)) * zoom + ctx.lineWidth + 1;
+        clipArcLengthLabel(ctx, toScreen(labelArc.center), extent, tp, wrappedLines, fontSize, lineStepPx);
+      }
       if (hasBreaks) {
         // Draw only surviving stroke pieces. Background overpainting would also erase
         // the geometry crossing the dimension and make exports disagree with canvas.
@@ -2440,12 +2479,14 @@ function drawEntity(
           ctx.lineTo(b.x, b.y);
         }
         ctx.stroke();
+        if (labelArc) ctx.restore();
         drawResolvedTicks();
       } else if (g.arc) {
         const c = toScreen(g.arc.center);
         ctx.beginPath();
         ctx.arc(c.x, c.y, g.arc.radius * zoom, -g.arc.startAngle, -g.arc.endAngle, true);
         ctx.stroke();
+        if (labelArc) ctx.restore();
         drawResolvedTicks();
       } else if (!(entity.dimType === 'jogged' && entity.jogPoint)) {
         const a = toScreen(g.dimLineStart);
@@ -2457,17 +2498,8 @@ function drawEntity(
         drawResolvedTicks();
       }
 
-      const fontSize = dc.isPaperSpace ? Math.max(2.5, th * zoom * 1.05) : Math.max(6, th * zoom * 1.05);
-      const tp = toScreen(computeDimensionTextPos(g, th));
-      ctx.save();
       ctx.translate(tp.x, tp.y);
       ctx.rotate(-g.textAngle);
-      ctx.font = `600 ${fontSize}px "Inter", "Segoe UI", Arial, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'alphabetic';
-      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
-      const wrappedLines = wrapDimLabel(g.label, wrapW, th);
-      const lineStepPx = fontSize * 1.2;
       for (let li = 0; li < wrappedLines.length; li++) {
         ctx.fillText(wrappedLines[li], 0, (li - (wrappedLines.length - 1)) * lineStepPx);
       }
