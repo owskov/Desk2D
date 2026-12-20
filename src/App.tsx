@@ -373,7 +373,7 @@ import {
 } from '@core/sidePanelLayout';
 import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
-import { ToolDockHost } from './components/Wave1ToolPanels';
+import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
@@ -9605,7 +9605,9 @@ export const App: React.FC = () => {
           />
         )}
 
-        {toolPanel && (
+        {/* Keep calculator entries in this window while its dock is closed. */}
+        <QuickCalcPanel open={toolPanel?.id === 'calc'} uiLang={uiLang} onClose={closeToolPanel} />
+        {toolPanel && toolPanel.id !== 'calc' && (
           <ToolDockHost
             panel={toolPanel}
             doc={doc}

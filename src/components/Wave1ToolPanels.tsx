@@ -604,12 +604,16 @@ export const NamedViewsPanel: React.FC<NamedViewsPanelProps> = ({
   );
 };
 
-export const QuickCalcPanel: React.FC<{ uiLang: AppLanguage; onClose: () => void }> = ({ uiLang, onClose }) => {
+export const QuickCalcPanel = React.memo(function QuickCalcPanel({
+  open, uiLang, onClose,
+}: { open: boolean; uiLang: AppLanguage; onClose: () => void }) {
   const { tr } = useUiI18n();
   const [expr, setExpr] = useState('25.4 * 12');
   const [uVal, setUVal] = useState(100);
   const [fromU, setFromU] = useState<CadUnit>('mm');
   const [toU, setToU] = useState<CadUnit>('in');
+
+  if (!open) return null;
 
   const result = parseNumberExpr(expr);
   const toMm: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
@@ -672,7 +676,7 @@ export const QuickCalcPanel: React.FC<{ uiLang: AppLanguage; onClose: () => void
       </div>
     </ToolDock>
   );
-};
+});
 
 interface PurgePanelProps {
   doc: CadDocument;
@@ -2265,9 +2269,6 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
         onDelete={onDeleteNamedView}
       />
     );
-  }
-  if (panel.id === 'calc') {
-    return <QuickCalcPanel uiLang={uiLang} onClose={onClose} />;
   }
   if (panel.id === 'purge') {
     return (
