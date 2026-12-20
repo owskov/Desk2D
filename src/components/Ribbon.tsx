@@ -545,8 +545,20 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           if (event.detail > 0) event.currentTarget.blur();
           const strip = rowRef.current?.querySelector<HTMLElement>('.cad-ribbon-strip');
           if (!strip || !scrollEdges[side]) return;
-          const widest = Math.max(...Array.from(strip.children, el => el.clientWidth));
-          strip.scrollBy((left ? -1 : 1) * Math.max(80, strip.clientWidth - widest), 0);
+          const groups = Array.from(strip.children);
+          const end = strip.scrollWidth - strip.clientWidth;
+          const start = strip.getBoundingClientRect().left - strip.scrollLeft;
+          // Jump only if the two end views together expose every complete group.
+          const covered = uiLang !== 'en' && groups.every(group => {
+            const box = group.getBoundingClientRect();
+            return box.right - start <= strip.clientWidth + 0.5 || box.left - start >= end - 0.5;
+          });
+          if (covered) {
+            strip.scrollLeft = left ? 0 : end;
+          } else {
+            const widest = Math.max(...groups.map(el => el.clientWidth));
+            strip.scrollBy((left ? -1 : 1) * Math.max(80, strip.clientWidth - widest), 0);
+          }
         }}>
         <svg width="16" height="22" viewBox="0 0 16 22" fill="none" stroke="currentColor"
           strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

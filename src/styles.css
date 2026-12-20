@@ -10851,6 +10851,75 @@ div.ribbon-smart-wide {
   .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.large { padding-inline: 1px; }
   .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .ribbon-group { padding-inline: 1px; }
 }
+/* Reserve the actual width of the translated block actions, even when
+   their labels need more room than the layer picker. */
+@media (min-width: 1024px) and (max-width: 1599px) {
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .layer-quick-col {
+    min-width: 114px;
+  }
+}
+
+/* Translated Home: use more of the existing 92px strip height in exchange
+   for horizontal space. Keep menus outside the transformed tool rows. */
+@supports (width: calc-size(max-content, size * .88)) {
+  @media (min-width: 1024px) and (max-width: 1889px) {
+    .ribbon-row:not(:lang(en)):has(.ribbon-welcome) {
+      --home-width: .88;
+      --home-large: 66px;
+      --home-small: 22px;
+      --home-more: 26px;
+      & .cad-ribbon-strip { padding: 0 2px; gap: 1px; }
+      & .ribbon-group {
+        padding-inline: 1px;
+        min-width: 0;
+        width: calc-size(max-content, size * var(--home-width));
+      }
+      /* Align right edges so unscaled boxes cannot extend the scroll
+         range past the last visible tool. */
+      & .ribbon-group-body {
+        width: max-content;
+        align-self: flex-end;
+        transform-origin: right center;
+        transform: scaleX(var(--home-width));
+      }
+      & .ribbon-col { gap: 0; }
+      & .ribbon-group-body .cad-tool-btn.large { min-height: var(--home-large); }
+      & .ribbon-group-body .cad-tool-btn.compact { height: var(--home-small); }
+      & .ribbon-group-title { margin-top: 0; line-height: 12px; }
+      & .ribbon-group-expander { min-height: var(--home-more); padding-block: 0; }
+      & .layer-quick-col { gap: 1px; }
+      & .layer-dropdown { height: 27px; }
+      & .mini-btn { height: 23px; }
+      & .ribbon-welcome {
+        margin-inline: 1px;
+        padding-inline: 3px;
+        height: 78px;
+        align-content: center;
+      }
+      & .ribbon-group-body :is(button, select):focus-visible {
+        z-index: 1;
+        outline-offset: -2px;
+        box-shadow: inset 0 0 0 2px var(--focus);
+      }
+      & .ribbon-group-expander:focus-visible, & .ribbon-welcome:focus-visible {
+        outline-offset: -3px;
+      }
+      @media (max-width: 1260px) {
+        /* Reserve 10px for the native scrollbar. */
+        --home-width: .912;
+        --home-large: 64px;
+        --home-small: 20px;
+        --home-more: 18px;
+        & .cad-ribbon-strip { padding-inline: 1px; }
+        & .ribbon-welcome { padding-inline: 2px; }
+        & .layer-dropdown { height: 26px; }
+      }
+      @media (min-width: 1450px) and (max-width: 1599px), (min-width: 1720px) {
+        --home-width: .93;
+      }
+    }
+  }
+}
 .ribbon-welcome:is(:hover, :focus-visible), .ribbon-welcome[data-pending="true"] { border-color: var(--accent); }
 @media (prefers-reduced-motion: no-preference) {
   .ribbon-welcome[data-pending="true"] { animation: welcome-pulse 2.6s ease-in-out infinite; }
