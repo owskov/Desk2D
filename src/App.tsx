@@ -9919,12 +9919,12 @@ export const App: React.FC = () => {
         aiEnabled={aiEnabled}
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
+        multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
         notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
           <>
             {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}
             {(fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
-              <div className={fileNotice && !importProgress && (!errorReportOffer || dialog === 'feedback')
-                ? 'cli-import-overlay' : 'cli-notices'}>
+              <div className="cli-notices">
                 {errorReportOffer && dialog !== 'feedback' && (
                   <div
                     className="sw-update-banner error-report-banner"

@@ -55,6 +55,7 @@ interface CommandBarProps {
   inputRef: React.RefObject<HTMLInputElement | null>;
   historyExpanded?: boolean;
   notice?: React.ReactNode;
+  multipleNotices?: boolean;
   onToggleHistory?: () => void;
   onClearLogs?: () => void;
   onSubmit: (value: string, inputMeta?: CommandPointMeta) => void;
@@ -67,6 +68,9 @@ interface HistoryProps {
   ids: number[];
   reset: number;
   emptyText?: string;
+  // Include width changes in the same snapshot as the rows.
+  besideTools: boolean;
+  multipleNotices?: boolean;
 }
 
 // Each pane owns its scroll intent. Snapshot the old DOM before React changes
@@ -85,6 +89,10 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
     // A reflow can clamp scrollTop before ResizeObserver runs.
     if (pane.clientWidth !== this.width || pane.clientHeight !== this.height) return;
     const origin = pane.getBoundingClientRect().top + pane.clientTop;
+    const tail = pane.lastElementChild as HTMLElement;
+    if (tail.style.height && pane.scrollTop <= pane.scrollHeight - pane.clientHeight - tail.offsetHeight) {
+      tail.style.removeProperty('height');
+    }
     this.scroll = pane.scrollTop;
     this.anchor = readPosition(ids, this.scroll, pane.scrollHeight - pane.clientHeight, i => {
       const rect = pane.children[i].getBoundingClientRect();
@@ -95,13 +103,21 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
   private restore(before: number[], anchor: ReadingPosition) {
     const pane = this.pane.current!;
     const target = resolvePosition(anchor, before, this.props.ids);
+    // Clear temporary scroll range before measuring the new natural bottom.
+    const tail = pane.lastElementChild as HTMLElement;
+    tail.style.removeProperty('height');
     if (target.kind === 'bottom') {
       pane.scrollTop = pane.scrollHeight;
       this.anchor = null;
     } else {
       const origin = pane.getBoundingClientRect().top + pane.clientTop;
       const row = pane.children[target.index].getBoundingClientRect();
-      pane.scrollTop = correctedScroll(pane.scrollTop, { top: row.top - origin, height: row.height }, target.top);
+      const wanted = correctedScroll(pane.scrollTop, { top: row.top - origin, height: row.height }, target.top);
+      // Unwrapping can put a manual anchor just beyond the new scroll range.
+      // Keep only the missing distance, never reserve space in follow mode.
+      const extra = Math.ceil(wanted - (pane.scrollHeight - pane.clientHeight));
+      if (extra > 0 && target.kind === 'retained') tail.style.height = extra + 'px';
+      pane.scrollTop = wanted;
       this.anchor = { id: this.props.ids[target.index], top: target.top };
     }
     this.scroll = pane.scrollTop;
@@ -172,6 +188,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   inputRef,
   historyExpanded = false,
   notice,
+  multipleNotices,
   onToggleHistory,
   onClearLogs,
   onSubmit,
@@ -468,9 +485,40 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     }
   };
 
+  const popup = verifiedSuggestions.length > 0 && (
+      <div className="cli-autocomplete">
+        {verifiedSuggestions.map((entry, idx) => {
+          const s = entry.meta;
+          return (
+            <button
+              key={s.name}
+              type="button"
+              className={`cli-auto-item ${userPickedAuto && idx === selectedAuto ? 'active' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                submitValue(entry.submitToken);
+              }}
+            >
+              <span className="cli-auto-name">{s.name}</span>
+              {entry.validAliases.length > 0 && (
+                <span className="cli-auto-alias">({entry.validAliases.join(', ')})</span>
+              )}
+              {showPreviewFeatures && isCommandInPreview(s.name) && (
+                <span className="preview-badge">{tr("Preview")}</span>
+              )}
+              <span className="cli-auto-desc">{localizeCommandMeta(s, uiLang).description}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  const hasTools = !!notice || (historyExpanded && verifiedSuggestions.length > 0);
   return (
-    <div className="cad-cli">
-      {notice}
+    <div className="cad-cli" data-expanded={historyExpanded} data-tools={hasTools} data-multiple={multipleNotices}>
+      <div className="cli-tools">
+        {notice}
+        {historyExpanded && popup}
+      </div>
       {/* Expanded Command History Text Window (F2 / TEXTSCR) */}
       {historyExpanded && (
         <div
@@ -516,41 +564,13 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               )}
             </div>
           </div>
-          <HistoryPane lines={logs} ids={logIds} reset={logReset} emptyText={tUi('cli.history.empty', uiLang)} />
+          <HistoryPane besideTools={hasTools} lines={logs} ids={logIds} reset={logReset} emptyText={tUi('cli.history.empty', uiLang)} />
         </div>
       )}
 
-      {/* Autocomplete Popup */}
-      {verifiedSuggestions.length > 0 && (
-        <div className="cli-autocomplete">
-          {verifiedSuggestions.map((entry, idx) => {
-            const s = entry.meta;
-            return (
-              <button
-                key={s.name}
-                type="button"
-                className={`cli-auto-item ${userPickedAuto && idx === selectedAuto ? 'active' : ''}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  submitValue(entry.submitToken);
-                }}
-              >
-                <span className="cli-auto-name">{s.name}</span>
-                {entry.validAliases.length > 0 && (
-                  <span className="cli-auto-alias">({entry.validAliases.join(', ')})</span>
-                )}
-                {showPreviewFeatures && isCommandInPreview(s.name) && (
-                  <span className="preview-badge">{tr("Preview")}</span>
-                )}
-                <span className="cli-auto-desc">{localizeCommandMeta(s, uiLang).description}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
+      {!historyExpanded && popup}
       {/* Command Log History */}
-      <HistoryPane {...compact} reset={logReset} />
+      <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} {...compact} reset={logReset} />
 
       {/* Prompt + Clickable Option Chips + Input */}
       <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
