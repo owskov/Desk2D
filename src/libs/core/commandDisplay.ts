@@ -97,12 +97,16 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   return line;
 }
 
+export function drawingCounts(entities: number, layers: number): string {
+  return `${entities} ${entities === 1 ? 'entity' : 'entities'}, ${layers} ${layers === 1 ? 'layer' : 'layers'}`;
+}
+
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
-  if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,
+  if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/,
     (_, file, count, layers, details) => `Åbnede ${file} (${count} ${count === '1' ? 'objekt' : 'objekter'}, ${layers} lag i filen)${details}.`);
   if (/^AI Assistant updated drawing \([^)]+\)\.$/.test(line)) return 'AI-assistenten opdaterede tegningen.';
   if (/^(RECTANG|CIRCLE) created \(.+\)\.$/.test(line)) return line.replace(' created ', ' oprettet ');

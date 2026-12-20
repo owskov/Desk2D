@@ -10747,12 +10747,18 @@ div.ribbon-smart-wide {
 @media (min-width: 1001px) {
   .cad-workspace:has(> .dock-flyout.left-dock) { --prompt-left: var(--left-dock-width); }
   .cad-workspace:has(> .dock-flyout.right-dock) { --prompt-right: var(--right-dock-width); }
-  .cad-workspace:has(> .dock-flyout) .canvas-banner-stack:has(> .drafting-prompt) {
+  .cad-workspace:has(> .dock-flyout) .canvas-banner-stack:has(> .drafting-prompt, > .selection-prompt),
+  .cad-workspace:has(> .dock-flyout) .command-outcome-bar {
     left: var(--prompt-left, 0px);
     right: var(--prompt-right, 0px);
     margin-inline: auto;
     transform: none;
     max-width: calc(100% - var(--prompt-left, 0px) - var(--prompt-right, 0px) - 24px);
+  }
+  .cad-workspace:has(> .dock-flyout) .command-outcome-bar {
+    width: max-content;
+    max-width: min(760px, calc(100% - var(--prompt-left, 0px) - var(--prompt-right, 0px) - 24px));
+    overflow-wrap: anywhere;
   }
 }
 

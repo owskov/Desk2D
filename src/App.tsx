@@ -378,6 +378,7 @@ import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/Comma
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
+import { drawingCounts } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -797,9 +798,33 @@ function buildDockHeaderControls(
  * holds the App render that showed the notice (and every drawing open then): a "too large to open" notice used to
  * keep the closed drawings alive for its 7 seconds, so re-opening right after closing them was refused again.
  */
-function clearNoticeAfter(setNotice: (next: null) => void, ms: number): () => void {
-  const timer = window.setTimeout(() => setNotice(null), ms);
-  return () => window.clearTimeout(timer);
+function clearNoticeAfter(el: HTMLElement, setNotice: (next: null) => void, ms: number): () => void {
+  let timer: number | undefined;
+  let pressed: number | undefined;
+  const pause = () => window.clearTimeout(timer);
+  const resume = () => {
+    pause();
+    if (pressed === undefined && !el.matches(':hover, :focus-within')) {
+      timer = window.setTimeout(() => setNotice(null), ms);
+    }
+  };
+  // A press can end outside the notice. Keep the target alive until release.
+  const events = new AbortController();
+  const options = { signal: events.signal, capture: true };
+  el.addEventListener('pointerenter', pause, options);
+  el.addEventListener('pointerleave', resume, options);
+  el.addEventListener('focusin', pause, options);
+  el.addEventListener('focusout', resume, options);
+  el.addEventListener('pointerdown', e => { pressed = e.pointerId; pause(); }, options);
+  const release = (e: PointerEvent) => {
+    if (pressed !== e.pointerId) return;
+    pressed = undefined;
+    resume();
+  };
+  window.addEventListener('pointerup', release, options);
+  window.addEventListener('pointercancel', release, options);
+  resume();
+  return () => { pause(); events.abort(); };
 }
 
 /** Isolate canvas rendering errors so open tabs, autosave, and Save/Export controls stay alive. */
@@ -4620,6 +4645,7 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const fileNoticeRef = useRef<HTMLDivElement>(null);
   const updatedNotice = trFmt("Desk2D updated to v{v0}.", { v0: appUpdate.currentVersion }, uiLang);
   useEffect(() => {
     if (appUpdate.storeReceipt === 'verified') {
@@ -4645,8 +4671,11 @@ export const App: React.FC = () => {
   const showingWelcome = welcome && !dialog && (welcome.manual || (startupReady && !activeCommand &&
     tabs.length === 1 && currentTab.tabId === initialTabId && !currentTab.dirty));
   const pauseUpdateNotice = fileNotice === updatedNotice && (!startupReady || showingWelcome || !!dialog);
-  useEffect(() => (fileNotice && !checkingSave && !pauseUpdateNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined),
-    [fileNotice, pauseUpdateNotice, checkingSave]);
+  useEffect(() => {
+    if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice) {
+      return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
+    }
+  }, [fileNotice, pauseUpdateNotice, checkingSave]);
 
   const handleExportWBlock = useCallback((req?: WBlockRequest) => {
     try {
@@ -7009,7 +7038,7 @@ export const App: React.FC = () => {
           recordUsageFileOpen('svg');
           setLogs((prev) => [
             ...prev.filter((line) => !line.startsWith('Loaded sample "')).slice(-500),
-            `Opened "${file.name}" (${res.entityCount} entities, ${res.doc.layers.length} layers) [Vector SVG].`,
+            `Opened "${file.name}" (${drawingCounts(res.entityCount, res.doc.layers.length)}) [Vector SVG].`,
             ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
           ]);
           return;
@@ -7195,7 +7224,7 @@ export const App: React.FC = () => {
         setLogs((prev) => [
           ...prev.filter((line) => !line.startsWith('Loaded sample "')).slice(-500),
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
-          `Opened "${file.name}" (${opened.entities.length} entities, ${sourceLayerCount ?? opened.layers.length} layers)${extraMsg}.`,
+          `Opened "${file.name}" (${drawingCounts(opened.entities.length, sourceLayerCount ?? opened.layers.length)})${extraMsg}.`,
         ]);
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
@@ -9953,7 +9982,14 @@ export const App: React.FC = () => {
                   </div>
                 )}
                 {fileNotice && (
-                  <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice">
+                  <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice"
+                    ref={fileNoticeRef}
+                    onKeyDown={e => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setFileNotice(null);
+                      }
+                    }}>
                     <span className="sw-update-banner__text">{fileNotice}</span>
                     {fileNotice === copyRequiredNotice && copyRequiredTab.current === currentTab.tabId && (
                       <button type="button" className="sw-update-banner__btn" onClick={() => {

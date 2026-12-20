@@ -2,6 +2,18 @@ import type { Point2D } from '@geom/index';
 
 export type ScreenRect = Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;
 
+/** Side flyouts cover the drawing without resizing it. Docked panels already consume layout space. */
+export function visiblePaneSpan(left: number, width: number, panels: readonly Pick<ScreenRect, 'left' | 'right'>[]) {
+  let start = left;
+  let end = left + width;
+  for (const rect of panels) {
+    if (rect.left <= left) start = Math.max(start, rect.right);
+    if (rect.right >= left + width) end = Math.min(end, rect.left);
+  }
+  if (end - start < 40) return { width, offset: 0 };
+  return { width: end - start, offset: (start + end - 2 * left - width) / 2 };
+}
+
 export interface WorldBounds {
   minX: number;
   minY: number;

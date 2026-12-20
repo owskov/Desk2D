@@ -1,5 +1,6 @@
 import { flushSync } from 'react-dom';
 import { commandPrompt } from '@core/commandDisplay';
+import { visiblePaneSpan } from '../libs/ui/fitAroundPanels';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   bumpTestOverlayPaintRevision,
@@ -436,11 +437,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (isBBoxValid(bb)) {
       const sz = bboxSize(bb);
       const c = bboxCenter(bb);
+      // Sample flyouts only when fitting extents. Opening a panel must not move the drawing.
+      const viewport = containerRef.current;
+      const docks = viewport?.closest('.cad-workspace')?.querySelectorAll(':scope > .cad-dock-panel.dock-flyout');
+      const span = visiblePaneSpan((viewport?.getBoundingClientRect().left ?? 0) + pane.x, pane.w,
+        Array.from(docks ?? [], dock => dock.getBoundingClientRect()));
       const zoom = Math.max(
         MIN_CAMERA_ZOOM,
-        Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / Math.max(sz.width, 10), pane.h / Math.max(sz.height, 10)) * 0.85),
+        Math.min(MAX_CAMERA_ZOOM, Math.min(span.width / Math.max(sz.width, 10), pane.h / Math.max(sz.height, 10)) * 0.85),
       );
-      nextCam = { x: c.x, y: c.y, zoom };
+      nextCam = { x: c.x - span.offset / zoom, y: c.y, zoom };
     }
     if (pane.index === 0) onCamChangeRef.current(nextCam);
     else setPaneCameras((prev) => ({ ...prev, [pane.index]: nextCam }));
@@ -3000,7 +3006,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
 
         {!activeCommand && selectionBox && doc.activeSpace === 'model' && (
-          <div className="canvas-command-banner" data-testid="canvas-selection-box-banner">
+          <div className="canvas-command-banner selection-prompt" data-testid="canvas-selection-box-banner">
             <span className="cmd-badge">{selectionBox.crossing ? 'CROSSING' : 'WINDOW'}</span>
             <span className="cmd-prompt">
               {__tr("Specify opposite corner — click to select · Esc to cancel")}

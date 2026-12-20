@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { suggestGuideCommands } from './aliasOps';
 import { resolveCommandName, resolveGuideCommand, searchCommands } from './commands';
-import { commandPrompt, danishHistoryLine } from './commandDisplay';
+import { commandPrompt, danishHistoryLine, drawingCounts } from './commandDisplay';
 
 describe('command display during guided drafting', () => {
   it('recognizes localized dimension prompts without expanding executable aliases', () => {
@@ -77,6 +77,10 @@ describe('command display during guided drafting', () => {
   });
 
   it('distinguishes messages from typed commands and preserves filenames', () => {
+    expect(drawingCounts(0, 0)).toBe('0 entities, 0 layers');
+    expect(drawingCounts(2, 1)).toBe('2 entities, 1 layer');
+    expect(drawingCounts(1, 2)).toBe('1 entity, 2 layers');
+    expect(danishHistoryLine(`Opened "test.dxf" (${drawingCounts(1, 1)}).`)).toBe('Åbnede "test.dxf" (1 objekt, 1 lag i filen).');
     expect(danishHistoryLine('Opened "test.dxf" (9 entities, 2 layers).')).toBe('Åbnede "test.dxf" (9 objekter, 2 lag i filen).');
     expect(danishHistoryLine('AI Assistant updated drawing (cad_add_entities).')).toBe('AI-assistenten opdaterede tegningen.');
     expect(danishHistoryLine('Unknown command "xyzL". Type HELP for all 155+ commands.')).toBe('Ukendt kommando "xyzL". Skriv HELP for at se alle kommandoer.');
