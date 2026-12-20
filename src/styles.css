@@ -11033,7 +11033,6 @@ div.ribbon-smart-wide {
 }
 @media (min-width: 1024px) and (max-width: 1599px) {
   .cad-topbar { gap: 3px; padding-inline: 3px; }
-  .cad-topbar .cad-brand strong { display: none; }
   .cad-topbar :is(.cad-qat, .cad-ribbon-tabs, .cad-topbar-right) { gap: 0; margin-left: 0; }
   .cad-topbar .cad-ribbon-tabs { flex-grow: 1; justify-content: space-evenly; }
   .cad-topbar .qat-sep { margin: 0; }
@@ -11050,6 +11049,7 @@ div.ribbon-smart-wide {
   .cad-topbar .cad-ribbon-tabs .ribbon-tab-btn { padding-inline: 5px; }
 }
 @media (min-width: 1024px) and (max-width: 1380px) {
+  .cad-topbar .cad-brand strong { display: none; }
   .cad-topbar .cad-ribbon-tabs .ribbon-tab-btn { padding-inline: 3px; }
 }
 @media (min-width: 1024px) and (max-width: 1320px) {
