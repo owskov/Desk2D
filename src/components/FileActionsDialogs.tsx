@@ -8,6 +8,7 @@ import {
 import {
   BatchExportFormat,
   BatchPdfConfig,
+  deduplicateBatchFileNames,
   sanitizeDrawingBaseName,
   SaveAsFormat,
   supportsSaveToDirectoryPicker,
@@ -774,8 +775,12 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const [pdfA, setPdfA] = useState(false);
   const [includeAllLayouts, setIncludeAllLayouts] = useState(false);
 
+  // Resizing changes tab summaries (camera), not the user's export choices.
+  const wasOpen = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    const opening = open && !wasOpen.current;
+    wasOpen.current = open;
+    if (!opening) return;
     setFormat(initialFormat);
     setSelectedIds(new Set(tabs.map((t) => t.tabId)));
     setArchiveBaseName(defaultArchiveNameForFormat(initialFormat));
@@ -786,6 +791,20 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
 
   const isPdf = format === 'pdf-merged' || format === 'pdf-zip';
   const selectedTabs = tabs.filter((t) => selectedIds.has(t.tabId));
+  // Match the ZIP writer's selection order even when only one duplicate is checked.
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const tab of tabs) {
+    const name = tab.displayFileName.toLowerCase();
+    if (seen.has(name)) duplicates.add(name);
+    seen.add(name);
+  }
+  const destinations = new Map<string, string>();
+  if (!isPdf && duplicates.size) {
+    const ext = format.replace('-zip', '');
+    const names = deduplicateBatchFileNames(selectedTabs.map(t => ({ baseName: t.docName, ext })));
+    selectedTabs.forEach((t, i) => destinations.set(t.tabId, names[i]));
+  }
   const totalSheets = includeAllLayouts
     ? selectedTabs.reduce((acc, t) => acc + Math.max(1, t.layoutCount), 0)
     : selectedTabs.length;
@@ -901,6 +920,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
             <div className="batch-tab-checklist" data-testid="batch-tab-checklist">
               {tabs.map((t) => {
                 const checked = selectedIds.has(t.tabId);
+                const duplicate = duplicates.has(t.displayFileName.toLowerCase());
                 return (
                   <label key={t.tabId} className={`batch-tab-row ${checked ? 'checked' : ''}`}>
                     <input
@@ -909,8 +929,12 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                       onChange={() => toggleTab(t.tabId)}
                     />
                     <span className="batch-tab-name">
+                      {duplicate && <strong>#{t.index + 1} </strong>}
                       {t.displayFileName}
                       {t.dirty ? ' *' : ''}
+                      {duplicate && checked && destinations.has(t.tabId) && (
+                        <span className="batch-destination"> &rarr; {destinations.get(t.tabId)}</span>
+                      )}
                       {t.beditBlockName ? ` [BEDIT: ${t.beditBlockName}]` : ''}
                     </span>
                     <span className="batch-tab-meta">

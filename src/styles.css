@@ -7668,6 +7668,10 @@ html, body, #root {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.batch-tab-name:has(strong) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .batch-tab-meta {
   font-family: var(--font-mono);
   font-size: 10.5px;
