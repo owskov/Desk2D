@@ -41,6 +41,7 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
   if (translated !== prompt.slice(start) || lang !== 'da') return prompt.slice(0, start) + translated;
   const instruction = instructions.get(prompt.slice(start));
   if (instruction) return prompt.slice(0, start) + instruction;
+  if (prompt.startsWith('FILLET ')) return danishFilletPrompt(prompt);
   if (prompt.startsWith('TEXT ')) return prompt
     .replace('Specify start point', 'Angiv startpunkt')
     .replace('Specify center point', 'Angiv centrum')
@@ -95,6 +96,42 @@ const messages = new Map([
   ['Settings: Preview / Experimental Features ENABLED.', 'Indstillinger: Eksperimentelle funktioner er slået til.'],
   ['Settings: Preview / Experimental Features DISABLED.', 'Indstillinger: Eksperimentelle funktioner er slået fra.'],
 ]);
+
+function isFilletRadius(text: string): boolean {
+  const value = Number(text);
+  return Number.isFinite(value) && value >= 0 && String(value) === text;
+}
+
+function danishFilletPrompt(prompt: string): string {
+  if (prompt === 'FILLET Enter fillet radius:') return 'FILLET Angiv afrundingsradius:';
+  if (prompt === 'FILLET (R=0 Sharp Corner) Select first line:') return 'FILLET (R=0, skarpt hjørne) Vælg første linje:';
+  const match = /^FILLET \((Radius|R)=([^)]+)\) (.+)$/.exec(prompt);
+  if (!match || !isFilletRadius(match[2])) return prompt;
+  const [, label, radius, instruction] = match;
+  if (label === 'Radius') {
+    return instruction === 'Select first line or [Radius/Polyline/R=0]:'
+      ? `FILLET (Radius=${radius}) Vælg første linje eller [Radius/Polyline/R=0]:`
+      : prompt;
+  }
+  switch (instruction) {
+    case 'Select first line:': return `FILLET (R=${radius}) Vælg første linje:`;
+    case 'Select second line or arc:': return `FILLET (R=${radius}) Vælg anden linje eller bue:`;
+    case 'Select first line or arc [Radius/Polyline]:': return `FILLET (R=${radius}) Vælg første linje eller bue [Radius/Polyline]:`;
+    default: return prompt;
+  }
+}
+
+function danishFilletResult(line: string): string {
+  const match = /^FILLET: (?:Sharp corner created|Applied radius (\S+))(?: \(removed ([1-9]\d*) invalidated constraint\(s\)\))?\.( Use RESTORECORNER to restore the sharp intersection\.)?$/.exec(line);
+  if (!match) return line;
+  const [, radius, count, restore] = match;
+  if (radius && !isFilletRadius(radius)) return line;
+  if (restore && !radius) return line;
+  let result = radius ? `FILLET: Afrunding med radius ${radius} oprettet.` : 'FILLET: Skarpt hjørne oprettet.';
+  if (count) result += count === '1' ? ' 1 binding fjernet.' : ` ${count} bindinger fjernet.`;
+  if (restore) result += ' Brug RESTORECORNER til at genskabe den skarpe skæring.';
+  return result;
+}
 
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
@@ -163,6 +200,7 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('POLYGON ')) return line
     .replace(/^POLYGON created \((\d+) sides, R=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, R=$2).')
     .replace(/^POLYGON \(Edge\) created \((\d+) sides, edge=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, kantlængde $2).');
+  if (line.startsWith('FILLET: ')) return danishFilletResult(line);
   if (line.startsWith('OFFSET: ')) return line.replace(/^OFFSET: Created offset copy at distance (.+)\.$/, 'OFFSET: Parallel kopi oprettet med afstanden $1.');
   if (line.startsWith('NEW: ')) return line.replace(/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Åbnede en tom $1-tegning $2.');
   if (line.startsWith('DIM')) return line.replace(/^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/,
