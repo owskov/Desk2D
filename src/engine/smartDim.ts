@@ -24,7 +24,9 @@ function fitPart(plan: AutoDimensionResult, preview: boolean): CommandActionResu
   // The prompt floats over the top of the canvas. At laptop widths the command
   // options can wrap and reduce its height after the first zoom has run.
   const height = box.maxY - box.minY;
-  return { window: [{ x: box.minX, y: box.minY - (preview ? height * 0.11 : 0) },
+  // The partial-selection warning can push the input onto another row.
+  const bottomPadding = plan.partialSelection ? 0.16 : 0.11;
+  return { window: [{ x: box.minX, y: box.minY - (preview ? height * bottomPadding : 0) },
     { x: box.maxX, y: box.maxY + (preview ? height * 0.18 : 0) }], onlyIfClipped: !tinyText };
 }
 
