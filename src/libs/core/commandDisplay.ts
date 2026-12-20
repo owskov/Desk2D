@@ -108,6 +108,11 @@ export function danishHistoryLine(line: string): string {
     const hint = boundary[1] ? ' Åbning nær ' + boundary[1] + '.' : '';
     return 'BOUNDARY: Intet lukket område ved klikpunktet.' + hint;
   }
+  const createdBoundary = /^BOUNDARY: Created closed polyline boundary \(([3-9]|[1-9]\d+) vertices(, gap-bridged)?\)\.$/.exec(line);
+  if (createdBoundary) {
+    const bridge = createdBoundary[2] ? ' Åbningen er lukket i den nye kontur.' : '';
+    return `BOUNDARY: Lukket polylinje med ${createdBoundary[1]} punkter oprettet.${bridge}`;
+  }
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,

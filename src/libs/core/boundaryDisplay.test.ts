@@ -10,6 +10,30 @@ const missDa = 'BOUNDARY: Intet lukket område ved klikpunktet.';
 const hint = ' Open gap near (495.00, 81.00).';
 
 describe.each(['BOUNDARY', 'BO'])('%s display', name => {
+  it.each([false, true])('localizes a successful boundary (bridged: %s) without altering the log', bridged => {
+    const doc = createBlankDocument();
+    doc.settings.hatchGapTolerance = bridged ? 9 : 0;
+    doc.entities = [
+      [395, 30, 495, 30], [495, 30, 495, bridged ? 81 : 90], [495, 90, 395, 90], [395, 90, 395, 30],
+    ].map(([x, y, x2, y2]) => ({
+      ...makeBaseProps(doc), type: 'line', p1: { x, y }, p2: { x: x2, y: y2 },
+    }));
+    const state = startCommand(resolveCommandName(name)!, doc, new Set()).nextState!;
+    const { logs } = handleCommandPoint(state, { x: 445, y: 60 }, doc, 0);
+    const raw = logs![0];
+    const expected = bridged ? 'BOUNDARY: Created closed polyline boundary (5 vertices, gap-bridged).'
+      : 'BOUNDARY: Created closed polyline boundary (4 vertices).';
+    expect(commandHistoryLine(raw, 'en')).toBe(expected);
+    expect(commandHistoryLine(raw, 'da')).toBe(bridged
+      ? 'BOUNDARY: Lukket polylinje med 5 punkter oprettet. Åbningen er lukket i den nye kontur.'
+      : 'BOUNDARY: Lukket polylinje med 4 punkter oprettet.');
+    expect(commandHistoryLine(raw, 'en')).toBe(expected);
+    expect(logs).toEqual([expected]);
+    for (const other of [raw.slice(0, -1), 'TEXT ' + raw, raw.replace('BOUNDARY', 'HATCH'), raw + ' extra', raw.replace(/[45] vertices/, '1 vertices')]) {
+      expect(commandHistoryLine(other, 'da')).toBe(other);
+    }
+  });
+
   it.each([1, 2])('localizes the prompt and raw history with %i gaps', gaps => {
     const doc = createBlankDocument();
     doc.settings.hatchGapTolerance = 0;
