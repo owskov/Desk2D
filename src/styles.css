@@ -10940,6 +10940,90 @@ div.ribbon-smart-wide {
   .cad-topbar:has([data-ribbon-tab='poweredit']) .qat-btn,
   .cad-topbar:has([data-ribbon-tab='poweredit']) .ribbon-tab-btn { padding-inline: 2px; }
 }
+/* Keep focus inside the bar, including the bottom edge of the active tab. */
+.cad-topbar .topbar-label { pointer-events: none; }
+.cad-app .cad-topbar :is(button, select):focus-visible {
+  outline-offset: -2px;
+}
+
+/* Preserve the entire translated placeholder before spending space on branding. */
+@media (min-width: 1024px) and (max-width: 1719px) {
+  .cad-topbar .cad-license-pill { display: none; }
+  .cad-topbar .cad-topbar-right { flex: none; }
+  .cad-topbar .cad-topbar-right .sample-select {
+    flex: none;
+    min-width: 76px;
+    max-width: none;
+  }
+}
+@media (min-width: 1024px) and (max-width: 1599px) {
+  .cad-topbar { gap: 3px; padding-inline: 3px; }
+  .cad-topbar .cad-brand strong { display: none; }
+  .cad-topbar :is(.cad-qat, .cad-ribbon-tabs, .cad-topbar-right) { gap: 0; margin-left: 0; }
+  .cad-topbar .cad-ribbon-tabs { flex-grow: 1; justify-content: space-evenly; }
+  .cad-topbar .qat-sep { margin: 0; }
+  .cad-topbar :is(.qat-btn, .ribbon-tab-btn, .ribbon-tabs-customize-btn, .sample-select) {
+    height: 33px;
+    justify-content: center;
+  }
+  .cad-topbar .ribbon-tabs-customize-btn { margin-left: 0; min-width: 24px; }
+  .cad-topbar .cad-qat .qat-btn, .cad-topbar .cad-topbar-right .qat-btn {
+    padding-inline: 3px;
+    min-width: 24px;
+    gap: 2px;
+  }
+  .cad-topbar .cad-ribbon-tabs .ribbon-tab-btn { padding-inline: 5px; }
+}
+@media (min-width: 1024px) and (max-width: 1380px) {
+  .cad-topbar .cad-ribbon-tabs .ribbon-tab-btn { padding-inline: 3px; }
+}
+@media (min-width: 1024px) and (max-width: 1320px) {
+  .cad-topbar .cad-brand { display: none; }
+  .cad-topbar .cad-qat .qat-btn, .cad-topbar .cad-topbar-right .qat-btn { padding-inline: 2px; }
+}
+@media (min-width: 1024px) and (max-width: 1260px) {
+  .cad-topbar {
+    --label-width: 1;
+    --icon-space: 24px;
+    gap: 2px;
+    padding-inline: 2px;
+  }
+  .cad-topbar .qat-sep,
+  .cad-topbar .qat-btn:has(.topbar-label) > svg { display: none; }
+  .cad-topbar .topbar-symbol {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .cad-topbar .cad-ribbon-tabs .ribbon-tab-btn { padding-inline: 2px; }
+  .cad-topbar .ribbon-tab-btn { display: inline-flex; align-items: center; }
+  .cad-topbar .topbar-label {
+    flex: none;
+    min-width: 0;
+    text-align: left;
+    transform-origin: left center;
+  }
+  /* The 33px-high button retains at least 24/33 of its former width,
+     including the icon and padding. Only the label is condensed. */
+  @supports (width: calc-size(max-content, size * .86)) {
+    .cad-topbar .topbar-label {
+      width: calc-size(max-content, size * var(--label-width));
+      transform: scaleX(var(--label-width));
+    }
+    .cad-topbar :is(.qat-btn:has(svg), .qat-btn:has(.topbar-symbol)) .topbar-label {
+      width: calc-size(max-content, max(size * var(--label-width), (size + var(--icon-space)) * .73 - 6px));
+    }
+  }
+}
+@media (min-width: 1121px) and (max-width: 1159px) {
+  .cad-topbar { --label-width: .94; }
+}
+@media (min-width: 1024px) and (max-width: 1120px) {
+  .cad-topbar { --label-width: .86; --icon-space: 22px; }
+  .cad-topbar .qat-btn:has(.topbar-symbol) { --icon-space: 20px; }
+  .cad-topbar [data-testid="ribbon-help"]:has(.topbar-symbol) { --icon-space: 16px; }
+}
 @media (min-width: 1200px) and (max-width: 1450px) {
   .cli-place-block { gap: 4px; padding-inline: 6px; }
   .cli-place-block .cli-options { gap: 3px; }

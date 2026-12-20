@@ -51,6 +51,18 @@ const RibbonToolContext = createContext<RibbonToolCtxValue>({
   onRunCommand: () => undefined,
 });
 
+// Keep the translated label intact for assistive technology even when the
+// compact toolbar omits a redundant symbol next to the word.
+function TopbarLabel({ children }: { children: string }) {
+  const prefix = children.match(/^[+☀☾⚙?⚑]\s+/u)?.[0];
+  return (
+    <span className="topbar-label">
+      {prefix && <span className="topbar-symbol">{prefix}</span>}
+      {children.slice(prefix?.length ?? 0)}
+    </span>
+  );
+}
+
 const RibbonTabButton: React.FC<{
   tab: RibbonTab;
   label: string;
@@ -69,7 +81,7 @@ const RibbonTabButton: React.FC<{
       className={`ribbon-tab-btn ${activeTab === tab ? 'active' : ''} ${highlighted ? 'cli-tab-match' : ''}`}
       onClick={() => onSelect(tab)}
     >
-      {label}
+      <TopbarLabel>{label}</TopbarLabel>
     </button>
   );
 });
@@ -596,7 +608,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               tr("File Actions: Save As, Save All, Export All as PDF/ZIP, Close All…")
             }
           >
-            {tr("File ▾")}
+            <TopbarLabel>{tr("File ▾")}</TopbarLabel>
           </button>
           <span className="qat-sep" />
           <RibbonHintButton
@@ -606,7 +618,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onNewBlank()}
             title={`New Blank ${props.defaultDrawingFormat.toUpperCase()} Drawing (Ctrl+N in App · Alt+N in Web)`}
           >
-            {tr("+ New")}
+            <TopbarLabel>{tr("+ New")}</TopbarLabel>
           </RibbonHintButton>
           <button
             type="button"
@@ -618,7 +630,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             }}
             title={tr("Open .dwg, .dxf, or .f2d files (Ctrl+O — supports multi-select)")}
           >
-            <CadIcon name="OPEN" size={14} /> {tr("Open", "action")}
+            <CadIcon name="OPEN" size={14} /> <TopbarLabel>{tr("Open", "action")}</TopbarLabel>
           </button>
           <RibbonHintButton
             hintCmd="SAVE"
@@ -627,7 +639,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={props.onSaveProject}
             title={`Save .${props.activeSaveFormat} drawing (Ctrl+S)`}
           >
-            <CadIcon name="SAVE" size={14} /> {tr("Save")}
+            <CadIcon name="SAVE" size={14} /> <TopbarLabel>{tr("Save")}</TopbarLabel>
           </RibbonHintButton>
           <RibbonHintButton
             hintCmd="DWGOUT"
@@ -636,7 +648,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={props.onExportDwg}
             title="Export binary .dwg drawing (DWGOUT)"
           >
-            DWG
+            <TopbarLabel>DWG</TopbarLabel>
           </RibbonHintButton>
           <RibbonHintButton
             hintCmd="PLOT"
@@ -645,7 +657,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('plot')}
             title="Plot / Vector PDF (Ctrl+P)"
           >
-            <CadIcon name="PLOT" size={14} /> PDF
+            <CadIcon name="PLOT" size={14} /> <TopbarLabel>PDF</TopbarLabel>
           </RibbonHintButton>
           <span className="qat-sep" />
           <RibbonHintButton
@@ -752,7 +764,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <option value="blank-in">{tr("Blank Imperial (in)")}</option>
           </select>
           <button type="button" className="qat-btn" onClick={props.onToggleTheme} title={tr("Toggle Dark/Light Canvas Theme")}>
-            {props.theme === 'dark' ? '☀ ' + tr('Light') : '☾ ' + tr('Dark')}
+            <TopbarLabel>{props.theme === 'dark' ? '☀ ' + tr('Light') : '☾ ' + tr('Dark')}</TopbarLabel>
           </button>
           {props.appUpdate && hasActionableAppUpdate(props.appUpdate) && (
             <button
@@ -786,7 +798,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('units')}
             title="Settings: Default DWG/DXF File Type, Units & Preferences (OPTIONS)"
           >
-            {tr("⚙ Settings")}
+            <TopbarLabel>{tr("⚙ Settings")}</TopbarLabel>
           </RibbonHintButton>
           <RibbonHintButton
             hintCmd="HELP"
@@ -795,7 +807,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('help')}
             title="Commands & Keyboard Shortcuts (F1)"
           >
-            {tr("? Help")}
+            <TopbarLabel>{tr("? Help")}</TopbarLabel>
           </RibbonHintButton>
           <RibbonHintButton
             hintCmd="FEEDBACK"
@@ -804,7 +816,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('feedback')}
             title="Report a Bug or Request a Feature with Diagnostics (FEEDBACK / BUG)"
           >
-            {tr("⚑ Feedback")}
+            <TopbarLabel>{tr("⚑ Feedback")}</TopbarLabel>
           </RibbonHintButton>
         </div>
         {aiEnabled && (
