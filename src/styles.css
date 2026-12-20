@@ -9769,6 +9769,22 @@ div.ribbon-smart-wide {
 .cad-header:has([data-ribbon-tab="annotate"].active) .cad-tool-btn.large {
   overflow-wrap: anywhere;
 }
+/* The strip clips outside outlines at its edges. Keep the full two-pixel
+   stroke inside the hit box, including in the Rooms menu. */
+.cad-header:has([data-ribbon-tab="annotate"].active) .cad-ribbon-strip .cad-tool-btn:focus-visible {
+  outline-offset: -2px;
+  border-radius: 0;
+}
+
+/* Balance compound words on the label, independently of the icon. */
+.cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:is(:lang(da), :lang(de)) .cad-tool-btn > span {
+  text-wrap: balance;
+}
+@media (max-width: 1260px) {
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:is(:lang(da), :lang(de)) [data-ribbon-cmd="TEXT"] {
+    padding-inline: 8px;
+  }
+}
 
 /* Preserve the five direct Rooms & Wiring actions on desktop. */
 @media (min-width: 1261px) and (max-width: 1640px) {
@@ -9804,10 +9820,12 @@ div.ribbon-smart-wide {
     & .cad-ribbon-strip { padding: 0 3px; gap: 1px; }
     & .ribbon-group { padding-inline: 1px; }
     & .ribbon-group-body { gap: 0; }
-    & .ribbon-group-title { margin-top: 0; line-height: 12px; }
-    & .ribbon-col { gap: 1px; }
+    & .ribbon-group-title { margin-top: 0; line-height: 11px; }
+    & .ribbon-col { gap: 0 1px; }
     & .ribbon-col .cad-tool-btn.compact {
-      padding-inline: 1px;
+      /* With the scrollbar: two wrapped rows (25px each), one 21px
+         row and the 11px caption fill the available 82px. */
+      padding: 2px 1px;
       gap: 1px;
       height: auto;
       min-height: 21px;
@@ -9818,10 +9836,18 @@ div.ribbon-smart-wide {
     }
     @media (max-width: 1640px) {
       & .ribbon-col:has(> [data-ribbon-cmd="MLEADERALIGN"]) .cad-tool-btn.compact { max-width: 110px; }
+      & .ribbon-col:has(> [data-ribbon-cmd="DIMBREAK"]) .cad-tool-btn.compact { max-width: 108px; }
     }
     @media (min-width: 1400px) {
       & .ribbon-col .cad-tool-btn.compact { min-height: 24px; }
     }
+  }
+}
+
+@media (min-width: 1261px) and (max-width: 1399px) {
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:lang(de) .ribbon-col
+    .cad-tool-btn:is([data-ribbon-cmd="DATALINK"], [data-ribbon-cmd="SPELL"]) {
+    padding-inline-end: 1.5em;
   }
 }
 
@@ -9832,16 +9858,22 @@ div.ribbon-smart-wide {
     --annotate-column: 81px;
     --annotate-pair: 64px;
     --annotate-dimension: 90px;
-    --annotate-break: 100px;
+    --annotate-break: 108px;
     --annotate-align: 110px;
     --annotate-wire: 90px;
     @media (width > 1640px) {
       --annotate-column: 98px;
       --annotate-pair: 78px;
-      --annotate-dimension: 125px;
+      --annotate-dimension: 131px;
       --annotate-break: 102px;
       --annotate-align: 138px;
       --annotate-wire: 105px;
+      & .cad-tool-btn.large[data-ribbon-cmd="DIMALIGNED"] { max-width: 76px; }
+      & .ribbon-col:has(> [data-ribbon-cmd="DIMSTYLE"]) { --annotate-column: 104px; }
+      /* Core has a shorter strip and enough width for single-line wires. */
+      &:not(:has([data-ribbon-cmd="DIMBREAK"])) .ribbon-smart-wide .ribbon-col .cad-tool-btn.compact {
+        max-width: none;
+      }
     }
     & .ribbon-col:has(> [data-ribbon-cmd="SMARTDIM"]) { --annotate-column: var(--annotate-dimension); }
     & .ribbon-col:has(> [data-ribbon-cmd="DIMBREAK"]) { --annotate-column: var(--annotate-break); }
