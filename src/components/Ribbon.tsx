@@ -151,6 +151,7 @@ function splitViewLabel(mode: string | undefined, lang: AppLanguage | undefined)
 const ToolBtn: React.FC<{
   cmd: string;
   label: string;
+  ariaLabel?: string;
   icon?: string;
   large?: boolean;
   onClick?: () => void;
@@ -161,7 +162,7 @@ const ToolBtn: React.FC<{
   suppressHintOnClick?: boolean;
   /** Plain-language explanation shown in the tooltip before the command hint. */
   desc?: string;
-}> = React.memo(({ cmd, label, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc }) => {
+}> = React.memo(({ cmd, label, ariaLabel, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc }) => {
   const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
@@ -190,6 +191,7 @@ const ToolBtn: React.FC<{
   return (
     <button
       type="button"
+      aria-label={ariaLabel}
       data-ribbon-cmd={effectiveHintCmd ?? undefined}
       data-cli-highlight={highlight ?? undefined}
       className={`cad-tool-btn ${large ? 'large' : 'compact'} ${active ? 'active' : ''}${highlightClass ? ` ${highlightClass}` : ''}`}
@@ -1704,7 +1706,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="PURGE" label={tr("Purge")} icon="ERASE" />
                   <ToolBtn cmd="OVERKILL" label={tr("Overkill")} icon="TRIM" />
                   <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
-                    <ToolBtn cmd="UNITS" label={tr("Units & Scale")} onClick={() => props.onOpenDialog('units', 'drawingUnits')} />
+                    <ToolBtn
+                      cmd="UNITS"
+                      label={tr("Units & Scale")}
+                      ariaLabel={`${tr("Units & Scale")} ${doc.settings.units}`}
+                      onClick={() => props.onOpenDialog('units', 'drawingUnits')}
+                    />
                     <span style={{ color: 'var(--accent)', fontSize: 11, fontWeight: 600 }}>{doc.settings.units}</span>
                   </label>
                 </div>
