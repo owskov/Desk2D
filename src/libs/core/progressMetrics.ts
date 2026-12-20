@@ -1,5 +1,5 @@
 import { resolveUpdateTelemetryEndpoint, shouldSkipTelemetryEnvironment } from './updateTelemetry';
-import { readUsageCounterEnabled, readShowPreviewFeatures } from './appPreferences';
+import { readUsageCounterEnabled, readShowPreviewFeatures, USAGE_COUNTER_ENABLED_STORAGE_KEY } from './appPreferences';
 
 export const sectors = [
   'building',
@@ -68,6 +68,7 @@ type State = {
   pending: Counts;
   sector?: Sector;
 };
+const industryMilestones = ['start', 'return_7', 'value_7', 'first_week_repeat', 'first_week_heavy'];
 const DAY = 86400000;
 const week = (d: number) => d - ((d + 3) % 7); // Monday UTC, including ISO year boundaries.
 const KEY = 'desk2d_progress_v1';
@@ -109,7 +110,7 @@ export function drainProgress(s: State, receipt: () => string) {
   }
   if (s.sector) {
     const shared: Counts = {};
-    for (const k of ['start', 'return_7', 'value_7', 'first_week_repeat', 'first_week_heavy']) {
+    for (const k of industryMilestones) {
       if (counts[k]) shared[k] = 1;
     }
     if (Object.keys(shared).length)
@@ -213,12 +214,18 @@ let preview = false;
 let store = false;
 let channel = 'unknown';
 const today = () => Math.floor(Date.now() / DAY);
-export function progressEnabled() {
+// Earlier versions removed OPT on refusal. Missing is the default, never proof of consent.
+export function progressChoice(): boolean | null {
   try {
-    return readUsageCounterEnabled() && localStorage.getItem(OPT) === 'yes';
+    if (!readUsageCounterEnabled()) return false;
+    const saved = localStorage.getItem(OPT);
+    return saved === null ? null : saved === 'yes';
   } catch {
     return false;
   }
+}
+export function progressEnabled() {
+  return progressChoice() !== false;
 }
 function allowed() {
   return (
@@ -371,25 +378,39 @@ export function setProgressOptIn(enabled: boolean, purpose?: Purpose, sector?: S
   controller?.abort();
   try {
     if (!enabled || !readUsageCounterEnabled()) {
-      localStorage.removeItem(OPT);
       localStorage.removeItem(KEY);
+      localStorage.setItem(OPT, 'no');
       return false;
     }
-    if (progressEnabled()) return true;
+    if (progressChoice() === true) return true;
     localStorage.setItem(OPT, 'yes');
-    void update((s) => {
-      if (share && sector && sector !== 'unknown') s.sector = sector;
-      if (purpose && purpose !== 'unknown') {
+    if (purpose && purpose !== 'unknown') {
+      void update((s) => {
+        // Serialize simultaneous saves from different tabs under the progress lock.
+        if (s.flags.answered) return;
+        s.flags.answered = true;
+        const day = today();
+        if (share && sector && sector !== 'unknown' && !s.sector && day >= s.start && day - s.start < 14) {
+          s.sector = sector;
+          // Pending events will be included by drainProgress. Only add previously drained ones.
+          const counts: Counts = {};
+          for (const key of industryMilestones) {
+            if (s.flags[key] && !s.pending[key]) counts[key] = 1;
+          }
+          if (Object.keys(counts).length) {
+            s.queue.push({ day, startWeek: week(s.start), receipt: crypto.randomUUID(), sector, counts });
+          }
+        }
         s.queue.push({
-          day: today(),
-          startWeek: week(today()),
+          day,
+          startWeek: week(day),
           receipt: crypto.randomUUID(),
           purpose,
           sector: sector || 'unknown',
           counts: { answer: 1 },
         });
-      }
-    });
+      });
+    }
     progress('open');
     void flush();
     return progressEnabled();
@@ -409,6 +430,13 @@ export function startProgress(rt: string, disabled: boolean, bundle?: string) {
         : 'unknown';
   preview = readShowPreviewFeatures();
   runtime = !disabled && (rt === 'web' || rt === 'tauri') ? rt : null;
+  if (!progressEnabled()) {
+    try {
+      localStorage.removeItem(KEY);
+    } catch {
+      // Storage may be unavailable.
+    }
+  }
   if (!runtime) {
     generation++;
     controller?.abort();
@@ -451,7 +479,7 @@ export function startProgress(rt: string, disabled: boolean, bundle?: string) {
   window.addEventListener('blur', leave);
   window.addEventListener('pagehide', leave);
   window.addEventListener('storage', (e) => {
-    if ((e.key === OPT || e.key === null) && !progressEnabled()) {
+    if (e.key === null || ((e.key === OPT || e.key === USAGE_COUNTER_ENABLED_STORAGE_KEY) && !progressEnabled())) {
       generation++;
       controller?.abort();
       lastInput = -Infinity;

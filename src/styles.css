@@ -10782,9 +10782,7 @@ div.ribbon-smart-wide {
 @media (max-width: 480px) {
   .quick-setup { width: calc(100vw - 80px); padding: 12px; overflow-wrap: anywhere; }
   .quick-setup .quick-actions { flex-wrap: wrap; }
-  .quick-setup details .check-inline { white-space: normal; align-items: flex-start; }
 }
-.quick-setup details select { display: block; max-width: 100%; margin: 4px 0 8px; }
 .quick-setup h3 { margin: 0; font-size: 19px; }
 .quick-setup p { color: var(--text-muted); margin: 6px 0 18px; }
 .quick-setup .quick-ai-hint { font-size: 12px; line-height: 1.4; }
@@ -10793,7 +10791,20 @@ div.ribbon-smart-wide {
 .startup-fields label { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap:8px; align-items:center; }
 .startup-fields .startup-visibility { display:flex; margin-top:6px; cursor:pointer; }
 .startup-fields .startup-visibility input { width:16px; height:16px; margin:0; accent-color:var(--accent); cursor:pointer; }
-.startup-fields select { width:100%; min-width:0; color:var(--text-main); background:var(--bg-panel-alt); border:1px solid var(--border); padding:7px; border-radius:5px; }
+.startup-fields select, .progress-questions select { width:100%; min-width:0; color:var(--text-main); background:var(--bg-panel-alt); border:1px solid var(--border); padding:7px; border-radius:5px; }
+.welcome-progress, .progress-settings, .quick-setup .progress-status { margin-top: 12px; }
+.welcome-progress { padding-top: 10px; border-top: 1px solid var(--border); }
+.welcome-progress p, .quick-setup .progress-status p { margin: 4px 0 8px; font-size: 12px; line-height: 1.4; }
+.welcome-progress summary, .progress-settings summary { cursor: pointer; font-size: 12px; margin-block: 5px; }
+.progress-questions, .usage-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.progress-questions label { min-width: 0; }
+.progress-questions select { display: block; margin-top: 4px; }
+.progress-questions .check-inline, .progress-settings .check-inline { grid-column: 1 / -1; white-space: normal; align-items: flex-start; }
+.usage-choice { border: 1px solid var(--border-bright); border-radius: 5px; padding: 7px 4px; background: var(--bg-panel-alt); color: var(--text-main); cursor: pointer; white-space: normal; }
+.usage-choice:hover, .usage-choice:focus-visible { border-color: var(--accent); }
+@media (max-width: 420px) {
+  .progress-questions, .usage-actions { grid-template-columns: minmax(0, 1fr); }
+}
 .quick-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:20px; }
 
 .section-style-fields :is(input, label, .mini-btn, span),

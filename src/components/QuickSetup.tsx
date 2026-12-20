@@ -1,5 +1,4 @@
 import { ProgressSettings } from './ProgressSettings';
-import { readUsageCounterEnabled } from '@core/appPreferences';
 import React, { useEffect, useRef } from 'react';
 import { startupUnits, type StartupPreferences } from '@core/startupPreferences';
 import { APP_LANGUAGES, normalizeAppLanguage, trUi } from '@core/i18n';
@@ -49,7 +48,10 @@ export function StartupFields({ value, onChange, compact }: Props & { compact?: 
   </div>;
 }
 
-export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip }: Props & { manual: boolean; onSkip: () => void; onAccept: () => void; onDismiss: (reason: 'outside' | 'cancel') => void }) {
+export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage }: Props & {
+  usageCounterEnabled: boolean;
+  onDisableUsage: () => void;
+  manual: boolean; onSkip: () => void; onAccept: () => void; onDismiss: (reason: 'outside' | 'cancel') => void }) {
   const box = useRef<HTMLDivElement>(null);
   const lang = value.language;
   const tr = (text: string, ctx?: string) => trUi(text, lang, ctx);
@@ -79,7 +81,9 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
     {__DESK2D_ENABLE_MCP__ && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
     <StartupFields compact value={value} onChange={onChange} />
-    {!manual && readUsageCounterEnabled() && <ProgressSettings da={lang==='da'} />}
+    {usageCounterEnabled
+      ? <ProgressSettings da={lang==='da'} onDisableUsage={onDisableUsage} />
+      : <p className="progress-status" role="status">{lang === 'da' ? 'Brugsstatistik er slået fra. Du kan slå den til i Indstillinger.' : 'Usage statistics are off. You can turn them on in Settings.'}</p>}
     <div className="quick-actions">
       <button className="btn-secondary" onClick={manual ? () => onDismiss('cancel') : onSkip}>{manual ? tr('Cancel') : tr('Skip')}</button>
       <button className="btn-primary" onClick={onAccept}>{manual ? tr('Save settings') : tr('Start drawing')}</button>
