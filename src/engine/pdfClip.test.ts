@@ -48,6 +48,25 @@ describe('PDFCLIP object selection', () => {
     ]);
   });
 
+  it('only removes an existing clip and leaves history alone if the PDF is already unclipped', () => {
+    const { doc, b } = drawing();
+    const start = startCommand('PDFCLIP', doc, new Set([b.id])).nextState!;
+    const first = handleCommandPoint(start, pt(160, 10), doc, 1);
+    const clipped = handleCommandPoint(first.nextState!, pt(225, 45), doc, 1).docPatch!(doc);
+    const off = handleCommandInput(start, 'OFF', clipped, null, 1);
+    expect(off.pushUndo).toBe(true);
+    expect(off.docPatch!(clipped).entities).toEqual(doc.entities);
+
+    for (const token of ['OFF', 'REMOVE', 'CLEAR']) {
+      const result = handleCommandInput(start, token, doc, null, 1);
+      expect(result.nextState).toBeNull();
+      expect(result.docPatch).toBeUndefined();
+      expect(result.pushUndo).toBeFalsy();
+      expect(result.selection).toBeUndefined();
+      expect(result.logs?.join()).toContain('has no clipping boundary');
+    }
+  });
+
   it('skips inaccessible PDFs in both preselection and picking', () => {
     const { doc, a, b } = drawing();
     doc.layers.push({ ...doc.layers[0], name: 'Locked', locked: true });

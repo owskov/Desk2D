@@ -294,6 +294,9 @@ export function tryHandleV5CommandInput(
     const pdfEnt = doc.entities.find((e): e is PdfUnderlayEntity => e.id === id && e.type === 'pdfunderlay');
     if (!id || !pdfEnt) return { nextState: null, logs: ['PDFCLIP: Target PDF underlay no longer exists.'] };
     if (upper === 'OFF' || upper === 'REMOVE' || upper === 'CLEAR') {
+      if (!pdfEnt.clipPolygon?.length) {
+        return { nextState: null, logs: [`PDFCLIP: "${pdfEnt.name}" has no clipping boundary.`] };
+      }
       return {
         nextState: null,
         docPatch: (d) => setPdfUnderlayClip(d, id, undefined),
