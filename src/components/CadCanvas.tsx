@@ -2950,6 +2950,31 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </svg>
       )}
 
+      {paperGhost && (
+        <svg
+          className="paper-mview-ghost"
+          data-testid="mview-ghost"
+          style={{ position: 'absolute', left: 0, top: 0, width: size.width, height: size.height, pointerEvents: 'none' }}
+        >
+          {paperGhost.rect && (
+            <rect
+              x={paperGhost.rect.x}
+              y={paperGhost.rect.y}
+              width={paperGhost.rect.w}
+              height={paperGhost.rect.h}
+              fill="rgba(56,189,248,0.12)"
+              stroke="#38bdf8"
+              strokeWidth={1.5}
+              strokeDasharray="6 4"
+            />
+          )}
+          <circle cx={paperGhost.cursor.x} cy={paperGhost.cursor.y} r={paperGhost.snapKind === 'grid' ? 3 : 5} fill="none" stroke={paperGhost.snapKind === 'grid' ? '#94a3b8' : '#facc15'} strokeWidth={1.5} />
+          <text x={paperGhost.cursor.x + 10} y={paperGhost.cursor.y - 8} fill="#e2e8f0" fontSize={11} style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: 3 }}>
+            {paperGhost.label}
+          </text>
+        </svg>
+      )}
+
       {/* Stacked Canvas Banners (BEDIT / TRACE / Active Command / Paper Space) — shifts to bottom-center in split VPORTS so VP1/VP2 badges are never covered! */}
       <div
         // Banner buttons (Exit Trace, BSAVE, Cancel, Plot…) must never click through to the drawing below:
@@ -3055,31 +3080,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               ✕
             </button>
           </div>
-        )}
-
-        {paperGhost && (
-          <svg
-            className="paper-mview-ghost"
-            data-testid="mview-ghost"
-            style={{ position: 'absolute', left: 0, top: 0, width: size.width, height: size.height, pointerEvents: 'none' }}
-          >
-            {paperGhost.rect && (
-              <rect
-                x={paperGhost.rect.x}
-                y={paperGhost.rect.y}
-                width={paperGhost.rect.w}
-                height={paperGhost.rect.h}
-                fill="rgba(56,189,248,0.12)"
-                stroke="#38bdf8"
-                strokeWidth={1.5}
-                strokeDasharray="6 4"
-              />
-            )}
-            <circle cx={paperGhost.cursor.x} cy={paperGhost.cursor.y} r={paperGhost.snapKind === 'grid' ? 3 : 5} fill="none" stroke={paperGhost.snapKind === 'grid' ? '#94a3b8' : '#facc15'} strokeWidth={1.5} />
-            <text x={paperGhost.cursor.x + 10} y={paperGhost.cursor.y - 8} fill="#e2e8f0" fontSize={11} style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: 3 }}>
-              {paperGhost.label}
-            </text>
-          </svg>
         )}
 
         {paperPickCommand && activeCommand && (
