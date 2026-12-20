@@ -6417,7 +6417,7 @@ html, body, #root {
    Keep the input row full width and reserve space in the same React commit. */
 .cad-cli {
   --drawer-height: max(180px, min(46vh, 380px));
-  --tools-width: min(36rem, 52vw);
+  --tools-width: min(43rem, 52vw);
 }
 .cli-log-line { overflow-wrap: anywhere; }
 .cli-tools .cli-notices, .cli-tools .cli-import-overlay { display: contents; }
@@ -6458,10 +6458,10 @@ html, body, #root {
   box-shadow: none;
 }
 .cad-cli[data-expanded="false"][data-tools="true"] {
-  --compact-width: min(46rem, 68vw);
+  --compact-width: min(64rem, 74vw);
 }
 .cad-cli[data-expanded="false"][data-tools="true"][data-multiple="true"] {
-  --compact-width: min(76rem, 84vw);
+  --compact-width: min(112rem, max(74vw, 100% - 10rem));
 }
 .cad-cli[data-expanded="false"][data-tools="true"] .cli-history {
   margin-right: calc(var(--compact-width) + 8px);
@@ -6480,14 +6480,38 @@ html, body, #root {
   flex: 1 1 auto;
   padding: 2px 6px;
   line-height: 1.2;
-  min-height: min-content;
+  height: 100%;
   align-self: flex-start;
 }
-.cad-cli[data-expanded="false"] .cli-tools .sw-update-banner__text { line-height: 1.2; }
-.cad-cli[data-expanded="false"] .cli-tools .import-progress-banner { flex: 0 0 20rem; }
+/* Keep actions accessible even when an unusually long name needs scrolling. */
+.cad-cli[data-expanded="false"] .cli-tools .sw-update-banner__text,
+.cad-cli[data-expanded="false"] .cli-tools .import-progress-banner__body {
+  max-height: 100%;
+  overflow: auto;
+  line-height: 1.2;
+}
+.cad-cli[data-expanded="false"] .cli-tools .import-progress-banner { flex: 0 0 25rem; }
 .cad-cli[data-expanded="false"]:not([data-multiple="true"]) .cli-tools .import-progress-banner { flex-grow: 1; }
 .cad-cli[data-expanded="false"] .import-progress-banner__body { gap: 1px; }
-.cad-cli[data-expanded="false"] .cli-tools .error-report-banner { flex-wrap: nowrap; }
+.cad-cli[data-expanded="false"] .import-progress-banner__body > * { flex: none; }
+.cad-cli[data-expanded="false"] .cli-tools .error-report-banner {
+  flex: 1 0 61%;
+  flex-wrap: nowrap;
+  height: 100%;
+  padding-block: 0;
+}
+.cad-cli[data-expanded="false"] .error-report-banner .sw-update-banner__actions {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 0 5px;
+  grid-template-rows: 26px 26px;
+}
+.cad-cli[data-expanded="false"] .error-report-banner .sw-update-banner__btn:last-child {
+  grid-column: span 2;
+}
+.cad-cli[data-expanded="false"] .cli-tools .sw-update-banner__btn:focus-visible {
+  outline-offset: -3px;
+}
 
 .dxf-open-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
 .dxf-open-dialog::backdrop { background: rgba(0, 0, 0, .55); }
