@@ -9937,8 +9937,8 @@ export const App: React.FC = () => {
                   >
                     <span className="sw-update-banner__text">
                       {uiLang === 'da'
-                        ? `Desk2D stødte på en fejl${errorReportOffer.source === 'import' ? ' ved åbning af en fil' : errorReportOffer.source === 'export' ? ' ved gem/eksport' : ''}. Vil du sende en fejlrapport, så den kan blive rettet? Du ser præcis, hvad der sendes, før du sender.`
-                        : `Desk2D hit an error${errorReportOffer.source === 'import' ? ' while opening a file' : errorReportOffer.source === 'export' ? ' while saving/exporting' : ''}. Send an error report so it can be fixed? You will see exactly what is sent before sending.`}
+                        ? `Fejl${errorReportOffer.source === 'import' ? ' ved åbning af en fil' : errorReportOffer.source === 'export' ? ' ved gem/eksport' : ''}. Send en fejlrapport? Du kan gennemgå den, før du sender.`
+                        : `Error${errorReportOffer.source === 'import' ? ' while opening a file' : errorReportOffer.source === 'export' ? ' while saving/exporting' : ''}. Send an error report? You can review it before sending.`}
                     </span>
                     <div className="sw-update-banner__actions">
                       <button

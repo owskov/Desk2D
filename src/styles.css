@@ -6495,7 +6495,7 @@ html, body, #root {
 .cad-cli[data-expanded="false"] .import-progress-banner__body { gap: 1px; }
 .cad-cli[data-expanded="false"] .import-progress-banner__body > * { flex: none; }
 .cad-cli[data-expanded="false"] .cli-tools .error-report-banner {
-  flex: 1 0 61%;
+  flex: 1 0 56%;
   flex-wrap: nowrap;
   height: 100%;
   padding-block: 0;
