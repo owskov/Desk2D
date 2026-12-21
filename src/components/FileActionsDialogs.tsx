@@ -15,6 +15,8 @@ import {
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
 import { PdfExportButton } from './PdfExportButton';
+import { DwgHiddenGuardDialog } from './DwgHiddenGuardDialog';
+import { hiddenDwgExportEntries, type HiddenDwgExportMode } from '@export/hiddenDwgSave';
 import type { BatchSource } from './batchSelection';
 
 export interface FileTabSummary {
@@ -731,6 +733,7 @@ export interface BatchExportDialogProps {
     format: BatchExportFormat,
     pdfConfig: BatchPdfConfig,
     archiveBaseName: string,
+    hiddenDwgMode?: HiddenDwgExportMode,
   ) => boolean;
 }
 
@@ -787,6 +790,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const [pdfA, setPdfA] = useState(false);
   const [includeAllLayouts, setIncludeAllLayouts] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [pendingDwgGuard, setPendingDwgGuard] = useState(false);
   const wasOpen = useRef(false);
 
   React.useLayoutEffect(() => {
@@ -794,6 +798,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
     wasOpen.current = open;
     if (!opening) return;
     setFailed(false);
+    setPendingDwgGuard(false);
     setFormat(initialFormat);
     setSelectedIds(new Set(tabs.map((t) => t.tabId)));
     setArchiveBaseName(defaultArchiveNameForFormat(initialFormat));
@@ -801,11 +806,21 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   }, [open, initialFormat, tabs]);
 
   const isPdf = format === 'pdf-merged' || format === 'pdf-zip';
+  const isDwgZip = format === 'dwg-zip';
   const selectedTabs = useMemo(() => tabs.filter(t => selectedIds.has(t.tabId)), [tabs, selectedIds]);
   const missing = selectedTabs.length !== selectedIds.size;
   const pdfSources = useMemo(() => isPdf ? selectedTabs.map(t => ({
     tabId: t.tabId, doc: t.source.doc, fileName: `${t.index + 1}. ${t.displayFileName}`, sheetNumber: '',
   })) : null, [isPdf, selectedTabs]);
+  const hiddenDwgItems = useMemo(
+    () =>
+      isDwgZip
+        ? hiddenDwgExportEntries(
+            selectedTabs.map((t) => ({ name: `${t.index + 1}. ${t.displayFileName}`, doc: t.source.doc })),
+          )
+        : [],
+    [isDwgZip, selectedTabs],
+  );
   if (!open) return null;
 
   const totalSheets = includeAllLayouts
@@ -830,8 +845,12 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
     });
   };
 
-  const handleExport = () => {
+  const handleExport = (hiddenDwgMode?: HiddenDwgExportMode) => {
     if (missing || selectedTabs.length === 0) return;
+    if (isDwgZip && hiddenDwgItems.length > 0 && !hiddenDwgMode) {
+      setPendingDwgGuard(true);
+      return;
+    }
     const exported = onExport(
       selectedTabs.map(t => t.source),
       format,
@@ -847,6 +866,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
         archiveBaseName: sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format)),
       },
       sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format)),
+      hiddenDwgMode,
     );
     setFailed(!exported);
   };
@@ -1048,6 +1068,13 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
               </div>
             )}
 
+            {hiddenDwgItems.length > 0 && (
+              <div role="note" className="file-action-notice warning">
+                {da
+                  ? `${hiddenDwgItems.length} valgt${hiddenDwgItems.length === 1 ? ' tegning' : 'e tegninger'} har skjulte objekter. Du vælger, om alle objekter skal vises, eller om kun synlige objekter skal eksporteres, før DWG-ZIP skrives.`
+                  : `${hiddenDwgItems.length} selected drawing${hiddenDwgItems.length === 1 ? '' : 's'} ha${hiddenDwgItems.length === 1 ? 's' : 've'} hidden objects. You will choose whether to show all objects or export visible objects only before writing the DWG ZIP.`}
+              </div>
+            )}
             <label className="form-field" style={{ marginTop: 10 }}>
               <span>{tr("Output File Name")}</span>
               <input
@@ -1076,7 +1103,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                 type="submit"
                 source={pdfSources}
                 lang={uiLang}
-                onExport={handleExport}
+                onExport={() => handleExport()}
                 data-testid="batch-export-confirm-btn"
                 disabled={missing || selectedTabs.length === 0}
               >
@@ -1089,6 +1116,17 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
             </div>
           </div>
         </form>
+        <DwgHiddenGuardDialog
+          open={pendingDwgGuard}
+          items={hiddenDwgItems}
+          lang={uiLang}
+          kind="dwg"
+          onCancel={() => setPendingDwgGuard(false)}
+          onChoose={(chosen) => {
+            setPendingDwgGuard(false);
+            handleExport(chosen);
+          }}
+        />
       </div>
     </div>
   );

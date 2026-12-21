@@ -226,8 +226,21 @@ import {
 } from '@core/index';
 import { prepareImportedScene } from './libs/core/entityOps';
 import { dwg2018Copy, serializeDrawingDwg } from './libs/export/drawingDwg';
-import { firstHiddenDwg, hiddenDwgObjects, hiddenDwgOptions, hiddenDwgWarning } from './libs/export/hiddenDwgSave';
-import { exportDocumentToDwgModern, parseDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
+import {
+  firstHiddenDwg,
+  hiddenDwgExportActions,
+  hiddenDwgExportDetail,
+  hiddenDwgExportMessage,
+  hiddenDwgExportTitle,
+  hiddenDwgObjects,
+  hiddenDwgOptions,
+  hiddenDwgWarning,
+  prepareVisibleOnlyDwgDoc,
+  withAllDwgObjectsVisible,
+  type HiddenDwgExportMode,
+  type HiddenDwgItem,
+} from './libs/export/hiddenDwgSave';
+import { parseDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
 import {
   DxfImportCancelledError,
   DxfImportTooLargeError,
@@ -4127,29 +4140,114 @@ export const App: React.FC = () => {
     [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, stopHiddenDwgSave],
   );
 
+  const askHiddenDwgExport = useCallback(
+    (items: ReadonlyArray<HiddenDwgItem>, kind: 'dwg' | 'etransmit' = 'dwg') =>
+      new Promise<'cancel' | HiddenDwgExportMode>((resolve) => {
+        const actions = hiddenDwgExportActions(uiLang);
+        setDownloadQuestion({
+          title: hiddenDwgExportTitle(uiLang),
+          message: hiddenDwgExportMessage(items, uiLang),
+          detail: hiddenDwgExportDetail(uiLang, kind),
+          defaultFocus: 'cancel',
+          confirmTone: 'primary',
+          cancelLabel: actions.back,
+          secondaryLabel: actions.visibleOnly,
+          confirmLabel: actions.showAll,
+          onCancel: () => resolve('cancel'),
+          onSecondary: () => resolve('visible-only'),
+          onConfirm: () => resolve('show-all'),
+        });
+      }),
+    [uiLang],
+  );
+
+  const restoreHiddenObjectsForActiveTab = useCallback(() => {
+    const live = tabsRef.current[safeIdx];
+    if (!live || live.beditSession || hiddenDwgObjects(live.doc) === 0) return;
+    commitDocChange((d) => withAllDwgObjectsVisible(d), true);
+  }, [safeIdx, commitDocChange]);
+
+  const restoreHiddenObjectsForTabs = useCallback((tabIds: ReadonlySet<string>) => {
+    if (tabIds.size === 0) return;
+    setTabs((prev) => {
+      let changed = false;
+      const next = prev.map((tab) => {
+        if (!tabIds.has(tab.tabId) || tab.beditSession || hiddenDwgObjects(tab.doc) === 0) return tab;
+        const restored = withAllDwgObjectsVisible(tab.doc);
+        if (restored === tab.doc) return tab;
+        changed = true;
+        const pushed = pushUndoToStack(tab.undoStack, tab.doc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
+        return {
+          ...tab,
+          doc: restored,
+          undoStack: pushed.undoStack,
+          undoGroupStarts: pushed.undoGroupStarts,
+          undoMarks: pushed.undoMarks,
+          redoStack: tab.undoControl === 'NONE' ? tab.redoStack : [],
+          dirty: true,
+          editRevision: tab.editRevision + 1,
+        };
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
   const handleExportDwg = useCallback(
     (overrideDoc?: CadDocument) => {
-      try {
-        const targetDoc = currentTab.beditSession
-          ? currentTab.beditSession.savedDoc
-          : isCadDoc(overrideDoc)
-            ? overrideDoc
-            : exportableDoc;
-        const { bytes: dwgBytes, notices: simplifications } = serializeDrawingDwg(targetDoc);
-        void downloadBlobWithUsage(
-          new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
-          `${targetDoc.name}.dwg`,
-          'dwg',
-        );
-        appendLogs([
-          `Exported binary DWG "${targetDoc.name}.dwg" (AC1015, ${dwgBytes.length} bytes, ${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
-          ...(simplifications.length ? [`DWG export warning (AC1015 compatibility): ${simplifications.join('; ')}. Use DXFOUT for full AC1015 DXF exchange.`] : []),
-        ]);
-      } catch (err) {
-        appendLogs([`DWG export error: ${(err as Error).message}`]);
+      const snapshotTab = currentTab;
+      const hasOverride = isCadDoc(overrideDoc);
+      const targetDoc = snapshotTab.beditSession
+        ? snapshotTab.beditSession.savedDoc
+        : hasOverride
+          ? overrideDoc
+          : exportableDoc;
+      const performExport = (docToWrite: CadDocument, omittedCount = 0) => {
+        try {
+          const { bytes: dwgBytes, notices: simplifications } = serializeDrawingDwg(docToWrite);
+          void downloadBlobWithUsage(
+            new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
+            `${docToWrite.name}.dwg`,
+            'dwg',
+          );
+          appendLogs([
+            `Exported binary DWG "${docToWrite.name}.dwg" (AC1015, ${dwgBytes.length} bytes, ${docToWrite.entities.length} entities, ${docToWrite.layers.length} layers)${omittedCount > 0 ? ` — omitted ${omittedCount} hidden object(s)` : ''}.`,
+            ...(simplifications.length ? [`DWG export warning (AC1015 compatibility): ${simplifications.join('; ')}. Use DXFOUT for full AC1015 DXF exchange.`] : []),
+          ]);
+        } catch (err) {
+          appendLogs([`DWG export error: ${(err as Error).message}`]);
+        }
+      };
+
+      const hiddenCount = hiddenDwgObjects(targetDoc);
+      if (hiddenCount === 0) {
+        performExport(targetDoc);
+        return;
       }
+
+      void runSave(async () => {
+        const choice = await askHiddenDwgExport([{ name: snapshotTab.sourceFileName || targetDoc.name, count: hiddenCount }], 'dwg');
+        if (choice === 'cancel') {
+          appendLogs([`DWGOUT: Cancelled — "${targetDoc.name}" has ${hiddenCount} hidden object(s).`]);
+          return false;
+        }
+        const live = tabsRef.current.find((t) => t.tabId === snapshotTab.tabId);
+        if (!hasOverride && (!live || live.editRevision !== snapshotTab.editRevision || live.beditSession !== snapshotTab.beditSession || live.doc !== snapshotTab.doc)) {
+          setFileNotice(trBi("Drawing changed. Check it before saving.", "Tegningen er ændret. Kontrollér den før gemning.", uiLang));
+          return false;
+        }
+        if (choice === 'show-all') {
+          const restored = withAllDwgObjectsVisible(targetDoc);
+          if (!hasOverride && !snapshotTab.beditSession) {
+            restoreHiddenObjectsForTabs(new Set([snapshotTab.tabId]));
+          }
+          performExport(restored, 0);
+          return true;
+        }
+        performExport(prepareVisibleOnlyDwgDoc(targetDoc), hiddenCount);
+        return true;
+      });
     },
-    [exportableDoc, currentTab.beditSession, appendLogs],
+    [exportableDoc, currentTab, appendLogs, runSave, askHiddenDwgExport, restoreHiddenObjectsForTabs, uiLang],
   );
 
   const handleExportDxf = useCallback(
@@ -4575,9 +4673,16 @@ export const App: React.FC = () => {
       format: BatchExportFormat,
       pdfConfig: BatchPdfConfig,
       archiveBaseName: string,
+      hiddenDwgMode?: HiddenDwgExportMode,
     ) => {
       if (!batchSelectionIsCurrent(sources, tabsRef.current)) return false;
       try {
+        if (format === 'dwg-zip' && hiddenDwgMode === 'show-all') {
+          const affectedIds = new Set(
+            sources.filter((s) => s.tabId && hiddenDwgObjects(s.doc) > 0).map((s) => s.tabId as string),
+          );
+          restoreHiddenObjectsForTabs(affectedIds);
+        }
         const result =
           format === 'pdf-merged'
             ? buildBatchPdfExport(sources, 'merged', { ...pdfConfig, archiveBaseName })
@@ -4587,6 +4692,7 @@ export const App: React.FC = () => {
                   sources,
                   format.replace('-zip', '') as 'dwg' | 'dxf' | 'f2d' | 'svg',
                   archiveBaseName,
+                  format === 'dwg-zip' ? { hiddenDwgMode } : undefined,
                 );
         void downloadBlobWithUsage(
           new Blob([result.bytes as unknown as BlobPart], { type: result.mimeType }),
@@ -4606,7 +4712,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs],
+    [appendLogs, restoreHiddenObjectsForTabs],
   );
 
   const handleOpenRenameDrawing = useCallback(
@@ -4710,6 +4816,7 @@ export const App: React.FC = () => {
     [fileNotice, pauseUpdateNotice, checkingSave]);
 
   const handleExportWBlock = useCallback((req?: WBlockRequest) => {
+    const snapshotTab = currentTab;
     try {
       // Command-line / legacy path without a request: a selected block insert, else the selection at 0,0, else the drawing.
       const selIns = doc.entities.find((e) => selectedIds.has(e.id) && e.type === 'insert');
@@ -4751,42 +4858,78 @@ export const App: React.FC = () => {
       } else {
         wdoc = doc;
       }
-      // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
-      const fileBase = (request.fileName || wdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
-      // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
-      const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(wdoc, { modelSpaceAttDefs });
-      void downloadBlobWithUsage(
-        new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }),
-        `${fileBase}.dwg`,
-        'dwg',
-      );
-      const fieldCount = modelSpaceAttDefs.length;
-      const fieldNote = fieldCount > 0 ? `, ${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}` : '';
-      // Count grips only when the writer actually stored them.
-      const gripCount =
-        request.source === 'block' && request.blockName && !blockMetaDropped.includes(request.blockName)
-          ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0)
-          : 0;
-      const gripNote = gripCount > 0 ? `, ${gripCount} ${gripCount === 1 ? 'grip' : 'grips'}` : '';
-      const simplifiedCount = Object.values(simplified).reduce((a, b) => a + b, 0);
-      const lossNote =
-        simplifiedCount + skipped > 0
-          ? ` — ${simplifiedCount > 0 ? `${simplifiedCount} written as plain geometry (${Object.entries(simplified).map(([t, n]) => `${n} ${t}`).join(', ')})` : ''}${simplifiedCount > 0 && skipped > 0 ? ', ' : ''}${skipped > 0 ? `${skipped} skipped` : ''}`
-          : '';
-      const layoutNote = request.source === 'drawing' && (wdoc.layouts?.length ?? 0) > 0 ? `, ${wdoc.layouts.length} layout(s)` : '';
-      // Layout viewports: exactly what the writer stored (kept for Desk2D / trimmed / dropped).
-      const vpText = describeLayoutViewportReport(layoutViewports);
-      const vpNote = vpText ? `; ${vpText.replace(/\.$/, '')}` : '';
-      const metaText = describeBlockMetaDropped(blockMetaDropped);
-      const metaNote = metaText ? `; ${metaText.replace(/\.$/, '')}` : '';
-      const msg = `Saved "${fileBase}.dwg" (${wdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}${vpNote}${metaNote}) to your Downloads folder.`;
-      setFileNotice(msg);
-      appendLogs([`WBLOCK: ${msg}`]);
+      const writeWBlock = (finalWdoc: CadDocument, omittedCount = 0) => {
+        try {
+          // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
+          const fileBase = (request.fileName || finalWdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
+          // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
+          const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(finalWdoc, { modelSpaceAttDefs });
+          void downloadBlobWithUsage(
+            new Blob([bytes as unknown as BlobPart], { type: 'application/octet-stream' }),
+            `${fileBase}.dwg`,
+            'dwg',
+          );
+          const fieldCount = modelSpaceAttDefs.length;
+          const fieldNote = fieldCount > 0 ? `, ${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}` : '';
+          // Count grips only when the writer actually stored them.
+          const gripCount =
+            request.source === 'block' && request.blockName && !blockMetaDropped.includes(request.blockName)
+              ? (doc.blocks[request.blockName]?.dynamicParams?.length ?? 0)
+              : 0;
+          const gripNote = gripCount > 0 ? `, ${gripCount} ${gripCount === 1 ? 'grip' : 'grips'}` : '';
+          const simplifiedCount = Object.values(simplified).reduce((a, b) => a + b, 0);
+          const lossNote =
+            simplifiedCount + skipped > 0
+              ? ` — ${simplifiedCount > 0 ? `${simplifiedCount} written as plain geometry (${Object.entries(simplified).map(([t, n]) => `${n} ${t}`).join(', ')})` : ''}${simplifiedCount > 0 && skipped > 0 ? ', ' : ''}${skipped > 0 ? `${skipped} skipped` : ''}`
+              : '';
+          const hiddenNote = omittedCount > 0 ? `, ${omittedCount} hidden omitted (hidden-only block definitions removed)` : '';
+          const layoutNote = request.source === 'drawing' && (finalWdoc.layouts?.length ?? 0) > 0 ? `, ${finalWdoc.layouts.length} layout(s)` : '';
+          // Layout viewports: exactly what the writer stored (kept for Desk2D / trimmed / dropped).
+          const vpText = describeLayoutViewportReport(layoutViewports);
+          const vpNote = vpText ? `; ${vpText.replace(/\.$/, '')}` : '';
+          const metaText = describeBlockMetaDropped(blockMetaDropped);
+          const metaNote = metaText ? `; ${metaText.replace(/\.$/, '')}` : '';
+          const msg = `Saved "${fileBase}.dwg" (${finalWdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}${hiddenNote}${vpNote}${metaNote}) to your Downloads folder.`;
+          setFileNotice(msg);
+          appendLogs([`WBLOCK: ${msg}`]);
+        } catch (err) {
+          setFileNotice(`WBLOCK failed: ${(err as Error).message}`);
+          appendLogs([`WBLOCK error: ${(err as Error).message}`]);
+        }
+      };
+
+      const hiddenCount = request.source === 'drawing' ? hiddenDwgObjects(wdoc) : 0;
+      if (hiddenCount > 0) {
+        void runSave(async () => {
+          const choice = await askHiddenDwgExport([{ name: snapshotTab.sourceFileName || doc.name, count: hiddenCount }], 'dwg');
+          if (choice === 'cancel') {
+            appendLogs([`WBLOCK: Cancelled — "${doc.name}" has ${hiddenCount} hidden object(s).`]);
+            return false;
+          }
+          const live = tabsRef.current.find((t) => t.tabId === snapshotTab.tabId);
+          if (!live || live.editRevision !== snapshotTab.editRevision || live.beditSession !== snapshotTab.beditSession || live.doc !== snapshotTab.doc) {
+            setFileNotice(trBi("Drawing changed. Check it before saving.", "Tegningen er ændret. Kontrollér den før gemning.", uiLang));
+            return false;
+          }
+          if (choice === 'show-all') {
+            if (!snapshotTab.beditSession) {
+              restoreHiddenObjectsForTabs(new Set([snapshotTab.tabId]));
+            }
+            writeWBlock(withAllDwgObjectsVisible(wdoc), 0);
+            return true;
+          }
+          writeWBlock(prepareVisibleOnlyDwgDoc(wdoc), hiddenCount);
+          return true;
+        });
+        return;
+      }
+
+      writeWBlock(prepareVisibleOnlyDwgDoc(wdoc), 0);
     } catch (err) {
       setFileNotice(`WBLOCK failed: ${(err as Error).message}`);
       appendLogs([`WBLOCK error: ${(err as Error).message}`]);
     }
-  }, [doc, selectedIds, appendLogs]);
+  }, [doc, currentTab, selectedIds, appendLogs, runSave, askHiddenDwgExport, restoreHiddenObjectsForTabs, uiLang]);
 
   const handleOops = useCallback(() => {
     // Isolate BEDIT erase buffer from main Model Space erase buffer so OOPS never leaks block entities into Model!
@@ -5725,28 +5868,7 @@ export const App: React.FC = () => {
       if (res.exportAction === 'new') handleNewBlankDrawing();
       else if (res.exportAction === 'dwg') handleExportDwg();
       else if (res.exportAction === 'dwgModern') {
-        void exportDocumentToDwgModern(doc, { version: 'AC1032', includeCompanionDxf: true })
-          .then((out) => {
-            void downloadBlobWithUsage(
-              new Blob([out.bytes as unknown as BlobPart], { type: 'application/octet-stream' }),
-              `${doc.name}.dwg`,
-              'dwg',
-            );
-            if (out.companionDxf) {
-              void downloadBlobWithUsage(
-                new Blob([out.companionDxf], { type: 'application/dxf' }),
-                `${doc.name}_AC1015.dxf`,
-                'dxf',
-              );
-            }
-            appendLogs([
-              `DWGOUTMODERN: Exported ${out.actualVersion} binary DWG (${out.bytes.byteLength} bytes)${out.companionDxf ? ' + AC1015 companion DXF' : ''}.`,
-              ...out.warnings,
-            ]);
-          })
-          .catch((err) => {
-            appendLogs([`DWGOUTMODERN failed: ${err instanceof Error ? err.message : String(err)}`]);
-          });
+        openModal('package', 'dwg');
       }
       else if (res.exportAction === 'dxf') handleExportDxf();
       else if (res.exportAction === 'svg') handleExportSvg();
@@ -10126,6 +10248,7 @@ export const App: React.FC = () => {
           appendLogs([state.prompt]);
         }}
         onWBlockExport={handleExportWBlock}
+        onRestoreHidden={restoreHiddenObjectsForActiveTab}
         activeBeditBlock={currentTab.beditSession?.blockName ?? null}
         onCommitDoc={commitDocChange}
         onLog={appendLogs}

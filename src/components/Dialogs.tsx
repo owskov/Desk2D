@@ -206,6 +206,8 @@ interface DialogsProps {
   onStartCommandState?: (state: ActiveCommandState) => void;
   /** Write a WBLOCK file (block / selection / drawing) from the WBLOCK dialog. */
   onWBlockExport?: (req: WBlockRequest) => void;
+  /** Restore hidden objects in Model Space (used when user chooses "Show All & Export" in Package & Export). */
+  onRestoreHidden?: () => void;
   /** Currently active in-canvas BEDIT block name (used to prevent self-referencing block inserts) */
   activeBeditBlock?: string | null;
   startup?: StartupPreferences;
@@ -808,6 +810,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onDownloadBlob={props.onDownloadBlob}
             onLog={props.onLog}
+            onRestoreHidden={props.onRestoreHidden}
           />
         )}
         {V3_DIALOG_SET.has(dialog) && (

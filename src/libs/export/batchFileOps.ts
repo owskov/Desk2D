@@ -8,6 +8,7 @@ import {
   resolveDrawingFileFormat,
 } from '@core/index';
 import { serializeDrawingDwg } from './drawingDwg';
+import { withAllDwgObjectsVisible, type HiddenDwgExportMode } from './hiddenDwgSave';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import { summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
@@ -388,6 +389,7 @@ export function buildBatchFormatZip(
   tabs: ReadonlyArray<BatchTabSource>,
   format: 'dwg' | 'dxf' | 'f2d' | 'svg',
   archiveBaseName?: string,
+  options?: { hiddenDwgMode?: HiddenDwgExportMode },
 ): BatchExportResult {
   if (tabs.length === 0) {
     throw new Error(`BATCHEXPORT: Select at least one open drawing to export as .${format}.`);
@@ -399,7 +401,11 @@ export function buildBatchFormatZip(
   const notices: string[] = [];
 
   for (let i = 0; i < tabs.length; i++) {
-    const serialized = serializeDrawingForFormat(tabs[i].doc, format);
+    const docForExport =
+      format === 'dwg' && options?.hiddenDwgMode === 'show-all'
+        ? withAllDwgObjectsVisible(tabs[i].doc)
+        : tabs[i].doc;
+    const serialized = serializeDrawingForFormat(docForExport, format);
     files.push({ name: uniqueNames[i], data: serialized.bytes });
     if (serialized.notices.length > 0) {
       notices.push(`${uniqueNames[i]}: ${serialized.notices.join('; ')}`);
