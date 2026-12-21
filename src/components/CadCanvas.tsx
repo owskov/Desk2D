@@ -67,7 +67,7 @@ import {
   type UxCanvasOverlay,
   PaperViewTransform,
   paperSheetPlacement,
-  blockEditorDisplayLayers,
+  darkModelDisplayLayers,
   renderCadOverlay,
   renderCadScene,
   screenToWorld,
@@ -1012,13 +1012,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return preview?.type === 'line' ? { entities, length: dist(preview.p1, preview.p2) } : null;
   }, [activeGrip, activeCommand, doc, snap]);
 
-  // Both the batched scene and hover pass must use the same display colors.
-  const editorLayers = useMemo(
-    () => activeBeditBlock && theme === 'dark' && doc.activeSpace === 'model'
-      ? blockEditorDisplayLayers(doc.layers) : null,
-    [activeBeditBlock, theme, doc.activeSpace, doc.layers],
+  // Both the batched scene and hover pass must use the same display colors in dark Model Space.
+  const displayLayers = useMemo(
+    () => theme === 'dark' && doc.activeSpace === 'model'
+      ? darkModelDisplayLayers(doc.layers) : doc.layers,
+    [theme, doc.activeSpace, doc.layers],
   );
-  const displayDoc = useMemo(() => editorLayers ? { ...doc, layers: editorLayers } : doc, [doc, editorLayers]);
+  const displayDoc = useMemo(
+    () => displayLayers === doc.layers ? doc : { ...doc, layers: displayLayers },
+    [doc, displayLayers],
+  );
 
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
   const drawOverlayRef = useRef<(camOverride?: CameraState | null) => void>(() => {});

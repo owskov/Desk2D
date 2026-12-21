@@ -1002,12 +1002,16 @@ function darkCanvasInk(color: string): string {
   return Math.max(r, g, b) <= 64 ? '#e6edf3' : color;
 }
 
-/** Display-only layer palette for the isolated block editor. Never change the drawing or plot colors. */
-export function blockEditorDisplayLayers(layers: CadDocument['layers']): CadDocument['layers'] {
-  return layers.map(layer => {
+/** Display-only layer palette for dark Model Space (including BEDIT and inserted blocks). Never change drawing or plot colors. */
+export function darkModelDisplayLayers(layers: CadDocument['layers']): CadDocument['layers'] {
+  let changed = false;
+  const mapped = layers.map(layer => {
     const color = darkCanvasInk(layer.color);
-    return color === layer.color ? layer : { ...layer, color };
+    if (color === layer.color) return layer;
+    changed = true;
+    return { ...layer, color };
   });
+  return changed ? mapped : layers;
 }
 
 /** DWG Compare: the "other drawing" view (its blocks + layers), cached per compare result. */

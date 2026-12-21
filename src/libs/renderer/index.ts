@@ -1,5 +1,5 @@
 export {
-  blockEditorDisplayLayers,
+  darkModelDisplayLayers,
   renderCadViewport,
   renderCadScene,
   renderCadOverlay,
