@@ -216,9 +216,29 @@ export default {
         await panel.getByRole('button', { name: 'Polar', exact: true }).click();
         await waitRaf(page);
         assert((await summary()).activeCommand?.name === 'UX_PICK', 'Polar did not start picking');
+        const pickCenter = panel.getByTestId('array-pick-center-btn');
+        const checkCenterButton = async (active) => {
+          assert(await pickCenter.evaluate((button, pressed) => {
+            const box = button.getBoundingClientRect();
+            const text = document.createRange();
+            text.selectNodeContents(button.querySelector('span'));
+            const icon = button.querySelector('svg').getBoundingClientRect();
+            const lines = [...text.getClientRects()];
+            return button.getAttribute('aria-pressed') === String(pressed) &&
+              lines.length > 0 && icon.width > 0 && lines.every(line => line.left > icon.right) &&
+              [icon, ...lines].every(r => r.left > box.left && r.right < box.right && r.top > box.top && r.bottom < box.bottom);
+          }, active), 'Polar center icon and text must fit inside the button');
+        };
+        await checkCenterButton(true);
         await clickWorld(30, 0);
         const center = panel.getByLabel('Center X');
         assert(near(Number(await center.inputValue()), 30), 'Polar did not snap to the quadrant');
+        await checkCenterButton(false);
+        await pickCenter.click();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await checkCenterButton(false);
+        assert(near(Number(await center.inputValue()), 30), 'Cancelling a new pick changed the center');
         await page.getByTestId('array-submit-btn').click();
         await waitRaf(page);
         assert((await ents()).some(e => e.arrayMeta?.kind === 'polar' && near(e.arrayMeta.center.x, 30)), 'Array center was not committed');

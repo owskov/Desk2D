@@ -881,6 +881,20 @@ html, body, #root {
   font-size: 10.5px;
   cursor: pointer;
 }
+.mini-btn.array-center-pick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: auto;
+  min-height: 40px;
+  padding: 5px 8px;
+  font-size: 11px;
+  line-height: 14px;
+}
+.array-center-pick svg {
+  flex: none;
+}
 .mini-btn:hover {
   background: var(--bg-hover);
 }

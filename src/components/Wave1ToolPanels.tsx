@@ -1073,7 +1073,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   useEffect(() => {
     const markers: UxInspectMarker[] = [];
     if (mode === 'polar' && Number.isFinite(cx) && Number.isFinite(cy)) {
-      markers.push({ point: { x: previewX, y: previewY }, kind: 'match', label: tr("Center") });
+      markers.push({ point: { x: previewX, y: previewY }, kind: 'match', label: tr("Center"), stackWithSnap: true });
     }
     const highlightIds =
       mode === 'path' && (editing ? editMeta?.pathEntityId : pathId)
@@ -1173,13 +1173,18 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
           <div className="grid-2">
             <button
               type="button"
-              className={`mini-btn span-2 ${pickingKind === 'array-center' ? 'accent' : ''}`}
+              className={`mini-btn array-center-pick span-2 ${pickingKind === 'array-center' ? 'accent' : ''}`}
               data-testid="array-pick-center-btn"
+              aria-pressed={pickingKind === 'array-center'}
               onClick={onStartPickCenter}
             >
-              {pickingKind === 'array-center'
-                ? tr("Click center point on canvas… (Esc to cancel)")
-                : tr("⌖ Pick Center on Canvas")}
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <circle cx="8" cy="8" r="5" />
+                <path d="M8 0v5m0 6v5M0 8h5m6 0h5" />
+              </svg>
+              <span>{pickingKind === 'array-center'
+                ? tr("Click the center on the canvas (Esc to cancel)")
+                : tr("Pick center on canvas")}</span>
             </button>
             <label>{tr("Center X")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
             <label>{tr("Center Y")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>

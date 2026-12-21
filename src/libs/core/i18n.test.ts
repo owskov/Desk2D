@@ -31,6 +31,19 @@ function extractPlaceholders(s: string): string[] {
 }
 
 describe('Desk2D 11-language i18n engine & CAD glossary', () => {
+  it('localizes both polar center actions, including the cancel key', async () => {
+    const active = 'Click the center on the canvas (Esc to cancel)';
+    const idle = 'Pick center on canvas';
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      for (const phrase of [active, idle]) {
+        expect(UI_TRANSLATIONS[lang][phrase]?.trim()).toBeTruthy();
+        if (lang !== 'en') expect(trUi(phrase, lang)).not.toBe(phrase);
+      }
+      expect(trUi(active, lang)).toMatch(/Esc|Échap/);
+    }
+  });
+
   it('registers all 11 supported languages cleanly', () => {
     expect(SUPPORTED_APP_LANGUAGES).toEqual(['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'pl', 'pt', 'sv', 'no']);
     expect(APP_LANGUAGES).toHaveLength(11);
