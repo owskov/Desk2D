@@ -254,6 +254,17 @@ export default {
         await waitRaf(page);
         await clickWorld(30, 0);
         await checkCenterButton(false);
+        // Invalid Total Items (1) must disable submit, clear stale preview copies, and show alert; valid value restores both.
+        const totalItemsInput = panel.getByLabel('Total Items');
+        await totalItemsInput.fill('1');
+        await waitRaf(page);
+        assert(await page.getByTestId('array-submit-btn').isDisabled(), 'Invalid Total Items=1 must disable Generate Array');
+        assert(/Adjust values/i.test(await page.getByTestId('array-preview-status').innerText()), 'Invalid Total Items=1 must clear stale copy count preview');
+        assert(await panel.locator('[role="alert"]').isVisible(), 'Invalid Total Items=1 must show validation alert');
+        await totalItemsInput.fill('6');
+        await waitRaf(page);
+        assert(!(await page.getByTestId('array-submit-btn').isDisabled()), 'Restoring valid Total Items=6 must re-enable Generate Array');
+        assert(/5 copies/i.test(await page.getByTestId('array-preview-status').innerText()), 'Restoring valid Total Items=6 must show 5 copies preview');
         await page.getByTestId('array-submit-btn').click();
         await waitRaf(page);
         assert((await ents()).some(e => e.arrayMeta?.kind === 'polar' && near(e.arrayMeta.center.x, 30)), 'Array center was not committed');

@@ -13,6 +13,7 @@ describe('command display during guided drafting', () => {
     expect(danishHistoryLine('ARRAY (Polar): Created 7 associative copies (8 total items over 360°). Edit live with ARRAYEDIT (AE).'))
       .toContain('7 tilknyttede kopier (8 elementer over 360°). Redigér med ARRAYEDIT (AE).');
     expect(danishHistoryLine('ARRAYEDIT: Updated the array (8 items).')).toBe('ARRAYEDIT: Mønstret er opdateret (8 elementer).');
+    expect(danishHistoryLine('ARRAY: Cancelled (select at least 1 object).')).toBe('ARRAY: Annulleret (vælg mindst 1 objekt).');
     expect(danishHistoryLine('> ARRAY: Polar center set to (0.00, 0.00).')).toBe('> ARRAY: Polar center set to (0.00, 0.00).');
   });
 

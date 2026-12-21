@@ -1033,12 +1033,26 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
     setPathId(pickedPathId.id);
   }, [pickedPathId]);
 
-  const fieldChecks: boolean[] = [];
   const centerOk = (t: string) => t.trim() !== '' && Number.isFinite(Number(t));
+  const draftOk = (key: string, ok: (n: number) => boolean = () => true) => {
+    const raw = drafts[key];
+    return raw === undefined || (raw.trim() !== '' && Number.isFinite(Number(raw)) && ok(Number(raw)));
+  };
+  const isRectDimOk = (n: number) => Number.isInteger(n) && n >= 1 && n <= 100;
+  const isPolarCountOk = (n: number) => Number.isInteger(n) && n >= 2 && n <= 360;
+  const isPolarFillOk = (n: number) => n !== 0;
+  const isPathValOk = (n: number) => (editing ? (editByDistance ? n > 0 : Number.isInteger(n) && n >= 2) : n > 0);
+
+  const activeFieldsValid =
+    mode === 'rect'
+      ? draftOk('rows', isRectDimOk) && draftOk('cols', isRectDimOk) && draftOk('rowSp') && draftOk('colSp')
+      : mode === 'polar'
+        ? centerOk(cxText) && centerOk(cyText) && draftOk('count', isPolarCountOk) && draftOk('fill', isPolarFillOk)
+        : draftOk('pathVal', isPathValOk);
+
   const numField = (key: string, value: number, set: (n: number) => void, ok: (n: number) => boolean = () => true) => {
     const raw = drafts[key];
-    const valid = raw === undefined || (raw.trim() !== '' && Number.isFinite(Number(raw)) && ok(Number(raw)));
-    fieldChecks.push(valid);
+    const valid = draftOk(key, ok);
     return {
       value: raw ?? String(value),
       'aria-invalid': valid ? undefined : true,
@@ -1052,8 +1066,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   };
 
   const paramsValid =
-    !fieldChecks.some((v) => !v) &&
-    !(mode === 'polar' && !(centerOk(cxText) && centerOk(cyText))) &&
+    activeFieldsValid &&
     !(!editing && mode === 'path' && !pathId) &&
     !(editing && editPathMissing);
 
@@ -1265,7 +1278,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
           </div>
         )}
 
-        {(fieldChecks.some((v) => !v) || (mode === 'polar' && !(centerOk(cxText) && centerOk(cyText)))) && (
+        {!activeFieldsValid && (
           <p role="alert" style={{ color: 'var(--danger, #f87171)', margin: 0, fontSize: 11 }}>
             {tr("Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.")}
           </p>

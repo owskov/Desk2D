@@ -65,6 +65,7 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
 }
 
 const messages = new Map([
+  ['ARRAY: Cancelled (select at least 1 object).', 'ARRAY: Annulleret (vælg mindst 1 objekt).'],
   ['ARRAY: No object at click point. Click object or press Enter when done.', 'ARRAY: Intet objekt her. Klik på et objekt eller afslut med Enter.'],
   ['ARRAY: Object is on a locked layer.', 'ARRAY: Objektet ligger på et låst lag.'],
   ['ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.', 'ARRAYEDIT: Klik på et objekt i mønstret for at redigere det.'],
