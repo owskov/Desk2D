@@ -67,6 +67,7 @@ import {
   type UxCanvasOverlay,
   PaperViewTransform,
   paperSheetPlacement,
+  darkModelDisplayLayers,
   renderCadOverlay,
   renderCadScene,
   screenToWorld,
@@ -1011,6 +1012,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return preview?.type === 'line' ? { entities, length: dist(preview.p1, preview.p2) } : null;
   }, [activeGrip, activeCommand, doc, snap]);
 
+  // Both the batched scene and hover pass must use the same display colors in dark Model Space.
+  const displayLayers = useMemo(
+    () => theme === 'dark' && doc.activeSpace === 'model'
+      ? darkModelDisplayLayers(doc.layers) : doc.layers,
+    [theme, doc.activeSpace, doc.layers],
+  );
+  const displayDoc = useMemo(
+    () => displayLayers === doc.layers ? doc : { ...doc, layers: displayLayers },
+    [doc, displayLayers],
+  );
+
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
   const drawOverlayRef = useRef<(camOverride?: CameraState | null) => void>(() => {});
   /** Pane under the mouse (index + zoom), updated on every pointer move */
@@ -1029,7 +1041,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     ctx.clearRect(0, 0, size.width, size.height);
 
     const activeCam = camOverride ?? liveCameraRef.current;
-    const renderDoc = activeCam ? { ...doc, camera: activeCam } : doc;
+    const renderDoc = activeCam ? { ...displayDoc, camera: activeCam } : displayDoc;
 
     // Compute preview entities (active command OR active grip / dynamic block grip drag!)
     let previewEntities: typeof doc.entities = [];
@@ -1306,7 +1318,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const ctx = ensureCanvasSize(canvas, size.width, size.height, dpr);
     if (!ctx) return;
 
-    const sceneDoc = previewBaseCount === undefined ? doc : {...doc,entities:doc.entities.slice(0,previewBaseCount)};
+    const sceneDoc = previewBaseCount === undefined ? displayDoc : { ...displayDoc, entities: doc.entities.slice(0, previewBaseCount) };
     renderCadScene(ctx, size.width, size.height, sceneDoc, {
       selectedIds,
       hoveredId: null,
@@ -1366,6 +1378,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     previewBaseCount,
     selectedIds,
     theme,
+    displayDoc,
     compareOverlay,
     activePaneIdx,
     paneCameras,
@@ -1403,6 +1416,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     referenceDirection,
     activeCommand,
     theme,
+    displayDoc,
     quickMeasureActive,
     activePaneIdx,
     paneCameras,

@@ -4044,7 +4044,7 @@ const BlockEditorModal: React.FC<{
                     onUxOverlayChange?.({ highlightIds: new Set(ids) });
                   }}
                 >
-                  {tr("⌖ Select")} {insertCount} {tr("insert")}{insertCount === 1 ? '' : 's'}
+                  {tr("⌖ Select").replace(/^⌖\s*/, '')} {insertCount} {tr("insert")}{insertCount === 1 ? '' : 's'}
                 </button>
               )}
             </p>

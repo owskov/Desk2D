@@ -5858,6 +5858,11 @@ export const App: React.FC = () => {
     [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo, setSelectedIds, appendLogs],
   );
 
+  const finishBlockBeforeLayout = trBi(
+    'BEDIT: Finish block editing with BSAVE or BCLOSE before switching to a layout.',
+    'BEDIT: Afslut blokredigeringen med BSAVE eller BCLOSE, før du skifter til et layout.',
+    uiLang,
+  );
   const runCommandByName = useCallback(
     (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>, inputSource?: UsageInputSource) => {
       const upper = rawCmd.trim().toUpperCase();
@@ -6029,6 +6034,12 @@ export const App: React.FC = () => {
           `> ${resolved}`,
           `${resolved} is not available inside Block Editor (BEDIT) — save or close the block first.`,
         ]);
+        return;
+      }
+
+      // These commands can switch to a layout, whose viewports would show the isolated block.
+      if (currentTab.beditSession && (resolved === 'PSPACE' || resolved === 'MVIEW' || resolved === 'VPLAYER')) {
+        appendLogs([`> ${resolved}`, finishBlockBeforeLayout]);
         return;
       }
 
@@ -6213,6 +6224,7 @@ export const App: React.FC = () => {
       setSelectedIds,
       handleSaveBedit,
       handleCloseBedit,
+      finishBlockBeforeLayout,
       handleZoomFactor,
       handleRunHostAction,
       openModal,
@@ -9994,6 +10006,10 @@ export const App: React.FC = () => {
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
         onSwitchSpace={(space) => {
+          if (currentTab.beditSession && space !== 'model') {
+            appendLogs([finishBlockBeforeLayout]);
+            return;
+          }
           clearAllCommands();
           // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
           if (space !== doc.activeSpace) setSelectedIds(new Set());
@@ -10929,6 +10945,8 @@ export const App: React.FC = () => {
       {dialog === 'v5Studio' && (
         <V5StudioDialog
           doc={doc}
+          drawingTabName={currentTab.sourceFileName ?? formatDrawingFileName(doc.name, defaultDrawingFormat)}
+          beditSession={currentTab.beditSession}
           selectedIds={selectedIds}
           initialTab={((dialogTab?.split(':')[0]) as V5StudioTab | undefined) ?? 'trace'}
           initialPartKind={
