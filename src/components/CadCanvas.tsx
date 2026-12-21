@@ -81,7 +81,7 @@ import {
   isObjectPickStep,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
-import { computePaperSheetTransform, paperMmToScreen, screenToPaperMm, snapPaperPoint } from '@core/paperSheet';
+import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
 
@@ -1618,10 +1618,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const placingLeaderTip = activeCommand?.name === 'PLACEENTITIES' && activeCommand.mode === 'LEADER' && activeCommand.step === 0;
 
   // ---- MVIEW: viewport placement directly on the Paper Space sheet (AGENTS.md §7.2) ----
-  const mviewLayout =
-    doc.activeSpace !== 'model' && activeCommand?.name === 'MVIEW'
-      ? doc.layouts.find((l) => l.id === doc.activeSpace) ?? null
-      : null;
+  const paperLayout = doc.activeSpace === 'model' ? null : doc.layouts.find(l => l.id === doc.activeSpace) ?? null;
+  const mviewLayout = activeCommand?.name === 'MVIEW' ? paperLayout : null;
+  const newScale = activeCommand?.numbers?.[0] ?? 0;
   // VPLAYER step 0: click inside a viewport frame to choose it.
   const vplayerPickLayout =
     doc.activeSpace !== 'model' && activeCommand?.name === 'VPLAYER' && activeCommand.step === 0
@@ -1650,7 +1649,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       rect = { x: Math.min(a.x, cur.x), y: Math.min(a.y, cur.y), w: Math.abs(cur.x - a.x), h: Math.abs(cur.y - a.y) };
       label = `${Math.abs(pick.pt.x - first.x).toFixed(0)} × ${Math.abs(pick.pt.y - first.y).toFixed(0)} mm`;
     }
-    return { cursor: cur, rect, label, snapKind: pick.kind };
+    const frame = first && normalizePaperRect(first, pick.pt, mviewLayout);
+    return { cursor: cur, rect, label, snapKind: pick.kind, overlap: frame && viewportOverlap(mviewLayout, frame) };
   })();
 
   const lastPointer = useRef<{ clientX: number; clientY: number } | null>(null);
@@ -2963,7 +2963,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               width={paperGhost.rect.w}
               height={paperGhost.rect.h}
               fill="rgba(56,189,248,0.12)"
-              stroke="#38bdf8"
+              stroke={paperGhost.overlap ? '#ea580c' : '#38bdf8'}
               strokeWidth={1.5}
               strokeDasharray="6 4"
             />
@@ -2972,6 +2972,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           <text x={paperGhost.cursor.x + 10} y={paperGhost.cursor.y - 8} fill="#e2e8f0" fontSize={11} style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: 3 }}>
             {paperGhost.label}
           </text>
+          {paperGhost.overlap && (
+            <text x={Math.max(4, Math.min(size.width - 210, paperGhost.cursor.x + 12))}
+              y={paperGhost.cursor.y > size.height - 32 ? paperGhost.cursor.y - 32 : paperGhost.cursor.y + 24}
+              fill="#fef3c7" fontSize={12} style={{ paintOrder: 'stroke', stroke: '#7c2d12', strokeWidth: 4 }}>
+              {paperGhost.overlap === 'title'
+                ? (uiLang === 'da' ? 'Overlap med tegningshoved' : 'Overlaps title block')
+                : (uiLang === 'da' ? 'Overlap med anden ramme' : 'Overlaps another viewport')}
+            </text>
+          )}
         </svg>
       )}
 
@@ -3093,19 +3102,40 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
         {doc.activeSpace !== 'model' && !paperPickCommand && (
           <div className="canvas-command-banner paper-banner">
-            <span>
+            <span className="cmd-prompt">
               {uiLang === 'da' ? (
                 mviewLayout
-                  ? 'Klik på to hjørner på arket · Afslut med Enter/Esc · Zoom med hjulet'
+                  ? 'Klik på to hjørner · Zoom med hjulet · Enter/Esc'
                   : vplayerPickLayout
                     ? 'Klik på et visningsvindue for at vælge det · Zoom med hjulet'
                     : `Papirrum (${Math.round(paperView.zoom * 100)} %) · Træk for at panorere · Zoom med hjulet`
               ) : mviewLayout
-                ? 'Click two corners on the sheet to place a viewport · Enter/Esc when done · Scroll to Zoom'
+                ? 'Click two corners · Scroll to zoom · Enter/Esc'
                 : vplayerPickLayout
                   ? 'Click a viewport to choose it · Scroll to Zoom'
                   : `Paper Space Layout (${Math.round(paperView.zoom * 100)}%) — Drag to Pan · Scroll to Zoom`}
+              {mviewLayout && !mviewLayout.viewports?.length && (
+                uiLang === 'da' ? ' · Første ramme erstatter automatisk visning' : ' · First frame replaces the automatic view'
+              )}
             </span>
+            {mviewLayout && onCommandInput && (
+              <label style={{ whiteSpace: 'nowrap' }}>
+                {uiLang === 'da' ? 'Målestok ' : 'Scale '}
+                <select className="mini-btn" value={newScale} onChange={e => {
+                  const value = Number(e.currentTarget.value);
+                  e.currentTarget.blur();
+                  onCommandInput(value ? `1:${value}` : 'FIT');
+                }}>
+                  {!VIEWPORT_SCALE_PRESETS.includes(newScale) && <option value={newScale}>1:{newScale}</option>}
+                  {VIEWPORT_SCALE_PRESETS.map(s => <option key={s} value={s}>{s ? `1:${s}` : uiLang === 'da' ? 'Tilpas' : 'Fit'}</option>)}
+                </select>
+              </label>
+            )}
+            {!activeCommand && !!paperLayout?.viewports?.length && (
+              <button type="button" className="mini-btn" onClick={() => onRunCommand('LAYOUT')}>
+                {uiLang === 'da' ? 'Udsnit og målestok…' : 'Edit view & scale…'}
+              </button>
+            )}
             {(paperView.zoom !== 1 || paperView.panX !== 0 || paperView.panY !== 0) && (
               <button type="button" className="mini-btn" onClick={() => setPaperView({ panX: 0, panY: 0, zoom: 1 })}>
                 {__tr("Reset Fit")}

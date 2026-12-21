@@ -10002,6 +10002,9 @@ export const App: React.FC = () => {
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
         onSwitchSpace={(space) => {
+          if (activeCommand?.name === 'MVIEW') {
+            appendLogs(['MVIEW: Placement ended on tab selection. Existing viewports are unchanged.']);
+          }
           clearAllCommands();
           // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
           if (space !== doc.activeSpace) setSelectedIds(new Set());
