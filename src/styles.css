@@ -6494,6 +6494,44 @@ html, body, #root {
 .cad-cli[data-expanded="false"]:not([data-multiple="true"]) .cli-tools .import-progress-banner { flex-grow: 1; }
 .cad-cli[data-expanded="false"] .import-progress-banner__body { gap: 1px; }
 .cad-cli[data-expanded="false"] .import-progress-banner__body > * { flex: none; }
+/* Share the compact row in proportion to the two messages. Leave room
+   for actions on either side even when one filename dominates. */
+.cad-cli[data-expanded="false"][data-multiple="true"] .cli-tools:has(.import-progress-banner):not(:has(.error-report-banner)) {
+  gap: 4px;
+  & .sw-update-banner {
+    padding-inline: 3px;
+    column-gap: 4px;
+    min-width: min(30rem, 50% - 2px);
+  }
+  & .sw-update-banner__text, & .import-progress-banner__body {
+    letter-spacing: -.02em;
+  }
+  & .import-progress-banner {
+    flex: 0 1 max-content;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-rows: 1fr auto;
+    padding: 0 2px;
+    row-gap: 0;
+    width: auto;
+    min-width: min(22rem, 50% - 2px);
+  }
+  & .import-progress-banner__body {
+    grid-area: 1 / 1 / 3 / 2;
+    display: block;
+  }
+  & .import-spinner {
+    grid-column: 2;
+    justify-self: center;
+    width: 16px;
+    height: 16px;
+  }
+  /* Three lines at 13px × 1.2 leave 5px inside the border for progress. */
+  & .import-filename { word-break: break-all; }
+  & .import-details { display: inline; }
+  & .import-details::before, & .import-time::before { content: " "; }
+  & .update-progress-track { height: 5px; }
+}
 .cad-cli[data-expanded="false"] .cli-tools .error-report-banner {
   flex: 1 0 56%;
   flex-wrap: nowrap;
