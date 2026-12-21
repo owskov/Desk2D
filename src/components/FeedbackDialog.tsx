@@ -117,6 +117,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 }) => {
   const { tr: __tr } = useUiI18n();
   const da = uiLang === 'da';
+  const toolName = context && __tr(context.toolLabel);
   const [kind, setKind] = useState<FeedbackKind>(initialMode);
   const [category, setCategory] = useState<FeedbackCategory>(() => updateReport ? 'other' : defaultCategoryForKind(initialMode));
   const [description, setDescription] = useState(initialDescription);
@@ -656,7 +657,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     <>
       <div className="modal-header" ref={headerRef} inert={showDiscardConfirm || undefined}>
         <h3 id="feedback-dialog-title">{context
-          ? `${da ? 'Feedback om' : 'Feedback on'} ${context.toolLabel}`
+          ? `${da ? 'Feedback om' : 'Feedback on'} ${toolName}`
           : da ? 'Send fejlrapport eller funktionsønske (FEEDBACK)' : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
         <button type="button" onClick={requestDismiss} aria-label={__tr("Close")}>✕</button>
       </div>
@@ -701,7 +702,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           </div>
           <div className="modal-footer">
             <button ref={successBackRef} type="button" className="btn-primary" data-testid="feedback-success-back" onClick={onClose}>
-              {context ? `${da ? 'Tilbage til' : 'Back to'} ${context.toolLabel}` : da ? 'Tilbage til tegningen' : 'Back to Drawing'}
+              {context ? `${da ? 'Tilbage til' : 'Back to'} ${toolName}` : da ? 'Tilbage til tegningen' : 'Back to Drawing'}
             </button>
           </div>
         </>
@@ -710,7 +711,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           <div className="modal-body feedback-body">
             {context && (
               <p className="feedback-context-note" data-testid="feedback-context">
-                {__tr("About:")} <strong>{context.toolLabel}</strong> {__tr("— the report title starts with this tool&apos;s name. Your work there stays open; Cancel discards this feedback and takes you back to it.")}
+                {__tr("About:")} <strong>{toolName}</strong>{' '}
+                {da ? `— rapportens titel begynder med »${context.toolLabel}«. Dit arbejde forbliver åbent. Vælg Annuller for at gå tilbage uden at sende feedback.`
+                  : __tr("— the report title starts with this tool&apos;s name. Your work there stays open; Cancel discards this feedback and takes you back to it.")}
               </p>
             )}
             {/* Mode Switcher */}
@@ -851,7 +854,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 <legend className="feedback-label">{drawingView.heading}</legend>
                 {context && toolWorkingFileName && (
                   <p className="feedback-drawing-intro" data-testid="feedback-tool-file-note">
-                    {formatUi(tUi('feedback.toolFile.note', uiLang), { tool: context.toolLabel, file: toolWorkingFileName })}
+                    {formatUi(tUi('feedback.toolFile.note', uiLang), { tool: toolName ?? context.toolLabel, file: toolWorkingFileName })}
                   </p>
                 )}
                 {drawingView.intro && (
