@@ -232,6 +232,7 @@ import {
   DxfImportTooLargeError,
   parseDxfBytesAsync,
   parseDxfBytesWithStats,
+  inspectDxfExport,
   summarizeDxfExportSimplifications,
   writeDxf,
   writeDxfBlobAsync,
@@ -3942,6 +3943,25 @@ export const App: React.FC = () => {
   }, [uiLang, appendLogs]);
 
   const copyRequiredTab = useRef<string | null>(null);
+  const confirmArrayCopy = useCallback((message: string) => new Promise<boolean>(resolve => {
+    setDownloadQuestion({
+      title: trBi("Create a static DXF copy?", "Opret en statisk DXF-kopi?", uiLang),
+      message,
+      confirmTone: 'danger',
+      confirmLabel: trBi("Create DXF copy", "Opret DXF-kopi", uiLang),
+      cancelLabel: trBi("Cancel", "Annuller", uiLang),
+      onConfirm: () => resolve(true), onCancel: () => resolve(false),
+    });
+  }), [uiLang]);
+  const [saveAsTabId, setSaveAsTabId] = useState<string | null>(null);
+  const saveAsOpenSeqRef = useRef(0);
+  const [saveAsError, setSaveAsError] = useState<string | null>(null);
+  const openSaveAsFor = useCallback((tabId: string) => {
+    saveAsOpenSeqRef.current += 1;
+    setSaveAsError(null);
+    setSaveAsTabId(tabId);
+    openModal('saveAs');
+  }, [openModal]);
   const copyRequiredNotice = trBi("Original unchanged. This edit cannot be safely saved in the original DXF. Save a copy with a new name.", "Originalen er urørt. Denne rettelse kan ikke gemmes sikkert i den oprindelige DXF. Gem en kopi med et nyt navn.", uiLang);
   const handleSaveProject = useCallback(
     async (overrideDoc?: CadDocument, keepDirty = false, forceFormat?: DefaultDrawingFormat,
@@ -3983,7 +4003,21 @@ export const App: React.FC = () => {
         } else if (saveFormat === 'dxf') {
           const opened = !forceFormat && !overrideDoc && !keepDirty && !snapshotBedit?.dirty ? target.saveOrigin : undefined;
           const preserved = opened && hasComplexDxf(opened) ? await preserveComplexDxf(opened, targetDoc) : undefined;
-          const simplifications = preserved ? [] : summarizeDxfExportSimplifications(targetDoc, uiLang);
+          const { notes: simplifications, arrayNotice } = preserved
+            ? { notes: [], arrayNotice: undefined } : inspectDxfExport(targetDoc, uiLang);
+          // A normal Save must never replace a bound file or settle an editable array as static geometry.
+          if (arrayNotice) {
+            setFileNotice(null);
+            setDownloadQuestion({
+              title: trBi("DXF not saved", "DXF blev ikke gemt", uiLang),
+              message: arrayNotice,
+              detail: savedName,
+              confirmLabel: trBi("Save As…", "Gem som…", uiLang),
+              cancelLabel: trBi("Cancel", "Annuller", uiLang),
+              onConfirm: () => openSaveAsFor(target.tabId),
+            });
+            return false;
+          }
           if (opened && !preserved && (hasComplexDxf(opened) || (opened.destination?.key && simplifications.length) ||
               (opened.id && opened.protectExisting))) {
             copyRequiredTab.current = target.tabId;
@@ -4075,7 +4109,7 @@ export const App: React.FC = () => {
       }
       return settled;
     }),
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor],
   );
 
   const handleExportDwg = useCallback(
@@ -4104,15 +4138,21 @@ export const App: React.FC = () => {
   );
 
   const handleExportDxf = useCallback(
-    (overrideDoc?: CadDocument) => {
+    async (overrideDoc?: CadDocument) => {
       const targetDoc = currentTab.beditSession
         ? currentTab.beditSession.savedDoc
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
+      const { notes: simplifications, arrayNotice } = inspectDxfExport(targetDoc, uiLang);
+      if (arrayNotice && !await confirmArrayCopy(arrayNotice)) return;
       const dxf = writeDxf(targetDoc);
-      const simplifications = summarizeDxfExportSimplifications(targetDoc, uiLang);
-      void downloadBlobWithUsage(new Blob([dxf], { type: 'application/dxf' }), `${targetDoc.name}.dxf`, 'dxf');
+      const result = await downloadBlobWithUsage(new Blob([dxf], { type: 'application/dxf' }), `${targetDoc.name}.dxf`, 'dxf',
+        undefined, arrayNotice ? { copy: true } : undefined);
+      if (!result.saved) {
+        if (!result.cancelled) setFileNotice(saveFailedMessage(`${targetDoc.name}.dxf`, result, uiLang));
+        return;
+      }
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
         ...(simplifications.length > 0
@@ -4120,7 +4160,7 @@ export const App: React.FC = () => {
           : []),
       ]);
     },
-    [exportableDoc, currentTab.beditSession, appendLogs, uiLang],
+    [exportableDoc, currentTab.beditSession, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage],
   );
 
   const handleAttachImageFile = useCallback(
@@ -4280,25 +4320,20 @@ export const App: React.FC = () => {
     if (tab) void handleSaveProject(undefined, false, undefined, tab);
   }, [handleSaveProject]);
 
-  const [saveAsError, setSaveAsError] = useState<string | null>(null);
   const [saveAsBusy, setSaveAsBusy] = useState(false);
   const saveAsBusyRef = useRef(false);
-  /** Counts Save As dialog openings: a save that finishes late only touches the dialog it was started from. */
-  const saveAsOpenSeqRef = useRef(0);
   /** The tab Save As was opened for (by id, so closing or reordering tabs meanwhile cannot retarget it). */
-  const [saveAsTabId, setSaveAsTabId] = useState<string | null>(null);
   const saveAsTab = dialog === 'saveAs' ? tabs.find((tab) => tab.tabId === saveAsTabId) : undefined;
+  const saveAsDoc = saveAsTab?.beditSession?.savedDoc ?? saveAsTab?.doc;
+  const saveAsArrayNotice = useMemo(() => saveAsDoc && inspectDxfExport(saveAsDoc, uiLang).arrayNotice, [saveAsDoc, uiLang]);
+  const saveAsFormat = resolveDrawingFileFormat(saveAsTab?.sourceFileName, defaultDrawingFormat);
 
   const handleOpenSaveAs = useCallback(
     (tabIdx?: number) => {
       const target = tabsRef.current[typeof tabIdx === 'number' ? tabIdx : safeIdx];
-      if (!target) return;
-      saveAsOpenSeqRef.current += 1;
-      setSaveAsError(null);
-      setSaveAsTabId(target.tabId);
-      openModal('saveAs');
+      if (target) openSaveAsFor(target.tabId);
     },
-    [safeIdx, openModal],
+    [safeIdx, openSaveAsFor],
   );
 
   const handleSaveAsConfirm = useCallback(
@@ -4321,6 +4356,8 @@ export const App: React.FC = () => {
         else setFileNotice(msg);
       };
       if (saveAsBusyRef.current) return;
+      const arrayNotice = format === 'dxf' && inspectDxfExport(targetDoc, uiLang).arrayNotice;
+      if (arrayNotice && (!await confirmArrayCopy(arrayNotice) || !isOwnDialogOpen())) return;
       const tooLargeFailure = (err: unknown) => {
         const msg = isSaveTooLargeError(err)
           ? saveTooLargeMessage(`${sanitizeDrawingBaseName(baseName, 'Drawing1')}.${format}`, uiLang)
@@ -4372,6 +4409,7 @@ export const App: React.FC = () => {
         const associate = !copy2018 && renameActiveTab && !serialized.notices.length && !targetTab.beditSession?.dirty &&
           (format === 'dwg' || format === 'dxf' || format === 'f2d');
         const origin = { ...targetTab.saveOrigin, copy: !associate, choose: true, dxfVersion: undefined };
+        if (arrayNotice) origin.protectExisting = true;
         const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName, format, undefined, origin, !!targetTab.example);
         if (res.cancelled) {
           appendLogs([`SAVEAS cancelled ("${serialized.fileName}").`]);
@@ -4393,7 +4431,8 @@ export const App: React.FC = () => {
         const confirmedBase = confirmedName === serialized.fileName ? baseName : confirmedName.replace(/\.[^.]+$/, '');
         const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, false, true));
         if (confirmed && res.via==='browser') progress(targetTab.example?'exercise':'result');
-        if (serialized.notices.length) setFileNotice(trBi("The copy omits changes. Save as .f2d to keep them.", "Kopien indeholder ikke alle ændringer. Gem som .f2d for at bevare dem.", uiLang));
+        if (arrayNotice) setFileNotice(arrayNotice);
+        else if (serialized.notices.length) setFileNotice(trBi("The copy omits changes. Save as .f2d to keep them.", "Kopien indeholder ikke alle ændringer. Gem som .f2d for at bevare dem.", uiLang));
         if (associate && confirmed) {
           const nextTabs = tabsRef.current.map((t) => {
             // A tab edited (or renamed) while the save ran keeps its state: what was written is older.
@@ -4425,7 +4464,7 @@ export const App: React.FC = () => {
         tooLargeFailure(err);
       }
     }),
-    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang],
+    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy],
   );
 
   const handleSaveAll = useCallback(async (options?: {
@@ -4439,6 +4478,13 @@ export const App: React.FC = () => {
     try {
       const artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat, options);
       if (!artifacts.length) return false;
+      for (const artifact of artifacts) {
+        if (artifact.format !== 'dxf' || !artifact.notices.length) continue;
+        const { arrayNotice } = inspectDxfExport(sources[artifact.tabIndex].doc, uiLang);
+        if (!arrayNotice) continue;
+        if (!await confirmArrayCopy(arrayNotice)) return false;
+        break;
+      }
       const complete = artifacts.every(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
       let confirmed = false;
       let destination: string;
@@ -4486,7 +4532,7 @@ export const App: React.FC = () => {
       appendLogs([message]);
       return false;
     }
-  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves]);
+  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, confirmArrayCopy]);
 
   const handleSaveAllToFolder = useCallback(() => handleSaveAll({ folder: true }), [handleSaveAll]);
 
@@ -4499,7 +4545,7 @@ export const App: React.FC = () => {
   );
 
   const handleBatchExport = useCallback(
-    (
+    async (
       selectedTabIds: string[],
       format: BatchExportFormat,
       pdfConfig: BatchPdfConfig,
@@ -4517,6 +4563,14 @@ export const App: React.FC = () => {
       if (sources.length === 0) {
         appendLogs(['BATCHEXPORT: Select at least one open drawing to export.']);
         return;
+      }
+      if (format === 'dxf-zip') {
+        for (const { doc } of sources) {
+          const { arrayNotice } = inspectDxfExport(doc, uiLang);
+          if (!arrayNotice) continue;
+          if (!await confirmArrayCopy(arrayNotice)) return;
+          break;
+        }
       }
       try {
         const result =
@@ -4545,7 +4599,7 @@ export const App: React.FC = () => {
         appendLogs([`Batch export error: ${(err as Error).message}`]);
       }
     },
-    [appendLogs],
+    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage],
   );
 
   const handleOpenRenameDrawing = useCallback(
@@ -11031,7 +11085,8 @@ export const App: React.FC = () => {
           const savedBase = saveAsTab?.sourceFileName?.replace(/\.(dxf|dwg|f2d|json)$/i, '');
           return savedBase || (saveAsTab?.doc.name ?? doc.name);
         })()}
-        initialFormat={resolveDrawingFileFormat(saveAsTab?.sourceFileName, defaultDrawingFormat)}
+        initialFormat={saveAsArrayNotice && saveAsFormat === 'dxf' ? 'f2d' : saveAsFormat}
+        dxfArrayNotice={saveAsArrayNotice}
         beditBlockName={saveAsTab?.beditSession?.blockName ?? null}
         desktop={Boolean(getTauriInvoke())}
         uiLang={uiLang}

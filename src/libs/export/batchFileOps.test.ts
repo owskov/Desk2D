@@ -3,8 +3,11 @@ import {
   createBlankDocument,
   createFloorPlanSample,
   createMechanicalFlangeSample,
+  makeBaseProps,
   resolveCommandName,
 } from '@core/index';
+import { inspectDxfExport, parseDxfBytesWithStats } from '@dxf/index';
+import { serializeDrawingBlobForFormat } from './batchFileOps';
 import { startCommand } from '../../engine/commandRunner';
 import {
   buildBatchFormatZip,
@@ -33,6 +36,37 @@ const DEFAULT_BATCH_PDF_CONFIG: BatchPdfConfig = {
 };
 
 describe('Batch File Operations & File Menu Commands', () => {
+  it.each(['polar', 'rect', 'path'] as const)('reports static %s arrays once and keeps F2D editable', async kind => {
+    const doc = createBlankDocument('Plate', 'mm');
+    const arrayMeta = { kind, arrayId: 'bolt-pattern', count: 2, sourceIds: ['a'] };
+    doc.entities = ['a', 'b'].map((id, i) => ({
+      ...makeBaseProps(doc), type: 'circle', id, center: { x: 10 * i, y: 0 }, radius: 2, arrayMeta,
+    }));
+    const { arrayNotice, notes } = inspectDxfExport(doc);
+    expect(arrayNotice).toMatch(/separate objects.*\.f2d/);
+    expect(notes).toEqual([arrayNotice]);
+    expect(inspectDxfExport(doc, 'da').arrayNotice).toMatch(/separate objekter.*\.f2d/);
+    const dxf = await serializeDrawingBlobForFormat(doc, 'dxf');
+    expect(dxf.notices).toEqual(notes);
+    const reopened = parseDxfBytesWithStats(new Uint8Array(await dxf.blob.arrayBuffer()), 'Plate').doc;
+    expect(reopened.entities.map(e => e.type === 'circle' && [e.center.x, e.radius])).toEqual([[0, 2], [10, 2]]);
+    expect(inspectDxfExport(reopened).notes).toEqual([]);
+    const tabs = [{ doc, sourceFileName: 'Plate.dxf', dirty: true }];
+    expect(buildSaveAllArtifacts(tabs, 'f2d')[0].notices).toEqual(notes);
+    expect(buildBatchFormatZip(tabs, 'dxf').notices).toEqual(['Plate.dxf: ' + arrayNotice]);
+    expect(buildBatchFormatZip(tabs, 'f2d').notices).toEqual([]);
+    const native = await serializeDrawingBlobForFormat(doc, 'f2d');
+    expect(native.notices).toEqual([]);
+    expect(JSON.parse(await native.blob.text()).document.entities[1].arrayMeta).toEqual(arrayMeta);
+    const members = doc.entities;
+    doc.entities = [];
+    doc.layouts[0].paperEntities = members;
+    expect(inspectDxfExport(doc).notes).toEqual(notes);
+    doc.layouts[0].paperEntities = [];
+    doc.blocks.Plate = { name: 'Plate', basePoint: { x: 0, y: 0 }, entities: members };
+    expect(inspectDxfExport(doc).notes).toEqual(notes);
+  });
+
   it('sanitizes and deduplicates batch filenames case-insensitively', () => {
     expect(sanitizeDrawingBaseName('  Floor:Plan/A*.dwg  ')).toBe('Floor_Plan_A_');
     expect(sanitizeDrawingBaseName('   ', 'Fallback')).toBe('Fallback');

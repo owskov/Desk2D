@@ -492,6 +492,7 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
 
 export interface SaveAsDialogProps {
   open: boolean;
+  dxfArrayNotice?: string;
   desktop?: boolean;
   initialName: string;
   initialFormat: DefaultDrawingFormat;
@@ -557,6 +558,7 @@ const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
 
 export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   open,
+  dxfArrayNotice,
   desktop = false,
   initialName,
   initialFormat,
@@ -592,13 +594,14 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
 
   const offer2018 = desktop && format === 'dwg' && /Windows/.test(navigator.userAgent);
   const copy2018 = offer2018 && r2018;
+  const arrayCopy = format === 'dxf' && dxfArrayNotice;
   const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
   const safePreview = `${sanitizeDrawingBaseName(name, 'Drawing1')}.${format}`;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab && !copy2018, copy2018);
+    onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab && !copy2018 && !arrayCopy, copy2018);
   };
 
   return (
@@ -667,7 +670,8 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
                 <span>{tr("Save a DWG 2018 copy using a local CAD Core Console (accoreconsole.exe). This tab stays unchanged.")}</span>
               </label>
             )}
-            {isNativeEditable && !copy2018 && (
+            {arrayCopy && <div className="file-action-notice" role="status">{arrayCopy}</div>}
+            {isNativeEditable && !copy2018 && !arrayCopy && (
               <label className="check-row" style={{ marginTop: 10 }}>
                 <input
                   type="checkbox"
