@@ -4448,7 +4448,18 @@ export const App: React.FC = () => {
         const picker = (window as unknown as {
           showDirectoryPicker(opts: { mode: 'readwrite' }): Promise<BrowserDirectoryHandle>;
         });
-        const dir = await picker.showDirectoryPicker({ mode: 'readwrite' });
+        const dir = await picker.showDirectoryPicker({ mode: 'readwrite' }).catch((error: unknown) => {
+          if ((error as Error)?.name !== 'AbortError') throw error;
+          return null;
+        });
+        if (!dir) {
+          progress('export_cancel');
+          const message = trBi('Folder selection cancelled. Retry or use Save All to download instead.',
+            'Mappevalg afbrudt. Prøv igen, eller hent filerne med Gem alle.', uiLang);
+          setFileNotice(message);
+          appendLogs([message]);
+          return false;
+        }
         await writeArtifactsToDirectory(dir, artifacts);
         destination = dir.name ?? 'folder';
         confirmed = true;

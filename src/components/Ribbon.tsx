@@ -819,7 +819,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               {feat('regions_boolean_curves') ? (
-                <RibbonSlideOut title={tr("Draw · More curves")} testId="ribbon-draw-more" hint="More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral">
+                <RibbonSlideOut title={tr("Draw · More curves")} testId="ribbon-draw-more" hint={da ? 'Flere kurver · Frihånd, CV-spline, ellipsebue, overgangskurve og spiral' : 'More curves: Freehand, CV Spline, Ellip Arc, Blend, Spiral'}>
                   <ToolBtn cmd="SKETCH" label="Freehand" icon="SPLINE" title="Freehand sketch: hold the mouse button and drag; the stroke is smoothed into a polyline (SKETCH)" />
                   <ToolBtn cmd="SPLINECV" label="CV Spline" icon="SPLINE" title="Control-point spline: the curve is pulled towards the points but does not pass through them — unlike Spline, which passes through every point (SPLINECV)" />
                   <ToolBtn cmd="ELLIPSEARC" label="Ellip Arc" icon="ELLIPSE" title="Elliptical arc: part of an ellipse — centre, axes, then start and end (ELLIPSEARC)" />
@@ -844,7 +844,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="SCALE" label="Scale" />
                 </div>
                 <div className="ribbon-col">
-                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title={trBi('Align objects using two pairs of points', 'Justér objekter med to punktpar', props.uiLang)} />
+                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title={trBi('Align objects using two pairs of points', 'Juster objekter med to punktpar', props.uiLang)} />
                   <ToolBtn cmd="DIVIDE" label={trBi('Divide', 'Opdel', props.uiLang)} icon="POINT" title={trBi('Divide a curve into equal intervals', 'Opdel en kurve i lige store intervaller', props.uiLang)} />
                 </div>
                 <div className="ribbon-col">
@@ -868,7 +868,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="ERASE" label="Erase" />
                 </div>
               </div>
-              <RibbonSlideOut title={tr("Modify · PowerScale")} testId="ribbon-powerscale" hint="Pick two points and enter their true distance">
+              <RibbonSlideOut title={tr("Modify · PowerScale")} testId="ribbon-powerscale" hint={da ? 'Vælg to punkter, og angiv den faktiske afstand mellem dem' : 'Pick two points and enter their true distance'}>
                 <ToolBtn cmd="CALIBRATE" label="PowerScale" icon="SCALE" title="Scale selected objects using two reference points and a known distance (POWERSCALE)" />
               </RibbonSlideOut>
             </div>
@@ -993,7 +993,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
               </div>
               <div className="ribbon-group-title">
-                {feat('symbol_library') ? `Blocks & Symbols (${Object.keys(doc.blocks).length})` : `Blocks (${Object.keys(doc.blocks).length})`}
+                {feat('symbol_library') ? (da ? 'Blokke og symboler' : 'Blocks & Symbols') : (da ? 'Blokke' : 'Blocks')} ({Object.keys(doc.blocks).length})
               </div>
             </div>
             <div className="ribbon-group">
@@ -1017,7 +1017,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('regions_boolean_curves') ? 'Fills & Regions' : 'Fills & Boundaries'}
+                {feat('regions_boolean_curves') ? (da ? 'Fyld og regioner' : 'Fills & Regions') : (da ? 'Fyld og grænser' : 'Fills & Boundaries')}
               </div>
             </div>
             <div className="ribbon-group">
@@ -1065,7 +1065,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('advanced_blocks_xref')
+                {da ? [feat('advanced_blocks_xref') && 'Xref', feat('ai_laser_studio') ? 'PDF/AI' : 'PDF',
+                  !feat('advanced_blocks_xref') && 'billede', 'sporing og emner'].filter(Boolean).join(', ')
+                  : feat('advanced_blocks_xref')
                   ? (feat('ai_laser_studio') ? 'Xref, PDF/AI, Trace & Parts' : 'Xref, PDF, Trace & Parts')
                   : (feat('ai_laser_studio') ? 'PDF/AI, Image, Trace & Parts' : 'PDF, Image, Trace & Parts')}
               </div>
@@ -1097,7 +1099,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('advanced_annotate_gdt') ? 'Text, Tables & GD&T' : 'Text & Leaders'}
+                {feat('advanced_annotate_gdt') ? (da ? 'Tekst, tabeller og GD&T' : 'Text, Tables & GD&T') : (da ? 'Tekst og henvisninger' : 'Text & Leaders')}
               </div>
             </div>
             <div className="ribbon-group">
@@ -1177,7 +1179,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('annotation_styles_qa') || feat('advanced_annotate_gdt') ? 'Styles & QA' : 'Text Search'}
+                {feat('annotation_styles_qa') || feat('advanced_annotate_gdt') ? (da ? 'Stile og kontrol' : 'Styles & QA') : (da ? 'Tekstsøgning' : 'Text Search')}
               </div>
             </div>
             {feat('symbol_library') && (
@@ -1202,7 +1204,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       title={tr("Rooms")}
                       icon="ROOMTAG"
                       testId="ribbon-rooms-wiring-more"
-                      hint="Rooms & Wiring: Wall Opening, Room Tag, Connect Wire, Wire List, Renumber"
+                      hint={da ? 'Rum og ledninger · Vægåbninger, rummærker, ledningsforbindelser, ledningsliste og omnummerering' : 'Rooms & Wiring: Wall Opening, Room Tag, Connect Wire, Wire List, Renumber'}
                     >
                       <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
                       <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
@@ -1212,7 +1214,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     </RibbonSlideOut>
                   )}
                 </div>
-                <div className="ribbon-group-title">{narrowRibbon ? 'Wiring' : 'Rooms & Wiring'}</div>
+                <div className="ribbon-group-title">{narrowRibbon ? (da ? 'Ledninger' : 'Wiring') : (da ? 'Rum og ledninger' : 'Rooms & Wiring')}</div>
               </div>
             )}
           </>

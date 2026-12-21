@@ -7526,6 +7526,7 @@ html, body, #root {
 
 .batch-tab-list-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -7536,7 +7537,12 @@ html, body, #root {
 }
 .batch-select-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
+}
+.batch-select-actions .mini-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .batch-tab-checklist {
   display: flex;

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createBlankDocument, describeBlockContents } from '@core/index';
-import { danishHistoryLine } from '@core/commandDisplay';
+import { commandHistoryLine, commandPrompt, danishHistoryLine } from '@core/commandDisplay';
 import { copyWarning, interruptedSave, paletteNotice, saveDetail } from './saveNotice';
 
 const plate = { fileName: 'Plate.dwg', notices: [paletteNotice], pendingBlock: false };
@@ -29,6 +29,24 @@ it('localizes block and drawing history without translating user names', () => {
   expect(danishHistoryLine('BCLOSE: Not currently in Block Editor.')).toContain('Ingen blok');
   expect(danishHistoryLine('Error opening "Plate.dwg": AC1024 (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)'))
     .toContain('Kunne ikke åbne "Plate.dwg": AC1024 (Skriv FEEDBACK');
+});
+
+it('keeps placement parameters, block names and file diagnostics intact in the Danish log', () => {
+  const prompt = 'PLACEBLOCK "Done" (2 placed · scale -1×1, rot 90°) — Click to place · R rotate 90° · F flip · Esc/Enter done:';
+  expect(commandPrompt({ prompt }, 'da')).toContain('"Done" (2 placeret · skala -1×1, vinkel 90°)');
+  expect(commandPrompt({ prompt }, 'en')).toBe(prompt);
+  const placed = 'PLACEBLOCK: Placed "Done" H1 at (-1.20, 40.00), rot 90°, scale -1×1.';
+  expect(commandHistoryLine(placed, 'en')).toBe(placed);
+  expect(danishHistoryLine(placed)).toBe('PLACEBLOCK · "Done" H1 placeret ved (-1.20, 40.00) med vinkel 90° og skala -1×1.');
+  expect(danishHistoryLine('PLACEBLOCK: Click on the canvas to place "Copy" (R rotate 90° · F flip · Esc/Enter done).')).toContain('placere "Copy"');
+  expect(danishHistoryLine('PLACEBLOCK: Done (1 placed).')).toContain('Afsluttet (1 placeret)');
+  expect(danishHistoryLine('COPY: Placed 1 copied object(s).')).toContain('1 kopieret objekt placeret');
+  expect(danishHistoryLine('COPY: Placed 2 copied object(s).')).toContain('2 kopierede objekter placeret');
+  expect(danishHistoryLine('ETRANSMIT: Opened Package & Export (eTransmit ZIP).')).toContain('Pak og eksportér åbnet');
+  const error = 'Error opening "Copy.dwg": Failed to decode DWG: unrecognized DWG signature ("NOT_A_").';
+  expect(commandHistoryLine(error, 'en')).toBe(error);
+  expect(danishHistoryLine(error)).toBe('Kunne ikke åbne "Copy.dwg": Ukendt DWG-signatur ("NOT_A_"). Kontrollér filtypen.');
+  expect(danishHistoryLine('> COPY: Placed 1 copied object(s).')).toBe('> COPY: Placed 1 copied object(s).');
 });
 
 it('identifies the affected file in a mixed archive without implying a verified write', () => {

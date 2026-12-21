@@ -6,6 +6,8 @@ const instructions = new Map([
   ['Type reference angle in degrees + Enter · Esc cancels', 'Skriv referencevinklen i grader + Enter · Esc afbryder'],
   ['Specify start point:', 'Angiv startpunkt:'],
   ['Specify first point:', 'Angiv første punkt:'],
+  ['Specify base point:', 'Angiv basispunkt:'],
+  ['Specify destination point (click multiple or Esc to finish):', 'Angiv målpunkt (klik flere gange, eller afslut med Esc):'],
   ['Specify next point or [Undo]:', 'Angiv næste punkt eller [Undo]:'],
   ['Specify next point or [Close/Undo]:', 'Angiv næste punkt eller [Close/Undo]:'],
   ['Specify point location (Esc to finish):', 'Angiv punktets placering (Esc afslutter):'],
@@ -30,6 +32,11 @@ const instructions = new Map([
 export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?: string }, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
   if (lang === 'da' && promptDa) return promptDa;
+  if (lang === 'da' && prompt.startsWith('PLACEBLOCK')) return prompt
+    .replace(/^PLACEBLOCK (".*") \((?:(\d+) placed · )?scale (.+), rot (.+°)\) — Click to place · R rotate 90° · F flip · Esc\/Enter done:$/,
+      (_, name, count, scale, angle) => `PLACEBLOCK ${name} (${count ? `${count} placeret · ` : ''}skala ${scale}, vinkel ${angle}) — Klik for at placere · R drejer 90° · F spejler · Esc/Enter afslutter:`)
+    .replace(/^PLACEBLOCK: Enter rotation angle in degrees </, 'PLACEBLOCK: Angiv drejevinkel i grader <')
+    .replace(/^PLACEBLOCK: Enter uniform scale factor </, 'PLACEBLOCK: Angiv fælles skalafaktor <');
   const start = prompt.indexOf(' ') + 1;
   if (prompt.startsWith('HATCH Pick internal point (')) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));
@@ -56,6 +63,15 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
 }
 
 const messages = new Map([
+  ['ETRANSMIT: Opened Package & Export (eTransmit ZIP).', 'ETRANSMIT · Pak og eksportér åbnet (eTransmit ZIP).'],
+  ['PLACEBLOCK: Cancelled.', 'PLACEBLOCK · Placering annulleret.'],
+  ['PLACEBLOCK: Kept current rotation.', 'PLACEBLOCK · Vinklen er uændret.'],
+  ['PLACEBLOCK: Kept current scale.', 'PLACEBLOCK · Skalaen er uændret.'],
+  ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.', 'PLACEBLOCK · Skift til modelrum for at placere blokke eller symboler.'],
+  ['PLACEBLOCK: Skipped — OSNAP pulled this click onto an identical symbol already there. Zoom in, or press F3 to turn OSNAP off.',
+    'PLACEBLOCK · OSNAP ramte et identisk symbol. Intet placeret. Zoom ind, eller slå OSNAP fra med F3.'],
+  ['PLACEBLOCK: Click on the canvas or type x,y. R = rotate 90°, F = flip, A = angle, S = scale, Enter/Esc = done.',
+    'PLACEBLOCK · Klik på lærredet, eller skriv x,y. R drejer 90°, F spejler, A vælger vinkel, S vælger skala og Enter/Esc afslutter.'],
   ['ROTATE: Type the reference angle in degrees and press Enter.', 'ROTATE: Indtast referencevinklen i grader og tryk Enter.'],
   ['Nothing to undo.', 'Intet at fortryde.'],
   ['Nothing to redo.', 'Intet at gentage.'],
@@ -114,11 +130,33 @@ export function danishHistoryLine(line: string): string {
     (_, name, n) => `BLOCK · Blokken ${name} oprettet med ${n} ${n === '1' ? 'objekt' : 'objekter'}.`);
   if (line.startsWith('INSERT: Placed block ')) return line.replace(
     /^INSERT: Placed block (".*") at (\(.*\))\.$/, 'INSERT · Blokken $1 placeret ved $2.');
+  if (line.startsWith('PLACEBLOCK: ')) return line
+    .replace(/^PLACEBLOCK: Click on the canvas to place (".*") \(R rotate 90° · F flip · Esc\/Enter done\)\.$/,
+      'PLACEBLOCK · Klik på lærredet for at placere $1 (R drejer 90° · F spejler · Esc/Enter afslutter).')
+    .replace(/^PLACEBLOCK: Placed (".*".*) at (\(.+\)), rot (.+°), scale (.+)\.$/,
+      'PLACEBLOCK · $1 placeret ved $2 med vinkel $3 og skala $4.')
+    .replace(/^PLACEBLOCK: Done \((\d+) placed\)(?: — starting (.+))?\.$/,
+      (_, n, next) => `PLACEBLOCK · Afsluttet (${n} placeret).${next ? ` Starter ${next}.` : ''}`)
+    .replace(/^PLACEBLOCK: Finished placing (\d+) (".*") instance\(s\)\.$/, 'PLACEBLOCK · Afsluttet ($1 × $2 placeret).')
+    .replace(/^PLACEBLOCK: (?:Rotated to|Rotation set to) (.+°)\.$/, 'PLACEBLOCK · Vinkel ændret til $1.')
+    .replace(/^PLACEBLOCK: Scale set to (.+)\.$/, 'PLACEBLOCK · Skala ændret til $1.')
+    .replace(/^PLACEBLOCK: Flipped horizontally \(scale (.+)\)\.$/, 'PLACEBLOCK · Spejlet vandret (skala $1).')
+    .replace(/^PLACEBLOCK: Block (".*") no longer exists in drawing\.$/, 'PLACEBLOCK · Blokken $1 findes ikke længere i tegningen.');
+  if (line.startsWith('COPY: Placed ')) return line.replace(/^COPY: Placed (\d+) copied object\(s\)\.$/,
+    (_, n) => `COPY · ${n} ${n === '1' ? 'kopieret objekt' : 'kopierede objekter'} placeret.`);
   if (line.startsWith('DUPLICATETAB: ')) return line.replace(
     /^DUPLICATETAB: Duplicated (".*") to (".*")\.$/, 'Kopi af $1 oprettet som $2.');
   if (line.startsWith('RENAMEDWG: ')) return line.replace(
     /^RENAMEDWG: Renamed drawing to (".*")\.$/, 'Tegningen hedder nu $1.');
   if (line.startsWith('Error opening "')) return line
+    .replace(/^Error opening (".*"): Failed to decode DWG: unrecognized DWG signature \("(.+)"\)\./,
+      (_, file, header) => `Error opening ${file}: Ukendt DWG-signatur (${header === 'empty' ? 'tom' : `"${header}"`}). Kontrollér filtypen.`)
+    .replace(/^Error opening (".*"): Failed to decode DWG \[ERR_DWG_CORRUPT\]: corrupt or invalid DWG file \(header "(.+)", LibreDWG error (.+)\)\./,
+      'Error opening $1: Beskadiget eller ugyldig DWG-fil (filhoved "$2", LibreDWG-fejl $3) [ERR_DWG_CORRUPT].')
+    .replace(/^Error opening (".*"): Failed to decode DWG \[ERR_DWG_AC1004_CORRUPT\]: truncated or corrupt AC1004 DWG file\./,
+      'Error opening $1: Ufuldstændig eller beskadiget AC1004 DWG-fil [ERR_DWG_AC1004_CORRUPT].')
+    .replace(/^Error opening (".*"): Failed to decode DWG binary data \(detected header "(.+)"\)\./,
+      'Error opening $1: Kunne ikke læse binære DWG-data (filhoved "$2").')
     .replace(/^Error opening /, 'Kunne ikke åbne ')
     .replace(' (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)',
       ' (Skriv FEEDBACK, eller klik på ⚑ Feedback for at sende fejloplysninger.)');
