@@ -297,6 +297,11 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   // An explicitly focused editor owns edit keys even when its last character was removed.
   const editingLine = useRef(false);
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // An input method (Chinese Pinyin, Japanese, Korean) owns Enter, Space and arrows until its text is committed.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      e.stopPropagation();
+      return;
+    }
     if (text || e.key === 'Backspace') editingLine.current = true;
     if (editingLine.current && (e.key === 'Delete' || ((e.ctrlKey || e.metaKey) && ['a', 'x'].includes(e.key.toLowerCase())))) {
       e.stopPropagation();

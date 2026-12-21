@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Automated i18n QA & CAD Terminology Validator for Desk2D (all 11 languages).
+ * Automated i18n QA & CAD Terminology Validator for Desk2D (all supported languages).
  *
  * Checks:
- *  1. 100% key parity across all 11 UI locale JSON files (`src/locales/ui/<lang>.json`)
+ *  1. 100% key parity across all UI locale JSON files (`src/locales/ui/<lang>.json`)
  *     — no missing keys, no empty strings.
- *  2. 100% Help bundle parity across all 10 non-EN Help locale JSON files (`src/locales/help/<lang>.json`)
+ *  2. 100% Help bundle parity across all non-EN Help locale JSON files (`src/locales/help/<lang>.json`)
  *     — all categories, quickTopics, articles (including exact steps/tips lengths), shortcuts, videos.
  *  3. Exact `{placeholder}` parity between English and every translation.
  *  4. Authoritative CAD glossary forbidden-word checks (`src/locales/glossary.json` `forbiddenByLang`).

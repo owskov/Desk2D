@@ -20,7 +20,7 @@ import {
   readUpdateTelemetryConsent,
   resolveEffectiveAppUpdateMode,
 } from './libs/core/appPreferences';
-import { loadAppLanguage, readAppLanguage, trUi, trFmt } from './libs/core/i18n';
+import { appLanguageTag, loadAppLanguage, readAppLanguage, trUi, trFmt } from './libs/core/i18n';
 import { readStartupPreferences } from './libs/core/startupPreferences';
 import './styles.css';
 
@@ -292,7 +292,7 @@ class AppErrorBoundary extends React.Component<
 
 const initialUiLang = readStartupPreferences().language;
 if (typeof document !== 'undefined') {
-  document.documentElement.lang = initialUiLang;
+  document.documentElement.lang = appLanguageTag(initialUiLang);
 }
 
 const mountApp = () => {
