@@ -485,6 +485,15 @@ export default {
         members = (await ents()).filter((e) => e.arrayMeta);
         assert(members.length === 8 && (await page.locator('[data-tool-panel="array"]').count()) === 0, 'Edit Array 2x4 => 8 and panel closed');
         assert(!/arr_/.test((await summary()).lastLogs.join(' ')), 'no internal array id in the log');
+        await clickRibbonTab(page, 'Output');
+        await page.locator('[data-ribbon-cmd="DXFOUT"]:visible').first().click();
+        const warning = page.getByTestId('confirm-dialog');
+        await warning.waitFor();
+        assert(/separate objects.*\.f2d/i.test(await warning.innerText()), 'Explain array editing before DXF export');
+        await page.keyboard.press('Escape');
+        await warning.waitFor({ state: 'hidden' });
+        assert((await ents()).filter(e => e.arrayMeta).length === 8, 'Cancelled export must retain all array members');
+        await clickRibbonTab(page, 'Power Edit');
         await undo();
         await undo();
         before = (await ents()).length;

@@ -3,6 +3,26 @@ import { bindOpenedDrawing, basenameFromPath, downloadBlobFile, fileSaveOrigin, 
 import { extractDroppedFiles } from './appPreferences';
 
 describe('fileDownload cross-platform save helper', () => {
+  it('protects existing drawings even when the picker returns the original for a static copy', async () => {
+    const abort = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn();
+    const write = vi.fn();
+    const getFile = vi.fn().mockResolvedValue({ size: 12 });
+    const picked = { name: 'Plate.dxf', getFile, createWritable: vi.fn(async () => ({ write, close, abort })) };
+    const win = { showSaveFilePicker: vi.fn().mockResolvedValue(picked) };
+    const origin = { choose: true, copy: true, protectExisting: true };
+    const save = () => downloadBlobFile(new Blob(['static']), picked.name, { win, origin });
+    expect(await save()).toMatchObject({ saved: false, error: expect.stringContaining('Choose a new file name') });
+    expect(picked.createWritable).not.toHaveBeenCalled();
+    getFile.mockResolvedValueOnce({ size: 0 });
+    expect(await save()).toMatchObject({ saved: false });
+    expect(abort).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    getFile.mockResolvedValue({ size: 0 });
+    expect(await save()).toMatchObject({ saved: true });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('associates each dropped file with its own native picker hint, even for equal basenames', async () => {
     const invoke = vi.fn().mockResolvedValue({ cancelled: true });
     const post = vi.fn();

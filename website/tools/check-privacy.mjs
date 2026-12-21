@@ -187,6 +187,25 @@ const expectPage = async (label, url, status, marker) => {
   const ok = doc.url === url && doc.status === status && text.includes(marker);
   report(`${label}: is the expected page (${url} → HTTP ${status}, "${marker}")`, ok, `got ${doc.url || 'no document'} → HTTP ${doc.status}`);
 };
+// The app's page marker (src/App.tsx, src/libs/core/windowTitle.ts): the tab title is "Desk2D v<release.version>",
+// optionally after the active drawing's file name, and the CAD view (data-testid="cad-viewport") is visible.
+const APP_PRODUCT = `Desk2D v${config.release?.version}`;
+const isAppTitle = (title) => title === APP_PRODUCT || (title.endsWith(` — ${APP_PRODUCT}`) && title.length > APP_PRODUCT.length + 3);
+const CAD_VIEW_VISIBLE = `(() => {
+  const v = document.querySelector('[data-testid="cad-viewport"]');
+  if (!v) return false;
+  const r = v.getBoundingClientRect();
+  const cs = getComputedStyle(v);
+  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth
+    && cs.display !== 'none' && cs.visibility !== 'hidden';
+})()`;
+const expectApp = async (url) => {
+  const title = String(await evaluate('document.title'));
+  const view = (await evaluate(CAD_VIEW_VISIBLE)) === true;
+  const doc = lastDocument || {};
+  const ok = doc.url === url && doc.status === 200 && isAppTitle(title) && view;
+  report(`App: is the expected page (${url} → HTTP 200, title "${APP_PRODUCT}", visible CAD view)`, ok, `got ${doc.url || 'no document'} → HTTP ${doc.status}, title "${title}", CAD view ${view ? 'visible' : 'not visible'}`);
+};
 
 try {
   // 1) Marketing page — walk the whole page so every lazy image, poster and video is requested
@@ -204,16 +223,17 @@ try {
     await wait(2500);
     window.scrollTo(0, 0);
   })()`);
-  await expectPage('Site', `${BASE}/`, 200, '2D CAD in your browser');
+  await expectPage('Site', `${BASE}/`, 200, 'Free 2D CAD in Browser & Desktop (DWG & DXF)');
   // Every lightbox opens and shows its full-size image (its requests are part of the checks below)
   const boxes = await evaluate(`(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const d = document.querySelector('dialog.lightbox');
-    const img = d.querySelector('img');
     const bad = [];
     const all = [...document.querySelectorAll('[data-full]')];
     for (const b of all) {
       b.click();
+      const img = d.querySelector('.lightbox__view img');
+      if (!img) { bad.push(b.dataset.full); d.close(); continue; }
       try { await img.decode(); } catch { /* reported below */ }
       if (!d.open || !img.naturalWidth || !img.currentSrc.endsWith(b.dataset.full)) bad.push(b.dataset.full);
       d.close();
@@ -229,6 +249,43 @@ try {
   report('Site: no cookies', (await cookies()) === 0 && st.cookie === '');
   report('Site: no web storage (local, session, IndexedDB, Cache Storage, OPFS)', !st.local && !st.session && !st.idb && !st.caches && !st.opfs, JSON.stringify({ local: st.local, session: st.session, idb: st.idb, caches: st.caches, opfs: st.opfs }));
   report('Site: no CSP violations', st.csp.length === 0, st.csp.join('; '));
+
+  // Load the Turkish page and all local posters without consenting or following outbound links.
+  await open(`${BASE}/tr/`);
+  await expectPage('TR', `${BASE}/tr/`, 200, 'Ölçülü çizime hemen başlayın.');
+  await s('Page.bringToFront');
+  await evaluate(`(() => {
+    for (const img of document.images) img.loading = 'eager';
+    document.getElementById('videolar')?.scrollIntoView({ behavior: 'instant' });
+  })()`);
+  const missingImages = () => evaluate('Array.from(document.images).filter(img => !img.complete || !img.naturalWidth).map(img => img.src)');
+  for (let i = 0; i < 100 && (await missingImages()).length; i++) await sleep(100);
+  const missing = await missingImages();
+  report('TR: local images loaded', !missing.length, missing.join(', '));
+  st = await storageState();
+  const unexpected = [...foreign(), ...unlisted(`${BASE}/tr/`)];
+  report('TR: only published same-origin files before consent', !unexpected.length, unexpected.join(', '));
+  report('TR: no cookies or web storage before consent', (await cookies()) === 0 && !st.cookie &&
+    !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
+  report('TR: no CSP violations', !st.csp.length, st.csp.join('; '));
+
+  // The Simplified Chinese page follows the same rules: local files only, nothing stored before consent.
+  await open(`${BASE}/zh/`);
+  await expectPage('ZH', `${BASE}/zh/`, 200, '立即开始按尺寸绘图。');
+  await s('Page.bringToFront');
+  await evaluate(`(() => {
+    for (const img of document.images) img.loading = 'eager';
+    document.getElementById('shipin')?.scrollIntoView({ behavior: 'instant' });
+  })()`);
+  for (let i = 0; i < 100 && (await missingImages()).length; i++) await sleep(100);
+  const missingZh = await missingImages();
+  report('ZH: local images loaded', !missingZh.length, missingZh.join(', '));
+  st = await storageState();
+  const unexpectedZh = [...foreign(), ...unlisted(`${BASE}/zh/`)];
+  report('ZH: only published same-origin files before consent', !unexpectedZh.length, unexpectedZh.join(', '));
+  report('ZH: no cookies or web storage before consent', (await cookies()) === 0 && !st.cookie &&
+    !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
+  report('ZH: no CSP violations', !st.csp.length, st.csp.join('; '));
 
   // 2) 404 page
   await open(`${BASE}/this-page-does-not-exist`);
@@ -259,7 +316,7 @@ try {
   if (DEMO) {
     await open(`${BASE}${DEMO}`);
     await sleep(6000);
-    await expectPage('App', `${BASE}${DEMO}`, 200, 'Open-Source 2D CAD Drafting Studio'); // let the service worker install and precache (its traffic is recorded too)
+    await expectApp(`${BASE}${DEMO}`); // let the service worker install and precache (its traffic is recorded too)
     st = await storageState();
     report('App: only same-origin requests', foreign().length === 0, foreign().join(', ') || `${requests.length} requests checked`);
     report('App: no cookies', (await cookies()) === 0 && st.cookie === '');

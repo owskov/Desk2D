@@ -36,6 +36,20 @@ export const PAPER_SHEET_SIDE_PAD = 36;
 export const PAPER_SHEET_BOTTOM_PAD = 24;
 /** Default sheet margin (mm) used by the paper renderer & PDF title block. */
 export const PAPER_SHEET_MARGIN_MM = 10;
+export const VIEWPORT_SCALE_PRESETS = [0, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500];
+const TITLE_HEIGHT_MM = 22;
+
+/** Warn about intersections without changing the two corners the user picked. */
+export function viewportOverlap(
+  layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock' | 'viewports'>,
+  rect: Pick<PaperViewport, 'x' | 'y' | 'width' | 'height'>,
+) {
+  const intersects = (x: number, y: number, width: number, height: number) =>
+    rect.x < x + width && rect.x + rect.width > x && rect.y < y + height && rect.y + rect.height > y;
+  const m = PAPER_SHEET_MARGIN_MM;
+  if (layout.showTitleBlock && intersects(m, m, paperSheetSizeMm(layout).pw - 2 * m, TITLE_HEIGHT_MM)) return 'title';
+  return layout.viewports?.some(v => intersects(v.x, v.y, v.width, v.height)) ? 'viewport' : null;
+}
 
 export function paperSheetSizeMm(layout: Pick<LayoutConfig, 'paperSize' | 'orientation'>): { pw: number; ph: number } {
   const base = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
@@ -97,7 +111,7 @@ export function snapPaperPoint(
   const m = PAPER_SHEET_MARGIN_MM;
   const xs = [0, m, pw - m, pw];
   const ys = [0, m, ph - m, ph];
-  if (layout.showTitleBlock) ys.push(m + 22);
+  if (layout.showTitleBlock) ys.push(m + TITLE_HEIGHT_MM);
   for (const vp of layout.viewports ?? []) {
     xs.push(vp.x, vp.x + vp.width);
     ys.push(vp.y, vp.y + vp.height);
@@ -172,13 +186,13 @@ export function paperDrawingArea(
 ): { x: number; y: number; width: number; height: number } {
   const { pw, ph } = paperSheetSizeMm(layout);
   const m = PAPER_SHEET_MARGIN_MM;
-  const tb = layout.showTitleBlock ? 22 : 0;
+  const tb = layout.showTitleBlock ? TITLE_HEIGHT_MM : 0;
   return { x: m + 2, y: m + tb + 2, width: pw - 2 * m - 4, height: ph - 2 * m - tb - 4 };
 }
 
 /** Reserve the title strip when plotting a rectangular Fit viewport from a full-page layout.
  * Fixed scales, custom clipping and the editable viewport itself are left untouched. */
-export function fitPlotViewport(layout: LayoutConfig, vp: PaperViewport, titleHeightMm = 22): PaperViewport {
+export function fitPlotViewport(layout: LayoutConfig, vp: PaperViewport, titleHeightMm = TITLE_HEIGHT_MM): PaperViewport {
   if (!layout.showTitleBlock || vp.scale > 0 || vp.clipPolygon?.length) return vp;
   const bottom = PAPER_SHEET_MARGIN_MM + titleHeightMm + 2;
   const top = vp.y + vp.height;
