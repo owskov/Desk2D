@@ -75,15 +75,17 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
     };
   }, [onDismiss]);
   return <div id="quick-setup" className="quick-setup" role="dialog" aria-labelledby="quick-title" ref={box} onKeyDown={e => e.stopPropagation()}>
-    <h3 id="quick-title">{tr('Quick setup')}</h3>
-    <p>{manual
-      ? tr('Your open drawings will stay unchanged.')
-      : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
-    {__DESK2D_ENABLE_MCP__ && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
-    <StartupFields compact value={value} onChange={onChange} />
-    {usageCounterEnabled
-      ? <ProgressSettings da={lang==='da'} onDisableUsage={onDisableUsage} />
-      : <p className="progress-status" role="status">{lang === 'da' ? 'Brugsstatistik er slået fra. Du kan slå den til i Indstillinger.' : 'Usage statistics are off. You can turn them on in Settings.'}</p>}
+    <div className="quick-setup-body">
+      <h3 id="quick-title">{tr('Quick setup')}</h3>
+      <p>{manual
+        ? tr('Your open drawings will stay unchanged.')
+        : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
+      {__DESK2D_ENABLE_MCP__ && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
+      <StartupFields compact value={value} onChange={onChange} />
+      {usageCounterEnabled
+        ? <ProgressSettings da={lang==='da'} onDisableUsage={onDisableUsage} />
+        : <p className="progress-status" role="status">{lang === 'da' ? 'Brugsstatistik er slået fra. Du kan slå den til i Indstillinger.' : 'Usage statistics are off. You can turn them on in Settings.'}</p>}
+    </div>
     <div className="quick-actions">
       <button className="btn-secondary" onClick={manual ? () => onDismiss('cancel') : onSkip}>{manual ? tr('Cancel') : tr('Skip')}</button>
       <button className="btn-primary" onClick={onAccept}>{manual ? tr('Save settings') : tr('Start drawing')}</button>

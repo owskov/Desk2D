@@ -373,7 +373,16 @@ async function flush() {
     /* retry retained batches */
   }
 }
-export function setProgressOptIn(enabled: boolean, purpose?: Purpose, sector?: Sector, share = false) {
+// A saved preference alone does not mean the optional answers were recorded.
+export function progressAnswersSaved() {
+  try {
+    return progressChoice() === true && readState().flags.answered === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function setProgressOptIn(enabled: boolean, purpose?: Purpose, sector?: Sector, share = false) {
   generation++;
   controller?.abort();
   try {
@@ -382,10 +391,12 @@ export function setProgressOptIn(enabled: boolean, purpose?: Purpose, sector?: S
       localStorage.setItem(OPT, 'no');
       return false;
     }
+    // A stale survey in another tab must never reverse an explicit refusal.
+    if (purpose && progressChoice() === false) return false;
     if (progressChoice() === true) return true;
     localStorage.setItem(OPT, 'yes');
     if (purpose && purpose !== 'unknown') {
-      void update((s) => {
+      await update((s) => {
         // Serialize simultaneous saves from different tabs under the progress lock.
         if (s.flags.answered) return;
         s.flags.answered = true;

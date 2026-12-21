@@ -81,8 +81,10 @@ export default {
       await selects.nth(2).selectOption('da');
       await selects.nth(3).selectOption('in');
       assert(await setup.getByRole('heading', { name: 'Hurtigopsætning', exact: true }).isVisible(), 'Language did not change immediately');
-      await setup.getByRole('button', { name: 'Behold og gem' }).click();
+      await setup.getByRole('button', { name: 'Gem svar' }).click();
+      await setup.locator('.progress-status').waitFor();
       assert(await saved() === 'yes', 'Explicit save was lost');
+      assert((await setup.getByRole('status').innerText()).includes('hverken gemt eller sendt'), 'Offline setup must not claim to have sent answers');
       await capture('setup');
       await setup.locator('.btn-primary').click();
       await waitRaf(page);
@@ -106,6 +108,7 @@ export default {
       const extended = progress.getByTestId('settings-progress-toggle');
       await extended.waitFor();
       assert(await extended.isChecked(), 'Saved extended statistics must be shown by the labelled checkbox');
+      assert((await progress.innerText()).includes('Annuller fortryder dem ikke'), 'Immediate choices need a warning about Cancel');
       assert(!/^(On|Slået til)$/m.test(await progress.innerText()), 'Statistics status must identify what is enabled');
       await esc();
       await welcome.click();

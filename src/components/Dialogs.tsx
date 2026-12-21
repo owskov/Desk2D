@@ -2371,7 +2371,6 @@ const UnitsModal: React.FC<{
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'auto');
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
-  const [usageCounter, setUsageCounter] = useState<boolean>(usageCounterEnabled);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
   // Download-only installs (MSI) never use update statistics; keep the switch only so an earlier opt-in can be undone.
   const [hadUpdateConsentOnOpen] = useState<boolean>(updateTelemetryConsent);
@@ -2384,9 +2383,6 @@ const UnitsModal: React.FC<{
   useEffect(() => {
     setTelemetryConsent(updateTelemetryConsent);
   }, [updateTelemetryConsent]);
-  useEffect(() => {
-    setUsageCounter(usageCounterEnabled);
-  }, [usageCounterEnabled]);
   const graduationSummary = useMemo(() => getFeatureGraduationSummary(), []);
   const settingsAvailableTabs = useMemo(() => getVisibleRibbonTabs(previewEnabled), [previewEnabled]);
   const settingsVisibleTabs = useMemo(
@@ -2514,6 +2510,13 @@ const UnitsModal: React.FC<{
           <summary>{__tr("Startup & defaults · Welcome screen")}</summary>
           <StartupFields value={startupDraft} onChange={setStartupDraft}/>
         </details>}
+        <ProgressSettings
+          da={uiLang === 'da'}
+          basic={usageCounterEnabled}
+          onChangeBasic={onSaveUsageCounterEnabled}
+          basicLabel={uiLang !== 'da' && uiLang !== 'en' ? tUi('settings.updates.usageCounterToggle', uiLang) : undefined}
+          basicDetails={tUi('settings.updates.usageCounterDesc', uiLang)}
+        />
         <div className="span-2 prop-section-title">{__tr("New Drawing & File Defaults")}</div>
         <label className="span-2">
           {__tr("Default New Drawing File Type (Ctrl+N / + New / Save)")}
@@ -2784,25 +2787,6 @@ const UnitsModal: React.FC<{
               </>
             );
           })()}
-          <label className="check-inline" style={{ marginTop: 10 }}>
-            <input
-              type="checkbox"
-              data-testid="settings-usage-counter-toggle"
-              checked={usageCounter}
-              onChange={(e) => {
-                const next = e.target.checked;
-                setUsageCounter(next);
-                onSaveUsageCounterEnabled?.(next);
-              }}
-            />
-            <span>
-              <strong>{tUi('settings.updates.usageCounterToggle', uiLang)}</strong>
-            </span>
-          </label>
-          <p className="prop-hint" style={{ margin: '4px 0 0' }}>
-            {tUi('settings.updates.usageCounterDesc', uiLang)}
-          </p>
-          {usageCounter && <ProgressSettings da={uiLang==='da'} />}
           <p className="prop-hint" style={{ margin: '6px 0 0' }}>
             {appUpdate ? `Desk2D v${appUpdate.currentVersion} · ` : ''}
             {tUi('settings.updates.privacyHint', uiLang)}

@@ -8,6 +8,7 @@ import {
   startProgress,
   progressExport,
   progressChoice,
+  progressAnswersSaved,
   progressEnabled,
 } from './progressMetrics';
 
@@ -157,6 +158,31 @@ describe('optional progress counters', () => {
     expect(totals('start')).toBe(age < 14 ? 1 : 0);
     expect(totals('value_7')).toBe(age >= 7 && age < 14 ? 1 : 0);
     expect(totals('web')).toBe(0);
+  });
+
+  it('confirms answers only after storage and clears the confirmation on opt-out', async () => {
+    fixture();
+    startProgress('web', false);
+    const saving = setProgressOptIn(true, 'work', 'metal');
+    await saving;
+    expect(progressAnswersSaved()).toBe(true);
+    setProgressOptIn(false);
+    expect(progressAnswersSaved()).toBe(false);
+    await setProgressOptIn(true);
+    expect(progressAnswersSaved()).toBe(false);
+  });
+
+  it('does not confirm unavailable reporting or override another tab’s refusal from a stale survey', async () => {
+    const { store } = fixture();
+    startProgress('web', true);
+    await setProgressOptIn(true, 'work');
+    expect(progressChoice()).toBe(true);
+    expect(progressAnswersSaved()).toBe(false);
+    store.set(opt, 'no');
+    startProgress('web', false);
+    expect(await setProgressOptIn(true, 'work')).toBe(false);
+    expect(progressChoice()).toBe(false);
+    expect(store.has(key)).toBe(false);
   });
 
   it('keeps answers separate from milestones without explicit sharing', async () => {
