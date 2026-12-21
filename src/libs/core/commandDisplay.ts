@@ -44,6 +44,8 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
   if (translated !== prompt.slice(start) || lang !== 'da') return prompt.slice(0, start) + translated;
   const instruction = instructions.get(prompt.slice(start));
   if (instruction) return prompt.slice(0, start) + instruction;
+  const picked = /^(\d+) object\(s\) selected — click more or press Enter:$/.exec(prompt.slice(start));
+  if (picked) return `${prompt.slice(0, start)}${picked[1]} ${picked[1] === '1' ? 'objekt' : 'objekter'} valgt — klik på flere, eller tryk Enter:`;
   if (prompt.startsWith('TEXT ')) return prompt
     .replace('Specify start point', 'Angiv startpunkt')
     .replace('Specify center point', 'Angiv centrum')
@@ -176,6 +178,8 @@ export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
   if (line === LIST_REPORT_HEADER || line.startsWith('  ')) return danishListLine(line);
+  const all = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/.exec(line);
+  if (all) return `${all[1]}: Valgte alle ${all[2]} ulåste, synlige ${all[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at fortsætte.`;
   const cancelled = /^Save cancelled (\(".+"\))\.$/.exec(line);
   if (cancelled) return `Gemning annulleret ${cancelled[1]}.`;
   const saved = danishSaveLine(line);

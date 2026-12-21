@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandHistoryLine, danishHistoryLine, LIST_REPORT_HEADER } from './commandDisplay';
+import { commandHistoryLine, commandPrompt, danishHistoryLine, LIST_REPORT_HEADER } from './commandDisplay';
 import { formatEntityListReport } from './entityOps';
 import { createBlankDocument, type CadEntity } from './types';
 
@@ -42,6 +42,17 @@ describe('Danish LIST report and file messages in the command history', () => {
     expect(danishHistoryLine('Batch export notice: leaders exported as polyline + solid arrowhead + text.dxf: leaders exported as polyline + solid arrowhead + text; tables exported as grid lines + text.'))
       .toBe('Batch-eksport, bemærk: leaders exported as polyline + solid arrowhead + text.dxf: ledere gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst.');
     expect(commandHistoryLine('Save cancelled ("bracket.dxf").', 'en')).toBe('Save cancelled ("bracket.dxf").');
+  });
+
+  it('translates the LIST selection prompt and the select-all message', () => {
+    expect(commandPrompt({ prompt: 'LIST 33 object(s) selected — click more or press Enter:' }, 'da'))
+      .toBe('LIST 33 objekter valgt — klik på flere, eller tryk Enter:');
+    expect(commandPrompt({ prompt: 'LIST 1 object(s) selected — click more or press Enter:' }, 'da'))
+      .toBe('LIST 1 objekt valgt — klik på flere, eller tryk Enter:');
+    expect(commandPrompt({ prompt: 'LIST 1 object(s) selected — click more or press Enter:' }, 'en'))
+      .toBe('LIST 1 object(s) selected — click more or press Enter:');
+    expect(danishHistoryLine('LIST: Selected all 33 unlocked visible object(s). Press Enter to continue.'))
+      .toBe('LIST: Valgte alle 33 ulåste, synlige objekter. Tryk Enter for at fortsætte.');
   });
 
   it('translates save, download and export results', () => {
