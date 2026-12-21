@@ -494,6 +494,7 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
 
 export interface SaveAsDialogProps {
   open: boolean;
+  dwgWarning?: string;
   desktop?: boolean;
   initialName: string;
   initialFormat: DefaultDrawingFormat;
@@ -559,6 +560,7 @@ const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
 
 export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   open,
+  dwgWarning,
   desktop = false,
   initialName,
   initialFormat,
@@ -596,10 +598,11 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   const copy2018 = offer2018 && r2018;
   const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
   const safePreview = `${sanitizeDrawingBaseName(name, 'Drawing1')}.${format}`;
+  const warning = format === 'dwg' ? dwgWarning : undefined;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || warning) return;
     onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab && !copy2018, copy2018);
   };
 
@@ -682,7 +685,15 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               </label>
             )}
 
-            {error && (
+            {warning && (
+              <div className="file-action-notice warning" role="alert">
+                {warning}{' '}
+                <button type="button" className="mini-btn" onClick={() => setFormat('f2d')}>
+                  {da ? 'Vælg .f2d' : 'Choose .f2d'}
+                </button>
+              </div>
+            )}
+            {error && !warning && (
               <div className="file-action-notice" role="alert" data-testid="save-as-error" style={{ marginTop: 10 }}>
                 {error}
               </div>
@@ -696,7 +707,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               <button type="button" className="btn-secondary" onClick={onClose}>
                 {tr("Cancel")}
               </button>
-              <button type="submit" className="btn-primary" data-testid="save-as-confirm-btn" disabled={busy} aria-busy={busy}>
+              <button type="submit" className="btn-primary" data-testid="save-as-confirm-btn" disabled={busy || !!warning} aria-busy={busy}>
                 {busy ? (tr("Saving …")) : trFmt("Save {v0}", { v0: safePreview }, uiLang)}
               </button>
             </div>

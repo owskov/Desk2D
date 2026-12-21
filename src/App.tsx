@@ -226,6 +226,7 @@ import {
 } from '@core/index';
 import { prepareImportedScene } from './libs/core/entityOps';
 import { dwg2018Copy, serializeDrawingDwg } from './libs/export/drawingDwg';
+import { firstHiddenDwg, hiddenDwgObjects, hiddenDwgOptions, hiddenDwgWarning } from './libs/export/hiddenDwgSave';
 import { exportDocumentToDwgModern, parseDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
 import {
   DxfImportCancelledError,
@@ -3942,6 +3943,46 @@ export const App: React.FC = () => {
     }
   }, [uiLang, appendLogs]);
 
+  // Never turn Save into a filtered export or silently reveal hidden geometry.
+  // The optional native copy cannot settle a DWG save, close a tab or replace its binding.
+  const stopHiddenDwgSave = useCallback(async (tab: DocTabState, source: CadDocument, count: number, all = false) => {
+    const copy = !all && !tab.beditSession;
+    const proceed = await new Promise<boolean>(resolve => setDownloadQuestion({
+      title: all ? trBi("Save All stopped", "Gem alle stoppet", uiLang)
+        : trBi("Hidden objects in DWG", "Skjulte objekter i DWG", uiLang),
+      message: hiddenDwgWarning(tab.sourceFileName || source.name, count, uiLang),
+      detail: hiddenDwgOptions(uiLang),
+      confirmTone: 'danger',
+      confirmLabel: copy ? trBi("Save .f2d copy", "Gem .f2d-kopi", uiLang)
+        : trBi("Review drawing", "Gennemgå tegning", uiLang),
+      cancelLabel: trBi("Back", "Tilbage", uiLang),
+      onCancel: () => resolve(false), onConfirm: () => resolve(true),
+    }));
+    if (!proceed) return false;
+    const index = tabsRef.current.findIndex(t => t.tabId === tab.tabId);
+    const live = tabsRef.current[index];
+    if (!live || live.editRevision !== tab.editRevision || live.beditSession !== tab.beditSession || live.doc !== tab.doc) {
+      setFileNotice(trBi("Drawing changed. Check it before saving.", "Tegningen er ændret. Kontrollér den før gemning.", uiLang));
+      return false;
+    }
+    if (!copy) {
+      setActiveTabIdx(index);
+      clearAllCommands();
+      return false;
+    }
+    const name = formatDrawingFileName(source.name, 'f2d');
+    const blob = await serializeProjectBlob(source, { isMemoryExhausted: () => isJsHeapNearLimit() });
+    const result = await downloadBlobWithUsage(blob, name, 'f2d', undefined, { ...tab.saveOrigin, copy: true }, !!tab.example);
+    if (result.saved) {
+      const notice = result.via === 'browser'
+        ? trBi("Check the downloaded .f2d copy. DWG unchanged.", "Kontrollér den hentede .f2d-kopi. DWG er uændret.", uiLang)
+        : trBi("Saved a .f2d copy. DWG unchanged.", "En .f2d-kopi er gemt. DWG er uændret.", uiLang);
+      setFileNotice(notice);
+      appendLogs([notice]);
+    } else if (!result.cancelled) setFileNotice(saveFailedMessage(name, result, uiLang));
+    return false;
+  }, [uiLang, clearAllCommands, downloadBlobWithUsage, appendLogs]);
+
   const copyRequiredTab = useRef<string | null>(null);
   const copyRequiredNotice = trBi("Original unchanged. This edit cannot be safely saved in the original DXF. Save a copy with a new name.", "Originalen er urørt. Denne rettelse kan ikke gemmes sikkert i den oprindelige DXF. Gem en kopi med et nyt navn.", uiLang);
   const handleSaveProject = useCallback(
@@ -3958,6 +3999,10 @@ export const App: React.FC = () => {
           ? overrideDoc
           : target.doc;
       const saveFormat = forceFormat ?? resolveDrawingFileFormat(target.sourceFileName, defaultDrawingFormat);
+      if (saveFormat === 'dwg') {
+        const hidden = hiddenDwgObjects(targetDoc);
+        if (hidden) return stopHiddenDwgSave(target, targetDoc, hidden);
+      }
       const savedName = target.sourceFileName?.toLowerCase().endsWith('.' + saveFormat)
         ? target.sourceFileName : formatDrawingFileName(targetDoc.name, saveFormat);
       if (target.saveOrigin?.destination?.key && !forceFormat && !overrideDoc) {
@@ -4069,14 +4114,17 @@ export const App: React.FC = () => {
       }
       if (saveRes.via === 'browser') saveLogs[0] = 'Download started for “' + savedName + '”.';
       appendLogs(saveLogs);
-      if (!lossless) setFileNotice(trBi("The copy omits changes. Finish any block edits and save as .f2d.", "Kopien indeholder ikke alle ændringer. Afslut evt. blokredigering og gem som .f2d.", uiLang));
+      if (!lossless && saveFormat === 'dwg' && !snapshotBedit?.dirty) {
+        setFileNotice(trBi("DWG copy created with conversions. See command history for details. Save as .f2d to keep all drawing data.",
+          "DWG-kopien er konverteret. Se detaljer i kommandohistorikken. Gem som .f2d for at bevare alle tegningsdata.", uiLang));
+      } else if (!lossless) setFileNotice(trBi("The copy omits changes. Finish any block edits and save as .f2d.", "Kopien indeholder ikke alle ændringer. Afslut evt. blokredigering og gem som .f2d.", uiLang));
       else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang));
       else if (settled && direct && origin.destination?.key) {
         setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName);
       }
       return settled;
     }),
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, stopHiddenDwgSave],
   );
 
   const handleExportDwg = useCallback(
@@ -4293,6 +4341,12 @@ export const App: React.FC = () => {
   /** The tab Save As was opened for (by id, so closing or reordering tabs meanwhile cannot retarget it). */
   const [saveAsTabId, setSaveAsTabId] = useState<string | null>(null);
   const saveAsTab = dialog === 'saveAs' ? tabs.find((tab) => tab.tabId === saveAsTabId) : undefined;
+  const saveAsSource = saveAsTab?.beditSession?.savedDoc ?? saveAsTab?.doc;
+  const dwgWarning = useMemo(() => {
+    if (!saveAsSource) return;
+    const count = hiddenDwgObjects(saveAsSource);
+    if (count) return hiddenDwgWarning(saveAsSource.name, count, uiLang) + ' ' + hiddenDwgOptions(uiLang);
+  }, [saveAsSource, uiLang]);
 
   const handleOpenSaveAs = useCallback(
     (tabIdx?: number) => {
@@ -4326,6 +4380,13 @@ export const App: React.FC = () => {
         else setFileNotice(msg);
       };
       if (saveAsBusyRef.current) return;
+      if (format === 'dwg') {
+        const hidden = hiddenDwgObjects(targetDoc);
+        if (hidden) {
+          reportSaveAsFailure(hiddenDwgWarning(targetDoc.name, hidden, uiLang) + ' ' + hiddenDwgOptions(uiLang));
+          return;
+        }
+      }
       const tooLargeFailure = (err: unknown) => {
         const msg = isSaveTooLargeError(err)
           ? saveTooLargeMessage(`${sanitizeDrawingBaseName(baseName, 'Drawing1')}.${format}`, uiLang)
@@ -4442,6 +4503,8 @@ export const App: React.FC = () => {
       sourceFileName: t.sourceFileName, dirty: Boolean(t.dirty || t.beditSession?.dirty),
     }));
     try {
+      const hidden = firstHiddenDwg(sources, defaultDrawingFormat, options?.onlyDirty);
+      if (hidden) return stopHiddenDwgSave(snapshots[hidden.index], sources[hidden.index].doc, hidden.count, true);
       const artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat, options);
       if (!artifacts.length) return false;
       const complete = artifacts.every(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
@@ -4473,7 +4536,9 @@ export const App: React.FC = () => {
       if(confirmed && complete && artifacts.some(a=>snapshots[a.tabIndex].dirty&&!snapshots[a.tabIndex].example)) progress('result');
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
         ...artifacts.flatMap(a => a.notices.map(n => a.fileName + ': ' + n)).slice(0, 3)]);
-      if (!complete) setFileNotice(trBi("The copy omits changes. Finish block edits and save as .f2d.", "Nogle ændringer mangler i kopien. Afslut blokredigering og gem som .f2d.", uiLang));
+      if (!complete) setFileNotice(artifacts.some(a => snapshots[a.tabIndex].beditSession?.dirty)
+        ? trBi("The copy omits changes. Finish block edits and save as .f2d.", "Nogle ændringer mangler i kopien. Afslut blokredigering og gem som .f2d.", uiLang)
+        : trBi("Some drawing data was converted or omitted. Save as .f2d to keep it.", "Nogle tegningsdata blev konverteret eller udeladt. Gem som .f2d for at bevare dem.", uiLang));
       if (options?.preserveRecovery) return confirmed && complete;
       // Archives and folder exports are copies. Never rebind tabs to deduplicated archive member names.
       const settled = settleDrawingSaves(artifacts.map(a => {
@@ -4491,7 +4556,7 @@ export const App: React.FC = () => {
       appendLogs([message]);
       return false;
     }
-  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves]);
+  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, stopHiddenDwgSave]);
 
   const handleSaveAllToFolder = useCallback(() => handleSaveAll({ folder: true }), [handleSaveAll]);
 
@@ -11021,6 +11086,7 @@ export const App: React.FC = () => {
       />
       <SaveAsDialog
         open={dialog === 'saveAs'}
+        dwgWarning={dwgWarning}
         initialName={(() => {
           // The name the tab was last opened or saved under (a save to a newly picked name does not rename the drawing).
           const savedBase = saveAsTab?.sourceFileName?.replace(/\.(dxf|dwg|f2d|json)$/i, '');
