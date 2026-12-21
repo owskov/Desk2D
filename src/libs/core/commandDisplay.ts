@@ -67,6 +67,8 @@ const messages = new Map([
   ['TEMPLATE: Opened Package & Export (drawing template).', 'TEMPLATE · Pak og eksportér åbnet (tegningsskabelon).'],
   ['SAVEGIT: Opened Package & Export (stable .f2d for version control).', 'SAVEGIT · Pak og eksportér åbnet (stabil .f2d til versionsstyring).'],
   ['DWGOUTMODERN: Opened Package & Export (DWG + DXF exchange).', 'DWGOUTMODERN · Pak og eksportér åbnet (DWG + DXF-udveksling).'],
+  ['Properties Inspector opened.', 'Egenskaber åbnet.'],
+  ['Layer Properties Manager opened.', 'Lagstyring åbnet.'],
   ['PLACEBLOCK: Cancelled.', 'PLACEBLOCK · Placering annulleret.'],
   ['PLACEBLOCK: Kept current rotation.', 'PLACEBLOCK · Vinklen er uændret.'],
   ['PLACEBLOCK: Kept current scale.', 'PLACEBLOCK · Skalaen er uændret.'],
@@ -121,6 +123,12 @@ export function danishHistoryLine(line: string): string {
   if (message) return message;
   if (line.startsWith('Download started for ')) return line.replace('Download started for ', 'Overførsel startet for ');
   if (line.startsWith('Decoding binary DWG ')) return line.replace('Decoding binary DWG ', 'Indlæser binær DWG ');
+  if (line.startsWith('Exported ')) return line
+    .replace(/^Exported ASCII DXF (".*") \((\d+) entities, (\d+) layers\)\.$/,
+      (_, f, n, l) => `DXF eksporteret: ${f} (${n} ${n === '1' ? 'objekt' : 'objekter'}, ${l} lag).`)
+    .replace(/^Exported Vector SVG (".*")\.$/, 'SVG eksporteret: $1.')
+    .replace(/^Exported viewport snapshot (".*")\.$/, 'Billede af visningen eksporteret: $1.')
+    .replace(/^Exported (".*")\.$/, 'Eksporteret: $1.');
   if (line.startsWith('SAVEALL: ')) return line.replace(/^SAVEALL: Download started for /, 'Gem alle · Overførsel startet for ')
     .replace(/^SAVEALL: Saved /, 'Gem alle · Gemt ');
   if (line.startsWith('SAVEAS: ')) return line.replace(/^SAVEAS: Download started for /, 'Gem som · Overførsel startet for ')

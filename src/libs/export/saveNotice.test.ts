@@ -48,6 +48,13 @@ it('keeps placement parameters, block names and file diagnostics intact in the D
     expect(danishHistoryLine(line)).toMatch(/^[A-Z]+ · Pak og eksportér åbnet \(/);
     expect(danishHistoryLine(line)).not.toMatch(/Opened|exchange|template|version control/);
   }
+  expect(danishHistoryLine('Exported ASCII DXF "Plate.dxf" (4 entities, 7 layers).')).toBe('DXF eksporteret: "Plate.dxf" (4 objekter, 7 lag).');
+  expect(danishHistoryLine('Exported ASCII DXF "A.dxf" (1 entities, 1 layers).')).toBe('DXF eksporteret: "A.dxf" (1 objekt, 1 lag).');
+  expect(danishHistoryLine('Properties Inspector opened.')).toBe('Egenskaber åbnet.');
+  expect(danishHistoryLine('Layer Properties Manager opened.')).toBe('Lagstyring åbnet.');
+  expect(danishHistoryLine('Exported Vector SVG "Plate.svg".')).toBe('SVG eksporteret: "Plate.svg".');
+  expect(danishHistoryLine('Exported viewport snapshot "Plate.png".')).toBe('Billede af visningen eksporteret: "Plate.png".');
+  expect(danishHistoryLine('Exported "Exported (1).zip".')).toBe('Eksporteret: "Exported (1).zip".');
   expect(danishHistoryLine('DUPLICATETAB: The copy excludes the unsaved edit of block "Copy". Save the block (BSAVE), then duplicate again.'))
     .toBe('Kopien er uden den ugemte ændring af blokken "Copy". Gem blokken (BSAVE), og kopiér igen.');
   const error = 'Error opening "Copy.dwg": Failed to decode DWG: unrecognized DWG signature ("NOT_A_").';
