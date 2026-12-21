@@ -51,6 +51,8 @@ describe('Danish LIST report and file messages in the command history', () => {
       .toBe('LIST 1 objekt valgt — klik på flere, eller tryk Enter:');
     expect(commandPrompt({ prompt: 'LIST 1 object(s) selected — click more or press Enter:' }, 'en'))
       .toBe('LIST 1 object(s) selected — click more or press Enter:');
+    expect(commandPrompt({ prompt: 'LIST (1 selected) Click more objects or press Enter to continue:' }, 'da'))
+      .toBe('LIST (1 valgt) Klik på flere objekter, eller tryk Enter for at fortsætte:');
     expect(danishHistoryLine('LIST: Selected all 33 unlocked visible object(s). Press Enter to continue.'))
       .toBe('LIST: Valgte alle 33 ulåste, synlige objekter. Tryk Enter for at fortsætte.');
   });
