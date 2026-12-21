@@ -3,8 +3,16 @@ import { createBlankDocument, type CadDocument } from '@core/index';
 import { startCommand } from '../engine/commandRunner';
 import { createSheetSetProject, parseSheetSet, serializeSheetSet } from '@export/sheetSetOps';
 import { hiddenPdfSources } from './PdfExportButton';
-import { batchSelectionIsCurrent, batchSource } from './batchSelection';
+import { batchSelectionIsCurrent, batchSource, drawingTabLabels } from './batchSelection';
 import { buildBatchPdfExport } from '@export/batchFileOps';
+
+it('matches duplicate tab labels to their Batch positions without renaming either source', () => {
+  const tabs = ['First.dwg', 'Part.dxf', 'part.dxf'].map((displayFileName, i) => ({ tabId: String(i), displayFileName }));
+  expect(drawingTabLabels(tabs)).toEqual(['First.dwg', '2. Part.dxf', '3. part.dxf']);
+  expect(drawingTabLabels([tabs[2], tabs[1]])).toEqual(['1. part.dxf', '2. Part.dxf']);
+  expect(drawingTabLabels(tabs.slice(1, 2))).toEqual(['Part.dxf']);
+  expect(tabs.map(t => t.tabId)).toEqual(['0', '1', '2']);
+});
 
 function drawing(): CadDocument {
   const doc = createBlankDocument('Part');

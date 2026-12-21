@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { type CadDocument, createBlankDocument, isEntityVisible } from '@core/index';
 import { deserializeProject, serializeProject } from '@export/projectIO';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../engine/commandRunner';
-import { runPreExportCheck } from '@core/compareDataQa';
+import { isPreExportIssue, runPreExportCheck } from '@core/compareDataQa';
 import { VisibilityStatus } from './VisibilityStatus';
 
 function drawing(): CadDocument {
@@ -30,6 +30,19 @@ function status(doc: CadDocument) {
 }
 
 describe('drawing visibility status', () => {
+  it('flags explicit hides once in the export summary and keeps layer-only exclusions informational', () => {
+    const doc = drawing();
+    const issues = (d: CadDocument) => runPreExportCheck(d).filter(isPreExportIssue).map(c => c.key);
+    const hidden = run(doc, 'HIDEOBJECTS', '0', '3');
+    expect(issues(hidden)).toContain('hidden');
+    hidden.layers[0].visible = false;
+    hidden.layers[1].frozen = true;
+    expect(issues(hidden).filter(key => key === 'hidden')).toHaveLength(1);
+    const restored = run(hidden, 'UNISOLATEOBJECTS');
+    expect(runPreExportCheck(restored).find(c => c.key === 'hidden')!.count).toBeGreaterThan(0);
+    expect(issues(restored)).not.toContain('hidden');
+  });
+
   it.each(['ISOLATEOBJECTS', 'HIDEOBJECTS'])('picks on the canvas before applying %s', command => {
     const doc = drawing();
     const start = startCommand(command, doc, new Set());

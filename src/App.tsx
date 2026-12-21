@@ -351,7 +351,7 @@ import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefComm
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { Ribbon } from './components/Ribbon';
-import { batchSelectionIsCurrent, batchSource, type BatchSource } from './components/batchSelection';
+import { batchSelectionIsCurrent, batchSource, drawingTabLabels, type BatchSource } from './components/batchSelection';
 import {
   BatchExportDialog,
   CloseAllConfirmDialog,
@@ -4304,6 +4304,7 @@ export const App: React.FC = () => {
     [tabs, defaultDrawingFormat],
   );
 
+  const tabLabels = useMemo(() => drawingTabLabels(fileTabSummaries), [fileTabSummaries]);
   const batchTabs = useMemo(() => dialog === 'batchExport'
     ? fileTabSummaries.map((summary, i) => ({ ...summary, source: batchSource(tabs[i]) }))
     : [], [dialog, fileTabSummaries, tabs]);
@@ -9127,7 +9128,7 @@ export const App: React.FC = () => {
       <div className="cad-doc-tabs">
         <div className="cad-doc-tabs-scroll">
           {tabs.map((t, i) => {
-            const tabFileName = t.sourceFileName ?? formatDrawingFileName(t.doc.name, defaultDrawingFormat);
+            const tabFileName = tabLabels[i];
             const beditSuffix = t.beditSession ? ` [BEDIT: ${t.beditSession.blockName}]` : '';
             return (
               <div

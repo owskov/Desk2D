@@ -7534,6 +7534,16 @@ html, body, #root {
   border-radius: 6px;
   background: var(--bg-chrome);
 }
+.modal-batch-export .batch-tab-row,
+.modal-batch-export .check-row {
+  flex-direction: row;
+  text-align: left;
+  min-width: 0;
+}
+.modal-batch-export input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+}
 .batch-tab-row {
   display: flex;
   align-items: center;

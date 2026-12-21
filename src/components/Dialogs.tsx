@@ -45,6 +45,7 @@ import {
   filterVisibleRibbonTabs,
   getFeatureGraduationSummary,
   getPreExportCheck,
+  isPreExportIssue,
   getRibbonTabLabel,
   getTauriInvoke,
   getLocalizedHelpCategoryLabels,
@@ -894,8 +895,7 @@ const PlotModal: React.FC<{
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckIssues = useMemo(
-    // The audit also groups non-printing layers under "hidden". Only flag explicit hides here.
-    () => getPreExportCheck(doc).filter(c => c.count > 0 && (c.key !== 'hidden' || doc.entities.some(e => e.visible === false))),
+    () => getPreExportCheck(doc).filter(isPreExportIssue),
     [doc],
   );
 

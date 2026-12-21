@@ -190,6 +190,7 @@ export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDim
 
 export interface PreflightCategory {
   key: PreflightCategoryKey;
+  informational?: boolean;
   title: string;
   explanation: string;
   count: number;
@@ -197,6 +198,10 @@ export interface PreflightCategory {
   points: Point2D[];
   fix?: PreflightFix;
   fixLabel?: string;
+}
+
+export function isPreExportIssue(category: PreflightCategory): boolean {
+  return category.count > 0 && !category.informational;
 }
 
 function hasNonZeroZ(obj: unknown, depth = 0): boolean {
@@ -406,6 +411,8 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
     },
     {
       key: 'hidden',
+      // Layer-only exclusions are intentional print settings. Explicit hides need review.
+      informational: hiddenObjects === 0,
       title: 'Hidden or non-printing objects',
       explanation: hiddenIds.length
         ? `These objects are omitted from PDF/print. ${reasons.join(' ')}`
