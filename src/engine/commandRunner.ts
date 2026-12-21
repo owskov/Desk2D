@@ -13,7 +13,10 @@ import {
   arcFromStartEndAngle,
   arcFromStartEndDirection,
   arcFromStartEndRadius,
+  bboxExpand,
+  bboxFromPoints,
   bboxFromRect,
+  bboxIntersects,
   buildRectangFromCorners,
   circleFrom2Points,
   circleFrom3Points,
@@ -23,6 +26,7 @@ import {
   dist,
   distPointToSegment,
   generateRevCloudVertices,
+  intersectSegments,
   isBBoxValid,
   normalizeAngle,
   normalizeAngleSigned,
@@ -2624,6 +2628,82 @@ function requestReferenceAngle(state: ActiveCommandState): CommandActionResult {
   };
 }
 
+/** Diagnose only an isolated straight chain. Never add the hypothetical closing edge to the drawing. */
+function boundaryGapHint(doc: CadDocument, click: Point2D, leaks: readonly Point2D[]): Point2D | null {
+  if (leaks.length < 2) return null;
+  const key = (p: Point2D) => `${p.x},${p.y}`;
+  const ends = new Set(leaks.map(key));
+  const links = new Map<string, { to: Point2D; source: CadEntity }[]>();
+  const link = (from: Point2D, to: Point2D, source: CadEntity) => {
+    const id = key(from);
+    const neighbors = links.get(id);
+    if (neighbors) neighbors.push({ to, source });
+    else links.set(id, [{ to, source }]);
+  };
+  // Exact joints only. Snapping nearby ends here would invent connections the search did not make.
+  for (const e of doc.entities) {
+    if ((e.type !== 'line' && e.type !== 'polyline') || !isEntityVisible(e, doc)) continue;
+    if (e.type === 'polyline' && (e.closed || e.vertices.some(v => v.bulge))) continue;
+    for (const edge of entityToPrimitives(e, doc)) {
+      if (edge.kind !== 'segment') continue;
+      link(edge.p1, edge.p2, e);
+      link(edge.p2, edge.p1, e);
+    }
+  }
+
+  let candidate: { path: Point2D[]; sources: Set<CadEntity> } | undefined;
+  for (const start of leaks) {
+    const first = links.get(key(start));
+    if (!ends.delete(key(start)) || first?.length !== 1) continue;
+    const path = [start];
+    const sources = new Set<CadEntity>();
+    let edge = first[0];
+    while (true) {
+      const previous = path[path.length - 1];
+      path.push(edge.to);
+      sources.add(edge.source);
+      const next = links.get(key(edge.to))!;
+      if (next.length !== 2) break;
+      edge = key(next[0].to) === key(previous) ? next[1] : next[0];
+    }
+    const last = key(path[path.length - 1]);
+    if (links.get(last)!.length !== 1 || !ends.delete(last) || !pointInPolygon(click, path)) continue;
+    if (candidate) return null;
+    candidate = { path, sources };
+  }
+  if (!candidate) return null;
+
+  const { path, sources } = candidate;
+  const n = path.length;
+  // Bound the pairwise simplicity check. A hint is optional on complex outlines.
+  if (n < 4 || n > 256) return null;
+  const a = path[0], b = path[n - 1];
+  const eps = 1e-3;
+  // Require a continuation of an existing edge, not an arbitrary chord across an open U.
+  if (distPointToSegment(a, path[1], b) > eps && distPointToSegment(b, path[n - 2], a) > eps) return null;
+  const gap = dist(a, b);
+  for (const other of leaks) {
+    if (key(other) === key(a) || key(other) === key(b)) continue;
+    if (dist(other, a) <= gap + eps || dist(other, b) <= gap + eps) return null;
+  }
+  const bounds = bboxExpand(bboxFromPoints(path), eps);
+  for (const e of doc.entities) {
+    if (sources.has(e) || !isEntityVisible(e, doc)) continue;
+    if (bboxIntersects(bounds, entityBBox(e, doc)) && entityToPrimitives(e, doc).length) return null;
+  }
+  // Include the closing edge when rejecting crossings, overlaps, and clicks on the perimeter.
+  for (let i = 0; i < n; i++) {
+    const p = path[i], q = path[(i + 1) % n];
+    if (dist(p, q) <= eps || distPointToSegment(click, p, q) <= eps) return null;
+    for (let j = 0; j < n; j++) {
+      if (j === i || j === (i + 1) % n) continue;
+      if (distPointToSegment(path[j], p, q) <= eps) return null;
+      if (j > i + 1 && !(i === 0 && j === n - 1) && intersectSegments(p, q, path[j], path[(j + 1) % n])) return null;
+    }
+  }
+  return (dist(click, a) - dist(click, b) || a.x - b.x || a.y - b.y) <= 0 ? a : b;
+}
+
 /**
  * Handle a canvas click at `worldPt` (already snapped!) during an active command.
  */
@@ -4943,23 +5023,36 @@ export function handleCommandPoint(
       const detected = detectEnclosedLoopsWithGapTol(doc, worldPt, doc.settings.hatchGapTolerance ?? 0, 'ignore');
       const loops = detected.loops;
       if (!loops || loops.length === 0) {
-        const leakHint =
-          detected.leakPoints.length > 0
-            ? ` Open gap near (${detected.leakPoints[0].x.toFixed(2)}, ${detected.leakPoints[0].y.toFixed(2)}).`
-            : '';
-        return { nextState: state, logs: [`BOUNDARY: No enclosed region found at click point.${leakHint}`] };
+        const gap = boundaryGapHint(doc, worldPt, detected.leakPoints);
+        const leakHint = gap ? ` Open gap near (${gap.x.toFixed(2)}, ${gap.y.toFixed(2)}).` : '';
+        const summary = `BOUNDARY: No enclosed region found at click point.${leakHint}`;
+        return {
+          nextState: state,
+          logs: [summary],
+          outcome: { cmd: 'BOUNDARY', summary, tone: 'warn', zero: true, gapPoints: gap ? [gap] : undefined },
+        };
       }
-      const pl: CadEntity = {
-        ...base(),
-        type: 'polyline',
-        vertices: loops[0].map((p) => ({ x: p.x, y: p.y })),
-        closed: true,
-      };
+      // Sampled closed paths may explicitly return to their start. The closed
+      // flag supplies that edge, so a second grip there would split the corner.
+      const vertices = loops[0].map(({ x, y }) => ({ x, y }));
+      const first = vertices[0];
+      const last = vertices[vertices.length - 1];
+      if (vertices.length >= 4 && first.x === last.x && first.y === last.y) {
+        const second = vertices.find((p) => p.x !== first.x || p.y !== first.y);
+        if (second && vertices.some((p) =>
+          (p.x !== first.x || p.y !== first.y) && (p.x !== second.x || p.y !== second.y),
+        )) {
+          vertices.pop();
+        }
+      }
+      const pl: CadEntity = { ...base(), type: 'polyline', vertices, closed: true };
+      const summary = `BOUNDARY: Created closed polyline boundary (${vertices.length} vertices${detected.usedGapBridge ? ', gap-bridged' : ''}).`;
       return {
         nextState: state,
         docPatch: (d) => ({ ...d, entities: [...d.entities, pl] }),
         pushUndo: true,
-        logs: [`BOUNDARY: Created closed polyline boundary (${loops[0].length} vertices${detected.usedGapBridge ? ', gap-bridged' : ''}).`],
+        logs: [summary],
+        outcome: { cmd: 'BOUNDARY', summary, changedIds: [pl.id] },
       };
     }
 
