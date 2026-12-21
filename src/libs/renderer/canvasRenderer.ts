@@ -119,6 +119,7 @@ export interface PaperViewTransform {
 }
 
 export interface UxInspectMarker {
+  terminal?: boolean;
   id?: string;
   box?: { minX: number; minY: number; maxX: number; maxY: number };
   point?: Point2D;
@@ -3526,18 +3527,21 @@ function drawUxCanvasOverlay(
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
         ctx.stroke();
-        // Distinct cross inside circle for color-blind accessibility
-        ctx.beginPath();
-        ctx.moveTo(sp.x - r * 0.55, sp.y - r * 0.55);
-        ctx.lineTo(sp.x + r * 0.55, sp.y + r * 0.55);
-        ctx.moveTo(sp.x + r * 0.55, sp.y - r * 0.55);
-        ctx.lineTo(sp.x - r * 0.55, sp.y + r * 0.55);
-        ctx.stroke();
+        // Leave the grip visible inside a terminal ring.
+        if (!m.terminal) {
+          // Distinct cross inside circle for color-blind accessibility
+          ctx.beginPath();
+          ctx.moveTo(sp.x - r * 0.55, sp.y - r * 0.55);
+          ctx.lineTo(sp.x + r * 0.55, sp.y + r * 0.55);
+          ctx.moveTo(sp.x + r * 0.55, sp.y - r * 0.55);
+          ctx.lineTo(sp.x - r * 0.55, sp.y + r * 0.55);
+          ctx.stroke();
+        }
         if (m.label) {
           ctx.font = '700 11px Inter, system-ui, sans-serif';
           const tw = ctx.measureText(m.label).width + 10;
-          const bx = sp.x + r + 5;
-          const by = sp.y - 9;
+          const bx = m.terminal ? sp.x - tw / 2 : sp.x + r + 5;
+          const by = m.terminal ? sp.y + r + 4 : sp.y - 9;
           ctx.fillStyle = isDark ? 'rgba(11,18,32,0.9)' : 'rgba(255,255,255,0.92)';
           ctx.fillRect(bx, by, tw, 18);
           ctx.strokeStyle = isActive ? accentAmber : color;

@@ -780,6 +780,9 @@ export default {
         await secondWire.waitFor({ state: 'visible' });
         assert(!await activeWire.isVisible(), 'Stale canvas badge behind the open list');
         await checkSelection();
+        await page.keyboard.press('Tab');
+        assert(await list.evaluate(table => table.contains(document.activeElement)),
+          'Tab after reopening Wire List did not reach a wire');
         await secondWire.press('ArrowDown');
         assert(await thirdWire.evaluate((button) => button === document.activeElement), 'ArrowDown did not inspect the next wire');
         await checkSelection();

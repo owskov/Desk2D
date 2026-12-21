@@ -83,7 +83,7 @@ import {
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { computePaperSheetTransform, paperMmToScreen, screenToPaperMm, snapPaperPoint } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
-import { selectedWireConnection } from '@niche/index';
+import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { trFmt } from '@core/i18n';
 
 function ensureCanvasSize(
@@ -1013,6 +1013,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   }, [activeGrip, activeCommand, doc, snap]);
 
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
+  const selectedWire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
+  const wireNumbers = useMemo(() => selectedWireNumbers(doc, selectedIds), [doc, selectedIds]);
+  const showWire = !modalOpen && !activeCommand && !selectionBox && doc.activeSpace === 'model';
+  const wireOverlay = useMemo(() => showWire && selectedWire ? {
+    markers: selectedWire.terminals.map(pin => ({ ...pin, terminal: true, kind: 'match' as const })),
+  } : null, [showWire, selectedWire]);
   const drawOverlayRef = useRef<(camOverride?: CameraState | null) => void>(() => {});
   /** Pane under the mouse (index + zoom), updated on every pointer move */
   const hoverPaneRef = useRef<{ index: number; zoom: number } | null>(null);
@@ -1204,7 +1210,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       suppressCanvasDynHud: Boolean(onCommandInput && !doc.settings.suppressCursorBadges),
       quickMeasure: qmOverlay,
       compareOverlay: compareOverlay ?? null,
-      uxOverlay: uxOverlay ?? null,
+      uxOverlay: uxOverlay ?? wireOverlay,
       stretchOverlay,
       lassoOrFence,
       activePaneIdx,
@@ -1412,6 +1418,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     hoveredConstraintId,
     selectedConstraintHit,
     uxOverlay,
+    wireOverlay,
   ]);
 
   // Smooth fade repaint loop ONLY while a transient post-action flash is active (< 1.5 s)
@@ -2675,7 +2682,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const splitView = doc.activeSpace === 'model' && doc.tiledVports && doc.tiledVports !== 'single';
-  const selectedWire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
   // Leave room for the snap glyph and its label as the crosshair approaches the prompt.
   // Keep the controls stationary so a user aiming for a button never chases it.
   const nearPrompt = cursorScreen && (splitView ? size.height - cursorScreen.y : cursorScreen.y) < 90
@@ -2961,7 +2967,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         data-testid="canvas-banner-stack"
         className={`canvas-banner-stack${splitView ? ' split-vports' : ''}`}
       >
-        {selectedWire && !modalOpen && !activeCommand && !selectionBox && doc.activeSpace === 'model' && (
+        {showWire && wireNumbers.length > 1 && (
+          <div className="canvas-command-banner" role="status" data-testid="selected-wires"
+            style={{ pointerEvents: 'none', fontSize: 13 }}>
+            <strong>{wireNumbers.length} {__tr("wires")}</strong>
+            <span>{wireNumbers.slice(0, 4).join(', ')}{wireNumbers.length > 4 ? '…' : ''}</span>
+          </div>
+        )}
+        {selectedWire && showWire && (
           <div className="canvas-command-banner" role="status" data-testid="selected-wire"
             style={{ pointerEvents: 'none', fontSize: 13 }}>
             <strong>{selectedWire.number}</strong>

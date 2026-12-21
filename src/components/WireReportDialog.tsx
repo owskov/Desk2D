@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { entityBBox, isEntityVisible, type CadDocument } from '@core/index';
-import type { UxCanvasOverlay } from '@renderer/index';
-import { autoNumberWireNets, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, wireReportToTableEntity } from '@niche/index';
+import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
+import { autoNumberWireNets, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, selectedWireConnection, wireReportToTableEntity } from '@niche/index';
 import { useUiI18n } from './UiLanguageContext';
 import './wireReport.css';
 
@@ -63,11 +63,21 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
 
   // Keep the selected wire outlined while the user inspects a different row.
   const markers = useMemo(() => {
-    if (!selectedLine) return;
-    const line = doc.entities.find((entity) => entity.id === selectedLine);
-    const box = line && isEntityVisible(line, doc) && entityBBox(line, doc);
-    return box ? [{ kind: 'match' as const, box }] : undefined;
-  }, [doc, selectedLine]);
+    const items: UxInspectMarker[] = [];
+    const mark = (id: string, hover: boolean) => {
+      const line = doc.entities.find(entity => entity.id === id);
+      if (!line || !isEntityVisible(line, doc)) return;
+      const box = !hover && entityBBox(line, doc);
+      if (box) items.push({ kind: 'match', box });
+      const wire = selectedWireConnection(doc, new Set([id]));
+      for (const pin of wire?.terminals ?? []) {
+        items.push({ ...pin, terminal: true, kind: hover ? 'issue' : 'match' });
+      }
+    };
+    if (selectedLine) mark(selectedLine, false);
+    if (preview?.line) mark(preview.line, true);
+    return items.length ? items : undefined;
+  }, [doc, selectedLine, preview]);
   useEffect(() => {
     onUxOverlayChange?.(markers || preview
       ? { markers, highlightIds: preview?.ids, activeHighlightId: preview?.line }
@@ -120,7 +130,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
         ) : (
           <>
             <p className="prop-hint" style={{ margin: '0 0 8px' }}>
-              {rows.length} {__tr(rows.length === 1 ? "wire" : "wires")} · {__tr("Hover to highlight a wire. Click to select it.")}
+              {rows.length} {__tr(rows.length === 1 ? "wire" : "wires")} · {__tr("Hover to highlight a wire. Click a row to replace the selection.")}
             </p>
             {duplicates.length > 0 && (
               <div className="prop-hint" data-testid="wire-report-duplicates" style={{ margin: '0 0 8px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -141,7 +151,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                 </button>
               </div>
             )}
-            <div style={{ maxHeight: 340, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 4 }}>
+            <div className="wire-table-scroll" style={{ overflow: 'auto', border: '1px solid var(--border)', borderRadius: 4 }}>
               <table className="wire-list" data-testid="wire-report-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                 <thead>
                   <tr style={{ position: 'sticky', top: 0, background: 'var(--bg-chrome)' }}>
