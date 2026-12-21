@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { closestPointOnSegment, type Point2D } from '@geom/index';
 import { createSheetSetProject, generateSheetSetTocTable } from '../export/sheetSetOps';
-import { renderCadScene } from './canvasRenderer';
+import { blockEditorDisplayLayers, renderCadScene } from './canvasRenderer';
 import {
   ArcTextEntity,
   CadDocument,
@@ -216,6 +216,41 @@ const square = (s: number, o = 0): Point2D[] => [
   { x: o, y: o + s },
 ];
 const line = (id: string, p1: Point2D, p2: Point2D): LineEntity => ({ ...base(id), type: 'line', p1, p2 });
+
+describe('BEDIT dark canvas', () => {
+  it.each(['line', 'circle'] as const)('shows a %s on a dark layer without recoloring the block', type => {
+    const doc = createBlankDocument('Frame', 'mm');
+    doc.camera = { x: 0, y: 0, zoom: 2 };
+    doc.layers[0].color = '#111122';
+    const entity: CadEntity = type === 'line'
+      ? line('added', { x: -40, y: -30 }, { x: 40, y: 30 })
+      : { ...base('added'), type: 'circle', center: { x: 0, y: 0 }, radius: 40 };
+    doc.entities.push(entity);
+    const layers = blockEditorDisplayLayers(doc.layers);
+    const draw = (scene: CadDocument) => {
+      resetCtx();
+      renderCadScene(ctx, 800, 600, scene, {
+        theme: 'dark', selectedIds: new Set(), hoveredId: null, hoveredGrip: null, activeGrip: null,
+        previewEntities: [], rubberBands: [], selectionBox: null, snap: null, cursorScreen: null,
+        cursorWorld: null, basePoint: null, activeCommand: null, showCrosshair: false,
+      });
+      return rec.named('stroke').map(call => call.state.strokeStyle);
+    };
+    expect(draw({ ...doc, layers })).toContain('#e6edf3');
+    expect(draw({ ...doc, layers })).not.toContain('#111122');
+    expect(draw(doc)).toContain('#111122');
+    expect(doc.layers[0].color).toBe('#111122');
+    expect(entity.color).toBe('BYLAYER');
+    entity.color = '#101020';
+    expect(draw({ ...doc, layers })).toContain('#101020');
+  });
+
+  it('keeps visible layer colors intact', () => {
+    const doc = createBlankDocument('Frame', 'mm');
+    doc.layers[0].color = '#36bc87';
+    expect(blockEditorDisplayLayers(doc.layers)[0]).toBe(doc.layers[0]);
+  });
+});
 
 // ---------- 1. GRADIENT ----------
 

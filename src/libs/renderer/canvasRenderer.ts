@@ -997,6 +997,19 @@ function drawDocumentEntitiesFast(
   batcher.flushAll(ctx);
 }
 
+function darkCanvasInk(color: string): string {
+  const [r, g, b] = hexToRgb(color);
+  return Math.max(r, g, b) <= 64 ? '#e6edf3' : color;
+}
+
+/** Display-only layer palette for the isolated block editor. Never change the drawing or plot colors. */
+export function blockEditorDisplayLayers(layers: CadDocument['layers']): CadDocument['layers'] {
+  return layers.map(layer => {
+    const color = darkCanvasInk(layer.color);
+    return color === layer.color ? layer : { ...layer, color };
+  });
+}
+
 /** DWG Compare: the "other drawing" view (its blocks + layers), cached per compare result. */
 const compareDocBCache = new WeakMap<object, { doc: CadDocument; docB: CadDocument }>();
 const compareDocACache = new WeakMap<object, { doc: CadDocument; docA: CadDocument }>();
@@ -2660,10 +2673,7 @@ function drawEntity(
         entity.color === 'BYLAYER' && dc.theme === 'dark' && !dc.isPaperSpace &&
         !dc.monochrome && !dc.forceColor && !dc.selected && !dc.ghost && !dofColor
       ) {
-        const [r, g, b] = hexToRgb(color);
-        if (Math.max(r, g, b) <= 64) {
-          ctx.strokeStyle = ctx.fillStyle = '#e6edf3';
-        }
+        ctx.strokeStyle = ctx.fillStyle = darkCanvasInk(color);
       }
       ctx.setLineDash(dc.selected ? [6, 4] : []);
       ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);

@@ -376,6 +376,32 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   );
   // Derived from the set itself, so the choice survives closing and reopening the studio.
   const offerOpenDrawing = isOpenDrawingDetached(sheetSet, currentSheetFileRef.current, doc);
+  function drawingHint() {
+    if (offerOpenDrawing) {
+      return tss(
+        'This set uses a saved copy. Use the button below to replace it with the open drawing.',
+        'Sættet bruger en gemt kopi. Brug knappen nedenfor for at erstatte den med den åbne tegning.',
+      );
+    }
+    if (!sheetSet.sheets.some(sheet => sheet.doc === doc)) {
+      return tss(
+        'No sheets are linked to this tab. Add a drawing file to include its sheets.',
+        'Ingen ark følger denne fane. Tilføj en tegningsfil for at få dens ark med.',
+      );
+    }
+    if (!beditSession) {
+      return tss('Sheets from this tab follow your drawing edits.', 'Ark fra denne fane følger ændringerne i tegningen.');
+    }
+    return beditSession.dirty === false
+      ? tss(
+          'BEDIT · PDF and saved sets use the drawing as it was when you opened the block editor.',
+          'BEDIT · PDF og gemte sæt bruger tegningen, som den var, da du åbnede blokeditoren.',
+        )
+      : tss(
+          'BEDIT · Save or discard block edits with BSAVE or BCLOSE before publishing or saving this set.',
+          'BEDIT · Gem eller kassér blokændringer med BSAVE eller BCLOSE, før du udgiver eller gemmer sættet.',
+        );
+  }
   const [customIndexScale, setIndexScale] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.indexScale);
   const [indexTextMm, setIndexTextMm] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.indexTextMm ?? 2.5);
   const sheet = doc.layouts.find((layout) => layout.id === doc.activeSpace) ?? doc.layouts[0];
@@ -707,15 +733,9 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               <div style={{ border: '1px solid var(--border-bright)', borderRadius: 6, padding: 8, background: 'var(--bg-elevated)' }}>
                 <strong>{tss('Sheets', 'Ark')} ({sheetSet.sheets.length})</strong>
                 <p className="prop-hint" style={{ margin: '4px 0 0' }}>
-                  {offerOpenDrawing
-                    ? tss(
-                        'The set uses the copy of the current drawing saved in the set (it differs from the open drawing). Use the button below to switch to the open drawing. Drawings without sheets of their own add one sheet showing the whole model.',
-                        'Sættet bruger den kopi af den aktuelle tegning, der er gemt i sættet (den er forskellig fra den åbne tegning). Brug knappen nedenfor for at skifte til den åbne tegning. Tegninger uden egne ark giver ét ark med hele modellen.',
-                      )
-                    : tss(
-                        'The current drawing is kept up to date automatically. Drawings without sheets of their own add one sheet showing the whole model.',
-                        'Den aktuelle tegning holdes automatisk opdateret. Tegninger uden egne ark giver ét ark med hele modellen.',
-                      )}
+                  {drawingHint()}{' '}
+                  {tss('Drawings without sheets of their own add one sheet showing the whole model.',
+                       'Tegninger uden egne ark giver ét ark med hele modellen.')}
                 </p>
                 {sheetSet.sheets.map((sh, idx) => (
                   <div key={sh.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, fontSize: 12 }}>

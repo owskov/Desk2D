@@ -1,4 +1,5 @@
 export {
+  blockEditorDisplayLayers,
   renderCadViewport,
   renderCadScene,
   renderCadOverlay,
