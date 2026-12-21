@@ -2790,6 +2790,31 @@ function naturalWireCompare(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 }
 
+/** A wire is selected by its path, optionally together with its own number label. */
+export function selectedWireConnection(doc: CadDocument, ids: ReadonlySet<string>) {
+  if (!doc.wireNets?.length || !ids.size || ids.size > 2) return null;
+  let wire: WireNet | undefined;
+  for (const net of doc.wireNets) {
+    if (!ids.has(net.entityId)) continue;
+    if (wire || (ids.size === 2 && (!net.labelEntityId || !ids.has(net.labelEntityId)))) return null;
+    wire = net;
+  }
+  if (!wire) return null;
+  const { entityId, labelEntityId, wireNumber, from, to } = wire;
+  if (!doc.entities.some(e => e.id === entityId && e.type === 'polyline')) return null;
+  if (ids.size === 2 && !doc.entities.some(e => e.id === labelEntityId && e.type === 'text')) return null;
+  const source = doc.entities.find(e => e.id === from.insertId);
+  const target = doc.entities.find(e => e.id === to.insertId);
+  if (source?.type !== 'insert' || target?.type !== 'insert' ||
+      !resolvePinOnInsert(doc, source, from.pinId) || !resolvePinOnInsert(doc, target, to.pinId)) return null;
+  const tags = resolveComponentDesignators(doc);
+  return {
+    number: wireNumber,
+    from: `${tags.get(source.id) ?? source.blockName}:${from.pinId}`,
+    to: `${tags.get(target.id) ?? target.blockName}:${to.pinId}`,
+  };
+}
+
 export function generateElectricalCrossRefReport(doc: CadDocument): {
   wires: ElectricalWireRow[];
   csv: string;

@@ -1,7 +1,7 @@
 /* Reserve space for the live canvas only while a populated wire list is open.
    The viewport's ResizeObserver redraws both canvases at native resolution. */
 .cad-app:has(.wire-list) {
-  --wire-list-width: clamp(396px, 32vw, 480px);
+  --wire-list-width: 380px;
 }
 
 .modal-backdrop:has(.wire-list) {
@@ -22,7 +22,7 @@
 }
 
 .modal-card:has(.wire-list) .modal-footer button {
-  padding-inline: 9px;
+  padding-inline: 6px;
 }
 
 @media (min-width: 760px) {
@@ -37,6 +37,17 @@
   .cad-app:has(.wire-list) .cad-workspace > .cad-viewport {
     position: absolute;
     inset: 0 calc(var(--wire-list-width) + 20px) 0 0;
+  }
+}
+
+/* Leave a pinned inspector in place on wide screens to limit canvas recentering. */
+@media (min-width: 1650px) {
+  .cad-app:has(.wire-list) .cad-workspace > .cad-dock-panel.left-dock:not(.dock-flyout) {
+    visibility: visible;
+  }
+
+  .cad-app:has(.wire-list) .cad-workspace:has(> .cad-dock-panel.left-dock:not(.dock-flyout)) > .cad-viewport {
+    left: var(--left-dock-width);
   }
 }
 

@@ -743,6 +743,8 @@ export default {
           return style.backdropFilter === 'none' && style.backgroundColor === 'rgba(0, 0, 0, 0)';
         }), 'Wire List obscures the drawing');
         const secondWire = list.getByRole('button', { name: 'W002' });
+        const [, from, fromPin, to, toPin] = await list.locator('tbody tr').nth(1).locator('td').allTextContents();
+        const endpoints = `${from}:${fromPin} → ${to}:${toPin}`;
         const beforeHover = await ghostPixels();
         await secondWire.hover();
         await waitRaf(page);
@@ -750,6 +752,7 @@ export default {
         await page.locator('.modal-header h3').hover();
         await waitRaf(page);
         assert(await ghostPixels() === beforeHover, 'Wire highlight remained after leaving row');
+        await secondWire.click();
         await secondWire.click();
         const selectedWire = page.locator('.modal-header [role="status"]');
         const checkSelection = async () => {
@@ -770,8 +773,12 @@ export default {
         const picked = (await summary()).selectionIds;
         assert(picked.length === 2 && picked.includes(nets[1].entityId) && picked.includes(nets[1].labelEntityId),
           'Closing the wire report lost the picked wire or its number');
+        const activeWire = page.getByTestId('selected-wire');
+        assert(await activeWire.isVisible() && (await activeWire.innerText()).includes('W002') &&
+          (await activeWire.innerText()).includes(endpoints), 'Selected wire endpoints missing after close');
         await annotateTool(/^Wire List$/i);
         await secondWire.waitFor({ state: 'visible' });
+        assert(!await activeWire.isVisible(), 'Stale canvas badge behind the open list');
         await checkSelection();
         await secondWire.press('ArrowDown');
         assert(await thirdWire.evaluate((button) => button === document.activeElement), 'ArrowDown did not inspect the next wire');
@@ -781,7 +788,9 @@ export default {
         await checkSelection();
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'));
+        assert((await activeWire.innerText()).includes(endpoints), 'Keyboard selection lost its endpoints');
         await esc();
+        assert(!await activeWire.isVisible(), 'Escape left stale wire terminals on the drawing');
         assert(nets.length === 7, `Expected 7 wires, got ${nets.length}`);
         assert(JSON.stringify(nets.map((n) => n.wireNumber)) === JSON.stringify(['W001', 'W002', 'W003', 'W004', 'W005', 'W006', 'W007']), `Numbers: ${nets.map((n) => n.wireNumber)}`);
         const checkWiresOnPins = (d) => {

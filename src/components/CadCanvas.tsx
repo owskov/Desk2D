@@ -83,6 +83,7 @@ import {
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { computePaperSheetTransform, paperMmToScreen, screenToPaperMm, snapPaperPoint } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
+import { selectedWireConnection } from '@niche/index';
 import { trFmt } from '@core/i18n';
 
 function ensureCanvasSize(
@@ -2674,6 +2675,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const splitView = doc.activeSpace === 'model' && doc.tiledVports && doc.tiledVports !== 'single';
+  const selectedWire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
   // Leave room for the snap glyph and its label as the crosshair approaches the prompt.
   // Keep the controls stationary so a user aiming for a button never chases it.
   const nearPrompt = cursorScreen && (splitView ? size.height - cursorScreen.y : cursorScreen.y) < 90
@@ -2959,6 +2961,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         data-testid="canvas-banner-stack"
         className={`canvas-banner-stack${splitView ? ' split-vports' : ''}`}
       >
+        {selectedWire && !modalOpen && !activeCommand && !selectionBox && doc.activeSpace === 'model' && (
+          <div className="canvas-command-banner" role="status" data-testid="selected-wire"
+            style={{ pointerEvents: 'none', fontSize: 13 }}>
+            <strong>{selectedWire.number}</strong>
+            <span>{selectedWire.from} → {selectedWire.to}</span>
+            {selectedIds.size === 2 && <span>· {__tr("Polyline")} + {__tr("Text")}</span>}
+          </div>
+        )}
         {lineEnd && (
           <div className="canvas-command-banner drafting-prompt" data-testid="line-end-preview"
             style={nearPrompt ? { transform: 'translateY(' + (splitView ? -1 : 1) * Math.max(100, size.height / 2) + 'px)' } : undefined}>

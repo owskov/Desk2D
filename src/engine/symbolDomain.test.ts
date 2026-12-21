@@ -28,6 +28,7 @@ import {
   currentOpeningCenter,
   cutOpeningInLineWall,
   generateElectricalCrossRefReport,
+  selectedWireConnection,
   healSmartWallOpenings,
   insertSmartWallOpening,
   isInsertInLineWallOpening,
@@ -466,6 +467,24 @@ describe('Symbol library & smart domain tools', () => {
     expect(rep.wires[0].fromComponent).toBe('F1');
     expect(rep.wires.map((w) => w.toComponent)).toEqual(['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7']);
     expect(rep.csv.split('\r\n')).toHaveLength(8);
+    const [first, second] = doc.wireNets!;
+    const selection = new Set([second.entityId, second.labelEntityId!]);
+    const connection = { number: 'W002', from: 'F1:2', to: 'H2:X1' };
+    expect(selectedWireConnection(doc, selection)).toEqual(connection);
+    expect(selectedWireConnection(doc, new Set([second.entityId]))).toEqual(connection);
+    expect(selectedWireConnection(doc, new Set([first.entityId]))?.to).toBe('H1:X1');
+    for (const ids of [[], [second.labelEntityId!], [first.entityId, second.entityId],
+      [first.entityId, second.labelEntityId!], [...selection, f1.id]]) {
+      expect(selectedWireConnection(doc, new Set(ids))).toBeNull();
+    }
+    const without = (id: string) => ({ ...doc, entities: doc.entities.filter(e => e.id !== id) });
+    for (const id of [second.entityId, second.labelEntityId!, second.from.insertId, second.to.insertId]) {
+      expect(selectedWireConnection(without(id), selection)).toBeNull();
+    }
+    expect(selectedWireConnection({ ...doc, wireNets: [] }, selection)).toBeNull();
+    expect(selectedWireConnection({ ...doc, wireNets: [second, { ...second }] }, selection)).toBeNull();
+    const renamed = doc.entities.map(e => e.id === second.to.insertId ? { ...e, attributes: { TAG: 'H42' } } : e);
+    expect(selectedWireConnection({ ...doc, entities: renamed }, selection)?.to).toBe('H42:X1');
     const startRep = startCommand('WIREREPORT', doc, new Set());
     expect(startRep.openDialog).toBe('wireReport');
     expect(startRep.logs!.length).toBe(8);
