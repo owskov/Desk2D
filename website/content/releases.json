@@ -2,6 +2,63 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.32",
+      "storeNotesEn": "Saving a DWG with hidden objects now stops first and lets you choose what to include, and DXF copies warn before arrays are saved as separate objects. Sheet sets, BOUNDARY and MVIEW are also fixed.",
+      "storeNotesDa": "Når du gemmer en DWG med skjulte objekter, stopper Desk2D nu først og lader dig vælge, hvad der skal med, og DXF-kopier advarer, før arrays gemmes som enkeltobjekter. Arksæt, BOUNDARY og MVIEW er også rettet.",
+      "date": "2026-12-21",
+      "status": "released",
+      "headlineEn": "Safer DWG and DXF saving, sheet sets, BOUNDARY and MVIEW",
+      "headlineDa": "Sikrere gem af DWG og DXF, arksæt, BOUNDARY og MVIEW",
+      "summaryEn": "Saving a DWG with hidden objects now stops first and lets you choose what to include, and DXF copies warn before editable arrays are saved as separate objects. Sheet sets, BOUNDARY and MVIEW are also fixed.",
+      "summaryDa": "Når du gemmer en DWG med skjulte objekter, stopper Desk2D nu først og lader dig vælge, hvad der skal med, og DXF-kopier advarer, før redigerbare arrays gemmes som enkeltobjekter. Arksæt, BOUNDARY og MVIEW er også rettet.",
+      "highlights": [
+        {
+          "tagEn": "Files",
+          "tagDa": "Filer",
+          "commands": [
+            "HIDEOBJECTS",
+            "ISOLATEOBJECTS",
+            "SAVEAS",
+            "DWGOUT"
+          ],
+          "en": "Saving or exporting a DWG while objects are hidden stops first. Show all objects, continue with the visible objects only or keep everything in a .f2d file. The status bar shows how many objects are hidden.",
+          "da": "Når du gemmer eller eksporterer en DWG med skjulte objekter, stopper Desk2D først. Vis alle objekter, fortsæt med kun de synlige, eller bevar det hele i en .f2d-fil. Statuslinjen viser, hvor mange objekter der er skjult."
+        },
+        {
+          "tagEn": "Files",
+          "tagDa": "Filer",
+          "commands": [
+            "ARRAY",
+            "DXFOUT",
+            "SAVEALL",
+            "ETRANSMIT"
+          ],
+          "en": "Saving or exporting a DXF copy warns before editable arrays are saved as separate objects, also in Save All, batch export and package export.",
+          "da": "Når du gemmer eller eksporterer en DXF-kopi, får du en advarsel, før redigerbare arrays gemmes som enkeltobjekter. Det gælder også Gem alle, batcheksport og pakkeeksport."
+        },
+        {
+          "tagEn": "Layouts",
+          "tagDa": "Layout",
+          "commands": [
+            "SHEETSET",
+            "BEDIT",
+            "MVIEW"
+          ],
+          "en": "Sheet sets and their PDFs use the drawing layouts instead of block editor geometry. MVIEW shows viewport scales, lets you choose the model centre and warns when viewport frames overlap.",
+          "da": "Arksæt og deres PDF-filer bruger tegningens layout i stedet for geometri fra blokeditoren. MVIEW viser udsnittets skala, lader dig vælge modellens centrum og advarer, når udsnitsrammer overlapper."
+        },
+        {
+          "tagEn": "Drawing",
+          "tagDa": "Tegning",
+          "commands": [
+            "BOUNDARY"
+          ],
+          "en": "BOUNDARY shows the picked contour, reports closed and gap-bridged results and clears old gap hints.",
+          "da": "BOUNDARY viser den valgte kontur, melder lukkede resultater og resultater med lukkede huller og fjerner gamle hints om huller."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.31",
       "storeNotesEn": "FILLET with radius 0 now reports a sharp corner created instead of suggesting RESTORECORNER when no arc is saved.",
       "storeNotesDa": "FILLET med radius 0 melder nu et skarpt hjørne uden at foreslå RESTORECORNER, når der ikke er gemt en bue.",

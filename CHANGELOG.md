@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.32] - 2026-12-21
+
+### Fixed
+
+- Saving or exporting a DWG while objects are hidden with HIDEOBJECTS or ISOLATEOBJECTS no longer leaves them out without notice. Desk2D stops first and lets you show all objects, continue with the visible objects only or keep everything in a .f2d file. The status bar shows how many objects are hidden and can show them all again.
+- Saving or exporting a DXF copy warns before editable arrays are saved as separate objects. This also applies to Save All, batch export and package export.
+- Sheet sets and their PDFs use the drawing layouts instead of geometry from the block editor. Sheet indexes and layout switches stay out of block editing and remain readable on dark layers.
+- BOUNDARY shows the picked contour, reports closed and gap-bridged results, clears old gap hints and no longer adds a duplicate closing grip.
+- MVIEW shows viewport scales, lets you choose the model centre, matches the preview to the paper and warns when viewport frames overlap.
+- Danish messages for BOUNDARY, MVIEW and sheet set workflows.
+
 ## [1.0.0-beta.31] - 2026-12-21
 
 ### Fixed
