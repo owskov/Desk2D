@@ -45,6 +45,7 @@ import {
   getEntityGrips,
   getLayerMap,
   HatchEntity,
+  hexToRgb,
   isEntityLocked,
   hasRichMTextCodes,
   isEntityVisible,
@@ -2653,6 +2654,17 @@ function drawEntity(
       const tl = toScreen(entity.position);
       const br = toScreen({ x: entity.position.x + totalW, y: entity.position.y - totalH });
       ctx.save();
+      // Keep inherited near-black grid lines and text visible on the dark model canvas.
+      // Paper, explicit entity colors and interaction highlights retain their own ink.
+      if (
+        entity.color === 'BYLAYER' && dc.theme === 'dark' && !dc.isPaperSpace &&
+        !dc.monochrome && !dc.forceColor && !dc.selected && !dc.ghost && !dofColor
+      ) {
+        const [r, g, b] = hexToRgb(color);
+        if (Math.max(r, g, b) <= 64) {
+          ctx.strokeStyle = ctx.fillStyle = '#e6edf3';
+        }
+      }
       ctx.setLineDash(dc.selected ? [6, 4] : []);
       ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
 

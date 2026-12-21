@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { closestPointOnSegment, type Point2D } from '@geom/index';
+import { createSheetSetProject, generateSheetSetTocTable } from '../export/sheetSetOps';
+import { renderCadScene } from './canvasRenderer';
 import {
   ArcTextEntity,
   CadDocument,
@@ -152,6 +154,36 @@ function resetCtx(): void {
 }
 
 beforeEach(resetCtx);
+
+describe('SHEETSET index on the model canvas', () => {
+  it.each([
+    ['dark', '#111122', 'BYLAYER', false, '#e6edf3'],
+    ['light', '#111122', 'BYLAYER', false, '#111122'],
+    ['dark', '#111122', 'BYLAYER', true, '#60a5fa'],
+    ['dark', '#36bc87', 'BYLAYER', false, '#36bc87'],
+    ['dark', '#111122', '#101020', false, '#101020'],
+  ] as const)('renders %s layer %s with %s (selected %s)', (theme, ink, color, selected, expected) => {
+    const doc = createBlankDocument('Frame', 'mm');
+    doc.camera = { x: 0, y: 0, zoom: 2 };
+    doc.layers[0].color = ink;
+    const project = createSheetSetProject('Plans', [{ fileName: 'Frame.f2d', doc }]);
+    const index = generateSheetSetTocTable(doc, project);
+    expect(index.color).toBe('BYLAYER');
+    index.color = color;
+    doc.entities.push(index);
+    renderCadScene(ctx, 800, 600, doc, {
+      theme, selectedIds: new Set(selected ? [index.id] : []),
+      hoveredId: null, hoveredGrip: null, activeGrip: null, previewEntities: [],
+      rubberBands: [], selectionBox: null, snap: null, cursorScreen: null, cursorWorld: null,
+      basePoint: null, activeCommand: null, showCrosshair: false,
+    });
+    const header = rec.named('fillText').find(call => call.args[0] === 'SHEET NO.');
+    expect(header?.state.fillStyle).toBe(expected);
+    expect(header?.state.strokeStyle).toBe(expected);
+    expect(index.color).toBe(color);
+    expect(doc.layers[0].color).toBe(ink);
+  });
+});
 
 /** Run a draw call and assert it neither throws, nor leaks any canvas state. */
 function run(draw: () => unknown): void {
