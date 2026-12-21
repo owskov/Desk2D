@@ -618,6 +618,7 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
   const { from, to } = units ?? { from: drawingUnit, to: defaultTo };
   const result = parseNumberExpr(expr);
   const rounded = result === null ? null : Number(result.toFixed(6));
+  const invalidExpr = Boolean(expr.trim()) && rounded === null;
   const toMm: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
   const converted = uVal === null ? null : (uVal * toMm[from]) / toMm[to];
 
@@ -634,15 +635,33 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
           {tr("Arithmetic Expression (e.g. 1250/4 + 32.5)")}
           <input type="text" data-autofocus="true" placeholder="25.4 * 12" value={expr} onChange={(e) => setExpr(e.target.value)} />
         </label>
-        <div className="prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4 }}>
+        <div className="prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4, flexWrap: 'wrap', gap: '4px 8px' }}>
           <span>{tr("Result")}</span>
-          <strong style={{ color: 'var(--green)', fontSize: 14 }}>
-            {rounded ?? (expr.trim() ? 'Invalid expression' : '—')}
+          <strong style={{ color: invalidExpr ? 'var(--red)' : 'var(--green)', fontSize: 14 }}>
+            {rounded ?? (invalidExpr ? tr("Invalid expression") : '—')}
           </strong>
         </div>
-        <div className="prop-kv" style={{ flexWrap: 'wrap', gap: '4px 8px' }}>
-          <span>{tr("As a drawing length")}</span>
-          <strong style={{ whiteSpace: 'nowrap' }}>{rounded ?? '—'} {drawingUnit}</strong>
+        {invalidExpr && (
+          <div className="prop-hint" role="status" style={{ marginTop: 0 }}>
+            {tr("Use numbers and operators (+ - * /) only. Convert units below.")}
+          </div>
+        )}
+        <div className="prop-kv" style={{ flexWrap: 'wrap', gap: '4px 8px', alignItems: 'center' }}>
+          <span>{tr("Drawing units")}</span>
+          <strong style={{ whiteSpace: 'nowrap' }}>{drawingUnit}</strong>
+          {rounded !== null && (
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 11 }}
+              onClick={() => {
+                if (!units) setUnits({ from, to });
+                setUVal(rounded);
+              }}
+            >
+              {tr("Use in converter")} ↓
+            </button>
+          )}
         </div>
         <div className="prop-section-title" style={{ marginTop: 8 }}>
           {tr("Engineering Unit Converter")}
