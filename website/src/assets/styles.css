@@ -1819,6 +1819,6 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
    its mark, so the bar keeps the same height as with four languages. */
 @media (max-width: 560px) {
   .tr-bar nav:last-of-type { gap: 4px; }
-  .tr-bar nav:last-of-type .topbar__lang { padding-inline: 7px; }
+  .tr-bar nav:last-of-type .topbar__lang { padding-inline: 6px; }
   .tr-page header.tr-bar .brand-lockup__name { display: none; }
 }
