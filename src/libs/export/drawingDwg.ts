@@ -1,4 +1,4 @@
-import { paletteNotice } from './saveNotice';
+import { paletteNote } from './saveNotice';
 import { aciToHex, hexToClosestAci, type CadDocument, type CadEntity } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
@@ -23,9 +23,12 @@ export function serializeDrawingDwg(doc: CadDocument) {
   if (doc.constraints?.length || doc.parameters?.length) notices.push('Parametric data omitted');
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
   if (doc.traces?.length || doc.layerStates?.length || Object.keys(doc.groups ?? {}).length) notices.push('Drawing metadata omitted');
-  const any = (test: (e: CadEntity) => boolean) => doc.entities.some(test)
-    || doc.layouts.some(l => l.paperEntities?.some(test)) || Object.values(doc.blocks).some(b => b.entities.some(test));
-  if (doc.layers.some(changesColor) || any(changesColor)) notices.push(paletteNotice);
+  // Name the actual cause: the layers and the number of objects whose color has no exact DWG palette match.
+  const layers = doc.layers.filter(changesColor).map(l => l.name);
+  const count = (list: readonly CadEntity[] | undefined) => list?.reduce((n, e) => n + (changesColor(e) ? 1 : 0), 0) ?? 0;
+  const objects = count(doc.entities) + doc.layouts.reduce((n, l) => n + count(l.paperEntities), 0)
+    + Object.values(doc.blocks).reduce((n, b) => n + count(b.entities), 0);
+  if (layers.length || objects) notices.push(paletteNote(layers, objects));
   return { bytes: report.bytes, notices };
 }
 

@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { createBlankDocument, describeBlockContents } from '@core/index';
 import { commandHistoryLine, commandPrompt, danishHistoryLine } from '@core/commandDisplay';
-import { copyWarning, interruptedSave, paletteNotice, saveDetail } from './saveNotice';
+import { copyWarning, interruptedSave, paletteNote, paletteNotice, saveDetail } from './saveNotice';
+import { serializeDrawingDwg } from './drawingDwg';
 
 const plate = { fileName: 'Plate.dwg', notices: [paletteNotice], pendingBlock: false };
 const project = { fileName: 'Notes.f2d', notices: [], pendingBlock: false };
@@ -21,6 +22,26 @@ it.each(['da', 'en'] as const)('reports only actual save limitations in %s', lan
   expect(interruptedSave(lang, true)).toContain(lang === 'da' ? 'Eksport → Gem .f2d' : 'Output → Save .f2d');
   expect(interruptedSave(lang, true)).toContain('DWG');
   expect(interruptedSave(lang, false)).not.toMatch(/Output|Eksport|DWG/);
+});
+
+it('names the layers and objects whose colors change in the DWG palette', () => {
+  const blank = createBlankDocument('Plate');
+  const exact = { ...blank, layers: blank.layers.map(l => ({ ...l, color: '#ffffff' })) };
+  expect(serializeDrawingDwg(exact).notices).toEqual([]);
+  const one = { ...exact, layers: exact.layers.map((l, i) => (i === 1 ? { ...l, color: '#123457' } : l)) };
+  const note = serializeDrawingDwg(one).notices[0];
+  expect(note).toBe(paletteNote([one.layers[1].name], 0));
+  const single = { fileName: 'Plate.dwg', notices: [note], pendingBlock: false };
+  expect(copyWarning([single], 'da')).toContain('bruger en farvepalet. Farven tilpasses for laget "' + one.layers[1].name + '".');
+  expect(copyWarning([single], 'en')).toContain('uses a palette. Colors are adjusted for layer "' + one.layers[1].name + '".');
+  expect(copyWarning([single], 'da')).not.toContain('kommandologgen');
+  const many = paletteNote(['A', 'B "x"; 2 objects', 'C', 'D'], 1);
+  expect(copyWarning([{ ...single, notices: [many] }], 'da'))
+    .toContain('Farven tilpasses for lagene "A", "B "x"; 2 objects", "C" og 1 andet samt 1 objekt.');
+  expect(copyWarning([{ ...single, notices: [paletteNote([], 2)] }], 'en')).toContain('Colors are adjusted for 2 objects.');
+  expect(saveDetail(paletteNote(['A', 'B'], 0), 'da')).toBe('DWG-farvepalet · Farven tilpasses for lagene "A" og "B".');
+  expect(saveDetail(paletteNote(['A'], 3), 'en')).toBe('DWG palette · Colors are adjusted for layer "A", plus 3 objects.');
+  expect(copyWarning([single, { ...single, fileName: 'B.dwg' }], 'da')).toContain('DWG-filerne bruger en farvepalet. Lag og objekter kan skifte farve.');
 });
 
 it('localizes block and drawing history without translating user names', () => {
