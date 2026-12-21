@@ -1706,7 +1706,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="PURGE" label={tr("Purge")} icon="ERASE" />
                   <ToolBtn cmd="OVERKILL" label={tr("Overkill")} icon="TRIM" />
                   <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
-                    <span style={{ width: 16, textAlign: 'center', color: 'var(--accent)', font: '600 12px monospace' }}>
+                    <span style={{ color: 'var(--accent)', fontSize: 10, fontWeight: 500 }}>
                       {doc.settings.units}
                     </span>
                     <ToolBtn
