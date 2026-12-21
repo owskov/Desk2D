@@ -4375,7 +4375,9 @@ export function handleCommandPoint(
           },
         };
       }
-      if (hit.id === state.entityIds[0]) return { nextState: state };
+      if (hit.id === state.entityIds[0]) {
+        return { nextState: state, logs: ['FILLET: Already selected. Pick a different line or arc.'] };
+      }
       const first = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!first || (first.type !== 'line' && first.type !== 'arc')) return { nextState: null };
       if (first.type === 'line' && hit.type === 'line') {

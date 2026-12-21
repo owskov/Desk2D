@@ -93,6 +93,7 @@ const messages = new Map([
   ['M2P: Mid Between 2 Points — pick or type two points.', 'M2P: Vælg eller indtast to punkter for at finde midtpunktet.'],
   ['FROM: Pick base point, then enter relative offset @dx,dy.', 'FROM: Vælg basispunkt og angiv forskydningen @dx,dy.'],
   ['FILLET: Click a Line or Arc entity (or choose Polyline option).', 'FILLET: Klik på en linje eller bue, eller vælg Polylinje [P].'],
+  ['FILLET: Already selected. Pick a different line or arc.', 'FILLET: Allerede valgt. Vælg en anden linje eller bue.'],
   ['FILLET: Object is on a locked layer.', 'FILLET: Objektet ligger på et låst lag.'],
   ['FILLET: Parametric FIX constraint prevents filleting anchored line.', 'FILLET: Bindingen FIX forhindrer afrunding af den fastlåste linje.'],
   ['FILLET: Rejected because retained parametric constraints could not be satisfied.', 'FILLET: Afrundingen kan ikke udføres med de resterende bindinger.'],
@@ -118,13 +119,13 @@ function danishFilletPrompt(prompt: string): string {
   const [, label, radius, instruction] = match;
   if (label === 'Radius') {
     return instruction === 'Select first line or [Radius/Polyline/R=0]:'
-      ? `FILLET (Radius=${radius}) Vælg første linje eller [Radius/Polyline/R=0]:`
+      ? `FILLET (Radius=${radius}) Vælg første linje eller [Radius/Polylinje/R=0]:`
       : prompt;
   }
   switch (instruction) {
     case 'Select first line:': return `FILLET (R=${radius}) Vælg første linje:`;
     case 'Select second line or arc:': return `FILLET (R=${radius}) Vælg anden linje eller bue:`;
-    case 'Select first line or arc [Radius/Polyline]:': return `FILLET (R=${radius}) Vælg første linje eller bue [Radius/Polyline]:`;
+    case 'Select first line or arc [Radius/Polyline]:': return `FILLET (R=${radius}) Vælg første linje eller bue [Radius/Polylinje]:`;
     default: return prompt;
   }
 }

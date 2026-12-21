@@ -14,7 +14,7 @@ it('keeps FILLET input keywords and radius values when switching language', () =
   const custom = handleCommandInput(radius, '12.5', doc, null, 0.1).nextState!;
   const zero = handleCommandInput(start, 'ZERO', doc, null, 0.1).nextState!;
   for (const [state, expected] of [
-    [start, 'FILLET (Radius=25) Vælg første linje eller [Radius/Polyline/R=0]:'],
+    [start, 'FILLET (Radius=25) Vælg første linje eller [Radius/Polylinje/R=0]:'],
     [radius, 'FILLET Angiv afrundingsradius:'],
     [custom, 'FILLET (R=12.5) Vælg første linje:'],
     [zero, 'FILLET (R=0, skarpt hjørne) Vælg første linje:'],
@@ -55,7 +55,7 @@ it.each([0, 1e-8, 25].flatMap(radius => [0, 1, 2].map(removed => ({ radius, remo
     expect(en).toContain(activeCommand.prompt);
     expect(en.split(original[0])).toHaveLength(3);
     expect.soft(commandPrompt(first, 'da')).toBe(`FILLET (R=${radius}) Vælg anden linje eller bue:`);
-    expect.soft(da.includes(`FILLET (R=${radius}) Vælg første linje eller bue [Radius/Polyline]:`)).toBe(true);
+    expect.soft(da.includes(`FILLET (R=${radius}) Vælg første linje eller bue [Radius/Polylinje]:`)).toBe(true);
     const count = ['', ' 1 binding fjernet.', ' 2 bindinger fjernet.'][removed];
     const expected = radius === 25
       ? `FILLET: Afrunding med radius 25 oprettet.${count} Brug RESTORECORNER til at genskabe den skarpe skæring.`
@@ -70,6 +70,29 @@ it.each([0, 1e-8, 25].flatMap(radius => [0, 1, 2].map(removed => ({ radius, remo
 it('does not infer corner memory from a positive radius or suggest Undo', () => {
   expect(commandHistoryLine('FILLET: Applied radius 12.5 (removed 12 invalidated constraint(s)).', 'da'))
     .toBe('FILLET: Afrunding med radius 12.5 oprettet. 12 bindinger fjernet.');
+});
+
+it.each([0, 25])('explains a repeated FILLET pick at R=%i and keeps the original side', radius => {
+  const doc = createBlankDocument();
+  doc.settings.filletRadius = radius;
+  doc.entities = [
+    { ...makeBaseProps(doc), type: 'line', p1: { x: 0, y: 0 }, p2: { x: 120, y: 0 } },
+    { ...makeBaseProps(doc), type: 'line', p1: { x: 150, y: 30 }, p2: { x: 150, y: 150 } },
+  ];
+  const start = startCommand('FILLET', doc, new Set()).nextState!;
+  const first = handleCommandPoint(start, { x: 60, y: 0 }, doc, 0.1).nextState!;
+  const repeat = handleCommandPoint(first, { x: 90, y: 0 }, doc, 0.1);
+  expect(repeat.nextState).toBe(first);
+  expect(first.clickPoints).toEqual([{ x: 60, y: 0 }]);
+  expect(repeat.docPatch).toBeUndefined();
+  expect(repeat.pushUndo).toBeUndefined();
+  const raw = 'FILLET: Already selected. Pick a different line or arc.';
+  expect(repeat.logs).toEqual([raw]);
+  expect(commandHistoryLine(raw, 'da')).toBe('FILLET: Allerede valgt. Vælg en anden linje eller bue.');
+  expect(commandHistoryLine(raw, 'en')).toBe(raw);
+  const result = handleCommandPoint(repeat.nextState!, { x: 150, y: 90 }, doc, 0.1);
+  expect(result.pushUndo).toBe(true);
+  expect(result.docPatch!(doc).entities).toHaveLength(radius ? 3 : 2);
 });
 
 it('explains a missed FILLET pick in both Danish histories without changing the command or its log', () => {
