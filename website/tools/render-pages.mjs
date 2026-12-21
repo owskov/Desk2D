@@ -192,7 +192,7 @@ const FKEYS_DA = [
 const PERSONA_ORDER = ['lt', 'maker', 'occasional', 'studio'];
 
 function pageUrl(lang, slug) {
-  const p = lang === 'en' ? '' : '/' + lang;
+  const p = lang === 'en' ? '' : '/' + (lang === 'zh-Hans' ? 'zh' : lang);
   return slug ? `${p}/${slug}/` : `${p || ''}/`;
 }
 
@@ -212,7 +212,7 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
   <meta name="description" content="${esc(description)}">
   <link rel="canonical" href="${esc(canonical)}">
   <link rel="alternate" hreflang="en" href="${esc(enUrl)}">
-  <link rel="alternate" hreflang="da" href="${esc(daUrl)}">${!slug ? `\n  <link rel="alternate" hreflang="tr" href="${esc(config.siteUrl)}/tr/">` : ''}
+  <link rel="alternate" hreflang="da" href="${esc(daUrl)}">${!slug ? `\n  <link rel="alternate" hreflang="tr" href="${esc(config.siteUrl)}/tr/">\n  <link rel="alternate" hreflang="zh-Hans" href="${esc(config.siteUrl)}/zh/">` : ''}
   <link rel="alternate" hreflang="x-default" href="${esc(enUrl)}">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5f1">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f13">
@@ -288,6 +288,7 @@ function renderHeader({ t, lang, slug, config }) {
       <div class="topbar__actions">
         <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}" aria-label="${esc(t.nav.langText)}"><span class="lang-name">${esc(t.nav.langText)}</span><span class="lang-code">${esc(t.otherLang.toUpperCase())}</span></a>
         <a class="topbar__lang mono" aria-label="Türkçe" href="/tr/" hreflang="tr" lang="tr" data-track-event="lang_switch" data-track-label="tr">TR</a>
+        <a class="topbar__lang topbar__lang--zh" aria-label="简体中文" href="/zh/" hreflang="zh-Hans" lang="zh-Hans" data-track-event="lang_switch" data-track-label="zh">中文</a>
         ${ctaHtml}
       </div>
       <details class="topbar__menu">
@@ -304,6 +305,7 @@ function renderHeader({ t, lang, slug, config }) {
           <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
           <a href="${esc(slug === 'feedback' ? feedbackHref : anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
           <a href="/tr/" hreflang="tr" lang="tr" data-track-event="lang_switch" data-track-label="tr">Türkçe</a>
+          <a href="/zh/" hreflang="zh-Hans" lang="zh-Hans" data-track-event="lang_switch" data-track-label="zh">简体中文</a>
           <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>
         </nav>
       </details>
@@ -406,6 +408,7 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
           <ul class="site-footer__list">
             <li><a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a></li>
             <li><a href="/tr/" hreflang="tr" lang="tr" data-track-event="lang_switch" data-track-label="tr">Türkçe</a></li>
+            <li><a href="/zh/" hreflang="zh-Hans" lang="zh-Hans" data-track-event="lang_switch" data-track-label="zh">简体中文</a></li>
             <li><a href="#top">${esc(t.footer.backTop)}</a></li>
           </ul>
         </nav>

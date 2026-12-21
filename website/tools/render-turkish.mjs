@@ -66,6 +66,7 @@ export function renderTurkishPage({ config, youtubeData }) {
     <nav aria-label="Dil">
       <a class="topbar__lang mono" href="/" lang="en" hreflang="en" aria-label="English" data-track-event="lang_switch" data-track-label="en">EN</a>
       <a class="topbar__lang mono" href="/da/" lang="da" hreflang="da" aria-label="Dansk" data-track-event="lang_switch" data-track-label="da">DA</a>
+      <a class="topbar__lang topbar__lang--zh" href="/zh/" lang="zh-Hans" hreflang="zh-Hans" aria-label="简体中文" data-track-event="lang_switch" data-track-label="zh">中文</a>
     </nav>
   </header>
   <main class="container" id="main">

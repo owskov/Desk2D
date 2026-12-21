@@ -269,6 +269,24 @@ try {
     !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
   report('TR: no CSP violations', !st.csp.length, st.csp.join('; '));
 
+  // The Simplified Chinese page follows the same rules: local files only, nothing stored before consent.
+  await open(`${BASE}/zh/`);
+  await expectPage('ZH', `${BASE}/zh/`, 200, '立即开始按尺寸绘图。');
+  await s('Page.bringToFront');
+  await evaluate(`(() => {
+    for (const img of document.images) img.loading = 'eager';
+    document.getElementById('shipin')?.scrollIntoView({ behavior: 'instant' });
+  })()`);
+  for (let i = 0; i < 100 && (await missingImages()).length; i++) await sleep(100);
+  const missingZh = await missingImages();
+  report('ZH: local images loaded', !missingZh.length, missingZh.join(', '));
+  st = await storageState();
+  const unexpectedZh = [...foreign(), ...unlisted(`${BASE}/zh/`)];
+  report('ZH: only published same-origin files before consent', !unexpectedZh.length, unexpectedZh.join(', '));
+  report('ZH: no cookies or web storage before consent', (await cookies()) === 0 && !st.cookie &&
+    !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
+  report('ZH: no CSP violations', !st.csp.length, st.csp.join('; '));
+
   // 2) 404 page
   await open(`${BASE}/this-page-does-not-exist`);
   await sleep(500);

@@ -1780,3 +1780,20 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
   .tr-hero h1 { margin-top: 0; }
   .tr-device { margin-bottom: 10px; }
 }
+
+/* Simplified Chinese introduction and its language links */
+.topbar__lang--zh, .zh-page { font-family: "Geist", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", ui-sans-serif, system-ui, sans-serif; }
+.zh-page .tr-hero h1, .zh-page .tr-section h2 { letter-spacing: 0; line-height: 1.25; }
+.zh-page .tr-intro, .zh-page .tr-section p { line-height: 1.75; }
+/* Room for the fourth language link in the top bar. The links stay in the menu and footer. */
+@media (max-width: 480px) {
+  .topbar .brand-lockup__name { display: none; }
+}
+@media (max-width: 374px) {
+  .topbar__actions .topbar__lang[hreflang="tr"], .topbar__actions .topbar__lang--zh { display: none; }
+}
+@media (min-width: 1261px) {
+  .topbar__lang .lang-name { display: none; }
+  .topbar__lang .lang-code { display: inline; }
+  .topbar__actions .topbar__lang { padding-inline: 8px; }
+}

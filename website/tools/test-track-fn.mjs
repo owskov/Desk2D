@@ -118,6 +118,34 @@ for (const event of ['pageview', 'cta_launch_app', 'cta_download']) {
   assert.equal(rec.event, event);
 }
 
+// Simplified Chinese pageviews and actions are kept apart in the same way.
+for (const event of ['pageview', 'cta_launch_app', 'cta_download', 'lang_switch']) {
+  const bucket = makeMockBucket();
+  const request = new Request('https://desk2d.com/api/track', {
+    method: 'POST',
+    headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event, path: '/zh/?private=1', lang: 'zh', label: 'zh-browser' }),
+  });
+  const res = await onRequestPost({ request, env: { FEEDBACK_BUCKET: bucket } });
+  assert.equal(res.status, 202);
+  const [rec] = bucket.items.values();
+  assert.equal(rec.path, '/zh/');
+  assert.equal(rec.lang, 'zh');
+  assert.equal(rec.event, event);
+}
+// The page's own language tag is not a stored language value.
+{
+  const bucket = makeMockBucket();
+  const request = new Request('https://desk2d.com/api/track', {
+    method: 'POST',
+    headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event: 'pageview', path: '/zh/', lang: 'zh-Hans' }),
+  });
+  const res = await onRequestPost({ request, env: { FEEDBACK_BUCKET: bucket } });
+  assert.equal(res.status, 202);
+  assert.equal([...bucket.items.values()][0].lang, '');
+}
+
 // 5) Accepts valid app_update_completed from all Tauri origins & desk2d.com/app/, stores ONLY allowlisted fields + CF country/region/timezone
 {
   for (const origin of [
@@ -732,4 +760,4 @@ for (const event of ['pageview', 'cta_launch_app', 'cta_download']) {
   assert.deepEqual(Object.keys([...bucket.items.values()][0]).sort(),['channel','country','counts','day','event','schema']);
   assert.equal((await post({purpose:'work',sector:'metal',counts:{answer:1}})).status,202);
 }
-console.log('✔ /api/track function tests passed (including Turkish landing events)');
+console.log('✔ /api/track function tests passed (including Turkish and Simplified Chinese landing events)');

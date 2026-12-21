@@ -614,7 +614,7 @@ try {
         const distDir = path.join(work, 'dist');
         const sitemap = fs.readFileSync(path.join(distDir, 'sitemap.xml'), 'utf8');
         const expectedRoutes = [
-          '/tr/',
+          '/tr/', '/zh/',
           '/', '/videos/', '/trades/', '/features/', '/changelog/', '/feedback/', '/cookies/',
           '/da/', '/da/videos/', '/da/trades/', '/da/features/', '/da/changelog/', '/da/feedback/', '/da/cookies/',
         ];
@@ -623,7 +623,7 @@ try {
           console.log(`✖ sitemap.xml missing routes: ${missingSitemap.join(', ')}`);
           ok = false;
         } else {
-          console.log(`✔ verified sitemap.xml covers all ${expectedRoutes.length} EN/DA/TR routes`);
+          console.log(`✔ verified sitemap.xml covers all ${expectedRoutes.length} EN/DA/TR/ZH routes`);
         }
 
         const routeIds = new Map();
@@ -647,8 +647,26 @@ try {
               'Distance'].every(step => tr.includes('>' + step + '<')) ||
             !['minute-draw', 'minute-measure', 'minute-pdf'].every(id => tr.includes('data-track-event="youtube_click" data-track-label="' + id + '"')) ||
             !['/', '/da/'].every(route => tr.includes('href="' + route + '" lang=') && routeHtml.get(route).includes('href="/tr/" hreflang="tr"')) ||
-            [...routeHtml].some(([route, html]) => html.includes(alternate) !== ['/', '/da/', '/tr/'].includes(route))) {
+            [...routeHtml].some(([route, html]) => html.includes(alternate) !== ['/', '/da/', '/tr/', '/zh/'].includes(route))) {
           console.log('✖ Turkish entry point, alternate links or consent controls are missing');
+          ok = false;
+        }
+        const zh = routeHtml.get('/zh/');
+        const zhAlternate = "hreflang=\"zh-Hans\" href=\"" + storeOnCfg.siteUrl + '/zh/"';
+        if (!zh.includes('<html lang="zh-Hans">') || !zh.includes('rel="canonical" href="' + storeOnCfg.siteUrl + '/zh/"') ||
+            !zh.includes('data-cookie-banner') || !zh.includes('data-cookie-settings-open') ||
+            !zh.includes('href="' + storeOnCfg.demo.url + '" target="_blank" rel="noopener" data-track-event="cta_launch_app"') ||
+            !zh.includes('href="' + (storeOnCfg.downloads.primary.redirectPath || storeOnCfg.downloads.primary.url) + '" data-track-event="cta_download"') ||
+            !zh.includes('下载 Windows 版（.exe）') || !zh.includes('Microsoft Store') ||
+            !zh.includes(' · ' + storeOnCfg.downloads.primary.size + ' · v' + storeOnCfg.release.version) ||
+            !['Quick setup', 'Blank drawing', 'Start drawing', 'Command', 'RECTANG', '0,0', '@100,60',
+              'File', 'Save As…', 'Desk2D Project', 'Save Drawing1.f2d', '.f2d', 'Did the download finish?',
+              'Download verified', 'Not verified', 'Open', 'Home', 'Dist', 'dX = 100.00', 'dY = 60.00',
+              'Distance'].every(step => zh.includes('>' + step + '<')) ||
+            !['minute-draw', 'minute-measure', 'minute-pdf'].every(id => zh.includes('data-track-event="youtube_click" data-track-label="' + id + '"')) ||
+            !['/', '/da/', '/tr/'].every(route => zh.includes('href="' + route + '" lang=') && /href="\/zh\/"[^>]*hreflang="zh-Hans"/.test(routeHtml.get(route))) ||
+            [...routeHtml].some(([route, html]) => html.includes(zhAlternate) !== ['/', '/da/', '/tr/', '/zh/'].includes(route))) {
+          console.log('✖ Simplified Chinese entry point, alternate links or consent controls are missing');
           ok = false;
         }
         const brokenFragments = [];
