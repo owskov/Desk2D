@@ -82,9 +82,12 @@ export default {
       await selects.nth(3).selectOption('in');
       assert(await setup.getByRole('heading', { name: 'Hurtigopsætning', exact: true }).isVisible(), 'Language did not change immediately');
       await setup.getByRole('button', { name: 'Gem svar' }).click();
-      await setup.locator('.progress-status').waitFor();
-      assert(await saved() === 'yes', 'Explicit save was lost');
-      assert((await setup.getByRole('status').innerText()).includes('hverken gemt eller sendt'), 'Offline setup must not claim to have sent answers');
+      const retry = setup.getByRole('button', { name: 'Prøv igen' });
+      await retry.waitFor();
+      assert(await saved() === null && await industry.inputValue() === 'metal', 'Failed save consumed the form or lost the draft');
+      assert((await setup.getByRole('alert').innerText()).includes('hverken gemt eller sendt'), 'Offline setup must not claim to have sent answers');
+      await retry.click();
+      assert(await saved() === null, 'Retry changed the usage preference');
       await capture('setup');
       await setup.locator('.btn-primary').click();
       await waitRaf(page);
@@ -94,7 +97,7 @@ export default {
       await page.waitForSelector('.cad-app[data-theme="light"]');
       const blank = await getActiveDoc(page);
       await setup.waitFor();
-      assert(!await survey.count() && await saved() === 'yes', 'Repeated optional questions on reload');
+      assert(await survey.isVisible() && await purpose.inputValue() === 'unknown' && await saved() === null, 'Unavailable answers must be retryable without persisting the draft');
       assert(blank.settings.units === 'in' && await selects.nth(2).inputValue() === 'da' && await pulse() === 'none',
         'Confirmed setup must return with saved values and no pulse');
       await hide.check();

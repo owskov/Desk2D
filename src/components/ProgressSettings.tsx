@@ -16,6 +16,7 @@ export function ProgressSettings({ da, onDisableUsage, basic = true, onChangeBas
   const [answered, setAnswered] = useState(progressAnswersSaved);
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
+  const [retry, setRetry] = useState(false);
   React.useEffect(() => {
     const sync = (event: StorageEvent) => {
       const current = progressChoice();
@@ -62,6 +63,7 @@ export function ProgressSettings({ da, onDisableUsage, basic = true, onChangeBas
         'No answer',
       ];
   function resetAnswers() {
+    setRetry(false);
     setPurpose('unknown');
     setSector('unknown');
     setShare(false);
@@ -97,11 +99,10 @@ export function ProgressSettings({ da, onDisableUsage, basic = true, onChangeBas
     const recorded = progressAnswersSaved();
     setChoice(saved);
     setAnswered(recorded);
-    setFailed(saved !== true);
-    setNotice(saved !== true || recorded ? '' : da
-      ? 'Statistikvalget er gemt. Rapportering er ikke tilgængelig her. Svarene blev hverken gemt eller sendt.'
-      : 'Statistics preference saved. Reporting is unavailable here. Answers were neither saved nor sent.');
-    if (saved !== null) resetAnswers();
+    setFailed(false);
+    setNotice('');
+    if (recorded || saved !== null) resetAnswers();
+    else setRetry(true);
     setSaving(false);
   }
 
@@ -119,7 +120,7 @@ export function ProgressSettings({ da, onDisableUsage, basic = true, onChangeBas
   const error = failed && <p role="alert">{da ? 'Valget kunne ikke gemmes.' : 'Could not save your choice.'}</p>;
   const questions = (
     <>
-      <div className="progress-questions">
+      <div className="progress-questions" onChange={() => setRetry(false)}>
         <label>
           {da ? 'Formål' : 'Purpose'}
           <select value={purpose} onChange={(e) => {
@@ -147,6 +148,9 @@ export function ProgressSettings({ da, onDisableUsage, basic = true, onChangeBas
               : 'Group starts, return visits and results by industry for the first 14 days. This includes earlier activity in that period.'}
         </label>}
       </div>
+      {retry && <p role="alert">{da
+        ? 'Svarene blev hverken gemt eller sendt. Prøv igen, når rapportering er tilgængelig. Lukker du nu, går svarene tabt.'
+        : 'Answers were neither saved nor sent. Try again when reporting is available. Closing now discards your answers.'}</p>}
       <p className="prop-hint">{da
         ? 'Frivilligt. Svar sendes kun én gang med “Gem svar”. '
         : 'Optional. Answers are sent once, only with “Save answers”. '}{finalNote}</p>
@@ -154,14 +158,14 @@ export function ProgressSettings({ da, onDisableUsage, basic = true, onChangeBas
   );
   const save = (
     <button type="button" className="usage-choice" disabled={saving || purpose === 'unknown'} onClick={saveAnswers}>
-      {saveLabel}
+      {retry ? (da ? 'Prøv igen' : 'Try again') : saveLabel}
     </button>
   );
   if (onDisableUsage) {
     const off = <button type="button" className="usage-choice" onClick={onDisableUsage}>
       {da ? 'Slå statistik fra' : 'Turn off statistics'}
     </button>;
-    if (choice !== null) return (
+    if (choice !== null || answered) return (
       <div className="progress-status">
         <p role="status">{enabled
           ? (da ? 'Brugsstatistik er slået til. ' : 'Usage statistics are on. ') + status
@@ -203,7 +207,7 @@ export function ProgressSettings({ da, onDisableUsage, basic = true, onChangeBas
         : 'Turning off basic statistics turns both off and immediately clears local counters and unsent reports.'}</p>
       <div role="status">{status}</div>
       {details}
-      {basic && choice === null && <details>
+      {basic && choice === null && !answered && <details>
         <summary>{da ? 'Frivillige svar om formål og branche' : 'Optional purpose and industry questions'}</summary>
         {questions}
         {save}

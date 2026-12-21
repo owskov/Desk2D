@@ -175,14 +175,48 @@ describe('optional progress counters', () => {
   it('does not confirm unavailable reporting or override another tab’s refusal from a stale survey', async () => {
     const { store } = fixture();
     startProgress('web', true);
-    await setProgressOptIn(true, 'work');
-    expect(progressChoice()).toBe(true);
+    expect(await setProgressOptIn(true, 'work')).toBe(false);
+    expect(progressChoice()).toBeNull();
     expect(progressAnswersSaved()).toBe(false);
     store.set(opt, 'no');
     startProgress('web', false);
     expect(await setProgressOptIn(true, 'work')).toBe(false);
     expect(progressChoice()).toBe(false);
     expect(store.has(key)).toBe(false);
+  });
+
+  it('retries unavailable answers without changing the preference or queueing twice', async () => {
+    const { store } = fixture();
+    startProgress('web', true);
+    expect(await setProgressOptIn(true, 'work', 'metal', true)).toBe(false);
+    expect(store.has(key)).toBe(false);
+    expect(store.has(opt)).toBe(false);
+    startProgress('web', false);
+    expect(await setProgressOptIn(true, 'study', 'education')).toBe(true);
+    await setProgressOptIn(true, 'work', 'metal', true);
+    expect(progressChoice()).toBeNull();
+    expect(progressAnswersSaved()).toBe(true);
+    const s = JSON.parse(store.get(key)!) as ReturnType<typeof initialProgress>;
+    expect(s.queue.filter(b => b.purpose)).toEqual([
+      expect.objectContaining({ purpose: 'study', sector: 'education' }),
+    ]);
+    expect(s.sector).toBeUndefined();
+  });
+
+  it('keeps the form available after a failed storage write', async () => {
+    const { store } = fixture();
+    startProgress('web', false);
+    const write = localStorage.setItem;
+    localStorage.setItem = () => { throw new Error('Storage unavailable'); };
+    try {
+      expect(await setProgressOptIn(true, 'study')).toBe(false);
+      expect(progressAnswersSaved()).toBe(false);
+      expect(store.has(opt)).toBe(false);
+    } finally {
+      localStorage.setItem = write;
+    }
+    expect(await setProgressOptIn(true, 'study')).toBe(true);
+    expect(progressAnswersSaved()).toBe(true);
   });
 
   it('keeps answers separate from milestones without explicit sharing', async () => {
