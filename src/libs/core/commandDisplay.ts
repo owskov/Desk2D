@@ -27,9 +27,52 @@ const instructions = new Map([
   ['Specify dimension line location:', 'Angiv mållinjens placering:'],
 ]);
 
+// Turkish and Simplified Chinese show FILLET and TEXT instructions with their live values (#217).
+// Numbers outside [options] become {v0}, {v1}… in the locale key. Command names, option keywords
+// and user text are copied unchanged into the translated template.
+const LIVE_LANGUAGES: ReadonlySet<AppLanguage> = new Set<AppLanguage>(['tr', 'zh']);
+const LIVE_NUMBER = /-?\d+(?:\.\d+)?/g;
+
+function lookupLive(key: string, lang: AppLanguage, ctx: 'prompt' | 'log'): string | null {
+  const hit = trUi(key, lang, ctx);
+  return hit === key ? null : hit;
+}
+
+function fillLive(template: string, values: Readonly<Record<string, string>>): string {
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
+}
+
+export function liveCommandText(text: string, lang: AppLanguage, ctx: 'prompt' | 'log'): string | null {
+  if (!LIVE_LANGUAGES.has(lang)) return null;
+  const invalid = ctx === 'log' ? /^Invalid input (".*") for (FILLET|TEXT)\.$/s.exec(text) : null;
+  if (invalid) {
+    const template = lookupLive('Invalid input {input} for {cmd}.', lang, ctx);
+    return template && fillLive(template, { input: invalid[1], cmd: invalid[2] });
+  }
+  if (!/^(?:FILLET|TEXT)\b/.test(text)) return null;
+  const exact = lookupLive(text, lang, ctx);
+  if (exact) return exact;
+  const created = ctx === 'log' ? /^TEXT created: (".*")( \[.*\])?\.$/s.exec(text) : null;
+  if (created) {
+    const template = lookupLive(created[2] ? 'TEXT created: {text} {style}.' : 'TEXT created: {text}.', lang, ctx);
+    return template && fillLive(template, { text: created[1], style: created[2]?.trim() ?? '' });
+  }
+  const values: Record<string, string> = {};
+  let count = 0;
+  const key = text.split(/(\[[^\]]*\])/).map((part, i) => i % 2 ? part : part.replace(LIVE_NUMBER, (value) => {
+    values[`v${count}`] = value;
+    return `{v${count++}}`;
+  })).join('');
+  if (!count) return null;
+  const template = lookupLive(key, lang, ctx);
+  return template && fillLive(template, values);
+}
+
 export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?: string }, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
   if (lang === 'da' && promptDa) return promptDa;
+  const live = liveCommandText(prompt, lang, 'prompt');
+  if (live) return live;
   const start = prompt.indexOf(' ') + 1;
   if (prompt.startsWith('HATCH Pick internal point (')) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));
@@ -82,6 +125,8 @@ const messages = new Map([
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  const live = liveCommandText(line, lang, 'log');
+  if (live) return live;
   const rectangle = /^RECTANG created \((.+)\)\.$/.exec(line);
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);

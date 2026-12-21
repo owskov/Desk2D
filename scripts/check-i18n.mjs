@@ -36,6 +36,7 @@ function extractPlaceholders(str) {
 
 const enUi = JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, 'ui', 'en.json'), 'utf8'));
 const enUiKeys = Object.keys(enUi);
+const LIVE_TEMPLATE_LANGS = ['tr', 'zh'];
 
 for (const lang of NON_EN) {
   const filePath = path.join(LOCALES_DIR, 'ui', `${lang}.json`);
@@ -88,6 +89,26 @@ for (const lang of NON_EN) {
     }
     if (key.startsWith('status.') && key !== 'status.lang' && val.length > 14) {
       warnings.push(`[${lang}] Long statusbar label (${val.length} chars) for ${key}: ${JSON.stringify(val)}`);
+    }
+  }
+  // Turkish and Simplified Chinese carry extra FILLET/TEXT templates whose key is the English source (#217).
+  for (const key of Object.keys(dict)) {
+    if (Object.prototype.hasOwnProperty.call(enUi, key)) continue;
+    const live = /^(prompt|log|option)::(.+)$/s.exec(key);
+    if (!live || !LIVE_TEMPLATE_LANGS.includes(lang)) {
+      errors.push(`[${lang}] UI key not in English: ${JSON.stringify(key)}`);
+      continue;
+    }
+    const val = dict[key];
+    if (typeof val !== 'string' || val.trim().length === 0) {
+      errors.push(`[${lang}] Empty UI value for key: ${JSON.stringify(key)}`);
+      continue;
+    }
+    if (extractPlaceholders(live[2]).join(',') !== extractPlaceholders(val).join(',')) {
+      errors.push(`[${lang}] Placeholder mismatch on ${JSON.stringify(key)}: got ${JSON.stringify(val)}`);
+    }
+    for (const rule of forbidden) {
+      if (rule.re.test(val)) errors.push(`[${lang}] Forbidden CAD term in ${JSON.stringify(key)} => ${JSON.stringify(val)} (${rule.reason})`);
     }
   }
   if (missingCount > 5) errors.push(`[${lang}] ... and ${missingCount - 5} more missing UI keys (${missingCount} total)`);

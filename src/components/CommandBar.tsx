@@ -509,7 +509,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         {activeCommand && activeCommand.options.length > 0 && (
           <div className="cli-options">
             {activeCommand.options.map((opt) => {
-              const label = uiLang === 'da' ? opt.labelDa ?? tr(opt.label) : tr(opt.label);
+              const label = uiLang === 'da' ? opt.labelDa ?? tr(opt.label, 'option') : tr(opt.label, 'option');
               return <button
                 key={opt.keyword}
                 type="button"
