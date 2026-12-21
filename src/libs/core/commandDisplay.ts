@@ -149,12 +149,37 @@ function danishListLine(line: string): string {
   return line;
 }
 
+const objects = (n: string) => `${n} ${n === '1' ? 'objekt' : 'objekter'}`;
+
+/** Danish save, download and export results. File names stay as written. */
+function danishSaveLine(line: string): string | undefined {
+  let m = /^Download started for (“.+”|".+")\.$/.exec(line);
+  if (m) return `Download af ${m[1]} er startet.`;
+  m = /^(Saved|Exported) (ASCII DXF|binary DWG) (".+") \((?:(AC1015), (\d+) bytes, )?(\d+) entities, (\d+) layers\)\.$/.exec(line);
+  if (m) {
+    const kind = m[2] === 'binary DWG' ? 'binær DWG' : m[2];
+    const size = m[4] ? `${m[4]}, ${m[5]} byte, ` : '';
+    return `${m[1] === 'Saved' ? 'Gemte' : 'Eksporterede'} ${kind} ${m[3]} (${size}${objects(m[6])}, ${m[7]} lag).`;
+  }
+  m = /^Saved project (".+")\.$/.exec(line);
+  if (m) return `Gemte projektet ${m[1]}.`;
+  m = /^SAVEAS: (Saved|Download started for) (".+") \((\d+) bytes\)\.$/.exec(line);
+  if (m) return m[1] === 'Saved' ? `SAVEAS: Gemte ${m[2]} (${m[3]} byte).` : `SAVEAS: Download af ${m[2]} er startet (${m[3]} byte).`;
+  m = /^SAVEALL: (Saved|Download started for) (.+)$/.exec(line);
+  if (m) return m[1] === 'Saved' ? `SAVEALL: Gemte ${m[2]}` : `SAVEALL: Download startet: ${m[2]}`;
+  m = /^Exported (".+")(?: \((\d+) bytes\))?\.$/.exec(line);
+  if (m) return `Eksporterede ${m[1]}${m[2] ? ` (${m[2]} byte)` : ''}.`;
+  return undefined;
+}
+
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
   if (line === LIST_REPORT_HEADER || line.startsWith('  ')) return danishListLine(line);
   const cancelled = /^Save cancelled (\(".+"\))\.$/.exec(line);
   if (cancelled) return `Gemning annulleret ${cancelled[1]}.`;
+  const saved = danishSaveLine(line);
+  if (saved) return saved;
   const exported = /^(BATCHEXPORT|EXPORTALLPDF): Exported (\d+) (drawing|sheet)\(s\) to (".+") \((\d+) bytes\)\.$/.exec(line);
   if (exported) {
     const unit = exported[3] === 'sheet' ? 'ark' : exported[2] === '1' ? 'tegning' : 'tegninger';

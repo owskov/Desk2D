@@ -43,4 +43,22 @@ describe('Danish LIST report and file messages in the command history', () => {
       .toBe('Batch-eksport, bemærk: leaders exported as polyline + solid arrowhead + text.dxf: ledere gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst.');
     expect(commandHistoryLine('Save cancelled ("bracket.dxf").', 'en')).toBe('Save cancelled ("bracket.dxf").');
   });
+
+  it('translates save, download and export results', () => {
+    const cases: [string, string][] = [
+      ['Download started for “bracket.dxf”.', 'Download af “bracket.dxf” er startet.'],
+      ['Saved ASCII DXF "bracket.dxf" (2 entities, 1 layers).', 'Gemte ASCII DXF "bracket.dxf" (2 objekter, 1 lag).'],
+      ['Saved binary DWG "a b.dwg" (AC1015, 5120 bytes, 1 entities, 3 layers).', 'Gemte binær DWG "a b.dwg" (AC1015, 5120 byte, 1 objekt, 3 lag).'],
+      ['Exported ASCII DXF "plan" (7 entities, 2 layers).', 'Eksporterede ASCII DXF "plan" (7 objekter, 2 lag).'],
+      ['Saved project "plan.f2d".', 'Gemte projektet "plan.f2d".'],
+      ['SAVEAS: Saved "plan.dxf" (6314 bytes).', 'SAVEAS: Gemte "plan.dxf" (6314 byte).'],
+      ['SAVEAS: Download started for "plan.dxf" (6314 bytes).', 'SAVEAS: Download af "plan.dxf" er startet (6314 byte).'],
+      ['Exported "plan.svg".', 'Eksporterede "plan.svg".'],
+      ['Exported "plan.png" (99 bytes).', 'Eksporterede "plan.png" (99 byte).'],
+    ];
+    for (const [en, da] of cases) {
+      expect(danishHistoryLine(en)).toBe(da);
+      expect(commandHistoryLine(en, 'en')).toBe(en);
+    }
+  });
 });
