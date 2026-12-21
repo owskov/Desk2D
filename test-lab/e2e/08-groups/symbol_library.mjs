@@ -737,6 +737,10 @@ export default {
         const list = page.getByTestId('wire-report-table');
         const panel = await page.locator('.modal-card').boundingBox();
         const canvas = await scene.boundingBox();
+        if (canvas && panel && canvas.width >= 760 && canvas.height >= 260) {
+          assert(Math.abs(canvas.y - panel.y) < 1 && Math.abs(canvas.height - panel.height) < 1,
+            'Wire List did not use the available drawing height');
+        }
         assert(panel && canvas && canvas.x + canvas.width <= panel.x, 'Wire List covers the drawing');
         assert(await list.evaluate((table) => {
           const style = getComputedStyle(table.closest('.modal-backdrop'));

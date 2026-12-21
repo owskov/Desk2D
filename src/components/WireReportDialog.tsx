@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { entityBBox, isEntityVisible, type CadDocument } from '@core/index';
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
 import { autoNumberWireNets, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, selectedWireConnection, wireReportToTableEntity } from '@niche/index';
@@ -38,6 +38,33 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   const report = useMemo(() => generateElectricalCrossRefReport(doc), [doc]);
   const duplicates = useMemo(() => findDuplicateDesignators(doc), [doc]);
   const rows = report.wires;
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // The dialog host sits outside the workspace. Follow its usable height as the
+  // command log or ribbon resizes, without resizing or moving the drawing again.
+  useLayoutEffect(() => {
+    const card = bodyRef.current?.closest<HTMLElement>('.modal-card');
+    const workspace = card?.closest('.cad-app')?.querySelector<HTMLElement>('.cad-workspace');
+    if (!card || !workspace || !rows.length) return;
+    const align = () => {
+      const { top, height } = workspace.getBoundingClientRect();
+      if (height >= 260) {
+        card.style.setProperty('--wire-top', top + 'px');
+        card.style.setProperty('--wire-height', height + 'px');
+      } else {
+        card.style.removeProperty('--wire-top');
+        card.style.removeProperty('--wire-height');
+      }
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(workspace);
+    return () => {
+      observer.disconnect();
+      card.style.removeProperty('--wire-top');
+      card.style.removeProperty('--wire-height');
+    };
+  }, [rows.length]);
   const fileBase = (doc.name || 'drawing').replace(/[\\/:*?"<>|]+/g, '_');
   const needsRenumber = rows.some((w, i) => w.wireNumber !== `W${String(i + 1).padStart(3, '0')}`);
 
@@ -94,7 +121,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
         </span>
         <button type="button" onClick={onClose} aria-label={__tr("Close dialog")} title={__tr("Close (Esc)")}>✕</button>
       </div>
-      <div className="modal-body" data-testid="wire-report-dialog">
+      <div ref={bodyRef} className="modal-body" data-testid="wire-report-dialog">
         {rows.length === 0 ? (
           <div data-testid="wire-report-empty" style={{ display: 'grid', gap: 10, fontSize: 12.5 }}>
             <p style={{ margin: 0 }}>

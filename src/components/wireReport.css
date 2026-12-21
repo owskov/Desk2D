@@ -29,35 +29,27 @@
   max-height: 340px;
 }
 
-/* Align the report with the actual drawing area, including a resized command log. */
-@supports (anchor-name: --wire-workspace) {
-  @media (min-width: 760px) {
-    .cad-app:has(.wire-list) .cad-workspace {
-      anchor-name: --wire-workspace;
-    }
-
-    .modal-card:has(.wire-list) {
-      position: absolute;
-      position-anchor: --wire-workspace;
-      inset: anchor(top) 10px anchor(bottom) auto;
-      max-height: none;
-      border-radius: 0;
-      box-shadow: none;
-    }
-
-    .modal-card:has(.wire-list) .modal-body {
-      display: flex;
-      flex: 1;
-      flex-direction: column;
-    }
-
-    .wire-table-scroll {
-      max-height: none;
-    }
-  }
-}
-
 @media (min-width: 760px) {
+  .modal-card:has(.wire-list) {
+    position: absolute;
+    top: var(--wire-top, auto);
+    height: var(--wire-height, auto);
+    right: 10px;
+    max-height: 100vh;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .modal-card:has(.wire-list) .modal-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .wire-table-scroll {
+    max-height: none;
+  }
+
   .cad-app:has(.wire-list) .cad-workspace {
     background: var(--bg-chrome);
   }
