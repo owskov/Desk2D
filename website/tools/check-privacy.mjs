@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { INTRO_LANGUAGES } from './intro-languages.mjs';
 
 if (typeof WebSocket === 'undefined') {
   console.error(`✖ check-privacy needs Node 22 or newer (built-in WebSocket); this is Node ${process.versions.node}`);
@@ -250,42 +251,29 @@ try {
   report('Site: no web storage (local, session, IndexedDB, Cache Storage, OPFS)', !st.local && !st.session && !st.idb && !st.caches && !st.opfs, JSON.stringify({ local: st.local, session: st.session, idb: st.idb, caches: st.caches, opfs: st.opfs }));
   report('Site: no CSP violations', st.csp.length === 0, st.csp.join('; '));
 
-  // Load the Turkish page and all local posters without consenting or following outbound links.
-  await open(`${BASE}/tr/`);
-  await expectPage('TR', `${BASE}/tr/`, 200, 'Ölçülü çizime hemen başlayın.');
-  await s('Page.bringToFront');
-  await evaluate(`(() => {
-    for (const img of document.images) img.loading = 'eager';
-    document.getElementById('videolar')?.scrollIntoView({ behavior: 'instant' });
-  })()`);
+  // Load every introduction page (/tr/, /zh/, …) and all its local posters without consenting or following outbound
+  // links: local files only, nothing stored before consent, no CSP violations.
   const missingImages = () => evaluate('Array.from(document.images).filter(img => !img.complete || !img.naturalWidth).map(img => img.src)');
-  for (let i = 0; i < 100 && (await missingImages()).length; i++) await sleep(100);
-  const missing = await missingImages();
-  report('TR: local images loaded', !missing.length, missing.join(', '));
-  st = await storageState();
-  const unexpected = [...foreign(), ...unlisted(`${BASE}/tr/`)];
-  report('TR: only published same-origin files before consent', !unexpected.length, unexpected.join(', '));
-  report('TR: no cookies or web storage before consent', (await cookies()) === 0 && !st.cookie &&
-    !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
-  report('TR: no CSP violations', !st.csp.length, st.csp.join('; '));
-
-  // The Simplified Chinese page follows the same rules: local files only, nothing stored before consent.
-  await open(`${BASE}/zh/`);
-  await expectPage('ZH', `${BASE}/zh/`, 200, '立即开始按尺寸绘图。');
-  await s('Page.bringToFront');
-  await evaluate(`(() => {
-    for (const img of document.images) img.loading = 'eager';
-    document.getElementById('shipin')?.scrollIntoView({ behavior: 'instant' });
-  })()`);
-  for (let i = 0; i < 100 && (await missingImages()).length; i++) await sleep(100);
-  const missingZh = await missingImages();
-  report('ZH: local images loaded', !missingZh.length, missingZh.join(', '));
-  st = await storageState();
-  const unexpectedZh = [...foreign(), ...unlisted(`${BASE}/zh/`)];
-  report('ZH: only published same-origin files before consent', !unexpectedZh.length, unexpectedZh.join(', '));
-  report('ZH: no cookies or web storage before consent', (await cookies()) === 0 && !st.cookie &&
-    !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
-  report('ZH: no CSP violations', !st.csp.length, st.csp.join('; '));
+  for (const intro of INTRO_LANGUAGES) {
+    const name = intro.path.toUpperCase();
+    const url = `${BASE}/${intro.path}/`;
+    await open(url);
+    await expectPage(name, url, 200, intro.hero.heading.replace(/<[^>]+>/g, ''));
+    await s('Page.bringToFront');
+    await evaluate(`(() => {
+      for (const img of document.images) img.loading = 'eager';
+      document.getElementById(${JSON.stringify(intro.ids.videos)})?.scrollIntoView({ behavior: 'instant' });
+    })()`);
+    for (let i = 0; i < 100 && (await missingImages()).length; i++) await sleep(100);
+    const missing = await missingImages();
+    report(`${name}: local images loaded`, !missing.length, missing.join(', '));
+    st = await storageState();
+    const unexpected = [...foreign(), ...unlisted(url)];
+    report(`${name}: only published same-origin files before consent`, !unexpected.length, unexpected.join(', '));
+    report(`${name}: no cookies or web storage before consent`, (await cookies()) === 0 && !st.cookie &&
+      !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
+    report(`${name}: no CSP violations`, !st.csp.length, st.csp.join('; '));
+  }
 
   // 2) 404 page
   await open(`${BASE}/this-page-does-not-exist`);

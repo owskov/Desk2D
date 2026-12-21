@@ -1,0 +1,157 @@
+{
+  "htmlLang": "zh-Hans",
+  "hreflang": "zh-Hans",
+  "code": "中文",
+  "nativeName": "简体中文",
+  "chipClass": "topbar__lang topbar__lang--zh",
+  "track": "zh",
+  "appLocale": null,
+  "ogLocale": "zh_CN",
+  "ogImageAlt": "用 Desk2D 绘制技术图纸",
+  "title": "Desk2D – 免费 2D CAD 软件 | 支持 DWG 和 DXF",
+  "description": "打开 DWG 和 DXF 文件，绘制带尺寸的技术图纸，并导出为 PDF。跟随中文分步指南，用 Desk2D 完成你的第一张图纸。",
+  "bodyClass": "tr-page zh-page",
+  "skip": "跳到主要内容",
+  "sectionsNav": "页面目录",
+  "langNav": "语言",
+  "ids": {
+    "start": "kaishi",
+    "videos": "shipin",
+    "faq": "wenda"
+  },
+  "nav": {
+    "start": "第一张图纸",
+    "videos": "视频",
+    "faq": "常见问题"
+  },
+  "hero": {
+    "label": "免费 2D CAD · 开源",
+    "heading": "立即开始<wbr>按尺寸绘图。",
+    "intro": "打开 DWG 和 DXF 文件，按尺寸绘图，并导出 PDF 与他人分享。",
+    "note": "应用目前还没有中文界面。本指南使用英文菜单名称。",
+    "device": "请在电脑上使用 Chrome 或 Edge 浏览器。",
+    "openBrowser": "在浏览器中打开",
+    "openBrowserNewTab": "（新标签页）",
+    "download": "下载 Windows 版（.exe）",
+    "directDownload": "此按钮会直接下载安装程序。",
+    "store": "英文页面向 Windows 用户推荐 Microsoft Store，它是安装同一程序的另一种方式。二者任选其一即可。<br>",
+    "otherDownloads": "其他下载方式（英文）",
+    "imageAlt": "Desk2D 中显示墙体和门洞的平面图",
+    "caption": "Desk2D · 平面图"
+  },
+  "guide": {
+    "heading": "你的第一张图纸：100 × 60 个单位的矩形",
+    "intro": "如果出现 <strong lang=\"en\">Quick setup</strong> 窗口，请在 <strong lang=\"en\">Start with</strong> 列表中选择 <strong lang=\"en\">Blank drawing</strong>，然后点击 <strong lang=\"en\">Start drawing</strong>。如果已经打开了示例图纸，请点击左上角的 <strong lang=\"en\">+ New</strong> 新建一张空白图纸。",
+    "steps": [
+      {
+        "heading": "绘制矩形",
+        "paragraphs": [
+          "在底部的 <strong lang=\"en\">Command</strong> 命令行中依次输入 <code>RECTANG</code>、<code>0,0</code> 和 <code>@100,60</code>。每次输入后按 <kbd>Enter</kbd> 键。",
+          "你会看到一个从第一个角点向右 100、向上 60 个单位的矩形。"
+        ]
+      },
+      {
+        "heading": "保存为 F2D",
+        "paragraphs": [
+          "按 <kbd>Esc</kbd> 键。在左上角依次点击 <strong lang=\"en\">File</strong> → <strong lang=\"en\">Save As…</strong>。默认可能选中 DWG。请为工作文件选择 <strong lang=\"en\">Desk2D Project</strong>（.F2D）卡片。",
+          "确认按钮上的文件名以 <code>.f2d</code> 结尾后再点击（例如 <strong lang=\"en\">Save Drawing1.f2d</strong>）。如果弹出保存窗口，请选择一个文件夹并保存。"
+        ]
+      },
+      {
+        "heading": "检查文件",
+        "paragraphs": [
+          "等待下载完成。在你选择的文件夹或“下载”文件夹中找到 <code>.f2d</code> 文件。",
+          "如果出现 <strong lang=\"en\">Did the download finish?</strong> 提示，请在找到文件之后再点击 <strong lang=\"en\">Download verified</strong>。如果不确定，请选择 <strong lang=\"en\">Not verified</strong>，并保持图纸打开。"
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "heading": "确认已经保存",
+        "paragraphs": [
+          "等待确认时，标签页上可能显示 <code>.dwg *</code>。<strong>*</strong> 表示有尚未保存的更改。确认之后，文件名以 <code>.f2d</code> 结尾，星号也会消失。",
+          "用 <strong lang=\"en\">Open</strong> 重新打开文件。如果有两个同名的标签页，请在新打开的标签页中继续操作。"
+        ]
+      },
+      {
+        "heading": "检查 100 × 60 的尺寸",
+        "paragraphs": [
+          "在 <strong lang=\"en\">Home</strong> 选项卡中点击 <strong lang=\"en\">Dist</strong> 按钮。先点击矩形的左下角，再点击右上角。等光标准确吸附到每个角点后再点击。",
+          "命令行上方应显示宽度 <code>dX = 100.00</code>、高度 <code>dY = 60.00</code>。<strong lang=\"en\">Distance</strong> 是对角线的长度，即 116.62。"
+        ]
+      },
+      {
+        "heading": "保留你的工作文件",
+        "paragraphs": [
+          "<strong>F2D</strong> 是你可以继续编辑的工作文件。<strong>DWG</strong> 是可以与其他 CAD 软件共享的副本。",
+          "DWG 副本中的某些颜色可能会改变，项目信息也可能丢失。请查看命令行正上方的警告，并保留你的 F2D 文件。"
+        ]
+      }
+    ],
+    "start": "开始绘图",
+    "startNewTab": "（新标签页）"
+  },
+  "lessons": {
+    "heading": "在一张房间平面图上练习",
+    "intro": "视频中显示的是 Desk2D 的英文界面。这三个 YouTube 视频目前没有中文配音或中文字幕。",
+    "after": "带中文配音的 Desk2D 视频可以在 <a href=\"https://space.bilibili.com/3747599385365764\" target=\"_blank\" rel=\"noopener\">Desk2D 的 Bilibili 频道 ↗</a> 观看。",
+    "videos": [
+      [
+        "minute-draw",
+        "按尺寸绘制房间平面图",
+        "用 ORTHO 锁定方向。用 LINE 绘制墙体，用 RECTANG 绘制桌子。"
+      ],
+      [
+        "minute-measure",
+        "测量长度和面积",
+        "用 DIST 点选墙的两端。用 AREA 依次点选房间的各个角点。"
+      ],
+      [
+        "minute-pdf",
+        "将平面图导出为 PDF",
+        "选择纸张尺寸和方向，把比例设为 1:50，然后检查预览。"
+      ]
+    ]
+  },
+  "faqHeading": "常见问题",
+  "faq": [
+    {
+      "question": "需要注册账户或付费订阅吗？",
+      "answer": "<p>不需要。Desk2D 免费且开源。绘图无需注册账户。<a href=\"{repo}\" hreflang=\"en\">源代码（英文）</a></p>"
+    },
+    {
+      "question": "我的图纸保存在哪里？",
+      "answer": "<p>文件在你的设备上处理。如果在浏览器中使用，请在关闭标签页之前，确认保存的文件已经在你的电脑上。浏览器可能会把文件保存到“下载”文件夹。</p>"
+    },
+    {
+      "question": "本页面会收集哪些数据？",
+      "answer": "<p>我们会保存你的 Cookie 偏好。如果你同意，我们会统计本页面的访问量，以及对“在浏览器中打开”、下载按钮和 YouTube 视频链接的点击。你的图纸不包含在这些统计中。YouTube 和 Bilibili 链接会在其他网站中打开。</p><a href=\"/cookies/\" hreflang=\"en\">Cookie 政策（英文）</a>"
+    }
+  ],
+  "footer": {
+    "top": "返回顶部 ↑",
+    "feedback": "反馈（英文）",
+    "source": "源代码（英文）",
+    "pending": "尚未选择",
+    "accepted": "统计已开启",
+    "declined": "仅限必要 Cookie",
+    "settings": "Cookie 设置"
+  },
+  "cookieBanner": {
+    "ariaLabel": "Cookie 偏好",
+    "title": "Cookie 偏好设置",
+    "body": "我们用 Cookie 保存你的选择。如果你同意，我们会统计访问和点击。",
+    "policyLink": "Cookie 政策（英文）",
+    "acceptBtn": "允许统计",
+    "necessaryBtn": "仅限必要 Cookie",
+    "settingsTitle": "Cookie 设置",
+    "settingsDesc": "你可以随时更改自己的偏好。",
+    "necessaryTitle": "必要 Cookie",
+    "necessaryDesc": "保存你的 Cookie 偏好（d2d_consent）。",
+    "necessaryBadge": "始终开启",
+    "analyticsTitle": "统计",
+    "analyticsDesc": "我们统计访问次数、来源网站的域名和点击。会话 Cookie（d2d_sid）有效期为 30 分钟。没有广告，也没有跨网站跟踪。",
+    "saveBtn": "保存偏好",
+    "closeAria": "关闭 Cookie 设置"
+  }
+}

@@ -1,0 +1,157 @@
+{
+  "htmlLang": "tr",
+  "hreflang": "tr",
+  "code": "TR",
+  "nativeName": "Türkçe",
+  "chipClass": "topbar__lang mono",
+  "track": "tr",
+  "appLocale": null,
+  "ogLocale": "tr_TR",
+  "ogImageAlt": "Desk2D ile teknik çizim",
+  "title": "Desk2D – Ücretsiz 2B CAD programı | DWG ve DXF",
+  "description": "DWG ve DXF dosyalarını açın, ölçülü teknik çizimler oluşturun ve PDF olarak dışa aktarın. Desk2D ile ilk çiziminizi Türkçe adım adım kılavuzla yapın.",
+  "bodyClass": "tr-page",
+  "skip": "İçeriğe geç",
+  "sectionsNav": "Sayfa bölümleri",
+  "langNav": "Dil",
+  "ids": {
+    "start": "baslangic",
+    "videos": "videolar",
+    "faq": "sorular"
+  },
+  "nav": {
+    "start": "İlk çizim",
+    "videos": "Videolar",
+    "faq": "Sorular"
+  },
+  "hero": {
+    "label": "Ücretsiz 2B CAD · Açık kaynak",
+    "heading": "Ölçülü çizime hemen başlayın.",
+    "intro": "DWG ve DXF dosyalarını açın, ölçülü çizimler yapın ve PDF olarak paylaşın.",
+    "note": "Uygulamada henüz Türkçe yok. Bu Türkçe kılavuzda İngilizce menüleri kullanacağız.",
+    "device": "Bilgisayarda Chrome veya Edge kullanın.",
+    "openBrowser": "Tarayıcıda aç",
+    "openBrowserNewTab": " (yeni sekme)",
+    "download": "Windows için indir (.exe)",
+    "directDownload": "Bu düğme kurulum dosyasını doğrudan indirir. ",
+    "store": "İngilizce sayfada Windows için önerilen Microsoft Store, aynı programı kurmanın başka bir yoludur. İkisinden birini seçmeniz yeterli.<br>",
+    "otherDownloads": "Diğer indirme seçenekleri (İngilizce)",
+    "imageAlt": "Desk2D’de duvarları ve kapı açıklıklarını gösteren kat planı",
+    "caption": "Desk2D · Kat planı"
+  },
+  "guide": {
+    "heading": "İlk çiziminiz: 100 × 60 birimlik bir dikdörtgen",
+    "intro": "<strong lang=\"en\">Quick setup</strong> penceresi açılırsa <strong lang=\"en\">Start with</strong> listesinden <strong lang=\"en\">Blank drawing</strong> seçeneğini seçin ve <strong lang=\"en\">Start drawing</strong> düğmesine tıklayın. Örnek çizim zaten açıksa sol üstteki <strong lang=\"en\">+ New</strong> ile boş bir çizim açın.",
+    "steps": [
+      {
+        "heading": "Dikdörtgeni çizin",
+        "paragraphs": [
+          "Alttaki <strong lang=\"en\">Command</strong> satırına sırasıyla <code>RECTANG</code>, <code>0,0</code> ve <code>@100,60</code> yazın. Her girişten sonra <kbd>Enter</kbd> tuşuna basın.",
+          "İlk köşeden sağa 100, yukarı 60 birim uzanan bir dikdörtgen göreceksiniz."
+        ]
+      },
+      {
+        "heading": "F2D olarak kaydedin",
+        "paragraphs": [
+          "<kbd>Esc</kbd> tuşuna basın. Sol üstten <strong lang=\"en\">File</strong> → <strong lang=\"en\">Save As…</strong> yolunu izleyin. DWG seçili gelebilir. Çalışma dosyanız için <strong lang=\"en\">Desk2D Project</strong> (.F2D) kartını seçin.",
+          "Düğmedeki adın <code>.f2d</code> ile bittiğini kontrol edip tıklayın (örneğin <strong lang=\"en\">Save Drawing1.f2d</strong>). Kayıt penceresi açılırsa bir klasör seçip kaydedin."
+        ]
+      },
+      {
+        "heading": "Dosyayı kontrol edin",
+        "paragraphs": [
+          "İndirme tamamlanana kadar bekleyin. <code>.f2d</code> dosyasını seçtiğiniz klasörde veya İndirilenler’de bulun.",
+          "<strong lang=\"en\">Did the download finish?</strong> sorusu çıkarsa yalnızca dosyayı bulduktan sonra <strong lang=\"en\">Download verified</strong> seçeneğine tıklayın. Emin değilseniz <strong lang=\"en\">Not verified</strong> seçeneğini seçin ve çizimi açık tutun."
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "heading": "Kaydı doğrulayın",
+        "paragraphs": [
+          "Onay beklerken sekmede <code>.dwg *</code> yazabilir. <strong>*</strong> kaydedilmemiş değişiklikleri gösterir. Onaydan sonra dosya adı <code>.f2d</code> ile biter ve yıldız kaybolur.",
+          "<strong lang=\"en\">Open</strong> ile dosyayı yeniden açın. Aynı adlı iki sekme varsa yeni açılan sekmede çalışın."
+        ]
+      },
+      {
+        "heading": "100 × 60 ölçüsünü kontrol edin",
+        "paragraphs": [
+          "<strong lang=\"en\">Home</strong> sekmesinde <strong lang=\"en\">Dist</strong> düğmesine tıklayın. Önce dikdörtgenin sol alt, sonra sağ üst köşesine tıklayın. İmlecin her köşeye tam oturmasını bekleyin.",
+          "Komut satırının üstünde genişlik <code>dX = 100.00</code>, yükseklik <code>dY = 60.00</code> olmalı. <strong lang=\"en\">Distance</strong> ise köşegen uzunluğudur (116,62)."
+        ]
+      },
+      {
+        "heading": "Çalışma dosyanızı saklayın",
+        "paragraphs": [
+          "<strong>F2D</strong> düzenlemeye devam edeceğiniz çalışma dosyasıdır. <strong>DWG</strong> başka CAD programlarıyla paylaşabileceğiniz bir kopyadır.",
+          "DWG kopyasında bazı renkler değişebilir veya proje bilgileri kaybolabilir. Komut satırının hemen üzerindeki uyarıları kontrol edin ve F2D dosyanızı saklayın."
+        ]
+      }
+    ],
+    "start": "Çizime başla",
+    "startNewTab": "(yeni sekme)"
+  },
+  "lessons": {
+    "heading": "Bir oda planı üzerinde çalışın",
+    "intro": "Videolarda Desk2D’nin İngilizce arayüzü gösterilir. YouTube’da ses ve altyazı seçenekleri videoya göre değişir. Ayarlar → Altyazılar menüsünde Türkçe varsa seçebilirsiniz.",
+    "after": "",
+    "videos": [
+      [
+        "minute-draw",
+        "Ölçü girerek oda planı çizin",
+        "ORTHO ile yönü sabitleyin. LINE ile duvarları, RECTANG ile masayı çizin."
+      ],
+      [
+        "minute-measure",
+        "Uzunluğu ve alanı ölçün",
+        "DIST ile duvarın iki ucunu seçin. AREA ile odanın köşelerini sırayla işaretleyin."
+      ],
+      [
+        "minute-pdf",
+        "Planı PDF olarak alın",
+        "Kâğıt boyutunu ve yönünü seçin. Ölçeği 1:50 olarak ayarlayın ve önizlemeyi kontrol edin."
+      ]
+    ]
+  },
+  "faqHeading": "Sık sorulan sorular",
+  "faq": [
+    {
+      "question": "Üyelik veya abonelik gerekiyor mu?",
+      "answer": "<p>Hayır. Desk2D ücretsiz ve açık kaynaklıdır. Çizim yapmak için hesap açmanız gerekmez. <a href=\"{repo}\" hreflang=\"en\">Kaynak kodu (İngilizce)</a></p>"
+    },
+    {
+      "question": "Çizimim nereye kaydedilir?",
+      "answer": "<p>Dosyalarınız cihazınızda işlenir. Tarayıcıda çalışıyorsanız sekmeyi kapatmadan önce kaydettiğiniz dosyanın bilgisayarınızda olduğunu kontrol edin. Tarayıcınız dosyayı İndirilenler klasörüne kaydedebilir.</p>"
+    },
+    {
+      "question": "Bu sayfada hangi veriler toplanır?",
+      "answer": "<p>Çerez tercihinizi kaydederiz. İzin verirseniz bu sayfaya yapılan ziyaretleri ve tarayıcıda açma, indirme ve video bağlantılarına yapılan tıklamaları ölçeriz. Çizimleriniz bu istatistiklere dahil edilmez. YouTube bağlantıları ayrı bir sitede açılır.</p><a href=\"/cookies/\" hreflang=\"en\">Çerez politikası (İngilizce)</a>"
+    }
+  ],
+  "footer": {
+    "top": "Başa dön ↑",
+    "feedback": "Geri bildirim (İngilizce)",
+    "source": "Kaynak kodu (İngilizce)",
+    "pending": "Henüz seçim yapılmadı",
+    "accepted": "İstatistikler açık",
+    "declined": "Yalnızca gerekli çerezler",
+    "settings": "Çerez ayarları"
+  },
+  "cookieBanner": {
+    "ariaLabel": "Çerez tercihi",
+    "title": "Çerez tercihiniz",
+    "body": "Seçiminizi çerezle saklarız. İzin verirseniz ziyaretleri ve tıklamaları ölçeriz.",
+    "policyLink": "Çerez politikası (İngilizce)",
+    "acceptBtn": "İstatistiklere izin ver",
+    "necessaryBtn": "Yalnızca gerekli",
+    "settingsTitle": "Çerez ayarları",
+    "settingsDesc": "Tercihinizi istediğiniz zaman değiştirebilirsiniz.",
+    "necessaryTitle": "Gerekli çerez",
+    "necessaryDesc": "Çerez tercihinizi kaydeder (d2d_consent).",
+    "necessaryBadge": "Her zaman açık",
+    "analyticsTitle": "İstatistikler",
+    "analyticsDesc": "Ziyaretleri, yönlendiren sitenin alan adını ve tıklamaları ölçeriz. Oturum çerezi (d2d_sid) 30 dakika geçerlidir. Reklam veya siteler arası takip yoktur.",
+    "saveBtn": "Tercihleri kaydet",
+    "closeAria": "Çerez ayarlarını kapat"
+  }
+}
