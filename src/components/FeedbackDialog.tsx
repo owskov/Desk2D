@@ -713,7 +713,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
               <p className="feedback-context-note" data-testid="feedback-context">
                 {__tr("About:")} <strong>{toolName}</strong>{' '}
                 {da ? `— rapportens titel begynder med »${context.toolLabel}«. Dit arbejde forbliver åbent. Vælg Annuller for at gå tilbage uden at sende feedback.`
-                  : __tr("— the report title starts with this tool&apos;s name. Your work there stays open; Cancel discards this feedback and takes you back to it.")}
+                  : __tr("— the report title starts with this tool&apos;s name. Your work there stays open; Cancel discards this feedback and takes you back to it.").replaceAll('&apos;', "'")}
               </p>
             )}
             {/* Mode Switcher */}

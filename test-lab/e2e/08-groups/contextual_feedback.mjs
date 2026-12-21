@@ -68,6 +68,7 @@ export default {
       assert(heading === expectedHeading, `Dialog heading should be "${expectedHeading}", got "${heading}"`);
       const note = await overlay.getByTestId('feedback-context').innerText();
       assert(note.includes(toolLabel), `Context note should name ${toolLabel}: "${note}"`);
+      assert(!note.includes('&apos;'), `Context note contains a literal HTML entity: "${note}"`);
       const onTop = await page.evaluate(() => {
         const card = document.querySelector('[data-testid="ctx-feedback-overlay"] .modal-card');
         const r = card.getBoundingClientRect();
