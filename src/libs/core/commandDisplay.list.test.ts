@@ -57,6 +57,16 @@ describe('Danish LIST report and file messages in the command history', () => {
       .toBe('LIST: Valgte alle 33 ulåste, synlige objekter. Tryk Enter for at fortsætte.');
   });
 
+  it('translates the DWG Compare history lines and keeps drawing names', () => {
+    expect(danishHistoryLine('DWGCOMPARE: Opened DWG Compare.')).toBe('DWGCOMPARE: DWG-sammenligning åbnet.');
+    expect(danishHistoryLine('DWGCOMPARE: "bracket" (older) compared with "bracket": 1 removed, 1 added, 0 moved, 1 unchanged.'))
+      .toBe('DWGCOMPARE: "bracket" (ældre) sammenlignet med "bracket": 1 fjernet, 1 tilføjet, 0 flyttet, 1 uændret.');
+    expect(danishHistoryLine('DWGCOMPARE: "a" (newer) compared with "b": Move matching incomplete. Run Compare again with fewer objects.'))
+      .toBe('DWGCOMPARE: "a" (nyere) sammenlignet med "b": Søgningen efter flyttede objekter blev ikke færdig. Kør Sammenlign igen med færre objekter.');
+    expect(danishHistoryLine('DWGCOMPARE: Copied 1 object(s) from "bracket" (skipped 0 duplicate(s), 0 zero-length). Ctrl+Z undoes.'))
+      .toBe('DWGCOMPARE: Kopierede 1 objekt fra "bracket" (sprang 0 dubletter og 0 med længden nul over). Ctrl+Z fortryder.');
+  });
+
   it('translates save, download and export results', () => {
     const cases: [string, string][] = [
       ['Download started for “bracket.dxf”.', 'Download af “bracket.dxf” er startet.'],

@@ -66,6 +66,11 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
 }
 
 const messages = new Map([
+  ['DWGCOMPARE: Opened DWG Compare.', 'DWGCOMPARE: DWG-sammenligning åbnet.'],
+  ['DWGCOMPARE: Cleared comparison overlay.', 'DWGCOMPARE: Sammenligningen er fjernet fra tegningen.'],
+  ['DWGCOMPARE: Exported the list of changes as CSV.', 'DWGCOMPARE: Listen over ændringer er eksporteret som CSV.'],
+  ['DWGCOMPARE: Copy was not applied. Run Compare again to refresh the result.', 'DWGCOMPARE: Kopien blev ikke udført. Kør Sammenlign igen for at opdatere resultatet.'],
+  ['DWGCOMPARE: Move matching incomplete. Run Compare again with fewer objects.', 'DWGCOMPARE: Søgningen efter flyttede objekter blev ikke færdig. Kør Sammenlign igen med færre objekter.'],
   ['LIST: No object here. Drag a box or type W for two corners.', 'LIST: Intet objekt her. Træk en ramme eller skriv W for at vælge to hjørner.'],
   ['LIST: Select at least one object. Esc cancels.', 'LIST: Vælg mindst ét objekt. Esc afbryder.'],
   ['ROTATE: Type the reference angle in degrees and press Enter.', 'ROTATE: Indtast referencevinklen i grader og tryk Enter.'],
@@ -182,6 +187,15 @@ export function danishHistoryLine(line: string): string {
   if (line === LIST_REPORT_HEADER || line.startsWith('  ')) return danishListLine(line);
   const all = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/.exec(line);
   if (all) return `${all[1]}: Valgte alle ${all[2]} ulåste, synlige ${all[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at fortsætte.`;
+  const compared = /^DWGCOMPARE: (".*") \((newer|older)\) compared with (".*"): (?:(\d+) removed, (\d+) added, (\d+) moved, (\d+) unchanged\.|(Move matching incomplete\. Run Compare again with fewer objects\.))$/.exec(line);
+  if (compared) {
+    const outcome = compared[8]
+      ? 'Søgningen efter flyttede objekter blev ikke færdig. Kør Sammenlign igen med færre objekter.'
+      : `${compared[4]} fjernet, ${compared[5]} tilføjet, ${compared[6]} flyttet, ${compared[7]} uændret.`;
+    return `DWGCOMPARE: ${compared[1]} (${compared[2] === 'newer' ? 'nyere' : 'ældre'}) sammenlignet med ${compared[3]}: ${outcome}`;
+  }
+  const copied = /^DWGCOMPARE: Copied (\d+) object\(s\) from (".*") \(skipped (\d+) duplicate\(s\), (\d+) zero-length\)\. Ctrl\+Z undoes\.$/.exec(line);
+  if (copied) return `DWGCOMPARE: Kopierede ${objects(copied[1])} fra ${copied[2]} (sprang ${copied[3]} dubletter og ${copied[4]} med længden nul over). Ctrl+Z fortryder.`;
   const cancelled = /^Save cancelled (\(".+"\))\.$/.exec(line);
   if (cancelled) return `Gemning annulleret ${cancelled[1]}.`;
   const saved = danishSaveLine(line);
