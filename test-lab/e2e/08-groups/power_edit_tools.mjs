@@ -243,6 +243,12 @@ export default {
         await page.keyboard.press('Escape');
         await waitRaf(page);
         assert((await panel.count()) === 0 && (await summary()).selectionIds.length === 1, 'Escape in open Array panel must close panel cleanly without clearing selection');
+        // Single Escape right after opening Array (auto-focused input on Rectangular tab) must close panel and preserve selection.
+        await tool('ARRAY');
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await panel.count()) === 0 && (await summary()).selectionIds.length === 1, 'First Escape in freshly opened Array panel must close panel cleanly without clearing selection');
         await tool('ARRAY');
         await panel.getByRole('button', { name: 'Polar', exact: true }).click();
         await waitRaf(page);
@@ -251,6 +257,14 @@ export default {
         await page.getByTestId('array-submit-btn').click();
         await waitRaf(page);
         assert((await ents()).some(e => e.arrayMeta?.kind === 'polar' && near(e.arrayMeta.center.x, 30)), 'Array center was not committed');
+        // Single Escape in freshly opened ARRAYEDIT (auto-focused input) must close panel cleanly.
+        await esc();
+        await cli('AE');
+        await clickWorld(68, 0);
+        await page.waitForSelector('[data-tool-panel="array"] h3:has-text("Edit Array")', { timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await panel.count()) === 0, 'First Escape in freshly opened ARRAYEDIT panel must close panel cleanly');
         return 'CLI deletion guard, Home tools and polar quadrant verified with real clicks';
       });
       await ctx.startBlankViaRibbon(page);

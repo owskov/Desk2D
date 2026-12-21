@@ -8180,10 +8180,11 @@ export const App: React.FC = () => {
       // while typing a layer name, attribute, or hyperlink blurs locally WITHOUT wiping canvas selection or commands!
       // Docked Parameters/Builder panel: Escape right after typing in a field only leaves the field (the typed text
       // is not lost); otherwise it closes the panel as usual.
+      const inArrayToolDock = Boolean(target?.closest('[data-tool-panel="array"]'));
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           const toolDockHost = target.closest<HTMLElement>('.tool-dock');
@@ -8254,7 +8255,7 @@ export const App: React.FC = () => {
       }
 
       if (e.key === 'Escape') {
-        if (!activeCommand && target?.closest('.tool-dock') && !isTextInput && !isSelectInput) {
+        if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock)) {
           e.preventDefault();
           closeToolPanel();
           return;
