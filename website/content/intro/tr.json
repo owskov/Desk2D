@@ -77,7 +77,7 @@
         "heading": "100 × 60 ölçüsünü kontrol edin",
         "paragraphs": [
           "<strong lang=\"en\">Home</strong> sekmesinde <strong lang=\"en\">Dist</strong> düğmesine tıklayın. Önce dikdörtgenin sol alt, sonra sağ üst köşesine tıklayın. İmlecin her köşeye tam oturmasını bekleyin.",
-          "Komut satırının üstünde genişlik <code>dX = 100.00</code>, yükseklik <code>dY = 60.00</code> olmalı. <strong lang=\"en\">Distance</strong> ise köşegen uzunluğudur (116,62)."
+          "Komut satırının üstünde genişlik <code>dX = 100.00</code>, yükseklik <code>dY = 60.00</code> olmalı. <strong lang=\"en\">Distance</strong> ise köşegen uzunluğudur (116.62)."
         ]
       },
       {
@@ -132,6 +132,7 @@
     "top": "Başa dön ↑",
     "feedback": "Geri bildirim (İngilizce)",
     "source": "Kaynak kodu (İngilizce)",
+    "languages": "Diller",
     "pending": "Henüz seçim yapılmadı",
     "accepted": "İstatistikler açık",
     "declined": "Yalnızca gerekli çerezler",

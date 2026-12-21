@@ -26,6 +26,7 @@ function loadIntroLanguages() {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     const missing = REQUIRED.filter((k) => data[k] === undefined || data[k] === '');
     if (missing.length) throw new Error(`content/intro/${p}.json is missing: ${missing.join(', ')}`);
+    if (!data.footer.languages) throw new Error(`content/intro/${p}.json is missing: footer.languages`);
     if (!/^[a-z0-9-]+$/.test(data.track)) throw new Error(`content/intro/${p}.json: "track" must be lower case letters, digits or "-"`);
     return Object.freeze({ path: p, ...data });
   });

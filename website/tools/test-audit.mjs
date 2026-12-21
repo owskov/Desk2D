@@ -683,6 +683,12 @@ try {
           need(![...routeHtml].some(([r, h]) => h.includes(alternate) !== ['/', '/da/', ...introRoutes].includes(r)), 'hreflang alternates on exactly the home pages');
           need(sitemap.includes(`<xhtml:link rel="alternate" hreflang="${intro.hreflang}" href="${storeOnCfg.siteUrl}${route}"/>`), 'sitemap alternate');
           need(footerOf(html).includes(`href="${repo}" hreflang="en">${intro.footer.source}</a>`), 'footer source link');
+          // Footer: every language, with the current one marked and not linked.
+          const footerLangs = (footerOf(html).match(/<div class="tr-langs" id="languages"[\s\S]*?<\/div>/) || [''])[0];
+          const allLangs = [{ path: '', htmlLang: 'en', nativeName: 'English' }, { path: 'da', htmlLang: 'da', nativeName: 'Dansk' }, ...INTRO_LANGUAGES];
+          need(footerLangs.includes(`>${intro.footer.languages}</h2>`) && allLangs.every((o) => (o.path === intro.path
+            ? footerLangs.includes(`<span class="tr-langs__current" aria-current="page" lang="${o.htmlLang}">${o.nativeName}</span>`)
+            : footerLangs.includes(`<a href="/${o.path ? `${o.path}/` : ''}" lang="${o.htmlLang}"`) && footerLangs.includes(`>${o.nativeName}</a>`))), 'footer language list with the current language marked');
           need(!/\{\w+\}/.test(html.replace(/<script[\s\S]*?<\/script>/g, '')), 'no unreplaced {placeholder}');
           if (problems.length) {
             console.log(`✖ ${route}: ${problems.join('; ')}`);

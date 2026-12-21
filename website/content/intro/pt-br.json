@@ -1,7 +1,7 @@
 {
   "htmlLang": "pt-BR",
   "hreflang": "pt-BR",
-  "code": "PT",
+  "code": "PT-BR",
   "nativeName": "Português (Brasil)",
   "chipClass": "topbar__lang mono",
   "track": "pt-br",
@@ -28,7 +28,7 @@
     "label": "CAD 2D gratuito · Código aberto",
     "heading": "Desenhe com medidas exatas agora mesmo.",
     "intro": "Abra arquivos DWG e DXF, desenhe com medidas exatas e compartilhe o resultado em PDF.",
-    "note": "O Desk2D está disponível em português. Se o seu navegador estiver em português, o aplicativo abre em português. Caso contrário, clique no código do idioma no canto inferior direito do aplicativo (por exemplo, <strong>EN ▾</strong>) e escolha <strong>Português</strong>.",
+    "note": "O Desk2D está disponível em português. Se o seu navegador estiver em português, o aplicativo abre em português. Caso contrário, escolha <strong>Português (PT)</strong> em <strong lang=\"en\">Language</strong>, na janela <strong lang=\"en\">Quick setup</strong>, ou clique depois no código do idioma no canto inferior direito do aplicativo (por exemplo, <strong>EN ▾</strong>) e escolha <strong>Português</strong>.",
     "device": "Use o Chrome ou o Edge no computador.",
     "openBrowser": "Abrir no navegador",
     "openBrowserNewTab": " (nova aba)",
@@ -81,10 +81,10 @@
         ]
       },
       {
-        "heading": "Guarde seu arquivo de trabalho",
+        "heading": "Mantenha seu arquivo de trabalho",
         "paragraphs": [
           "<strong>F2D</strong> é o arquivo de trabalho que você vai continuar editando. <strong>DWG</strong> é uma cópia para compartilhar com outros programas CAD.",
-          "Na cópia DWG, algumas cores podem mudar ou dados do projeto podem se perder. Confira os avisos logo acima da linha de comando e guarde seu arquivo F2D."
+          "Na cópia DWG, algumas cores podem mudar ou dados do projeto podem se perder. Confira os avisos logo acima da linha de comando e mantenha seu arquivo F2D."
         ]
       }
     ],
@@ -132,6 +132,7 @@
     "top": "Voltar ao topo ↑",
     "feedback": "Feedback (em inglês)",
     "source": "Código-fonte (em inglês)",
+    "languages": "Idiomas",
     "pending": "Nenhuma escolha ainda",
     "accepted": "Estatísticas ativadas",
     "declined": "Somente cookies necessários",
@@ -140,14 +141,14 @@
   "cookieBanner": {
     "ariaLabel": "Preferência de cookies",
     "title": "Sua preferência de cookies",
-    "body": "Guardamos sua escolha em um cookie. Se você permitir, medimos visitas e cliques.",
+    "body": "Salvamos sua escolha em um cookie. Se você permitir, medimos visitas e cliques.",
     "policyLink": "Política de cookies (em inglês)",
     "acceptBtn": "Permitir estatísticas",
     "necessaryBtn": "Somente necessários",
     "settingsTitle": "Configurações de cookies",
     "settingsDesc": "Você pode mudar sua preferência a qualquer momento.",
     "necessaryTitle": "Cookie necessário",
-    "necessaryDesc": "Guarda sua preferência de cookies (d2d_consent).",
+    "necessaryDesc": "Salva sua preferência de cookies (d2d_consent).",
     "necessaryBadge": "Sempre ativo",
     "analyticsTitle": "Estatísticas",
     "analyticsDesc": "Medimos as visitas, o domínio do site de origem e os cliques. O cookie de sessão (d2d_sid) vale por 30 minutos. Sem anúncios e sem rastreamento entre sites.",

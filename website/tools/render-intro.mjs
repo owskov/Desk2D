@@ -17,6 +17,21 @@ function renderLangBar(current) {
   ].join('\n      ');
 }
 
+// Footer list of every language the site has, with the current one marked (as on the EN/DA pages).
+function renderFooterLangs(current) {
+  const items = [
+    { path: '', htmlLang: 'en', hreflang: 'en', nativeName: 'English', track: 'en' },
+    { path: 'da', htmlLang: 'da', hreflang: 'da', nativeName: 'Dansk', track: 'da' },
+    ...INTRO_LANGUAGES,
+  ].map((l) => (l.path === current.path
+    ? `<li><span class="tr-langs__current" aria-current="page" lang="${esc(l.htmlLang)}">${esc(l.nativeName)}</span></li>`
+    : `<li><a href="/${l.path ? `${esc(l.path)}/` : ''}" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a></li>`));
+  return `<div class="tr-langs" id="languages" role="navigation" aria-labelledby="languages-heading">
+      <h2 class="tr-langs__heading" id="languages-heading">${esc(current.footer.languages)}</h2>
+      <ul>${items.join('')}</ul>
+    </div>`;
+}
+
 function renderLessons(s, catalog) {
   const links = s.lessons.videos.map(([id, title, summary]) => {
     const v = catalog.find(item => item.id === id && item.status === 'live' && item.youtubeId);
@@ -113,6 +128,7 @@ export function renderIntroPage(s, { config, youtubeData }) {
       <span role="status" data-cookie-status data-msg-pending="${esc(f.pending)}" data-msg-accepted="${esc(f.accepted)}" data-msg-declined="${esc(f.declined)}"></span>
       <button class="btn btn--quiet" type="button" data-cookie-settings-open>${f.settings}</button>
     </div>
+    ${renderFooterLangs(s)}
   </footer>
   ${renderCookieUi({ cookieBanner: s.cookieBanner }, config, '/cookies/')}
   <script src="/assets/main.js" defer></script>
