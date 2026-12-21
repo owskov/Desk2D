@@ -748,9 +748,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return () => window.removeEventListener('mouseup', onWinMouseUp);
   }, []);
 
-  const needsReferenceAngle = activeCommand?.name === 'ROTATE' && activeCommand.mode === 'REF_BASE';
+  const needsReferenceAngle = activeCommand?.name === 'ROTATE' &&
+    (activeCommand.mode === 'REF_BASE' || activeCommand.mode === 'REF_SECOND');
 
-  // Clear point aids when idle or waiting for the numeric reference angle.
+  // Clear stale snap and angle inputs when switching reference anchors.
   useEffect(() => {
     if ((!activeCommand && !activeGrip) || needsReferenceAngle) {
       setSnap(null);
@@ -1786,12 +1787,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
 
-    if (needsReferenceAngle) {
-      onCursorMove(wp);
-      setHoveredId(null);
-      setHoveredGrip(null);
-      return;
-    }
     // Object-pick command steps (TRIM, OFFSET pick, DIMRADIUS, CENTERMARK, verb-noun SELECT, etc.):
     // Bypass OSNAP / Polar / Ortho / Grid so rim clicks on circles/arcs are NEVER hijacked to center!
     if (activeCommand && (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM')) {
@@ -2079,7 +2074,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
       const modHeld = e.ctrlKey || e.metaKey;
-      if (needsReferenceAngle || isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM') {
+      if (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM') {
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
         // while preserving Ctrl/Cmd suppression for FILLET/CHAMFER corner inference!
         onCommandPoint(wp, pickTol, modHeld ? { suppressConstraints: true } : undefined);
@@ -3104,7 +3099,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
         {activeCommand && doc.activeSpace === 'model' && (
           <div className={`canvas-command-banner drafting-prompt${arrayPrompt ? ' array-prompt' : nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}>
-            {!needsReferenceAngle && !isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
+            {!isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
               <button
                 type="button"
                 className={oneShotOsnap ? 'cmd-badge snap-picker' : 'mini-btn snap-picker'}

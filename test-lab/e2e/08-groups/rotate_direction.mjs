@@ -105,6 +105,37 @@ export default {
             'Keyboard target must be 90 degrees without opening history');
           return 'Tab, Shift+Tab, DYN and keyboard exit';
         });
+        await ctx.recordStep('Rotate Reference', 'Two points', String(viewport.width), async () => {
+          const initial = await getActiveDoc(page);
+          const depth = (await state()).undoDepth;
+          await page.keyboard.press('Escape');
+          await move(0, 35);
+          await click();
+          await clickRibbonTool(page, /^Rotate$/i);
+          await move(0, 0);
+          await click();
+          await page.locator('.cli-opt-chip', { hasText: /Reference/i }).click();
+          // Measure downwards, starting away from the rotation pivot.
+          await move(0, 100);
+          await click();
+          await click();
+          assert((await state()).activeCommand?.mode === 'REF_SECOND', 'Repeated point defined a direction');
+          await move(0, 0);
+          await click();
+          assert((await state()).activeCommand?.mode === 'REF_NEW' && (await state()).undoDepth === depth,
+            'Measuring the reference must still await a target');
+          await move(60, 0);
+          await click();
+          const line = (await getActiveDoc(page)).entities[0];
+          assert(Math.hypot(line.p1.x, line.p1.y, line.p2.x + 100, line.p2.y) < 1e-7,
+            'The directed reference must rotate about the original pivot');
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          const restored = await getActiveDoc(page);
+          assert(JSON.stringify(restored.entities) === JSON.stringify(initial.entities) &&
+            JSON.stringify(restored.camera) === JSON.stringify(initial.camera), 'Undo must restore the original in place');
+          return 'Directed measurement, repeated point, pivot and undo';
+        });
         for (const dyn of [true, false]) {
           await ctx.recordStep('Rotate Reference', 'Copy 90° to 120°, DYN ' + dyn, String(viewport.width), async () => {
             const key = async k => { await page.keyboard.press(k); await waitRaf(page); };

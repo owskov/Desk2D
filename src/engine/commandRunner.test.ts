@@ -110,7 +110,9 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
       expect(ref.options).toHaveLength(1);
       expect(ref.options[0].label).toMatch(/^Use line /);
       expect(ref.options[0].labelDa).toMatch(/^Brug linje/);
-      expect(handleCommandPoint(ref, line.p2, doc, 0).nextState).toBe(ref);
+      const first = handleCommandPoint(ref, line.p2, doc, 0).nextState!;
+      expect(first.mode).toBe('REF_SECOND');
+      expect(handleCommandInput(first, 'LINEANGLE', doc, null, 0).nextState?.numbers?.[0]).toBeCloseTo(degrees, 9);
       const choice = handleCommandInput(ref, ref.options[0].keyword, doc, null, 0);
       expect(choice.pushUndo).toBeFalsy();
       expect(choice.docPatch).toBeUndefined();
@@ -130,7 +132,61 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     }
   });
 
-  it('keeps ROTATE in reference entry until the user supplies an angle', () => {
+  it('measures two snapped points independently of the ROTATE pivot, without editing until the target', () => {
+    const doc = createBlankDocument();
+    doc.settings.precision = 0;
+    const pivot = { x: 25, y: 7 };
+    const first = { x: -40, y: 8 };
+    const second = { x: -36, y: 11 };
+    const line = { ...makeBaseProps(doc), type: 'line' as const, p1: pivot, p2: { x: 29, y: 10 } };
+    const other = { ...makeBaseProps(doc), type: 'line' as const, p1: first, p2: second };
+    doc.entities = [line, other];
+    const ids = new Set([line.id, other.id]);
+    const start = startCommand('ROTATE', doc, ids).nextState!;
+    const base = handleCommandPoint(start, pivot, doc, 0).nextState!;
+    const copy = handleCommandInput(base, 'C', doc, null, 0).nextState!;
+    const ref = handleCommandInput(copy, 'R', doc, null, 0).nextState!;
+    expect(ref.options).toEqual([]);
+    expect(ref.basePoint).toBeNull();
+    const pick = handleCommandPoint(ref, first, doc, 0);
+    const measuring = pick.nextState!;
+    expect(measuring.basePoint).toEqual(first);
+    expect(measuring.points).toEqual([pivot]);
+    expect(computeCommandPreview(measuring, second, doc)).toMatchObject({
+      entities: [], rubberBands: [{ p1: first, p2: second }],
+    });
+    const repeated = handleCommandPoint(measuring, first, doc, 0);
+    expect(repeated.nextState).toBe(measuring);
+    expect(handleCommandInput(measuring, '', doc, second, 0).nextState).toBe(measuring);
+    const measured = handleCommandPoint(measuring, second, doc, 0);
+    for (const step of [pick, repeated, measured]) {
+      expect(step.docPatch).toBeUndefined();
+      expect(step.pushUndo).toBeFalsy();
+    }
+    const target = measured.nextState!;
+    expect(target.mode).toBe('REF_NEW');
+    expect(target.basePoint).toEqual(pivot);
+    expect(target.numbers?.[0]).toBeCloseTo(Math.atan2(3, 4) * 180 / Math.PI, 10);
+    expect(handleCommandInput(measuring, '23.125', doc, null, 0).nextState?.numbers).toEqual([23.125]);
+    expect(handleCommandPoint(target, pivot, doc, 0).nextState).toBe(target);
+    const cursor = { x: pivot.x, y: pivot.y + 5 };
+    const preview = computeCommandPreview(target, cursor, doc);
+    expect(preview.entities).toHaveLength(2);
+    for (const edit of [handleCommandPoint(target, cursor, doc, 0), handleCommandInput(target, '90', doc, null, 0)]) {
+      const result = edit.docPatch!(doc).entities;
+      expect(edit.pushUndo).toBe(true);
+      expect(result).toHaveLength(4);
+      expect(result.slice(0, 2)).toEqual([line, other]);
+      for (const edge of [preview.entities[0], result[2]]) {
+        if (edge.type !== 'line') throw new Error('Expected line');
+        expect(edge.p1).toEqual(pivot);
+        expect(edge.p2.x).toBeCloseTo(25, 9);
+        expect(edge.p2.y).toBeCloseTo(12, 9);
+      }
+    }
+  });
+
+  it('keeps ROTATE in reference entry until the user supplies an angle or two points', () => {
     const doc = createBlankDocument();
     const origin = { x: 0, y: 0 };
     const a = 23 * Math.PI / 180;
@@ -147,9 +203,6 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     expect(handleCommandInput({ ...base, entityIds: [line.id, guide.id] }, 'R', doc, null, 0).nextState?.prompt).not.toContain('Use line');
     expect(handleCommandInput({ ...base, entityIds: [guide.id] }, 'R', doc, null, 0).nextState?.prompt).toContain('Use line 0°');
     for (const result of [
-      handleCommandPoint(ref, end, doc, 0),
-      handleCommandPoint(ref, origin, doc, 0),
-      handleCommandPoint(ref, guide.p2, doc, 0),
       ...['', '  ', 'invalid', '@10<45', 'FROM'].map(input => handleCommandInput(ref, input, doc, end, 0)),
     ]) {
       expect(result.nextState?.mode).toBe('REF_BASE');

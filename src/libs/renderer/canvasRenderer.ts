@@ -2075,7 +2075,9 @@ function drawEntity(
       // Keep the result distinct from the dashed selection and the thin polar ray.
       ctx.globalAlpha = 1;
       ctx.strokeStyle = dc.theme === 'light' ? '#0369a1' : '#38bdf8';
-      ctx.lineWidth = Math.max(entity.type === 'line' ? 5 : 3.5, strokeWidth);
+      // Leave two pixels of cyan on each side of the 3px polar keyline,
+      // even when a vertical preview straddles two device pixels.
+      ctx.lineWidth = Math.max(entity.type === 'line' ? 7 : 3.5, strokeWidth);
       ctx.setLineDash([]);
     } else if (dc.solidGhost) {
       ctx.globalAlpha = 1;
