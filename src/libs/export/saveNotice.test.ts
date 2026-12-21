@@ -43,6 +43,13 @@ it('keeps placement parameters, block names and file diagnostics intact in the D
   expect(danishHistoryLine('COPY: Placed 1 copied object(s).')).toContain('1 kopieret objekt placeret');
   expect(danishHistoryLine('COPY: Placed 2 copied object(s).')).toContain('2 kopierede objekter placeret');
   expect(danishHistoryLine('ETRANSMIT: Opened Package & Export (eTransmit ZIP).')).toContain('Pak og eksportér åbnet');
+  for (const line of ['DWGOUTMODERN: Opened Package & Export (DWG + DXF exchange).', 'TEMPLATE: Opened Package & Export (drawing template).',
+    'SAVEGIT: Opened Package & Export (stable .f2d for version control).']) {
+    expect(danishHistoryLine(line)).toMatch(/^[A-Z]+ · Pak og eksportér åbnet \(/);
+    expect(danishHistoryLine(line)).not.toMatch(/Opened|exchange|template|version control/);
+  }
+  expect(danishHistoryLine('DUPLICATETAB: The copy excludes the unsaved edit of block "Copy". Save the block (BSAVE), then duplicate again.'))
+    .toBe('Kopien er uden den ugemte ændring af blokken "Copy". Gem blokken (BSAVE), og kopiér igen.');
   const error = 'Error opening "Copy.dwg": Failed to decode DWG: unrecognized DWG signature ("NOT_A_").';
   expect(commandHistoryLine(error, 'en')).toBe(error);
   expect(danishHistoryLine(error)).toBe('Kunne ikke åbne "Copy.dwg": Ukendt DWG-signatur ("NOT_A_"). Kontrollér filtypen.');

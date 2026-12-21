@@ -64,6 +64,9 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
 
 const messages = new Map([
   ['ETRANSMIT: Opened Package & Export (eTransmit ZIP).', 'ETRANSMIT · Pak og eksportér åbnet (eTransmit ZIP).'],
+  ['TEMPLATE: Opened Package & Export (drawing template).', 'TEMPLATE · Pak og eksportér åbnet (tegningsskabelon).'],
+  ['SAVEGIT: Opened Package & Export (stable .f2d for version control).', 'SAVEGIT · Pak og eksportér åbnet (stabil .f2d til versionsstyring).'],
+  ['DWGOUTMODERN: Opened Package & Export (DWG + DXF exchange).', 'DWGOUTMODERN · Pak og eksportér åbnet (DWG + DXF-udveksling).'],
   ['PLACEBLOCK: Cancelled.', 'PLACEBLOCK · Placering annulleret.'],
   ['PLACEBLOCK: Kept current rotation.', 'PLACEBLOCK · Vinklen er uændret.'],
   ['PLACEBLOCK: Kept current scale.', 'PLACEBLOCK · Skalaen er uændret.'],
@@ -145,7 +148,9 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('COPY: Placed ')) return line.replace(/^COPY: Placed (\d+) copied object\(s\)\.$/,
     (_, n) => `COPY · ${n} ${n === '1' ? 'kopieret objekt' : 'kopierede objekter'} placeret.`);
   if (line.startsWith('DUPLICATETAB: ')) return line.replace(
-    /^DUPLICATETAB: Duplicated (".*") to (".*")\.$/, 'Kopi af $1 oprettet som $2.');
+    /^DUPLICATETAB: Duplicated (".*") to (".*")\.$/, 'Kopi af $1 oprettet som $2.')
+    .replace(/^DUPLICATETAB: The copy excludes the unsaved edit of block (".*")\. Save the block \(BSAVE\), then duplicate again\.$/,
+      'Kopien er uden den ugemte ændring af blokken $1. Gem blokken (BSAVE), og kopiér igen.');
   if (line.startsWith('RENAMEDWG: ')) return line.replace(
     /^RENAMEDWG: Renamed drawing to (".*")\.$/, 'Tegningen hedder nu $1.');
   if (line.startsWith('Error opening "')) return line

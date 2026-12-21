@@ -4633,7 +4633,17 @@ export const App: React.FC = () => {
       });
       setActiveTabIdx(insertAt);
       clearAllCommands();
-      appendLogs([`DUPLICATETAB: Duplicated "${sourceTab.doc.name}" to "${nextFileName}".`]);
+      const pendingBlock = sourceTab.beditSession?.blockName;
+      appendLogs([
+        `DUPLICATETAB: Duplicated "${sourceTab.doc.name}" to "${nextFileName}".`,
+        // The copy is made from the drawing as it was before BEDIT: say so instead of dropping the block edit silently.
+        ...(pendingBlock ? [`DUPLICATETAB: The copy excludes the unsaved edit of block "${pendingBlock}". Save the block (BSAVE), then duplicate again.`] : []),
+      ]);
+      if (pendingBlock) setFileNotice(trBi(
+        `The copy does not include the unsaved edit of block "${pendingBlock}". Save the block (BSAVE), then duplicate again.`,
+        `Kopien er uden den ugemte ændring af blokken "${pendingBlock}". Gem blokken (BSAVE), og kopiér igen.`,
+        uiLang,
+      ));
     },
     [safeIdx, defaultDrawingFormat, clearAllCommands, appendLogs, uiLang],
   );
