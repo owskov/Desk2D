@@ -10308,9 +10308,15 @@ div.ribbon-smart-wide {
 
 .command-outcome-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
   margin-left: auto;
+}
+
+.command-outcome-actions .outcome-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .command-outcome-stale-undo {

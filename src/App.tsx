@@ -4065,7 +4065,7 @@ export const App: React.FC = () => {
       const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct, renewActivation });
       progressExport(saveRes,saveFormat,!!target.example,!!target.dirty);
       if (saveRes.cancelled) {
-        if (getTauriInvoke()) setFileNotice(trBi("Save cancelled.", "Gemning annulleret.", uiLang));
+        setFileNotice(trBi("Save cancelled.", "Gemning annulleret.", uiLang));
         appendLogs([`Save cancelled ("${savedName}").`]);
         return false;
       }
@@ -4399,6 +4399,13 @@ export const App: React.FC = () => {
         const origin = { ...targetTab.saveOrigin, copy: !associate, choose: true, dxfVersion: undefined };
         const res = await downloadBlobWithUsage(serialized.blob, serialized.fileName, format, undefined, origin, !!targetTab.example);
         if (res.cancelled) {
+          // A dismissed picker is final. Offer the separate download path only when
+          // it won't use a previously selected file handle or a different tab.
+          const canDownload = res.via === 'picker' && format === 'f2d' && !origin.handle &&
+            !targetTab.beditSession && activeTabIdRef.current === savedTabId;
+          setFileNotice(canDownload
+            ? trBi("Save cancelled. To download a copy, use Output → Save .f2d.", "Gemning annulleret. Hent en kopi via Output → Gem .f2d.", uiLang)
+            : trBi("Save cancelled.", "Gemning annulleret.", uiLang));
           appendLogs([`SAVEAS cancelled ("${serialized.fileName}").`]);
           return;
         }
@@ -4419,6 +4426,10 @@ export const App: React.FC = () => {
         const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, false, true));
         if (confirmed && res.via==='browser') progress(targetTab.example?'exercise':'result');
         if (serialized.notices.length) setFileNotice(trBi("The copy omits changes. Save as .f2d to keep them.", "Kopien indeholder ikke alle ændringer. Gem som .f2d for at bevare dem.", uiLang));
+        else if (format === 'f2d' && !renameActiveTab && !targetTab.beditSession) {
+          if (res.via === 'browser') await checkDownload(serialized.fileName, false);
+          else setFileNotice(trBi("Copy saved · ", "Kopi gemt · ", uiLang) + (pickedBase || confirmedName));
+        }
         if (associate && confirmed) {
           const nextTabs = tabsRef.current.map((t) => {
             // A tab edited (or renamed) while the save ran keeps its state: what was written is older.
@@ -8364,9 +8375,10 @@ export const App: React.FC = () => {
           return;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
-        // Printable characters (other than Space) never activate HTML buttons, so also forward from Ribbon/QAT buttons.
-        const onHeaderButton = Boolean(target && target.tagName === 'BUTTON' && target.closest('.cad-header, .cad-ribbon'));
-        if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !inCli && (!onInteractiveControl || (onHeaderButton && e.key !== ' '))) {
+        // Dock tabs, like Ribbon buttons, keep Enter/Space but allow typing a CAD command.
+        const onCommandButton = target?.tagName === 'BUTTON' &&
+          (target.hasAttribute('data-dock-tab') || target.closest('.cad-header, .cad-ribbon'));
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !inCli && (!onInteractiveControl || (onCommandButton && e.key !== ' '))) {
           cliInputRef.current?.focus();
         }
       }
