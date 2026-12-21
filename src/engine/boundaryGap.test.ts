@@ -37,6 +37,14 @@ for (const name of ['BOUNDARY', 'BO']) {
         expect(result.docPatch).toBeUndefined();
         expect(result.pushUndo).toBeFalsy();
         expect(result.logs).toEqual([miss + hint]);
+        expect(result.outcome).toMatchObject({ cmd: 'BOUNDARY', summary: miss + hint, zero: true, tone: 'warn' });
+        if (hint) {
+          expect(result.outcome?.gapPoints).toHaveLength(1);
+          const [point] = result.outcome!.gapPoints!;
+          expect(hint).toBe(` Open gap near (${point.x.toFixed(2)}, ${point.y.toFixed(2)}).`);
+        } else {
+          expect(result.outcome?.gapPoints).toBeUndefined();
+        }
       }
     }
 
@@ -99,6 +107,7 @@ for (const name of ['BOUNDARY', 'BO']) {
         const after = result.docPatch!(doc);
         expect(after.entities).toHaveLength(5);
         expect(after.entities[4]).toMatchObject({ type: 'polyline', closed: true });
+        expect(result.outcome).toEqual({ cmd: 'BOUNDARY', summary: result.logs![0], changedIds: [after.entities[4].id] });
         expect(after.settings.hatchGapTolerance).toBe(tolerance);
       }
     });

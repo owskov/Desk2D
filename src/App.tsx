@@ -5392,10 +5392,19 @@ export const App: React.FC = () => {
             durationMs: flashDuration,
           },
         }));
+      } else if (raw.cmd === 'BOUNDARY') {
+        // A second, ambiguous pick must not keep pointing at the previous gap.
+        setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
       }
     },
     [doc, currentTab.tabId],
   );
+
+  useEffect(() => {
+    if (commandOutcome?.cmd !== 'BOUNDARY' || activeCommand?.name === 'BOUNDARY') return;
+    setCommandOutcome(null);
+    setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
+  }, [commandOutcome?.cmd, activeCommand?.name]);
 
   // Clear stale outcome banners & transient flashes when switching tabs
   useEffect(() => {

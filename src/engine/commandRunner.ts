@@ -5025,7 +5025,12 @@ export function handleCommandPoint(
       if (!loops || loops.length === 0) {
         const gap = boundaryGapHint(doc, worldPt, detected.leakPoints);
         const leakHint = gap ? ` Open gap near (${gap.x.toFixed(2)}, ${gap.y.toFixed(2)}).` : '';
-        return { nextState: state, logs: [`BOUNDARY: No enclosed region found at click point.${leakHint}`] };
+        const summary = `BOUNDARY: No enclosed region found at click point.${leakHint}`;
+        return {
+          nextState: state,
+          logs: [summary],
+          outcome: { cmd: 'BOUNDARY', summary, tone: 'warn', zero: true, gapPoints: gap ? [gap] : undefined },
+        };
       }
       // Sampled closed paths may explicitly return to their start. The closed
       // flag supplies that edge, so a second grip there would split the corner.
@@ -5041,11 +5046,13 @@ export function handleCommandPoint(
         }
       }
       const pl: CadEntity = { ...base(), type: 'polyline', vertices, closed: true };
+      const summary = `BOUNDARY: Created closed polyline boundary (${vertices.length} vertices${detected.usedGapBridge ? ', gap-bridged' : ''}).`;
       return {
         nextState: state,
         docPatch: (d) => ({ ...d, entities: [...d.entities, pl] }),
         pushUndo: true,
-        logs: [`BOUNDARY: Created closed polyline boundary (${vertices.length} vertices${detected.usedGapBridge ? ', gap-bridged' : ''}).`],
+        logs: [summary],
+        outcome: { cmd: 'BOUNDARY', summary, changedIds: [pl.id] },
       };
     }
 

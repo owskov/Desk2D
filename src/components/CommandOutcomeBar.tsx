@@ -3,6 +3,7 @@ import type { Point2D } from '@geom/index';
 import type { AppLanguage, CadEntity } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { commandHistoryLine } from '@core/commandDisplay';
 
 export interface CommandOutcomeAction {
   label: string;
@@ -75,6 +76,25 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   }, [outcome, paused, onDismiss]);
 
   if (!outcome) return null;
+
+  // BOUNDARY keeps accepting points. Leave the entire canvas clickable.
+  if (outcome.cmd === 'BOUNDARY') {
+    const guidance = uiLang === 'da'
+      ? 'Kontrollér, at kanterne mødes, og klik inde i området igen.'
+      : 'Check that the edges meet, then click inside the area again.';
+    return (
+      <div
+        className={`command-outcome-bar tone-${outcome.tone}`}
+        style={{ pointerEvents: 'none', width: 'max-content' }}
+        role="status"
+        data-testid="command-outcome-bar"
+        data-outcome-cmd={outcome.cmd}
+      >
+        {commandHistoryLine(outcome.summary, uiLang)}
+        {outcome.zero && !outcome.gapPoints?.length && ` ${guidance}`}
+      </div>
+    );
+  }
 
   const icon = outcome.tone === 'warn' ? '⚠' : outcome.zero ? '○' : '✓';
 
