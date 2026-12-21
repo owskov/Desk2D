@@ -286,7 +286,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         <button type="button" onClick={onClose} aria-label={t('Close dialog', 'Luk vindue')} title={t('Close (Esc)', 'Luk (Esc)')}>✕</button>
       </div>
       <div className="modal-body" data-testid="package-export-dialog">
-        <div className="mini-row" role="tablist" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
+        <div className="mini-row package-modes" role="tablist" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
           {modeBtn('etransmit', t('Send package (ZIP)', 'Send-pakke (ZIP)'), 'ETRANSMIT')}
           {modeBtn('template', t('Template (.dwt)', 'Skabelon (.dwt)'), 'TEMPLATE')}
           {modeBtn('git', t('Version control (.f2d)', 'Versionsstyring (.f2d)'), 'SAVEGIT')}

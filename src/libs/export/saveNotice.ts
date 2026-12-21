@@ -65,5 +65,8 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
 export function interruptedSave(lang: AppLanguage, browser: boolean) {
   const da = lang === 'da';
   const message = da ? 'Filvalget blev afbrudt. Der blev ikke gemt.' : 'File selection was interrupted. Nothing was saved.';
-  return browser ? message + (da ? ' Prøv igen, eller hent en kopi via Output → Gem .f2d.' : ' Retry or download a copy via Output → Save .f2d.') : message;
+  if (!browser) return message;
+  return message + (da
+    ? ' Prøv igen, eller hent en kopi med DWG-knappen eller Eksport → Gem .f2d.'
+    : ' Retry or download a copy using the DWG button or Output → Save .f2d.');
 }

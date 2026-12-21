@@ -18,8 +18,17 @@ it.each(['da', 'en'] as const)('reports only actual save limitations in %s', lan
   expect(both).toMatch(/palette|farvepalet/);
   expect(both).toContain('BSAVE');
   expect(copyWarning([project], lang, { snapshot: true })).toMatch(/tidligere|earlier/);
-  expect(interruptedSave(lang, true)).toContain('Output');
-  expect(interruptedSave(lang, false)).not.toContain('Output');
+  expect(interruptedSave(lang, true)).toContain(lang === 'da' ? 'Eksport → Gem .f2d' : 'Output → Save .f2d');
+  expect(interruptedSave(lang, true)).toContain('DWG');
+  expect(interruptedSave(lang, false)).not.toMatch(/Output|Eksport|DWG/);
+});
+
+it('localizes block and drawing history without translating user names', () => {
+  expect(danishHistoryLine('INSERT: Placed block "Copy" at (-12, 4.5).')).toBe('INSERT · Blokken "Copy" placeret ved (-12, 4.5).');
+  expect(danishHistoryLine('DUPLICATETAB: Duplicated "A" to "A (Kopi).dwg".')).toBe('Kopi af "A" oprettet som "A (Kopi).dwg".');
+  expect(danishHistoryLine('BCLOSE: Not currently in Block Editor.')).toContain('Ingen blok');
+  expect(danishHistoryLine('Error opening "Plate.dwg": AC1024 (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)'))
+    .toContain('Kunne ikke åbne "Plate.dwg": AC1024 (Skriv FEEDBACK');
 });
 
 it('identifies the affected file in a mixed archive without implying a verified write', () => {

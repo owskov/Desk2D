@@ -421,12 +421,13 @@ export function buildBatchFormatZip(
 export function cloneDocumentForDuplicateTab(
   doc: CadDocument,
   existingNames: ReadonlyArray<string>,
+  suffix: 'Copy' | 'Kopi' = 'Copy',
 ): CadDocument {
   const existingLower = new Set(existingNames.map((n) => sanitizeDrawingBaseName(n).toLowerCase()));
-  const base = sanitizeDrawingBaseName(doc.name, 'Drawing1').replace(/\s+\(Copy(?:\s+\d+)?\)$/i, '');
-  let candidate = `${base} (Copy)`;
+  const base = sanitizeDrawingBaseName(doc.name, 'Drawing1').replace(/\s+\((?:Copy|Kopi)(?:\s+\d+)?\)$/i, '');
+  let candidate = `${base} (${suffix})`;
   for (let i = 2; existingLower.has(candidate.toLowerCase()); i++) {
-    candidate = `${base} (Copy ${i})`;
+    candidate = `${base} (${suffix} ${i})`;
   }
   const cloned = deserializeProject(serializeProject(doc));
   return {

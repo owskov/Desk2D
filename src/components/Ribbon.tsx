@@ -844,8 +844,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="SCALE" label="Scale" />
                 </div>
                 <div className="ribbon-col">
-                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title="Align objects using two pairs of points" />
-                  <ToolBtn cmd="DIVIDE" label="Divide" icon="POINT" title="Divide a curve into equal intervals" />
+                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title={trBi('Align objects using two pairs of points', 'Justér objekter med to punktpar', props.uiLang)} />
+                  <ToolBtn cmd="DIVIDE" label={trBi('Divide', 'Opdel', props.uiLang)} icon="POINT" title={trBi('Divide a curve into equal intervals', 'Opdel en kurve i lige store intervaller', props.uiLang)} />
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="TRIM" label="Trim" />

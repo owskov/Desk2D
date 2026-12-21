@@ -1491,7 +1491,7 @@ const BlockInsertModal: React.FC<{
   onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number) => void;
   onOpenSymbolLibrary?: () => void;
 }> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onOpenSymbolLibrary }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
   const names = Object.keys(doc.blocks).filter(
     (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
@@ -1512,7 +1512,10 @@ const BlockInsertModal: React.FC<{
       <div className="modal-body grid-2">
         {names.length === 0 ? (
           <p className="span-2 prop-hint">
-            {activeBeditBlock
+            {lang === 'da' ? (activeBeditBlock
+              ? `Ingen andre blokke kan indsættes i "${activeBeditBlock}". En blok må ikke indeholde sig selv.`
+              : 'Tegningen har ingen egne blokke endnu. Vælg et symbol i symbolbiblioteket, eller opret en blok med BLOCK.'
+            ) : activeBeditBlock
               ? `No other blocks available to nest inside "${activeBeditBlock}" (self-referencing inserts are disallowed).`
               : 'No custom blocks defined in this drawing yet. Browse the Symbol Library (56+ symbols & ISO M3–M24 parts) or create a block with BLOCK.'}
           </p>
@@ -1523,7 +1526,7 @@ const BlockInsertModal: React.FC<{
               <select value={selected} onChange={(e) => setSelected(e.target.value)}>
                 {names.map((n) => (
                   <option key={n} value={n}>
-                    {n} ({doc.blocks[n].entities.length} {tr("entities)")}{doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
+                    {n} ({describeBlockContents(doc.blocks[n], lang)}){doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
                   </option>
                 ))}
               </select>
@@ -1592,7 +1595,7 @@ const BlockInsertModal: React.FC<{
                 onClose();
               }}
             >
-              {onStartPlace ? 'Place on Canvas →' : 'Insert Block'}
+              {onStartPlace ? tr("Place on Canvas →") : tr("Insert Block")}
             </button>
           </>
         )}

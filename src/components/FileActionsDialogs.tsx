@@ -535,7 +535,7 @@ const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
     titleEn: 'Desk2D Project',
     titleDa: 'Desk2D-projekt',
     descEn: 'Full metadata, constraints & layers',
-    descDa: 'Fuld metadata, constraints & lag',
+    descDa: 'Alle metadata, bindinger og lag',
   },
   {
     format: 'svg',

@@ -112,8 +112,19 @@ export function danishHistoryLine(line: string): string {
   if (line === 'CLOSE cancelled.') return 'Lukning annulleret.';
   if (line.startsWith('BLOCK "')) return line.replace(/^BLOCK (".+") defined \((\d+) entities\)\.$/,
     (_, name, n) => `BLOCK · Blokken ${name} oprettet med ${n} ${n === '1' ? 'objekt' : 'objekter'}.`);
+  if (line.startsWith('INSERT: Placed block ')) return line.replace(
+    /^INSERT: Placed block (".*") at (\(.*\))\.$/, 'INSERT · Blokken $1 placeret ved $2.');
+  if (line.startsWith('DUPLICATETAB: ')) return line.replace(
+    /^DUPLICATETAB: Duplicated (".*") to (".*")\.$/, 'Kopi af $1 oprettet som $2.');
+  if (line.startsWith('RENAMEDWG: ')) return line.replace(
+    /^RENAMEDWG: Renamed drawing to (".*")\.$/, 'Tegningen hedder nu $1.');
+  if (line.startsWith('Error opening "')) return line
+    .replace(/^Error opening /, 'Kunne ikke åbne ')
+    .replace(' (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)',
+      ' (Skriv FEEDBACK, eller klik på ⚑ Feedback for at sende fejloplysninger.)');
+  if (line === 'BCLOSE: Not currently in Block Editor.') return 'BCLOSE · Ingen blok er åben til redigering.';
   if (line.startsWith('BCLOSE: ')) return line
-    .replace(/^BCLOSE: Block (".*") has unsaved changes .+$/, 'BCLOSE · Blokken $1 har ugemte ændringer. Vælg Kassér, Fortsæt redigering eller Gem blok i den grønne bjælke.')
+    .replace(/^BCLOSE: Block (".*") has unsaved changes .+$/, 'BCLOSE · Blokken $1 har ugemte ændringer. Vælg Kassér, Bliv her eller Gem blok i den grønne bjælke.')
     .replace(/^BCLOSE: Cancelled geometry edit for block (".*")\.$/, 'BCLOSE · Redigering af blokken $1 annulleret.')
     .replace(/^BCLOSE: Kept editing\.$/, 'BCLOSE · Redigering fortsat.');
   if (line.startsWith('BEDIT: Editing geometry')) return line.replace(/^BEDIT: Editing geometry of block (".*") in isolated canvas .+$/, 'BEDIT · Redigerer blokken $1. Gem blokken med BSAVE.');

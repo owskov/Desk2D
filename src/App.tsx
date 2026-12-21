@@ -4611,6 +4611,7 @@ export const App: React.FC = () => {
       const clonedDoc = cloneDocumentForDuplicateTab(
         sourceDoc,
         tabsRef.current.map((t) => t.doc.name),
+        uiLang === 'da' ? 'Kopi' : 'Copy',
       );
       const nextFileName = formatDrawingFileName(clonedDoc.name, tabFmt);
       const newTab = { ...makeFreshTab(clonedDoc, nextFileName), dirty: true };
@@ -4623,7 +4624,7 @@ export const App: React.FC = () => {
       clearAllCommands();
       appendLogs([`DUPLICATETAB: Duplicated "${sourceTab.doc.name}" to "${nextFileName}".`]);
     },
-    [safeIdx, defaultDrawingFormat, clearAllCommands, appendLogs],
+    [safeIdx, defaultDrawingFormat, clearAllCommands, appendLogs, uiLang],
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
@@ -9935,7 +9936,7 @@ export const App: React.FC = () => {
                         className="sw-update-banner__btn sw-update-banner__btn--primary"
                         data-testid="error-report-review"
                         onClick={() => {
-                          setFeedbackPrefill(buildErrorReportDescription(errorReportOffer));
+                          setFeedbackPrefill(buildErrorReportDescription(errorReportOffer, uiLang));
                           setErrorReportOffer(null);
                           openModal('feedback', 'bug');
                         }}
