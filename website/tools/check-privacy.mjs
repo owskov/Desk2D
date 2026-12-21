@@ -204,16 +204,17 @@ try {
     await wait(2500);
     window.scrollTo(0, 0);
   })()`);
-  await expectPage('Site', `${BASE}/`, 200, '2D CAD in your browser');
+  await expectPage('Site', `${BASE}/`, 200, 'Free 2D CAD in Browser & Desktop (DWG & DXF)');
   // Every lightbox opens and shows its full-size image (its requests are part of the checks below)
   const boxes = await evaluate(`(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const d = document.querySelector('dialog.lightbox');
-    const img = d.querySelector('img');
     const bad = [];
     const all = [...document.querySelectorAll('[data-full]')];
     for (const b of all) {
       b.click();
+      const img = d.querySelector('.lightbox__view img');
+      if (!img) { bad.push(b.dataset.full); d.close(); continue; }
       try { await img.decode(); } catch { /* reported below */ }
       if (!d.open || !img.naturalWidth || !img.currentSrc.endsWith(b.dataset.full)) bad.push(b.dataset.full);
       d.close();
@@ -259,7 +260,7 @@ try {
   if (DEMO) {
     await open(`${BASE}${DEMO}`);
     await sleep(6000);
-    await expectPage('App', `${BASE}${DEMO}`, 200, 'Open-Source 2D CAD Drafting Studio'); // let the service worker install and precache (its traffic is recorded too)
+    await expectPage('App', `${BASE}${DEMO}`, 200, 'Desk2D — 2D CAD Drafting Studio'); // let the service worker install and precache (its traffic is recorded too)
     st = await storageState();
     report('App: only same-origin requests', foreign().length === 0, foreign().join(', ') || `${requests.length} requests checked`);
     report('App: no cookies', (await cookies()) === 0 && st.cookie === '');
