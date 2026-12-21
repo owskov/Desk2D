@@ -44,7 +44,8 @@ describe('Batch File Operations & File Menu Commands', () => {
     }));
     const { arrayNotice, notes } = inspectDxfExport(doc);
     expect(arrayNotice).toMatch(/separate objects.*\.f2d/);
-    expect(notes).toEqual([arrayNotice]);
+    expect(notes).toHaveLength(1);
+    expect(notes[0] + '.').toBe(arrayNotice);
     expect(inspectDxfExport(doc, 'da').arrayNotice).toMatch(/separate objekter.*\.f2d/);
     const dxf = await serializeDrawingBlobForFormat(doc, 'dxf');
     expect(dxf.notices).toEqual(notes);
@@ -53,7 +54,9 @@ describe('Batch File Operations & File Menu Commands', () => {
     expect(inspectDxfExport(reopened).notes).toEqual([]);
     const tabs = [{ doc, sourceFileName: 'Plate.dxf', dirty: true }];
     expect(buildSaveAllArtifacts(tabs, 'f2d')[0].notices).toEqual(notes);
-    expect(buildBatchFormatZip(tabs, 'dxf').notices).toEqual(['Plate.dxf: ' + arrayNotice]);
+    expect(buildBatchFormatZip(tabs, 'dxf').notices).toEqual(['Plate.dxf: ' + notes[0]]);
+    expect(buildBatchFormatZip(tabs, 'dxf', undefined, 'da').notices[0]).toContain('separate objekter');
+    expect(buildSaveAllArtifacts(tabs, 'f2d', { lang: 'da' })[0].arrayNotice).toBe(inspectDxfExport(doc, 'da').arrayNotice);
     expect(buildBatchFormatZip(tabs, 'f2d').notices).toEqual([]);
     const native = await serializeDrawingBlobForFormat(doc, 'f2d');
     expect(native.notices).toEqual([]);

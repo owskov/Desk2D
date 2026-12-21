@@ -4380,6 +4380,7 @@ export const App: React.FC = () => {
           if (!isOwnDialogOpen()) return;
         } else {
           serialized = await serializeDrawingBlobForFormat(targetDoc, format, baseName, {
+            lang: uiLang,
             isMemoryExhausted: () => isJsHeapNearLimit(),
           });
         }
@@ -4476,15 +4477,10 @@ export const App: React.FC = () => {
       sourceFileName: t.sourceFileName, dirty: Boolean(t.dirty || t.beditSession?.dirty),
     }));
     try {
-      const artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat, options);
+      const artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat, { ...options, lang: uiLang });
       if (!artifacts.length) return false;
-      for (const artifact of artifacts) {
-        if (artifact.format !== 'dxf' || !artifact.notices.length) continue;
-        const { arrayNotice } = inspectDxfExport(sources[artifact.tabIndex].doc, uiLang);
-        if (!arrayNotice) continue;
-        if (!await confirmArrayCopy(arrayNotice)) return false;
-        break;
-      }
+      const arrayNotice = artifacts.find(a => a.arrayNotice)?.arrayNotice;
+      if (arrayNotice && !await confirmArrayCopy(arrayNotice)) return false;
       const complete = artifacts.every(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
       let confirmed = false;
       let destination: string;
@@ -4500,6 +4496,7 @@ export const App: React.FC = () => {
       } else {
         const output = artifacts.length === 1 ? artifacts[0] : buildSaveAllZip(artifacts);
         const origin = artifacts.length === 1 ? { ...snapshots[artifacts[0].tabIndex].saveOrigin, copy: true } : undefined;
+        if (origin && arrayNotice) origin.protectExisting = true;
         const result = await downloadBlob(new Blob([output.bytes as unknown as BlobPart], { type: output.mimeType }),
           output.fileName, origin);
         if (result.cancelled) { progress('export_cancel'); appendLogs(['SAVEALL cancelled.']); return false; }
@@ -4514,7 +4511,8 @@ export const App: React.FC = () => {
       if(confirmed && complete && artifacts.some(a=>snapshots[a.tabIndex].dirty&&!snapshots[a.tabIndex].example)) progress('result');
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
         ...artifacts.flatMap(a => a.notices.map(n => a.fileName + ': ' + n)).slice(0, 3)]);
-      if (!complete) setFileNotice(trBi("The copy omits changes. Finish block edits and save as .f2d.", "Nogle ændringer mangler i kopien. Afslut blokredigering og gem som .f2d.", uiLang));
+      if (arrayNotice) setFileNotice(arrayNotice);
+      else if (!complete) setFileNotice(trBi("The copy omits changes. Finish block edits and save as .f2d.", "Nogle ændringer mangler i kopien. Afslut blokredigering og gem som .f2d.", uiLang));
       if (options?.preserveRecovery) return confirmed && complete;
       // Archives and folder exports are copies. Never rebind tabs to deduplicated archive member names.
       const settled = settleDrawingSaves(artifacts.map(a => {
@@ -4582,6 +4580,7 @@ export const App: React.FC = () => {
                   sources,
                   format.replace('-zip', '') as 'dwg' | 'dxf' | 'f2d' | 'svg',
                   archiveBaseName,
+                  uiLang,
                 );
         void downloadBlobWithUsage(
           new Blob([result.bytes as unknown as BlobPart], { type: result.mimeType }),
