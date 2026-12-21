@@ -6403,8 +6403,11 @@ html, body, #root {
   max-width: calc(100% - 20px);
 }
 
-/* Leave the Save Block and Cancel controls visible while explaining a pending edit. */
-.cli-import-overlay.bedit-file-notice {
+/* Leave the Save Block and Cancel controls visible while explaining a pending edit.
+   The same applies to any banner at the top of the canvas (active command prompt, TRACE,
+   Paper Space, selection box): the file notice moves below it instead of covering it. */
+.cli-import-overlay.bedit-file-notice,
+body:has(.canvas-banner-stack:not(.split-vports) > .canvas-command-banner) .cli-import-overlay:has(> [data-testid="file-notice"]) {
   top: auto;
   bottom: min(150px, 24vh);
 }
