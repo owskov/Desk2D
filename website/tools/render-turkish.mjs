@@ -66,6 +66,7 @@ export function renderTurkishPage({ config, youtubeData }) {
     <nav aria-label="Dil">
       <a class="topbar__lang mono" href="/" lang="en" hreflang="en" aria-label="English" data-track-event="lang_switch" data-track-label="en">EN</a>
       <a class="topbar__lang mono" href="/da/" lang="da" hreflang="da" aria-label="Dansk" data-track-event="lang_switch" data-track-label="da">DA</a>
+      <span class="topbar__lang mono" aria-current="page" lang="tr">TR</span>
       <a class="topbar__lang topbar__lang--zh" href="/zh/" lang="zh-Hans" hreflang="zh-Hans" aria-label="简体中文" data-track-event="lang_switch" data-track-label="zh">中文</a>
     </nav>
   </header>
@@ -127,6 +128,7 @@ export function renderTurkishPage({ config, youtubeData }) {
   </main>
   <footer class="container tr-bar"><a href="#top">Başa dön ↑</a>
     <a href="/feedback/" hreflang="en">Geri bildirim (İngilizce)</a>
+    <a href="${esc(config.links?.repository || "https://github.com/owskov/Desk2D")}" hreflang="en">Kaynak kodu (İngilizce)</a>
     <div class="tr-preferences">
       <span role="status" data-cookie-status data-msg-pending="Henüz seçim yapılmadı" data-msg-accepted="İstatistikler açık" data-msg-declined="Yalnızca gerekli çerezler"></span>
       <button class="btn btn--quiet" type="button" data-cookie-settings-open>Çerez ayarları</button>

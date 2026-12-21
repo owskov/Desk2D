@@ -1797,3 +1797,13 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
   .topbar__lang .lang-code { display: inline; }
   .topbar__actions .topbar__lang { padding-inline: 8px; }
 }
+
+/* TR/ZH pages: the undecided cookie banner stays at the bottom of the window while scrolling but stops after the
+   footer, so it never covers the footer links. The current language is shown, not linked. */
+.tr-page .cookie-banner { position: sticky; }
+.tr-bar .topbar__lang[aria-current="page"] { color: var(--nds-text-primary); border-color: var(--nds-text-primary); font-weight: 600; }
+/* Chinese text: break the headline only at the marked phrase boundary, avoid one-character last lines,
+   and keep the cookie policy link in the page font. */
+.zh-page .tr-hero h1 { word-break: keep-all; }
+.zh-page p, .zh-page h2 { text-wrap: pretty; }
+.zh-page .cookie-dialog__policy { font-family: inherit; }

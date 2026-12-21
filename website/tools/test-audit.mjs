@@ -669,6 +669,17 @@ try {
           console.log('✖ Simplified Chinese entry point, alternate links or consent controls are missing');
           ok = false;
         }
+        // Both introduction pages mark their own language (not linked) and link the source code from the footer.
+        const repo = storeOnCfg.links?.repository || 'https://github.com/owskov/Desk2D';
+        const footerOf = (html) => (html.match(/<footer[\s\S]*?<\/footer>/) || [''])[0];
+        if (!tr.includes('<span class="topbar__lang mono" aria-current="page" lang="tr">TR</span>') ||
+            !zh.includes('<span class="topbar__lang topbar__lang--zh" aria-current="page" lang="zh-Hans">中文</span>') ||
+            !footerOf(tr).includes('href="' + repo + '" hreflang="en">Kaynak kodu (İngilizce)</a>') ||
+            !footerOf(zh).includes('href="' + repo + '" hreflang="en">源代码（英文）</a>') ||
+            !zh.includes('<h1>立即开始<wbr>按尺寸绘图。</h1>')) {
+          console.log('✖ TR/ZH current-language marker, footer source link or Chinese headline break is missing');
+          ok = false;
+        }
         const brokenFragments = [];
         for (const [route, html] of routeHtml.entries()) {
           for (const m of html.matchAll(/href="([^"]*#[^"]+)"/g)) {

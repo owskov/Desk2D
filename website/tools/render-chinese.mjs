@@ -70,13 +70,14 @@ export function renderChinesePage({ config, youtubeData }) {
       <a class="topbar__lang mono" href="/" lang="en" hreflang="en" aria-label="English" data-track-event="lang_switch" data-track-label="en">EN</a>
       <a class="topbar__lang mono" href="/da/" lang="da" hreflang="da" aria-label="Dansk" data-track-event="lang_switch" data-track-label="da">DA</a>
       <a class="topbar__lang mono" href="/tr/" lang="tr" hreflang="tr" aria-label="Türkçe" data-track-event="lang_switch" data-track-label="tr">TR</a>
+      <span class="topbar__lang topbar__lang--zh" aria-current="page" lang="zh-Hans">中文</span>
     </nav>
   </header>
   <main class="container" id="main">
     <section class="tr-hero">
       <div>
         <p class="tr-label mono">免费 2D CAD · 开源</p>
-        <h1>立即开始按尺寸绘图。</h1>
+        <h1>立即开始<wbr>按尺寸绘图。</h1>
         <p class="tr-intro">打开 DWG 和 DXF 文件，按尺寸绘图，并导出 PDF 与他人分享。</p>
         <p class="tr-note">应用目前还没有中文界面。本指南使用英文菜单名称。</p>
         ${demo ? '<p class="tr-device">请在电脑上使用 Chrome 或 Edge 浏览器。</p>' : ''}
@@ -113,7 +114,7 @@ export function renderChinesePage({ config, youtubeData }) {
           <p>用 <strong lang="en">Open</strong> 重新打开文件。如果有两个同名的标签页，请在新打开的标签页中继续操作。</p></div>
         <div><h3>检查 100 × 60 的尺寸</h3>
           <p>在 <strong lang="en">Home</strong> 选项卡中点击 <strong lang="en">Dist</strong> 按钮。先点击矩形的左下角，再点击右上角。等光标准确吸附到每个角点后再点击。</p>
-          <p>命令行上方应显示宽度 <code>dX = 100.00</code>、高度 <code>dY = 60.00</code>。<strong lang="en">Distance</strong> 是对角线的长度（116.62）。</p></div>
+          <p>命令行上方应显示宽度 <code>dX = 100.00</code>、高度 <code>dY = 60.00</code>。<strong lang="en">Distance</strong> 是对角线的长度，即 116.62。</p></div>
         <div><h3>保留你的工作文件</h3>
           <p><strong>F2D</strong> 是你可以继续编辑的工作文件。<strong>DWG</strong> 是可以与其他 CAD 软件共享的副本。</p>
           <p>DWG 副本中的某些颜色可能会改变，项目信息也可能丢失。请查看命令行正上方的警告，并保留你的 F2D 文件。</p></div>
@@ -130,6 +131,7 @@ export function renderChinesePage({ config, youtubeData }) {
   </main>
   <footer class="container tr-bar"><a href="#top">返回顶部 ↑</a>
     <a href="/feedback/" hreflang="en">反馈（英文）</a>
+    <a href="${esc(config.links?.repository || "https://github.com/owskov/Desk2D")}" hreflang="en">源代码（英文）</a>
     <div class="tr-preferences">
       <span role="status" data-cookie-status data-msg-pending="尚未选择" data-msg-accepted="统计已开启" data-msg-declined="仅限必要 Cookie"></span>
       <button class="btn btn--quiet" type="button" data-cookie-settings-open>Cookie 设置</button>
