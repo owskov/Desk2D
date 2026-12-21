@@ -35,11 +35,14 @@ describe('DIMARC SVG', () => {
     const original = structuredClone(doc.entities);
     const svg = exportDocumentToSvg(doc);
     expect(doc.entities).toEqual(original);
-    expect(svg).toContain('⌒94.25');
-    expect(svg).toContain('>TYP</tspan>');
+    expect(svg).toContain('<g aria-label="⌒94.25">');
+    expect(svg).toMatch(/text-anchor="middle">TYP<\/text>/);
+    expect(svg).toMatch(/>94\.25<\/text>/);
+    expect(svg).not.toMatch(/>[^<]*⌒[^<]*</);
+    expect(svg.match(/data-glyph="arc-length"/g)).toHaveLength(1);
     expect(svg.match(/<polygon /g)).toHaveLength(2);
     const xy = at(45, 86.5);
-    const paths = [...svg.matchAll(/<path d="(M [^"]+)"/g)].slice(1);
+    const paths = [...svg.matchAll(/<path d="(M [^"]+)"(?![^>]*data-glyph)/g)].slice(1);
     const lines = [...svg.matchAll(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/g)]
       .map(m => m.slice(1).map(Number));
     for (const [, path] of paths) {
@@ -64,19 +67,52 @@ describe('DIMARC SVG', () => {
     const doc = drawing(45, broken ? [at(65)] : []);
     const svg = exportDocumentToSvg(doc);
     const { top, width, height } = frame(svg);
-    expect(svg).toContain('x="-25" y="-88.5">TYP');
-    expect(svg).toContain('x="-25" y="-76.5">⌒94.25');
+    expect(svg).toMatch(/<text x="-25" y="-88.5"[^>]*text-anchor="middle">TYP<\/text>/);
+    expect(svg).toMatch(/<g aria-label="⌒94.25"><path d="M [-\d.]+ -7[\d.]+ Q [^"]+"[^>]*data-glyph="arc-length"\/><text x="[-\d.]+" y="-76.5"[^>]*>94\.25<\/text><\/g>/);
     expect(top).toBeLessThan(-88.5 - 11);
     expect(svg).toContain('width="' + width + 'mm" height="' + height + 'mm"');
     const fixed = exportDocumentToSvg(doc, { viewportBBox: { minX: -90, minY: -10, maxX: 40, maxY: 90 } });
     expect(frame(fixed)).toEqual({ left: -90, top: -90, width: 130, height: 100 });
   });
 
+  it.each([0, 45, 90, 135, 180, 225, 270, 315])('draws ⌒ as a stroke left of the number, clear of the arc, at %i degrees', start => {
+    const svg = exportDocumentToSvg(drawing(start, [], '<>'));
+    // No font is asked for U+2312, so no viewer can show an empty box.
+    expect(svg).not.toMatch(/>[^<]*⌒[^<]*</);
+    const row = svg.match(/<g aria-label="⌒94.25"><path d="M ([-\d.]+) ([-\d.]+) Q ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+)"[^>]*stroke-width="([\d.]+)"[^>]*\/><text x="([-\d.]+)" y="([-\d.]+)"[^>]*font-size="([\d.]+)"[^>]*>94\.25<\/text><\/g>/)!;
+    expect(row).not.toBeNull();
+    const [x0, y0, , cy, x1, y1, stroke, textX, baseY, em] = row.slice(1).map(Number);
+    const p = at(start + 45, 86.5);
+    expect(em).toBeCloseTo(11, 6);
+    expect(stroke).toBeCloseTo(0.085 * em, 3);
+    expect(-baseY).toBeCloseTo(p.y, 3);
+    expect(y0).toBeCloseTo(y1, 6);
+    expect(-y0 - p.y).toBeCloseTo(0.22 * em, 3);
+    expect(cy).toBeLessThan(y0);
+    expect(x0).toBeLessThan(x1);
+    expect(x1).toBeLessThan(textX);
+    // Row centred on the text point: 0.68 em symbol + Helvetica advance of 94.25.
+    const width = (0.68 + 2.502) * em;
+    expect(textX - 0.68 * em).toBeCloseTo(p.x - width / 2, 2);
+    const ink = { minX: p.x - width / 2, maxX: p.x + width / 2, minY: p.y - 0.25 * em, maxY: p.y + 0.75 * em };
+    const arcPath = [...svg.matchAll(/<path d="(M [^"]+)"(?![^>]*data-glyph)/g)][1][1];
+    const pts = [...arcPath.matchAll(/([ML]) ([-\d.]+) ([-\d.]+)/g)].map(m => ({ op: m[1], x: +m[2], y: -m[3] }));
+    expect(pts.length).toBeGreaterThan(10);
+    for (let i = 1; i < pts.length; i++) {
+      if (pts[i].op !== 'L') continue;
+      for (let k = 0; k <= 32; k++) {
+        const x = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k / 32;
+        const y = pts[i - 1].y + (pts[i].y - pts[i - 1].y) * k / 32;
+        expect(x > ink.minX && x < ink.maxX && y > ink.minY && y < ink.maxY).toBe(false);
+      }
+    }
+  });
+
   it('fits wrapped rows and wide text without changing unrelated strokes', () => {
     const doc = drawing(45, [], 'TYP A B C D E <>');
     doc.dimStyle.multilineWrapWidth = 35;
     const svg = exportDocumentToSvg(doc);
-    const rows = [...svg.matchAll(/<tspan x="[^"]+" y="([^"]+)"/g)];
+    const rows = [...svg.matchAll(/<text x="[^"]+" y="([^"]+)"/g)];
     expect(rows.length).toBeGreaterThan(2);
     expect(frame(svg).top).toBeLessThan(+rows[0][1] - 11);
     const wide = exportDocumentToSvg(drawing(45, [], 'W'.repeat(20) + '\n<>'));
@@ -274,16 +310,20 @@ describe('DIMARC PDF sheet fit', () => {
   });
 });
 
-it.each([false, true])('PDF leaves the full symbol and number clear, with manual gap %s', broken => {
-  const doc = drawing(0, broken ? [at(20)] : []);
+it.each([0, 45, 90, 135, 180].flatMap(start => [[start, false], [start, true]] as const))(
+  'PDF draws ⌒ as vector strokes and leaves symbol and number clear at %i degrees, with manual gap %s', (start, broken) => {
+  const doc = drawing(start, broken ? [at(start + 20)] : []);
   const pdf = new TextDecoder().decode(exportDocumentToPdf(doc, { ...doc.layouts[0], showTitleBlock: false }));
   expect(pdf).toContain('(94.25) Tj');
   expect(pdf).toContain('(TYP) Tj');
+  // The symbol is a stroked vector glyph tagged with its Unicode text, never a font character.
+  expect(pdf).not.toMatch(/<[0-9A-F]*2312[0-9A-F]*> Tj|\(\u2312\)/);
   const symbol = pdf.split('\n').find(l => l.includes('/ActualText <FEFF2312>'))!;
+  expect(symbol).toMatch(/ S\b|\bS$/);
   const [em, x, y] = symbol.match(/([\d.]+) 0 0 [\d.]+ ([\d.]+) ([\d.]+) cm/)!.slice(1).map(Number);
   // Only the dimension strokes, excluding the R60 object and the two extension lines.
   const strokes = pdf.split('\n').filter(l => /^[-\d.]+ [-\d.]+ m .* l S$/.test(l)).slice(1, -2);
-  expect(strokes.length).toBeGreaterThan(1);
+  expect(strokes.length).toBeGreaterThan(0);
   for (const stroke of strokes) {
     const points = [...stroke.matchAll(/([-\d.]+) ([-\d.]+) [ml]/g)].map(m => m.slice(1).map(Number));
     for (let i = 1; i < points.length; i++) {

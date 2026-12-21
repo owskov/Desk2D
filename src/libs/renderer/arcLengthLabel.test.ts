@@ -32,8 +32,9 @@ function render(
   const stack: Rect[][] = [];
   let dimensionArc = false;
   const strokes: Rect[][] = [];
-  const labels: string[] = [];
-  const offsets: number[] = [];
+  const drawn: { x: number; y: number; s: string }[] = [];
+  const fontSize = 10 * zoom * 1.05;
+  let glyphStart: number[] | null = null;
   const arrowTips: number[][] = [];
   let segments: number[][] = [];
   let cursor: number[] = [];
@@ -42,13 +43,20 @@ function render(
   const ctx = new Proxy({
     save() { stack.push(clip); },
     restore() { clip = stack.pop()!; },
-    beginPath() { path = []; segments = []; dimensionArc = false; },
+    beginPath() { path = []; segments = []; dimensionArc = false; glyphStart = null; },
     moveTo(x: number, y: number) { cursor = [x, y]; },
+    quadraticCurveTo() { glyphStart = cursor; },
     lineTo(x: number, y: number) { segments.push([...cursor, x, y]); cursor = [x, y]; },
     rect(...r: Rect) { path.push(r); },
     clip(rule: string) { if (rule === 'evenodd') clip = path; },
     arc(_x: number, _y: number, r: number) { dimensionArc = Math.abs(r - 80 * zoom) < 1e-6; },
     stroke() {
+      if (glyphStart) {
+        // ⌒ is a vector stroke on the label baseline, outside the arc clip.
+        expect(clip).toHaveLength(0);
+        drawn.push({ x: glyphStart[0] - 0.08 * fontSize, y: glyphStart[1] + 0.22 * fontSize, s: '⌒' });
+        return;
+      }
       if (dimensionArc) strokes.push(clip);
       if (dim.breaks && segments.length && Math.hypot(segments[0][0] - first.x, segments[0][1] - first.y) < 1e-6) {
         brokenStroke = segments;
@@ -66,11 +74,13 @@ function render(
       const left = text === 'TYP' ? 22 * zoom : width / 2;
       return { width, actualBoundingBoxLeft: left, actualBoundingBoxAscent: ascent, actualBoundingBoxDescent: descent };
     },
-    fillText(text: string, _x: number, y: number) {
-      if (g.label.split('\n').includes(text)) {
+    fillText(text: string, x: number, y: number) {
+      // No platform font is asked for the arc symbol, so it can never become tofu.
+      expect(text).not.toContain('⌒');
+      const runs = g.label.split('\n').flatMap(row => row.split('⌒')).filter(Boolean);
+      if (runs.includes(text)) {
         expect(clip).toHaveLength(0);
-        labels.push(text);
-        offsets.push(y);
+        drawn.push({ x, y, s: text });
       }
     },
   }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D;
@@ -79,11 +89,16 @@ function render(
     rubberBands: [], selectionBox: null, snap: null, cursorScreen: null, cursorWorld: null,
     basePoint: null, activeCommand: null, theme: 'dark', showCrosshair: false,
   });
+  const offsets = [...new Set(drawn.map(d => Math.round(d.y * 1e6) / 1e6))].sort((a, b) => a - b);
+  const labels = offsets.map(y => drawn.filter(d => Math.abs(d.y - y) < 1e-6)
+    .sort((a, b) => a.x - b.x).map(d => d.s).join(''));
   expect(labels).toEqual(g.label.split('\n'));
   expect(stack).toHaveLength(0);
   expect(strokes).toHaveLength(1);
   expect(computeDimensionGeometry(dim, doc)).toEqual(g);
-  return { g, baseline, width, ascent, descent, rectangles: strokes[0], offsets, brokenStroke, arrowTips };
+  // Composite row: vector ⌒ (0.68 em) followed by the font run.
+  const rowWidth = (row: string) => (row.includes('⌒') ? 0.68 * fontSize : 0) + (row.replace('⌒', '') ? width : 0);
+  return { g, baseline, width, ascent, descent, rectangles: strokes[0], offsets, brokenStroke, arrowTips, drawn, fontSize, rowWidth };
 }
 
 describe('DIMARC label clearance', () => {
@@ -116,13 +131,22 @@ describe('DIMARC label clearance', () => {
       expect(starts.some((a, i) => a < Math.PI / 9 && ends[i] > Math.PI / 9)).toBe(false);
     });
 
-    it.each([0, 45])(`keeps the full label clear at %i degrees and ${zoom} px/mm`, degrees => {
+    it.each([0, 45, 90, 135, 180, 225, 270, 315])(`keeps the full label clear at %i degrees and ${zoom} px/mm`, degrees => {
       const start = degrees * Math.PI / 180;
-      const { g, baseline, width, ascent, descent, rectangles } = render(start, zoom);
+      const { g, baseline, ascent, descent, rectangles, drawn, fontSize, rowWidth } = render(start, zoom);
       expect(g.label).toBe('⌒94.25');
       expect(g.value).toBeCloseTo(30 * Math.PI, 10);
       expect(g.arc!.radius).toBeCloseTo(80, 10);
-      expect(g.textPoint).toEqual(polarPoint(g.arc!.center, 86.5, start + Math.PI / 4));
+      const expected = polarPoint(g.arc!.center, 86.5, start + Math.PI / 4);
+      expect(g.textPoint.x).toBeCloseTo(expected.x, 9);
+      expect(g.textPoint.y).toBeCloseTo(expected.y, 9);
+      // The symbol sits left of the number, both centred as one row.
+      const [symbol, number] = drawn;
+      expect(symbol.s).toBe('⌒');
+      expect(number.s).toBe('94.25');
+      expect(number.x - symbol.x).toBeCloseTo(0.68 * fontSize, 8);
+      expect(symbol.x).toBeCloseTo(-rowWidth('⌒94.25') / 2, 8);
+      const half = rowWidth('⌒94.25') / 2;
       const visible = (x: number, y: number) => !rectangles.length ||
         rectangles.filter(([l, t, w, h]) => x >= l && x <= l + w && y >= t && y <= t + h).length % 2 === 1;
       let overlaps = 0;
@@ -130,12 +154,14 @@ describe('DIMARC label clearance', () => {
         const a = start + i * Math.PI / 1800;
         const x = 960 + 80 * zoom * Math.cos(a);
         const y = 540 - 80 * zoom * Math.sin(a);
-        const nearLabel = Math.abs(x - baseline.x) <= width / 2 + 1 &&
+        const nearLabel = Math.abs(x - baseline.x) <= half + 1 &&
           y >= baseline.y - ascent - 1 && y <= baseline.y + descent + 1;
         if (nearLabel) overlaps++;
-        if (nearLabel || degrees === 45 || i === 0 || i === 900) expect(visible(x, y)).toBe(!nearLabel);
+        if (nearLabel || i === 0 || i === 900) expect(visible(x, y)).toBe(!nearLabel);
       }
-      expect(overlaps > 0).toBe(degrees === 0);
+      // Without the clip the arc would run through the label here.
+      if (degrees === 0 || degrees === 180) expect(overlaps).toBeGreaterThan(0);
+      if (degrees === 45) expect(overlaps).toBe(0);
     });
   }
 

@@ -51,7 +51,13 @@ import {
   tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
+  ARC_LENGTH_SYMBOL,
+  ARC_SYMBOL_ADVANCE_EM,
+  ARC_SYMBOL_CURVE_EM,
+  ARC_SYMBOL_STROKE_EM,
+  splitArcSymbolRuns,
 } from '@core/index';
+import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
 
 export interface SvgExportOptions {
   theme?: 'light' | 'dark';
@@ -139,6 +145,33 @@ type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'p
 
 // SVG keeps live text. Reserve space per horizontal DIMARC row for fallback
 // glyphs, descenders and round line caps, including rows above the text point.
+const DIM_FONT = 'Inter, Arial, sans-serif';
+
+// One centred dimension label row in drawing units (baseline at x, y). A row with ⌒
+// draws the symbol as a stroke, like the PDF stroke font, so viewers without the
+// glyph never show an empty box. The remaining characters stay searchable text.
+function svgDimLabelRow(row: string, x: number, y: number, em: number, color: string): string {
+  const yAt = (v: number) => fmt(-v);
+  if (!row.includes(ARC_LENGTH_SYMBOL)) {
+    return `<text x="${fmt(x)}" y="${yAt(y)}" fill="${color}" font-family="${DIM_FONT}" font-size="${fmt(em)}" text-anchor="middle">${escXml(row)}</text>`;
+  }
+  const runs = splitArcSymbolRuns(row).map(run =>
+    ({ run, advance: (run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM : helveticaAdvanceEm(run.text)) * em }));
+  let cursor = x - runs.reduce((sum, r) => sum + r.advance, 0) / 2;
+  const { start, control, end } = ARC_SYMBOL_CURVE_EM;
+  const parts: string[] = [];
+  for (const { run, advance } of runs) {
+    if (run.kind === 'text') {
+      parts.push(`<text x="${fmt(cursor)}" y="${yAt(y)}" fill="${color}" font-family="${DIM_FONT}" font-size="${fmt(em)}">${escXml(run.text)}</text>`);
+    } else {
+      const d = `M ${fmt(cursor + start.x * em)} ${yAt(y + start.y * em)} Q ${fmt(cursor + control.x * em)} ${yAt(y + control.y * em)} ${fmt(cursor + end.x * em)} ${yAt(y + end.y * em)}`;
+      parts.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(ARC_SYMBOL_STROKE_EM * em)}" fill="none" stroke-linecap="round" data-glyph="arc-length"/>`);
+    }
+    cursor += advance;
+  }
+  return `<g aria-label="${escXml(row)}">${parts.join('')}</g>`;
+}
+
 function arcLabelBoxes(rows: string[], pos: Point2D, step: number, em: number, lw: number, opts: RenderOptions) {
   const boxes: Point2D[][] = [];
   const pad = em * 0.12 + lw / 2;
@@ -558,7 +591,14 @@ function renderEntitySvg(
         parts.push(`<line x1="${fmt(g.ext2Start.x)}" y1="${Y(g.ext2Start.y)}" x2="${fmt(g.ext2End.x)}" y2="${Y(g.ext2End.y)}" ${strokeAttrs}/>`);
       }
       const rotDeg = -(g.textAngle * RAD2DEG);
-      if (wrappedLines.length <= 1) {
+      if (wrappedLines.some(ln => ln.includes(ARC_LENGTH_SYMBOL))) {
+        const rows = wrappedLines.length ? wrappedLines : [g.label];
+        parts.push(
+          `<g transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">` +
+          rows.map((ln, li) => svgDimLabelRow(ln, tpos.x, tpos.y + (rows.length - 1 - li) * lineStep, th * 1.1, color)).join('') +
+          '</g>',
+        );
+      } else if (wrappedLines.length <= 1) {
         parts.push(
           `<text x="${fmt(tpos.x)}" y="${Y(tpos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${escXml(wrappedLines[0] ?? g.label)}</text>`,
         );
