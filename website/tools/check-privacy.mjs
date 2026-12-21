@@ -187,6 +187,25 @@ const expectPage = async (label, url, status, marker) => {
   const ok = doc.url === url && doc.status === status && text.includes(marker);
   report(`${label}: is the expected page (${url} → HTTP ${status}, "${marker}")`, ok, `got ${doc.url || 'no document'} → HTTP ${doc.status}`);
 };
+// The app's page marker (src/App.tsx, src/libs/core/windowTitle.ts): the tab title is "Desk2D v<release.version>",
+// optionally after the active drawing's file name, and the CAD view (data-testid="cad-viewport") is visible.
+const APP_PRODUCT = `Desk2D v${config.release?.version}`;
+const isAppTitle = (title) => title === APP_PRODUCT || (title.endsWith(` — ${APP_PRODUCT}`) && title.length > APP_PRODUCT.length + 3);
+const CAD_VIEW_VISIBLE = `(() => {
+  const v = document.querySelector('[data-testid="cad-viewport"]');
+  if (!v) return false;
+  const r = v.getBoundingClientRect();
+  const cs = getComputedStyle(v);
+  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth
+    && cs.display !== 'none' && cs.visibility !== 'hidden';
+})()`;
+const expectApp = async (url) => {
+  const title = String(await evaluate('document.title'));
+  const view = (await evaluate(CAD_VIEW_VISIBLE)) === true;
+  const doc = lastDocument || {};
+  const ok = doc.url === url && doc.status === 200 && isAppTitle(title) && view;
+  report(`App: is the expected page (${url} → HTTP 200, title "${APP_PRODUCT}", visible CAD view)`, ok, `got ${doc.url || 'no document'} → HTTP ${doc.status}, title "${title}", CAD view ${view ? 'visible' : 'not visible'}`);
+};
 
 try {
   // 1) Marketing page — walk the whole page so every lazy image, poster and video is requested
@@ -260,7 +279,7 @@ try {
   if (DEMO) {
     await open(`${BASE}${DEMO}`);
     await sleep(6000);
-    await expectPage('App', `${BASE}${DEMO}`, 200, 'Desk2D — 2D CAD Drafting Studio'); // let the service worker install and precache (its traffic is recorded too)
+    await expectApp(`${BASE}${DEMO}`); // let the service worker install and precache (its traffic is recorded too)
     st = await storageState();
     report('App: only same-origin requests', foreign().length === 0, foreign().join(', ') || `${requests.length} requests checked`);
     report('App: no cookies', (await cookies()) === 0 && st.cookie === '');
