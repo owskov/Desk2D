@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { commandHistoryLine, commandPrompt, liveCommandText } from './commandDisplay';
+import { commandHistoryLine, commandOptionLabel, commandPrompt, liveCommandText } from './commandDisplay';
 import { loadAppLanguage, trUi } from './i18n';
 import runner from '../../engine/commandRunner.ts?raw';
 
@@ -83,6 +83,16 @@ describe('FILLET and TEXT instructions with live values in Turkish and Simplifie
     expect(commandHistoryLine('FILLET: Applied radius 25.', 'tr')).toBe('FILLET: 25 yarıçapı uygulandı.');
     expect(trUi('R=0 (Sharp)', 'zh', 'option')).toBe('R=0（尖角）');
     expect(trUi('Polyline', 'tr', 'option')).toBe('Çoklu çizgi');
+  });
+
+  it('labels TEXT Center as text alignment and ARC Center as the arc centre in Chinese', () => {
+    expect(commandOptionLabel('Center', 'TEXT', 'zh')).toBe('居中');
+    expect(commandOptionLabel('Center', 'ARC', 'zh')).toBe('圆心');
+    expect(commandOptionLabel('Height', 'TEXT', 'zh')).toBe('高度');
+    expect(commandOptionLabel('R=0 (Sharp)', 'FILLET', 'zh')).toBe('R=0（尖角）');
+    expect(commandOptionLabel('Center', 'TEXT', 'tr')).toBe('Merkez');
+    expect(commandOptionLabel('Center', 'TEXT', 'en')).toBe('Center');
+    expect(commandOptionLabel('Center', 'TEXT', 'de')).toBe(trUi('Center', 'de', 'option'));
   });
 
   it('leaves English, Danish and the other languages unchanged', () => {

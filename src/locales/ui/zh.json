@@ -552,7 +552,7 @@
   "Button highlighted.": "按钮已高亮显示。",
   "By Block Insert (INSERT)": "按块插入（INSERT）",
   "By CAD Layer": "按 CAD 图层",
-  "By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.": "默认情况下，Desk2D 显示所有经过验证的核心及已转正的 2D CAD 工具。启用预览功能后，可显示 CNC/CAM、拆分零件、脚本和宏（LISP/.scr/JS）、表格/GD&amp;T 和 DXF 激光清理，这些功能的工作流程仍在完善中。现有 DWG/DXF 图纸始终可以正常打开和保存。",
+  "By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.": "默认情况下，Desk2D 显示所有经过验证的核心及已转正的 2D CAD 工具。启用预览功能后，可显示 CNC/CAM、拆分零件、脚本和宏（LISP/.scr/JS）、表格/GD&T 和 DXF 激光清理，这些功能的工作流程仍在完善中。现有 DWG/DXF 图纸始终可以正常打开和保存。",
   "ByBlock": "ByBlock",
   "ByLayer": "ByLayer",
   "CAD & Vector Export": "CAD 与矢量导出",
@@ -2104,7 +2104,7 @@
   "G83 (peck drill)": "G83（啄式钻孔）",
   "Gap": "间隙",
   "gap {v0}": "间隙 {v0}",
-  "GD&amp;T frames": "GD&amp;T 框格",
+  "GD&amp;T frames": "GD&T 框格",
   "GD&T Frame Builder": "GD&T 框格生成器",
   "GD&T Symbol": "GD&T 符号",
   "GD&T Tol": "GD&T 公差",
@@ -4240,6 +4240,7 @@
   "log::TEXT created: {text}.": "TEXT 已创建：{text}。",
   "log::TEXT created: {text} {style}.": "TEXT 已创建：{text} {style}。",
   "log::Invalid input {input} for {cmd}.": "{cmd} 的输入无效：{input}。",
+  "option:TEXT::Center": "居中",
   "option::Polyline": "多段线",
   "option::R=0 (Sharp)": "R=0（尖角）"
 }

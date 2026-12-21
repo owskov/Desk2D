@@ -68,6 +68,13 @@ export function liveCommandText(text: string, lang: AppLanguage, ctx: 'prompt' |
   return template && fillLive(template, values);
 }
 
+/** Option chip label. A command-specific `option:CMD::` entry wins, e.g. TEXT Center means aligned text, not an arc centre. */
+export function commandOptionLabel(label: string, command: string, lang: AppLanguage): string {
+  const own = `option:${command}::${label}`;
+  const hit = trUi(own, lang);
+  return hit === own ? trUi(label, lang, 'option') : hit;
+}
+
 export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?: string }, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
   if (lang === 'da' && promptDa) return promptDa;

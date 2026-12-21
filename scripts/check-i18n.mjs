@@ -94,7 +94,7 @@ for (const lang of NON_EN) {
   // Turkish and Simplified Chinese carry extra FILLET/TEXT templates whose key is the English source (#217).
   for (const key of Object.keys(dict)) {
     if (Object.prototype.hasOwnProperty.call(enUi, key)) continue;
-    const live = /^(prompt|log|option)::(.+)$/s.exec(key);
+    const live = /^(prompt|log|option(?::[A-Z]+)?)::(.+)$/s.exec(key);
     if (!live || !LIVE_TEMPLATE_LANGS.includes(lang)) {
       errors.push(`[${lang}] UI key not in English: ${JSON.stringify(key)}`);
       continue;
