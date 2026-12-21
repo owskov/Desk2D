@@ -3094,7 +3094,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {doc.activeSpace !== 'model' && !paperPickCommand && (
           <div className="canvas-command-banner paper-banner">
             <span>
-              {mviewLayout
+              {uiLang === 'da' ? (
+                mviewLayout
+                  ? 'Klik på to hjørner på arket · Afslut med Enter/Esc · Zoom med hjulet'
+                  : vplayerPickLayout
+                    ? 'Klik på et visningsvindue for at vælge det · Zoom med hjulet'
+                    : `Papirrum (${Math.round(paperView.zoom * 100)} %) · Træk for at panorere · Zoom med hjulet`
+              ) : mviewLayout
                 ? 'Click two corners on the sheet to place a viewport · Enter/Esc when done · Scroll to Zoom'
                 : vplayerPickLayout
                   ? 'Click a viewport to choose it · Scroll to Zoom'

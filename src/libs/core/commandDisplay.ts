@@ -56,6 +56,17 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
 }
 
 const messages = new Map([
+  ['MVIEW: This drawing has no sheets yet — opened Sheets & Viewports so you can add one first.', 'MVIEW: Tegningen har ingen ark. Tilføj først et ark i den åbne dialog Ark og viewports.'],
+  ['MVIEW: The sheet no longer exists.', 'MVIEW: Arket findes ikke længere.'],
+  ['MVIEW: That rectangle is smaller than 5 mm — click the first corner again.', 'MVIEW: Begge sider skal være mindst 5 mm. Klik på det første hjørne igen.'],
+  ['MVIEW: Opened Sheets & Viewports.', 'MVIEW: Åbnede Ark og viewports.'],
+  ['MVIEW: No viewports to arrange yet — click two corners on the sheet first.', 'MVIEW: Der er ingen visningsvinduer at arrangere. Klik først på to hjørner på arket.'],
+  ['MVIEW: All viewports are locked — unlock one in Sheets › Viewports to arrange it.', 'MVIEW: Alle visningsvinduer er låst. Lås et op under Ark › Viewports for at arrangere det.'],
+  ['MVIEW: All viewports on this sheet are locked — unlock one to arrange it.', 'MVIEW: Alle visningsvinduer på arket er låst. Lås et op for at arrangere det.'],
+  ['MVIEW: No room to arrange around the locked viewports — unlock or move them first.', 'MVIEW: Der er ikke plads omkring de låste visningsvinduer. Lås dem op eller flyt dem først.'],
+  ['MVIEW: Click on the sheet, type x,y in sheet mm, a scale (FIT / 50 / 1:100), ARRANGE or DONE.', 'MVIEW: Klik på arket, eller skriv x,y i mm på arket, en målestok (FIT / 50 / 1:100), ARRANGE eller DONE.'],
+  ['MVIEW cancelled — no viewport placed, back to Model Space.', 'MVIEW afbrudt. Intet visningsvindue placeret. Tilbage i modelrum.'],
+  ['MVIEW cancelled — no viewport placed, back to the previous sheet.', 'MVIEW afbrudt. Intet visningsvindue placeret. Tilbage på det forrige ark.'],
   ['ROTATE: Type the reference angle in degrees and press Enter.', 'ROTATE: Indtast referencevinklen i grader og tryk Enter.'],
   ['Nothing to undo.', 'Intet at fortryde.'],
   ['Nothing to redo.', 'Intet at gentage.'],
@@ -97,9 +108,32 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   return line;
 }
 
+function danishMviewLine(line: string): string {
+  const scale = (value: string) => value === 'Fit' ? 'Tilpas' : value;
+  const windows = (count: string) => count === '1' ? 'visningsvindue' : 'visningsvinduer';
+  const start = /^MVIEW: (?:Switched to sheet (".*")\. )?Click two corners on the sheet to place a viewport \(snaps to margins, title block & other viewports\)\. Esc\/Enter when done\.$/.exec(line);
+  if (start) return 'MVIEW: ' + (start[1] ? 'Skiftede til arket ' + start[1] + '. ' : '') +
+    'Klik på to hjørner for at placere et visningsvindue. Der snappes til margener, tegningshoved og andre visningsvinduer. Afslut med Esc/Enter.';
+  const added = /^MVIEW: Added viewport (\d+) on (".*") \((.+) mm at (.+) · (.+)\)\. Click the next corner, or Esc\/Enter to finish\.$/.exec(line);
+  if (added) return 'MVIEW: Visningsvindue ' + added[1] + ' placeret på ' + added[2] + ' (' + added[3] +
+    ' mm ved ' + added[4] + ' · ' + scale(added[5]) + '). Klik på næste hjørne, eller afslut med Esc/Enter.';
+  const done = /^MVIEW: Done \((\d+) viewports? placed(, viewports arranged)? on (".*")\)\.$/.exec(line);
+  if (done) return 'MVIEW: Afsluttet. ' + done[1] + ' ' + windows(done[1]) + ' placeret på ' + done[3] + '.' +
+    (done[2] ? ' Visningsvinduerne er arrangeret.' : '');
+  const arranged = /^MVIEW: Arranged (\d+) viewport\(s\) to fill the drawing area of (".*")(?: \((?:(\d+) locked viewport\(s\) left in place|locked viewports stay in place)\))?\.$/.exec(line);
+  if (arranged) return 'MVIEW: Arrangerede ' + arranged[1] + ' ' + windows(arranged[1]) + ' i tegningsfeltet på ' + arranged[2] + '.' +
+    (arranged[3] ? ' Antal låste visningsvinduer uden ændring: ' + arranged[3] + '.' :
+      line.endsWith('(locked viewports stay in place).') ? ' Låste visningsvinduer blev ikke flyttet.' : '');
+  return line
+    .replace(/^MVIEW: Switch back to sheet (".*") to place viewports \(or press Esc\)\.$/, 'MVIEW: Skift tilbage til arket $1 for at placere visningsvinduer, eller tryk Esc.')
+    .replace(/^MVIEW: No room to arrange around the (\d+) locked viewport\(s\) — unlock them in Sheets › Viewports or move them first\.$/, 'MVIEW: Ikke nok plads. Lås de låste visningsvinduer ($1) op under Ark › Viewports, eller flyt dem først.')
+    .replace(/^MVIEW: New viewports will use scale (.+)\.$/, (_, value) => 'MVIEW: Målestok for nye visningsvinduer er ' + scale(value) + '.');
+}
+
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
+  if (line.startsWith('MVIEW: ')) return danishMviewLine(line);
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,

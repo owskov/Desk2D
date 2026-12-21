@@ -3,6 +3,7 @@
  * One `describe` per app bug so a failure names the report item it reopens.
  */
 import { describe, expect, it } from 'vitest';
+import { commandHistoryLine } from '@core/commandDisplay';
 import ribbonSource from '../components/Ribbon.tsx?raw';
 import {
   createBlankDocument,
@@ -835,6 +836,30 @@ describe('RAPPORT 2.8 / §7.2 / §7.3 — Index Table is placed on the canvas', 
 });
 
 describe('§7.2 — MVIEW viewports are placed with the mouse on the sheet', () => {
+  it('localizes MVIEW history without translating sheet names, numbers or raw commands', () => {
+    const doc = createBlankDocument('Anneks', 'mm');
+    const name = 'Fit "East" · A3';
+    doc.layouts[0].name = name;
+    const start = startCommand('MVIEW', doc, new Set());
+    const sheet = apply(doc, start);
+    const da = (line: string) => commandHistoryLine(line, 'da');
+    expect(da(start.logs![0])).toContain('Skiftede til arket "' + name + '"');
+    expect(da(startCommand('MVIEW', sheet, new Set()).logs![0])).toMatch(/^MVIEW: Klik på to hjørner/);
+    expect(da(sheetCommandCancelResult(start.nextState!)!.log)).toContain('Tilbage i modelrum');
+    const first = handleCommandPoint(start.nextState!, { x: 20, y: 40 }, sheet, 1);
+    const tiny = handleCommandPoint(first.nextState!, { x: 21, y: 42 }, sheet, 1);
+    expect(da(tiny.logs![0])).toContain('mindst 5 mm');
+    const placed = handleCommandPoint(first.nextState!, { x: 104, y: 150 }, sheet, 1);
+    expect(da(placed.logs![0])).toContain('"' + name + '" (84×110 mm ved 20, 40 · Tilpas)');
+    const next = apply(sheet, placed);
+    const arranged = handleCommandInput(placed.nextState!, 'ARRANGE', next, null, 1);
+    expect(da(arranged.logs![0])).toContain('Arrangerede 1 visningsvindue');
+    const done = handleCommandInput(arranged.nextState!, 'DONE', apply(next, arranged), null, 1);
+    expect(da(done.logs![0])).toContain('1 visningsvindue placeret på "' + name + '". Visningsvinduerne er arrangeret.');
+    expect(commandHistoryLine(placed.logs![0], 'en')).toBe(placed.logs![0]);
+    expect(da('> MVIEW Fit')).toBe('> MVIEW Fit');
+  });
+
   it('starting from Model Space switches to the sheet and waits for two corners', () => {
     const doc = createBlankDocument('Anneks', 'mm');
     const res = startCommand('MVIEW', doc, new Set());

@@ -1078,6 +1078,25 @@ html, body, #root {
 .paper-banner {
   border-color: var(--amber);
 }
+/* Keep the sheet controls and paper coordinates stable while a file notice is visible. */
+.cad-app:has(.paper-banner) .cad-cli > .cli-import-overlay:has(> [data-testid="file-notice"]) {
+  position: absolute;
+  inset: 0 0 auto auto;
+  transform: none;
+  width: min(500px, 48%);
+}
+.cad-app:has(.paper-banner) .cad-cli > .cli-import-overlay > [data-testid="file-notice"] {
+  height: 54px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.cad-app:has(.paper-banner) .cad-cli > .cli-import-overlay > [data-testid="file-notice"] .sw-update-banner__text {
+  max-height: 100%;
+  overflow: auto;
+}
+.cad-app:has(.paper-banner) .cad-cli > .cli-import-overlay:has(> [data-testid="file-notice"]) ~ .cli-history {
+  margin-right: min(500px, 48%);
+}
 .paper-banner .mini-btn {
   flex: 0 0 auto;
   height: auto;
