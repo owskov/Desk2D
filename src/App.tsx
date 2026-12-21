@@ -6701,7 +6701,7 @@ export const App: React.FC = () => {
         // Release the Radius target so the next line pick cannot silently become a two-object distance.
         const cancelRadius = activeCommand.name === 'DCRADIUS' && activeCommand.mode === 'VALUE' &&
           selectedIds.size === 1 && selectedIds.has(activeCommand.entityIds?.[0] ?? '');
-        if (cancelRadius || (selectedIds.size && ['COPY', 'OFFSET', 'EXPLODE', 'PLACEBLOCK', 'LINE', 'PLINE', 'CIRCLE', 'RECTANG', 'SLOT', 'CENTERMARK', 'STRETCH', 'MSTRETCH'].includes(activeCommand.name))) {
+        if (cancelRadius || (selectedIds.size && ['COPY', 'OFFSET', 'EXPLODE', 'PLACEBLOCK', 'LINE', 'PLINE', 'CIRCLE', 'RECTANG', 'SLOT', 'CENTERMARK', 'STRETCH', 'MSTRETCH', 'ISOLATEOBJECTS', 'HIDEOBJECTS'].includes(activeCommand.name))) {
           setSelectedIds(new Set());
         }
         const back = sheetCommandCancelResult(activeCommand);
