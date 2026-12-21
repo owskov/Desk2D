@@ -127,6 +127,62 @@ for (const [format, roundTrip] of Object.entries(read)) {
   });
 }
 
+describe('DIMARC PDF sheet fit', () => {
+  function plot(doc: CadDocument, scale = 0) {
+    const bytes = exportDocumentToPdf(doc, { ...doc.layouts[0], scale, showTitleBlock: false });
+    const pdf = new TextDecoder().decode(bytes);
+    const [, left, bottom, width, height] = pdf.match(/([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re W n/)!.map(Number);
+    const rows = [...pdf.matchAll(/F1 ([\d.]+) Tf 1 0 0 1 ([-\d.]+) ([-\d.]+) Tm \(([^)]+)\) Tj/g)]
+      .map(([, em, x, y, label]) => ({ em: +em, x: +x, y: +y, label }));
+    const strokes = pdf.split('\n').filter(l => /^[-\d.]+ [-\d.]+ m .* l S$/.test(l));
+    return { rows, strokes, left, bottom, top: bottom + height, right: left + width };
+  }
+
+  it.each([false, true])('fits the painted top row without changing scale, manual break %s', broken => {
+    const breaks = broken ? [at(65)] : [];
+    const one = plot(drawing(45, breaks, '<>'));
+    const { rows, top, bottom } = plot(drawing(45, breaks));
+    expect(rows.map(r => r.label)).toEqual(['TYP', '94.25']);
+    const [typ, value] = rows;
+    expect(typ.em).toBe(one.rows[0].em);
+    expect(value.x).toBe(one.rows[0].x);
+    expect(typ.y - value.y).toBeCloseTo(1.2 * typ.em / 1.15, 2);
+    expect(typ.y + 0.8 * typ.em).toBeLessThan(top);
+    expect(value.y - 0.25 * value.em).toBeGreaterThan(bottom);
+  });
+
+  it('includes all wrapped rows and the horizontal extent of a wide annotation', () => {
+    const doc = drawing(45, [], 'TYP A B C D E <>');
+    doc.dimStyle.multilineWrapWidth = 35;
+    const { rows, top } = plot(doc);
+    expect(rows.length).toBeGreaterThan(2);
+    expect(rows[0].y + 0.8 * rows[0].em).toBeLessThan(top);
+    const wide = plot(drawing(0, [], 'WWWWWWWWWWWWWWWW\n<>'));
+    const first = wide.rows[0];
+    expect(first.x).toBeGreaterThan(wide.left);
+    expect(first.x + 16 * 0.944 * first.em).toBeLessThan(wide.right);
+  });
+
+  it.each([true, false])('keeps the opposite edge visible with another entity first %s', first => {
+    const doc = drawing(45);
+    const line = { ...makeBaseProps(doc), type: 'line' as const, p1: center, p2: { x: 25, y: center.y } };
+    if (first) doc.entities.unshift(line);
+    else doc.entities.push(line);
+    const { rows, strokes, top, bottom } = plot(doc);
+    const segment = first ? strokes[0] : strokes.at(-1)!;
+    const [, y, , , endY] = segment.split(' ').map(Number);
+    expect(y).toBe(endY);
+    expect(y).toBeGreaterThan(bottom + 1);
+    expect(rows[0].y + 0.8 * rows[0].em).toBeLessThan(top);
+  });
+
+  it('respects explicit plot scales and the original frame and center', () => {
+    const one = plot(drawing(45, [], '<>'), 2);
+    const two = plot(drawing(45), 2);
+    expect({ ...two, rows: two.rows.slice(1) }).toEqual(one);
+  });
+});
+
 it.each([false, true])('PDF leaves the full symbol and number clear, with manual gap %s', broken => {
   const doc = drawing(0, broken ? [at(20)] : []);
   const pdf = new TextDecoder().decode(exportDocumentToPdf(doc, { ...doc.layouts[0], showTitleBlock: false }));

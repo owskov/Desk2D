@@ -1,6 +1,8 @@
 import {
   angleBetweenPoints,
   bboxCenter,
+  bboxFromArc,
+  bboxFromPoints,
   bboxSize,
   bboxUnion,
   clipSegmentToPolygons,
@@ -2469,6 +2471,36 @@ export function unitToMm(doc: CadDocument): number {
   }
 }
 
+// The construction center may be far below an arc and the generic entity
+// bounds don't include the baselines stacked above a DIMARC label.
+function multilineArcPlotBounds(entity: CadEntity, doc: CadDocument) {
+  if (entity.type !== 'dimension' || entity.dimType !== 'arcLength') return;
+  if (doc.layers.find(layer => layer.name.toLowerCase() === entity.layer.toLowerCase())?.printable === false) return;
+  const ds = resolveDimStyle(entity, doc);
+  const sc = entity.dimScale ?? ds.scale ?? 1;
+  const th = ds.textHeight * sc;
+  const g = computeDimensionGeometry(entity, doc);
+  if (!g.arc || !(th > 0)) return;
+  const wrap = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+  const rows = wrapDimLabel(g.label, wrap, th);
+  if (rows.length < 2 || !rows.some(row => row.trim())) return;
+
+  const points = [g.ext1Start, g.ext1End, g.ext2Start, g.ext2End].filter((p): p is Point2D => !!p);
+  for (const tick of computeDimensionTicks(entity, g, doc)) {
+    if (tick.kind === 'archtick') points.push(tick.p1, tick.p2, ...(tick.ext ?? []));
+    else points.push(...(tick.kind === 'dot' ? tick.loop : tick.triangle));
+  }
+  // DIMARC is horizontal. Match text()'s centered advance and line spacing,
+  // reserving an em above the top baseline and space for descenders below.
+  const { x, y } = computeDimensionTextPos(g, th);
+  const em = th * 1.15;
+  const width = rows.reduce((max, row) => Math.max(max, measurePdfTextEm(row)), 0);
+  const half = em * (0.12 + width / 2);
+  points.push({ x: x - half, y: y - 0.3 * em },
+    { x: x + half, y: y + (rows.length - 1) * 1.2 * th + em });
+  return bboxUnion(bboxFromArc(g.arc), bboxFromPoints(points));
+}
+
 /**
  * Render model space into a page rectangle (points). `scale` 1:N is centered on `center`;
  * 0 fits the extents of the entities visible in this window.
@@ -2488,10 +2520,16 @@ function renderModelWindow(
   const frozen = new Set(frozenLayers.map((l) => l.toLowerCase()));
 
   let bb = emptyBBox();
+  let painted: typeof bb | undefined;
+  const fitSheet = scale === 0 && !center && !clipPolygonPt;
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
     if (e.type === 'xline' || e.type === 'ray') continue;
     const eb = entityBBox(e, doc);
+    if (fitSheet) {
+      const arc = multilineArcPlotBounds(e, doc);
+      if (arc || painted) painted = bboxUnion(painted ?? bb, arc ?? eb);
+    }
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
@@ -2505,6 +2543,19 @@ function renderModelWindow(
     const size = bboxSize(bb);
     ptPerUnit = Math.min(rect.width / Math.max(1e-3, size.width), rect.height / Math.max(1e-3, size.height)) * 0.9;
     viewCenter = bboxCenter(bb);
+    if (painted && isBBoxValid(painted)) {
+      // Use spare space on the opposite edge first. Only refit an automatic
+      // sheet if the complete drawing cannot fit at the original scale.
+      const span = bboxSize(painted);
+      const available = Math.min((rect.width - 4) / span.width, (rect.height - 4) / span.height);
+      if (available < ptPerUnit) ptPerUnit = available * 0.9;
+      const halfW = (rect.width - 4) / (2 * ptPerUnit);
+      const halfH = (rect.height - 4) / (2 * ptPerUnit);
+      viewCenter = {
+        x: Math.max(painted.maxX - halfW, Math.min(viewCenter.x, painted.minX + halfW)),
+        y: Math.max(painted.maxY - halfH, Math.min(viewCenter.y, painted.minY + halfH)),
+      };
+    }
   }
 
   const cx = rect.x + rect.width * 0.5;
