@@ -171,6 +171,7 @@ const STORE_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true
 const PLATFORM_DL_ICON = `<svg class="platform-link__icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const APP_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 6.8v4.4L12.3 9z" fill="currentColor"/><path d="M6.5 17h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 const MENU_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+const GLOBE_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.75 10h14.5M10 2.75c2 2 3 4.4 3 7.25s-1 5.25-3 7.25c-2-2-3-4.4-3-7.25s1-5.25 3-7.25z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
 
 const KEYCAPS = [
   ['L', 'LINE'], ['PL', 'PLINE'], ['C', 'CIRCLE'], ['A', 'ARC'],
@@ -288,7 +289,7 @@ function renderHeader({ t, lang, slug, config }) {
       </nav>
       <div class="topbar__actions">
         <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}" aria-label="${esc(t.nav.langText)}"><span class="lang-name">${esc(t.nav.langText)}</span><span class="lang-code">${esc(t.otherLang.toUpperCase())}</span></a>
-        ${INTRO_LANGUAGES.map((l) => `<a class="${esc(l.chipClass)}" aria-label="${esc(l.nativeName)}" href="/${esc(l.path)}/" hreflang="${esc(l.hreflang)}" lang="${esc(l.htmlLang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.code)}</a>`).join('\n        ')}
+        <a class="topbar__lang topbar__lang--more" href="#languages" aria-label="${esc(t.nav.moreLanguages)}" title="${esc(INTRO_LANGUAGES.map((l) => l.nativeName).join(' · '))}">${GLOBE_ICON}</a>
         ${ctaHtml}
       </div>
       <details class="topbar__menu">
@@ -402,9 +403,10 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
             ${issueLink}
           </ul>
         </nav>
-        <nav class="site-footer__col" aria-label="${esc(t.otherLabel)}">
-          <h2 class="site-footer__heading mono">${esc(t.otherLabel)}</h2>
+        <nav class="site-footer__col" id="languages" aria-label="${esc(t.footer.languages)}">
+          <h2 class="site-footer__heading mono">${esc(t.footer.languages)}</h2>
           <ul class="site-footer__list">
+            <li><span class="site-footer__current" aria-current="page" lang="${esc(lang)}">${esc(t.nav.langSelf)}</span></li>
             <li><a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a></li>
             ${INTRO_LANGUAGES.map((l) => `<li><a href="/${esc(l.path)}/" hreflang="${esc(l.hreflang)}" lang="${esc(l.htmlLang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a></li>`).join('\n            ')}
             <li><a href="#top">${esc(t.footer.backTop)}</a></li>

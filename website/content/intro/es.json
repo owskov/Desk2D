@@ -1,0 +1,157 @@
+{
+  "htmlLang": "es",
+  "hreflang": "es",
+  "code": "ES",
+  "nativeName": "Español",
+  "chipClass": "topbar__lang mono",
+  "track": "es",
+  "appLocale": "es",
+  "ogLocale": "es_ES",
+  "ogImageAlt": "Dibujo técnico con Desk2D",
+  "title": "Desk2D – Programa CAD 2D gratuito | DWG y DXF",
+  "description": "Abra archivos DWG y DXF, cree dibujos técnicos con medidas exactas y expórtelos a PDF. Haga su primer dibujo con Desk2D con una guía paso a paso en español.",
+  "bodyClass": "tr-page",
+  "skip": "Saltar al contenido",
+  "sectionsNav": "Secciones de la página",
+  "langNav": "Idioma",
+  "ids": {
+    "start": "primer-dibujo",
+    "videos": "videos",
+    "faq": "preguntas"
+  },
+  "nav": {
+    "start": "Primer dibujo",
+    "videos": "Vídeos",
+    "faq": "Preguntas"
+  },
+  "hero": {
+    "label": "CAD 2D gratuito · Código abierto",
+    "heading": "Dibuje con medidas exactas desde ya.",
+    "intro": "Abra archivos DWG y DXF, dibuje con medidas exactas y comparta el resultado en PDF.",
+    "note": "Desk2D está disponible en español. Si su navegador está en español, la aplicación se abre en español. Si no, haga clic abajo a la derecha en el código de idioma (por ejemplo, <strong>EN ▾</strong>) y elija <strong>Español</strong>.",
+    "device": "Use Chrome o Edge en su equipo.",
+    "openBrowser": "Abrir en el navegador",
+    "openBrowserNewTab": " (pestaña nueva)",
+    "download": "Descargar para Windows (.exe)",
+    "directDownload": "Este botón descarga directamente el instalador. ",
+    "store": "Microsoft Store, que la página en inglés recomienda para Windows, es otra forma de instalar el mismo programa. Basta con elegir una de las dos.<br>",
+    "otherDownloads": "Otras opciones de descarga (en inglés)",
+    "imageAlt": "Plano de planta en Desk2D con muros y huecos de puertas",
+    "caption": "Desk2D · Plano de planta"
+  },
+  "guide": {
+    "heading": "Su primer dibujo: un rectángulo de 100 × 60 unidades",
+    "intro": "Si se abre la ventana <strong>Configuración rápida</strong>, elija <strong>Dibujo en blanco</strong> en la lista <strong>Empezar con</strong> y haga clic en <strong>Empezar a dibujar</strong>. Si ya está abierto el dibujo de ejemplo, abra un dibujo en blanco con <strong>+ Nuevo</strong>, arriba a la izquierda.",
+    "steps": [
+      {
+        "heading": "Dibuje el rectángulo",
+        "paragraphs": [
+          "En la línea <strong>Comando</strong> de la parte inferior, escriba <code>RECTANG</code>, <code>0,0</code> y <code>@100,60</code>, uno tras otro. Pulse <kbd>Enter</kbd> después de cada entrada.",
+          "Verá un rectángulo que se extiende 100 unidades hacia la derecha y 60 hacia arriba desde la primera esquina."
+        ]
+      },
+      {
+        "heading": "Guárdelo como F2D",
+        "paragraphs": [
+          "Pulse <kbd>Esc</kbd>. Arriba a la izquierda, elija <strong>Archivo</strong> → <strong>Guardar como…</strong>. Puede que DWG ya esté seleccionado. Para su archivo de trabajo, elija la tarjeta <strong lang=\"en\">Desk2D Project</strong> (.F2D).",
+          "Compruebe que el nombre del botón termina en <code>.f2d</code> y haga clic en él (por ejemplo, <strong>Guardar Drawing1.f2d</strong>). Si se abre una ventana para guardar, elija una carpeta y guarde."
+        ]
+      },
+      {
+        "heading": "Compruebe el archivo",
+        "paragraphs": [
+          "Espere a que termine la descarga. Busque el archivo <code>.f2d</code> en la carpeta que eligió o en Descargas.",
+          "Si aparece la pregunta <strong>¿Finalizó la descarga?</strong>, haga clic en <strong>Descarga verificada</strong> solo después de encontrar el archivo. Si no está seguro, elija <strong>No verificado</strong> y mantenga el dibujo abierto."
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "heading": "Confirme que se guardó",
+        "paragraphs": [
+          "Mientras espera la confirmación, la pestaña puede mostrar <code>.dwg *</code>. El <strong>*</strong> indica cambios sin guardar. Después de confirmar, el nombre termina en <code>.f2d</code> y el asterisco desaparece.",
+          "Vuelva a abrir el archivo con <strong>Abrir</strong>. Si hay dos pestañas con el mismo nombre, siga trabajando en la que acaba de abrir."
+        ]
+      },
+      {
+        "heading": "Compruebe la medida de 100 × 60",
+        "paragraphs": [
+          "Haga clic en el botón <strong>Dist.</strong> de la pestaña <strong>Inicio</strong>. Haga clic primero en la esquina inferior izquierda del rectángulo y después en la superior derecha. Espere a que el cursor se ajuste exactamente a cada esquina.",
+          "Encima de la línea de comandos deben aparecer el ancho <code>dX = 100.00</code> y la altura <code>dY = 60.00</code>. <strong lang=\"en\">Distance</strong> es la longitud de la diagonal (116.62)."
+        ]
+      },
+      {
+        "heading": "Conserve su archivo de trabajo",
+        "paragraphs": [
+          "<strong>F2D</strong> es el archivo de trabajo que seguirá editando. <strong>DWG</strong> es una copia para compartir con otros programas CAD.",
+          "En la copia DWG pueden cambiar algunos colores o perderse datos del proyecto. Revise los avisos justo encima de la línea de comandos y conserve su archivo F2D."
+        ]
+      }
+    ],
+    "start": "Empezar a dibujar",
+    "startNewTab": "(pestaña nueva)"
+  },
+  "lessons": {
+    "heading": "Practique con el plano de una habitación",
+    "intro": "Los vídeos muestran la interfaz de Desk2D en inglés. El primero tiene audio en español: elíjalo en la configuración de YouTube (rueda dentada). Los otros dos aún no tienen audio en español, y los subtítulos disponibles varían según el vídeo.",
+    "after": "",
+    "videos": [
+      [
+        "minute-draw",
+        "Dibuje un plano con medidas",
+        "Fije la dirección con ORTHO. Dibuje los muros con LINE y la mesa con RECTANG."
+      ],
+      [
+        "minute-measure",
+        "Mida longitudes y áreas",
+        "Con DIST, elija los dos extremos de un muro. Con AREA, marque las esquinas de la habitación una tras otra."
+      ],
+      [
+        "minute-pdf",
+        "Exporte el plano a PDF",
+        "Elija el tamaño y la orientación del papel, ajuste la escala a 1:50 y revise la vista previa."
+      ]
+    ]
+  },
+  "faqHeading": "Preguntas frecuentes",
+  "faq": [
+    {
+      "question": "¿Necesito una cuenta o una suscripción?",
+      "answer": "<p>No. Desk2D es gratuito y de código abierto. No necesita una cuenta para dibujar. <a href=\"{repo}\" hreflang=\"en\">Código fuente (en inglés)</a></p>"
+    },
+    {
+      "question": "¿Dónde se guarda mi dibujo?",
+      "answer": "<p>Sus archivos se procesan en su dispositivo. Si trabaja en el navegador, compruebe antes de cerrar la pestaña que el archivo guardado está en su equipo. Es posible que el navegador lo guarde en la carpeta Descargas.</p>"
+    },
+    {
+      "question": "¿Qué datos recoge esta página?",
+      "answer": "<p>Guardamos su preferencia de cookies. Si da su consentimiento, medimos las visitas a esta página y los clics en «Abrir en el navegador», en la descarga y en los enlaces a los vídeos. Sus dibujos no forman parte de estas estadísticas. Los enlaces de YouTube se abren en otro sitio web.</p><a href=\"/cookies/\" hreflang=\"en\">Política de cookies (en inglés)</a>"
+    }
+  ],
+  "footer": {
+    "top": "Volver arriba ↑",
+    "feedback": "Comentarios (en inglés)",
+    "source": "Código fuente (en inglés)",
+    "pending": "Aún no ha elegido",
+    "accepted": "Estadísticas activadas",
+    "declined": "Solo cookies necesarias",
+    "settings": "Ajustes de cookies"
+  },
+  "cookieBanner": {
+    "ariaLabel": "Preferencia de cookies",
+    "title": "Su preferencia de cookies",
+    "body": "Guardamos su elección en una cookie. Si da su consentimiento, medimos visitas y clics.",
+    "policyLink": "Política de cookies (en inglés)",
+    "acceptBtn": "Permitir estadísticas",
+    "necessaryBtn": "Solo necesarias",
+    "settingsTitle": "Ajustes de cookies",
+    "settingsDesc": "Puede cambiar su preferencia en cualquier momento.",
+    "necessaryTitle": "Cookie necesaria",
+    "necessaryDesc": "Guarda su preferencia de cookies (d2d_consent).",
+    "necessaryBadge": "Siempre activa",
+    "analyticsTitle": "Estadísticas",
+    "analyticsDesc": "Medimos las visitas, el dominio del sitio de procedencia y los clics. La cookie de sesión (d2d_sid) dura 30 minutos. Sin publicidad ni seguimiento entre sitios.",
+    "saveBtn": "Guardar preferencias",
+    "closeAria": "Cerrar ajustes de cookies"
+  }
+}
