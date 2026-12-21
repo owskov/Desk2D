@@ -637,7 +637,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   return (
     <>
       <div className="modal-header" ref={headerRef} inert={showDiscardConfirm || undefined}>
-        <h3 id="feedback-dialog-title">{context ? `Feedback on ${context.toolLabel}` : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
+        <h3 id="feedback-dialog-title">{context ? `Feedback on ${context.toolLabel}` : __tr('Send Bug Report or Feature Request (FEEDBACK)')}</h3>
         <button type="button" onClick={requestDismiss} aria-label={__tr("Close")}>✕</button>
       </div>
 
@@ -728,7 +728,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                     className={`feedback-chip ${category === c.id ? 'active' : ''}`}
                     onClick={() => setCategory(c.id)}
                   >
-                    {c.label}
+                    {__tr(c.label)}
                   </button>
                 ))}
               </div>
@@ -737,7 +737,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             {/* Minimal Description Box */}
             <label className="feedback-section">
               <span className="feedback-label">
-                {kind === 'bug' ? 'What happened? (1–2 sentences is plenty)' : 'What would you like Desk2D to do?'}
+                {kind === 'bug' ? __tr('What happened? (1–2 sentences is plenty)') : __tr('What would you like Desk2D to do?')}
               </span>
               <textarea
                 data-testid="feedback-description"
@@ -747,8 +747,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder={
                   kind === 'bug'
-                    ? 'Example: Opened a 2024 DWG floor plan and the hatch fills disappeared after ZOOM extents.'
-                    : 'Example: Add batch export of all layouts to separate DXF files in one click.'
+                    ? __tr('Example: Opened a 2024 DWG floor plan and the hatch fills disappeared after ZOOM extents.')
+                    : __tr('Example: Add batch export of all layouts to separate DXF files in one click.')
                 }
               />
             </label>
@@ -1055,7 +1055,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 data-testid="feedback-submit"
                 disabled={submitting}
               >
-                {submitting ? 'Sending…' : kind === 'bug' ? 'Send Bug Report' : 'Send Feature Request'}
+                {submitting ? __tr('Sending…') : kind === 'bug' ? __tr('Send Bug Report') : __tr('Send Feature Request')}
               </button>
             </div>
           </div>
