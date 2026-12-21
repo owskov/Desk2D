@@ -250,6 +250,25 @@ try {
   report('Site: no web storage (local, session, IndexedDB, Cache Storage, OPFS)', !st.local && !st.session && !st.idb && !st.caches && !st.opfs, JSON.stringify({ local: st.local, session: st.session, idb: st.idb, caches: st.caches, opfs: st.opfs }));
   report('Site: no CSP violations', st.csp.length === 0, st.csp.join('; '));
 
+  // Load the Turkish page and all local posters without consenting or following outbound links.
+  await open(`${BASE}/tr/`);
+  await expectPage('TR', `${BASE}/tr/`, 200, 'Ölçülü çizime hemen başlayın.');
+  await s('Page.bringToFront');
+  await evaluate(`(() => {
+    for (const img of document.images) img.loading = 'eager';
+    document.getElementById('videolar')?.scrollIntoView({ behavior: 'instant' });
+  })()`);
+  const missingImages = () => evaluate('Array.from(document.images).filter(img => !img.complete || !img.naturalWidth).map(img => img.src)');
+  for (let i = 0; i < 100 && (await missingImages()).length; i++) await sleep(100);
+  const missing = await missingImages();
+  report('TR: local images loaded', !missing.length, missing.join(', '));
+  st = await storageState();
+  const unexpected = [...foreign(), ...unlisted(`${BASE}/tr/`)];
+  report('TR: only published same-origin files before consent', !unexpected.length, unexpected.join(', '));
+  report('TR: no cookies or web storage before consent', (await cookies()) === 0 && !st.cookie &&
+    !st.local && !st.session && !st.idb && !st.caches && !st.opfs);
+  report('TR: no CSP violations', !st.csp.length, st.csp.join('; '));
+
   // 2) 404 page
   await open(`${BASE}/this-page-does-not-exist`);
   await sleep(500);

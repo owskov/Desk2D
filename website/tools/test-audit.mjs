@@ -610,10 +610,11 @@ try {
         console.log((r.stdout || '') + (r.stderr || ''));
         ok = false;
       } else {
-        // Verify sitemap.xml contains all 14 bilingual routes and every internal #fragment resolves in dist/
+        // Verify sitemap.xml contains all public routes and every internal #fragment resolves in dist/
         const distDir = path.join(work, 'dist');
         const sitemap = fs.readFileSync(path.join(distDir, 'sitemap.xml'), 'utf8');
         const expectedRoutes = [
+          '/tr/',
           '/', '/videos/', '/trades/', '/features/', '/changelog/', '/feedback/', '/cookies/',
           '/da/', '/da/videos/', '/da/trades/', '/da/features/', '/da/changelog/', '/da/feedback/', '/da/cookies/',
         ];
@@ -622,7 +623,7 @@ try {
           console.log(`✖ sitemap.xml missing routes: ${missingSitemap.join(', ')}`);
           ok = false;
         } else {
-          console.log(`✔ verified sitemap.xml covers all ${expectedRoutes.length} EN/DA routes`);
+          console.log(`✔ verified sitemap.xml covers all ${expectedRoutes.length} EN/DA/TR routes`);
         }
 
         const routeIds = new Map();
@@ -632,6 +633,23 @@ try {
           const html = fs.readFileSync(path.join(distDir, relFile), 'utf8');
           routeHtml.set(route, html);
           routeIds.set(route, new Set(Array.from(html.matchAll(/\sid="([^"]+)"/g), (m) => m[1])));
+        }
+        const tr = routeHtml.get('/tr/');
+        const alternate = "hreflang=\"tr\" href=\"" + storeOnCfg.siteUrl + '/tr/"';
+        if (!tr.includes('<html lang="tr">') || !tr.includes('rel="canonical" href="' + storeOnCfg.siteUrl + '/tr/"') ||
+            !tr.includes('data-cookie-banner') || !tr.includes('data-cookie-settings-open') ||
+            !tr.includes('href="' + storeOnCfg.demo.url + '" target="_blank" rel="noopener" data-track-event="cta_launch_app"') ||
+            !tr.includes('href="' + (storeOnCfg.downloads.primary.redirectPath || storeOnCfg.downloads.primary.url) + '" data-track-event="cta_download"') ||
+            !tr.includes('Windows için indir (.exe)') || !tr.includes('Microsoft Store') ||
+            !['Quick setup', 'Blank drawing', 'Start drawing', 'Command', 'RECTANG', '0,0', '@100,60',
+              'File', 'Save As…', 'Desk2D Project', 'Save Drawing1.f2d', '.f2d', 'Did the download finish?',
+              'Download verified', 'Not verified', 'Open', 'Home', 'Dist', 'dX = 100.00', 'dY = 60.00',
+              'Distance'].every(step => tr.includes('>' + step + '<')) ||
+            !['minute-draw', 'minute-measure', 'minute-pdf'].every(id => tr.includes('data-track-event="youtube_click" data-track-label="' + id + '"')) ||
+            !['/', '/da/'].every(route => tr.includes('href="' + route + '" lang=') && routeHtml.get(route).includes('href="/tr/" hreflang="tr"')) ||
+            [...routeHtml].some(([route, html]) => html.includes(alternate) !== ['/', '/da/', '/tr/'].includes(route))) {
+          console.log('✖ Turkish entry point, alternate links or consent controls are missing');
+          ok = false;
         }
         const brokenFragments = [];
         for (const [route, html] of routeHtml.entries()) {

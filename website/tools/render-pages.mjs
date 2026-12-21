@@ -192,7 +192,7 @@ const FKEYS_DA = [
 const PERSONA_ORDER = ['lt', 'maker', 'occasional', 'studio'];
 
 function pageUrl(lang, slug) {
-  const p = lang === 'da' ? '/da' : '';
+  const p = lang === 'en' ? '' : '/' + lang;
   return slug ? `${p}/${slug}/` : `${p || ''}/`;
 }
 
@@ -212,7 +212,7 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
   <meta name="description" content="${esc(description)}">
   <link rel="canonical" href="${esc(canonical)}">
   <link rel="alternate" hreflang="en" href="${esc(enUrl)}">
-  <link rel="alternate" hreflang="da" href="${esc(daUrl)}">
+  <link rel="alternate" hreflang="da" href="${esc(daUrl)}">${!slug ? `\n  <link rel="alternate" hreflang="tr" href="${esc(config.siteUrl)}/tr/">` : ''}
   <link rel="alternate" hreflang="x-default" href="${esc(enUrl)}">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5f1">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f13">
@@ -286,7 +286,8 @@ function renderHeader({ t, lang, slug, config }) {
         <a href="${esc(slug === 'feedback' ? feedbackHref : anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
       </nav>
       <div class="topbar__actions">
-        <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.nav.langText)}</a>
+        <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}" aria-label="${esc(t.nav.langText)}"><span class="lang-name">${esc(t.nav.langText)}</span><span class="lang-code">${esc(t.otherLang.toUpperCase())}</span></a>
+        <a class="topbar__lang mono" aria-label="Türkçe" href="/tr/" hreflang="tr" lang="tr" data-track-event="lang_switch" data-track-label="tr">TR</a>
         ${ctaHtml}
       </div>
       <details class="topbar__menu">
@@ -302,6 +303,7 @@ function renderHeader({ t, lang, slug, config }) {
           <a href="${esc(anc('download'))}">${esc(t.nav.getStarted)}</a>
           <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
           <a href="${esc(slug === 'feedback' ? feedbackHref : anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
+          <a href="/tr/" hreflang="tr" lang="tr" data-track-event="lang_switch" data-track-label="tr">Türkçe</a>
           <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>
         </nav>
       </details>
@@ -360,54 +362,7 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
   </dialog>`
     : '';
 
-  const cb = t.cookieBanner;
-  const trackEndpoint = config.analytics?.endpoint || '/api/track';
-  const cfTokenAttr = config.analytics?.cloudflareBeaconToken
-    ? ` data-cf-token="${esc(config.analytics.cloudflareBeaconToken)}"`
-    : '';
-  const cookieUiHtml = `
-  <aside class="cookie-banner" role="region" aria-label="${esc(cb.ariaLabel)}" data-cookie-banner data-track-endpoint="${esc(trackEndpoint)}"${cfTokenAttr} hidden>
-    <div class="container cookie-banner__inner">
-      <div class="cookie-banner__copy">
-        <p class="cookie-banner__title">${esc(cb.title)}</p>
-        <p class="cookie-banner__text">${esc(cb.body)} <a href="${esc(cookiesHref)}">${esc(cb.policyLink)}</a></p>
-      </div>
-      <div class="cookie-banner__actions">
-        <button type="button" class="btn btn--sm btn--quiet" data-consent-decline>${esc(cb.necessaryBtn)}</button>
-        <button type="button" class="btn btn--sm btn--primary" data-consent-accept>${esc(cb.acceptBtn)}</button>
-      </div>
-    </div>
-  </aside>
-  <dialog class="cookie-dialog" aria-labelledby="cookie-dialog-title">
-    <div class="cookie-dialog__head">
-      <h2 id="cookie-dialog-title">${esc(cb.settingsTitle)}</h2>
-      <form method="dialog"><button class="cookie-dialog__close" aria-label="${esc(cb.closeAria)}">✕</button></form>
-    </div>
-    <p class="cookie-dialog__desc">${esc(cb.settingsDesc)}</p>
-    <div class="cookie-dialog__list">
-      <div class="cookie-dialog__item">
-        <div>
-          <h3>${esc(cb.necessaryTitle)}</h3>
-          <p>${esc(cb.necessaryDesc)}</p>
-        </div>
-        <span class="tag mono">${esc(cb.necessaryBadge)}</span>
-      </div>
-      <div class="cookie-dialog__item">
-        <div>
-          <h3><label for="cookie-analytics-toggle">${esc(cb.analyticsTitle)}</label></h3>
-          <p>${esc(cb.analyticsDesc)}</p>
-        </div>
-        <label class="cookie-toggle">
-          <input id="cookie-analytics-toggle" type="checkbox">
-          <span class="cookie-toggle__track" aria-hidden="true"></span>
-        </label>
-      </div>
-    </div>
-    <div class="cookie-dialog__foot">
-      <a class="mono cookie-dialog__policy" href="${esc(cookiesHref)}">${esc(cb.policyLink)}</a>
-      <button type="button" class="btn btn--sm btn--primary" data-cookie-settings-save>${esc(cb.saveBtn)}</button>
-    </div>
-  </dialog>`;
+  const cookieUiHtml = renderCookieUi(t, config, cookiesHref);
 
   return `  <footer class="site-footer">
     <div class="container">
@@ -450,6 +405,7 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
           <h2 class="site-footer__heading mono">${esc(t.otherLabel)}</h2>
           <ul class="site-footer__list">
             <li><a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a></li>
+            <li><a href="/tr/" hreflang="tr" lang="tr" data-track-event="lang_switch" data-track-label="tr">Türkçe</a></li>
             <li><a href="#top">${esc(t.footer.backTop)}</a></li>
           </ul>
         </nav>
@@ -2240,3 +2196,56 @@ ${renderHeader({ t, lang, slug: 'cookies', config })}
 ${renderFooter({ t, lang, slug: 'cookies', config, vars, includeLightbox: false })}`;
 }
 
+
+export function renderCookieUi(t, config, cookiesHref) {
+  const cb = t.cookieBanner;
+  const trackEndpoint = config.analytics?.endpoint || '/api/track';
+  const cfTokenAttr = config.analytics?.cloudflareBeaconToken
+    ? ` data-cf-token="${esc(config.analytics.cloudflareBeaconToken)}"`
+    : '';
+  return `
+  <aside class="cookie-banner" role="region" aria-label="${esc(cb.ariaLabel)}" data-cookie-banner data-track-endpoint="${esc(trackEndpoint)}"${cfTokenAttr} hidden>
+    <div class="container cookie-banner__inner">
+      <div class="cookie-banner__copy">
+        <p class="cookie-banner__title">${esc(cb.title)}</p>
+        <p class="cookie-banner__text">${esc(cb.body)} <a href="${esc(cookiesHref)}">${esc(cb.policyLink)}</a></p>
+      </div>
+      <div class="cookie-banner__actions">
+        <button type="button" class="btn btn--sm btn--quiet" data-consent-decline>${esc(cb.necessaryBtn)}</button>
+        <button type="button" class="btn btn--sm btn--primary" data-consent-accept>${esc(cb.acceptBtn)}</button>
+      </div>
+    </div>
+  </aside>
+  <dialog class="cookie-dialog" aria-labelledby="cookie-dialog-title">
+    <div class="cookie-dialog__head">
+      <h2 id="cookie-dialog-title">${esc(cb.settingsTitle)}</h2>
+      <form method="dialog"><button class="cookie-dialog__close" aria-label="${esc(cb.closeAria)}">✕</button></form>
+    </div>
+    <p class="cookie-dialog__desc">${esc(cb.settingsDesc)}</p>
+    <div class="cookie-dialog__list">
+      <div class="cookie-dialog__item">
+        <div>
+          <h3>${esc(cb.necessaryTitle)}</h3>
+          <p>${esc(cb.necessaryDesc)}</p>
+        </div>
+        <span class="tag mono">${esc(cb.necessaryBadge)}</span>
+      </div>
+      <div class="cookie-dialog__item">
+        <div>
+          <h3><label for="cookie-analytics-toggle">${esc(cb.analyticsTitle)}</label></h3>
+          <p>${esc(cb.analyticsDesc)}</p>
+        </div>
+        <label class="cookie-toggle">
+          <input id="cookie-analytics-toggle" type="checkbox">
+          <span class="cookie-toggle__track" aria-hidden="true"></span>
+        </label>
+      </div>
+    </div>
+    <div class="cookie-dialog__foot">
+      <a class="mono cookie-dialog__policy" href="${esc(cookiesHref)}">${esc(cb.policyLink)}</a>
+      <button type="button" class="btn btn--sm btn--primary" data-cookie-settings-save>${esc(cb.saveBtn)}</button>
+    </div>
+  </dialog>`;
+}
+
+export { esc, BRAND_SVG, APP_ICON, DL_ICON, renderHead };

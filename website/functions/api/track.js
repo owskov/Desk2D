@@ -330,7 +330,7 @@ function cleanSessionId(v) {
   return /^[a-f0-9]{8,32}$/i.test(s) ? s.toLowerCase() : '';
 }
 
-const ALLOWED_LANGS = new Set(['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'pl', 'pt', 'sv', 'no']);
+const ALLOWED_LANGS = new Set(['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'pl', 'pt', 'sv', 'no', 'tr']);
 
 function cleanLang(v) {
   const s = String(v || '').trim().toLowerCase();

@@ -102,6 +102,22 @@ function attachCf(req, cf) {
   assert.equal(rec.country, 'DK');
 }
 
+// Keep Turkish pageviews and actions distinct from English in consented website statistics.
+for (const event of ['pageview', 'cta_launch_app', 'cta_download']) {
+  const bucket = makeMockBucket();
+  const request = new Request('https://desk2d.com/api/track', {
+    method: 'POST',
+    headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event, path: '/tr/?private=1', lang: 'tr' }),
+  });
+  const res = await onRequestPost({ request, env: { FEEDBACK_BUCKET: bucket } });
+  assert.equal(res.status, 202);
+  const [rec] = bucket.items.values();
+  assert.equal(rec.path, '/tr/');
+  assert.equal(rec.lang, 'tr');
+  assert.equal(rec.event, event);
+}
+
 // 5) Accepts valid app_update_completed from all Tauri origins & desk2d.com/app/, stores ONLY allowlisted fields + CF country/region/timezone
 {
   for (const origin of [
@@ -716,4 +732,4 @@ function attachCf(req, cf) {
   assert.deepEqual(Object.keys([...bucket.items.values()][0]).sort(),['channel','country','counts','day','event','schema']);
   assert.equal((await post({purpose:'work',sector:'metal',counts:{answer:1}})).status,202);
 }
-console.log('✔ /api/track function tests passed (15/15)');
+console.log('✔ /api/track function tests passed (including Turkish landing events)');
