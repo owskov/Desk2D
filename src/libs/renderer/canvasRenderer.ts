@@ -1922,15 +1922,29 @@ function measureDimLabelRow(ctx: CanvasRenderingContext2D, row: string, fontSize
 // Draw one centred label row at (0, y). ⌒ is stroked instead of taken from a
 // font, so a platform without the glyph never shows an empty box.
 function drawDimLabelRow(ctx: CanvasRenderingContext2D, row: string, y: number, fontSize: number): void {
+  fillTextWithArcSymbol(ctx, row, 0, y, fontSize, 'center');
+}
+
+// fillText on an alphabetic baseline, but with ⌒ drawn as a stroke. Used for
+// dimension rows and for TEXT entities (a DIMARC label reopened from DXF/DWG).
+function fillTextWithArcSymbol(
+  ctx: CanvasRenderingContext2D,
+  row: string,
+  x0: number,
+  y: number,
+  fontSize: number,
+  align: 'left' | 'center' | 'right',
+): void {
   if (!row.includes(ARC_LENGTH_SYMBOL)) {
-    ctx.fillText(row, 0, y);
+    ctx.fillText(row, x0, y);
     return;
   }
   ctx.save();
   ctx.textAlign = 'left';
   const runs = splitArcSymbolRuns(row).map(run =>
     ({ run, advance: run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM * fontSize : ctx.measureText(run.text).width }));
-  let x = -runs.reduce((sum, r) => sum + r.advance, 0) / 2;
+  const total = runs.reduce((sum, r) => sum + r.advance, 0);
+  let x = x0 - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
   const { start, control, end } = ARC_SYMBOL_CURVE_EM;
   for (const { run, advance } of runs) {
     if (run.kind === 'text') ctx.fillText(run.text, x, y);
@@ -2280,7 +2294,7 @@ function drawEntity(
       ctx.textAlign = entity.align;
       ctx.textBaseline = 'alphabetic';
       ctx.setLineDash([]);
-      ctx.fillText(textStr, 0, 0);
+      fillTextWithArcSymbol(ctx, textStr, 0, 0, fontSize, entity.align);
       ctx.restore();
       break;
     }

@@ -151,25 +151,43 @@ const DIM_FONT = 'Inter, Arial, sans-serif';
 // draws the symbol as a stroke, like the PDF stroke font, so viewers without the
 // glyph never show an empty box. The remaining characters stay searchable text.
 function svgDimLabelRow(row: string, x: number, y: number, em: number, color: string): string {
-  const yAt = (v: number) => fmt(-v);
+  return svgTextWithArcSymbol(row, x, -y, em, color, 'center', `font-family="${DIM_FONT}"`);
+}
+
+// A single text row in SVG coordinates (y down, baseline at ySvg). Without ⌒ it
+// stays one <text>; with ⌒ the symbol becomes a stroked path and the other runs
+// stay text. Used for dimension rows and TEXT entities (a reopened DXF/DWG label).
+function svgTextWithArcSymbol(
+  row: string,
+  x: number,
+  ySvg: number,
+  em: number,
+  color: string,
+  align: 'left' | 'center' | 'right',
+  fontAttrs: string,
+  transform = '',
+): string {
+  const tf = transform ? ` transform="${transform}"` : '';
   if (!row.includes(ARC_LENGTH_SYMBOL)) {
-    return `<text x="${fmt(x)}" y="${yAt(y)}" fill="${color}" font-family="${DIM_FONT}" font-size="${fmt(em)}" text-anchor="middle">${escXml(row)}</text>`;
+    const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
+    return `<text x="${fmt(x)}" y="${fmt(ySvg)}" fill="${color}" ${fontAttrs} font-size="${fmt(em)}" text-anchor="${anchor}"${tf}>${escXml(row)}</text>`;
   }
   const runs = splitArcSymbolRuns(row).map(run =>
     ({ run, advance: (run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM : helveticaAdvanceEm(run.text)) * em }));
-  let cursor = x - runs.reduce((sum, r) => sum + r.advance, 0) / 2;
+  const total = runs.reduce((sum, r) => sum + r.advance, 0);
+  let cursor = x - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
   const { start, control, end } = ARC_SYMBOL_CURVE_EM;
   const parts: string[] = [];
   for (const { run, advance } of runs) {
     if (run.kind === 'text') {
-      parts.push(`<text x="${fmt(cursor)}" y="${yAt(y)}" fill="${color}" font-family="${DIM_FONT}" font-size="${fmt(em)}">${escXml(run.text)}</text>`);
+      parts.push(`<text x="${fmt(cursor)}" y="${fmt(ySvg)}" fill="${color}" ${fontAttrs} font-size="${fmt(em)}">${escXml(run.text)}</text>`);
     } else {
-      const d = `M ${fmt(cursor + start.x * em)} ${yAt(y + start.y * em)} Q ${fmt(cursor + control.x * em)} ${yAt(y + control.y * em)} ${fmt(cursor + end.x * em)} ${yAt(y + end.y * em)}`;
+      const d = `M ${fmt(cursor + start.x * em)} ${fmt(ySvg - start.y * em)} Q ${fmt(cursor + control.x * em)} ${fmt(ySvg - control.y * em)} ${fmt(cursor + end.x * em)} ${fmt(ySvg - end.y * em)}`;
       parts.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(ARC_SYMBOL_STROKE_EM * em)}" fill="none" stroke-linecap="round" data-glyph="arc-length"/>`);
     }
     cursor += advance;
   }
-  return `<g aria-label="${escXml(row)}">${parts.join('')}</g>`;
+  return `<g aria-label="${escXml(row)}"${tf}>${parts.join('')}</g>`;
 }
 
 function arcLabelBoxes(rows: string[], pos: Point2D, step: number, em: number, lw: number, opts: RenderOptions) {
@@ -367,6 +385,15 @@ function renderEntitySvg(
             .join(' ');
           if (d) out.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(lw)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`);
         }
+        break;
+      }
+      if (resolvedText.includes(ARC_LENGTH_SYMBOL)) {
+        const tfParts = [`translate(${fmt(entity.position.x)} ${Y(entity.position.y)})`];
+        if (hasRot) tfParts.push(`rotate(${fmt(rotDeg)})`);
+        if (hasObl) tfParts.push(`skewX(${fmt(-oblDeg)})`);
+        if (hasWf) tfParts.push(`scale(${fmt(wf)} 1)`);
+        out.push(svgTextWithArcSymbol(resolvedText, 0, 0, entity.height * 1.15, color, entity.align,
+          `font-family="${svgFont}"${weightAttr}${italicAttr}`, tfParts.join(' ')));
         break;
       }
       if (hasWf || hasObl) {

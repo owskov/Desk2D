@@ -198,6 +198,19 @@ for (const [format, roundTrip] of Object.entries(read)) {
       expect(result.entities.filter(e => e.type === 'text').map(t => t.text)).toEqual([label]);
     });
 
+    it('exports the reopened label to SVG with ⌒ as a stroke, never as a font glyph', async () => {
+      const result = await roundTrip(drawing(45, [], '<>'));
+      const svg = exportDocumentToSvg(result);
+      const texts = [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(m => m[1]);
+      expect(texts.join('')).not.toContain('⌒');
+      const glyphs = svg.match(/data-glyph="arc-length"/g) ?? [];
+      expect(glyphs).toHaveLength(label.includes('⌒') ? 1 : 0);
+      if (label.includes('⌒')) {
+        expect(svg).toContain(`aria-label="${label}"`);
+        expect(texts).toContain('94.25');
+      }
+    });
+
     it('merges repeated gaps and trims both ends across zero without changing the sweep direction', async () => {
       // Narrow override keeps the label off the arc, isolating the manual gaps.
       const pieces = arcs(await roundTrip(drawing(315, [at(315), at(0), at(0), at(45)], '1')));

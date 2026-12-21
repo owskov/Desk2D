@@ -169,3 +169,41 @@ describe('DIMARC label clearance', () => {
     expect(render(0, 2, 'angular').rectangles).toHaveLength(0);
   });
 });
+
+// A DIMARC exported to DXF/DWG comes back as a TEXT entity "⌒94.25" (#176).
+describe('TEXT entity with the arc-length symbol', () => {
+  it.each(['left', 'center', 'right'] as const)('strokes ⌒ instead of asking a font for it (%s)', align => {
+    const doc = createBlankDocument();
+    doc.entities = [{
+      id: 't', type: 'text', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1,
+      position: { x: 0, y: 0 }, text: '⌒94.25', height: 10, rotation: 0, align,
+    }];
+    doc.camera = { x: 0, y: 0, zoom: 2 };
+    doc.settings.gridVisible = false;
+    const fontSize = 10 * 2 * 1.15;
+    const width = 40;
+    const texts: { s: string; x: number }[] = [];
+    const glyphs: number[] = [];
+    let cursor: number[] = [];
+    let glyph: number[] | null = null;
+    const ctx = new Proxy({
+      beginPath() { glyph = null; },
+      moveTo(x: number, y: number) { cursor = [x, y]; },
+      quadraticCurveTo() { glyph = cursor; },
+      stroke() { if (glyph) glyphs.push(glyph[0] - 0.08 * fontSize); },
+      measureText() { return { width }; },
+      fillText(s: string, x: number) { if (s.includes('94')) texts.push({ s, x }); },
+    }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D;
+    renderCadScene(ctx, 1920, 1080, doc, {
+      selectedIds: new Set(), hoveredId: null, hoveredGrip: null, activeGrip: null, previewEntities: [],
+      rubberBands: [], selectionBox: null, snap: null, cursorScreen: null, cursorWorld: null,
+      basePoint: null, activeCommand: null, theme: 'dark', showCrosshair: false,
+    });
+    expect(texts).toEqual([{ s: '94.25', x: expect.any(Number) }]);
+    expect(glyphs).toHaveLength(1);
+    const total = 0.68 * fontSize + width;
+    const left = align === 'left' ? 0 : align === 'center' ? -total / 2 : -total;
+    expect(glyphs[0]).toBeCloseTo(left, 8);
+    expect(texts[0].x).toBeCloseTo(left + 0.68 * fontSize, 8);
+  });
+});
