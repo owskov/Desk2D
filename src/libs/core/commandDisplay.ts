@@ -30,6 +30,15 @@ const instructions = new Map([
 export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?: string }, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
   if (lang === 'da' && promptDa) return promptDa;
+  // These pick instructions include the command prefix in the translation key.
+  if (prompt.startsWith('ARRAY: ') || prompt.startsWith('ARRAYPATH: ')) return trUi(prompt, lang);
+  if (lang === 'da' && prompt.startsWith('ARRAY')) {
+    if (prompt === 'ARRAY Select objects (click to pick, Enter when done):') return 'ARRAY Vælg objekter med klik. Afslut med Enter.';
+    if (prompt === 'ARRAYEDIT: Click any object of an array made with Array:') return 'ARRAYEDIT: Klik på et objekt i mønstret.';
+    return prompt
+      .replace(/^ARRAY \((\d+) selected\) Click more objects or press Enter to continue:$/, 'ARRAY ($1 valgt) Vælg flere eller tryk Enter.')
+      .replace(/^ARRAY (\d+) object\(s\) selected — click more or press Enter:$/, 'ARRAY ($1 valgt) Vælg flere eller tryk Enter.');
+  }
   const start = prompt.indexOf(' ') + 1;
   if (prompt.startsWith('HATCH Pick internal point (')) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));
@@ -56,6 +65,12 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
 }
 
 const messages = new Map([
+  ['ARRAY: No object at click point. Click object or press Enter when done.', 'ARRAY: Intet objekt her. Klik på et objekt eller afslut med Enter.'],
+  ['ARRAY: Object is on a locked layer.', 'ARRAY: Objektet ligger på et låst lag.'],
+  ['ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.', 'ARRAYEDIT: Klik på et objekt i mønstret for at redigere det.'],
+  ['ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.', 'ARRAYEDIT: Ret rækker, kolonner, afstand eller antal, og klik på Opdatér mønster.'],
+  ['ARRAYEDIT: That object is not part of an array made with Array — click an array member.', 'ARRAYEDIT: Objektet er ikke en del af et mønster. Klik på et objekt i et mønster.'],
+  ['ARRAYEDIT: The array no longer exists.', 'ARRAYEDIT: Mønstret findes ikke længere.'],
   ['ROTATE: Type the reference angle in degrees and press Enter.', 'ROTATE: Indtast referencevinklen i grader og tryk Enter.'],
   ['Nothing to undo.', 'Intet at fortryde.'],
   ['Nothing to redo.', 'Intet at gentage.'],
@@ -100,6 +115,16 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
+  if (line.startsWith('ARRAY')) return line
+    .replace(/^ARRAY: (\d+) object\(s\) selected\.$/, 'ARRAY: $1 valgt.')
+    .replace(/^ARRAY: Polar center set to \(([^)]+)\)\.$/, 'ARRAY: Centrum for polært mønster sat til ($1).')
+    .replace(/^ARRAY \(Polar\): Created (\d+) associative copies \((\d+) total items over ([-\d.]+)°\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
+      (_, copies, count, angle) => `ARRAY (Polar): Oprettet ${copies} ${copies === '1' ? 'tilknyttet kopi' : 'tilknyttede kopier'} (${count} elementer over ${angle}°). Redigér med ARRAYEDIT (AE).`)
+    .replace(/^ARRAY \(Rectangular\): Created (\d+) associative copies \((\d+×\d+)\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
+      'ARRAY (Rektangulær): Tilknyttede kopier oprettet: $1 ($2). Redigér med ARRAYEDIT (AE).')
+    .replace(/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Mønstret er opdateret ($1 elementer).')
+    .replace(/^ARRAYEDIT: This array was moved after it was made — the dialog uses its real center ([-\d.]+, [-\d.]+)\.$/,
+      'ARRAYEDIT: Mønstret er flyttet. Panelet bruger det aktuelle centrum ($1).');
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,

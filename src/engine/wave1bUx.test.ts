@@ -105,6 +105,27 @@ describe('UX Wave 1B — Hatch gap repair, Array live ghost preview, Plot auto-d
     expect(doc.entities).toHaveLength(2); // strictly non-mutating
   });
 
+  it.each([[1, 8], [2, 8], [1, 251], [2, 127]])('counts only copies when editing %i originals at %i positions', (sources, count) => {
+    const doc = createBlankDocument('Polar');
+    const originals = Array.from({ length: sources }, (_, i) => ({
+      ...makeBaseProps(doc), id: 'src' + i, type: 'circle' as const, center: { x: 90 + 25 * i, y: 0 }, radius: 9,
+    }));
+    doc.entities = originals;
+    const ids = new Set(originals.map(e => e.id));
+    const params = { kind: 'polar' as const, center: { x: 0, y: 0 }, count, fillDeg: 360, rotateItems: true };
+    const create = computeArrayGhostPreview(doc, ids, params);
+    const initial = computeArrayGhostPreview(doc, ids, { ...params, count: 6 });
+    const arrayMeta = { arrayId: 'polar', kind: params.kind, center: params.center, count: 6, fillAngleDeg: 360, rotateItems: true, sourceIds: [...ids] };
+    doc.entities = [...initial.ghosts, ...originals].map(e => ({ ...e, arrayMeta }));
+    const edit = computeArrayGhostPreview(doc, new Set(), params, 'polar');
+    expect(edit.totalCopies).toBe((count - 1) * sources);
+    expect(edit.totalCopies).toBe(create.totalCopies);
+    expect(edit.truncated).toBe(create.truncated);
+    expect(edit.ghosts).toHaveLength(create.ghosts.length);
+    expect(edit.ghosts.every(e => !ids.has(e.id))).toBe(true);
+    expect(doc.entities).toHaveLength(6 * sources);
+  });
+
   it('darkens pale yellow/cyan plot colors for white paper while keeping hue and leaving dark colors untouched', () => {
     const yellowDark = darkenLightPlotColor('#facc15');
     const rgb = hexToRgb(yellowDark)!;

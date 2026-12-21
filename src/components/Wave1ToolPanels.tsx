@@ -864,12 +864,14 @@ export function computeArrayGhostPreview(
             ? { pathSpacing: params.pathVal, rotateItems: params.pathAlign }
             : { count: Math.max(2, Math.round(params.pathVal)), rotateItems: params.pathAlign };
     const updated = updateAssociativeArray(doc, editArrayId, patch);
+    // The originals are already on the canvas. Use the rebuilt metadata, including inferred legacy sources.
     const members = updated.doc.entities.filter((e) => e.arrayMeta?.arrayId === editArrayId);
-    const totalCopies = members.length;
+    const originals = new Set(members[0]?.arrayMeta?.sourceIds);
+    const copies = members.filter((e) => !originals.has(e.id));
     return {
-      ghosts: members.slice(0, ARRAY_PREVIEW_CAP),
-      totalCopies,
-      truncated: totalCopies > ARRAY_PREVIEW_CAP,
+      ghosts: copies.slice(0, ARRAY_PREVIEW_CAP),
+      totalCopies: copies.length,
+      truncated: copies.length > ARRAY_PREVIEW_CAP,
     };
   }
 
@@ -1101,11 +1103,12 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
       id="array"
       title={
         editing
-          ? `Edit Array (${editMembers.length} items)`
-          : `Array (${selectedCount} selected object${selectedCount === 1 ? '' : 's'})`
+          ? trBi(`Edit Array (${editMembers.length} items)`, `Redigér mønster (${editMembers.length} elementer)`, uiLang)
+          : trBi(`Array (${selectedCount} selected object${selectedCount === 1 ? '' : 's'})`,
+              `Mønster (${selectedCount} ${selectedCount === 1 ? 'valgt objekt' : 'valgte objekter'})`, uiLang)
       }
       commandBadge={editing ? 'ARRAYEDIT' : 'ARRAY'}
-      subtitle={tr("Live preview on canvas before committing")}
+      subtitle={trBi('Live preview on canvas before committing', 'Se resultatet på tegningen, før du bekræfter', uiLang)}
       uiLang={uiLang}
       onClose={onClose}
       footer={
@@ -1134,7 +1137,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
               onClose();
             }}
           >
-            {editing ? 'Update Array' : 'Generate Array'}
+            {editing ? trBi('Update Array', 'Opdatér mønster', uiLang) : trBi('Generate Array', 'Opret mønster', uiLang)}
           </button>
         </div>
       }
@@ -1157,7 +1160,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
             ? preview.truncated
               ? trFmt("Live preview: showing {v0} of {v1} copies", { v0: ARRAY_PREVIEW_CAP, v1: preview.totalCopies }, uiLang)
               : uiLang === 'da'
-                ? `Live preview: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'kopi' : 'kopier'}`
+                ? `Forhåndsvisning: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'kopi' : 'kopier'}`
                 : `Live preview: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'copy' : 'copies'}`
             : tr("Adjust values to preview copies on canvas")}
         </div>

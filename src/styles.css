@@ -1077,6 +1077,16 @@ html, body, #root {
 .drafting-prompt > button {
   pointer-events: auto;
 }
+/* Keep the selection count and cancel button together, above picks near the top edge. */
+.drafting-prompt.array-prompt {
+  padding: 2px 8px;
+}
+.canvas-banner-stack:not(.split-vports) > .array-prompt:first-child {
+  margin-top: -8px;
+}
+.split-vports > .array-prompt:last-child {
+  margin-bottom: -8px;
+}
 .drafting-prompt.clear-target:not(:hover):not(:focus-within) {
   background: transparent;
   border-color: transparent;

@@ -9629,7 +9629,7 @@ export const App: React.FC = () => {
                 step: 0,
                 points: [],
                 options: [],
-                prompt: trBi("ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):", "ARRAY: Klik centerpunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
+                prompt: 'ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):',
               });
             }}
             onStartPickArrayPath={() => {
@@ -9639,7 +9639,7 @@ export const App: React.FC = () => {
                 step: 0,
                 points: [],
                 options: [],
-                prompt: trBi("ARRAYPATH: Click a line, arc, circle, polyline or spline on canvas (Esc to cancel):", "ARRAYPATH: Klik en linje, bue, cirkel, polylinje eller spline på tegningen (Esc fortryd):", uiLang),
+                prompt: 'ARRAYPATH: Click a line, arc, circle, polyline or spline on canvas (Esc to cancel):',
               });
             }}
             onArrayRect={(rows, cols, rowSp, colSp) => {
