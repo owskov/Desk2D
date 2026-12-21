@@ -152,7 +152,7 @@ const ToolBtn: React.FC<{
   cmd: string;
   label: string;
   ariaLabel?: string;
-  icon?: string;
+  icon?: string | false;
   large?: boolean;
   onClick?: () => void;
   title?: string;
@@ -208,7 +208,7 @@ const ToolBtn: React.FC<{
       }}
       title={computedTitle}
     >
-      <CadIcon name={icon ?? cmd} size={large ? 20 : 15} />
+      {icon !== false && <CadIcon name={icon ?? cmd} size={large ? 20 : 15} />}
       <span>{localizedLabel}</span>
     </button>
   );
@@ -1706,13 +1706,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="PURGE" label={tr("Purge")} icon="ERASE" />
                   <ToolBtn cmd="OVERKILL" label={tr("Overkill")} icon="TRIM" />
                   <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
+                    <span style={{ width: 16, textAlign: 'center', color: 'var(--accent)', font: '600 12px monospace' }}>
+                      {doc.settings.units}
+                    </span>
                     <ToolBtn
                       cmd="UNITS"
+                      icon={false}
                       label={tr("Units & Scale")}
                       ariaLabel={`${tr("Units & Scale")} ${doc.settings.units}`}
                       onClick={() => props.onOpenDialog('units', 'drawingUnits')}
                     />
-                    <span style={{ color: 'var(--accent)', fontSize: 11, fontWeight: 600 }}>{doc.settings.units}</span>
                   </label>
                 </div>
               </div>
