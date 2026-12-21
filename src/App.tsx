@@ -4592,7 +4592,7 @@ export const App: React.FC = () => {
         const unitLabel = format === 'pdf-merged' || format === 'pdf-zip' ? 'sheet(s)' : 'drawing(s)';
         appendLogs([
           `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
-          ...result.notices.slice(0, 3).map((n) => `Batch export notice: ${n}.`),
+          ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${n.replace(/\.+$/, '')}.`),
         ]);
       } catch (err) {
         appendLogs([`Batch export error: ${(err as Error).message}`]);
@@ -5717,8 +5717,11 @@ export const App: React.FC = () => {
       if (res.exportAction === 'new') handleNewBlankDrawing();
       else if (res.exportAction === 'dwg') handleExportDwg();
       else if (res.exportAction === 'dwgModern') {
-        void exportDocumentToDwgModern(doc, { version: 'AC1032', includeCompanionDxf: true })
-          .then((out) => {
+        void (async () => {
+          const { arrayNotice } = inspectDxfExport(doc, uiLang);
+          if (arrayNotice && !(await confirmArrayCopy(arrayNotice))) return;
+          try {
+            const out = await exportDocumentToDwgModern(doc, { version: 'AC1032', includeCompanionDxf: true });
             void downloadBlobWithUsage(
               new Blob([out.bytes as unknown as BlobPart], { type: 'application/octet-stream' }),
               `${doc.name}.dwg`,
@@ -5733,12 +5736,13 @@ export const App: React.FC = () => {
             }
             appendLogs([
               `DWGOUTMODERN: Exported ${out.actualVersion} binary DWG (${out.bytes.byteLength} bytes)${out.companionDxf ? ' + AC1015 companion DXF' : ''}.`,
+              ...(out.companionDxf && arrayNotice ? [arrayNotice] : []),
               ...out.warnings,
             ]);
-          })
-          .catch((err) => {
+          } catch (err) {
             appendLogs([`DWGOUTMODERN failed: ${err instanceof Error ? err.message : String(err)}`]);
-          });
+          }
+        })();
       }
       else if (res.exportAction === 'dxf') handleExportDxf();
       else if (res.exportAction === 'svg') handleExportSvg();
@@ -5886,6 +5890,8 @@ export const App: React.FC = () => {
       openModal,
       openPropsPanel,
       openLayersPanel,
+      confirmArrayCopy,
+      uiLang,
     ],
   );
 
@@ -10204,6 +10210,7 @@ export const App: React.FC = () => {
         onDownloadBlob={(blob, filename) =>
           downloadBlobWithUsage(blob, filename, filename, dialog)
         }
+        onConfirmArrayCopy={confirmArrayCopy}
         onRunHostAction={handleRunHostAction}
         onSaveLayout={(cfg) => {
           commitDocChange(

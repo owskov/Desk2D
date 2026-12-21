@@ -7523,6 +7523,20 @@ html, body, #root {
   display: flex;
   gap: 4px;
 }
+.batch-select-actions .mini-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 22px;
+  height: auto;
+  padding: 2px 8px;
+}
+.package-mode-tabs .mini-btn {
+  flex: 1 0 auto;
+  min-height: 24px;
+  height: auto;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
 .batch-tab-checklist {
   display: flex;
   flex-direction: column;
@@ -10368,6 +10382,17 @@ div.ribbon-smart-wide {
 
 .danger-btn:hover {
   background: #b91c1c !important;
+}
+
+.primary-btn {
+  background: var(--accent-strong);
+  color: var(--text-on-strong);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.primary-btn:hover {
+  filter: brightness(1.08);
 }
 
 /* ==========================================================================

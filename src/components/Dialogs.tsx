@@ -212,6 +212,7 @@ interface DialogsProps {
   onUpdateDefaultDrawingFormat: (format: DefaultDrawingFormat) => void;
   showPreviewFeatures: boolean;
   onUpdateShowPreviewFeatures: (enabled: boolean) => void;
+  onConfirmArrayCopy?: (message: string) => Promise<boolean>;
   hiddenRibbonTabs: readonly RibbonTabId[];
   onUpdateHiddenRibbonTabs: (hiddenTabs: RibbonTabId[]) => void;
   commandLearningHints: boolean;
@@ -806,6 +807,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onClose={onClose}
             onDownloadBlob={props.onDownloadBlob}
             onLog={props.onLog}
+            onConfirmArrayCopy={props.onConfirmArrayCopy}
           />
         )}
         {V3_DIALOG_SET.has(dialog) && (
