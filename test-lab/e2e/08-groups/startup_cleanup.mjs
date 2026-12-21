@@ -101,6 +101,13 @@ export default {
       await welcome.waitFor();
       await page.waitForTimeout(500); // Beyond the native file activation grace period.
       assert(!await setup.count() && await pulse() === 'none', 'Explicit opt-out did not survive restart');
+      await page.getByTestId('ribbon-settings').click();
+      const progress = page.locator('.progress-settings');
+      const extended = progress.getByTestId('settings-progress-toggle');
+      await extended.waitFor();
+      assert(await extended.isChecked(), 'Saved extended statistics must be shown by the labelled checkbox');
+      assert(!/^(On|Slået til)$/m.test(await progress.innerText()), 'Statistics status must identify what is enabled');
+      await esc();
       await welcome.click();
       assert(await hide.isChecked(), 'Reopening reset the startup preference');
       await hide.uncheck();

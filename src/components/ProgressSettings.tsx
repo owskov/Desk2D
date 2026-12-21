@@ -135,7 +135,6 @@ export function ProgressSettings({ da, onDisableUsage }: { da: boolean; onDisabl
           {da ? 'Gem svar' : 'Save answers'}
         </button>
       </details>}
-      {choice === true && <span role="status">{da ? 'Slået til' : 'On'}</span>}
       {error}
     </div>
   );
