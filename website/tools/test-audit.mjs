@@ -648,6 +648,7 @@ try {
         ];
         // Shown in English in every app language (card title and the DIST read-out), plus typed input and values.
         const LITERAL_LABELS = ['Desk2D Project', 'Distance', 'RECTANG', '0,0', '@100,60', '.f2d', 'dX = 100.00', 'dY = 60.00'];
+        let introOk = true;
         for (const intro of INTRO_LANGUAGES) {
           const route = `/${intro.path}/`;
           const html = routeHtml.get(route);
@@ -686,11 +687,13 @@ try {
           if (problems.length) {
             console.log(`✖ ${route}: ${problems.join('; ')}`);
             ok = false;
+            introOk = false;
           }
         }
         if (!routeHtml.get('/zh/').includes('<h1>立即开始<wbr>按尺寸绘图。</h1>')) {
           console.log('✖ Chinese headline break is missing');
           ok = false;
+          introOk = false;
         }
         // EN/DA: one globe link in the top bar to the footer list, which names the current language and all others.
         for (const [route, self, other] of [['/', 'English', '/da/'], ['/da/', 'Dansk', '/']]) {
@@ -702,9 +705,10 @@ try {
               !INTRO_LANGUAGES.every((l) => list.includes(`href="/${l.path}/" hreflang="${l.hreflang}" lang="${l.htmlLang}"`))) {
             console.log(`✖ ${route}: language link or footer language list is incomplete`);
             ok = false;
+            introOk = false;
           }
         }
-        console.log(`✔ verified ${INTRO_LANGUAGES.length} introduction pages (${introRoutes.join(', ')}): app labels, links, consent, hreflang, sitemap`);
+        if (introOk) console.log(`✔ verified ${INTRO_LANGUAGES.length} introduction pages (${introRoutes.join(', ')}): app labels, links, consent, hreflang, sitemap`);
         const brokenFragments = [];
         for (const [route, html] of routeHtml.entries()) {
           for (const m of html.matchAll(/href="([^"]*#[^"]+)"/g)) {

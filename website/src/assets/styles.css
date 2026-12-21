@@ -1808,3 +1808,10 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
 .zh-page .tr-hero h1 { word-break: keep-all; }
 .zh-page p, .zh-page h2 { text-wrap: pretty; }
 .zh-page .cookie-dialog__policy { font-family: inherit; }
+/* Introduction pages: the language bar lists every page. On phones the chips are narrower and the brand shows only
+   its mark, so the bar keeps the same height as with four languages. */
+@media (max-width: 560px) {
+  .tr-bar nav:last-of-type { gap: 4px; }
+  .tr-bar nav:last-of-type .topbar__lang { padding-inline: 7px; }
+  .tr-page header.tr-bar .brand-lockup__name { display: none; }
+}
