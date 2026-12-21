@@ -7548,6 +7548,16 @@ html, body, #root {
   border-radius: 6px;
   background: var(--bg-chrome);
 }
+.modal-batch-export .batch-tab-row,
+.modal-batch-export .check-row {
+  flex-direction: row;
+  text-align: left;
+  min-width: 0;
+}
+.modal-batch-export input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+}
 .batch-tab-row {
   display: flex;
   align-items: center;
@@ -10370,8 +10380,18 @@ div.ribbon-smart-wide {
 
 .confirm-dialog-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.confirm-dialog-footer .mini-btn {
+  flex: 0 1 auto;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .danger-btn {

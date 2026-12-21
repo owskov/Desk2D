@@ -14,6 +14,10 @@ import {
 } from '@export/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { PdfExportButton } from './PdfExportButton';
+import { DwgHiddenGuardDialog } from './DwgHiddenGuardDialog';
+import { hiddenDwgExportEntries, type HiddenDwgExportMode } from '@export/hiddenDwgSave';
+import type { BatchSource } from './batchSelection';
 
 export interface FileTabSummary {
   readonly tabId: string;
@@ -493,6 +497,7 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
 export interface SaveAsDialogProps {
   open: boolean;
   dxfArrayNotice?: string;
+  dwgWarning?: string;
   desktop?: boolean;
   initialName: string;
   initialFormat: DefaultDrawingFormat;
@@ -559,6 +564,7 @@ const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
 export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   open,
   dxfArrayNotice,
+  dwgWarning,
   desktop = false,
   initialName,
   initialFormat,
@@ -597,10 +603,11 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   const arrayCopy = format === 'dxf' && dxfArrayNotice;
   const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
   const safePreview = `${sanitizeDrawingBaseName(name, 'Drawing1')}.${format}`;
+  const warning = format === 'dwg' ? dwgWarning : undefined;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || warning) return;
     onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab && !copy2018 && !arrayCopy, copy2018);
   };
 
@@ -684,7 +691,15 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               </label>
             )}
 
-            {error && (
+            {warning && (
+              <div className="file-action-notice warning" role="alert">
+                <span style={{ overflowWrap: 'anywhere' }}>{warning}</span>
+                <button type="button" className="mini-btn" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setFormat('f2d')}>
+                  {da ? 'Vælg .f2d' : 'Choose .f2d'}
+                </button>
+              </div>
+            )}
+            {error && !warning && (
               <div className="file-action-notice" role="alert" data-testid="save-as-error" style={{ marginTop: 10 }}>
                 {error}
               </div>
@@ -698,7 +713,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               <button type="button" className="btn-secondary" onClick={onClose}>
                 {tr("Cancel")}
               </button>
-              <button type="submit" className="btn-primary" data-testid="save-as-confirm-btn" disabled={busy} aria-busy={busy}>
+              <button type="submit" className="btn-primary" data-testid="save-as-confirm-btn" disabled={busy || !!warning} aria-busy={busy}>
                 {busy ? (tr("Saving …")) : trFmt("Save {v0}", { v0: safePreview }, uiLang)}
               </button>
             </div>
@@ -714,15 +729,16 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
 export interface BatchExportDialogProps {
   open: boolean;
   initialFormat: BatchExportFormat;
-  tabs: ReadonlyArray<FileTabSummary>;
+  tabs: ReadonlyArray<FileTabSummary & { source: BatchSource }>;
   uiLang?: AppLanguage;
   onClose: () => void;
   onExport: (
-    selectedTabIds: string[],
+    sources: BatchSource[],
     format: BatchExportFormat,
     pdfConfig: BatchPdfConfig,
     archiveBaseName: string,
-  ) => void;
+    hiddenDwgMode?: HiddenDwgExportMode,
+  ) => boolean | Promise<boolean>;
 }
 
 const BATCH_FORMAT_TABS: ReadonlyArray<{ id: BatchExportFormat; labelEn: string; labelDa: string }> = [
@@ -777,19 +793,40 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const [includeLayers, setIncludeLayers] = useState(true);
   const [pdfA, setPdfA] = useState(false);
   const [includeAllLayouts, setIncludeAllLayouts] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [pendingDwgGuard, setPendingDwgGuard] = useState(false);
+  const wasOpen = useRef(false);
 
-  useEffect(() => {
-    if (!open) return;
+  React.useLayoutEffect(() => {
+    const opening = open && !wasOpen.current;
+    wasOpen.current = open;
+    if (!opening) return;
+    setFailed(false);
+    setPendingDwgGuard(false);
     setFormat(initialFormat);
     setSelectedIds(new Set(tabs.map((t) => t.tabId)));
     setArchiveBaseName(defaultArchiveNameForFormat(initialFormat));
     setUserEditedName(false);
   }, [open, initialFormat, tabs]);
 
+  const isPdf = format === 'pdf-merged' || format === 'pdf-zip';
+  const isDwgZip = format === 'dwg-zip';
+  const selectedTabs = useMemo(() => tabs.filter(t => selectedIds.has(t.tabId)), [tabs, selectedIds]);
+  const missing = selectedTabs.length !== selectedIds.size;
+  const pdfSources = useMemo(() => isPdf ? selectedTabs.map(t => ({
+    tabId: t.tabId, doc: t.source.doc, fileName: `${t.index + 1}. ${t.displayFileName}`, sheetNumber: '',
+  })) : null, [isPdf, selectedTabs]);
+  const hiddenDwgItems = useMemo(
+    () =>
+      isDwgZip
+        ? hiddenDwgExportEntries(
+            selectedTabs.map((t) => ({ name: `${t.index + 1}. ${t.displayFileName}`, doc: t.source.doc })),
+          )
+        : [],
+    [isDwgZip, selectedTabs],
+  );
   if (!open) return null;
 
-  const isPdf = format === 'pdf-merged' || format === 'pdf-zip';
-  const selectedTabs = tabs.filter((t) => selectedIds.has(t.tabId));
   const totalSheets = includeAllLayouts
     ? selectedTabs.reduce((acc, t) => acc + Math.max(1, t.layoutCount), 0)
     : selectedTabs.length;
@@ -812,11 +849,14 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (selectedTabs.length === 0) return;
-    onExport(
-      selectedTabs.map((t) => t.tabId),
+  const handleExport = async (hiddenDwgMode?: HiddenDwgExportMode) => {
+    if (missing || selectedTabs.length === 0) return;
+    if (isDwgZip && hiddenDwgItems.length > 0 && !hiddenDwgMode) {
+      setPendingDwgGuard(true);
+      return;
+    }
+    const exported = await onExport(
+      selectedTabs.map(t => t.source),
       format,
       {
         paperSize,
@@ -830,7 +870,9 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
         archiveBaseName: sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format)),
       },
       sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format)),
+      hiddenDwgMode,
     );
+    setFailed(!exported);
   };
 
   return (
@@ -854,7 +896,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={e => e.preventDefault()}>
           <div className="modal-body">
             <div className="batch-format-tabs" role="tablist">
               {BATCH_FORMAT_TABS.map((t) => (
@@ -913,7 +955,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                       onChange={() => toggleTab(t.tabId)}
                     />
                     <span className="batch-tab-name">
-                      {t.displayFileName}
+                      {t.index + 1}. {t.displayFileName}
                       {t.dirty ? ' *' : ''}
                       {t.beditBlockName ? ` [BEDIT: ${t.beditBlockName}]` : ''}
                     </span>
@@ -926,6 +968,17 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
               })}
             </div>
 
+            {(missing || failed) && (
+              <div role="alert" className="file-action-notice warning">
+                {missing
+                  ? (da ? 'En valgt tegning er lukket. Vælg tegningerne igen.' : 'A selected drawing closed. Select your drawings again.')
+                  : (da ? 'Eksporten blev stoppet. Kontrollér de valgte tegninger og prøv igen.' : 'Export stopped. Check the selected drawings and try again.')}
+                <button type="button" className="mini-btn" onClick={() => {
+                  setSelectedIds(new Set(selectedTabs.map(t => t.tabId)));
+                  setFailed(false);
+                }}>{da ? 'Brug det viste valg' : 'Use current selection'}</button>
+              </div>
+            )}
             {selectedTabs.length === 0 && (
               <div className="file-action-notice warning">
                 <span>
@@ -1019,6 +1072,13 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
               </div>
             )}
 
+            {hiddenDwgItems.length > 0 && (
+              <div role="note" className="file-action-notice warning">
+                {da
+                  ? `${hiddenDwgItems.length} valgt${hiddenDwgItems.length === 1 ? ' tegning' : 'e tegninger'} har skjulte objekter. Du vælger, om alle objekter skal vises, eller om kun synlige objekter skal eksporteres, før DWG-ZIP skrives.`
+                  : `${hiddenDwgItems.length} selected drawing${hiddenDwgItems.length === 1 ? '' : 's'} ha${hiddenDwgItems.length === 1 ? 's' : 've'} hidden objects. You will choose whether to show all objects or export visible objects only before writing the DWG ZIP.`}
+              </div>
+            )}
             <label className="form-field" style={{ marginTop: 10 }}>
               <span>{tr("Output File Name")}</span>
               <input
@@ -1043,21 +1103,34 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
               <button type="button" className="btn-secondary" onClick={onClose}>
                 {tr("Cancel")}
               </button>
-              <button
+              <PdfExportButton
                 type="submit"
-                className="btn-primary"
+                source={pdfSources}
+                lang={uiLang}
+                onExport={() => void handleExport()}
                 data-testid="batch-export-confirm-btn"
-                disabled={selectedTabs.length === 0}
+                disabled={missing || selectedTabs.length === 0}
               >
                 {format === 'pdf-merged'
                   ? tr("Export Merged PDF")
                   : format === 'pdf-zip'
                     ? tr("Export PDF ZIP")
                     : tr("Export ZIP")}
-              </button>
+              </PdfExportButton>
             </div>
           </div>
         </form>
+        <DwgHiddenGuardDialog
+          open={pendingDwgGuard}
+          items={hiddenDwgItems}
+          lang={uiLang}
+          kind="dwg"
+          onCancel={() => setPendingDwgGuard(false)}
+          onChoose={(chosen) => {
+            setPendingDwgGuard(false);
+            void handleExport(chosen);
+          }}
+        />
       </div>
     </div>
   );

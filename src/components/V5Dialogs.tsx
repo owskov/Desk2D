@@ -1,5 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
+import { PdfExportButton } from './PdfExportButton';
 import { arcEndpoints, arcSweepCCW, pt } from '@geom/index';
 import {
   AppLanguage,
@@ -205,10 +206,11 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     (initialList[0] ?? card)?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (card?.querySelector('dialog[open]')) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        if (!e.repeat) onClose();
         return;
       }
       if (e.key === 'Tab' && card) {
@@ -1001,11 +1003,11 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               >
                 {tss('Place Index Table on Canvas →', 'Placér arkliste på tegningen →')}
               </button>
-              <button
-                type="button"
-                className="btn-primary"
+              <PdfExportButton
+                source={sheetSet.sheets}
+                lang={uiLang}
                 disabled={sheetSet.sheets.length === 0}
-                onClick={() => {
+                onExport={() => {
                   try {
                     const source = sheetSetForDownload('pdf');
                     if (!source) return;
@@ -1023,7 +1025,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 }}
               >
                 {tss('Publish combined PDF', 'Publicér samlet PDF')}
-              </button>
+              </PdfExportButton>
             </>
           )}
           {tab === 'stdpart' && (

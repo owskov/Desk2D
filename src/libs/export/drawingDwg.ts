@@ -2,6 +2,7 @@ import { aciToHex, hexToClosestAci, type CadDocument, type CadEntity } from '@co
 import type { TauriInvokeFn } from '@core/appPreferences';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
+import { hiddenDwgObjects, prepareVisibleOnlyDwgDoc } from './hiddenDwgSave';
 
 function changesColor({ color }: { color?: string }) {
   if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return false;
@@ -11,8 +12,13 @@ function changesColor({ color }: { color?: string }) {
 
 /** All ordinary DWG saves use the same encoder and loss checks, including batch saves. */
 export function serializeDrawingDwg(doc: CadDocument) {
-  const report = writeDwgR2000WithReport(doc);
+  const hiddenCount = hiddenDwgObjects(doc);
+  const safeDoc = hiddenCount > 0 ? prepareVisibleOnlyDwgDoc(doc) : doc;
+  const report = writeDwgR2000WithReport(safeDoc);
   const notices: string[] = [];
+  if (hiddenCount > 0) {
+    notices.push(`Omitted ${hiddenCount} hidden object${hiddenCount === 1 ? '' : 's'} (hidden-only block definitions removed)`);
+  }
   if (report.skipped) notices.push('Objects omitted (' + Object.keys(report.skippedByType).join(', ') + ')');
   const lowered = Object.keys(report.simplified);
   if (lowered.length) notices.push('Converted to plain geometry (' + lowered.join(', ') + ')');

@@ -7,6 +7,7 @@ export interface ConfirmDialogRequest {
   detail?: string;
   confirmLabel: string;
   confirmTone?: 'danger' | 'primary';
+  defaultFocus?: 'cancel' | 'confirm';
   secondaryLabel?: string;
   cancelLabel?: string;
   onConfirm: () => void;
@@ -30,7 +31,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
 
   useEffect(() => {
     if (!request) return;
-    const target = request.confirmTone === 'danger' ? cancelBtnRef.current : confirmBtnRef.current;
+    const focusCancel = request.defaultFocus === 'cancel' || (!request.defaultFocus && request.confirmTone === 'danger');
+    const target = focusCancel ? cancelBtnRef.current : confirmBtnRef.current;
     target?.focus();
   }, [request]);
 

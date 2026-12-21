@@ -174,6 +174,7 @@ import {
   tryStartV4Command,
 } from './v4Commands';
 import { tryComputeCursorFreeCamPreview } from './camCommands';
+import { createVerbFirstPickState } from './annotatePlacement';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -1561,7 +1562,7 @@ export function startCommand(
       };
     }
     case 'ISOLATEOBJECTS': {
-      if (selectedIds.size === 0) return { nextState: null, logs: ['ISOLATEOBJECTS: Select objects to keep visible first.'] };
+      if (selectedIds.size === 0) return createVerbFirstPickState('ISOLATEOBJECTS', 'objects to keep visible');
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: d.entities.map((e) => ({ ...e, visible: selectedIds.has(e.id) })) }),
@@ -1570,7 +1571,7 @@ export function startCommand(
       };
     }
     case 'HIDEOBJECTS': {
-      if (selectedIds.size === 0) return { nextState: null, logs: ['HIDEOBJECTS: Select objects to hide first.'] };
+      if (selectedIds.size === 0) return createVerbFirstPickState('HIDEOBJECTS', 'objects to hide');
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (selectedIds.has(e.id) ? { ...e, visible: false } : e)) }),

@@ -22,6 +22,7 @@ import {
 } from '@core/paperSheet';
 import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
 import { DecimalInput } from './DecimalInput';
+import { PdfExportButton } from './PdfExportButton';
 import { useUiI18n } from './UiLanguageContext';
 
 /**
@@ -273,8 +274,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     onLog([`MVIEW: Arranged ${free} viewport(s) to fill the drawing area of "${activeLayout.name}" (locked viewports stay in place).`]);
   };
 
+  const selectedSheetIds = publishDoc.layouts.filter(l => publishIds.has(l.id)).map(l => l.id);
   const publish = () => {
-    const ids = publishDoc.layouts.filter((l) => publishIds.has(l.id)).map((l) => l.id);
+    const ids = selectedSheetIds;
     if (ids.length === 0) return;
     // Same title rule as Sheet Set: never print the "UNTITLED DRAWING" placeholder in the title block.
     const titledDoc: CadDocument = {
@@ -759,9 +761,12 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       </div>
       <div className="modal-footer">
         {section === 'publish' && (
-          <button type="button" className="btn-primary" data-testid="sheets-publish-btn" disabled={publishIds.size === 0} onClick={publish}>
-            {t(`Publish ${publishIds.size} sheet${publishIds.size === 1 ? '' : 's'} to PDF`, `Publicér ${publishIds.size} ark til PDF`)}
-          </button>
+          <PdfExportButton
+            source={sourceDoc} lang={uiLang} data-testid="sheets-publish-btn"
+            disabled={selectedSheetIds.length === 0} onExport={publish}
+          >
+            {t(`Publish ${selectedSheetIds.length} sheet${selectedSheetIds.length === 1 ? '' : 's'} to PDF`, `Publicér ${selectedSheetIds.length} ark til PDF`)}
+          </PdfExportButton>
         )}
         <button type="button" className="btn-secondary" onClick={onClose}>{t('Close', 'Luk')}</button>
       </div>

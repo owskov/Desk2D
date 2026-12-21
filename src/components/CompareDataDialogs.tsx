@@ -30,6 +30,7 @@ import {
   PreflightCategory,
   PreflightFix,
   getPreExportCheck,
+  isPreExportIssue,
   TableEntity,
   TraceOverlay,
 } from '@core/index';
@@ -802,7 +803,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
     }
   }, [confirmAudit, audit, onUxOverlayChange]);
 
-  const problems = cats.filter((c) => c.count > 0 && c.key !== 'hidden');
+  const problems = cats.filter(isPreExportIssue);
 
   const publishCategoryOverlay = (c: PreflightCategory, focusIdx?: number) => {
     if (!onUxOverlayChange) return;
@@ -915,7 +916,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
             ? (proposal?.changed
               ? (tr("Review the proposed cleanup below."))
               : (tr("No pre-export issues found. Use Clean & prepare to check for duplicate geometry.")))
-            : da ? `${problems.length} punkter skal kontrolleres. Intet ændres, før du vælger en rettelse.`
+            : da ? `${problems.length} ${problems.length === 1 ? 'punkt' : 'punkter'} skal kontrolleres. Intet ændres, før du vælger en rettelse.`
             : `${problems.length} ${problems.length === 1 ? 'item' : 'items'} to check before you send or export. Nothing changes until you choose a fix.`}
         </p>
         {!traceActive && !confirmAudit && <div className="export-cleanup">
@@ -940,7 +941,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
             </>}
             <button className="mini-btn" onClick={() => {setCleaning(false); setJoin(false);}}>{tr("Cancel preview")}</button>
           </>}
-          {!problems.length && !proposal?.changed && !(cleanup && 'error' in cleanup) && onRunHostAction && <button className="mini-btn" onClick={() => onRunHostAction('dxf')}>{tr("Export DXF")}</button>}
+          {!problems.some(c => c.key !== 'hidden') && !proposal?.changed && !(cleanup && 'error' in cleanup) && onRunHostAction && <button className="mini-btn" onClick={() => onRunHostAction('dxf')}>{tr("Export DXF")}</button>}
         </div>}
         {traceActive && (
           <p className="warning-box" data-testid="preflight-trace-active">
@@ -953,7 +954,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
             const showStepper = modeless && c.key !== 'hidden' && stepTotal > 1;
             const currentPos = activeCatKey === c.key ? Math.min(stepIdx, stepTotal - 1) : 0;
             return (
-              <li key={c.key} className={c.count > 0 && c.key !== 'hidden' ? 'has-issue' : ''} data-testid={`preflight-${c.key}`}>
+              <li key={c.key} className={isPreExportIssue(c) ? 'has-issue' : ''} data-testid={`preflight-${c.key}`}>
                 <div className="preflight-head">
                   <span className="preflight-badge">{c.count > 0 ? c.count : '✓'}</span>
                   <strong>{c.title}</strong>

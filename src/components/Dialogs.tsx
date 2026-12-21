@@ -45,6 +45,7 @@ import {
   filterVisibleRibbonTabs,
   getFeatureGraduationSummary,
   getPreExportCheck,
+  isPreExportIssue,
   getRibbonTabLabel,
   getTauriInvoke,
   getLocalizedHelpCategoryLabels,
@@ -93,6 +94,7 @@ import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { SuperHatchDialog } from './SuperHatchDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
+import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
 import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
 
@@ -204,6 +206,8 @@ interface DialogsProps {
   onStartCommandState?: (state: ActiveCommandState) => void;
   /** Write a WBLOCK file (block / selection / drawing) from the WBLOCK dialog. */
   onWBlockExport?: (req: WBlockRequest) => void;
+  /** Restore hidden objects in Model Space (used when user chooses "Show All & Export" in Package & Export). */
+  onRestoreHidden?: () => void;
   /** Currently active in-canvas BEDIT block name (used to prevent self-referencing block inserts) */
   activeBeditBlock?: string | null;
   startup?: StartupPreferences;
@@ -562,7 +566,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'workingDrawing' && <WorkingDrawingDialog {...props} />}
         {dialog === 'plot' && (
           <PlotModal
-            doc={doc}
+            doc={props.exportDoc ?? doc}
             uiLang={props.uiLang ?? 'en'}
             initialTiled={props.dialogTab === 'tiled'}
             onClose={onClose}
@@ -808,6 +812,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onDownloadBlob={props.onDownloadBlob}
             onLog={props.onLog}
             onConfirmArrayCopy={props.onConfirmArrayCopy}
+            onRestoreHidden={props.onRestoreHidden}
           />
         )}
         {V3_DIALOG_SET.has(dialog) && (
@@ -895,7 +900,7 @@ const PlotModal: React.FC<{
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
   const precheckIssues = useMemo(
-    () => getPreExportCheck(doc).filter((c) => c.count > 0 && c.key !== 'hidden'),
+    () => getPreExportCheck(doc).filter(isPreExportIssue),
     [doc],
   );
 
@@ -1126,9 +1131,13 @@ const PlotModal: React.FC<{
         <button type="button" className="btn-secondary" data-commit="" onClick={() => { onSaveLayout(cfg); onClose(); }}>
           {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
         </button>
-        <button type="button" className="btn-primary" onClick={() => { if (doc.layouts.length) onSaveLayout(cfg); onExportPdf(cfg); onClose(); }}>
+        <PdfExportButton source={doc} lang={uiLang} onExport={() => {
+          if (doc.layouts.length) onSaveLayout(cfg);
+          onExportPdf(cfg);
+          onClose();
+        }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}
-        </button>
+        </PdfExportButton>
       </div>
     </>
   );
