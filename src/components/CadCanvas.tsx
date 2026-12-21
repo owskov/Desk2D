@@ -81,6 +81,7 @@ import {
   CommandPointMeta,
   computeCommandPreview,
   isObjectPickStep,
+  isPickingRotationReference,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
@@ -748,8 +749,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return () => window.removeEventListener('mouseup', onWinMouseUp);
   }, []);
 
-  const needsReferenceAngle = activeCommand?.name === 'ROTATE' &&
-    (activeCommand.mode === 'REF_BASE' || activeCommand.mode === 'REF_SECOND');
+  const needsReferenceAngle = isPickingRotationReference(activeCommand);
 
   // Clear stale snap and angle inputs when switching reference anchors.
   useEffect(() => {
@@ -2027,6 +2027,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Active command click
     if (activeCommand) {
+      // A reference draft still needs Enter. A click must not finish the
+      // measurement and turn that draft into a target angle instead.
+      if (needsReferenceAngle && rotationDraft && e.button === 0) return;
       if (typedRotation !== null && e.button === 0) {
         if (cliAngle !== null) submitRotationDraft?.();
         else commitDynInput();
@@ -2829,7 +2832,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               value={
                 cliAngle !== null ? String(cliAngle) : dynFieldFocused === 'ang' || dynAng
                   ? dynAng
-                  : !hudPoint ? '' : (
+                  : !hudPoint || (referenceDirection && dist(hudPoint, activeCommand.basePoint) <= 1e-9) ? '' : (
                       (((((Math.atan2(
                         hudPoint.y - activeCommand.basePoint.y,
                         hudPoint.x - activeCommand.basePoint.x,

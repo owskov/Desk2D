@@ -18,7 +18,7 @@ import {
   tUi,
   VerifiedAutocompleteSuggestion,
 } from '@core/index';
-import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep } from '../engine/commandRunner';
+import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference } from '../engine/commandRunner';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -231,7 +231,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [!!peekLines]);
   const [text, setText] = useState('');
   const rotationDraft = activeCommand?.name === 'ROTATE' && activeCommand.step === 1 &&
-    !activeCommand.pointModifier && (activeCommand.mode === 'REF_NEW' ||
+    !activeCommand.pointModifier && (isPickingRotationReference(activeCommand) || activeCommand.mode === 'REF_NEW' ||
       (!activeCommand.mode && activeCommand.pendingText !== 'COPY')) ? text.trim() : '';
   React.useLayoutEffect(() => onRotationDraft?.(rotationDraft), [onRotationDraft, rotationDraft]);
   const [focused, setFocused] = useState(false);
@@ -693,7 +693,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           placeholder={
             activeCommand
               ? isObjectPickStep(activeCommand) || activeCommand.name === 'SMARTDIM' ||
-                (activeCommand.name === 'ROTATE' && (activeCommand.mode === 'REF_BASE' || activeCommand.mode === 'REF_NEW'))
+                isPickingRotationReference(activeCommand) || (activeCommand.name === 'ROTATE' && activeCommand.mode === 'REF_NEW')
                 ? undefined
                 : isCommandTextStep(activeCommand)
                   ? tr("Type text and press Enter...")

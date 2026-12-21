@@ -2638,6 +2638,10 @@ function selectedLineAngle(state: ActiveCommandState, doc: CadDocument): number 
   return normalizeAngle(angleBetweenPoints(line.p1, line.p2)) * RAD2DEG;
 }
 
+export function isPickingRotationReference(state: ActiveCommandState | null | undefined): boolean {
+  return state?.name === 'ROTATE' && (state.mode === 'REF_BASE' || state.mode === 'REF_SECOND');
+}
+
 function rotateTarget(state: ActiveCommandState, angle: number, precision?: number): CommandActionResult {
   // Only round the readout. Reference picks must never replace the rotation pivot.
   const label = precision === undefined ? angle : Number(angle.toFixed(precision)) % 360;
@@ -5424,7 +5428,7 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
-  if (state.name === 'ROTATE' && (state.mode === 'REF_BASE' || state.mode === 'REF_SECOND')) {
+  if (isPickingRotationReference(state)) {
     const raw = rawInput.trim();
     if (raw.toUpperCase() === 'LINEANGLE') {
       const angle = selectedLineAngle(state, doc);

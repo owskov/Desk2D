@@ -120,10 +120,13 @@ export default {
           await click();
           await click();
           assert((await state()).activeCommand?.mode === 'REF_SECOND', 'Repeated point defined a direction');
+          assert(!await page.getByTestId('cli-input').getAttribute('placeholder'), 'Unexpected coordinate hint');
           await move(0, 0);
           await click();
           assert((await state()).activeCommand?.mode === 'REF_NEW' && (await state()).undoDepth === depth,
             'Measuring the reference must still await a target');
+          const target = page.getByTestId('dyn-input-hud').locator('input').last();
+          assert(await target.inputValue() === '', 'The pivot alone cannot define a target direction');
           await move(60, 0);
           await click();
           const line = (await getActiveDoc(page)).entities[0];

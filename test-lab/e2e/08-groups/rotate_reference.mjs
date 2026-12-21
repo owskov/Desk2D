@@ -51,17 +51,17 @@ export default {
                 await waitRaf(page);
                 await unchanged('REF_BASE');
                 await click(x, y);
-                await unchanged('REF_BASE');
+                await unchanged('REF_SECOND');
                 await key('Enter');
-                await unchanged('REF_BASE');
+                await unchanged('REF_SECOND');
                 const banner = page.locator('.drafting-prompt');
                 assert(await banner.isVisible() && /degrees.*Enter/i.test(await banner.innerText()), 'Missing degree prompt');
-                assert(!await page.getByTestId('dyn-input-hud').count() && !await banner.locator('.snap-picker').count(),
-                  'Point input offered for a numeric reference');
+                assert(!await page.getByTestId('dyn-input-hud').count() && await banner.locator('.snap-picker').isVisible(),
+                  'The second point needs snaps and no competing DYN editor');
                 if (finish !== 'cancel') {
                   await page.keyboard.type('23');
                   await click(0, 0);
-                  await unchanged('REF_BASE');
+                  await unchanged('REF_SECOND');
                   assert(await page.locator('.cli-input').inputValue() === '23', 'Draft lost after click');
                   await key('Enter');
                   await unchanged('REF_NEW');
