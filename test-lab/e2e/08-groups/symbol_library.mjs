@@ -735,6 +735,12 @@ export default {
         assert((await getActiveDoc(page)).entities.length === nBefore && !/Invalid input/i.test(await lastLogs(3)), 'WIREREPORT did not cleanly interrupt wire picking');
         // The real drawing must stay legible while tracing a wire, before any selection.
         const list = page.getByTestId('wire-report-table');
+        const firstWire = list.getByRole('button', { name: 'W001' });
+        const initFocus = await firstWire.evaluate((button) => ({
+          focused: button === document.activeElement,
+          outline: getComputedStyle(button).outlineStyle,
+        }));
+        assert(initFocus.focused && initFocus.outline !== 'none', `Initial focus on Wire List wrong: ${JSON.stringify(initFocus)}`);
         const panel = await page.locator('.modal-card').boundingBox();
         const canvas = await scene.boundingBox();
         if (canvas && panel && canvas.width >= 760 && canvas.height >= 260) {
@@ -784,6 +790,11 @@ export default {
         await secondWire.waitFor({ state: 'visible' });
         assert(!await activeWire.isVisible(), 'Stale canvas badge behind the open list');
         await checkSelection();
+        const reopenFocus = await secondWire.evaluate((button) => ({
+          focused: button === document.activeElement,
+          outline: getComputedStyle(button).outlineStyle,
+        }));
+        assert(reopenFocus.focused && reopenFocus.outline !== 'none', `Reopened Wire List focus wrong: ${JSON.stringify(reopenFocus)}`);
         await page.keyboard.press('Tab');
         assert(await list.evaluate(table => table.contains(document.activeElement)),
           'Tab after reopening Wire List did not reach a wire');

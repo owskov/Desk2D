@@ -105,9 +105,23 @@
   text-align: left;
 }
 
-.wire-list button:focus-visible {
+.cad-app .modal-card:has([data-testid='wire-report-dialog']) button:focus,
+.cad-app .modal-card:has([data-testid='wire-report-dialog']) button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.cad-app .modal-card:has([data-testid='wire-report-dialog']) .modal-header button:focus,
+.cad-app .modal-card:has([data-testid='wire-report-dialog']) .modal-header button:focus-visible {
+  border-radius: 3px;
+}
+
+.cad-app .wire-list tr:has([aria-pressed='true']) button:focus,
+.cad-app .wire-list tr:has([aria-pressed='true']) button:focus-visible,
+.cad-app .wire-list tbody tr.wire-preview button:focus,
+.cad-app .wire-list tbody tr.wire-preview button:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: -2px;
+  outline-offset: 1px;
 }
 
 .wire-list button {

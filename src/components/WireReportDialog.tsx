@@ -86,6 +86,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   });
   const selectedNumber = selected.length === 1 ? selected[0].wireNumber : null;
   const selectedLine = selectedNumber && wires.get(selectedNumber)?.line;
+  const initialFocusWire = selected[0]?.wireNumber ?? rows.find(w => wires.get(w.wireNumber)?.ids.size)?.wireNumber ?? null;
   const preview = previewNumber && previewNumber !== selectedNumber ? wires.get(previewNumber) : null;
 
   // Keep the selected wire outlined while the user inspects a different row.
@@ -132,6 +133,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                 <button
                   type="button"
                   className="btn-primary"
+                  data-autofocus=""
                   onClick={() => {
                     onClose();
                     onOpenSymbolLibrary();
@@ -144,6 +146,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                 <button
                   type="button"
                   className="btn-secondary"
+                  data-autofocus={!onOpenSymbolLibrary ? '' : undefined}
                   onClick={() => {
                     onClose();
                     onRunHostAction('command:WIRECONNECT');
@@ -210,7 +213,11 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                             <button
                               type="button"
                               aria-pressed={isSelected}
-                              onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) show(); }}
+                              data-autofocus={w.wireNumber === initialFocusWire ? '' : undefined}
+                              onFocus={(event) => {
+                                const card = bodyRef.current?.closest('.modal-card');
+                                if (event.currentTarget.matches(':focus-visible') && event.relatedTarget instanceof Node && card?.contains(event.relatedTarget)) show();
+                              }}
                               onBlur={clear}
                               onKeyDown={(event) => {
                                 if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
