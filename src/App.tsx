@@ -9606,7 +9606,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Keep calculator entries in this window while its dock is closed. */}
-        <QuickCalcPanel open={toolPanel?.id === 'calc'} uiLang={uiLang} onClose={closeToolPanel} />
+        <QuickCalcPanel drawingUnit={doc.settings.units} open={toolPanel?.id === 'calc'} uiLang={uiLang} onClose={closeToolPanel} />
         {toolPanel && toolPanel.id !== 'calc' && (
           <ToolDockHost
             panel={toolPanel}
@@ -10625,7 +10625,12 @@ export const App: React.FC = () => {
         onApplyFileAssociations={applyFileAssociations}
         onOpenWindowsDefaultApps={openWindowsDefaultApps}
         onUpdateSuppressDefaultAppPrompt={handleUpdateSuppressDefaultAppPrompt}
-        onUpdateSettings={updateSettings}
+        onUpdateSettings={(patch) => {
+          updateSettings(patch);
+          if (patch.units && patch.units !== doc.settings.units) {
+            appendLogs([`${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Changing units does not scale geometry.", uiLang)}`]);
+          }
+        }}
         onUpdateDimStyle={updateDimStyle}
         onOpenDimStyles={() => openToolPanel('styles', 'dim')}
         onUxOverlayChange={setUxOverlay}

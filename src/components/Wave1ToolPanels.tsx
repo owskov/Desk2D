@@ -605,19 +605,21 @@ export const NamedViewsPanel: React.FC<NamedViewsPanelProps> = ({
 };
 
 export const QuickCalcPanel = React.memo(function QuickCalcPanel({
-  open, uiLang, onClose,
-}: { open: boolean; uiLang: AppLanguage; onClose: () => void }) {
+  open, drawingUnit, uiLang, onClose,
+}: { open: boolean; drawingUnit: CadUnit; uiLang: AppLanguage; onClose: () => void }) {
   const { tr } = useUiI18n();
-  const [expr, setExpr] = useState('25.4 * 12');
-  const [uVal, setUVal] = useState(100);
-  const [fromU, setFromU] = useState<CadUnit>('mm');
-  const [toU, setToU] = useState<CadUnit>('in');
-
+  const [expr, setExpr] = useState('');
+  const [uVal, setUVal] = useState<number | null>(null);
+  // Follow the drawing until the user starts a conversion. Keep its units with the draft.
+  const [units, setUnits] = useState<{ from: CadUnit; to: CadUnit } | null>(null);
   if (!open) return null;
 
+  const defaultTo: CadUnit = drawingUnit === 'in' || drawingUnit === 'ft' ? 'mm' : 'in';
+  const { from, to } = units ?? { from: drawingUnit, to: defaultTo };
   const result = parseNumberExpr(expr);
+  const rounded = result === null ? null : Number(result.toFixed(6));
   const toMm: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
-  const converted = (uVal * toMm[fromU]) / toMm[toU];
+  const converted = uVal === null ? null : (uVal * toMm[from]) / toMm[to];
 
   return (
     <ToolDock
@@ -630,13 +632,17 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
       <div className="tool-dock-form">
         <label>
           {tr("Arithmetic Expression (e.g. 1250/4 + 32.5)")}
-          <input type="text" data-autofocus="true" value={expr} onChange={(e) => setExpr(e.target.value)} />
+          <input type="text" data-autofocus="true" placeholder="25.4 * 12" value={expr} onChange={(e) => setExpr(e.target.value)} />
         </label>
         <div className="prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4 }}>
           <span>{tr("Result")}</span>
           <strong style={{ color: 'var(--green)', fontSize: 14 }}>
-            {result !== null ? Number(result.toFixed(6)) : 'Invalid expression'}
+            {rounded ?? (expr.trim() ? 'Invalid expression' : '—')}
           </strong>
+        </div>
+        <div className="prop-kv" style={{ flexWrap: 'wrap', gap: '4px 8px' }}>
+          <span>{tr("As a drawing length")}</span>
+          <strong style={{ whiteSpace: 'nowrap' }}>{rounded ?? '—'} {drawingUnit}</strong>
         </div>
         <div className="prop-section-title" style={{ marginTop: 8 }}>
           {tr("Engineering Unit Converter")}
@@ -644,11 +650,14 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
         <div className="grid-2">
           <label className="span-2">
             {tr("Value")}
-            <NumberInput value={uVal} onChange={(e) => setUVal(Number(e.target.value))} />
+            <NumberInput value={uVal ?? ''} placeholder="100" onChange={(e) => {
+              if (!units) setUnits({ from, to });
+              setUVal(Number(e.target.value));
+            }} />
           </label>
           <label>
             {tr("From")}
-            <select value={fromU} onChange={(e) => setFromU(e.target.value as CadUnit)}>
+            <select value={from} onChange={(e) => setUnits({ from: e.target.value as CadUnit, to })}>
               <option value="mm">mm</option>
               <option value="cm">cm</option>
               <option value="m">m</option>
@@ -658,7 +667,7 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
           </label>
           <label>
             {tr("To")}
-            <select value={toU} onChange={(e) => setToU(e.target.value as CadUnit)}>
+            <select value={to} onChange={(e) => setUnits({ from, to: e.target.value as CadUnit })}>
               <option value="mm">mm</option>
               <option value="cm">cm</option>
               <option value="m">m</option>
@@ -669,7 +678,7 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
           <div className="span-2 prop-kv" style={{ flexWrap: 'wrap', gap: '4px 8px', padding: '6px 8px', background: 'var(--bg-chrome)', borderRadius: 4 }}>
             <span style={{ whiteSpace: 'nowrap' }}>{tr("Converted")}</span>
             <strong style={{ color: 'var(--accent)', whiteSpace: 'nowrap' }}>
-              {converted.toFixed(4)} {toU}
+              {converted === null ? '—' : converted.toFixed(4)} {to}
             </strong>
           </div>
         </div>
