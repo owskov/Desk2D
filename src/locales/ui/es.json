@@ -4202,5 +4202,6 @@
   "Created layer \"{name}\".": "Capa \"{name}\" creada.",
   "{cmd} created.": "{cmd} creada.",
   "{cmd} created (associative).": "{cmd} creada (asociativa).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Número de operaciones que desea deshacer [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Número de operaciones que desea deshacer [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Ajusta los valores para previsualizar las copias en el dibujo"
 }

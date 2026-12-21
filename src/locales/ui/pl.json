@@ -4202,5 +4202,6 @@
   "Created layer \"{name}\".": "Utworzono warstwę \"{name}\".",
   "{cmd} created.": "Utworzono {cmd}.",
   "{cmd} created (associative).": "Utworzono {cmd} (wymiar zespolony).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Liczba operacji do cofnięcia [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Liczba operacji do cofnięcia [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Dostosuj wartości, aby zobaczyć podgląd kopii na rysunku"
 }

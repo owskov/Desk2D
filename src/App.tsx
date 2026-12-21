@@ -6174,6 +6174,9 @@ export const App: React.FC = () => {
       // A command started while stamping symbols must never act on the last stamp as a noun-first selection
       const replacesPlacement = !isTransparent && activeCommand?.name === 'PLACEBLOCK';
       if (replacesPlacement && selectedIds.size > 0) setSelectedIds(new Set());
+      if (!isTransparent && toolPanel?.id === 'array' && (resolved === 'ARRAY' || resolved === 'ARRAYEDIT')) {
+        closeToolPanel();
+      }
       const res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
       const rejectedAtStart = isCommandStartRejected(res);
       if (isTransparent && res.nextState !== null) {
@@ -6216,6 +6219,8 @@ export const App: React.FC = () => {
       handleZoomFactor,
       handleRunHostAction,
       openModal,
+      toolPanel?.id,
+      closeToolPanel,
       showPreviewFeatures,
       aiEnabled,
       uiLang,
@@ -6651,6 +6656,8 @@ export const App: React.FC = () => {
             : [activeCommand.name === 'PLACEBLOCK' && activeCommand.step > 0 ? `PLACEBLOCK: Done (${activeCommand.step} placed).` : '*Cancel*'],
         );
       }
+    } else if (toolPanel?.id === 'array') {
+      closeToolPanel();
     } else if (selectedIds.size > 0) {
       setSelectedIds(new Set());
     } else if (symbolPaletteOpen) {
@@ -6659,7 +6666,7 @@ export const App: React.FC = () => {
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
@@ -9641,6 +9648,10 @@ export const App: React.FC = () => {
                 options: [],
                 prompt: 'ARRAYPATH: Click a line, arc, circle, polyline or spline on canvas (Esc to cancel):',
               });
+            }}
+            onPickArrayObjects={() => {
+              closeToolPanel();
+              runCommandByName('ARRAY', false, new Set());
             }}
             onArrayRect={(rows, cols, rowSp, colSp) => {
               const arrayId = createId('arr');

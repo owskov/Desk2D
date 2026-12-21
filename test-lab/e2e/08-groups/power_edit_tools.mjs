@@ -239,6 +239,15 @@ export default {
         await waitRaf(page);
         await checkCenterButton(false);
         assert(near(Number(await center.inputValue()), 30), 'Cancelling a new pick changed the center');
+        // Pressing Escape again while the Array panel is open (with no active pick) closes the panel cleanly without leaving a dead 0-selected panel.
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await panel.count()) === 0 && (await summary()).selectionIds.length === 1, 'Escape in open Array panel must close panel cleanly without clearing selection');
+        await tool('ARRAY');
+        await panel.getByRole('button', { name: 'Polar', exact: true }).click();
+        await waitRaf(page);
+        await clickWorld(30, 0);
+        await checkCenterButton(false);
         await page.getByTestId('array-submit-btn').click();
         await waitRaf(page);
         assert((await ents()).some(e => e.arrayMeta?.kind === 'polar' && near(e.arrayMeta.center.x, 30)), 'Array center was not committed');

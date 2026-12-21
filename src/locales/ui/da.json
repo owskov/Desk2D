@@ -4202,5 +4202,6 @@
   "Created layer \"{name}\".": "Oprettede laget \"{name}\".",
   "{cmd} created.": "{cmd} oprettet.",
   "{cmd} created (associative).": "{cmd} oprettet (associativt).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Angiv antal handlinger, der skal fortrydes [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Angiv antal handlinger, der skal fortrydes [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Justér værdierne for at se forhåndsvisning på tegningen"
 }

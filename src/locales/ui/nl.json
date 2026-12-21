@@ -4202,5 +4202,6 @@
   "Created layer \"{name}\".": "Laag \"{name}\" gemaakt.",
   "{cmd} created.": "{cmd} gemaakt.",
   "{cmd} created (associative).": "{cmd} gemaakt (associatief).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Aantal bewerkingen om ongedaan te maken [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Aantal bewerkingen om ongedaan te maken [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Pas waarden aan om kopieën op de tekening vooraf te bekijken"
 }

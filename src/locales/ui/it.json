@@ -4202,5 +4202,6 @@
   "Created layer \"{name}\".": "Layer \"{name}\" creato.",
   "{cmd} created.": "{cmd} creata.",
   "{cmd} created (associative).": "{cmd} creata (associativa).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Numero di operazioni da annullare [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Numero di operazioni da annullare [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Regola i valori per vedere l'anteprima delle copie sul disegno"
 }

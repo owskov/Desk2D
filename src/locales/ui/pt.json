@@ -4202,5 +4202,6 @@
   "Created layer \"{name}\".": "Camada \"{name}\" criada.",
   "{cmd} created.": "{cmd} criada.",
   "{cmd} created (associative).": "{cmd} criada (associativa).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Número de operações a desfazer [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Número de operações a desfazer [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Ajuste os valores para pré-visualizar as cópias no desenho"
 }

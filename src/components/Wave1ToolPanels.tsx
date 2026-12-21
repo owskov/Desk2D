@@ -925,6 +925,7 @@ interface ArrayPanelProps {
   pickingKind?: 'array-center' | 'array-path' | null;
   onStartPickCenter: () => void;
   onStartPickPath: () => void;
+  onPickObjects?: () => void;
   onRect: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onPolar: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
   onPath: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
@@ -946,6 +947,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   onStopPick,
   onStartPickCenter,
   onStartPickPath,
+  onPickObjects,
   onRect,
   onPolar,
   onPath,
@@ -1075,7 +1077,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   useEffect(() => {
     const markers: UxInspectMarker[] = [];
     if (mode === 'polar' && Number.isFinite(cx) && Number.isFinite(cy)) {
-      markers.push({ point: { x: previewX, y: previewY }, kind: 'match', label: tr("Center"), stackWithSnap: true });
+      markers.push({ point: { x: previewX, y: previewY }, kind: 'match', label: tr("Center", "snap"), stackWithSnap: true });
     }
     const highlightIds =
       mode === 'path' && (editing ? editMeta?.pathEntityId : pathId)
@@ -1090,7 +1092,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
       markers: markers.length > 0 ? markers : undefined,
       highlightIds,
     });
-  }, [preview.ghosts, mode, previewX, previewY, pathId, editing, editMeta, uiLang, onUxOverlayChange]);
+  }, [preview.ghosts, mode, previewX, previewY, pathId, editing, editMeta, uiLang, tr, onUxOverlayChange]);
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
@@ -1164,6 +1166,16 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
                 : `Live preview: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'copy' : 'copies'}`
             : tr("Adjust values to preview copies on canvas")}
         </div>
+        {!editing && selectedCount === 0 && onPickObjects && (
+          <button
+            type="button"
+            className="mini-btn accent"
+            data-testid="array-pick-objects-btn"
+            onClick={onPickObjects}
+          >
+            {tr("Select Objects on Canvas")}
+          </button>
+        )}
 
         {mode === 'rect' ? (
           <div className="grid-2">
@@ -2094,6 +2106,7 @@ export interface ToolDockHostProps {
   pickingKind?: 'array-center' | 'array-path' | null;
   onStartPickArrayCenter?: () => void;
   onStartPickArrayPath?: () => void;
+  onPickArrayObjects?: () => void;
   onArrayRect?: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onArrayPolar?: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
   onArrayPath?: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
@@ -2133,6 +2146,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
   onStopPick,
   onStartPickArrayCenter,
   onStartPickArrayPath,
+  onPickArrayObjects,
   onArrayRect,
   onArrayPolar,
   onArrayPath,
@@ -2207,6 +2221,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
         onStopPick={onStopPick}
         onStartPickCenter={onStartPickArrayCenter ?? (() => {})}
         onStartPickPath={onStartPickArrayPath ?? (() => {})}
+        onPickObjects={onPickArrayObjects}
         onRect={onArrayRect}
         onPolar={onArrayPolar}
         onPath={onArrayPath}

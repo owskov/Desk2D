@@ -4202,5 +4202,6 @@
   "Created layer \"{name}\".": "Created layer \"{name}\".",
   "{cmd} created.": "{cmd} created.",
   "{cmd} created (associative).": "{cmd} created (associative).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Adjust values to preview copies on canvas"
 }

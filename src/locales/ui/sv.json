@@ -4202,5 +4202,6 @@
   "Created layer \"{name}\".": "Lagret \"{name}\" skapades.",
   "{cmd} created.": "{cmd} skapades.",
   "{cmd} created (associative).": "{cmd} skapades (associativt).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Antal åtgärder att ångra [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Antal åtgärder att ångra [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Justera värdena för att förhandsgranska kopior på ritningen"
 }
