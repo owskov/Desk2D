@@ -31,6 +31,18 @@ function extractPlaceholders(s: string): string[] {
 }
 
 describe('Desk2D 11-language i18n engine & CAD glossary', () => {
+  it('uses the Danish sheet placement button name in the empty sheet instructions', async () => {
+    await loadAppLanguage('da');
+    const button = trUi('Place viewport on sheet →', 'da');
+    const help = trUi('This sheet shows the whole model automatically (no viewport yet). Click "Place viewport on sheet" and click two corners on the paper to show a part of the model at a fixed scale.', 'da');
+    expect(button).toBe('Placér visningsvindue på arket →');
+    expect(help).toContain(button.replace(' →', ''));
+    expect(trUi('Sheets & Viewports', 'da')).toBe('Ark og visningsvinduer');
+    expect(trUi('Sheets & viewports', 'da')).toBe('Ark og visningsvinduer');
+    expect(trUi('Landscape', 'da')).toBe('Liggende');
+    expect(trUi('Portrait', 'da')).toBe('Stående');
+  });
+
   it('registers all 11 supported languages cleanly', () => {
     expect(SUPPORTED_APP_LANGUAGES).toEqual(['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'pl', 'pt', 'sv', 'no']);
     expect(APP_LANGUAGES).toHaveLength(11);

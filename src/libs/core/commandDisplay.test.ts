@@ -4,6 +4,11 @@ import { resolveCommandName, resolveGuideCommand, searchCommands } from './comma
 import { commandPrompt, danishHistoryLine } from './commandDisplay';
 
 describe('command display during guided drafting', () => {
+  it('localizes a download start without claiming a completed save or changing the file name', () => {
+    expect(danishHistoryLine('Download started for “Ark Ø 1.f2d”.')).toBe('Download startet for “Ark Ø 1.f2d”.');
+    expect(danishHistoryLine('> Download started for “test”')).toBe('> Download started for “test”');
+  });
+
   it('recognizes localized dimension prompts without expanding executable aliases', () => {
     for (const [lang, text] of [
       ['de', 'horizontales Maß'], ['de', 'horizontale Bemaßung'], ['de', 'Zeig mir eine waagerechte Bemaßung'],

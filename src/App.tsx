@@ -9004,7 +9004,15 @@ export const App: React.FC = () => {
       {welcome && showingWelcome && (
         <QuickSetup value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
           onSkip={() => { progress('setup_skip'); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
-          onDismiss={() => welcome.manual || defaults.configured ? setWelcome(null) : saveDefaults(defaults)}
+          onDismiss={reason => {
+            if (welcome.manual) return setWelcome(null);
+            // Continuing into the drawing keeps only the language, just like Skip.
+            if (reason === 'outside' && welcome.draft.language !== defaults.language) {
+              return saveDefaults({ ...defaults, language: welcome.draft.language });
+            }
+            if (defaults.configured) setWelcome(null);
+            else saveDefaults(defaults);
+          }}
           onAccept={() => {
             const {draft, manual} = welcome;
             progress('setup_done');
@@ -10257,6 +10265,9 @@ export const App: React.FC = () => {
           if (currentTab.beditSession && space !== 'model') {
             appendLogs([finishBlockBeforeLayout]);
             return;
+          }
+          if (activeCommand?.name === 'MVIEW') {
+            appendLogs(['MVIEW: Placement ended on tab selection. Existing viewports are unchanged.']);
           }
           clearAllCommands();
           // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
