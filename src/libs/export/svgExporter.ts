@@ -5,6 +5,8 @@ import {
   BBox,
   bboxExpand,
   bboxSize,
+  bboxUnion,
+  clipSegmentToPolygons,
   computeMLineOutlines,
   decomposePolyline,
   generateCustomPatSegments,
@@ -24,7 +26,9 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  dimensionStrokeBreaks,
   dimensionStrokeSegments,
+  sampleDimensionStrokes,
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
@@ -129,10 +133,51 @@ function fmt(n: number, minDecimals = activeMinDecimals): string {
   return n.toFixed(decimals).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
 }
 
+type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'padding' | 'background'>> & {
+  autoFrame?: BBox;
+};
+
+// SVG keeps live text. Reserve space per horizontal DIMARC row for fallback
+// glyphs, descenders and round line caps, including rows above the text point.
+function arcLabelBoxes(rows: string[], pos: Point2D, step: number, em: number, lw: number, opts: RenderOptions) {
+  const boxes: Point2D[][] = [];
+  const pad = em * 0.12 + lw / 2;
+  rows.forEach((row, i) => {
+    if (!row.trim()) return;
+    let advance = 0;
+    for (const ch of row) advance += /[0-9]/.test(ch) ? 0.65 : ch === '.' ? 0.35 : 1;
+    const half = advance * em / 2 + pad;
+    const y = pos.y + (rows.length - 1 - i) * step;
+    const minX = pos.x - half, maxX = pos.x + half;
+    const minY = y - em * 0.3 - pad, maxY = y + em + pad;
+    if (opts.autoFrame) opts.autoFrame = bboxUnion(opts.autoFrame, { minX, minY, maxX, maxY });
+    boxes.push([{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }]);
+  });
+  return boxes;
+}
+
+// Cut the exported chords themselves so path-only readers also see the gap.
+function outsideArcText(a: Point2D, b: Point2D, boxes: Point2D[][]): [Point2D, Point2D][] {
+  let pieces: [Point2D, Point2D][] = [[a, b]];
+  for (const box of boxes) {
+    const next: typeof pieces = [];
+    for (const [start, end] of pieces) {
+      const [hit] = clipSegmentToPolygons(start, end, [box]);
+      if (!hit) next.push([start, end]);
+      else {
+        if (Math.hypot(start.x - hit.p1.x, start.y - hit.p1.y) > 1e-6) next.push([start, hit.p1]);
+        if (Math.hypot(end.x - hit.p2.x, end.y - hit.p2.y) > 1e-6) next.push([hit.p2, end]);
+      }
+    }
+    pieces = next;
+  }
+  return pieces;
+}
+
 function renderEntitySvg(
   entity: CadEntity,
   doc: CadDocument,
-  opts: Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'padding' | 'background'>>,
+  opts: RenderOptions,
   strokeScale: number,
   parentColor?: string,
   clipDefs?: string[],
@@ -459,8 +504,20 @@ function renderEntitySvg(
 
       const parts: string[] = [];
       const hasBreaks = !!entity.breaks?.length;
+      const tpos = computeDimensionTextPos(g, th);
+      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+      const wrappedLines = wrapDimLabel(g.label, wrapW, th);
+      const lineStep = th * 1.2;
+      const boxes = entity.dimType === 'arcLength' && g.arc
+        ? arcLabelBoxes(wrappedLines, tpos, lineStep, th * 1.1, lw, opts) : [];
       if (hasBreaks) {
-        for (const [start, end] of dimensionStrokeSegments(entity, g, doc)) {
+        const segments = boxes.length
+          ? dimensionStrokeBreaks(entity, g, doc).flatMap(cut => {
+              const lines = sampleDimensionStrokes([cut]);
+              return cut.stroke.kind === 'arc' ? lines.flatMap(([a, b]) => outsideArcText(a, b, boxes)) : lines;
+            })
+          : dimensionStrokeSegments(entity, g, doc);
+        for (const [start, end] of segments) {
           parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
         }
       } else if (g.jogPath && g.jogPath.length >= 2) {
@@ -468,8 +525,16 @@ function renderEntitySvg(
         parts.push(`<path d="${d}" ${strokeAttrs}/>`);
       } else if (g.arc) {
         const pts = sampleArc(g.arc, undefined, 24);
-        const d = `M ${fmt(pts[0].x)} ${Y(pts[0].y)} ` + pts.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ');
-        parts.push(`<path d="${d}" ${strokeAttrs}/>`);
+        const commands: string[] = [];
+        let last: Point2D | undefined;
+        for (let i = 1; i < pts.length; i++) {
+          for (const [a, b] of outsideArcText(pts[i - 1], pts[i], boxes)) {
+            if (a !== last) commands.push(`M ${fmt(a.x)} ${Y(a.y)}`);
+            commands.push(`L ${fmt(b.x)} ${Y(b.y)}`);
+            last = b;
+          }
+        }
+        if (commands.length) parts.push(`<path d="${commands.join(' ')}" ${strokeAttrs}/>`);
       } else {
         parts.push(`<line x1="${fmt(g.dimLineStart.x)}" y1="${Y(g.dimLineStart.y)}" x2="${fmt(g.dimLineEnd.x)}" y2="${Y(g.dimLineEnd.y)}" ${strokeAttrs}/>`);
       }
@@ -493,10 +558,6 @@ function renderEntitySvg(
         parts.push(`<line x1="${fmt(g.ext2Start.x)}" y1="${Y(g.ext2Start.y)}" x2="${fmt(g.ext2End.x)}" y2="${Y(g.ext2End.y)}" ${strokeAttrs}/>`);
       }
       const rotDeg = -(g.textAngle * RAD2DEG);
-      const tpos = computeDimensionTextPos(g, th);
-      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
-      const wrappedLines = wrapDimLabel(g.label, wrapW, th);
-      const lineStep = th * 1.2;
       if (wrappedLines.length <= 1) {
         parts.push(
           `<text x="${fmt(tpos.x)}" y="${Y(tpos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${escXml(wrappedLines[0] ?? g.label)}</text>`,
@@ -785,7 +846,7 @@ function svgArrow(tip: Point2D, dirAngle: number, size: number, color: string): 
  * Export a `CadDocument` as a clean, layered, true-scale Vector SVG string.
  */
 export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions = {}): string {
-  const opts: Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'padding' | 'background'>> = {
+  const opts: RenderOptions = {
     theme: options.theme ?? 'light',
     monochrome: options.monochrome ?? false,
     padding: options.padding ?? 20,
@@ -804,12 +865,13 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     : options.padding !== undefined
       ? Math.max(options.padding, span * 0.05)
       : Math.max(1e-6, (span > 0 ? span : 10) * 0.05);
-  const padded = pad > 0 ? bboxExpand(bb, pad) : bb;
-  const w = Math.max(1e-9, padded.maxX - padded.minX);
-  const h = Math.max(1e-9, padded.maxY - padded.minY);
-  const strokeScale = Math.max(1e-9, Math.max(w, h) / 600);
+  const initial = pad > 0 ? bboxExpand(bb, pad) : bb;
+  if (!options.viewportBBox) opts.autoFrame = initial;
+  // Keep the original stroke scale and precision even if text needs more paper.
+  const size = bboxSize(initial);
+  const strokeScale = Math.max(1e-9, Math.max(size.width, size.height) / 600);
   const prevMinDecimals = activeMinDecimals;
-  activeMinDecimals = Math.max(precisionForSpan(Math.min(w, h)), options.minCoordinateDecimals ?? 0);
+  activeMinDecimals = Math.max(precisionForSpan(Math.max(1e-9, Math.min(size.width, size.height))), options.minCoordinateDecimals ?? 0);
 
   try {
     // Group visible entities by layer
@@ -831,6 +893,9 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     }
 
     // Map CAD drawing units to standard SVG physical length units (1:1 true scale for Inkscape/LightBurn/Illustrator)
+    const padded = opts.autoFrame ?? initial;
+    const w = Math.max(1e-9, padded.maxX - padded.minX);
+    const h = Math.max(1e-9, padded.maxY - padded.minY);
     const rawUnits = doc.settings?.units ?? 'mm';
     let widthAttr = fmt(w);
     let heightAttr = fmt(h);

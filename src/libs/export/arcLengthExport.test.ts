@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, makeBaseProps, type CadDocument, type DimensionEntity } from '@core/index';
-import { polarPoint, arcSweepCCW } from '@geom/index';
+import { createBlankDocument, documentBBox, makeBaseProps, type CadDocument, type DimensionEntity } from '@core/index';
+import { polarPoint, arcSweepCCW, bboxExpand, bboxSize } from '@geom/index';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { parseDwg } from '@dwg/reader';
@@ -8,6 +8,7 @@ import { writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { writeDwg } from '@dwg/writer';
 import { serializeDrawingDwg } from './drawingDwg';
 import { exportDocumentToPdf } from './pdfExporter';
+import { exportDocumentToSvg } from './svgExporter';
 
 const center = { x: -25, y: -10 };
 const rad = Math.PI / 180;
@@ -22,6 +23,96 @@ function drawing(start: number, breaks: DimensionEntity['breaks'] = [], textOver
   ];
   return doc;
 }
+
+describe('DIMARC SVG', () => {
+  function frame(svg: string) {
+    const [left, top, width, height] = svg.match(/viewBox="([^"]+)"/)![1].split(' ').map(Number);
+    return { left, top, width, height };
+  }
+
+  it.each([false, true])('interrupts only the arc at the symbol, manual gap %s', broken => {
+    const doc = drawing(0, broken ? [at(20)] : []);
+    const original = structuredClone(doc.entities);
+    const svg = exportDocumentToSvg(doc);
+    expect(doc.entities).toEqual(original);
+    expect(svg).toContain('⌒94.25');
+    expect(svg).toContain('>TYP</tspan>');
+    expect(svg.match(/<polygon /g)).toHaveLength(2);
+    const xy = at(45, 86.5);
+    const paths = [...svg.matchAll(/<path d="(M [^"]+)"/g)].slice(1);
+    const lines = [...svg.matchAll(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/g)]
+      .map(m => m.slice(1).map(Number));
+    for (const [, path] of paths) {
+      const points = [...path.matchAll(/([ML]) ([-\d.]+) ([-\d.]+)/g)];
+      points.forEach(([, op, x, y], i) => {
+        if (op === 'L') lines.push([+points[i - 1][2], +points[i - 1][3], +x, +y]);
+      });
+    }
+    expect(lines.length).toBeGreaterThan(12);
+    expect(lines.some(([x, y]) => x === 55 && y === 10)).toBe(true);
+    expect(lines.some(([, , x, y]) => x === -25 && y === -70)).toBe(true);
+    for (const [x, y, u, v] of lines) {
+      // Sample actual exported chords in SVG coordinates, including their end caps.
+      for (let i = 0; i <= 32; i++) {
+        const dx = x + (u - x) * i / 32 - xy.x, dy = y + (v - y) * i / 32 + xy.y;
+        if (Math.abs(dx) < 18) expect(dy < -9 || dy > 2).toBe(true);
+      }
+    }
+  });
+
+  it.each([false, true])('fits the upper row at 45 degrees at true scale, manual gap %s', broken => {
+    const doc = drawing(45, broken ? [at(65)] : []);
+    const svg = exportDocumentToSvg(doc);
+    const { top, width, height } = frame(svg);
+    expect(svg).toContain('x="-25" y="-88.5">TYP');
+    expect(svg).toContain('x="-25" y="-76.5">⌒94.25');
+    expect(top).toBeLessThan(-88.5 - 11);
+    expect(svg).toContain('width="' + width + 'mm" height="' + height + 'mm"');
+    const fixed = exportDocumentToSvg(doc, { viewportBBox: { minX: -90, minY: -10, maxX: 40, maxY: 90 } });
+    expect(frame(fixed)).toEqual({ left: -90, top: -90, width: 130, height: 100 });
+  });
+
+  it('fits wrapped rows and wide text without changing unrelated strokes', () => {
+    const doc = drawing(45, [], 'TYP A B C D E <>');
+    doc.dimStyle.multilineWrapWidth = 35;
+    const svg = exportDocumentToSvg(doc);
+    const rows = [...svg.matchAll(/<tspan x="[^"]+" y="([^"]+)"/g)];
+    expect(rows.length).toBeGreaterThan(2);
+    expect(frame(svg).top).toBeLessThan(+rows[0][1] - 11);
+    const wide = exportDocumentToSvg(drawing(45, [], 'W'.repeat(20) + '\n<>'));
+    expect(frame(wide).width).toBeGreaterThan(20 * 11);
+    const model = (s: string) => s.match(/<path [^>]+>/)![0];
+    const bounds = documentBBox(doc);
+    const { width, height } = bboxSize(bounds);
+    const viewportBBox = bboxExpand(bounds, Math.max(width, height) * 0.05);
+    expect(model(svg)).toBe(model(exportDocumentToSvg(doc, { viewportBBox })));
+  });
+
+  it('keeps the original upper arc intact when clear and the manual gap separate', () => {
+    const plain = exportDocumentToSvg(drawing(45, [], '<>'));
+    const multi = exportDocumentToSvg(drawing(45));
+    const paths = (svg: string) => svg.match(/<path [^>]+>/g);
+    expect(paths(multi)).toEqual(paths(plain));
+    expect(paths(multi)?.[1].match(/ L /g)).toHaveLength(24);
+    const broken = exportDocumentToSvg(drawing(0, [at(20)]));
+    const lines = [...broken.matchAll(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/g)]
+      .map(m => m.slice(1).map(Number)).slice(0, -2);
+    const gaps = lines.slice(1).map(([x, y], i) => Math.hypot(lines[i][2] - x, lines[i][3] - y))
+      .filter(length => length > 0.001);
+    expect(gaps).toHaveLength(2);
+    expect(gaps[0]).toBeCloseTo(4.5, 2);
+  });
+
+  it('does not expand a fixed viewport or paint a background to hide the stroke', () => {
+    const doc = drawing(0);
+    const svg = exportDocumentToSvg(doc, {
+      viewportBBox: { minX: 0, minY: 0, maxX: 50, maxY: 50 }, background: false,
+    });
+    expect(frame(svg)).toEqual({ left: 0, top: -50, width: 50, height: 50 });
+    expect(svg).not.toMatch(/<rect|<mask|<clipPath/);
+    expect(svg).toContain('⌒94.25');
+  });
+});
 
 const read = {
   DXF: async (doc: CadDocument) => parseDxf(writeDxf(doc)),
