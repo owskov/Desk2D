@@ -687,8 +687,8 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
 
             {warning && (
               <div className="file-action-notice warning" role="alert">
-                {warning}{' '}
-                <button type="button" className="mini-btn" onClick={() => setFormat('f2d')}>
+                <span style={{ overflowWrap: 'anywhere' }}>{warning}</span>
+                <button type="button" className="mini-btn" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setFormat('f2d')}>
                   {da ? 'Vælg .f2d' : 'Choose .f2d'}
                 </button>
               </div>
