@@ -7634,6 +7634,10 @@ html, body, #root {
 .batch-select-actions {
   display: flex;
   gap: 4px;
+  white-space: nowrap;
+}
+.batch-select-actions .mini-btn {
+  min-width: max-content;
 }
 .batch-tab-checklist {
   display: flex;
