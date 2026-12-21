@@ -56,12 +56,12 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
 }
 
 const messages = new Map([
-  ['MVIEW: This drawing has no sheets yet — opened Sheets & Viewports so you can add one first.', 'MVIEW: Tegningen har ingen ark. Tilføj først et ark i den åbne dialog Ark og viewports.'],
+  ['MVIEW: This drawing has no sheets yet — opened Sheets & Viewports so you can add one first.', 'MVIEW: Tegningen har ingen ark. Tilføj først et ark i den åbne dialog Ark og visningsvinduer.'],
   ['MVIEW: The sheet no longer exists.', 'MVIEW: Arket findes ikke længere.'],
   ['MVIEW: That rectangle is smaller than 5 mm — click the first corner again.', 'MVIEW: Begge sider skal være mindst 5 mm. Klik på det første hjørne igen.'],
-  ['MVIEW: Opened Sheets & Viewports.', 'MVIEW: Åbnede Ark og viewports.'],
+  ['MVIEW: Opened Sheets & Viewports.', 'MVIEW: Åbnede Ark og visningsvinduer.'],
   ['MVIEW: No viewports to arrange yet — click two corners on the sheet first.', 'MVIEW: Der er ingen visningsvinduer at arrangere. Klik først på to hjørner på arket.'],
-  ['MVIEW: All viewports are locked — unlock one in Sheets › Viewports to arrange it.', 'MVIEW: Alle visningsvinduer er låst. Lås et op under Ark › Viewports for at arrangere det.'],
+  ['MVIEW: All viewports are locked — unlock one in Sheets › Viewports to arrange it.', 'MVIEW: Alle visningsvinduer er låst. Lås et op under Ark og visningsvinduer for at arrangere det.'],
   ['MVIEW: All viewports on this sheet are locked — unlock one to arrange it.', 'MVIEW: Alle visningsvinduer på arket er låst. Lås et op for at arrangere det.'],
   ['MVIEW: No room to arrange around the locked viewports — unlock or move them first.', 'MVIEW: Der er ikke plads omkring de låste visningsvinduer. Lås dem op eller flyt dem først.'],
   ['MVIEW: Click on the sheet, type x,y in sheet mm, a scale (FIT / 50 / 1:100), ARRANGE or DONE.', 'MVIEW: Klik på arket, eller skriv x,y i mm på arket, en målestok (FIT / 50 / 1:100), ARRANGE eller DONE.'],
@@ -126,7 +126,7 @@ function danishMviewLine(line: string): string {
       line.endsWith('(locked viewports stay in place).') ? ' Låste visningsvinduer blev ikke flyttet.' : '');
   return line
     .replace(/^MVIEW: Switch back to sheet (".*") to place viewports \(or press Esc\)\.$/, 'MVIEW: Skift tilbage til arket $1 for at placere visningsvinduer, eller tryk Esc.')
-    .replace(/^MVIEW: No room to arrange around the (\d+) locked viewport\(s\) — unlock them in Sheets › Viewports or move them first\.$/, 'MVIEW: Ikke nok plads. Lås de låste visningsvinduer ($1) op under Ark › Viewports, eller flyt dem først.')
+    .replace(/^MVIEW: No room to arrange around the (\d+) locked viewport\(s\) — unlock them in Sheets › Viewports or move them first\.$/, 'MVIEW: Ikke nok plads. Lås de låste visningsvinduer ($1) op under Ark og visningsvinduer, eller flyt dem først.')
     .replace(/^MVIEW: New viewports will use scale (.+)\.$/, (_, value) => 'MVIEW: Målestok for nye visningsvinduer er ' + scale(value) + '.');
 }
 
@@ -134,6 +134,7 @@ export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
   if (line.startsWith('MVIEW: ')) return danishMviewLine(line);
+  if (line.startsWith('Download started for “')) return line.replace('Download started for “', 'Download startet for “');
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,

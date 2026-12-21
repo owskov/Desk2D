@@ -1078,25 +1078,6 @@ html, body, #root {
 .paper-banner {
   border-color: var(--amber);
 }
-/* Keep the sheet controls and paper coordinates stable while a file notice is visible. */
-.cad-app:has(.paper-banner) .cad-cli > .cli-import-overlay:has(> [data-testid="file-notice"]) {
-  position: absolute;
-  inset: 0 0 auto auto;
-  transform: none;
-  width: min(500px, 48%);
-}
-.cad-app:has(.paper-banner) .cad-cli > .cli-import-overlay > [data-testid="file-notice"] {
-  height: 54px;
-  padding: 4px 8px;
-  font-size: 12px;
-}
-.cad-app:has(.paper-banner) .cad-cli > .cli-import-overlay > [data-testid="file-notice"] .sw-update-banner__text {
-  max-height: 100%;
-  overflow: auto;
-}
-.cad-app:has(.paper-banner) .cad-cli > .cli-import-overlay:has(> [data-testid="file-notice"]) ~ .cli-history {
-  margin-right: min(500px, 48%);
-}
 .paper-banner .mini-btn {
   flex: 0 0 auto;
   height: auto;
@@ -2596,6 +2577,10 @@ html, body, #root {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.sheet-overview-name:lang(da) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .sheet-overview-pills {
   display: flex;
@@ -6413,11 +6398,24 @@ html, body, #root {
   max-width: calc(100% - 20px);
 }
 
-/* A floating dock can occupy 290px plus a 34px rail on either edge. */
-@media (min-width: 1001px) {
-  .cli-import-overlay:has(> [data-testid="file-notice"]) {
-    width: min(500px, calc(100vw - 2 * (290px + 34px + 8px)));
-  }
+/* Keep standalone file notices beside the history when switching between paper and Model. */
+.cad-cli > .cli-import-overlay:has(> [data-testid="file-notice"]) {
+  position: absolute;
+  inset: 0 0 auto auto;
+  transform: none;
+  width: min(500px, 48%);
+}
+.cad-cli > .cli-import-overlay > [data-testid="file-notice"] {
+  height: 54px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.cad-cli > .cli-import-overlay > [data-testid="file-notice"] .sw-update-banner__text {
+  max-height: 100%;
+  overflow: auto;
+}
+.cad-cli > .cli-import-overlay:has(> [data-testid="file-notice"]) ~ .cli-history {
+  margin-right: min(500px, 48%);
 }
 
 .dxf-open-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
