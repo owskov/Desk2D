@@ -10366,8 +10366,18 @@ div.ribbon-smart-wide {
 
 .confirm-dialog-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.confirm-dialog-footer .mini-btn {
+  flex: 0 1 auto;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .danger-btn {
