@@ -4650,15 +4650,17 @@ export const App: React.FC = () => {
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
   const updatedNotice = trFmt("Desk2D updated to v{v0}.", { v0: appUpdate.currentVersion }, uiLang);
+  const submittedNotice = trBi("If Desk2D does not restart after installation, open it from Start.", "Hvis Desk2D ikke genstarter efter installationen, så åbn appen fra Start.", uiLang);
+  const unchangedNotice = trBi("The same version is still running. Check the update in Microsoft Store.", "Samme version kører stadig. Tjek opdateringen i Microsoft Store.", uiLang);
   useEffect(() => {
     if (appUpdate.storeReceipt === 'verified') {
       setFileNotice(updatedNotice);
     } else if (appUpdate.storeReceipt === 'submitted') {
-      setFileNotice(trBi("If Desk2D does not restart after installation, open it from Start.", "Hvis Desk2D ikke genstarter efter installationen, så åbn appen fra Start.", uiLang));
+      setFileNotice(submittedNotice);
     } else if (appUpdate.storeReceipt === 'unchanged') {
-      setFileNotice(trBi("The same version is still running. Check the update in Microsoft Store.", "Samme version kører stadig. Tjek opdateringen i Microsoft Store.", uiLang));
+      setFileNotice(unchangedNotice);
     }
-  }, [appUpdate.storeReceipt, updatedNotice, uiLang]);
+  }, [appUpdate.storeReceipt, updatedNotice, submittedNotice, unchangedNotice]);
   /** Large-file import progress (DXF streams in slices so the UI stays responsive and can cancel). */
   /**
    * Large-file import banner. It belongs to one import (`id`) and its Cancel aborts that import's own
@@ -4676,6 +4678,17 @@ export const App: React.FC = () => {
   const pauseUpdateNotice = fileNotice === updatedNotice && (!startupReady || showingWelcome || !!dialog);
   useEffect(() => (fileNotice && !checkingSave && !pauseUpdateNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined),
     [fileNotice, pauseUpdateNotice, checkingSave]);
+  // A notice about a drawing (such as a save warning naming its file) belongs to the tab that was active when it
+  // appeared. Switching to another tab clears it, so it never sits over a different drawing. A notice set in the
+  // same update as the switch (a new or duplicated tab) belongs to the new tab. Update notices are not about a tab.
+  const noticeTab = useRef<string | null>(null);
+  useEffect(() => {
+    noticeTab.current = fileNotice ? currentTab.tabId : null;
+  }, [fileNotice]); // eslint-disable-line react-hooks/exhaustive-deps -- record the tab only when the notice changes
+  useEffect(() => {
+    if (!fileNotice || checkingSave || [updatedNotice, submittedNotice, unchangedNotice].includes(fileNotice)) return;
+    if (noticeTab.current !== null && noticeTab.current !== currentTab.tabId) setFileNotice(null);
+  }, [currentTab.tabId]); // eslint-disable-line react-hooks/exhaustive-deps -- runs on a tab switch only
 
   const handleExportWBlock = useCallback((req?: WBlockRequest) => {
     try {
@@ -6532,7 +6545,7 @@ export const App: React.FC = () => {
         }
         if (activeCommand.mode === 'block-base') {
           setBlockCreateDraft((prev) => ({
-            name: prev?.name ?? 'BLOCK_1',
+            name: prev?.name ?? '',
             desc: prev?.desc ?? '',
             bx: worldPt.x,
             by: worldPt.y,

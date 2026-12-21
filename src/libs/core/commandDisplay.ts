@@ -184,8 +184,10 @@ export function danishHistoryLine(line: string): string {
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,
     (_, file, count, layers, details: string) => {
-      const info = details.replace(/, (\d+) blocks?\b/g, (_, n) => `, ${n} ${n === '1' ? 'blok' : 'blokke'}`)
+      // DWG details read "[AC1015, 2 blocks]"; DXF details start with the count: "[1 blocks, 3 skipped unsupported (…)]".
+      const info = details.replace(/(, |\[)(\d+) blocks?\b/g, (_, lead, n) => `${lead}${n} ${n === '1' ? 'blok' : 'blokke'}`)
         .replace(' paper space', ' i papirrum')
+        .replace(/(\d+) skipped unsupported \(/, (_, n) => `${n} ${n === '1' ? 'ikke-understøttet objekt' : 'ikke-understøttede objekter'} sprunget over (`)
         .replace(' skipped non-2D/proxy', ' ikke-2D- eller proxyobjekter sprunget over')
         .replace('partial recovery error ', 'delvis gendannelse med fejlkode ');
       return `Åbnede ${file} (${count} ${count === '1' ? 'objekt' : 'objekter'}, ${layers} lag i filen)${info}.`;

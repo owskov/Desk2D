@@ -1344,6 +1344,15 @@ function selectionBase(doc: CadDocument, ids: ReadonlySet<string>): Point2D {
   return Number.isFinite(x) ? { x, y } : { x: 0, y: 0 };
 }
 
+/** The first free default block name in the user's language: BLOK_1, BLOK_2 … in Danish, BLOCK_1 … otherwise. */
+export function defaultBlockName(existing: readonly string[], da: boolean): string {
+  const taken = new Set(existing.map(n => n.toUpperCase()));
+  const prefix = da ? 'BLOK_' : 'BLOCK_';
+  let i = 1;
+  while (taken.has(prefix + i)) i++;
+  return prefix + i;
+}
+
 const BlockCreateModal: React.FC<{
   selectedCount: number;
   defaultBase: () => Point2D;
@@ -1357,7 +1366,7 @@ const BlockCreateModal: React.FC<{
   const { tr, lang } = useUiI18n();
   const da = lang === 'da';
   const action = useRef<HTMLButtonElement>(null);
-  const [name, setName] = useState(initialDraft?.name ?? 'BLOCK_1');
+  const [name, setName] = useState(() => initialDraft?.name || defaultBlockName(existingBlockNames, da));
   const [desc, setDesc] = useState(initialDraft?.desc ?? '');
   const [base, setBase] = useState(() => initialDraft?.explicitBase
     ? { x: initialDraft.bx, y: initialDraft.by, explicit: true }

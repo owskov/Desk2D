@@ -371,6 +371,18 @@ interface RibbonProps {
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
 
+/** Splits a top-bar label such as "⚙ Settings" into its icon and its words, so narrow windows can show only the
+ *  icon while the button keeps its full name for screen readers and its tooltip. */
+function glyphLabel(text: string): React.ReactNode {
+  const space = text.indexOf(' ');
+  if (space <= 0) return text;
+  return (
+    <>
+      <span className="qat-glyph">{text.slice(0, space)}</span> <span className="qat-label">{text.slice(space + 1)}</span>
+    </>
+  );
+}
+
 export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const { tr, localeRev } = useUiI18n();
   const da = props.uiLang === 'da';
@@ -538,7 +550,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <path className="cad-logo-accent" d="M8 44h32v2H8v-2Zm0-2h2v4H8v-4Zm30 0h2v4h-2v-4Z" />
             </svg>
           </span>
-          <strong>Desk2D</strong>
+          <strong className="cad-brand-name">Desk2D</strong>
           <span className="cad-license-pill" title={tr("Strictly 2D CAD — Native DWG/DXF/SVG/Vector-PDF & Custom 2D Kernel")}>
             {tr("2D CAD · DWG/DXF")}
           </span>
@@ -713,7 +725,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <option value="blank-in">{tr("Blank Imperial (in)")}</option>
           </select>
           <button type="button" className="qat-btn" onClick={props.onToggleTheme} title={tr("Toggle Dark/Light Canvas Theme")}>
-            {props.theme === 'dark' ? '☀ ' + tr('Light') : '☾ ' + tr('Dark')}
+            {glyphLabel(props.theme === 'dark' ? '☀ ' + tr('Light') : '☾ ' + tr('Dark'))}
           </button>
           {props.appUpdate && hasActionableAppUpdate(props.appUpdate) && (
             <button
@@ -747,7 +759,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('units')}
             title="Settings: Default DWG/DXF File Type, Units & Preferences (OPTIONS)"
           >
-            {tr("⚙ Settings")}
+            {glyphLabel(tr("⚙ Settings"))}
           </RibbonHintButton>
           <RibbonHintButton
             hintCmd="HELP"
@@ -756,7 +768,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('help')}
             title="Commands & Keyboard Shortcuts (F1)"
           >
-            {tr("? Help")}
+            {glyphLabel(tr("? Help"))}
           </RibbonHintButton>
           <RibbonHintButton
             hintCmd="FEEDBACK"
@@ -765,7 +777,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('feedback')}
             title="Report a Bug or Request a Feature with Diagnostics (FEEDBACK / BUG)"
           >
-            {tr("⚑ Feedback")}
+            {glyphLabel(tr("⚑ Feedback"))}
           </RibbonHintButton>
         </div>
         {aiEnabled && (

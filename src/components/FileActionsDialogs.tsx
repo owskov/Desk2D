@@ -258,7 +258,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       </button>
       <button type="button" role="menuitem" data-testid="file-menu-duplicate" onClick={run(actions.onDuplicateTab)}>
         <span className="file-menu-item-label">{tr("Duplicate Drawing Tab")}</span>
-        <span className="file-menu-shortcut">{tr("COPY")}</span>
+        <span className="file-menu-shortcut">DUPLICATETAB</span>
       </button>
 
       {COMPILE_ENABLE_MCP && actions.onOpenAgentConnect && (

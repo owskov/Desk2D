@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { createBlankDocument, describeBlockContents } from '@core/index';
+import { CAD_SWATCH_PALETTE, createBlankDocument, describeBlockContents } from '@core/index';
+import daUi from '../../locales/ui/da.json';
 import { commandHistoryLine, commandPrompt, danishHistoryLine } from '@core/commandDisplay';
 import { copyWarning, interruptedSave, paletteNote, paletteNotice, saveDetail } from './saveNotice';
 import { serializeDrawingDwg } from './drawingDwg';
@@ -28,19 +29,35 @@ it('names the layers and objects whose colors change in the DWG palette', () => 
   const blank = createBlankDocument('Plate');
   const exact = { ...blank, layers: blank.layers.map(l => ({ ...l, color: '#ffffff' })) };
   expect(serializeDrawingDwg(exact).notices).toEqual([]);
+  const name = exact.layers[1].name;
   const one = { ...exact, layers: exact.layers.map((l, i) => (i === 1 ? { ...l, color: '#123457' } : l)) };
-  const note = serializeDrawingDwg(one).notices[0];
-  expect(note).toBe(paletteNote([one.layers[1].name], 0));
-  const single = { fileName: 'Plate.dwg', notices: [note], pendingBlock: false };
-  expect(copyWarning([single], 'da')).toContain('bruger en farvepalet. Farven tilpasses for laget "' + one.layers[1].name + '".');
-  expect(copyWarning([single], 'en')).toContain('uses a palette. Colors are adjusted for layer "' + one.layers[1].name + '".');
+  // No object uses the layer: it is reported as an unused layer, and nothing visible is named on screen.
+  const quiet = serializeDrawingDwg(one).notices[0];
+  expect(quiet).toBe(paletteNote([], 0, [name]));
+  const empty = { fileName: 'Plate.dwg', notices: [quiet], pendingBlock: false };
+  expect(copyWarning([empty], 'da')).toContain('bruger en farvepalet. DWG har kun 256 faste farver, så 1 lag uden objekter får den nærmeste farve.');
+  expect(copyWarning([empty], 'en')).toContain('uses a palette. DWG has only 256 fixed colors, so 1 layer without objects gets the nearest color.');
+  expect(copyWarning([empty], 'da')).not.toContain('"' + name + '"');
+  expect(saveDetail(quiet, 'da')).toBe('DWG-farvepalet · DWG har kun 256 faste farver, så 1 lag uden objekter ("' + name + '") får den nærmeste farve.');
+  // A line on the layer makes the change visible: the layer is named with its color before and after.
+  const line = { id: 'l1', type: 'line', layer: name, color: 'BYLAYER', p1: { x: 0, y: 0 }, p2: { x: 1, y: 0 } } as never;
+  const drawn = serializeDrawingDwg({ ...one, entities: [line] }).notices[0];
+  expect(drawn).toMatch(/^TrueColor mapped to indexed colors \(layer ".+" #123457 → ACI \d+\)$/);
+  const single = { fileName: 'Plate.dwg', notices: [drawn], pendingBlock: false };
+  expect(copyWarning([single], 'da')).toMatch(new RegExp('bruger en farvepalet\\. DWG har kun 256 faste farver, så den nærmeste bruges for laget "' + name + '" \\(#123457 → '));
+  expect(copyWarning([single], 'en')).toContain('uses a palette. DWG has only 256 fixed colors, so the nearest is used for layer "' + name + '" (#123457 → ');
   expect(copyWarning([single], 'da')).not.toContain('kommandologgen');
-  const many = paletteNote(['A', 'B "x"; 2 objects', 'C', 'D'], 1);
-  expect(copyWarning([{ ...single, notices: [many] }], 'da'))
-    .toContain('Farven tilpasses for lagene "A", "B "x"; 2 objects", "C" og 1 andet samt 1 objekt.');
-  expect(copyWarning([{ ...single, notices: [paletteNote([], 2)] }], 'en')).toContain('Colors are adjusted for 2 objects.');
-  expect(saveDetail(paletteNote(['A', 'B'], 0), 'da')).toBe('DWG-farvepalet · Farven tilpasses for lagene "A" og "B".');
-  expect(saveDetail(paletteNote(['A'], 3), 'en')).toBe('DWG palette · Colors are adjusted for layer "A", plus 3 objects.');
+  const blue = (n: string) => ({ name: n, from: '#58a6ff', to: 4 });
+  const many = paletteNote([blue('A'), blue('B "x"; 2 objects'), blue('C'), blue('D')], 1, ['E', 'F']);
+  expect(copyWarning([{ ...single, notices: [many] }], 'da')).toContain('den nærmeste bruges for lagene "A" (#58a6ff → cyan (ACI 4)), '
+    + '"B "x"; 2 objects" (#58a6ff → cyan (ACI 4)), "C" (#58a6ff → cyan (ACI 4)) og 1 andet samt 1 objekt. 2 lag uden objekter får også den nærmeste farve.');
+  expect(saveDetail(many, 'en')).toContain('plus 1 object. 2 layers without objects ("E" and "F") also get the nearest color.');
+  expect(copyWarning([{ ...single, notices: [paletteNote([], 2)] }], 'en')).toContain('the nearest is used for 2 objects.');
+  expect(saveDetail(paletteNote([{ name: 'A', from: '#123457', to: 160 }, blue('B')], 0), 'da'))
+    .toBe('DWG-farvepalet · DWG har kun 256 faste farver, så den nærmeste bruges for lagene "A" (#123457 → ACI 160) og "B" (#58a6ff → cyan (ACI 4)).');
+  expect(saveDetail(paletteNote([blue('A')], 3), 'en'))
+    .toBe('DWG palette · DWG has only 256 fixed colors, so the nearest is used for layer "A" (#58a6ff → cyan (ACI 4)), plus 3 objects.');
+  expect(saveDetail(paletteNotice + ' (garbled)', 'en')).toBe(paletteNotice + ' (garbled)');
   expect(copyWarning([single, { ...single, fileName: 'B.dwg' }], 'da')).toContain('DWG-filerne bruger en farvepalet. Lag og objekter kan skifte farve.');
 });
 
@@ -116,4 +133,15 @@ it('localizes block counts without changing a file or block name', () => {
   expect(danishHistoryLine('Opened "1 blocks.dwg" (1 entities, 7 layers) [AC1015, 1 blocks].'))
     .toBe('Åbnede "1 blocks.dwg" (1 objekt, 7 lag i filen) [AC1015, 1 blok].');
   expect(danishHistoryLine('Opened "A.dwg" (2 entities, 7 layers) [AC1015, 2 blocks].')).toContain('[AC1015, 2 blokke]');
+  // DXF lists the block count first and may name skipped objects.
+  expect(danishHistoryLine('Opened "1 blocks.dxf" (4 entities, 7 layers) [1 blocks].')).toBe('Åbnede "1 blocks.dxf" (4 objekter, 7 lag i filen) [1 blok].');
+  expect(danishHistoryLine('Opened "B.dxf" (4 entities, 7 layers) [3 blocks, 2 paper space, 1 skipped unsupported (MESH)].'))
+    .toBe('Åbnede "B.dxf" (4 objekter, 7 lag i filen) [3 blokke, 2 i papirrum, 1 ikke-understøttet objekt sprunget over (MESH)].');
+});
+
+it('shows whole Danish labels for the export group and the color picker', () => {
+  expect((daUi as Record<string, string>)['Package & Exchange']).toBe('Pak og udveksling');
+  const names = CAD_SWATCH_PALETTE.map(sw => sw.nameDa);
+  expect(new Set(names).size).toBe(names.length);
+  expect(names).toEqual(expect.arrayContaining(['Hvid/standard', 'Rød', 'Gul', 'Grøn', 'Blå', 'Grå', 'Lysegrå']));
 });

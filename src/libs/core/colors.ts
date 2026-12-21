@@ -46,19 +46,20 @@ export const ACI_STANDARD_COLORS: Record<number, string> = {
   255: '#ffffff',
 };
 
-export const CAD_SWATCH_PALETTE: Array<{ name: string; hex: string; aci: number }> = [
-  { name: 'White/Default', hex: '#e6edf3', aci: 7 },
-  { name: 'Red', hex: '#ff3b30', aci: 1 },
-  { name: 'Orange', hex: '#f97316', aci: 30 },
-  { name: 'Yellow', hex: '#facc15', aci: 2 },
-  { name: 'Green', hex: '#4ade80', aci: 3 },
-  { name: 'Cyan', hex: '#38bdf8', aci: 4 },
-  { name: 'Blue', hex: '#3b82f6', aci: 5 },
-  { name: 'Violet', hex: '#a78bfa', aci: 190 },
-  { name: 'Magenta', hex: '#e879f9', aci: 6 },
-  { name: 'Gray', hex: '#94a3b8', aci: 8 },
-  { name: 'Light Gray', hex: '#cbd5e1', aci: 9 },
-  { name: 'Dark Slate', hex: '#64748b', aci: 252 },
+/** `nameDa` is the Danish label shown in the Properties color picker. */
+export const CAD_SWATCH_PALETTE: Array<{ name: string; nameDa: string; hex: string; aci: number }> = [
+  { name: 'White/Default', nameDa: 'Hvid/standard', hex: '#e6edf3', aci: 7 },
+  { name: 'Red', nameDa: 'Rød', hex: '#ff3b30', aci: 1 },
+  { name: 'Orange', nameDa: 'Orange', hex: '#f97316', aci: 30 },
+  { name: 'Yellow', nameDa: 'Gul', hex: '#facc15', aci: 2 },
+  { name: 'Green', nameDa: 'Grøn', hex: '#4ade80', aci: 3 },
+  { name: 'Cyan', nameDa: 'Cyan', hex: '#38bdf8', aci: 4 },
+  { name: 'Blue', nameDa: 'Blå', hex: '#3b82f6', aci: 5 },
+  { name: 'Violet', nameDa: 'Violet', hex: '#a78bfa', aci: 190 },
+  { name: 'Magenta', nameDa: 'Magenta', hex: '#e879f9', aci: 6 },
+  { name: 'Gray', nameDa: 'Grå', hex: '#94a3b8', aci: 8 },
+  { name: 'Light Gray', nameDa: 'Lysegrå', hex: '#cbd5e1', aci: 9 },
+  { name: 'Dark Slate', nameDa: 'Mørk skifergrå', hex: '#64748b', aci: 252 },
 ];
 
 export function aciToHex(aci: number): string {
