@@ -9,7 +9,8 @@ import {
 } from '@core/index';
 import { serializeDrawingDwg } from './drawingDwg';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
-import { summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
+import type { AppLanguage } from '@core/i18n';
+import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
@@ -28,6 +29,7 @@ export interface BatchTabSource {
 }
 
 export interface SerializedDrawingFile {
+  readonly arrayNotice?: string;
   readonly fileName: string;
   readonly bytes: Uint8Array;
   readonly mimeType: string;
@@ -94,6 +96,7 @@ export function serializeDrawingForFormat(
   doc: CadDocument,
   format: SaveAsFormat,
   customBaseName?: string,
+  lang: AppLanguage = 'en',
 ): SerializedDrawingFile {
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   if (format === 'dwg') {
@@ -110,10 +113,11 @@ export function serializeDrawingForFormat(
   if (format === 'dxf') {
     const dxfDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
     const dxf = writeDxf(dxfDoc);
-    const notices = summarizeDxfExportSimplifications(dxfDoc);
+    const { notes: notices, arrayNotice } = inspectDxfExport(dxfDoc, lang);
     return {
       fileName: `${baseName}.dxf`,
       bytes: textEncoder.encode(dxf),
+      arrayNotice,
       mimeType: 'application/dxf',
       format: 'dxf',
       notices,
@@ -177,7 +181,7 @@ export async function serializeDrawingBlobForFormat(
   doc: CadDocument,
   format: SaveAsFormat,
   customBaseName?: string,
-  opts: { isMemoryExhausted?: () => boolean } = {},
+  opts: { isMemoryExhausted?: () => boolean; lang?: AppLanguage } = {},
 ): Promise<SerializedDrawingBlob> {
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   const named = baseName !== doc.name ? { ...doc, name: baseName } : doc;
@@ -187,7 +191,7 @@ export async function serializeDrawingBlobForFormat(
       blob: await writeDxfBlobAsync(named, { isMemoryExhausted: opts.isMemoryExhausted }),
       mimeType: 'application/dxf',
       format: 'dxf',
-      notices: summarizeDxfExportSimplifications(named),
+      notices: summarizeDxfExportSimplifications(named, opts.lang),
     };
   }
   if (format === 'f2d') {
@@ -213,7 +217,7 @@ export async function serializeDrawingBlobForFormat(
 export function buildSaveAllArtifacts(
   tabs: ReadonlyArray<BatchTabSource>,
   defaultFormat: DefaultDrawingFormat,
-  options?: { onlyDirty?: boolean },
+  options?: { onlyDirty?: boolean; lang?: AppLanguage },
 ): SaveAllArtifact[] {
   const onlyDirty = Boolean(options?.onlyDirty);
   const selected: Array<{ tab: BatchTabSource; tabIndex: number; format: DefaultDrawingFormat }> = [];
@@ -233,7 +237,7 @@ export function buildSaveAllArtifacts(
   );
 
   return selected.map(({ tab, tabIndex, format }, idx) => {
-    const serialized = serializeDrawingForFormat(tab.doc, format);
+    const serialized = serializeDrawingForFormat(tab.doc, format, undefined, options?.lang);
     return {
       ...serialized,
       format,
@@ -388,6 +392,7 @@ export function buildBatchFormatZip(
   tabs: ReadonlyArray<BatchTabSource>,
   format: 'dwg' | 'dxf' | 'f2d' | 'svg',
   archiveBaseName?: string,
+  lang: AppLanguage = 'en',
 ): BatchExportResult {
   if (tabs.length === 0) {
     throw new Error(`BATCHEXPORT: Select at least one open drawing to export as .${format}.`);
@@ -399,7 +404,7 @@ export function buildBatchFormatZip(
   const notices: string[] = [];
 
   for (let i = 0; i < tabs.length; i++) {
-    const serialized = serializeDrawingForFormat(tabs[i].doc, format);
+    const serialized = serializeDrawingForFormat(tabs[i].doc, format, undefined, lang);
     files.push({ name: uniqueNames[i], data: serialized.bytes });
     if (serialized.notices.length > 0) {
       notices.push(`${uniqueNames[i]}: ${serialized.notices.join('; ')}`);

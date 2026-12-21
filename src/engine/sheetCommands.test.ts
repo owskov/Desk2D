@@ -59,7 +59,7 @@ import { parseDecimalDraft } from '../components/DecimalInput';
 import { parseNumberDraft } from '../components/numberInputModel';
 import { normalizeHexColor } from '../components/ColorHexInput';
 import { resolveSheetsSection } from '../components/SheetsDialog';
-import { resolvePackageMode } from '../components/PackageExportDialog';
+import { packageDxfArrayNotice, resolvePackageMode } from '../components/PackageExportDialog';
 import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand, type ActiveCommandState } from './commandRunner';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './sheetCommands';
 
@@ -963,5 +963,38 @@ describe('RAPPORT §4 — eTransmit ships the pen table and hex colour fields ac
     expect(normalizeHexColor('#FF3B30')).toBe('#ff3b30');
     expect(normalizeHexColor('f00')).toBe('#ff0000');
     expect(normalizeHexColor('red')).toBeNull();
+  });
+
+  it('warns in EN and DA when DWG + DXF includes a companion DXF for a drawing with an editable array', () => {
+    const plain = createBlankDocument('Plain', 'mm');
+    expect(packageDxfArrayNotice(plain, 'dwg', true, 'en')).toBeUndefined();
+    const withArray: CadDocument = {
+      ...plain,
+      entities: [{
+        id: 'c1',
+        type: 'circle',
+        layer: '0',
+        color: 'BYLAYER',
+        linetype: 'BYLAYER',
+        lineweight: -1,
+        ltscale: 1,
+        visible: true,
+        center: { x: 0, y: 90 },
+        radius: 9,
+        arrayMeta: {
+          arrayId: 'arr_1',
+          kind: 'polar',
+          center: { x: 0, y: 0 },
+          count: 8,
+          fillAngleDeg: 360,
+          rotateItems: true,
+          sourceIds: ['c1'],
+        },
+      }],
+    };
+    expect(packageDxfArrayNotice(withArray, 'dwg', true, 'en')).toMatch(/separate objects.*\.f2d/i);
+    expect(packageDxfArrayNotice(withArray, 'dwg', true, 'da')).toMatch(/separate objekter.*\.f2d.*samlet/i);
+    expect(packageDxfArrayNotice(withArray, 'dwg', false, 'en')).toBeUndefined();
+    expect(packageDxfArrayNotice(withArray, 'etransmit', true, 'en')).toBeUndefined();
   });
 });

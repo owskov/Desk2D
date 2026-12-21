@@ -338,6 +338,9 @@ export async function downloadBlobFile(
         }
       }
       const checkUnchanged = async () => {
+        if (origin?.copy && origin.protectExisting && (await picked.getFile()).size > 0) {
+          throw new Error('Choose a new file name for the copy. Existing drawings are protected.');
+        }
         if (!direct?.file) return;
         const disk = await picked.getFile();
         if (disk.size !== direct.size || disk.lastModified !== direct.modified) {

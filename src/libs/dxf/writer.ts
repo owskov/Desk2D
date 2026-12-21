@@ -2680,15 +2680,22 @@ function* buildDxfSteps(
  * so the command log is transparent whenever simplifications occur.
  */
 export function summarizeDxfExportSimplifications(doc: CadDocument, lang: AppLanguage = 'en'): string[] {
+  return inspectDxfExport(doc, lang).notes;
+}
+
+/** Keep the decision to warn independent of the translated wording. */
+export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   const notes: string[] = [];
   // Large drawings need just one scan and a bounded set of kinds, not a second flat entity list.
   const kinds = new Set<CadEntity['type']>();
   let loaded = 0, unloaded = 0;
   let wallOpenings = false;
   let primitiveDimensions = false;
+  let hasArrays = false;
   const scan = (entities: readonly CadEntity[]) => {
     for (const e of entities) {
       kinds.add(e.type);
+      if (e.arrayMeta) hasArrays = true;
       if (e.type === 'xref') { if (e.loaded) loaded++; else unloaded++; }
       if (e.type === 'mline' && e.openings?.length) wallOpenings = true;
       if (e.type === 'dimension' && (e.dimType === 'arcLength' || e.dimType === 'jogged')) primitiveDimensions = true;
@@ -2713,5 +2720,12 @@ export function summarizeDxfExportSimplifications(doc: CadDocument, lang: AppLan
   if (doc.constraints?.length || doc.parameters?.length) {
     notes.push(trBi("DXF contains the solved geometry. Constraints and variables are saved in .f2d", "DXF indeholder den beregnede geometri. Bindinger og variabler gemmes i .f2d", lang));
   }
-  return notes;
+  const arrayNotice = hasArrays ? trBi(
+    "DXF saves array members as separate objects. After reopening, you can only edit them individually. Save as .f2d to keep the array editable.",
+    "DXF gemmer mønstre som separate objekter. Når du åbner filen igen, kan du kun redigere objekterne enkeltvis. Gem som .f2d for at kunne redigere mønstret samlet.",
+    lang,
+  ) : undefined;
+  // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
+  if (arrayNotice) notes.push(arrayNotice.replace(/\.$/, ''));
+  return { notes, arrayNotice };
 }
