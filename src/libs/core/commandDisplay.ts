@@ -1,5 +1,10 @@
 import { trFmt, trUi, type AppLanguage } from './i18n';
 
+/** First line of every LIST report in the command history. */
+export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
+/** Rows of the newest LIST report shown above the command line before the next action. */
+export const LIST_PEEK_ROWS = 14;
+
 // Keep the parser's command names and option keywords intact in both UI surfaces.
 const instructions = new Map([
   ['Click objects or drag a box. Enter lists, Esc cancels.', 'Klik på objekter eller træk en ramme. Enter viser listen, Esc afbryder.'],
@@ -100,9 +105,67 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   return line;
 }
 
+// DXF export simplification notes (writer.ts summarizeDxfExportSimplifications), shown after Batch export.
+const exportNotes = new Map([
+  ['leaders exported as polyline + solid arrowhead + text', 'ledere gemt som polylinje + udfyldt pilespids + tekst'],
+  ['tables exported as grid lines + text', 'tabeller gemt som gitterlinjer + tekst'],
+  ['MLINEs exported as parallel lines', 'MLINE gemt som parallelle linjer'],
+  ['MLINE wall openings kept as fixed geometry', 'åbninger i MLINE-vægge bevaret som fast geometri'],
+  ['WIPEOUTs exported as boundary polylines', 'WIPEOUT gemt som afgrænsende polylinjer'],
+  ['raster IMAGEs exported as boundary frames', 'rasterbilleder (IMAGE) gemt som rammer'],
+  ['gradients/regions exported as solid hatch + outline', 'gradienter/regioner gemt som udfyldt skravering + kontur'],
+  ['ARCTEXT exploded to per-glyph TEXT', 'ARCTEXT opdelt i TEXT pr. tegn'],
+  ['arc-length/jogged dimensions exported as primitives', 'buelængde- og knækmål gemt som enkeltelementer'],
+]);
+
+// LIST report rows (entityOps.ts formatEntityListReport). Only the fixed labels change;
+// layer names, block names and text values stay exactly as in the drawing.
+function danishListLine(line: string): string {
+  if (line === LIST_REPORT_HEADER) return '--- LIST-RAPPORT ---';
+  const head = /^ {2}(\S+) {2}id=(\S+) {2}Layer="(.*)" {2}Color=(\S+) {2}Linetype=(\S+)$/.exec(line);
+  if (head) return `  ${head[1]}  id=${head[2]}  Lag="${head[3]}"  Farve=${head[4]}  Linjetype=${head[5]}`;
+  if (!line.startsWith('    ')) return line;
+  const row = line.slice(4);
+  let m = /^From \(([^)]+)\) to \(([^)]+)\)$/.exec(row);
+  if (m) return `    Fra (${m[1]}) til (${m[2]})`;
+  m = /^Length=(\S+) {2}Angle=(\S+) {2}dX=(\S+) {2}dY=(\S+)$/.exec(row);
+  if (m) return `    Længde=${m[1]}  Vinkel=${m[2]}  dX=${m[3]}  dY=${m[4]}`;
+  m = /^Center \(([^)]+)\) {2}R=(\S+) {2}Ø=(\S+)$/.exec(row);
+  if (m) return `    Centrum (${m[1]})  R=${m[2]}  Ø=${m[3]}`;
+  m = /^Circumference=(\S+) {2}Area=(\S+)$/.exec(row);
+  if (m) return `    Omkreds=${m[1]}  Areal=${m[2]}`;
+  m = /^Center \(([^)]+)\) {2}R=(\S+) {2}ArcLen=(\S+) {2}Sweep=(\S+)$/.exec(row);
+  if (m) return `    Centrum (${m[1]})  R=${m[2]}  Buelængde=${m[3]}  Vinkel=${m[4]}`;
+  m = /^Vertices=(\d+) {2}Closed=(true|false) {2}Length=(\S+)(?: {2}Area=(\S+))?$/.exec(row);
+  if (m) return `    Punkter=${m[1]}  Lukket=${m[2] === 'true' ? 'ja' : 'nej'}  Længde=${m[3]}${m[4] ? `  Areal=${m[4]}` : ''}`;
+  m = /^At \(([^)]+)\) {2}Height=(\S+) {2}(".*")$/.exec(row);
+  if (m) return `    Ved (${m[1]})  Højde=${m[2]}  ${m[3]}`;
+  m = /^Block="(.*)" {2}At \(([^)]+)\) {2}Scale=\(([^)]+)\) {2}Rot=(\S+)$/.exec(row);
+  if (m) return `    Blok="${m[1]}"  Ved (${m[2]})  Skala=(${m[3]})  Rotation=${m[4]}`;
+  m = /^DimType=(\S+) {2}Measured=(\S+)( {2}Override=".*")?$/.exec(row);
+  if (m) return `    Måltype=${m[1]}  Målt=${m[2]}${m[3] ? m[3].replace('  Override=', '  Erstatningstekst=') : ''}`;
+  m = /^Area=(\S+)$/.exec(row);
+  if (m) return `    Areal=${m[1]}`;
+  return line;
+}
+
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
+  if (line === LIST_REPORT_HEADER || line.startsWith('  ')) return danishListLine(line);
+  const cancelled = /^Save cancelled (\(".+"\))\.$/.exec(line);
+  if (cancelled) return `Gemning annulleret ${cancelled[1]}.`;
+  const exported = /^(BATCHEXPORT|EXPORTALLPDF): Exported (\d+) (drawing|sheet)\(s\) to (".+") \((\d+) bytes\)\.$/.exec(line);
+  if (exported) {
+    const unit = exported[3] === 'sheet' ? 'ark' : exported[2] === '1' ? 'tegning' : 'tegninger';
+    return `${exported[1]}: Eksporterede ${exported[2]} ${unit} til ${exported[4]} (${exported[5]} byte).`;
+  }
+  if (line === 'BATCHEXPORT: Select at least one open drawing to export.') return 'BATCHEXPORT: Vælg mindst én åben tegning at eksportere.';
+  const notice = /^Batch export notice: ([^:]+): (.+)\.$/.exec(line);
+  if (notice) {
+    const notes = notice[2].split('; ').map(n => exportNotes.get(n) ?? n).join('; ');
+    return `Batch-eksport, bemærk: ${notice[1]}: ${notes}.`;
+  }
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,

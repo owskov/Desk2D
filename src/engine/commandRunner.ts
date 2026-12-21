@@ -1,4 +1,5 @@
 import { isMutantActive } from '@core/testHooks';
+import { LIST_REPORT_HEADER } from '@core/commandDisplay';
 import {
   angleBetweenPoints,
   angleOf,
@@ -2031,7 +2032,7 @@ export function startCommand(
           },
         };
       }
-      const lines = ['--- LIST REPORT ---'];
+      const lines = [LIST_REPORT_HEADER];
       for (const e of doc.entities) {
         if (selectedIds.has(e.id)) lines.push(...formatEntityListReport(e, doc));
       }

@@ -1,5 +1,5 @@
 import { useFieldHistory } from './useFieldHistory';
-import { commandPrompt, commandHistoryLine } from '@core/commandDisplay';
+import { commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
 import { localizeCommandMeta } from '@core/commands';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -198,6 +198,34 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const { tr, localeRev } = useUiI18n();
   const logs = useMemo(() => uiLang === 'en' ? rawLogs : rawLogs.map(line => commandHistoryLine(line, uiLang)), [rawLogs, uiLang, localeRev]);
   const compact = useMemo(() => ({ lines: logs.slice(-40), ids: logIds.slice(-40) }), [logs, logIds]);
+  // The compact history shows three rows. Show the newest LIST report whole above the command
+  // line until the next pointer, key or wheel action or the next message. It never takes clicks,
+  // so grips under it stay usable. F2 keeps the full history.
+  const listAt = rawLogs.lastIndexOf(LIST_REPORT_HEADER);
+  const listId = listAt >= 0 ? logIds[listAt] : undefined;
+  const lastLogId = logIds[logIds.length - 1];
+  const [listPeek, setListPeek] = useState<{ id: number; tail: number } | null>(null);
+  const seenListId = useRef(listId);
+  useEffect(() => {
+    if (listId === undefined || listId === seenListId.current) return;
+    seenListId.current = listId;
+    setListPeek({ id: listId, tail: lastLogId });
+  }, [listId, lastLogId]);
+  const peekLines = listPeek && listPeek.id === listId && listPeek.tail === lastLogId && !historyExpanded
+    ? logs.slice(listAt) : null;
+  useEffect(() => {
+    if (!peekLines) return;
+    const close = () => setListPeek(null);
+    const opts = { capture: true, passive: true } as const;
+    window.addEventListener('pointerdown', close, opts);
+    window.addEventListener('keydown', close, opts);
+    window.addEventListener('wheel', close, opts);
+    return () => {
+      window.removeEventListener('pointerdown', close, opts);
+      window.removeEventListener('keydown', close, opts);
+      window.removeEventListener('wheel', close, opts);
+    };
+  }, [!!peekLines]);
   const [text, setText] = useState('');
   const rotationDraft = activeCommand?.name === 'ROTATE' && activeCommand.step === 1 &&
     !activeCommand.pointModifier && (activeCommand.mode === 'REF_NEW' ||
@@ -568,6 +596,20 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         </div>
       )}
 
+      {peekLines && !popup && (
+        <div className="cli-list-peek" data-testid="cli-list-peek" role="status" aria-live="polite">
+          {peekLines.slice(0, LIST_PEEK_ROWS).map((line, i) => (
+            <div key={i} className="cli-log-line">{line}</div>
+          ))}
+          {peekLines.length > LIST_PEEK_ROWS && (
+            <div className="cli-log-line cli-list-peek-more">
+              {uiLang === 'da'
+                ? `… ${peekLines.length - LIST_PEEK_ROWS} linjer mere. F2 viser hele rapporten.`
+                : `… ${peekLines.length - LIST_PEEK_ROWS} more lines. F2 shows the full report.`}
+            </div>
+          )}
+        </div>
+      )}
       {!historyExpanded && popup}
       {/* Command Log History */}
       <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} {...compact} reset={logReset} />

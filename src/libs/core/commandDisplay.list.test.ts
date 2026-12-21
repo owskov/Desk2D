@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { commandHistoryLine, danishHistoryLine, LIST_REPORT_HEADER } from './commandDisplay';
+import { formatEntityListReport } from './entityOps';
+import { createBlankDocument, type CadEntity } from './types';
+
+const base = { layer: 'Plan "A"  Color=X', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true };
+const entities = [
+  { ...base, id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 92.05, y: 39.07 } },
+  { ...base, id: 'c1', type: 'circle', center: { x: 10, y: 5 }, radius: 4 },
+  { ...base, id: 'a1', type: 'arc', center: { x: 0, y: 0 }, radius: 5, startAngle: 0, endAngle: Math.PI / 2 },
+  { ...base, id: 'p1', type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] },
+  { ...base, id: 't1', type: 'text', position: { x: 1, y: 2 }, height: 3, rotation: 0, text: 'Length=5  Layer="x"' },
+] as unknown as CadEntity[];
+
+describe('Danish LIST report and file messages in the command history', () => {
+  it('translates every fixed LIST label and keeps names and text values unchanged', () => {
+    const doc = createBlankDocument();
+    doc.entities.push(...entities);
+    const rows = [LIST_REPORT_HEADER, ...entities.flatMap(e => formatEntityListReport(e, doc))];
+    const da = rows.map(danishHistoryLine);
+    expect(da[0]).toBe('--- LIST-RAPPORT ---');
+    for (const [i, row] of rows.entries()) {
+      if (i === 0) continue;
+      expect(da[i], row).not.toBe(row);
+      const outside = da[i].replace(/ {2}".*"$/, '').replace(/Lag="Plan "A" {2}Color=X"/, '');
+      expect(outside, da[i]).not.toMatch(/\b(Layer|Color|Linetype|From|Length|Angle|Center|Circumference|Area|ArcLen|Sweep|Vertices|Closed|At|Height)\b/);
+    }
+    expect(da[1]).toBe('  LINE  id=l1  Lag="Plan "A"  Color=X"  Farve=BYLAYER  Linjetype=BYLAYER');
+    expect(da[2]).toBe('    Fra (0.00, 0.00) til (92.05, 39.07)');
+    expect(da.at(-1)).toMatch(/^ {4}Ved \(1\.00, 2\.00\) {2}Højde=3\.00 {2}"Length=5 {2}Layer="x""$/);
+    expect(rows.map(r => commandHistoryLine(r, 'en'))).toEqual(rows);
+  });
+
+  it('translates save, batch export and export notices without touching file names', () => {
+    expect(danishHistoryLine('Save cancelled ("bracket.dxf").')).toBe('Gemning annulleret ("bracket.dxf").');
+    expect(danishHistoryLine('BATCHEXPORT: Exported 3 drawing(s) to "Desk2D_All_DXF.zip" (35352 bytes).'))
+      .toBe('BATCHEXPORT: Eksporterede 3 tegninger til "Desk2D_All_DXF.zip" (35352 byte).');
+    expect(danishHistoryLine('BATCHEXPORT: Exported 1 drawing(s) to "a.zip" (10 bytes).'))
+      .toBe('BATCHEXPORT: Eksporterede 1 tegning til "a.zip" (10 byte).');
+    expect(danishHistoryLine('EXPORTALLPDF: Exported 2 sheet(s) to "s.pdf" (99 bytes).'))
+      .toBe('EXPORTALLPDF: Eksporterede 2 ark til "s.pdf" (99 byte).');
+    expect(danishHistoryLine('Batch export notice: leaders exported as polyline + solid arrowhead + text.dxf: leaders exported as polyline + solid arrowhead + text; tables exported as grid lines + text.'))
+      .toBe('Batch-eksport, bemærk: leaders exported as polyline + solid arrowhead + text.dxf: ledere gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst.');
+    expect(commandHistoryLine('Save cancelled ("bracket.dxf").', 'en')).toBe('Save cancelled ("bracket.dxf").');
+  });
+});

@@ -6420,6 +6420,26 @@ html, body, #root {
   --tools-width: min(43rem, 52vw);
 }
 .cli-log-line { overflow-wrap: anywhere; }
+.cli-list-peek {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-main);
+  background: var(--bg-panel);
+  border-top: 2px solid var(--accent);
+  border-right: 1px solid var(--border-bright);
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 34;
+}
+.cli-list-peek .cli-log-line { white-space: pre-wrap; }
+.cli-list-peek-more { color: var(--text-dim); }
 .cli-tools .cli-notices, .cli-tools .cli-import-overlay { display: contents; }
 .cli-tools .sw-update-banner {
   max-width: none;
