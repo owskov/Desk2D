@@ -2,6 +2,54 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.35",
+      "storeNotesEn": "DWG save notices name the layers and objects whose colors change, FILLET explains each step and a valid radius, and the tab mark follows unsaved drawing settings. Extended anonymous usage statistics are on by default with a one-click opt-out.",
+      "storeNotesDa": "Beskeden ved DWG-gem nævner de lag og objekter, der skifter farve, FILLET forklarer hvert trin og en gyldig radius, og fanens mærke følger ændrede tegningsindstillinger. Udvidet anonym brugsstatistik er slået til som standard og kan slås fra med ét klik.",
+      "date": "2026-12-22",
+      "status": "released",
+      "headlineEn": "Clearer DWG color notices, FILLET guidance, unsaved-tab mark and extended statistics",
+      "headlineDa": "Tydeligere farvebesked ved DWG-gem, FILLET-vejledning, fanens gem-mærke og udvidet statistik",
+      "summaryEn": "Saving to DWG names the layers and objects whose colors change, FILLET guides each pick in Danish and English, and the tab is marked when drawing settings change. Help texts and translations are fixed, the status bar fits at 1280 px, and a sideways swipe no longer navigates the app back. Extended anonymous usage statistics are on by default.",
+      "summaryDa": "Gem til DWG nævner de lag og objekter, der skifter farve, FILLET guider hvert valg på dansk og engelsk, og fanen markeres, når tegningsindstillinger ændres. Hjælpetekster og oversættelser er rettet, statuslinjen passer ved 1280 px, og et vandret swipe sender ikke længere appen tilbage. Udvidet anonym brugsstatistik er slået til som standard.",
+      "highlights": [
+        {
+          "tagEn": "Files",
+          "tagDa": "Filer",
+          "commands": ["SAVE", "SAVEALL"],
+          "en": "DWG save notices name the layers and objects whose colors change, with their colors before and after, also for every file in Save All.",
+          "da": "Beskeden ved DWG-gem nævner de lag og objekter, der skifter farve, med farven før og efter, også for hver fil ved Gem alle."
+        },
+        {
+          "tagEn": "Editing",
+          "tagDa": "Redigering",
+          "commands": ["FILLET", "RESTORECORNER"],
+          "en": "FILLET asks for each pick in the same words, explains a valid radius, accepts a decimal comma and shows its texts in Danish.",
+          "da": "FILLET spørger efter hvert valg med de samme ord, forklarer en gyldig radius, accepterer decimalkomma og viser sine tekster på dansk."
+        },
+        {
+          "tagEn": "Interface",
+          "tagDa": "Brugerflade",
+          "commands": ["UNITS", "UNDO"],
+          "en": "The tab gets its * when grid or snap spacing, units or other drawing settings change, and Undo back to the saved drawing clears it.",
+          "da": "Fanen får sin *, når gitter- eller snapafstand, enheder eller andre tegningsindstillinger ændres, og Fortryd tilbage til den gemte tegning fjerner den."
+        },
+        {
+          "tagEn": "Interface",
+          "tagDa": "Brugerflade",
+          "commands": ["HELP"],
+          "en": "Help steps, LINE and ZOOM prompts and panel texts are translated, the status bar stays on one line at 1280 px, and a sideways swipe no longer navigates the app back.",
+          "da": "Hjælpetrin, LINE- og ZOOM-prompter og paneltekster er oversat, statuslinjen bliver på én linje ved 1280 px, og et vandret swipe sender ikke længere appen tilbage."
+        },
+        {
+          "tagEn": "Privacy",
+          "tagDa": "Privatliv",
+          "commands": [],
+          "en": "Extended anonymous usage statistics (active minutes, return visits and milestones, with no user or device IDs) are on by default. One click in Quick setup or Settings turns them off.",
+          "da": "Udvidet anonym brugsstatistik (aktive minutter, genbesøg og milepæle, uden bruger- eller enheds-id) er slået til som standard. Ét klik i Hurtigopsætning eller Indstillinger slår den fra."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.34",
       "storeNotesEn": "LIST, Array and Polar Array, PDFCLIP and the WIREREPORT wire list are easier to use, receipts are clearer, and QuickCalc shows lengths with their unit. The relay coil symbol no longer has a fixed K1 text.",
       "storeNotesDa": "LIST, Array og Polar Array, PDFCLIP og ledningslisten i WIREREPORT er lettere at bruge, kvitteringerne er tydeligere, og QuickCalc viser længder med deres enhed. Relæspolens symbol har ikke længere en fast K1-tekst.",
