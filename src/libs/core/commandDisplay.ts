@@ -208,6 +208,8 @@ const messages = new Map([
   ['Settings: Preview / Experimental Features DISABLED.', 'Indstillinger: Eksperimentelle funktioner er slået fra.'],
 ]);
 
+const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
+
 // History lines every language takes from the UI catalog (#217 B2/B3). Only exact application messages match;
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
@@ -220,7 +222,10 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.',
   'ARRAYPATH: Select source object(s) and a valid path curve.',
   'ARRAYEDIT: The array no longer exists.',
-  'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
+  // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
+  ...(COMPILE_ENABLE_AI
+    ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
+    : []),
   'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
 ]);
 
