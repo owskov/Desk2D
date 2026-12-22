@@ -1,0 +1,158 @@
+{
+  "htmlLang": "pt-BR",
+  "hreflang": "pt-BR",
+  "code": "PT-BR",
+  "nativeName": "Português (Brasil)",
+  "chipClass": "topbar__lang mono",
+  "track": "pt-br",
+  "appLocale": "pt",
+  "ogLocale": "pt_BR",
+  "ogImageAlt": "Desenho técnico com o Desk2D",
+  "title": "Desk2D – Programa CAD 2D gratuito | DWG e DXF",
+  "description": "Abra arquivos DWG e DXF, crie desenhos técnicos com medidas exatas e exporte em PDF. Faça seu primeiro desenho no Desk2D com um guia passo a passo em português.",
+  "bodyClass": "tr-page",
+  "skip": "Pular para o conteúdo",
+  "sectionsNav": "Seções da página",
+  "langNav": "Idioma",
+  "ids": {
+    "start": "primeiro-desenho",
+    "videos": "videos",
+    "faq": "perguntas"
+  },
+  "nav": {
+    "start": "Primeiro desenho",
+    "videos": "Vídeos",
+    "faq": "Perguntas"
+  },
+  "hero": {
+    "label": "CAD 2D gratuito · Código aberto",
+    "heading": "Desenhe com medidas exatas agora mesmo.",
+    "intro": "Abra arquivos DWG e DXF, desenhe com medidas exatas e compartilhe o resultado em PDF.",
+    "note": "O Desk2D está disponível em português. Se o seu navegador estiver em português, o aplicativo abre em português. Caso contrário, escolha <strong>Português (PT)</strong> em <strong lang=\"en\">Language</strong>, na janela <strong lang=\"en\">Quick setup</strong>, ou clique depois no código do idioma no canto inferior direito do aplicativo (por exemplo, <strong>EN ▾</strong>) e escolha <strong>Português</strong>.",
+    "device": "Use o Chrome ou o Edge no computador.",
+    "openBrowser": "Abrir no navegador",
+    "openBrowserNewTab": " (nova aba)",
+    "download": "Baixar para Windows (.exe)",
+    "directDownload": "Este botão baixa o instalador diretamente. ",
+    "store": "A Microsoft Store, que a página em inglês recomenda para Windows, é outra forma de instalar o mesmo programa. Basta escolher uma das duas.<br>",
+    "otherDownloads": "Outras opções de download (em inglês)",
+    "imageAlt": "Planta baixa no Desk2D com paredes e vãos de portas",
+    "caption": "Desk2D · Planta baixa"
+  },
+  "guide": {
+    "heading": "Seu primeiro desenho: um retângulo de 100 × 60 unidades",
+    "intro": "Se a janela <strong>Configuração rápida</strong> abrir, escolha <strong>Desenho em branco</strong> na lista <strong>Iniciar com</strong> e clique em <strong>Começar a desenhar</strong>. Se o desenho de exemplo já estiver aberto, abra um desenho em branco com <strong>+ Novo</strong>, no canto superior esquerdo.",
+    "steps": [
+      {
+        "heading": "Desenhe o retângulo",
+        "paragraphs": [
+          "Na linha <strong>Comando</strong>, na parte de baixo, digite <code>RECTANG</code>, <code>0,0</code> e <code>@100,60</code>, um de cada vez. Pressione <kbd>Enter</kbd> depois de cada entrada.",
+          "Você verá um retângulo que vai 100 unidades para a direita e 60 para cima a partir do primeiro canto."
+        ]
+      },
+      {
+        "heading": "Salve como F2D",
+        "paragraphs": [
+          "Pressione <kbd>Esc</kbd>. No canto superior esquerdo, escolha <strong>Arquivo</strong> → <strong>Salvar como…</strong>. O DWG pode já estar selecionado. Para o seu arquivo de trabalho, escolha o cartão <strong lang=\"en\">Desk2D Project</strong> (.F2D).",
+          "Confira se o nome no botão termina em <code>.f2d</code> e clique nele (por exemplo, <strong>Salvar Drawing1.f2d</strong>). Se uma janela para salvar abrir, escolha uma pasta e salve."
+        ]
+      },
+      {
+        "heading": "Confira o arquivo",
+        "paragraphs": [
+          "Aguarde o download terminar. Procure o arquivo <code>.f2d</code> na pasta que você escolheu ou em Downloads.",
+          "Se aparecer a pergunta <strong>O download foi concluído?</strong>, clique em <strong>Download verificado</strong> somente depois de encontrar o arquivo. Se não tiver certeza, escolha <strong>Não verificado</strong> e mantenha o desenho aberto."
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "heading": "Confirme que foi salvo",
+        "paragraphs": [
+          "Enquanto a confirmação não chega, a aba pode mostrar <code>.dwg *</code>. O <strong>*</strong> indica alterações não salvas. Depois da confirmação, o nome termina em <code>.f2d</code> e o asterisco some.",
+          "Abra o arquivo de novo com <strong>Abrir</strong>. Se houver duas abas com o mesmo nome, continue na que você acabou de abrir."
+        ]
+      },
+      {
+        "heading": "Confira a medida de 100 × 60",
+        "paragraphs": [
+          "Clique no botão <strong>Dist.</strong> da aba <strong>Início</strong>. Clique primeiro no canto inferior esquerdo do retângulo e depois no canto superior direito. Espere o cursor se encaixar exatamente em cada canto.",
+          "Acima da linha de comando devem aparecer a largura <code>dX = 100.00</code> e a altura <code>dY = 60.00</code>. <strong lang=\"en\">Distance</strong> é o comprimento da diagonal (116.62)."
+        ]
+      },
+      {
+        "heading": "Mantenha seu arquivo de trabalho",
+        "paragraphs": [
+          "<strong>F2D</strong> é o arquivo de trabalho que você vai continuar editando. <strong>DWG</strong> é uma cópia para compartilhar com outros programas CAD.",
+          "Na cópia DWG, algumas cores podem mudar ou dados do projeto podem se perder. Confira os avisos logo acima da linha de comando e mantenha seu arquivo F2D."
+        ]
+      }
+    ],
+    "start": "Começar a desenhar",
+    "startNewTab": "(nova aba)"
+  },
+  "lessons": {
+    "heading": "Pratique com a planta de um cômodo",
+    "intro": "Os vídeos mostram a interface do Desk2D em inglês. O primeiro tem áudio em português: escolha-o nas configurações do YouTube (engrenagem). Os outros dois ainda não têm áudio em português, e as legendas disponíveis variam de vídeo para vídeo.",
+    "after": "",
+    "videos": [
+      [
+        "minute-draw",
+        "Desenhe uma planta com medidas",
+        "Fixe a direção com ORTHO. Desenhe as paredes com LINE e a mesa com RECTANG."
+      ],
+      [
+        "minute-measure",
+        "Meça comprimentos e áreas",
+        "Com DIST, escolha as duas pontas de uma parede. Com AREA, marque os cantos do cômodo um após o outro."
+      ],
+      [
+        "minute-pdf",
+        "Exporte a planta em PDF",
+        "Escolha o tamanho e a orientação do papel, ajuste a escala para 1:50 e confira a pré-visualização."
+      ]
+    ]
+  },
+  "faqHeading": "Perguntas frequentes",
+  "faq": [
+    {
+      "question": "Preciso de conta ou assinatura?",
+      "answer": "<p>Não. O Desk2D é gratuito e de código aberto. Você não precisa de conta para desenhar. <a href=\"{repo}\" hreflang=\"en\">Código-fonte (em inglês)</a></p>"
+    },
+    {
+      "question": "Onde meu desenho é salvo?",
+      "answer": "<p>Seus arquivos são processados no seu dispositivo. Se você usa o navegador, confira antes de fechar a aba se o arquivo salvo está no seu computador. O navegador pode salvá-lo na pasta Downloads.</p>"
+    },
+    {
+      "question": "Quais dados esta página coleta?",
+      "answer": "<p>Salvamos sua preferência de cookies. Se você permitir, medimos as visitas a esta página e os cliques em “Abrir no navegador”, no download e nos links dos vídeos. Seus desenhos não entram nessas estatísticas. Os links do YouTube abrem em outro site.</p><a href=\"/cookies/\" hreflang=\"en\">Política de cookies (em inglês)</a>"
+    }
+  ],
+  "footer": {
+    "top": "Voltar ao topo ↑",
+    "feedback": "Feedback (em inglês)",
+    "source": "Código-fonte (em inglês)",
+    "languages": "Idiomas",
+    "pending": "Nenhuma escolha ainda",
+    "accepted": "Estatísticas ativadas",
+    "declined": "Somente cookies necessários",
+    "settings": "Configurações de cookies"
+  },
+  "cookieBanner": {
+    "ariaLabel": "Preferência de cookies",
+    "title": "Sua preferência de cookies",
+    "body": "Salvamos sua escolha em um cookie. Se você permitir, medimos visitas e cliques.",
+    "policyLink": "Política de cookies (em inglês)",
+    "acceptBtn": "Permitir estatísticas",
+    "necessaryBtn": "Somente necessários",
+    "settingsTitle": "Configurações de cookies",
+    "settingsDesc": "Você pode mudar sua preferência a qualquer momento.",
+    "necessaryTitle": "Cookie necessário",
+    "necessaryDesc": "Salva sua preferência de cookies (d2d_consent).",
+    "necessaryBadge": "Sempre ativo",
+    "analyticsTitle": "Estatísticas",
+    "analyticsDesc": "Medimos as visitas, o domínio do site de origem e os cliques. O cookie de sessão (d2d_sid) vale por 30 minutos. Sem anúncios e sem rastreamento entre sites.",
+    "saveBtn": "Salvar preferências",
+    "closeAria": "Fechar configurações de cookies"
+  }
+}

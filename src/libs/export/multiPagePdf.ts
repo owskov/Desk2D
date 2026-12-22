@@ -1,8 +1,11 @@
 import {
   angleBetweenPoints,
   bboxCenter,
+  bboxFromArc,
+  bboxFromPoints,
   bboxSize,
   bboxUnion,
+  clipSegmentToPolygons,
   computeMLineOutlines,
   decomposePolyline,
   emptyBBox,
@@ -22,7 +25,9 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  dimensionStrokeBreaks,
   dimensionStrokeSegments,
+  sampleDimensionStrokes,
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
@@ -815,6 +820,27 @@ function colorOps(hex: string): string {
 
 function pathOps(pts: readonly Point2D[]): string {
   return pts.map((p, i) => `${n(p.x)} ${n(p.y)} ${i === 0 ? 'm' : 'l'}`).join(' ');
+}
+
+/** Split the actual plotted chords so a PDF reader importing paths without
+ * clipping support cannot restore the line through the DIMARC text. */
+function outsideArcLabel(points: Point2D[], box: Point2D[]): Point2D[][] {
+  const paths: Point2D[][] = [];
+  let path = [points[0]];
+  const distinct = (a: Point2D, b: Point2D) => Math.hypot(a.x - b.x, a.y - b.y) > 1e-6;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const [inside] = clipSegmentToPolygons(a, b, [box]);
+    if (!inside) {
+      path.push(b);
+      continue;
+    }
+    if (distinct(a, inside.p1)) path.push(inside.p1);
+    if (path.length > 1) paths.push(path);
+    path = distinct(inside.p2, b) ? [inside.p2, b] : [b];
+  }
+  if (path.length > 1) paths.push(path);
+  return paths;
 }
 
 function textOp(
@@ -2136,7 +2162,28 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const th = ds.textHeight * sc;
       solid();
       const hasBreaks = !!entity.breaks?.length;
-      if (hasBreaks) {
+      const basePos = computeDimensionTextPos(g, th);
+      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+      const wrapped = wrapDimLabel(g.label, wrapW, th);
+      const lineStep = th * 1.2;
+      if (entity.dimType === 'arcLength' && g.arc && wrapped.some(line => line.trim())) {
+        // Same centered advance and font scale as text() below, in PDF points.
+        const font = Math.max(0.25, th * ptPerUnit * 1.15);
+        const pad = 0.12 * font + lwPt / 2;
+        const { x, y } = tx(basePos);
+        const w = wrapped.reduce((max, line) => Math.max(max, measurePdfTextEm(line)), 0) * font / 2 + pad;
+        const bottom = y - font * 0.25 - pad;
+        const top = y + (wrapped.length - 1) * lineStep * ptPerUnit + font + pad;
+        const box = [{ x: x - w, y: bottom }, { x: x + w, y: bottom },
+          { x: x + w, y: top }, { x: x - w, y: top }];
+        const cuts = hasBreaks ? dimensionStrokeBreaks(entity, g, doc) : [];
+        const paths = hasBreaks ? sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'arc'))
+          : [sampleArc(g.arc, undefined, 24)];
+        for (const path of paths) {
+          for (const part of outsideArcLabel(path.map(tx), box)) ops.push(`${pathOps(part)} S`);
+        }
+        for (const line of sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'segment'))) stroke(line);
+      } else if (hasBreaks) {
         for (const segment of dimensionStrokeSegments(entity, g, doc)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
         stroke(g.jogPath);
@@ -2156,10 +2203,6 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (!hasBreaks && g.ext1Start && g.ext1End) stroke([g.ext1Start, g.ext1End]);
       if (!hasBreaks && g.ext2Start && g.ext2End) stroke([g.ext2Start, g.ext2End]);
-      const basePos = computeDimensionTextPos(g, th);
-      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
-      const wrapped = wrapDimLabel(g.label, wrapW, th);
-      const lineStep = th * 1.2;
       const upX = -Math.sin(g.textAngle);
       const upY = Math.cos(g.textAngle);
       for (let li = 0; li < wrapped.length; li++) {
@@ -2428,6 +2471,36 @@ export function unitToMm(doc: CadDocument): number {
   }
 }
 
+// The construction center may be far below an arc and the generic entity
+// bounds don't include the baselines stacked above a DIMARC label.
+function multilineArcPlotBounds(entity: CadEntity, doc: CadDocument) {
+  if (entity.type !== 'dimension' || entity.dimType !== 'arcLength') return;
+  if (doc.layers.find(layer => layer.name.toLowerCase() === entity.layer.toLowerCase())?.printable === false) return;
+  const ds = resolveDimStyle(entity, doc);
+  const sc = entity.dimScale ?? ds.scale ?? 1;
+  const th = ds.textHeight * sc;
+  const g = computeDimensionGeometry(entity, doc);
+  if (!g.arc || !(th > 0)) return;
+  const wrap = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+  const rows = wrapDimLabel(g.label, wrap, th);
+  if (rows.length < 2 || !rows.some(row => row.trim())) return;
+
+  const points = [g.ext1Start, g.ext1End, g.ext2Start, g.ext2End].filter((p): p is Point2D => !!p);
+  for (const tick of computeDimensionTicks(entity, g, doc)) {
+    if (tick.kind === 'archtick') points.push(tick.p1, tick.p2, ...(tick.ext ?? []));
+    else points.push(...(tick.kind === 'dot' ? tick.loop : tick.triangle));
+  }
+  // DIMARC is horizontal. Match text()'s centered advance and line spacing,
+  // reserving an em above the top baseline and space for descenders below.
+  const { x, y } = computeDimensionTextPos(g, th);
+  const em = th * 1.15;
+  const width = rows.reduce((max, row) => Math.max(max, measurePdfTextEm(row)), 0);
+  const half = em * (0.12 + width / 2);
+  points.push({ x: x - half, y: y - 0.3 * em },
+    { x: x + half, y: y + (rows.length - 1) * 1.2 * th + em });
+  return bboxUnion(bboxFromArc(g.arc), bboxFromPoints(points));
+}
+
 /**
  * Render model space into a page rectangle (points). `scale` 1:N is centered on `center`;
  * 0 fits the extents of the entities visible in this window.
@@ -2447,10 +2520,16 @@ function renderModelWindow(
   const frozen = new Set(frozenLayers.map((l) => l.toLowerCase()));
 
   let bb = emptyBBox();
+  let painted: typeof bb | undefined;
+  const fitSheet = scale === 0 && !center && !clipPolygonPt;
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
     if (e.type === 'xline' || e.type === 'ray') continue;
     const eb = entityBBox(e, doc);
+    if (fitSheet) {
+      const arc = multilineArcPlotBounds(e, doc);
+      if (arc || painted) painted = bboxUnion(painted ?? bb, arc ?? eb);
+    }
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
@@ -2464,6 +2543,19 @@ function renderModelWindow(
     const size = bboxSize(bb);
     ptPerUnit = Math.min(rect.width / Math.max(1e-3, size.width), rect.height / Math.max(1e-3, size.height)) * 0.9;
     viewCenter = bboxCenter(bb);
+    if (painted && isBBoxValid(painted)) {
+      // Use spare space on the opposite edge first. Only refit an automatic
+      // sheet if the complete drawing cannot fit at the original scale.
+      const span = bboxSize(painted);
+      const available = Math.min((rect.width - 4) / span.width, (rect.height - 4) / span.height);
+      if (available < ptPerUnit) ptPerUnit = available * 0.9;
+      const halfW = (rect.width - 4) / (2 * ptPerUnit);
+      const halfH = (rect.height - 4) / (2 * ptPerUnit);
+      viewCenter = {
+        x: Math.max(painted.maxX - halfW, Math.min(viewCenter.x, painted.minX + halfW)),
+        y: Math.max(painted.maxY - halfH, Math.min(viewCenter.y, painted.minY + halfH)),
+      };
+    }
   }
 
   const cx = rect.x + rect.width * 0.5;

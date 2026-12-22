@@ -374,6 +374,9 @@ describe('Desk2D user-confirmed error report prompt', () => {
   });
 
   it('prefills a short description with a context hint', () => {
+    const da = buildErrorReportDescription({ source: 'import', message: 'Error opening "Plate.dwg": AC1024' }, 'da');
+    expect(da).toContain('Kunne ikke åbne "<DRAWING_FILE>": AC1024');
+    expect(da).toContain('Det gjorde jeg');
     const text = buildErrorReportDescription({ source: 'import', message: 'Bad DXF group code' } as Parameters<typeof buildErrorReportDescription>[0]);
     expect(text).toContain('while opening/importing a file');
     expect(text).toContain('Bad DXF group code');

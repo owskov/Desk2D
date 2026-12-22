@@ -1,3 +1,4 @@
+import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -640,7 +641,10 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     const ds = resolveDimStyle(e, doc);
     const sc = e.dimScale ?? ds.scale ?? 1;
     const th = ds.textHeight * sc;
-    if (g.jogPath && g.jogPath.length >= 2) {
+    const dimArc = e.dimType === 'arcLength' && g.arc ? arcLengthPrimitives(e, g, doc, 'AC1004') : undefined;
+    if (dimArc) {
+      for (const arc of dimArc.arcs) writeArc(layerIdx, arc.center, arc.radius, arc.startAngle, arc.endAngle);
+    } else if (g.jogPath && g.jogPath.length >= 2) {
       writePolyline(layerIdx, g.jogPath, false);
     } else if (g.arc) {
       writeArc(layerIdx, g.arc.center, g.arc.radius, g.arc.startAngle, g.arc.endAngle);
@@ -654,6 +658,11 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       } else {
         writeFilledLoops(layerIdx, [tk.kind === 'dot' ? tk.loop : tk.triangle]);
       }
+    }
+    if (dimArc) {
+      for (const [a, b] of dimArc.lines) writeLine(layerIdx, a, b);
+      for (const { position, text } of dimArc.labels) writeText(layerIdx, position, th, text, g.textAngle, 'center');
+      return;
     }
     if (g.ext1Start && g.ext1End) writeLine(layerIdx, g.ext1Start, g.ext1End);
     if (g.ext2Start && g.ext2End) writeLine(layerIdx, g.ext2Start, g.ext2End);

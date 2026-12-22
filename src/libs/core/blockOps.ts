@@ -567,9 +567,13 @@ export function applyDynamicGripAction(
 // 3. IN-CANVAS BLOCK EDITOR SESSION HELPERS (BEDIT / BSAVE)
 // ============================================================================
 
-export function describeBlockContents(block: BlockDefinition): string {
+export function describeBlockContents(block: BlockDefinition, lang = 'en'): string {
   const objects = block.entities.length;
   const fields = block.attDefs?.length ?? 0;
+  if (lang === 'da') {
+    const label = `${objects} ${objects === 1 ? 'objekt' : 'objekter'}`;
+    return fields === 0 ? label : `${label} og ${fields} ${fields === 1 ? 'felt' : 'felter'}`;
+  }
   const objectLabel = `${objects} ${objects === 1 ? 'object' : 'objects'}`;
   return fields === 0 ? objectLabel : `${objectLabel} and ${fields} ${fields === 1 ? 'field' : 'fields'}`;
 }

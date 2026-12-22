@@ -46,7 +46,9 @@
     "cookies": "Cookiepolitik",
     "tryOnline": "Start app",
     "download": "Download",
-    "preReleaseCta": "Lanceringsstatus"
+    "preReleaseCta": "Lanceringsstatus",
+    "langSelf": "Dansk",
+    "moreLanguages": "Flere sprog"
   },
   "meta": {
     "homeTitle": "Desk2D — Gratis 2D CAD i browser & på Windows (DWG & DXF)",
@@ -945,6 +947,7 @@
     "priceVal": "Gratis",
     "sheet": "Ark",
     "backTop": "Til toppen ↑",
+    "languages": "Sprog",
     "sourceCode": "Kildekode-repository",
     "browserSourceCode": "Browser-kildekode (GPL-3.0)",
     "winSourceCode": "Desktop-kildekode (GPL-3.0)",

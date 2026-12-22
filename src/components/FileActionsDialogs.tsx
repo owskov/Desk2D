@@ -262,7 +262,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       </button>
       <button type="button" role="menuitem" data-testid="file-menu-duplicate" onClick={run(actions.onDuplicateTab)}>
         <span className="file-menu-item-label">{tr("Duplicate Drawing Tab")}</span>
-        <span className="file-menu-shortcut">{tr("COPY")}</span>
+        <span className="file-menu-shortcut">DUPLICATETAB</span>
       </button>
 
       {COMPILE_ENABLE_MCP && actions.onOpenAgentConnect && (
@@ -309,7 +309,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         onClick={run(actions.onCloseAllTabs)}
       >
         <span className="file-menu-item-label">{trFmt("Close All Tabs ({v0})", { v0: tabCount }, uiLang)}</span>
-        <span className="file-menu-shortcut">CLOSEALL</span>
+        <span className="file-menu-shortcut">{da ? 'LUK ALLE' : 'CLOSEALL'}</span>
       </button>
     </div>
   );
@@ -541,7 +541,7 @@ const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
     titleEn: 'Desk2D Project',
     titleDa: 'Desk2D-projekt',
     descEn: 'Full metadata, constraints & layers',
-    descDa: 'Fuld metadata, constraints & lag',
+    descDa: 'Alle metadata, bindinger og lag',
   },
   {
     format: 'svg',

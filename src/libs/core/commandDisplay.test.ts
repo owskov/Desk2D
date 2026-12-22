@@ -5,7 +5,7 @@ import { commandPrompt, danishHistoryLine } from './commandDisplay';
 
 describe('command display during guided drafting', () => {
   it('localizes a download start without claiming a completed save or changing the file name', () => {
-    expect(danishHistoryLine('Download started for “Ark Ø 1.f2d”.')).toBe('Download startet for “Ark Ø 1.f2d”.');
+    expect(danishHistoryLine('Download started for “Ark Ø 1.f2d”.')).toBe('Overførsel startet for “Ark Ø 1.f2d”.');
     expect(danishHistoryLine('> Download started for “test”')).toBe('> Download started for “test”');
   });
 
@@ -14,7 +14,8 @@ describe('command display during guided drafting', () => {
       ['de', 'horizontales Maß'], ['de', 'horizontale Bemaßung'], ['de', 'Zeig mir eine waagerechte Bemaßung'],
       ['de', 'vertikales Mass'], ['es', 'cota horizontal'], ['fr', 'cote horizontale'], ['it', 'quota orizzontale'],
       ['nl', 'horizontale maat'], ['no', 'vannrett mål'], ['pl', 'wymiar poziomy'], ['pt', 'cota horizontal'],
-      ['sv', 'vågrätt mått'],
+      ['sv', 'vågrätt mått'], ['tr', 'yatay ölçü'], ['tr', 'DİKEY ÖLÇÜ'], ['tr', 'doğrusal ölçülendirme'],
+      ['zh', '水平标注'], ['zh', '线性标注'], ['zh', '垂直尺寸标注'], ['zh', '尺寸标注'],
     ] as const) {
       expect(resolveGuideCommand(text, lang)).toBe('DIMLINEAR');
       expect(resolveCommandName(text)).not.toBe('DIMLINEAR');

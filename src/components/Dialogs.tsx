@@ -1355,6 +1355,15 @@ function selectionBase(doc: CadDocument, ids: ReadonlySet<string>): Point2D {
   return Number.isFinite(x) ? { x, y } : { x: 0, y: 0 };
 }
 
+/** The first free default block name in the user's language: BLOK_1, BLOK_2 … in Danish, BLOCK_1 … otherwise. */
+export function defaultBlockName(existing: readonly string[], da: boolean): string {
+  const taken = new Set(existing.map(n => n.toUpperCase()));
+  const prefix = da ? 'BLOK_' : 'BLOCK_';
+  let i = 1;
+  while (taken.has(prefix + i)) i++;
+  return prefix + i;
+}
+
 const BlockCreateModal: React.FC<{
   selectedCount: number;
   defaultBase: () => Point2D;
@@ -1368,7 +1377,7 @@ const BlockCreateModal: React.FC<{
   const { tr, lang } = useUiI18n();
   const da = lang === 'da';
   const action = useRef<HTMLButtonElement>(null);
-  const [name, setName] = useState(initialDraft?.name ?? 'BLOCK_1');
+  const [name, setName] = useState(() => initialDraft?.name || defaultBlockName(existingBlockNames, da));
   const [desc, setDesc] = useState(initialDraft?.desc ?? '');
   const [base, setBase] = useState(() => initialDraft?.explicitBase
     ? { x: initialDraft.bx, y: initialDraft.by, explicit: true }
@@ -1454,7 +1463,9 @@ const BlockCreateModal: React.FC<{
         )}
         <label className="check-inline span-2">
           <input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} />
-          {tr("Convert selected")} {selectedCount} {tr("object(s) into a Block Insert")}
+          {lang === 'da'
+            ? `Lav ${selectedCount === 1 ? 'det valgte objekt' : `de ${selectedCount} valgte objekter`} om til en blokreference`
+            : <>{tr("Convert selected")} {selectedCount} {tr("object(s) into a Block Insert")}</>}
         </label>
       </div>
       <div className="modal-footer">
@@ -1483,7 +1494,7 @@ const BlockCreateModal: React.FC<{
               onClose();
             }}
           >
-            {alreadyExists ? 'Redefine Block' : 'Create Block'} ({selectedCount} {selectedCount === 1 ? 'object' : 'objects'})
+            {tr(alreadyExists ? 'Redefine Block' : 'Create Block')} ({selectedCount} {lang === 'da' ? (selectedCount === 1 ? 'objekt' : 'objekter') : (selectedCount === 1 ? 'object' : 'objects')})
           </button>
         )}
       </div>
@@ -1500,7 +1511,7 @@ const BlockInsertModal: React.FC<{
   onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number) => void;
   onOpenSymbolLibrary?: () => void;
 }> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onOpenSymbolLibrary }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
   const names = Object.keys(doc.blocks).filter(
     (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
@@ -1521,7 +1532,10 @@ const BlockInsertModal: React.FC<{
       <div className="modal-body grid-2">
         {names.length === 0 ? (
           <p className="span-2 prop-hint">
-            {activeBeditBlock
+            {lang === 'da' ? (activeBeditBlock
+              ? `Ingen andre blokke kan indsættes i "${activeBeditBlock}". En blok må ikke indeholde sig selv.`
+              : 'Tegningen har ingen egne blokke endnu. Vælg et symbol i symbolbiblioteket, eller opret en blok med BLOCK.'
+            ) : activeBeditBlock
               ? `No other blocks available to nest inside "${activeBeditBlock}" (self-referencing inserts are disallowed).`
               : 'No custom blocks defined in this drawing yet. Browse the Symbol Library (56+ symbols & ISO M3–M24 parts) or create a block with BLOCK.'}
           </p>
@@ -1532,7 +1546,7 @@ const BlockInsertModal: React.FC<{
               <select value={selected} onChange={(e) => setSelected(e.target.value)}>
                 {names.map((n) => (
                   <option key={n} value={n}>
-                    {n} ({doc.blocks[n].entities.length} {tr("entities)")}{doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
+                    {n} ({describeBlockContents(doc.blocks[n], lang)}){doc.blocks[n].description ? ` — ${doc.blocks[n].description}` : ''}
                   </option>
                 ))}
               </select>
@@ -1601,7 +1615,7 @@ const BlockInsertModal: React.FC<{
                 onClose();
               }}
             >
-              {onStartPlace ? 'Place on Canvas →' : 'Insert Block'}
+              {onStartPlace ? tr("Place on Canvas →") : tr("Insert Block")}
             </button>
           </>
         )}
@@ -3929,7 +3943,7 @@ const BlockEditorModal: React.FC<{
   onZoomWindow,
   onUxOverlayChange,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   const names = Object.keys(doc.blocks);
   const namedBlocks = names.filter((n) => !n.startsWith('*'));
   const hasAnon = names.length !== namedBlocks.length;
@@ -3980,7 +3994,7 @@ const BlockEditorModal: React.FC<{
       {tr("Block")}
       <select value={selected} onChange={(e) => pick(e.target.value)} data-testid="bedit-block-select">
         {names.map((n) => (
-          <option key={n} value={n}>{n} ({describeBlockContents(doc.blocks[n])})</option>
+          <option key={n} value={n}>{n} ({describeBlockContents(doc.blocks[n], lang)})</option>
         ))}
       </select>
     </label>
@@ -3989,16 +4003,16 @@ const BlockEditorModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>{tab === 'anon' ? 'Name Blocks (RENAMEANONBLOCKS)' : 'Block Editor (BEDIT)'}</h3>
+        <h3>{tab === 'anon' ? 'Name Blocks (RENAMEANONBLOCKS)' : lang === 'da' ? 'Blokeditor (BEDIT)' : 'Block Editor (BEDIT)'}</h3>
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       {names.length > 0 && (
         <div role="tablist" aria-label={tr("Block Editor sections")} style={{ display: 'flex', gap: 6, padding: '0 16px', flexWrap: 'wrap' }}>
           {(
             [
-              ['block', 'Block'],
-              ['dynamic', `Dynamic Grips${blk?.dynamicParams?.length ? ` (${blk.dynamicParams.length})` : ''}`],
-              ...(hasAnon ? [['anon', `Unnamed Blocks (${names.length - namedBlocks.length})`]] : []),
+              ['block', tr('Block')],
+              ['dynamic', `${lang === 'da' ? 'Dynamiske greb' : 'Dynamic Grips'}${blk?.dynamicParams?.length ? ` (${blk.dynamicParams.length})` : ''}`],
+              ...(hasAnon ? [['anon', `${lang === 'da' ? 'Unavngivne blokke' : 'Unnamed Blocks'} (${names.length - namedBlocks.length})`]] : []),
             ] as Array<[string, string]>
           ).map(([id, label]) => (
             <button
@@ -4042,7 +4056,12 @@ const BlockEditorModal: React.FC<{
             {blockPicker}
             <p className="span-2 prop-hint" style={{ margin: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span>
-                <strong>{tr("Edit Geometry in Canvas")}</strong> {tr("shows only this block so you can draw, move or erase its lines; Save Block (BSAVE) updates all")} <strong>{insertCount}</strong> {tr("cop")}{insertCount === 1 ? 'y' : 'ies'}.
+                <strong>{tr("Edit Geometry in Canvas")}</strong>{' '}
+                {lang === 'da'
+                  ? 'viser kun denne blok. Gem blok (BSAVE) opdaterer blokken og alle dens kopier.'
+                  : lang === 'en'
+                    ? 'shows only this block. Save Block (BSAVE) updates the block and all its copies.'
+                    : <>{tr("shows only this block so you can draw, move or erase its lines; Save Block (BSAVE) updates all")} <strong>{insertCount}</strong> {insertCount === 1 ? 'copy' : 'copies'}.</>}
               </span>
               {insertCount > 0 && onSelectIds && (
                 <button
@@ -4055,7 +4074,9 @@ const BlockEditorModal: React.FC<{
                     onUxOverlayChange?.({ highlightIds: new Set(ids) });
                   }}
                 >
-                  {tr("⌖ Select").replace(/^⌖\s*/, '')} {insertCount} {tr("insert")}{insertCount === 1 ? '' : 's'}
+                  {lang === 'da'
+                    ? `Vælg ${insertCount} ${insertCount === 1 ? 'blokreference' : 'blokreferencer'}`
+                    : <>{tr("⌖ Select").replace(/^⌖\s*/, '')} {insertCount} {tr("insert")}{insertCount === 1 ? '' : 's'}</>}
                 </button>
               )}
             </p>

@@ -1106,6 +1106,30 @@ describe('Power Edit — council round 1 fixes', () => {
     expect(sp.nextState?.mode).not.toBe('SELECT');
   });
 
+  it('a mouse drag box from an empty spot selects by Window / Crossing instead of acting as a click', () => {
+    // The canvas sends the drag start as the point and the release corner as selectBoxTo (crossing when dragged R→L).
+    const doc = plate();
+    const st = startCommand('REVERSE', doc, new Set()).nextState!;
+    const win = handleCommandPoint(st, pt(-1, -1), doc, 1, { selectBoxTo: pt(101, 1), selectBoxCrossing: false });
+    expect(win.logs?.join(' ') ?? '').not.toMatch(/No object there/);
+    expect(win.nextState?.name).toBe('REVERSE');
+    expect(win.nextState?.mode).toBe('SELECT');
+    expect(win.nextState?.entityIds).toEqual(['l1']);
+    const cross = handleCommandPoint(st, pt(120, 60), doc, 1, { selectBoxTo: pt(-10, -10), selectBoxCrossing: true });
+    expect(cross.nextState?.entityIds?.sort()).toEqual(['l1', 'l2']);
+    expect(cross.logs?.join(' ')).toMatch(/skipped/);
+    // A drag adds to what is already picked; a plain click on an empty spot still explains itself.
+    const more = handleCommandPoint(win.nextState!, pt(99, -1), doc, 1, { selectBoxTo: pt(101, 51), selectBoxCrossing: false });
+    expect(more.nextState?.entityIds?.sort()).toEqual(['l1', 'l2']);
+    expect(handleCommandPoint(st, pt(-1, -1), doc, 1).logs?.join(' ')).toMatch(/No object there/);
+    // Single-pick commands take the first usable object from the box and go straight on.
+    add(doc, { id: 's1', type: 'spline', points: [pt(0, 80), pt(50, 120), pt(100, 80)], closed: false, mode: 'fit' } as never);
+    const sp = startCommand('SPLINEDIT', doc, new Set()).nextState!;
+    const spBox = handleCommandPoint(sp, pt(-5, 75), doc, 1, { selectBoxTo: pt(105, 125), selectBoxCrossing: false });
+    expect(spBox.nextState?.name).toBe('SPLINEDIT');
+    expect(spBox.nextState?.mode).not.toBe('SELECT');
+  });
+
   it('Same color compares the drawn colour (BYLAYER resolved), not the raw setting', () => {
     const doc = doc0();
     doc.layers.push({ ...doc.layers[0], name: 'RED', color: '#ff0000' }, { ...doc.layers[0], name: 'BLUE', color: '#0000ff' });
