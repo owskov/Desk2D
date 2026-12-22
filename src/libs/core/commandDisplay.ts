@@ -373,8 +373,9 @@ export function danishHistoryLine(line: string): string {
   if (summary) return summary;
   if (line.startsWith('DIST: Distance = ')) return line.replace(/^DIST: Distance = (.+) \| Angle = (.+) \| dX = (.+) \| dY = (.+)$/,
     'DIST: Afstand = $1 | Vinkel = $2 | dX = $3 | dY = $4');
-  if (line.startsWith('Invalid input "')) return line.replace(/^Invalid input (".*") for (\w+) \(use ON or OFF\)\.$/,
-    'Ugyldigt input $1 til $2 (brug ON eller OFF).');
+  // Only the ON/OFF form here; other "Invalid input" lines (e.g. PDFCLIP) have their own rules below.
+  const onOff = /^Invalid input (".*") for (\w+) \(use ON or OFF\)\.$/.exec(line);
+  if (onOff) return `Ugyldigt input ${onOff[1]} til ${onOff[2]} (brug ON eller OFF).`;
   if (line === LIST_REPORT_HEADER || line.startsWith('  ')) return danishListLine(line);
   const all = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/.exec(line);
   if (all) return `${all[1]}: Valgte alle ${all[2]} ulåste, synlige ${all[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at fortsætte.`;
