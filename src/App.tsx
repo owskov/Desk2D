@@ -1495,10 +1495,19 @@ export const App: React.FC = () => {
   const [aiLaserParked, setAiLaserParked] = useState(false);
   useEffect(() => {
     // AILASER started again while parked: bring the same studio (with its files) back instead of a hidden modal.
-    if (aiLaserParked && dialog === 'aiToLaser') setAiLaserParked(false);
-  }, [aiLaserParked, dialog]);
+    if (aiLaserParked && dialog === 'aiToLaser') {
+      setAiLaserParked(false);
+      // …on the drawing it was opened on (council R1: Apply must never write into another tab).
+      if (aiLaserTabId !== null && aiLaserTabId !== currentTabIdRef.current) {
+        const index = tabsRef.current.findIndex((t) => t.tabId === aiLaserTabId);
+        if (index >= 0) setActiveTabIdx(index);
+      }
+    }
+  }, [aiLaserParked, dialog]); // eslint-disable-line react-hooks/exhaustive-deps
   // Drawing tab the ENGRAVETEXT studio was opened on: its "open drawing" row only acts on that tab.
   const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
+  // Drawing tab the AI → Laser studio was opened on: "Back to the studio" returns to it.
+  const [aiLaserTabId, setAiLaserTabId] = useState<string | null>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
@@ -1675,6 +1684,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     applyAppWindowTitle(windowTitle);
   }, [windowTitle]);
+  useEffect(() => {
+    if (dialog === 'aiToLaser' && aiLaserTabId === null) setAiLaserTabId(currentTab.tabId);
+    else if (dialog !== 'aiToLaser' && !aiLaserParked && aiLaserTabId !== null) setAiLaserTabId(null);
+  }, [dialog, aiLaserParked, aiLaserTabId, currentTab.tabId]);
   useEffect(() => {
     if (dialog === 'engrave' && engraveTabId === null) setEngraveTabId(currentTab.tabId);
     else if (dialog !== 'engrave' && !engraveParked && engraveTabId !== null) setEngraveTabId(null);
@@ -11378,9 +11391,8 @@ export const App: React.FC = () => {
                   }
                   // The studio closes: confirm on the canvas what happened and what the colours mean (UX test R1).
                   if (applyOpts?.notice) {
-                    setFileNotice(trBi(
+                    setFileNotice(trUi(
                       'AI → Laser: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.',
-                      'AI → Laser: anvendt på tegningen — rød = CUT, blå = SCORE, grøn = ENGRAVE. Ctrl+Z fortryder.',
                       uiLang,
                     ));
                   }
@@ -11397,6 +11409,12 @@ export const App: React.FC = () => {
           onUndo={() => handleUndo()}
           onRedo={() => handleRedo()}
           onPeekChange={(peeking) => {
+            // Back to the studio after switching drawing tab while it stepped aside: return to the drawing it
+            // was opened on, so Apply never writes into another tab (council R1).
+            if (!peeking && aiLaserTabId !== null && aiLaserTabId !== currentTabIdRef.current) {
+              const index = tabsRef.current.findIndex((t) => t.tabId === aiLaserTabId);
+              if (index >= 0) setActiveTabIdx(index);
+            }
             setAiLaserParked(peeking);
             setDialog(peeking ? null : 'aiToLaser');
           }}

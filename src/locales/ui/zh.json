@@ -4353,5 +4353,12 @@
   "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} 条开放路径保持开放并移到 SCORE（不切割）。您的间隙值低于推荐的 {v1} mm——如需切割请调高。",
   "Updating the result with your new value — it is applied as soon as it is ready.": "正在用新值更新结果——准备好后将立即应用。",
   "Undone in the drawing — you can apply the plan again.": "已在图纸中撤销——可以再次应用方案。",
-  "Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.": "已撤销——图纸已恢复原样。返回工作室可再次应用或选择其他文件。"
+  "Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.": "已撤销——图纸已恢复原样。返回工作室可再次应用或选择其他文件。",
+  "Target width {v0} mm could not be met exactly: the result is {v1} mm wide. A small item far from the design (e.g. a stray dot) changes the size — remove it, or select only the design.": "无法精确达到目标宽度 {v0} mm：结果宽 {v1} mm。远离设计的小对象（例如一个孤立的点）会改变尺寸——请删除它，或只选择设计本身。",
+  "Converts heavy splines to smooth tangent circular arcs within the plan's curve tolerance for smooth laser motion.": "在方案的曲线公差内，将复杂样条转换为平滑相切的圆弧，使激光运动更顺畅。",
+  "Findings: {v0} — every rule with findings is ticked off. {v1} other repairs (e.g. open paths or islands to SCORE) are listed on the right and are still applied.": "发现：{v0}——所有有发现的规则均已取消勾选。另有 {v1} 项修复（例如开放路径或转为 SCORE 的孤岛）列在右侧，仍会执行。",
+  "Found, but this rule is turned off for this file (Exceptions for this file) — it will not be repaired.": "已发现，但此规则对该文件已关闭（此文件的例外）——不会修复。",
+  "Redone — the result is in the drawing again (Ctrl+Z undoes it).": "已重做——结果已回到图纸中（Ctrl+Z 可撤销）。",
+  "The drawing has changed since the studio read it (another file was applied, or it was edited). Close the studio and open AI → Laser again to prepare the drawing as it is now.": "自工作室读取图纸以来，图纸已更改（应用了另一个文件或进行了编辑）。请关闭工作室并重新打开 AI → Laser，以按当前状态准备图纸。",
+  "AI → Laser: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "AI → Laser：已应用到图纸——红色 = CUT，蓝色 = SCORE，绿色 = ENGRAVE。Ctrl+Z 可撤销。"
 }

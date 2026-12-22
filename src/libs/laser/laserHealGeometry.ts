@@ -188,7 +188,17 @@ function dedupeRing(pts: readonly Point2D[]): Point2D[] {
  *
  * `notchMm` or `flatMm` ≤ 0 switches that part off. Deterministic: one scan from the start of the longest edge.
  */
-export function healPolygonNotchesAndCorners(input: readonly Point2D[], notchMm: number, flatMm: number): HealPolygonResult {
+export function healPolygonNotchesAndCorners(
+  input: readonly Point2D[],
+  notchMm: number,
+  flatMm: number,
+  /**
+   * true = the part's material is inside this ring (outer contour), false = outside (a hole). Only a sharp tip of
+   * MATERIAL burns away; a sharp pocket of void (an inward V-slot) is reached by the beam and is left as drawn
+   * (council R1: a 4° V-slot was shortened by 2 mm).
+   */
+  materialInside = true,
+): HealPolygonResult {
   const ring = dedupeRing(input);
   const result: HealPolygonResult = { pts: ring, notchSpots: [], cornerSpots: [] };
   if (ring.length < 4 && !(flatMm > 0 && ring.length === 3)) return result;
@@ -264,6 +274,7 @@ export function healPolygonNotchesAndCorners(input: readonly Point2D[], notchMm:
   if (flatMm > 0 && pts.length >= 3) {
     const n = pts.length;
     const sharp = (LASER_HEAL_SHARP_CORNER_DEG * Math.PI) / 180;
+    const ringSign = signedArea(pts) >= 0 ? 1 : -1;
     const out: Point2D[] = [];
     for (let i = 0; i < n; i++) {
       const a = pts[(i - 1 + n) % n];
@@ -276,7 +287,9 @@ export function healPolygonNotchesAndCorners(input: readonly Point2D[], notchMm:
       const lu = Math.hypot(ux, uy);
       const lw = Math.hypot(wx, wy);
       const theta = angleBetween(ux, uy, wx, wy);
-      if (theta > 1e-6 && theta < sharp && lu > 1e-9 && lw > 1e-9) {
+      // Convex vertex of the ring (turns the same way as the ring) = a tip pointing out of the ring's inside.
+      const convex = ((v.x - a.x) * (b.y - v.y) - (v.y - a.y) * (b.x - v.x)) * ringSign > 0;
+      if (convex === materialInside && theta > 1e-6 && theta < sharp && lu > 1e-9 && lw > 1e-9) {
         const s = flatMm / (2 * Math.sin(theta / 2));
         if (s < 0.45 * Math.min(lu, lw)) {
           out.push({ x: v.x + (ux / lu) * s, y: v.y + (uy / lu) * s });

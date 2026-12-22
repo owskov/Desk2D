@@ -39,8 +39,8 @@ import { trFmt } from '@core/i18n';
 import {
   applyLaserHealPlan,
   createLaserHealPlan,
-  isLaserHealAllOn,
   laserHealFindings,
+  laserHealRepaired,
   laserHealRecommended,
   LASER_HEAL_KERF_MAX_MM,
   LASER_HEAL_KERF_MIN_MM,
@@ -58,8 +58,15 @@ import {
 
 interface AiLaserItemResult {
   res: AiLaserResult;
-  /** Laser-Heal analysis: findings per rule with every rule on at "Your value" (independent of the ticks). */
+  /**
+   * Laser-Heal plan counts per rule: for a rule that is on for this file, what the result really does; for a rule
+   * that is off, what it would find (all-on analysis at "Your value") — so the plan never contradicts Apply.
+   */
   findings: Record<LaserHealRuleId, number>;
+  /** Rules effectively on for this file (the plan's tick, unless a per-file exception turns it off). */
+  on: Record<LaserHealRuleId, boolean>;
+  /** What the result actually repairs per rule (loose islands that could not be bridged are not "repaired"). */
+  repaired: Record<LaserHealRuleId, number>;
 }
 
 interface DrawingSourceData {
@@ -531,7 +538,29 @@ const parseDec = (text: string): number => {
 
 export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement {
   const { tr } = useUiI18n();
-  const { doc, selectedIds, uiLang, onApplyDoc, onDownload, onLog, onClose } = props;
+  const { doc, selectedIds, uiLang, onDownload, onLog, onClose } = props;
+  // Always the latest callbacks / drawing: the operation object is memoised, and a stale `onApplyDoc` would write
+  // into the tab that was active when the studio opened (council R1).
+  const onApplyDocRef = useRef(props.onApplyDoc);
+  onApplyDocRef.current = props.onApplyDoc;
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  /** "Current drawing" rows applied (and not undone): their changed drawing is expected, not stale. */
+  const appliedDrawingRows = useRef(new Set<string>());
+  /**
+   * A "Current drawing" / "Selection" row holds the drawing as it was when the studio opened. Once the drawing has
+   * changed (another file applied, edits while the studio stepped aside, another tab), applying that old copy would
+   * throw the changes away — so it is blocked with an explanation (council R1).
+   */
+  const sourceIsStale = (item: BatchItem<AiLaserItemResult>): boolean => {
+    if (item.source.kind !== 'custom') return false;
+    const snap = (item.source.data as DrawingSourceData).doc.entities;
+    if (snap === docRef.current.entities) {
+      appliedDrawingRows.current.delete(item.id);
+      return false;
+    }
+    return !appliedDrawingRows.current.has(item.id);
+  };
   const da = uiLang === 'da';
   const decSep = useMemo(() => decimalSeparatorFor(uiLang), [uiLang]);
 
@@ -737,13 +766,16 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
     const scope = scopeIds ? new Set(scopeIds) : null;
     const res = prepareAiForLaser(parsed.doc, effectiveOpts, scope, uiLangRef.current);
-    // Laser-Heal analysis = every rule on at "Your value". When the plan is already all on (and no per-file
-    // exception turns a rule off) that is this very result; otherwise one extra run counts the skipped rules.
-    const fileRuleOff = [RULE_MERGE_OVERLAPS, RULE_BRIDGE_ISLANDS, RULE_FIT_ARCS].some((id) => ov[id] === false);
-    const findings =
-      isLaserHealAllOn(curPlan) && !fileRuleOff
-        ? laserHealFindings(res)
-        : laserHealFindings(
+    // Effective rule state for this file: per-file exceptions can turn bridges / arc fitting on or off.
+    const on = { ...curPlan.on } as Record<LaserHealRuleId, boolean>;
+    on.bridges = effectiveOpts.floatingIslands === 'bridge';
+    on.smooth = effectiveOpts.curveMode === 'fit-arcs';
+    const actual = laserHealFindings(res);
+    // Laser-Heal analysis for the rules that are off = every rule on at "Your value" (one extra run, only then).
+    const anyOff = LASER_HEAL_RULE_IDS.some((id) => !on[id]);
+    const allOnFindings = !anyOff
+      ? actual
+      : laserHealFindings(
             prepareAiForLaser(
               parsed.doc,
               {
@@ -755,7 +787,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               uiLangRef.current,
             ),
           );
-    return { result: { res, findings }, warnings: [...parsed.warnings, ...res.warnings] };
+    const findings = {} as Record<LaserHealRuleId, number>;
+    for (const id of LASER_HEAL_RULE_IDS) findings[id] = on[id] ? actual[id] : allOnFindings[id];
+    const repairedAll = laserHealRepaired(res);
+    const repaired = {} as Record<LaserHealRuleId, number>;
+    for (const id of LASER_HEAL_RULE_IDS) repaired[id] = on[id] ? repairedAll[id] : 0;
+    return { result: { res, findings, on, repaired }, warnings: [...parsed.warnings, ...res.warnings] };
   }, []);
 
   const columns = useMemo<BatchColumn<AiLaserItemResult>[]>(() => {
@@ -808,14 +845,14 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         render: (it) =>
           it.result ? (
             <span className="bfs-dim">
-              {it.result.res.stats.widthMm}×{it.result.res.stats.heightMm}
+              {fmtDec(it.result.res.stats.widthMm, decSep)}×{fmtDec(it.result.res.stats.heightMm, decSep)}
             </span>
           ) : (
             ''
           ),
       },
     ];
-  }, [da]);
+  }, [da, decSep]);
 
   // Include outputFormat unconditionally so per-file `bfs-override-fitArcs` (exact) overrides also revalidate on format switch
   const configKey = JSON.stringify({ ...options, plan: { k: plan.kerfMm, on: plan.on, v: plan.values }, uiLang });
@@ -1174,8 +1211,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const busy = item !== null && (item.status === 'queued' || item.status === 'processing');
       const groups = res ? getChangeGroups(res) : null;
       const focusHere = res ? focusOn(res) : null;
+      // Effective per file (a per-file exception can turn a rule off); before the first result: the plan's ticks.
+      const ruleOn = (id: LaserHealRuleId): boolean => item?.result?.on[id] ?? plan.on[id];
       const total = findings ? LASER_HEAL_RULE_IDS.reduce((acc, id) => acc + findings[id], 0) : 0;
-      const willFix = findings ? LASER_HEAL_RULE_IDS.reduce((acc, id) => acc + (plan.on[id] ? findings[id] : 0), 0) : 0;
+      const repaired = item?.result?.repaired ?? null;
+      const willFix = repaired ? LASER_HEAL_RULE_IDS.reduce((acc, id) => acc + repaired[id], 0) : 0;
+      const drawingChanged = item ? sourceIsStale(item) : false;
       const rulesWithFindings = findings ? LASER_HEAL_RULE_IDS.filter((id) => findings[id] > 0).length : 0;
       const anyEdited = Object.keys(plan.edited).length > 0;
       let status: React.ReactNode;
@@ -1187,6 +1228,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       } else if (item.status === 'error' || !findings) {
         statusKind = 'err';
         status = tr("This file could not be analysed — see the error in the list.");
+      } else if (drawingChanged) {
+        statusKind = 'err';
+        status = tr("The drawing has changed since the studio read it (another file was applied, or it was edited). Close the studio and open AI → Laser again to prepare the drawing as it is now.");
       } else if (res && res.allEntities.length === 0) {
         statusKind = 'err';
         status = tr("Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.");
@@ -1197,6 +1241,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       } else if (total === 0) {
         statusKind = 'ok';
         status = tr("No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.");
+      } else if (willFix === 0 && res && otherRepairs(res) > 0) {
+        status = trFmt("Findings: {v0} — every rule with findings is ticked off. {v1} other repairs (e.g. open paths or islands to SCORE) are listed on the right and are still applied.", { v0: total, v1: otherRepairs(res) }, uiLang);
       } else if (willFix === 0) {
         status = trFmt("Findings: {v0} — but every rule with findings is ticked off, so nothing will be repaired.", { v0: total }, uiLang);
       } else {
@@ -1291,7 +1337,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                     <td className="num" data-testid={`ailaser-heal-found-${id}`} data-count={n ?? ''}>
                       {n === null ? (
                         <span className="bfs-dim">…</span>
-                      ) : n > 0 && plan.on[id] && res && api && spots.length > 0 ? (
+                      ) : n > 0 && ruleOn(id) && res && api && spots.length > 0 ? (
                         <button
                           type="button"
                           className={`ailaser-heal-zoom ${active ? 'active' : ''}`}
@@ -1301,8 +1347,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                         >
                           {active && focusHere ? `${focusHere.idx + 1}/${spots.length}${groups?.capped.has(key) ? '+' : ''}` : n} ›
                         </button>
-                      ) : n > 0 && !plan.on[id] ? (
-                        <span className="ailaser-heal-skipped" title={tr("Found, but this rule is ticked off — it will not be repaired.")}>
+                      ) : n > 0 && !ruleOn(id) ? (
+                        <span
+                          className="ailaser-heal-skipped"
+                          title={
+                            plan.on[id]
+                              ? tr("Found, but this rule is turned off for this file (Exceptions for this file) — it will not be repaired.")
+                              : tr("Found, but this rule is ticked off — it will not be repaired.")
+                          }
+                        >
                           {n} <span className="bfs-dim">{tr("skipped")}</span>
                         </span>
                       ) : (
@@ -1445,7 +1498,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         {
           id: RULE_FIT_ARCS,
           label: tr("Fit smooth laser arcs (R12-ready)"),
-          description: tr("Converts heavy splines to smooth tangent circular arcs within tolerance (0.03 mm) for smooth laser motion."),
+          description: tr("Converts heavy splines to smooth tangent circular arcs within the plan's curve tolerance for smooth laser motion."),
           defaultOn: planOptions.curveMode === 'fit-arcs',
         },
       ],
@@ -1495,13 +1548,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           heightMm: s.heightMm,
         };
       },
-      reportMeta: () => ({ options }),
+      reportMeta: () => ({ options: planOptions, laserHeal: { kerfMm: plan.kerfMm, on: plan.on, values: plan.values } }),
       applyToDrawing: {
         label: tr("Apply plan to drawing"),
         allowUploadedFiles: true,
         // The Laser-Heal plan's button is the one commit action (UX test R1: two buttons did the same).
         footerButton: false,
-        canApply: (item) => Boolean(item.result && item.result.res.allEntities.length > 0),
+        canApply: (item) =>
+          Boolean(item.result && item.result.res.allEntities.length > 0) &&
+          (item.source.kind !== 'custom' || (item.source.data as DrawingSourceData).doc.entities === docRef.current.entities),
         apply: (item, ctx) => {
           if (!item.result) return;
           const r = item.result.res;
@@ -1509,14 +1564,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           const scopeIds =
             item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
           const append = item.source.kind !== 'custom';
-          const healed = laserHealFindings(r);
-          const healedCount = LASER_HEAL_RULE_IDS.reduce((acc, id) => acc + (plan.on[id] ? healed[id] : 0), 0);
+          const healed = item.result.repaired;
+          const healedCount = LASER_HEAL_RULE_IDS.reduce((acc, id) => acc + healed[id], 0);
           const healNote = healedCount > 0 ? (da ? ` Laser-Heal: ${healedCount} rettet.` : ` Laser-Heal: ${healedCount} repaired.`) : '';
           const summary0 = da
             ? `AILASER: Klargjorde ${plural(s.cutCount, 'skærekontur', 'skærekonturer', 'skærekontur', 'skærekonturer', true)}, ${plural(s.scoreCount, 'ridsebane', 'ridsebaner', 'ridsebane', 'ridsebaner', true)} og ${plural(s.engraveCount, 'graveringsbane', 'graveringsbaner', 'graveringsbane', 'graveringsbaner', true)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', true)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', true)}). Fortryd med Ctrl+Z.`
             : `AILASER: Prepared ${plural(s.cutCount, 'cut contour', 'cut contours', 'skærekontur', 'skærekonturer', false)}, ${plural(s.scoreCount, 'score path', 'score paths', 'ridsebane', 'ridsebaner', false)}, and ${plural(s.engraveCount, 'engrave path', 'engrave paths', 'graveringsbane', 'graveringsbaner', false)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', false)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', false)}). Undo with Ctrl+Z.`;
           const summary = summary0 + healNote;
-          onApplyDoc(
+          if (item.source.kind === 'custom') appliedDrawingRows.current.add(item.id);
+          onApplyDocRef.current(
             (d) => applyAiLaserToDocument(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
             summary,
             { notice: ctx.itemCount <= 1 && item.note.trim() === '' },

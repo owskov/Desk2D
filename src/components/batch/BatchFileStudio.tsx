@@ -436,6 +436,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   undoRedoRef.current = { undo: props.onUndo, redo: props.onRedo };
   /** Drawing content right before / after each row's Apply (see `drawingToken`). */
   const applyTokensRef = useRef(new Map<string, { before: unknown; after: unknown }>());
+  /** The row applied last (the peek bar talks about that Apply only — council R1). */
+  const lastAppliedRef = useRef<string | null>(null);
   const appliedRevBackup = useRef(new Map<string, number>());
   useEffect(() => {
     const tok = props.drawingToken;
@@ -452,8 +454,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         });
         setBanner({ kind: 'info', text: __tr("Undone in the drawing — you can apply the plan again.") });
       } else if (rec.after !== undefined && tok === rec.after && !applied.has(id)) {
-        // Redone: it is in the drawing again.
+        // Redone: it is in the drawing again — and the "Undone" banner no longer applies.
         setApplied((m) => new Map(m).set(id, appliedRevBackup.current.get(id) ?? revRef.current.get(id) ?? 0));
+        setBanner({ kind: 'ok', text: __tr("Redone — the result is in the drawing again (Ctrl+Z undoes it).") });
       }
     }
   }, [props.drawingToken]); // eslint-disable-line react-hooks/exhaustive-deps -- react to drawing changes only
@@ -1818,6 +1821,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     const tokenBefore = props.drawingToken;
     if (applyAction.apply(selected, { itemCount: items.length }) === false) return;
     if (tokenBefore !== undefined) applyTokensRef.current.set(selected.id, { before: tokenBefore, after: undefined });
+    lastAppliedRef.current = selected.id;
     // One-shot: the row's result was computed from the drawing BEFORE Apply — applying it again (or
     // after re-processing that old snapshot) would add its joined contours a second time.
     setApplied((m) => new Map(m).set(selected.id, revRef.current.get(selected.id) ?? 0));
@@ -2061,7 +2065,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     {peek && (
       <div className="bfs-peek-bar" role="region" aria-label={operation.title} data-testid="bfs-peek-bar">
         <span className="bfs-peek-text" data-testid="bfs-peek-text">
-          {[...applyTokensRef.current.keys()].some((id) => !applied.has(id))
+          {lastAppliedRef.current !== null && !applied.has(lastAppliedRef.current)
             ? __tr("Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.")
             : __tr("Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.")}
         </span>

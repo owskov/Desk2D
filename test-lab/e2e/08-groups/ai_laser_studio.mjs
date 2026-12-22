@@ -1354,6 +1354,13 @@ export default {
           assert(added.length === 2 && Math.min(...xs) > 150.1, `Added plate must sit right of the drawing (x > 150.1): ${added.length} new, min x ${Math.min(...xs)}`);
           await page.locator('[data-testid="bfs-peek-back"]').click();
           await studio2.waitFor({ state: 'visible', timeout: 4000 });
+          // The "Current drawing" row holds the drawing as it was before the plate was added: applying that old copy
+          // would erase the plate, so it is blocked with an explanation (council R1).
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'Current drawing' }).first().click();
+          await page.waitForFunction(() => /drawing has changed since the studio read it/.test(document.querySelector('[data-testid="ailaser-heal-status"]')?.textContent || ''), null, { timeout: 8000 })
+            .catch(async () => { throw new Error(`Stale drawing row status: ${await page.locator('[data-testid="ailaser-heal-status"]').textContent()}`); });
+          assert(!(await page.locator('[data-testid="ailaser-heal-apply"]').isEnabled()), 'Apply must be blocked for the stale "Current drawing" row');
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'clean-plate' }).first().click();
           // Ctrl+Z inside the studio undoes the Apply in the drawing (the banner promises it — UX test R4), the row can be
           // applied again, and Ctrl+Y brings it back.
           const nAfterApply = (await summary()).entityCount;
@@ -1366,6 +1373,12 @@ export default {
           await page.keyboard.press('Control+y');
           await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, nAfterApply, { timeout: 5000 })
             .catch(async () => { throw new Error(`Ctrl+Y in the studio did not redo the Apply: ${(await summary()).entityCount} entities, expected ${nAfterApply}`); });
+          // Redo replaces the "Undone" banner — it must not keep saying the drawing is back as before (council R1).
+          await page.waitForFunction(() => /Redone — the result/.test(document.querySelector('[data-testid="bfs-banner"]')?.textContent || ''), null, { timeout: 4000 })
+            .catch(async () => { throw new Error(`Banner after Ctrl+Y: ${await page.locator('[data-testid="bfs-banner"]').textContent()}`); });
+          // Undo the plate again: the next Apply (another file) must be reported as applied, not "Undone" (council R1).
+          await page.keyboard.press('Control+z');
+          await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, doc2.entities.length, { timeout: 5000 });
           // 0 Laser-Heal findings, but the base clean-up still routes an open line to SCORE: the plan must not
           // call that file "already clean" (UX test R2).
           await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
@@ -1376,13 +1389,19 @@ export default {
           await page.waitForFunction(() => /No Laser-Heal problems/.test(document.querySelector('[data-testid="ailaser-heal-status"]')?.textContent || ''), null, { timeout: 8000 })
             .catch(async () => { throw new Error(`Open-detail status: ${await page.locator('[data-testid="ailaser-heal-status"]').textContent()}`); });
           assert(!/already clean/.test(await page.locator('[data-testid="ailaser-heal-status"]').innerText()), 'A file with other repairs must not be called "already clean"');
+          await page.locator('[data-testid="ailaser-heal-apply"]').click();
+          await page.locator('[data-testid="bfs-peek-bar"]').waitFor({ state: 'visible', timeout: 4000 });
+          const peekText = await page.locator('[data-testid="bfs-peek-text"]').innerText();
+          assert(/^Applied/.test(peekText), `After Apply A → Ctrl+Z → Apply B the bar must say Applied: "${peekText}"`);
+          await page.locator('[data-testid="bfs-peek-back"]').click();
+          await studio2.waitFor({ state: 'visible', timeout: 4000 });
           await page.keyboard.press('Escape');
           const confirm2 = page.locator('[data-testid="bfs-confirm-discard"]');
           if (await confirm2.isVisible().catch(() => false)) await confirm2.click();
           await studio2.waitFor({ state: 'detached', timeout: 4000 });
           await page.keyboard.press('Control+z');
           await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, doc2.entities.length, { timeout: 5000 });
-          return `Selection of 4 → plan ${JSON.stringify(c)}; Apply plan → ${doc1.entities.length} entities, dust outside selection kept, slit on SCORE, holes gone; 1 Ctrl+Z restores all 5; an added file lands right of the drawing`;
+          return `Selection of 4 → plan ${JSON.stringify(c)}; Apply plan → ${doc1.entities.length} entities, dust outside selection kept, slit on SCORE, holes gone; 1 Ctrl+Z restores all 5; an added file lands right of the drawing; stale "Current drawing" row blocked; studio Ctrl+Z/Ctrl+Y with Undone/Redone banners; Apply A → undo → Apply B says Applied`;
         },
       );
 

@@ -209,7 +209,7 @@ describe('Laser-Heal geometry rules (L1)', () => {
 
 describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', () => {
   it('dust: removes isolated specks and micro-strokes, keeps real paths, and links the note to the spots', () => {
-    const doc = docWith([plate(), line(50, 30, 50.1, 30.05), circle(70, 30, 0.05), line(10, 30, 40, 30)]);
+    const doc = docWith([plate(), line(50, 30, 50.1, 30.05), circle(150, 30, 0.05), line(10, 30, 40, 30)]);
     const off = prepareAiForLaser(doc, opts({}));
     expect(off.stats.dustRemoved).toBe(0);
     const res = prepareAiForLaser(doc, opts({ healDustMm: 0.3 }));
@@ -242,6 +242,45 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     expect(real.stats.floatingIslandsBefore).toBe(1);
   });
 
+  it('dust leaves a tiny hole inside a part to the micro-hole rule, so the plan matches what Apply does (council R1)', () => {
+    const doc = docWith([plate(), circle(70, 30, 0.1)]);
+    // Dust alone: a hole in a part is not dust.
+    const dustOnly = prepareAiForLaser(doc, opts({ healDustMm: 0.3 }));
+    expect(dustOnly.stats.dustRemoved).toBe(0);
+    expect(dustOnly.stats.cutCount).toBe(2);
+    // Micro-holes on: it goes, counted there.
+    const both = prepareAiForLaser(doc, opts({ healDustMm: 0.3, healMicroHoleMm: 0.45 }));
+    expect(both.stats.dustRemoved).toBe(0);
+    expect(both.stats.microHolesRemoved).toBe(1);
+    expect(both.stats.cutCount).toBe(1);
+  });
+
+  it('micro-holes and slits drawn as separate lines/arcs, or with a micro-gap, are found like one entity (council R1)', () => {
+    const arc = (cx: number, cy: number, r: number, a0: number, a1: number): CadEntity =>
+      ({ id: createId(), type: 'arc', layer: 'Art', ...base, center: { x: cx, y: cy }, radius: r, startAngle: a0, endAngle: a1 }) as CadEntity;
+    // Ø0.3 hole as two arcs, 0.35 mm square hole as 4 lines, 30 × 0.2 slit as 4 lines.
+    const pieces = [
+      plate(),
+      arc(20, 20, 0.15, 0, Math.PI),
+      arc(20, 20, 0.15, Math.PI, 2 * Math.PI),
+      line(40, 20, 40.35, 20), line(40.35, 20, 40.35, 20.35), line(40.35, 20.35, 40, 20.35), line(40, 20.35, 40, 20),
+      line(30, 40, 60, 40), line(60, 40, 60, 40.2), line(60, 40.2, 30, 40.2), line(30, 40.2, 30, 40),
+    ];
+    const res = prepareAiForLaser(docWith(pieces), opts({ healMicroHoleMm: 0.45, healThinSlitMm: 0.3 }));
+    expect(res.stats.microHolesRemoved).toBe(2);
+    expect(res.stats.slitsToScore).toBe(1);
+    expect(res.stats.cutCount).toBe(1);
+    // A slit with a 0.05 mm gap: closed by the gap rule, then moved to SCORE.
+    const gapped = poly([[30, 40], [60, 40], [60, 40.2], [30, 40.2], [30, 40.05]], false);
+    const g = prepareAiForLaser(docWith([plate(), gapped]), opts({ healThinSlitMm: 0.3 }));
+    expect(g.stats.slitsToScore).toBe(1);
+    expect(g.stats.cutCount).toBe(1);
+    // A doubled slit counts once (after de-duplication).
+    const slit = () => rect(30, 40, 30, 0.2);
+    const d = prepareAiForLaser(docWith([plate(), slit(), slit()]), opts({ healThinSlitMm: 0.3 }));
+    expect(d.stats.slitsToScore).toBe(1);
+  });
+
   it('micro-holes: tiny holes and loose specks go, a real hole and a small real part stay', () => {
     const doc = docWith([plate(), circle(20, 20, 0.15), rect(40, 20, 0.3, 0.3), circle(70, 30, 5), circle(150, 30, 0.2), circle(160, 30, 1)]);
     const res = prepareAiForLaser(doc, opts({ healMicroHoleMm: 0.45 }));
@@ -271,6 +310,18 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     const box = res.preview.cutBBox!;
     expect(box.maxX - box.minX).toBeCloseTo(200, 2);
     expect(res.notes.some((n) => /target width 200 mm/.test(n))).toBe(true);
+    expect(res.warnings.some((n) => /could not be met/.test(n))).toBe(false);
+  });
+
+  it('target width that a scale-dependent repair makes impossible is reported, never claimed (council R1)', () => {
+    // A stray Ø0.5 dot far right: removed at the small scale, kept (and setting the width) at the large one.
+    const doc = docWith([plate(), circle(500, 30, 0.25)]);
+    const res = prepareAiForLaser(doc, opts({ targetWidthMm: 200, healMicroHoleMm: 0.45, healDustMm: 0.3 }));
+    const box = res.preview.cutBBox!;
+    const w = box.maxX - box.minX;
+    expect(Math.abs(w - 200)).toBeGreaterThan(0.2);
+    expect(res.warnings.some((n) => /could not be met/.test(n) && n.includes(`${Math.round(w * 10) / 10} mm wide`))).toBe(true);
+    expect(res.notes.some((n) => /Scaled uniformly by .* to target width 200 mm/.test(n))).toBe(false);
   });
 
   it('corners and notches: a star tip is blunted, a notch on the edge is flattened', () => {
@@ -314,6 +365,18 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     expect(res.preview.changes.filter((c) => c.kind === 'relayered' && c.sub === 'slit')).toHaveLength(1);
   });
 
+  it('corners: an inward V-slot keeps its full depth; a sharp tip of material sticking into a hole is blunted (council R1)', () => {
+    const t = Math.tan((2 * Math.PI) / 180);
+    // 4° V-slot cut 20 mm down into the top edge of a plate.
+    const vslot = poly([[0, 0], [100, 0], [100, 60], [50 + 20 * t, 60], [50, 40], [50 - 20 * t, 60], [0, 60]]);
+    const r1 = prepareAiForLaser(docWith([vslot]), opts({ healCornerFlatMm: 0.15 }));
+    expect(r1.stats.cornersBlunted).toBe(0);
+    // A hole whose outline has a 4° material spike pointing into it (reflex vertex of the hole ring).
+    const hole = poly([[20, 10], [80, 10], [80, 50], [50 + 20 * t, 50], [50, 30], [50 - 20 * t, 50], [20, 50]]);
+    const r2 = prepareAiForLaser(docWith([plate(), hole]), opts({ healCornerFlatMm: 0.15 }));
+    expect(r2.stats.cornersBlunted).toBe(1);
+  });
+
   it('findings: the all-on analysis counts every rule; a clean file has zero findings', () => {
     const t = Math.tan((8 * Math.PI) / 180);
     const art = [
@@ -339,8 +402,9 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     expect(f.microHoles).toBe(1);
     expect(f.slits).toBe(1);
     expect(f.duplicates).toBe(1);
-    // The spike tip and its concave root (both < 20°).
-    expect(f.corners).toBe(2);
+    // The spike tip (< 20°, material). Its concave root is a pocket of void the beam reaches — left as drawn
+    // (council R1).
+    expect(f.corners).toBe(1);
     const clean = prepareAiForLaser(docWith([rect(0, 0, 50, 50), rect(10, 10, 10, 10)]), applyLaserHealPlan(getAiLaserPreset('auto'), plan, true));
     expect(Object.values(laserHealFindings(clean)).every((v) => v === 0)).toBe(true);
   });

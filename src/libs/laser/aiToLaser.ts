@@ -423,6 +423,8 @@ export interface AiLaserResult {
   /** Same length as `notes`: which change spots each note describes (`null` = no location, e.g. scaling). */
   noteLinks: Array<AiLaserNoteLink | null>;
   ready: boolean;
+  /** Index in `notes` of the "scaled to target width" note (lets the target-width check correct it). */
+  scaleNoteIdx?: number;
   preview: AiLaserPreview;
 }
 
@@ -5825,12 +5827,43 @@ export function prepareAiForLaser(
   const first = prepareAiForLaserPass(doc, options, scopeIds, lang, null);
   const target = options.targetWidthMm;
   if (!target || target <= 0) return first;
-  const box = first.preview.cutBBox ?? first.preview.outputBBox;
-  const w = box ? box.maxX - box.minX : 0;
-  if (!(w > 1e-3) || Math.abs(w - target) <= 0.01) return first;
-  // The width is scaled before the mm-based repairs; when a repair then trims the outer extent (e.g. Laser-Heal
-  // blunts a sharp outer tip), aim the scale once more so the FINISHED part has the typed width (UX test R1).
-  return prepareAiForLaserPass(doc, options, scopeIds, lang, (target * target) / w);
+  const widthOf = (r: AiLaserResult): number => {
+    const box = r.preview.cutBBox ?? r.preview.outputBBox;
+    return box ? box.maxX - box.minX : 0;
+  };
+  // The width is scaled before the mm-based repairs; when a repair then changes the outer extent (e.g. Laser-Heal
+  // blunts a sharp outer tip), aim the scale again so the FINISHED part has the typed width (UX test R1). A repair
+  // whose outcome itself depends on the scale (a stray speck far away is removed at one scale and kept at another)
+  // can make that impossible: then keep the closest result and say so instead of claiming the target (council R1).
+  let best = first;
+  let bestW = widthOf(first);
+  let ref = target;
+  let w = bestW;
+  for (let pass = 0; pass < 2 && w > 1e-3 && Math.abs(w - target) > 0.01; pass++) {
+    ref = (ref * target) / w;
+    const next = prepareAiForLaserPass(doc, options, scopeIds, lang, ref);
+    w = widthOf(next);
+    if (Math.abs(w - target) < Math.abs(bestW - target)) {
+      best = next;
+      bestW = w;
+    }
+  }
+  if (bestW > 1e-3 && Math.abs(bestW - target) > Math.max(0.01, target * 0.001)) {
+    const msg = trFmt(
+      "Target width {v0} mm could not be met exactly: the result is {v1} mm wide. A small item far from the design (e.g. a stray dot) changes the size — remove it, or select only the design.",
+      { v0: target, v1: Math.round(bestW * 10) / 10 },
+      lang,
+    );
+    // Replace the "scaled to target width" note: it would claim a width the part does not have.
+    const scaledIdx = best.scaleNoteIdx ?? -1;
+    if (scaledIdx >= 0) best.notes[scaledIdx] = msg;
+    else {
+      best.notes.push(msg);
+      best.noteLinks.push(null);
+    }
+    best.warnings.push(msg);
+  }
+  return best;
 }
 
 function prepareAiForLaserPass(
@@ -6385,10 +6418,8 @@ function prepareAiForLaserPass(
     if (simplifiedEntities.has(from)) simplifiedEntities.add(to);
   };
 
-  // 3b. Laser-Heal (F-002): dust, micro-holes and thin slits — on the input geometry, before any joining.
+  // 3b. Laser-Heal (F-002): dust — on the input geometry, before any joining.
   let dustRemoved = 0;
-  let microHolesRemoved = 0;
-  let slitsToScore = 0;
   const healDustMm = options.healDustMm ?? 0;
   const healMicroHoleMm = options.healMicroHoleMm ?? 0;
   const healThinSlitMm = options.healThinSlitMm ?? 0;
@@ -6401,7 +6432,13 @@ function prepareAiForLaserPass(
       dustIn.push({ bbox: entityExactBBox(e, sampleTol), ends: closed ? null : entityEndpoints(e) });
       dustSrc.push({ list, idx });
     };
-    cutClosed.forEach((it, i) => addDust(it.entity, 'closed', i));
+    // A closed loop inside another CUT loop is a hole in a part: that is the micro-hole rule's call, not dust
+    // (council R1: with Dust off, a tiny hole was still counted as dust while the micro-hole rule removed it).
+    const holeEntities = new Set(beforeLoops.filter((r) => r.depth % 2 === 1).map((r) => r.entity));
+    cutClosed.forEach((it, i) => {
+      if (holeEntities.has(it.entity)) return;
+      addDust(it.entity, 'closed', i);
+    });
     cutOpen.forEach((it, i) => addDust(it.entity, 'open', i));
     // SCORE paths form their own groups (a SCORE tick never keeps a CUT speck alive, and vice versa).
     const cutDust = findDustItems(dustIn, healDustMm, options.joinToleranceMm);
@@ -6422,61 +6459,13 @@ function prepareAiForLaserPass(
       scoreItems = scoreItems.filter((_, i) => !drop.score.has(i));
     }
   }
-  if (healMicroHoleMm > 0 && cutClosed.length >= 1) {
-    // Holes = odd depth in the CUT hierarchy. A removed hole takes everything inside it along (it would fall out).
-    // A loose closed speck smaller than the limit (depth 0, e.g. when only part of a drawing is selected) cannot be
-    // cut either and goes too — the same geometry is treated the same with or without its outline (UX test R1).
-    const present = new Set(cutClosed.map((c) => c.entity));
-    const recs = beforeLoops;
-    const removedIdx = new Set<number>();
-    const order = recs.map((_, i) => i).sort((a, b) => recs[a].depth - recs[b].depth || a - b);
-    for (const i of order) {
-      const r = recs[i];
-      if (!present.has(r.entity)) continue;
-      const parentGone = r.parentIdx >= 0 && removedIdx.has(r.parentIdx);
-      const tinyHole = Math.max(r.bbox.maxX - r.bbox.minX, r.bbox.maxY - r.bbox.minY) < healMicroHoleMm;
-      if (parentGone || tinyHole) removedIdx.add(i);
-    }
-    if (removedIdx.size > 0) {
-      const gone = new Set<CadEntity>();
-      for (const i of [...removedIdx].sort((a, b) => a - b)) {
-        gone.add(recs[i].entity);
-        pushRemoved(recs[i].entity, 'micro-hole');
-        microHolesRemoved++;
-      }
-      cutClosed = cutClosed.filter((c) => !gone.has(c.entity));
-    }
-  }
-  if (healThinSlitMm > 0 && cutClosed.length > 0) {
-    const kept: Array<{ entity: CadEntity; sourceLayer: string }> = [];
-    for (const item of cutClosed) {
-      const s = sampleEntityPoints(item.entity, curveSampleTol);
-      const slit = s.closed && !s.truncated && s.pts.length >= 3 ? detectStraightSlit(s.pts, healThinSlitMm) : null;
-      if (!slit) {
-        kept.push(item);
-        continue;
-      }
-      const line: LineEntity = {
-        id: createId(),
-        type: 'line',
-        layer: item.entity.layer,
-        color: item.entity.color,
-        colorAci: item.entity.colorAci,
-        linetype: 'CONTINUOUS',
-        lineweight: item.entity.lineweight,
-        ltscale: 1,
-        visible: true,
-        p1: slit.a,
-        p2: slit.b,
-      };
-      tagChange(line, { kind: 'relayered', sub: 'slit', item: true, bbox: bboxOfPts(s.pts) ?? undefined });
-      scoreItems.push(line);
-      slitsToScore++;
-    }
-    cutClosed = kept;
-  }
+  // Micro-holes and thin slits run after step 5 (joined, gap-closed and de-duplicated loops), so a hole or slit drawn
+  // as separate LINE/ARC pieces (normal DXF) or with a micro-gap is treated like the same shape as one entity
+  // (council R1).
 
   // 4. Smart Open-Path Triage (Pre-Dedupe Open -> Join -> Auto-Close Micro-Gaps -> Route Internal Details)
+  /** Slots this step makes on purpose from open strokes ("expand to slot"): never undone by the thin-slit rule. */
+  const expandedSlots = new Set<CadEntity>();
   let duplicatesRemoved = 0;
   const createDedupeFn = () => {
     interface DedupeEntry {
@@ -6980,6 +6969,7 @@ function prepareAiForLaserPass(
         retireTag(item.entity);
         if (slot) {
           curvedSourceIds.add(slot.id);
+          expandedSlots.add(slot);
           cutClosed.push({ entity: slot, sourceLayer: item.sourceLayer });
           tagChange(slot, { kind: 'repaired', sub: 'slot', item: true });
           openExpandedToSlots++;
@@ -7005,6 +6995,76 @@ function prepareAiForLaserPass(
     cutOpen = dedupeList(cutOpen, (x) => x.entity);
     scoreItems = dedupeList(scoreItems, (x) => x);
     engraveItems = dedupeList(engraveItems, (x) => x);
+  }
+
+  // 5b. Laser-Heal (F-002): micro-holes and thin slits on the final closed CUT loops (incl. loops joined from pieces
+  // or closed over a micro-gap in step 4, after de-duplication so a doubled slit counts once).
+  let microHolesRemoved = 0;
+  let slitsToScore = 0;
+  const dropHealTag = (e: CadEntity) => {
+    // A loop closed/joined in step 4 that this rule removes or replaces: its "closed" highlight would point at
+    // geometry that is no longer there.
+    chgTags.delete(e);
+  };
+  if (healMicroHoleMm > 0 && cutClosed.length >= 1) {
+    // Holes = odd depth in the CUT hierarchy. A removed hole takes everything inside it along (it would fall out).
+    // A loose closed speck smaller than the limit (depth 0, e.g. when only part of a drawing is selected) cannot be
+    // cut either and goes too — the same geometry is treated the same with or without its outline (UX test R1).
+    const recs = buildLoopHierarchy(
+      cutClosed.filter((c) => !expandedSlots.has(c.entity)),
+      Math.max(0.05, sampleTol),
+    );
+    const removedIdx = new Set<number>();
+    const order = recs.map((_, i) => i).sort((a, b) => recs[a].depth - recs[b].depth || a - b);
+    for (const i of order) {
+      const r = recs[i];
+      const parentGone = r.parentIdx >= 0 && removedIdx.has(r.parentIdx);
+      const tinyHole = Math.max(r.bbox.maxX - r.bbox.minX, r.bbox.maxY - r.bbox.minY) < healMicroHoleMm;
+      if (parentGone || tinyHole) removedIdx.add(i);
+    }
+    if (removedIdx.size > 0) {
+      const gone = new Set<CadEntity>();
+      for (const i of [...removedIdx].sort((a, b) => a - b)) {
+        gone.add(recs[i].entity);
+        dropHealTag(recs[i].entity);
+        pushRemoved(recs[i].entity, 'micro-hole');
+        microHolesRemoved++;
+      }
+      cutClosed = cutClosed.filter((c) => !gone.has(c.entity));
+    }
+  }
+  if (healThinSlitMm > 0 && cutClosed.length > 0) {
+    const kept: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+    for (const item of cutClosed) {
+      if (expandedSlots.has(item.entity)) {
+        kept.push(item);
+        continue;
+      }
+      const s = sampleEntityPoints(item.entity, curveSampleTol);
+      const slit = s.closed && !s.truncated && s.pts.length >= 3 ? detectStraightSlit(s.pts, healThinSlitMm) : null;
+      if (!slit) {
+        kept.push(item);
+        continue;
+      }
+      const line: LineEntity = {
+        id: createId(),
+        type: 'line',
+        layer: item.entity.layer,
+        color: item.entity.color,
+        colorAci: item.entity.colorAci,
+        linetype: 'CONTINUOUS',
+        lineweight: item.entity.lineweight,
+        ltscale: 1,
+        visible: true,
+        p1: slit.a,
+        p2: slit.b,
+      };
+      dropHealTag(item.entity);
+      tagChange(line, { kind: 'relayered', sub: 'slit', item: true, bbox: bboxOfPts(s.pts) ?? undefined });
+      scoreItems.push(line);
+      slitsToScore++;
+    }
+    cutClosed = kept;
   }
 
   // Distinguish curved source geometry (exact provenance — zero vertex-count heuristics!)
@@ -7201,10 +7261,21 @@ function prepareAiForLaserPass(
   const healCornerFlatMm = options.healCornerFlatMm ?? 0;
   if (healNotchMm > 0 || healCornerFlatMm > 0) {
     const spotR = Math.max(0.5, healNotchMm * 2, healCornerFlatMm * 4);
+    const isCandidate = (e: CadEntity): e is PolylineEntity =>
+      e.type === 'polyline' && e.closed && !entityHasCurvedSource(e) && e.vertices.length >= 3;
+    // Which side is material: holes (odd depth) have it outside. Only built when there is a candidate at all.
+    let holeSet: Set<CadEntity> | null = null;
+    if (healCornerFlatMm > 0 && cutClosed.some((c) => isCandidate(c.entity))) {
+      holeSet = new Set(
+        buildLoopHierarchy(cutClosed, Math.max(0.05, sampleTol))
+          .filter((r) => r.depth % 2 === 1)
+          .map((r) => r.entity),
+      );
+    }
     cutClosed = cutClosed.map((item) => {
       const e = item.entity;
-      if (e.type !== 'polyline' || !e.closed || entityHasCurvedSource(e) || e.vertices.length < 3) return item;
-      const h = healPolygonNotchesAndCorners(e.vertices, healNotchMm, healCornerFlatMm);
+      if (!isCandidate(e)) return item;
+      const h = healPolygonNotchesAndCorners(e.vertices, healNotchMm, healCornerFlatMm, !(holeSet?.has(e) ?? false));
       if (h.notchSpots.length === 0 && h.cornerSpots.length === 0) return item;
       const healed: CadEntity = { ...e, id: createId(), vertices: h.pts.map((p) => ({ x: p.x, y: p.y })), closed: true };
       retireTag(e);
@@ -8050,7 +8121,9 @@ function prepareAiForLaserPass(
     );
     noteLinks.push({ kind: 'smoothed', subs: ['arcs', 'simplified'] });
   }
+  let scaleNoteIdx: number | undefined;
   if (Math.abs(scaleApplied - 1) > 1e-4) {
+    scaleNoteIdx = notes.length;
     notes.push(
       trFmt("Scaled uniformly by {v0}% to target width {v1} mm.", { v0: (scaleApplied * 100).toFixed(1), v1: options.targetWidthMm ?? '' }, lang),
     );
@@ -8137,6 +8210,7 @@ function prepareAiForLaserPass(
     notes,
     noteLinks,
     ready,
+    scaleNoteIdx,
     preview: {
       bbox: unionBBox(beforeBBox, allOutBBox),
       cutBBox: cutBBox ?? allOutBBox,

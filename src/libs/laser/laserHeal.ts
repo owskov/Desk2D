@@ -186,6 +186,14 @@ export function laserHealFindings(res: AiLaserResult): Record<LaserHealRuleId, n
   };
 }
 
+/**
+ * What a result actually repaired per rule: like {@link laserHealFindings}, but islands that are still loose
+ * (bridging failed) are not counted as repaired (council R1: "Laser-Heal: N repaired" over-counted).
+ */
+export function laserHealRepaired(res: AiLaserResult): Record<LaserHealRuleId, number> {
+  return { ...laserHealFindings(res), bridges: res.stats.islandsBridged };
+}
+
 /** The "Show changes" spots that belong to a rule (to zoom from the plan). */
 export const LASER_HEAL_RULE_SPOTS: Record<LaserHealRuleId, { kind: AiLaserChangeKind; subs: AiLaserChangeSub[] }[]> = {
   dust: [{ kind: 'removed', subs: ['dust'] }],
