@@ -590,7 +590,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               </span>
             ) : (
               <span className="cli-cmd-hint-text">
-                <strong className="cli-cmd-hint-alias">{formattedCliHint.displayName}</strong>
+                <strong className="cli-cmd-hint-alias">
+                  {uiLang === 'da' && formattedCliHint.cmd === 'NEW' ? 'Ny'
+                    : uiLang === 'da' && formattedCliHint.cmd === 'SAVE' ? 'Gem' : formattedCliHint.displayName}
+                </strong>
               </span>
             )}
             {formattedCliHint.shortcut &&

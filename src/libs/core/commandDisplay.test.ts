@@ -5,7 +5,7 @@ import { commandPrompt, danishHistoryLine } from './commandDisplay';
 
 describe('command display during guided drafting', () => {
   it('localizes a download start without claiming a completed save or changing the file name', () => {
-    expect(danishHistoryLine('Download started for “Ark Ø 1.f2d”.')).toBe('Download startet for “Ark Ø 1.f2d”.');
+    expect(danishHistoryLine('Download started for “Ark Ø 1.f2d”.')).toBe('Overførsel startet for “Ark Ø 1.f2d”.');
     expect(danishHistoryLine('> Download started for “test”')).toBe('> Download started for “test”');
   });
 

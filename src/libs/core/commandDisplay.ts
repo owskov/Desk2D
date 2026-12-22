@@ -6,6 +6,8 @@ const instructions = new Map([
   ['Type reference angle in degrees + Enter · Esc cancels', 'Skriv referencevinklen i grader + Enter · Esc afbryder'],
   ['Specify start point:', 'Angiv startpunkt:'],
   ['Specify first point:', 'Angiv første punkt:'],
+  ['Specify base point:', 'Angiv basispunkt:'],
+  ['Specify destination point (click multiple or Esc to finish):', 'Angiv målpunkt (klik flere gange, eller afslut med Esc):'],
   ['Specify next point or [Undo]:', 'Angiv næste punkt eller [Undo]:'],
   ['Specify next point or [Close/Undo]:', 'Angiv næste punkt eller [Close/Undo]:'],
   ['Specify point location (Esc to finish):', 'Angiv punktets placering (Esc afslutter):'],
@@ -33,6 +35,11 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
   if (lang === 'da' && prompt === 'BOUNDARY Pick internal point inside any enclosed region of lines/arcs/polylines:') {
     return 'BOUNDARY Klik inde i et lukket område af linjer, buer eller polylinjer:';
   }
+  if (lang === 'da' && prompt.startsWith('PLACEBLOCK')) return prompt
+    .replace(/^PLACEBLOCK (".*") \((?:(\d+) placed · )?scale (.+), rot (.+°)\) — Click to place · R rotate 90° · F flip · Esc\/Enter done:$/,
+      (_, name, count, scale, angle) => `PLACEBLOCK ${name} (${count ? `${count} placeret · ` : ''}skala ${scale}, vinkel ${angle}) — Klik for at placere · R drejer 90° · F spejler · Esc/Enter afslutter:`)
+    .replace(/^PLACEBLOCK: Enter rotation angle in degrees </, 'PLACEBLOCK: Angiv drejevinkel i grader <')
+    .replace(/^PLACEBLOCK: Enter uniform scale factor </, 'PLACEBLOCK: Angiv fælles skalafaktor <');
   const start = prompt.indexOf(' ') + 1;
   if (prompt.startsWith('HATCH Pick internal point (')) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));
@@ -73,6 +80,20 @@ const messages = new Map([
   ['MVIEW: Click on the sheet, type x,y in sheet mm, a scale (FIT / 50 / 1:100), ARRANGE or DONE.', 'MVIEW: Klik på arket, eller skriv x,y i mm på arket, en målestok (FIT / 50 / 1:100), ARRANGE eller DONE.'],
   ['MVIEW cancelled — no viewport placed, back to Model Space.', 'MVIEW afbrudt. Intet visningsvindue placeret. Tilbage i modelrum.'],
   ['MVIEW cancelled — no viewport placed, back to the previous sheet.', 'MVIEW afbrudt. Intet visningsvindue placeret. Tilbage på det forrige ark.'],
+  ['ETRANSMIT: Opened Package & Export (eTransmit ZIP).', 'ETRANSMIT · Pak og eksportér åbnet (eTransmit ZIP).'],
+  ['TEMPLATE: Opened Package & Export (drawing template).', 'TEMPLATE · Pak og eksportér åbnet (tegningsskabelon).'],
+  ['SAVEGIT: Opened Package & Export (stable .f2d for version control).', 'SAVEGIT · Pak og eksportér åbnet (stabil .f2d til versionsstyring).'],
+  ['DWGOUTMODERN: Opened Package & Export (DWG + DXF exchange).', 'DWGOUTMODERN · Pak og eksportér åbnet (DWG + DXF-udveksling).'],
+  ['Properties Inspector opened.', 'Egenskaber åbnet.'],
+  ['Layer Properties Manager opened.', 'Lagstyring åbnet.'],
+  ['PLACEBLOCK: Cancelled.', 'PLACEBLOCK · Placering annulleret.'],
+  ['PLACEBLOCK: Kept current rotation.', 'PLACEBLOCK · Vinklen er uændret.'],
+  ['PLACEBLOCK: Kept current scale.', 'PLACEBLOCK · Skalaen er uændret.'],
+  ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.', 'PLACEBLOCK · Skift til modelrum for at placere blokke eller symboler.'],
+  ['PLACEBLOCK: Skipped — OSNAP pulled this click onto an identical symbol already there. Zoom in, or press F3 to turn OSNAP off.',
+    'PLACEBLOCK · OSNAP ramte et identisk symbol. Intet placeret. Zoom ind, eller slå OSNAP fra med F3.'],
+  ['PLACEBLOCK: Click on the canvas or type x,y. R = rotate 90°, F = flip, A = angle, S = scale, Enter/Esc = done.',
+    'PLACEBLOCK · Klik på lærredet, eller skriv x,y. R drejer 90°, F spejler, A vælger vinkel, S vælger skala og Enter/Esc afslutter.'],
   ['ROTATE: Type the reference angle in degrees and press Enter.', 'ROTATE: Indtast referencevinklen i grader og tryk Enter.'],
   ['Nothing to undo.', 'Intet at fortryde.'],
   ['Nothing to redo.', 'Intet at gentage.'],
@@ -150,11 +171,77 @@ export function danishHistoryLine(line: string): string {
     return `BOUNDARY: Lukket polylinje med ${createdBoundary[1]} punkter oprettet.${bridge}`;
   }
   if (line.startsWith('MVIEW: ')) return danishMviewLine(line);
-  if (line.startsWith('Download started for “')) return line.replace('Download started for “', 'Download startet for “');
+  if (line.startsWith('Download started for ')) return line.replace('Download started for ', 'Overførsel startet for ');
+  if (line.startsWith('Decoding binary DWG ')) return line.replace('Decoding binary DWG ', 'Indlæser binær DWG ');
+  if (line.startsWith('Exported ')) return line
+    .replace(/^Exported ASCII DXF (".*") \((\d+) entities, (\d+) layers\)\.$/,
+      (_, f, n, l) => `DXF eksporteret: ${f} (${n} ${n === '1' ? 'objekt' : 'objekter'}, ${l} lag).`)
+    .replace(/^Exported Vector SVG (".*")\.$/, 'SVG eksporteret: $1.')
+    .replace(/^Exported viewport snapshot (".*")\.$/, 'Billede af visningen eksporteret: $1.')
+    .replace(/^Exported (".*")\.$/, 'Eksporteret: $1.');
+  if (line.startsWith('SAVEALL: ')) return line.replace(/^SAVEALL: Download started for /, 'Gem alle · Overførsel startet for ')
+    .replace(/^SAVEALL: Saved /, 'Gem alle · Gemt ');
+  if (line.startsWith('SAVEAS: ')) return line.replace(/^SAVEAS: Download started for /, 'Gem som · Overførsel startet for ')
+    .replace(/^SAVEAS: Saved /, 'Gem som · Gemt ');
+  if (/^(Save|SAVEAS) cancelled /.test(line)) return line.replace(/^(Save|SAVEAS) cancelled /, 'Gemning afbrudt ');
+  if (line === 'SAVEALL cancelled.') return 'Gem alle afbrudt.';
+  if (line === 'CLOSE cancelled (drawing was not saved).') return 'Fanen forbliver åben. Tegningen blev ikke gemt.';
+  if (line === 'CLOSE cancelled.') return 'Lukning annulleret.';
+  if (line.startsWith('BLOCK "')) return line.replace(/^BLOCK (".+") defined \((\d+) entities\)\.$/,
+    (_, name, n) => `BLOCK · Blokken ${name} oprettet med ${n} ${n === '1' ? 'objekt' : 'objekter'}.`);
+  if (line.startsWith('INSERT: Placed block ')) return line.replace(
+    /^INSERT: Placed block (".*") at (\(.*\))\.$/, 'INSERT · Blokken $1 placeret ved $2.');
+  if (line.startsWith('PLACEBLOCK: ')) return line
+    .replace(/^PLACEBLOCK: Click on the canvas to place (".*") \(R rotate 90° · F flip · Esc\/Enter done\)\.$/,
+      'PLACEBLOCK · Klik på lærredet for at placere $1 (R drejer 90° · F spejler · Esc/Enter afslutter).')
+    .replace(/^PLACEBLOCK: Placed (".*".*) at (\(.+\)), rot (.+°), scale (.+)\.$/,
+      'PLACEBLOCK · $1 placeret ved $2 med vinkel $3 og skala $4.')
+    .replace(/^PLACEBLOCK: Done \((\d+) placed\)(?: — starting (.+))?\.$/,
+      (_, n, next) => `PLACEBLOCK · Afsluttet (${n} placeret).${next ? ` Starter ${next}.` : ''}`)
+    .replace(/^PLACEBLOCK: Finished placing (\d+) (".*") instance\(s\)\.$/, 'PLACEBLOCK · Afsluttet ($1 × $2 placeret).')
+    .replace(/^PLACEBLOCK: (?:Rotated to|Rotation set to) (.+°)\.$/, 'PLACEBLOCK · Vinkel ændret til $1.')
+    .replace(/^PLACEBLOCK: Scale set to (.+)\.$/, 'PLACEBLOCK · Skala ændret til $1.')
+    .replace(/^PLACEBLOCK: Flipped horizontally \(scale (.+)\)\.$/, 'PLACEBLOCK · Spejlet vandret (skala $1).')
+    .replace(/^PLACEBLOCK: Block (".*") no longer exists in drawing\.$/, 'PLACEBLOCK · Blokken $1 findes ikke længere i tegningen.');
+  if (line.startsWith('COPY: Placed ')) return line.replace(/^COPY: Placed (\d+) copied object\(s\)\.$/,
+    (_, n) => `COPY · ${n} ${n === '1' ? 'kopieret objekt' : 'kopierede objekter'} placeret.`);
+  if (line.startsWith('DUPLICATETAB: ')) return line.replace(
+    /^DUPLICATETAB: Duplicated (".*") to (".*")\.$/, 'Kopi af $1 oprettet som $2.')
+    .replace(/^DUPLICATETAB: The copy excludes the unsaved edit of block (".*")\. Save the block \(BSAVE\), then duplicate again\.$/,
+      'Kopien er uden den ugemte ændring af blokken $1. Gem blokken (BSAVE), og kopiér igen.');
+  if (line.startsWith('RENAMEDWG: ')) return line.replace(
+    /^RENAMEDWG: Renamed drawing to (".*")\.$/, 'Tegningen hedder nu $1.');
+  if (line.startsWith('Error opening "')) return line
+    .replace(/^Error opening (".*"): Failed to decode DWG: unrecognized DWG signature \("(.+)"\)\./,
+      (_, file, header) => `Error opening ${file}: Ukendt DWG-signatur (${header === 'empty' ? 'tom' : `"${header}"`}). Kontrollér filtypen.`)
+    .replace(/^Error opening (".*"): Failed to decode DWG \[ERR_DWG_CORRUPT\]: corrupt or invalid DWG file \(header "(.+)", LibreDWG error (.+)\)\./,
+      'Error opening $1: Beskadiget eller ugyldig DWG-fil (filhoved "$2", LibreDWG-fejl $3) [ERR_DWG_CORRUPT].')
+    .replace(/^Error opening (".*"): Failed to decode DWG \[ERR_DWG_AC1004_CORRUPT\]: truncated or corrupt AC1004 DWG file\./,
+      'Error opening $1: Ufuldstændig eller beskadiget AC1004 DWG-fil [ERR_DWG_AC1004_CORRUPT].')
+    .replace(/^Error opening (".*"): Failed to decode DWG binary data \(detected header "(.+)"\)\./,
+      'Error opening $1: Kunne ikke læse binære DWG-data (filhoved "$2").')
+    .replace(/^Error opening /, 'Kunne ikke åbne ')
+    .replace(' (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)',
+      ' (Skriv FEEDBACK, eller klik på ⚑ Feedback for at sende fejloplysninger.)');
+  if (line === 'BCLOSE: Not currently in Block Editor.') return 'BCLOSE · Ingen blok er åben til redigering.';
+  if (line.startsWith('BCLOSE: ')) return line
+    .replace(/^BCLOSE: Block (".*") has unsaved changes .+$/, 'BCLOSE · Blokken $1 har ugemte ændringer. Vælg Kassér, Bliv her eller Gem blok i den grønne bjælke.')
+    .replace(/^BCLOSE: Cancelled geometry edit for block (".*")\.$/, 'BCLOSE · Redigering af blokken $1 annulleret.')
+    .replace(/^BCLOSE: Kept editing\.$/, 'BCLOSE · Redigering fortsat.');
+  if (line.startsWith('BEDIT: Editing geometry')) return line.replace(/^BEDIT: Editing geometry of block (".*") in isolated canvas .+$/, 'BEDIT · Redigerer blokken $1. Gem blokken med BSAVE.');
+  if (line.startsWith('BSAVE: Saved ')) return line.replace(/^BSAVE: Saved .+ to (".*")\. All inserts updated\.$/, 'BSAVE · Blokken $1 er gemt. Alle indsættelser er opdateret.');
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,
-    (_, file, count, layers, details) => `Åbnede ${file} (${count} ${count === '1' ? 'objekt' : 'objekter'}, ${layers} lag i filen)${details}.`);
+    (_, file, count, layers, details: string) => {
+      // DWG details read "[AC1015, 2 blocks]"; DXF details start with the count: "[1 blocks, 3 skipped unsupported (…)]".
+      const info = details.replace(/(, |\[)(\d+) blocks?\b/g, (_, lead, n) => `${lead}${n} ${n === '1' ? 'blok' : 'blokke'}`)
+        .replace(' paper space', ' i papirrum')
+        .replace(/(\d+) skipped unsupported \(/, (_, n) => `${n} ${n === '1' ? 'ikke-understøttet objekt' : 'ikke-understøttede objekter'} sprunget over (`)
+        .replace(' skipped non-2D/proxy', ' ikke-2D- eller proxyobjekter sprunget over')
+        .replace('partial recovery error ', 'delvis gendannelse med fejlkode ');
+      return `Åbnede ${file} (${count} ${count === '1' ? 'objekt' : 'objekter'}, ${layers} lag i filen)${info}.`;
+    });
   if (/^AI Assistant updated drawing \([^)]+\)\.$/.test(line)) return 'AI-assistenten opdaterede tegningen.';
   if (/^(RECTANG|CIRCLE) created \(.+\)\.$/.test(line)) return line.replace(' created ', ' oprettet ');
   if (line.startsWith('PLINE ')) return line

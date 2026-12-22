@@ -203,6 +203,9 @@ describe('Batch File Operations & File Menu Commands', () => {
 
     const copy2 = cloneDocumentForDuplicateTab(copy1, [doc.name, copy1.name]);
     expect(copy2.name).toBe(`${doc.name} (Copy 2)`);
+    const da = cloneDocumentForDuplicateTab(copy2, [`${doc.name} (KOPI)`], 'Kopi');
+    expect(da.name).toBe(`${doc.name} (Kopi 2)`);
+    expect(cloneDocumentForDuplicateTab(da, []).name).toBe(copy1.name);
   });
 
   it('writes Save All artifacts cleanly through File System Access directory handles', async () => {

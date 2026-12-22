@@ -543,14 +543,14 @@ export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisp
   poweredit: {
     id: 'poweredit',
     labelEn: 'Power Edit',
-    labelDa: 'Power Edit',
+    labelDa: 'Udvidet',
     summaryEn: 'Power Select, Modify & Cleanup',
     summaryDa: 'Power-valg, Rediger & Oprydning',
   },
   output: {
     id: 'output',
     labelEn: 'Output',
-    labelDa: 'Output',
+    labelDa: 'Eksport',
     summaryEn: 'Plot PDF, DWG/DXF/SVG, Batch, Nesting',
     summaryDa: 'Plot PDF, DWG/DXF/SVG, Batch, Nesting',
   },

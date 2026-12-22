@@ -5450,6 +5450,15 @@ html, body, #root {
   border-color: var(--accent);
   background: var(--bg-active);
 }
+.package-modes .mini-btn,
+.feedback-extra-row .mini-btn {
+  flex: 1 1 auto;
+  min-height: 28px;
+  height: auto;
+  padding: 4px 7px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
 .feedback-extra-row {
   display: flex;
   flex-wrap: wrap;
@@ -7377,9 +7386,9 @@ html, body, #root {
   color: var(--red);
 }
 .file-menu-item-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .file-menu-shortcut {
   color: var(--text-muted);
@@ -7528,6 +7537,7 @@ html, body, #root {
 
 .batch-tab-list-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -7538,6 +7548,7 @@ html, body, #root {
 }
 .batch-select-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 .batch-select-actions .mini-btn {
@@ -7676,8 +7687,10 @@ html, body, #root {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+.modal-body label.check-row,
 .check-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 7px;
   font-size: 12px;
@@ -10794,6 +10807,20 @@ div.ribbon-smart-wide {
   .cad-topbar .qat-btn, .cad-topbar .ribbon-tab-btn { padding-inline: 2px; }
   .cad-topbar:has([data-ribbon-tab='poweredit']) .qat-btn,
   .cad-topbar:has([data-ribbon-tab='poweredit']) .ribbon-tab-btn { padding-inline: 2px; }
+  /* Longer labels (Danish and others) overflowed here: show only the icons of Theme, Settings, Help and Feedback
+     and the logo without its name. The words stay in the accessible name and the tooltip. */
+  .cad-topbar .cad-topbar-right .qat-label,
+  .cad-topbar .cad-brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .cad-statusbar .status-toggles { gap: 1px; }
+  .cad-statusbar .st-btn, .cad-statusbar .space-tab { padding-inline: 4px; }
+  .cad-statusbar .status-coords { min-width: 0; }
 }
 @media (min-width: 1200px) and (max-width: 1450px) {
   .cli-place-block { gap: 4px; padding-inline: 6px; }
@@ -10805,11 +10832,11 @@ div.ribbon-smart-wide {
 /* Keep the opened snap menu above the live dynamic input (z-index 35). */
 .cad-viewport > .cad-context-menu { z-index: 36; }
 
-/* Pinned docks already shrink the canvas. Only floating docks cover the command controls. */
+/* Pinned docks already shrink the canvas. Only floating docks cover the command controls and the block-editing bar. */
 @media (min-width: 1001px) {
   .cad-workspace:has(> .dock-flyout.left-dock) { --prompt-left: var(--left-dock-width); }
   .cad-workspace:has(> .dock-flyout.right-dock) { --prompt-right: var(--right-dock-width); }
-  .cad-workspace:has(> .dock-flyout) .canvas-banner-stack:has(> .drafting-prompt) {
+  .cad-workspace:has(> .dock-flyout) .canvas-banner-stack:not(.split-vports) {
     left: var(--prompt-left, 0px);
     right: var(--prompt-right, 0px);
     margin-inline: auto;

@@ -49,7 +49,7 @@ import type { ActiveCommandState, CommandActionResult, CommandPreview } from './
 
 export const SYMBOL_DOMAIN_COMMANDS = new Set(['WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT']);
 
-const DONE_CHIP = { label: 'Done (Enter)', keyword: 'DONE' };
+const DONE_CHIP = { label: 'Done (Enter)', labelDa: 'Afslut (Enter)', keyword: 'DONE' };
 
 /** Keywords each interactive state understands (anything else that is a command name interrupts it). */
 const STATE_KEYWORDS: Record<string, ReadonlySet<string>> = {

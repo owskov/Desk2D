@@ -1,4 +1,24 @@
 import type { Point2D } from '@geom/index';
+import { MIN_CAMERA_ZOOM, type CameraState } from '@core/types';
+
+/** Reframe an extents fit in the space between overlapping side docks. Pinned docks already
+ * reduce the canvas size. Only their actual overlap with the drawing surface counts. */
+export function fitDockedCamera(camera: CameraState, canvas: HTMLCanvasElement | null): CameraState {
+  const workspace = canvas?.closest('.cad-workspace');
+  if (!canvas || !workspace) return camera;
+  const view = canvas.getBoundingClientRect();
+  let left = view.left, right = view.right;
+  for (const dock of workspace.querySelectorAll(':scope > .cad-dock-panel')) {
+    const r = dock.getBoundingClientRect();
+    if (r.bottom <= view.top || r.top >= view.bottom || !r.width) continue;
+    if (dock.classList.contains('left-dock')) left = Math.max(left, r.right);
+    if (dock.classList.contains('right-dock')) right = Math.min(right, r.left);
+  }
+  const width = right - left;
+  if (width <= 40 || width >= view.width) return camera;
+  const zoom = Math.max(MIN_CAMERA_ZOOM, camera.zoom * width / view.width);
+  return { x: camera.x + (view.left + view.right - left - right) / (2 * zoom), y: camera.y, zoom };
+}
 
 export type ScreenRect = Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;
 

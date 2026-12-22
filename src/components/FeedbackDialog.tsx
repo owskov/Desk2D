@@ -69,6 +69,21 @@ export interface FeedbackDialogProps {
   toolWorkingFileName?: string | null;
 }
 
+const categoryDa: Record<FeedbackCategory, string> = {
+  'dwg-dxf-import': 'Import af DWG og DXF',
+  'export-pdf': 'Eksport / PDF / Gem',
+  'drawing-editing': 'Tegning / Redigering',
+  'snap-selection': 'Snap / Markering',
+  performance: 'Hastighed / Fastlåsning',
+  'ui-crash': 'Brugerflade / Nedbrud',
+  other: 'Andet',
+  'cad-command': 'CAD-kommando / Værktøj',
+  'file-format': 'Filformat (DWG/DXF/PDF)',
+  'cnc-laser-cam': 'CNC / Laser / CAM',
+  'parametric-blocks': 'Parametre / Blokke',
+  'ui-shortcuts': 'Brugerflade / Genveje',
+};
+
 function defaultCategoryForKind(kind: FeedbackKind): FeedbackCategory {
   if (kind === 'feature') return 'cad-command';
   const lastErr = getDiagnosticErrors().slice(-1)[0];
@@ -101,6 +116,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   toolWorkingFileName = null,
 }) => {
   const { tr: __tr } = useUiI18n();
+  const da = uiLang === 'da';
+  const toolName = context && __tr(context.toolLabel);
   const [kind, setKind] = useState<FeedbackKind>(initialMode);
   const [category, setCategory] = useState<FeedbackCategory>(() => updateReport ? 'other' : defaultCategoryForKind(initialMode));
   const [description, setDescription] = useState(initialDescription);
@@ -577,7 +594,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     setFallbackState(null);
 
     if (!description.trim()) {
-      setErrorMsg(kind === 'bug' ? 'Please write at least one short line describing what went wrong.' : 'Please write one short line describing the feature you want.');
+      setErrorMsg(da
+        ? kind === 'bug' ? 'Beskriv kort, hvad der gik galt.' : 'Beskriv kort den ønskede funktion.'
+        : kind === 'bug' ? 'Please write at least one short line describing what went wrong.' : 'Please write one short line describing the feature you want.');
       return;
     }
 
@@ -637,7 +656,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   return (
     <>
       <div className="modal-header" ref={headerRef} inert={showDiscardConfirm || undefined}>
-        <h3 id="feedback-dialog-title">{context ? `Feedback on ${context.toolLabel}` : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
+        <h3 id="feedback-dialog-title">{context
+          ? `${da ? 'Feedback om' : 'Feedback on'} ${toolName}`
+          : da ? 'Send fejlrapport eller funktionsønske (FEEDBACK)' : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
         <button type="button" onClick={requestDismiss} aria-label={__tr("Close")}>✕</button>
       </div>
 
@@ -681,7 +702,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           </div>
           <div className="modal-footer">
             <button ref={successBackRef} type="button" className="btn-primary" data-testid="feedback-success-back" onClick={onClose}>
-              {context ? `Back to ${context.toolLabel}` : 'Back to Drawing'}
+              {context ? `${da ? 'Tilbage til' : 'Back to'} ${toolName}` : da ? 'Tilbage til tegningen' : 'Back to Drawing'}
             </button>
           </div>
         </>
@@ -690,7 +711,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           <div className="modal-body feedback-body">
             {context && (
               <p className="feedback-context-note" data-testid="feedback-context">
-                {__tr("About:")} <strong>{context.toolLabel}</strong> {__tr("— the report title starts with this tool&apos;s name. Your work there stays open; Cancel discards this feedback and takes you back to it.")}
+                {__tr("About:")} <strong>{toolName}</strong>{' '}
+                {da ? `— rapportens titel begynder med »${context.toolLabel}«. Dit arbejde forbliver åbent. Vælg Annuller for at gå tilbage uden at sende feedback.`
+                  : __tr("— the report title starts with this tool&apos;s name. Your work there stays open; Cancel discards this feedback and takes you back to it.").replaceAll('&apos;', "'")}
               </p>
             )}
             {/* Mode Switcher */}
@@ -728,7 +751,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                     className={`feedback-chip ${category === c.id ? 'active' : ''}`}
                     onClick={() => setCategory(c.id)}
                   >
-                    {c.label}
+                    {da ? categoryDa[c.id] : c.label}
                   </button>
                 ))}
               </div>
@@ -737,7 +760,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             {/* Minimal Description Box */}
             <label className="feedback-section">
               <span className="feedback-label">
-                {kind === 'bug' ? 'What happened? (1–2 sentences is plenty)' : 'What would you like Desk2D to do?'}
+                {da
+                  ? kind === 'bug' ? 'Hvad skete der? (1–2 sætninger er nok)' : 'Hvad skal Desk2D kunne?'
+                  : kind === 'bug' ? 'What happened? (1–2 sentences is plenty)' : 'What would you like Desk2D to do?'}
               </span>
               <textarea
                 data-testid="feedback-description"
@@ -746,7 +771,11 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder={
-                  kind === 'bug'
+                  da
+                    ? kind === 'bug'
+                      ? 'Eksempel: Jeg åbnede en DWG-plantegning fra 2024. Skraveringerne forsvandt, da jeg zoomede til hele tegningen.'
+                      : 'Eksempel: Eksportér alle layout til hver sin DXF-fil med ét klik.'
+                    : kind === 'bug'
                     ? 'Example: Opened a 2024 DWG floor plan and the hatch fills disappeared after ZOOM extents.'
                     : 'Example: Add batch export of all layouts to separate DXF files in one click.'
                 }
@@ -825,7 +854,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 <legend className="feedback-label">{drawingView.heading}</legend>
                 {context && toolWorkingFileName && (
                   <p className="feedback-drawing-intro" data-testid="feedback-tool-file-note">
-                    {formatUi(tUi('feedback.toolFile.note', uiLang), { tool: context.toolLabel, file: toolWorkingFileName })}
+                    {formatUi(tUi('feedback.toolFile.note', uiLang), { tool: toolName ?? context.toolLabel, file: toolWorkingFileName })}
                   </p>
                 )}
                 {drawingView.intro && (
@@ -1025,7 +1054,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                     className="btn-secondary"
                     onClick={() => void handleCopySummary(fallbackState.summaryMarkdown)}
                   >
-                    {copiedSummary ? 'Copied Summary ✓' : 'Copy Summary'}
+                    {da ? (copiedSummary ? 'Resumé kopieret ✓' : 'Kopiér resumé') : (copiedSummary ? 'Copied Summary ✓' : 'Copy Summary')}
                   </button>
                 </div>
                 <p className="prop-hint" style={{ marginTop: 6 }}>
@@ -1055,7 +1084,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 data-testid="feedback-submit"
                 disabled={submitting}
               >
-                {submitting ? 'Sending…' : kind === 'bug' ? 'Send Bug Report' : 'Send Feature Request'}
+                {da
+                  ? submitting ? 'Sender…' : kind === 'bug' ? 'Send fejlrapport' : 'Send funktionsønske'
+                  : submitting ? 'Sending…' : kind === 'bug' ? 'Send Bug Report' : 'Send Feature Request'}
               </button>
             </div>
           </div>

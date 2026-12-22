@@ -429,11 +429,11 @@ export function createPlaceBlockCommandState(
 
 /** Command-line chips while stamping symbols/blocks (R / F also work as single keys on the canvas). */
 export const PLACEBLOCK_OPTIONS: NonNullable<ActiveCommandState['options']> = [
-  { label: 'Rotate +90° (R)', keyword: 'R90' },
-  { label: 'Flip (F)', keyword: 'F' },
-  { label: 'Angle…', keyword: 'A' },
-  { label: 'Scale…', keyword: 'S' },
-  { label: 'Done (Enter)', keyword: 'DONE' },
+  { label: 'Rotate +90° (R)', labelDa: 'Drej +90° (R)', keyword: 'R90' },
+  { label: 'Flip (F)', labelDa: 'Vend (F)', keyword: 'F' },
+  { label: 'Angle…', labelDa: 'Vinkel…', keyword: 'A' },
+  { label: 'Scale…', labelDa: 'Skala…', keyword: 'S' },
+  { label: 'Done (Enter)', labelDa: 'Afslut (Enter)', keyword: 'DONE' },
 ];
 
 /**
