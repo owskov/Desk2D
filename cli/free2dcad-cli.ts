@@ -15,7 +15,7 @@ import {
 import { exportDocumentToPdf, exportTiledPdf } from '../src/libs/export/index';
 import { exportDocumentToDwgModern, type DwgExportVersion } from '../src/libs/dwg/index';
 import { createDefaultLayouts } from '../src/libs/core/index';
-import { createWorkspaceHostIO, MAX_WORKSPACE_FILE_BYTES, resolveSandboxedPath } from '../mcp-server/workspaceFs';
+import { createWorkspaceHostIO, getLastPngRasterFailure, MAX_WORKSPACE_FILE_BYTES, resolveSandboxedPath } from '../mcp-server/workspaceFs';
 
 const execFileAsync = promisify(execFile);
 
@@ -891,7 +891,7 @@ export async function runCli(argv: string[]): Promise<number> {
       if (wantPng) {
         if (prevRes.image?.mimeType !== 'image/png') {
           throw new Error(
-            'PNG rasterization unavailable on this host (no working headless Edge/Chrome detected). Use a .svg output path instead.',
+            `PNG rasterization unavailable on this host (${getLastPngRasterFailure() ?? 'no working headless Edge/Chrome detected'}). Use a .svg output path instead.`,
           );
         }
         const written = await hostIO.writeBinaryFile!(outFile, base64ToBytes(prevRes.image.dataBase64));
