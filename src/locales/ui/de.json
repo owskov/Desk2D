@@ -585,6 +585,8 @@
   "Center (": "Zentrum (",
   "Center (CEN)": "Zentrum (CEN)",
   "Center on (0, 0)": "Auf (0, 0) zentrieren",
+  "Click the center on the canvas (Esc to cancel)": "Mittelpunkt auf der Zeichenfläche anklicken (Esc zum Abbrechen)",
+  "Pick center on canvas": "Mittelpunkt auf der Zeichenfläche wählen",
   "Center X": "Zentrum X",
   "Center Y": "Zentrum Y",
   "Centimeters (cm)": "Zentimeter (cm)",
@@ -4200,5 +4202,6 @@
   "Created layer \"{name}\".": "Layer \"{name}\" erstellt.",
   "{cmd} created.": "{cmd} erstellt.",
   "{cmd} created (associative).": "{cmd} erstellt (assoziativ).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Anzahl der rückgängig zu machenden Schritte [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Anzahl der rückgängig zu machenden Schritte [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Werte anpassen, um Kopien auf der Zeichnung anzuzeigen"
 }

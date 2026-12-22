@@ -9,6 +9,19 @@ describe('command display during guided drafting', () => {
     expect(danishHistoryLine('> Download started for “test”')).toBe('> Download started for “test”');
   });
 
+  it('keeps ARRAY commands and coordinates intact in Danish prompts and history', () => {
+    const prompt = 'ARRAY (1 selected) Click more objects or press Enter to continue:';
+    expect(commandPrompt({ prompt }, 'da')).toBe('ARRAY (1 valgt) Vælg flere eller tryk Enter.');
+    expect(commandPrompt({ prompt }, 'en')).toBe(prompt);
+    expect(commandPrompt({ prompt: prompt.replace('ARRAY', 'MOVE') }, 'da')).toBe(prompt.replace('ARRAY', 'MOVE'));
+    expect(danishHistoryLine('ARRAY: Polar center set to (-12.50, 0.00).')).toContain('Centrum for polært mønster sat til (-12.50, 0.00)');
+    expect(danishHistoryLine('ARRAY (Polar): Created 7 associative copies (8 total items over 360°). Edit live with ARRAYEDIT (AE).'))
+      .toContain('7 tilknyttede kopier (8 elementer over 360°). Redigér med ARRAYEDIT (AE).');
+    expect(danishHistoryLine('ARRAYEDIT: Updated the array (8 items).')).toBe('ARRAYEDIT: Mønstret er opdateret (8 elementer).');
+    expect(danishHistoryLine('ARRAY: Cancelled (select at least 1 object).')).toBe('ARRAY: Annulleret (vælg mindst 1 objekt).');
+    expect(danishHistoryLine('> ARRAY: Polar center set to (0.00, 0.00).')).toBe('> ARRAY: Polar center set to (0.00, 0.00).');
+  });
+
   it('recognizes localized dimension prompts without expanding executable aliases', () => {
     for (const [lang, text] of [
       ['de', 'horizontales Maß'], ['de', 'horizontale Bemaßung'], ['de', 'Zeig mir eine waagerechte Bemaßung'],

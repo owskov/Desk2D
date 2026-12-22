@@ -216,12 +216,66 @@ export default {
         await panel.getByRole('button', { name: 'Polar', exact: true }).click();
         await waitRaf(page);
         assert((await summary()).activeCommand?.name === 'UX_PICK', 'Polar did not start picking');
+        const pickCenter = panel.getByTestId('array-pick-center-btn');
+        const checkCenterButton = async (active) => {
+          assert(await pickCenter.evaluate((button, pressed) => {
+            const box = button.getBoundingClientRect();
+            const text = document.createRange();
+            text.selectNodeContents(button.querySelector('span'));
+            const icon = button.querySelector('svg').getBoundingClientRect();
+            const lines = [...text.getClientRects()];
+            return button.getAttribute('aria-pressed') === String(pressed) &&
+              lines.length > 0 && icon.width > 0 && lines.every(line => line.left > icon.right) &&
+              [icon, ...lines].every(r => r.left > box.left && r.right < box.right && r.top > box.top && r.bottom < box.bottom);
+          }, active), 'Polar center icon and text must fit inside the button');
+        };
+        await checkCenterButton(true);
         await clickWorld(30, 0);
         const center = panel.getByLabel('Center X');
         assert(near(Number(await center.inputValue()), 30), 'Polar did not snap to the quadrant');
+        await checkCenterButton(false);
+        await pickCenter.click();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await checkCenterButton(false);
+        assert(near(Number(await center.inputValue()), 30), 'Cancelling a new pick changed the center');
+        // Pressing Escape again while the Array panel is open (with no active pick) closes the panel cleanly without leaving a dead 0-selected panel.
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await panel.count()) === 0 && (await summary()).selectionIds.length === 1, 'Escape in open Array panel must close panel cleanly without clearing selection');
+        // Single Escape right after opening Array (auto-focused input on Rectangular tab) must close panel and preserve selection.
+        await tool('ARRAY');
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await panel.count()) === 0 && (await summary()).selectionIds.length === 1, 'First Escape in freshly opened Array panel must close panel cleanly without clearing selection');
+        await tool('ARRAY');
+        await panel.getByRole('button', { name: 'Polar', exact: true }).click();
+        await waitRaf(page);
+        await clickWorld(30, 0);
+        await checkCenterButton(false);
+        // Invalid Total Items (1) must disable submit, clear stale preview copies, and show alert; valid value restores both.
+        const totalItemsInput = panel.getByLabel('Total Items');
+        await totalItemsInput.fill('1');
+        await waitRaf(page);
+        assert(await page.getByTestId('array-submit-btn').isDisabled(), 'Invalid Total Items=1 must disable Generate Array');
+        assert(/Adjust values/i.test(await page.getByTestId('array-preview-status').innerText()), 'Invalid Total Items=1 must clear stale copy count preview');
+        assert(await panel.locator('[role="alert"]').isVisible(), 'Invalid Total Items=1 must show validation alert');
+        await totalItemsInput.fill('6');
+        await waitRaf(page);
+        assert(!(await page.getByTestId('array-submit-btn').isDisabled()), 'Restoring valid Total Items=6 must re-enable Generate Array');
+        assert(/5 copies/i.test(await page.getByTestId('array-preview-status').innerText()), 'Restoring valid Total Items=6 must show 5 copies preview');
         await page.getByTestId('array-submit-btn').click();
         await waitRaf(page);
         assert((await ents()).some(e => e.arrayMeta?.kind === 'polar' && near(e.arrayMeta.center.x, 30)), 'Array center was not committed');
+        // Single Escape in freshly opened ARRAYEDIT (auto-focused input) must close panel cleanly.
+        await esc();
+        await cli('AE');
+        await clickWorld(68, 0);
+        await page.waitForSelector('[data-tool-panel="array"] h3:has-text("Edit Array")', { timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await panel.count()) === 0, 'First Escape in freshly opened ARRAYEDIT panel must close panel cleanly');
         return 'CLI deletion guard, Home tools and polar quadrant verified with real clicks';
       });
       await ctx.startBlankViaRibbon(page);

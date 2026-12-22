@@ -121,6 +121,8 @@ export interface PaperViewTransform {
 
 export interface UxInspectMarker {
   id?: string;
+  /** Reserve space for the OSNAP tooltip at this pick point. */
+  stackWithSnap?: boolean;
   box?: { minX: number; minY: number; maxX: number; maxY: number };
   point?: Point2D;
   label?: string;
@@ -1457,7 +1459,7 @@ function renderModelPaneOverlay(
 
   // 3c. Wave 1A non-mutating UX inspection markers, highlights, and post-action flashes (PASS 2 only)
   if (overlay.uxOverlay) {
-    drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld);
+    drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld, width, height);
   }
 
   // 3d. STRETCH / MSTRETCH live selection highlight & caught-vertex markers (PASS 2)
@@ -2874,6 +2876,14 @@ function drawDimTick(
   ctx.fill();
 }
 
+const SNAP_LABEL_HEIGHT = 17;
+const LABEL_MARGIN = 6;
+
+function snapLabelTop(y: number, height: number): number {
+  const top = y - 22 >= LABEL_MARGIN ? y - 22 : y + 11;
+  return Math.min(top, Math.max(LABEL_MARGIN, height - SNAP_LABEL_HEIGHT - LABEL_MARGIN));
+}
+
 function drawOsnapMarker(
   ctx: CanvasRenderingContext2D,
   sp: Point2D,
@@ -2978,18 +2988,14 @@ function drawOsnapMarker(
     ctx.font = '600 10px "Inter", sans-serif';
     const tw = ctx.measureText(label).width;
     const boxW = tw + 10;
-    const boxH = 17;
-    const margin = 6;
+    const boxH = SNAP_LABEL_HEIGHT;
+    const margin = LABEL_MARGIN;
     const prefX = sp.x + 11;
     const bx =
       prefX + boxW <= canvasWidth - margin
         ? Math.max(margin, prefX)
         : Math.max(margin, Math.min(sp.x - 11 - boxW, canvasWidth - boxW - margin));
-    const prefY = sp.y - 22;
-    const by =
-      prefY >= margin
-        ? Math.min(prefY, Math.max(margin, canvasHeight - boxH - margin))
-        : Math.min(sp.y + 11, Math.max(margin, canvasHeight - boxH - margin));
+    const by = snapLabelTop(sp.y, canvasHeight);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
     ctx.strokeStyle = '#4ade80';
     ctx.lineWidth = 1;
@@ -3422,6 +3428,8 @@ function drawUxCanvasOverlay(
   zoom: number,
   theme: 'dark' | 'light',
   viewDiagWorld: number,
+  width: number,
+  height: number,
 ): void {
   const isDark = theme === 'dark';
   const accentCyan = isDark ? '#38bdf8' : '#0284c7';
@@ -3545,8 +3553,15 @@ function drawUxCanvasOverlay(
         if (m.label) {
           ctx.font = '700 11px Inter, system-ui, sans-serif';
           const tw = ctx.measureText(m.label).width + 10;
-          const bx = sp.x + r + 5;
-          const by = sp.y - 9;
+          const offset = r + 5;
+          let bx = sp.x + offset;
+          let by = sp.y - 9;
+          if (m.stackWithSnap) {
+            if (bx + tw > width - LABEL_MARGIN) bx = Math.max(LABEL_MARGIN, sp.x - offset - tw);
+            const top = snapLabelTop(sp.y, height);
+            const below = Math.max(sp.y + 5, top + SNAP_LABEL_HEIGHT + 5);
+            by = below + 18 <= height - LABEL_MARGIN ? below : top - 5 - 18;
+          }
           ctx.fillStyle = isDark ? 'rgba(11,18,32,0.9)' : 'rgba(255,255,255,0.92)';
           ctx.fillRect(bx, by, tw, 18);
           ctx.strokeStyle = isActive ? accentAmber : color;

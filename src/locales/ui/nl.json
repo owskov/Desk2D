@@ -585,6 +585,8 @@
   "Center (": "Middelpunt (",
   "Center (CEN)": "Middelpunt (CEN)",
   "Center on (0, 0)": "Centreren op (0, 0)",
+  "Click the center on the canvas (Esc to cancel)": "Klik op het middelpunt op het canvas (Esc om te annuleren)",
+  "Pick center on canvas": "Kies het middelpunt op het canvas",
   "Center X": "Middelpunt X",
   "Center Y": "Middelpunt Y",
   "Centimeters (cm)": "Centimeters (cm)",
@@ -4200,5 +4202,6 @@
   "Created layer \"{name}\".": "Laag \"{name}\" gemaakt.",
   "{cmd} created.": "{cmd} gemaakt.",
   "{cmd} created (associative).": "{cmd} gemaakt (associatief).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Aantal bewerkingen om ongedaan te maken [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Aantal bewerkingen om ongedaan te maken [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Pas waarden aan om kopieën op de tekening vooraf te bekijken"
 }

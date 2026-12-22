@@ -585,6 +585,8 @@
   "Center (": "Center (",
   "Center (CEN)": "Center (CEN)",
   "Center on (0, 0)": "Center on (0, 0)",
+  "Click the center on the canvas (Esc to cancel)": "Click the center on the canvas (Esc to cancel)",
+  "Pick center on canvas": "Pick center on canvas",
   "Center X": "Center X",
   "Center Y": "Center Y",
   "Centimeters (cm)": "Centimeters (cm)",
@@ -4200,5 +4202,6 @@
   "Created layer \"{name}\".": "Created layer \"{name}\".",
   "{cmd} created.": "{cmd} created.",
   "{cmd} created (associative).": "{cmd} created (associative).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Adjust values to preview copies on canvas"
 }

@@ -585,6 +585,8 @@
   "Center (": "Centre (",
   "Center (CEN)": "Centre (CEN)",
   "Center on (0, 0)": "Centrer sur (0, 0)",
+  "Click the center on the canvas (Esc to cancel)": "Cliquez sur le centre dans le dessin (Échap pour annuler)",
+  "Pick center on canvas": "Choisir le centre dans le dessin",
   "Center X": "Centre X",
   "Center Y": "Centre Y",
   "Centimeters (cm)": "Centimètres (cm)",
@@ -4200,5 +4202,6 @@
   "Created layer \"{name}\".": "Calque \"{name}\" créé.",
   "{cmd} created.": "{cmd} créée.",
   "{cmd} created (associative).": "{cmd} créée (associative).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Nombre d’opérations à annuler [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Nombre d’opérations à annuler [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Ajustez les valeurs pour prévisualiser les copies sur le dessin"
 }

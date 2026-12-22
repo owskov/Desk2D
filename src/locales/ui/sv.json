@@ -585,6 +585,8 @@
   "Center (": "Centrum (",
   "Center (CEN)": "Centrum (CEN)",
   "Center on (0, 0)": "Centrera vid (0, 0)",
+  "Click the center on the canvas (Esc to cancel)": "Klicka på centrum i ritningen (Esc för att avbryta)",
+  "Pick center on canvas": "Välj centrum i ritningen",
   "Center X": "Centrum X",
   "Center Y": "Centrum Y",
   "Centimeters (cm)": "Centimeter (cm)",
@@ -4200,5 +4202,6 @@
   "Created layer \"{name}\".": "Lagret \"{name}\" skapades.",
   "{cmd} created.": "{cmd} skapades.",
   "{cmd} created (associative).": "{cmd} skapades (associativt).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Antal åtgärder att ångra [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Antal åtgärder att ångra [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "Adjust values to preview copies on canvas": "Justera värdena för att förhandsgranska kopior på ritningen"
 }

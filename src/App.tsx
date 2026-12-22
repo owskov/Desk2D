@@ -6433,6 +6433,9 @@ export const App: React.FC = () => {
       // A command started while stamping symbols must never act on the last stamp as a noun-first selection
       const replacesPlacement = !isTransparent && activeCommand?.name === 'PLACEBLOCK';
       if (replacesPlacement && selectedIds.size > 0) setSelectedIds(new Set());
+      if (!isTransparent && toolPanel?.id === 'array' && (resolved === 'ARRAY' || resolved === 'ARRAYEDIT')) {
+        closeToolPanel();
+      }
       const res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
       const rejectedAtStart = isCommandStartRejected(res);
       if (isTransparent && res.nextState !== null) {
@@ -6476,6 +6479,8 @@ export const App: React.FC = () => {
       handleZoomFactor,
       handleRunHostAction,
       openModal,
+      toolPanel?.id,
+      closeToolPanel,
       showPreviewFeatures,
       aiEnabled,
       uiLang,
@@ -6911,6 +6916,8 @@ export const App: React.FC = () => {
             : [activeCommand.name === 'PLACEBLOCK' && activeCommand.step > 0 ? `PLACEBLOCK: Done (${activeCommand.step} placed).` : '*Cancel*'],
         );
       }
+    } else if (toolPanel?.id === 'array') {
+      closeToolPanel();
     } else if (selectedIds.size > 0) {
       setSelectedIds(new Set());
     } else if (symbolPaletteOpen) {
@@ -6919,7 +6926,7 @@ export const App: React.FC = () => {
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
@@ -8433,10 +8440,11 @@ export const App: React.FC = () => {
       // while typing a layer name, attribute, or hyperlink blurs locally WITHOUT wiping canvas selection or commands!
       // Docked Parameters/Builder panel: Escape right after typing in a field only leaves the field (the typed text
       // is not lost); otherwise it closes the panel as usual.
+      const inArrayToolDock = Boolean(target?.closest('[data-tool-panel="array"]'));
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           const toolDockHost = target.closest<HTMLElement>('.tool-dock');
@@ -8507,7 +8515,7 @@ export const App: React.FC = () => {
       }
 
       if (e.key === 'Escape') {
-        if (!activeCommand && target?.closest('.tool-dock') && !isTextInput && !isSelectInput) {
+        if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock)) {
           e.preventDefault();
           closeToolPanel();
           return;
@@ -9897,7 +9905,7 @@ export const App: React.FC = () => {
                 step: 0,
                 points: [],
                 options: [],
-                prompt: trBi("ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):", "ARRAY: Klik centerpunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
+                prompt: 'ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):',
               });
             }}
             onStartPickArrayPath={() => {
@@ -9907,8 +9915,12 @@ export const App: React.FC = () => {
                 step: 0,
                 points: [],
                 options: [],
-                prompt: trBi("ARRAYPATH: Click a line, arc, circle, polyline or spline on canvas (Esc to cancel):", "ARRAYPATH: Klik en linje, bue, cirkel, polylinje eller spline på tegningen (Esc fortryd):", uiLang),
+                prompt: 'ARRAYPATH: Click a line, arc, circle, polyline or spline on canvas (Esc to cancel):',
               });
+            }}
+            onPickArrayObjects={() => {
+              closeToolPanel();
+              runCommandByName('ARRAY', false, new Set());
             }}
             onArrayRect={(rows, cols, rowSp, colSp) => {
               const arrayId = createId('arr');
