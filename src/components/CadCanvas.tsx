@@ -965,6 +965,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   useLayoutEffect(() => {
     if (!TEST_HOOKS_ENABLED) return;
     registerTestHookProviders({
+      // Same sync as mouse input. A size change re-renders and re-registers these providers first.
+      syncViewport: () => syncViewport.current?.(),
       worldToScreen: (wx: number, wy: number, paneIdx = 0) => {
         const panes = getPanes();
         const pane = panes.find((p) => p.index === paneIdx) ?? panes[0];
