@@ -6,7 +6,7 @@ import { ArrayPanel } from '../../components/Wave1ToolPanels';
 import { UiLanguageProvider } from '../../components/UiLanguageContext';
 import { createBlankDocument, type CadDocument } from './types';
 import { commandHistoryLine, commandPrompt } from './commandDisplay';
-import { HELP_ARTICLES, searchHelpContent } from './helpContent';
+import { HELP_ARTICLES, powerEditHelpSteps, searchHelpContent } from './helpContent';
 import { POWER_EDIT_TOOLS } from './powerEditCatalog';
 import {
   SUPPORTED_APP_LANGUAGES,
@@ -57,6 +57,8 @@ describe('B1 Help steps', () => {
   it('the Power Edit guide shows all 30 tools with translated labels and tooltips in every language', () => {
     const english = localizedArticle(POWER_EDIT, 'en').steps;
     expect(english).toHaveLength(POWER_EDIT_TOOLS.length);
+    // The article keeps plain English steps (no module-level trUi); they must match the Ribbon-derived text.
+    expect(english).toEqual(powerEditHelpSteps('en'));
     for (const lang of OTHER_LANGS) {
       const steps = localizedArticle(POWER_EDIT, lang).steps;
       expect(steps, lang).toHaveLength(english.length);

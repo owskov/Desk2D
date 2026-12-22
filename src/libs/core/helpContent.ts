@@ -737,7 +737,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Power Edit tab › Power Select, Power Modify, Power Draw, Text, Blocks & Links and Cleanup & Scale — what each tool does and when it helps.',
     keywords: ['power edit', 'lasso', 'fence', 'similar', 'duplicates', 'zero', 'reverse', 'direction', 'oops', 'unerase', 'slot', 'calibrate', 'scale pdf', 'simplify', 'flatten', 'z', 'iso', 'projection', 'ncopy', 'nested', 'burst', 'hyperlink', 'url', 'spline', 'fit', 'cv', 'array edit', 'fillet radius'],
     requiresFeatures: ['power_edit_tools'],
-    steps: powerEditHelpSteps('en'),
+    // Plain English text, not powerEditHelpSteps('en'): a module-level trUi call keeps the whole UI catalog,
+    // including desktop-only AI labels, in the browser CAD Worker bundle (verify-release-frontend clean).
+    steps: POWER_EDIT_RIBBON_GROUPS.flatMap((g) => g.columns.flat().map((t) => `${g.title} › ${t.label} (${t.cmd}): ${t.when}`)),
     tips: [
       'Every tool works both ways: select objects first and click the button, or click the button first and pick the objects on the canvas when asked.',
       'Calibrate Scale never scales the whole drawing silently: choose objects (or Whole drawing explicitly) and confirm the previewed result with Apply.',
