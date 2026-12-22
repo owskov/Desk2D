@@ -45,6 +45,13 @@ import {
 } from '@core/index';
 import { writeDxf } from '@dxf/index';
 import { classifyCadName, hasCutWord, tokenizeCadName } from './laserCleanup';
+import {
+  detectStraightSlit,
+  findDustItems,
+  healPolygonNotchesAndCorners,
+  LASER_HEAL_SHARP_CORNER_DEG,
+  type HealDustItem,
+} from './laserHealGeometry';
 import { trBi, trFmt } from '@core/i18n';
 
 // ---------------------------------------------------------------------------------------------
@@ -106,6 +113,17 @@ export interface AiLaserOptions {
   targetWidthMm: number | null;
   /** Export format (`dxf-r12` / `dxf-r2000` / `svg`). */
   outputFormat: AiLaserOutputFormat;
+  // Laser-Heal (F-002) rules. Missing or 0 = off (the presets leave them off; the studio's plan sets them).
+  /** Delete isolated micro-strokes / dust: a connected group of CUT/SCORE paths smaller than this (mm). */
+  healDustMm?: number;
+  /** Delete closed CUT holes smaller than this (mm) — they cannot be cut. */
+  healMicroHoleMm?: number;
+  /** Remove micro-notches up to this size (mm) on straight-edged closed CUT contours. */
+  healNotchMm?: number;
+  /** Blunt ultra-sharp corners (< 20°) of straight-edged closed CUT contours to a flat of this width (mm, the kerf). */
+  healCornerFlatMm?: number;
+  /** Move closed straight CUT slits narrower than this (mm) to SCORE as one centre line. */
+  healThinSlitMm?: number;
 }
 
 export const AI_LASER_LAYER_STYLES: Record<Exclude<AiLaserRole, 'ignore'>, { name: string; color: string; aci: number }> = {
@@ -272,6 +290,16 @@ export interface AiLaserStats {
   verticesAfter: number;
   thinWebsCount: number;
   tinyFeaturesCount: number;
+  /** Laser-Heal: paths deleted as micro-strokes / dust. */
+  dustRemoved: number;
+  /** Laser-Heal: closed holes deleted as too small to cut (incl. anything inside them). */
+  microHolesRemoved: number;
+  /** Laser-Heal: micro-notches flattened. */
+  notchesRemoved: number;
+  /** Laser-Heal: ultra-sharp corners blunted. */
+  cornersBlunted: number;
+  /** Laser-Heal: thin slits moved to SCORE as a centre line. */
+  slitsToScore: number;
   widthMm: number;
   heightMm: number;
   scaleApplied: number;
@@ -318,7 +346,13 @@ export type AiLaserChangeSub =
   | 'self-x-left'
   | 'thin-web'
   | 'narrow-bridge'
-  | 'tiny';
+  | 'tiny'
+  // Laser-Heal (F-002)
+  | 'dust'
+  | 'micro-hole'
+  | 'notch'
+  | 'corner'
+  | 'slit';
 
 /** One located change (in output mm coordinates, Y up). Computed once per processing run. */
 export interface AiLaserChange {
@@ -6299,6 +6333,95 @@ export function prepareAiForLaser(
     if (smoothedEntities.has(from)) smoothedEntities.add(to);
   };
 
+  // 3b. Laser-Heal (F-002): dust, micro-holes and thin slits — on the input geometry, before any joining.
+  let dustRemoved = 0;
+  let microHolesRemoved = 0;
+  let slitsToScore = 0;
+  const healDustMm = options.healDustMm ?? 0;
+  const healMicroHoleMm = options.healMicroHoleMm ?? 0;
+  const healThinSlitMm = options.healThinSlitMm ?? 0;
+  if (healDustMm > 0) {
+    // CUT and SCORE only: tiny ENGRAVE dots can be intended detail (e.g. a dotted fill).
+    const dustIn: HealDustItem[] = [];
+    const dustSrc: Array<{ list: 'closed' | 'open' | 'score'; idx: number }> = [];
+    const addDust = (e: CadEntity, list: 'closed' | 'open' | 'score', idx: number) => {
+      const closed = list === 'closed' || isEntityClosed(e);
+      dustIn.push({ bbox: entityExactBBox(e, sampleTol), ends: closed ? null : entityEndpoints(e) });
+      dustSrc.push({ list, idx });
+    };
+    cutClosed.forEach((it, i) => addDust(it.entity, 'closed', i));
+    cutOpen.forEach((it, i) => addDust(it.entity, 'open', i));
+    // SCORE paths form their own groups (a SCORE tick never keeps a CUT speck alive, and vice versa).
+    const cutDust = findDustItems(dustIn, healDustMm, options.joinToleranceMm);
+    const scoreStart = dustIn.length;
+    scoreItems.forEach((e, i) => addDust(e, 'score', i));
+    const scoreDust = findDustItems(dustIn.slice(scoreStart), healDustMm, options.joinToleranceMm).map((i) => i + scoreStart);
+    const drop = { closed: new Set<number>(), open: new Set<number>(), score: new Set<number>() };
+    for (const i of [...cutDust, ...scoreDust]) {
+      const src = dustSrc[i];
+      drop[src.list].add(src.idx);
+      const e = src.list === 'closed' ? cutClosed[src.idx].entity : src.list === 'open' ? cutOpen[src.idx].entity : scoreItems[src.idx];
+      pushRemoved(e, 'dust');
+      dustRemoved++;
+    }
+    if (dustRemoved > 0) {
+      cutClosed = cutClosed.filter((_, i) => !drop.closed.has(i));
+      cutOpen = cutOpen.filter((_, i) => !drop.open.has(i));
+      scoreItems = scoreItems.filter((_, i) => !drop.score.has(i));
+    }
+  }
+  if (healMicroHoleMm > 0 && cutClosed.length >= 2) {
+    // Holes = odd depth in the CUT hierarchy. A removed hole takes everything inside it along (it would fall out).
+    const present = new Set(cutClosed.map((c) => c.entity));
+    const recs = beforeLoops;
+    const removedIdx = new Set<number>();
+    const order = recs.map((_, i) => i).sort((a, b) => recs[a].depth - recs[b].depth || a - b);
+    for (const i of order) {
+      const r = recs[i];
+      if (!present.has(r.entity)) continue;
+      const parentGone = r.parentIdx >= 0 && removedIdx.has(r.parentIdx);
+      const tinyHole = r.depth % 2 === 1 && Math.max(r.bbox.maxX - r.bbox.minX, r.bbox.maxY - r.bbox.minY) < healMicroHoleMm;
+      if (parentGone || tinyHole) removedIdx.add(i);
+    }
+    if (removedIdx.size > 0) {
+      const gone = new Set<CadEntity>();
+      for (const i of [...removedIdx].sort((a, b) => a - b)) {
+        gone.add(recs[i].entity);
+        pushRemoved(recs[i].entity, 'micro-hole');
+        microHolesRemoved++;
+      }
+      cutClosed = cutClosed.filter((c) => !gone.has(c.entity));
+    }
+  }
+  if (healThinSlitMm > 0 && cutClosed.length > 0) {
+    const kept: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+    for (const item of cutClosed) {
+      const s = sampleEntityPoints(item.entity, curveSampleTol);
+      const slit = s.closed && !s.truncated && s.pts.length >= 3 ? detectStraightSlit(s.pts, healThinSlitMm) : null;
+      if (!slit) {
+        kept.push(item);
+        continue;
+      }
+      const line: LineEntity = {
+        id: createId(),
+        type: 'line',
+        layer: item.entity.layer,
+        color: item.entity.color,
+        colorAci: item.entity.colorAci,
+        linetype: 'CONTINUOUS',
+        lineweight: item.entity.lineweight,
+        ltscale: 1,
+        visible: true,
+        p1: slit.a,
+        p2: slit.b,
+      };
+      tagChange(line, { kind: 'relayered', sub: 'slit', item: true, bbox: bboxOfPts(s.pts) ?? undefined });
+      scoreItems.push(line);
+      slitsToScore++;
+    }
+    cutClosed = kept;
+  }
+
   // 4. Smart Open-Path Triage (Pre-Dedupe Open -> Join -> Auto-Close Micro-Gaps -> Route Internal Details)
   let duplicatesRemoved = 0;
   const createDedupeFn = () => {
@@ -7016,6 +7139,35 @@ export function prepareAiForLaser(
     cutClosed = merged;
   }
 
+  // 7b. Laser-Heal (F-002): micro-notches and ultra-sharp corners on straight-edged closed CUT contours
+  // (polylines without arcs and without curved provenance, so sampled curves are never touched).
+  let notchesRemoved = 0;
+  let cornersBlunted = 0;
+  const healNotchMm = options.healNotchMm ?? 0;
+  const healCornerFlatMm = options.healCornerFlatMm ?? 0;
+  if (healNotchMm > 0 || healCornerFlatMm > 0) {
+    const spotR = Math.max(0.5, healNotchMm * 2, healCornerFlatMm * 4);
+    cutClosed = cutClosed.map((item) => {
+      const e = item.entity;
+      if (e.type !== 'polyline' || !e.closed || entityHasCurvedSource(e) || e.vertices.length < 3) return item;
+      const h = healPolygonNotchesAndCorners(e.vertices, healNotchMm, healCornerFlatMm);
+      if (h.notchSpots.length === 0 && h.cornerSpots.length === 0) return item;
+      const healed: CadEntity = { ...e, id: createId(), vertices: h.pts.map((p) => ({ x: p.x, y: p.y })), closed: true };
+      retireTag(e);
+      // Highlight the contour; every notch / corner is its own located spot (zoom target).
+      tagChange(healed, { kind: 'repaired', sub: h.notchSpots.length > 0 ? 'notch' : 'corner', item: false });
+      for (const p of h.notchSpots) {
+        if (!countIfCapped('repaired', 'notch')) pushChange({ kind: 'repaired', sub: 'notch', at: p, bbox: pointBox(p, spotR) });
+      }
+      for (const p of h.cornerSpots) {
+        if (!countIfCapped('repaired', 'corner')) pushChange({ kind: 'repaired', sub: 'corner', at: p, bbox: pointBox(p, spotR) });
+      }
+      notchesRemoved += h.notchSpots.length;
+      cornersBlunted += h.cornerSpots.length;
+      return { entity: healed, sourceLayer: item.sourceLayer };
+    });
+  }
+
   // 8. Floating Inner Islands (Drop-Out Prevention via Stencil Bridges or Move to Score/Engrave)
   let islandsBridged = 0;
   let islandsMovedToMark = 0;
@@ -7682,6 +7834,30 @@ export function prepareAiForLaser(
     );
     noteLinks.push(null);
   }
+  if (dustRemoved > 0) {
+    notes.push(
+      da
+        ? `Slettede ${pl(dustRemoved, '', '', 'mikro-streg / støvkorn', 'mikro-streger / støvkorn')} (< ${healDustMm} mm).`
+        : `Deleted ${pl(dustRemoved, 'micro-stroke / dust speck', 'micro-strokes / dust specks', '', '')} (< ${healDustMm} mm).`,
+    );
+    noteLinks.push({ kind: 'removed', subs: ['dust'] });
+  }
+  if (microHolesRemoved > 0) {
+    notes.push(
+      da
+        ? `Fjernede ${pl(microHolesRemoved, '', '', 'mikro-hul', 'mikro-huller')} (< ${healMicroHoleMm} mm), som ikke kan skæres.`
+        : `Removed ${pl(microHolesRemoved, 'micro-hole', 'micro-holes', '', '')} (< ${healMicroHoleMm} mm) that cannot be cut.`,
+    );
+    noteLinks.push({ kind: 'removed', subs: ['micro-hole'] });
+  }
+  if (slitsToScore > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(slitsToScore, '', '', 'tynd spalte', 'tynde spalter')} (< ${healThinSlitMm} mm) til SCORE som én midterlinje.`
+        : `Moved ${pl(slitsToScore, 'thin slit', 'thin slits', '', '')} (< ${healThinSlitMm} mm) to SCORE as one centre line.`,
+    );
+    noteLinks.push({ kind: 'relayered', subs: ['slit'] });
+  }
   if (joinedSegments > 0) {
     notes.push(
       da
@@ -7770,6 +7946,22 @@ export function prepareAiForLaser(
     );
     noteLinks.push({ kind: 'repaired', subs: ['merge'] });
   }
+  if (notchesRemoved > 0) {
+    notes.push(
+      da
+        ? `Fjernede ${pl(notchesRemoved, '', '', 'mikro-hak', 'mikro-hak')} (≤ ${healNotchMm} mm).`
+        : `Removed ${pl(notchesRemoved, 'micro-notch', 'micro-notches', '', '')} (<= ${healNotchMm} mm).`,
+    );
+    noteLinks.push({ kind: 'repaired', subs: ['notch'] });
+  }
+  if (cornersBlunted > 0) {
+    notes.push(
+      da
+        ? `Knækkede ${pl(cornersBlunted, '', '', 'ultra-spidst hjørne', 'ultra-spidse hjørner')} (< ${LASER_HEAL_SHARP_CORNER_DEG}°) til en flade på ${healCornerFlatMm} mm.`
+        : `Blunted ${pl(cornersBlunted, 'ultra-sharp corner', 'ultra-sharp corners', '', '')} (< ${LASER_HEAL_SHARP_CORNER_DEG}°) to a ${healCornerFlatMm} mm flat.`,
+    );
+    noteLinks.push({ kind: 'repaired', subs: ['corner'] });
+  }
   if (islandsBridged > 0) {
     notes.push(
       da
@@ -7837,6 +8029,11 @@ export function prepareAiForLaser(
     verticesAfter,
     thinWebsCount,
     tinyFeaturesCount,
+    dustRemoved,
+    microHolesRemoved,
+    notchesRemoved,
+    cornersBlunted,
+    slitsToScore,
     widthMm,
     heightMm,
     scaleApplied,

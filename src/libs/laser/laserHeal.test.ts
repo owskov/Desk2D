@@ -1,0 +1,308 @@
+import { describe, expect, it } from 'vitest';
+import { createBlankDocument, createId, type CadDocument, type CadEntity, type CircleEntity, type PolylineEntity } from '@core/index';
+import { getAiLaserPreset, prepareAiForLaser, type AiLaserOptions } from './aiToLaser';
+import {
+  applyLaserHealPlan,
+  createLaserHealPlan,
+  isLaserHealAllOn,
+  laserHealFindings,
+  laserHealRecommended,
+  LASER_HEAL_RULE_IDS,
+  resetLaserHealValues,
+  setLaserHealKerf,
+  setLaserHealRuleOn,
+  setLaserHealValue,
+  syncLaserHealPlanToOptions,
+} from './laserHeal';
+import { detectStraightSlit, findDustItems, healPolygonNotchesAndCorners } from './laserHealGeometry';
+
+// Synthetic fixtures only (no customer artwork).
+const base = { color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true } as const;
+function poly(pts: Array<[number, number]>, closed = true, layer = 'Art'): PolylineEntity {
+  return { id: createId(), type: 'polyline', layer, ...base, closed, vertices: pts.map(([x, y]) => ({ x, y })) };
+}
+const rect = (x: number, y: number, w: number, h: number) =>
+  poly([
+    [x, y],
+    [x + w, y],
+    [x + w, y + h],
+    [x, y + h],
+  ]);
+function line(x1: number, y1: number, x2: number, y2: number): CadEntity {
+  return { id: createId(), type: 'line', layer: 'Art', ...base, p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 } };
+}
+function circle(x: number, y: number, r: number): CircleEntity {
+  return { id: createId(), type: 'circle', layer: 'Art', ...base, center: { x, y }, radius: r };
+}
+function docWith(entities: CadEntity[]): CadDocument {
+  const doc = createBlankDocument('Heal', 'mm');
+  doc.layers.push({ name: 'Art', color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true });
+  doc.entities = entities;
+  return doc;
+}
+/** Only the Laser-Heal rule under test on; everything else as in the Auto preset. */
+function opts(patch: Partial<AiLaserOptions>): AiLaserOptions {
+  return { ...getAiLaserPreset('auto'), ...patch };
+}
+const plate = () => rect(0, 0, 100, 60);
+
+describe('Laser-Heal plan (kerf-based recommendations)', () => {
+  it('derives recommendations from the kerf and equals the Auto preset at 0.15 mm', () => {
+    const r = laserHealRecommended(0.15);
+    expect(r).toEqual({ dust: 0.3, gaps: 0.5, microHoles: 0.45, duplicates: 0, corners: 0.3, smooth: 0.03, slits: 0.3, bridges: 2 });
+    const auto = getAiLaserPreset('auto');
+    expect(r.gaps).toBe(auto.closeMicroGapMm);
+    expect(r.smooth).toBe(auto.curveToleranceMm);
+    expect(r.bridges).toBe(auto.bridgeWidthMm);
+    expect(laserHealRecommended(0.3)).toMatchObject({ dust: 0.6, gaps: 1, microHoles: 0.9, slits: 0.6, bridges: 3.5 });
+    // Kerf is clamped to the supported range.
+    expect(createLaserHealPlan(9).kerfMm).toBe(0.5);
+    expect(createLaserHealPlan(Number.NaN).kerfMm).toBe(0.15);
+  });
+
+  it('keeps typed values when the kerf changes, and resets them on request', () => {
+    let plan = createLaserHealPlan();
+    expect(isLaserHealAllOn(plan)).toBe(true);
+    plan = setLaserHealValue(plan, 'dust', 0.8);
+    plan = setLaserHealKerf(plan, 0.2);
+    expect(plan.values.dust).toBe(0.8);
+    expect(plan.values.microHoles).toBe(0.6);
+    // Typing the recommendation again clears the "edited" mark.
+    plan = setLaserHealValue(plan, 'gaps', laserHealRecommended(0.2).gaps);
+    expect(plan.edited.gaps).toBeUndefined();
+    // Out-of-range values are clamped; NaN is ignored.
+    expect(setLaserHealValue(plan, 'smooth', 9).values.smooth).toBe(0.25);
+    expect(setLaserHealValue(plan, 'smooth', Number.NaN)).toBe(plan);
+    plan = resetLaserHealValues(plan);
+    expect(plan.values.dust).toBe(0.4);
+    expect(plan.edited).toEqual({});
+  });
+
+  it('maps every rule to engine options, and the all-on analysis ignores the ticks', () => {
+    const plan = LASER_HEAL_RULE_IDS.reduce((p, id) => setLaserHealRuleOn(p, id, false), createLaserHealPlan());
+    const off = applyLaserHealPlan(getAiLaserPreset('auto'), plan);
+    expect(off).toMatchObject({
+      healDustMm: 0,
+      closeMicroGapMm: 0,
+      healMicroHoleMm: 0,
+      removeDuplicates: false,
+      mergeOverlappingCuts: 'off',
+      healNotchMm: 0,
+      healCornerFlatMm: 0,
+      curveMode: 'exact',
+      healThinSlitMm: 0,
+      floatingIslands: 'warn',
+    });
+    const all = applyLaserHealPlan(getAiLaserPreset('auto'), plan, true);
+    expect(all).toMatchObject({
+      healDustMm: 0.3,
+      closeMicroGapMm: 0.5,
+      healMicroHoleMm: 0.45,
+      removeDuplicates: true,
+      mergeOverlappingCuts: 'all-cut',
+      healNotchMm: 0.3,
+      healCornerFlatMm: 0.15,
+      curveMode: 'fit-arcs',
+      curveToleranceMm: 0.03,
+      healThinSlitMm: 0.3,
+      floatingIslands: 'bridge',
+      bridgeWidthMm: 2,
+    });
+  });
+
+  it('follows a preset: ticks and preset values for the engine-mapped rules', () => {
+    const plan = syncLaserHealPlanToOptions(createLaserHealPlan(), getAiLaserPreset('exact-curves'));
+    expect(plan.on).toMatchObject({ smooth: false, duplicates: false, bridges: false, gaps: true, dust: true });
+    expect(plan.values.smooth).toBe(0.02);
+    expect(plan.edited.smooth).toBe(true);
+  });
+});
+
+describe('Laser-Heal geometry rules (L1)', () => {
+  it('dust: isolated tiny groups go, a chain of tiny segments that forms a big path stays', () => {
+    const items = [
+      { bbox: { minX: 0, minY: 0, maxX: 0.1, maxY: 0.1 }, ends: { start: { x: 0, y: 0 }, end: { x: 0.1, y: 0.1 } } },
+      // A 20-segment chain of 0.1 mm pieces (2 mm long): never dust.
+      ...Array.from({ length: 20 }, (_, i) => ({
+        bbox: { minX: 10 + i * 0.1, minY: 0, maxX: 10.1 + i * 0.1, maxY: 0 },
+        ends: { start: { x: 10 + i * 0.1, y: 0 }, end: { x: 10.1 + i * 0.1, y: 0 } },
+      })),
+      { bbox: { minX: 50, minY: 50, maxX: 50.2, maxY: 50.1 }, ends: null },
+      { bbox: null, ends: null },
+    ];
+    expect(findDustItems(items, 0.3, 0.15)).toEqual([0, 21]);
+    expect(findDustItems(items, 0, 0.15)).toEqual([]);
+  });
+
+  it('notches: a V notch and a square notch on a straight edge are flattened, a curve is not', () => {
+    const vNotch = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10.1, y: -0.15 },
+      { x: 10.2, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 10 },
+      { x: 0, y: 10 },
+    ];
+    const h = healPolygonNotchesAndCorners(vNotch, 0.3, 0);
+    expect(h.notchSpots).toHaveLength(1);
+    expect(h.pts).toHaveLength(6);
+    expect(h.pts.some((p) => p.y < 0)).toBe(false);
+    const square = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 0.2 },
+      { x: 10.3, y: 0.2 },
+      { x: 10.3, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 10 },
+      { x: 0, y: 10 },
+    ];
+    expect(healPolygonNotchesAndCorners(square, 0.3, 0).notchSpots).toHaveLength(1);
+    // A notch deeper than the value stays.
+    expect(healPolygonNotchesAndCorners(square, 0.15, 0).notchSpots).toHaveLength(0);
+    // A polygonised circle (r = 3, 0.5 mm edges) has no notches.
+    const n = Math.ceil((2 * Math.PI * 3) / 0.5);
+    const ring = Array.from({ length: n }, (_, i) => ({ x: 3 * Math.cos((i / n) * 2 * Math.PI), y: 3 * Math.sin((i / n) * 2 * Math.PI) }));
+    expect(healPolygonNotchesAndCorners(ring, 0.3, 0.15).notchSpots).toHaveLength(0);
+    expect(healPolygonNotchesAndCorners(ring, 0.3, 0.15).cornerSpots).toHaveLength(0);
+  });
+
+  it('corners: a 10° tip gets a flat of the kerf width; a 90° corner is untouched', () => {
+    const tip = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 0, y: 40 * Math.tan((10 * Math.PI) / 180) },
+    ];
+    const h = healPolygonNotchesAndCorners(tip, 0, 0.15);
+    expect(h.cornerSpots).toEqual([{ x: 40, y: 0 }]);
+    expect(h.pts).toHaveLength(4);
+    const [p, q] = h.pts.slice(1, 3);
+    expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeCloseTo(0.15, 6);
+    const sq = healPolygonNotchesAndCorners(rect(0, 0, 10, 10).vertices, 0, 0.15);
+    expect(sq.cornerSpots).toHaveLength(0);
+  });
+
+  it('slits: a thin bar and a round-ended slot are slits, a small circle and a wide bar are not', () => {
+    const bar = rect(5, 5, 20, 0.2).vertices;
+    const s = detectStraightSlit(bar, 0.3);
+    expect(s).not.toBeNull();
+    expect(s!.widthMm).toBeCloseTo(0.2, 6);
+    expect(Math.hypot(s!.b.x - s!.a.x, s!.b.y - s!.a.y)).toBeCloseTo(19.8, 6);
+    expect(s!.a.y).toBeCloseTo(5.1, 6);
+    // Rotated 30°: same result, independent of orientation.
+    const c = Math.cos(Math.PI / 6);
+    const sn = Math.sin(Math.PI / 6);
+    const rot = bar.map((p) => ({ x: p.x * c - p.y * sn, y: p.x * sn + p.y * c }));
+    expect(detectStraightSlit(rot, 0.3)!.widthMm).toBeCloseTo(0.2, 6);
+    // Stadium slot (dense round ends) — principal axis from area moments, not vertex density.
+    const slot: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i <= 40; i++) slot.push({ x: 10 + 0.1 * Math.cos(-Math.PI / 2 + (i / 40) * Math.PI), y: 0.1 * Math.sin(-Math.PI / 2 + (i / 40) * Math.PI) });
+    for (let i = 0; i <= 40; i++) slot.push({ x: 0.1 * Math.cos(Math.PI / 2 + (i / 40) * Math.PI), y: 0.1 * Math.sin(Math.PI / 2 + (i / 40) * Math.PI) });
+    expect(detectStraightSlit(slot, 0.3)!.widthMm).toBeCloseTo(0.2, 3);
+    const n = 64;
+    const smallCircle = Array.from({ length: n }, (_, i) => ({ x: 0.1 * Math.cos((i / n) * 2 * Math.PI), y: 0.1 * Math.sin((i / n) * 2 * Math.PI) }));
+    expect(detectStraightSlit(smallCircle, 0.3)).toBeNull();
+    expect(detectStraightSlit(rect(0, 0, 20, 2).vertices, 0.3)).toBeNull();
+  });
+});
+
+describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', () => {
+  it('dust: removes isolated specks and micro-strokes, keeps real paths, and links the note to the spots', () => {
+    const doc = docWith([plate(), line(50, 30, 50.1, 30.05), circle(70, 30, 0.05), line(10, 30, 40, 30)]);
+    const off = prepareAiForLaser(doc, opts({}));
+    expect(off.stats.dustRemoved).toBe(0);
+    const res = prepareAiForLaser(doc, opts({ healDustMm: 0.3 }));
+    expect(res.stats.dustRemoved).toBe(2);
+    expect(res.preview.changes.filter((c) => c.sub === 'dust')).toHaveLength(2);
+    const i = res.notes.findIndex((n) => n.includes('dust'));
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(res.noteLinks[i]).toEqual({ kind: 'removed', subs: ['dust'] });
+    // The 30 mm detail line is still there (routed to SCORE by the Auto preset).
+    expect(res.stats.scoreCount).toBe(1);
+    // Determinism: same input → same output.
+    const again = prepareAiForLaser(doc, opts({ healDustMm: 0.3 }));
+    expect(again.stats).toEqual(res.stats);
+  });
+
+  it('micro-holes: tiny holes in the part go, a real hole and a small loose part stay', () => {
+    const doc = docWith([plate(), circle(20, 20, 0.15), rect(40, 20, 0.3, 0.3), circle(70, 30, 5), circle(150, 30, 0.2)]);
+    const res = prepareAiForLaser(doc, opts({ healMicroHoleMm: 0.45 }));
+    expect(res.stats.microHolesRemoved).toBe(2);
+    // plate + Ø10 hole + the loose Ø0.4 part outside the plate
+    expect(res.stats.cutCount).toBe(3);
+    expect(res.preview.changes.filter((c) => c.sub === 'micro-hole')).toHaveLength(2);
+  });
+
+  it('corners and notches: a star tip is blunted, a notch on the edge is flattened', () => {
+    const t = Math.tan((8 * Math.PI) / 180);
+    const shape = poly([
+      [0, 0],
+      [30, 0],
+      [30.1, -0.2],
+      [30.2, 0],
+      [60, 0],
+      [60, 20],
+      [100, 20 + 40 * t],
+      [60, 20 + 80 * t],
+      [60, 40],
+      [0, 40],
+    ]);
+    const res = prepareAiForLaser(docWith([shape]), opts({ healNotchMm: 0.3, healCornerFlatMm: 0.15 }));
+    expect(res.stats.notchesRemoved).toBe(1);
+    expect(res.stats.cornersBlunted).toBe(1);
+    expect(res.preview.changes.filter((c) => c.sub === 'corner')).toHaveLength(1);
+    expect(res.preview.changes.filter((c) => c.sub === 'notch')).toHaveLength(1);
+    // Circles (curved source) are never touched.
+    const round = prepareAiForLaser(docWith([plate(), circle(30, 30, 10)]), opts({ healNotchMm: 0.3, healCornerFlatMm: 0.15 }));
+    expect(round.stats.notchesRemoved + round.stats.cornersBlunted).toBe(0);
+  });
+
+  it('thin slits: a 0.2 mm slit becomes one SCORE centre line; a 2 mm slot stays a CUT', () => {
+    const doc = docWith([plate(), rect(20, 30, 30, 0.2), rect(20, 10, 30, 2)]);
+    const off = prepareAiForLaser(doc, opts({}));
+    expect(off.stats.slitsToScore).toBe(0);
+    const res = prepareAiForLaser(doc, opts({ healThinSlitMm: 0.3 }));
+    expect(res.stats.slitsToScore).toBe(1);
+    expect(res.stats.cutCount).toBe(2);
+    expect(res.scoreEntities).toHaveLength(1);
+    const l = res.scoreEntities[0];
+    expect(l.type).toBe('line');
+    if (l.type === 'line') {
+      expect(l.p1.y).toBeCloseTo(30.1, 6);
+      expect(Math.abs(l.p2.x - l.p1.x)).toBeCloseTo(29.8, 6);
+    }
+    expect(res.preview.changes.filter((c) => c.kind === 'relayered' && c.sub === 'slit')).toHaveLength(1);
+  });
+
+  it('findings: the all-on analysis counts every rule; a clean file has zero findings', () => {
+    const t = Math.tan((8 * Math.PI) / 180);
+    const art = [
+      poly([
+        [0, 0],
+        [100, 0],
+        [100, 60],
+        [60, 60],
+        [80, 60 + 40 * t],
+        [40, 60],
+        [0, 60],
+      ]),
+      line(50, 30, 50.1, 30.05),
+      circle(20, 20, 0.15),
+      rect(20, 40, 30, 0.2),
+      rect(10, 5, 20, 10),
+      rect(10, 5, 20, 10),
+    ];
+    const plan = createLaserHealPlan();
+    const res = prepareAiForLaser(docWith(art), applyLaserHealPlan(getAiLaserPreset('auto'), plan, true));
+    const f = laserHealFindings(res);
+    expect(f.dust).toBe(1);
+    expect(f.microHoles).toBe(1);
+    expect(f.slits).toBe(1);
+    expect(f.duplicates).toBe(1);
+    // The spike tip and its concave root (both < 20°).
+    expect(f.corners).toBe(2);
+    const clean = prepareAiForLaser(docWith([rect(0, 0, 50, 50), rect(10, 10, 10, 10)]), applyLaserHealPlan(getAiLaserPreset('auto'), plan, true));
+    expect(Object.values(laserHealFindings(clean)).every((v) => v === 0)).toBe(true);
+  });
+});

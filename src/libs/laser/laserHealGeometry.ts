@@ -1,0 +1,377 @@
+/**
+ * Laser-Heal (F-002) geometry rules — pure TypeScript, ZERO runtime dependencies, deterministic.
+ *
+ * Used by the AI → Laser Studio engine (`prepareAiForLaser`) for the clean-up rules that the engine did not
+ * already have:
+ *
+ * - {@link findDustItems}: isolated micro-strokes and dust specks (a connected group of paths smaller than X mm).
+ * - {@link healPolygonNotchesAndCorners}: micro-notches (small in-and-out excursions on a straight edge) and
+ *   ultra-sharp corners (blunted to a flat of the kerf width) on straight-edged closed contours.
+ * - {@link detectStraightSlit}: a closed contour that is a straight slit narrower than X mm (→ SCORE centre line).
+ *
+ * All inputs are in mm. Nothing here allocates inside a per-point hot loop beyond the output arrays.
+ */
+import type { Point2D } from '@geom/index';
+
+export interface HealBBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Corners sharper than this (interior angle, degrees) are "ultra-sharp" and get a flat of the kerf width. */
+export const LASER_HEAL_SHARP_CORNER_DEG = 20;
+/** A slit must be at least this many times longer than it is wide. */
+export const LASER_HEAL_SLIT_MIN_ASPECT = 3;
+/** Max in/out direction change (degrees) for an excursion to count as a notch on a straight edge. */
+const NOTCH_STRAIGHT_DEG = 15;
+/** Max number of edges that one micro-notch may span. */
+const NOTCH_MAX_EDGES = 5;
+
+const bboxDiag = (b: HealBBox): number => Math.hypot(b.maxX - b.minX, b.maxY - b.minY);
+
+// ---------------------------------------------------------------------------------------------
+// Rule: micro-strokes and dust
+// ---------------------------------------------------------------------------------------------
+
+export interface HealDustItem {
+  /** Exact bounds of the path (null = unknown → never dust). */
+  bbox: HealBBox | null;
+  /** Endpoints of an open path; null for a closed contour. */
+  ends: { start: Point2D; end: Point2D } | null;
+}
+
+/**
+ * Returns the indexes of all items that are dust: every item of a connected group (open paths whose endpoints
+ * touch within `joinTolMm`) whose combined bounds have a diagonal below `maxMm`. A short segment that is part of
+ * a longer chain (e.g. an outline exploded into tiny LINEs) is therefore never dust. Closed contours are their
+ * own group. Result is sorted ascending (deterministic).
+ */
+export function findDustItems(items: readonly HealDustItem[], maxMm: number, joinTolMm: number): number[] {
+  const n = items.length;
+  if (!(maxMm > 0) || n === 0) return [];
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (i: number): number => {
+    let r = i;
+    while (parent[r] !== r) r = parent[r];
+    while (parent[i] !== r) {
+      const next = parent[i];
+      parent[i] = r;
+      i = next;
+    }
+    return r;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra === rb) return;
+    // Smaller index wins: deterministic roots regardless of visiting order.
+    if (ra < rb) parent[rb] = ra;
+    else parent[ra] = rb;
+  };
+
+  // Endpoint grid: only open paths connect. Cell = tolerance, so a 3×3 neighbourhood covers every match.
+  const tol = Math.max(joinTolMm, 1e-6);
+  const cell = tol;
+  const grid = new Map<string, number[]>();
+  const keyOf = (ix: number, iy: number) => `${ix},${iy}`;
+  for (let i = 0; i < n; i++) {
+    const ends = items[i].ends;
+    if (!ends) continue;
+    for (let k = 0; k < 2; k++) {
+      const p = k === 0 ? ends.start : ends.end;
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      const ix = Math.floor(p.x / cell);
+      const iy = Math.floor(p.y / cell);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const bucket = grid.get(keyOf(ix + dx, iy + dy));
+          if (!bucket) continue;
+          for (let b = 0; b < bucket.length; b++) {
+            const j = bucket[b];
+            if (j === i) continue;
+            const e = items[j].ends!;
+            if (Math.hypot(e.start.x - p.x, e.start.y - p.y) <= tol || Math.hypot(e.end.x - p.x, e.end.y - p.y) <= tol) union(i, j);
+          }
+        }
+      }
+      const own = keyOf(ix, iy);
+      const bucket = grid.get(own);
+      if (bucket) {
+        if (bucket[bucket.length - 1] !== i) bucket.push(i);
+      } else grid.set(own, [i]);
+    }
+  }
+
+  // Group bounds; any member without bounds (or bigger than the limit) keeps its whole group.
+  const groupBox = new Map<number, HealBBox | null>();
+  for (let i = 0; i < n; i++) {
+    const r = find(i);
+    const b = items[i].bbox;
+    const prev = groupBox.get(r);
+    if (prev === null) continue;
+    if (!b || bboxDiag(b) >= maxMm) {
+      groupBox.set(r, null);
+      continue;
+    }
+    groupBox.set(
+      r,
+      prev
+        ? { minX: Math.min(prev.minX, b.minX), minY: Math.min(prev.minY, b.minY), maxX: Math.max(prev.maxX, b.maxX), maxY: Math.max(prev.maxY, b.maxY) }
+        : { ...b },
+    );
+  }
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const g = groupBox.get(find(i));
+    if (g && bboxDiag(g) < maxMm) out.push(i);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rule: micro-notches and ultra-sharp corners (straight-edged closed contours)
+// ---------------------------------------------------------------------------------------------
+
+export interface HealPolygonResult {
+  pts: Point2D[];
+  /** Where a micro-notch was removed (one point per notch). */
+  notchSpots: Point2D[];
+  /** Where a sharp corner was blunted (the original corner point). */
+  cornerSpots: Point2D[];
+}
+
+function angleBetween(ax: number, ay: number, bx: number, by: number): number {
+  const la = Math.hypot(ax, ay);
+  const lb = Math.hypot(bx, by);
+  if (la < 1e-12 || lb < 1e-12) return 0;
+  const c = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)));
+  return Math.acos(c);
+}
+
+function segDist(p: Point2D, a: Point2D, b: Point2D): number {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const l2 = vx * vx + vy * vy;
+  if (l2 < 1e-24) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / l2));
+  return Math.hypot(p.x - (a.x + t * vx), p.y - (a.y + t * vy));
+}
+
+function signedArea(pts: readonly Point2D[]): number {
+  let a = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j].x * pts[i].y - pts[i].x * pts[j].y);
+  return a / 2;
+}
+
+/** Drop repeated consecutive points (and a closing duplicate of the first point). */
+function dedupeRing(pts: readonly Point2D[]): Point2D[] {
+  const out: Point2D[] = [];
+  for (const p of pts) {
+    const last = out[out.length - 1];
+    if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 1e-9) out.push(p);
+  }
+  while (out.length > 1 && Math.hypot(out[0].x - out[out.length - 1].x, out[0].y - out[out.length - 1].y) <= 1e-9) out.pop();
+  return out;
+}
+
+/**
+ * Removes micro-notches and blunts ultra-sharp corners on one closed straight-edged polygon.
+ *
+ * - A **micro-notch** is a short excursion (2–5 short edges, every edge ≤ 2 × `notchMm`, deviation ≤ `notchMm`)
+ *   that leaves and rejoins a straight run: the edges before and after it point the same way (≤ 15°). The
+ *   excursion is replaced by the straight chord. A curve never matches (its in/out directions differ).
+ * - An **ultra-sharp corner** (interior angle < {@link LASER_HEAL_SHARP_CORNER_DEG}°) is cut back so its tip
+ *   becomes a flat of `flatMm` (normally the kerf), only where both edges are long enough for it.
+ *
+ * `notchMm` or `flatMm` ≤ 0 switches that part off. Deterministic: one scan from the start of the longest edge.
+ */
+export function healPolygonNotchesAndCorners(input: readonly Point2D[], notchMm: number, flatMm: number): HealPolygonResult {
+  const ring = dedupeRing(input);
+  const result: HealPolygonResult = { pts: ring, notchSpots: [], cornerSpots: [] };
+  if (ring.length < 4 && !(flatMm > 0 && ring.length === 3)) return result;
+  const area0 = Math.abs(signedArea(ring));
+  if (area0 < 1e-9) return result;
+
+  let pts = ring;
+  if (notchMm > 0 && pts.length >= 5) {
+    const n = pts.length;
+    // Start the scan at the start of the longest edge: notch edges are short, so a notch is never split by the seam.
+    let start = 0;
+    let bestLen = -1;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % n];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (len > bestLen + 1e-12) {
+        bestLen = len;
+        start = i;
+      }
+    }
+    const P = (k: number) => pts[(start + k) % n];
+    const maxEdge = notchMm * 2;
+    const straight = (NOTCH_STRAIGHT_DEG * Math.PI) / 180;
+    const keep: Point2D[] = [];
+    let i = 0;
+    while (i < n) {
+      let matched = 0;
+      for (let k = Math.min(NOTCH_MAX_EDGES, n - i); k >= 2; k--) {
+        const a = P(i);
+        const b = P(i + k);
+        const chord = Math.hypot(b.x - a.x, b.y - a.y);
+        if (chord > maxEdge) continue;
+        let ok = true;
+        let maxDev = 0;
+        for (let m = 0; m < k && ok; m++) {
+          const p = P(i + m);
+          const q = P(i + m + 1);
+          if (Math.hypot(q.x - p.x, q.y - p.y) > maxEdge) ok = false;
+          if (m > 0) {
+            const d = segDist(p, a, b);
+            if (d > notchMm) ok = false;
+            if (d > maxDev) maxDev = d;
+          }
+        }
+        if (!ok || maxDev < 1e-4) continue;
+        const prev = P(i - 1 + n);
+        const next = P(i + k + 1);
+        const inX = a.x - prev.x;
+        const inY = a.y - prev.y;
+        const outX = next.x - b.x;
+        const outY = next.y - b.y;
+        // The edges around the notch must be real edges, longer than the notch itself.
+        if (Math.hypot(inX, inY) <= chord || Math.hypot(outX, outY) <= chord) continue;
+        if (angleBetween(inX, inY, outX, outY) > straight) continue;
+        if (chord > 1e-9 && angleBetween(inX, inY, b.x - a.x, b.y - a.y) > straight) continue;
+        matched = k;
+        break;
+      }
+      keep.push(P(i));
+      if (matched > 0) {
+        const a = P(i);
+        const b = P(i + matched);
+        result.notchSpots.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+        i += matched;
+      } else i++;
+    }
+    const cleaned = dedupeRing(keep);
+    if (cleaned.length >= 3 && Math.abs(signedArea(cleaned)) > area0 * 0.5) pts = cleaned;
+    else result.notchSpots.length = 0;
+  }
+
+  if (flatMm > 0 && pts.length >= 3) {
+    const n = pts.length;
+    const sharp = (LASER_HEAL_SHARP_CORNER_DEG * Math.PI) / 180;
+    const out: Point2D[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[(i - 1 + n) % n];
+      const v = pts[i];
+      const b = pts[(i + 1) % n];
+      const ux = a.x - v.x;
+      const uy = a.y - v.y;
+      const wx = b.x - v.x;
+      const wy = b.y - v.y;
+      const lu = Math.hypot(ux, uy);
+      const lw = Math.hypot(wx, wy);
+      const theta = angleBetween(ux, uy, wx, wy);
+      if (theta > 1e-6 && theta < sharp && lu > 1e-9 && lw > 1e-9) {
+        const s = flatMm / (2 * Math.sin(theta / 2));
+        if (s < 0.45 * Math.min(lu, lw)) {
+          out.push({ x: v.x + (ux / lu) * s, y: v.y + (uy / lu) * s });
+          out.push({ x: v.x + (wx / lw) * s, y: v.y + (wy / lw) * s });
+          result.cornerSpots.push(v);
+          continue;
+        }
+      }
+      out.push(v);
+    }
+    pts = out;
+  }
+  result.pts = pts;
+  return result;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rule: thin straight slits → SCORE centre line
+// ---------------------------------------------------------------------------------------------
+
+export interface HealSlit {
+  /** Centre-line end points (shortened by half the slit width at each end, so the kerf restores the length). */
+  a: Point2D;
+  b: Point2D;
+  widthMm: number;
+  lengthMm: number;
+}
+
+/**
+ * Detects a straight slit: a closed contour whose width across its principal axis is ≤ `maxWidthMm`, whose
+ * length is at least {@link LASER_HEAL_SLIT_MIN_ASPECT} × the width and that fills ≥ 60 % of its oriented
+ * bounding box (a bar or a slot with round ends — not a crescent, ring or zig-zag). The principal axis comes
+ * from the area moments, so it does not depend on how densely the outline is sampled.
+ */
+export function detectStraightSlit(input: readonly Point2D[], maxWidthMm: number): HealSlit | null {
+  if (!(maxWidthMm > 0)) return null;
+  const pts = dedupeRing(input);
+  const n = pts.length;
+  if (n < 3) return null;
+  // Area moments relative to the first point (precision on large coordinates).
+  const ox = pts[0].x;
+  const oy = pts[0].y;
+  let a2 = 0;
+  let cx = 0;
+  let cy = 0;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i];
+    const q = pts[(i + 1) % n];
+    const x0 = p.x - ox;
+    const y0 = p.y - oy;
+    const x1 = q.x - ox;
+    const y1 = q.y - oy;
+    const cr = x0 * y1 - x1 * y0;
+    a2 += cr;
+    cx += (x0 + x1) * cr;
+    cy += (y0 + y1) * cr;
+    sxx += (x0 * x0 + x0 * x1 + x1 * x1) * cr;
+    syy += (y0 * y0 + y0 * y1 + y1 * y1) * cr;
+    sxy += (x0 * y1 + 2 * x0 * y0 + 2 * x1 * y1 + x1 * y0) * cr;
+  }
+  if (Math.abs(a2) < 1e-12) return null;
+  const area = a2 / 2;
+  const mx = cx / (3 * a2);
+  const my = cy / (3 * a2);
+  // Central second moments (divide by area so the sign of the winding cancels out).
+  const ixx = sxx / 12 / area - mx * mx;
+  const iyy = syy / 12 / area - my * my;
+  const ixy = sxy / 24 / area - mx * my;
+  const phi = 0.5 * Math.atan2(2 * ixy, ixx - iyy);
+  const ux = Math.cos(phi);
+  const uy = Math.sin(phi);
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const x = pts[i].x - ox;
+    const y = pts[i].y - oy;
+    const u = x * ux + y * uy;
+    const v = -x * uy + y * ux;
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  const length = maxU - minU;
+  const width = maxV - minV;
+  if (!(width > 1e-6) || width > maxWidthMm || length < LASER_HEAL_SLIT_MIN_ASPECT * width) return null;
+  if (Math.abs(area) < 0.6 * length * width) return null;
+  const midU = (minU + maxU) / 2;
+  const midV = (minV + maxV) / 2;
+  const half = (length - width) / 2;
+  const at = (u: number): Point2D => ({ x: ox + u * ux - midV * uy, y: oy + u * uy + midV * ux });
+  return { a: at(midU - half), b: at(midU + half), widthMm: width, lengthMm: length };
+}
