@@ -44,3 +44,4 @@ export * from './updateTelemetry';
 export * from './usageAnalytics';
 export * from './fileDownload';
 export * from './desktopAppNudge';
+export * from './resultFeedback';

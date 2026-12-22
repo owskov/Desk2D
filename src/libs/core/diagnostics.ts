@@ -915,6 +915,8 @@ export async function submitFeedbackMultipart(opts: {
   diagnostics: DiagnosticSnapshot | LocalDiagnosticReport | null;
   bundleZip?: { name: string; bytes: Uint8Array } | null;
   timeoutMs?: number;
+  /** 'omit' sends no cookies at all (result feedback must carry no cookie or id). Default: browser default. */
+  credentials?: RequestCredentials;
 }): Promise<FeedbackSubmitResult> {
   const endpoint = opts.endpoint || resolveFeedbackEndpoint();
   const form = new FormData();
@@ -941,6 +943,7 @@ export async function submitFeedbackMultipart(opts: {
       method: 'POST',
       body: form,
       signal: controller?.signal,
+      ...(opts.credentials ? { credentials: opts.credentials } : {}),
     });
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     let payload: Record<string, unknown> | null = null;

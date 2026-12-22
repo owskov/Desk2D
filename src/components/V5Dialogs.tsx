@@ -1,6 +1,7 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
 import { PdfExportButton } from './PdfExportButton';
+import { notePdfExportOutcome } from '@core/resultFeedback';
 import { arcEndpoints, arcSweepCCW, pt } from '@geom/index';
 import {
   AppLanguage,
@@ -1021,6 +1022,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     );
                   } catch (err) {
                     setStatusMsg(`Publish failed: ${err instanceof Error ? err.message : String(err)}`);
+                    notePdfExportOutcome('failed');
                   }
                 }}
               >
