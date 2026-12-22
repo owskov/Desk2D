@@ -39,6 +39,7 @@ import {
   getAnnotativeScaleFactor,
   getCachedEllipsePoints,
   getCachedPolylinePieces,
+  getCachedSplineBBox,
   getCachedSplinePoints,
   getDocumentSceneIndex,
   getDynamicBlockGrips,
@@ -46,6 +47,7 @@ import {
   getLayerMap,
   HatchEntity,
   hexToRgb,
+  SplineEntity,
   isEntityLocked,
   hasRichMTextCodes,
   isEntityVisible,
@@ -428,6 +430,67 @@ interface StrokeBucket {
 
 const BATCH_FLUSH_THRESHOLD = 4096;
 
+/**
+ * Largest gap (screen px) allowed between a curve and the straight segments that draw it. Above about half a pixel
+ * the corners of the polygon show, e.g. a circle from another CAD program (bulge polyline, ELLIPSE, NURBS SPLINE)
+ * looks jagged once zoomed in.
+ */
+const CURVE_TOLERANCE_PX = 0.25;
+/** Bulge arcs larger than this on screen keep the sampled path (canvas arcs with huge radii are not reliable). */
+const NATIVE_ARC_MAX_RADIUS_PX = 1e7;
+
+/** Straight segments per full turn that keep a curve of on-screen radius `rPx` within CURVE_TOLERANCE_PX. */
+export function curveSegmentsPerTurn(rPx: number): number {
+  if (!(rPx > CURVE_TOLERANCE_PX * 2)) return 8;
+  return Math.ceil(Math.PI / Math.acos(1 - CURVE_TOLERANCE_PX / rPx));
+}
+
+/** Ellipse samples: the earlier steps up to 180 px, then enough for the tolerance, rounded up to 72·2^k (few cache entries). */
+export function ellipseScreenSteps(spanPx: number): number {
+  if (spanPx < 14) return 12;
+  if (spanPx < 60) return 24;
+  if (spanPx < 180) return 48;
+  const need = curveSegmentsPerTurn(spanPx / 2);
+  let steps = 72;
+  while (steps < need && steps < 4608) steps *= 2;
+  return steps;
+}
+
+/**
+ * Share of the curve in its longest knot span. Exported NURBS often repeat knots (a 9-point circle has 7 nominal
+ * spans but only 4 of non-zero length), and the sampler skips empty spans, so count only the ones it draws.
+ */
+function splineLongestSpanShare(
+  entity: Pick<SplineEntity, 'points' | 'closed'> & Partial<Pick<SplineEntity, 'mode' | 'degree' | 'knots'>>,
+): number {
+  const n = entity.points.length;
+  const degree = Math.max(1, Math.min(Math.round(entity.degree ?? 3), n - 1));
+  const k = entity.knots;
+  if (entity.mode === 'cv' && k && k.length >= n + degree + 1) {
+    let total = 0;
+    let longest = 0;
+    for (let i = degree; i < n; i++) {
+      const d = k[i + 1] - k[i];
+      if (d > 1e-12) { total += d; if (d > longest) longest = d; }
+    }
+    if (total > 0) return longest / total;
+  }
+  return 1 / Math.max(1, entity.closed ? n : n - (entity.mode === 'cv' ? degree : 1));
+}
+
+/** Spline segments per knot span: the earlier counts up to 60 px, then enough for the tolerance, rounded up to 14·2^k. */
+export function splineScreenSegmentsPerSpan(
+  spanPx: number,
+  entity: Pick<SplineEntity, 'points' | 'closed'> & Partial<Pick<SplineEntity, 'mode' | 'degree' | 'knots'>>,
+): number {
+  if (spanPx < 12) return 3;
+  if (spanPx < 60) return 6;
+  const need = Math.ceil(curveSegmentsPerTurn(spanPx / 2) * splineLongestSpanShare(entity));
+  let segs = 14;
+  while (segs < need && segs < 448) segs *= 2;
+  return segs;
+}
+
 class StrokeBatcher {
   private buckets = new Map<string, StrokeBucket>();
   // Camera-relative transform `(x - camX) * zoom + screenCx` avoids catastrophic float cancellation
@@ -649,6 +712,19 @@ class StrokeBatcher {
             b.ops++;
           } else {
             const rPx = pc.arc.radius * z;
+            if (rPx < NATIVE_ARC_MAX_RADIUS_PX) {
+              // Exact at any zoom, like CIRCLE and ARC (screen Y is inverted: negate angles, invert the direction).
+              b.arcs.push(
+                scx + (pc.arc.center.x - cx) * z,
+                scy - (pc.arc.center.y - cy) * z,
+                rPx,
+                -pc.arc.startAngle,
+                -pc.arc.endAngle,
+                pc.arc.clockwise ? 0 : 1,
+              );
+              b.ops++;
+              continue;
+            }
             const segCount = rPx < 6 ? 4 : rPx < 24 ? 8 : 14;
             const pts = sampleArc(pc.arc, undefined, segCount);
             for (let i = 0; i < pts.length - 1; i++) {
@@ -681,8 +757,7 @@ class StrokeBatcher {
           if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
           return true;
         }
-        const steps = effSpan < 14 ? 12 : effSpan < 60 ? 24 : effSpan < 180 ? 48 : 72;
-        const pts = getCachedEllipsePoints(entity, steps);
+        const pts = getCachedEllipsePoints(entity, ellipseScreenSteps(effSpan));
         if (pts.length < 2) return true;
         const closed = entity.startAngle === undefined || entity.endAngle === undefined;
         for (let i = 0; i < pts.length - 1; i++) {
@@ -722,8 +797,12 @@ class StrokeBatcher {
           if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
           return true;
         }
-        const segsPerSpan = spanPx < 12 ? 3 : spanPx < 60 ? 6 : 14;
-        const pts = getCachedSplinePoints(entity, segsPerSpan);
+        let splineSpan = spanPx;
+        if (!Number.isFinite(splineSpan)) {
+          const sb = getCachedSplineBBox(entity);
+          splineSpan = Math.max(sb.maxX - sb.minX, sb.maxY - sb.minY) * z;
+        }
+        const pts = getCachedSplinePoints(entity, splineScreenSegmentsPerSpan(splineSpan, entity));
         if (pts.length < 2) return true;
         for (let i = 0; i < pts.length - 1; i++) {
           b.segs.push(
@@ -2122,6 +2201,10 @@ function drawEntity(
         if (pc.kind === 'line') {
           const p2 = toScreen(pc.p2);
           ctx.lineTo(p2.x, p2.y);
+        } else if (pc.arc.radius * zoom < NATIVE_ARC_MAX_RADIUS_PX) {
+          // Exact at any zoom; the arc starts where the previous piece ended, so the path stays continuous.
+          const c = toScreen(pc.arc.center);
+          ctx.arc(c.x, c.y, pc.arc.radius * zoom, -pc.arc.startAngle, -pc.arc.endAngle, !pc.arc.clockwise);
         } else {
           const pts = sampleArc(pc.arc, undefined, 14);
           for (let i = 1; i < pts.length; i++) {
@@ -2164,7 +2247,7 @@ function drawEntity(
     }
 
     case 'ellipse': {
-      const pts = getCachedEllipsePoints(entity, 72);
+      const pts = getCachedEllipsePoints(entity, ellipseScreenSteps(Math.max(entity.rx, entity.ry) * 2 * zoom));
       if (pts.length < 2) break;
       ctx.beginPath();
       const p0 = toScreen(pts[0]);
@@ -2182,7 +2265,8 @@ function drawEntity(
     }
 
     case 'spline': {
-      const pts = getCachedSplinePoints(entity, 14);
+      const bb = getCachedSplineBBox(entity);
+      const pts = getCachedSplinePoints(entity, splineScreenSegmentsPerSpan(Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) * zoom, entity));
       if (pts.length < 2) break;
       ctx.beginPath();
       const p0 = toScreen(pts[0]);

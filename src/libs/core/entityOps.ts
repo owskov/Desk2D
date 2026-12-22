@@ -2239,6 +2239,8 @@ export function getCachedSplinePoints(entity: SplineEntity, segmentsPerSpan = 12
   let pts = entry.bySegs.get(segs);
   if (!pts) {
     pts = sampleSplineEntity(entity, segs);
+    // Zoomed-in splines sample finely (up to 448 per span); keep only the latest such level per spline.
+    if (segs > 16) for (const k of entry.bySegs.keys()) if (k > 16) entry.bySegs.delete(k);
     entry.bySegs.set(segs, pts);
   }
   return pts;
