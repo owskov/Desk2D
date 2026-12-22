@@ -224,6 +224,8 @@ export default {
         await draw();
         await save();
         await expectMark('MarkJ.f2d', true, 'a download alone must not clear the mark');
+        const btn = await verified.boundingBox();
+        assert(btn && btn.height < 30, `The confirm button wraps (${JSON.stringify(btn)})`);
         // The question stays until the user answers it.
         await page.waitForTimeout(7600);
         assert(await verified.isVisible(), 'The download question disappeared before the user answered it');
@@ -240,8 +242,13 @@ export default {
         await verified.click();
         await expectMark('MarkJ.f2d', true, 'a change made after the download must keep the mark');
         assert(/changed after this download/.test(await page.getByTestId('file-notice').innerText()), 'No hint to save again');
+        // The confirmed download is now the file: Undo of the later change returns to it.
+        await undo();
+        await expectMark('MarkJ.f2d', false, 'Undo back to the confirmed download must clear the mark');
+        await redo();
+        await expectMark('MarkJ.f2d', true, 'Redo of the later change must set the mark again');
         await closeAsks('MarkJ.f2d');
-        return 'A plain Save download kept the mark until confirmed, the question stayed, and later changes kept the mark';
+        return 'A plain Save download kept the mark until confirmed, the question stayed, and Undo/Redo followed the confirmed file';
       });
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
