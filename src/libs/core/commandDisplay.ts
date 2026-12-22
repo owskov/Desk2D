@@ -14,6 +14,13 @@ const instructions = new Map([
   ['Specify first point:', 'Angiv første punkt:'],
   ['Specify base point:', 'Angiv basispunkt:'],
   ['Select objects (click to pick, Enter when done):', 'Vælg objekter med klik. Afslut med Enter.'],
+  ['Specify second point of displacement:', 'Angiv flytningens andet punkt:'],
+  ['Specify scale factor or [Copy/Reference]:', 'Angiv skalafaktor eller [Copy/Reference]:'],
+  ['(Copy) Specify scale factor or [Reference]:', '(Kopi) Angiv skalafaktor eller [Reference]:'],
+  ['(Reference) Enter reference length:', '(Reference) Angiv referencelængde:'],
+  ['Specify first point of mirror line:', 'Angiv spejllinjens første punkt:'],
+  ['Specify second point of mirror line:', 'Angiv spejllinjens andet punkt:'],
+  ['Erase source objects? [Yes/No] <No>:', 'Slet originalerne? [Yes/No] <No>:'],
   ['Specify destination point (click multiple or Esc to finish):', 'Angiv målpunkt (klik flere gange, eller afslut med Esc):'],
   ['Specify next point or [Undo]:', 'Angiv næste punkt eller [Undo]:'],
   ['Specify next point or [Close/Undo]:', 'Angiv næste punkt eller [Close/Undo]:'],
@@ -124,6 +131,11 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
   const more = /^\((\d+) selected\) Click more objects or press Enter to continue:$/.exec(prompt.slice(start));
   if (more) return `${prompt.slice(0, start)}(${more[1]} valgt) Klik på flere objekter, eller tryk Enter for at fortsætte:`;
   if (picked) return `${prompt.slice(0, start)}${picked[1]} ${picked[1] === '1' ? 'objekt' : 'objekter'} valgt — klik på flere, eller tryk Enter:`;
+  // Box selection in a select step (drag a window or crossing box).
+  const box = /^\((Window|Crossing)\) Specify opposite corner:$/.exec(prompt.slice(start));
+  if (box) return `${prompt.slice(0, start)}(${box[1] === 'Window' ? 'Vindue' : 'Krydsvalg'}) Angiv modsat hjørne:`;
+  const newLength = /^\(Ref=([^)]+)\) Enter new length:$/.exec(prompt.slice(start));
+  if (newLength) return `${prompt.slice(0, start)}(Ref=${newLength[1]}) Angiv ny længde:`;
   if (prompt.startsWith('TEXT ')) return prompt
     .replace('Specify start point', 'Angiv startpunkt')
     .replace('Specify center point', 'Angiv centrum')
@@ -186,6 +198,7 @@ const messages = new Map([
   ['ARRAYEDIT: The array no longer exists.', 'ARRAYEDIT: Mønstret findes ikke længere.'],
   ['ROTATE: Type the reference angle in degrees and press Enter.', 'ROTATE: Indtast referencevinklen i grader og tryk Enter.'],
   ['ROTATE: Copy mode active (originals will be preserved).', 'ROTATE: Kopi er slået til (originalerne bevares).'],
+  ['SCALE: Copy mode active (originals will be preserved).', 'SCALE: Kopi er slået til (originalerne bevares).'],
   ['ROTATE: Pick a different second point to define a direction.', 'ROTATE: Vælg et andet punkt som andet referencepunkt, så det giver en retning.'],
   ['ROTATE: Pick a direction away from the base point.', 'ROTATE: Vælg en retning væk fra basispunktet.'],
   ['ROTATE: Pick the base point. Esc cancels.', 'ROTATE: Vælg basispunktet. Esc afbryder.'],
@@ -446,6 +459,18 @@ export function danishHistoryLine(line: string): string {
   if (summary) return summary;
   const rotated = /^ROTATE: (Rotated|Copied & rotated) (\d+) object\(s\) by (-?\d+(?:\.\d+)?)°\.$/.exec(line);
   if (rotated) return `ROTATE: ${rotated[1] === 'Rotated' ? 'Drejede' : 'Kopierede og drejede'} ${rotated[2]} ${rotated[2] === '1' ? 'objekt' : 'objekter'} ${rotated[3]}°.`;
+  // The select step and results shared by MOVE, COPY, ROTATE, SCALE and MIRROR (same wording as ARRAY).
+  const objects = (n: string) => `${n} ${n === '1' ? 'objekt' : 'objekter'}`;
+  const miss = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): No object at click point\. Click object or press Enter when done\.$/.exec(line);
+  if (miss) return `${miss[1]}: Intet objekt her. Klik på et objekt eller afslut med Enter.`;
+  const none = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): Cancelled \(select at least (\d+) objects?\)\.$/.exec(line);
+  if (none) return `${none[1]}: Annulleret (vælg mindst ${objects(none[2])}).`;
+  const moved = /^MOVE: Displaced (\d+) object\(s\) by \((.+)\)\.$/.exec(line);
+  if (moved) return `MOVE: Flyttede ${objects(moved[1])} med (${moved[2]}).`;
+  const scaled = /^SCALE: (Scaled|Copied & scaled) (\d+) object\(s\) by (\d+(?:\.\d+)?)x\.$/.exec(line);
+  if (scaled) return `SCALE: ${scaled[1] === 'Scaled' ? 'Skalerede' : 'Kopierede og skalerede'} ${objects(scaled[2])} med faktor ${scaled[3]}.`;
+  const mirrored = /^MIRROR: Mirrored (\d+) object\(s\)( \(source erased\))?\.$/.exec(line);
+  if (mirrored) return `MIRROR: Spejlede ${objects(mirrored[1])}${mirrored[2] ? ' (originalerne er slettet)' : ''}.`;
   if (line.startsWith('DIST: Distance = ')) return line.replace(/^DIST: Distance = (.+) \| Angle = (.+) \| dX = (.+) \| dY = (.+)$/,
     'DIST: Afstand = $1 | Vinkel = $2 | dX = $3 | dY = $4');
   // Only the ON/OFF form here; other "Invalid input" lines (e.g. PDFCLIP) have their own rules below.
