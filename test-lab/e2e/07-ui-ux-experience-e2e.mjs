@@ -2010,6 +2010,120 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await context.close();
       }
     });
+
+    // 7.25 Status bar at 1280x800 in every UI language. Spanish wrapped Layout tabs, POLAR and the language picker
+    // onto two lines here, and German and Turkish did so once a drawing with long coordinates was open.
+    await runner.test('7.25 Status bar at 1280x800 in all 13 languages (empty + opened drawing): no wrapped, clipped or scrolled controls; layout tab, POLAR & language menu by mouse, keyboard and Escape', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 800 });
+      const LANGS = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'pl', 'pt', 'sv', 'no', 'tr', 'zh'];
+      const audit = () => page.evaluate(() => {
+        const bar = document.querySelector('[data-testid="statusbar"]');
+        const barRect = bar.getBoundingClientRect();
+        const label = (el) => el.textContent.trim().replace(/\s+/g, ' ');
+        const leaves = Array.from(bar.querySelectorAll('button, span, div')).filter(
+          (el) => el.textContent.trim() && el.offsetParent !== null && el.children.length === 0,
+        );
+        const wrapped = leaves.filter((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0).map((r) => Math.round(r.top))).size > 1;
+        }).map(label);
+        const clipped = Array.from(bar.querySelectorAll('button')).filter((el) => el.offsetParent !== null).filter((el) => {
+          const r = el.getBoundingClientRect();
+          return el.scrollWidth > el.clientWidth + 1 || r.right > barRect.right + 0.5 || r.left < barRect.left - 0.5 || r.height > 21.5;
+        }).map(label);
+        const tabs = bar.querySelector('.space-tabs');
+        return {
+          wrapped,
+          clipped,
+          tabsScroll: tabs.scrollWidth > tabs.clientWidth + 1,
+          barOverflow: bar.scrollWidth > bar.clientWidth + 1,
+          barHeight: Math.round(barRect.height),
+          text: bar.innerText.replace(/\s+/g, ' ').slice(0, 200),
+        };
+      });
+      const setLang = async (code) => {
+        await submitCli(page, `LANGUAGE ${code}`);
+        await page.waitForFunction(
+          (c) => (document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent || '').trim().startsWith(c),
+          code.toUpperCase(),
+          { timeout: 5000 },
+        );
+      };
+      const failures = [];
+      const check = async (state) => {
+        for (const code of LANGS) {
+          await setLang(code);
+          const a = await audit();
+          if (a.wrapped.length || a.clipped.length || a.tabsScroll || a.barOverflow || a.barHeight > 29) {
+            failures.push(`${state}/${code}: ${JSON.stringify(a)}`);
+          }
+        }
+      };
+      try {
+        await check('empty');
+        // An opened drawing: 1500 objects far from the origin give the longest coordinate and selection read-out.
+        const base = { type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true };
+        const entities = Array.from({ length: 1500 }, (_, i) => {
+          const x = -98000 + (i % 50) * 400;
+          const y = -88000 + Math.floor(i / 50) * 400;
+          return { ...base, id: `l${i}`, p1: { x, y }, p2: { x: x + 300, y: y + 300 } };
+        });
+        const doc = { format: 'Free2dCad', schemaVersion: 4, document: { name: 'statusbar-1280', entities, constraints: [], settings: { units: 'mm' } } };
+        await page.setInputFiles('[data-testid="file-open-input"]', {
+          name: 'statusbar-1280.f2d',
+          mimeType: 'application/json',
+          buffer: Buffer.from(JSON.stringify(doc)),
+        });
+        await page.waitForFunction(() => /1500/.test(document.querySelector('[data-testid="status-sel-badge"]')?.textContent || ''), null, { timeout: 8000 });
+        const vp = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        await page.mouse.move(vp.x + 5, vp.y + vp.height - 5);
+        await page.keyboard.press('Control+a');
+        await page.waitForFunction(() => /1500/.test(document.querySelector('[data-testid="status-sel-badge"]')?.textContent || ''), null, { timeout: 3000 });
+        await page.mouse.move(vp.x + 6, vp.y + vp.height - 6);
+        await check('open');
+        assert(failures.length === 0, `Status bar wraps or clips at 1280x800:\n${failures.join('\n')}`);
+
+        // Spanish (the widest language): the controls still work by mouse and keyboard, and Escape closes the menu.
+        await setLang('es');
+        await page.keyboard.press('Escape');
+        const layoutTab = page.locator('[data-testid="statusbar"] .space-tab').nth(1);
+        await layoutTab.click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="statusbar"] .space-tab.active')[0]
+          === document.querySelectorAll('[data-testid="statusbar"] .space-tab')[1], null, { timeout: 5000 });
+        await page.getByTestId('space-tab-model').focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelector('[data-testid="space-tab-model"]')?.classList.contains('active'), null, { timeout: 5000 });
+        const polar = page.locator('[data-testid="statusbar"] .st-btn', { hasText: /^POLAR/ });
+        const polarWas = await polar.evaluate((el) => el.classList.contains('on'));
+        await polar.click();
+        assert((await polar.evaluate((el) => el.classList.contains('on'))) !== polarWas, 'POLAR click did not toggle');
+        await polar.focus();
+        await page.keyboard.press('Enter');
+        assert((await polar.evaluate((el) => el.classList.contains('on'))) === polarWas, 'POLAR Enter did not toggle back');
+        const langBtn = page.getByTestId('lang-toggle-btn');
+        await langBtn.focus();
+        await page.keyboard.press('Enter');
+        await page.getByTestId('lang-picker-popover').waitFor({ timeout: 3000 });
+        const menuFits = await page.getByTestId('lang-picker-popover').evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+        });
+        assert(menuFits, 'Language menu must fit the 1280x800 viewport');
+        await page.keyboard.press('Escape');
+        await page.getByTestId('lang-picker-popover').waitFor({ state: 'detached', timeout: 3000 });
+        await langBtn.click();
+        await page.getByTestId('lang-opt-da').click();
+        await page.waitForFunction(() => (document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent || '').trim().startsWith('DA'), null, { timeout: 5000 });
+        const da = await audit();
+        assert(!da.wrapped.length && !da.clipped.length && !da.tabsScroll, `Danish after the menu switch: ${JSON.stringify(da)}`);
+
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in the status bar test');
+        return `${LANGS.length} languages x (empty, open) at 1280x800 on one line; layout tab, POLAR and language menu by mouse, keyboard and Escape`;
+      } finally {
+        await context.close();
+      }
+    });
   } finally {
     await browser.close();
     await srv.close();
