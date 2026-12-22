@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { AgentHostIO } from '../src/libs/agent/types';
 
@@ -186,7 +186,7 @@ export function locateDefaultDwgWasmDir(): string | undefined {
   return undefined;
 }
 
-function findLocalChromiumBinary(): string | null {
+export function findLocalChromiumBinary(): string | null {
   const candidates: string[] =
     process.platform === 'win32'
       ? [
@@ -226,6 +226,106 @@ function isValidPngBuffer(buf: Uint8Array): boolean {
   );
 }
 
+/** A PNG is complete once it ends with the IEND chunk type + CRC, so a half-written file is never accepted. */
+function isCompletePngBuffer(buf: Uint8Array): boolean {
+  const n = buf.length;
+  return (
+    isValidPngBuffer(buf) &&
+    n >= 45 &&
+    buf[n - 8] === 0x49 &&
+    buf[n - 7] === 0x45 &&
+    buf[n - 6] === 0x4e &&
+    buf[n - 5] === 0x44 &&
+    buf[n - 4] === 0xae &&
+    buf[n - 3] === 0x42 &&
+    buf[n - 2] === 0x60 &&
+    buf[n - 1] === 0x82
+  );
+}
+
+function readCompletePng(pngPath: string): Uint8Array | null {
+  try {
+    if (!fs.existsSync(pngPath)) return null;
+    const buf = new Uint8Array(fs.readFileSync(pngPath));
+    return isCompletePngBuffer(buf) ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
+const PNG_ATTEMPT_TIMEOUT_MS = 20_000;
+const PNG_ATTEMPTS = 2;
+/** After the screenshot is complete, let the browser exit by itself (releases profile locks on Windows) before killing it. */
+const PNG_EXIT_GRACE_MS = 2_000;
+
+let lastPngRasterFailure: string | null = null;
+
+/** Why the most recent local-browser PNG rasterization in this process returned null (null after a success). */
+export function getLastPngRasterFailure(): string | null {
+  return lastPngRasterFailure;
+}
+
+/**
+ * One headless screenshot attempt. Headless Chrome on CI runners occasionally hangs, either before
+ * writing the screenshot or after writing it without exiting. A complete PNG is accepted as soon as it exists;
+ * a hang is killed at the deadline so the caller can retry with a fresh profile.
+ */
+function runHeadlessScreenshotAttempt(
+  browserBin: string,
+  args: string[],
+  pngPath: string,
+  timeoutMs: number,
+): Promise<{ png: Uint8Array | null; failure: string | null }> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let stderrTail = '';
+    let exited = false;
+    let graceTimer: ReturnType<typeof setTimeout> | undefined;
+    const child = spawn(browserBin, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderrTail = (stderrTail + chunk.toString('utf8')).slice(-400);
+    });
+    const finish = (png: Uint8Array | null, failure: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(poll);
+      clearTimeout(deadline);
+      if (graceTimer) clearTimeout(graceTimer);
+      if (!exited) {
+        try {
+          child.kill();
+        } catch {
+          // already gone
+        }
+      }
+      const tail = stderrTail.replace(/\s+/g, ' ').trim().slice(-200);
+      resolve({ png, failure: failure && tail ? `${failure}; stderr: ${tail}` : failure });
+    };
+    const poll = setInterval(() => {
+      if (graceTimer) return;
+      const png = readCompletePng(pngPath);
+      if (png) graceTimer = setTimeout(() => finish(png, null), PNG_EXIT_GRACE_MS);
+    }, 100);
+    const deadline = setTimeout(() => {
+      const png = readCompletePng(pngPath);
+      finish(png, png ? null : `timed out after ${timeoutMs} ms without a complete screenshot`);
+    }, timeoutMs);
+    child.on('error', (err) => finish(null, `could not start: ${err.message}`));
+    child.on('exit', (code, signal) => {
+      exited = true;
+      // The screenshot can land on disk a moment after the process exits.
+      const until = Date.now() + 1500;
+      const check = () => {
+        const png = readCompletePng(pngPath);
+        if (png) return finish(png, null);
+        if (Date.now() >= until) return finish(null, `exited (code ${code}, signal ${signal}) without a complete screenshot`);
+        setTimeout(check, 50);
+      };
+      check();
+    });
+  });
+}
+
 async function removeTempDirReliably(dirPath: string): Promise<void> {
   // On Windows, headless Edge/Chrome child processes (Crashpad/GPU) can hold file locks inside
   // `--user-data-dir` for a few hundred ms after main process exit; retry patiently so %TEMP% never leaks!
@@ -251,19 +351,22 @@ export async function rasterizeSvgWithLocalBrowser(
   svg: string,
   width: number,
   height: number,
+  /** Test seam only: a stand-in browser executable, leading args and a shorter per-attempt timeout. */
+  testOverrides?: { browserBin: string; argsPrefix?: string[]; attemptTimeoutMs?: number },
 ): Promise<Uint8Array | null> {
-  const browserBin = findLocalChromiumBinary();
-  if (!browserBin) return null;
+  const browserBin = testOverrides?.browserBin ?? findLocalChromiumBinary();
+  if (!browserBin) {
+    lastPngRasterFailure = 'no Edge/Chrome/Chromium executable found';
+    return null;
+  }
 
   const w = Math.max(160, Math.min(2400, Math.round(width)));
   const h = Math.max(160, Math.min(2400, Math.round(height)));
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'free2dcad-png-'));
-  const profileDir = path.join(tmpDir, 'profile');
   const htmlPath = path.join(tmpDir, 'preview.html');
   const pngPath = path.join(tmpDir, 'preview.png');
 
   try {
-    await fsp.mkdir(profileDir, { recursive: true });
     const svgBase64 = Buffer.from(svg, 'utf8').toString('base64');
     const html = [
       '<!doctype html>',
@@ -277,10 +380,16 @@ export async function rasterizeSvgWithLocalBrowser(
     await fsp.writeFile(htmlPath, html, 'utf8');
     const fileUrl = `file:///${htmlPath.replace(/\\/g, '/')}`;
 
-    await new Promise<void>((resolve, reject) => {
-      execFile(
+    const failures: string[] = [];
+    for (let attempt = 1; attempt <= PNG_ATTEMPTS; attempt++) {
+      // Fresh profile per attempt: a hung browser may leave a locked or half-initialized profile behind.
+      const profileDir = path.join(tmpDir, `profile-${attempt}`);
+      await fsp.mkdir(profileDir, { recursive: true });
+      await fsp.rm(pngPath, { force: true });
+      const { png, failure } = await runHeadlessScreenshotAttempt(
         browserBin,
         [
+          ...(testOverrides?.argsPrefix ?? []),
           '--headless=new',
           '--no-sandbox',
           '--disable-gpu',
@@ -297,22 +406,19 @@ export async function rasterizeSvgWithLocalBrowser(
           `--screenshot=${pngPath}`,
           fileUrl,
         ],
-        { timeout: 30000, windowsHide: true },
-        (err) => {
-          if (err) reject(err);
-          else resolve();
-        },
+        pngPath,
+        testOverrides?.attemptTimeoutMs ?? PNG_ATTEMPT_TIMEOUT_MS,
       );
-    });
-
-    const deadline = Date.now() + 1500;
-    while (!fs.existsSync(pngPath) && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 50));
+      if (png) {
+        lastPngRasterFailure = null;
+        return png;
+      }
+      failures.push(`attempt ${attempt}: ${failure ?? 'no screenshot'}`);
     }
-    if (!fs.existsSync(pngPath)) return null;
-    const buf = new Uint8Array(await fsp.readFile(pngPath));
-    return isValidPngBuffer(buf) ? buf : null;
-  } catch {
+    lastPngRasterFailure = `${path.basename(browserBin)} failed: ${failures.join(' | ')}`;
+    return null;
+  } catch (err) {
+    lastPngRasterFailure = `${path.basename(browserBin)} failed: ${err instanceof Error ? err.message : String(err)}`;
     return null;
   } finally {
     await removeTempDirReliably(tmpDir);

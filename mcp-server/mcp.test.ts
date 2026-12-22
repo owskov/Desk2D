@@ -10,7 +10,7 @@ import * as dwgCodec from '../src/libs/dwg/index';
 import { createMechanicalFlangeSample } from '../src/libs/core/index';
 import { serializeProject } from '../src/libs/export/index';
 import { runCli } from '../cli/free2dcad-cli';
-import { createWorkspaceHostIO, resolveSandboxedPath } from './workspaceFs';
+import { createWorkspaceHostIO, findLocalChromiumBinary, resolveSandboxedPath } from './workspaceFs';
 import { startLiveBridgeServer } from './liveBridgeServer';
 import { createMcpDispatcher } from './protocol';
 
@@ -2665,22 +2665,32 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
       execFileSync(process.execPath, [cliBin, 'preview', f2dPath, svgPath, '--ids'], { encoding: 'utf8' });
       expect(await fsp.readFile(svgPath, 'utf8')).toContain('id="agent-entity-ids"');
 
-      // On Windows/hosts with Edge/Chrome installed, PNG preview MUST produce a valid PNG binary AND leak 0 temp profile dirs!
-      // Use an isolated per-test temp root so concurrent test runs never collide on shared os.tmpdir()!
-      const pngTmpDir = path.join(tmpDir, 'png-tmp');
-      await fsp.mkdir(pngTmpDir, { recursive: true });
-      execFileSync(process.execPath, [cliBin, 'preview', f2dPath, pngPath], {
-        encoding: 'utf8',
-        env: { ...process.env, TEMP: pngTmpDir, TMP: pngTmpDir, TMPDIR: pngTmpDir },
-      });
-      const pngBytes = await fsp.readFile(pngPath);
-      expect(pngBytes.length).toBeGreaterThan(200);
-      expect(pngBytes[0]).toBe(0x89);
-      expect(pngBytes[1]).toBe(0x50);
-      expect(pngBytes[2]).toBe(0x4e);
-      expect(pngBytes[3]).toBe(0x47);
-      const leakedPngDirs = (await fsp.readdir(pngTmpDir)).filter((n) => n.startsWith('free2dcad-png-'));
-      expect(leakedPngDirs).toEqual([]);
+      // On hosts with Edge/Chrome installed, PNG preview MUST produce a valid PNG binary AND leak 0 temp profile dirs!
+      // CI (GitHub ubuntu + windows runners ship Chrome/Edge) always runs this. Only a local host without any
+      // browser skips it, loudly, because PNG rasterization genuinely cannot work there.
+      const pngBrowser = findLocalChromiumBinary();
+      if (!pngBrowser && !process.env.CI) {
+        console.warn(
+          '[mcp.test] SKIP PNG preview check: no Edge/Chrome/Chromium executable on this host. ' +
+            'It runs in CI (Verify ubuntu-latest + windows-latest); install a browser to run it locally.',
+        );
+      } else {
+        // Use an isolated per-test temp root so concurrent test runs never collide on shared os.tmpdir()!
+        const pngTmpDir = path.join(tmpDir, 'png-tmp');
+        await fsp.mkdir(pngTmpDir, { recursive: true });
+        execFileSync(process.execPath, [cliBin, 'preview', f2dPath, pngPath], {
+          encoding: 'utf8',
+          env: { ...process.env, TEMP: pngTmpDir, TMP: pngTmpDir, TMPDIR: pngTmpDir },
+        });
+        const pngBytes = await fsp.readFile(pngPath);
+        expect(pngBytes.length).toBeGreaterThan(200);
+        expect(pngBytes[0]).toBe(0x89);
+        expect(pngBytes[1]).toBe(0x50);
+        expect(pngBytes[2]).toBe(0x4e);
+        expect(pngBytes[3]).toBe(0x47);
+        const leakedPngDirs = (await fsp.readdir(pngTmpDir)).filter((n) => n.startsWith('free2dcad-png-'));
+        expect(leakedPngDirs).toEqual([]);
+      }
 
       // CLI strict per-command fail-closed flag validation
       const expectCliRejects = (args: string[]) => {
@@ -2733,7 +2743,7 @@ describe('MCP Workspace Sandbox, Authenticated HTTP MCP, Live Bridge, Stdio, CLI
     } finally {
       await fsp.rm(tmpDir, { recursive: true, force: true });
     }
-  }, 60_000);
+  }, 90_000);
 
   it('keeps user-facing UI, metadata, manifests, licenses, checklist, and docs free of third-party CAD product branding', () => {
     expect(fs.existsSync(path.join(REPO_ROOT, 'AUTOCAD_2D_CHECKLIST.md'))).toBe(false);

@@ -58,6 +58,14 @@ jobs:
       - name: Typecheck CLI & MCP server
         run: node test-lab/scripts/typecheck-agent.mjs
 
+      # mcp.test.ts requires a real PNG preview in CI. Log which headless browser the runner ships so a
+      # future rasterizer failure can be tied to a browser version (see mcp-server/workspaceFs.ts).
+      - name: Report headless browser for PNG preview
+        if: runner.os == 'Linux'
+        run: |
+          ls -l /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome /usr/bin/microsoft-edge 2>/dev/null || true
+          google-chrome --version || echo "google-chrome not found"
+
       - name: Run Vitest suite
         run: npm test
 
