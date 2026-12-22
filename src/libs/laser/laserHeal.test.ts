@@ -15,7 +15,7 @@ import {
   setLaserHealValue,
   syncLaserHealPlanToOptions,
 } from './laserHeal';
-import { closedDustRings, detectStraightSlit, findDustItems, healPolygonNotchesAndCorners, insideByParity } from './laserHealGeometry';
+import { closedDustRings, createParityIndex, detectStraightSlit, findDustItems, healPolygonNotchesAndCorners, insideByParity } from './laserHealGeometry';
 
 // Synthetic fixtures only (no customer artwork).
 const base = { color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true } as const;
@@ -302,6 +302,18 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     expect(s.floatingIslandsBefore).toBe(5);
     expect(f.bridges).toBeLessThanOrEqual(5);
     expect(r.bridges + s.floatingIslandsAfter + s.islandsMovedToMark).toBe(f.bridges);
+  });
+
+  it('createParityIndex answers like insideByParity (deterministic grid of points)', () => {
+    const shape = [
+      { x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 30 }, { x: 25, y: 30 }, { x: 25, y: 12 }, { x: 15, y: 12 }, { x: 15, y: 30 }, { x: 0, y: 30 }, { x: 0, y: 0 },
+    ];
+    const hole = [{ x: 30, y: 5 }, { x: 35, y: 5 }, { x: 35, y: 10 }, { x: 30, y: 10 }, { x: 30, y: 5 }];
+    const paths = [shape, hole];
+    const edges: Array<[{ x: number; y: number }, { x: number; y: number }]> = [];
+    for (const p of paths) for (let k = 0; k + 1 < p.length; k++) edges.push([p[k], p[k + 1]]);
+    const inside = createParityIndex(edges);
+    for (let x = -2.3; x < 43; x += 1.7) for (let y = -2.1; y < 33; y += 1.3) expect(inside({ x, y })).toBe(insideByParity({ x, y }, paths));
   });
 
   it('insideByParity needs an odd crossing count in all four directions', () => {

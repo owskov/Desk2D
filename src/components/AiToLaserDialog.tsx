@@ -547,11 +547,20 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   onApplyDocRef.current = props.onApplyDoc;
   const docRef = useRef(doc);
   docRef.current = doc;
-  /** "Current drawing" rows applied (and not undone) → their snapshot: their changed drawing is expected, not stale. */
-  const appliedDrawingRows = useRef(new Map<string, readonly unknown[]>());
-  // Undone (the drawing is that row's snapshot again): forget it on every render, not only while the row is selected
-  // — otherwise a later Apply of another file left it unexplained (council R2).
-  for (const [id, snap] of appliedDrawingRows.current) if (snap === doc.entities) appliedDrawingRows.current.delete(id);
+  /**
+   * "Current drawing" rows applied → their snapshot, the drawing right after their Apply, and whether that Apply is
+   * undone. Applied (not undone): the changed drawing is expected, not stale. Reconciled on every render, not only
+   * while the row is selected (council R2); Redo (the drawing is the post-Apply content again) makes it applied
+   * again instead of stale (council R3).
+   */
+  const appliedDrawingRows = useRef(new Map<string, { snap: readonly unknown[]; after: readonly unknown[] | null; undone: boolean }>());
+  for (const row of appliedDrawingRows.current.values()) {
+    if (row.after === null) {
+      // The Apply has not reached the drawing yet (a render can come first): only its arrival sets `after`.
+      if (row.snap !== doc.entities) row.after = doc.entities;
+    } else if (row.snap === doc.entities) row.undone = true;
+    else if (row.after === doc.entities) row.undone = false;
+  }
   /**
    * A "Current drawing" / "Selection" row holds the drawing as it was when the studio opened. Once the drawing has
    * changed (another file applied, edits while the studio stepped aside, another tab), applying that old copy would
@@ -561,7 +570,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     if (item.source.kind !== 'custom') return false;
     const snap = (item.source.data as DrawingSourceData).doc.entities;
     if (snap === docRef.current.entities) return false;
-    return !appliedDrawingRows.current.has(item.id);
+    const row = appliedDrawingRows.current.get(item.id);
+    return !(row && !row.undone);
   };
   const da = uiLang === 'da';
   const decSep = useMemo(() => decimalSeparatorFor(uiLang), [uiLang]);
@@ -1252,9 +1262,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         statusKind = 'err';
         status = trFmt("Findings: {v0} — they could not be repaired automatically (e.g. an island no bridge can reach). See the warnings on the right.", { v0: total }, uiLang);
       } else if (willFix === 0 && res && otherRepairs(res) > 0) {
-        status = trFmt("Findings: {v0} — every rule with findings is ticked off. {v1} other repairs (e.g. open paths or islands to SCORE) are listed on the right and are still applied.", { v0: total, v1: otherRepairs(res) }, uiLang);
+        status = trFmt("Findings: {v0} — every rule with findings is turned off (in the plan or under Exceptions for this file). {v1} other repairs (e.g. open paths or islands to SCORE) are listed on the right and are still applied.", { v0: total, v1: otherRepairs(res) }, uiLang);
       } else if (willFix === 0) {
-        status = trFmt("Findings: {v0} — but every rule with findings is ticked off, so nothing will be repaired.", { v0: total }, uiLang);
+        status = trFmt("Findings: {v0} — but every rule with findings is turned off (in the plan or under Exceptions for this file), so nothing will be repaired.", { v0: total }, uiLang);
       } else {
         status = trFmt("Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.", { v0: total, v1: rulesWithFindings, v2: willFix }, uiLang);
       }
@@ -1581,7 +1591,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             ? `AILASER: Klargjorde ${plural(s.cutCount, 'skærekontur', 'skærekonturer', 'skærekontur', 'skærekonturer', true)}, ${plural(s.scoreCount, 'ridsebane', 'ridsebaner', 'ridsebane', 'ridsebaner', true)} og ${plural(s.engraveCount, 'graveringsbane', 'graveringsbaner', 'graveringsbane', 'graveringsbaner', true)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', true)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', true)}). Fortryd med Ctrl+Z.`
             : `AILASER: Prepared ${plural(s.cutCount, 'cut contour', 'cut contours', 'skærekontur', 'skærekonturer', false)}, ${plural(s.scoreCount, 'score path', 'score paths', 'ridsebane', 'ridsebaner', false)}, and ${plural(s.engraveCount, 'engrave path', 'engrave paths', 'graveringsbane', 'graveringsbaner', false)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', false)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', false)}). Undo with Ctrl+Z.`;
           const summary = summary0 + healNote;
-          if (item.source.kind === 'custom') appliedDrawingRows.current.set(item.id, (item.source.data as DrawingSourceData).doc.entities);
+          if (item.source.kind === 'custom') {
+            appliedDrawingRows.current.set(item.id, { snap: (item.source.data as DrawingSourceData).doc.entities, after: null, undone: false });
+          }
           onApplyDocRef.current(
             (d) => applyAiLaserToDocument(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
             summary,

@@ -54,6 +54,7 @@ import {
   LASER_HEAL_SHARP_CORNER_DEG,
   type HealDustItem,
   closedDustRings,
+  createParityIndex,
   insideByParity,
 } from './laserHealGeometry';
 import { trBi, trFmt } from '@core/i18n';
@@ -6457,7 +6458,7 @@ function prepareAiForLaserPass(
       };
       const dustEnts = new Set<CadEntity>(cutDust.map(dustEntity));
       // Edges of the other CUT geometry, each wall once: a doubled outline must not cancel out in the parity test.
-      const paths: Point2D[][] = [];
+      const edges: Array<[Point2D, Point2D]> = [];
       const seenEdge = new Set<string>();
       const q = (v: number) => Math.round(v * 1000);
       for (const it of [...cutClosed, ...cutOpen]) {
@@ -6471,9 +6472,10 @@ function prepareAiForLaserPass(
           const key = a < b ? `${a}|${b}` : `${b}|${a}`;
           if (seenEdge.has(key)) continue;
           seenEdge.add(key);
-          paths.push([p[k], p[k + 1]]);
+          edges.push([p[k], p[k + 1]]);
         }
       }
+      const insidePart = createParityIndex(edges);
       const keep = new Set<number>();
       for (const ring of rings) {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -6485,7 +6487,7 @@ function prepareAiForLaserPass(
         const c = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
         // A real ring encloses its own centre (a doubled micro-stroke does not), and lies inside a part.
         const own = ring.map((i) => pathOf(dustEntity(i))).filter((p): p is Point2D[] => p !== null);
-        if (insideByParity(c, own) && insideByParity(c, paths)) for (const i of ring) keep.add(i);
+        if (insideByParity(c, own) && insidePart(c)) for (const i of ring) keep.add(i);
       }
       if (keep.size > 0) cutDust = cutDust.filter((i) => !keep.has(i));
     }

@@ -147,8 +147,14 @@ export function closedDustRings(items: readonly HealDustItem[], dustIdx: readonl
     return i;
   };
   const near = (a: Point2D, b: Point2D) => Math.hypot(a.x - b.x, a.y - b.y) <= tol;
-  // matched[k*2 + 0/1]: start/end of open member k meets another endpoint.
+  // matched[k*2 + 0/1]: start/end of open member k meets another endpoint. Endpoints go into a grid (cell = tolerance),
+  // so matching is linear in the number of specks, not quadratic (council R3: noisy traced files).
   const matched = new Uint8Array(m * 2);
+  const grid = new Map<string, number[]>();
+  const endAt = (k: number, side: number): Point2D => {
+    const e = items[dustIdx[k]].ends!;
+    return side === 0 ? e.start : e.end;
+  };
   for (let a = 0; a < m; a++) {
     const ea = items[dustIdx[a]].ends;
     if (!ea) continue;
@@ -157,21 +163,31 @@ export function closedDustRings(items: readonly HealDustItem[], dustIdx: readonl
     const bb = items[dustIdx[a]].bbox;
     const gap = Math.hypot(ea.start.x - ea.end.x, ea.start.y - ea.end.y);
     if (bb && gap <= tol && gap < 0.25 * bboxDiag(bb)) matched[a * 2] = matched[a * 2 + 1] = 1;
-    for (let b = a + 1; b < m; b++) {
-      const eb = items[dustIdx[b]].ends;
-      if (!eb) continue;
-      const ends = [ea.start, ea.end];
-      const other = [eb.start, eb.end];
-      for (let i = 0; i < 2; i++) {
-        for (let j = 0; j < 2; j++) {
-          if (!near(ends[i], other[j])) continue;
-          matched[a * 2 + i] = 1;
-          matched[b * 2 + j] = 1;
-          const ra = find(a);
-          const rb = find(b);
-          if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+    for (let i = 0; i < 2; i++) {
+      const p = i === 0 ? ea.start : ea.end;
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      const ix = Math.floor(p.x / tol);
+      const iy = Math.floor(p.y / tol);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const bucket = grid.get(`${ix + dx},${iy + dy}`);
+          if (!bucket) continue;
+          for (const code of bucket) {
+            const b = code >> 1;
+            const j = code & 1;
+            if (b === a || !near(p, endAt(b, j))) continue;
+            matched[a * 2 + i] = 1;
+            matched[b * 2 + j] = 1;
+            const ra = find(a);
+            const rb = find(b);
+            if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+          }
         }
       }
+      const key = `${ix},${iy}`;
+      const own = grid.get(key);
+      if (own) own.push(a * 2 + i);
+      else grid.set(key, [a * 2 + i]);
     }
   }
   const groups = new Map<number, number[]>();
@@ -212,6 +228,49 @@ export function insideByParity(pt: Point2D, paths: readonly (readonly Point2D[])
     }
   }
   return (right & 1) === 1 && (left & 1) === 1 && (up & 1) === 1 && (down & 1) === 1;
+}
+
+/**
+ * {@link insideByParity} for many points against the same edges: edges are bucketed into horizontal and vertical
+ * bands once, so each query only walks the edges its four rays can cross.
+ */
+export function createParityIndex(edges: readonly (readonly [Point2D, Point2D])[]): (pt: Point2D) => boolean {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [a, b] of edges) {
+    minX = Math.min(minX, a.x, b.x); maxX = Math.max(maxX, a.x, b.x);
+    minY = Math.min(minY, a.y, b.y); maxY = Math.max(maxY, a.y, b.y);
+  }
+  if (!Number.isFinite(minX)) return () => false;
+  const bands = Math.max(1, Math.min(4096, Math.ceil(Math.sqrt(edges.length)) * 4));
+  const hStep = Math.max((maxY - minY) / bands, 1e-9);
+  const vStep = Math.max((maxX - minX) / bands, 1e-9);
+  const rows: number[][] = Array.from({ length: bands }, () => []);
+  const cols: number[][] = Array.from({ length: bands }, () => []);
+  const band = (v: number, lo: number, step: number) => Math.min(bands - 1, Math.max(0, Math.floor((v - lo) / step)));
+  edges.forEach(([a, b], i) => {
+    for (let r = band(Math.min(a.y, b.y), minY, hStep), r1 = band(Math.max(a.y, b.y), minY, hStep); r <= r1; r++) rows[r].push(i);
+    for (let c = band(Math.min(a.x, b.x), minX, vStep), c1 = band(Math.max(a.x, b.x), minX, vStep); c <= c1; c++) cols[c].push(i);
+  });
+  return (pt: Point2D) => {
+    if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) return false;
+    let right = 0, left = 0, up = 0, down = 0;
+    for (const i of rows[band(pt.y, minY, hStep)]) {
+      const [a, b] = edges[i];
+      if (a.y > pt.y === b.y > pt.y) continue;
+      const x = a.x + ((pt.y - a.y) * (b.x - a.x)) / (b.y - a.y);
+      if (x > pt.x) right++;
+      else left++;
+    }
+    if (((right & 1) === 0) || ((left & 1) === 0)) return false;
+    for (const i of cols[band(pt.x, minX, vStep)]) {
+      const [a, b] = edges[i];
+      if (a.x > pt.x === b.x > pt.x) continue;
+      const y = a.y + ((pt.x - a.x) * (b.y - a.y)) / (b.x - a.x);
+      if (y > pt.y) up++;
+      else down++;
+    }
+    return (up & 1) === 1 && (down & 1) === 1;
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
