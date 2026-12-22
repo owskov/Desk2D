@@ -2228,7 +2228,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       return `no back navigation in 7 cases; ${notes.join('; ')}`;
     });
     await runner.test('7.27 Message to selected versions: WCAG AA contrast Dark/Light, 24 px targets, fits 1280x720 & 1920x1080 above the command line, accessible name, never takes focus, Esc returns focus', async () => {
-      const fixture = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'test-lab', 'fixtures', 'app-messages', 'test-message.json'), 'utf8'));
+      const fixture = JSON.parse(fs.readFileSync(new URL('../fixtures/app-messages/test-message.json', import.meta.url), 'utf8'));
       const notes = [];
       for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
         const context = await browser.newContext({ viewport });
