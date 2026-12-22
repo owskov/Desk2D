@@ -3938,6 +3938,8 @@ export const App: React.FC = () => {
   // The question's drawings live in a ref, never in state: React keeps the previous render's state until the next
   // render, which would keep a closed drawing in memory. State holds only the notice text.
   const pendingDownloadRef = useRef<PendingDownload | null>(null);
+  // "Save again" after a confirmation: goes away once Undo or Redo brings those tabs back to the downloaded file.
+  const outdatedDownloadRef = useRef<{ notice: string; tabIds: string[] } | null>(null);
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const checkDownload = useCallback((name: string, closing: boolean, rename = false, verify?: DownloadToVerify) => {
     const da = uiLang === 'da';
@@ -3946,8 +3948,8 @@ export const App: React.FC = () => {
       : 'Check that “' + name + '” finished downloading and is in your folder before closing.';
     if (!closing && !rename) {
       const notice = verify?.notice ?? (verify
-        ? (da ? 'Er “' + name + '” hentet til din mappe? Stjernen * forsvinder, når du bekræfter.'
-          : 'Did “' + name + '” finish downloading to your folder? The * mark clears when you confirm.')
+        ? (da ? 'Er “' + name + '” hentet? Bekræft for at fjerne stjernen *.'
+          : 'Did “' + name + '” finish downloading? Confirm to clear the *.')
         : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
       pendingDownloadRef.current = verify ? {
         notice, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
@@ -3988,7 +3990,7 @@ export const App: React.FC = () => {
   const confirmDownload = useCallback((pending: PendingDownload) => {
     const byId = new Map(pending.saves.map(r => [r.snapshot.tabId, r]));
     let settled = false;
-    let changed = false;
+    const changed: string[] = [];
     const updated = tabsRef.current.map(t => {
       const r = byId.get(t.tabId);
       if (!r || !r.lossless) return t;
@@ -3999,13 +4001,17 @@ export const App: React.FC = () => {
       }
       const doc = pending.docs.get(t.tabId);
       const next = doc && t.sourceFileName === r.snapshot.sourceFileName ? withConfirmedCopy(t, doc, r.fileName, pending.writeSeq) : t;
-      if (next.dirty) changed = true;
+      if (next.dirty) changed.push(t.tabId);
       return next;
     });
     flushSync(() => setTabs(updated));
     reconcileInstanceAutosaveForTabs(updated);
     if (settled && pending.progress) progress(pending.progress);
-    if (changed) setFileNotice(trBi("The drawing changed after this download. Save again.", "Tegningen er ændret efter denne download. Gem igen.", uiLang));
+    if (changed.length) {
+      const notice = trBi("The drawing changed after this download. Save again.", "Tegningen er ændret efter denne download. Gem igen.", uiLang);
+      outdatedDownloadRef.current = { notice, tabIds: changed };
+      setFileNotice(notice);
+    }
   }, [reconcileInstanceAutosaveForTabs, uiLang]);
 
   // Serializing an old revision may take longer than serializing a newer one. Do not let an old
@@ -4762,8 +4768,8 @@ export const App: React.FC = () => {
         if (result.via === 'browser' && !complete && !options?.closing && !arrayNotice && verifiable.length && !options?.preserveRecovery) {
           partialVerify = true;
           void checkDownload(destination, false, false, verify(verifiable, uiLang === 'da'
-            ? 'Er “' + destination + '” hentet? Bekræft for de fuldt kopierede tegninger. Konverterede forbliver markeret *.'
-            : 'Did “' + destination + '” finish downloading? Confirm for the drawings copied in full. Converted ones stay marked *.'));
+            ? 'Er “' + destination + '” hentet? Bekræft fjerner * undtagen på konverterede tegninger.'
+            : 'Did “' + destination + '” download? Confirming clears * except on converted drawings.'));
         }
       }
       notifyDesktopNudgeSaveOrExport();
@@ -4971,6 +4977,12 @@ export const App: React.FC = () => {
     const pending = pendingDownloadRef.current;
     if (pending && (fileNotice !== pending.notice || !pending.saves.some(r => tabs.some(t => t.tabId === r.snapshot.tabId)))) {
       dropPendingDownload();
+    }
+    const outdated = outdatedDownloadRef.current;
+    if (outdated && fileNotice !== outdated.notice) outdatedDownloadRef.current = null;
+    else if (outdated && !tabs.some(t => t.dirty && outdated.tabIds.includes(t.tabId))) {
+      outdatedDownloadRef.current = null;
+      setFileNotice(null);
     }
   }, [fileNotice, tabs, dropPendingDownload]);
   useEffect(() => (fileNotice && !checkingSave && !pauseUpdateNotice && !verifyingDownload ? clearNoticeAfter(setFileNotice, 7000) : undefined),
