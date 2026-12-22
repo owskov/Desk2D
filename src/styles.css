@@ -11278,7 +11278,7 @@ div.ribbon-smart-wide {
 }
 .quick-setup {
   position: absolute; z-index: 80; top: 50%; left: 50%; transform: translate(-50%,-50%);
-  width: min(390px, 94vw); max-height: 88vh; overflow: auto; padding: 22px;
+  display: flex; flex-direction: column; width: min(510px, 94vw); max-height: 88vh; padding: 18px;
   background: var(--bg-panel); color: var(--text-main); border: 1px solid var(--border-bright);
   box-shadow: 0 16px 52px #0005; border-radius: 12px;
 }
@@ -11286,9 +11286,8 @@ div.ribbon-smart-wide {
 @media (max-width: 480px) {
   .quick-setup { width: calc(100vw - 80px); padding: 12px; overflow-wrap: anywhere; }
   .quick-setup .quick-actions { flex-wrap: wrap; }
-  .quick-setup details .check-inline { white-space: normal; align-items: flex-start; }
 }
-.quick-setup details select { display: block; max-width: 100%; margin: 4px 0 8px; }
+.quick-setup-body { overflow: auto; min-height: 0; }
 .quick-setup h3 { margin: 0; font-size: 19px; }
 .quick-setup p { color: var(--text-muted); margin: 6px 0 18px; }
 .quick-setup .quick-ai-hint { font-size: 12px; line-height: 1.4; }
@@ -11297,8 +11296,33 @@ div.ribbon-smart-wide {
 .startup-fields label { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap:8px; align-items:center; }
 .startup-fields .startup-visibility { display:flex; margin-top:6px; cursor:pointer; }
 .startup-fields .startup-visibility input { width:16px; height:16px; margin:0; accent-color:var(--accent); cursor:pointer; }
-.startup-fields select { width:100%; min-width:0; color:var(--text-main); background:var(--bg-panel-alt); border:1px solid var(--border); padding:7px; border-radius:5px; }
-.quick-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:20px; }
+.startup-fields select, .progress-questions select { width:100%; min-width:0; color:var(--text-main); background:var(--bg-panel-alt); border:1px solid var(--border); padding:7px; border-radius:5px; }
+.welcome-progress, .quick-setup .progress-status { margin-top: 12px; }
+.progress-settings { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; }
+.progress-settings .prop-hint { margin: 4px 0; }
+.progress-settings .check-inline { margin-block: 6px; font-size: 12px; }
+.progress-settings [role="status"]:not(:empty) { margin-block: 6px; font-weight: 600; }
+.welcome-progress { padding-top: 10px; border-top: 1px solid var(--border); }
+.welcome-progress p, .quick-setup .progress-status p { margin: 4px 0 8px; font-size: 12px; line-height: 1.4; }
+.welcome-progress summary, .progress-settings summary { cursor: pointer; font-size: 12px; margin-block: 5px; }
+.progress-questions, .usage-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.progress-questions { grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); }
+.progress-questions label { min-width: 0; }
+.progress-questions select { display: block; margin-top: 4px; }
+.progress-questions .check-inline, .progress-settings .check-inline {
+  display: flex; grid-column: 1 / -1; white-space: normal; align-items: flex-start;
+  font-size: 12px; line-height: 1.4; cursor: pointer;
+}
+.progress-questions input[type="checkbox"], .progress-settings input[type="checkbox"] {
+  flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent);
+}
+.usage-choice:disabled { opacity: .6; cursor: default; }
+.usage-choice { border: 1px solid var(--border-bright); border-radius: 5px; padding: 7px 4px; background: var(--bg-panel-alt); color: var(--text-main); cursor: pointer; white-space: normal; }
+.usage-choice:hover, .usage-choice:focus-visible { border-color: var(--accent); }
+@media (max-width: 480px) {
+  .progress-questions, .usage-actions { grid-template-columns: minmax(0, 1fr); }
+}
+.quick-actions { display:flex; flex: none; justify-content:flex-end; gap:10px; padding-top:12px; margin-top:12px; border-top:1px solid var(--border); }
 
 .section-style-fields :is(input, label, .mini-btn, span),
 [data-testid="spell-issue-card"] :is(button, input, span) {

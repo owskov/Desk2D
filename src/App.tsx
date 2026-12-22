@@ -9248,7 +9248,8 @@ export const App: React.FC = () => {
     >
       {dxfDialog}
       {welcome && showingWelcome && (
-        <QuickSetup value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
+        <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
+          value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
           onSkip={() => { progress('setup_skip'); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
           onDismiss={reason => {
             if (welcome.manual) return setWelcome(null);

@@ -7,6 +7,9 @@ import {
   setProgressOptIn,
   startProgress,
   progressExport,
+  progressChoice,
+  progressAnswersSaved,
+  progressEnabled,
 } from './progressMetrics';
 
 const DAY = 86400000;
@@ -69,7 +72,7 @@ describe('optional progress counters', () => {
       min_120: 9000,
     });
   });
-  it('keeps raw inputs out of reports, clears opt-out and treats browser downloads separately', async () => {
+  function fixture() {
     vi.useFakeTimers();
     const store = new Map<string, string>();
     const storage = {
@@ -89,10 +92,146 @@ describe('optional progress counters', () => {
     vi.stubGlobal('innerWidth', 1400);
     vi.stubGlobal('navigator', { locks: { request: async (...a: any[]) => a.at(-1)({}) } });
     vi.stubGlobal('fetch', fetch);
+    const listeners = new Map<string, (event: Partial<StorageEvent>) => void>();
+    vi.mocked(window.addEventListener).mockImplementation((name, fn) => {
+      listeners.set(name, fn as (event: Partial<StorageEvent>) => void);
+    });
+    return { store, fetch, listeners };
+  }
+  const key = 'desk2d_progress_v1';
+  const opt = 'desk2d_progress_opt_v1';
+  const main = 'desk2d_usage_counter_enabled_v1';
+
+  it.each([
+    [null, null, null],
+    ['1', null, null],
+    ['0', null, false],
+    ['false', 'yes', false],
+    [null, 'no', false],
+    ['1', 'false', false],
+    ['1', '0', false],
+    [null, 'yes', true],
+  ] as const)('reads main %s and extended %s on startup', async (usage, saved, choice) => {
+    const { store, fetch } = fixture();
+    if (usage) store.set(main, usage);
+    if (saved) store.set(opt, saved);
+    store.set(key, JSON.stringify(initialProgress(day)));
     startProgress('web', false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(progressChoice()).toBe(choice);
+    expect(progressEnabled()).toBe(choice !== false);
+    expect(store.get(opt) ?? null).toBe(saved);
+    expect(store.has(key)).toBe(choice !== false);
+    if (choice === false) expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([opt, main])('aborts pending reports after another tab disables %s', async (pref) => {
+    const { store, fetch, listeners } = fixture();
+    startProgress('web', false);
+    await vi.advanceTimersByTimeAsync(1);
+    const signal = (fetch.mock.calls as unknown as [string, RequestInit][])[0][1].signal!;
+    store.set(pref, pref === main ? '0' : 'no');
+    store.delete(key);
+    listeners.get('storage')!({ key: pref });
+    expect(signal.aborted).toBe(true);
     progress('result');
-    expect(store.size).toBe(0);
-    expect(setProgressOptIn(true, 'work', 'wood', true)).toBe(true);
+    listeners.get('pagehide')!({});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(store.has(key)).toBe(false);
+  });
+
+  it.each([0, 7, 13, 14])('shares only selected milestones once when saving on day +%i', async (age) => {
+    const { store } = fixture();
+    vi.setSystemTime(day * DAY);
+    startProgress('web', false);
+    await vi.advanceTimersByTimeAsync(1);
+    vi.setSystemTime((day + age) * DAY);
+    progress('result');
+    setProgressOptIn(true, 'work', 'metal', true);
+    await vi.advanceTimersByTimeAsync(1);
+    setProgressOptIn(true, 'work', 'metal', true);
+    await vi.advanceTimersByTimeAsync(1);
+    const { queue } = JSON.parse(store.get(key)!) as ReturnType<typeof initialProgress>;
+    expect(queue.filter(b => b.purpose)).toHaveLength(1);
+    const totals = (name: string) => queue.filter(b => b.sector === 'metal' && b.counts[name]).length;
+    expect(totals('start')).toBe(age < 14 ? 1 : 0);
+    expect(totals('value_7')).toBe(age >= 7 && age < 14 ? 1 : 0);
+    expect(totals('web')).toBe(0);
+  });
+
+  it('confirms answers only after storage and clears the confirmation on opt-out', async () => {
+    fixture();
+    startProgress('web', false);
+    const saving = setProgressOptIn(true, 'work', 'metal');
+    await saving;
+    expect(progressAnswersSaved()).toBe(true);
+    setProgressOptIn(false);
+    expect(progressAnswersSaved()).toBe(false);
+    await setProgressOptIn(true);
+    expect(progressAnswersSaved()).toBe(false);
+  });
+
+  it('does not confirm unavailable reporting or override another tab’s refusal from a stale survey', async () => {
+    const { store } = fixture();
+    startProgress('web', true);
+    expect(await setProgressOptIn(true, 'work')).toBe(false);
+    expect(progressChoice()).toBeNull();
+    expect(progressAnswersSaved()).toBe(false);
+    store.set(opt, 'no');
+    startProgress('web', false);
+    expect(await setProgressOptIn(true, 'work')).toBe(false);
+    expect(progressChoice()).toBe(false);
+    expect(store.has(key)).toBe(false);
+  });
+
+  it('retries unavailable answers without changing the preference or queueing twice', async () => {
+    const { store } = fixture();
+    startProgress('web', true);
+    expect(await setProgressOptIn(true, 'work', 'metal', true)).toBe(false);
+    expect(store.has(key)).toBe(false);
+    expect(store.has(opt)).toBe(false);
+    startProgress('web', false);
+    expect(await setProgressOptIn(true, 'study', 'education')).toBe(true);
+    await setProgressOptIn(true, 'work', 'metal', true);
+    expect(progressChoice()).toBeNull();
+    expect(progressAnswersSaved()).toBe(true);
+    const s = JSON.parse(store.get(key)!) as ReturnType<typeof initialProgress>;
+    expect(s.queue.filter(b => b.purpose)).toEqual([
+      expect.objectContaining({ purpose: 'study', sector: 'education' }),
+    ]);
+    expect(s.sector).toBeUndefined();
+  });
+
+  it('keeps the form available after a failed storage write', async () => {
+    const { store } = fixture();
+    startProgress('web', false);
+    const write = localStorage.setItem;
+    localStorage.setItem = () => { throw new Error('Storage unavailable'); };
+    try {
+      expect(await setProgressOptIn(true, 'study')).toBe(false);
+      expect(progressAnswersSaved()).toBe(false);
+      expect(store.has(opt)).toBe(false);
+    } finally {
+      localStorage.setItem = write;
+    }
+    expect(await setProgressOptIn(true, 'study')).toBe(true);
+    expect(progressAnswersSaved()).toBe(true);
+  });
+
+  it('keeps answers separate from milestones without explicit sharing', async () => {
+    const { store } = fixture();
+    startProgress('web', false);
+    setProgressOptIn(true, 'personal', 'wood');
+    await vi.advanceTimersByTimeAsync(1);
+    const s = JSON.parse(store.get(key)!) as ReturnType<typeof initialProgress>;
+    expect(s.sector).toBeUndefined();
+    expect(s.queue.filter(b => b.sector)).toMatchObject([{ purpose: 'personal', counts: { answer: 1 } }]);
+  });
+
+  it('keeps raw inputs out of reports and treats browser downloads separately', async () => {
+    const { store, fetch } = fixture();
+    startProgress('web', false);
     progressExport({ saved: true, cancelled: false, via: 'browser' }, 'private-name.dxf', false);
     progressExport({ saved: false, cancelled: false, via: 'tauri' }, 'private-name.dxf', false);
     await vi.advanceTimersByTimeAsync(1);
@@ -104,6 +243,9 @@ describe('optional progress counters', () => {
     expect(fetch).toHaveBeenCalledOnce();
     setProgressOptIn(false);
     progress('result');
-    expect(store.size).toBe(0);
+    expect([...store]).toEqual([[opt, 'no']]);
+    startProgress('web', false);
+    expect(progressEnabled()).toBe(false);
+    expect(store.has(key)).toBe(false);
   });
 });
