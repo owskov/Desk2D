@@ -446,6 +446,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         MIN_CAMERA_ZOOM,
         Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / Math.max(sz.width, 10), pane.h / Math.max(sz.height, 10)) * 0.85),
       );
+      // beta.33 fitDockedCamera reframes between overlapping docks (also covers the candidate's flyout case).
       nextCam = { x: c.x, y: c.y, zoom };
       if (panes.length === 1) nextCam = fitDockedCamera(nextCam, canvasRefExternal.current);
     }
@@ -3082,7 +3083,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
 
         {!activeCommand && selectionBox && doc.activeSpace === 'model' && (
-          <div className="canvas-command-banner" data-testid="canvas-selection-box-banner">
+          <div className="canvas-command-banner selection-prompt" data-testid="canvas-selection-box-banner">
             <span className="cmd-badge">{selectionBox.crossing ? 'CROSSING' : 'WINDOW'}</span>
             <span className="cmd-prompt">
               {__tr("Specify opposite corner — click to select · Esc to cancel")}

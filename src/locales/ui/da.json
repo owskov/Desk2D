@@ -668,7 +668,7 @@
   "Click a symbol, then click the drawing to place it (it stays on the cursor for more).": "Klik på et symbol, og klik derefter på tegningen for at placere det (det bliver på markøren til flere).",
   "Click again to delete": "Klik igen for at slette",
   "Click any flagged word to zoom on canvas": "Klik på et ord for at zoome på tegningen",
-  "Click any object or drag a selection box (Left→Right = Blue Window, Right→Left = Green Crossing) to inspect & edit exact geometry.": "Klik på et objekt eller træk en markeringsramme (Venstre→Højre = blå vindue, Højre→Venstre = grøn krydsende) for at inspicere og redigere nøjagtig geometri.",
+  "Click any object or drag a selection box (Left→Right = Blue Window, Right→Left = Green Crossing) to inspect & edit exact geometry.": "Klik på et objekt, eller træk en markeringsramme (venstre→højre = blåt vindue, højre→venstre = grøn krydsramme) for at se og redigere geometrien nøjagtigt.",
   "Click any part on the map to assign text \"{v0}\"": "Klik på et emne på kortet for at tilknytte teksten \"{v0}\"",
   "Click Areas on Canvas →": "Klik områder på tegningen →",
   "Click for Zoom Extents": "Klik for Zoom alt",

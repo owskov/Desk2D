@@ -124,6 +124,7 @@ import {
   UserParameter,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
+import { overkillScope, overkillSummary } from '@core/commandDisplay';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
@@ -1498,10 +1499,8 @@ export function startCommand(
       const scopeIds = hasSel ? new Set(selEntities.map((e) => e.id)) : undefined;
       const res = overkillDocument(doc, 1e-3, scopeIds);
       const changed = res.removedCount > 0 || res.mergedCount > 0;
-      const scopeText = hasSel ? `selection (${selEntities.length})` : 'whole drawing';
-      const summary = changed
-        ? `Removed ${res.removedCount} duplicate(s) and merged ${res.mergedCount} overlapping line(s).`
-        : `No duplicates or overlaps found (${hasSel ? selEntities.length : doc.entities.length} checked).`;
+      const scopeText = overkillScope(hasSel ? selEntities.length : null);
+      const summary = overkillSummary(res.removedCount, res.mergedCount, hasSel ? selEntities.length : doc.entities.length);
       return {
         nextState: null,
         executed: true,
@@ -1517,7 +1516,7 @@ export function startCommand(
           removedEntities: res.removedEntities,
           changedIds: res.mergedIds,
         },
-        logs: [`OVERKILL (${scopeText}): Removed ${res.removedCount} duplicate(s) and merged ${res.mergedCount} overlapping collinear line(s).`],
+        logs: [`OVERKILL (${scopeText}): ${summary}`],
       };
     }
     case 'GROUP': {

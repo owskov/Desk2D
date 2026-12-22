@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { suggestGuideCommands } from './aliasOps';
 import { resolveCommandName, resolveGuideCommand, searchCommands } from './commands';
-import { commandHistoryLine, commandPrompt, danishHistoryLine } from './commandDisplay';
+import { commandHistoryLine, commandPrompt, danishHistoryLine, drawingCounts, overkillScope, overkillSummary } from './commandDisplay';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from './i18n';
 
 describe('command display during guided drafting', () => {
@@ -97,7 +97,48 @@ describe('command display during guided drafting', () => {
     expect(commandPrompt({ prompt, promptDa: 'Original' }, 'da')).toBe('Original');
   });
 
+  it('reports OVERKILL results in plain words with correct singular and plural', () => {
+    expect(overkillSummary(1, 0, 3)).toBe('Removed 1 duplicate.');
+    expect(overkillSummary(2, 1, 5)).toBe('Removed 2 duplicates and merged 1 overlapping line.');
+    expect(overkillSummary(0, 3, 5)).toBe('Merged 3 overlapping lines.');
+    expect(overkillSummary(0, 0, 1)).toBe('No duplicates or overlaps found (1 object checked).');
+    expect(overkillSummary(0, 0, 2)).toBe('No duplicates or overlaps found (2 objects checked).');
+    expect(overkillSummary(1, 0, 3, 'da')).toBe('Fjernede 1 dublet.');
+    expect(overkillSummary(2, 2, 3, 'da')).toBe('Fjernede 2 dubletter og samlede 2 overlappende linjer.');
+    expect(overkillSummary(0, 0, 1, 'da')).toBe('Ingen dubletter eller overlap fundet (1 objekt kontrolleret).');
+    for (const [removed, merged, checked] of [[1, 0, 3], [2, 1, 4], [0, 1, 2], [0, 0, 1], [0, 0, 7]]) {
+      const en = overkillSummary(removed, merged, checked);
+      expect(en).not.toMatch(/\(s\)|collinear/);
+      expect(commandHistoryLine(en, 'en')).toBe(en);
+      if (removed || merged) expect(commandHistoryLine(en, 'da')).toBe(overkillSummary(removed, merged, 0, 'da'));
+      else expect(commandHistoryLine(en, 'da')).toBe(overkillSummary(0, 0, checked, 'da'));
+    }
+    expect(overkillScope(null)).toBe('whole drawing');
+    expect(overkillScope(1)).toBe('selection, 1 object');
+    expect(danishHistoryLine(`OVERKILL (${overkillScope(3)}): ${overkillSummary(1, 0, 3)}`)).toBe('OVERKILL (markering, 3 objekter): Fjernede 1 dublet.');
+    expect(danishHistoryLine(`OVERKILL (${overkillScope(null)}): ${overkillSummary(0, 0, 1)}`))
+      .toBe('OVERKILL (hele tegningen): Ingen dubletter eller overlap fundet (1 objekt kontrolleret).');
+  });
+
+  it('shows save and download receipts in Danish without changing file names', () => {
+    // beta.33 wording (saveNotice.test.ts) is kept for save and download lines.
+    expect(danishHistoryLine('Save cancelled ("Beslag 1.f2d").')).toBe('Gemning afbrudt ("Beslag 1.f2d").');
+    expect(danishHistoryLine('SAVEAS cancelled ("bracket.f2d").')).toBe('Gemning afbrudt ("bracket.f2d").');
+    expect(danishHistoryLine('Download started for “bracket.f2d”.')).toBe('Overførsel startet for “bracket.f2d”.');
+    expect(danishHistoryLine('SAVEAS: Download started for "bracket.f2d" (6147 bytes).')).toBe('Gem som · Overførsel startet for "bracket.f2d" (6147 byte).');
+    expect(danishHistoryLine('SAVEAS: Saved "bracket.f2d" (6147 bytes).')).toBe('Gem som · Gemt "bracket.f2d" (6147 byte).');
+    expect(danishHistoryLine('DIST: Distance = 150.00 mm | Angle = 0.00° | dX = 150.00 | dY = 0.00')).toBe('DIST: Afstand = 150.00 mm | Vinkel = 0.00° | dX = 150.00 | dY = 0.00');
+    expect(commandHistoryLine('DIST: Distance = 150.00 mm | Angle = 0.00° | dX = 150.00 | dY = 0.00', 'en')).toContain('Distance = 150.00 mm');
+    expect(danishHistoryLine('Invalid input "E" for OSNAP (use ON or OFF).')).toBe('Ugyldigt input "E" til OSNAP (brug ON eller OFF).');
+    expect(commandHistoryLine('Save cancelled ("Removed 1 duplicate.f2d").', 'en')).toBe('Save cancelled ("Removed 1 duplicate.f2d").');
+    expect(danishHistoryLine('Save cancelled ("Removed 1 duplicate.f2d").')).toBe('Gemning afbrudt ("Removed 1 duplicate.f2d").');
+  });
+
   it('distinguishes messages from typed commands and preserves filenames', () => {
+    expect(drawingCounts(0, 0)).toBe('0 entities, 0 layers');
+    expect(drawingCounts(2, 1)).toBe('2 entities, 1 layer');
+    expect(drawingCounts(1, 2)).toBe('1 entity, 2 layers');
+    expect(danishHistoryLine(`Opened "test.dxf" (${drawingCounts(1, 1)}).`)).toBe('Åbnede "test.dxf" (1 objekt, 1 lag i filen).');
     expect(danishHistoryLine('Opened "test.dxf" (9 entities, 2 layers).')).toBe('Åbnede "test.dxf" (9 objekter, 2 lag i filen).');
     expect(danishHistoryLine('AI Assistant updated drawing (cad_add_entities).')).toBe('AI-assistenten opdaterede tegningen.');
     expect(danishHistoryLine('Unknown command "xyzL". Type HELP for all 155+ commands.')).toBe('Ukendt kommando "xyzL". Skriv HELP for at se alle kommandoer.');

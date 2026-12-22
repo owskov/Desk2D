@@ -397,6 +397,7 @@ import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDi
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
+import { drawingCounts } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -817,9 +818,33 @@ function buildDockHeaderControls(
  * holds the App render that showed the notice (and every drawing open then): a "too large to open" notice used to
  * keep the closed drawings alive for its 7 seconds, so re-opening right after closing them was refused again.
  */
-function clearNoticeAfter(setNotice: (next: null) => void, ms: number): () => void {
-  const timer = window.setTimeout(() => setNotice(null), ms);
-  return () => window.clearTimeout(timer);
+function clearNoticeAfter(el: HTMLElement, setNotice: (next: null) => void, ms: number): () => void {
+  let timer: number | undefined;
+  let pressed: number | undefined;
+  const pause = () => window.clearTimeout(timer);
+  const resume = () => {
+    pause();
+    if (pressed === undefined && !el.matches(':hover, :focus-within')) {
+      timer = window.setTimeout(() => setNotice(null), ms);
+    }
+  };
+  // A press can end outside the notice. Keep the target alive until release.
+  const events = new AbortController();
+  const options = { signal: events.signal, capture: true };
+  el.addEventListener('pointerenter', pause, options);
+  el.addEventListener('pointerleave', resume, options);
+  el.addEventListener('focusin', pause, options);
+  el.addEventListener('focusout', resume, options);
+  el.addEventListener('pointerdown', e => { pressed = e.pointerId; pause(); }, options);
+  const release = (e: PointerEvent) => {
+    if (pressed !== e.pointerId) return;
+    pressed = undefined;
+    resume();
+  };
+  window.addEventListener('pointerup', release, options);
+  window.addEventListener('pointercancel', release, options);
+  resume();
+  return () => { pause(); events.abort(); };
 }
 
 /** Isolate canvas rendering errors so open tabs, autosave, and Save/Export controls stay alive. */
@@ -4617,6 +4642,10 @@ export const App: React.FC = () => {
         const warning = copyWarning([{ fileName: confirmedName, notices: serialized.notices, pendingBlock: !!targetTab.beditSession?.dirty }], uiLang);
         if (arrayNotice) setFileNotice(arrayNotice);
         else if (warning) setFileNotice(warning);
+        else if (format === 'f2d' && !renameActiveTab && !targetTab.beditSession) {
+          if (res.via === 'browser') await checkDownload(serialized.fileName, false);
+          else setFileNotice(trBi("Copy saved · ", "Kopi gemt · ", uiLang) + (pickedBase || confirmedName));
+        }
         if (associate && confirmed) {
           const nextTabs = tabsRef.current.map((t) => {
             // A tab edited (or renamed) while the save ran keeps its state: what was written is older.
@@ -4886,6 +4915,7 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const fileNoticeRef = useRef<HTMLDivElement>(null);
   const updatedNotice = trFmt("Desk2D updated to v{v0}.", { v0: appUpdate.currentVersion }, uiLang);
   const submittedNotice = trBi("If Desk2D does not restart after installation, open it from Start.", "Hvis Desk2D ikke genstarter efter installationen, så åbn appen fra Start.", uiLang);
   const unchangedNotice = trBi("The same version is still running. Check the update in Microsoft Store.", "Samme version kører stadig. Tjek opdateringen i Microsoft Store.", uiLang);
@@ -4913,8 +4943,11 @@ export const App: React.FC = () => {
   const showingWelcome = welcome && !dialog && (welcome.manual || (startupReady && !activeCommand &&
     tabs.length === 1 && currentTab.tabId === initialTabId && !currentTab.dirty));
   const pauseUpdateNotice = fileNotice === updatedNotice && (!startupReady || showingWelcome || !!dialog);
-  useEffect(() => (fileNotice && !checkingSave && !pauseUpdateNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined),
-    [fileNotice, pauseUpdateNotice, checkingSave]);
+  useEffect(() => {
+    if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice) {
+      return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
+    }
+  }, [fileNotice, pauseUpdateNotice, checkingSave]);
   // A notice about a drawing (such as a save warning naming its file) belongs to the tab that was active when it
   // appeared. Switching to another tab clears it, so it never sits over a different drawing. A notice set in the
   // same update as the switch (a new or duplicated tab) belongs to the new tab. Update notices are not about a tab.
@@ -7338,7 +7371,7 @@ export const App: React.FC = () => {
           clearAllCommands();
           recordUsageFileOpen('svg');
           writeLogs([
-            `Opened "${file.name}" (${res.entityCount} entities, ${res.doc.layers.length} layers) [Vector SVG].`,
+            `Opened "${file.name}" (${drawingCounts(res.entityCount, res.doc.layers.length)}) [Vector SVG].`,
             ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
           ], true);
           return;
@@ -7526,7 +7559,7 @@ export const App: React.FC = () => {
         recordUsageFileOpen(lower);
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
-          `Opened "${file.name}" (${opened.entities.length} entities, ${sourceLayerCount ?? opened.layers.length} layers)${extraMsg}.`,
+          `Opened "${file.name}" (${drawingCounts(opened.entities.length, sourceLayerCount ?? opened.layers.length)})${extraMsg}.`,
         ], true);
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
@@ -8677,9 +8710,10 @@ export const App: React.FC = () => {
           return;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
-        // Printable characters (other than Space) never activate HTML buttons, so also forward from Ribbon/QAT buttons.
-        const onHeaderButton = Boolean(target && target.tagName === 'BUTTON' && target.closest('.cad-header, .cad-ribbon'));
-        if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !inCli && (!onInteractiveControl || (onHeaderButton && e.key !== ' '))) {
+        // Dock tabs, like Ribbon buttons, keep Enter/Space but allow typing a CAD command.
+        const onCommandButton = target?.tagName === 'BUTTON' &&
+          (target.hasAttribute('data-dock-tab') || target.closest('.cad-header, .cad-ribbon'));
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !inCli && (!onInteractiveControl || (onCommandButton && e.key !== ' '))) {
           cliInputRef.current?.focus();
         }
       }
@@ -10333,7 +10367,14 @@ export const App: React.FC = () => {
                   </div>
                 )}
                 {fileNotice && (
-                  <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice">
+                  <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice"
+                    ref={fileNoticeRef}
+                    onKeyDown={e => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setFileNotice(null);
+                      }
+                    }}>
                     <span className="sw-update-banner__text">{fileNotice}</span>
                     {fileNotice === copyRequiredNotice && copyRequiredTab.current === currentTab.tabId && (
                       <button type="button" className="sw-update-banner__btn" onClick={() => {
