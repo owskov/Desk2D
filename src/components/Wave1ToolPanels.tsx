@@ -19,7 +19,6 @@ import {
   entityBBox,
   friendlyEntityTypeName,
   loadCustomSpellDictionary,
-  parseNumberExpr,
   purgeDocument,
   removeCustomSpellWord,
   setCurrentDimStyle,
@@ -38,6 +37,7 @@ import { createVerbFirstPickState, placementBlockedReason } from '../engine/anno
 import type { ActiveCommandState } from '../engine/commandRunner';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { evaluateQuickCalc, MM_PER_UNIT } from '@core/quickCalcExpr';
 
 export interface FindMatchItem {
   key: string;
@@ -604,47 +604,83 @@ export const NamedViewsPanel: React.FC<NamedViewsPanelProps> = ({
   );
 };
 
-export const QuickCalcPanel: React.FC<{ uiLang: AppLanguage; onClose: () => void }> = ({ uiLang, onClose }) => {
+export const QuickCalcPanel = React.memo(function QuickCalcPanel({
+  open, drawingUnit, uiLang, onClose,
+}: { open: boolean; drawingUnit: CadUnit; uiLang: AppLanguage; onClose: () => void }) {
   const { tr } = useUiI18n();
-  const [expr, setExpr] = useState('25.4 * 12');
-  const [uVal, setUVal] = useState(100);
-  const [fromU, setFromU] = useState<CadUnit>('mm');
-  const [toU, setToU] = useState<CadUnit>('in');
+  const [expr, setExpr] = useState('');
+  const [uVal, setUVal] = useState<number | null>(null);
+  // Follow the drawing until the user starts a conversion. Keep its units with the draft.
+  const [units, setUnits] = useState<{ from: CadUnit; to: CadUnit } | null>(null);
+  if (!open) return null;
 
-  const result = parseNumberExpr(expr);
-  const toMm: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
-  const converted = (uVal * toMm[fromU]) / toMm[toU];
+  const defaultTo: CadUnit = drawingUnit === 'in' || drawingUnit === 'ft' ? 'mm' : 'in';
+  const { from, to } = units ?? { from: drawingUnit, to: defaultTo };
+  const calc = evaluateQuickCalc(expr, drawingUnit);
+  const rounded = calc.ok ? Number(calc.value.toFixed(6)) : null;
+  const resultUnit = !calc.ok || calc.dim === 0 ? '' : calc.dim === 1 ? drawingUnit : `${drawingUnit}²`;
+  const invalidReason = calc.ok || calc.reason === 'empty' ? null : calc.reason;
+  const converted = uVal === null ? null : (uVal * MM_PER_UNIT[from]) / MM_PER_UNIT[to];
 
   return (
     <ToolDock
       id="calc"
-      title={tr("CAD QuickCalc")}
+      title={tr("QuickCalc")}
       commandBadge="CAL"
       uiLang={uiLang}
       onClose={onClose}
     >
       <div className="tool-dock-form">
         <label>
-          {tr("Arithmetic Expression (e.g. 1250/4 + 32.5)")}
-          <input type="text" data-autofocus="true" value={expr} onChange={(e) => setExpr(e.target.value)} />
+          {tr("Expression (e.g. 1250/4 + 32.5 or 3.75 in + 10 mm)")}
+          <input type="text" data-autofocus="true" placeholder="3.75 in + 10 mm" value={expr} onChange={(e) => setExpr(e.target.value)} />
         </label>
-        <div className="prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4 }}>
+        <div className="prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4, flexWrap: 'wrap', gap: '4px 8px' }}>
           <span>{tr("Result")}</span>
-          <strong style={{ color: 'var(--green)', fontSize: 14 }}>
-            {result !== null ? Number(result.toFixed(6)) : 'Invalid expression'}
+          <strong data-quickcalc-result="" style={{ color: invalidReason ? 'var(--red)' : 'var(--green)', fontSize: 14, whiteSpace: 'nowrap' }}>
+            {rounded !== null ? `${rounded}${resultUnit ? ` ${resultUnit}` : ''}` : invalidReason ? tr("Invalid expression") : '—'}
           </strong>
+        </div>
+        {invalidReason && (
+          <div className="prop-hint" role="status" style={{ marginTop: 0 }}>
+            {invalidReason === 'units'
+              ? tr("Give every length a unit, e.g. 3.75 in + 10 mm. A number without a unit is not a length.")
+              : tr("Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.")}
+          </div>
+        )}
+        <div className="prop-kv" style={{ flexWrap: 'wrap', gap: '4px 8px', alignItems: 'center' }}>
+          <span>{tr("Drawing units")}</span>
+          <strong style={{ whiteSpace: 'nowrap' }}>{drawingUnit}</strong>
+          {rounded !== null && calc.ok && calc.dim < 2 && (
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 11 }}
+              onClick={() => {
+                // A length result is in drawing units, so convert from them.
+                if (calc.dim === 1) setUnits({ from: drawingUnit, to: to === drawingUnit ? defaultTo : to });
+                else if (!units) setUnits({ from, to });
+                setUVal(rounded);
+              }}
+            >
+              {tr("Use in converter")} ↓
+            </button>
+          )}
         </div>
         <div className="prop-section-title" style={{ marginTop: 8 }}>
           {tr("Engineering Unit Converter")}
         </div>
         <div className="grid-2">
-          <label>
+          <label className="span-2">
             {tr("Value")}
-            <NumberInput value={uVal} onChange={(e) => setUVal(Number(e.target.value))} />
+            <NumberInput value={uVal ?? ''} placeholder="100" onChange={(e) => {
+              if (!units) setUnits({ from, to });
+              setUVal(Number(e.target.value));
+            }} />
           </label>
           <label>
             {tr("From")}
-            <select value={fromU} onChange={(e) => setFromU(e.target.value as CadUnit)}>
+            <select value={from} onChange={(e) => setUnits({ from: e.target.value as CadUnit, to })}>
               <option value="mm">mm</option>
               <option value="cm">cm</option>
               <option value="m">m</option>
@@ -654,7 +690,7 @@ export const QuickCalcPanel: React.FC<{ uiLang: AppLanguage; onClose: () => void
           </label>
           <label>
             {tr("To")}
-            <select value={toU} onChange={(e) => setToU(e.target.value as CadUnit)}>
+            <select value={to} onChange={(e) => setUnits({ from, to: e.target.value as CadUnit })}>
               <option value="mm">mm</option>
               <option value="cm">cm</option>
               <option value="m">m</option>
@@ -662,17 +698,17 @@ export const QuickCalcPanel: React.FC<{ uiLang: AppLanguage; onClose: () => void
               <option value="ft">ft</option>
             </select>
           </label>
-          <div className="prop-kv" style={{ alignSelf: 'end', padding: '6px 8px', background: 'var(--bg-chrome)', borderRadius: 4 }}>
-            <span>{tr("Converted")}</span>
-            <strong style={{ color: 'var(--accent)' }}>
-              {converted.toFixed(4)} {toU}
+          <div className="span-2 prop-kv" style={{ flexWrap: 'wrap', gap: '4px 8px', padding: '6px 8px', background: 'var(--bg-chrome)', borderRadius: 4 }}>
+            <span style={{ whiteSpace: 'nowrap' }}>{tr("Converted")}</span>
+            <strong style={{ color: 'var(--accent)', whiteSpace: 'nowrap' }}>
+              {converted === null ? '—' : converted.toFixed(4)} {to}
             </strong>
           </div>
         </div>
       </div>
     </ToolDock>
   );
-};
+});
 
 interface PurgePanelProps {
   doc: CadDocument;
@@ -2306,9 +2342,6 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
         onDelete={onDeleteNamedView}
       />
     );
-  }
-  if (panel.id === 'calc') {
-    return <QuickCalcPanel uiLang={uiLang} onClose={onClose} />;
   }
   if (panel.id === 'purge') {
     return (

@@ -2989,8 +2989,59 @@ const UnitsModal: React.FC<{
           </select>
         </label>
         <label>{__tr("Display Precision (decimals)")}<NumberInput min={0} max={6} value={s.precision} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, precision: Number.isFinite(v) ? Math.max(0, Math.min(6, Math.round(v))) : 2 }); }} /></label>
-        <label>{__tr("Grid Spacing")}<NumberInput min={0.001} max={1000000000} step="any" value={s.gridSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, gridSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.gridSpacing }); }} /></label>
-        <label>{__tr("Grid Snap Spacing")}<NumberInput min={0.001} max={1000000000} step="any" value={s.snapSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, snapSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.snapSpacing }); }} /></label>
+        {s.units !== settings.units && (() => {
+          const unitToMm: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+          const typicalGrid: Record<CadUnit, { grid: number; snap: number }> = {
+            mm: { grid: 10, snap: 5 },
+            cm: { grid: 1, snap: 0.5 },
+            m: { grid: 0.1, snap: 0.05 },
+            in: { grid: 1, snap: 0.25 },
+            ft: { grid: 1, snap: 0.25 },
+          };
+          const factor = unitToMm[settings.units] / unitToMm[s.units];
+          const factorText = Number(factor.toPrecision(6)).toString();
+          const typical = typicalGrid[s.units];
+          const matchesTypical = s.gridSpacing === typical.grid && s.snapSpacing === typical.snap;
+          return (
+            <div
+              className="span-2"
+              role="status"
+              style={{
+                background: 'var(--bg-chrome)',
+                border: '1px solid var(--amber)',
+                borderLeft: '3px solid var(--amber)',
+                borderRadius: 4,
+                padding: '8px 10px',
+                fontSize: 12,
+                lineHeight: 1.4,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div>
+                <strong>{settings.units} → {s.units}</strong> · {__tr("Changing units does not scale geometry.")}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                {__tr("Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry")} (×{factorText}).
+              </div>
+              {!matchesTypical && (
+                <div>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ padding: '3px 8px', fontSize: 11 }}
+                    onClick={() => setS({ ...s, gridSpacing: typical.grid, snapSpacing: typical.snap })}
+                  >
+                    {__tr("Set typical grid")} ({typical.grid} / {typical.snap} {s.units})
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+        <label>{__tr("Grid Spacing")} ({s.units})<NumberInput min={0.001} max={1000000000} step="any" value={s.gridSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, gridSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.gridSpacing }); }} /></label>
+        <label>{__tr("Grid Snap Spacing")} ({s.units})<NumberInput min={0.001} max={1000000000} step="any" value={s.snapSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, snapSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.snapSpacing }); }} /></label>
         <label>{__tr("Global LTSCALE")}<NumberInput step="any" min={0.001} max={1000000} value={s.ltscale} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, ltscale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : s.ltscale }); }} /></label>
         <label>
           {__tr("Point Marker Style (PDMODE)")}

@@ -4282,5 +4282,14 @@
   "Wire": "Kablo",
   "Pin": "Uç",
   "Signal": "Sinyal",
-  "Hover to highlight a wire. Click a row to replace the selection.": "Bir kabloyu vurgulamak için satırın üzerine gelin. Seçimi değiştirmek için bir satıra tıklayın."
+  "Hover to highlight a wire. Click a row to replace the selection.": "Bir kabloyu vurgulamak için satırın üzerine gelin. Seçimi değiştirmek için bir satıra tıklayın.",
+  "Expression (e.g. 1250/4 + 32.5 or 3.75 in + 10 mm)": "İfade (ör. 1250/4 + 32.5 veya 3.75 in + 10 mm)",
+  "Give every length a unit, e.g. 3.75 in + 10 mm. A number without a unit is not a length.": "Her uzunluğa bir birim verin, ör. 3.75 in + 10 mm. Birimsiz bir sayı uzunluk değildir.",
+  "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "Sayılar, + - * / ( ) ve mm, cm, m, in veya ft birimlerini kullanın.",
+  "Changing units does not scale geometry.": "Birimleri değiştirmek geometriyi ölçeklendirmez.",
+  "Drawing units": "Çizim birimleri",
+  "Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry": "Mevcut koordinatlar ve ızgara sayıları değerlerini korur. Geometriyi yeniden boyutlandırmak için SCALE kullanın",
+  "Invalid expression": "Geçersiz ifade",
+  "Set typical grid": "Tipik ızgarayı ayarla",
+  "Use in converter": "Dönüştürücüde kullan"
 }

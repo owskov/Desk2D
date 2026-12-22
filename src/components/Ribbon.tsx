@@ -165,7 +165,8 @@ const ToolBtn: React.FC<{
   annotateWord?: string;
   cmd: string;
   label: string;
-  icon?: string;
+  ariaLabel?: string;
+  icon?: string | false;
   large?: boolean;
   onClick?: () => void;
   title?: string;
@@ -175,12 +176,14 @@ const ToolBtn: React.FC<{
   suppressHintOnClick?: boolean;
   /** Plain-language explanation shown in the tooltip before the command hint. */
   desc?: string;
-}> = React.memo(({ cmd, label, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc, annotateWord }) => {
+  /** Shows the button as active while the panel it opens is open. */
+  open?: boolean;
+}> = React.memo(({ cmd, label, ariaLabel, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc, annotateWord, open }) => {
   const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
   const highlight = useRibbonButtonHighlight(effectiveHintCmd);
-  const active = activeCommand === cmd;
+  const active = open || activeCommand === cmd;
   const highlightClass =
     highlight === 'spotlight'
       ? 'cli-hint-spotlight'
@@ -207,8 +210,8 @@ const ToolBtn: React.FC<{
   return (
     <button
       type="button"
+      aria-label={ariaLabel ?? (parts ? localizedLabel : undefined)}
       data-ribbon-cmd={effectiveHintCmd ?? undefined}
-      aria-label={parts ? localizedLabel : undefined}
       data-cli-highlight={highlight ?? undefined}
       className={`cad-tool-btn ${large ? 'large' : 'compact'} ${active ? 'active' : ''}${highlightClass ? ` ${highlightClass}` : ''}`}
       onClick={(e) => {
@@ -224,7 +227,7 @@ const ToolBtn: React.FC<{
       }}
       title={computedTitle}
     >
-      <CadIcon name={icon ?? cmd} size={large ? 20 : 15} />
+      {icon !== false && <CadIcon name={icon ?? cmd} size={large ? 20 : 15} />}
       {parts ? (
         <span data-annotate-word={cmd}>{parts[0]}<span aria-hidden="true" />{parts[1]}</span>
       ) : <span>{localizedLabel}</span>}
@@ -349,6 +352,8 @@ interface RibbonProps {
   hiddenRibbonTabs?: readonly RibbonTabId[];
   onUpdateHiddenRibbonTabs?: (hiddenTabs: RibbonTabId[]) => void;
   quickMeasureActive: boolean;
+  /** The QuickCalc tool panel is open. */
+  quickCalcOpen?: boolean;
   onRunCommand: (cmd: string) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -1020,7 +1025,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIST" label="Dist" />
                   <ToolBtn cmd="AREA" label="Area" />
-                  <ToolBtn cmd="CAL" label="Calc" icon="DIST" onClick={() => props.onOpenDialog('calc')} />
+                  <ToolBtn cmd="CAL" label="Calc" icon="DIST" open={props.quickCalcOpen} onClick={() => props.onOpenDialog('calc')} />
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="GROUP" label="Group" icon="BLOCK" />
@@ -1547,7 +1552,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </RibbonHintButton>
                 <ToolBtn cmd="DIST" label="Distance" large />
                 <ToolBtn cmd="AREA" label="Area" large />
-                <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" large onClick={() => props.onOpenDialog('calc')} />
+                <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" large open={props.quickCalcOpen} onClick={() => props.onOpenDialog('calc')} />
                 <div className="ribbon-col">
                   <ToolBtn cmd="ID" label="ID Point" icon="POINT" />
                   <ToolBtn cmd="LIST" label="List Info" icon="TEXT" />
@@ -1781,7 +1786,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="PURGE" label={tr("Purge")} icon="ERASE" />
                   <ToolBtn cmd="OVERKILL" label={tr("Overkill")} icon="TRIM" />
-                  <ToolBtn cmd="UNITS" label={tr("Units & Scale")} onClick={() => props.onOpenDialog('units')} />
+                  <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
+                    <span style={{ color: 'var(--accent)', fontSize: 10, fontWeight: 500 }}>
+                      {doc.settings.units}
+                    </span>
+                    <ToolBtn
+                      cmd="UNITS"
+                      icon={false}
+                      label={tr("Units & Scale")}
+                      ariaLabel={`${tr("Units & Scale")} ${doc.settings.units}`}
+                      onClick={() => props.onOpenDialog('units', 'drawingUnits')}
+                    />
+                  </label>
                 </div>
               </div>
               <div className="ribbon-group-title">{tr("Cleanup & Setup")}</div>

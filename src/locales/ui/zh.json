@@ -4283,5 +4283,14 @@
   "Wire": "导线",
   "Pin": "端子",
   "Signal": "信号",
-  "Hover to highlight a wire. Click a row to replace the selection.": "将鼠标悬停在某行上可高亮显示导线。单击某行可替换当前选择。"
+  "Hover to highlight a wire. Click a row to replace the selection.": "将鼠标悬停在某行上可高亮显示导线。单击某行可替换当前选择。",
+  "Expression (e.g. 1250/4 + 32.5 or 3.75 in + 10 mm)": "表达式（例如 1250/4 + 32.5 或 3.75 in + 10 mm）",
+  "Give every length a unit, e.g. 3.75 in + 10 mm. A number without a unit is not a length.": "请为每个长度指定单位，例如 3.75 in + 10 mm。没有单位的数字不是长度。",
+  "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "请使用数字、+ - * / ( ) 以及单位 mm、cm、m、in 或 ft。",
+  "Changing units does not scale geometry.": "更改单位不会缩放几何图形。",
+  "Drawing units": "图纸单位",
+  "Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry": "现有坐标和栅格数值保持不变。请使用 SCALE 调整几何图形大小",
+  "Invalid expression": "无效表达式",
+  "Set typical grid": "设置典型栅格",
+  "Use in converter": "在换算器中使用"
 }

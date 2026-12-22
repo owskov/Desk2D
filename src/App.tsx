@@ -391,7 +391,7 @@ import {
 } from '@core/sidePanelLayout';
 import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
-import { ToolDockHost } from './components/Wave1ToolPanels';
+import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
@@ -9384,6 +9384,7 @@ export const App: React.FC = () => {
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         quickMeasureActive={quickMeasureActive}
+        quickCalcOpen={toolPanel?.id === 'calc'}
         onRunCommand={stableRibbonRunCommand}
         onUndo={() => handleUndo()}
         onRedo={() => handleRedo()}
@@ -10002,7 +10003,9 @@ export const App: React.FC = () => {
           />
         )}
 
-        {toolPanel && (
+        {/* Keep calculator entries in this window while its dock is closed. */}
+        <QuickCalcPanel drawingUnit={doc.settings.units} open={toolPanel?.id === 'calc'} uiLang={uiLang} onClose={closeToolPanel} />
+        {toolPanel && toolPanel.id !== 'calc' && (
           <ToolDockHost
             panel={toolPanel}
             doc={doc}
@@ -10427,7 +10430,7 @@ export const App: React.FC = () => {
           if (space !== doc.activeSpace) setSelectedIds(new Set());
           commitDocChange((d) => ({ ...d, activeSpace: space }), false);
         }}
-        onOpenUnits={() => openModal('units')}
+        onOpenUnits={() => openModal('units', 'drawingUnits')}
         uiLang={uiLang}
         onToggleLanguage={handleToggleLanguage}
         onSelectLanguage={handleSelectLanguage}
@@ -11054,7 +11057,12 @@ export const App: React.FC = () => {
         onApplyFileAssociations={applyFileAssociations}
         onOpenWindowsDefaultApps={openWindowsDefaultApps}
         onUpdateSuppressDefaultAppPrompt={handleUpdateSuppressDefaultAppPrompt}
-        onUpdateSettings={updateSettings}
+        onUpdateSettings={(patch) => {
+          updateSettings(patch);
+          if (patch.units && patch.units !== doc.settings.units) {
+            appendLogs([`${trUi("Units", uiLang)} ${doc.settings.units} → ${patch.units}. ${trUi("Changing units does not scale geometry.", uiLang)}`]);
+          }
+        }}
         onUpdateDimStyle={updateDimStyle}
         onOpenDimStyles={() => openToolPanel('styles', 'dim')}
         onUxOverlayChange={setUxOverlay}
