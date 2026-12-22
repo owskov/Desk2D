@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.34] - 2026-12-22
+
+### Fixed
+
+- LIST shows the newest report in full, supports selection after it starts and cancels a pending grip placement. LIST and DWGCOMPARE messages are shown in Danish.
+- The Array and Polar Array panel blocks empty fields and a 1×1 rectangular array, closes on the first Esc, keeps the polar centre controls and snap labels readable and translates its undo entries.
+- PDFCLIP lets you pick a selectable underlay after it starts, explains locked underlays, tells clip targets apart, shows cropped boundaries, keeps undo and redo and shows its flow in Danish.
+- The WIREREPORT wire list sits beside the live drawing, outlines the active wire, names wire terminals, shows properties for several selected wires and is shown in Danish.
+- Distance, duplicate and save receipts and selection guidance appear in the app language, and file notices and results stay clear of the drawing and the command history.
+- The relay coil symbol no longer carries a fixed "K1" text.
+- Drawing units open from the status bar and Output, QuickCalc shows lengths with their unit and accepts unit suffixes, and UNITS explains that changing units does not scale the drawing.
+- In narrower windows the top bar uses short labels and hides the Desk2D logo at 1280 px, and Home and Annotate tools fit across desktop widths with visible keyboard focus.
+
 ## [1.0.0-beta.33] - 2026-12-22
 
 ### Added
