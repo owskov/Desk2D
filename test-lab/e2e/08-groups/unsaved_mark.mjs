@@ -179,14 +179,16 @@ export default {
       });
 
       await recordStep('Leave the page', 'Browser close', 'beforeunload follows the mark', async () => {
-        // The page guards dismiss every native dialog ("Stay on page") and log it.
-        const leaveWarnings = () => guards.telemetry.nativeDialogs.filter(d => d.type === 'beforeunload').length;
-        const before = leaveWarnings();
-        await page.close({ runBeforeUnload: true });
-        await page.waitForTimeout(500);
-        assert(leaveWarnings() === before + 1 && !page.isClosed(), 'Leaving with a real change must warn');
+        // What the browser asks the page when the user closes the window or tab: may it leave without a warning?
+        const leaveWarns = () => page.evaluate(async () => {
+          // Let React finish the effects of the last render first.
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const e = new Event('beforeunload', { cancelable: true });
+          window.dispatchEvent(e);
+          return e.defaultPrevented;
+        });
+        assert(await leaveWarns(), 'Leaving with a real change must warn');
         // Back to the saved content in every open tab: nothing to warn about.
-        await page.locator('.doc-tab').first().waitFor();
         const tabs = await page.locator('.doc-tab').evaluateAll(els => els.map(e => e.getAttribute('title')));
         for (const t of tabs.filter(x => x.includes(' *'))) {
           const name = t.split(' *')[0];
@@ -198,12 +200,12 @@ export default {
         await draw();
         await undo();
         await expectMark('MarkH.f2d', false, 'Undo back to the saved drawing must clear the mark');
-        const quiet = leaveWarnings();
+        assert(!(await leaveWarns()), 'Leaving without a real change must not warn');
+        await redo();
+        await expectMark('MarkH.f2d', true, 'Redo of the edit must set the mark again');
+        assert(await leaveWarns(), 'Leaving after Redo must warn again');
         assert(!guards.telemetry.pageErrors.length, 'Unexpected runtime errors');
-        await page.close({ runBeforeUnload: true });
-        await page.waitForTimeout(500);
-        assert(leaveWarnings() === quiet && page.isClosed(), 'Leaving without a real change must not warn');
-        return 'The page warned while a change existed and closed quietly after Undo back to the file';
+        return 'Leaving warned while a change existed, not after Undo back to the file, and again after Redo';
       });
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
