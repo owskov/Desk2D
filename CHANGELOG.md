@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.36] - 2026-12-23
+
+### Changed
+
+- Release and CI macOS jobs run on the standard Intel runner and still build the Universal app. Apple Silicon checks run in a separate, non-blocking workflow, and the runner diagnostics explain GitHub capacity cancellations and runners lost mid-job.
+
+### Fixed
+
+- ROTATE Reference measures the reference angle from two picks with object snap, offers precise line angles, tells polar tracking apart and keeps the preview and polar guide visible and aligned with the typed target. Typed references are protected, and text that is neither degrees nor a choice in the reference picks reports "Invalid input".
+- MOVE, COPY, SCALE, MIRROR and ROTATE show their select step, prompts, choices and results in Danish in the Danish UI. ROTATE and SCALE accept K/Kopi, and MIRROR accepts J/Ja and N/Nej and reports any other answer instead of treating it as No.
+- A click at the SCALE Reference length step measures the reference length from the base point instead of ending the command.
+- On narrow desktops (1000–1260 px) with many layout tabs, the status controls stay in view and only the layout tab strip scrolls. Escape in a reopened Quick setup returns focus to the Welcome button, and a focused Home scroll button pages with the arrow keys.
+- The CLI PNG preview accepts a finished image when headless Chrome hangs, retries once and reports why rasterization failed instead of claiming that no browser was found.
+- Test lab: the symbol library workflow stays valid at 1280 and 1920 px, and symbol deletion is deterministic.
+
 ## [1.0.0-beta.35] - 2026-12-22
 
 ### Changed

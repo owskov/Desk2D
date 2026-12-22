@@ -2,6 +2,47 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.36",
+      "storeNotesEn": "ROTATE Reference measures the reference angle from two picks with object snap, MOVE, COPY, SCALE, MIRROR and ROTATE speak Danish in the Danish UI, and a click at SCALE Reference measures the length. The status bar stays in view on narrow desktops with many layout tabs.",
+      "storeNotesDa": "ROTATE Reference måler referencevinklen ud fra to klik med objektsnap, MOVE, COPY, SCALE, MIRROR og ROTATE taler dansk i den danske brugerflade, og et klik ved SCALE Reference måler længden. Statuslinjen bliver synlig på smalle skærme med mange layoutfaner.",
+      "date": "2026-12-23",
+      "status": "released",
+      "headlineEn": "ROTATE Reference, Danish modify commands, SCALE Reference by click and narrow-desktop status bar",
+      "headlineDa": "ROTATE Reference, danske redigeringskommandoer, SCALE Reference med klik og statuslinje på smalle skærme",
+      "summaryEn": "ROTATE Reference measures the reference angle from two picks with object snap and keeps its preview aligned with the typed target. MOVE, COPY, SCALE, MIRROR and ROTATE show their steps and choices in Danish, a click at SCALE Reference measures the length, and the status controls stay in view on narrow desktops with many layout tabs.",
+      "summaryDa": "ROTATE Reference måler referencevinklen ud fra to klik med objektsnap og holder forhåndsvisningen i takt med den indtastede vinkel. MOVE, COPY, SCALE, MIRROR og ROTATE viser deres trin og valg på dansk, et klik ved SCALE Reference måler længden, og statusknapperne bliver synlige på smalle skærme med mange layoutfaner.",
+      "highlights": [
+        {
+          "tagEn": "Editing",
+          "tagDa": "Redigering",
+          "commands": ["ROTATE"],
+          "en": "ROTATE Reference measures the reference angle from two picks with object snap, offers precise line angles, keeps the preview visible and reports invalid text in the reference picks.",
+          "da": "ROTATE Reference måler referencevinklen ud fra to klik med objektsnap, tilbyder præcise linjevinkler, holder forhåndsvisningen synlig og melder ugyldig tekst i referencevalgene."
+        },
+        {
+          "tagEn": "Editing",
+          "tagDa": "Redigering",
+          "commands": ["MOVE", "COPY", "SCALE", "MIRROR", "ROTATE"],
+          "en": "MOVE, COPY, SCALE, MIRROR and ROTATE show their select step, prompts and results in Danish. ROTATE and SCALE accept K/Kopi, and MIRROR accepts J/Ja and N/Nej.",
+          "da": "MOVE, COPY, SCALE, MIRROR og ROTATE viser markeringstrin, prompter og resultater på dansk. ROTATE og SCALE accepterer K/Kopi, og MIRROR accepterer J/Ja og N/Nej."
+        },
+        {
+          "tagEn": "Editing",
+          "tagDa": "Redigering",
+          "commands": ["SCALE"],
+          "en": "A click at the SCALE Reference length step measures the length from the base point instead of ending the command.",
+          "da": "Et klik ved SCALE Reference-længden måler længden fra basispunktet i stedet for at afslutte kommandoen."
+        },
+        {
+          "tagEn": "Interface",
+          "tagDa": "Brugerflade",
+          "commands": [],
+          "en": "At 1000–1260 px with many layout tabs the status controls stay in view. Escape in Quick setup returns focus to Welcome, and the Home scroll buttons page with the arrow keys.",
+          "da": "Ved 1000–1260 px med mange layoutfaner bliver statusknapperne synlige. Esc i Hurtigopsætning sender fokus tilbage til Velkomst, og Home-båndets rulleknapper bladrer med piletasterne."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.35",
       "storeNotesEn": "DWG save notices name the layers and objects whose colors change, FILLET explains each step and a valid radius, and the tab mark follows unsaved drawing settings. Extended anonymous usage statistics are on by default with a one-click opt-out.",
       "storeNotesDa": "Beskeden ved DWG-gem nævner de lag og objekter, der skifter farve, FILLET forklarer hvert trin og en gyldig radius, og fanens mærke følger ændrede tegningsindstillinger. Udvidet anonym brugsstatistik er slået til som standard og kan slås fra med ét klik.",
