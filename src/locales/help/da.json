@@ -942,7 +942,7 @@
         "handlingsplan"
       ],
       "steps": [
-        "Laser-Heal er en Preview-funktion: slå Settings → Show Preview / Experimental Features til. Åbn derefter fanen Output → AI → Laser (ved siden af Laserrens) eller Værktøjer → AI → Laser, eller skriv LASERHEAL. Handlingsplanen vises i AI → Laser-studiet under fillisten.",
+        "Laser-Heal er en Preview-funktion: slå Settings → Show Preview / Experimental Features til. Åbn derefter fanen Output → AI → Laser (under Eksportér DXF) eller Værktøjer → AI → Laser, eller skriv LASERHEAL. Handlingsplanen vises i AI → Laser-studiet under fillisten.",
         "Læs Laser-Heal-handlingsplanen under fillisten. Angiv snitbredden (kerf, typisk 0,1–0,3 mm): hver regel får en anbefalet værdi ud fra den. Hver regel viser antal fund, anbefalingen og Din værdi — fjern fluebenet for at springe en regel over, eller skriv din egen værdi. Tegningen ændres endnu ikke.",
         "Forudindstillingen sætter også de tilsvarende flueben i Laser-Heal-planen; gab-, kurve- og brobredder redigeres i planen.",
         "Klik Udfør på tegningen for at erstatte det aktive lærred med rene CUT/SCORE/ENGRAVE-lag i ét Fortryd-trin (Ctrl+Z) — visningen zoomer til resultatet. En fil, du har tilføjet, placeres ved siden af den eksisterende tegning; med flere filer træder studiet til side, så du kan tjekke resultatet, og Tilbage henter batchen igen. Eller klik Gem for at eksportere laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enkelt fil eller batch-ZIP + CSV/JSON-rapport)."

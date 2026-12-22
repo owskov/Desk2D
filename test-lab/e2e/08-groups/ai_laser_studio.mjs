@@ -1319,7 +1319,7 @@ export default {
           await ctx.waitRaf(page);
           const sel = (await summary()).selectionIds;
           assert(sel.length === 4, `Window selection should pick plate + 2 holes + slit, got ${sel.length}`);
-          // Also reachable where laser users look first: Output, next to Laser Clean (UX test R1).
+          // Also reachable on Output (Preview): AI → Laser under Export DXF (UX test R1; Suite 07 7.1 width at 1280 px).
           const studio = await openAilaser('Output');
           await page.locator('[data-testid="ailaser-heal"]').waitFor({ state: 'visible', timeout: 8000 });
           await waitHealReady();

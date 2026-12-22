@@ -52,7 +52,19 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
     expect(ribbonSource.match(/cmd="LASERHEAL"/g)?.length).toBe(1);
     expect(ribbonSource.match(/cmd="AILASER"/g)?.length).toBe(1);
     expect(ribbonSource).toMatch(/\{feat\('laser_heal'\) && \(\s*<ToolBtn\s+cmd="LASERHEAL"/);
-    expect(ribbonSource).toMatch(/\(feat\('dxf_laser_cleanup'\) \|\| feat\('laser_heal'\)\)/);
+    // Core Output layout is unchanged: Laser Clean stays in the Split Parts / 2D Nesting column (no extra column), and
+    // the Preview button fills the third row of the two-button Export DWG / DXF column, so Output does not widen and
+    // clip at 1280 px with Preview on (sealed Suite 07 7.1).
+    const col = (cmd: string): string => {
+      const at = ribbonSource.indexOf(`cmd="${cmd}"`);
+      const start = ribbonSource.lastIndexOf('<div className="ribbon-col">', at);
+      return ribbonSource.slice(start, ribbonSource.indexOf('</div>', at));
+    };
+    expect(col('LASERCLEAN')).toContain('cmd="NEST"');
+    expect(col('LASERCLEAN')).toContain('cmd="SPLITPARTS"');
+    expect(col('LASERHEAL')).toContain('cmd="DXFOUT"');
+    expect(col('LASERHEAL')).toContain('cmd="DWGOUT"');
+    expect(ribbonSource).not.toMatch(/feat\('dxf_laser_cleanup'\) \|\| feat\('laser_heal'\)/);
   });
 
   it('LASERHEAL opens the studio in Preview and is refused with a how-to in Core', () => {

@@ -907,7 +907,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal es una función Preview: activa Settings → Show Preview / Experimental Features. Después abre Salida → AI → Láser (junto a Limp. láser) o Herramientas → AI → Láser, o escribe LASERHEAL. El plan de acción aparece en el Estudio AI → Láser, debajo de la lista de archivos.",
+        "Laser-Heal es una función Preview: activa Settings → Show Preview / Experimental Features. Después abre Salida → AI → Láser (debajo de Exportar DXF) o Herramientas → AI → Láser, o escribe LASERHEAL. El plan de acción aparece en el Estudio AI → Láser, debajo de la lista de archivos.",
         "Lea el plan de acción Laser-Heal bajo la lista de archivos. Indique el ancho de corte (kerf, normalmente 0,1–0,3 mm): cada regla obtiene de él un valor recomendado. Cada regla muestra cuántos puntos encontró, la recomendación y Su valor; desmarque una regla para omitirla o escriba su propio valor. El dibujo todavía no cambia.",
         "El preajuste también marca las reglas Laser-Heal correspondientes; los valores de huecos, curvas y puentes se editan en el plan.",
         "Pulse Aplicar plan al dibujo para sustituir el lienzo activo por capas CUT/SCORE/ENGRAVE limpias en un solo paso de deshacer (Ctrl+Z); la vista hace zoom al resultado. Un archivo añadido se coloca junto al dibujo existente; con varios archivos el estudio se aparta para que compruebe el resultado y Volver recupera el lote. O pulse Guardar para exportar DXF R12, DXF R2000 o SVG 1:1 mm listos para láser (un archivo o ZIP por lotes + informe CSV/JSON)."

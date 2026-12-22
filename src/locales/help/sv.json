@@ -940,7 +940,7 @@
         "åtgärdsplan"
       ],
       "steps": [
-        "Laser-Heal är en Preview-funktion: slå på Settings → Show Preview / Experimental Features. Öppna sedan Utdata → AI → Laser (bredvid Laserrensning) eller Verktyg → AI → Laser, eller skriv LASERHEAL. Åtgärdsplanen visas i AI → Laser Studio under fillistan.",
+        "Laser-Heal är en Preview-funktion: slå på Settings → Show Preview / Experimental Features. Öppna sedan Utdata → AI → Laser (under Exportera DXF) eller Verktyg → AI → Laser, eller skriv LASERHEAL. Åtgärdsplanen visas i AI → Laser Studio under fillistan.",
         "Läs Laser-Heal-åtgärdsplanen under fillistan. Ange snittbredden (kerf, vanligen 0,1–0,3 mm): varje regel får ett rekommenderat värde utifrån den. Varje regel visar antal fynd, rekommendationen och Ditt värde — avmarkera en regel för att hoppa över den eller skriv ett eget värde. Ritningen ändras inte än.",
         "Förinställningen sätter också motsvarande Laser-Heal-bockar; glip-, kurv- och bryggvärden redigeras i planen.",
         "Klicka på Utför på ritningen för att ersätta den aktiva ytan med rena CUT/SCORE/ENGRAVE-lager i ett ångra-steg (Ctrl+Z) — vyn zoomar till resultatet. En fil du har lagt till placeras bredvid den befintliga ritningen; med flera filer kliver studion åt sidan så att du kan kontrollera resultatet, och Tillbaka hämtar batchen igen. Eller klicka på Spara för att exportera laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enskild fil eller batch-ZIP + CSV/JSON-rapport)."

@@ -1725,6 +1725,19 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="DWGOUT" label={tr("Export DWG")} icon="SAVE" onClick={props.onExportDwg} />
                   <ToolBtn cmd="DXFOUT" label={tr("Export DXF")} icon="SAVE" onClick={props.onExportDxf} />
+                  {/* Laser-Heal (Preview): AI → Laser with its plan, in the only two-button Output column, so it sits on the
+                      row of Laser Clean right beside it without widening Output (Suite 07 7.1 at 1280 px). Core unchanged. */}
+                  {feat('laser_heal') && (
+                    <ToolBtn
+                      cmd="LASERHEAL"
+                      label="AI → Laser"
+                      icon="TRIM"
+                      onClick={() => props.onOpenDialog('aiToLaser')}
+                      title={
+                        tr("AI → Laser Studio: convert complex Adobe Illustrator (.ai), SVG, or PDF files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
+                      }
+                    />
+                  )}
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="SAVE" hintCmd={null} label={tr("Save .f2d")} icon="SAVE" onClick={props.onSaveF2d} title={tr("Save native Desk2D .f2d project")} />
@@ -1749,27 +1762,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('nesting_2d') && (
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" onClick={() => props.onOpenDialog('nesting')} title={tr("2D True-Shape Sheet Nesting Studio (NEST)")} />
                   )}
-                </div>
-                {/* Laser tools get their own column: Laser-Heal (Preview) opens AI → Laser with its plan here, next to Laser
-                    Clean, where a laser user looks first (Laser-Heal UX test R1); max 3 buttons per Output column (RAPPORT 2.4). */}
-                {(feat('dxf_laser_cleanup') || feat('laser_heal')) && (
-                <div className="ribbon-col">
                   {feat('dxf_laser_cleanup') && (
                     <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)")} />
                   )}
-                  {feat('laser_heal') && (
-                    <ToolBtn
-                      cmd="LASERHEAL"
-                      label="AI → Laser"
-                      icon="TRIM"
-                      onClick={() => props.onOpenDialog('aiToLaser')}
-                      title={
-                        tr("AI → Laser Studio: convert complex Adobe Illustrator (.ai), SVG, or PDF files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
-                      }
-                    />
-                  )}
                 </div>
-                )}
                 {feat('cam_nesting') && (
                   <div className="ribbon-col">
                     <ToolBtn cmd="GEOMDOCTOR" label={tr("Geometry Doctor")} title={tr("CNC step 1 — clean duplicates, close tiny gaps (preview before apply)")} />
