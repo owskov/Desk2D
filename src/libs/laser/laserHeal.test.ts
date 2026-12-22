@@ -225,6 +225,23 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     expect(again.stats).toEqual(res.stats);
   });
 
+  it('a doubled outline is one wall: its hole is not a floating island, before or after (UX test R2)', () => {
+    const doc = docWith([plate(), plate(), circle(70, 30, 5)]);
+    const res = prepareAiForLaser(doc, opts({}));
+    expect(res.stats.floatingIslandsBefore).toBe(0);
+    expect(res.stats.floatingIslandsAfter).toBe(0);
+    expect(res.stats.islandsBridged).toBe(0);
+    expect(res.stats.duplicatesRemoved + res.stats.mergedOverlapGroups).toBeGreaterThan(0);
+    // With the duplicates rule off the copy stays, but the hole still gets no bridges.
+    const kept = prepareAiForLaser(doc, opts({ removeDuplicates: false, mergeOverlappingCuts: 'off' }));
+    expect(kept.stats.floatingIslandsBefore).toBe(0);
+    expect(kept.stats.floatingIslandsAfter).toBe(0);
+    expect(kept.stats.islandsBridged).toBe(0);
+    // A real island (a part inside a hole) is still found.
+    const real = prepareAiForLaser(docWith([plate(), plate(), rect(20, 10, 40, 40), rect(30, 20, 10, 10)]), opts({}));
+    expect(real.stats.floatingIslandsBefore).toBe(1);
+  });
+
   it('micro-holes: tiny holes and loose specks go, a real hole and a small real part stay', () => {
     const doc = docWith([plate(), circle(20, 20, 0.15), rect(40, 20, 0.3, 0.3), circle(70, 30, 5), circle(150, 30, 0.2), circle(160, 30, 1)]);
     const res = prepareAiForLaser(doc, opts({ healMicroHoleMm: 0.45 }));

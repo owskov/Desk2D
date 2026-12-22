@@ -1160,6 +1160,16 @@ export default {
           await waitHeal('microHoles', 3, 'Use recommended');
           assert((await page.locator('[data-testid="ailaser-heal-value-microHoles"]').inputValue()) === '0.45', 'Recommended micro-hole value at kerf 0.15 is 0.45 mm');
 
+          // A gap value below the recommendation leaves the 0.3 mm-gap square open → it goes to SCORE, and the plan says
+          // so next to the values (UX test R2: it used to happen with only a line in the summary).
+          assert((await page.locator('[data-testid="ailaser-heal-gap-hint"]').count()) === 0, 'No gap hint at the recommended value');
+          await setNumber('ailaser-heal-value-gaps', 0.1);
+          await waitHeal('gaps', 0, 'Gap value 0.1');
+          await page.locator('[data-testid="ailaser-heal-gap-hint"]').waitFor({ state: 'visible', timeout: 4000 });
+          assert(/SCORE/.test(await page.locator('[data-testid="ailaser-heal-gap-hint"]').innerText()), 'Gap hint must say the open paths go to SCORE');
+          await resetBtn.click();
+          await waitHeal('gaps', 1, 'Gap value back to recommended');
+
           // Kerf drives the recommendations: 0.08 mm → micro-hole limit 0.25 mm (holes are 0.3 → not below).
           await setNumber('ailaser-heal-kerf', 0.08);
           await waitHeal('microHoles', 0, 'Kerf 0.08');
@@ -1333,6 +1343,16 @@ export default {
           assert(added.length === 2 && Math.min(...xs) > 150.1, `Added plate must sit right of the drawing (x > 150.1): ${added.length} new, min x ${Math.min(...xs)}`);
           await page.locator('[data-testid="bfs-peek-back"]').click();
           await studio2.waitFor({ state: 'visible', timeout: 4000 });
+          // 0 Laser-Heal findings, but the base clean-up still routes an open line to SCORE: the plan must not
+          // call that file "already clean" (UX test R2).
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'open-detail.svg', mimeType: 'image/svg+xml',
+            buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="50mm" viewBox="0 0 80 50"><g fill="none" stroke="#000"><rect x="5" y="5" width="70" height="40"/><path d="M20 30 L60 30"/></g></svg>', 'utf8'),
+          });
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'open-detail' }).first().click();
+          await page.waitForFunction(() => /No Laser-Heal problems/.test(document.querySelector('[data-testid="ailaser-heal-status"]')?.textContent || ''), null, { timeout: 8000 })
+            .catch(async () => { throw new Error(`Open-detail status: ${await page.locator('[data-testid="ailaser-heal-status"]').textContent()}`); });
+          assert(!/already clean/.test(await page.locator('[data-testid="ailaser-heal-status"]').innerText()), 'A file with other repairs must not be called "already clean"');
           await page.keyboard.press('Escape');
           const confirm2 = page.locator('[data-testid="bfs-confirm-discard"]');
           if (await confirm2.isVisible().catch(() => false)) await confirm2.click();

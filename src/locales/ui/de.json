@@ -4304,5 +4304,9 @@
   "Applies to: {v0}": "Gilt für: {v0}",
   "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "Diese Stellen sind in der Nachher-Ansicht nicht markiert (die Änderung selbst wird trotzdem ausgeführt). Klicken, um sie zu markieren.",
   "not marked": "nicht markiert",
-  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Verwenden Sie einen Wert von {v0} bis {v1} mm — der vorherige Wert wurde beibehalten."
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Verwenden Sie einen Wert von {v0} bis {v1} mm — der vorherige Wert wurde beibehalten.",
+  "Unchanged (keeps its role)": "Unverändert (behält seine Rolle)",
+  "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "Grau bedeutet nur „nicht geändert“: Der Pfad behält seine Rolle und wird weiterhin geschnitten, geritzt oder graviert. Schalten Sie „Änderungen anzeigen“ aus, um die Rollen farbig zu sehen.",
+  "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "Keine Laser-Heal-Probleme für diesen Schnittspalt. {v0} weitere Reparaturen (z. B. offene Pfade zu SCORE) stehen rechts — „Plan auf Zeichnung anwenden“ führt sie ebenfalls aus.",
+  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} offene Pfade bleiben offen und gehen zu SCORE (nicht geschnitten). Ihr Lückenwert liegt unter den empfohlenen {v1} mm — erhöhen Sie ihn, wenn sie geschnitten werden sollen."
 }

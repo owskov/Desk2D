@@ -992,8 +992,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               aria-label={tr("Changes in the After view (click to show/hide)")}
               data-testid="ailaser-chg-legend"
             >
-              <span className="laser-legend-item">
-                <ChangeGlyph kind="unchanged" /> {tr("Unchanged")}
+              <span
+                className="laser-legend-item"
+                title={tr("Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.")}
+              >
+                <ChangeGlyph kind="unchanged" /> {tr("Unchanged (keeps its role)")}
               </span>
               {totalChanges === 0 ? (
                 <span className="bfs-dim" data-testid="ailaser-chg-none">
@@ -1148,6 +1151,18 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         };
     }
   };
+  /** Repairs outside the 8 Laser-Heal rules (the studio's base clean-up), as counted in the summary on the right. */
+  const otherRepairs = (res: AiLaserResult): number => {
+    const st = res.stats;
+    return (
+      st.joinedSegments +
+      st.openRoutedToScore +
+      st.openRoutedToEngrave +
+      st.openExpandedToSlots +
+      st.selfIntersectionsRepaired +
+      st.islandsMovedToMark
+    );
+  };
   const renderHealPanel = useCallback(
     (item: BatchItem<AiLaserItemResult> | null, api: BatchItemApi | null) => {
       const rec = laserHealRecommended(plan.kerfMm);
@@ -1172,6 +1187,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       } else if (res && res.allEntities.length === 0) {
         statusKind = 'err';
         status = tr("Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.");
+      } else if (total === 0 && res && otherRepairs(res) > 0) {
+        // Laser-Heal found nothing, but the studio's base repairs (open paths → SCORE, joins…) still change the
+        // file — never call it "already clean" next to "Open: 2→0" (UX test R2).
+        status = trFmt("No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.", { v0: otherRepairs(res) }, uiLang);
       } else if (total === 0) {
         statusKind = 'ok';
         status = tr("No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.");
@@ -1180,6 +1199,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       } else {
         status = trFmt("Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.", { v0: total, v1: rulesWithFindings, v2: willFix }, uiLang);
       }
+      // A gap value below the recommendation can leave a nearly closed shape open, and open paths go to SCORE: say so
+      // next to the plan instead of only in the summary (UX test R2).
+      const gapHint =
+        res && plan.on.gaps && plan.values.gaps < rec.gaps && res.stats.openRoutedToScore > 0
+          ? trFmt("{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.", { v0: res.stats.openRoutedToScore, v1: fmtMm(rec.gaps) }, uiLang)
+          : null;
       const applyDisabled = !api?.apply || !api.canApply;
       const rangeText = (min: number, max: number) =>
         trFmt("Use a value from {v0} to {v1} mm — the previous value was kept.", { v0: fmtMm(min), v1: fmtMm(max) }, uiLang);
@@ -1315,12 +1340,17 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               })}
             </tbody>
           </table>
-          {rangeNote && (
-            <div className="ailaser-heal-range" role="alert" data-testid="ailaser-heal-range">
-              {rangeNote}
-            </div>
-          )}
           <div className="ailaser-heal-foot">
+            {rangeNote && (
+              <div className="ailaser-heal-range" role="alert" data-testid="ailaser-heal-range">
+                {rangeNote}
+              </div>
+            )}
+            {gapHint && (
+              <div className="ailaser-heal-range" data-testid="ailaser-heal-gap-hint">
+                {gapHint}
+              </div>
+            )}
             <span className={`ailaser-heal-status ${statusKind}`} role="status" aria-live="polite" data-testid="ailaser-heal-status">
               {status}
             </span>

@@ -5048,6 +5048,7 @@ function buildLoopHierarchy(
     return [minXPt, maxXPt, minYPt, maxYPt];
   });
 
+  const counted: number[] = [];
   for (let i = 0; i < recs.length; i++) {
     const bbI = recs[i].bbox;
     const witnessI = witnesses[i];
@@ -5055,6 +5056,7 @@ function buildLoopHierarchy(
     let depth = 0;
     let parentIdx = -1;
     let parentArea = Infinity;
+    counted.length = 0;
     for (let j = 0; j < recs.length; j++) {
       if (i === j) continue;
       if (recs[j].area <= recs[i].area * 1.001) continue;
@@ -5081,6 +5083,25 @@ function buildLoopHierarchy(
         }
       }
       if (!allInsideOrOn) continue;
+      // A coincident copy of a container already counted (a doubled outline) is one wall, not two: counting
+      // it would turn a plain hole into a "floating island" (UX test R2: Islands 2→0 on a doubled keychain).
+      let dupOfCounted = false;
+      for (let c = 0; c < counted.length; c++) {
+        const k = counted[c];
+        const bbK = recs[k].bbox;
+        if (
+          Math.abs(bbK.minX - bbJ.minX) <= 1e-3 &&
+          Math.abs(bbK.maxX - bbJ.maxX) <= 1e-3 &&
+          Math.abs(bbK.minY - bbJ.minY) <= 1e-3 &&
+          Math.abs(bbK.maxY - bbJ.maxY) <= 1e-3 &&
+          Math.abs(recs[k].area - recs[j].area) <= recs[j].area * 0.001
+        ) {
+          dupOfCounted = true;
+          break;
+        }
+      }
+      if (dupOfCounted) continue;
+      counted.push(j);
       depth++;
       if (recs[j].area < parentArea) {
         parentArea = recs[j].area;

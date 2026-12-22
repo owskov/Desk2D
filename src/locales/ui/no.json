@@ -4304,5 +4304,9 @@
   "Applies to: {v0}": "Gjelder: {v0}",
   "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "Disse stedene er ikke markert i Etter-visningen (selve endringen utføres likevel). Klikk for å markere dem.",
   "not marked": "ikke markert",
-  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Bruk en verdi fra {v0} til {v1} mm — den forrige verdien er beholdt."
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Bruk en verdi fra {v0} til {v1} mm — den forrige verdien er beholdt.",
+  "Unchanged (keeps its role)": "Uendret (beholder rollen)",
+  "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "Grå betyr bare “ikke endret”: banen beholder rollen og blir fortsatt skåret, risset eller gravert. Slå av “Vis endringer” for å se rollene i farger.",
+  "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "Ingen Laser-Heal-problemer for denne snittbredden. {v0} andre reparasjoner (f.eks. åpne baner til SCORE) står til høyre — “Utfør på tegningen” utfører dem også.",
+  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} åpne baner forblir åpne og går til SCORE (skjæres ikke). Gap-verdien din er under anbefalte {v1} mm — øk den hvis de skal skjæres."
 }

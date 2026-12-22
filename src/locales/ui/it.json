@@ -4304,5 +4304,9 @@
   "Applies to: {v0}": "Si applica a: {v0}",
   "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "Questi punti non sono evidenziati nella vista Dopo (la modifica viene comunque applicata). Fai clic per evidenziarli.",
   "not marked": "non evidenziati",
-  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Usa un valore da {v0} a {v1} mm: è stato mantenuto il valore precedente."
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Usa un valore da {v0} a {v1} mm: è stato mantenuto il valore precedente.",
+  "Unchanged (keeps its role)": "Invariato (mantiene il ruolo)",
+  "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "Il grigio significa solo «non modificato»: il tracciato mantiene il ruolo e viene comunque tagliato, inciso o marcato. Disattiva «Mostra modifiche» per vedere i ruoli a colori.",
+  "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "Nessun problema Laser-Heal per questa larghezza di taglio. {v0} altre riparazioni (ad es. tracciati aperti su SCORE) sono elencate a destra: «Applica piano al disegno» applica anche queste.",
+  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} tracciati aperti restano aperti e vanno su SCORE (non tagliati). Il tuo valore di apertura è inferiore ai {v1} mm consigliati: aumentalo se devono essere tagliati."
 }

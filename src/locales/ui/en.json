@@ -4304,5 +4304,9 @@
   "Applies to: {v0}": "Applies to: {v0}",
   "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "These spots are not marked in the After view (the change itself is still made). Click to mark them.",
   "not marked": "not marked",
-  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Use a value from {v0} to {v1} mm — the previous value was kept."
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Use a value from {v0} to {v1} mm — the previous value was kept.",
+  "Unchanged (keeps its role)": "Unchanged (keeps its role)",
+  "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.",
+  "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.",
+  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut."
 }
