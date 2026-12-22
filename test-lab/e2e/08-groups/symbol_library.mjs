@@ -939,17 +939,20 @@ export default {
         await page.locator('[data-testid="wire-report-fix-designators"]').click();
         await waitRaf(page);
         assert((await page.locator('[data-testid="wire-report-duplicates"]').count()) === 0, 'Fix designations did not clear the warning');
-        // Closing a populated Wire List widens the drawing again (1040 -> 885 px at 1440x900). Read the
-        // drawing coordinates in the same task as the close, before any frame or ResizeObserver callback.
-        // They must already describe the new canvas: a stale width moved the next click ~77 px off H1 (#226).
-        const afterClose = await page.evaluate(async () => {
+        // Closing a populated Wire List changes the drawing width again (1040 -> 885 px at 1440x900). Ask for
+        // H1's screen point in the same task as the close, before any frame or ResizeObserver callback. It
+        // must already match the laid-out canvas: a stale width moved the next click ~77 px off H1 (#226).
+        const afterClose = await page.evaluate(async ({ x, y }) => {
           document.querySelector('.modal-card .modal-header button[aria-label="Close dialog"]').click();
           for (let i = 0; i < 20 && document.querySelector('.modal-card'); i++) await Promise.resolve();
+          const hooks = window.__DESK2D_TEST__;
+          const hook = hooks.worldToScreen(x, y, 0);
           const box = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
-          const pane = window.__DESK2D_TEST__.getPaneRects()[0];
-          return { closed: !document.querySelector('.modal-card'), canvas: [Math.floor(box.width), Math.floor(box.height)], pane: pane && [pane.w, pane.h] };
-        });
-        assert(afterClose.closed && afterClose.pane && afterClose.pane[0] === afterClose.canvas[0] && afterClose.pane[1] === afterClose.canvas[1],
+          const cam = hooks.getStateSummary().camera;
+          const layout = { x: Math.floor(box.width) / 2 + (x - cam.x) * cam.zoom, y: Math.floor(box.height) / 2 - (y - cam.y) * cam.zoom };
+          return { closed: !document.querySelector('.modal-card'), hook, layout, canvas: [box.width, box.height] };
+        }, tag('H1').position);
+        assert(afterClose.closed && afterClose.hook && Math.hypot(afterClose.hook.x - afterClose.layout.x, afterClose.hook.y - afterClose.layout.y) < 1,
           `Drawing coordinates lag the canvas after closing the Wire List: ${JSON.stringify(afterClose)}`);
         doc = await getActiveDoc(page);
         const tags = inserts(doc).map((c) => c.attributes?.TAG);

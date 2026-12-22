@@ -300,8 +300,8 @@ export function ensureWindowTestApi(): void {
     getBridgeState: () => (providers.getBridgeLiveRefs ? { ...bridgeState, ...providers.getBridgeLiveRefs() } : { ...bridgeState }),
     getPaintRevision: (paneId = 0) => paintRevisions[String(paneId)] ?? 0,
     getAutosaveRevision: () => ({ ...autosaveRevision }),
-    // Like a real mouse event, a test coordinate lookup first adopts the laid-out canvas size. Otherwise
-    // a lookup right after a panel closes uses the old width, and the click misses its target.
+    // Like a real mouse event, a coordinate lookup for a test click first adopts the laid-out canvas size.
+    // Otherwise a lookup right after a panel closes uses the old width, and the click misses its target.
     worldToScreen: (wx, wy, paneIdx = 0) => {
       providers.syncViewport?.();
       return providers.worldToScreen?.(wx, wy, paneIdx) ?? null;
@@ -310,10 +310,8 @@ export function ensureWindowTestApi(): void {
       providers.syncViewport?.();
       return providers.screenToWorld?.(sx, sy, paneIdx) ?? null;
     },
-    getPaneRects: () => {
-      providers.syncViewport?.();
-      return providers.getPaneRects?.() ?? [];
-    },
+    // Raw published pane state, deliberately not synced: 8.G[viewport_placement] uses it to see a pending resize.
+    getPaneRects: () => providers.getPaneRects?.() ?? [],
     getConstraintBadges: () => providers.getConstraintBadges?.() ?? [],
     getEntityGeometry: (id) => providers.getEntityGeometry?.(id) ?? null,
     findNonFiniteGeometry: () => providers.findNonFiniteGeometry?.() ?? [],
