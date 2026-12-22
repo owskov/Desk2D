@@ -4257,6 +4257,7 @@
   "log::FILLET: Rejected because retained parametric constraints could not be satisfied.": "FILLET: Afrundingen kan ikke udføres med de resterende bindinger.",
   "log::FILLET: Select two lines, a line and an arc, or choose Polyline option.": "FILLET: Vælg to linjer, en linje og en bue, eller vælg Polylinje.",
   "log::FILLET: Already selected. Pick a different line or arc.": "FILLET: Allerede valgt. Vælg en anden linje eller bue.",
+  "log::Invalid input {input} for {cmd}.": "Ugyldig indtastning til {cmd}: {input}.",
   "prompt::RESTORECORNER: Pick a fillet arc or chamfer line to restore its original corner:": "RESTORECORNER: Vælg en afrunding eller affasning for at genskabe den skarpe skæring:",
   "log::RESTORECORNER: Restored original intersecting corner.": "RESTORECORNER: Den skarpe skæring er genskabt.",
   "log::RESTORECORNER: No smart fillet/chamfer picked.": "RESTORECORNER: Vælg en afrunding eller affasning med gemt hjørne.",
