@@ -2650,10 +2650,27 @@ function rotationFromDirection(state: ActiveCommandState, target: Point2D): numb
   return state.mode === 'REF_NEW' ? direction - (state.numbers?.[0] ?? 0) * DEG2RAD : direction;
 }
 
-function requestReferenceAngle(state: ActiveCommandState): CommandActionResult {
+function selectedLineAngle(state: ActiveCommandState, doc: CadDocument): number | undefined {
+  const ids = state.entityIds;
+  if (ids?.length !== 1) return;
+  const line = doc.entities.find(e => e.id === ids[0]);
+  if (line?.type !== 'line' || !(dist(line.p1, line.p2) > 1e-9)) return;
+  return normalizeAngle(angleBetweenPoints(line.p1, line.p2)) * RAD2DEG;
+}
+
+export function isPickingRotationReference(state: ActiveCommandState | null | undefined): boolean {
+  return state?.name === 'ROTATE' && (state.mode === 'REF_BASE' || state.mode === 'REF_SECOND');
+}
+
+function rotateTarget(state: ActiveCommandState, angle: number, precision?: number): CommandActionResult {
+  // Only round the readout. Reference picks must never replace the rotation pivot.
+  const label = precision === undefined ? angle : Number(angle.toFixed(precision)) % 360;
   return {
-    nextState: state,
-    logs: ['ROTATE: Type the reference angle in degrees and press Enter.'],
+    nextState: {
+      ...state, mode: 'REF_NEW', basePoint: state.points[0], numbers: [angle], options: [],
+      prompt: `ROTATE 2/2 · Ref ${label}° · Click direction or type absolute angle + Enter`,
+      promptDa: `ROTATE 2/2 · Ref ${label}° · Klik retning eller skriv absolut vinkel + Enter`,
+    },
   };
 }
 
@@ -2743,7 +2760,28 @@ export function handleCommandPoint(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
-  if (state.name === 'ROTATE' && state.mode === 'REF_BASE') return requestReferenceAngle(state);
+  if (state.name === 'ROTATE') {
+    if (state.mode === 'REF_BASE') {
+      return {
+        nextState: {
+          ...state, mode: 'REF_SECOND', basePoint: worldPt,
+          prompt: 'ROTATE 1/2 · Pick second reference point or type degrees + Enter',
+          promptDa: 'ROTATE 1/2 · Vælg andet referencepunkt eller skriv grader + Enter',
+        },
+      };
+    }
+    if (state.mode === 'REF_SECOND') {
+      const first = state.basePoint!;
+      if (dist(first, worldPt) <= 1e-9) {
+        return { nextState: state, logs: ['ROTATE: Pick a different second point to define a direction.'] };
+      }
+      const degrees = normalizeAngle(angleBetweenPoints(first, worldPt)) * RAD2DEG;
+      return rotateTarget(state, degrees, doc.settings.precision);
+    }
+    if (state.mode === 'REF_NEW' && dist(state.points[0], worldPt) <= 1e-9) {
+      return { nextState: state, logs: ['ROTATE: Pick a direction away from the base point.'] };
+    }
+  }
 
   // COUNT / BOM table placement on canvas (AGENTS.md §7.2: ghost preview + OSNAP, never dumped at the view centre)
   if (state.name === 'PLACETABLE') {
@@ -5400,17 +5438,15 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
-  // A reference angle is a scalar. Never interpret a point or empty Enter as a rotation.
-  if (state.name === 'ROTATE' && state.mode === 'REF_BASE') {
-    const parsed = parseCadInput(rawInput.trim(), state.basePoint, cursorWorld, doc.ucs);
-    if (parsed.kind !== 'number') return requestReferenceAngle(state);
-    return {
-      nextState: {
-        ...state, mode: 'REF_NEW', numbers: [parsed.value],
-        prompt: `ROTATE 2/2 · Ref ${parsed.value}° · Click direction or type absolute angle + Enter`,
-        promptDa: `ROTATE 2/2 · Ref ${parsed.value}° · Klik retning eller skriv absolut vinkel + Enter`,
-      },
-    };
+  if (isPickingRotationReference(state)) {
+    const raw = rawInput.trim();
+    if (raw.toUpperCase() === 'LINEANGLE') {
+      const angle = selectedLineAngle(state, doc);
+      if (angle !== undefined) return rotateTarget(state, angle, doc.settings.precision);
+    }
+    const parsed = parseCadInput(raw, state.basePoint, cursorWorld, doc.ucs);
+    if (parsed.kind === 'number') return rotateTarget(state, parsed.value);
+    return { nextState: state, logs: [state.prompt] };
   }
   if (state.name === 'TRIM' && /^(b|boundary)$/i.test(rawInput.trim())) {
     return { nextState: { ...trimPickState(), mode: 'BOUNDARY', options: [],
@@ -7137,19 +7173,14 @@ function handleCommandInputInner(
       };
     }
     if (upper === 'R' || upper === 'REFERENCE') {
-      // Readout only. Never infer a reference from a click, an empty input or a selection.
-      const ids = state.entityIds;
-      const line = ids?.length === 1 ? doc.entities.find(e => e.id === ids[0]) : undefined;
-      let angle = '';
-      if (line?.type === 'line' && dist(line.p1, line.p2) > 1e-9) {
-        const degrees = normalizeAngle(Math.atan2(line.p2.y - line.p1.y, line.p2.x - line.p1.x)) * RAD2DEG;
-        angle = Number(degrees.toFixed(doc.settings.precision)) % 360 + '°';
-      }
+      const degrees = selectedLineAngle(state, doc);
+      const angle = degrees === undefined ? '' : Number(degrees.toFixed(doc.settings.precision)) % 360 + '°';
       return {
         nextState: {
-          ...state, mode: 'REF_BASE', options: [],
-          prompt: `ROTATE 1/2 · ${angle ? 'Line ' + angle + ' · ' : ''}Type reference in degrees + Enter · No clicks`,
-          promptDa: `ROTATE 1/2 · ${angle ? 'Linje ' + angle + ' · ' : ''}Skriv reference i grader + Enter · Kun tal`,
+          ...state, mode: 'REF_BASE', basePoint: null,
+          options: angle ? [{ label: `Use line ${angle}`, labelDa: `Brug linje ${angle}`, keyword: 'LINEANGLE' }] : [],
+          prompt: `ROTATE 1/2 · Pick two reference points${angle ? ', Use line ' + angle : ''} or type degrees + Enter`,
+          promptDa: `ROTATE 1/2 · Vælg to referencepunkter${angle ? ', Brug linje ' + angle : ''} eller skriv grader + Enter`,
         },
       };
     }
@@ -7944,6 +7975,11 @@ export function computeCommandPreview(
       break;
 
     case 'ROTATE':
+      if (state.mode === 'REF_SECOND') {
+        rubberBands.push({ p1: state.basePoint!, p2: cursor });
+        break;
+      }
+      if (state.mode === 'REF_NEW' && dist(state.points[0], cursor) <= 1e-9) break;
       if (state.points.length === 1 && state.entityIds) {
         const ang = rotationFromDirection(state, cursor);
         const ids = new Set(state.entityIds);

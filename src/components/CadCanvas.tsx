@@ -81,6 +81,7 @@ import {
   CommandPointMeta,
   computeCommandPreview,
   isObjectPickStep,
+  isPickingRotationReference,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
@@ -748,9 +749,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return () => window.removeEventListener('mouseup', onWinMouseUp);
   }, []);
 
-  const needsReferenceAngle = activeCommand?.name === 'ROTATE' && activeCommand.mode === 'REF_BASE';
+  const needsReferenceAngle = isPickingRotationReference(activeCommand);
 
-  // Clear point aids when idle or waiting for the numeric reference angle.
+  // Clear stale snap and angle inputs when switching reference anchors.
   useEffect(() => {
     if ((!activeCommand && !activeGrip) || needsReferenceAngle) {
       setSnap(null);
@@ -776,12 +777,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // A focused command line can receive degrees instead of the DYN editor.
   // Use the same scalar as Enter for the preview, readout and placement click.
   const cliAngle = useMemo(() => {
-    if (!rotateDegrees || !rotationDraft || !doc.settings.dynInput) return null;
+    if (!rotateDegrees || !rotationDraft || (!referenceDirection && !doc.settings.dynInput)) return null;
     const input = parseCadInput(rotationDraft);
     return input.kind === 'number' ? input.value : null;
-  }, [rotateDegrees, rotationDraft, doc.settings.dynInput]);
+  }, [rotateDegrees, referenceDirection, rotationDraft, doc.settings.dynInput]);
   const typedRotation = cliAngle ?? (rotateDegrees && dynFieldFocused === 'ang' && doc.settings.dynInput
     ? parseNumberExpr(dynAng) : null);
+  const typedReference = referenceDirection ? typedRotation : null;
 
   // FR-016: Capture Tab or numeric/sign keystrokes during base-point commands to focus Dynamic Input HUD directly
   useEffect(() => {
@@ -1216,10 +1218,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       activeGrip,
       previewEntities,
       referenceDirection,
+      referenceAngleRad: typedReference === null ? undefined : typedReference * Math.PI / 180,
       previewDimStyles: activeCommand?.previewDimStyles,
       rubberBands,
       selectionBox: effectiveSelectionBox,
-      snap,
+      // The typed target supersedes the cursor direction until the draft is cleared.
+      snap: typedReference === null ? snap : null,
       snapLabel: snap?.label ? __tr(snap.label, 'snap') : undefined,
       cursorScreen,
       cursorWorld,
@@ -1783,12 +1787,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
 
-    if (needsReferenceAngle) {
-      onCursorMove(wp);
-      setHoveredId(null);
-      setHoveredGrip(null);
-      return;
-    }
     // Object-pick command steps (TRIM, OFFSET pick, DIMRADIUS, CENTERMARK, verb-noun SELECT, etc.):
     // Bypass OSNAP / Polar / Ortho / Grid so rim clicks on circles/arcs are NEVER hijacked to center!
     if (activeCommand && (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM')) {
@@ -2029,6 +2027,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Active command click
     if (activeCommand) {
+      // A reference draft still needs Enter. A click must not finish the
+      // measurement and turn that draft into a target angle instead.
+      if (needsReferenceAngle && rotationDraft && e.button === 0) return;
       if (typedRotation !== null && e.button === 0) {
         if (cliAngle !== null) submitRotationDraft?.();
         else commitDynInput();
@@ -2076,7 +2077,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
       const modHeld = e.ctrlKey || e.metaKey;
-      if (needsReferenceAngle || isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM') {
+      if (isObjectPickStep(activeCommand) || activeCommand.name === 'ZOOM') {
         // Object-pick step: pass raw world click coordinate so OSNAP never hijacks rim picks,
         // while preserving Ctrl/Cmd suppression for FILLET/CHAMFER corner inference!
         onCommandPoint(wp, pickTol, modHeld ? { suppressConstraints: true } : undefined);
@@ -2831,7 +2832,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               value={
                 cliAngle !== null ? String(cliAngle) : dynFieldFocused === 'ang' || dynAng
                   ? dynAng
-                  : !hudPoint ? '' : (
+                  : !hudPoint || (referenceDirection && dist(hudPoint, activeCommand.basePoint) <= 1e-9) ? '' : (
                       (((((Math.atan2(
                         hudPoint.y - activeCommand.basePoint.y,
                         hudPoint.x - activeCommand.basePoint.x,
@@ -3104,7 +3105,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             className={`canvas-command-banner drafting-prompt${activeCommand.name === 'FILLET' && !splitView ? ' fillet-prompt' : ''}${arrayPrompt ? ' array-prompt' : nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}
             data-fillet-radius={activeCommand.name === 'FILLET' && !splitView && activeCommand.mode === 'R' && !activeCommand.pointModifier ? 'true' : undefined}
           >
-            {!needsReferenceAngle && !isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
+            {!isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
               <button
                 type="button"
                 className={oneShotOsnap ? 'cmd-badge snap-picker' : 'mini-btn snap-picker'}

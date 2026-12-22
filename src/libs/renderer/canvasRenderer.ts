@@ -171,6 +171,7 @@ export interface RenderOverlayState {
   activeGrip: EntityGrip | null;
   previewEntities: readonly CadEntity[];
   referenceDirection?: boolean;
+  referenceAngleRad?: number;
   previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;
   rubberBands: readonly { p1: Point2D; p2: Point2D; color?: string; dashed?: boolean }[];
   selectionBox: SelectionBoxState | null;
@@ -1589,19 +1590,30 @@ function renderModelPaneOverlay(
   }
 
   // 6. Polar / Ortho / OTrack / Extension / Parallel / Isoplane Guide Rays
-  if (isActivePane && overlay.snap && overlay.snap.guides.length > 0) {
+  const guides = overlay.referenceAngleRad !== undefined && overlay.basePoint && doc.settings.polar
+    ? [{ origin: overlay.basePoint, angleRad: overlay.referenceAngleRad }]
+    : overlay.snap?.guides;
+  if (isActivePane && guides?.length) {
     ctx.save();
-    ctx.strokeStyle = '#4ade80';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([5, 5]);
+    // Keep both strokes centred on the actual direction. The dark keyline
+    // separates the green dashes from a coincident cyan reference preview.
+    const polarReference = overlay.referenceDirection && (overlay.referenceAngleRad !== undefined || overlay.snap?.kind === 'polar');
+    ctx.setLineDash(polarReference ? [9, 6] : [5, 5]);
     const far = Math.max(width, height) * 2;
-    for (const g of overlay.snap.guides) {
+    for (const g of guides) {
       const o = toScreen(g.origin);
       const dx = Math.cos(g.angleRad) * far;
       const dy = -Math.sin(g.angleRad) * far;
       ctx.beginPath();
       ctx.moveTo(o.x - dx, o.y - dy);
       ctx.lineTo(o.x + dx, o.y + dy);
+      if (polarReference) {
+        ctx.strokeStyle = isDark ? '#052e16' : '#dcfce7';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = polarReference && !isDark ? '#166534' : '#4ade80';
+      ctx.lineWidth = polarReference ? 1.75 : 1;
       ctx.stroke();
     }
     ctx.restore();
@@ -2063,7 +2075,9 @@ function drawEntity(
       // Keep the result distinct from the dashed selection and the thin polar ray.
       ctx.globalAlpha = 1;
       ctx.strokeStyle = dc.theme === 'light' ? '#0369a1' : '#38bdf8';
-      ctx.lineWidth = Math.max(3.5, strokeWidth);
+      // Leave two pixels of cyan on each side of the 3px polar keyline,
+      // even when a vertical preview straddles two device pixels.
+      ctx.lineWidth = Math.max(entity.type === 'line' ? 7 : 3.5, strokeWidth);
       ctx.setLineDash([]);
     } else if (dc.solidGhost) {
       ctx.globalAlpha = 1;
