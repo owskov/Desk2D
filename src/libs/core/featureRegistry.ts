@@ -47,7 +47,8 @@ export type FeatureGroupId =
   | 'dxf_engrave_filename'
   | 'view_drafting_aids'
   | 'dxf_laser_cleanup'
-  | 'ai_laser_studio';
+  | 'ai_laser_studio'
+  | 'laser_heal';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -401,7 +402,20 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     flowDoc: 'test-lab/e2e/08-groups/ai_laser_studio.mjs',
     commands: ['AIIMPORT', 'AILASER'],
     primaryCommands: ['AIIMPORT', 'AILASER'],
-    ribbonTabs: ['insert', 'tools', 'output'],
+    ribbonTabs: ['insert', 'tools'],
+  },
+  {
+    // F-002: the kerf-based action plan inside AI → Laser Studio. Ole 22/12: released as Preview only.
+    id: 'laser_heal',
+    label: 'Laser-Heal action plan (AI → Laser Studio)',
+    summary: 'Kerf-based Laser-Heal plan in AI → Laser Studio: finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows each rule with its findings, recommended value and your value, and applies the plan to the drawing in one Undo step.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/ai_laser_studio.mjs',
+    commands: ['LASERHEAL'],
+    primaryCommands: ['LASERHEAL'],
+    ribbonTabs: ['output'],
   },
 ];
 

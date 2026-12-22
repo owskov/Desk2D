@@ -1222,7 +1222,7 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         fs.rmSync(tmpExportDir, { recursive: true, force: true });
       }
     });
-    // 6.8 EXPRESS: LASERHEAL (alias of AILASER) — kerf-based Laser-Heal plan on the open drawing, from the command line
+    // 6.8 EXPRESS: LASERHEAL (Preview command, opens AI -> Laser with the plan) — kerf-based Laser-Heal plan on the open drawing, from the command line
     await runner.test('6.8 Express: LASERHEAL CLI alias opens the AI -> Laser Laser-Heal plan on the drawing, Apply plan & 1-step U (undo)', async () => {
       const { context, page, guards } = await newCleanPage(browser, srv.baseUrl);
       try {

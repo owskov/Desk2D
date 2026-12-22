@@ -867,7 +867,7 @@
     },
     "ai-to-laser-studio": {
       "title": "AI → Laser Studio — Illustrator (.ai) para arquivos prontos para laser (AILASER)",
-      "summary": "Prepara automaticamente ficheiros complexos do Adobe Illustrator (.ai), SVG, PDF ou desenhos CAD abertos para corte a laser sem perda de detalhe: um plano de ação Laser-Heal baseado na largura do corte (pó, aberturas, micro-furos, cortes duplos, cantos agudos, curvas, fendas finas, pontes de estêncil) com pré-visualização Antes/Depois em tempo real, atribuição de camadas/operações (CUT / SCORE / ENGRAVE) e Aplicar ou exportar DXF/SVG com 1 clique.",
+      "summary": "Prepare automaticamente arquivos complexos do Adobe Illustrator (.ai), SVG, PDF ou desenhos CAD abertos para corte a laser sem perda de detalhes: mapeamento de camadas/operações (CUT / SCORE / ENGRAVE), fechamento de microlacunas, união de sobreposições, pontes automáticas de estêncil em ilhas soltas, ajuste suave de arcos tangentes e exportação DXF/SVG em 1 clique.",
       "keywords": [
         "ai",
         "illustrator",
@@ -893,7 +893,29 @@
         "alterações",
         "diferença",
         "diff",
-        "comparar",
+        "comparar"
+      ],
+      "steps": [
+        "Abra Ferramentas → AI → Laser (ou digite AILASER / AILASERSTUDIO). Com um desenho aberto ou objetos selecionados, ele carrega imediatamente; em um desenho vazio, clique em + Adicionar arquivos ou solte um ou mais arquivos .ai/.svg/.pdf.",
+        "Compare Antes e Depois lado a lado ou com o controle deslizante. Mostrar alterações (ativado por padrão) deixa em cinza tudo o que permaneceu igual em Depois e destaca apenas o que mudou — cortes duplos removidos (tracejado, ✕), lacunas fechadas e segmentos unidos (○), caminhos movidos para SCORE/ENGRAVE (◇), contornos reparados ou mesclados (□), abas de ponte adicionadas (■) e pontos que ainda exigem atenção (▲) — cada um com sua própria cor, estilo de linha e símbolo. Caminhos suavizados (curvas reajustadas como arcos, pontilhado) também são uma categoria. Clique em um marcador da legenda para ocultar ou exibir uma categoria; desative Mostrar alterações para ver as cores normais CUT/SCORE/ENGRAVE. Em Antes, a legenda também explica as marcas de problemas encontradas no original: ilhas soltas (roxo tracejado), extremidades abertas (pontos vermelhos) e cruzamentos (anéis laranja).",
+        "Clique em qualquer linha do resumo de alterações (por exemplo, \"1 duplicado removido…\") para aproximar Antes e Depois exatamente no local onde aconteceu; clique novamente para saltar para o próximo ponto (1/3, 2/3 …). Pressione Esc ou Enquadrar tudo para limpar o destaque e afastar o zoom.",
+        "Inspecione o painel de indicadores (Cortes abertos, Cruzamentos, Ilhas, Arcos ajustados, Nós, Tamanho em mm) e substitua diretamente a função de qualquer camada do Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignorar).",
+        "Escolha uma predefinição (Corte + Vinco automático, Somente corte ou Preservar curvas exatas) e ajuste largura da ponte, tolerância de lacuna, tolerância de curva (padrão 0,03 mm) ou largura alvo opcional em mm.",
+        "Clique em Aplicar ao desenho para substituir a tela ativa por camadas CUT/SCORE/ENGRAVE limpas em uma única etapa de Desfazer (Ctrl+Z), ou clique em Salvar para exportar DXF R12, DXF R2000 ou SVG 1:1 em mm prontos para laser (arquivo único ou ZIP em lote + relatório CSV/JSON)."
+      ],
+      "tips": [
+        "Traços internos abertos dentro de formas fechadas (detalhes decorativos, nervuras, linhas de dobra) são direcionados automaticamente para SCORE, preservando todos os detalhes finos enquanto CUT permanece 100% fechado.",
+        "Ilhas internas soltas (profundidade ≥ 2 dentro de um recorte) são ancoradas automaticamente com pontes de estêncil (abas) opostas e limpas para que nada caia durante o corte.",
+        "O ajuste suave de arcos tangentes substitui splines pesadas e microssegmentos densos por arcos circulares verdadeiros (erro de corda <= 0,03 mm), garantindo corte a laser G02/G03 rápido e sem marcas de queima tanto em DXF R12 quanto em SVG.",
+        "Caminhos suavizados (curvas reajustadas como arcos) costumam tocar quase todos os caminhos, por isso essa categoria começa oculta em Mostrar alterações — a menos que a suavização seja a única alteração na geometria daquele arquivo. Clique no marcador dela para ver quais curvas foram reajustadas.",
+        "O selo mostra ✓ Pronto para laser apenas quando nada precisa de revisão (avisos de importação ou limpeza); caso contrário, exibe ⚠ Pronto para laser — verificar avisos, correspondendo ao status Verificar na lista de arquivos."
+      ]
+    },
+    "laser-heal": {
+      "title": "Laser-Heal — Plano de ação pela largura de corte no AI → Laser Studio (LASERHEAL)",
+      "summary": "Função Preview: um plano de ação pela largura de corte no AI → Laser Studio que encontra poeira, pequenas aberturas, microfuros, cortes duplos, cantos ultra-agudos, curvas com detalhe excessivo, fendas finas e ilhas soltas, mostra para cada regra as deteções, o valor recomendado e o seu valor, e aplica o plano ao desenho num único passo de Anular.",
+      "keywords": [
+        "laserheal",
         "heal",
         "laser-heal",
         "kerf",
@@ -905,20 +927,12 @@
         "plano"
       ],
       "steps": [
-        "Abra Ferramentas → AI → Laser (ou digite AILASER / AILASERSTUDIO). Com um desenho aberto ou objetos selecionados, ele carrega imediatamente; em um desenho vazio, clique em + Adicionar arquivos ou solte um ou mais arquivos .ai/.svg/.pdf. O mesmo botão também está no separador Saída, ao lado de Limpeza laser.",
+        "O Laser-Heal é uma função Preview: ative Settings → Show Preview / Experimental Features. Depois abra Saída → AI → Laser (ao lado de Limpeza laser) ou Ferramentas → AI → Laser, ou digite LASERHEAL. O plano de ação aparece no AI → Laser Studio, por baixo da lista de ficheiros.",
         "Leia o plano de ação Laser-Heal por baixo da lista de ficheiros. Defina a largura do corte (kerf, normalmente 0,1–0,3 mm): cada regra obtém dela um valor recomendado. Cada regra mostra quantos pontos encontrou, a recomendação e O seu valor — desmarque uma regra para a ignorar ou escreva o seu próprio valor. O desenho ainda não muda.",
-        "Compare Antes e Depois lado a lado ou com o controle deslizante. Mostrar alterações (ativado por padrão) deixa em cinza tudo o que permaneceu igual em Depois e destaca apenas o que mudou — cortes duplos removidos (tracejado, ✕), lacunas fechadas e segmentos unidos (○), caminhos movidos para SCORE/ENGRAVE (◇), contornos reparados ou mesclados (□), abas de ponte adicionadas (■) e pontos que ainda exigem atenção (▲) — cada um com sua própria cor, estilo de linha e símbolo. Caminhos suavizados (curvas reajustadas como arcos, pontilhado) também são uma categoria. Clique em um marcador da legenda para ocultar ou exibir uma categoria; desative Mostrar alterações para ver as cores normais CUT/SCORE/ENGRAVE. Em Antes, a legenda também explica as marcas de problemas encontradas no original: ilhas soltas (roxo tracejado), extremidades abertas (pontos vermelhos) e cruzamentos (anéis laranja).",
-        "Clique em qualquer linha do resumo de alterações (por exemplo, \"1 duplicado removido…\") para aproximar Antes e Depois exatamente no local onde aconteceu; clique novamente para saltar para o próximo ponto (1/3, 2/3 …). Pressione Esc ou Enquadrar tudo para limpar o destaque e afastar o zoom.",
-        "Inspecione o painel de indicadores (Cortes abertos, Cruzamentos, Ilhas, Arcos ajustados, Nós, Tamanho em mm) e substitua diretamente a função de qualquer camada do Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignorar).",
-        "Escolha uma predefinição (Corte + Vinco auto, Só corte ou Manter curvas exatas), o formato de saída e uma largura-alvo opcional em mm. A predefinição também marca as regras Laser-Heal correspondentes; os valores de aberturas, curvas e pontes editam-se no plano.",
+        "A predefinição também marca as regras Laser-Heal correspondentes; os valores de aberturas, curvas e pontes editam-se no plano.",
         "Clique em Aplicar plano ao desenho para substituir a área de desenho ativa por camadas CUT/SCORE/ENGRAVE limpas num único passo de anular (Ctrl+Z) — a vista faz zoom ao resultado. Um ficheiro adicionado é colocado ao lado do desenho existente; com vários ficheiros o estúdio afasta-se para que possa verificar o resultado, e Voltar traz o lote de volta. Ou clique em Guardar para exportar DXF R12, DXF R2000 ou SVG 1:1 mm prontos para laser (ficheiro único ou ZIP em lote + relatório CSV/JSON)."
       ],
       "tips": [
-        "Traços internos abertos dentro de formas fechadas (detalhes decorativos, nervuras, linhas de dobra) são direcionados automaticamente para SCORE, preservando todos os detalhes finos enquanto CUT permanece 100% fechado.",
-        "Ilhas internas soltas (profundidade ≥ 2 dentro de um recorte) são ancoradas automaticamente com pontes de estêncil (abas) opostas e limpas para que nada caia durante o corte.",
-        "O ajuste suave de arcos tangentes substitui splines pesadas e microssegmentos densos por arcos circulares verdadeiros (erro de corda <= 0,03 mm), garantindo corte a laser G02/G03 rápido e sem marcas de queima tanto em DXF R12 quanto em SVG.",
-        "Caminhos suavizados (curvas reajustadas como arcos) costumam tocar quase todos os caminhos, por isso essa categoria começa oculta em Mostrar alterações — a menos que a suavização seja a única alteração na geometria daquele arquivo. Clique no marcador dela para ver quais curvas foram reajustadas.",
-        "O selo mostra ✓ Pronto para laser apenas quando nada precisa de revisão (avisos de importação ou limpeza); caso contrário, exibe ⚠ Pronto para laser — verificar avisos, correspondendo ao status Verificar na lista de arquivos.",
         "Regras Laser-Heal: apagar micro-traços e pó, fechar pequenas aberturas, remover micro-furos que não podem ser cortados, remover cortes duplos e sobreposições, quebrar cantos ultra-agudos (< 20°) e micro-entalhes em contornos de lados retos, suavizar curvas demasiado detalhadas, passar fendas retas finas para uma linha SCORE e adicionar pontes de estêncil a ilhas interiores soltas. Clique num número em Ocorrências para fazer zoom aos pontos."
       ]
     },

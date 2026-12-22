@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "0c9761281467b46e4f82e66cf4f8de99528cc124e027a14d629cbfe82aecf2e8",
-    "featureRegistry.ts": "04ec93d33acaaa134abc9cbcbd4c3a809af040a1ff8f8cc9aa97cc98efc300c7"
+    "commands.ts": "75f5332f360169b832b8e440f902e3a3b54856a24deb64bded1bff773185f9f5",
+    "featureRegistry.ts": "ae1313edc99c8af2767c4e032a09f76d17963fdc5723e149e5cd8b2ffcdba0fd"
   },
   "cleanGroups": [
     {
@@ -126,13 +126,20 @@
       "id": "ai_laser_studio",
       "graduated": true,
       "previewCommands": []
+    },
+    {
+      "id": "laser_heal",
+      "graduated": false,
+      "previewCommands": [
+        "LASERHEAL"
+      ]
     }
   ],
-  "generatedAt": "2026-12-22T13:48:43.189Z",
+  "generatedAt": "2026-12-22T21:17:47.033Z",
   "totals": {
-    "declared": 294,
-    "v1Active": 292,
-    "v2Active": 294,
+    "declared": 295,
+    "v1Active": 293,
+    "v2Active": 295,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -145,11 +152,11 @@
       "layers": 16,
       "file": 34,
       "parametric": 24,
-      "express": 21
+      "express": 22
     },
     "byMaturity": {
       "L0": 2,
-      "L1": 237,
+      "L1": 238,
       "L2": 32,
       "L3": 23
     }
@@ -7530,8 +7537,7 @@
         "AILASERSTUDIO",
         "AITOLASER",
         "LASERAI",
-        "AI2LASER",
-        "LASERHEAL"
+        "AI2LASER"
       ],
       "label": "AI → Laser Studio",
       "category": "express",
@@ -7553,6 +7559,31 @@
         "l1Engine": true,
         "l2UiChrome": true,
         "l3Workflow": true
+      }
+    },
+    {
+      "canonicalName": "LASERHEAL",
+      "aliases": [],
+      "label": "Laser-Heal",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
       }
     },
     {

@@ -146,7 +146,7 @@ const LASER_HEAL_RULES = ['dust', 'gaps', 'microHoles', 'duplicates', 'corners',
 export default {
   id: 'ai_laser_studio',
   title: 'AI -> Laser Studio (AILASER): Complex .ai Auto Repair, Laser-Heal Plan, Stencil Bridges, Layer Roles, DXF/SVG Export & Apply/Undo',
-  commands: ['AILASER'],
+  commands: ['AILASER', 'LASERHEAL'],
   async run(ctx) {
     const { context, page, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: true });
     const assert = ctx.assert;
@@ -1105,7 +1105,9 @@ export default {
       });
       const openAilaser = async (tab = 'Tools') => {
         await ctx.clickRibbonTab(page, tab);
-        await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
+        // Output's entry is the Preview Laser-Heal button (LASERHEAL); Tools keeps the Core AILASER button.
+        const cmd = tab === 'Output' ? 'LASERHEAL' : 'AILASER';
+        await page.locator(`.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="${cmd}"]`).first().click();
         const studio = page.locator('[data-testid="batch-file-studio"]');
         await studio.waitFor({ state: 'visible', timeout: 5000 });
         await ctx.waitRaf(page);
@@ -1427,6 +1429,70 @@ export default {
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Uncaught errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);
     } finally {
       await context.close();
+    }
+
+    // ---------------- Core (Preview OFF): Laser-Heal is a Preview feature (bank-f-002-03) ----------------
+    // The plan, its rules, LASERHEAL and the Output entry stay hidden; AI → Laser keeps its own settings and Apply.
+    const core = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+    try {
+      const cp = core.page;
+      await ctx.startBlankViaRibbon(cp);
+      await ctx.recordStep(
+        'Core (Preview off): AI → Laser without Laser-Heal; LASERHEAL and the Output entry hidden',
+        'Preview off -> Output (no Laser-Heal button) -> type LASERHEAL (explains Preview) -> Tools -> AI -> Laser -> drop SVG -> no plan, own gap/tolerance/bridge settings -> Apply to Drawing -> Ctrl+Z',
+        'AILASER (Core) / LASERHEAL (Preview)',
+        async () => {
+          await ctx.clickRibbonTab(cp, 'Output');
+          assert((await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="LASERHEAL"]').count()) === 0, 'Core: no Laser-Heal button on Output');
+          assert((await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').count()) === 0, 'Core: Output has no AI → Laser button (only Tools, as before)');
+          await ctx.submitCli(cp, 'LASERHEAL');
+          await cp.waitForFunction(
+            () => (window.__DESK2D_TEST__.getStateSummary().lastLogs || []).some((l) => /LASERHEAL: Laser-Heal is a Preview feature/.test(l)),
+            null,
+            { timeout: 5000 },
+          );
+          assert((await cp.locator('[data-testid="batch-file-studio"]').count()) === 0, 'Core: LASERHEAL must not open the studio');
+
+          await ctx.clickRibbonTab(cp, 'Tools');
+          await cp.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
+          const studio = cp.locator('[data-testid="batch-file-studio"]');
+          await studio.waitFor({ state: 'visible', timeout: 5000 });
+          await cp.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'plate-demo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LASER_HEAL_DEMO_SVG, 'utf8'),
+          });
+          await cp.locator('[data-testid="ailaser-ready-badge"]').waitFor({ state: 'visible', timeout: 8000 });
+          assert((await cp.locator('[data-testid="ailaser-heal"]').count()) === 0, 'Core: no Laser-Heal plan in the studio');
+          const studioText = await studio.innerText();
+          const healAt = studioText.search(/Laser-Heal/i);
+          assert(healAt < 0, `Core: the studio never names Laser-Heal: "…${studioText.slice(Math.max(0, healAt - 80), healAt + 80)}…"`);
+          // The Core settings are back where they were: gap, curve tolerance, bridge width, remove duplicates.
+          if (!(await cp.locator('[data-testid="ailaser-close-gap"]').isVisible())) {
+            const toggle = cp.locator('[data-testid="bfs-settings-toggle"]');
+            if (await toggle.count()) await toggle.click();
+          }
+          for (const id of ['ailaser-close-gap', 'ailaser-curve-tol', 'ailaser-bridge-width', 'ailaser-remove-dups']) {
+            assert((await cp.locator(`[data-testid="${id}"]`).count()) === 1, `Core setting ${id} missing`);
+          }
+          const apply = cp.locator('[data-testid="bfs-apply-drawing"]');
+          assert(await apply.isVisible() && await apply.isEnabled() && /Apply to Drawing/.test(await apply.innerText()), 'Core: footer Apply to Drawing is the commit button');
+          const undo0 = await cp.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+          await apply.click();
+          await studio.waitFor({ state: 'detached', timeout: 5000 });
+          await ctx.waitRaf(cp);
+          const applied = await ctx.getActiveDoc(cp);
+          assert(applied.entities.some((e) => e.layer === 'CUT'), 'Core Apply adds CUT geometry');
+          // No Laser-Heal rule ran: the three 0.3 mm micro-holes are still there (Laser-Heal would delete them).
+          const tiny = applied.entities.filter((e) => e.type === 'circle' && e.radius < 0.2).length;
+          assert(tiny === 3, `Core: micro-holes must stay without Laser-Heal (found ${tiny})`);
+          assert((await cp.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth)) === undo0 + 1, 'Core Apply is one Undo step');
+          await cp.keyboard.press('Control+z');
+          await cp.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 5000 });
+          return `Core: Output has no Laser-Heal/AI → Laser button, LASERHEAL explains Preview without opening, studio without plan (own gap/tolerance/bridge/duplicates settings), Apply to Drawing keeps ${tiny} micro-holes, 1-step Ctrl+Z`;
+        },
+      );
+      assert(core.guards.telemetry.pageErrors.length === 0 && core.guards.telemetry.consoleErrors.length === 0, `Core: uncaught errors: ${JSON.stringify(core.guards.telemetry).slice(0, 400)}`);
+    } finally {
+      await core.context.close();
     }
   },
 };

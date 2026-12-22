@@ -92,6 +92,11 @@ export interface AiToLaserDialogProps {
   /** Drawing Undo / Redo, so Ctrl+Z / Ctrl+Y work inside the studio after an Apply. */
   onUndo?: () => void;
   onRedo?: () => void;
+  /**
+   * Show the Laser-Heal action plan (F-002), a Preview feature: only with Settings → Show Preview / Experimental
+   * Features on. Off: the Core AI → Laser Studio without the plan, its rules or its Apply button.
+   */
+  laserHeal?: boolean;
 }
 
 /** Before-view problem marks: theme-aware CSS tokens shared by the drawing and its legend. */
@@ -575,11 +580,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   };
   const da = uiLang === 'da';
   const decSep = useMemo(() => decimalSeparatorFor(uiLang), [uiLang]);
+  // Laser-Heal is a Preview feature: in Core the studio keeps its own settings and Apply button (bank-f-002-03).
+  const heal = props.laserHeal === true;
+  const healRef = useRef(heal);
+  healRef.current = heal;
 
   const [options, setOptions] = useState<AiLaserOptions>(() => getAiLaserPreset('auto'));
   // Laser-Heal plan (F-002): owns the clean-up rules; `options` keeps everything else.
   const [plan, setPlan] = useState<LaserHealPlan>(() => createLaserHealPlan());
-  const planOptions = useMemo(() => applyLaserHealPlan(options, plan), [options, plan]);
+  const planOptions = useMemo(() => (heal ? applyLaserHealPlan(options, plan) : options), [heal, options, plan]);
   // Shown under the plan when a typed value is out of range (it is not taken; the old value stays).
   const [rangeNote, setRangeNote] = useState<string | null>(null);
   const [fit, setFitState] = useState<PreviewFit>('full');
@@ -750,14 +759,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     if ('error' in parsed) return { error: parsed.error };
 
     const curPlan = planRef.current;
-    const cur = applyLaserHealPlan(optionsRef.current, curPlan);
+    const healOn = healRef.current;
+    const cur = healOn ? applyLaserHealPlan(optionsRef.current, curPlan) : optionsRef.current;
     const ov = item.overrides;
     const effectiveOpts: AiLaserOptions = {
       ...cur,
       layerRoles: extractLayerOverrides(cur.layerRoles, item.fields),
       ignoreHiddenLayers: typeof ov[RULE_SKIP_HIDDEN] === 'boolean' ? ov[RULE_SKIP_HIDDEN] : cur.ignoreHiddenLayers,
       // The file exception governs the whole "double cuts and overlaps" rule, like the plan tick (council R2).
-      removeDuplicates: typeof ov[RULE_MERGE_OVERLAPS] === 'boolean' ? ov[RULE_MERGE_OVERLAPS] : cur.removeDuplicates,
+      removeDuplicates: healOn && typeof ov[RULE_MERGE_OVERLAPS] === 'boolean' ? ov[RULE_MERGE_OVERLAPS] : cur.removeDuplicates,
       mergeOverlappingCuts:
         typeof ov[RULE_MERGE_OVERLAPS] === 'boolean'
           ? ov[RULE_MERGE_OVERLAPS]
@@ -787,7 +797,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     on.smooth = effectiveOpts.curveMode === 'fit-arcs';
     const actual = laserHealFindings(res);
     // Laser-Heal analysis for the rules that are off = every rule on at "Your value" (one extra run, only then).
-    const anyOff = LASER_HEAL_RULE_IDS.some((id) => !on[id]);
+    // Core (no plan): no second run — the plan is not shown and nothing below is used for it.
+    const anyOff = healOn && LASER_HEAL_RULE_IDS.some((id) => !on[id]);
     const allOnFindings = !anyOff
       ? actual
       : laserHealFindings(
@@ -806,7 +817,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     for (const id of LASER_HEAL_RULE_IDS) findings[id] = on[id] ? actual[id] : allOnFindings[id];
     const repairedAll = laserHealRepaired(res);
     const repaired = {} as Record<LaserHealRuleId, number>;
-    for (const id of LASER_HEAL_RULE_IDS) repaired[id] = on[id] ? repairedAll[id] : 0;
+    for (const id of LASER_HEAL_RULE_IDS) repaired[id] = healOn && on[id] ? repairedAll[id] : 0;
     return { result: { res, findings, on, repaired }, warnings: [...parsed.warnings, ...res.warnings] };
   }, []);
 
@@ -870,7 +881,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   }, [da, decSep]);
 
   // Include outputFormat unconditionally so per-file `bfs-override-fitArcs` (exact) overrides also revalidate on format switch
-  const configKey = JSON.stringify({ ...options, plan: { k: plan.kerfMm, on: plan.on, v: plan.values }, uiLang });
+  const configKey = JSON.stringify({ ...options, plan: heal ? { k: plan.kerfMm, on: plan.on, v: plan.values } : null, uiLang });
   const outputKey = options.outputFormat;
 
   const renderDetails = useCallback(
@@ -1505,9 +1516,17 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         },
         {
           id: RULE_MERGE_OVERLAPS,
-          label: tr("Remove double cuts and overlaps"),
-          description: tr("Removes double cuts and fuses crossing closed CUT contours (Boolean union) so the laser never cuts twice or slices through the part."),
-          defaultOn: planOptions.removeDuplicates && planOptions.mergeOverlappingCuts !== 'off',
+          ...(heal
+            ? {
+                label: tr("Remove double cuts and overlaps"),
+                description: tr("Removes double cuts and fuses crossing closed CUT contours (Boolean union) so the laser never cuts twice or slices through the part."),
+                defaultOn: planOptions.removeDuplicates && planOptions.mergeOverlappingCuts !== 'off',
+              }
+            : {
+                label: tr("Merge overlapping cuts (Boolean Union)"),
+                description: tr("Fuses crossing closed CUT contours so the laser never slices through the part."),
+                defaultOn: options.mergeOverlappingCuts !== 'off',
+              }),
         },
         {
           id: RULE_BRIDGE_ISLANDS,
@@ -1518,7 +1537,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         {
           id: RULE_FIT_ARCS,
           label: tr("Fit smooth laser arcs (R12-ready)"),
-          description: tr("Converts heavy splines to smooth tangent circular arcs within the plan's curve tolerance for smooth laser motion."),
+          description: heal
+            ? tr("Converts heavy splines to smooth tangent circular arcs within the plan's curve tolerance for smooth laser motion.")
+            : tr("Converts heavy splines to smooth tangent circular arcs within tolerance (0.03 mm) for smooth laser motion."),
           defaultOn: planOptions.curveMode === 'fit-arcs',
         },
       ],
@@ -1541,7 +1562,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           />
         ) : null,
       renderDetails,
-      renderSidePanel: renderHealPanel,
+      renderSidePanel: heal ? renderHealPanel : undefined,
       buildOutput: (item) => {
         if (!item.result || item.result.res.allEntities.length === 0) return null;
         const baseName = item.fileName.replace(/\.[^.]+$/, '') || 'laser_ready';
@@ -1568,12 +1589,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           heightMm: s.heightMm,
         };
       },
-      reportMeta: () => ({ options: planOptions, laserHeal: { kerfMm: plan.kerfMm, on: plan.on, values: plan.values } }),
+      reportMeta: () => (heal ? { options: planOptions, laserHeal: { kerfMm: plan.kerfMm, on: plan.on, values: plan.values } } : { options }),
       applyToDrawing: {
-        label: tr("Apply plan to drawing"),
+        label: heal ? tr("Apply plan to drawing") : tr("Apply to Drawing"),
         allowUploadedFiles: true,
-        // The Laser-Heal plan's button is the one commit action (UX test R1: two buttons did the same).
-        footerButton: false,
+        // With Laser-Heal (Preview) the plan's button is the one commit action (UX test R1: two buttons did the same).
+        footerButton: !heal,
         canApply: (item) =>
           Boolean(item.result && item.result.res.allEntities.length > 0) &&
           (item.source.kind !== 'custom' || (item.source.data as DrawingSourceData).doc.entities === docRef.current.entities),
@@ -1656,18 +1677,67 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               />{' '}
               mm
             </label>
+            {/* Core: the gap, curve tolerance and bridge values are set here; with Laser-Heal (Preview) in the plan. */}
+            {!heal && (
+              <label title={tr("Auto-close near-closed contours with start/end gap <= value (mm)")}>
+                {tr("Close gaps ≤")}{' '}
+                <input
+                  type="number"
+                  className="laser-short ailaser-num"
+                  min={0}
+                  max={5}
+                  step={0.05}
+                  data-testid="ailaser-close-gap"
+                  defaultValue={options.closeMicroGapMm}
+                  key={`gap-${options.preset}`}
+                  onKeyDown={blurOnEnter}
+                  onBlur={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v >= 0 && v <= 5) patchOptions({ closeMicroGapMm: v });
+                    else e.target.value = String(options.closeMicroGapMm);
+                  }}
+                />{' '}
+                mm
+              </label>
+            )}
             <label>
               {tr("Curves")}{' '}
               <select
                 data-testid="ailaser-curve-mode"
-                value={plan.on.smooth ? 'fit-arcs' : 'exact'}
-                title={tr("Same as the Laser-Heal rule \"Smooth over-detailed curves\"")}
-                onChange={(e) => setPlan((p) => setLaserHealRuleOn(p, 'smooth', (e.target.value as AiLaserCurveMode) === 'fit-arcs'))}
+                value={heal ? (plan.on.smooth ? 'fit-arcs' : 'exact') : options.curveMode}
+                title={heal ? tr("Same as the Laser-Heal rule \"Smooth over-detailed curves\"") : undefined}
+                onChange={(e) =>
+                  heal
+                    ? setPlan((p) => setLaserHealRuleOn(p, 'smooth', (e.target.value as AiLaserCurveMode) === 'fit-arcs'))
+                    : patchOptions({ curveMode: e.target.value as AiLaserCurveMode })
+                }
               >
                 <option value="fit-arcs">{tr("Fit smooth laser arcs")}</option>
                 <option value="exact">{tr("Keep exact splines")}</option>
               </select>
             </label>
+            {!heal && (
+              <label title={tr("Max chordal error in mm (default 0.03 mm = zero visible detail loss)")}>
+                {tr("Tol")}{' '}
+                <input
+                  type="number"
+                  className="laser-short ailaser-num"
+                  min={0.005}
+                  max={0.25}
+                  step={0.005}
+                  data-testid="ailaser-curve-tol"
+                  defaultValue={options.curveToleranceMm}
+                  key={`ct-${options.preset}`}
+                  onKeyDown={blurOnEnter}
+                  onBlur={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v >= 0.005 && v <= 0.25) patchOptions({ curveToleranceMm: v });
+                    else e.target.value = String(options.curveToleranceMm);
+                  }}
+                />{' '}
+                mm
+              </label>
+            )}
           </div>
 
           <div className="laser-settings-row ailaser-settings-row">
@@ -1690,9 +1760,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               <select
                 data-testid="ailaser-merge-overlaps"
                 value={planOptions.mergeOverlappingCuts}
-                title={tr("Same as the Laser-Heal rule \"Remove double cuts and overlaps\"")}
+                title={heal ? tr("Same as the Laser-Heal rule \"Remove double cuts and overlaps\"") : undefined}
                 onChange={(e) => {
                   const v = e.target.value as AiLaserMergeMode;
+                  if (!heal) {
+                    patchOptions({ mergeOverlappingCuts: v });
+                    return;
+                  }
                   if (v !== 'off') patchOptions({ mergeOverlappingCuts: v });
                   setPlan((p) => setLaserHealRuleOn(p, 'duplicates', v !== 'off'));
                 }}
@@ -1707,9 +1781,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               <select
                 data-testid="ailaser-islands"
                 value={planOptions.floatingIslands}
-                title={tr("\"Auto stencil bridges\" is the Laser-Heal rule \"Add stencil bridges to loose inner islands\"")}
+                title={heal ? tr("\"Auto stencil bridges\" is the Laser-Heal rule \"Add stencil bridges to loose inner islands\"") : undefined}
                 onChange={(e) => {
                   const v = e.target.value as AiLaserIslandMode;
+                  if (!heal) {
+                    patchOptions({ floatingIslands: v });
+                    return;
+                  }
                   if (v !== 'bridge') patchOptions({ floatingIslands: v });
                   setPlan((p) => setLaserHealRuleOn(p, 'bridges', v === 'bridge'));
                 }}
@@ -1722,8 +1800,30 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             </label>
             {planOptions.floatingIslands === 'bridge' && (
               <>
+                {!heal && (
+                  <label>
+                    {tr("Bridge")}{' '}
+                    <input
+                      type="number"
+                      className="laser-short ailaser-num"
+                      min={0.5}
+                      max={15}
+                      step={0.25}
+                      data-testid="ailaser-bridge-width"
+                      defaultValue={options.bridgeWidthMm}
+                      key={`bw-${options.preset}`}
+                      onKeyDown={blurOnEnter}
+                      onBlur={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v) && v >= 0.5 && v <= 15) patchOptions({ bridgeWidthMm: v });
+                        else e.target.value = String(options.bridgeWidthMm);
+                      }}
+                    />{' '}
+                    mm
+                  </label>
+                )}
                 <label>
-                  {tr("Bridges per island")}{' '}
+                  {heal ? tr("Bridges per island") : tr("Count")}{' '}
                   <select
                     data-testid="ailaser-bridge-count"
                     value={String(options.bridgeCount)}
@@ -1745,6 +1845,17 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               />
               <span>{tr("Ignore hidden layers")}</span>
             </label>
+            {!heal && (
+              <label className="laser-rule">
+                <input
+                  type="checkbox"
+                  data-testid="ailaser-remove-dups"
+                  checked={options.removeDuplicates}
+                  onChange={(e) => patchOptions({ removeDuplicates: e.target.checked })}
+                />
+                <span>{tr("Remove duplicates")}</span>
+              </label>
+            )}
             <label className="laser-rule">
               <input
                 type="checkbox"
@@ -1768,7 +1879,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configKey, outputKey, columns, process, renderDetails, renderHealPanel, options, planOptions, plan, fit, fitNonce, da, showChanges, hiddenKinds, smoothedTouched, focus],
+    [configKey, outputKey, columns, process, renderDetails, renderHealPanel, heal, options, planOptions, plan, fit, fitNonce, da, showChanges, hiddenKinds, smoothedTouched, focus],
   );
 
   return (

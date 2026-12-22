@@ -537,6 +537,12 @@ export function tryStartV4Command(
             : 'AILASER: Opened AI → Laser Studio — drop .ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
         ],
       };
+    case 'LASERHEAL':
+      return {
+        nextState: null,
+        openDialog: 'aiToLaser',
+        logs: ['LASERHEAL: Opened AI → Laser Studio with the Laser-Heal action plan — review the plan, then Apply plan to drawing.'],
+      };
     case 'SAVEGIT':
       return { nextState: null, exportAction: 'saveCanonicalGit', logs: ['SAVEGIT: Saving deterministic Git-friendly canonical .f2d file...'] };
     case 'GCODEOUT':

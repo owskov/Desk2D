@@ -907,7 +907,7 @@
     },
     "ai-to-laser-studio": {
       "title": "AI → Laser Studio — Illustrator (.ai) naar lasersnijklare bestanden (AILASER)",
-      "summary": "Bereid complexe Adobe Illustrator- (.ai), SVG-, PDF-bestanden of open CAD-tekeningen automatisch voor op lasersnijden zonder detailverlies: een Laser-Heal-actieplan op basis van de snedebreedte (stof, openingen, microgaten, dubbele sneden, scherpe hoeken, krommen, dunne sleuven, sjabloonbruggen) met live Voor/Na-weergave, laag-/bewerkingstoewijzing (CUT / SCORE / ENGRAVE) en met 1 klik uitvoeren of DXF/SVG exporteren.",
+      "summary": "Bereid complexe Adobe Illustrator (.ai)-, SVG-, PDF- of open CAD-tekeningen automatisch voor op lasersnijden zonder detailverlies: laag-/bewerkingskoppeling (CUT / SCORE / ENGRAVE), micro-openingen sluiten, overlappen samenvoegen, automatische bruggen op losse eilanden, vloeiende rakende bogen fitten en DXF/SVG-export met één klik.",
       "keywords": [
         "ai",
         "illustrator",
@@ -932,7 +932,29 @@
         "wijzigingen",
         "verschil",
         "diff",
-        "vergelijken",
+        "vergelijken"
+      ],
+      "steps": [
+        "Open Extra → AI → Laser (of typ AILASER / AILASERSTUDIO). Met een geopende tekening of geselecteerde objecten laadt de studio direct; klik bij een lege tekening op + Bestanden toevoegen of sleep een of meer .ai/.svg/.pdf-bestanden naar het venster.",
+        "Vergelijk Voor en Na naast elkaar of met de schuifregelaar. Wijzigingen tonen (standaard aan) maakt alles wat gelijk bleef in Na grijs en markeert alleen wat veranderde — verwijderde dubbele snijlijnen (gestreept, ✕), gesloten openingen en samengevoegde segmenten (○), paden verplaatst naar SCORE/ENGRAVE (◇), herstelde of samengevoegde contouren (□), toegevoegde bruggen (■) en plekken die nog aandacht vragen (▲) — elk met een eigen kleur, lijnstijl en symbool. Gladgemaakte paden (curven omgezet naar bogen, gestippeld) zijn ook een aparte categorie. Klik op een legenda-chip om een categorie te verbergen of te tonen; schakel Wijzigingen tonen uit voor de normale CUT/SCORE/ENGRAVE-kleuren. In Voor legt de legenda ook de gevonden probleemmarkeringen in het origineel uit: losse eilanden (paars gestreept), open uiteinden (rode stippen) en kruisingen (oranje ringen).",
+        "Klik op een regel in het wijzigingsoverzicht (bijvoorbeeld \"1 duplicaat verwijderd…\") om Voor en Na precies op die plek in te zoomen; klik opnieuw om naar het volgende punt te springen (1/3, 2/3 …). Druk op Esc of Volledig passend om de markering te wissen en uit te zoomen.",
+        "Controleer het scorebord (Open snijlijnen, Kruisingen, Eilanden, Gefitte bogen, Knooppunten, Afmeting in mm) en pas eventueel de rol van een Illustrator-laag direct aan (Auto / CUT / SCORE / ENGRAVE / Negeren).",
+        "Kies een voorinstelling (Auto Cut + Score, Alleen snijden of Exacte curven behouden), stel brugbreedte, openingstolerantie, curvetolerantie (standaard 0,03 mm) of een optionele doelbreedte in mm in.",
+        "Klik op Toepassen op tekening om het actieve tekenveld in één stap Ongedaan maken (Ctrl+Z) te vervangen door schone CUT/SCORE/ENGRAVE-lagen, of klik op Opslaan voor lasersnijklare DXF R12, DXF R2000 of 1:1 mm SVG (los bestand of batch-ZIP + CSV/JSON-rapport)."
+      ],
+      "tips": [
+        "Open binnendetails binnen gesloten vormen (decoratieve lijnen, nerven, vouwlijnen) worden automatisch naar SCORE gestuurd, zodat geen enkel fijn detail verloren gaat terwijl CUT 100% gesloten blijft.",
+        "Losse binneneilanden (diepte ≥ 2 binnen een uitgesneden gat) worden automatisch verankerd met strakke tegenoverliggende bruggen (tabs) zodat er niets uitvalt tijdens het snijden.",
+        "Vloeiend rakend boogfitten vervangt zware splines en dichte microsegmenten door echte cirkelbogen (<= 0,03 mm koordefout), voor snel en schroeivrij G02/G03-lasersnijden in zowel DXF R12 als SVG.",
+        "Gladgemaakte paden (curven opnieuw gefit als bogen) raken meestal bijna elk pad; daarom start die categorie verborgen in Wijzigingen tonen — behalve wanneer gladmaken de enige geometrische wijziging in dat bestand is. Klik op de chip om te zien welke curven zijn omgezet.",
+        "De badge toont alleen ✓ Lasersnijklaar wanneer niets controle vereist (import- of opschoningswaarschuwingen); anders staat er ⚠ Lasersnijklaar — controleer waarschuwingen, overeenkomstig de status Controleren in de bestandenlijst."
+      ]
+    },
+    "laser-heal": {
+      "title": "Laser-Heal — Actieplan op basis van de snijbreedte in AI → Laser Studio (LASERHEAL)",
+      "summary": "Preview-functie: een actieplan op basis van de snijbreedte in AI → Laser Studio dat stof, kleine openingen, microgaten, dubbele sneden, ultrascherpe hoeken, te gedetailleerde krommen, dunne spleten en losse eilanden vindt, per regel de bevindingen, de aanbevolen waarde en uw waarde toont, en het plan in één ongedaan-maakstap op de tekening toepast.",
+      "keywords": [
+        "laserheal",
         "heal",
         "laser-heal",
         "kerf",
@@ -944,20 +966,12 @@
         "plan"
       ],
       "steps": [
-        "Open Extra → AI → Laser (of typ AILASER / AILASERSTUDIO). Met een geopende tekening of geselecteerde objecten laadt de studio direct; klik bij een lege tekening op + Bestanden toevoegen of sleep een of meer .ai/.svg/.pdf-bestanden naar het venster. Dezelfde knop staat ook op het tabblad Uitvoer, naast ‘Laser-opsch.’.",
+        "Laser-Heal is een Preview-functie: zet Settings → Show Preview / Experimental Features aan. Open daarna Uitvoer → AI → Laser (naast ‘Laser-opsch.’) of Extra → AI → Laser, of typ LASERHEAL. Het actieplan verschijnt in AI → Laser Studio onder de bestandslijst.",
         "Lees het Laser-Heal-actieplan onder de bestandslijst. Stel de snedebreedte in (kerf, meestal 0,1–0,3 mm): elke regel krijgt daaruit een aanbevolen waarde. Elke regel toont hoeveel plekken hij vond, de aanbeveling en Uw waarde — vink een regel uit om hem over te slaan of typ uw eigen waarde. De tekening verandert nog niet.",
-        "Vergelijk Voor en Na naast elkaar of met de schuifregelaar. Wijzigingen tonen (standaard aan) maakt alles wat gelijk bleef in Na grijs en markeert alleen wat veranderde — verwijderde dubbele snijlijnen (gestreept, ✕), gesloten openingen en samengevoegde segmenten (○), paden verplaatst naar SCORE/ENGRAVE (◇), herstelde of samengevoegde contouren (□), toegevoegde bruggen (■) en plekken die nog aandacht vragen (▲) — elk met een eigen kleur, lijnstijl en symbool. Gladgemaakte paden (curven omgezet naar bogen, gestippeld) zijn ook een aparte categorie. Klik op een legenda-chip om een categorie te verbergen of te tonen; schakel Wijzigingen tonen uit voor de normale CUT/SCORE/ENGRAVE-kleuren. In Voor legt de legenda ook de gevonden probleemmarkeringen in het origineel uit: losse eilanden (paars gestreept), open uiteinden (rode stippen) en kruisingen (oranje ringen).",
-        "Klik op een regel in het wijzigingsoverzicht (bijvoorbeeld \"1 duplicaat verwijderd…\") om Voor en Na precies op die plek in te zoomen; klik opnieuw om naar het volgende punt te springen (1/3, 2/3 …). Druk op Esc of Volledig passend om de markering te wissen en uit te zoomen.",
-        "Controleer het scorebord (Open snijlijnen, Kruisingen, Eilanden, Gefitte bogen, Knooppunten, Afmeting in mm) en pas eventueel de rol van een Illustrator-laag direct aan (Auto / CUT / SCORE / ENGRAVE / Negeren).",
-        "Kies een voorinstelling (Auto snijden + rillen, Alleen snijden of Exacte krommen behouden), het uitvoerformaat en eventueel een doelbreedte in mm. De voorinstelling zet ook de bijbehorende Laser-Heal-vinkjes; opening-, kromme- en brugwaarden bewerkt u in het plan.",
+        "De voorinstelling zet ook de bijbehorende Laser-Heal-vinkjes; opening-, kromme- en brugwaarden bewerkt u in het plan.",
         "Klik op Plan op tekening toepassen om het actieve canvas in één ongedaan-makenstap (Ctrl+Z) te vervangen door schone CUT/SCORE/ENGRAVE-lagen — de weergave zoomt naar het resultaat. Een toegevoegd bestand wordt naast de bestaande tekening geplaatst; bij meerdere bestanden gaat de studio opzij zodat u het resultaat kunt controleren, en Terug haalt de batch terug. Of klik op Opslaan om lasergerede DXF R12, DXF R2000 of 1:1 mm SVG te exporteren (één bestand of batch-ZIP + CSV/JSON-rapport)."
       ],
       "tips": [
-        "Open binnendetails binnen gesloten vormen (decoratieve lijnen, nerven, vouwlijnen) worden automatisch naar SCORE gestuurd, zodat geen enkel fijn detail verloren gaat terwijl CUT 100% gesloten blijft.",
-        "Losse binneneilanden (diepte ≥ 2 binnen een uitgesneden gat) worden automatisch verankerd met strakke tegenoverliggende bruggen (tabs) zodat er niets uitvalt tijdens het snijden.",
-        "Vloeiend rakend boogfitten vervangt zware splines en dichte microsegmenten door echte cirkelbogen (<= 0,03 mm koordefout), voor snel en schroeivrij G02/G03-lasersnijden in zowel DXF R12 als SVG.",
-        "Gladgemaakte paden (curven opnieuw gefit als bogen) raken meestal bijna elk pad; daarom start die categorie verborgen in Wijzigingen tonen — behalve wanneer gladmaken de enige geometrische wijziging in dat bestand is. Klik op de chip om te zien welke curven zijn omgezet.",
-        "De badge toont alleen ✓ Lasersnijklaar wanneer niets controle vereist (import- of opschoningswaarschuwingen); anders staat er ⚠ Lasersnijklaar — controleer waarschuwingen, overeenkomstig de status Controleren in de bestandenlijst.",
         "Laser-Heal-regels: microstreepjes en stof verwijderen, kleine openingen sluiten, microgaten die niet te snijden zijn verwijderen, dubbele sneden en overlappingen verwijderen, ultrascherpe hoeken (< 20°) en microinkepingen op contouren met rechte randen afstompen, overgedetailleerde krommen gladmaken, dunne rechte sleuven vervangen door één SCORE-lijn en sjabloonbruggen op losse binneneilanden plaatsen. Klik op een getal onder Gevonden om naar de plekken te zoomen."
       ]
     },

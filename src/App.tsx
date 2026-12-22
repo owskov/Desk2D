@@ -6579,6 +6579,12 @@ export const App: React.FC = () => {
         appendLogs([`> ${upper}`, 'Opened Desk2D Software Update dialog and checked for updates.']);
         return;
       }
+      // Laser-Heal (F-002) is a Preview feature: in Core the command explains how to turn it on instead of opening.
+      if (resolved === 'LASERHEAL' && !isFeatureEnabled('laser_heal', showPreviewFeatures)) {
+        clearRibbonHighlight();
+        appendLogs([`> ${upper}`, trBi("LASERHEAL: Laser-Heal is a Preview feature. Turn on Settings → Show Preview / Experimental Features to use it; AI → Laser (AILASER) works without it.", "LASERHEAL: Laser-Heal er en Preview-funktion. Slå Settings → Show Preview / Experimental Features til for at bruge den; AI → Laser (AILASER) virker uden.", uiLang)]);
+        return;
+      }
       if (ENABLE_MCP && (resolved === 'AICHAT' || resolved === 'AICONNECT') && !aiEnabled) {
         appendLogs([trBi("AI is experimental. Enable “Show Preview / Experimental Features” in desktop Settings.", "AI er eksperimentel. Slå “Show Preview / Experimental Features” til under Settings i desktopappen.", uiLang)]);
         return;
@@ -11516,6 +11522,7 @@ export const App: React.FC = () => {
           doc={doc}
           selectedIds={selectedIds}
           uiLang={uiLang}
+          laserHeal={isFeatureEnabled('laser_heal', showPreviewFeatures)}
           onApplyDoc={(updater, logMsg, applyOpts) => {
             const hadIds = new Set(doc.entities.map((e) => e.id));
             commitDocChange(updater, true, {

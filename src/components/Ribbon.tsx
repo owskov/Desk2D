@@ -1750,16 +1750,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" onClick={() => props.onOpenDialog('nesting')} title={tr("2D True-Shape Sheet Nesting Studio (NEST)")} />
                   )}
                 </div>
-                {/* Laser tools get their own column: AI → Laser also lives here, next to Laser Clean, where a laser user looks
-                    first (Laser-Heal UX test R1); max 3 buttons per Output column (RAPPORT 2.4). */}
-                {(feat('dxf_laser_cleanup') || feat('ai_laser_studio')) && (
+                {/* Laser tools get their own column: Laser-Heal (Preview) opens AI → Laser with its plan here, next to Laser
+                    Clean, where a laser user looks first (Laser-Heal UX test R1); max 3 buttons per Output column (RAPPORT 2.4). */}
+                {(feat('dxf_laser_cleanup') || feat('laser_heal')) && (
                 <div className="ribbon-col">
                   {feat('dxf_laser_cleanup') && (
                     <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)")} />
                   )}
-                  {feat('ai_laser_studio') && (
+                  {feat('laser_heal') && (
                     <ToolBtn
-                      cmd="AILASER"
+                      cmd="LASERHEAL"
                       label="AI → Laser"
                       icon="TRIM"
                       onClick={() => props.onOpenDialog('aiToLaser')}
