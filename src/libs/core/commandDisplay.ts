@@ -52,6 +52,11 @@ export function liveCommandText(text: string, lang: AppLanguage, ctx: 'prompt' |
     const template = lookupLive('Invalid input {input} for {cmd}.', lang, ctx);
     return template && fillLive(template, { input: invalid[1], cmd: invalid[2] });
   }
+  const finished = ctx === 'log' ? /^(FILLET): Finished — starting ([A-Z0-9_.-]+)\.$/.exec(text) : null;
+  if (finished) {
+    const template = lookupLive('{cmd}: Finished — starting {next}.', lang, ctx);
+    return template && fillLive(template, { cmd: finished[1], next: finished[2] });
+  }
   if (!/^(?:FILLET|RESTORECORNER|TEXT)\b/.test(text)) return null;
   const exact = lookupLive(text, lang, ctx);
   if (exact) return exact;

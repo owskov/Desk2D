@@ -4266,6 +4266,7 @@
   "log::TEXT created: {text}.": "TEXT oluşturuldu: {text}.",
   "log::TEXT created: {text} {style}.": "TEXT oluşturuldu: {text} {style}.",
   "log::Invalid input {input} for {cmd}.": "{cmd} için geçersiz giriş: {input}.",
+  "log::{cmd}: Finished — starting {next}.": "{cmd}: Bitti — {next} başlatılıyor.",
   "option::Polyline": "Çoklu çizgi",
   "option::R=0 (Sharp)": "R=0 (keskin)",
   "log::FILLET: Already selected. Pick a different line or arc.": "FILLET: Zaten seçili. Farklı bir çizgi veya yay seçin."

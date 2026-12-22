@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps } from '@core/index';
 import { CommandBar } from '../../components/CommandBar';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
+import { resolveInterruptingCommand } from '../../engine/symbolDomainCommands';
 import { commandHistoryLine, commandPrompt } from './commandDisplay';
 import { trUi } from './i18n';
 
@@ -166,4 +167,30 @@ it('keeps the English FILLET texts byte for byte', () => {
   const raw = 'FILLET: Applied radius 1e-8 (removed 2 invalidated constraint(s)). Use RESTORECORNER to restore the sharp intersection.';
   expect(commandHistoryLine(raw, 'en')).toBe(raw);
   expect(commandHistoryLine(raw, 'da')).toBe('FILLET: Afrunding med radius 1e-8 oprettet. Fjernede bindinger: 2. Brug RESTORECORNER til at genskabe den skarpe skæring.');
+});
+
+it('lets a typed RESTORECORNER end the repeating FILLET, and says so in the chosen language', () => {
+  const doc = createBlankDocument();
+  doc.entities.push(
+    { ...makeBaseProps(doc), id: 'a', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+    { ...makeBaseProps(doc), id: 'b', type: 'line', p1: { x: 120, y: 20 }, p2: { x: 120, y: 120 } },
+  );
+  const start = startCommand('FILLET', doc, new Set()).nextState!;
+  const first = handleCommandPoint(start, { x: 50, y: 0 }, doc, 2).nextState!;
+  const done = handleCommandPoint(first, { x: 120, y: 70 }, doc, 2);
+  const again = done.nextState!;
+  expect(again.name).toBe('FILLET'); // FILLET repeats after the corner …
+  for (const s of [start, first, again]) {
+    expect(resolveInterruptingCommand(s, 'RESTORECORNER')).toBe('RESTORECORNER'); // … so the advised command must start
+    expect(resolveInterruptingCommand(s, 'restorecorner')).toBe('RESTORECORNER');
+    for (const keyword of ['R', 'radius', 'P', 'Polyline', 'ZERO', '25', '-5', '10,20', '']) {
+      expect(resolveInterruptingCommand(s, keyword)).toBeNull();
+    }
+  }
+  const radius = handleCommandInput(start, 'R', doc, null, 2).nextState!;
+  expect(resolveInterruptingCommand(radius, 'RESTORECORNER')).toBeNull(); // the radius prompt keeps its own answer
+  const notice = 'FILLET: Finished — starting RESTORECORNER.';
+  expect(commandHistoryLine(notice, 'en')).toBe(notice);
+  expect(commandHistoryLine(notice, 'da')).toBe('FILLET: Afsluttet — starter RESTORECORNER.');
+  expect(commandHistoryLine('WIRECONNECT: Finished — starting LINE.', 'da')).toBe('WIRECONNECT: Finished — starting LINE.');
 });

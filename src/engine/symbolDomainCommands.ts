@@ -58,6 +58,8 @@ const STATE_KEYWORDS: Record<string, ReadonlySet<string>> = {
   WIRECONNECT: new Set(['DONE', 'D', 'AUTO', 'A']),
   WIREREPORT: new Set(['DONE', 'D']),
   PLACEBLOCK: new Set(['DONE', 'D', 'R', 'R90', 'R-90', 'R270', 'A', 'ANGLE', 'ROTATE', 'S', 'SCALE', 'F', 'FLIP']),
+  // FILLET repeats after each corner and its result points to RESTORECORNER: typing that (or another command) starts it
+  FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO']),
 };
 
 /**
@@ -76,6 +78,7 @@ export function resolveInterruptingCommand(
   // Typed text in ROOMTAG is always a room name ("Area", "Copy" …): finish with Enter/Esc, then type a command
   if (state.name === 'ROOMTAG') return null;
   if (state.name === 'PLACEBLOCK' && (state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT')) return null;
+  if (state.name === 'FILLET' && state.mode === 'R') return null; // typed text answers the radius prompt
   const up = rawInput.trim().toUpperCase();
   if (!up || keywords.has(up) || /^[-+@\d.(]/.test(up)) return null;
   return resolveCommandName(up, customAliases);
