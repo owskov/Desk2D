@@ -55,6 +55,8 @@ interface CommandBarProps {
   inputRef: React.RefObject<HTMLInputElement | null>;
   historyExpanded?: boolean;
   notice?: React.ReactNode;
+  /** Drawing open errors: a full-width card above the history, never squeezed into the tools area. */
+  drawingNotice?: React.ReactNode;
   multipleNotices?: boolean;
   onToggleHistory?: () => void;
   onClearLogs?: () => void;
@@ -188,6 +190,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   inputRef,
   historyExpanded = false,
   notice,
+  drawingNotice,
   multipleNotices,
   onToggleHistory,
   onClearLogs,
@@ -548,10 +551,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const hasTools = !!notice || (historyExpanded && verifiedSuggestions.length > 0);
   return (
     <div className="cad-cli" data-expanded={historyExpanded} data-tools={hasTools} data-multiple={multipleNotices}>
-      <div className="cli-tools">
-        {notice}
-        {historyExpanded && popup}
-      </div>
+      {drawingNotice}
       {/* Expanded Command History Text Window (F2 / TEXTSCR) */}
       {historyExpanded && (
         <div
@@ -616,8 +616,14 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         </div>
       )}
       {!historyExpanded && popup}
-      {/* Command Log History */}
-      <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} {...compact} reset={logReset} />
+      {/* Command Log History. The compact tools sit beside it, below a drawing error card when one is shown. */}
+      <div className="cli-history-row">
+        <div className="cli-tools">
+          {notice}
+          {historyExpanded && popup}
+        </div>
+        <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} {...compact} reset={logReset} />
+      </div>
 
       {/* Prompt + Clickable Option Chips + Input */}
       <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>

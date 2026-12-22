@@ -6494,13 +6494,15 @@ html, body, #root {
 .drawing-open-notice ul { margin: 0; padding-left: 18px; }
 .drawing-open-notice .sw-update-banner__actions { flex-wrap: wrap; }
 
-/* In the shared tools area the drawing error takes its share like the other notices. */
-.cli-tools .drawing-open-notice {
-  width: auto;
-  margin: 0;
-  max-height: none;
+/* The drawing error stays a full-width card above the history. The F2 drawer and the
+   shared tools open above it with a shorter height, so neither covers the card. */
+.cad-cli:has(> .drawing-open-notice) { --drawer-height: min(32vh, 300px); }
+.drawing-open-notice ~ .cli-history-drawer,
+.cad-cli[data-expanded="true"][data-tools="true"]:has(> .drawing-open-notice) .cli-tools {
+  bottom: calc(100% + 4px);
 }
-.cad-cli[data-expanded="false"] .cli-tools .drawing-open-notice { max-height: 100%; }
+/* The compact tools sit beside the history line, also when a drawing error is shown above it. */
+.cad-cli[data-expanded="false"] .cli-history-row { position: relative; }
 
 /* File operations share the existing history footprint, never the canvas.
    Keep the input row full width and reserve space in the same React commit. */

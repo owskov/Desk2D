@@ -10306,20 +10306,19 @@ export const App: React.FC = () => {
         aiEnabled={aiEnabled}
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
-        multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice)
-          || (drawingFailures.length > 0 && !dialog && !!(importProgress || fileNotice)))}
-        notice={(importProgress || fileNotice || drawingFailures.length > 0 || (errorReportOffer && dialog !== 'feedback')) && (
+        multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
+        drawingNotice={drawingFailures.length > 0 && !dialog && (
+          <DrawingOpenNotice failures={drawingFailures} da={uiLang === 'da'} close={() => setDrawingFailures([])}
+            report={() => {
+              const da = uiLang === 'da';
+              const details = [...new Set(drawingFailures.map(f => technicalDetail(f, da)))].join(', ');
+              setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `
+                : buildErrorReportDescription({ source: 'import', message: details }));
+              openModal('feedback', 'bug');
+            }} />
+        )}
+        notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
           <>
-            {drawingFailures.length > 0 && !dialog && (
-              <DrawingOpenNotice failures={drawingFailures} da={uiLang === 'da'} close={() => setDrawingFailures([])}
-                report={() => {
-                  const da = uiLang === 'da';
-                  const details = [...new Set(drawingFailures.map(f => technicalDetail(f, da)))].join(', ');
-                  setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `
-                    : buildErrorReportDescription({ source: 'import', message: details }));
-                  openModal('feedback', 'bug');
-                }} />
-            )}
             {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}
             {(fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
               <div className="cli-notices">
