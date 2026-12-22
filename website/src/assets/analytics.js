@@ -16,7 +16,8 @@
   const statusEl = document.querySelector('[data-cookie-status]');
   const endpoint = banner?.dataset.trackEndpoint || '/api/track';
   const cfToken = (banner?.dataset.cfToken || '').trim();
-  const pageLang = document.documentElement.lang === 'da' ? 'da' : 'en';
+  const docLang = document.documentElement.lang;
+  const pageLang = docLang === 'zh-Hans' ? 'zh' : ['da', 'tr'].includes(docLang) ? docLang : 'en';
 
   const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
 

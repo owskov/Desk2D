@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+
+// Synthetic A3 landscape sheet. Use the canvas, never the ghost, as the origin.
+export function paperPoint(box, zoom, x, y) {
+  const w = Math.floor(box.width);
+  const h = Math.floor(box.height);
+  // Fit between the 36 px side margins and 54 / 24 px top / bottom margins.
+  const k = zoom * Math.min((w - 72) / 420, (h - 78) / 297);
+  return [box.x + w / 2 + (x - 210) * k, box.y + (h + 30) / 2 + (148.5 - y) * k];
+}
+
+async function readGhost(page) {
+  return page.getByTestId('mview-ghost').evaluate((svg) => {
+    const ring = svg.querySelector('circle').getBoundingClientRect();
+    const frame = svg.querySelector('rect')?.getBoundingClientRect();
+    const text = svg.querySelector('text');
+    // Measure the baseline anchor, not the font-dependent glyph bounds.
+    const anchor = text.getStartPositionOfChar(0).matrixTransform(text.getScreenCTM());
+    return {
+      ring: [ring.x + ring.width / 2, ring.y + ring.height / 2],
+      anchor: [anchor.x, anchor.y],
+      label: text.textContent,
+      corners: frame && [[frame.left, frame.top], [frame.right, frame.bottom]],
+    };
+  });
+}
+
+// On blank paper the only ink near the middle of each edge is the dashed frame.
+// Measure its centre across several dashes to allow for gaps and antialiasing.
+export function readFrame(canvas, [a, b]) {
+  const box = canvas.getBoundingClientRect();
+  if (canvas.width !== Math.floor(box.width) || canvas.height !== Math.floor(box.height)) {
+    throw new Error('Frame sampling requires a 1:1 canvas');
+  }
+  const ctx = canvas.getContext('2d');
+  function edge(axis, point) {
+    const x = Math.floor((axis === 0 ? point[0] : (a[0] + b[0]) / 2) - box.x);
+    const y = Math.floor((axis === 1 ? point[1] : (a[1] + b[1]) / 2) - box.y);
+    const strip = axis === 0 ? ctx.getImageData(x - 3, y - 12, 7, 24) : ctx.getImageData(x - 12, y - 3, 24, 7);
+    let ink = 0;
+    let moment = 0;
+    for (let i = 0; i < strip.data.length / 4; i++) {
+      const weight = 255 - strip.data[i * 4];
+      ink += weight;
+      moment += weight * (axis === 0 ? i % strip.width : Math.floor(i / strip.width));
+    }
+    if (!ink) throw new Error('Missing viewport edge');
+    return (axis === 0 ? box.x + x : box.y + y) - 3 + moment / ink + 0.5;
+  }
+  return [a, b].map((point) => [edge(0, point), edge(1, point)]);
+}
+
+export function checkPosition(first, preview, snapped, final, vp, x) {
+  assert.deepEqual([vp.x, vp.y, vp.width, vp.height], [x, 111, 84, 110]);
+  assert.equal(first.label, `${x}, 221 mm`);
+  assert.equal(preview.label, '84 × 110 mm');
+  function near(name, actual, expected) {
+    assert.ok(Math.abs(actual[0] - expected[0]) <= 1 && Math.abs(actual[1] - expected[1]) <= 1,
+      `${name} at ${actual}, expected ${expected} within 1 CSS px per axis`);
+  }
+  for (const [i, ghost] of [first, preview].entries()) {
+    near(`committed corner ${i}`, final[i], snapped[i]);
+    for (const point of [snapped[i], final[i]]) {
+      near(`frame corner ${i}`, preview.corners[i], point);
+      near(`ring ${i}`, ghost.ring, point);
+      near(`text anchor ${i}`, ghost.anchor, [point[0] + 10, point[1] - 8]);
+    }
+  }
+}
+
+export default {
+  id: 'mview_position',
+  title: 'Paper viewport preview and committed frame in screen coordinates',
+  commands: ['MVIEW'],
+  async run(ctx) {
+    for (const [width, x, zoomOut] of [
+      [1920, 34, false], [1920, 236, false], [1920, 34, true], [1920, 236, true], [2172, 236, false],
+    ]) {
+      const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width, height: 1080 } });
+      try {
+        await ctx.recordStep(`MVIEW ${width} px, x=${x} mm, ${zoomOut ? 'zoom out' : 'fit'}`,
+          'Output > + Viewport', 'Paper placement', async () => {
+            await ctx.startBlankViaRibbon(page);
+            await ctx.clickRibbonTab(page, 'Output');
+            await page.locator('.cad-ribbon-strip [data-ribbon-cmd="MVIEW"]').click();
+            await ctx.waitRaf(page);
+            const canvas = page.getByTestId('cad-scene-canvas');
+            const box = await canvas.boundingBox();
+            if (zoomOut) {
+              await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+              await page.mouse.wheel(0, 200);
+              await page.getByText('Reset Fit', { exact: true }).waitFor({ state: 'visible' });
+              await ctx.waitRaf(page);
+            }
+            const zoom = zoomOut ? 1.15 ** -2 : 1;
+            const snapped = [paperPoint(box, zoom, x, 221), paperPoint(box, zoom, x + 84, 111)];
+            const ghosts = [];
+            for (const point of snapped) {
+              const [cx, cy] = point.map(Math.round);
+              await page.mouse.move(cx, cy);
+              await ctx.waitRaf(page);
+              ghosts.push(await readGhost(page));
+              await page.mouse.click(cx, cy);
+              await ctx.waitRaf(page);
+            }
+            const doc = await ctx.getActiveDoc(page);
+            const layout = doc.layouts.find((l) => l.id === doc.activeSpace);
+            assert.equal(layout.viewports.length, 1);
+            const final = await canvas.evaluate(readFrame, snapped);
+            checkPosition(ghosts[0], ghosts[1], snapped, final, layout.viewports[0], x);
+            assert.deepEqual(guards.telemetry.pageErrors, []);
+            assert.deepEqual(guards.telemetry.consoleErrors, []);
+            return 'Both corners, snap rings and text anchors match one 84 × 110 mm viewport';
+          });
+      } finally {
+        await context.close();
+      }
+    }
+  },
+};

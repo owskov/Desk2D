@@ -1527,6 +1527,7 @@ a.yt-card:hover .yt-thumb__badge--play {
   .yt-grid--catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
+  .hero-editorial__grid, .page-hero__grid { column-gap: 0; }
   .hero-copy { grid-column: 1 / -1; }
   .hero-aside { grid-column: 1 / -1; }
   .page-hero__grid > div, .page-hero__lede { grid-column: 1 / -1; }
@@ -1691,3 +1692,118 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
 
 
 
+
+/* Keep both language links and the launch action in the mobile bar. */
+.topbar__lang .lang-code { display: none; }
+@media (max-width: 440px) {
+  .topbar__lang .lang-name { display: none; }
+  .topbar__lang .lang-code { display: inline; }
+  .topbar__actions .topbar__lang, .topbar__actions .btn--sm { padding-inline: 8px; }
+  .topbar__inner { column-gap: 6px; }
+}
+@media (max-width: 385px) {
+  .topbar .brand-lockup__name { display: none; }
+}
+
+/* Turkish introduction */
+.tr-preferences { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tr-preferences [role="status"] { color: var(--nds-text-secondary); font-size: .875rem; }
+.tr-device { font-size: .9375rem; margin-bottom: 16px; }
+.tr-page .cookie-dialog__item:first-child { flex-wrap: wrap; row-gap: var(--nds-space-2); }
+.tr-page .cookie-dialog__item .tag { flex-shrink: 0; }
+.tr-bar, .tr-bar nav, .tr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.tr-bar { justify-content: space-between; padding-block: 18px; font-size: .9375rem; }
+.tr-bar nav:first-of-type { gap: 24px; }
+.tr-bar nav:first-of-type a { display: inline-flex; align-items: center; min-height: 36px; }
+.tr-start { margin-top: 24px; }
+.tr-bar nav:first-of-type a { text-decoration: none; color: var(--nds-text-secondary); }
+.tr-bar nav:first-of-type a:hover { text-decoration: underline; }
+.tr-hero, .tr-section, .tr-page footer { border-top: 1px solid var(--nds-border-default); }
+.tr-hero, .tr-section { padding-block: clamp(36px, 5vw, 76px); }
+.tr-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 4vw; align-items: center; }
+.tr-label { color: var(--nds-accent); font-size: .875rem; font-weight: 600; }
+.tr-hero h1 { font-size: clamp(2.4rem, 4.65vw, 4.4rem); line-height: 1.04; letter-spacing: -.05em; text-wrap: balance; margin-block: 18px; }
+.tr-intro { font-size: clamp(1.125rem, 1.5vw, 1.3rem); max-width: 46ch; }
+.tr-note { color: var(--nds-text-secondary); font-size: .9375rem; border-inline-start: 3px solid var(--nds-accent); padding-inline-start: 14px; margin-block: 22px; max-width: 54ch; }
+.tr-meta, .tr-hero figcaption, .tr-lessons span { font-size: .8125rem; color: var(--nds-text-secondary); margin-top: 12px; }
+.tr-hero figure { margin: 0; }
+.tr-hero img, .tr-lessons img { display: block; width: 100%; height: auto; border: 1px solid var(--nds-border-default); border-radius: var(--nds-radius-md); }
+.tr-section h2 { font-size: clamp(1.65rem, 2.7vw, 2.5rem); letter-spacing: -.035em; text-wrap: balance; }
+.tr-section p { margin-top: 14px; color: var(--nds-text-secondary); max-width: 75ch; }
+.tr-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; list-style: none; margin: 32px 0 0; padding: 0; }
+.tr-grid li { border-top: 2px solid var(--nds-accent); padding-top: 16px; }
+.tr-grid h3 { margin-top: 10px; font-size: 1.25rem; }
+.tr-checks { border-top: 1px solid var(--nds-border-default); padding-top: 16px; }
+.tr-grid code { white-space: nowrap; }
+.tr-lessons a { font-size: 1.125rem; font-weight: 600; text-decoration: none; }
+.tr-lessons a:hover { text-decoration: underline; }
+.tr-lessons span { display: block; margin-bottom: 5px; font-weight: 400; }
+.tr-section details { padding-block: 18px; border-bottom: 1px solid var(--nds-border-default); }
+.tr-section summary { cursor: pointer; font-weight: 600; }
+.tr-section summary::marker { color: var(--nds-accent); }
+@media (max-width: 900px) {
+  .tr-hero { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .tr-bar nav:first-of-type { order: 1; width: 100%; gap: 6px 16px; }
+}
+@media (max-width: 740px) {
+  .tr-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+}
+@media (max-width: 560px) {
+  .tr-actions a { width: 100%; }
+  .tr-page header.tr-bar { padding-block: 10px; gap: 4px; }
+  .tr-hero { padding-block: 20px; }
+  .tr-hero h1 { font-size: 2rem; margin-block: 12px; }
+  .tr-intro { font-size: 1rem; }
+  .tr-note { margin-block: 12px; }
+  .tr-page .cookie-banner { padding-block: 10px; }
+  .tr-page .cookie-banner__inner { gap: 8px; }
+  .tr-page .cookie-banner__title { margin: 0; }
+  .tr-page .cookie-banner__text { line-height: 1.35; }
+  .tr-page .cookie-banner__actions { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+  .tr-page .cookie-banner__actions .btn { padding: 5px 8px; min-height: 44px; white-space: normal; line-height: 1.2; }
+  .tr-page .cookie-dialog { padding: 14px; }
+  .tr-page .cookie-dialog__head, .tr-page .cookie-dialog__desc, .tr-page .cookie-dialog__list { margin-bottom: 10px; }
+  .tr-page .cookie-dialog__list { gap: 10px; }
+  .tr-page .cookie-dialog__item { padding: 10px; gap: 8px; }
+  .tr-page .cookie-dialog__item p { line-height: 1.4; }
+  .tr-page .cookie-dialog__foot { gap: 8px; }
+}
+@media (max-width: 560px) and (max-height: 680px) {
+  .tr-hero { padding-block: 14px; }
+  .tr-hero h1 { margin-block: 8px; }
+  .tr-hero .tr-label { font-size: .8125rem; }
+  .tr-intro, .tr-note, .tr-device { font-size: .9375rem; line-height: 1.4; }
+  .tr-note { margin-block: 10px; }
+}
+@media (max-width: 560px) and (max-height: 650px) {
+  .tr-hero .tr-label { display: none; }
+  .tr-hero h1 { margin-top: 0; }
+  .tr-device { margin-bottom: 10px; }
+}
+
+/* Simplified Chinese introduction and its language links */
+.topbar__lang--zh, .zh-page { font-family: "Geist", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", ui-sans-serif, system-ui, sans-serif; }
+.zh-page .tr-hero h1, .zh-page .tr-section h2 { letter-spacing: 0; line-height: 1.25; }
+.zh-page .tr-intro, .zh-page .tr-section p { line-height: 1.75; }
+/* Room for the fourth language link in the top bar. The links stay in the menu and footer. */
+@media (max-width: 480px) {
+  .topbar .brand-lockup__name { display: none; }
+}
+@media (max-width: 374px) {
+  .topbar__actions .topbar__lang[hreflang="tr"], .topbar__actions .topbar__lang--zh { display: none; }
+}
+@media (min-width: 1261px) {
+  .topbar__lang .lang-name { display: none; }
+  .topbar__lang .lang-code { display: inline; }
+  .topbar__actions .topbar__lang { padding-inline: 8px; }
+}
+
+/* TR/ZH pages: the undecided cookie banner stays at the bottom of the window while scrolling but stops after the
+   footer, so it never covers the footer links. The current language is shown, not linked. */
+.tr-page .cookie-banner { position: sticky; }
+.tr-bar .topbar__lang[aria-current="page"] { color: var(--nds-text-primary); border-color: var(--nds-text-primary); font-weight: 600; }
+/* Chinese text: break the headline only at the marked phrase boundary, avoid one-character last lines,
+   and keep the cookie policy link in the page font. */
+.zh-page .tr-hero h1 { word-break: keep-all; }
+.zh-page p, .zh-page h2 { text-wrap: pretty; }
+.zh-page .cookie-dialog__policy { font-family: inherit; }

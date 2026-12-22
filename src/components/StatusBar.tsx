@@ -14,6 +14,7 @@ import {
   worldToUcs,
 } from '@core/index';
 import { getCachedParametricDof, paramMsg } from '@parametric/index';
+import { VisibilityStatus } from './VisibilityStatus';
 
 interface StatusBarProps {
   doc: CadDocument;
@@ -169,7 +170,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
     { key: 'nearest', label: tr('Nearest (NEA)') },
   ];
 
-  return (
+  const footer = (
     <footer className="cad-statusbar" data-testid="statusbar">
       {/* Live World / UCS Coordinates */}
       <div
@@ -559,5 +560,18 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
         </button>
       </div>
     </footer>
+  );
+
+  return (
+    <>
+      <VisibilityStatus
+        entities={doc.entities}
+        layers={doc.layers}
+        activeSpace={doc.activeSpace}
+        lang={uiLang}
+        onRunCommand={onRunCommand}
+      />
+      {footer}
+    </>
   );
 });

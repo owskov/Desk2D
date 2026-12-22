@@ -45,6 +45,7 @@ import {
   getEntityGrips,
   getLayerMap,
   HatchEntity,
+  hexToRgb,
   isEntityLocked,
   hasRichMTextCodes,
   isEntityVisible,
@@ -994,6 +995,23 @@ function drawDocumentEntitiesFast(
   }
 
   batcher.flushAll(ctx);
+}
+
+function darkCanvasInk(color: string): string {
+  const [r, g, b] = hexToRgb(color);
+  return Math.max(r, g, b) <= 64 ? '#e6edf3' : color;
+}
+
+/** Display-only layer palette for dark Model Space (including BEDIT and inserted blocks). Never change drawing or plot colors. */
+export function darkModelDisplayLayers(layers: CadDocument['layers']): CadDocument['layers'] {
+  let changed = false;
+  const mapped = layers.map(layer => {
+    const color = darkCanvasInk(layer.color);
+    if (color === layer.color) return layer;
+    changed = true;
+    return { ...layer, color };
+  });
+  return changed ? mapped : layers;
 }
 
 /** DWG Compare: the "other drawing" view (its blocks + layers), cached per compare result. */
@@ -2653,6 +2671,14 @@ function drawEntity(
       const tl = toScreen(entity.position);
       const br = toScreen({ x: entity.position.x + totalW, y: entity.position.y - totalH });
       ctx.save();
+      // Keep inherited near-black grid lines and text visible on the dark model canvas.
+      // Paper, explicit entity colors and interaction highlights retain their own ink.
+      if (
+        entity.color === 'BYLAYER' && dc.theme === 'dark' && !dc.isPaperSpace &&
+        !dc.monochrome && !dc.forceColor && !dc.selected && !dc.ghost && !dofColor
+      ) {
+        ctx.strokeStyle = ctx.fillStyle = darkCanvasInk(color);
+      }
       ctx.setLineDash(dc.selected ? [6, 4] : []);
       ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
 

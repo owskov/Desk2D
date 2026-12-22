@@ -20,6 +20,7 @@ import {
   createViewportFromRect,
   isLayerHiddenInViewport,
   normalizePaperRect,
+  viewportOverlap,
   paperSheetSizeMm,
   setLayerHiddenInViewport,
 } from '@core/paperSheet';
@@ -337,6 +338,7 @@ export function tryHandleSheetCommandPoint(
     // (viewport frame = exactly the rectangle shown by the ghost)
     const nextPlaced = placed + 1;
     const vpNumber = (layout.viewports?.length ?? 0) + 1;
+    const overlap = viewportOverlap(layout, rect);
     return {
       nextState: {
         ...state,
@@ -353,6 +355,9 @@ export function tryHandleSheetCommandPoint(
       pushUndo: true,
       logs: [
         `MVIEW: Added viewport ${vpNumber} on "${layout.name}" (${rect.width}×${rect.height} mm at ${rect.x}, ${rect.y} · ${scaleLabel(scale)}). Click the next corner, or Esc/Enter to finish.`,
+        ...(overlap ? [overlap === 'title'
+          ? 'MVIEW: Frame overlaps the title block. Undo or edit its position in Sheets.'
+          : 'MVIEW: Frames overlap. Undo or edit their positions in Sheets.'] : []),
       ],
     };
   }
