@@ -364,7 +364,7 @@ const V4_EXTRA_SYMBOLS: ExpandedSymbolItem[] = [
     rectEnt('COIL', 1, -12, -8, 24, 16),
     lineEnt('COIL', 2, -20, 0, -12, 0),
     lineEnt('COIL', 3, 12, 0, 20, 0),
-    textEnt('COIL', 4, 0, -2.5, 'K1', 5),
+    // No fixed "K1" here: the TAG attribute (withDesignatorTag) shows the real designator K1, K2 …
   ], { connectionPins: [pin('A1', 'A1', -20, 0, 'left'), pin('A2', 'A2', 20, 0, 'right')] }),
   makeSym('ELEC-CONTACT-NO', 'Electrical', 'Normally Open Contact (NO)', ['contact', 'switch', 'ladder'], 'NO relay contact with 2 pins', [
     lineEnt('CNO', 1, -18, 0, -6, 0),

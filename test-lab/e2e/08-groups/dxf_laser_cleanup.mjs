@@ -3,13 +3,208 @@
 // Ribbon reachability, verb-first (blank + populated), noun-first selection, Apply + one Undo, a 100-file batch
 // (keyboard browsing, before/after, slider, note column, search/filter/sort, per-file exception, exclude),
 // Save to ZIP and verification of the written files on disk, actionable errors, Esc behaviour.
+import check from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { makeSheetMetalDrawing, makeSyntheticBatch, buildDxf } from '../../fixtures/synthetic-laser-dxf.mjs';
 
+// File pickers may enumerate a directory in any order. Keep navigation positional
+// and address the fixtures used for edits by their original names.
+const geometryFile = 'plate_005_geometry.dxf';
+const noteFile = 'plate_002_block.dxf';
+const threadFile = 'plate_003_layer.dxf';
+const excludedFile = 'plate_004_none.dxf';
+const noteText = 'Synthetic revision B';
+
+export async function captureFolder(input) {
+  // Snapshot the File objects during capture, before the app can reset the input.
+  return input.evaluateHandle((element) => {
+    const changes = [];
+    const capture = (event) => {
+      if (event.target === element) changes.push(Array.from(element.files));
+    };
+    window.addEventListener('change', capture, { capture: true, passive: true });
+    return {
+      release: () => window.removeEventListener('change', capture, true),
+      async read() {
+        if (changes.length !== 1) throw Error('Expected exactly one folder change');
+        return Promise.all(changes[0].map(async (file) => {
+          const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+          const sha = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+          return { name: file.name, path: file.webkitRelativePath, size: file.size, sha };
+        }));
+      },
+    };
+  });
+}
+
+const digest = (data) => createHash('sha256').update(data).digest('hex');
+
+function checkSources(batch, dir) {
+  const names = new Set(fs.readdirSync(dir));
+  check.equal(names.size, 100, 'source directory count');
+  for (const { name, dxf } of batch) {
+    check(names.delete(name), `Missing or duplicate source: ${name}`);
+    const bytes = fs.readFileSync(path.join(dir, name));
+    check.equal(bytes.length, Buffer.byteLength(dxf), `Source size: ${name}`);
+    check.equal(digest(bytes), digest(dxf), `Source SHA-256: ${name}`);
+  }
+}
+
+export function checkedOrder(batch, dir, received) {
+  check.equal(batch.length, 100, 'generated file count');
+  checkSources(batch, dir);
+  check.equal(received.length, 100, 'folder input count');
+  const remaining = new Map(batch.map(({ name, dxf }) => [name, dxf]));
+  for (const file of received) {
+    const dxf = remaining.get(file.name);
+    check(remaining.delete(file.name), `Unexpected or duplicate input: ${file.name}`);
+    check.equal(file.path, `${path.basename(dir)}/${file.name}`, 'relative path');
+    check.equal(file.size, Buffer.byteLength(dxf), `Input size: ${file.name}`);
+    check.equal(file.sha, digest(dxf), `Input SHA-256: ${file.name}`);
+  }
+  return received.map((file) => file.name);
+}
+
+export function checkRows(order, displayed) {
+  check.equal(displayed.length, order.length, 'displayed file count');
+  for (const [i, name] of order.entries()) {
+    const row = displayed[i];
+    check.equal(row.name, name, `File at position ${i + 1}`);
+    check.equal(row.label, name, `Visible name at position ${i + 1}`);
+    check.equal(row.title, `batch/${name}`, `Source path at position ${i + 1}`);
+  }
+  check.equal(displayed.filter((r) => r.status === 'ready').length, 94, 'ready files');
+  check.equal(displayed.filter((r) => r.status === 'warning').length, 6, 'files to check');
+}
+
+export function checkPreview(order, index, label) {
+  check(index >= 0 && index < order.length, 'preview position in range');
+  check.equal(label.trim(), `${index + 1}/100 · ${order[index]}`, 'preview position and name');
+}
+
+export function checkContours(name, cuts) {
+  check((cuts?.match(/M/g)?.length ?? 0) >= 5, `${name}: visible cut contours`);
+}
+
+// The fixture contains one slot, one outline and three drilled holes. The open
+// outlines have a 0.5 mm gap. Only the explicit thread exception keeps an arc.
+function checkGeometry({ name, expect }, text) {
+  check(text.includes('AC1009') && /\$INSUNITS\r?\n\s*70\r?\n4\r?\n/.test(text), `${name}: R12 in mm`);
+  check(!/SYNTHETIC BRACKET|BEMAALING|DIMENSION|HATCH|TEXT\r?\n/.test(text), `${name}: annotation leaked`);
+  check(/\r?\n 40\r?\n3\.4\r?\n/.test(text), `${name}: exact drill radius 3.4`);
+  const layers = new Set([...text.matchAll(/\r?\n  8\r?\n([^\r\n]+)/g)].map((m) => m[1]));
+  check.deepEqual(layers, new Set(['CUT']), name);
+  const types = dxfEntityTypes(text);
+  check.equal(types.POLYLINE, 2, name);
+  check.equal(types.SEQEND, 2, name);
+  check.equal(types.CIRCLE, 3, name);
+  check.equal(types.ARC ?? 0, Number(name === threadFile), name);
+
+  const entities = text.split(/\r?\nENTITIES\r?\n/)[1].split(/\r?\n\s*0\r?\nENDSEC/)[0].split(/\r?\n/);
+  const holes = new Set(expect.circles.map(({ c, r }) => [...c, r].join()));
+  const polylines = [];
+  let current;
+  for (let i = 0; i < entities.length;) {
+    check.equal(entities[i++].trim(), '0', name);
+    const type = entities[i++].trim();
+    const fields = {};
+    while (i < entities.length && entities[i].trim() !== '0') {
+      const code = entities[i++].trim();
+      fields[code] = entities[i++].trim();
+    }
+    check.equal(fields[8], 'CUT', name);
+    const x = Number(fields[10]);
+    const y = Number(fields[20]);
+    if (current) check(type === 'VERTEX' || type === 'SEQEND', name);
+    if (type === 'CIRCLE') {
+      check(holes.delete([x, y, Number(fields[40])].join()), `${name}: hole centre or radius`);
+    } else if (type === 'ARC') {
+      check.deepEqual([x, y, +fields[40], +fields[50], +fields[51]], [expect.outline.w - 40, 30, 4, 0, 270], name);
+    } else if (type === 'POLYLINE') {
+      current = { closed: +fields[70], points: [] };
+      polylines.push(current);
+    } else if (type === 'VERTEX') {
+      check(current, name);
+      current.points.push([x, y, Number(fields[42] ?? 0)]);
+    } else {
+      check(current, name);
+      current = undefined;
+      check.equal(type, 'SEQEND', `${name}: unexpected entity`);
+    }
+  }
+  check(!current && holes.size === 0, name);
+  const slot = polylines.find((p) => p.points.some((v) => v[2]));
+  check.deepEqual(slot, { closed: 1, points: expect.slot }, `${name}: slot`);
+  const outline = polylines.find((p) => p !== slot);
+  const { w, h } = expect.outline;
+  const open = expect.openContours === 1;
+  check.equal(outline.closed, open ? 0 : 1, `${name}: outline closure`);
+  // Compare undirected edges so the start corner and traversal direction are immaterial.
+  const corners = [[0, h, 0], [0, 0, 0], [w, 0, 0], [w, h, 0], [open ? 0.5 : 0, h, 0]];
+  const points = outline.points;
+  if (!open) points.push(points[0]);
+  check.equal(points.length, corners.length, `${name}: outline vertices`);
+  const edge = (a, b) => [a.join(), b.join()].join('|');
+  const edges = new Set(corners.slice(1).map((b, i) => edge(corners[i], b)));
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    check(edges.delete(edge(a, b)) || edges.delete(edge(b, a)), `${name}: outline edge`);
+  }
+}
+
+export function checkBatchExport(batch, dir, files) {
+  checkSources(batch, dir);
+  check.equal(files.size, 101, '99 drawings and two reports');
+  const report = JSON.parse(files.get('laser-clean-report.json').toString('utf8'));
+  check.equal(report.profile?.output?.format, 'R12');
+  check.equal(report.items.length, 100);
+  const byPath = new Map(report.items.map((row) => [row.file, row]));
+  const csv = files.get('laser-clean-report.csv').toString('utf8');
+  check(csv.includes(noteText) && csv.includes('thread=off'), 'CSV note and exception');
+  const [header, ...lines] = csv.trimEnd().split(/\r?\n/);
+  check.equal(lines.length, 100, 'CSV row count');
+  const columns = header.split(',');
+  check.equal(new Set(columns).size, columns.length, 'unique CSV fields');
+  check.deepEqual(new Set(columns), new Set(report.items.flatMap(Object.keys)), 'CSV report fields');
+  const csvRows = new Set(lines);
+  const csvCell = (value) => {
+    const s = String(value ?? '');
+    return /[",;]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
+  for (const file of batch) {
+    const { name, expect } = file;
+    const row = byPath.get(`batch/${name}`);
+    check(row, `Missing report row: ${name}`);
+    check.equal(row.note, name === noteFile ? noteText : '', `${name}: note`);
+    check.equal(row.overrides, name === threadFile ? 'thread=off' : '', `${name}: exception`);
+    check.equal(row.reviewed, 'yes', `${name}: review`);
+    check.equal(row.closedContours, expect.closedContours, name);
+    check.equal(row.openContours, expect.openContours + Number(name === threadFile), name);
+    check.equal(row.status, row.openContours ? 'warning' : 'ready', name);
+    const output = name.replace(/\.dxf$/, '_laser.dxf');
+    const included = name !== excludedFile;
+    check.equal(row.included, included ? 'yes' : 'no', `${name}: inclusion`);
+    check.equal(row.savedAs, included ? output : '', `${name}: saved name`);
+    check(csvRows.delete(columns.map((key) => csvCell(row[key])).join(',')), `${name}: CSV differs from JSON`);
+    check.equal(files.has(output), included, `${name}: ZIP membership`);
+    if (included) checkGeometry(file, files.get(output).toString('utf8'));
+  }
+}
+
+function crc32(data) {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  return ~crc >>> 0;
+}
+
 /** Minimal reader for the stored (method 0) ZIPs Desk2D writes. */
-function readStoredZip(buf) {
+export function readStoredZip(buf) {
   const files = new Map();
   let eocd = -1;
   for (let i = buf.length - 22; i >= 0; i--) {
@@ -34,7 +229,12 @@ function readStoredZip(buf) {
     const lNameLen = buf.readUInt16LE(local + 26);
     const lExtraLen = buf.readUInt16LE(local + 28);
     const start = local + 30 + lNameLen + lExtraLen;
-    files.set(name, buf.slice(start, start + size));
+    check(!files.has(name), `Duplicate ZIP entry: ${name}`);
+    check.equal(buf.slice(local + 30, local + 30 + lNameLen).toString('utf8'), name, 'ZIP local filename');
+    const data = buf.subarray(start, start + size);
+    check.equal(data.length, size, name);
+    check.equal(crc32(data), buf.readUInt32LE(p + 16), `ZIP checksum: ${name}`);
+    files.set(name, data);
     p += 46 + nameLen + extraLen + commentLen;
   }
   return files;
@@ -239,18 +439,40 @@ export default {
       const batchDir = path.join(tmp, 'batch');
       fs.mkdirSync(batchDir);
       for (const f of batch) fs.writeFileSync(path.join(batchDir, f.name), f.dxf);
+      let order;
+      const rowFor = (name) => page.locator(`[data-testid="bfs-row"][data-file="${name}"]`);
+      const verifyList = async () => {
+        const displayed = await rows.evaluateAll((list) => list.map((row) => ({
+          name: row.dataset.file,
+          label: row.querySelector('.bfs-file-name')?.innerText,
+          title: row.querySelector('.bfs-file')?.title,
+          status: row.dataset.status,
+        })));
+        checkRows(order, displayed);
+      };
+      const verifyPreview = async (index) => {
+        checkPreview(order, index, await page.locator('[data-testid="bfs-preview-name"]').innerText());
+      };
       const zipPath = path.join(tmp, 'out.zip');
       let downloads = 0;
       page.on('download', () => downloads++);
       await recordStep('DXF Laser Cleanup', 'Studio > + Add Folder…', 'Import and list of 100 drawings', async () => {
         await ctx.startBlankViaRibbon(page);
         await openStudioViaRibbon();
-        await page.setInputFiles('[data-testid="bfs-folder-input"]', batchDir);
-        await waitAllProcessed(100);
+        const input = '[data-testid="bfs-folder-input"]';
+        const snapshot = await captureFolder(page.locator(input));
+        try {
+          await page.setInputFiles(input, batchDir);
+          await waitAllProcessed(100);
+          order = checkedOrder(batch, batchDir, await snapshot.evaluate((s) => s.read()));
+        } finally {
+          await snapshot.evaluate((s) => s.release());
+          await snapshot.dispose();
+        }
         const s = await summary();
         assert(/100 files/.test(s) && /6 to check/.test(s), `summary: ${s}`);
         assert(await page.getByRole('columnheader', { name: /Note/ }).isVisible(), 'free-text column is visible');
-        assert(await rows.first().getAttribute('data-file') === batch[0].name, 'actual file name in list');
+        await verifyList();
         if (width === 1280) {
           await studio.getByTestId('laser-batch-layers').locator('summary').click();
           const layout = await studio.evaluate((root) => {
@@ -281,19 +503,18 @@ export default {
         await rows.nth(0).locator('td').nth(2).click();
         await page.locator('[data-testid="bfs-list"]').focus();
         for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
-        assert(/^4\/100 · plate_004_none\.dxf$/.test((await page.locator('[data-testid="bfs-preview-name"]').innerText()).trim()), 'ArrowDown ×3 → file 4');
+        await verifyPreview(3);
         await page.locator('[data-testid="bfs-next"]').click();
-        assert((await page.locator('[data-testid="bfs-preview-name"]').innerText()).includes('5/100 · plate_005_geometry.dxf'), 'Next → file 5');
+        await verifyPreview(4);
         await page.locator('[data-testid="bfs-prev"]').click();
-        assert((await page.locator('[data-testid="bfs-preview-name"]').innerText()).includes(batch[3].name), 'Prev → file 4');
+        await verifyPreview(3);
         await page.locator('[data-testid="bfs-list"]').focus();
         await page.keyboard.press('Home');
-        for (const [i, file] of batch.entries()) {
-          const current = page.locator('[data-testid="bfs-preview-name"]');
-          assert((await current.innerText()).includes(`${i + 1}/100 · ${file.name}`), `preview for ${file.name}`);
+        for (const [i, name] of order.entries()) {
+          await verifyPreview(i);
           const cuts = await page.locator('[data-testid="bfs-after"] svg path[data-cat="keep"]').getAttribute('d');
-          assert((cuts.match(/M/g)?.length ?? 0) >= 5, `${file.name}: visible cut contours`);
-          if (i < batch.length - 1) await page.keyboard.press('ArrowDown');
+          checkContours(name, cuts);
+          if (i < order.length - 1) await page.keyboard.press('ArrowDown');
         }
         assert(await page.locator('[data-testid="bfs-next"]').isDisabled(), 'Next disabled at final file');
         await page.locator('[data-testid="bfs-unreviewed-note"]').waitFor({ state: 'detached', timeout: 4000 });
@@ -303,6 +524,9 @@ export default {
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('ArrowDown');
+        // The colour comparison needs the drawing with a geometric frame.
+        await rowFor(geometryFile).locator('td').nth(2).click();
+        await verifyPreview(order.indexOf(geometryFile));
         // Before/after: removed categories only in "before"; slider mode works.
         const before = await page.locator('[data-testid="bfs-before"] path[data-cat]').count();
         const afterNoise = await page.locator('[data-testid="bfs-after"] path:not([data-cat="keep"])').count();
@@ -324,11 +548,11 @@ export default {
 
       await recordStep('DXF Laser Cleanup', 'Studio > Note and Exceptions', 'Free-text, filter, sort and change one file', async () => {
         // Free-text note on file 2 (Enter edits the note, typed text stays).
-        await rows.nth(1).locator('td').nth(2).click();
-        await rows.nth(1).locator('[data-testid="bfs-note-input"]').fill('Synthetic revision B');
+        await rowFor(noteFile).locator('td').nth(2).click();
+        await rowFor(noteFile).locator('[data-testid="bfs-note-input"]').fill(noteText);
         await page.locator('[data-testid="bfs-search"]').fill('revision b');
-        assert((await rows.count()) === 1, 'search by note finds 1 file');
-        assert(await rows.first().locator('[data-testid="bfs-note-input"]').inputValue() === 'Synthetic revision B', 'note remains visible on its row');
+        assert((await rows.count()) === 1 && (await rowFor(noteFile).count()) === 1, 'search by note finds file 2');
+        assert(await rows.first().locator('[data-testid="bfs-note-input"]').inputValue() === noteText, 'note remains visible on its row');
         await capture('note');
         await page.locator('[data-testid="bfs-search"]').fill('');
         // Filter "To check": the 6 drawings with an open outline.
@@ -340,12 +564,17 @@ export default {
         await page.locator('[data-testid="bfs-sort-open"]').click();
         assert(Number(await cell(rows.first(), 'open').innerText()) === 1, 'sort by Open desc');
         await page.locator('[data-testid="bfs-sort-#"]').click();
+        await verifyList();
         // Per-file exception on file 3: keep the thread arc for this file only.
-        await rows.nth(2).locator('td').nth(2).click();
+        await rowFor(threadFile).locator('td').nth(2).click();
         await page.locator('.bfs-overrides summary').click();
         await page.locator('[data-testid="bfs-override-thread"]').uncheck();
-        await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-row"]')[2]?.querySelector('td[data-col="thread"]')?.textContent === '0', null, { timeout: 5000 });
-        assert((await cell(rows.nth(3), 'thread').innerText()) === '1', 'exception must not touch other files');
+        await page.waitForFunction(
+          (name) => document.querySelector(`[data-testid="bfs-row"][data-file="${name}"] td[data-col="thread"]`)?.textContent === '0',
+          threadFile,
+          { timeout: 5000 },
+        );
+        assert((await cell(rowFor(excludedFile), 'thread').innerText()) === '1', 'exception must not touch other files');
         const review = page.locator('[data-testid="bfs-mark-reviewed"]');
         await review.click();
         await review.waitFor({ state: 'detached' });
@@ -354,13 +583,14 @@ export default {
 
       await recordStep('DXF Laser Cleanup', 'Studio > Save', 'Exclude one file and save the reviewed DXFs', async () => {
         // Exclude file 4 from saving.
-        await rows.nth(3).locator('[data-testid="bfs-include"]').uncheck();
+        await rowFor(excludedFile).locator('[data-testid="bfs-include"]').uncheck();
         assert(/Save 99 file/.test(await page.locator('[data-testid="bfs-save"]').innerText()), 'Save button counts 99');
         // Save → ZIP download.
         assert(downloads === 0 && !fs.existsSync(zipPath), 'nothing was downloaded before Save');
         assert(await page.locator('[data-testid="bfs-save-target"]').count() === 0, 'laser output uses the browser download and cannot write into the source folder');
         assert(await page.locator('[data-testid="bfs-apply-drawing"]').count() === 0, 'batch files do not show the open drawing Apply action');
         await clickedDownload(zipPath);
+        assert(downloads === 1, 'one batch ZIP download');
         await page.locator('[data-testid="bfs-banner"]').filter({ hasText: 'Extract to a folder separate from the source files' }).waitFor({ timeout: 5000 });
         await capture('saved');
         return 'Save downloaded 99 selected DXFs and reports in a ZIP';
@@ -371,31 +601,7 @@ export default {
         const dxfs = [...files.keys()].filter((n) => n.endsWith('.dxf'));
         assert(dxfs.length === 99, `99 cleaned DXFs expected, got ${dxfs.length}`);
         assert(dxfs.every((n) => /^plate_\d{3}_[a-z]+_laser\.dxf$/.test(n)), 'names = original + _laser');
-        assert(!files.has('plate_004_none_laser.dxf'), 'excluded file must not be written');
-        for (const name of ['plate_001_geometry_laser.dxf', 'plate_002_block_laser.dxf', 'plate_007_layer_laser.dxf']) {
-          const text = files.get(name).toString('utf8');
-          assert(text.includes('AC1009'), `${name}: R12 header`);
-          assert(!/SYNTHETIC BRACKET|BEMAALING|DIMENSION|HATCH|TEXT\r?\n/.test(text), `${name}: annotation leaked`);
-          const t = dxfEntityTypes(text);
-          const expArc = name.startsWith('plate_003') ? 1 : 0;
-          assert(t.CIRCLE === 3 && (t.ARC ?? 0) === expArc && t.POLYLINE === 2, `${name}: entities ${JSON.stringify(t)}`);
-          const layers = new Set([...text.matchAll(/\r?\n  8\r?\n([^\r\n]+)/g)].map((m) => m[1]));
-          assert(layers.size === 1 && layers.has('CUT'), `${name}: layers ${[...layers]}`);
-          assert(/\r?\n 40\r?\n3\.4\r?\n/.test(text), `${name}: exact drill radius 3.4`);
-        }
-        const plate3 = dxfEntityTypes(files.get('plate_003_layer_laser.dxf').toString('utf8'));
-        assert(plate3.ARC === 1, `exception kept the thread arc in plate_003: ${JSON.stringify(plate3)}`);
-        const csv = files.get('laser-clean-report.csv').toString('utf8');
-        assert(csv.includes('Synthetic revision B') && csv.includes('thread=off') && csv.split(/\r?\n/).filter(Boolean).length === 101, 'CSV report rows/note/exception');
-        const json = JSON.parse(files.get('laser-clean-report.json').toString('utf8'));
-        assert(json.items.length === 100 && json.profile?.output?.format === 'R12', 'JSON report');
-        for (const file of batch) {
-          assert(fs.readFileSync(path.join(batchDir, file.name), 'utf8') === file.dxf, `${file.name} source bytes unchanged`);
-          const saved = files.get(file.name.replace(/\.dxf$/, '_laser.dxf'))?.toString('utf8');
-          if (!saved) continue;
-          const types = dxfEntityTypes(saved);
-          assert(types.CIRCLE === 3 && !types.INSERT && !types.DIMENSION && !types.TEXT && !types.HATCH, `${file.name}: cleaned entity types`);
-        }
+        checkBatchExport(batch, batchDir, files);
         return `99 DXF R12 files on one CUT layer, exact geometry, excluded file absent, CSV/JSON report with note + exception`;
       });
 

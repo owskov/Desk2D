@@ -1,14 +1,16 @@
-import React, { useEffect, useMemo } from 'react';
-import type { CadDocument } from '@core/index';
-import type { UxCanvasOverlay } from '@renderer/index';
-import { autoNumberWireNets, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, wireReportToTableEntity } from '@niche/index';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { entityBBox, isEntityVisible, type CadDocument } from '@core/index';
+import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
+import { autoNumberWireNets, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, selectedWireConnection, wireReportToTableEntity } from '@niche/index';
 import { useUiI18n } from './UiLanguageContext';
+import './wireReport.css';
 
 export interface WireReportDialogProps {
   doc: CadDocument;
   onClose: () => void;
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
   onLog: (lines: string[]) => void;
+  selectedIds: ReadonlySet<string>;
   onSelectIds: (ids: Set<string>) => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onOpenSymbolLibrary?: () => void;
@@ -25,6 +27,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   onClose,
   onCommitDoc,
   onLog,
+  selectedIds,
   onSelectIds,
   onDownloadBlob,
   onOpenSymbolLibrary,
@@ -35,29 +38,91 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   const report = useMemo(() => generateElectricalCrossRefReport(doc), [doc]);
   const duplicates = useMemo(() => findDuplicateDesignators(doc), [doc]);
   const rows = report.wires;
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // The dialog host sits outside the workspace. Follow its usable height as the
+  // command log or ribbon resizes, without resizing or moving the drawing again.
+  useLayoutEffect(() => {
+    const card = bodyRef.current?.closest<HTMLElement>('.modal-card');
+    const workspace = card?.closest('.cad-app')?.querySelector<HTMLElement>('.cad-workspace');
+    if (!card || !workspace || !rows.length) return;
+    const align = () => {
+      const { top, height } = workspace.getBoundingClientRect();
+      if (height >= 260) {
+        card.style.setProperty('--wire-top', top + 'px');
+        card.style.setProperty('--wire-height', height + 'px');
+      } else {
+        card.style.removeProperty('--wire-top');
+        card.style.removeProperty('--wire-height');
+      }
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(workspace);
+    return () => {
+      observer.disconnect();
+      card.style.removeProperty('--wire-top');
+      card.style.removeProperty('--wire-height');
+    };
+  }, [rows.length]);
   const fileBase = (doc.name || 'drawing').replace(/[\\/:*?"<>|]+/g, '_');
   const needsRenumber = rows.some((w, i) => w.wireNumber !== `W${String(i + 1).padStart(3, '0')}`);
 
-  useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
-
-  const wireIdsForNumber = (wireNumber: string): string[] => {
-    const ids: string[] = [];
+  const wires = useMemo(() => {
+    const byNumber = new Map<string, { line?: string; ids: Set<string> }>();
     for (const net of doc.wireNets ?? []) {
-      if (net.wireNumber === wireNumber) {
-        if (net.entityId) ids.push(net.entityId);
-        if (net.labelEntityId) ids.push(net.labelEntityId);
-      }
+      const wire = byNumber.get(net.wireNumber) ?? { line: net.entityId, ids: new Set<string>() };
+      if (net.entityId) wire.ids.add(net.entityId);
+      if (net.labelEntityId) wire.ids.add(net.labelEntityId);
+      byNumber.set(net.wireNumber, wire);
     }
-    return ids;
-  };
+    return byNumber;
+  }, [doc.wireNets]);
+
+  const [previewNumber, setPreviewNumber] = useState<string | null>(null);
+  const selected = rows.filter(({ wireNumber }) => {
+    const line = wires.get(wireNumber)?.line;
+    return line && selectedIds.has(line);
+  });
+  const selectedNumber = selected.length === 1 ? selected[0].wireNumber : null;
+  const selectedLine = selectedNumber && wires.get(selectedNumber)?.line;
+  const initialFocusWire = selected[0]?.wireNumber ?? rows.find(w => wires.get(w.wireNumber)?.ids.size)?.wireNumber ?? null;
+  const preview = previewNumber && previewNumber !== selectedNumber ? wires.get(previewNumber) : null;
+
+  // Keep the selected wire outlined while the user inspects a different row.
+  const markers = useMemo(() => {
+    const items: UxInspectMarker[] = [];
+    const mark = (id: string, hover: boolean) => {
+      const line = doc.entities.find(entity => entity.id === id);
+      if (!line || !isEntityVisible(line, doc)) return;
+      const box = !hover && entityBBox(line, doc);
+      if (box) items.push({ kind: 'match', box });
+      const wire = selectedWireConnection(doc, new Set([id]));
+      for (const pin of wire?.terminals ?? []) {
+        items.push({ ...pin, terminal: true, kind: hover ? 'issue' : 'match' });
+      }
+    };
+    if (selectedLine) mark(selectedLine, false);
+    if (preview?.line) mark(preview.line, true);
+    return items.length ? items : undefined;
+  }, [doc, selectedLine, preview]);
+  useEffect(() => {
+    onUxOverlayChange?.(markers || preview
+      ? { markers, highlightIds: preview?.ids, activeHighlightId: preview?.line }
+      : null);
+  }, [markers, preview, onUxOverlayChange]);
+  useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
 
   return (
     <>
       <div className="modal-header">
-        <h3>{__tr("Wire List (WIREREPORT)")}</h3>
+        <h3 title="WIREREPORT">{__tr("Wire List")}</h3>
+        <span className="wire-selection" role="status">
+          {selected.length > 0 && <>{__tr("Selected")} · {selectedNumber ?? selected.length}</>}
+        </span>
         <button type="button" onClick={onClose} aria-label={__tr("Close dialog")} title={__tr("Close (Esc)")}>✕</button>
       </div>
-      <div className="modal-body" data-testid="wire-report-dialog">
+      <div ref={bodyRef} className="modal-body" data-testid="wire-report-dialog">
         {rows.length === 0 ? (
           <div data-testid="wire-report-empty" style={{ display: 'grid', gap: 10, fontSize: 12.5 }}>
             <p style={{ margin: 0 }}>
@@ -68,6 +133,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                 <button
                   type="button"
                   className="btn-primary"
+                  data-autofocus=""
                   onClick={() => {
                     onClose();
                     onOpenSymbolLibrary();
@@ -80,6 +146,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                 <button
                   type="button"
                   className="btn-secondary"
+                  data-autofocus={!onOpenSymbolLibrary ? '' : undefined}
                   onClick={() => {
                     onClose();
                     onRunHostAction('command:WIRECONNECT');
@@ -93,7 +160,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
         ) : (
           <>
             <p className="prop-hint" style={{ margin: '0 0 8px' }}>
-              {rows.length} {__tr("wire")}{rows.length === 1 ? '' : 's'}{__tr(". Components are named by their designation (F1, S1, H1 …) — edit it in Properties (attribute TAG).")}
+              {rows.length} {__tr(rows.length === 1 ? "wire" : "wires")} · {__tr("Hover to highlight a wire. Click a row to replace the selection.")}
             </p>
             {duplicates.length > 0 && (
               <div className="prop-hint" data-testid="wire-report-duplicates" style={{ margin: '0 0 8px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -114,37 +181,57 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                 </button>
               </div>
             )}
-            <div style={{ maxHeight: 340, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 4 }}>
-              <table data-testid="wire-report-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <div className="wire-table-scroll" style={{ overflow: 'auto', border: '1px solid var(--border)', borderRadius: 4 }}>
+              <table className="wire-list" data-testid="wire-report-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                 <thead>
                   <tr style={{ position: 'sticky', top: 0, background: 'var(--bg-chrome)' }}>
                     {['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'].map((h, i) => (
                       <th key={`${h}-${i}`} scope="col" style={{ textAlign: 'left', padding: '4px 8px', borderBottom: '1px solid var(--border)' }}>
-                        {h}
+                        {__tr(h)}
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((w, i) => {
-                    const ids = wireIdsForNumber(w.wireNumber);
+                    const wire = wires.get(w.wireNumber);
+                    const isSelected = !!wire?.line && selectedIds.has(wire.line);
+                    const show = () => setPreviewNumber(w.wireNumber);
+                    const clear = () => setPreviewNumber(null);
                     return (
                       <tr
                         key={`${w.wireNumber}-${i}`}
-                        style={{ cursor: ids.length > 0 ? 'pointer' : undefined }}
-                        title={ids.length > 0 ? 'Hover to highlight wire on canvas · Click to select' : undefined}
-                        onMouseEnter={() => {
-                          if (ids.length > 0) onUxOverlayChange?.({ highlightIds: new Set(ids) });
-                        }}
-                        onMouseLeave={() => onUxOverlayChange?.(null)}
+                        className={preview && previewNumber === w.wireNumber ? 'wire-preview' : undefined}
+                        onMouseEnter={show}
+                        onMouseLeave={clear}
                         onClick={() => {
-                          if (ids.length > 0) {
-                            onSelectIds(new Set(ids));
-                            onUxOverlayChange?.({ highlightIds: new Set(ids) });
-                          }
+                          if (wire?.ids.size) onSelectIds(new Set(wire.ids));
                         }}
                       >
-                        <td style={{ padding: '3px 8px', fontFamily: 'var(--font-mono)' }}>{w.wireNumber}</td>
+                        <td style={{ padding: '0 8px', fontFamily: 'var(--font-mono)' }}>
+                          {wire?.ids.size ? (
+                            <button
+                              type="button"
+                              aria-pressed={isSelected}
+                              data-autofocus={w.wireNumber === initialFocusWire ? '' : undefined}
+                              onFocus={(event) => {
+                                const card = bodyRef.current?.closest('.modal-card');
+                                if (event.currentTarget.matches(':focus-visible') && event.relatedTarget instanceof Node && card?.contains(event.relatedTarget)) show();
+                              }}
+                              onBlur={clear}
+                              onKeyDown={(event) => {
+                                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                                event.preventDefault();
+                                const row = event.currentTarget.closest('tr');
+                                const next = event.key === 'ArrowUp' ? row?.previousElementSibling : row?.nextElementSibling;
+                                next?.querySelector('button')?.focus();
+                              }}
+                            >
+                              <span aria-hidden="true" className="wire-check">{isSelected ? '✓' : ''}</span>
+                              {w.wireNumber}
+                            </button>
+                          ) : w.wireNumber}
+                        </td>
                         <td style={{ padding: '3px 8px' }} title={w.fromSymbol}>{w.fromComponent}</td>
                         <td style={{ padding: '3px 8px' }}>{w.fromPin}</td>
                         <td style={{ padding: '3px 8px' }} title={w.toSymbol}>{w.toComponent}</td>

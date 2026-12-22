@@ -608,6 +608,24 @@ export function applyClipPolygon(
   return true;
 }
 
+/** The page border is clipped by the crop. Draw the other edges of their intersection too. */
+export function drawPdfClipBoundary(
+  ctx: CanvasRenderingContext2D,
+  page: Point2D[],
+  crop: Point2D[],
+  toScreen: ToScreen,
+): void {
+  const points = crop.map(toScreen);
+  if (points.length < 3 || !points.every(isFinitePoint)) return;
+  ctx.save();
+  if (applyClipPolygon(ctx, page, toScreen)) {
+    ctx.beginPath();
+    traceScreen(ctx, points, true);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 // Style-only fallback document for geometry helpers that need one (DimStyle, blocks).
 let fallbackDoc: CadDocument | null = null;
 function getFallbackDoc(): CadDocument {

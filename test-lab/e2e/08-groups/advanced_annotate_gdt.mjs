@@ -39,6 +39,21 @@ async function waitForState(page, fn, arg, what) {
   }
 }
 
+/**
+ * worldToScreen maps with the canvas size the app last measured. Opening or closing a dock (e.g. Section Style's
+ * "Select Objects on Canvas") resizes the canvas at once, but the app measures it only in its next ResizeObserver
+ * callback. A point read in between is off by half the dock width, so wait until the measured panes span the live canvas.
+ */
+async function waitForMeasuredCanvas(page) {
+  await waitForState(page, () => {
+    const panes = window.__DESK2D_TEST__.getPaneRects();
+    const live = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+    return panes.length > 0 &&
+      Math.max(...panes.map((p) => p.x + p.w)) === Math.max(100, Math.floor(live.width)) &&
+      Math.max(...panes.map((p) => p.y + p.h)) === Math.max(100, Math.floor(live.height));
+  }, null, 'the canvas to measure its current size');
+}
+
 async function waitForNoCommand(page) {
   await waitForState(page, () => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null, 'the command to finish');
 }
@@ -77,16 +92,20 @@ async function runWorkflow(ctx, page) {
     }
   });
   const renderedText = () => page.evaluate(() => window.annotateDrawnText);
-  const scenePixel = (x, y) => page.evaluate(([wx, wy]) => {
-    const screen = window.__DESK2D_TEST__.worldToScreen(wx, wy, 0);
-    const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
-    const rect = canvas.getBoundingClientRect();
-    return Array.from(canvas.getContext('2d').getImageData(
-      Math.round(screen.x * canvas.width / rect.width),
-      Math.round(screen.y * canvas.height / rect.height), 1, 1,
-    ).data);
-  }, [x, y]);
+  const scenePixel = async (x, y) => {
+    await waitForMeasuredCanvas(page);
+    return page.evaluate(([wx, wy]) => {
+      const screen = window.__DESK2D_TEST__.worldToScreen(wx, wy, 0);
+      const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
+      const rect = canvas.getBoundingClientRect();
+      return Array.from(canvas.getContext('2d').getImageData(
+        Math.round(screen.x * canvas.width / rect.width),
+        Math.round(screen.y * canvas.height / rect.height), 1, 1,
+      ).data);
+    }, [x, y]);
+  };
   const clickWorld = async (x, y) => {
+    await waitForMeasuredCanvas(page);
     const p = await worldToPagePoint(page, x, y);
     await page.mouse.click(p.x, p.y);
     await waitRaf(page);

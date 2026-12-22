@@ -249,7 +249,9 @@ describe('commandHints — formatting & alias truthfulness', () => {
     expect(isCommandStartRejected(startCommand('DIMBASELINE', emptyDoc, emptySel))).toBe(true);
     // QDIM is verb-first (AGENTS.md §7.1): with nothing selected it asks for objects instead of rejecting.
     expect(isCommandStartRejected(startCommand('QDIM', emptyDoc, emptySel))).toBe(false);
-    expect(isCommandStartRejected(startCommand('LIST', emptyDoc, emptySel))).toBe(true);
+    const list = startCommand('LIST', emptyDoc, emptySel);
+    expect(list.nextState?.mode).toBe('SELECT');
+    expect(isCommandStartRejected(list)).toBe(false);
     // AGENTS.md §7.1: REGION/booleans now ask for a selection instead of stopping (verb-first).
     expect(isCommandStartRejected(startCommand('REGION', emptyDoc, emptySel))).toBe(false);
 

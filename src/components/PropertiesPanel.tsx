@@ -28,7 +28,7 @@ import {
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
-import { isOpeningBlockInsert } from '@niche/index';
+import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
@@ -182,6 +182,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     setNewPropVal('');
     setPropNotice(null);
   };
+  const wire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
+  const wireNumbers = useMemo(() => selectedWireNumbers(doc, selectedIds), [doc, selectedIds]);
   const selected = useMemo(
     () => (selectedIds.size === 0 ? [] : doc.entities.filter((e) => selectedIds.has(e.id))),
     [doc.entities, selectedIds],
@@ -454,6 +456,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               )}
             </div>
 
+            {wire && (
+              <div className="prop-kv" data-testid="wire-properties">
+                <strong>{wire.number}</strong>
+                <span>{wire.from} → {wire.to}</span>
+              </div>
+            )}
+            {wireNumbers.length > 1 && (
+              <div className="prop-kv" data-testid="wire-properties-multi">
+                <strong>{wireNumbers.length} {tr("wires")}</strong>
+                <span>{wireNumbers.slice(0, 4).join(', ')}{wireNumbers.length > 4 ? '…' : ''}</span>
+              </div>
+            )}
             {/* GENERAL PROPERTIES */}
             {anyLocked && (
               <div className="prop-hint" style={{ color: 'var(--amber)', marginBottom: 6 }}>
@@ -1243,9 +1257,22 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'pdfunderlay' && (
                   <>
                     <div className="prop-kv"><span>{tr("PDF File")}</span><strong>{single.fileName}</strong></div>
+                    {single.clipPolygon && single.clipPolygon.length >= 3 && (
+                      <div className="prop-row">
+                        <label>{tr("Clip Boundary")}</label>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          disabled={singleLocked}
+                          onClick={() => updateSingle((c) => { if (c.type === 'pdfunderlay') c.clipPolygon = undefined; })}
+                        >
+                          {tr("Remove Clip")}
+                        </button>
+                      </div>
+                    )}
                     <div className="prop-row">
                       <label>{tr("Page (1–")}{single.pageCount})</label>
-                      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                      <div className="pdf-page-controls">
                         <button
                           type="button"
                           className="mini-btn"
@@ -1266,9 +1293,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         </button>
                         <DraftNumberInput
                           value={single.pageNumber}
+                          label={tr("Page")}
+                          disabled={singleLocked}
                           step={1}
                           onCommit={(v) => {
                             const p = Math.max(1, Math.min(single.pageCount, Math.floor(v || 1)));
+                            if (p === single.pageNumber) return;
                             updateSingle((c) => {
                               if (c.type === 'pdfunderlay') {
                                 c.pageNumber = p;
@@ -1309,18 +1339,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       <label>{tr("OSNAP Enabled")}</label>
                       <input type="checkbox" checked={single.snapEnabled} onChange={(e) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.snapEnabled = e.target.checked; })} />
                     </div>
-                    {single.clipPolygon && single.clipPolygon.length >= 3 && (
-                      <div className="prop-row">
-                        <label>{tr("Clip Boundary")}</label>
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          onClick={() => updateSingle((c) => { if (c.type === 'pdfunderlay') c.clipPolygon = undefined; })}
-                        >
-                          {tr("Remove Clip")}
-                        </button>
-                      </div>
-                    )}
                   </>
                 )}
 
