@@ -545,8 +545,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   onApplyDocRef.current = props.onApplyDoc;
   const docRef = useRef(doc);
   docRef.current = doc;
-  /** "Current drawing" rows applied (and not undone): their changed drawing is expected, not stale. */
-  const appliedDrawingRows = useRef(new Set<string>());
+  /** "Current drawing" rows applied (and not undone) → their snapshot: their changed drawing is expected, not stale. */
+  const appliedDrawingRows = useRef(new Map<string, readonly unknown[]>());
+  // Undone (the drawing is that row's snapshot again): forget it on every render, not only while the row is selected
+  // — otherwise a later Apply of another file left it unexplained (council R2).
+  for (const [id, snap] of appliedDrawingRows.current) if (snap === doc.entities) appliedDrawingRows.current.delete(id);
   /**
    * A "Current drawing" / "Selection" row holds the drawing as it was when the studio opened. Once the drawing has
    * changed (another file applied, edits while the studio stepped aside, another tab), applying that old copy would
@@ -555,10 +558,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const sourceIsStale = (item: BatchItem<AiLaserItemResult>): boolean => {
     if (item.source.kind !== 'custom') return false;
     const snap = (item.source.data as DrawingSourceData).doc.entities;
-    if (snap === docRef.current.entities) {
-      appliedDrawingRows.current.delete(item.id);
-      return false;
-    }
+    if (snap === docRef.current.entities) return false;
     return !appliedDrawingRows.current.has(item.id);
   };
   const da = uiLang === 'da';
@@ -1244,6 +1244,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       } else if (total === 0) {
         statusKind = 'ok';
         status = tr("No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.");
+      } else if (willFix === 0 && LASER_HEAL_RULE_IDS.some((id) => findings[id] > 0 && ruleOn(id))) {
+        // A ticked rule found something it could not repair (e.g. an island no bridge can reach): never claim the
+        // rules are ticked off (council R2).
+        statusKind = 'err';
+        status = trFmt("Findings: {v0} — they could not be repaired automatically (e.g. an island no bridge can reach). See the warnings on the right.", { v0: total }, uiLang);
       } else if (willFix === 0 && res && otherRepairs(res) > 0) {
         status = trFmt("Findings: {v0} — every rule with findings is ticked off. {v1} other repairs (e.g. open paths or islands to SCORE) are listed on the right and are still applied.", { v0: total, v1: otherRepairs(res) }, uiLang);
       } else if (willFix === 0) {
@@ -1574,7 +1579,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             ? `AILASER: Klargjorde ${plural(s.cutCount, 'skærekontur', 'skærekonturer', 'skærekontur', 'skærekonturer', true)}, ${plural(s.scoreCount, 'ridsebane', 'ridsebaner', 'ridsebane', 'ridsebaner', true)} og ${plural(s.engraveCount, 'graveringsbane', 'graveringsbaner', 'graveringsbane', 'graveringsbaner', true)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', true)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', true)}). Fortryd med Ctrl+Z.`
             : `AILASER: Prepared ${plural(s.cutCount, 'cut contour', 'cut contours', 'skærekontur', 'skærekonturer', false)}, ${plural(s.scoreCount, 'score path', 'score paths', 'ridsebane', 'ridsebaner', false)}, and ${plural(s.engraveCount, 'engrave path', 'engrave paths', 'graveringsbane', 'graveringsbaner', false)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', false)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', false)}). Undo with Ctrl+Z.`;
           const summary = summary0 + healNote;
-          if (item.source.kind === 'custom') appliedDrawingRows.current.add(item.id);
+          if (item.source.kind === 'custom') appliedDrawingRows.current.set(item.id, (item.source.data as DrawingSourceData).doc.entities);
           onApplyDocRef.current(
             (d) => applyAiLaserToDocument(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
             summary,

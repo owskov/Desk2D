@@ -6,6 +6,7 @@ import {
   createLaserHealPlan,
   isLaserHealAllOn,
   laserHealFindings,
+  laserHealRepaired,
   laserHealRecommended,
   LASER_HEAL_RULE_IDS,
   resetLaserHealValues,
@@ -283,6 +284,18 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     expect(outside.stats.dustRemoved).toBe(1);
   });
 
+  it('an island the bridges cannot reach is counted once, as loose — never also as bridged (council R2)', () => {
+    // Plate, a hole, four bars in the hole boxing in a small central island.
+    const doc = docWith([rect(5, 5, 110, 70), rect(15, 15, 90, 50), rect(25, 20, 70, 5), rect(25, 55, 70, 5), rect(25, 26, 5, 28), rect(90, 26, 5, 28), rect(55, 37, 10, 6)]);
+    const res = prepareAiForLaser(doc, opts({ floatingIslands: 'bridge' }));
+    const s = res.stats;
+    const f = laserHealFindings(res);
+    const r = laserHealRepaired(res);
+    expect(s.floatingIslandsBefore).toBe(5);
+    expect(f.bridges).toBeLessThanOrEqual(5);
+    expect(r.bridges + s.floatingIslandsAfter + s.islandsMovedToMark).toBe(f.bridges);
+  });
+
   it('insideByParity needs an odd crossing count in all four directions', () => {
     const square = [[{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }]];
     expect(insideByParity({ x: 5, y: 5 }, square)).toBe(true);
@@ -368,6 +381,9 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     expect(Math.abs(w - 200)).toBeGreaterThan(0.2);
     expect(res.warnings.some((n) => /could not be met/.test(n) && n.includes(`${Math.round(w * 10) / 10} mm wide`))).toBe(true);
     expect(res.notes.some((n) => /Scaled uniformly by .* to target width 200 mm/.test(n))).toBe(false);
+    // Said once, as a warning — not also as a ✓ note.
+    expect(res.notes.some((n) => /could not be met/.test(n))).toBe(false);
+    expect(res.notes).toHaveLength(res.noteLinks.length);
   });
 
   it('corners and notches: a star tip is blunted, a notch on the edge is flattened', () => {

@@ -5856,12 +5856,13 @@ export function prepareAiForLaser(
       { v0: target, v1: Math.round(bestW * 10) / 10 },
       lang,
     );
-    // Replace the "scaled to target width" note: it would claim a width the part does not have.
+    // Drop the "scaled to target width" note (it would claim a width the part does not have); the warning says it
+    // once, under ⚠ (council R2: it showed twice, once with a ✓).
     const scaledIdx = best.scaleNoteIdx ?? -1;
-    if (scaledIdx >= 0) best.notes[scaledIdx] = msg;
-    else {
-      best.notes.push(msg);
-      best.noteLinks.push(null);
+    if (scaledIdx >= 0) {
+      best.notes.splice(scaledIdx, 1);
+      best.noteLinks.splice(scaledIdx, 1);
+      best.scaleNoteIdx = undefined;
     }
     best.warnings.push(msg);
   }
@@ -7333,6 +7334,8 @@ function prepareAiForLaserPass(
 
   // 8. Floating Inner Islands (Drop-Out Prevention via Stencil Bridges or Move to Score/Engrave)
   let islandsBridged = 0;
+  /** Loops written by the bridge step: one that is still a loose island at the end was not really held. */
+  const bridgeMadeIds = new Set<string>();
   let islandsMovedToMark = 0;
   let narrowBridgesCount = 0;
   const bridgePoints: Point2D[] = [];
@@ -7592,6 +7595,7 @@ function prepareAiForLaserPass(
                 if (loop.length < 3) continue;
                 const newId = createId();
                 engineMadeIds.add(newId);
+                bridgeMadeIds.add(newId);
                 if (bridgeCurved) curvedSourceIds.add(newId);
                 const bridgedEnt: CadEntity = {
                   id: newId,
@@ -7749,6 +7753,12 @@ function prepareAiForLaserPass(
   // 11. Final Topology QA & Inside-First Ordering
   const finalLoops = buildLoopHierarchy(optCutClosed, Math.max(0.05, sampleTol));
   const floatingIslandsAfter = finalLoops.filter((r) => r.depth >= 2 && r.depth % 2 === 0).length;
+  // An island the bridge step re-emitted but could not reach (e.g. boxed in by other islands) is still loose: it
+  // counts once, as loose — not also as bridged (council R2: "Found 6" on a file with 5 islands).
+  if (islandsBridged > 0 && bridgeMadeIds.size > 0) {
+    const stillLoose = finalLoops.filter((r) => r.depth >= 2 && r.depth % 2 === 0 && bridgeMadeIds.has(r.entity.id)).length;
+    islandsBridged = Math.max(0, islandsBridged - stillLoose);
+  }
   for (const r of finalLoops) {
     if (r.depth >= 2 && r.depth % 2 === 0) pushChange({ kind: 'warning', sub: 'island', at: bboxCenter(r.bbox), bbox: r.bbox });
   }
