@@ -16,16 +16,16 @@ it('keeps FILLET input keywords and radius values when switching language', () =
   expect(trUi('R=0 (Sharp)', 'da', 'option')).toBe('R=0 (skarpt)');
   expect(trUi('Polyline', 'da', 'option')).toBe('Polylinje');
   const restore = startCommand('RESTORECORNER', doc, new Set()).nextState!;
-  expect(commandPrompt(restore, 'da')).toContain('den skarpe skæring');
+  expect(commandPrompt(restore, 'da')).toContain('det skarpe hjørne');
   expect(commandPrompt(restore, 'en')).toBe(restore.prompt);
   const radius = handleCommandInput(start, 'R', doc, null, 0.1).nextState!;
   const custom = handleCommandInput(radius, '12.5', doc, null, 0.1).nextState!;
   const zero = handleCommandInput(start, 'ZERO', doc, null, 0.1).nextState!;
   for (const [state, expected] of [
-    [start, 'FILLET (Radius=25) Vælg første linje eller [Radius/Polylinje/R=0]:'],
-    [radius, 'FILLET Angiv afrundingsradius:'],
-    [custom, 'FILLET (R=12.5) Vælg første linje:'],
-    [zero, 'FILLET (R=0, skarpt hjørne) Vælg første linje:'],
+    [start, 'FILLET (R=25) Vælg første linje eller bue [Radius/Polylinje/R=0]:'],
+    [radius, 'FILLET Angiv afrundingsradius (0 eller mere) <25>:'],
+    [custom, 'FILLET (R=12.5) Vælg første linje eller bue [Radius/Polylinje/R=0]:'],
+    [zero, 'FILLET (R=0) Vælg første linje eller bue [Radius/Polylinje/R=0]:'],
   ] as const) {
     const original = state.prompt;
     expect.soft(commandPrompt(state, 'da')).toBe(expected);
@@ -63,10 +63,10 @@ it.each([0, 1e-8, 25].flatMap(radius => [0, 1, 2].map(removed => ({ radius, remo
     expect(en).toContain(activeCommand.prompt);
     expect(en.split(original[0])).toHaveLength(3);
     expect.soft(commandPrompt(first, 'da')).toBe(`FILLET (R=${radius}) Vælg anden linje eller bue:`);
-    expect.soft(da.includes(`FILLET (R=${radius}) Vælg første linje eller bue [Radius/Polylinje]:`)).toBe(true);
+    expect.soft(da.includes(`FILLET (R=${radius}) Vælg første linje eller bue [Radius/Polylinje/R=0]:`)).toBe(true);
     const count = ['', ' Fjernede bindinger: 1.', ' Fjernede bindinger: 2.'][removed];
     const expected = radius === 25
-      ? `FILLET: Afrunding med radius 25 oprettet.${count} Brug RESTORECORNER til at genskabe den skarpe skæring.`
+      ? `FILLET: Afrunding med radius 25 oprettet.${count} Brug RESTORECORNER til at genskabe det skarpe hjørne.`
       : `FILLET: Skarpt hjørne oprettet.${count}`;
     const [drawer, log] = da.split('data-testid="cli-history"');
     for (const section of [drawer, log]) {
@@ -139,7 +139,7 @@ it.each([
 it('leaves adjacent messages, user input and filenames alone', () => {
   for (const line of [
     '> FILLET: Sharp corner created.', 'FILLET: Sharp corner created.f2d', 'FILLET: Applied radius text.',
-    'FILLET: Sharp corner created. Use RESTORECORNER to restore the sharp intersection.',
+    'FILLET: Sharp corner created. Use RESTORECORNER to restore the sharp corner.',
     'RESTORECORNER: Sharp corner created.', 'LIST: FILLET: Sharp corner created.', 'BOUNDARY: Applied radius 25.',
   ]) expect(commandHistoryLine(line, 'da')).toBe(line);
   for (const prompt of [
@@ -152,7 +152,7 @@ it('shows the line-and-arc and polyline FILLET texts in Danish from the same loc
   for (const [raw, da] of [
     ['FILLET: Applied radius 25 between line and arc.', 'FILLET: Afrunding med radius 25 oprettet mellem linje og bue.'],
     ['FILLET (Polyline): Rounded polyline corners with radius 25.', 'FILLET (Polylinje): Polylinjens hjørner er afrundet med radius 25.'],
-    ['RESTORECORNER: Restored original intersecting corner.', 'RESTORECORNER: Den skarpe skæring er genskabt.'],
+    ['RESTORECORNER: Sharp corner restored.', 'RESTORECORNER: Det skarpe hjørne er genskabt.'],
     ['RESTORECORNER: Original source lines missing.', 'RESTORECORNER: De oprindelige linjer findes ikke længere.'],
   ]) {
     expect(commandHistoryLine(raw, 'da')).toBe(da);
@@ -164,9 +164,9 @@ it('shows the line-and-arc and polyline FILLET texts in Danish from the same loc
 });
 
 it('keeps the English FILLET texts byte for byte', () => {
-  const raw = 'FILLET: Applied radius 1e-8 (removed 2 invalidated constraint(s)). Use RESTORECORNER to restore the sharp intersection.';
+  const raw = 'FILLET: Applied radius 1e-8 (removed 2 invalidated constraint(s)). Use RESTORECORNER to restore the sharp corner.';
   expect(commandHistoryLine(raw, 'en')).toBe(raw);
-  expect(commandHistoryLine(raw, 'da')).toBe('FILLET: Afrunding med radius 1e-8 oprettet. Fjernede bindinger: 2. Brug RESTORECORNER til at genskabe den skarpe skæring.');
+  expect(commandHistoryLine(raw, 'da')).toBe('FILLET: Afrunding med radius 1e-8 oprettet. Fjernede bindinger: 2. Brug RESTORECORNER til at genskabe det skarpe hjørne.');
 });
 
 it('lets a typed RESTORECORNER end the repeating FILLET, and says so in the chosen language', () => {
@@ -193,7 +193,7 @@ it('lets a typed RESTORECORNER end the repeating FILLET, and says so in the chos
   expect(commandHistoryLine(notice, 'en')).toBe(notice);
   expect(commandHistoryLine(notice, 'da')).toBe('FILLET: Afsluttet — starter RESTORECORNER.');
   expect(commandHistoryLine('WIRECONNECT: Finished — starting LINE.', 'da')).toBe('WIRECONNECT: Finished — starting LINE.');
-  const missed = 'RESTORECORNER: No smart fillet/chamfer picked.';
+  const missed = 'RESTORECORNER: Pick a fillet arc or chamfer line that can be restored.';
   expect(commandHistoryLine(missed, 'en')).toBe(missed);
-  expect(commandHistoryLine(missed, 'da')).toBe('RESTORECORNER: Ingen afrunding eller affasning, der kan genskabes, er valgt.');
+  expect(commandHistoryLine(missed, 'da')).toBe('RESTORECORNER: Vælg en afrundingsbue eller affasningslinje, der kan genskabes.');
 });
