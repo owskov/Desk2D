@@ -4048,12 +4048,14 @@ export const App: React.FC = () => {
       }
       let saveLogs: string[];
       let notes: string[] = [];
+      let info: string[] = [];
       let blobToSave: Blob;
       try {
         await freeMemoryBeforeLargeSave();
         if (saveFormat === 'dwg') {
-          const { bytes: dwgBytes, notices: simplifications } = serializeDrawingDwg(targetDoc);
+          const { bytes: dwgBytes, notices: simplifications, info: paletteInfo } = serializeDrawingDwg(targetDoc);
           notes = simplifications;
+          info = paletteInfo;
           blobToSave = new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' });
           saveLogs = [trBi('Saved DWG', 'Gemt DWG', uiLang) + ' "' + savedName + '" (AC1015, ' + dwgBytes.length + ' bytes).'];
         } else if (saveFormat === 'dxf') {
@@ -4149,7 +4151,7 @@ export const App: React.FC = () => {
       const warning = lossless ? '' : copyWarning([{
         fileName: confirmedName, notices: notes, pendingBlock: !!snapshotBedit?.dirty,
       }], uiLang, { snapshot: keepDirty, closing });
-      appendLogs([...saveLogs, ...notes.map(n => saveDetail(n, uiLang)), ...(warning ? [warning] : [])]);
+      appendLogs([...saveLogs, ...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(warning ? [warning] : [])]);
       if (warning) setFileNotice(warning);
       else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang));
       else if (settled && direct && origin.destination?.key) {
@@ -4223,7 +4225,7 @@ export const App: React.FC = () => {
           : exportableDoc;
       const performExport = async (docToWrite: CadDocument, omittedCount = 0) => {
         try {
-          const { bytes: dwgBytes, notices: simplifications } = serializeDrawingDwg(docToWrite);
+          const { bytes: dwgBytes, notices: simplifications, info } = serializeDrawingDwg(docToWrite);
           const name = `${docToWrite.name}.dwg`;
           const result = await downloadBlobWithUsage(
             new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
@@ -4245,7 +4247,7 @@ export const App: React.FC = () => {
           const omitted = omittedCount > 0
             ? [trBi(`DWG omits ${omittedCount} hidden object(s).`, `DWG-kopien udelader ${omittedCount} skjulte objekter.`, uiLang)]
             : [];
-          appendLogs([status, ...omitted, ...simplifications.map(n => saveDetail(n, uiLang)), ...(warning ? [warning] : [])]);
+          appendLogs([status, ...omitted, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(warning ? [warning] : [])]);
           setFileNotice(warning || null);
         } catch (err) {
           const message = trBi('DWG export failed · ', 'DWG-eksport mislykkedes · ', uiLang) + (err as Error).message;
@@ -4626,7 +4628,7 @@ export const App: React.FC = () => {
         const status = res.via === 'browser' ? 'Download started for' : 'Saved';
         appendLogs([
           `SAVEAS: ${status} "${confirmedName}" (${serialized.blob.size} bytes).`,
-          ...serialized.notices.map(n => saveDetail(n, uiLang)),
+          ...[...serialized.notices, ...(serialized.info ?? [])].map(n => saveDetail(n, uiLang)),
           ...(warning ? [warning] : []),
         ]);
       } catch (err) {
@@ -4696,7 +4698,7 @@ export const App: React.FC = () => {
         fileName: a.fileName, notices: a.notices, pendingBlock: !!snapshots[a.tabIndex].beditSession?.dirty,
       })), uiLang, { zip, closing: options?.closing });
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
-        ...artifacts.flatMap(a => a.notices.map(n => a.fileName + ' · ' + saveDetail(n, uiLang))),
+        ...artifacts.flatMap(a => [...a.notices, ...(a.info ?? [])].map(n => a.fileName + ' · ' + saveDetail(n, uiLang))),
         ...(warning ? [warning] : [])]);
       if (arrayNotice) setFileNotice(arrayNotice);
       else if (warning) setFileNotice(warning);

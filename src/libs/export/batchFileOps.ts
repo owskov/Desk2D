@@ -36,6 +36,8 @@ export interface SerializedDrawingFile {
   readonly mimeType: string;
   readonly format: SaveAsFormat;
   readonly notices: string[];
+  /** Command-history lines that are not a loss, e.g. empty standard layers mapped to the DWG palette. */
+  readonly info?: string[];
 }
 
 export interface SaveAllArtifact extends SerializedDrawingFile {
@@ -102,13 +104,14 @@ export function serializeDrawingForFormat(
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   if (format === 'dwg') {
     const dwgDoc = baseName !== doc.name ? { ...doc, name: baseName } : doc;
-    const { bytes, notices } = serializeDrawingDwg(dwgDoc);
+    const { bytes, notices, info } = serializeDrawingDwg(dwgDoc);
     return {
       fileName: `${baseName}.dwg`,
       bytes,
       mimeType: 'application/octet-stream',
       format: 'dwg',
       notices,
+      info,
     };
   }
   if (format === 'dxf') {
@@ -170,6 +173,8 @@ export interface SerializedDrawingBlob {
   readonly mimeType: string;
   readonly format: SaveAsFormat;
   readonly notices: string[];
+  /** See `SerializedDrawingFile.info`. */
+  readonly info?: string[];
 }
 
 /**
@@ -211,6 +216,7 @@ export async function serializeDrawingBlobForFormat(
     mimeType: file.mimeType,
     format: file.format,
     notices: file.notices,
+    info: file.info,
   };
 }
 

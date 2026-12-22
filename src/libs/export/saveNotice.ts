@@ -1,6 +1,8 @@
-import type { AppLanguage } from '@core/i18n';
+import { appLanguageTag, formatUi, tUi, type AppLanguage } from '@core/i18n';
 
 export const paletteNotice = 'TrueColor mapped to indexed colors';
+/** Log-only note: empty layers from the default drawing template that keep their default color. Not a loss on screen. */
+export const standardPaletteNotice = 'TrueColor mapped to indexed colors on empty standard layers';
 
 /** A layer whose color has no exact DWG palette match: its color before the save and the DWG color (ACI) it gets. */
 export interface PaletteLayer {
@@ -12,98 +14,112 @@ export interface PaletteLayer {
 interface PaletteDetail {
   layers: PaletteLayer[];
   objects: number;
-  unused: string[];
+  empty: PaletteLayer[];
 }
 
 const quote = (name: string) => JSON.stringify(name);
 const colorText = (color: string) => (/^#[0-9a-f]{3,8}$/.test(color) ? color : '?');
+const layerItems = (layers: readonly PaletteLayer[]) => layers.map(l => quote(l.name) + ' ' + colorText(l.from) + ' → ACI ' + l.to).join(', ');
 
-/** The palette notice, e.g. `TrueColor mapped to indexed colors (layer "A" #58a6ff → ACI 4; 2 objects; unused layers "B", "C")`.
- *  Layers that hold objects are listed with their colors. Layers without objects are listed apart, since nothing visible changes. */
-export function paletteNote(layers: readonly PaletteLayer[], objects: number, unused: readonly string[] = []): string {
+/** The palette notice, e.g. `TrueColor mapped to indexed colors (layer "A" #58a6ff → ACI 4; 2 objects; empty layer "B" #123457 → ACI 160)`.
+ *  `layers` hold objects. `empty` are the user's own layers without objects: created by the user, or a standard layer
+ *  whose color the user changed. Untouched empty standard layers go in {@link standardPaletteNote} instead. */
+export function paletteNote(layers: readonly PaletteLayer[], objects: number, empty: readonly PaletteLayer[] = []): string {
   const parts = [];
-  if (layers.length) {
-    parts.push((layers.length === 1 ? 'layer ' : 'layers ') + layers.map(l => quote(l.name) + ' ' + colorText(l.from) + ' → ACI ' + l.to).join(', '));
-  }
+  if (layers.length) parts.push((layers.length === 1 ? 'layer ' : 'layers ') + layerItems(layers));
   if (objects) parts.push(objects + (objects === 1 ? ' object' : ' objects'));
-  if (unused.length) parts.push((unused.length === 1 ? 'unused layer ' : 'unused layers ') + unused.map(quote).join(', '));
+  if (empty.length) parts.push((empty.length === 1 ? 'empty layer ' : 'empty layers ') + layerItems(empty));
   return parts.length ? paletteNotice + ' (' + parts.join('; ') + ')' : paletteNotice;
+}
+
+/** e.g. `TrueColor mapped to indexed colors on empty standard layers ("DIMENSIONS" #38bdf8 → ACI 4, "CENTER" #f87171 → ACI 1)`. */
+export function standardPaletteNote(layers: readonly PaletteLayer[]): string {
+  return standardPaletteNotice + ' (' + layerItems(layers) + ')';
 }
 
 const isPalette = (note: string) => note === paletteNotice || note.startsWith(paletteNotice + ' (');
 
 const STRING = String.raw`"(?:[^"\\]|\\.)*"`;
 const LAYER = STRING + String.raw` (?:#[0-9a-f]{3,8}|\?) → ACI \d+`;
-const SEGMENT = new RegExp(String.raw`^(?:layers? (${LAYER}(?:, ${LAYER})*)|(\d+) objects?|unused layers? (${STRING}(?:, ${STRING})*))(?:; |$)`);
+const LAYERS = `(${LAYER}(?:, ${LAYER})*)`;
+const SEGMENT = new RegExp(String.raw`^(?:layers? ${LAYERS}|(\d+) objects?|empty layers? ${LAYERS})(?:; |$)`);
 const LAYER_ITEM = new RegExp(String.raw`(${STRING}) (#[0-9a-f]{3,8}|\?) → ACI (\d+)`, 'g');
+const STANDARD = new RegExp('^' + standardPaletteNotice + String.raw` \(${LAYERS}\)$`);
+
+function layerList(text: string): PaletteLayer[] {
+  return [...text.matchAll(LAYER_ITEM)].map(item => ({ name: JSON.parse(item[1]), from: item[2], to: Number(item[3]) }));
+}
 
 function paletteParts(note: string): PaletteDetail | null {
   if (!note.startsWith(paletteNotice + ' (') || !note.endsWith(')')) return null;
   let rest = note.slice(paletteNotice.length + 2, -1);
-  const detail: PaletteDetail = { layers: [], objects: 0, unused: [] };
+  const detail: PaletteDetail = { layers: [], objects: 0, empty: [] };
   try {
     while (rest) {
       const m = SEGMENT.exec(rest);
       if (!m) return null;
-      if (m[1]) {
-        for (const item of m[1].matchAll(LAYER_ITEM)) detail.layers.push({ name: JSON.parse(item[1]), from: item[2], to: Number(item[3]) });
-      } else if (m[2]) {
-        detail.objects = Number(m[2]);
-      } else {
-        detail.unused = JSON.parse('[' + m[3] + ']');
-      }
+      if (m[1]) detail.layers = layerList(m[1]);
+      else if (m[2]) detail.objects = Number(m[2]);
+      else detail.empty = layerList(m[3]);
       rest = rest.slice(m[0].length);
     }
   } catch {
     return null;
   }
-  return detail.layers.length || detail.objects || detail.unused.length ? detail : null;
+  return detail.layers.length || detail.objects || detail.empty.length ? detail : null;
 }
 
-function joinAnd(items: readonly string[], da: boolean) {
-  return items.length <= 1 ? items.join('') : items.slice(0, -1).join(', ') + (da ? ' og ' : ' and ') + items[items.length - 1];
+function standardParts(note: string): PaletteLayer[] | null {
+  const m = STANDARD.exec(note);
+  if (!m) return null;
+  try {
+    return layerList(m[1]);
+  } catch {
+    return null;
+  }
 }
 
-/** At most three items, then "og 2 andre" / "and 2 more". */
-function shortList(items: readonly string[], da: boolean) {
-  const shown = items.slice(0, 3);
-  const more = items.length - shown.length;
-  if (!more) return joinAnd(shown, da);
-  return shown.join(', ') + (da ? (more === 1 ? ' og 1 andet' : ' og ' + more + ' andre') : ' and ' + more + ' more');
+/** "A, B and C" in the UI language. */
+function joinAnd(items: readonly string[], lang: AppLanguage) {
+  if (items.length <= 1) return items.join('');
+  try {
+    return new Intl.ListFormat(appLanguageTag(lang), { style: 'long', type: 'conjunction' }).format(items);
+  } catch {
+    return items.join(', ');
+  }
 }
 
-const ACI_NAMES: Record<number, [string, string]> = {
-  1: ['rød', 'red'], 2: ['gul', 'yellow'], 3: ['grøn', 'green'], 4: ['cyan', 'cyan'],
-  5: ['blå', 'blue'], 6: ['magenta', 'magenta'], 7: ['hvid', 'white'],
-};
+const say = (key: string, lang: AppLanguage, vars: Record<string, string | number> = {}) => formatUi(tUi(key, lang), vars);
 
-function aciName(aci: number, da: boolean) {
-  const name = ACI_NAMES[aci];
-  return name ? (da ? name[0] : name[1]) + ' (ACI ' + aci + ')' : 'ACI ' + aci;
+/** `"A" (#58a6ff → cyan (ACI 4))`. ACI 1–7 have names. */
+function layerText(l: PaletteLayer, lang: AppLanguage) {
+  const aci = l.to >= 1 && l.to <= 7 ? say('dwgPalette.aci.' + l.to, lang) + ' (ACI ' + l.to + ')' : 'ACI ' + l.to;
+  return '"' + l.name + '" (' + (l.from === '?' ? '' : l.from + ' → ') + aci + ')';
+}
+
+/** The command history lists every layer. The notice on screen lists up to four, else three and "2 more (see the command history)". */
+function layerNames(layers: readonly PaletteLayer[], lang: AppLanguage, all: boolean) {
+  const items = layers.map(l => layerText(l, lang));
+  if (all || items.length <= 4) return joinAnd(items, lang);
+  return joinAnd([...items.slice(0, 3), say('dwgPalette.more', lang, { n: items.length - 3 })], lang);
 }
 
 /**
- * Why colors change and what changes, e.g. "DWG har kun 256 faste farver, så den nærmeste bruges for laget "A"
- * (#58a6ff → cyan (ACI 4)) samt 2 objekter. 6 lag uden objekter får også den nærmeste farve."
- * The command history names the layers without objects; the notice on screen only counts them.
+ * Why colors change and what changes, e.g. "DWG has only 256 fixed colors, so the nearest color is used for layer "A"
+ * (#58a6ff → cyan (ACI 4)) and 2 objects. Empty layers also get the nearest color: "B" (#123457 → ACI 160)."
  */
-function describePalette(d: PaletteDetail, da: boolean, nameUnused: boolean) {
-  const parts: string[] = [];
+function describePalette(d: PaletteDetail, lang: AppLanguage, all: boolean) {
+  const items: string[] = [];
   if (d.layers.length) {
-    const names = shortList(d.layers.map(l => '"' + l.name + '" (' + (l.from === '?' ? '' : l.from + ' → ') + aciName(l.to, da) + ')'), da);
-    parts.push((da ? (d.layers.length === 1 ? 'laget ' : 'lagene ') : (d.layers.length === 1 ? 'layer ' : 'layers ')) + names);
+    items.push(say(d.layers.length === 1 ? 'dwgPalette.layer.one' : 'dwgPalette.layer.many', lang, { list: layerNames(d.layers, lang, all) }));
   }
-  if (d.objects) parts.push(d.objects + (da ? (d.objects === 1 ? ' objekt' : ' objekter') : (d.objects === 1 ? ' object' : ' objects')));
-  const reason = da ? 'DWG har kun 256 faste farver, så ' : 'DWG has only 256 fixed colors, so ';
-  const unused = d.unused.length
-    ? d.unused.length + (da ? ' lag uden objekter' : d.unused.length === 1 ? ' layer without objects' : ' layers without objects')
-      + (nameUnused ? ' (' + shortList(d.unused.map(n => '"' + n + '"'), da) + ')' : '')
-    : '';
-  if (!parts.length) return reason + unused + (da ? ' får den nærmeste farve.' : (d.unused.length === 1 ? ' gets' : ' get') + ' the nearest color.');
-  const visible = reason + (da ? 'den nærmeste bruges for ' : 'the nearest is used for ') + parts.join(da ? ' samt ' : ', plus ') + '.';
-  if (!unused) return visible;
-  return visible + ' ' + (da ? unused + ' får også den nærmeste farve.'
-    : unused.charAt(0).toUpperCase() + unused.slice(1) + (d.unused.length === 1 ? ' also gets' : ' also get') + ' the nearest color.');
+  if (d.objects) items.push(say(d.objects === 1 ? 'dwgPalette.objects.one' : 'dwgPalette.objects.many', lang, { n: d.objects }));
+  const sentences: string[] = [];
+  if (items.length) sentences.push(say('dwgPalette.used', lang, { items: joinAnd(items, lang) }));
+  if (d.empty.length) {
+    sentences.push(say(items.length ? 'dwgPalette.emptyAlso' : 'dwgPalette.emptyOnly', lang, { list: layerNames(d.empty, lang, all) }));
+  }
+  return sentences.join(' ');
 }
 
 const danishNotes: Record<string, string> = {
@@ -115,7 +131,9 @@ const danishNotes: Record<string, string> = {
 
 export function saveDetail(note: string, lang: AppLanguage): string {
   const palette = paletteParts(note);
-  if (palette) return (lang === 'da' ? 'DWG-farvepalet · ' : 'DWG palette · ') + describePalette(palette, lang === 'da', true);
+  if (palette) return say('dwgPalette.log', lang, { text: describePalette(palette, lang, true) });
+  const standard = standardParts(note);
+  if (standard) return say('dwgPalette.log', lang, { text: say('dwgPalette.standard', lang, { list: layerNames(standard, lang, true) }) });
   if (lang !== 'da') return note;
   if (Object.hasOwn(danishNotes, note)) return danishNotes[note];
   return note.replace(/^Objects omitted /, 'Udeladte objekter ')
@@ -148,11 +166,9 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
   }
   const palette = copies.filter(c => c.notices.some(isPalette));
   if (palette.length) {
-    const target = palette.length === 1 ? palette[0].fileName : (da ? 'DWG-filerne' : 'DWG files');
-    const verb = palette.length === 1 ? ' uses' : ' use';
     const detail = palette.length === 1 ? palette[0].notices.map(paletteParts).find(Boolean) : null;
-    lines.push(target + (da ? ' bruger en farvepalet. ' : verb + ' a palette. ') + (detail ? describePalette(detail, da, false)
-      : da ? 'Lag og objekter kan skifte farve.' : 'Layer and object colors may change.'));
+    lines.push((palette.length === 1 ? say('dwgPalette.file', lang, { file: palette[0].fileName }) : say('dwgPalette.files', lang))
+      + ' ' + (detail ? describePalette(detail, lang, false) : say('dwgPalette.mayChange', lang)));
   }
   const block = copies.some(c => c.pendingBlock);
   if (block) lines.push(da ? 'Ugemte blokændringer er ikke med. Gem blokken (BSAVE), og gem tegningen igen.'
