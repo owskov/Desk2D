@@ -215,6 +215,75 @@ export async function waitForDesk2dReady(page, { requireTestHooks = false, timeo
   }
 }
 
+/**
+ * The canvas hooks `worldToScreen`, `getPaneRects` and `getConstraintBadges` use the canvas size the app last
+ * measured. Opening or closing a dock or panel, or resizing the window, resizes the live `cad-viewport` at once, but
+ * the app measures it only in its next ResizeObserver callback. A point read in between uses the old size, so a
+ * click lands off by the size change (half a dock width at the centre). These helpers wait for that measured state
+ * itself: the measured panes must span the live viewport, with the app's own floor and 100 px minimum. No fixed delay.
+ */
+const MEASURED_CANVAS_TIMEOUT_MS = 5000;
+
+function readCanvasMeasurement() {
+  const viewport = document.querySelector('[data-testid="cad-viewport"]');
+  const panes = window.__DESK2D_TEST__?.getPaneRects() ?? [];
+  const live = viewport?.getBoundingClientRect();
+  return {
+    viewport: Boolean(viewport),
+    measured: panes.length ? [Math.max(...panes.map((p) => p.x + p.w)), Math.max(...panes.map((p) => p.y + p.h))] : null,
+    live: live ? [Math.max(100, Math.floor(live.width)), Math.max(100, Math.floor(live.height))] : null,
+  };
+}
+
+async function canvasMeasurementTimeout(page, err, what) {
+  const seen = await page.evaluate(readCanvasMeasurement).catch(() => null);
+  return new Error(`${what}: the canvas did not measure its current size within ${MEASURED_CANVAS_TIMEOUT_MS} ms ` +
+    `(${JSON.stringify(seen)}): ${err.message}`);
+}
+
+/** Wait until the app has measured the live canvas. Call before any direct read of a canvas hook. */
+export async function waitForMeasuredCanvas(page) {
+  try {
+    await page.waitForFunction(() => {
+      const viewport = document.querySelector('[data-testid="cad-viewport"]');
+      const panes = window.__DESK2D_TEST__?.getPaneRects() ?? [];
+      if (!viewport || !panes.length) return false;
+      const live = viewport.getBoundingClientRect();
+      return Math.max(...panes.map((p) => p.x + p.w)) === Math.max(100, Math.floor(live.width)) &&
+        Math.max(...panes.map((p) => p.y + p.h)) === Math.max(100, Math.floor(live.height));
+    }, null, { timeout: MEASURED_CANVAS_TIMEOUT_MS });
+  } catch (err) {
+    throw await canvasMeasurementTimeout(page, err, 'waitForMeasuredCanvas');
+  }
+}
+
+/**
+ * Page (mouse) coordinates of a world point in pane 0. The measured-size check, the viewport box and the mapping are
+ * read in one step, so the point always matches the canvas the next click hits.
+ */
+export async function worldToPagePoint(page, wx, wy) {
+  let handle;
+  try {
+    handle = await page.waitForFunction(([x, y]) => {
+      const viewport = document.querySelector('[data-testid="cad-viewport"]');
+      const hooks = window.__DESK2D_TEST__;
+      const panes = hooks?.getPaneRects() ?? [];
+      if (!viewport || !panes.length) return false;
+      const live = viewport.getBoundingClientRect();
+      if (Math.max(...panes.map((p) => p.x + p.w)) !== Math.max(100, Math.floor(live.width)) ||
+          Math.max(...panes.map((p) => p.y + p.h)) !== Math.max(100, Math.floor(live.height))) return false;
+      const pt = hooks.worldToScreen(x, y, 0);
+      return { pt: pt ? { x: live.x + pt.x, y: live.y + pt.y } : null };
+    }, [wx, wy], { timeout: MEASURED_CANVAS_TIMEOUT_MS });
+  } catch (err) {
+    throw await canvasMeasurementTimeout(page, err, `worldToPagePoint(${wx}, ${wy})`);
+  }
+  const { pt } = await handle.jsonValue();
+  await handle.dispose();
+  if (!pt) throw new Error(`Assertion failed: worldToScreen(${wx}, ${wy}) returned null`);
+  return pt;
+}
+
 export async function submitCli(page, text) {
   const input = page.locator('[data-testid="cli-input"], .cli-input').first();
   const timeout = process.env.CI ? 120000 : 30000;

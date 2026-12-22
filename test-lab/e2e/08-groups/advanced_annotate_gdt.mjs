@@ -39,21 +39,6 @@ async function waitForState(page, fn, arg, what) {
   }
 }
 
-/**
- * worldToScreen maps with the canvas size the app last measured. Opening or closing a dock (e.g. Section Style's
- * "Select Objects on Canvas") resizes the canvas at once, but the app measures it only in its next ResizeObserver
- * callback. A point read in between is off by half the dock width, so wait until the measured panes span the live canvas.
- */
-async function waitForMeasuredCanvas(page) {
-  await waitForState(page, () => {
-    const panes = window.__DESK2D_TEST__.getPaneRects();
-    const live = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
-    return panes.length > 0 &&
-      Math.max(...panes.map((p) => p.x + p.w)) === Math.max(100, Math.floor(live.width)) &&
-      Math.max(...panes.map((p) => p.y + p.h)) === Math.max(100, Math.floor(live.height));
-  }, null, 'the canvas to measure its current size');
-}
-
 async function waitForNoCommand(page) {
   await waitForState(page, () => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null, 'the command to finish');
 }
@@ -67,7 +52,7 @@ async function clickChip(page, label) {
 }
 
 async function runWorkflow(ctx, page) {
-  const { assert, submitCli, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
+  const { assert, submitCli, startBlankViaRibbon, getActiveDoc, worldToPagePoint, waitForMeasuredCanvas, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
   const evidenceDir = process.env.ANNOTATE_REVIEW_DIR;
   const screenshot = async (label) => {
     if (!evidenceDir) return;
@@ -92,6 +77,8 @@ async function runWorkflow(ctx, page) {
     }
   });
   const renderedText = () => page.evaluate(() => window.annotateDrawnText);
+  // Section Style's "Select Objects on Canvas" closes its dock and widens the canvas before the app measures it:
+  // the shared helpers wait for the measured canvas (test-lab/harness/browser.mjs).
   const scenePixel = async (x, y) => {
     await waitForMeasuredCanvas(page);
     return page.evaluate(([wx, wy]) => {
@@ -105,7 +92,6 @@ async function runWorkflow(ctx, page) {
     }, [x, y]);
   };
   const clickWorld = async (x, y) => {
-    await waitForMeasuredCanvas(page);
     const p = await worldToPagePoint(page, x, y);
     await page.mouse.click(p.x, p.y);
     await waitRaf(page);

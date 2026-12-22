@@ -43,7 +43,7 @@ export default {
   title: 'Parametric & 2D Constraints: every GC/DC rule mouse-first, Auto-bind, variables, badge + Delete, safe delete, DOF Check & Undo',
   commands: COMMANDS,
   async run(ctx) {
-    const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, waitRaf, inspectOpenModalForDeadEnd } = ctx;
+    const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, waitForMeasuredCanvas, clickRibbonTab, waitRaf, inspectOpenModalForDeadEnd } = ctx;
     const reviewWidth = Number(process.env.PARAMETRIC_REVIEW_WIDTH);
     const viewport = reviewWidth === 1280 ? { width: 1280, height: 720 }
       : reviewWidth === 1920 ? { width: 1920, height: 1080 } : undefined;
@@ -67,7 +67,13 @@ export default {
     };
     const scene = page.getByTestId('cad-scene-canvas');
     const scenePixels = () => scene.evaluate((canvas) => canvas.toDataURL());
+    // Badges and screen points use the measured canvas size; window resizes and docks change it first.
+    const constraintBadges = async () => {
+      await waitForMeasuredCanvas(page);
+      return page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges());
+    };
     const visibleDofEdge = async () => {
+      await waitForMeasuredCanvas(page);
       const { x, y } = await page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(30, 0, 0));
      const hasCyan = await scene.evaluate((canvas, { x, y }) => {
         const px = Math.round(x * canvas.width / canvas.clientWidth);
@@ -81,7 +87,7 @@ export default {
       assert(hasCyan, 'DOF Check reported a movable edge, but the edge is missing the cyan DOF colour');
     };
     const visibleBadge = async (constraintIds) => {
-      const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges()))
+      const badge = (await constraintBadges())
         .find((hit) => constraintIds.includes(hit.constraintId) && !hit.overflowCount);
       assert(badge, `No individual drawing badge for ${constraintIds.join(', ')}`);
       const tinted = await scene.evaluate((canvas, { x, y, w, h }) => {
@@ -724,7 +730,7 @@ export default {
         const nRules = cons(doc).length;
         assert(nRules >= 5, `Expected ≥5 rules, got ${nRules}`);
         await waitRaf(page);
-        const badges = await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges());
+        const badges = await constraintBadges();
         const pill = badges.find((b) => b.overflowCount);
         assert(pill, `No "+N" pill among ${badges.length} badges: ${badges.map((b) => b.text).join(' ')}`);
         const vp = await page.locator('[data-testid="cad-viewport"]').boundingBox();
@@ -864,7 +870,7 @@ export default {
         const dia = cons(doc).find((c) => c.kind === 'diameter');
         assert(dia, 'No diameter rule');
         await waitRaf(page);
-        const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === dia.id);
+        const badge = (await constraintBadges()).find((b) => b.constraintId === dia.id);
         assert(badge, 'No Ø badge on the canvas');
         const vp = await page.locator('[data-testid="cad-viewport"]').boundingBox();
         await page.mouse.click(vp.x + badge.x + badge.w / 2, vp.y + badge.y + badge.h / 2);
@@ -993,7 +999,7 @@ export default {
         // (panel stays open), nothing changes. A rule is marked on the canvas meanwhile: Escape in the panel field
         // still belongs to the panel (the canvas must not swallow the second Escape).
         const fixId = cons(await getActiveDoc(page)).find((c) => c.kind === 'fix' && c.entityIds.includes(ids[0]))?.id;
-        const fixBadge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === fixId && !b.overflowCount);
+        const fixBadge = (await constraintBadges()).find((b) => b.constraintId === fixId && !b.overflowCount);
         assert(fixBadge, 'No badge for the Fix on line A');
         const vpBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
         await page.mouse.click(vpBox.x + fixBadge.x + fixBadge.w / 2, vpBox.y + fixBadge.y + fixBadge.h / 2);
@@ -1254,7 +1260,7 @@ export default {
             await escapeAll();
           }
           await visibleBadge(['legacy-width']);
-          const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === 'legacy-width');
+          const badge = (await constraintBadges()).find((b) => b.constraintId === 'legacy-width');
           const viewport = await page.locator('[data-testid="cad-viewport"]').boundingBox();
           await page.mouse.dblclick(viewport.x + badge.x + badge.w / 2, viewport.y + badge.y + badge.h / 2);
           const value = page.getByTestId('constraint-inline-popover').locator('input');
@@ -1290,7 +1296,7 @@ export default {
             await escapeAll();
           }
           await visibleBadge([dim.id]);
-          const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === dim.id);
+          const badge = (await constraintBadges()).find((b) => b.constraintId === dim.id);
           const viewport = await page.locator('[data-testid="cad-viewport"]').boundingBox();
           await page.mouse.dblclick(viewport.x + badge.x + badge.w / 2, viewport.y + badge.y + badge.h / 2);
           const value = page.getByTestId('constraint-inline-popover').locator('input');
@@ -1337,7 +1343,7 @@ export default {
         await primary.waitFor({ state: 'hidden', timeout: 4000 });
         await waitRaf(page);
         await checkDimension(12);
-        const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === dim.id);
+        const badge = (await constraintBadges()).find((b) => b.constraintId === dim.id);
         const vp = await page.getByTestId('cad-viewport').boundingBox();
         await page.mouse.dblclick(vp.x + badge.x + badge.w / 2, vp.y + badge.y + badge.h / 2);
         const input = page.getByTestId('constraint-inline-popover').locator('input');
@@ -1355,6 +1361,7 @@ export default {
         const dim = cons(await pick('DCDISTANCE', [[5, 5]], '10')).find((c) => c.kind === 'distance');
         for (const token of ['ZOOM', 'W', '4,4', '6,6']) await submitCli(page, token);
         await escapeAll();
+        await waitForMeasuredCanvas(page);
         const vp = await page.getByTestId('cad-viewport').boundingBox();
         const chord = await page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(5, 0, 0));
         assert(chord.y > vp.height + 40, 'The fixture must zoom far enough to take the chord out of view');
@@ -1366,7 +1373,7 @@ export default {
           }
           await visibleBadge([dim.id]);
           await capture(`arc-length-badge-${turns}-reversals`);
-          const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === dim.id);
+          const badge = (await constraintBadges()).find((b) => b.constraintId === dim.id);
           await page.mouse.dblclick(vp.x + badge.x + badge.w / 2, vp.y + badge.y + badge.h / 2);
           const popover = page.getByTestId('constraint-inline-popover');
           await popover.waitFor({ state: 'visible', timeout: 4000 });
@@ -1530,7 +1537,7 @@ export default {
         const dimension = cons(resized).find((c) => c.kind === 'distance' && c.entityIds.includes(ids[0]));
         assert(dimension, 'The Builder did not store the driving dimension');
         await visibleBadge([dimension.id]);
-        const badge = (await page.evaluate(() => window.__DESK2D_TEST__.getConstraintBadges())).find((b) => b.constraintId === dimension.id);
+        const badge = (await constraintBadges()).find((b) => b.constraintId === dimension.id);
         const vp = await page.getByTestId('cad-viewport').boundingBox();
         await page.mouse.click(vp.x + badge.x + badge.w / 2, vp.y + badge.y + badge.h / 2);
         const input = page.getByTestId('constraint-inline-popover').locator('input');

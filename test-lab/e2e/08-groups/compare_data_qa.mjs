@@ -16,7 +16,7 @@ export default {
   title: 'Compare revisions, count, parts list (BOM), pre-export check, audit, review trace, share & import markups',
   commands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'PREEXPORTAUDIT', 'AUDIT', 'TRACE', 'SHAREVIEWER', 'IMPORTREDLINES'],
   async run(ctx) {
-    const { assert, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, submitCli } = ctx;
+    const { assert, recordStep, getActiveDoc, worldToPagePoint, waitForMeasuredCanvas, clickRibbonTab, clickRibbonTool, waitRaf, submitCli } = ctx;
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-8g-compare-'));
     const fileA = path.join(tmpDir, 'MeetingRoom_revA.dxf');
     const fileB = path.join(tmpDir, 'MeetingRoom_revB.dxf');
@@ -36,7 +36,8 @@ export default {
 
     const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const noModal = () => page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-    const waitForVisibleChanges = () => page.waitForFunction((points) => {
+    // The results panel, Symbol Library and window resizes change the canvas size: map only once the app measured it.
+    const waitForVisibleChanges = async () => { await waitForMeasuredCanvas(page); await page.waitForFunction((points) => {
       const viewport = document.querySelector('[data-testid="cad-viewport"]');
       if (!viewport) return false;
       const { left, top } = viewport.getBoundingClientRect();
@@ -46,7 +47,7 @@ export default {
         const target = document.elementFromPoint(left + point.x, top + point.y);
         return viewport.contains(target) && !target.closest('.compare-results-panel');
       });
-    }, [[5450, 3450], [5450, 550], [3000, 3790], [4550, 3550], [5570, 550], [3000, 3830]], { timeout: 4000 });
+    }, [[5450, 3450], [5450, 550], [3000, 3790], [4550, 3550], [5570, 550], [3000, 3830]], { timeout: 4000 }); };
     const undo = async () => { await page.keyboard.press('Control+z'); await waitRaf(page); };
     const switchTab = async (re) => {
       await page.locator('.doc-tab', { hasText: re }).first().click();

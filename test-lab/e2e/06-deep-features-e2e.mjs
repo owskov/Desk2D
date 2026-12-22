@@ -8,6 +8,7 @@ import {
   waitForDesk2dReady,
   waitForDocRevision,
   waitForPaintRevision,
+  worldToPagePoint,
 } from '../harness/browser.mjs';
 import { startStaticAppServer } from '../harness/staticServer.mjs';
 import { LabSuiteRunner, assert } from '../harness/runner.mjs';
@@ -355,12 +356,8 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await submitCli(page, '-50,-60');
       await submitCli(page, '150,60');
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      const vpBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
-      const toPagePt = async (wx, wy) => {
-        const pt = await page.evaluate(([x, y]) => window.__DESK2D_TEST__.worldToScreen(x, y, 0), [wx, wy]);
-        assert(pt, `worldToScreen(${wx},${wy}) returned null`);
-        return { x: vpBox.x + pt.x, y: vpBox.y + pt.y };
-      };
+      // Shared mapping: waits until the app has measured the live canvas (test-lab/harness/browser.mjs).
+      const toPagePt = (wx, wy) => worldToPagePoint(page, wx, wy);
       // Click-click LEFT-to-RIGHT (Window) across middle of line -> must select 0
       const w1 = await toPagePt(35, 25);
       const w2 = await toPagePt(65, -25);
@@ -505,9 +502,8 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await submitCli(page, '130,50');
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       // Select ONLY the line by clicking its midpoint (50,0) on canvas (NOT the dimension at y=-25!)
-      const vpBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
-      const lineMidSc = await page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(50, 0, 0));
-      await page.mouse.click(vpBox.x + lineMidSc.x, vpBox.y + lineMidSc.y);
+      const lineMid = await worldToPagePoint(page, 50, 0);
+      await page.mouse.click(lineMid.x, lineMid.y);
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const selBeforeMove = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds || []);
       assert(selBeforeMove.length === 1, `Expected only the line selected before associative MOVE, got ${selBeforeMove.length}`);
