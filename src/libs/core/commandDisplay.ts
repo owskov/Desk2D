@@ -33,6 +33,9 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
   if (lang === 'da' && prompt === 'BOUNDARY Pick internal point inside any enclosed region of lines/arcs/polylines:') {
     return 'BOUNDARY Klik inde i et lukket område af linjer, buer eller polylinjer:';
   }
+  if (lang === 'da' && prompt === 'RESTORECORNER: Pick a fillet arc or chamfer line to restore its original corner:') {
+    return 'RESTORECORNER: Vælg en afrunding eller affasning for at genskabe den skarpe skæring:';
+  }
   const start = prompt.indexOf(' ') + 1;
   if (prompt.startsWith('HATCH Pick internal point (')) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));

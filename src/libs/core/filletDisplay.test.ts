@@ -10,6 +10,10 @@ it('keeps FILLET input keywords and radius values when switching language', () =
   const doc = createBlankDocument();
   doc.settings.filletRadius = 25;
   const start = startCommand('FILLET', doc, new Set()).nextState!;
+  expect(start.options?.find(o => o.keyword === 'ZERO')?.labelDa).toBe('R=0 (skarpt)');
+  const restore = startCommand('RESTORECORNER', doc, new Set()).nextState!;
+  expect(commandPrompt(restore, 'da')).toContain('den skarpe skæring');
+  expect(commandPrompt(restore, 'en')).toBe(restore.prompt);
   const radius = handleCommandInput(start, 'R', doc, null, 0.1).nextState!;
   const custom = handleCommandInput(radius, '12.5', doc, null, 0.1).nextState!;
   const zero = handleCommandInput(start, 'ZERO', doc, null, 0.1).nextState!;
