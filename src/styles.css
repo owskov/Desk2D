@@ -11478,6 +11478,26 @@ div.ribbon-smart-wide {
   .cad-topbar .qat-btn:has(.topbar-symbol) { --icon-space: 20px; }
   .cad-topbar [data-testid="ribbon-help"]:has(.topbar-symbol) { --icon-space: 16px; }
 }
+/* 1261–1439 px (e.g. 1280×800): every status bar label stays on one line in all languages. Slightly tighter
+   padding gives Spanish, German and Turkish room. If a drawing has more layout tabs than fit, only the tab strip
+   scrolls (mouse wheel, keyboard focus), so the toggles, POLAR and the language picker always stay in view.
+   1440 px and wider are unchanged. */
+@media (min-width: 1261px) and (max-width: 1439px) {
+  .cad-statusbar .status-coords { white-space: nowrap; }
+  .cad-statusbar .space-tabs {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 2px;
+    /* Room for the focus ring inside the scroll box, without changing the bar's width. */
+    padding: 3px;
+    margin-inline: -3px;
+  }
+  .cad-statusbar .space-tabs::-webkit-scrollbar { display: none; }
+  .cad-statusbar .space-tab,
+  .cad-statusbar .st-btn { white-space: nowrap; flex-shrink: 0; padding-inline: 5px; }
+  .cad-statusbar .status-toggles { gap: 2px; }
+}
 @media (min-width: 1200px) and (max-width: 1450px) {
   .cli-place-block { gap: 4px; padding-inline: 6px; }
   .cli-place-block .cli-options { gap: 3px; }
