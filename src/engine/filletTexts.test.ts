@@ -121,7 +121,7 @@ describe('FILLET radius prompt', () => {
       UiLanguageProvider, {
         lang: uiLang,
         children: createElement(CommandBar, {
-          uiLang, activeCommand, logs: [], historyExpanded: false, inputRef: { current: null },
+          uiLang, activeCommand, logs: [], logIds: [], logReset: 0, historyExpanded: false, inputRef: { current: null },
           onSubmit() {}, onOptionClick() {}, onCancel() {},
         }),
       },
