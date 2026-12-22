@@ -53,7 +53,7 @@ it.each([0, 1e-8, 25].flatMap(radius => [0, 1, 2].map(removed => ({ radius, remo
     const logs = result.logs!;
     const original = [...logs];
     const render = (uiLang: 'da' | 'en') => renderToStaticMarkup(createElement(CommandBar, {
-      uiLang, activeCommand, logs, historyExpanded: true, inputRef: { current: null },
+      uiLang, activeCommand, logs, logIds: logs.map((_, i) => i), logReset: 0, historyExpanded: true, inputRef: { current: null },
       onSubmit() {}, onOptionClick() {}, onCancel() {},
     }));
     const en = render('en');
@@ -112,7 +112,7 @@ it('explains a missed FILLET pick in both Danish histories without changing the 
   const raw = 'FILLET: Click a Line or Arc entity (or choose Polyline option).';
   const da = 'FILLET: Klik på en linje eller bue, eller vælg Polylinje [P].';
   const render = (uiLang: 'da' | 'en') => renderToStaticMarkup(createElement(CommandBar, {
-    uiLang, activeCommand, logs, historyExpanded: true, inputRef: { current: null },
+    uiLang, activeCommand, logs, logIds: logs.map((_, i) => i), logReset: 0, historyExpanded: true, inputRef: { current: null },
     onSubmit() {}, onOptionClick() {}, onCancel() {},
   }));
   expect(render('en').split(raw)).toHaveLength(3);
