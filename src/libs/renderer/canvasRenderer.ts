@@ -61,6 +61,7 @@ import {
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
   resolveEntityColor,
+  getPdfUnderlayFrameCorners,
   getPdfUnderlayPageSize,
   getPdfUnderlayWorldEntities,
   resolveEntityLinetype,
@@ -79,6 +80,7 @@ import { getCachedParametricDof, type InferredConstraintPreview, type Parametric
 import { evaluateFieldText } from '@scripting/index';
 import {
   applyClipPolygon,
+  drawPdfClipBoundary,
   BADGE_FONT_SANS,
   drawArcTextEntity,
   drawCompareOverlay,
@@ -2905,10 +2907,9 @@ function drawEntity(
       const wPx = wWorld * zoom;
       const hPx = hWorld * zoom;
       const ySign = entity.mirrored ? -1 : 1;
+      const crop = entity.clipPolygon;
       ctx.save();
-      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
-        applyClipPolygon(ctx, entity.clipPolygon, toScreen);
-      }
+      const clipped = crop && applyClipPolygon(ctx, crop, toScreen);
       ctx.globalAlpha = Math.max(0.05, Math.min(1, entity.opacity ?? 0.8));
       if (entity.previewDataUrl) {
         ctx.save();
@@ -2939,14 +2940,19 @@ function drawEntity(
           drawEntity(ctx, item.entity, doc, childDc, depth + 1);
         }
       }
+      ctx.restore();
       if (entity.showFrame || dc.selected || dc.hovered) {
         ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(-entity.rotation);
         ctx.globalAlpha = dc.selected || dc.hovered ? 1 : 0.65;
         ctx.strokeStyle = dc.selected || dc.hovered ? '#38bdf8' : color;
         ctx.lineWidth = dc.selected || dc.hovered ? 1.5 : 1;
         ctx.setLineDash([6, 4]);
+        if (clipped) {
+          drawPdfClipBoundary(ctx, getPdfUnderlayFrameCorners(entity), crop, toScreen);
+          applyClipPolygon(ctx, crop, toScreen);
+        }
+        ctx.translate(p.x, p.y);
+        ctx.rotate(-entity.rotation);
         ctx.strokeRect(0, ySign < 0 ? 0 : -hPx, wPx, hPx);
         ctx.setLineDash([]);
         ctx.font = '10px Inter, sans-serif';
@@ -2954,7 +2960,6 @@ function drawEntity(
         ctx.fillText(`PDF: ${entity.name} (p.${entity.pageNumber}/${entity.pageCount})`, 6, (ySign < 0 ? 0 : -hPx) + 14);
         ctx.restore();
       }
-      ctx.restore();
       break;
     }
   }
