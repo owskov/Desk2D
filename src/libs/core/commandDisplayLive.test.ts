@@ -73,13 +73,13 @@ describe('FILLET and TEXT instructions with live values in Turkish and Simplifie
     expect(commandHistoryLine('TEXT created: "R 25".', 'zh')).toBe('TEXT 已创建："R 25"。');
     expect(commandHistoryLine('Invalid input "abc" for FILLET.', 'tr')).toBe('FILLET için geçersiz giriş: "abc".');
     expect(commandHistoryLine('Invalid input "x" for FILLET.', 'zh')).toBe('FILLET 的输入无效："x"。');
-    expect(commandHistoryLine('Invalid input "x" for CHAMFER.', 'tr')).toBe('Invalid input "x" for CHAMFER.');
+    expect(commandHistoryLine('Invalid input "x" for CHAMFER.', 'tr')).toBe('CHAMFER için geçersiz giriş: "x".');
     expect(commandHistoryLine('FILLET: Finished — starting RESTORECORNER.', 'tr')).toBe('FILLET: Bitti — RESTORECORNER başlatılıyor.');
     expect(commandHistoryLine('FILLET: Finished — starting RESTORECORNER.', 'zh')).toBe('FILLET：已结束 — 正在启动 RESTORECORNER。');
     expect(commandHistoryLine('Invalid input "abc" for FILLET.', 'da')).toBe('Ugyldig indtastning til FILLET: "abc".');
     expect(commandHistoryLine('Invalid input "-5" for FILLET.', 'da')).toBe('Ugyldig indtastning til FILLET: "-5".');
     expect(commandHistoryLine('Invalid input "abc" for FILLET.', 'en')).toBe('Invalid input "abc" for FILLET.');
-    expect(commandHistoryLine('Invalid input "x" for CHAMFER.', 'da')).toBe('Invalid input "x" for CHAMFER.');
+    expect(commandHistoryLine('Invalid input "x" for CHAMFER.', 'da')).toBe('Ugyldig indtastning til CHAMFER: "x".');  // B2 (fe3ac688) translates the line for every command
   });
 
   it('shows the actual Turkish and Chinese wording', () => {
