@@ -112,6 +112,8 @@ export interface TestHookProviders {
     TestStateSummary,
     'docRevision' | 'cmdRevision' | 'overlayRevision' | 'overlayPaintRevision' | 'paintRevisions' | 'autosaveRevision' | 'bridgeState' | 'overlayState'
   >;
+  /** Publish a canvas size the browser has laid out but ResizeObserver has not reported yet. */
+  syncViewport?: () => void;
   worldToScreen?: (wx: number, wy: number, paneIdx?: number) => { x: number; y: number } | null;
   screenToWorld?: (sx: number, sy: number, paneIdx?: number) => { x: number; y: number } | null;
   getPaneRects?: () => Array<{ index: number; x: number; y: number; w: number; h: number }>;
@@ -298,8 +300,17 @@ export function ensureWindowTestApi(): void {
     getBridgeState: () => (providers.getBridgeLiveRefs ? { ...bridgeState, ...providers.getBridgeLiveRefs() } : { ...bridgeState }),
     getPaintRevision: (paneId = 0) => paintRevisions[String(paneId)] ?? 0,
     getAutosaveRevision: () => ({ ...autosaveRevision }),
-    worldToScreen: (wx, wy, paneIdx = 0) => providers.worldToScreen?.(wx, wy, paneIdx) ?? null,
-    screenToWorld: (sx, sy, paneIdx = 0) => providers.screenToWorld?.(sx, sy, paneIdx) ?? null,
+    // Like a real mouse event, a coordinate lookup for a test click first adopts the laid-out canvas size.
+    // Otherwise a lookup right after a panel closes uses the old width, and the click misses its target.
+    worldToScreen: (wx, wy, paneIdx = 0) => {
+      providers.syncViewport?.();
+      return providers.worldToScreen?.(wx, wy, paneIdx) ?? null;
+    },
+    screenToWorld: (sx, sy, paneIdx = 0) => {
+      providers.syncViewport?.();
+      return providers.screenToWorld?.(sx, sy, paneIdx) ?? null;
+    },
+    // Raw published pane state, deliberately not synced: 8.G[viewport_placement] uses it to see a pending resize.
     getPaneRects: () => providers.getPaneRects?.() ?? [],
     getConstraintBadges: () => providers.getConstraintBadges?.() ?? [],
     getEntityGeometry: (id) => providers.getEntityGeometry?.(id) ?? null,

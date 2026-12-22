@@ -73,6 +73,83 @@ async function openWorkflowPage(browser, baseUrl, viewport = { width: 1440, heig
   return { context, page, guards };
 }
 
+/**
+ * 8.G failure evidence (#226). Groups close their own contexts in `finally`, before the runner sees the error.
+ * So each watched context saves a screenshot of every open page, plus its Playwright trace, just before it
+ * closes. A failing group moves that evidence to `test-lab/runs/<stamp>_suite08-failures/<group>/`, which CI
+ * uploads. A passing group deletes it. Screenshots are always taken.
+ * Trace: on CI (`CI`) or with SUITE08_TRACE=1 it records every Playwright action with its timing,
+ * coordinates and call stack. That costs no measurable time (~0.2 MB per failed group). SUITE08_TRACE=full adds DOM
+ * snapshots and screencast (~40 % slower, ~100 MB/group, for local repros). SUITE08_TRACE=0 turns it off.
+ */
+function createGroupFailureEvidence() {
+  const traceMode = process.env.SUITE08_TRACE ?? (process.env.CI ? '1' : '0');
+  const traceOn = traceMode === '1' || traceMode === 'full';
+  const traceFull = traceMode === 'full';
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const scratchRoot = path.join(RUNS_DIR, `.suite08-evidence-${stamp}-${process.pid}`);
+  let group = null;
+  let scratch = null;
+  let open = [];
+  let seq = 0;
+
+  const capture = async (context) => {
+    const dir = scratch;
+    if (!dir) return;
+    fs.mkdirSync(dir, { recursive: true });
+    const n = ++seq;
+    const pages = context.pages();
+    for (let i = 0; i < pages.length; i++) {
+      await pages[i].screenshot({ path: path.join(dir, `context-${n}-page-${i + 1}.png`), timeout: 5000 }).catch(() => {});
+    }
+    if (traceOn) await context.tracing.stop({ path: path.join(dir, `context-${n}-trace.zip`) }).catch(() => {});
+  };
+
+  return {
+    async watch(result) {
+      const { context } = result;
+      if (!group) return result;
+      if (traceOn) await context.tracing.start({ screenshots: traceFull, snapshots: traceFull, title: `8.G[${group}]` }).catch(() => {});
+      const close = context.close.bind(context);
+      let closing = null;
+      context.close = (...args) => {
+        closing ??= (async () => {
+          open = open.filter((c) => c !== context);
+          await capture(context);
+          await close(...args);
+        })();
+        return closing;
+      };
+      open.push(context);
+      return result;
+    },
+    begin(id) {
+      group = id;
+      seq = 0;
+      open = [];
+      scratch = path.join(scratchRoot, id.replace(/[^a-z0-9_-]/gi, '_'));
+    },
+    async end(failed) {
+      // A context the group left open is captured and closed here.
+      for (const context of [...open]) await context.close().catch(() => {});
+      const dir = scratch;
+      group = null;
+      scratch = null;
+      if (!dir || !fs.existsSync(dir)) return null;
+      if (!failed) {
+        fs.rmSync(dir, { recursive: true, force: true });
+        if (fs.existsSync(scratchRoot) && fs.readdirSync(scratchRoot).length === 0) fs.rmSync(scratchRoot, { recursive: true, force: true });
+        return null;
+      }
+      const target = path.join(RUNS_DIR, `${stamp}_suite08-failures`, path.basename(dir));
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.renameSync(dir, target);
+      if (fs.readdirSync(scratchRoot).length === 0) fs.rmSync(scratchRoot, { recursive: true, force: true });
+      return path.relative(REPO_ROOT, target);
+    },
+  };
+}
+
 async function startBlankViaRibbon(page) {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
@@ -2346,13 +2423,15 @@ export async function runCadWorkflowsSuite({
     });
 
     // 8.G PER-FEATURE-GROUP L3 WORKFLOW SECTIONS (one file per group in ./08-groups/, see README.md there)
+    const evidence = createGroupFailureEvidence();
     const groupCtx = {
       browser,
       baseUrl: srv.baseUrl,
       assert,
       submitCli,
       recordStep,
-      openWorkflowPage: (opts = {}) => openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true }),
+      openWorkflowPage: async (opts = {}) =>
+        evidence.watch(await openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true })),
       ensurePreviewFeaturesEnabled,
       startBlankViaRibbon,
       getActiveDoc,
@@ -2364,7 +2443,18 @@ export async function runCadWorkflowsSuite({
       inspectOpenModalForDeadEnd,
     };
     for (const group of groups) {
-      await runner.test(`8.G[${group.id}] ${group.title}`, () => group.run(groupCtx));
+      await runner.test(`8.G[${group.id}] ${group.title}`, async () => {
+        evidence.begin(group.id);
+        let failed = true;
+        try {
+          const details = await group.run(groupCtx);
+          failed = false;
+          return details;
+        } finally {
+          const kept = await evidence.end(failed);
+          if (kept) console.log(`    8.G[${group.id}] failure evidence -> ${kept}`);
+        }
+      });
     }
   } finally {
     await browser.close();

@@ -51,8 +51,20 @@ export default {
       await waitRaf(page);
       return p;
     };
+    // A world click must land on the drawing itself. Below 1440 px the Properties drawer and other side panels
+    // float over the canvas, so name what covers the point instead of failing later with a missing result.
+    const assertOnCanvas = async (p, wx, wy) => {
+      const cover = await page.evaluate(({ x, y }) => {
+        const el = document.elementFromPoint(x, y);
+        if (el?.tagName === 'CANVAS' && el.closest('[data-testid="cad-viewport"]')) return null;
+        const owner = el?.closest('[aria-label], [data-testid]');
+        return owner ? owner.getAttribute('aria-label') || owner.getAttribute('data-testid') : el ? el.tagName : 'nothing';
+      }, p);
+      assert(!cover, `Click at world (${wx}, ${wy}) is covered by "${cover}" at ${page.viewportSize().width} px, not the drawing`);
+    };
     const clickWorld = async (wx, wy, modifiers) => {
       const p = await moveWorld(wx, wy);
+      await assertOnCanvas(p, wx, wy);
       if (modifiers) await page.keyboard.down(modifiers);
       await page.mouse.click(p.x, p.y);
       if (modifiers) await page.keyboard.up(modifiers);
@@ -353,6 +365,10 @@ export default {
         doc = await getActiveDoc(page);
         assert(!byId(doc, door.id).dynamicValues?.flipX, 'One Undo did not revert the flip');
         await esc();
+        // Done with Properties: close it like a user. Below 1440 px it is a drawer over the left of the canvas.
+        await props.getByRole('button', { name: 'Close Properties', exact: true }).click();
+        await props.waitFor({ state: 'hidden', timeout: 3000 });
+        await waitRaf(page);
         return `Door Width shows 900 mm, 800 -> stretch -10 and opening ${w0}->${w1}; Flip Hinge Side + Undo`;
       });
 
@@ -536,11 +552,15 @@ export default {
         await clickWorld(1800, 1300); // worktop-nearby wall door
         await clickWorld(6800, 0); // single-line RECTANG door
         await pickTile('WINDOW-120');
-        await clickWorld(6600, 3000); // snapped onto top face of 200 mm wall
+        await clickWorld(7250, 3000); // MIDpoint OSNAP of the top face line (5500..9000) puts the window exactly on it
         await esc();
         await closePalette();
         doc = await getActiveDoc(page);
         const [dCav, dWork, dRect, wFace] = inserts(doc);
+        assert(inserts(doc).length === 4, `Expected 3 doors + 1 window placed, got ${inserts(doc).length}`);
+        // OSNAP must put the window exactly on the face. A click merely near the line lands where the pixel grid
+        // happens to put it (8 mm off at 1920 px), and WALLOPENING then rightly treats the window as beside the wall.
+        assert(near(wFace.position.y, 3000, 1e-6), `WINDOW-120 was not snapped onto the wall face y=3000: y=${wFace.position.y}`);
         // 1) Cavity wall: pick door -> pick y=0 -> pick y=300 -> middle y=150 is also cut cleanly
         await annotateTool(/^Wall Opening$/i);
         { const p = onArc(dCav); await clickWorld(p.x, p.y); }
@@ -939,19 +959,39 @@ export default {
         await page.locator('[data-testid="wire-report-fix-designators"]').click();
         await waitRaf(page);
         assert((await page.locator('[data-testid="wire-report-duplicates"]').count()) === 0, 'Fix designations did not clear the warning');
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        // Closing a populated Wire List changes the drawing width again (1040 -> 885 px at 1440x900). Ask for
+        // H1's screen point in the same task as the close, before any frame or ResizeObserver callback. It
+        // must already match the laid-out canvas: a stale width moved the next click ~77 px off H1 (#226).
+        const afterClose = await page.evaluate(async ({ x, y }) => {
+          document.querySelector('.modal-card .modal-header button[aria-label="Close dialog"]').click();
+          for (let i = 0; i < 20 && document.querySelector('.modal-card'); i++) await Promise.resolve();
+          const hooks = window.__DESK2D_TEST__;
+          const hook = hooks.worldToScreen(x, y, 0);
+          const box = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+          const cam = hooks.getStateSummary().camera;
+          const layout = { x: Math.floor(box.width) / 2 + (x - cam.x) * cam.zoom, y: Math.floor(box.height) / 2 - (y - cam.y) * cam.zoom };
+          return { closed: !document.querySelector('.modal-card'), hook, layout, canvas: [box.width, box.height] };
+        }, tag('H1').position);
+        assert(afterClose.closed && afterClose.hook && Math.hypot(afterClose.hook.x - afterClose.layout.x, afterClose.hook.y - afterClose.layout.y) < 1,
+          `Drawing coordinates lag the canvas after closing the Wire List: ${JSON.stringify(afterClose)}`);
         doc = await getActiveDoc(page);
         const tags = inserts(doc).map((c) => c.attributes?.TAG);
         assert(new Set(tags).size === tags.length, `Designators still duplicated: ${tags}`);
 
-        // Delete a symbol: its wires (polyline + label) disappear and the list no longer shows it
+        // Delete a symbol: its wires (polyline + label) disappear and the list no longer shows it.
+        // Click the lamp body. Both wire ends are 18 units (~16 px) away, outside the 8 px pick distance.
+        // Check that exactly H1 is selected, so a missed click cannot pass as a deletion bug.
         const h1 = tag('H1');
         const touching = doc.wireNets.filter((n) => n.from.insertId === h1.id || n.to.insertId === h1.id);
+        assert(touching.length === 2, `H1 should have 2 wires before Delete, got ${touching.map((n) => n.wireNumber)}`);
         await clickWorld(h1.position.x, h1.position.y + 3);
+        const pickedH1 = (await summary()).selectionIds;
+        assert(pickedH1.length === 1 && pickedH1[0] === h1.id,
+          `Click on H1 selected ${JSON.stringify(pickedH1.map((id) => byId(doc, id)?.type ?? id))} instead of the symbol`);
         await page.keyboard.press('Delete');
         await waitRaf(page);
         doc = await getActiveDoc(page);
+        assert(!byId(doc, h1.id), 'Delete did not remove the selected symbol H1');
         assert(touching.every((n) => !byId(doc, n.entityId) && !byId(doc, n.labelEntityId)), 'Deleting a symbol left its wires on the drawing');
         await annotateTool(/^Wire List$/i);
         await page.waitForSelector('[data-testid="wire-report-table"]', { timeout: 3000 });
