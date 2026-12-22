@@ -9,8 +9,17 @@ import {
   serializeTemplate,
 } from '@export/index';
 import { describeDwgVersion, exportDwgExchange } from '@export/dwgExchange';
+import {
+  hiddenDwgObjects,
+  prepareVisibleOnlyDwgDoc,
+  withAllDwgObjectsVisible,
+  type HiddenDwgExportMode,
+} from '@export/hiddenDwgSave';
 import { exportTemplateDwt } from '@export/templateIO';
+import { inspectDxfExport } from '@dxf/index';
 import type { DwgR2000WriteReport } from '@dwg/r2000Writer';
+import { DwgHiddenGuardDialog } from './DwgHiddenGuardDialog';
+import { PdfExportButton } from './PdfExportButton';
 
 /**
  * Package & Export (ETRANSMIT / TEMPLATE / SAVEGIT / DWGOUTMODERN) — preview group `sheets_publish_packaging`.
@@ -22,6 +31,15 @@ export type PackageMode = 'etransmit' | 'template' | 'git' | 'dwg';
 
 export function resolvePackageMode(tab?: string): PackageMode {
   return tab === 'template' || tab === 'git' || tab === 'dwg' ? tab : 'etransmit';
+}
+
+export function packageDxfArrayNotice(
+  doc: CadDocument,
+  mode: PackageMode,
+  includeDxf: boolean,
+  uiLang: AppLanguage = 'en',
+): string | undefined {
+  return mode === 'dwg' && includeDxf ? inspectDxfExport(doc, uiLang).arrayNotice : undefined;
 }
 
 interface ResultRow {
@@ -36,6 +54,8 @@ export interface PackageExportDialogProps {
   onClose: () => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onLog: (lines: string[]) => void;
+  onConfirmArrayCopy?: (message: string) => Promise<boolean>;
+  onRestoreHidden?: () => void;
 }
 
 function sanitizeBase(name: string): string {
@@ -90,7 +110,7 @@ type SaveFilePicker = (options: {
   createWritable(): Promise<{ write(blob: Blob): Promise<void>; close(): Promise<void>; abort(): Promise<void> }>;
 }>;
 
-export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, initialTab, uiLang = 'en', onClose, onDownloadBlob, onLog }) => {
+export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, initialTab, uiLang = 'en', onClose, onDownloadBlob, onLog, onConfirmArrayCopy, onRestoreHidden }) => {
   const da = uiLang === 'da';
   const t = (en: string, dk: string) => trBi(en, dk, uiLang);
   const [mode, setMode] = useState<PackageMode>(resolvePackageMode(initialTab));
@@ -103,11 +123,16 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const [result, setResult] = useState<{ mode: PackageMode; rows: ResultRow[]; notes: string[]; savedToFile?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [pendingDwgGuard, setPendingDwgGuard] = useState(false);
   const saveFilePicker = (window as Window & { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
+
+  const hiddenCount = hiddenDwgObjects(doc);
+  const needsDwgGuard = (mode === 'dwg' || mode === 'etransmit') && hiddenCount > 0;
 
   useEffect(() => {
     setResult(null);
     setError(null);
+    setPendingDwgGuard(false);
   }, [mode]);
 
   const MULTI_DOWNLOAD_NOTE = () =>
@@ -117,6 +142,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
     );
   const hasPlotStyles = (doc.ctbTable?.length ?? 0) > 0 || (doc.stbTable?.length ?? 0) > 0;
   const base = sanitizeBase(baseName);
+  const dxfArrayNotice = packageDxfArrayNotice(doc, mode, includeDxf, uiLang);
 
   // Every written file can be downloaded again from the result card (e.g. if the browser blocked file 2).
   const savedBlobs = useRef(new Map<string, Blob>());
@@ -125,12 +151,20 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
     onDownloadBlob(blob, name);
   };
 
-  const run = async (chooseFile = false) => {
+  const run = async (chooseFile = false, hiddenDwgMode?: HiddenDwgExportMode) => {
     setError(null);
+    if ((mode === 'dwg' || mode === 'etransmit') && hiddenCount > 0 && !hiddenDwgMode) {
+      setPendingDwgGuard(true);
+      return;
+    }
     setRunning(true);
     try {
       if (mode === 'etransmit') {
-        const namedDoc = { ...doc, name: base };
+        if (hiddenDwgMode === 'show-all' && hiddenCount > 0) {
+          onRestoreHidden?.();
+        }
+        const effectiveDoc = hiddenDwgMode === 'show-all' ? withAllDwgObjectsVisible(doc) : doc;
+        const namedDoc = { ...effectiveDoc, name: base };
         const extraFiles: Array<{ name: string; data: Uint8Array }> = [];
         if (includePdf) {
           // Choose the sheets first (same default as Publish), then give them real titles.
@@ -139,7 +173,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           const titled = { ...namedDoc, layouts: layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, base) })) };
           if (ids.length > 0) extraFiles.push({ name: `${base}_sheets.pdf`, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base }) });
         }
-        const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles });
+        const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles, hiddenDwgMode });
         const zipName = `${base}_eTransmit.zip`;
         save(new Blob([pkg.zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         setResult({
@@ -153,10 +187,18 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           ],
           notes: [
             t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
+            ...(pkg.hiddenOmittedFromDwg > 0
+              ? [t(
+                  `DWG omits ${pkg.hiddenOmittedFromDwg} hidden object(s) (hidden-only block definitions removed).`,
+                  `DWG udelader ${pkg.hiddenOmittedFromDwg} skjult(e) objekt(er) (blokdefinitioner kun brugt af dem er fjernet).`,
+                )]
+              : []),
             ...dwgNotes(pkg.dwgReport, t),
           ],
         });
-        onLog([`ETRANSMIT: Packaged ${pkg.files.length} file(s) into "${zipName}" (${pkg.zip.length} bytes).`]);
+        onLog([
+          `ETRANSMIT: Packaged ${pkg.files.length} file(s) into "${zipName}" (${pkg.zip.length} bytes)${pkg.hiddenOmittedFromDwg > 0 ? ` — DWG omits ${pkg.hiddenOmittedFromDwg} hidden object(s)` : ''}.`,
+        ]);
       } else if (mode === 'template') {
         const namedDoc = { ...doc, name: base };
         const { bytes: dwt, ...report } = exportTemplateDwt(namedDoc);
@@ -226,7 +268,20 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         });
         onLog([`SAVEGIT: ${handle ? 'Wrote' : 'Requested download of'} "${name}"${hash ? ` (fingerprint ${hash})` : ''}.`]);
       } else {
-        const out = exportDwgExchange({ ...doc, name: base }, { includeDxf });
+        if (includeDxf && dxfArrayNotice && onConfirmArrayCopy && !(await onConfirmArrayCopy(dxfArrayNotice))) {
+          return;
+        }
+        if (hiddenDwgMode === 'show-all' && hiddenCount > 0) {
+          onRestoreHidden?.();
+        }
+        const effectiveDoc =
+          hiddenDwgMode === 'show-all'
+            ? withAllDwgObjectsVisible(doc)
+            : hiddenCount > 0
+              ? prepareVisibleOnlyDwgDoc(doc)
+              : doc;
+        const omittedCount = hiddenDwgMode === 'visible-only' ? hiddenCount : 0;
+        const out = exportDwgExchange({ ...effectiveDoc, name: base }, { includeDxf });
         save(new Blob([out.dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${base}.dwg`);
         const rows: ResultRow[] = [{ name: `${base}.dwg`, detail: `${formatBytes(out.dwgBytes.length)} · ${describeDwgVersion(out.dwgVersion)}` }];
         if (out.dxfText) {
@@ -238,12 +293,20 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           mode,
           rows,
           notes: [
+            ...(out.dxfText && dxfArrayNotice ? [dxfArrayNotice] : []),
+            ...(omittedCount > 0
+              ? [t(
+                  `Omitted ${omittedCount} hidden object(s) (hidden-only block definitions removed).`,
+                  `Udelod ${omittedCount} skjult(e) objekt(er) (blokdefinitioner kun brugt af dem er fjernet).`,
+                )]
+              : []),
             ...dwgNotes(out.report, t),
             ...(out.dxfText ? [MULTI_DOWNLOAD_NOTE()] : []),
           ],
         });
         onLog([
-          `DWGOUTMODERN: Saved "${base}.dwg" (${out.dwgVersion ?? 'DWG'})${out.dxfText ? ` + "${base}_${out.dxfVersion}.dxf"` : ''}.`,
+          `DWGOUTMODERN: Saved "${base}.dwg" (${out.dwgVersion ?? 'DWG'})${out.dxfText ? ` + "${base}_${out.dxfVersion}.dxf"` : ''}${omittedCount > 0 ? ` — omitted ${omittedCount} hidden object(s)` : ''}.`,
+          ...(out.dxfText && dxfArrayNotice ? [dxfArrayNotice] : []),
         ]);
       }
     } catch (err) {
@@ -286,7 +349,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         <button type="button" onClick={onClose} aria-label={t('Close dialog', 'Luk vindue')} title={t('Close (Esc)', 'Luk (Esc)')}>✕</button>
       </div>
       <div className="modal-body" data-testid="package-export-dialog">
-        <div className="mini-row" role="tablist" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
+        <div className="mini-row package-mode-tabs" role="tablist" style={{ marginBottom: 10, flexWrap: 'wrap' }}>
           {modeBtn('etransmit', t('Send package (ZIP)', 'Send-pakke (ZIP)'), 'ETRANSMIT')}
           {modeBtn('template', t('Template (.dwt)', 'Skabelon (.dwt)'), 'TEMPLATE')}
           {modeBtn('git', t('Version control (.f2d)', 'Versionsstyring (.f2d)'), 'SAVEGIT')}
@@ -338,12 +401,27 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             </label>
           )}
           {mode === 'dwg' && (
-            <label className="check-inline">
-              <input type="checkbox" checked={includeDxf} onChange={(e) => setIncludeDxf(e.target.checked)} />
-              {t('Also save DXF (AC1015 — R2000 and newer)', 'Gem også DXF (AC1015 — R2000 og nyere)')}
-            </label>
+            <>
+              <label className="check-inline">
+                <input type="checkbox" checked={includeDxf} onChange={(e) => setIncludeDxf(e.target.checked)} />
+                {t('Also save DXF (AC1015 — R2000 and newer)', 'Gem også DXF (AC1015 — R2000 og nyere)')}
+              </label>
+              {dxfArrayNotice && (
+                <div className="file-action-notice warning" role="note" data-testid="package-dxf-array-notice" style={{ marginTop: 6, marginBottom: 0 }}>
+                  {dxfArrayNotice}
+                </div>
+              )}
+            </>
           )}
         </div>
+        {needsDwgGuard && (
+          <div role="note" className="file-action-notice warning" style={{ marginTop: 8 }}>
+            {t(
+              `${hiddenCount} hidden object${hiddenCount === 1 ? '' : 's'} in Model Space. You will choose whether to show all objects or export visible objects only before writing the DWG.`,
+              `${hiddenCount} skjult${hiddenCount === 1 ? ' objekt' : 'e objekter'} i Model Space. Du vælger, om alle objekter skal vises, eller om kun synlige objekter skal eksporteres, før DWG-filen skrives.`,
+            )}
+          </div>
+        )}
         {error && <p className="prop-hint" role="alert" style={{ color: 'var(--red)' }}>{error}</p>}
         {result && result.mode === mode && (
           <div role="status" data-testid="package-result" className="layer-card" style={{ marginTop: 8, fontSize: 12 }}>
@@ -356,12 +434,14 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
                   <button
                     type="button"
                     className="mini-btn"
-                    style={{ flex: '0 0 auto' }}
+                    style={{ flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 24, height: 22, padding: '0 6px' }}
                     title={t('Download this file again', 'Hent denne fil igen')}
                     aria-label={`${t('Download again', 'Hent igen')}: ${r.name}`}
                     onClick={() => onDownloadBlob(savedBlobs.current.get(r.name)!, r.name)}
                   >
-                    ⤓
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M8 2.5v7.5M5 7.5L8 10.5l3-3M3 13h10" />
+                    </svg>
                   </button>
                 )}
               </div>
@@ -376,9 +456,25 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         {mode === 'git' && saveFilePicker && (
           <button type="button" className="btn-secondary" disabled={running} onClick={() => void run(true)}>{t('Save to file…', 'Gem i fil…')}</button>
         )}
-        <button type="button" className="btn-primary" disabled={running} data-testid="package-run" onClick={() => void run()}>{primaryLabel}</button>
+        <PdfExportButton
+          source={mode === 'etransmit' && includePdf && !needsDwgGuard ? doc : null}
+          lang={uiLang} disabled={running} data-testid="package-run" onExport={() => void run()}
+        >
+          {primaryLabel}
+        </PdfExportButton>
         <button type="button" className="btn-secondary" onClick={onClose}>{t('Close', 'Luk')}</button>
       </div>
+      <DwgHiddenGuardDialog
+        open={pendingDwgGuard}
+        items={needsDwgGuard ? [{ name: base, count: hiddenCount }] : []}
+        lang={uiLang}
+        kind={mode === 'etransmit' ? 'etransmit' : 'dwg'}
+        onCancel={() => setPendingDwgGuard(false)}
+        onChoose={(chosen) => {
+          setPendingDwgGuard(false);
+          void run(false, chosen);
+        }}
+      />
     </>
   );
 };

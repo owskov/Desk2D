@@ -67,6 +67,7 @@ import {
   type UxCanvasOverlay,
   PaperViewTransform,
   paperSheetPlacement,
+  darkModelDisplayLayers,
   renderCadOverlay,
   renderCadScene,
   screenToWorld,
@@ -81,7 +82,7 @@ import {
   isObjectPickStep,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
-import { computePaperSheetTransform, paperMmToScreen, screenToPaperMm, snapPaperPoint } from '@core/paperSheet';
+import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { trFmt } from '@core/i18n';
@@ -1012,6 +1013,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return preview?.type === 'line' ? { entities, length: dist(preview.p1, preview.p2) } : null;
   }, [activeGrip, activeCommand, doc, snap]);
 
+  // Both the batched scene and hover pass must use the same display colors in dark Model Space.
+  const displayLayers = useMemo(
+    () => theme === 'dark' && doc.activeSpace === 'model'
+      ? darkModelDisplayLayers(doc.layers) : doc.layers,
+    [theme, doc.activeSpace, doc.layers],
+  );
+  const displayDoc = useMemo(
+    () => displayLayers === doc.layers ? doc : { ...doc, layers: displayLayers },
+    [doc, displayLayers],
+  );
+
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
   const selectedWire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
   const wireNumbers = useMemo(() => selectedWireNumbers(doc, selectedIds), [doc, selectedIds]);
@@ -1036,7 +1048,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     ctx.clearRect(0, 0, size.width, size.height);
 
     const activeCam = camOverride ?? liveCameraRef.current;
-    const renderDoc = activeCam ? { ...doc, camera: activeCam } : doc;
+    const renderDoc = activeCam ? { ...displayDoc, camera: activeCam } : displayDoc;
 
     // Compute preview entities (active command OR active grip / dynamic block grip drag!)
     let previewEntities: typeof doc.entities = [];
@@ -1313,7 +1325,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const ctx = ensureCanvasSize(canvas, size.width, size.height, dpr);
     if (!ctx) return;
 
-    const sceneDoc = previewBaseCount === undefined ? doc : {...doc,entities:doc.entities.slice(0,previewBaseCount)};
+    const sceneDoc = previewBaseCount === undefined ? displayDoc : { ...displayDoc, entities: doc.entities.slice(0, previewBaseCount) };
     renderCadScene(ctx, size.width, size.height, sceneDoc, {
       selectedIds,
       hoveredId: null,
@@ -1373,6 +1385,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     previewBaseCount,
     selectedIds,
     theme,
+    displayDoc,
     compareOverlay,
     activePaneIdx,
     paneCameras,
@@ -1410,6 +1423,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     referenceDirection,
     activeCommand,
     theme,
+    displayDoc,
     quickMeasureActive,
     activePaneIdx,
     paneCameras,
@@ -1626,10 +1640,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const placingLeaderTip = activeCommand?.name === 'PLACEENTITIES' && activeCommand.mode === 'LEADER' && activeCommand.step === 0;
 
   // ---- MVIEW: viewport placement directly on the Paper Space sheet (AGENTS.md §7.2) ----
-  const mviewLayout =
-    doc.activeSpace !== 'model' && activeCommand?.name === 'MVIEW'
-      ? doc.layouts.find((l) => l.id === doc.activeSpace) ?? null
-      : null;
+  const paperLayout = doc.activeSpace === 'model' ? null : doc.layouts.find(l => l.id === doc.activeSpace) ?? null;
+  const mviewLayout = activeCommand?.name === 'MVIEW' ? paperLayout : null;
+  const newScale = activeCommand?.numbers?.[0] ?? 0;
   // VPLAYER step 0: click inside a viewport frame to choose it.
   const vplayerPickLayout =
     doc.activeSpace !== 'model' && activeCommand?.name === 'VPLAYER' && activeCommand.step === 0
@@ -1658,7 +1671,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       rect = { x: Math.min(a.x, cur.x), y: Math.min(a.y, cur.y), w: Math.abs(cur.x - a.x), h: Math.abs(cur.y - a.y) };
       label = `${Math.abs(pick.pt.x - first.x).toFixed(0)} × ${Math.abs(pick.pt.y - first.y).toFixed(0)} mm`;
     }
-    return { cursor: cur, rect, label, snapKind: pick.kind };
+    const frame = first && normalizePaperRect(first, pick.pt, mviewLayout);
+    return { cursor: cur, rect, label, snapKind: pick.kind, overlap: frame && viewportOverlap(mviewLayout, frame) };
   })();
 
   const lastPointer = useRef<{ clientX: number; clientY: number } | null>(null);
@@ -2958,6 +2972,40 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </svg>
       )}
 
+      {paperGhost && (
+        <svg
+          className="paper-mview-ghost"
+          data-testid="mview-ghost"
+          style={{ position: 'absolute', left: 0, top: 0, width: size.width, height: size.height, pointerEvents: 'none' }}
+        >
+          {paperGhost.rect && (
+            <rect
+              x={paperGhost.rect.x}
+              y={paperGhost.rect.y}
+              width={paperGhost.rect.w}
+              height={paperGhost.rect.h}
+              fill="rgba(56,189,248,0.12)"
+              stroke={paperGhost.overlap ? '#ea580c' : '#38bdf8'}
+              strokeWidth={1.5}
+              strokeDasharray="6 4"
+            />
+          )}
+          <circle cx={paperGhost.cursor.x} cy={paperGhost.cursor.y} r={paperGhost.snapKind === 'grid' ? 3 : 5} fill="none" stroke={paperGhost.snapKind === 'grid' ? '#94a3b8' : '#facc15'} strokeWidth={1.5} />
+          <text x={paperGhost.cursor.x + 10} y={paperGhost.cursor.y - 8} fill="#e2e8f0" fontSize={11} style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: 3 }}>
+            {paperGhost.label}
+          </text>
+          {paperGhost.overlap && (
+            <text x={Math.max(4, Math.min(size.width - 210, paperGhost.cursor.x + 12))}
+              y={paperGhost.cursor.y > size.height - 32 ? paperGhost.cursor.y - 32 : paperGhost.cursor.y + 24}
+              fill="#fef3c7" fontSize={12} style={{ paintOrder: 'stroke', stroke: '#7c2d12', strokeWidth: 4 }}>
+              {paperGhost.overlap === 'title'
+                ? (uiLang === 'da' ? 'Overlap med tegningshoved' : 'Overlaps title block')
+                : (uiLang === 'da' ? 'Overlap med anden ramme' : 'Overlaps another viewport')}
+            </text>
+          )}
+        </svg>
+      )}
+
       {/* Stacked Canvas Banners (BEDIT / TRACE / Active Command / Paper Space) — shifts to bottom-center in split VPORTS so VP1/VP2 badges are never covered! */}
       <div
         // Banner buttons (Exit Trace, BSAVE, Cancel, Plot…) must never click through to the drawing below:
@@ -3080,31 +3128,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
 
-        {paperGhost && (
-          <svg
-            className="paper-mview-ghost"
-            data-testid="mview-ghost"
-            style={{ position: 'absolute', left: 0, top: 0, width: size.width, height: size.height, pointerEvents: 'none' }}
-          >
-            {paperGhost.rect && (
-              <rect
-                x={paperGhost.rect.x}
-                y={paperGhost.rect.y}
-                width={paperGhost.rect.w}
-                height={paperGhost.rect.h}
-                fill="rgba(56,189,248,0.12)"
-                stroke="#38bdf8"
-                strokeWidth={1.5}
-                strokeDasharray="6 4"
-              />
-            )}
-            <circle cx={paperGhost.cursor.x} cy={paperGhost.cursor.y} r={paperGhost.snapKind === 'grid' ? 3 : 5} fill="none" stroke={paperGhost.snapKind === 'grid' ? '#94a3b8' : '#facc15'} strokeWidth={1.5} />
-            <text x={paperGhost.cursor.x + 10} y={paperGhost.cursor.y - 8} fill="#e2e8f0" fontSize={11} style={{ paintOrder: 'stroke', stroke: '#0f172a', strokeWidth: 3 }}>
-              {paperGhost.label}
-            </text>
-          </svg>
-        )}
-
         {paperPickCommand && activeCommand && (
           <div className="canvas-command-banner" data-testid="paper-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
@@ -3116,13 +3139,40 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
         {doc.activeSpace !== 'model' && !paperPickCommand && (
           <div className="canvas-command-banner paper-banner">
-            <span>
-              {mviewLayout
-                ? 'Click two corners on the sheet to place a viewport · Enter/Esc when done · Scroll to Zoom'
+            <span className="cmd-prompt">
+              {uiLang === 'da' ? (
+                mviewLayout
+                  ? 'Klik på to hjørner · Zoom med hjulet · Enter/Esc'
+                  : vplayerPickLayout
+                    ? 'Klik på et visningsvindue for at vælge det · Zoom med hjulet'
+                    : `Papirrum (${Math.round(paperView.zoom * 100)} %) · Træk for at panorere · Zoom med hjulet`
+              ) : mviewLayout
+                ? 'Click two corners · Scroll to zoom · Enter/Esc'
                 : vplayerPickLayout
                   ? 'Click a viewport to choose it · Scroll to Zoom'
                   : `Paper Space Layout (${Math.round(paperView.zoom * 100)}%) — Drag to Pan · Scroll to Zoom`}
+              {mviewLayout && !mviewLayout.viewports?.length && (
+                uiLang === 'da' ? ' · Første ramme erstatter automatisk visning' : ' · First frame replaces the automatic view'
+              )}
             </span>
+            {mviewLayout && onCommandInput && (
+              <label style={{ whiteSpace: 'nowrap' }}>
+                {uiLang === 'da' ? 'Målestok ' : 'Scale '}
+                <select className="mini-btn" value={newScale} onChange={e => {
+                  const value = Number(e.currentTarget.value);
+                  e.currentTarget.blur();
+                  onCommandInput(value ? `1:${value}` : 'FIT');
+                }}>
+                  {!VIEWPORT_SCALE_PRESETS.includes(newScale) && <option value={newScale}>1:{newScale}</option>}
+                  {VIEWPORT_SCALE_PRESETS.map(s => <option key={s} value={s}>{s ? `1:${s}` : uiLang === 'da' ? 'Tilpas' : 'Fit'}</option>)}
+                </select>
+              </label>
+            )}
+            {!activeCommand && !!paperLayout?.viewports?.length && (
+              <button type="button" className="mini-btn" onClick={() => onRunCommand('LAYOUT')}>
+                {uiLang === 'da' ? 'Udsnit og målestok…' : 'Edit view & scale…'}
+              </button>
+            )}
             {(paperView.zoom !== 1 || paperView.panX !== 0 || paperView.panY !== 0) && (
               <button type="button" className="mini-btn" onClick={() => setPaperView({ panX: 0, panY: 0, zoom: 1 })}>
                 {__tr("Reset Fit")}

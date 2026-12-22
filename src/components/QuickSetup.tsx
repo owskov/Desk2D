@@ -49,7 +49,7 @@ export function StartupFields({ value, onChange, compact }: Props & { compact?: 
   </div>;
 }
 
-export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip }: Props & { manual: boolean; onSkip: () => void; onAccept: () => void; onDismiss: () => void }) {
+export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip }: Props & { manual: boolean; onSkip: () => void; onAccept: () => void; onDismiss: (reason: 'outside' | 'cancel') => void }) {
   const box = useRef<HTMLDivElement>(null);
   const lang = value.language;
   const tr = (text: string, ctx?: string) => trUi(text, lang, ctx);
@@ -59,11 +59,11 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
   useEffect(() => {
     const outside = (e: Event) => !box.current?.contains(e.target as Node);
     const click = (e: PointerEvent) => {
-      if (outside(e) && !(e.target instanceof Element && e.target.closest('[aria-controls="quick-setup"]'))) onDismiss();
+      if (outside(e) && !(e.target instanceof Element && e.target.closest('[aria-controls="quick-setup"]'))) onDismiss('outside');
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { if (!outside(e)) e.stopImmediatePropagation(); onDismiss(); }
-      else if (outside(e) && e.key !== 'Tab') onDismiss();
+      if (e.key === 'Escape') { if (!outside(e)) e.stopImmediatePropagation(); onDismiss('cancel'); }
+      else if (outside(e) && e.key !== 'Tab') onDismiss('outside');
     };
     window.addEventListener('pointerdown', click, true);
     window.addEventListener('keydown', key, true);
@@ -81,7 +81,7 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
     <StartupFields compact value={value} onChange={onChange} />
     {!manual && readUsageCounterEnabled() && <ProgressSettings da={lang==='da'} />}
     <div className="quick-actions">
-      <button className="btn-secondary" onClick={manual ? onDismiss : onSkip}>{manual ? tr('Cancel') : tr('Skip')}</button>
+      <button className="btn-secondary" onClick={manual ? () => onDismiss('cancel') : onSkip}>{manual ? tr('Cancel') : tr('Skip')}</button>
       <button className="btn-primary" onClick={onAccept}>{manual ? tr('Save settings') : tr('Start drawing')}</button>
     </div>
   </div>;

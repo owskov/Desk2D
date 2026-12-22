@@ -19,9 +19,13 @@ import {
   paperLayoutsForPublishing,
   resolveSheetTitle,
   viewportsOffPaper,
+  VIEWPORT_SCALE_PRESETS,
 } from '@core/paperSheet';
+import { mmPerUnit } from '@core/v4SymbolLibrary';
+import { renderCadScene, screenToWorld, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
 import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
 import { DecimalInput } from './DecimalInput';
+import { PdfExportButton } from './PdfExportButton';
 import { useUiI18n } from './UiLanguageContext';
 
 /**
@@ -82,7 +86,65 @@ export function resolveSheetsSection(initialTab?: string): SheetsSection {
   return initialTab === 'page' || initialTab === 'publish' ? initialTab : 'sheets';
 }
 
-const VIEWPORT_SCALE_PRESETS = [0, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500];
+/** The overview stays fitted to the model while the chosen viewport moves. */
+function ViewCentre({ doc, vp, da, onPick }: {
+  doc: CadDocument;
+  vp: PaperViewport;
+  da: boolean;
+  onPick: (point: { x: number; y: number }) => void;
+}) {
+  const ref = React.useRef<HTMLCanvasElement>(null);
+  const width = 560, height = 220;
+  const fit = viewportFitBox(doc, vp.frozenLayers);
+  const camera = {
+    ...fit.center,
+    zoom: 0.9 * Math.min(width / Math.max(0.001, fit.size.width), height / Math.max(0.001, fit.size.height)),
+  };
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d');
+    if (!ctx) return;
+    const frozen = new Set(vp.frozenLayers.map(name => name.toLowerCase()));
+    renderCadScene(ctx, width, height, {
+      ...doc, activeSpace: 'model', tiledVports: 'single', camera,
+      entities: frozen.size ? doc.entities.filter(e => !frozen.has(e.layer.toLowerCase())) : doc.entities,
+      settings: { ...doc.settings, gridVisible: false },
+    }, {
+      selectedIds: new Set(), hoveredId: null, hoveredGrip: null, activeGrip: null,
+      previewEntities: [], rubberBands: [], selectionBox: null, snap: null,
+      cursorScreen: null, cursorWorld: null, basePoint: null, activeCommand: null,
+      theme: 'dark', showCrosshair: false,
+    });
+    const centre = worldToScreen(vp.camera, camera, width, height);
+    const pxPerMm = camera.zoom * vp.scale / mmPerUnit(doc.settings.units);
+    const w = vp.width * pxPerMm, h = vp.height * pxPerMm;
+    ctx.save();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.fillStyle = 'rgba(56,189,248,0.12)';
+    ctx.fillRect(centre.x - w / 2, centre.y - h / 2, w, h);
+    ctx.strokeRect(centre.x - w / 2, centre.y - h / 2, w, h);
+    ctx.beginPath();
+    ctx.arc(centre.x, centre.y, 5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }, [doc, vp]);
+
+  const hint = da ? 'Klik i modellen for at vælge centrum, eller angiv X og Y nedenfor.'
+    : 'Click the model to centre this view, or enter X and Y below.';
+  return (
+    <div style={{ gridColumn: '1 / -1' }}>
+      <p className="prop-hint">{hint}</p>
+      <canvas ref={ref} width={width} height={height} aria-label={hint}
+        style={{ display: 'block', width: '100%', maxWidth: width, cursor: 'crosshair' }}
+        onClick={e => {
+          const b = e.currentTarget.getBoundingClientRect();
+          onPick(screenToWorld({
+            x: (e.clientX - b.left) * width / b.width, y: (e.clientY - b.top) * height / b.height,
+          }, camera, width, height));
+        }} />
+    </div>
+  );
+}
 
 export interface SheetsDialogProps {
   initialTab?: string;
@@ -252,13 +314,13 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     if (!activeLayout) return;
     const free = (activeLayout.viewports ?? []).filter((v) => !v.locked).length;
     if (free === 0) {
-      setArrangeMsg(t('All viewports on this sheet are locked — untick Lock to arrange one.', 'Alle viewports på arket er låst — fjern fluebenet Lås for at arrangere en.'));
+      setArrangeMsg(t('All viewports on this sheet are locked — untick Lock to arrange one.', 'Alle visningsvinduer på arket er låst. Fjern fluebenet ved Lås for at arrangere et vindue.'));
       onLog(['MVIEW: All viewports on this sheet are locked — unlock one to arrange it.']);
       return;
     }
     const arranged = arrangeViewports(activeLayout);
     if (!arranged) {
-      setArrangeMsg(t('No room to arrange around the locked viewports — unlock or move them first.', 'Der er ikke plads omkring de låste viewports — lås dem op eller flyt dem først.'));
+      setArrangeMsg(t('No room to arrange around the locked viewports — unlock or move them first.', 'Der er ikke plads omkring de låste visningsvinduer — lås dem op eller flyt dem først.'));
       onLog(['MVIEW: No room to arrange around the locked viewports — unlock or move them first.']);
       return;
     }
@@ -269,12 +331,13 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       activeSpace: layoutId,
       layouts: d.layouts.map((l) => (l.id === layoutId ? { ...l, viewports: arrangeViewports(l) ?? l.viewports } : l)),
     }));
-    setArrangeMsg(t(`Arranged ${free} viewport(s) — the sheet is shown when you close this window.`, `Arrangerede ${free} viewport(s) — arket vises, når du lukker vinduet.`));
+    setArrangeMsg(t(`Arranged ${free} viewport(s) — the sheet is shown when you close this window.`, `Arrangerede ${windowCount(free)} — arket vises, når du lukker vinduet.`));
     onLog([`MVIEW: Arranged ${free} viewport(s) to fill the drawing area of "${activeLayout.name}" (locked viewports stay in place).`]);
   };
 
+  const selectedSheetIds = publishDoc.layouts.filter(l => publishIds.has(l.id)).map(l => l.id);
   const publish = () => {
-    const ids = publishDoc.layouts.filter((l) => publishIds.has(l.id)).map((l) => l.id);
+    const ids = selectedSheetIds;
     if (ids.length === 0) return;
     // Same title rule as Sheet Set: never print the "UNTITLED DRAWING" placeholder in the title block.
     const titledDoc: CadDocument = {
@@ -316,6 +379,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     </button>
   );
 
+  const windowCount = (n: number) => n === 1 ? '1 visningsvindue' : `${n} visningsvinduer`;
   const vpCount = (l: LayoutConfig) => l.viewports?.length ?? 0;
   const scaleText = (sc: number) => (sc === 0 ? t('Fit (auto)', 'Tilpas (auto)') : `1:${sc}`);
 
@@ -323,14 +387,14 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     <>
       <div className="modal-header">
         <h3>
-          {t('Sheets & Viewports', 'Ark og viewports')}{' '}
+          {t('Sheets & Viewports', 'Ark og visningsvinduer')}{' '}
           <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-dim)' }}>{tr("LAYOUT · PAGESETUP · MVIEW · PUBLISH")}</span>
         </h3>
         <button type="button" onClick={onClose} aria-label={t('Close dialog', 'Luk vindue')} title={t('Close (Esc)', 'Luk (Esc)')}>✕</button>
       </div>
       <div className="modal-body">
         <div className="mini-row" role="tablist" style={{ marginBottom: 10 }}>
-          {sectionBtn('sheets', t('Sheets & viewports', 'Ark og viewports'))}
+          {sectionBtn('sheets', t('Sheets & viewports', 'Ark og visningsvinduer'))}
           {sectionBtn('page', t('Page setup', 'Sideopsætning'))}
           {sectionBtn('publish', t('Publish to PDF', 'Publicér til PDF'))}
         </div>
@@ -412,7 +476,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                   </svg>
                   <div className="sheet-overview-meta">
                     <div className="sheet-overview-name">
-                      {l.name} · {vpCount(l) === 0 ? t('auto view', 'auto-visning') : `${vpCount(l)} viewport${vpCount(l) === 1 ? '' : 's'}`}
+                      {l.name} · {vps.length === 0
+                        ? t('auto view', 'auto-visning')
+                        : da ? windowCount(vps.length) : `${vps.length} viewport${vps.length === 1 ? '' : 's'}`}
                     </div>
                     <div className="sheet-overview-pills">
                       <span className="sheet-meta-pill">{l.paperSize}</span>
@@ -484,7 +550,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                       </button>
                     )}
                     {vpCount(activeLayout) > 0 && (
-                      <button type="button" className="mini-btn" style={{ flex: '0 0 auto' }} onClick={autoArrange} title={t('Resize all viewports to fill the drawing area', 'Tilpas alle viewports, så de fylder tegningsfeltet')}>
+                      <button type="button" className="mini-btn" style={{ flex: '0 0 auto' }} onClick={autoArrange} title={t('Resize all viewports to fill the drawing area', 'Tilpas alle visningsvinduer, så de fylder tegningsfeltet')}>
                         {t('Auto-arrange', 'Fordel automatisk')}
                       </button>
                     )}
@@ -496,7 +562,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                       onClick={startViewportPlacement}
                       title={t('Close this window and click two corners on the sheet (MVIEW)', 'Luk vinduet og klik to hjørner på arket (MVIEW)')}
                     >
-                      {t('Place viewport on sheet →', 'Placér viewport på arket →')}
+                      {t('Place viewport on sheet →', 'Placér visningsvindue på arket →')}
                     </button>
                   </div>
                 </div>
@@ -504,7 +570,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                   <p className="prop-hint">
                     {t(
                       'This sheet shows the whole model automatically (no viewport yet). Click "Place viewport on sheet" and click two corners on the paper to show a part of the model at a fixed scale.',
-                      'Arket viser hele modellen automatisk (ingen viewport endnu). Klik "Placér viewport på arket" og klik to hjørner på papiret for at vise et udsnit i fast målestok.',
+                      'Arket viser hele modellen automatisk. Klik "Placér visningsvindue på arket" og klik på to hjørner på papiret for at vise et udsnit i fast målestok.',
                     )}
                   </p>
                 ) : (
@@ -516,11 +582,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     return (
                       <div key={vp.id} style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 6, fontSize: 11 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <strong>{t('Viewport', 'Viewport')} {idx + 1}</strong>
+                          <strong>{t('Viewport', 'Visningsvindue')} {idx + 1}</strong>
                           <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                             {t('Scale', 'Målestok')}
                             <select
-                              aria-label={t(`Viewport ${idx + 1} scale`, `Målestok for viewport ${idx + 1}`)}
+                              aria-label={t(`Viewport ${idx + 1} scale`, `Målestok for visningsvindue ${idx + 1}`)}
                               value={vp.scale}
                               onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, scale: Number(e.target.value) }))}
                               title={t('Fit = zoom automatically so the whole model fits', 'Tilpas = zoom automatisk, så hele modellen er med')}
@@ -528,7 +594,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                               {scaleOptions.map((sc) => <option key={sc} value={sc}>{scaleText(sc)}</option>)}
                             </select>
                           </label>
-                          <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }} title={t('Locked viewports keep their scale and position', 'Låste viewports beholder målestok og placering')}>
+                          <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }} title={t('Locked viewports keep their scale and position', 'Låste visningsvinduer beholder målestok og placering')}>
                             <input type="checkbox" checked={vp.locked} onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, locked: e.target.checked }))} />
                             {t('Lock', 'Lås')}
                           </label>
@@ -539,7 +605,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                             aria-expanded={detailsOpen}
                             onClick={() => setOpenDetails((p) => ({ ...p, [vp.id]: !detailsOpen }))}
                           >
-                            {detailsOpen ? t('Hide position', 'Skjul placering') : t('Position & size…', 'Placering og størrelse…')}
+                            {detailsOpen ? t('Hide details', 'Skjul detaljer') : t('Model view, position & size…', 'Udsnit, placering og størrelse…')}
                           </button>
                           <button
                             type="button"
@@ -552,6 +618,16 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                         </div>
                         {detailsOpen && (
                           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginTop: 6 }}>
+                            {vp.scale > 0 && !vp.locked ? (
+                              <ViewCentre doc={doc} vp={vp} da={da}
+                                onPick={point => updateViewport(vp.id, v => ({ ...v, camera: { ...v.camera, ...point } }))} />
+                            ) : (
+                              <p className="prop-hint" style={{ gridColumn: '1 / -1' }}>
+                                {vp.locked ? t('Unlock this viewport to choose its centre.', 'Lås visningsvinduet op for at vælge centrum.')
+                                  : t('Fit shows the whole model. Choose a fixed scale above to centre a detail.',
+                                    'Tilpas viser hele modellen. Vælg en fast målestok ovenfor for at centrere en detalje.')}
+                              </p>
+                            )}
                             {([
                               ['x', t('Left edge X (mm)', 'Venstre kant X (mm)'), vp.x, -5000, 5000],
                               ['y', t('Bottom edge Y (mm)', 'Nederste kant Y (mm)'), vp.y, -5000, 5000],
@@ -563,11 +639,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                                 <DecimalInput value={val} min={mn} max={mx} step={1} onChange={(n) => updateViewport(vp.id, (v) => ({ ...v, [key]: n }))} />
                               </label>
                             ))}
-                            <label title={t('The model point shown in the middle of this viewport', 'Det punkt i modellen, der vises midt i viewporten')}>
+                            <label title={t('The model point shown in the middle of this viewport', 'Det punkt i modellen, der vises midt i visningsvinduet')}>
                               {t('Model centre X', 'Modellens midte X')}
                               <DecimalInput value={vp.camera.x} min={-1e9} max={1e9} step={10} onChange={(n) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, x: n } }))} />
                             </label>
-                            <label title={t('The model point shown in the middle of this viewport', 'Det punkt i modellen, der vises midt i viewporten')}>
+                            <label title={t('The model point shown in the middle of this viewport', 'Det punkt i modellen, der vises midt i visningsvinduet')}>
                               {t('Model centre Y', 'Modellens midte Y')}
                               <DecimalInput value={vp.camera.y} min={-1e9} max={1e9} step={10} onChange={(n) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, y: n } }))} />
                             </label>
@@ -575,10 +651,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                         )}
                         <div
                           role="group"
-                          aria-label={t(`Viewport ${idx + 1} layers`, `Lag i viewport ${idx + 1}`)}
+                          aria-label={t(`Viewport ${idx + 1} layers`, `Lag i visningsvindue ${idx + 1}`)}
                           style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, flexWrap: 'wrap' }}
                         >
-                          <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{t('Hide layers in this viewport only (VP Freeze):', 'Skjul lag kun i denne viewport (VP Freeze):')}</span>
+                          <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{t('Hide layers in this viewport only (VP Freeze):', 'Skjul lag kun i dette visningsvindue (VP Freeze):')}</span>
                           {doc.layers.map((l, layerIndex) => {
                             const frozen = isLayerHiddenInViewport(vp, l.name);
                             return (
@@ -614,7 +690,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 <span>
                   {t(
                     `${offPaperFree} viewport(s) now reach outside the paper and would be cut off when plotted.`,
-                    `${offPaperFree} viewport(s) går nu ud over papiret og bliver skåret af ved plot.`,
+                    `${windowCount(offPaperFree)} går nu ud over papiret og bliver skåret af ved plot.`,
                   )}
                 </span>
                 <button type="button" className="mini-btn" style={{ flex: '0 0 auto' }} onClick={autoArrange}>
@@ -626,7 +702,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               <span>
                 {t(
                   `${offPaperLocked} locked viewport(s) reach outside the paper — untick Lock under Sheets & viewports to arrange them.`,
-                  `${offPaperLocked} låst(e) viewport(s) går ud over papiret — fjern fluebenet Lås under Ark og viewports for at arrangere dem.`,
+                  `${windowCount(offPaperLocked)} med lås går ud over papiret — fjern fluebenet Lås under Ark og visningsvinduer for at arrangere dem.`,
                 )}
               </span>
             )}
@@ -656,7 +732,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 <option value="portrait">{t('Portrait', 'Stående')}</option>
               </select>
             </label>
-            <label title={t('Used when the sheet has no viewports', 'Bruges, når arket ikke har viewports')}>
+            <label title={t('Used when the sheet has no viewports', 'Bruges, når arket ikke har visningsvinduer')}>
               {t('Scale when the whole model is shown', 'Målestok, når hele modellen vises')}
               <select value={activeLayout.scale} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, scale: Number(e.target.value) }))}>
                 {(VIEWPORT_SCALE_PRESETS.includes(activeLayout.scale) ? VIEWPORT_SCALE_PRESETS : [...VIEWPORT_SCALE_PRESETS, activeLayout.scale]).map((sc) => (
@@ -759,9 +835,12 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       </div>
       <div className="modal-footer">
         {section === 'publish' && (
-          <button type="button" className="btn-primary" data-testid="sheets-publish-btn" disabled={publishIds.size === 0} onClick={publish}>
-            {t(`Publish ${publishIds.size} sheet${publishIds.size === 1 ? '' : 's'} to PDF`, `Publicér ${publishIds.size} ark til PDF`)}
-          </button>
+          <PdfExportButton
+            source={sourceDoc} lang={uiLang} data-testid="sheets-publish-btn"
+            disabled={selectedSheetIds.length === 0} onExport={publish}
+          >
+            {t(`Publish ${selectedSheetIds.length} sheet${selectedSheetIds.length === 1 ? '' : 's'} to PDF`, `Publicér ${selectedSheetIds.length} ark til PDF`)}
+          </PdfExportButton>
         )}
         <button type="button" className="btn-secondary" onClick={onClose}>{t('Close', 'Luk')}</button>
       </div>
