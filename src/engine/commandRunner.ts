@@ -4061,6 +4061,7 @@ export function handleCommandPoint(
             points: [worldPt],
             basePoint: worldPt,
             prompt: 'ROTATE Specify rotation angle or [Copy/Reference]:',
+            promptDa: 'ROTATE Angiv drejevinkel eller [Copy/Reference]:',
             options: [
               { label: 'Copy', keyword: 'C' },
               { label: 'Reference', keyword: 'R' },
@@ -5446,7 +5447,8 @@ function handleCommandInputInner(
     }
     const parsed = parseCadInput(raw, state.basePoint, cursorWorld, doc.ucs);
     if (parsed.kind === 'number') return rotateTarget(state, parsed.value);
-    return { nextState: state, logs: [state.prompt] };
+    // Same feedback as the target step: text that is neither degrees nor a choice is reported, Enter just repeats the step.
+    return { nextState: state, logs: [raw ? `Invalid input "${raw}" for ROTATE.` : state.prompt] };
   }
   if (state.name === 'TRIM' && /^(b|boundary)$/i.test(rawInput.trim())) {
     return { nextState: { ...trimPickState(), mode: 'BOUNDARY', options: [],
@@ -7168,7 +7170,7 @@ function handleCommandInputInner(
   if (state.name === 'ROTATE' && state.step === 1) {
     if (upper === 'C' || upper === 'COPY') {
       return {
-        nextState: { ...state, pendingText: 'COPY', prompt: 'ROTATE (Copy) Specify rotation angle or [Reference]:' },
+        nextState: { ...state, pendingText: 'COPY', prompt: 'ROTATE (Copy) Specify rotation angle or [Reference]:', promptDa: 'ROTATE (Kopi) Angiv drejevinkel eller [Reference]:' },
         logs: ['ROTATE: Copy mode active (originals will be preserved).'],
       };
     }

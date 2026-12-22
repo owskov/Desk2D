@@ -184,6 +184,12 @@ const messages = new Map([
   ['ARRAYEDIT: That object is not part of an array made with Array — click an array member.', 'ARRAYEDIT: Objektet er ikke en del af et mønster. Klik på et objekt i et mønster.'],
   ['ARRAYEDIT: The array no longer exists.', 'ARRAYEDIT: Mønstret findes ikke længere.'],
   ['ROTATE: Type the reference angle in degrees and press Enter.', 'ROTATE: Indtast referencevinklen i grader og tryk Enter.'],
+  ['ROTATE: Copy mode active (originals will be preserved).', 'ROTATE: Kopi er slået til (originalerne bevares).'],
+  ['ROTATE: Pick a different second point to define a direction.', 'ROTATE: Vælg et andet punkt som andet referencepunkt, så det giver en retning.'],
+  ['ROTATE: Pick a direction away from the base point.', 'ROTATE: Vælg en retning væk fra basispunktet.'],
+  ['ROTATE: Pick the base point. Esc cancels.', 'ROTATE: Vælg basispunktet. Esc afbryder.'],
+  ['ROTATE: Click a direction or enter the new absolute angle. Esc cancels.', 'ROTATE: Klik en retning, eller skriv den nye absolutte vinkel. Esc afbryder.'],
+  ['ROTATE: Click a direction or enter a relative angle. Esc cancels.', 'ROTATE: Klik en retning, eller skriv en relativ vinkel. Esc afbryder.'],
   ['Nothing to undo.', 'Intet at fortryde.'],
   ['Nothing to redo.', 'Intet at gentage.'],
   ['POLYGON: Enter a whole number of sides from 3 to 128.', 'POLYGON: Angiv antal sider som et helt tal fra 3 til 128.'],
@@ -437,6 +443,8 @@ export function danishHistoryLine(line: string): string {
   }
   const summary = danishOverkillSummary(line);
   if (summary) return summary;
+  const rotated = /^ROTATE: (Rotated|Copied & rotated) (\d+) object\(s\) by (-?\d+(?:\.\d+)?)°\.$/.exec(line);
+  if (rotated) return `ROTATE: ${rotated[1] === 'Rotated' ? 'Drejede' : 'Kopierede og drejede'} ${rotated[2]} ${rotated[2] === '1' ? 'objekt' : 'objekter'} ${rotated[3]}°.`;
   if (line.startsWith('DIST: Distance = ')) return line.replace(/^DIST: Distance = (.+) \| Angle = (.+) \| dX = (.+) \| dY = (.+)$/,
     'DIST: Afstand = $1 | Vinkel = $2 | dX = $3 | dY = $4');
   // Only the ON/OFF form here; other "Invalid input" lines (e.g. PDFCLIP) have their own rules below.
