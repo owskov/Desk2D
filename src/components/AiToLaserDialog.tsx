@@ -87,6 +87,8 @@ export interface AiToLaserDialogProps {
   onPeekChange?: (peeking: boolean) => void;
   /** App's park state (see `onPeekChange`); false again brings the studio back. */
   peeking?: boolean;
+  /** A message from the App shown inside the studio (see BatchFileStudio `notice`). */
+  notice?: { id: number; text: string } | null;
   /** Drawing Undo / Redo, so Ctrl+Z / Ctrl+Y work inside the studio after an Apply. */
   onUndo?: () => void;
   onRedo?: () => void;
@@ -1771,6 +1773,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       onUndo={props.onUndo}
       onRedo={props.onRedo}
       drawingToken={props.doc.entities}
+      notice={props.notice}
     />
   );
 }

@@ -1505,6 +1505,7 @@ export const App: React.FC = () => {
   const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
   // Drawing tab the AI → Laser studio was opened on: "Back to the studio" returns to it.
   const [aiLaserTabId, setAiLaserTabId] = useState<string | null>(null);
+  const [aiLaserNotice, setAiLaserNotice] = useState<{ id: number; text: string } | null>(null);
   const returnToAiLaserTab = () => {
     if (aiLaserTabId === null || aiLaserTabId === currentTabIdRef.current) return;
     const index = tabsRef.current.findIndex((t) => t.tabId === aiLaserTabId);
@@ -1514,7 +1515,8 @@ export const App: React.FC = () => {
     }
     // Its drawing was closed meanwhile: the studio now works on the open drawing — say so (council R2).
     setAiLaserTabId(currentTabIdRef.current);
-    setFileNotice(trUi('The drawing the AI → Laser studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang));
+    // Shown inside the studio, which comes back right now — a canvas notice would sit behind it (council R3).
+    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing the AI → Laser studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang) }));
   };
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -1694,7 +1696,10 @@ export const App: React.FC = () => {
   }, [windowTitle]);
   useEffect(() => {
     if (dialog === 'aiToLaser' && aiLaserTabId === null) setAiLaserTabId(currentTab.tabId);
-    else if (dialog !== 'aiToLaser' && !aiLaserParked && aiLaserTabId !== null) setAiLaserTabId(null);
+    else if (dialog !== 'aiToLaser' && !aiLaserParked && aiLaserTabId !== null) {
+      setAiLaserTabId(null);
+      setAiLaserNotice(null);
+    }
   }, [dialog, aiLaserParked, aiLaserTabId, currentTab.tabId]);
   useEffect(() => {
     if (dialog === 'engrave' && engraveTabId === null) setEngraveTabId(currentTab.tabId);
@@ -11414,6 +11419,7 @@ export const App: React.FC = () => {
           }}
           onLog={(msg) => appendLogs([msg])}
           peeking={aiLaserParked}
+          notice={aiLaserNotice}
           onUndo={() => handleUndo()}
           onRedo={() => handleRedo()}
           onPeekChange={(peeking) => {

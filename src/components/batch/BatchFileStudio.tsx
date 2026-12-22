@@ -256,6 +256,8 @@ export interface BatchFileStudioProps<R> {
    * Apply was undone becomes applicable again; Redo restores the post-Apply value and marks it applied again.
    */
   drawingToken?: unknown;
+  /** A message from the parent shown as a banner inside the studio (a new `id` shows it again). */
+  notice?: { id: number; text: string } | null;
   /** Optional callback fired whenever the active/selected row changes (e.g. for live rule previews). */
   onSelectionChange?: (item: BatchItem<R> | null) => void;
 }
@@ -403,6 +405,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const includeReportRef = useRef(includeReport);
   includeReportRef.current = includeReport;
   const [banner, setBanner] = useState<{ kind: 'info' | 'ok' | 'warn' | 'error'; text: string } | null>(null);
+  // Parent notices (e.g. "the drawing this studio was opened on was closed") belong where the user is looking:
+  // inside the studio, not behind it on the canvas (council R3).
+  const noticeId = props.notice?.id;
+  useEffect(() => {
+    if (noticeId !== undefined && props.notice) setBanner({ kind: 'warn', text: props.notice.text });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noticeId]);
   /**
    * After Apply with other files still in the batch, the studio steps aside so the applied result is
    * visible on the canvas (AGENTS.md §7.3); a small bar brings the batch back (user test R1).

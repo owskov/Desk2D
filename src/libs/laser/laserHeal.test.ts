@@ -274,6 +274,14 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
         expect(both.stats.cutCount).toBe(1);
       }
     }
+    // A speck in the empty air of a big hole is dust, whatever the plate is drawn as (council R3).
+    for (const plateParts of [[plate()], linePlate]) {
+      const air = prepareAiForLaser(docWith([...plateParts, rect(10, 10, 80, 40), circle(50, 30, 0.1)]), opts({ healDustMm: 0.3 }));
+      expect(air.stats.dustRemoved).toBe(1);
+    }
+    // A plate drawn twice (every edge doubled) is still one wall: its tiny hole stays a hole (council R3).
+    const doubledPlate = prepareAiForLaser(docWith([...linePlate, ...linePlate.map((e) => ({ ...e, id: createId() }) as CadEntity), circle(70, 30, 0.1)]), opts({ healDustMm: 0.3 }));
+    expect(doubledPlate.stats.dustRemoved).toBe(0);
     // A doubled micro-stroke inside the plate meets itself at both ends but encloses nothing: still dust.
     const doubled = prepareAiForLaser(docWith([...linePlate, line(50, 30, 50.1, 30.05), line(50.1, 30.05, 50, 30)]), opts({ healDustMm: 0.3 }));
     expect(doubled.stats.dustRemoved).toBe(2);

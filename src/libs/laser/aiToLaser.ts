@@ -6435,13 +6435,9 @@ function prepareAiForLaserPass(
       dustIn.push({ bbox: entityExactBBox(e, sampleTol), ends: closed ? null : entityEndpoints(e) });
       dustSrc.push({ list, idx });
     };
-    // A closed loop inside another CUT loop is a hole in a part: that is the micro-hole rule's call, not dust
-    // (council R1: with Dust off, a tiny hole was still counted as dust while the micro-hole rule removed it).
-    const holeEntities = new Set(beforeLoops.filter((r) => r.depth % 2 === 1).map((r) => r.entity));
-    cutClosed.forEach((it, i) => {
-      if (holeEntities.has(it.entity)) return;
-      addDust(it.entity, 'closed', i);
-    });
+    // A tiny closed ring inside a part is a hole: the micro-hole rule's call, not dust (council R1/R2/R3). That is
+    // decided below for every ring the same way, whatever the plate is drawn as (one entity, LINEs, doubled).
+    cutClosed.forEach((it, i) => addDust(it.entity, 'closed', i));
     cutOpen.forEach((it, i) => addDust(it.entity, 'open', i));
     // SCORE paths form their own groups (a SCORE tick never keeps a CUT speck alive, and vice versa).
     let cutDust = findDustItems(dustIn, healDustMm, options.joinToleranceMm);
@@ -6460,11 +6456,23 @@ function prepareAiForLaserPass(
         return sm.closed ? [...sm.pts, sm.pts[0]] : sm.pts;
       };
       const dustEnts = new Set<CadEntity>(cutDust.map(dustEntity));
+      // Edges of the other CUT geometry, each wall once: a doubled outline must not cancel out in the parity test.
       const paths: Point2D[][] = [];
+      const seenEdge = new Set<string>();
+      const q = (v: number) => Math.round(v * 1000);
       for (const it of [...cutClosed, ...cutOpen]) {
         if (dustEnts.has(it.entity)) continue;
         const p = pathOf(it.entity);
-        if (p) paths.push(p);
+        if (!p) continue;
+        for (let k = 0; k + 1 < p.length; k++) {
+          const a = `${q(p[k].x)},${q(p[k].y)}`;
+          const b = `${q(p[k + 1].x)},${q(p[k + 1].y)}`;
+          if (a === b) continue;
+          const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+          if (seenEdge.has(key)) continue;
+          seenEdge.add(key);
+          paths.push([p[k], p[k + 1]]);
+        }
       }
       const keep = new Set<number>();
       for (const ring of rings) {
