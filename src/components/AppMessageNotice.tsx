@@ -1,11 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { AppMessage } from '../libs/core/appMessages';
 import { trBi, type AppLanguage } from '../libs/core/i18n';
 
 /**
  * A message from Desk2D to users of selected versions (see `appMessages.ts`).
  *
- * It floats over the lower left corner of the drawing area, just above the command line, so the drawing never jumps
+ * It floats over the lower left corner of the drawing area (following the canvas edge, never over a docked panel), just above the command line, so the drawing never jumps
  * or shrinks when it appears. It never takes focus on its own, so drawing and typing commands continue undisturbed.
  * Alt+M (shown on the card) moves the keyboard into it; Esc inside the message closes it for this session. Focus
  * goes back to where it was before, or to the command input when it came from the command line area.
@@ -46,6 +46,31 @@ export function AppMessageNotice({ message, lang, onNotNow, onDismiss, onOpenLin
   useEffect(() => {
     cameFrom.current = null;
   }, [message.id]);
+
+  // Float over the drawing itself, never over a docked side panel: follow the left edge and width of the canvas.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const host = el?.offsetParent;
+    if (!el || !(host instanceof HTMLElement)) return;
+    const place = () => {
+      const canvas = document.querySelector<HTMLElement>('[data-testid="cad-viewport"]');
+      if (!canvas) return;
+      const h = host.getBoundingClientRect();
+      const c = canvas.getBoundingClientRect();
+      el.style.setProperty('--app-message-left', `${Math.max(0, Math.round(c.left - h.left + 10))}px`);
+      el.style.setProperty('--app-message-width', `${Math.round(Math.max(240, Math.min(440, c.width - 20)))}px`);
+    };
+    place();
+    const canvas = document.querySelector<HTMLElement>('[data-testid="cad-viewport"]');
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    if (canvas) observer?.observe(canvas);
+    observer?.observe(host);
+    window.addEventListener('resize', place);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', place);
+    };
+  }, []);
 
   return (
     <section

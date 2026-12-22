@@ -6523,10 +6523,10 @@ body {
    draws over it; with the history drawer open it moves up above the drawer. */
 .app-message-notice {
   position: absolute;
-  left: 44px;
+  left: var(--app-message-left, 44px);
   bottom: calc(100% + 8px);
   z-index: 21;
-  width: min(440px, calc(100% - 56px));
+  width: var(--app-message-width, min(440px, calc(100% - 56px)));
   max-width: none;
   max-height: 40vh;
   overflow: auto;

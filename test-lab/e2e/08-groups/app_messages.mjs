@@ -170,8 +170,10 @@ export default {
           assert((await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'app-message-not-now', 'Tab inside the message should reach Not now');
           await page.keyboard.press('Enter');
           await message(page).waitFor({ state: 'hidden', timeout: 2000 });
-          const after = await page.evaluate(() => document.activeElement?.tagName ?? 'none');
-          assert(after !== 'BODY', 'Focus must not be lost after closing with the keyboard');
+          // Focus goes back in the next animation frame.
+          const back = await page.waitForFunction(() => document.activeElement && document.activeElement !== document.body, null, { timeout: 2000 }).catch(() => null);
+          assert(back, 'Focus must not be lost after closing with the keyboard');
+          const after = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') || document.activeElement?.tagName);
           return `shown again after restart; Alt+M from the drawing, Enter on Not now; focus on ${after}`;
         });
 
