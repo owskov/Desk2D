@@ -4427,5 +4427,6 @@
   "An error occurred while opening/importing a file: {v0}": "Bir dosya açılırken/içe aktarılırken hata oluştu: {v0}",
   "An error occurred while saving/exporting: {v0}": "Kaydetme/dışa aktarma sırasında hata oluştu: {v0}",
   "An error occurred unexpectedly: {v0}": "Beklenmeyen bir hata oluştu: {v0}",
-  "What I was doing:": "Yaptığım işlem:"
+  "What I was doing:": "Yaptığım işlem:",
+  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} açıldı (nesneler: {count}, katmanlar: {layers}){details}."
 }

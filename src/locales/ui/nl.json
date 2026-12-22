@@ -4382,5 +4382,6 @@
   "An error occurred while opening/importing a file: {v0}": "Er is een fout opgetreden bij het openen/importeren van een bestand: {v0}",
   "An error occurred while saving/exporting: {v0}": "Er is een fout opgetreden bij het opslaan/exporteren: {v0}",
   "An error occurred unexpectedly: {v0}": "Er is een onverwachte fout opgetreden: {v0}",
-  "What I was doing:": "Wat ik aan het doen was:"
+  "What I was doing:": "Wat ik aan het doen was:",
+  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} geopend (objecten: {count}, lagen: {layers}){details}."
 }

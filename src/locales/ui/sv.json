@@ -4382,5 +4382,6 @@
   "An error occurred while opening/importing a file: {v0}": "Ett fel uppstod när en fil öppnades/importerades: {v0}",
   "An error occurred while saving/exporting: {v0}": "Ett fel uppstod vid sparande/export: {v0}",
   "An error occurred unexpectedly: {v0}": "Ett oväntat fel uppstod: {v0}",
-  "What I was doing:": "Det här gjorde jag:"
+  "What I was doing:": "Det här gjorde jag:",
+  "Opened {file} ({count} entities, {layers} layers){details}.": "Öppnade {file} (objekt: {count}, lager: {layers}){details}."
 }

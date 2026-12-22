@@ -282,6 +282,12 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   const undoArray = arrayUndoHistoryLine(line, lang);
   if (undoArray) return undoArray;
   if (lang === 'da') return danishHistoryLine(line);
+  // #252: the "Opened" line after a drawing opens. Bracketed import details (version, blocks) are not translated yet.
+  const opened = /^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/s.exec(line);
+  if (opened) {
+    return trFmt('Opened {file} ({count} entities, {layers} layers){details}.',
+      { file: opened[1], count: opened[2], layers: opened[3], details: opened[4] }, lang);
+  }
   const dim = /^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/.exec(line);
   if (dim) return trFmt(dim[2] ? '{cmd} created (associative).' : '{cmd} created.', { cmd: dim[1] }, lang);
   if (line === 'Nothing to undo.' || line === 'Nothing to redo.' || line === 'Zoomed to Extents.') return trUi(line, lang);

@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { UnsupportedFileNotice, unsupportedOpenLog } from '../../components/UnsupportedFileNotice';
+import { commandHistoryLine, drawingCounts } from './commandDisplay';
 import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
 import { classifyOpenFile } from './openFileType';
 import { ALLOWED_USAGE_FRICTION_KEYS } from './usageAnalytics';
@@ -63,6 +64,30 @@ describe('#252 opening a file type Desk2D cannot read', () => {
       const log = unsupportedOpenLog({ name: 'Batch Export.zip', zip: true }, lang);
       expect(log, lang).toContain('Batch Export.zip');
       expect(log, lang).not.toMatch(/Cannot open|Unzip it first|Supported file types/);
+    }
+  });
+});
+
+describe('#252 history line after a drawing opens', () => {
+  const plain = `Opened "Bracket.dxf" (${drawingCounts(2, 1)}).`;
+  const one = `Opened "a (1).dxf" (${drawingCounts(1, 1)}).`;
+  const details = `Opened "Plan.dwg" (${drawingCounts(9, 2)}) [AC1015].`;
+
+  it('keeps English and Danish exactly as before', () => {
+    expect(commandHistoryLine(plain, 'en')).toBe('Opened "Bracket.dxf" (2 entities, 1 layer).');
+    expect(commandHistoryLine(plain, 'da')).toBe('Åbnede "Bracket.dxf" (2 objekter, 1 lag i filen).');
+  });
+
+  it('is translated in every other UI language with the file name and counts kept', () => {
+    expect(commandHistoryLine(plain, 'de')).toBe('"Bracket.dxf" geöffnet (Objekte: 2, Layer: 1).');
+    for (const lang of OTHER_LANGS.filter((l) => l !== 'da')) {
+      for (const line of [plain, one, details]) {
+        const out = commandHistoryLine(line, lang);
+        expect(out, `${lang}: ${line}`).not.toMatch(/Opened|entit|\d layers?\b/);
+        expect(out, lang).toMatch(/"(Bracket\.dxf|a \(1\)\.dxf|Plan\.dwg)"/);
+      }
+      expect(commandHistoryLine(details, lang), lang).toContain('[AC1015]');
+      expect(commandHistoryLine(plain, lang), lang).toMatch(/2[^0-9]+1|1[^0-9]+2/);
     }
   });
 });

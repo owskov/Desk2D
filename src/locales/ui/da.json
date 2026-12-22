@@ -4419,5 +4419,6 @@
   "An error occurred while opening/importing a file: {v0}": "Der opstod en fejl ved åbning eller import: {v0}",
   "An error occurred while saving/exporting: {v0}": "Der opstod en fejl ved gemning eller eksport: {v0}",
   "An error occurred unexpectedly: {v0}": "Der opstod en fejl i programmet: {v0}",
-  "What I was doing:": "Det gjorde jeg:"
+  "What I was doing:": "Det gjorde jeg:",
+  "Opened {file} ({count} entities, {layers} layers){details}.": "Åbnede {file} (objekter: {count}, lag i filen: {layers}){details}."
 }

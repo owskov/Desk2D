@@ -4428,5 +4428,6 @@
   "An error occurred while opening/importing a file: {v0}": "打开/导入文件时出错：{v0}",
   "An error occurred while saving/exporting: {v0}": "保存/导出时出错：{v0}",
   "An error occurred unexpectedly: {v0}": "发生意外错误：{v0}",
-  "What I was doing:": "我当时在做："
+  "What I was doing:": "我当时在做：",
+  "Opened {file} ({count} entities, {layers} layers){details}.": "已打开 {file}（对象：{count}，图层：{layers}）{details}。"
 }

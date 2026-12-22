@@ -4382,5 +4382,6 @@
   "An error occurred while opening/importing a file: {v0}": "Wystąpił błąd podczas otwierania/importowania pliku: {v0}",
   "An error occurred while saving/exporting: {v0}": "Wystąpił błąd podczas zapisywania/eksportowania: {v0}",
   "An error occurred unexpectedly: {v0}": "Wystąpił nieoczekiwany błąd: {v0}",
-  "What I was doing:": "Moje działania:"
+  "What I was doing:": "Moje działania:",
+  "Opened {file} ({count} entities, {layers} layers){details}.": "Otwarto {file} (obiekty: {count}, warstwy: {layers}){details}."
 }
