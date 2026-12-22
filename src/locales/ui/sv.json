@@ -2666,6 +2666,8 @@
   "Not now": "Inte nu",
   "Message from Desk2D": "Meddelande från Desk2D",
   "Don't show again": "Visa inte igen",
+  "This message will not be shown again on this device.": "Meddelandet visas inte igen på den här enheten.",
+  "Opening in your browser:": "Öppnas i din webbläsare:",
   "Not part of the batch Save — use “{v0}” to change the open drawing in place": "Ingår inte i batchsparning — använd ”{v0}” för att ändra den öppna ritningen direkt",
   "not reviewed": "ej granskad",
   "Not reviewed": "Ej granskad",

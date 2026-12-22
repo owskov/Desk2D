@@ -5,10 +5,13 @@ import { trBi, type AppLanguage } from '../libs/core/i18n';
 /**
  * A message from Desk2D to users of selected versions (see `appMessages.ts`).
  *
- * It sits above the command line like other notices and never takes focus on its own, so drawing and typing
- * commands continue undisturbed. Esc inside the message closes it for this session. Focus goes back to where it was
- * before the user moved into the message, or to the command input when it came from the command line area.
+ * It floats over the lower left corner of the drawing area, just above the command line, so the drawing never jumps
+ * or shrinks when it appears. It never takes focus on its own, so drawing and typing commands continue undisturbed.
+ * Alt+M (shown on the card) moves the keyboard into it; Esc inside the message closes it for this session. Focus
+ * goes back to where it was before, or to the command input when it came from the command line area.
  */
+export const APP_MESSAGE_SHORTCUT = 'Alt+M';
+
 export function AppMessageNotice({ message, lang, onNotNow, onDismiss, onOpenLink, restoreFocus }: {
   message: AppMessage;
   lang: AppLanguage;
@@ -47,10 +50,11 @@ export function AppMessageNotice({ message, lang, onNotNow, onDismiss, onOpenLin
   return (
     <section
       ref={ref}
-      className="drawing-open-notice sw-update-banner app-message-notice"
+      className="sw-update-banner app-message-notice"
       data-testid="app-message"
       data-message-id={message.id}
       aria-labelledby={titleId}
+      aria-keyshortcuts={APP_MESSAGE_SHORTCUT}
       onFocus={(e) => {
         const from = e.relatedTarget as HTMLElement | null;
         if (!ref.current?.contains(from)) cameFrom.current = from;
@@ -63,7 +67,10 @@ export function AppMessageNotice({ message, lang, onNotNow, onDismiss, onOpenLin
       }}
     >
       <div className="sw-update-banner__text" role="status" aria-live="polite">
-        <span className="app-message-notice__from">{trBi('Message from Desk2D', 'Besked fra Desk2D', lang)}</span>
+        <span className="app-message-notice__from">
+          {trBi('Message from Desk2D', 'Besked fra Desk2D', lang)}
+          <kbd className="app-message-notice__keys" aria-hidden="true">{APP_MESSAGE_SHORTCUT}</kbd>
+        </span>
         <strong id={titleId} className="app-message-notice__title">{da ? message.titleDa : message.titleEn}</strong>
         <div>{da ? message.bodyDa : message.bodyEn}</div>
       </div>

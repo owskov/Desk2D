@@ -2666,6 +2666,8 @@
   "Not now": "Nicht jetzt",
   "Message from Desk2D": "Nachricht von Desk2D",
   "Don't show again": "Nicht mehr anzeigen",
+  "This message will not be shown again on this device.": "Diese Nachricht wird auf diesem Gerät nicht mehr angezeigt.",
+  "Opening in your browser:": "Wird in Ihrem Browser geöffnet:",
   "Not part of the batch Save — use “{v0}” to change the open drawing in place": "Nicht Teil des Stapel-Speicherns — nutzen Sie „{v0}“, um die geöffnete Zeichnung direkt zu ändern",
   "not reviewed": "nicht geprüft",
   "Not reviewed": "Nicht geprüft",

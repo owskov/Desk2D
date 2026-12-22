@@ -1,7 +1,7 @@
 # Messages to selected Desk2D versions
 
 Desk2D can show a short message inside the app to users of selected versions, for example
-"users of 1.0.0-beta.31 and 1.0.0-beta.32 should update". No message is active by default.
+"users of 1.0.0-beta.36 and 1.0.0-beta.37 should update". No message is active by default.
 
 ## Where messages come from
 
@@ -20,7 +20,8 @@ Desk2D can show a short message inside the app to users of selected versions, fo
 | Microsoft Store | Not at present: Store installations ask only the Microsoft Store for updates |
 
 When update checks are **Off**, no request is made and no message is shown. Versions released before this
-feature ignore the `messages` field, so a message only reaches versions that contain it.
+feature ignore the `messages` field, so a message only reaches versions that contain it: 1.0.0-beta.35 and
+earlier can never receive one. Offline, nothing is fetched and nothing is shown; messages are not cached.
 
 ## Format
 
@@ -29,8 +30,8 @@ feature ignore the `messages` field, so a message only reaches versions that con
   "schemaVersion": 1,
   "messages": [
     {
-      "id": "beta31-32-update-2027-01",
-      "target": { "versions": ["1.0.0-beta.31", "1.0.0-beta.32"] },
+      "id": "beta36-37-update-2027-01",
+      "target": { "versions": ["1.0.0-beta.36", "1.0.0-beta.37"] },
       "titleEn": "Please update Desk2D",
       "titleDa": "Opdatér Desk2D",
       "bodyEn": "One or two sentences.",
@@ -58,10 +59,12 @@ feature ignore the `messages` field, so a message only reaches versions that con
 
 ## In the app
 
-The message appears above the command line once the drawing is shown, never over a dialog or the welcome
-screen, and never takes focus. Drawing and typing commands continue as usual. One message is shown at a time,
-in file order. **Not now** (or Esc inside the message) hides it until the next start; **Don't show again** hides
-it for good on that device. A later manifest without the message withdraws it.
+The message floats over the lower left corner of the drawing, just above the command line, once the drawing is
+shown. It never appears over a dialog or the welcome screen, never takes focus and never moves or shrinks the
+drawing. Drawing and typing commands continue as usual. **Alt+M** (shown on the card) moves the keyboard into
+it. One message is shown at a time, in file order. **Not now** (or Esc inside the message) hides it until the
+next start; **Don't show again** hides it for good on that device and says so in the command history. A later
+manifest without the message withdraws it.
 
 ## Tests
 

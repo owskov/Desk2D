@@ -2227,7 +2227,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       assert(failures.length === 0, `Horizontal wheel check failed in ${failures.length} of 7 cases: ${failures.join(' | ')}`);
       return `no back navigation in 7 cases; ${notes.join('; ')}`;
     });
-    await runner.test('7.27 Message to selected versions: WCAG AA contrast Dark/Light, 24 px targets, fits 1280x720 & 1920x1080 above the command line, accessible name, never takes focus, Esc returns focus', async () => {
+    await runner.test('7.27 Message to selected versions: WCAG AA contrast Dark/Light, 24 px targets, floats over the drawing at 1280x720 & 1920x1080 without moving it, accessible name, never takes focus, Alt+M and Esc return focus', async () => {
       const fixture = JSON.parse(fs.readFileSync(new URL('../fixtures/app-messages/test-message.json', import.meta.url), 'utf8'));
       const notes = [];
       for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
@@ -2265,7 +2265,17 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
               return { name: (b.textContent || '').trim(), w: br.width, h: br.height, clipped: b.scrollWidth > b.clientWidth + 1 || br.right > r.right + 0.5 };
             });
             const title = document.getElementById(el.getAttribute('aria-labelledby') || '');
+            // The card floats: hiding it must not change the drawing area at all.
+            const canvasWith = rect('[data-testid="cad-viewport"]');
+            el.style.display = 'none';
+            const canvasWithout = rect('[data-testid="cad-viewport"]');
+            el.style.display = '';
+            const v = rect('[data-testid="cad-viewport"]');
             return {
+              canvasMoved: !canvasWith || !canvasWithout || canvasWith.top !== canvasWithout.top || canvasWith.height !== canvasWithout.height || canvasWith.width !== canvasWithout.width,
+              overCanvasOnly: !!v && r.left >= v.left && r.right <= v.right && r.top >= v.top && r.bottom <= v.bottom,
+              shortcut: el.getAttribute('aria-keyshortcuts'),
+              hint: el.querySelector('.app-message-notice__keys')?.textContent ?? null,
               rect: { x: r.x, y: r.y, w: r.width, h: r.height },
               inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
               overflowX: el.scrollWidth > el.clientWidth + 1,
@@ -2285,6 +2295,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if (layout.overflowX || layout.docHScroll) problems.push('horizontal overflow');
           if (layout.overRibbon || layout.overInput || layout.overStatus) problems.push(`covers ribbon/input/status (${layout.overRibbon}/${layout.overInput}/${layout.overStatus})`);
           if (layout.canvasH < viewport.height * 0.4) problems.push(`drawing area only ${Math.round(layout.canvasH)} px high`);
+          if (layout.canvasMoved) problems.push('the drawing area moves or shrinks when the message appears');
+          if (!layout.overCanvasOnly) problems.push(`not inside the drawing area ${JSON.stringify(layout.rect)}`);
+          if (layout.shortcut !== 'Alt+M' || layout.hint !== 'Alt+M') problems.push(`shortcut ${layout.shortcut} / hint ${layout.hint}`);
           for (const b of layout.buttons) if (b.w < 24 || b.h < 24 || b.clipped || !b.name) problems.push(`button "${b.name}" ${b.w}x${b.h}${b.clipped ? ' clipped' : ''}`);
           if (layout.buttons.length !== 3) problems.push(`expected 3 buttons, got ${layout.buttons.length}`);
           if (layout.accessibleName !== fixture.messages[0].titleEn) problems.push(`accessible name "${layout.accessibleName}"`);
@@ -2304,12 +2317,10 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           problems.push(...dark.failures, ...light.failures);
           const worst = [...dark.results, ...light.results].reduce((m, r) => Math.min(m, r.ratio), Infinity);
 
-          // Keyboard: from the command line into the message, Esc closes it and focus is back in the command line.
+          // Keyboard: Alt+M from the command line moves into the message, Esc closes it and focus is back in the command line.
           await page.getByTestId('cli-input').click();
-          for (let i = 0; i < 12 && !(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="app-message"]'))); i++) {
-            await page.keyboard.press('Shift+Tab');
-          }
-          if (!(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="app-message"]')))) problems.push('not reachable with Shift+Tab');
+          await page.keyboard.press('Alt+M');
+          if (!(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="app-message"]')))) problems.push('Alt+M did not move focus into the message');
           await page.keyboard.press('Escape');
           await msg.waitFor({ state: 'hidden', timeout: 2000 }).catch(() => problems.push('Esc did not close it'));
           await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'cli-input', null, { timeout: 2000 })

@@ -4,12 +4,15 @@
  * Real user path on the portable (local launcher) build: the launcher is answered locally and serves the update
  * manifest with the one synthetic test message from test-lab/fixtures/app-messages/test-message.json. Nothing
  * leaves the machine.
- *  1. On a normal start the message appears by itself above the command line, without taking focus.
+ *  1. On a normal start the message appears by itself, floating over the lower left corner of the drawing just above
+ *     the command line, without taking focus and without moving or shrinking the drawing.
  *  2. It never blocks the drawing: a line is drawn with the mouse while it is shown, and Esc ends the command
  *     without closing the message.
- *  3. Keyboard: Shift+Tab from the command line reaches it, Esc closes it and focus returns to the command line.
- *  4. "Not now" lasts until the next start; "Read more" opens only the allowlisted link.
- *  5. "Don't show again" stores only the message id (no cookie) and the message stays away after a restart.
+ *  3. Keyboard: Shift+Tab from the command line reaches it, Esc closes it and focus returns to the command line;
+ *     Alt+M (shown on the card) moves into it from the drawing, and Enter on "Not now" closes it.
+ *  4. "Not now" lasts until the next start; "Read more" opens only the allowlisted link and says so in the history.
+ *  5. "Don't show again" stores only the message id (no cookie), confirms it in the history, and the message stays
+ *     away after a restart.
  *  6. Danish texts; a version outside the target gets nothing; update checks Off means no request and no message.
  */
 import fs from 'node:fs';
@@ -80,7 +83,7 @@ const focusInMessage = (page) => page.evaluate(() => !!document.activeElement?.c
 
 export default {
   id: 'app_messages',
-  title: 'Message to selected app versions: appears by itself, never blocks drawing, Esc/focus, Not now, Don\'t show again, Danish, targeting and update checks Off',
+  title: 'Message to selected app versions: floats over the drawing by itself, never blocks drawing, Esc/Alt+M/focus, Not now, Don\'t show again, Danish, targeting and update checks Off',
   commands: [],
   async run(ctx) {
     const { assert, recordStep, waitRaf, waitForMeasuredCanvas } = ctx;
@@ -104,6 +107,9 @@ export default {
           assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height, `Message must fit the window: ${JSON.stringify(box)}`);
           const cli = await page.getByTestId('cli-input').boundingBox();
           assert(cli && box.y + box.height <= cli.y, 'Message must sit above the command line, not over it');
+          const area = await page.getByTestId('cad-viewport').boundingBox();
+          assert(area && box.x >= area.x && box.y >= area.y && box.x + box.width <= area.x + area.width && box.y + box.height <= area.y + area.height + 0.5,
+            `Message must float over the drawing area: ${JSON.stringify({ box, area })}`);
           return `appeared ${ms} ms after Quick setup closed on v${version()} without any click, ${requests.check} update check(s)`;
         });
 
@@ -111,12 +117,13 @@ export default {
           const before = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
           await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Line$/i }).first().click();
           await waitForMeasuredCanvas(page);
-          // Click where the user sees drawing area: inside the visible canvas, which ends above the message.
+          // Click where the user sees drawing area: on the canvas, outside the floating message.
           const area = await page.getByTestId('cad-viewport').boundingBox();
-          const p1 = { x: area.x + area.width * 0.3, y: area.y + area.height * 0.5 };
-          const p2 = { x: area.x + area.width * 0.5, y: area.y + area.height * 0.7 };
+          const p1 = { x: area.x + area.width * 0.55, y: area.y + area.height * 0.3 };
+          const p2 = { x: area.x + area.width * 0.75, y: area.y + area.height * 0.55 };
           const card = await message(page).boundingBox();
-          assert(p2.y < card.y, 'Test points must be on the canvas, above the message');
+          const onCard = (p) => p.x >= card.x && p.x <= card.x + card.width && p.y >= card.y && p.y <= card.y + card.height;
+          assert(!onCard(p1) && !onCard(p2), 'Test points must be on the canvas, outside the message');
           await page.mouse.click(p1.x, p1.y);
           await page.mouse.click(p2.x, p2.y);
           await page.keyboard.press('Escape');
@@ -150,13 +157,22 @@ export default {
           return `Shift+Tab path ${trail.join(' → ')}; Esc closed it, focus back in the command line`;
         });
 
-        await recordStep('Not now', 'Restart Desk2D', '"Not now" lasts until the next start', async () => {
+        await recordStep('Not now', 'Restart Desk2D › click the drawing › Alt+M › Tab › Enter on Not now', '"Not now" lasts until the next start; Alt+M reaches it from the drawing', async () => {
           await restartDesk2d(page);
           await message(page).waitFor({ timeout: 10000 });
-          await page.getByTestId('app-message-not-now').click();
+          const area = await page.getByTestId('cad-viewport').boundingBox();
+          await page.mouse.click(area.x + area.width * 0.6, area.y + area.height * 0.25);
+          await page.keyboard.press('Alt+M');
+          assert(await focusInMessage(page), 'Alt+M should move focus into the message');
+          for (let i = 0; i < 4 && (await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) !== 'app-message-not-now'; i++) {
+            await page.keyboard.press('Tab');
+          }
+          assert((await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))) === 'app-message-not-now', 'Tab inside the message should reach Not now');
+          await page.keyboard.press('Enter');
           await message(page).waitFor({ state: 'hidden', timeout: 2000 });
-          await page.getByTestId('cli-input').waitFor();
-          return 'shown again after restart, closed with Not now';
+          const after = await page.evaluate(() => document.activeElement?.tagName ?? 'none');
+          assert(after !== 'BODY', 'Focus must not be lost after closing with the keyboard');
+          return `shown again after restart; Alt+M from the drawing, Enter on Not now; focus on ${after}`;
         });
 
         await recordStep('Read more + Don\'t show again', 'Message buttons', 'Allowlisted link; only the id is stored; gone after restart', async () => {
@@ -166,8 +182,11 @@ export default {
           const opened = await page.evaluate(() => window.__openedLinks);
           assert(opened.length === 1 && opened[0] === MESSAGE.link.url, `Read more should open ${MESSAGE.link.url}, got ${opened}`);
           assert(await message(page).isVisible(), 'Read more keeps the message');
+          const history = () => page.getByTestId('cli-history').innerText();
+          assert((await history()).includes('Opening in your browser: ' + MESSAGE.link.url), 'Read more should say in the history that the browser opens');
           await page.getByTestId('app-message-dismiss').click();
           await message(page).waitFor({ state: 'hidden', timeout: 2000 });
+          assert((await history()).includes('This message will not be shown again on this device.'), "Don't show again should be confirmed in the history");
           const stored = await page.evaluate((k) => ({ v: localStorage.getItem(k), cookie: document.cookie }), DISMISSED_KEY);
           assert(stored.v === JSON.stringify([MESSAGE.id]), `Only the message id should be stored, got ${stored.v}`);
           assert(stored.cookie === '', `No cookies, got "${stored.cookie}"`);

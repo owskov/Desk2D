@@ -6517,10 +6517,37 @@ body {
 }
 .drawing-open-notice ul { margin: 0; padding-left: 18px; }
 .drawing-open-notice .sw-update-banner__actions { flex-wrap: wrap; }
-/* A message from Desk2D to selected versions: same card as the drawing error, without the alert colour. */
-.app-message-notice { border-color: var(--accent); }
+/* A message from Desk2D to selected versions: a card floating over the lower left corner of the drawing area,
+   just above the command line. It takes no layout space, so the drawing never jumps or shrinks when it appears.
+   Anything the user opens or causes (command outcome strip, docked flyouts, history drawer, autocomplete, menus)
+   draws over it; with the history drawer open it moves up above the drawer. */
+.app-message-notice {
+  position: absolute;
+  left: 44px;
+  bottom: calc(100% + 8px);
+  z-index: 21;
+  width: min(440px, calc(100% - 56px));
+  max-width: none;
+  max-height: 40vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  border-color: var(--accent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.cad-cli[data-expanded="true"] > .app-message-notice { bottom: calc(100% + var(--drawer-height) + 8px); }
 .app-message-notice .sw-update-banner__text { display: flex; flex-direction: column; gap: 2px; }
-.app-message-notice__from { font-size: 12px; color: var(--text-dim); }
+.app-message-notice .sw-update-banner__actions { flex-wrap: wrap; justify-content: flex-start; }
+.app-message-notice__from { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-dim); }
+.app-message-notice__keys {
+  font: inherit;
+  padding: 0 5px;
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+}
 .app-message-notice__title { font-size: 14px; }
 
 /* The drawing error stays a full-width card above the history. The F2 drawer and the

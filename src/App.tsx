@@ -8646,6 +8646,15 @@ export const App: React.FC = () => {
         return;
       }
 
+      // Alt+M (shown on the card): move the keyboard into a message from Desk2D, wherever focus is.
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (k === 'm' || e.code === 'KeyM')) {
+        const first = document.querySelector<HTMLButtonElement>('[data-testid="app-message"] button');
+        if (first) {
+          e.preventDefault();
+          first.focus();
+          return;
+        }
+      }
       // Browser-safe shortcuts for standard browser tabs (where Chromium reserves Ctrl+N / Ctrl+W): Alt+N / Alt+W
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && k === 'n') {
         e.preventDefault();
@@ -10481,8 +10490,14 @@ export const App: React.FC = () => {
               message={appMessage}
               lang={uiLang}
               onNotNow={() => setHiddenAppMessages((prev) => new Set(prev).add(appMessage.id))}
-              onDismiss={() => setDismissedAppMessages(dismissAppMessage(appMessage.id))}
-              onOpenLink={(url) => void openAllowedUpdateUrl(url)}
+              onDismiss={() => {
+                setDismissedAppMessages(dismissAppMessage(appMessage.id));
+                appendLogs([trBi('This message will not be shown again on this device.', 'Beskeden vises ikke igen på denne enhed.', uiLang)]);
+              }}
+              onOpenLink={(url) => {
+                appendLogs([`${trBi('Opening in your browser:', 'Åbner i din browser:', uiLang)} ${url}`]);
+                void openAllowedUpdateUrl(url);
+              }}
               restoreFocus={() => cliInputRef.current?.focus()}
             />
           )}
