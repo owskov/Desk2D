@@ -4384,5 +4384,7 @@
   "option:PDFCLIP::Next Page": "Page suivante",
   "option:PDFCLIP::Prev Page": "Page précédente",
   "option:PDFCLIP::Page #": "N° de page",
-  "option:PDFCLIP::Unlock Layer": "Déverrouiller le calque"
+  "option:PDFCLIP::Unlock Layer": "Déverrouiller le calque",
+  "Selected object is on a locked layer (read-only).": "L’objet sélectionné se trouve sur un calque verrouillé (lecture seule).",
+  "Some selected objects are on locked layers and will be skipped.": "Certains objets sélectionnés se trouvent sur des calques verrouillés et seront ignorés."
 }

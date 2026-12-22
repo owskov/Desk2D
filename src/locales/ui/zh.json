@@ -4430,5 +4430,7 @@
   "option:PDFCLIP::Next Page": "下一页",
   "option:PDFCLIP::Prev Page": "上一页",
   "option:PDFCLIP::Page #": "页码",
-  "option:PDFCLIP::Unlock Layer": "解锁图层"
+  "option:PDFCLIP::Unlock Layer": "解锁图层",
+  "Selected object is on a locked layer (read-only).": "所选对象位于锁定的图层上（只读）。",
+  "Some selected objects are on locked layers and will be skipped.": "部分所选对象位于锁定的图层上，将被跳过。"
 }

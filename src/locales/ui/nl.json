@@ -4384,5 +4384,7 @@
   "option:PDFCLIP::Next Page": "Volgende pagina",
   "option:PDFCLIP::Prev Page": "Vorige pagina",
   "option:PDFCLIP::Page #": "Paginanr.",
-  "option:PDFCLIP::Unlock Layer": "Laag ontgrendelen"
+  "option:PDFCLIP::Unlock Layer": "Laag ontgrendelen",
+  "Selected object is on a locked layer (read-only).": "Het geselecteerde object ligt op een vergrendelde laag (alleen-lezen).",
+  "Some selected objects are on locked layers and will be skipped.": "Sommige geselecteerde objecten liggen op vergrendelde lagen en worden overgeslagen."
 }

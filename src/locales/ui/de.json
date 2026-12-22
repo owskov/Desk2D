@@ -4384,5 +4384,7 @@
   "option:PDFCLIP::Next Page": "Nächste Seite",
   "option:PDFCLIP::Prev Page": "Vorherige Seite",
   "option:PDFCLIP::Page #": "Seite Nr.",
-  "option:PDFCLIP::Unlock Layer": "Layer entsperren"
+  "option:PDFCLIP::Unlock Layer": "Layer entsperren",
+  "Selected object is on a locked layer (read-only).": "Das ausgewählte Objekt liegt auf einem gesperrten Layer (schreibgeschützt).",
+  "Some selected objects are on locked layers and will be skipped.": "Einige ausgewählte Objekte liegen auf gesperrten Layern und werden übersprungen."
 }

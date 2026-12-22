@@ -4384,5 +4384,7 @@
   "option:PDFCLIP::Next Page": "Next Page",
   "option:PDFCLIP::Prev Page": "Prev Page",
   "option:PDFCLIP::Page #": "Page #",
-  "option:PDFCLIP::Unlock Layer": "Unlock Layer"
+  "option:PDFCLIP::Unlock Layer": "Unlock Layer",
+  "Selected object is on a locked layer (read-only).": "Selected object is on a locked layer (read-only).",
+  "Some selected objects are on locked layers and will be skipped.": "Some selected objects are on locked layers and will be skipped."
 }

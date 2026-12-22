@@ -4429,5 +4429,7 @@
   "option:PDFCLIP::Next Page": "Sonraki sayfa",
   "option:PDFCLIP::Prev Page": "Önceki sayfa",
   "option:PDFCLIP::Page #": "Sayfa no.",
-  "option:PDFCLIP::Unlock Layer": "Katman kilidini aç"
+  "option:PDFCLIP::Unlock Layer": "Katman kilidini aç",
+  "Selected object is on a locked layer (read-only).": "Seçili nesne kilitli bir katmanda (salt okunur).",
+  "Some selected objects are on locked layers and will be skipped.": "Seçili nesnelerin bazıları kilitli katmanlarda ve atlanacak."
 }

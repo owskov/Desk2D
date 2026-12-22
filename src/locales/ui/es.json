@@ -4384,5 +4384,7 @@
   "option:PDFCLIP::Next Page": "Página siguiente",
   "option:PDFCLIP::Prev Page": "Página anterior",
   "option:PDFCLIP::Page #": "N.º de página",
-  "option:PDFCLIP::Unlock Layer": "Desbloquear capa"
+  "option:PDFCLIP::Unlock Layer": "Desbloquear capa",
+  "Selected object is on a locked layer (read-only).": "El objeto seleccionado está en una capa bloqueada (solo lectura).",
+  "Some selected objects are on locked layers and will be skipped.": "Algunos objetos seleccionados están en capas bloqueadas y se omitirán."
 }

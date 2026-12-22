@@ -6,7 +6,7 @@ import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
 import { handleCommandInput, handleCommandPoint, isObjectPickStep, startCommand, type ActiveCommandState } from './commandRunner';
 import { commandOptionLabel } from '@core/commandDisplay';
 import { resolveCommandName } from '@core/commands';
-import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from '@core/i18n';
+import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trUi } from '@core/i18n';
 import { foldPdfClipWord, PDFCLIP_KEYWORDS, pdfClipKeyword, pdfUnderlayLabel } from '@core/pdfClipText';
 import { resolveInterruptingCommand } from './symbolDomainCommands';
 
@@ -339,6 +339,16 @@ describe('PDFCLIP page changes in one run (S4)', () => {
 });
 
 describe('PDFCLIP in every app language (S2)', () => {
+  it('translates the Properties panel note shown for a selected underlay on a locked layer', async () => {
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      if (lang === 'en') continue;
+      await loadAppLanguage(lang);
+      for (const key of ['Selected object is on a locked layer (read-only).', 'Some selected objects are on locked layers and will be skipped.']) {
+        expect(trUi(key, lang), `${lang} ${key}`).not.toBe(key);
+      }
+    }
+  });
+
   it('has one meaning per keyword across all languages and no clash with a command name', () => {
     const seen = new Map<string, string>();
     for (const lang of SUPPORTED_APP_LANGUAGES) {

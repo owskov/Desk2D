@@ -474,7 +474,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {/* GENERAL PROPERTIES */}
             {anyLocked && (
               <div className="prop-hint" style={{ color: 'var(--amber)', marginBottom: 6 }}>
-                🔒 {allLocked ? 'Selected object is on a locked layer (read-only).' : 'Some selected objects are on locked layers and will be skipped.'}
+                🔒 {allLocked ? tr('Selected object is on a locked layer (read-only).') : tr('Some selected objects are on locked layers and will be skipped.')}
               </div>
             )}
             <div className="prop-section">

@@ -4384,5 +4384,7 @@
   "option:PDFCLIP::Next Page": "Następna strona",
   "option:PDFCLIP::Prev Page": "Poprzednia strona",
   "option:PDFCLIP::Page #": "Nr strony",
-  "option:PDFCLIP::Unlock Layer": "Odblokuj warstwę"
+  "option:PDFCLIP::Unlock Layer": "Odblokuj warstwę",
+  "Selected object is on a locked layer (read-only).": "Wybrany obiekt znajduje się na zablokowanej warstwie (tylko do odczytu).",
+  "Some selected objects are on locked layers and will be skipped.": "Niektóre wybrane obiekty znajdują się na zablokowanych warstwach i zostaną pominięte."
 }

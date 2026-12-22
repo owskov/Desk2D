@@ -4384,5 +4384,7 @@
   "option:PDFCLIP::Next Page": "Nästa sida",
   "option:PDFCLIP::Prev Page": "Föregående sida",
   "option:PDFCLIP::Page #": "Sidnr",
-  "option:PDFCLIP::Unlock Layer": "Lås upp lagret"
+  "option:PDFCLIP::Unlock Layer": "Lås upp lagret",
+  "Selected object is on a locked layer (read-only).": "Det markerade objektet ligger på ett låst lager (skrivskyddat).",
+  "Some selected objects are on locked layers and will be skipped.": "Några markerade objekt ligger på låsta lager och hoppas över."
 }
