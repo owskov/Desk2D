@@ -4268,5 +4268,6 @@
   "log::Invalid input {input} for {cmd}.": "{cmd} 的输入无效：{input}。",
   "option:TEXT::Center": "居中",
   "option::Polyline": "多段线",
-  "option::R=0 (Sharp)": "R=0（尖角）"
+  "option::R=0 (Sharp)": "R=0（尖角）",
+  "log::FILLET: Already selected. Pick a different line or arc.": "FILLET: 已选择。请选择另一条直线或圆弧。"
 }

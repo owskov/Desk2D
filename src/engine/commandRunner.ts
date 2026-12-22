@@ -2356,8 +2356,8 @@ export function startCommand(
           prompt: `FILLET (Radius=${doc.settings.filletRadius}) Select first line or [Radius/Polyline/R=0]:`,
           options: [
             { label: 'Radius', keyword: 'R' },
-            { label: 'Polyline', labelDa: 'Polylinje', keyword: 'P' },
-            { label: 'R=0 (Sharp)', labelDa: 'R=0 (skarpt)', keyword: 'ZERO' },
+            { label: 'Polyline', keyword: 'P' },
+            { label: 'R=0 (Sharp)', keyword: 'ZERO' },
           ],
           points: [],
           entityIds: [],
@@ -6110,7 +6110,7 @@ function handleCommandInputInner(
           mode: undefined,
           numbers: [curR],
           prompt: `FILLET (R=${curR}) Select first line:`,
-          options: [{ label: 'Radius', keyword: 'R' }, { label: 'Polyline', labelDa: 'Polylinje', keyword: 'P' }, { label: 'R=0 (Sharp)', labelDa: 'R=0 (skarpt)', keyword: 'ZERO' }],
+          options: [{ label: 'Radius', keyword: 'R' }, { label: 'Polyline', keyword: 'P' }, { label: 'R=0 (Sharp)', keyword: 'ZERO' }],
         },
       };
     }
@@ -7069,7 +7069,7 @@ function handleCommandInputInner(
     }
     if (upper === 'ZERO') {
       return {
-        nextState: { ...state, mode: undefined, numbers: [0], prompt: 'FILLET (R=0 Sharp Corner) Select first line:', options: [{ label: 'Radius', keyword: 'R' }, { label: 'Polyline', labelDa: 'Polylinje', keyword: 'P' }] },
+        nextState: { ...state, mode: undefined, numbers: [0], prompt: 'FILLET (R=0 Sharp Corner) Select first line:', options: [{ label: 'Radius', keyword: 'R' }, { label: 'Polyline', keyword: 'P' }] },
         docPatch: (d) => ({ ...d, settings: { ...d.settings, filletRadius: 0 } }),
       };
     }
@@ -7080,7 +7080,7 @@ function handleCommandInputInner(
           mode: undefined,
           numbers: [parsed.value],
           prompt: `FILLET (R=${parsed.value}) Select first line:`,
-          options: [{ label: 'Radius', keyword: 'R' }, { label: 'Polyline', labelDa: 'Polylinje', keyword: 'P' }, { label: 'R=0 (Sharp)', labelDa: 'R=0 (skarpt)', keyword: 'ZERO' }],
+          options: [{ label: 'Radius', keyword: 'R' }, { label: 'Polyline', keyword: 'P' }, { label: 'R=0 (Sharp)', keyword: 'ZERO' }],
         },
         docPatch: (d) => ({ ...d, settings: { ...d.settings, filletRadius: parsed.value } }),
       };

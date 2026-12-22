@@ -29,11 +29,12 @@ const instructions = new Map([
   ['Specify dimension line location:', 'Angiv mållinjens placering:'],
 ]);
 
-// Turkish and Simplified Chinese show FILLET and TEXT instructions with their live values (#217).
+// Danish, Turkish and Simplified Chinese show FILLET, RESTORECORNER and TEXT instructions with their
+// live values (#217). Danish TEXT has no templates yet and keeps the fixed Danish phrases below.
 // Numbers outside [options] become {v0}, {v1}… in the locale key. Command names, option keywords
 // and user text are copied unchanged into the translated template.
-const LIVE_LANGUAGES: ReadonlySet<AppLanguage> = new Set<AppLanguage>(['tr', 'zh']);
-const LIVE_NUMBER = /-?\d+(?:\.\d+)?/g;
+const LIVE_LANGUAGES: ReadonlySet<AppLanguage> = new Set<AppLanguage>(['da', 'tr', 'zh']);
+const LIVE_NUMBER = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g;
 
 function lookupLive(key: string, lang: AppLanguage, ctx: 'prompt' | 'log'): string | null {
   const hit = trUi(key, lang, ctx);
@@ -51,7 +52,7 @@ export function liveCommandText(text: string, lang: AppLanguage, ctx: 'prompt' |
     const template = lookupLive('Invalid input {input} for {cmd}.', lang, ctx);
     return template && fillLive(template, { input: invalid[1], cmd: invalid[2] });
   }
-  if (!/^(?:FILLET|TEXT)\b/.test(text)) return null;
+  if (!/^(?:FILLET|RESTORECORNER|TEXT)\b/.test(text)) return null;
   const exact = lookupLive(text, lang, ctx);
   if (exact) return exact;
   const created = ctx === 'log' ? /^TEXT created: (".*")( \[.*\])?\.$/s.exec(text) : null;
@@ -90,9 +91,6 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
     .replace(/^PLACEBLOCK: Enter uniform scale factor </, 'PLACEBLOCK: Angiv fælles skalafaktor <');
   const live = liveCommandText(prompt, lang, 'prompt');
   if (live) return live;
-  if (lang === 'da' && prompt === 'RESTORECORNER: Pick a fillet arc or chamfer line to restore its original corner:') {
-    return 'RESTORECORNER: Vælg en afrunding eller affasning for at genskabe den skarpe skæring:';
-  }
   const start = prompt.indexOf(' ') + 1;
   if (prompt.startsWith('HATCH Pick internal point (')) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));
@@ -101,7 +99,6 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
   if (translated !== prompt.slice(start) || lang !== 'da') return prompt.slice(0, start) + translated;
   const instruction = instructions.get(prompt.slice(start));
   if (instruction) return prompt.slice(0, start) + instruction;
-  if (prompt.startsWith('FILLET ')) return danishFilletPrompt(prompt);
   if (prompt.startsWith('TEXT ')) return prompt
     .replace('Specify start point', 'Angiv startpunkt')
     .replace('Specify center point', 'Angiv centrum')
@@ -166,59 +163,12 @@ const messages = new Map([
   ['Zoomed to drawing extents.', 'Zoomet til tegningens udstrækning.'],
   ['M2P: Mid Between 2 Points — pick or type two points.', 'M2P: Vælg eller indtast to punkter for at finde midtpunktet.'],
   ['FROM: Pick base point, then enter relative offset @dx,dy.', 'FROM: Vælg basispunkt og angiv forskydningen @dx,dy.'],
-  ['FILLET: Click a Line or Arc entity (or choose Polyline option).', 'FILLET: Klik på en linje eller bue, eller vælg Polylinje [P].'],
-  ['FILLET: Already selected. Pick a different line or arc.', 'FILLET: Allerede valgt. Vælg en anden linje eller bue.'],
-  ['FILLET: Object is on a locked layer.', 'FILLET: Objektet ligger på et låst lag.'],
-  ['FILLET: Parametric FIX constraint prevents filleting anchored line.', 'FILLET: Bindingen FIX forhindrer afrunding af den fastlåste linje.'],
-  ['FILLET: Rejected because retained parametric constraints could not be satisfied.', 'FILLET: Afrundingen kan ikke udføres med de resterende bindinger.'],
-  ['RESTORECORNER: Restored original intersecting corner.', 'RESTORECORNER: Den skarpe skæring er genskabt.'],
-  ['RESTORECORNER: No smart fillet/chamfer picked.', 'RESTORECORNER: Vælg en afrunding eller affasning med gemt hjørne.'],
   ['TRIM: Trimmed object.', 'TRIM: Objekt beskåret.'],
   ['TRIM: Object is on a locked layer.', 'TRIM: Objektet ligger på et låst lag.'],
   ['TRIM: No cutting intersections found on clicked entity.', 'TRIM: Det valgte objekt har ingen skæringspunkter at beskære ved.'],
   ['Settings: Preview / Experimental Features ENABLED.', 'Indstillinger: Eksperimentelle funktioner er slået til.'],
   ['Settings: Preview / Experimental Features DISABLED.', 'Indstillinger: Eksperimentelle funktioner er slået fra.'],
 ]);
-
-function isFilletRadius(text: string): boolean {
-  const value = Number(text);
-  return Number.isFinite(value) && value >= 0 && String(value) === text;
-}
-
-function danishFilletPrompt(prompt: string): string {
-  if (prompt === 'FILLET Enter fillet radius:') return 'FILLET Angiv afrundingsradius:';
-  if (prompt === 'FILLET (R=0 Sharp Corner) Select first line:') return 'FILLET (R=0, skarpt hjørne) Vælg første linje:';
-  const match = /^FILLET \((Radius|R)=([^)]+)\) (.+)$/.exec(prompt);
-  if (!match || !isFilletRadius(match[2])) return prompt;
-  const [, label, radius, instruction] = match;
-  if (label === 'Radius') {
-    return instruction === 'Select first line or [Radius/Polyline/R=0]:'
-      ? `FILLET (Radius=${radius}) Vælg første linje eller [Radius/Polylinje/R=0]:`
-      : prompt;
-  }
-  switch (instruction) {
-    case 'Select first line:': return `FILLET (R=${radius}) Vælg første linje:`;
-    case 'Select second line or arc:': return `FILLET (R=${radius}) Vælg anden linje eller bue:`;
-    case 'Select first line or arc [Radius/Polyline]:': return `FILLET (R=${radius}) Vælg første linje eller bue [Radius/Polylinje]:`;
-    default: return prompt;
-  }
-}
-
-function danishFilletResult(line: string): string {
-  const failed = /^FILLET: Cannot apply radius (\S+) \(radius too large for segments or lines are parallel\)\.$/.exec(line);
-  if (failed && isFilletRadius(failed[1])) {
-    return `FILLET: Radius ${failed[1]} er for stor til linjestykkerne, eller linjerne er parallelle.`;
-  }
-  const match = /^FILLET: (?:Sharp corner created|Applied radius (\S+))(?: \(removed ([1-9]\d*) invalidated constraint\(s\)\))?\.( Use RESTORECORNER to restore the sharp intersection\.)?$/.exec(line);
-  if (!match) return line;
-  const [, radius, count, restore] = match;
-  if (radius && !isFilletRadius(radius)) return line;
-  if (restore && !radius) return line;
-  let result = radius ? `FILLET: Afrunding med radius ${radius} oprettet.` : 'FILLET: Skarpt hjørne oprettet.';
-  if (count) result += count === '1' ? ' 1 binding fjernet.' : ` ${count} bindinger fjernet.`;
-  if (restore) result += ' Brug RESTORECORNER til at genskabe den skarpe skæring.';
-  return result;
-}
 
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
@@ -355,7 +305,6 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('POLYGON ')) return line
     .replace(/^POLYGON created \((\d+) sides, R=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, R=$2).')
     .replace(/^POLYGON \(Edge\) created \((\d+) sides, edge=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, kantlængde $2).');
-  if (line.startsWith('FILLET: ')) return danishFilletResult(line);
   if (line.startsWith('OFFSET: ')) return line.replace(/^OFFSET: Created offset copy at distance (.+)\.$/, 'OFFSET: Parallel kopi oprettet med afstanden $1.');
   if (line.startsWith('NEW: ')) return line.replace(/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Åbnede en tom $1-tegning $2.');
   if (line.startsWith('DIM')) return line.replace(/^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/,
