@@ -41,7 +41,7 @@
     "release:sync": "npm run build:mcp-manifest && npm run test:lab:matrices",
     "test:cad-exchange": "node scripts/check-cad-exchange.mjs",
     "release:cad": "node scripts/check-cad-exchange.mjs --native --large",
-    "release:check": "node scripts/build-mcp-manifest.mjs --check && node test-lab/matrices/generate-matrices.mjs --check && node --test scripts/release-catalog.test.mjs && node scripts/check-cad-exchange.mjs --large",
+    "release:check": "node scripts/build-mcp-manifest.mjs --check && node test-lab/matrices/generate-matrices.mjs --check && node --test scripts/release-catalog.test.mjs scripts/ci-runner-diagnostics.test.mjs && node scripts/check-cad-exchange.mjs --large",
     "prerelease:bump": "npm run release:sync",
     "release:bump": "node scripts/bump-version.mjs",
     "release:package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-v1-release.ps1",
