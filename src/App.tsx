@@ -260,7 +260,7 @@ import {
 } from '@core/memoryGuard';
 import { estimateExpandedLeaves, pruneDocumentSceneIndexCache } from '@core/spatialIndex';
 import { autosaveRevisionsOf, recordAutosavedRevisions, applyDrawingSave, canCloseSavedTabs, type DrawingSave } from '@core/tabSaveState';
-import { fileWriteSeq, matchesSavedCopy, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from '@core/savedDrawing';
+import { changesSavedContentWithoutUndo, fileWriteSeq, matchesSavedCopy, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from '@core/savedDrawing';
 import {
   BatchExportFormat,
   BatchPdfConfig,
@@ -2789,6 +2789,8 @@ export const App: React.FC = () => {
           const nextLabels = [...labels.slice(-(pushedMain.undoStack.length - 1)), opts?.undoLabel];
           undoLabelsByTabRef.current.set(targetTabId, nextLabels);
         }
+        // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
+        const edited = pushUndo || changesSavedContentWithoutUndo(tab.doc, nextDoc);
         const nextTab: DocTabState = {
           ...tab,
           doc: nextDoc,
@@ -2797,8 +2799,8 @@ export const App: React.FC = () => {
           undoGroupStarts: pushedMain ? pushedMain.undoGroupStarts : tab.undoGroupStarts,
           undoMarks: pushedMain ? pushedMain.undoMarks : tab.undoMarks,
           redoStack: pushUndo && tab.undoControl !== 'NONE' ? [] : tab.redoStack,
-          dirty: pushUndo ? true : tab.dirty,
-          editRevision: pushUndo ? tab.editRevision + 1 : tab.editRevision,
+          dirty: edited ? true : tab.dirty,
+          editRevision: edited ? tab.editRevision + 1 : tab.editRevision,
         };
         return prev.map((t, i) => (i === targetIdx ? nextTab : t));
       });

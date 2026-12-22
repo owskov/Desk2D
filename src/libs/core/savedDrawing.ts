@@ -37,6 +37,22 @@ export function noteFileWrite(...names: ReadonlyArray<string | null | undefined>
   for (const name of names) if (name) lastWriteByName.set(fileKey(name), writeSeq);
 }
 
+/**
+ * Settings that change what the drawing means or how it is drawn and printed. Drafting aids (grid, snap, ortho,
+ * object snaps, dynamic input) and defaults for new objects or tools are working preferences, not drawing content.
+ */
+const CONTENT_SETTINGS = ['units', 'precision', 'ltscale', 'pdmode', 'pdsize', 'wipeoutFrame', 'annotativeScale'] as const;
+
+/**
+ * True when a change made without undo history (a setting, a named view) alters what is saved: the tab must then
+ * be marked as unsaved, because Undo cannot bring it back. View state (camera, layout shown, current layer) does not count.
+ */
+export function changesSavedContentWithoutUndo(before: CadDocument, after: CadDocument): boolean {
+  if (before.namedViews !== after.namedViews && !sameValue(before.namedViews, after.namedViews, 0)) return true;
+  if (before.settings === after.settings) return false;
+  return CONTENT_SETTINGS.some((key) => !sameValue(before.settings[key], after.settings[key], 0));
+}
+
 /** The file-write counter now: a later write to the same file name makes a copy taken now untrusted. */
 export function fileWriteSeq(): number {
   return writeSeq;

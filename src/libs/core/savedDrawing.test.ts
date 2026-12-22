@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, type CadDocument, type CadEntity } from './index';
-import { fileWriteSeq, matchesSavedCopy, noteFileWrite, sameDrawingContent, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from './savedDrawing';
+import { changesSavedContentWithoutUndo, fileWriteSeq, matchesSavedCopy, noteFileWrite, sameDrawingContent, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from './savedDrawing';
 
 interface Tab {
   tabId: string;
@@ -168,6 +168,24 @@ describe('a download confirmed after later edits', () => {
     expect(withConfirmedCopy(t, t.doc, 'other.f2d', fileWriteSeq())).toBe(t);
     const bedit = { ...t, beditSession: { dirty: false } };
     expect(withConfirmedCopy(bedit, t.doc, 'd3.f2d', fileWriteSeq())).toBe(bedit);
+  });
+});
+
+describe('changes without undo history', () => {
+  const base = createBlankDocument('s', 'mm');
+  it('units, scale-like settings and named views are unsaved work', () => {
+    expect(changesSavedContentWithoutUndo(base, { ...base, settings: { ...base.settings, units: 'cm' } })).toBe(true);
+    expect(changesSavedContentWithoutUndo(base, { ...base, settings: { ...base.settings, ltscale: 2 } })).toBe(true);
+    expect(changesSavedContentWithoutUndo(base, { ...base, settings: { ...base.settings, precision: base.settings.precision + 1 } })).toBe(true);
+    const view = { id: 'v1', name: 'Front', camera: base.camera } as unknown as CadDocument['namedViews'][number];
+    expect(changesSavedContentWithoutUndo(base, { ...base, namedViews: [view] })).toBe(true);
+  });
+  it('drafting aids, tool defaults and the view are not', () => {
+    expect(changesSavedContentWithoutUndo(base, { ...base, settings: { ...base.settings, gridVisible: !base.settings.gridVisible } })).toBe(false);
+    expect(changesSavedContentWithoutUndo(base, { ...base, settings: { ...base.settings, ortho: !base.settings.ortho, filletRadius: 7 } })).toBe(false);
+    expect(changesSavedContentWithoutUndo(base, { ...base, settings: { ...base.settings } })).toBe(false);
+    expect(changesSavedContentWithoutUndo(base, { ...base, camera: { ...base.camera, zoom: base.camera.zoom * 2 } })).toBe(false);
+    expect(changesSavedContentWithoutUndo(base, { ...base, namedViews: [...base.namedViews] })).toBe(false);
   });
 });
 
