@@ -51,8 +51,20 @@ export default {
       await waitRaf(page);
       return p;
     };
+    // A world click must land on the drawing itself. Below 1440 px the Properties drawer and other side panels
+    // float over the canvas, so name what covers the point instead of failing later with a missing result.
+    const assertOnCanvas = async (p, wx, wy) => {
+      const cover = await page.evaluate(({ x, y }) => {
+        const el = document.elementFromPoint(x, y);
+        if (el?.tagName === 'CANVAS' && el.closest('[data-testid="cad-viewport"]')) return null;
+        const owner = el?.closest('[aria-label], [data-testid]');
+        return owner ? owner.getAttribute('aria-label') || owner.getAttribute('data-testid') : el ? el.tagName : 'nothing';
+      }, p);
+      assert(!cover, `Click at world (${wx}, ${wy}) is covered by "${cover}" at ${page.viewportSize().width} px, not the drawing`);
+    };
     const clickWorld = async (wx, wy, modifiers) => {
       const p = await moveWorld(wx, wy);
+      await assertOnCanvas(p, wx, wy);
       if (modifiers) await page.keyboard.down(modifiers);
       await page.mouse.click(p.x, p.y);
       if (modifiers) await page.keyboard.up(modifiers);
@@ -353,6 +365,10 @@ export default {
         doc = await getActiveDoc(page);
         assert(!byId(doc, door.id).dynamicValues?.flipX, 'One Undo did not revert the flip');
         await esc();
+        // Done with Properties: close it like a user. Below 1440 px it is a drawer over the left of the canvas.
+        await props.getByRole('button', { name: 'Close Properties', exact: true }).click();
+        await props.waitFor({ state: 'hidden', timeout: 3000 });
+        await waitRaf(page);
         return `Door Width shows 900 mm, 800 -> stretch -10 and opening ${w0}->${w1}; Flip Hinge Side + Undo`;
       });
 
@@ -536,11 +552,15 @@ export default {
         await clickWorld(1800, 1300); // worktop-nearby wall door
         await clickWorld(6800, 0); // single-line RECTANG door
         await pickTile('WINDOW-120');
-        await clickWorld(6600, 3000); // snapped onto top face of 200 mm wall
+        await clickWorld(7250, 3000); // MIDpoint OSNAP of the top face line (5500..9000) puts the window exactly on it
         await esc();
         await closePalette();
         doc = await getActiveDoc(page);
         const [dCav, dWork, dRect, wFace] = inserts(doc);
+        assert(inserts(doc).length === 4, `Expected 3 doors + 1 window placed, got ${inserts(doc).length}`);
+        // OSNAP must put the window exactly on the face. A click merely near the line lands where the pixel grid
+        // happens to put it (8 mm off at 1920 px), and WALLOPENING then rightly treats the window as beside the wall.
+        assert(near(wFace.position.y, 3000, 1e-6), `WINDOW-120 was not snapped onto the wall face y=3000: y=${wFace.position.y}`);
         // 1) Cavity wall: pick door -> pick y=0 -> pick y=300 -> middle y=150 is also cut cleanly
         await annotateTool(/^Wall Opening$/i);
         { const p = onArc(dCav); await clickWorld(p.x, p.y); }
