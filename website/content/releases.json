@@ -2,6 +2,54 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.34",
+      "storeNotesEn": "LIST, Array and Polar Array, PDFCLIP and the WIREREPORT wire list are easier to use, receipts are clearer, and QuickCalc shows lengths with their unit. The relay coil symbol no longer has a fixed K1 text.",
+      "storeNotesDa": "LIST, Array og Polar Array, PDFCLIP og ledningslisten i WIREREPORT er lettere at bruge, kvitteringerne er tydeligere, og QuickCalc viser længder med deres enhed. Relæspolens symbol har ikke længere en fast K1-tekst.",
+      "date": "2026-12-22",
+      "status": "released",
+      "headlineEn": "Grips and LIST, Array fields, PDFCLIP, wire list and QuickCalc units",
+      "headlineDa": "Greb og LIST, felter i Array, PDFCLIP, ledningsliste og enheder i QuickCalc",
+      "summaryEn": "LIST and grips work together, the Array and Polar Array panel blocks invalid fields, PDFCLIP lets you pick the underlay, and the WIREREPORT wire list sits beside the drawing. Selection and receipts are clearer, the relay coil drops its fixed K1 text, and QuickCalc shows lengths with their unit.",
+      "summaryDa": "LIST og greb arbejder sammen, panelet til Array og Polar Array afviser ugyldige felter, PDFCLIP lader dig vælge underlaget, og ledningslisten i WIREREPORT ligger ved siden af tegningen. Markering og kvitteringer er tydeligere, relæspolen mister sin faste K1-tekst, og QuickCalc viser længder med deres enhed.",
+      "highlights": [
+        {
+          "tagEn": "Editing",
+          "tagDa": "Redigering",
+          "commands": ["LIST", "DWGCOMPARE"],
+          "en": "LIST shows the newest report in full, lets you select objects after you start it and cancels a pending grip placement.",
+          "da": "LIST viser den nyeste rapport helt, lader dig vælge objekter, efter du har startet den, og annullerer en igangværende placering med greb."
+        },
+        {
+          "tagEn": "Editing",
+          "tagDa": "Redigering",
+          "commands": ["ARRAY", "ARRAYPOLAR", "ARRAYEDIT"],
+          "en": "The Array panel blocks empty fields and a 1×1 rectangular array, closes on the first Esc and keeps the polar centre controls readable.",
+          "da": "Array-panelet afviser tomme felter og et 1×1 rektangulært array, lukker ved første Esc og holder centerfelterne til Polar Array læsbare."
+        },
+        {
+          "tagEn": "Files",
+          "tagDa": "Filer",
+          "commands": ["PDFCLIP"],
+          "en": "Pick a selectable PDF underlay after you start PDFCLIP. Locked underlays are explained, cropped boundaries are shown and undo and redo are kept.",
+          "da": "Vælg et PDF-underlag, efter du har startet PDFCLIP. Låste underlag bliver forklaret, beskårne grænser vises, og fortryd og gentag bevares."
+        },
+        {
+          "tagEn": "Electrical",
+          "tagDa": "El",
+          "commands": ["WIREREPORT", "SYMBOLS"],
+          "en": "The WIREREPORT wire list sits beside the live drawing, outlines the active wire and names the wire terminals. The relay coil symbol no longer carries a fixed K1 text.",
+          "da": "Ledningslisten i WIREREPORT ligger ved siden af den levende tegning, fremhæver den aktive ledning og navngiver ledningsklemmerne. Relæspolens symbol har ikke længere en fast K1-tekst."
+        },
+        {
+          "tagEn": "Interface",
+          "tagDa": "Brugerflade",
+          "commands": ["DIST", "UNITS", "QUICKCALC"],
+          "en": "Distance, duplicate and save receipts appear in the app language. QuickCalc shows lengths with their unit, and the top bar uses short labels in narrower windows.",
+          "da": "Kvitteringer for afstand, kopiering og gem vises på appens sprog. QuickCalc viser længder med deres enhed, og topbjælken bruger korte ord i smallere vinduer."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.33",
       "storeNotesEn": "Desk2D now speaks Turkish and Simplified Chinese. DWG save notices explain which layers and objects change color, and DIMARC labels and Power Edit window picks are fixed.",
       "storeNotesDa": "Desk2D findes nu også på tyrkisk og forenklet kinesisk. Beskeder ved gem som DWG forklarer, hvilke lag og objekter der skifter farve, og DIMARC-tekster og vinduesvalg i Power Edit er rettet.",
