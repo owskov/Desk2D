@@ -180,7 +180,7 @@ export function laserHealFindings(res: AiLaserResult): Record<LaserHealRuleId, n
     microHoles: s.microHolesRemoved,
     duplicates: s.duplicatesRemoved + s.mergedOverlapGroups,
     corners: s.notchesRemoved + s.cornersBlunted,
-    smooth: res.preview.changeCounts.smoothed,
+    smooth: res.stats.curvesSimplified,
     slits: s.slitsToScore,
     bridges: s.islandsBridged + s.islandsMovedToMark + s.floatingIslandsAfter,
   };
@@ -196,7 +196,7 @@ export const LASER_HEAL_RULE_SPOTS: Record<LaserHealRuleId, { kind: AiLaserChang
     { kind: 'repaired', subs: ['merge'] },
   ],
   corners: [{ kind: 'repaired', subs: ['notch', 'corner'] }],
-  smooth: [{ kind: 'smoothed', subs: ['arcs'] }],
+  smooth: [{ kind: 'smoothed', subs: ['simplified'] }],
   slits: [{ kind: 'relayered', subs: ['slit'] }],
   bridges: [{ kind: 'bridge', subs: ['bridge'] }],
 };

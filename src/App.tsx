@@ -1491,6 +1491,12 @@ export const App: React.FC = () => {
   const [placingSymbol, setPlacingSymbol] = useState<{ key: string; label: string; sourceName: string } | null>(null);
   // ENGRAVETEXT batch studio parked (mounted, hidden) while ENGRAVEPLACE runs on the canvas; it comes back afterwards.
   const [engraveParked, setEngraveParked] = useState(false);
+  // AI → Laser studio stepped aside after Apply with other files still open: mounted, not modal, result visible.
+  const [aiLaserParked, setAiLaserParked] = useState(false);
+  useEffect(() => {
+    // AILASER started again while parked: bring the same studio (with its files) back instead of a hidden modal.
+    if (aiLaserParked && dialog === 'aiToLaser') setAiLaserParked(false);
+  }, [aiLaserParked, dialog]);
   // Drawing tab the ENGRAVETEXT studio was opened on: its "open drawing" row only acts on that tab.
   const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
@@ -11340,7 +11346,7 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'aiToLaser' && (
+      {(dialog === 'aiToLaser' || aiLaserParked) && (
         <AiToLaserDialog
           doc={doc}
           selectedIds={selectedIds}
@@ -11361,7 +11367,15 @@ export const App: React.FC = () => {
             appendLogs([`Exported "${fileName}".`]);
           }}
           onLog={(msg) => appendLogs([msg])}
-          onClose={() => setDialog(null)}
+          peeking={aiLaserParked}
+          onPeekChange={(peeking) => {
+            setAiLaserParked(peeking);
+            setDialog(peeking ? null : 'aiToLaser');
+          }}
+          onClose={() => {
+            setAiLaserParked(false);
+            setDialog(null);
+          }}
         />
       )}
       {dialog === 'v5Studio' && (

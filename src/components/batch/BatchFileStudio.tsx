@@ -233,6 +233,13 @@ export interface BatchFileStudioProps<R> {
    * shown, keeps all rows/edits and ignores Esc until shown again.
    */
   hidden?: boolean;
+  /**
+   * Fired when the studio steps aside after Apply (other files still open) and when it comes back. The parent
+   * should then release its modal lock so the user can look at, select and Undo the result on the canvas.
+   */
+  onPeekChange?: (peeking: boolean) => void;
+  /** Parent's view of the peek: when it turns false (e.g. the tool was started again), the studio comes back. */
+  peeking?: boolean;
   /** Optional callback fired whenever the active/selected row changes (e.g. for live rule previews). */
   onSelectionChange?: (item: BatchItem<R> | null) => void;
 }
@@ -380,6 +387,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const includeReportRef = useRef(includeReport);
   includeReportRef.current = includeReport;
   const [banner, setBanner] = useState<{ kind: 'info' | 'ok' | 'warn' | 'error'; text: string } | null>(null);
+  /**
+   * After Apply with other files still in the batch, the studio steps aside so the applied result is
+   * visible on the canvas (AGENTS.md §7.3); a small bar brings the batch back (user test R1).
+   */
+  const [peek, setPeek] = useState(false);
+  const hidden = Boolean(props.hidden) || peek;
   const [confirmClose, setConfirmClose] = useState(false);
   const [overwritePrompt, setOverwritePrompt] = useState<{
     dir: BrowserDirHandle;
@@ -1537,7 +1550,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (props.hidden) return;
+      if (hidden) return;
       const t = e.target as HTMLElement | null;
       if (e.key === 'Escape') {
         if (t && t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'search' && (t as HTMLInputElement).value) return;
@@ -1604,7 +1617,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     overwritePrompt,
     confirmClose,
     previewExpanded,
-    props.hidden,
+    hidden,
     zoomPanEnabled,
     canZoomSelected,
     selected,
@@ -1734,7 +1747,24 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       kind: 'ok',
       text: trFmt("{v0}: done (Ctrl+Z undoes it). The studio stays open for your other files.", { v0: applyAction.label }, props.uiLang),
     });
+    // Step aside only when the parent can release its modal lock (otherwise Undo on the canvas would be blocked).
+    if (props.onPeekChange) setPeek(true);
   };
+  // Back from the peek: focus returns to the studio card.
+  const peekWasOn = useRef(false);
+  const onPeekChangeRef = useRef(props.onPeekChange);
+  onPeekChangeRef.current = props.onPeekChange;
+  useEffect(() => {
+    if (peekWasOn.current === peek) return;
+    if (!peek) cardRef.current?.focus();
+    peekWasOn.current = peek;
+    onPeekChangeRef.current?.(peek);
+  }, [peek]);
+  const parentPeekRef = useRef(props.peeking);
+  useEffect(() => {
+    if (parentPeekRef.current === true && props.peeking === false) setPeek(false);
+    parentPeekRef.current = props.peeking;
+  }, [props.peeking]);
 
   const headerCell = (key: string, label: string, title?: string, align?: string) => (
     <th
@@ -1923,10 +1953,21 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   }, [visible, selectedId, orderIndex, operation, da]);
 
   return (
+    <>
+    {peek && (
+      <div className="bfs-peek-bar" role="region" aria-label={operation.title} data-testid="bfs-peek-bar">
+        <span className="bfs-peek-text">
+          {__tr("Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.")}
+        </span>
+        <button type="button" className="btn-primary" data-testid="bfs-peek-back" autoFocus onClick={() => setPeek(false)}>
+          {trFmt("Back to {v0}", { v0: operation.title }, props.uiLang)}
+        </button>
+      </div>
+    )}
     <div
       className="modal-backdrop bfs-backdrop"
-      style={props.hidden ? { display: 'none' } : undefined}
-      aria-hidden={props.hidden ? true : undefined}
+      style={hidden ? { display: 'none' } : undefined}
+      aria-hidden={hidden ? true : undefined}
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) return;
         if (previewExpanded) setPreviewExpanded(false);
@@ -2581,5 +2622,6 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         </div>
       </div>
     </div>
+    </>
   );
 }

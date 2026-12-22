@@ -8603,6 +8603,13 @@ html, body, #root {
 [data-theme="light"] .ailaser-heal-status.ok { color: #15803d; }
 [data-theme="light"] .ailaser-heal-status.err { color: #b91c1c; }
 .ailaser-heal-apply { font-weight: 600; padding: 4px 14px; }
+/* Disabled actions in the batch studio must look disabled, not only explain it in a tooltip (user test R1). */
+.bfs-modal .btn-secondary:disabled,
+.bfs-modal .mini-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.bfs-modal .btn-secondary:disabled:hover { background: var(--bg-panel-alt); }
 .ailaser-scorebar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px;
   font-size: 11.5px; color: var(--text-main);
@@ -11501,3 +11508,25 @@ div.ribbon-smart-wide {
     color: var(--text-main);
   }
 }
+
+/* Batch studio peek: after Apply with other files open, the studio steps aside to show the result. */
+.bfs-peek-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(760px, calc(100vw - 32px));
+  padding: 8px 10px 8px 14px;
+  background: var(--bg-panel);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  font-size: 12.5px;
+  color: var(--text-main);
+}
+.bfs-peek-text { flex: 1 1 auto; line-height: 1.35; }
+.bfs-peek-bar .btn-primary { white-space: nowrap; }

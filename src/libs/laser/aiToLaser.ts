@@ -300,6 +300,8 @@ export interface AiLaserStats {
   cornersBlunted: number;
   /** Laser-Heal: thin slits moved to SCORE as a centre line. */
   slitsToScore: number;
+  /** Laser-Heal: source paths whose arc fit reduced the node count (engine-made bridge loops excluded). */
+  curvesSimplified: number;
   widthMm: number;
   heightMm: number;
   scaleApplied: number;
@@ -352,7 +354,9 @@ export type AiLaserChangeSub =
   | 'micro-hole'
   | 'notch'
   | 'corner'
-  | 'slit';
+  | 'slit'
+  /** Smoothed path whose arc fit really reduced its node count (Laser-Heal "over-detailed curve"). */
+  | 'simplified';
 
 /** One located change (in output mm coordinates, Y up). Computed once per processing run. */
 export interface AiLaserChange {
@@ -6229,6 +6233,10 @@ export function prepareAiForLaser(
   };
   const chgTags = new Map<CadEntity, ChgTag>();
   const smoothedEntities = new Set<CadEntity>();
+  /** Smoothed outputs that are real simplifications of an over-detailed source path (Laser-Heal `smooth`). */
+  const simplifiedEntities = new Set<CadEntity>();
+  /** Ids of loops the engine made itself (stencil-bridged outlines): re-fitting them is not a source finding. */
+  const engineMadeIds = new Set<string>();
   const changeList: AiLaserChange[] = [];
   const changeCounts: Record<AiLaserChangeKind, number> = {
     removed: 0,
@@ -6331,6 +6339,7 @@ export function prepareAiForLaser(
       chgTags.set(to, t);
     }
     if (smoothedEntities.has(from)) smoothedEntities.add(to);
+    if (simplifiedEntities.has(from)) simplifiedEntities.add(to);
   };
 
   // 3b. Laser-Heal (F-002): dust, micro-holes and thin slits — on the input geometry, before any joining.
@@ -7428,6 +7437,7 @@ export function prepareAiForLaser(
               for (const loop of bridgedLoops) {
                 if (loop.length < 3) continue;
                 const newId = createId();
+                engineMadeIds.add(newId);
                 if (bridgeCurved) curvedSourceIds.add(newId);
                 const bridgedEnt: CadEntity = {
                   id: newId,
@@ -7463,6 +7473,12 @@ export function prepareAiForLaser(
   }
 
   // 9. Curve Optimization (Smooth Tangent Arc Fitting & Micro-Segment Cleanup)
+  const markSmoothed = (src: CadEntity, r: { entity: CadEntity; arcsFitted: number }, out: CadEntity) => {
+    if (r.arcsFitted <= 0) return;
+    smoothedEntities.add(out);
+    // Converting an exact curve (circle, Bézier) or an engine-made bridge loop to arcs is format work, not a repair.
+    if (!engineMadeIds.has(src.id) && countEntityVertices(r.entity) < countEntityVertices(src)) simplifiedEntities.add(out);
+  };
   let microSegmentsRemoved = 0;
   let arcsFitted = 0;
   let curveSamplingTruncated = false;
@@ -7480,7 +7496,7 @@ export function prepareAiForLaser(
     if (r.samplingTruncated) curveSamplingTruncated = true;
     const styledCut = styleEntityForRole(r.entity, 'cut');
     carryTag(item.entity, styledCut);
-    if (r.arcsFitted > 0) smoothedEntities.add(styledCut);
+    markSmoothed(item.entity, r, styledCut);
     optCutClosed.push({ entity: styledCut, sourceLayer: item.sourceLayer });
   }
   const optCutOpen: CadEntity[] = [];
@@ -7497,7 +7513,7 @@ export function prepareAiForLaser(
     if (r.samplingTruncated) curveSamplingTruncated = true;
     const styledOpen = styleEntityForRole(r.entity, 'cut');
     carryTag(item.entity, styledOpen);
-    if (r.arcsFitted > 0) smoothedEntities.add(styledOpen);
+    markSmoothed(item.entity, r, styledOpen);
     optCutOpen.push(styledOpen);
   }
   const optScore: CadEntity[] = [];
@@ -7514,7 +7530,7 @@ export function prepareAiForLaser(
     if (r.samplingTruncated) curveSamplingTruncated = true;
     const styledScore = styleEntityForRole(r.entity, 'score');
     carryTag(e, styledScore);
-    if (r.arcsFitted > 0) smoothedEntities.add(styledScore);
+    markSmoothed(e, r, styledScore);
     optScore.push(styledScore);
   }
   const optEngrave: CadEntity[] = [];
@@ -7531,7 +7547,7 @@ export function prepareAiForLaser(
     if (r.samplingTruncated) curveSamplingTruncated = true;
     const styledEngrave = styleEntityForRole(r.entity, 'engrave');
     carryTag(e, styledEngrave);
-    if (r.arcsFitted > 0) smoothedEntities.add(styledEngrave);
+    markSmoothed(e, r, styledEngrave);
     optEngrave.push(styledEngrave);
   }
 
@@ -7709,6 +7725,7 @@ export function prepareAiForLaser(
   let verticesAfter = 0;
 
   // One pass over the output: preview path + change tag + located change items (bbox only for changed paths).
+  let curvesSimplified = 0;
   const pushAfter = (e: CadEntity, role: Exclude<AiLaserRole, 'ignore'>) => {
     verticesAfter += countEntityVertices(e);
     const d = entityToPreviewD(e, previewTol);
@@ -7725,7 +7742,9 @@ export function prepareAiForLaser(
     }
     if (smooth) {
       const box = entBox();
-      if (box) pushChange({ kind: 'smoothed', sub: 'arcs', at: bboxCenter(box), bbox: box });
+      const simplified = simplifiedEntities.has(e);
+      if (simplified) curvesSimplified++;
+      if (box) pushChange({ kind: 'smoothed', sub: simplified ? 'simplified' : 'arcs', at: bboxCenter(box), bbox: box });
       else changeCounts.smoothed++;
     }
     if (openEnds) {
@@ -7984,7 +8003,7 @@ export function prepareAiForLaser(
         ? `Tilpassede ${pl(arcsFitted, '', '', 'glat cirkelbue', 'glatte cirkelbuer')} (afvigelse ≤ ${options.curveToleranceMm} mm; knuder ${verticesBefore} → ${verticesAfter}).`
         : `Fitted ${pl(arcsFitted, 'smooth tangent circular arc', 'smooth tangent circular arcs', '', '')} (chord error <= ${options.curveToleranceMm} mm; nodes ${verticesBefore} -> ${verticesAfter}).`,
     );
-    noteLinks.push({ kind: 'smoothed', subs: ['arcs'] });
+    noteLinks.push({ kind: 'smoothed', subs: ['arcs', 'simplified'] });
   }
   if (Math.abs(scaleApplied - 1) > 1e-4) {
     notes.push(
@@ -8034,6 +8053,7 @@ export function prepareAiForLaser(
     notchesRemoved,
     cornersBlunted,
     slitsToScore,
+    curvesSimplified,
     widthMm,
     heightMm,
     scaleApplied,

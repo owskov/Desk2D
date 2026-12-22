@@ -75,6 +75,10 @@ export interface AiToLaserDialogProps {
   onDownload: (blob: Blob, fileName: string) => void;
   onLog: (msg: string) => void;
   onClose: () => void;
+  /** Studio stepped aside after Apply (other files still open) — the App releases its modal lock meanwhile. */
+  onPeekChange?: (peeking: boolean) => void;
+  /** App's park state (see `onPeekChange`); false again brings the studio back. */
+  peeking?: boolean;
 }
 
 /** Before-view problem marks: theme-aware CSS tokens shared by the drawing and its legend. */
@@ -1133,6 +1137,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       } else if (item.status === 'error' || !findings) {
         statusKind = 'err';
         status = tr("This file could not be analysed — see the error in the list.");
+      } else if (res && res.allEntities.length === 0) {
+        statusKind = 'err';
+        status = tr("Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.");
       } else if (total === 0) {
         statusKind = 'ok';
         status = tr("No problems found for this kerf — the file is already clean. “Apply plan” still sorts the paths onto CUT / SCORE / ENGRAVE.");
@@ -1612,6 +1619,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       onClose={onClose}
       onDownload={onDownload}
       onLog={onLog}
+      onPeekChange={props.onPeekChange}
+      peeking={props.peeking}
     />
   );
 }

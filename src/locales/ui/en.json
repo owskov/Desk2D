@@ -4292,5 +4292,8 @@
   "Wait until the analysis is finished.": "Wait until the analysis is finished.",
   "Width of the laser cut (kerf). Typical 0.1–0.3 mm. The recommended values follow it.": "Width of the laser cut (kerf). Typical 0.1–0.3 mm. The recommended values follow it.",
   "Your value": "Your value",
-  "skipped": "skipped"
+  "skipped": "skipped",
+  "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.",
+  "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.",
+  "Back to {v0}": "Back to {v0}"
 }

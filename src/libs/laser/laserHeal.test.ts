@@ -305,4 +305,21 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     const clean = prepareAiForLaser(docWith([rect(0, 0, 50, 50), rect(10, 10, 10, 10)]), applyLaserHealPlan(getAiLaserPreset('auto'), plan, true));
     expect(Object.values(laserHealFindings(clean)).every((v) => v === 0)).toBe(true);
   });
+
+  it('smooth: exact circles and engine-made bridge loops are not "over-detailed"; a dense polyline arc is (user test R1)', () => {
+    const plan = createLaserHealPlan();
+    const all = applyLaserHealPlan(getAiLaserPreset('auto'), plan, true);
+    // Coaster: ring (two circles) with a loose square inside — the square needs bridges, nothing is over-detailed.
+    const coaster = prepareAiForLaser(docWith([circle(50, 50, 40), circle(50, 50, 30), rect(35, 35, 30, 30)]), all);
+    const fc = laserHealFindings(coaster);
+    expect(fc.smooth).toBe(0);
+    expect(fc.bridges).toBe(1);
+    expect(coaster.stats.arcsFitted).toBeGreaterThan(0); // the bridged ring is still fitted to arcs for the output
+    // A half circle drawn as 60 tiny straight segments: arc fitting removes most of the nodes → one finding.
+    const dense: Array<[number, number]> = [];
+    for (let i = 0; i <= 60; i++) dense.push([50 + 20 * Math.cos((Math.PI * i) / 60), 10 + 20 * Math.sin((Math.PI * i) / 60)]);
+    const res = prepareAiForLaser(docWith([poly(dense, true)]), all);
+    expect(laserHealFindings(res).smooth).toBe(1);
+    expect(res.preview.changes.some((c) => c.kind === 'smoothed' && c.sub === 'simplified')).toBe(true);
+  });
 });

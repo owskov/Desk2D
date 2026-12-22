@@ -4292,5 +4292,8 @@
   "Wait until the analysis is finished.": "Vänta tills analysen är klar.",
   "Width of the laser cut (kerf). Typical 0.1–0.3 mm. The recommended values follow it.": "Bredden på lasersnittet (kerf). Vanligen 0,1–0,3 mm. De rekommenderade värdena följer den.",
   "Your value": "Ditt värde",
-  "skipped": "hoppas över"
+  "skipped": "hoppas över",
+  "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Inget att skära här: filen eller markeringen har inga linjer, kurvor eller former (text skärs inte). Markera geometri i ritningen, eller lägg till en annan fil.",
+  "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Tillämpat — resultatet visas i ritningen (Ctrl+Z ångrar). Dina andra filer finns kvar i studion.",
+  "Back to {v0}": "Tillbaka till {v0}"
 }

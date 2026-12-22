@@ -4292,5 +4292,8 @@
   "Wait until the analysis is finished.": "Aguarde até a análise terminar.",
   "Width of the laser cut (kerf). Typical 0.1–0.3 mm. The recommended values follow it.": "Largura do corte laser (kerf). Normalmente 0,1–0,3 mm. Os valores recomendados acompanham-na.",
   "Your value": "O seu valor",
-  "skipped": "ignorado"
+  "skipped": "ignorado",
+  "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Nada para cortar aqui: o ficheiro ou a seleção não tem linhas, curvas nem formas (o texto não é cortado). Selecione geometria no desenho ou adicione outro ficheiro.",
+  "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Aplicado — o resultado é mostrado no desenho (Ctrl+Z anula). Os seus outros ficheiros continuam no estúdio.",
+  "Back to {v0}": "Voltar a {v0}"
 }

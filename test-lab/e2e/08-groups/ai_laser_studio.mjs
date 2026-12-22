@@ -136,6 +136,11 @@ const LASER_HEAL_CLEAN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="80m
   </g>
 </svg>
 `;
+// Synthetic text-only label (CC0): nothing a laser can cut.
+const LASER_HEAL_TEXT_ONLY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="20mm" viewBox="0 0 80 20">
+  <text x="5" y="14" font-size="10">HELLO</text>
+</svg>
+`;
 const LASER_HEAL_RULES = ['dust', 'gaps', 'microHoles', 'duplicates', 'corners', 'smooth', 'slits', 'bridges'];
 
 export default {
@@ -418,12 +423,39 @@ export default {
         const afterVerbApplyDoc = await ctx.getActiveDoc(page);
         assert(afterVerbApplyDoc.entities.some((e) => e.layer === 'CUT'), 'Verb-first Apply on uploaded .ai did not add CUT entities to blank drawing');
 
+        // Other files are still in the batch: the studio steps aside so the applied result is visible (§7.3),
+        // and a bar brings the batch back (user test R1 of Laser-Heal).
+        const peekBar = page.locator('[data-testid="bfs-peek-bar"]');
+        await peekBar.waitFor({ state: 'visible', timeout: 4000 });
+        assert(!(await studio.isVisible()), 'After Apply with other files open, the studio must not cover the result');
+        const peekPx = await page.evaluate(() => {
+          const c = document.querySelector('[data-testid="cad-viewport"] canvas');
+          const g = c && c.getContext('2d');
+          if (!g) return 0;
+          const d = g.getImageData(0, 0, c.width, c.height).data;
+          let n = 0;
+          for (let i = 0; i < d.length; i += 16) if (Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) + Math.abs(d[i + 2] - d[2]) > 25) n++;
+          return n;
+        });
+        assert(peekPx > 50, `Applied result must be visible on the canvas while the studio steps aside (${peekPx} px)`);
+        // Undo works on the canvas while the studio waits; Redo brings the result back.
+        const nApplied = afterVerbApplyDoc.entities.length;
+        await page.mouse.click(640, 400);
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 4000 });
+        await page.keyboard.press('Control+y');
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, nApplied, { timeout: 4000 });
+        await page.locator('[data-testid="bfs-peek-back"]').click();
+        await studio.waitFor({ state: 'visible', timeout: 4000 });
+        assert((await page.locator('[data-testid="bfs-row"]').count()) === 2, 'Back to the studio keeps both batch files');
+        assert((await peekBar.count()) === 0, 'Peek bar goes away when the studio is back');
+
         // Close studio cleanly via Escape and undo verb-first apply back to clean drawing
         await page.keyboard.press('Escape');
         await studio.waitFor({ state: 'detached', timeout: 4000 });
         await page.keyboard.press('Control+z');
         await ctx.waitRaf(page);
-        return `Verb-first 1280x720 AILASER verified role="dialog", zero Slider clipping, presets (Cut Only + Exact Curves->R2000), direct single-file SVG without Report, DXF R12 ZIP & verb-first Apply+Undo`;
+        return `Verb-first 1280x720 AILASER verified role="dialog", zero Slider clipping, presets (Cut Only + Exact Curves->R2000), direct single-file SVG without Report, DXF R12 ZIP & verb-first Apply (studio steps aside, result visible, Undo/Redo, Back keeps 2 files)+Undo`;
       });
 
       await ctx.recordStep(
@@ -1160,7 +1192,7 @@ export default {
 
       await ctx.recordStep(
         'Laser-Heal Zero Findings: Clear Message, Not Silent Success',
-        'Tools -> AI -> Laser -> drop clean SVG -> plan says no problems -> Esc closes',
+        'Tools -> AI -> Laser -> drop clean SVG -> plan says no problems -> text-only file (nothing to cut) -> add demo -> Apply plan (studio steps aside) -> Tools -> AI -> Laser (back) -> Esc',
         'AILASER (Laser-Heal)',
         async () => {
           const studio = await openAilaser();
@@ -1175,11 +1207,43 @@ export default {
           const text = await st.innerText();
           assert(/No problems found/.test(text) && (await st.evaluate((el) => el.classList.contains('ok'))), `Zero findings needs a clear message: "${text}"`);
           assert(await page.locator('[data-testid="ailaser-heal-apply"]').isEnabled(), 'Apply plan stays available (layer sorting) for a clean file');
+
+          // A file with only text: a clear "nothing to cut" message, and both Apply buttons look disabled.
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'text-only.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LASER_HEAL_TEXT_ONLY_SVG, 'utf8'),
+          });
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'text-only' }).first().click();
+          await page.waitForFunction(() => /Nothing to cut here/.test(document.querySelector('[data-testid="ailaser-heal-status"]')?.textContent || ''), null, { timeout: 8000 })
+            .catch(async () => { throw new Error(`Text-only file: status "${await st.innerText()}"`); });
+          assert(await st.evaluate((el) => el.classList.contains('err')), 'Text-only status must be an error, not "clean"');
+          for (const id of ['ailaser-heal-apply', 'bfs-apply-drawing']) {
+            const b = page.locator(`[data-testid="${id}"]`);
+            const look = await b.evaluate((el) => ({ disabled: el.disabled, opacity: Number(getComputedStyle(el).opacity) }));
+            assert(look.disabled && look.opacity < 0.6, `${id} must be disabled and look disabled for a text-only file: ${JSON.stringify(look)}`);
+          }
+
+          // Two files in the batch: Apply plan on the demo → the studio steps aside, the result is visible,
+          // and starting AI → Laser again brings the same studio (both files) back.
+          const n0 = (await summary()).entityCount;
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'laser-heal-demo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LASER_HEAL_DEMO_SVG, 'utf8'),
+          });
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'laser-heal-demo' }).first().click();
+          await waitHeal('dust', 3, 'Second file');
+          await page.locator('[data-testid="ailaser-heal-apply"]').click();
+          await page.locator('[data-testid="bfs-peek-bar"]').waitFor({ state: 'visible', timeout: 4000 });
+          assert(!(await studio.isVisible()), 'Studio must step aside after Apply plan with another file open');
+          assert((await summary()).entityCount > n0, 'Apply plan added the healed demo to the drawing');
+          await openAilaser();
+          assert((await page.locator('[data-testid="bfs-row"]').count()) === 3 && (await page.locator('[data-testid="bfs-peek-bar"]').count()) === 0,
+            'Starting AI → Laser again brings the same studio with all three files back');
           await page.keyboard.press('Escape');
           const confirm = page.locator('[data-testid="bfs-confirm-discard"]');
           if (await confirm.isVisible().catch(() => false)) await confirm.click();
           await studio.waitFor({ state: 'detached', timeout: 4000 });
-          return `Clean plate: 0 findings in all 8 rules, status "${text.slice(0, 60)}…", Esc closes`;
+          await page.keyboard.press('Control+z');
+          await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, n0, { timeout: 5000 });
+          return `Clean plate: 0 findings in all 8 rules, status "${text.slice(0, 60)}…"; + demo file: Apply plan → studio steps aside, text-only file says "Nothing to cut here" with disabled-looking Apply; Ribbon brings all 3 files back, Esc closes, Ctrl+Z`;
         },
       );
 
