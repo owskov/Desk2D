@@ -383,14 +383,44 @@ export function formatUi(template: string, vars: Record<string, string | number>
   );
 }
 
+/**
+ * Named HTML entities that legacy JSX extraction left in phrase keys and some
+ * locale values (JSX decodes them in text nodes, JS string literals do not).
+ * Keys keep the entity so lookups stay stable; only the displayed text is decoded.
+ */
+const UI_TEXT_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&',
+  apos: "'",
+  quot: '"',
+  lt: '<',
+  gt: '>',
+  nbsp: '\u00a0',
+  ldquo: '\u201c',
+  rdquo: '\u201d',
+  lsquo: '\u2018',
+  rsquo: '\u2019',
+  ndash: '\u2013',
+  mdash: '\u2014',
+  hellip: '\u2026',
+};
+const UI_TEXT_ENTITY_RE = /&([a-z]+);/g;
+
+/** Decode the known named entities in display text (single pass, so `&amp;lt;` → `&lt;`). */
+export function decodeUiText(text: string): string {
+  if (!text || !text.includes('&')) return text;
+  return text.replace(UI_TEXT_ENTITY_RE, (all, name: string) =>
+    Object.prototype.hasOwnProperty.call(UI_TEXT_ENTITIES, name) ? UI_TEXT_ENTITIES[name] : all,
+  );
+}
+
 /** Key-based translation lookup with English fallback. */
 export function tUi(key: string, lang: AppLanguage = 'en', fallback?: string): string {
   const dict = UI_TRANSLATIONS[lang];
   if (dict && Object.prototype.hasOwnProperty.call(dict, key)) {
-    return dict[key];
+    return decodeUiText(dict[key]);
   }
   if (Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key)) {
-    return UI_TRANSLATIONS.en[key];
+    return decodeUiText(UI_TRANSLATIONS.en[key]);
   }
   return fallback ?? key;
 }
@@ -401,20 +431,21 @@ export function tUi(key: string, lang: AppLanguage = 'en', fallback?: string): s
  * Pass `ctx` to disambiguate short CAD homonyms (e.g. `trUi('Close', lang, 'polyline')`).
  */
 export function trUi(text: string, lang: AppLanguage = 'en', ctx?: string): string {
-  // Legacy JSX extraction left escaped ampersands in phrase keys. Preserve the
-  // lookup key, but React text nodes need the literal character on fallback.
-  const fallback = text?.includes('&amp;') ? text.replaceAll('&amp;', '&') : text;
+  // Legacy JSX extraction left HTML entities (&amp;, &apos;, &ldquo; …) in phrase
+  // keys and some locale values. Preserve the lookup key, but React text nodes
+  // need the literal characters, both for the fallback and for the translation.
+  const fallback = decodeUiText(text);
   if (lang === 'en' || !text) return fallback;
   const dict = UI_TRANSLATIONS[lang];
   if (!dict) return fallback;
   if (ctx) {
     const ctxKey = `${ctx}::${text}`;
     if (Object.prototype.hasOwnProperty.call(dict, ctxKey)) {
-      return dict[ctxKey];
+      return decodeUiText(dict[ctxKey]);
     }
   }
   if (Object.prototype.hasOwnProperty.call(dict, text)) {
-    return dict[text];
+    return decodeUiText(dict[text]);
   }
   return fallback;
 }
@@ -434,9 +465,10 @@ export function trFmt(
  * while preserving the inline Danish wording as a fallback if not yet overridden in `da.json`.
  */
 export function trBi(en: string, da: string, lang: AppLanguage = 'en'): string {
-  if (lang === 'en') return en;
+  const source = decodeUiText(en);
+  if (lang === 'en') return source;
   const hit = trUi(en, lang);
-  return hit !== en ? hit : (lang === 'da' ? da : en);
+  return hit !== source ? hit : (lang === 'da' ? da : source);
 }
 
 export function readAppLanguage(storage?: PreferenceStorageLike | null): AppLanguage {
