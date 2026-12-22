@@ -1728,6 +1728,8 @@
   "dwgPalette.layer.many": "lagen {list}",
   "dwgPalette.objects.one": "1 object",
   "dwgPalette.objects.many": "{n} objecten",
+  "dwgPalette.objectsAlso": "Objecten met een eigen kleur krijgen ook de dichtstbijzijnde kleur: {list}.",
+  "dwgPalette.objectsOnly": "DWG kent maar 256 vaste kleuren, dus objecten met een eigen kleur krijgen de dichtstbijzijnde kleur: {list}.",
   "dwgPalette.more": "{n} andere (zie de opdrachtgeschiedenis)",
   "dwgPalette.log": "DWG-kleurenpalet · {text}",
   "dwgPalette.file": "{file} gebruikt een kleurenpalet.",

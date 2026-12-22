@@ -1728,6 +1728,8 @@
   "dwgPalette.layer.many": "图层 {list}",
   "dwgPalette.objects.one": "1 个对象",
   "dwgPalette.objects.many": "{n} 个对象",
+  "dwgPalette.objectsAlso": "使用自身颜色的对象也使用最接近的颜色：{list}。",
+  "dwgPalette.objectsOnly": "DWG 只有 256 种固定颜色，因此使用自身颜色的对象使用最接近的颜色：{list}。",
   "dwgPalette.more": "另外 {n} 个（见命令历史）",
   "dwgPalette.log": "DWG 调色板 · {text}",
   "dwgPalette.file": "{file} 使用调色板。",

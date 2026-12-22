@@ -47,9 +47,9 @@ it('names the layers and objects whose colors change in the DWG palette', () => 
   const quiet = serializeDrawingDwg(one).notices[0];
   expect(quiet).toMatch(/^TrueColor mapped to indexed colors \(empty layer ".+" #123457 → ACI \d+\)$/);
   const empty = { fileName: 'Plate.dwg', notices: [quiet], pendingBlock: false };
-  expect(copyWarning([empty], 'da')).toMatch(new RegExp('^Plate\\.dwg bruger en farvepalet\\. DWG har kun 256 faste farver, så tomme lag får den nærmeste farve: "'
+  expect(copyWarning([empty], 'da')).toMatch(new RegExp('^Plate\\.dwg bruger DWG\'s faste farvepalet\\. DWG har kun 256 faste farver, så tomme lag får den nærmeste farve: "'
     + name + '" \\(#123457 → ACI \\d+\\)\\. Gem også som \\.f2d'));
-  expect(copyWarning([empty], 'en')).toMatch(new RegExp('^Plate\\.dwg uses a palette\\. DWG has only 256 fixed colors, so empty layers get the nearest color: "'
+  expect(copyWarning([empty], 'en')).toMatch(new RegExp('^Plate\\.dwg uses the fixed DWG color palette\\. DWG has only 256 fixed colors, so empty layers get the nearest color: "'
     + name + '" \\(#123457 → ACI \\d+\\)\\.'));
   expect(saveDetail(quiet, 'da')).toMatch(/^DWG-farvepalet · DWG har kun 256 faste farver, så tomme lag får den nærmeste farve: /);
   // A line on the layer makes the change visible: the layer is named with its color before and after.
@@ -57,33 +57,47 @@ it('names the layers and objects whose colors change in the DWG palette', () => 
   const drawn = serializeDrawingDwg({ ...one, entities: [line] }).notices[0];
   expect(drawn).toMatch(/^TrueColor mapped to indexed colors \(layer ".+" #123457 → ACI \d+\)$/);
   const single = { fileName: 'Plate.dwg', notices: [drawn], pendingBlock: false };
-  expect(copyWarning([single], 'da')).toMatch(new RegExp('bruger en farvepalet\\. DWG har kun 256 faste farver, så den nærmeste farve bruges for laget "' + name + '" \\(#123457 → '));
-  expect(copyWarning([single], 'en')).toContain('uses a palette. DWG has only 256 fixed colors, so the nearest color is used for layer "' + name + '" (#123457 → ');
+  expect(copyWarning([single], 'da')).toMatch(new RegExp('bruger DWG\'s faste farvepalet\\. DWG har kun 256 faste farver, så den nærmeste farve bruges for laget "' + name + '" \\(#123457 → '));
+  expect(copyWarning([single], 'en')).toContain('uses the fixed DWG color palette. DWG has only 256 fixed colors, so the nearest color is used for layer "' + name + '" (#123457 → ');
   expect(copyWarning([single], 'da')).not.toContain('kommandologgen');
   const blue = (n: string) => ({ name: n, from: '#58a6ff', to: 4 });
-  const many = paletteNote([blue('A'), blue('B "x"; 2 objects'), blue('C'), blue('D'), blue('G')], 1, [blue('E'), { name: 'F', from: '#123457', to: 160 }]);
-  // On screen: three layers, then the rest are counted with a pointer to the command history.
-  expect(copyWarning([{ ...single, notices: [many] }], 'da')).toContain('den nærmeste farve bruges for lagene "A" (#58a6ff → cyan (ACI 4)), '
-    + '"B "x"; 2 objects" (#58a6ff → cyan (ACI 4)), "C" (#58a6ff → cyan (ACI 4)) og 2 andre (se kommandologgen) og 1 objekt. '
-    + 'Tomme lag får også den nærmeste farve: "E" (#58a6ff → cyan (ACI 4)) og "F" (#123457 → ACI 160).');
-  // In the command history: every layer with its colors, nothing abbreviated.
-  expect(saveDetail(many, 'en')).toBe('DWG palette · DWG has only 256 fixed colors, so the nearest color is used for layers "A" (#58a6ff → cyan (ACI 4)), '
-    + '"B "x"; 2 objects" (#58a6ff → cyan (ACI 4)), "C" (#58a6ff → cyan (ACI 4)), "D" (#58a6ff → cyan (ACI 4)), and "G" (#58a6ff → cyan (ACI 4)) and 1 object. '
-    + 'Empty layers also get the nearest color: "E" (#58a6ff → cyan (ACI 4)) and "F" (#123457 → ACI 160).');
+  const ten = 'ABCDEFGHIJ'.split('').map(blue);
+  const eleven = [...ten, blue('K')];
+  const objects = [{ count: 1, from: '#123457', to: 160 }, { count: 2, from: '#0000fe', to: 5 }];
+  const many = paletteNote([...eleven.slice(0, 2), blue('B "x"; objects 2 × #000000 → ACI 7'), ...eleven.slice(2)], objects,
+    [blue('E2'), { name: 'F2', from: '#123457', to: 160 }]);
+  const onScreen = copyWarning([{ ...single, notices: [many] }], 'da');
+  // On screen (the notice grows with its text): up to ten layers; with more, eight and the rest counted with a pointer.
+  expect(onScreen).toContain('den nærmeste farve bruges for lagene "A" (#58a6ff → cyan (ACI 4)), "B" (#58a6ff → cyan (ACI 4)), '
+    + '"B "x"; objects 2 × #000000 → ACI 7" (#58a6ff → cyan (ACI 4)), ');
+  expect(onScreen).toContain(' og 4 andre (se kommandologgen). ');
+  // Objects get their own sentence with color before and after per color: never "… and "G" (…) and 1 object".
+  expect(onScreen).toContain('. Objekter med egen farve får også den nærmeste farve: 1 objekt (#123457 → ACI 160) og 2 objekter (#0000fe → blå (ACI 5)). '
+    + 'Tomme lag får også den nærmeste farve: "E2" (#58a6ff → cyan (ACI 4)) og "F2" (#123457 → ACI 160).');
+  // Ten layers fit on screen without abbreviation.
+  const tenOnScreen = copyWarning([{ ...single, notices: [paletteNote(ten, 0)] }], 'en');
+  expect(tenOnScreen).toContain('layers "A" (#58a6ff → cyan (ACI 4)), ');
+  expect(tenOnScreen).toContain(', and "J" (#58a6ff → cyan (ACI 4)).');
+  expect(tenOnScreen).not.toContain('more');
+  // In the command history: every layer and object color with before and after, nothing abbreviated.
+  const history = saveDetail(many, 'en');
+  expect(history).toMatch(/^DWG palette · DWG has only 256 fixed colors, so the nearest color is used for layers "A" \(#58a6ff → cyan \(ACI 4\)\), /);
+  expect(history).toContain(', and "K" (#58a6ff → cyan (ACI 4)). Objects with their own color also get the nearest color: '
+    + '1 object (#123457 → ACI 160) and 2 objects (#0000fe → blue (ACI 5)). Empty layers also get the nearest color: "E2" (#58a6ff → cyan (ACI 4)) and "F2" (#123457 → ACI 160).');
   expect(saveDetail(many, 'da')).not.toMatch(/andre|andet/);
   // The copy of the notice in the command history follows the full detail line: it never repeats or abbreviates the list.
   expect(copyWarning([{ ...single, notices: [many] }], 'da', { log: true })).toBe('Gem også som .f2d for at bevare Desk2D-data.');
   expect(copyWarning([{ ...single, notices: [many] }], 'en', { log: true })).toBe('Also save as .f2d to retain Desk2D data.');
   expect(copyWarning([single, { ...single, fileName: 'B.dwg' }], 'da', { log: true, zip: true })).toBe('ZIP · Plate.dwg, B.dwg. Gem også som .f2d for at bevare Desk2D-data.');
   expect(copyWarning([{ ...single, notices: [many], pendingBlock: true }], 'en', { log: true })).toBe('Pending block edits are excluded. Save the block (BSAVE), then save the drawing again. Also save as .f2d to retain Desk2D data.');
-  // Four layers fit on screen without abbreviation.
-  expect(copyWarning([{ ...single, notices: [paletteNote([blue('A'), blue('B'), blue('C'), blue('D')], 0)] }], 'da'))
-    .toContain('lagene "A" (#58a6ff → cyan (ACI 4)), "B" (#58a6ff → cyan (ACI 4)), "C" (#58a6ff → cyan (ACI 4)) og "D" (#58a6ff → cyan (ACI 4)).');
-  expect(copyWarning([{ ...single, notices: [paletteNote([], 2)] }], 'en')).toContain('the nearest color is used for 2 objects.');
+  // Only objects: their own opening sentence. An older note with only a count still reads.
+  expect(copyWarning([{ ...single, notices: [paletteNote([], objects.slice(0, 1))] }], 'en'))
+    .toContain('DWG has only 256 fixed colors, so objects with their own color get the nearest color: 1 object (#123457 → ACI 160).');
+  expect(copyWarning([{ ...single, notices: [paletteNote([], 2)] }], 'en')).toContain('objects with their own color get the nearest color: 2 objects.');
   expect(saveDetail(paletteNote([{ name: 'A', from: '#123457', to: 160 }, blue('B')], 0), 'da'))
     .toBe('DWG-farvepalet · DWG har kun 256 faste farver, så den nærmeste farve bruges for lagene "A" (#123457 → ACI 160) og "B" (#58a6ff → cyan (ACI 4)).');
   expect(saveDetail(paletteNote([blue('A')], 3), 'en'))
-    .toBe('DWG palette · DWG has only 256 fixed colors, so the nearest color is used for layer "A" (#58a6ff → cyan (ACI 4)) and 3 objects.');
+    .toBe('DWG palette · DWG has only 256 fixed colors, so the nearest color is used for layer "A" (#58a6ff → cyan (ACI 4)). Objects with their own color also get the nearest color: 3 objects.');
   expect(saveDetail(paletteNotice + ' (garbled)', 'en')).toBe(paletteNotice + ' (garbled)');
   expect(saveDetail(standardPaletteNotice + ' (garbled)', 'en')).toBe(standardPaletteNotice + ' (garbled)');
   expect(copyWarning([single, { ...single, fileName: 'B.dwg' }], 'da')).toContain('DWG-filerne bruger en farvepalet. Lag og objekter kan skifte farve.');
@@ -119,15 +133,17 @@ it('only logs empty standard layers that keep their default color', () => {
   expect(mine.notices).toEqual([paletteNote([], 0, [{ name: 'Skilte', from: '#38bdf8', to: 4 }])]);
   expect(copyWarning([{ fileName: 'Plate.dwg', notices: mine.notices, pendingBlock: false }], 'en'))
     .toContain('DWG has only 256 fixed colors, so empty layers get the nearest color: "Skilte" (#38bdf8 → cyan (ACI 4)).');
-  // An object with its own color is the user's choice too.
+  // An object with its own color is the user's choice too: counted per color, with its colors before and after.
   const red = { id: 'l2', type: 'line', layer: '0', color: '#123457', p1: { x: 0, y: 0 }, p2: { x: 1, y: 0 } } as never;
-  expect(serializeDrawingDwg({ ...blank, entities: [red] }).notices).toEqual([paletteNote([], 1)]);
+  const reds = [red, { ...(red as object), id: 'l3', color: '#123457' }, { ...(red as object), id: 'l4', color: '#0000FE' }] as never[];
+  expect(serializeDrawingDwg({ ...blank, entities: reds }).notices)
+    .toEqual([paletteNote([], [{ count: 2, from: '#123457', to: 159 }, { count: 1, from: '#0000fe', to: 170 }])]);
 });
 
 const otherUi: Record<string, Record<string, string>> = { de: deUi, es: esUi, fr: frUi, it: itUi, nl: nlUi, no: noUi, pl: plUi, pt: ptUi, sv: svUi, tr: trUi, zh: zhUi };
 it.each(Object.keys(otherUi))('has the DWG palette keys in %s', lang => {
   const en = Object.keys(enUi).filter(k => k.startsWith('dwgPalette.'));
-  expect(en).toHaveLength(20);
+  expect(en).toHaveLength(22);
   for (const key of en) expect(otherUi[lang][key]?.trim(), key).toBeTruthy();
 });
 
@@ -174,7 +190,7 @@ it('keeps placement parameters, block names and file diagnostics intact in the D
 it('identifies the affected file in a mixed archive without implying a verified write', () => {
   const text = copyWarning([plate, project], 'da', { zip: true, closing: true });
   expect(text).toContain('ZIP · Plate.dwg, Notes.f2d');
-  expect(text).toContain('Plate.dwg bruger en farvepalet');
+  expect(text).toContain('Plate.dwg bruger DWG\'s faste farvepalet');
   expect(text).toContain('stadig åbne');
   expect(text).not.toMatch(/BSAVE|tabsfri|intet datatab/i);
 });

@@ -1728,6 +1728,8 @@
   "dwgPalette.layer.many": "Layer {list}",
   "dwgPalette.objects.one": "1 Objekt",
   "dwgPalette.objects.many": "{n} Objekte",
+  "dwgPalette.objectsAlso": "Objekte mit eigener Farbe erhalten ebenfalls die nächstliegende Farbe: {list}.",
+  "dwgPalette.objectsOnly": "DWG kennt nur 256 feste Farben, daher erhalten Objekte mit eigener Farbe die nächstliegende Farbe: {list}.",
   "dwgPalette.more": "{n} weitere (siehe Befehlsverlauf)",
   "dwgPalette.log": "DWG-Farbpalette · {text}",
   "dwgPalette.file": "{file} verwendet eine Farbpalette.",

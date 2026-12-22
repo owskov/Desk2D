@@ -36,18 +36,22 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   if (doc.constraints?.length || doc.parameters?.length) notices.push('Parametric data omitted');
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
   if (doc.traces?.length || doc.layerStates?.length || Object.keys(doc.groups ?? {}).length) notices.push('Drawing metadata omitted');
-  // Name the actual cause: the layers with their colors before and after, and the number of objects, whose color has no
-  // exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
+  // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
+  // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
   // color are only logged: the user never chose those colors and nothing in the drawing changes appearance.
   const lists = [doc.entities, ...doc.layouts.map(l => l.paperEntities), ...Object.values(doc.blocks).map(b => b.entities)];
   const used = new Set<string>();
-  let objects = 0;
+  const objectColors = new Map<string, number>();
   for (const list of lists) {
     for (const e of list ?? []) {
       used.add(e.layer);
-      if (changesColor(e)) objects++;
+      if (changesColor(e)) {
+        const from = e.color!.trim().toLowerCase();
+        objectColors.set(from, (objectColors.get(from) ?? 0) + 1);
+      }
     }
   }
+  const objects = [...objectColors].map(([from, count]) => ({ count, from, to: hexToClosestAci(from) }));
   const change = (l: Layer) => {
     const from = l.color.trim().toLowerCase();
     return { name: l.name, from, to: hexToClosestAci(from) };
@@ -56,7 +60,7 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   const layers = changed.filter(l => used.has(l.name)).map(change);
   const empty = changed.filter(l => !used.has(l.name) && !isStandard(l)).map(change);
   const standard = changed.filter(l => !used.has(l.name) && isStandard(l)).map(change);
-  if (layers.length || objects || empty.length) notices.push(paletteNote(layers, objects, empty));
+  if (layers.length || objects.length || empty.length) notices.push(paletteNote(layers, objects, empty));
   return { bytes: report.bytes, notices, info: standard.length ? [standardPaletteNote(standard)] : [] };
 }
 

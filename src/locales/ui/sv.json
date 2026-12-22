@@ -1728,6 +1728,8 @@
   "dwgPalette.layer.many": "lagren {list}",
   "dwgPalette.objects.one": "1 objekt",
   "dwgPalette.objects.many": "{n} objekt",
+  "dwgPalette.objectsAlso": "Objekt med egen färg får också närmaste färg: {list}.",
+  "dwgPalette.objectsOnly": "DWG har bara 256 fasta färger, så objekt med egen färg får närmaste färg: {list}.",
   "dwgPalette.more": "{n} till (se kommandohistoriken)",
   "dwgPalette.log": "DWG-färgpalett · {text}",
   "dwgPalette.file": "{file} använder en färgpalett.",

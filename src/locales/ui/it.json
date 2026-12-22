@@ -1728,6 +1728,8 @@
   "dwgPalette.layer.many": "i layer {list}",
   "dwgPalette.objects.one": "1 oggetto",
   "dwgPalette.objects.many": "{n} oggetti",
+  "dwgPalette.objectsAlso": "Anche gli oggetti con un colore proprio ricevono il colore più vicino: {list}.",
+  "dwgPalette.objectsOnly": "Il DWG ha solo 256 colori fissi, quindi gli oggetti con un colore proprio ricevono il colore più vicino: {list}.",
   "dwgPalette.more": "altri {n} (vedi la cronologia dei comandi)",
   "dwgPalette.log": "Tavolozza DWG · {text}",
   "dwgPalette.file": "{file} usa una tavolozza di colori.",

@@ -1728,6 +1728,8 @@
   "dwgPalette.layer.many": "warstwy {list}",
   "dwgPalette.objects.one": "1 obiekt",
   "dwgPalette.objects.many": "obiekty: {n}",
+  "dwgPalette.objectsAlso": "Obiekty z własnym kolorem też otrzymują najbliższy kolor: {list}.",
+  "dwgPalette.objectsOnly": "DWG ma tylko 256 stałych kolorów, więc obiekty z własnym kolorem otrzymują najbliższy kolor: {list}.",
   "dwgPalette.more": "jeszcze {n} (zobacz historię poleceń)",
   "dwgPalette.log": "Paleta DWG · {text}",
   "dwgPalette.file": "{file} używa palety kolorów.",

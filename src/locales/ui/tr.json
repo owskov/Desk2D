@@ -1728,6 +1728,8 @@
   "dwgPalette.layer.many": "katmanlar {list}",
   "dwgPalette.objects.one": "1 nesne",
   "dwgPalette.objects.many": "{n} nesne",
+  "dwgPalette.objectsAlso": "Kendi rengi olan nesneler de en yakın rengi alır: {list}.",
+  "dwgPalette.objectsOnly": "DWG yalnızca 256 sabit renk içerir; bu nedenle kendi rengi olan nesneler en yakın rengi alır: {list}.",
   "dwgPalette.more": "{n} tane daha (komut geçmişine bakın)",
   "dwgPalette.log": "DWG paleti · {text}",
   "dwgPalette.file": "{file} bir renk paleti kullanıyor.",

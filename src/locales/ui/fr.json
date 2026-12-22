@@ -1728,6 +1728,8 @@
   "dwgPalette.layer.many": "les calques {list}",
   "dwgPalette.objects.one": "1 objet",
   "dwgPalette.objects.many": "{n} objets",
+  "dwgPalette.objectsAlso": "Les objets ayant leur propre couleur reçoivent aussi la couleur la plus proche : {list}.",
+  "dwgPalette.objectsOnly": "Le DWG n’a que 256 couleurs fixes ; les objets ayant leur propre couleur reçoivent donc la couleur la plus proche : {list}.",
   "dwgPalette.more": "{n} autres (voir l’historique des commandes)",
   "dwgPalette.log": "Palette DWG · {text}",
   "dwgPalette.file": "{file} utilise une palette de couleurs.",
