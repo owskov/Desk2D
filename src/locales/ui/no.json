@@ -4226,5 +4226,14 @@
   "File Format (DWG/DXF/PDF)": "Filformat (DWG/DXF/PDF)",
   "CNC / Laser / CAM": "CNC / Laser / CAM",
   "Parametric / Blocks": "Parametrisk / blokker",
-  "UI / Shortcuts": "Grensesnitt / snarveier"
+  "UI / Shortcuts": "Grensesnitt / snarveier",
+  "Click the center on the canvas (Esc to cancel)": "Klikk på sentrum i tegningen (Esc for å avbryte)",
+  "Pick center on canvas": "Velg sentrum i tegningen",
+  "Adjust values to preview copies on canvas": "Juster verdiene for å forhåndsvise kopier på tegningen",
+  "Polar Array ({count} items)": "Polar matrise ({count} elementer)",
+  "Edit Array ({count} items)": "Rediger matrise ({count} elementer)",
+  "Rectangular Array ({rows}×{cols})": "Rektangulær matrise ({rows}×{cols})",
+  "Path Array ({count} copies)": "Banematrise ({count} kopier)",
+  "Path Array (1 copy)": "Banematrise (1 kopi)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rader × kolonner må gi minst 2 elementer (1×1 lager ingen kopier)."
 }

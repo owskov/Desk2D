@@ -4226,5 +4226,14 @@
   "File Format (DWG/DXF/PDF)": "Formato de arquivo (DWG/DXF/PDF)",
   "CNC / Laser / CAM": "CNC / Laser / CAM",
   "Parametric / Blocks": "Paramétrico / blocos",
-  "UI / Shortcuts": "Interface / atalhos"
+  "UI / Shortcuts": "Interface / atalhos",
+  "Click the center on the canvas (Esc to cancel)": "Clique no centro na área de desenho (Esc para cancelar)",
+  "Pick center on canvas": "Escolher centro na área de desenho",
+  "Adjust values to preview copies on canvas": "Ajuste os valores para pré-visualizar as cópias no desenho",
+  "Polar Array ({count} items)": "Matriz polar ({count} itens)",
+  "Edit Array ({count} items)": "Editar matriz ({count} itens)",
+  "Rectangular Array ({rows}×{cols})": "Matriz retangular ({rows}×{cols})",
+  "Path Array ({count} copies)": "Matriz de caminho ({count} cópias)",
+  "Path Array (1 copy)": "Matriz de caminho (1 cópia)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Linhas × colunas deve dar pelo menos 2 itens (1×1 não cria cópias)."
 }

@@ -4226,5 +4226,14 @@
   "File Format (DWG/DXF/PDF)": "Bestandsformaat (DWG/DXF/PDF)",
   "CNC / Laser / CAM": "CNC / Laser / CAM",
   "Parametric / Blocks": "Parametrisch / blokken",
-  "UI / Shortcuts": "Interface / sneltoetsen"
+  "UI / Shortcuts": "Interface / sneltoetsen",
+  "Click the center on the canvas (Esc to cancel)": "Klik op het middelpunt op het canvas (Esc om te annuleren)",
+  "Pick center on canvas": "Kies het middelpunt op het canvas",
+  "Adjust values to preview copies on canvas": "Pas waarden aan om kopieën op de tekening vooraf te bekijken",
+  "Polar Array ({count} items)": "Polaire reeks ({count} items)",
+  "Edit Array ({count} items)": "Reeks bewerken ({count} items)",
+  "Rectangular Array ({rows}×{cols})": "Rechthoekige reeks ({rows}×{cols})",
+  "Path Array ({count} copies)": "Padreeks ({count} kopieën)",
+  "Path Array (1 copy)": "Padreeks (1 kopie)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rijen × kolommen moet minstens 2 items opleveren (1×1 maakt geen kopieën)."
 }

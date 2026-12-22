@@ -12,8 +12,9 @@ import {
 const NUMBERISH = /^[\s0-9.,+\-−eE]*$/;
 
 /**
- * While a dialog has a number field holding text that is not a number (e.g. a pasted "1,25.5"), its primary
- * buttons (Save / Apply / Place) do nothing and focus that field instead of silently using the old value.
+ * While a dialog or a docked tool panel has a number field holding text that is not a number (e.g. a pasted
+ * "1,25.5"), its primary buttons (Save / Apply / Place) do nothing and focus that field instead of silently using
+ * the old value.
  */
 let guardInstalled = false;
 function installInvalidNumberGuard(): void {
@@ -25,10 +26,10 @@ function installInvalidNumberGuard(): void {
       const target = ev.target as HTMLElement | null;
       // Primary buttons, plus secondary actions that save a value (marked data-commit, e.g. INSERT's
       // "Insert Block at X,Y"). Other secondary buttons (escape hatches like "Pick on Canvas") stay usable.
-      const btn = target?.closest?.('.modal-card .btn-primary, .modal-card [data-commit]');
+      const btn = target?.closest?.('.modal-card .btn-primary, .modal-card [data-commit], .tool-dock .btn-primary, .tool-dock [data-commit]');
       // Close / Cancel must always work, even with a malformed field (English or Danish label, or data-cancel).
       if (!btn || btn.hasAttribute('data-cancel') || /^(close|cancel|annuller|luk)\b/i.test((btn.textContent ?? '').trim())) return;
-      const bad = btn.closest('.modal-card')?.querySelector<HTMLInputElement>('input[data-number-invalid]');
+      const bad = btn.closest('.modal-card, .tool-dock')?.querySelector<HTMLInputElement>('input[data-number-invalid]');
       if (!bad) return;
       ev.preventDefault();
       ev.stopPropagation();
@@ -54,6 +55,12 @@ export interface NumberInputProps extends NativeInputProps {
   value: number | string;
   /** Called only with complete numbers (normalised: "0,1" → "0.1", "−5" → "-5"). Never with "-" or "0.". */
   onChange: (e: NumberInputChange) => void;
+  /**
+   * Optional: called with the visible text whenever it changes and is not a complete number (empty, "-", "12,",
+   * a malformed paste), so a parent can block its action and clear previews at once instead of keeping the last
+   * number. Complete numbers still arrive only through `onChange`.
+   */
+  onDraftChange?: (text: string) => void;
   min?: number | string;
   max?: number | string;
   step?: number | string;
@@ -73,7 +80,7 @@ const toNum = (v: number | string | undefined): number | undefined => {
  * swallowed while typing. The parent only sees complete numbers. On blur the field shows the stored value again.
  */
 export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
-  { value, onChange, onBlur, onFocus, onKeyDown, min, max, step, className, ...rest },
+  { value, onChange, onDraftChange, onBlur, onFocus, onKeyDown, min, max, step, className, ...rest },
   ref,
 ) {
   const numeric = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : parseNumberDraft(String(value ?? ''));
@@ -154,6 +161,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           setDraft(e.target.value);
           setFlagged(false);
           setLeftUnfinished(false);
+          onDraftChange?.(e.target.value);
           return;
         }
         e.currentTarget.setCustomValidity('');
@@ -161,6 +169,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
         setFlagged(false);
         setLeftUnfinished(false);
         if (step1.emit !== null) emit(step1.emit);
+        else onDraftChange?.(e.target.value);
       }}
       onBlur={(e) => {
         focusedRef.current = false;

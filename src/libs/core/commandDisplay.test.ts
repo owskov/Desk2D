@@ -1,12 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { suggestGuideCommands } from './aliasOps';
 import { resolveCommandName, resolveGuideCommand, searchCommands } from './commands';
-import { commandPrompt, danishHistoryLine } from './commandDisplay';
+import { commandHistoryLine, commandPrompt, danishHistoryLine } from './commandDisplay';
+import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from './i18n';
 
 describe('command display during guided drafting', () => {
   it('localizes a download start without claiming a completed save or changing the file name', () => {
     expect(danishHistoryLine('Download started for “Ark Ø 1.f2d”.')).toBe('Overførsel startet for “Ark Ø 1.f2d”.');
     expect(danishHistoryLine('> Download started for “test”')).toBe('> Download started for “test”');
+  });
+
+  it('keeps ARRAY commands and coordinates intact in Danish prompts and history', () => {
+    const prompt = 'ARRAY (1 selected) Click more objects or press Enter to continue:';
+    expect(commandPrompt({ prompt }, 'da')).toBe('ARRAY (1 valgt) Vælg flere eller tryk Enter.');
+    expect(commandPrompt({ prompt }, 'en')).toBe(prompt);
+    // Other commands use the shared selection prompt (beta31-greb-list), not the ARRAY wording.
+    expect(commandPrompt({ prompt: prompt.replace('ARRAY', 'MOVE') }, 'da')).toBe('MOVE (1 valgt) Klik på flere objekter, eller tryk Enter for at fortsætte:');
+    expect(danishHistoryLine('ARRAY: Polar center set to (-12.50, 0.00).')).toContain('Centrum for polært mønster sat til (-12.50, 0.00)');
+    expect(danishHistoryLine('ARRAY (Polar): Created 7 associative copies (8 total items over 360°). Edit live with ARRAYEDIT (AE).'))
+      .toContain('7 tilknyttede kopier (8 elementer over 360°). Redigér med ARRAYEDIT (AE).');
+    expect(danishHistoryLine('ARRAYEDIT: Updated the array (8 items).')).toBe('ARRAYEDIT: Mønstret er opdateret (8 elementer).');
+    expect(danishHistoryLine('ARRAY: Cancelled (select at least 1 object).')).toBe('ARRAY: Annulleret (vælg mindst 1 objekt).');
+    expect(danishHistoryLine('> ARRAY: Polar center set to (0.00, 0.00).')).toBe('> ARRAY: Polar center set to (0.00, 0.00).');
   });
 
   it('recognizes localized dimension prompts without expanding executable aliases', () => {
@@ -97,5 +112,40 @@ describe('command display during guided drafting', () => {
     expect(danishHistoryLine('Zoomed to window.')).toBe('Zoomet til vindue.');
     expect(danishHistoryLine('NEW: Opened blank DWG drawing "Drawing1.dwg" (mm).')).toBe('NEW: Åbnede en tom DWG-tegning "Drawing1.dwg" (mm).');
     expect(danishHistoryLine('DIMLINEAR created (associative).')).toBe('DIMLINEAR oprettet (associativt).');
+  });
+});
+
+describe('Array undo log', () => {
+  const lines = [
+    'UNDO: Polar Array (8 items)',
+    'UNDO: Edit Array (6 items)',
+    'UNDO: Rectangular Array (3×4)',
+    'UNDO: Path Array (5 copies)',
+    'UNDO: Path Array (1 copy)',
+  ];
+
+  it('shows the Danish undo text for Array and Edit Array', async () => {
+    await loadAppLanguage('da');
+    expect(commandHistoryLine('UNDO: Polar Array (8 items)', 'da')).toBe('UNDO: Polært mønster (8 elementer)');
+    expect(commandHistoryLine('UNDO: Edit Array (6 items)', 'da')).toBe('UNDO: Redigér mønster (6 elementer)');
+    expect(commandHistoryLine('UNDO: Rectangular Array (3×4)', 'da')).toBe('UNDO: Rektangulært mønster (3×4)');
+    expect(commandHistoryLine('UNDO: Path Array (1 copy)', 'da')).toBe('UNDO: Stimønster (1 kopi)');
+  });
+
+  it('translates every Array undo label in all UI languages and keeps English and other lines unchanged', async () => {
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      for (const line of lines) {
+        const shown = commandHistoryLine(line, lang);
+        expect(shown.startsWith('UNDO: ')).toBe(true);
+        if (lang === 'en') expect(shown).toBe(line);
+        else expect(shown).not.toBe(line);
+        const numbers = line.match(/\d+/g) ?? [];
+        for (const n of numbers) expect(shown).toContain(n);
+        expect(shown).not.toMatch(/[{}]/);
+      }
+    }
+    expect(commandHistoryLine('UNDO: Move', 'da')).toBe('UNDO: Move');
+    expect(commandHistoryLine('> UNDO: Polar Array (8 items)', 'da')).toBe('> UNDO: Polar Array (8 items)');
   });
 });

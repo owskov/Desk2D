@@ -2699,6 +2699,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Keep the controls stationary so a user aiming for a button never chases it.
   const nearPrompt = cursorScreen && (splitView ? size.height - cursorScreen.y : cursorScreen.y) < 90
     && Math.abs(cursorScreen.x - size.width / 2) < 300;
+  const promptName = activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-center' ? 'ARRAY'
+    : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-path' ? 'ARRAYPATH'
+    : activeCommand?.name;
+  const arrayPrompt = promptName === 'ARRAY' || promptName === 'ARRAYEDIT' || promptName === 'ARRAYPATH';
 
   // Keep the clickable Reference editor in the prompt, out of the path of direction picks.
   const dynamicEditor = !needsReferenceAngle && doc.activeSpace === 'model' &&
@@ -3072,7 +3076,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
 
         {activeCommand && doc.activeSpace === 'model' && (
-          <div className={`canvas-command-banner drafting-prompt${nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}>
+          <div className={`canvas-command-banner drafting-prompt${arrayPrompt ? ' array-prompt' : nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}>
             {!needsReferenceAngle && !isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
               <button
                 type="button"
@@ -3089,8 +3093,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 1× {oneShotOsnap ? __tr(oneShotOsnap.label, 'snap') : 'OSNAP'} ▾
               </button>
             )}
-            <span className="cmd-badge">{activeCommand.name}</span>
-            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
+            <span className="cmd-badge">{promptName}</span>
+            <span className="cmd-prompt">{stripLeadingCommandName(promptName ?? activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
             {referenceDirection && dynamicEditor}
             {doc.settings.inferConstraints &&
               ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC'].includes(activeCommand.name) && (

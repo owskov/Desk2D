@@ -421,7 +421,7 @@
   "Arithmetic Expression (e.g. 1250/4 + 32.5)": "Regneudtryk (fx 1250/4 + 32.5)",
   "Arrange the parts on sheets before cutting (2D Nesting)": "Fordel emnerne på plader før skæring (2D Nesting)",
   "Array": "Mønster",
-  "ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):": "ARRAY: Klik centerpunkt på tegningen (OSNAP aktiv · Esc fortryd):",
+  "ARRAY: Click center point on canvas (OSNAP active · Esc to cancel):": "ARRAY: Klik på centrum i tegningen (OSNAP aktiv · Esc annullerer):",
   "ARRAYPATH: Click a line, arc, circle, polyline or spline on canvas (Esc to cancel):": "ARRAYPATH: Klik en linje, bue, cirkel, polylinje eller spline på tegningen (Esc fortryd):",
   "Arrow Size": "Pilstørrelse",
   "as the item": "som elementet",
@@ -2415,7 +2415,7 @@
   "Live constraints: add Horizontal/Vertical/Coincident rules automatically while you draw": "Live-bindinger: tilføj Vandret/Lodret/Saml punkter automatisk mens du tegner",
   "Live Infer while drawing": "Live-udledning under tegning",
   "Live Page Preview": "Live side-forhåndsvisning",
-  "Live preview: showing {v0} of {v1} copies": "Live preview: viser {v0} af {v1} kopier",
+  "Live preview: showing {v0} of {v1} copies": "Forhåndsvisning: viser {v0} af {v1} kopier",
   "Live Test (Part #{v0}):": "Live-test (Emne #{v0}):",
   "Live: ON": "Live: TIL",
   "Load": "Indlæs",
@@ -4226,5 +4226,14 @@
   "File Format (DWG/DXF/PDF)": "Filformat (DWG/DXF/PDF)",
   "CNC / Laser / CAM": "CNC / Laser / CAM",
   "Parametric / Blocks": "Parametre / Blokke",
-  "UI / Shortcuts": "Brugerflade / Genveje"
+  "UI / Shortcuts": "Brugerflade / Genveje",
+  "Click the center on the canvas (Esc to cancel)": "Klik på centrum i tegningen (Esc for at annullere)",
+  "Pick center on canvas": "Vælg centrum i tegningen",
+  "Adjust values to preview copies on canvas": "Justér værdierne for at se forhåndsvisning på tegningen",
+  "Polar Array ({count} items)": "Polært mønster ({count} elementer)",
+  "Edit Array ({count} items)": "Redigér mønster ({count} elementer)",
+  "Rectangular Array ({rows}×{cols})": "Rektangulært mønster ({rows}×{cols})",
+  "Path Array ({count} copies)": "Stimønster ({count} kopier)",
+  "Path Array (1 copy)": "Stimønster (1 kopi)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rækker × kolonner skal give mindst 2 elementer (1×1 giver ingen kopier)."
 }

@@ -4226,5 +4226,14 @@
   "File Format (DWG/DXF/PDF)": "Filformat (DWG/DXF/PDF)",
   "CNC / Laser / CAM": "CNC / Laser / CAM",
   "Parametric / Blocks": "Parametriskt / block",
-  "UI / Shortcuts": "Gränssnitt / kortkommandon"
+  "UI / Shortcuts": "Gränssnitt / kortkommandon",
+  "Click the center on the canvas (Esc to cancel)": "Klicka på centrum i ritningen (Esc för att avbryta)",
+  "Pick center on canvas": "Välj centrum i ritningen",
+  "Adjust values to preview copies on canvas": "Justera värdena för att förhandsgranska kopior på ritningen",
+  "Polar Array ({count} items)": "Polär matris ({count} objekt)",
+  "Edit Array ({count} items)": "Redigera matris ({count} objekt)",
+  "Rectangular Array ({rows}×{cols})": "Rektangulär matris ({rows}×{cols})",
+  "Path Array ({count} copies)": "Banmatris ({count} kopior)",
+  "Path Array (1 copy)": "Banmatris (1 kopia)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rader × kolumner måste ge minst 2 objekt (1×1 skapar inga kopior)."
 }

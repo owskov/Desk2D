@@ -864,12 +864,14 @@ export function computeArrayGhostPreview(
             ? { pathSpacing: params.pathVal, rotateItems: params.pathAlign }
             : { count: Math.max(2, Math.round(params.pathVal)), rotateItems: params.pathAlign };
     const updated = updateAssociativeArray(doc, editArrayId, patch);
+    // The originals are already on the canvas. Use the rebuilt metadata, including inferred legacy sources.
     const members = updated.doc.entities.filter((e) => e.arrayMeta?.arrayId === editArrayId);
-    const totalCopies = members.length;
+    const originals = new Set(members[0]?.arrayMeta?.sourceIds);
+    const copies = members.filter((e) => !originals.has(e.id));
     return {
-      ghosts: members.slice(0, ARRAY_PREVIEW_CAP),
-      totalCopies,
-      truncated: totalCopies > ARRAY_PREVIEW_CAP,
+      ghosts: copies.slice(0, ARRAY_PREVIEW_CAP),
+      totalCopies: copies.length,
+      truncated: copies.length > ARRAY_PREVIEW_CAP,
     };
   }
 
@@ -923,6 +925,7 @@ interface ArrayPanelProps {
   pickingKind?: 'array-center' | 'array-path' | null;
   onStartPickCenter: () => void;
   onStartPickPath: () => void;
+  onPickObjects?: () => void;
   onRect: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onPolar: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
   onPath: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
@@ -944,6 +947,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   onStopPick,
   onStartPickCenter,
   onStartPickPath,
+  onPickObjects,
   onRect,
   onPolar,
   onPath,
@@ -1029,12 +1033,29 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
     setPathId(pickedPathId.id);
   }, [pickedPathId]);
 
-  const fieldChecks: boolean[] = [];
   const centerOk = (t: string) => t.trim() !== '' && Number.isFinite(Number(t));
-  const numField = (key: string, value: number, set: (n: number) => void, ok: (n: number) => boolean = () => true) => {
+  const draftOk = (key: string, ok: (n: number) => boolean = () => true) => {
     const raw = drafts[key];
-    const valid = raw === undefined || (raw.trim() !== '' && Number.isFinite(Number(raw)) && ok(Number(raw)));
-    fieldChecks.push(valid);
+    return raw === undefined || (raw.trim() !== '' && Number.isFinite(Number(raw)) && ok(Number(raw)));
+  };
+  const isRectDimOk = (n: number) => Number.isInteger(n) && n >= 1 && n <= 100;
+  const isPolarCountOk = (n: number) => Number.isInteger(n) && n >= 2 && n <= 360;
+  const isPolarFillOk = (n: number) => n !== 0;
+  const isPathValOk = (n: number) => (editing ? (editByDistance ? n > 0 : Number.isInteger(n) && n >= 2) : n > 0);
+
+  const rectFieldsOk = draftOk('rows', isRectDimOk) && draftOk('cols', isRectDimOk) && draftOk('rowSp') && draftOk('colSp');
+  // 1×1 is a valid pair of numbers but makes no copies: block it like Total Items = 1.
+  const rectTooFew = mode === 'rect' && rectFieldsOk && Math.round(rows) * Math.round(cols) < 2;
+  const activeFieldsValid =
+    mode === 'rect'
+      ? rectFieldsOk && !rectTooFew
+      : mode === 'polar'
+        ? centerOk(cxText) && centerOk(cyText) && draftOk('count', isPolarCountOk) && draftOk('fill', isPolarFillOk)
+        : draftOk('pathVal', isPathValOk);
+
+  const numField = (key: string, value: number, set: (n: number) => void, ok: (n: number) => boolean = () => true, flag = false) => {
+    const raw = drafts[key];
+    const valid = draftOk(key, ok) && !flag;
     return {
       value: raw ?? String(value),
       'aria-invalid': valid ? undefined : true,
@@ -1044,12 +1065,13 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
         const n = Number(v);
         if (v.trim() !== '' && Number.isFinite(n) && ok(n)) set(n);
       },
+      // Empty or unfinished text ("", "-", "12,") is invalid at once: button off, preview cleared, message shown.
+      onDraftChange: (v: string) => setDrafts((d) => ({ ...d, [key]: v })),
     };
   };
 
   const paramsValid =
-    !fieldChecks.some((v) => !v) &&
-    !(mode === 'polar' && !(centerOk(cxText) && centerOk(cyText))) &&
+    activeFieldsValid &&
     !(!editing && mode === 'path' && !pathId) &&
     !(editing && editPathMissing);
 
@@ -1072,8 +1094,8 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   // Push live PASS 2 ghost preview + polar center marker / path curve highlight to canvas
   useEffect(() => {
     const markers: UxInspectMarker[] = [];
-    if (mode === 'polar' && Number.isFinite(cx) && Number.isFinite(cy)) {
-      markers.push({ point: { x: previewX, y: previewY }, kind: 'match', label: tr("Center") });
+    if (mode === 'polar' && Number.isFinite(cx) && Number.isFinite(cy) && (previewCenter || (centerOk(cxText) && centerOk(cyText)))) {
+      markers.push({ point: { x: previewX, y: previewY }, kind: 'match', label: tr("Center", "snap"), stackWithSnap: true });
     }
     const highlightIds =
       mode === 'path' && (editing ? editMeta?.pathEntityId : pathId)
@@ -1088,7 +1110,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
       markers: markers.length > 0 ? markers : undefined,
       highlightIds,
     });
-  }, [preview.ghosts, mode, previewX, previewY, pathId, editing, editMeta, uiLang, onUxOverlayChange]);
+  }, [preview.ghosts, mode, previewX, previewY, previewCenter, cxText, cyText, pathId, editing, editMeta, uiLang, tr, onUxOverlayChange]);
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
@@ -1101,11 +1123,12 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
       id="array"
       title={
         editing
-          ? `Edit Array (${editMembers.length} items)`
-          : `Array (${selectedCount} selected object${selectedCount === 1 ? '' : 's'})`
+          ? trBi(`Edit Array (${editMembers.length} items)`, `Redigér mønster (${editMembers.length} elementer)`, uiLang)
+          : trBi(`Array (${selectedCount} selected object${selectedCount === 1 ? '' : 's'})`,
+              `Mønster (${selectedCount} ${selectedCount === 1 ? 'valgt objekt' : 'valgte objekter'})`, uiLang)
       }
       commandBadge={editing ? 'ARRAYEDIT' : 'ARRAY'}
-      subtitle={tr("Live preview on canvas before committing")}
+      subtitle={trBi('Live preview on canvas before committing', 'Se resultatet på tegningen, før du bekræfter', uiLang)}
       uiLang={uiLang}
       onClose={onClose}
       footer={
@@ -1134,7 +1157,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
               onClose();
             }}
           >
-            {editing ? 'Update Array' : 'Generate Array'}
+            {editing ? trBi('Update Array', 'Opdatér mønster', uiLang) : trBi('Generate Array', 'Opret mønster', uiLang)}
           </button>
         </div>
       }
@@ -1157,15 +1180,25 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
             ? preview.truncated
               ? trFmt("Live preview: showing {v0} of {v1} copies", { v0: ARRAY_PREVIEW_CAP, v1: preview.totalCopies }, uiLang)
               : uiLang === 'da'
-                ? `Live preview: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'kopi' : 'kopier'}`
+                ? `Forhåndsvisning: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'kopi' : 'kopier'}`
                 : `Live preview: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'copy' : 'copies'}`
             : tr("Adjust values to preview copies on canvas")}
         </div>
+        {!editing && selectedCount === 0 && onPickObjects && (
+          <button
+            type="button"
+            className="mini-btn accent"
+            data-testid="array-pick-objects-btn"
+            onClick={onPickObjects}
+          >
+            {tr("Select Objects on Canvas")}
+          </button>
+        )}
 
         {mode === 'rect' ? (
           <div className="grid-2">
-            <label>{tr("Rows")}<NumberInput min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
-            <label>{tr("Columns")}<NumberInput min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+            <label>{tr("Rows")}<NumberInput min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100, rectTooFew)} /></label>
+            <label>{tr("Columns")}<NumberInput min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100, rectTooFew)} /></label>
             <label>{tr("Row Spacing (ΔY)")}<NumberInput step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
             <label>{tr("Column Spacing (ΔX)")}<NumberInput step="any" {...numField('colSp', colSp, setColSp)} /></label>
           </div>
@@ -1173,16 +1206,21 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
           <div className="grid-2">
             <button
               type="button"
-              className={`mini-btn span-2 ${pickingKind === 'array-center' ? 'accent' : ''}`}
+              className={`mini-btn array-center-pick span-2 ${pickingKind === 'array-center' ? 'accent' : ''}`}
               data-testid="array-pick-center-btn"
+              aria-pressed={pickingKind === 'array-center'}
               onClick={onStartPickCenter}
             >
-              {pickingKind === 'array-center'
-                ? tr("Click center point on canvas… (Esc to cancel)")
-                : tr("⌖ Pick Center on Canvas")}
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <circle cx="8" cy="8" r="5" />
+                <path d="M8 0v5m0 6v5M0 8h5m6 0h5" />
+              </svg>
+              <span>{pickingKind === 'array-center'
+                ? tr("Click the center on the canvas (Esc to cancel)")
+                : tr("Pick center on canvas")}</span>
             </button>
-            <label>{tr("Center X")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
-            <label>{tr("Center Y")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
+            <label>{tr("Center X")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} onDraftChange={setCxText} /></label>
+            <label>{tr("Center Y")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} onDraftChange={setCyText} /></label>
             <label>{tr("Total Items")}<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
             <label>{tr("Fill Angle (°)")}<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
             <label className="check-inline span-2">
@@ -1245,9 +1283,9 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
           </div>
         )}
 
-        {(fieldChecks.some((v) => !v) || (mode === 'polar' && !(centerOk(cxText) && centerOk(cyText)))) && (
-          <p role="alert" style={{ color: 'var(--danger, #f87171)', margin: 0, fontSize: 11 }}>
-            {tr("Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.")}
+        {!activeFieldsValid && (
+          <p role="alert" data-testid="array-invalid-msg" style={{ color: 'var(--danger, #f87171)', margin: 0, fontSize: 11 }}>
+            {rectTooFew ? tr("Rows × Columns must give at least 2 items (1×1 makes no copies).") : tr("Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.")}
           </p>
         )}
       </div>
@@ -2086,6 +2124,7 @@ export interface ToolDockHostProps {
   pickingKind?: 'array-center' | 'array-path' | null;
   onStartPickArrayCenter?: () => void;
   onStartPickArrayPath?: () => void;
+  onPickArrayObjects?: () => void;
   onArrayRect?: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onArrayPolar?: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
   onArrayPath?: (pathEntityId: string, mode: 'count' | 'distance', value: number, align: boolean) => void;
@@ -2125,6 +2164,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
   onStopPick,
   onStartPickArrayCenter,
   onStartPickArrayPath,
+  onPickArrayObjects,
   onArrayRect,
   onArrayPolar,
   onArrayPath,
@@ -2199,6 +2239,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
         onStopPick={onStopPick}
         onStartPickCenter={onStartPickArrayCenter ?? (() => {})}
         onStartPickPath={onStartPickArrayPath ?? (() => {})}
+        onPickObjects={onPickArrayObjects}
         onRect={onArrayRect}
         onPolar={onArrayPolar}
         onPath={onArrayPath}

@@ -912,6 +912,20 @@ html, body, #root {
   font-size: 10.5px;
   cursor: pointer;
 }
+.mini-btn.array-center-pick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: auto;
+  min-height: 40px;
+  padding: 5px 8px;
+  font-size: 11px;
+  line-height: 14px;
+}
+.array-center-pick svg {
+  flex: none;
+}
 .mini-btn:hover {
   background: var(--bg-hover);
 }
@@ -1100,6 +1114,16 @@ html, body, #root {
 }
 .drafting-prompt > button {
   pointer-events: auto;
+}
+/* Keep the selection count and cancel button together, above picks near the top edge. */
+.drafting-prompt.array-prompt {
+  padding: 2px 8px;
+}
+.canvas-banner-stack:not(.split-vports) > .array-prompt:first-child {
+  margin-top: -8px;
+}
+.split-vports > .array-prompt:last-child {
+  margin-bottom: -8px;
 }
 .drafting-prompt.clear-target:not(:hover):not(:focus-within) {
   background: transparent;
