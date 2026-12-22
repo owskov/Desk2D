@@ -112,7 +112,13 @@ export default {
         await page.getByTestId('cli-input').press('Control+A');
         await page.getByTestId('cli-input').press('Control+C');
         // Desk2D also marks the system clipboard with its copy (text that says what it is when pasted elsewhere).
-        await page.waitForFunction(async () => /Desk2D objects \(1\)/.test(await navigator.clipboard.readText()), null, { timeout: 4000 });
+        let systemText = '';
+        for (let i = 0; i < 40 && !/^Desk2D objects \(1\)\./.test(systemText); i++) {
+          if (i) await page.waitForTimeout(100);
+          systemText = await page.evaluate(() => navigator.clipboard.readText());
+        }
+        assert(/^Desk2D objects \(1\)\. Paste them in Desk2D with Ctrl\+V\.$/.test(systemText),
+          `Desk2D's copy must also mark the system clipboard, got "${systemText.slice(0, 80)}"`);
         await page.getByTestId('cli-input').press('Control+V');
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 2, null, { timeout: 4000 });
         const lines = (await ctx.getActiveDoc(page)).entities.filter((e) => e.type === 'line');
