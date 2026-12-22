@@ -149,6 +149,8 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('SAVEAS: ')) return line
     .replace(/^SAVEAS: Download started for (".*") \((\d+) bytes\)\.$/, 'SAVEAS: Download startet for $1 ($2 byte).')
     .replace(/^SAVEAS: Saved (".*") \((\d+) bytes\)\.$/, 'SAVEAS: Gemt $1 ($2 byte).');
+  if (line.startsWith('DIST: Distance = ')) return line.replace(/^DIST: Distance = (.+) \| Angle = (.+) \| dX = (.+) \| dY = (.+)$/,
+    'DIST: Afstand = $1 | Vinkel = $2 | dX = $3 | dY = $4');
   if (line.startsWith('Invalid input "')) return line.replace(/^Invalid input (".*") for (\w+) \(use ON or OFF\)\.$/,
     'Ugyldigt input $1 til $2 (brug ON eller OFF).');
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,

@@ -105,6 +105,8 @@ describe('command display during guided drafting', () => {
     expect(danishHistoryLine('Download started for “bracket.f2d”.')).toBe('Download startet for “bracket.f2d”.');
     expect(danishHistoryLine('SAVEAS: Download started for "bracket.f2d" (6147 bytes).')).toBe('SAVEAS: Download startet for "bracket.f2d" (6147 byte).');
     expect(danishHistoryLine('SAVEAS: Saved "bracket.f2d" (6147 bytes).')).toBe('SAVEAS: Gemt "bracket.f2d" (6147 byte).');
+    expect(danishHistoryLine('DIST: Distance = 150.00 mm | Angle = 0.00° | dX = 150.00 | dY = 0.00')).toBe('DIST: Afstand = 150.00 mm | Vinkel = 0.00° | dX = 150.00 | dY = 0.00');
+    expect(commandHistoryLine('DIST: Distance = 150.00 mm | Angle = 0.00° | dX = 150.00 | dY = 0.00', 'en')).toContain('Distance = 150.00 mm');
     expect(danishHistoryLine('Invalid input "E" for OSNAP (use ON or OFF).')).toBe('Ugyldigt input "E" til OSNAP (brug ON eller OFF).');
     expect(commandHistoryLine('Save cancelled ("Removed 1 duplicate.f2d").', 'en')).toBe('Save cancelled ("Removed 1 duplicate.f2d").');
     expect(danishHistoryLine('Save cancelled ("Removed 1 duplicate.f2d").')).toBe('Gemning annulleret ("Removed 1 duplicate.f2d").');
