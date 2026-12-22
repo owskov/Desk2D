@@ -38,10 +38,14 @@ export function noteFileWrite(...names: ReadonlyArray<string | null | undefined>
 }
 
 /**
- * Settings that change what the drawing means or how it is drawn and printed. Drafting aids (grid, snap, ortho,
- * object snaps, dynamic input) and defaults for new objects or tools are working preferences, not drawing content.
+ * Settings saved with the drawing that change what it means, how it is drawn and printed, or its grid and snap
+ * spacing. Switching drafting aids on and off (grid, snap, ortho, object snaps, dynamic input) and defaults for new
+ * objects or tools are working preferences, not drawing content.
  */
-const CONTENT_SETTINGS = ['units', 'precision', 'ltscale', 'pdmode', 'pdsize', 'wipeoutFrame', 'annotativeScale'] as const;
+const CONTENT_SETTINGS = [
+  'units', 'precision', 'ltscale', 'pdmode', 'pdsize', 'wipeoutFrame', 'annotativeScale',
+  'gridSpacing', 'gridMajorEvery', 'snapSpacing',
+] as const;
 
 /**
  * True when a change made without undo history (a setting, a named view) alters what is saved: the tab must then

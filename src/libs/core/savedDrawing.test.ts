@@ -177,6 +177,8 @@ describe('changes without undo history', () => {
     expect(changesSavedContentWithoutUndo(base, { ...base, settings: { ...base.settings, units: 'cm' } })).toBe(true);
     expect(changesSavedContentWithoutUndo(base, { ...base, settings: { ...base.settings, ltscale: 2 } })).toBe(true);
     expect(changesSavedContentWithoutUndo(base, { ...base, settings: { ...base.settings, precision: base.settings.precision + 1 } })).toBe(true);
+    expect(changesSavedContentWithoutUndo(base, { ...base, settings: { ...base.settings, gridSpacing: base.settings.gridSpacing * 2 } })).toBe(true);
+    expect(changesSavedContentWithoutUndo(base, { ...base, settings: { ...base.settings, snapSpacing: base.settings.snapSpacing * 2 } })).toBe(true);
     const view = { id: 'v1', name: 'Front', camera: base.camera } as unknown as CadDocument['namedViews'][number];
     expect(changesSavedContentWithoutUndo(base, { ...base, namedViews: [view] })).toBe(true);
   });
