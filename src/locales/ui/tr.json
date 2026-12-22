@@ -4401,5 +4401,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: O noktada eğri yok — bir çizgi, çoklu çizgi, yay, daire veya spline eğrisine tıklayın.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Kaynak nesneleri ve geçerli bir yol eğrisi seçin.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Dizi artık mevcut değil.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Dizi güncellendi ({count} öğe)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Dizi güncellendi ({count} öğe).",
+  "Cannot open \"{v0}\": Desk2D does not support this file type.": "\"{v0}\" açılamıyor: Desk2D bu dosya türünü desteklemiyor.",
+  "Cannot open {v0} files: Desk2D does not support their file type.": "{v0} dosya açılamıyor: Desk2D bu dosyaların türünü desteklemiyor.",
+  "This is a ZIP archive. Unzip it first, then open the drawings inside.": "Bu bir ZIP arşividir. Önce arşivden çıkarın, ardından içindeki çizimleri açın.",
+  "Supported file types: {v0}.": "Desteklenen dosya türleri: {v0}.",
+  "Open another file…": "Başka bir dosya aç…"
 }

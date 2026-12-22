@@ -4393,5 +4393,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurve i det punkt. Klik på en linje, polylinje, bue, cirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Markér kildeobjekt(er) og en gyldig stikurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Mønsteret findes ikke længere.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Mønsteret er opdateret ({count} elementer)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Mønsteret er opdateret ({count} elementer).",
+  "Cannot open \"{v0}\": Desk2D does not support this file type.": "Kan ikke åbne \"{v0}\": Desk2D understøtter ikke denne filtype.",
+  "Cannot open {v0} files: Desk2D does not support their file type.": "Kan ikke åbne {v0} filer: Desk2D understøtter ikke deres filtype.",
+  "This is a ZIP archive. Unzip it first, then open the drawings inside.": "Det er et ZIP-arkiv. Pak det ud først, og åbn så tegningerne i det.",
+  "Supported file types: {v0}.": "Understøttede filtyper: {v0}.",
+  "Open another file…": "Åbn en anden fil…"
 }

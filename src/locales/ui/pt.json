@@ -4356,5 +4356,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Nenhuma curva nesse ponto — clique em uma linha, polilinha, arco, círculo ou spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecione os objetos de origem e uma curva de caminho válida.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: A matriz não existe mais.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens).",
+  "Cannot open \"{v0}\": Desk2D does not support this file type.": "Não é possível abrir \"{v0}\": o Desk2D não suporta este tipo de arquivo.",
+  "Cannot open {v0} files: Desk2D does not support their file type.": "Não é possível abrir {v0} arquivos: o Desk2D não suporta o tipo deles.",
+  "This is a ZIP archive. Unzip it first, then open the drawings inside.": "Este é um arquivo ZIP. Descompacte-o primeiro e depois abra os desenhos que ele contém.",
+  "Supported file types: {v0}.": "Tipos de arquivo suportados: {v0}.",
+  "Open another file…": "Abrir outro arquivo…"
 }

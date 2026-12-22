@@ -4356,5 +4356,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: W tym miejscu nie ma krzywej — kliknij linię, polilinię, łuk, okrąg lub splajn.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Zaznacz obiekty źródłowe i prawidłową krzywą ścieżki.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Szyk już nie istnieje.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Zaktualizowano szyk (elementy: {count})."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Zaktualizowano szyk (elementy: {count}).",
+  "Cannot open \"{v0}\": Desk2D does not support this file type.": "Nie można otworzyć „{v0}”: Desk2D nie obsługuje tego typu pliku.",
+  "Cannot open {v0} files: Desk2D does not support their file type.": "Nie można otworzyć plików (liczba: {v0}): Desk2D nie obsługuje ich typu.",
+  "This is a ZIP archive. Unzip it first, then open the drawings inside.": "To jest archiwum ZIP. Najpierw je rozpakuj, a potem otwórz znajdujące się w nim rysunki.",
+  "Supported file types: {v0}.": "Obsługiwane typy plików: {v0}.",
+  "Open another file…": "Otwórz inny plik…"
 }
