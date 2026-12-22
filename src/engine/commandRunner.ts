@@ -2908,7 +2908,9 @@ export function handleCommandPoint(
     return startCommand('PEDIT', doc, new Set([hit.id]));
   }
 
-  const powerPt = tryHandlePowerEditPoint(state, worldPt, doc, pickTol);
+  // A drag box from an empty spot is a Window / Crossing pick (handled below), never a click at its start corner.
+  const isPowerBoxPick = isPowerEditSelectState(state) && Boolean(pointMeta?.selectBoxTo);
+  const powerPt = isPowerBoxPick ? null : tryHandlePowerEditPoint(state, worldPt, doc, pickTol);
   if (powerPt) return powerPt;
   if (isPowerEditSelectState(state) && state.mode !== 'SELECT') {
     // Window / Crossing corner clicks after W / C: same as typing the corner in world coordinates.
@@ -2941,12 +2943,13 @@ export function handleCommandPoint(
       const set = new Set(state.entityIds ?? []);
       for (const id of boxSelectIds(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing)) set.add(id);
       const arr = Array.from(set);
-      return {
+      const boxRes: CommandActionResult = {
         nextState: { ...state, entityIds: arr, prompt: state.name === 'SMARTDIM'
           ? smartSelectionPrompt(arr.length) : `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) selected.`],
       };
+      return isPowerBoxPick ? filterPowerEditSelection(state, boxRes, doc) : boxRes;
     }
     const hit = pickEntityAt(doc, worldPt, pickTol);
     if (!hit && state.name === 'SMARTDIM') {
@@ -5782,9 +5785,12 @@ function handleCommandInputInner(
       };
     }
     if (upper === 'ALL') {
+      // SUBTRACT step 2: the shape to cut FROM (picked in step 1) stays first, whatever the drawing order.
+      const subtractBase = state.name === 'SUBTRACT' ? state.entityIds?.[0] : undefined;
       const allIds = doc.entities
-        .filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc))
+        .filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc) && e.id !== subtractBase)
         .map((e) => e.id);
+      if (subtractBase) allIds.unshift(subtractBase);
       return {
         nextState: {
           ...state,
