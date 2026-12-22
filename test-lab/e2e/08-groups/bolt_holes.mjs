@@ -188,7 +188,8 @@ export default {
             for (const h of HOLES.slice(0, 2)) await clickWorld(h.x + 7, h.y);
             await page.keyboard.press('Enter');
             await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 3000 });
-            assert(/A pitch circle needs at least 3 holes \(2 selected\)/.test(await logs()), 'Missing reason: ' + await logs());
+            // The reason is in the preview itself, not only in the history (User Test r1).
+            assert((await prompt()).includes('Center marks · No pitch circle: A pitch circle needs at least 3 holes (2 selected)'), 'Missing reason: ' + await prompt());
             assert(await chip('Center marks').getAttribute('aria-pressed') === 'true', 'Without a pitch circle the default is Center marks');
             await chip('Pitch circle').click();
             await waitRaf(page);
