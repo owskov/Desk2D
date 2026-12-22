@@ -72,4 +72,23 @@ describe('ROTATE Reference feedback', () => {
     expect(commandHistoryLine('ROTATE: Copied & rotated 3 object(s) by -12.50°.', 'da')).toBe('ROTATE: Kopierede og drejede 3 objekter -12.50°.');
     expect(commandHistoryLine('ROTATE: Rotated 1 object(s) by 67.03°.', 'en')).toBe('ROTATE: Rotated 1 object(s) by 67.03°.');
   });
+
+  // User Test integration-beta36-02 R2: Rotate with nothing selected still asked "Select objects (click to pick, Enter when done):" in Danish.
+  it('shows the select step of Rotate-first in Danish, for the shared modify commands too', () => {
+    const { doc, line } = setup();
+    const SELECT_EN = /\b(Select|selected|Specify|Click|click|press|when done|object\(s\))\b/;
+    for (const name of ['ROTATE', 'MOVE', 'COPY', 'SCALE', 'MIRROR']) {
+      const start = startCommand(name, doc, new Set()).nextState!;
+      expect(start.mode).toBe('SELECT');
+      expect(commandPrompt(start, 'en')).toBe(`${name} Select objects (click to pick, Enter when done):`);
+      expect(commandPrompt(start, 'da')).toBe(`${name} Vælg objekter med klik. Afslut med Enter.`);
+      const picked = handleCommandPoint(start, { x: 46, y: 19.5 }, doc, 0).nextState!;
+      expect(picked.entityIds).toEqual([line.id]);
+      expect(commandPrompt(picked, 'da'), picked.prompt).not.toMatch(SELECT_EN);
+    }
+    const start = startCommand('ROTATE', doc, new Set()).nextState!;
+    const picked = handleCommandPoint(start, { x: 46, y: 19.5 }, doc, 0).nextState!;
+    const base = handleCommandInput(picked, '', doc, null, 0).nextState!;
+    expect(commandPrompt(base, 'da'), base.prompt).not.toMatch(ENGLISH);
+  });
 });

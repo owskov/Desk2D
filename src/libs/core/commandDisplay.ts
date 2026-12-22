@@ -13,6 +13,7 @@ const instructions = new Map([
   ['Specify start point:', 'Angiv startpunkt:'],
   ['Specify first point:', 'Angiv første punkt:'],
   ['Specify base point:', 'Angiv basispunkt:'],
+  ['Select objects (click to pick, Enter when done):', 'Vælg objekter med klik. Afslut med Enter.'],
   ['Specify destination point (click multiple or Esc to finish):', 'Angiv målpunkt (klik flere gange, eller afslut med Esc):'],
   ['Specify next point or [Undo]:', 'Angiv næste punkt eller [Undo]:'],
   ['Specify next point or [Close/Undo]:', 'Angiv næste punkt eller [Close/Undo]:'],
