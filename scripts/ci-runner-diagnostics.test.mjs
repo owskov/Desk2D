@@ -42,16 +42,39 @@ test('a job that started and then failed, timed out or was cancelled is a real f
   assert.equal(classify({ ...started, conclusion: 'skipped', steps: [] }).kind, 'ok');
 });
 
+test('a runner that dies mid-job is a GitHub problem worth one re-run, not a Desk2D fault', () => {
+  const build = [{ name: 'Set up job', conclusion: 'success' }, { name: 'Build', conclusion: 'failure' }];
+  for (const msg of [
+    'The hosted runner: GitHub Actions 12 lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error.',
+    'The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled.',
+  ]) {
+    for (const conclusion of ['failure', 'cancelled']) {
+      const r = classify({ ...started, conclusion, steps: build }, [msg]);
+      assert.equal(r.kind, 'runner-lost', `${conclusion}: ${msg.slice(0, 30)}`);
+      assert.match(r.detail, /re-run the failed jobs once/);
+    }
+  }
+  const out = report([classify({ ...started, conclusion: 'failure', steps: build }, ['The runner has received a shutdown signal.'])], { runId: '1' });
+  assert.match(out.verdict, /Only GitHub runner problems/);
+  assert.match(out.annotations[0], /^::warning /);
+});
+
+test('a job that failed before any step ran points at the workflow file', () => {
+  const r = classify({ ...unstarted, conclusion: 'failure' }, []);
+  assert.equal(r.kind, 'failure');
+  assert.match(r.detail, /before any step ran.*workflow file/);
+});
+
 test('the summary says when only capacity is at fault and how to recover', () => {
   const out = report([classify(started), classify(unstarted, NOT_ACQUIRED)], { runId: '51083599375', attempt: '1' });
-  assert.match(out.verdict, /Only GitHub runner capacity/);
+  assert.match(out.verdict, /Only GitHub runner problems/);
   assert.match(out.verdict, /gh run rerun 51083599375 --failed/);
   assert.deepEqual(out.kinds, ['capacity']);
   assert.equal(out.annotations.length, 1);
   // Workflow-command properties must not break on ':' or ',' in job names.
-  assert.match(out.annotations[0], /^::error title=No GitHub runner \(capacity\)%3A Build macOS Universal/);
+  assert.match(out.annotations[0], /^::warning title=No GitHub runner \(capacity\)%3A Build macOS Universal/);
   const mixed = report([classify(unstarted, NOT_ACQUIRED), classify({ ...started, conclusion: 'failure' })]);
-  assert.match(mixed.verdict, /Real failure in 1 job/);
+  assert.match(mixed.verdict, /Real failure in 1 job.*1 other job\(s\) only lacked a GitHub runner/);
   assert.equal(report([classify(started)]).annotations.length, 0);
 });
 

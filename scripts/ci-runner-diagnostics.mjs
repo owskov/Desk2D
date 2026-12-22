@@ -15,6 +15,8 @@ const CAPACITY = /not acquired by Runner|capacity constraints/i;
 const SUPERSEDED = /higher priority waiting request/i;
 const MANUAL = /(run|job) was cancell?ed by/i;
 const TIMEOUT = /exceeded the maximum execution time/i;
+// The hosted machine went away during the job (GitHub-side), not a Desk2D step.
+const RUNNER_LOST = /lost communication with the server|received a shutdown signal/i;
 
 const failedStep = job => (job.steps || []).find(s => s.conclusion === 'failure' || s.conclusion === 'cancelled');
 
@@ -44,6 +46,11 @@ export function classify(job, messages = []) {
       detail: `GitHub assigned no hosted runner for \`${labels}\`${CAPACITY.test(text) ? ' (GitHub capacity)' : ''}. ` +
         'No Desk2D step ran, so this is not a build or release failure. Re-run only the failed jobs later.' };
   }
+  if (RUNNER_LOST.test(text)) {
+    return { kind: 'runner-lost', job: job.name, labels,
+      detail: `The GitHub runner stopped during the job${step ? ` (step "${step}")` : ''}. This is usually a GitHub problem: ` +
+        're-run the failed jobs once, and treat it as a real fault only if it fails the same way again.' };
+  }
   if (TIMEOUT.test(text)) {
     return { kind: 'timeout', job: job.name, labels,
       detail: `Started on a runner and ran past its timeout${step ? ` in step "${step}"` : ''}. Treat it as a real fault: inspect the log before re-running.` };
@@ -60,6 +67,10 @@ export function classify(job, messages = []) {
     return { kind: 'cancelled', job: job.name, labels,
       detail: `Started on a runner and was cancelled${at}. This is not a missing runner: inspect the log.` };
   }
+  if (!started) {
+    return { kind: 'failure', job: job.name, labels,
+      detail: 'Failed before any step ran, usually because of an error in the workflow file. Read the job annotations; a re-run alone will not fix it.' };
+  }
   return { kind: 'failure', job: job.name, labels,
     detail: `Real failure${step ? ` in step "${step}"` : ''}. Inspect the log; a re-run alone will not fix it.` };
 }
@@ -68,6 +79,7 @@ const escapeData = s => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').rep
 const escapeProp = s => escapeData(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
 const TITLES = {
   capacity: 'No GitHub runner (capacity)',
+  'runner-lost': 'GitHub runner stopped',
   superseded: 'Superseded by a newer run',
   manual: 'Cancelled by a person',
   timeout: 'Job timed out',
@@ -79,12 +91,14 @@ const TITLES = {
 export function report(results, { runUrl = '', runId = '', attempt = '' } = {}) {
   const issues = results.filter(r => r.kind !== 'ok');
   const real = issues.filter(r => ['failure', 'timeout', 'cancelled'].includes(r.kind));
-  const capacity = issues.filter(r => r.kind === 'capacity');
+  const runner = issues.filter(r => r.kind === 'capacity' || r.kind === 'runner-lost');
+  const rerun = `\`gh run rerun ${runId} --failed\``;
   let verdict;
   if (!issues.length) verdict = 'All jobs succeeded or were skipped.';
-  else if (real.length) verdict = `**Real failure in ${real.length} job(s).** Fix the cause before re-running.`;
-  else if (capacity.length) verdict = '**Only GitHub runner capacity.** No Desk2D step failed. ' +
-    `Re-run the failed jobs later: \`gh run rerun ${runId} --failed\`.`;
+  else if (real.length) verdict = `**Real failure in ${real.length} job(s).** Fix the cause before re-running.` +
+    (runner.length ? ` ${runner.length} other job(s) only lacked a GitHub runner: see the table.` : '');
+  else if (runner.length) verdict = '**Only GitHub runner problems.** No Desk2D step failed. ' +
+    `Re-run the failed jobs later: ${rerun}.`;
   else verdict = 'Cancelled because a newer run took its place or by a person. No Desk2D step failed.';
   const rows = issues.map(r => `| ${r.job} | \`${r.labels}\` | ${TITLES[r.kind]} | ${r.detail.replace(/\|/g, '\\|')} |`);
   const summary = [
@@ -96,7 +110,8 @@ export function report(results, { runUrl = '', runId = '', attempt = '' } = {}) 
     ...(runUrl ? [`Run: ${runUrl}`, ''] : []),
   ].join('\n');
   const annotations = issues.map(r => {
-    const level = ['failure', 'timeout', 'cancelled', 'capacity'].includes(r.kind) ? 'error' : 'notice';
+    const level = ['failure', 'timeout', 'cancelled'].includes(r.kind) ? 'error'
+      : ['capacity', 'runner-lost'].includes(r.kind) ? 'warning' : 'notice';
     return `::${level} title=${escapeProp(`${TITLES[r.kind]}: ${r.job}`)}::${escapeData(r.detail)}`;
   });
   return { summary, annotations, verdict, kinds: issues.map(r => r.kind) };
