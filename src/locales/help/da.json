@@ -885,7 +885,7 @@
     },
     "ai-to-laser-studio": {
       "title": "AI → Laser-studie — Illustrator (.ai) til laserklare filer (AILASER)",
-      "summary": "Klargør automatisk komplekse Adobe Illustrator (.ai)-, SVG-, PDF- eller åbne CAD-tegninger til laserskæring uden detaljetab: lag-/operationsfordeling (CUT / SCORE / ENGRAVE), lukning af mikrogab, forening af overlap, automatiske stencilbroer på løse øer, glat tangent-buetilpasning og 1-kliks DXF/SVG-eksport.",
+      "summary": "Klargør automatisk komplekse Adobe Illustrator (.ai)-, SVG-, PDF- eller åbne CAD-tegninger til laserskæring uden detaljetab: en Laser-Heal-handlingsplan ud fra snitbredden (støv, gab, mikro-huller, dobbelt-snit, spidse hjørner, kurver, tynde spalter, stensil-broer) med levende Før/Efter-visning, lag-/operationsfordeling (CUT / SCORE / ENGRAVE) og 1-kliks Udfør eller DXF/SVG-eksport.",
       "keywords": [
         "ai",
         "illustrator",
@@ -908,22 +908,33 @@
         "batch",
         "ændringer",
         "forskel",
-        "sammenlign"
+        "sammenlign",
+        "heal",
+        "laser-heal",
+        "snitbredde",
+        "kerf",
+        "støv",
+        "mikro-hul",
+        "hak",
+        "spalte",
+        "handlingsplan"
       ],
       "steps": [
-        "Åbn Værktøjer → AI → Laser (eller skriv AILASER / AILASERSTUDIO). Med en åben tegning eller markerede objekter indlæses den straks; på en tom tegning klikker du + Tilføj filer eller slipper en eller flere .ai/.svg/.pdf-filer.",
+        "Åbn Værktøjer → AI → Laser (eller skriv AILASER / AILASERSTUDIO). Med en åben tegning eller markerede objekter indlæses den straks; på en tom tegning klikker du + Tilføj filer eller slipper en eller flere .ai/.svg/.pdf-filer. Samme knap findes også på fanen Output ved siden af Laserrens.",
+        "Læs Laser-Heal-handlingsplanen under fillisten. Angiv snitbredden (kerf, typisk 0,1–0,3 mm): hver regel får en anbefalet værdi ud fra den. Hver regel viser antal fund, anbefalingen og Din værdi — fjern fluebenet for at springe en regel over, eller skriv din egen værdi. Tegningen ændres endnu ikke.",
         "Sammenlign Før og Efter side om side eller med skyderen. Vis ændringer (slået til som standard) nedtoner alt uændret i Efter og fremhæver kun det ændrede — fjernede dobbeltsnit (stiplet, ✕), lukkede gab og samlede segmenter (○), baner flyttet til SCORE/ENGRAVE (◇), reparerede eller flettede konturer (□), tilføjede brotappe (■) samt steder der stadig kræver opmærksomhed (▲) — hver med egen farve, stregstil og symbol. Udglattede baner (kurver omregnet til buer, prikket) er også en kategori. Klik på en forklaringschip for at skjule eller vise en kategori; slå Vis ændringer fra for almindelige CUT/SCORE/ENGRAVE-farver. I Før forklarer oversigten også de problemmærker, der blev fundet i originalen: løse øer (stiplet lilla), åbne ender (røde prikker) og krydsninger (orange ringe).",
         "Klik på enhver linje i ændringsoversigten (for eksempel \"Fjernede 1 dublet…\") for at zoome Før og Efter præcis hen til stedet; klik igen for at hoppe til næste sted (1/3, 2/3 …). Tryk Esc eller Tilpas fuld for at fjerne markeringen og zoome ud.",
         "Tjek nøgletallene (Åbne snit, Krydsninger, Øer, Tilpassede buer, Knudepunkter, Størrelse i mm) og tilsidesæt enhver Illustrator-lagrolle direkte (Auto / CUT / SCORE / ENGRAVE / Ignorér).",
-        "Vælg en forudindstilling (Auto Cut + Score, Kun snit eller Bevar nøjagtige kurver), og tilpas brobredde, gabtolerance, kurvetolerance (standard 0,03 mm) eller valgfri målbredde i mm.",
-        "Klik Anvend på tegning for at erstatte det aktive lærred med rene CUT/SCORE/ENGRAVE-lag i ét Fortryd-trin (Ctrl+Z), eller klik Gem for at eksportere laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enkelt fil eller batch-ZIP + CSV/JSON-rapport)."
+        "Vælg en forudindstilling (Auto Skær + Rids, Kun skæring eller Bevar eksakte kurver), eksportformat og valgfri målbredde i mm. Forudindstillingen sætter også de tilsvarende flueben i Laser-Heal-planen; gab-, kurve- og brobredder redigeres i planen.",
+        "Klik Udfør på tegningen for at erstatte det aktive lærred med rene CUT/SCORE/ENGRAVE-lag i ét Fortryd-trin (Ctrl+Z) — visningen zoomer til resultatet. En fil, du har tilføjet, placeres ved siden af den eksisterende tegning; med flere filer træder studiet til side, så du kan tjekke resultatet, og Tilbage henter batchen igen. Eller klik Gem for at eksportere laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enkelt fil eller batch-ZIP + CSV/JSON-rapport)."
       ],
       "tips": [
         "Indvendige åbne linjer inde i lukkede former (dekorative detaljer, årer, bukkelinjer) sendes automatisk til SCORE, så ingen fine detaljer går tabt, mens CUT forbliver 100 % lukket.",
         "Løse indre øer (dybde ≥ 2 inde i en udskæring) forankres automatisk med rene modstående stencilbroer (tappe), så intet falder ud under skæringen.",
         "Glat tangent-buetilpasning erstatter tunge splines og tætte mikrosegmenter med ægte cirkelbuer (≤ 0,03 mm kordefejl), hvilket giver hurtig, svidefri G02/G03-laserskæring i både DXF R12 og SVG.",
         "Udglattede baner (kurver omregnet til buer) berører typisk næsten hver bane, så kategorien starter skjult under Vis ændringer — medmindre udglatning er den eneste geometriændring i filen. Klik på chippen for at se hvilke kurver der blev omregnet.",
-        "Mærket viser kun ✓ 100 % laserklar når intet kræver kontrol (import- eller oprydningsadvarsler); ellers står der ⚠ Laserklar — tjek advarsler svarende til Tjek-status i fillisten."
+        "Mærket viser kun ✓ 100 % laserklar når intet kræver kontrol (import- eller oprydningsadvarsler); ellers står der ⚠ Laserklar — tjek advarsler svarende til Tjek-status i fillisten.",
+        "Laser-Heal-reglerne: slet mikro-streger og støv, luk små gab, fjern mikro-huller der ikke kan skæres, fjern dobbelt-snit og overlap, knæk ultra-spidse hjørner (< 20°) og mikro-hak på konturer med lige kanter, udglat overdetaljerede kurver, flyt tynde lige spalter til én SCORE-linje og sæt stensil-broer på løse indre øer. Klik på et tal under Fund for at zoome til stederne."
       ]
     },
     "dxf-laser-cleanup": {

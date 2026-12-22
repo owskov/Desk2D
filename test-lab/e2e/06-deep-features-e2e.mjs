@@ -1222,6 +1222,51 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         fs.rmSync(tmpExportDir, { recursive: true, force: true });
       }
     });
+    // 6.8 EXPRESS: LASERHEAL (alias of AILASER) — kerf-based Laser-Heal plan on the open drawing, from the command line
+    await runner.test('6.8 Express: LASERHEAL CLI alias opens the AI -> Laser Laser-Heal plan on the drawing, Apply plan & 1-step U (undo)', async () => {
+      const { context, page, guards } = await newCleanPage(browser, srv.baseUrl);
+      try {
+        await page.evaluate(() => localStorage.setItem('desk2d_show_preview_features_v1', '1'));
+        await page.reload({ waitUntil: 'load' });
+        await waitForDesk2dReady(page, { requireTestHooks: true });
+        await startBlank(page);
+        for (const l of ['RECTANG', '0,0', '80,50', 'CIRCLE', '20,20', '0.15', 'CIRCLE', '40,25', '8']) await submitCli(page, l);
+        const before = await getActiveDoc(page);
+        assert(before.entities.length === 3, `Expected 3 drawn entities, got ${before.entities.length}`);
+        await submitCli(page, 'LASERHEAL');
+        await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'visible', timeout: 6000 });
+        await page.waitForFunction(() => {
+          const st = document.querySelector('[data-testid="ailaser-heal-status"]');
+          const c = document.querySelector('[data-testid="ailaser-heal-found-microHoles"]');
+          return st && !st.classList.contains('busy') && c && c.getAttribute('data-count') !== '';
+        }, null, { timeout: 10000 });
+        const counts = await page.evaluate(() => Object.fromEntries(
+          [...document.querySelectorAll('[data-testid^="ailaser-heal-found-"]')].map((el) => [el.getAttribute('data-testid').slice(19), Number(el.getAttribute('data-count'))]),
+        ));
+        assert(counts.microHoles === 1 && counts.dust === 0 && counts.slits === 0, `LASERHEAL plan counts: ${JSON.stringify(counts)}`);
+        const mid = await getActiveDoc(page);
+        assert(mid.entities.length === 3, 'The Laser-Heal analysis must not change the drawing');
+        const undo0 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+        await page.locator('[data-testid="ailaser-heal-apply"]').click();
+        await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'detached', timeout: 6000 });
+        const after = await getActiveDoc(page);
+        const undo1 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
+        const circles = after.entities.filter((e) => e.type === 'circle');
+        assert(undo1 === undo0 + 1, `Apply plan must be one undo step (${undo0} -> ${undo1})`);
+        assert(circles.length === 1 && Math.abs(circles[0].radius - 8) < 1e-6, `Only the 0.3 mm micro-hole is removed, the 16 mm hole stays: ${JSON.stringify(circles.map((c) => c.radius))}`);
+        assert(after.entities.every((e) => e.layer === 'CUT'), 'Healed plate and hole are on CUT');
+        await submitCli(page, 'U');
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().undoDepth === n, undo0, { timeout: 5000 })
+          .catch(async () => { throw new Error(`UNDO did not step back once: ${JSON.stringify(await getLastLogs(page, 4))}`); });
+        const undone = await getActiveDoc(page);
+        assert(undone.entities.length === 3 && undone.entities.filter((e) => e.type === 'circle').length === 2, 'One UNDO restores the original drawing');
+        await assertLiveFiniteGeometry(page, '6.8 LASERHEAL');
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in LASERHEAL test');
+        return { counts, afterEntities: after.entities.length };
+      } finally {
+        await context.close();
+      }
+    });
   } finally {
     await browser.close();
     await srv.close();
@@ -1244,7 +1289,7 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       ok: overallOk,
       durationMs: out.summary.totalMs,
       counts: out.summary.counts,
-      summaryNote: '11 CAD feature categories + real feature-donor live editing',
+      summaryNote: '11 CAD feature categories + real feature-donor live editing + LASERHEAL CLI',
       reportFile: out.outPath,
       features: out.summary.results.map((r) => ({
         id: `06:${r.name.split(' ')[0]}`,

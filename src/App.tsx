@@ -1525,8 +1525,33 @@ export const App: React.FC = () => {
   const [placingSymbol, setPlacingSymbol] = useState<{ key: string; label: string; sourceName: string } | null>(null);
   // ENGRAVETEXT batch studio parked (mounted, hidden) while ENGRAVEPLACE runs on the canvas; it comes back afterwards.
   const [engraveParked, setEngraveParked] = useState(false);
+  // AI → Laser studio stepped aside after Apply with other files still open: mounted, not modal, result visible.
+  const [aiLaserParked, setAiLaserParked] = useState(false);
+  useEffect(() => {
+    // AILASER started again while parked: bring the same studio (with its files) back instead of a hidden modal.
+    if (aiLaserParked && dialog === 'aiToLaser') {
+      setAiLaserParked(false);
+      // …on the drawing it was opened on (council R1: Apply must never write into another tab).
+      returnToAiLaserTab();
+    }
+  }, [aiLaserParked, dialog]); // eslint-disable-line react-hooks/exhaustive-deps
   // Drawing tab the ENGRAVETEXT studio was opened on: its "open drawing" row only acts on that tab.
   const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
+  // Drawing tab the AI → Laser studio was opened on: "Back to the studio" returns to it.
+  const [aiLaserTabId, setAiLaserTabId] = useState<string | null>(null);
+  const [aiLaserNotice, setAiLaserNotice] = useState<{ id: number; text: string } | null>(null);
+  const returnToAiLaserTab = () => {
+    if (aiLaserTabId === null || aiLaserTabId === currentTabIdRef.current) return;
+    const index = tabsRef.current.findIndex((t) => t.tabId === aiLaserTabId);
+    if (index >= 0) {
+      setActiveTabIdx(index);
+      return;
+    }
+    // Its drawing was closed meanwhile: the studio now works on the open drawing — say so (council R2).
+    setAiLaserTabId(currentTabIdRef.current);
+    // Shown inside the studio, which comes back right now — a canvas notice would sit behind it (council R3).
+    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing the AI → Laser studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang) }));
+  };
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
@@ -1703,6 +1728,13 @@ export const App: React.FC = () => {
   useEffect(() => {
     applyAppWindowTitle(windowTitle);
   }, [windowTitle]);
+  useEffect(() => {
+    if (dialog === 'aiToLaser' && aiLaserTabId === null) setAiLaserTabId(currentTab.tabId);
+    else if (dialog !== 'aiToLaser' && !aiLaserParked && aiLaserTabId !== null) {
+      setAiLaserTabId(null);
+      setAiLaserNotice(null);
+    }
+  }, [dialog, aiLaserParked, aiLaserTabId, currentTab.tabId]);
   useEffect(() => {
     if (dialog === 'engrave' && engraveTabId === null) setEngraveTabId(currentTab.tabId);
     else if (dialog !== 'engrave' && !engraveParked && engraveTabId !== null) setEngraveTabId(null);
@@ -11479,18 +11511,43 @@ export const App: React.FC = () => {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === 'aiToLaser' && (
+      {(dialog === 'aiToLaser' || aiLaserParked) && (
         <AiToLaserDialog
           doc={doc}
           selectedIds={selectedIds}
           uiLang={uiLang}
-          onApplyDoc={(updater, logMsg) => {
+          onApplyDoc={(updater, logMsg, applyOpts) => {
+            const hadIds = new Set(doc.entities.map((e) => e.id));
             commitDocChange(updater, true, {
-              onOutcome: (applied) => {
+              onOutcome: (applied, _rejected, finalDoc) => {
                 if (applied) {
                   setSelectedIds(new Set());
                   appendLogs([logMsg]);
-                  handleZoomExtents();
+                  // Zoom to the result itself — a small part placed beside a large drawing must not end up as a
+                  // speck in a zoom-extents view (UX test R4).
+                  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                  if (finalDoc && finalDoc.activeSpace === 'model') {
+                    for (const e of finalDoc.entities) {
+                      if (hadIds.has(e.id)) continue;
+                      const b = entityBBoxForReveal(e, finalDoc);
+                      if (!Number.isFinite(b.minX) || !Number.isFinite(b.maxX)) continue;
+                      minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+                      maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+                    }
+                  }
+                  if (Number.isFinite(minX) && maxX - minX + (maxY - minY) > 0) {
+                    const pad = Math.max(maxX - minX, maxY - minY) * 0.12;
+                    handleZoomWindow({ x: minX - pad, y: minY - pad }, { x: maxX + pad, y: maxY + pad });
+                  } else {
+                    handleZoomExtents();
+                  }
+                  // The studio closes: confirm on the canvas what happened and what the colours mean (UX test R1).
+                  if (applyOpts?.notice) {
+                    setFileNotice(trUi(
+                      'AI → Laser: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.',
+                      uiLang,
+                    ));
+                  }
                 }
               },
             });
@@ -11500,7 +11557,21 @@ export const App: React.FC = () => {
             appendLogs([`Exported "${fileName}".`]);
           }}
           onLog={(msg) => appendLogs([msg])}
-          onClose={() => setDialog(null)}
+          peeking={aiLaserParked}
+          notice={aiLaserNotice}
+          onUndo={() => handleUndo()}
+          onRedo={() => handleRedo()}
+          onPeekChange={(peeking) => {
+            // Back to the studio after switching drawing tab while it stepped aside: return to the drawing it
+            // was opened on, so Apply never writes into another tab (council R1).
+            if (!peeking) returnToAiLaserTab();
+            setAiLaserParked(peeking);
+            setDialog(peeking ? null : 'aiToLaser');
+          }}
+          onClose={() => {
+            setAiLaserParked(false);
+            setDialog(null);
+          }}
         />
       )}
       {dialog === 'v5Studio' && (

@@ -871,7 +871,7 @@
     },
     "ai-to-laser-studio": {
       "title": "AI → Laser Studio – Illustrator (.ai) til laserklare filer (AILASER)",
-      "summary": "Klargjør komplekse Adobe Illustrator- (.ai), SVG-, PDF- eller åpne CAD-tegninger automatisk for laserskjæring uten detaljtap: lag-/operasjonskartlegging (CUT / SCORE / ENGRAVE), lukking av mikrospalter, sammenslåing av overlapp, automatiske sjablongbroer på frittstående øyer, jevn tangentiell buetilpasning og 1-klikks DXF-/SVG-eksport.",
+      "summary": "Klargjør automatisk komplekse Adobe Illustrator (.ai)-, SVG-, PDF- eller åpne CAD-tegninger for laserskjæring uten detaljtap: en Laser-Heal-handlingsplan ut fra snittbredden (støv, gap, mikrohull, doble snitt, spisse hjørner, kurver, tynne spalter, sjablongbroer) med levende Før/Etter-visning, lag-/operasjonsfordeling (CUT / SCORE / ENGRAVE) og 1-klikks Utfør eller DXF/SVG-eksport.",
       "keywords": [
         "ai",
         "illustrator",
@@ -895,22 +895,32 @@
         "endringer",
         "forskjell",
         "diff",
-        "sammenlign"
+        "sammenlign",
+        "heal",
+        "laser-heal",
+        "snittbredde",
+        "kerf",
+        "støv",
+        "mikrohull",
+        "hakk",
+        "handlingsplan"
       ],
       "steps": [
-        "Åpne Verktøy → AI → Laser (eller skriv AILASER / AILASERSTUDIO). Med en åpen tegning eller valgte objekter lastes den umiddelbart; på en tom tegning klikker du + Legg til filer eller slipper én eller flere .ai-/.svg-/.pdf-filer.",
+        "Åpne Verktøy → AI → Laser (eller skriv AILASER / AILASERSTUDIO). Med en åpen tegning eller valgte objekter lastes den umiddelbart; på en tom tegning klikker du + Legg til filer eller slipper én eller flere .ai-/.svg-/.pdf-filer. Den samme knappen finnes også på fanen Utdata, ved siden av Laseropprydding.",
+        "Les Laser-Heal-handlingsplanen under fillisten. Angi snittbredden (kerf, vanligvis 0,1–0,3 mm): hver regel får en anbefalt verdi ut fra den. Hver regel viser antall funn, anbefalingen og Din verdi — fjern haken for å hoppe over en regel, eller skriv din egen verdi. Tegningen endres ikke ennå.",
         "Sammenlign Før og Etter side ved side eller med skyveknappen. Vis endringer (på som standard) toner ned alt som forble uendret i Etter og fremhever bare det som ble endret – fjernede dobbeltkutt (stiplet, ✕), lukkede spalter og sammenslåtte segmenter (○), baner flyttet til SCORE/ENGRAVE (◇), reparerte eller sammenslåtte konturer (□), tillagte brofester (■) og punkter som fortsatt krever oppmerksomhet (▲) – hver med egen farge, linjestil og symbol. Utjevnede baner (kurver omgjort til buer, prikket) er også en egen kategori. Klikk på en tegnforklaringsbrikke for å skjule eller vise en kategori; slå av Vis endringer for vanlige CUT/SCORE/ENGRAVE-farger. I Før forklarer tegnforklaringen også problemmerkene i originalen: frittstående øyer (stiplet lilla), åpne ender (røde prikker) og krysninger (oransje ringer).",
         "Klikk på en hvilken som helst linje i endringsoppsummeringen (for eksempel «Fjernet 1 duplikat…») for å zoome Før og Etter nøyaktig til stedet der det skjedde; klikk en gang til for å hoppe til neste sted (1/3, 2/3 …). Trykk Esc eller Tilpass alt for å fjerne markeringen og zoome ut.",
         "Kontroller statusoversikten (Åpne kutt, Krysninger, Øyer, Tilpassede buer, Noder, Størrelse i mm) og overstyr eventuelle Illustrator-lagroller direkte (Auto / CUT / SCORE / ENGRAVE / Ignorer).",
-        "Velg en forhåndsinnstilling (Auto Cut + Score, Kun Cut eller Bevar eksakte kurver), og juster brobredde, spaltetoleranse, kurvetoleranse (standard 0,03 mm) eller valgfri målbredde i mm.",
-        "Klikk Bruk på tegning for å erstatte aktiv tegneflate med rene CUT/SCORE/ENGRAVE-lag i ett angretrinn (Ctrl+Z), eller klikk Lagre for å eksportere laserklare DXF R12, DXF R2000 eller 1:1 mm SVG (enkeltfil eller batch-ZIP + CSV-/JSON-rapport)."
+        "Velg en forhåndsinnstilling (Auto skjær + rits, Bare skjæring eller Bevar eksakte kurver), eksportformat og valgfri målbredde i mm. Forhåndsinnstillingen setter også de tilsvarende Laser-Heal-hakene; gap-, kurve- og broverdier redigeres i planen.",
+        "Klikk Utfør på tegningen for å erstatte det aktive lerretet med rene CUT/SCORE/ENGRAVE-lag i ett angre-trinn (Ctrl+Z) — visningen zoomer til resultatet. En fil du har lagt til, plasseres ved siden av den eksisterende tegningen; med flere filer trer studioet til side så du kan sjekke resultatet, og Tilbake henter batchen igjen. Eller klikk Lagre for å eksportere laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enkeltfil eller batch-ZIP + CSV/JSON-rapport)."
       ],
       "tips": [
         "Innvendige åpne linjer inne i lukkede former (dekorative detaljer, årer, brettelinjer) sendes automatisk til SCORE slik at ingen fine detaljer går tapt mens CUT forblir 100 % lukket.",
         "Frittstående indre øyer (dybde ≥ 2 inne i en utskjæring) forankres automatisk med skarpe, motstående sjablongbroer slik at ingenting faller ut under skjæring.",
         "Jevn tangentiell buetilpasning erstatter tunge splines og tette mikrosegmenter med ekte sirkelbuer (<= 0,03 mm kordefeil), som gir rask og svisporfri G02/G03-laserskjæring i både DXF R12 og SVG.",
         "Utjevnede baner (kurver omgjort til buer) berører som regel nesten hver bane, så denne kategorien starter skjult i Vis endringer – med mindre utjevning er den eneste geometriendringen i filen. Klikk på brikken for å se hvilke kurver som ble tilpasset.",
-        "Merket viser ✓ Laser-klar bare når ingenting krever kontroll (import- eller oppryddingsadvarsler); ellers står det ⚠ Laser-klar – sjekk advarsler, i samsvar med Kontroller-statusen i fillisten."
+        "Merket viser ✓ Laser-klar bare når ingenting krever kontroll (import- eller oppryddingsadvarsler); ellers står det ⚠ Laser-klar – sjekk advarsler, i samsvar med Kontroller-statusen i fillisten.",
+        "Laser-Heal-reglene: slett mikrostreker og støv, lukk små gap, fjern mikrohull som ikke kan skjæres, fjern doble snitt og overlapp, knekk ultraspisse hjørner (< 20°) og mikrohakk på konturer med rette kanter, glatt ut overdetaljerte kurver, flytt tynne rette spalter til én SCORE-linje og sett sjablongbroer på løse indre øyer. Klikk et tall under Funn for å zoome til stedene."
       ]
     },
     "dxf-laser-cleanup": {

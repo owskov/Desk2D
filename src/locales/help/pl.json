@@ -843,7 +843,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Studio AI → Laser — pliki Illustrator (.ai) gotowe na laser (AILASER)",
-      "summary": "Automatycznie przygotowuj złożone pliki Adobe Illustrator (.ai), SVG, PDF lub otwarte rysunki CAD pod cięcie laserowe bez utraty detali: mapowanie warstw/operacji (CUT / SCORE / ENGRAVE), zamykanie mikroszczelin, łączenie nakładających się linii, automatyczne mostki szablonowe dla wysp, dopasowywanie stycznych łuków i eksport DXF/SVG jednym kliknięciem.",
+      "summary": "Automatycznie przygotowuje złożone pliki Adobe Illustrator (.ai), SVG, PDF lub otwarte rysunki CAD do cięcia laserowego bez utraty szczegółów: plan działania Laser-Heal oparty na szerokości cięcia (pył, przerwy, mikrootwory, podwójne cięcia, ostre narożniki, krzywe, cienkie szczeliny, mostki szablonowe) z podglądem Przed/Po na żywo, przypisaniem warstw/operacji (CUT / SCORE / ENGRAVE) oraz wykonaniem lub eksportem DXF/SVG jednym kliknięciem.",
       "keywords": [
         "ai",
         "illustrator",
@@ -865,22 +865,32 @@
         "wsadowo",
         "zmiany",
         "różnice",
-        "porównaj"
+        "porównaj",
+        "heal",
+        "laser-heal",
+        "kerf",
+        "szerokość cięcia",
+        "pył",
+        "mikrootwór",
+        "nacięcie",
+        "plan"
       ],
       "steps": [
-        "Otwórz Narzędzia → AI → Laser (lub wpisz AILASER / AILASERSTUDIO). Gdy rysunek jest otwarty lub obiekty są zaznaczone, wczytują się od razu; na pustym rysunku kliknij + Dodaj pliki lub upuść jeden albo więcej plików .ai/.svg/.pdf.",
+        "Otwórz Narzędzia → AI → Laser (lub wpisz AILASER / AILASERSTUDIO). Gdy rysunek jest otwarty lub obiekty są zaznaczone, wczytują się od razu; na pustym rysunku kliknij + Dodaj pliki lub upuść jeden albo więcej plików .ai/.svg/.pdf. Ten sam przycisk znajduje się też na karcie Wyjście, obok Oczyść laser.",
+        "Przeczytaj plan działania Laser-Heal pod listą plików. Ustaw szerokość cięcia (kerf, zwykle 0,1–0,3 mm): każda reguła otrzymuje na jej podstawie zalecaną wartość. Każda reguła pokazuje liczbę wykrytych miejsc, zalecenie i Twoją wartość — odznacz regułę, aby ją pominąć, lub wpisz własną wartość. Rysunek jeszcze się nie zmienia.",
         "Porównuj Przed i Po obok siebie lub suwakiem. Pokaż zmiany (domyślnie włączone) wyszarza niezmienione elementy w Po i podświetla tylko to, co się zmieniło — usunięte podwójne cięcia (przerywane, ✕), zamknięte szczeliny i połączone segmenty (○), ścieżki przeniesione na SCORE/ENGRAVE (◇), naprawione lub scalone kontury (□), dodane mostki (■) oraz miejsca nadal wymagające uwagi (▲) — każda kategoria ma własny kolor, styl linii i symbol. Wygładzone ścieżki (krzywe dopasowane jako łuki, kropkowane) to osobna kategoria. Kliknij etykietę w legendzie, aby ukryć lub pokazać kategorię; wyłącz Pokaż zmiany, aby widzieć normalne kolory CUT/SCORE/ENGRAVE. W Przed legenda wyjaśnia też oznaczenia problemów w oryginale: pływające wyspy (przerywany fiolet), otwarte końce (czerwone kropki) i przecięcia (pomarańczowe okręgi).",
         "Kliknij dowolny wiersz w podsumowaniu zmian (np. „Usunięto 1 duplikat…”), aby zbliżyć Przed i Po dokładnie w miejsce zmiany; kliknij ponownie, aby przeskoczyć do kolejnego miejsca (1/3, 2/3 …). Naciśnij Esc lub Dopasuj całość, aby wyczyścić podświetlenie i oddalić widok.",
         "Sprawdź tablicę wyników (Otwarte cięcia, Przecięcia, Wyspy, Dopasowane łuki, Węzły, Rozmiar w mm) i w razie potrzeby nadpisz rolę dowolnej warstwy Illustratora (Auto / CUT / SCORE / ENGRAVE / Ignoruj).",
-        "Wybierz preset (Auto Cut + Score, Tylko cięcie lub Zachowaj dokładne krzywe), dostosuj szerokość mostka, tolerancję szczelin, tolerancję krzywych (domyślnie 0,03 mm) lub opcjonalną szerokość docelową w mm.",
-        "Kliknij Zastosuj do rysunku, aby zastąpić aktywny obszar czystymi warstwami CUT/SCORE/ENGRAVE w jednym kroku Cofnij (Ctrl+Z), lub kliknij Zapisz, aby wyeksportować gotowy na laser DXF R12, DXF R2000 albo SVG 1:1 w mm (pojedynczy plik lub paczka ZIP + raport CSV/JSON)."
+        "Wybierz ustawienie wstępne (Auto cięcie + bigowanie, Tylko cięcie lub Zachowaj dokładne krzywe), format wyjściowy i opcjonalną szerokość docelową w mm. Ustawienie wstępne zaznacza też odpowiednie reguły Laser-Heal; wartości przerw, krzywych i mostków edytuje się w planie.",
+        "Kliknij Zastosuj plan na rysunku, aby zastąpić aktywny obszar czystymi warstwami CUT/SCORE/ENGRAVE w jednym kroku cofania (Ctrl+Z) — widok przybliży się do wyniku. Dodany plik zostanie umieszczony obok istniejącego rysunku; przy kilku plikach studio usuwa się na bok, aby można było sprawdzić wynik, a Wróć przywraca partię. Albo kliknij Zapisz, aby wyeksportować gotowe do lasera DXF R12, DXF R2000 lub SVG 1:1 mm (pojedynczy plik lub ZIP wsadowy + raport CSV/JSON)."
       ],
       "tips": [
         "Wewnętrzne otwarte kreski wewnątrz zamkniętych kształtów (detale dekoracyjne, żyłki, linie zgięcia) są automatycznie kierowane na SCORE, dzięki czemu żaden drobny detal nie ginie, a CUT pozostaje w 100% zamknięte.",
         "Pływające wewnętrzne wyspy (głębokość ≥ 2 wewnątrz wycięcia) są automatycznie kotwiczone symetrycznymi mostkami szablonowymi, aby żaden element nie wypadł podczas cięcia.",
         "Dopasowanie gładkich stycznych łuków zastępuje ciężkie splajny i gęste mikrosegmenty prawdziwymi łukami kołowymi (błąd cięciwy <= 0,03 mm), zapewniając szybkie cięcie laserowe G02/G03 bez przypaleń zarówno w DXF R12, jak i SVG.",
         "Wygładzone ścieżki (krzywe dopasowane jako łuki) dotyczą zwykle prawie każdej ścieżki, więc ta kategoria jest domyślnie ukryta w Pokaż zmiany — chyba że wygładzenie jest jedyną zmianą geometrii tego pliku. Kliknij jej etykietę, aby zobaczyć dopasowane krzywe.",
-        "Plakietka pokazuje ✓ Gotowe na laser tylko wtedy, gdy nic nie wymaga sprawdzenia (brak ostrzeżeń importu i czyszczenia); w przeciwnym razie wyświetla ⚠ Gotowe na laser — sprawdź ostrzeżenia, zgodnie ze statusem Sprawdź na liście plików."
+        "Plakietka pokazuje ✓ Gotowe na laser tylko wtedy, gdy nic nie wymaga sprawdzenia (brak ostrzeżeń importu i czyszczenia); w przeciwnym razie wyświetla ⚠ Gotowe na laser — sprawdź ostrzeżenia, zgodnie ze statusem Sprawdź na liście plików.",
+        "Reguły Laser-Heal: usuń mikrokreski i pył, zamknij małe przerwy, usuń mikrootwory niemożliwe do wycięcia, usuń podwójne cięcia i nakładki, stęp ultraostre narożniki (< 20°) i mikronacięcia na konturach o prostych krawędziach, wygładź zbyt szczegółowe krzywe, zamień cienkie proste szczeliny na jedną linię SCORE i dodaj mostki szablonowe do luźnych wysp wewnętrznych. Kliknij liczbę w kolumnie Wykryto, aby przybliżyć miejsca."
       ]
     },
     "dxf-laser-cleanup": {

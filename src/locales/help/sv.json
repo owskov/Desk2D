@@ -881,7 +881,7 @@
     },
     "ai-to-laser-studio": {
       "title": "AI → Laser Studio — Illustrator (.ai) till laserfärdiga filer (AILASER)",
-      "summary": "Förbered automatiskt komplexa Adobe Illustrator- (.ai), SVG-, PDF- eller öppna CAD-ritningar för laserskärning utan detaljförlust: lager-/operationsmappning (CUT / SCORE / ENGRAVE), stängning av mikroglipor, sammanslagning av överlappningar, automatiska schablonbryggor på flytande öar, mjuk tangentbåganpassning och DXF-/SVG-export med 1 klick.",
+      "summary": "Förbereder automatiskt komplexa Adobe Illustrator (.ai)-, SVG-, PDF-filer eller öppna CAD-ritningar för laserskärning utan detaljförlust: en Laser-Heal-åtgärdsplan utifrån snittbredden (damm, glipor, mikrohål, dubbla snitt, spetsiga hörn, kurvor, tunna springor, schablonbryggor) med levande Före/Efter-vy, lager-/operationsfördelning (CUT / SCORE / ENGRAVE) och Utför eller DXF/SVG-export med 1 klick.",
       "keywords": [
         "ai",
         "illustrator",
@@ -906,22 +906,33 @@
         "ändringar",
         "skillnad",
         "diff",
-        "jämför"
+        "jämför",
+        "heal",
+        "laser-heal",
+        "snittbredd",
+        "kerf",
+        "damm",
+        "mikrohål",
+        "hack",
+        "springa",
+        "åtgärdsplan"
       ],
       "steps": [
-        "Öppna Verktyg → AI → Laser (eller skriv AILASER / AILASERSTUDIO). Med en öppen ritning eller markerade objekt laddas den direkt; på en tom ritning klickar du på + Lägg till filer eller släpper en eller flera .ai-/.svg-/.pdf-filer.",
+        "Öppna Verktyg → AI → Laser (eller skriv AILASER / AILASERSTUDIO). Med en öppen ritning eller markerade objekt laddas den direkt; på en tom ritning klickar du på + Lägg till filer eller släpper en eller flera .ai-/.svg-/.pdf-filer. Samma knapp finns också på fliken Utdata, bredvid Laserrensning.",
+        "Läs Laser-Heal-åtgärdsplanen under fillistan. Ange snittbredden (kerf, vanligen 0,1–0,3 mm): varje regel får ett rekommenderat värde utifrån den. Varje regel visar antal fynd, rekommendationen och Ditt värde — avmarkera en regel för att hoppa över den eller skriv ett eget värde. Ritningen ändras inte än.",
         "Jämför Före och Efter sida vid sida eller med svepreglaget. Visa ändringar (på som standard) gråtonar allt oförändrat i Efter och framhäver endast det som ändrats — borttagna dubbelskär (streckat, ✕), stängda glipor och sammanfogade segment (○), banor flyttade till SCORE/ENGRAVE (◇), reparerade eller sammanslagna konturer (□), tillagda schablonbryggor (■) samt punkter som fortfarande kräver uppmärksamhet (▲) — var och en med egen färg, linjestil och symbol. Utjämnade banor (kurvor omanpassade som bågar, prickat) är också en kategori. Klicka på en teckenförklaringsbricka för att dölja eller visa en kategori; stäng av Visa ändringar för normala CUT/SCORE/ENGRAVE-färger. I Före förklarar teckenförklaringen även problemmarkeringarna i originalet: flytande öar (streckat lila), öppna ändar (röda punkter) och korsningar (orange ringar).",
         "Klicka på valfri rad i ändringssammanfattningen (t.ex. ”Tog bort 1 dubblett…”) för att zooma Före och Efter exakt dit det hände; klicka igen för att hoppa till nästa ställe (1/3, 2/3 …). Tryck på Esc eller Anpassa allt för att rensa markeringen och zooma ut.",
         "Granska statuspanelen (Öppna snitt, Korsningar, Öar, Anpassade bågar, Noder, Storlek i mm) och åsidosätt valfri Illustrator-lagerroll direkt (Auto / CUT / SCORE / ENGRAVE / Ignorera).",
-        "Välj en förinställning (Auto Cut + Score, Endast Cut eller Bevara exakta kurvor), justera bryggbredd, gliptolerans, kurvtolerans (standard 0,03 mm) eller valfri målbredd i mm.",
-        "Klicka på Verkställ på ritning för att ersätta den aktiva ritytan med rena CUT-/SCORE-/ENGRAVE-lager i ett ångrasteg (Ctrl+Z), eller klicka på Spara för att exportera laserfärdig DXF R12, DXF R2000 eller 1:1 mm SVG (enskild fil eller batch-ZIP + CSV-/JSON-rapport)."
+        "Välj en förinställning (Auto skär + rits, Endast skärning eller Behåll exakta kurvor), exportformat och valfri målbredd i mm. Förinställningen sätter också motsvarande Laser-Heal-bockar; glip-, kurv- och bryggvärden redigeras i planen.",
+        "Klicka på Utför på ritningen för att ersätta den aktiva ytan med rena CUT/SCORE/ENGRAVE-lager i ett ångra-steg (Ctrl+Z) — vyn zoomar till resultatet. En fil du har lagt till placeras bredvid den befintliga ritningen; med flera filer kliver studion åt sidan så att du kan kontrollera resultatet, och Tillbaka hämtar batchen igen. Eller klicka på Spara för att exportera laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enskild fil eller batch-ZIP + CSV/JSON-rapport)."
       ],
       "tips": [
         "Öppna inre linjer inuti slutna former (dekorativa detaljer, nerver, bocklinjer) styrs automatiskt till SCORE så att ingen fin detalj går förlorad medan CUT förblir 100 % sluten.",
         "Flytande inre öar (djup ≥ 2 inuti ett utskuret hål) förankras automatiskt med skarpa motstående schablonbryggor så att ingenting faller ut vid skärningen.",
         "Mjuk tangentbåganpassning ersätter tunga splines och täta mikrosegment med äkta cirkelbågar (≤ 0,03 mm kordfel), vilket ger snabb, svedjefri G02/G03-laserskärning i både DXF R12 och SVG.",
         "Utjämnade banor (kurvor anpassade till bågar) påverkar oftast nästan varje bana och är därför dolda från början i Visa ändringar — om inte utjämning är den enda geometriska ändringen i filen. Klicka på dess bricka för att se vilka kurvor som anpassades.",
-        "Märket visar ✓ Laserfärdig endast när inget kräver kontroll (import- eller rensningsvarningar); annars står det ⚠ Laserfärdig — kontrollera varningar, i linje med kontrollstatusen i fillistan."
+        "Märket visar ✓ Laserfärdig endast när inget kräver kontroll (import- eller rensningsvarningar); annars står det ⚠ Laserfärdig — kontrollera varningar, i linje med kontrollstatusen i fillistan.",
+        "Laser-Heal-reglerna: radera mikrostreck och damm, stäng små glipor, ta bort mikrohål som inte kan skäras, ta bort dubbla snitt och överlapp, trubba av ultraspetsiga hörn (< 20°) och mikrohack på konturer med raka kanter, jämna ut överdetaljerade kurvor, flytta tunna raka springor till en SCORE-linje och sätt schablonbryggor på lösa inre öar. Klicka på ett tal under Fynd för att zooma till platserna."
       ]
     },
     "dxf-laser-cleanup": {
