@@ -625,7 +625,7 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
   return (
     <ToolDock
       id="calc"
-      title={tr("CAD QuickCalc")}
+      title={tr("QuickCalc")}
       commandBadge="CAL"
       uiLang={uiLang}
       onClose={onClose}
@@ -644,7 +644,7 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
         {invalidReason && (
           <div className="prop-hint" role="status" style={{ marginTop: 0 }}>
             {invalidReason === 'units'
-              ? tr("Give every length a unit, e.g. 3.75 in + 10 mm. Plain numbers have no unit.")
+              ? tr("Give every length a unit, e.g. 3.75 in + 10 mm. A number without a unit is not a length.")
               : tr("Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.")}
           </div>
         )}
