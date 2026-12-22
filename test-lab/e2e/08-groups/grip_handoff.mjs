@@ -2,7 +2,7 @@
 export default {
   id: 'grip_handoff',
   title: 'Leave a grip when repeating or starting a drawing command',
-  commands: ['LINE', 'CIRCLE', 'ROTATE'],
+  commands: ['LINE', 'CIRCLE', 'ROTATE', 'LIST'],
   async run(ctx) {
     const { assert, submitCli, getActiveDoc, worldToPagePoint, waitRaf, clickRibbonTool } = ctx;
     for (const viewport of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
@@ -58,6 +58,24 @@ export default {
             });
           }
         }
+        await ctx.recordStep('LIST', 'CLI', 'End grip at ' + viewport.width, async () => {
+          for (const token of ['CIRCLE', '40,30', '8']) await submitCli(page, token);
+          const depth = (await state()).undoDepth;
+          await click(30, 12);
+          await click(100, 40);
+          assert(await grip(), 'Expected an active endpoint before LIST');
+          await submitCli(page, 'LIST');
+          assert(!await grip(), 'LIST left a pending endpoint placement');
+          await click(48, 30);
+          const { entities } = await getActiveDoc(page);
+          assert(entities.length === 2 && entities[0].p2.x === 100 && entities[0].p2.y === 40,
+            'Selecting the circle moved the line');
+          assert((await state()).undoDepth === depth, 'LIST or selection added history');
+          await submitCli(page, 'LIST');
+          const log = (await page.locator('.cli-log-line').allTextContents()).join('\n');
+          assert(log.split('--- LIST REPORT ---').at(-1).includes('CIRCLE'), 'Circle was not selected');
+          return 'Endpoint unchanged after LIST and circle selection';
+        });
         assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
       } finally {
         await context.close();

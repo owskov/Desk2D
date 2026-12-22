@@ -13,11 +13,21 @@ import {
   replaceAllTextMatches,
   replaceSingleTextMatch,
 } from '../components/Wave1ToolPanels';
-import { boundsToPaddedWindow, fitWindowAroundPanels } from '../libs/ui/fitAroundPanels';
+import { boundsToPaddedWindow, fitWindowAroundPanels, visiblePaneSpan } from '../libs/ui/fitAroundPanels';
 import { classifyWorkspaceTier } from '../hooks/useWorkspaceLayout';
 import { isToolPanelId } from '../components/ToolDock';
 
 describe('Wave 1A UX core engine & helpers', () => {
+  it('centres extents between flyouts without counting rails or pinned panels twice', () => {
+    const left = { left: 34, right: 299 };
+    const right = { left: 700, right: 990 };
+    expect(visiblePaneSpan(34, 956, [left])).toEqual({ width: 691, offset: 132.5 });
+    expect(visiblePaneSpan(34, 956, [right])).toEqual({ width: 666, offset: -145 });
+    expect(visiblePaneSpan(34, 956, [left, right])).toEqual({ width: 401, offset: -12.5 });
+    expect(visiblePaneSpan(299, 401, [left, right])).toEqual({ width: 401, offset: 0 });
+    expect(visiblePaneSpan(34, 200, [left])).toEqual({ width: 200, offset: 0 });
+  });
+
   it('distinguishes a clean result from missing input', () => {
     const doc = createBlankDocument('Empty');
     expect(startCommand('OVERKILL', doc, new Set()).executed).toBe(true);

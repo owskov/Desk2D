@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderCadOverlay } from './canvasRenderer';
 import { closestPointOnSegment, type Point2D } from '@geom/index';
 import { createSheetSetProject, generateSheetSetTocTable } from '../export/sheetSetOps';
 import { darkModelDisplayLayers, renderCadScene } from './canvasRenderer';
@@ -24,6 +25,7 @@ import {
 } from '@core/index';
 import {
   applyClipPolygon,
+  drawPdfClipBoundary,
   drawArcTextEntity,
   drawCompareOverlay,
   drawConstraintBadges,
@@ -65,7 +67,7 @@ const INITIAL_STATE = {
 
 const METHODS = [
   'beginPath', 'moveTo', 'lineTo', 'closePath', 'arc', 'arcTo', 'stroke', 'fill', 'clip', 'rect',
-  'fillRect', 'strokeRect', 'fillText', 'strokeText', 'translate', 'rotate', 'scale',
+  'fillRect', 'strokeRect', 'roundRect', 'fillText', 'strokeText', 'translate', 'rotate', 'scale',
 ] as const;
 
 /** Records calls, keeps a genuine save/restore state stack, and rejects non-finite coordinates. */
@@ -182,6 +184,30 @@ describe('SHEETSET index on the model canvas', () => {
     expect(header?.state.strokeStyle).toBe(expected);
     expect(index.color).toBe(color);
     expect(doc.layers[0].color).toBe(ink);
+  });
+});
+
+describe('Polar center and object snap labels', () => {
+  it.each([[160, 100], [5, 5], [315, 27], [315, 28], [315, 195]])('keeps both labels visible at %i,%i', (x, y) => {
+    const doc = createBlankDocument();
+    doc.camera = { x: 0, y: 0, zoom: 1 };
+    const point = { x: x - 160, y: 100 - y };
+    renderCadOverlay(ctx, 320, 200, doc, {
+      theme: 'dark', selectedIds: new Set(), hoveredId: null, hoveredGrip: null, activeGrip: null,
+      previewEntities: [], rubberBands: [], selectionBox: null, cursorScreen: { x, y }, cursorWorld: point,
+      basePoint: null, activeCommand: 'UX_PICK', showCrosshair: true,
+      snap: { kind: 'quadrant', point, label: 'Quadrant', guides: [] },
+      uxOverlay: { markers: [{ kind: 'match', point, label: 'Center', stackWithSnap: true }] },
+    });
+    const center = rec.named('strokeRect').find(c => c.args[3] === 18)!.args;
+    const snap = rec.named('roundRect').find(c => c.args[3] === 17)!.args;
+    for (const [left, top, w, h] of [center, snap]) {
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(left + w).toBeLessThanOrEqual(320);
+      expect(top + h).toBeLessThanOrEqual(200);
+    }
+    expect(Math.max(center[1] - snap[1] - snap[3], snap[1] - center[1] - center[3])).toBeGreaterThanOrEqual(5);
   });
 });
 
@@ -602,6 +628,19 @@ describe('drawXrefFrame / applyClipPolygon', () => {
     expect(applyClipPolygon(ctx, square(10).slice(0, 2), toScreen)).toBe(false);
     expect(applyClipPolygon(ctx, [NAN, NAN, NAN], toScreen)).toBe(false);
     expect(rec.count('clip')).toBe(1);
+  });
+
+  it('strokes the clip boundary within the PDF page, including a fully inset clip', () => {
+    const inset = square(4).map(({ x, y }) => ({ x: x + 2, y: y + 2 }));
+    run(() => drawPdfClipBoundary(ctx, square(10), inset, toScreen));
+    expect(rec.count('clip')).toBe(1);
+    expect(rec.count('stroke')).toBe(1);
+    expect(rec.count('closePath')).toBe(2);
+    const moves = rec.calls.filter(c => c.name === 'moveTo');
+    const first = toScreen(inset[0]);
+    expect(moves[1].args).toEqual([first.x, first.y]);
+    run(() => drawPdfClipBoundary(ctx, square(10), [NAN, NAN, NAN], toScreen));
+    expect(rec.count('stroke')).toBe(1);
   });
 });
 

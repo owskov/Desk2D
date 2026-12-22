@@ -23,6 +23,28 @@ describe('fileDownload cross-platform save helper', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it('keeps the original binding on cancelled and completed F2D copies, without retrying cancellation', async () => {
+    const blob = new Blob(['drawing']);
+    const source = { name: 'part.dxf' };
+    const origin = { choose: true, copy: true, destination: source };
+    const writer = { write: vi.fn(), close: vi.fn() };
+    const picker = vi.fn()
+      .mockRejectedValueOnce(new DOMException('Cancel', 'AbortError'))
+      .mockResolvedValueOnce({ name: 'copy.f2d', createWritable: async () => writer });
+    const saveCopy = () => downloadBlobFile(blob, 'part.f2d', { win: { showSaveFilePicker: picker }, origin });
+
+    expect(await saveCopy()).toEqual({ saved: false, cancelled: true, via: 'picker' });
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(writer.write).not.toHaveBeenCalled();
+    expect(origin.destination).toBe(source);
+
+    expect(await saveCopy()).toEqual({ saved: true, cancelled: false, via: 'picker', path: 'copy.f2d' });
+    expect(writer.write).toHaveBeenCalledWith(blob);
+    expect(writer.close).toHaveBeenCalledOnce();
+    expect(origin.destination).toBe(source);
+    expect(origin).not.toHaveProperty('handle');
+  });
+
   it('associates each dropped file with its own native picker hint, even for equal basenames', async () => {
     const invoke = vi.fn().mockResolvedValue({ cancelled: true });
     const post = vi.fn();

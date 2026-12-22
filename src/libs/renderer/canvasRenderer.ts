@@ -61,6 +61,7 @@ import {
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
   resolveEntityColor,
+  getPdfUnderlayFrameCorners,
   getPdfUnderlayPageSize,
   getPdfUnderlayWorldEntities,
   resolveEntityLinetype,
@@ -79,6 +80,7 @@ import { getCachedParametricDof, type InferredConstraintPreview, type Parametric
 import { evaluateFieldText } from '@scripting/index';
 import {
   applyClipPolygon,
+  drawPdfClipBoundary,
   BADGE_FONT_SANS,
   drawArcTextEntity,
   drawCompareOverlay,
@@ -126,7 +128,10 @@ export interface PaperViewTransform {
 }
 
 export interface UxInspectMarker {
+  terminal?: boolean;
   id?: string;
+  /** Reserve space for the OSNAP tooltip at this pick point. */
+  stackWithSnap?: boolean;
   box?: { minX: number; minY: number; maxX: number; maxY: number };
   point?: Point2D;
   label?: string;
@@ -1463,7 +1468,7 @@ function renderModelPaneOverlay(
 
   // 3c. Wave 1A non-mutating UX inspection markers, highlights, and post-action flashes (PASS 2 only)
   if (overlay.uxOverlay) {
-    drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld);
+    drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld, width, height);
   }
 
   // 3d. STRETCH / MSTRETCH live selection highlight & caught-vertex markers (PASS 2)
@@ -1863,6 +1868,19 @@ interface DrawCtx {
 
 /** Selection highlight colour (matches `drawEntity`). */
 const SELECTED_STROKE_COLOR = '#60a5fa';
+const wireLabelIds = new WeakMap<NonNullable<CadDocument['wireNets']>, Set<string>>();
+
+function isWireLabel(doc: CadDocument, id: string): boolean {
+  const nets = doc.wireNets;
+  if (!nets?.length) return false;
+  let labels = wireLabelIds.get(nets);
+  if (!labels) {
+    labels = new Set<string>();
+    for (const net of nets) if (net.labelEntityId) labels.add(net.labelEntityId);
+    wireLabelIds.set(nets, labels);
+  }
+  return labels.has(id);
+}
 /** Extra stroke width of a batched selection highlight (`drawEntity` widens selected strokes by ~1.1 px). */
 const SELECTED_WIDTH_BOOST = 1.1;
 /** From this many selected objects on, selection highlighting switches to the batched bulk style. */
@@ -2240,6 +2258,10 @@ function drawEntity(
 
     case 'text': {
       const p = toScreen(entity.position);
+      if (dc.selected && dc.theme === 'light' && !dc.ghost && isWireLabel(doc, entity.id)) {
+        ctx.fillStyle = ctx.strokeStyle = '#075985';
+        ctx.shadowBlur = 0;
+      }
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
@@ -2903,10 +2925,9 @@ function drawEntity(
       const wPx = wWorld * zoom;
       const hPx = hWorld * zoom;
       const ySign = entity.mirrored ? -1 : 1;
+      const crop = entity.clipPolygon;
       ctx.save();
-      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
-        applyClipPolygon(ctx, entity.clipPolygon, toScreen);
-      }
+      const clipped = crop && applyClipPolygon(ctx, crop, toScreen);
       ctx.globalAlpha = Math.max(0.05, Math.min(1, entity.opacity ?? 0.8));
       if (entity.previewDataUrl) {
         ctx.save();
@@ -2937,14 +2958,19 @@ function drawEntity(
           drawEntity(ctx, item.entity, doc, childDc, depth + 1);
         }
       }
+      ctx.restore();
       if (entity.showFrame || dc.selected || dc.hovered) {
         ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(-entity.rotation);
         ctx.globalAlpha = dc.selected || dc.hovered ? 1 : 0.65;
         ctx.strokeStyle = dc.selected || dc.hovered ? '#38bdf8' : color;
         ctx.lineWidth = dc.selected || dc.hovered ? 1.5 : 1;
         ctx.setLineDash([6, 4]);
+        if (clipped) {
+          drawPdfClipBoundary(ctx, getPdfUnderlayFrameCorners(entity), crop, toScreen);
+          applyClipPolygon(ctx, crop, toScreen);
+        }
+        ctx.translate(p.x, p.y);
+        ctx.rotate(-entity.rotation);
         ctx.strokeRect(0, ySign < 0 ? 0 : -hPx, wPx, hPx);
         ctx.setLineDash([]);
         ctx.font = '10px Inter, sans-serif';
@@ -2952,7 +2978,6 @@ function drawEntity(
         ctx.fillText(`PDF: ${entity.name} (p.${entity.pageNumber}/${entity.pageCount})`, 6, (ySign < 0 ? 0 : -hPx) + 14);
         ctx.restore();
       }
-      ctx.restore();
       break;
     }
   }
@@ -2998,6 +3023,14 @@ function drawDimTick(
   ctx.lineTo(p2.x, p2.y);
   ctx.closePath();
   ctx.fill();
+}
+
+const SNAP_LABEL_HEIGHT = 17;
+const LABEL_MARGIN = 6;
+
+function snapLabelTop(y: number, height: number): number {
+  const top = y - 22 >= LABEL_MARGIN ? y - 22 : y + 11;
+  return Math.min(top, Math.max(LABEL_MARGIN, height - SNAP_LABEL_HEIGHT - LABEL_MARGIN));
 }
 
 function drawOsnapMarker(
@@ -3104,18 +3137,14 @@ function drawOsnapMarker(
     ctx.font = '600 10px "Inter", sans-serif';
     const tw = ctx.measureText(label).width;
     const boxW = tw + 10;
-    const boxH = 17;
-    const margin = 6;
+    const boxH = SNAP_LABEL_HEIGHT;
+    const margin = LABEL_MARGIN;
     const prefX = sp.x + 11;
     const bx =
       prefX + boxW <= canvasWidth - margin
         ? Math.max(margin, prefX)
         : Math.max(margin, Math.min(sp.x - 11 - boxW, canvasWidth - boxW - margin));
-    const prefY = sp.y - 22;
-    const by =
-      prefY >= margin
-        ? Math.min(prefY, Math.max(margin, canvasHeight - boxH - margin))
-        : Math.min(sp.y + 11, Math.max(margin, canvasHeight - boxH - margin));
+    const by = snapLabelTop(sp.y, canvasHeight);
     ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
     ctx.strokeStyle = '#4ade80';
     ctx.lineWidth = 1;
@@ -3548,6 +3577,8 @@ function drawUxCanvasOverlay(
   zoom: number,
   theme: 'dark' | 'light',
   viewDiagWorld: number,
+  width: number,
+  height: number,
 ): void {
   const isDark = theme === 'dark';
   const accentCyan = isDark ? '#38bdf8' : '#0284c7';
@@ -3661,18 +3692,28 @@ function drawUxCanvasOverlay(
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
         ctx.stroke();
-        // Distinct cross inside circle for color-blind accessibility
-        ctx.beginPath();
-        ctx.moveTo(sp.x - r * 0.55, sp.y - r * 0.55);
-        ctx.lineTo(sp.x + r * 0.55, sp.y + r * 0.55);
-        ctx.moveTo(sp.x + r * 0.55, sp.y - r * 0.55);
-        ctx.lineTo(sp.x - r * 0.55, sp.y + r * 0.55);
-        ctx.stroke();
+        // Leave the grip visible inside a terminal ring.
+        if (!m.terminal) {
+          // Distinct cross inside circle for color-blind accessibility
+          ctx.beginPath();
+          ctx.moveTo(sp.x - r * 0.55, sp.y - r * 0.55);
+          ctx.lineTo(sp.x + r * 0.55, sp.y + r * 0.55);
+          ctx.moveTo(sp.x + r * 0.55, sp.y - r * 0.55);
+          ctx.lineTo(sp.x - r * 0.55, sp.y + r * 0.55);
+          ctx.stroke();
+        }
         if (m.label) {
           ctx.font = '700 11px Inter, system-ui, sans-serif';
           const tw = ctx.measureText(m.label).width + 10;
-          const bx = sp.x + r + 5;
-          const by = sp.y - 9;
+          const offset = r + 5;
+          let bx = m.terminal ? sp.x - tw / 2 : sp.x + offset;
+          let by = m.terminal ? sp.y + r + 4 : sp.y - 9;
+          if (m.stackWithSnap) {
+            if (bx + tw > width - LABEL_MARGIN) bx = Math.max(LABEL_MARGIN, sp.x - offset - tw);
+            const top = snapLabelTop(sp.y, height);
+            const below = Math.max(sp.y + 5, top + SNAP_LABEL_HEIGHT + 5);
+            by = below + 18 <= height - LABEL_MARGIN ? below : top - 5 - 18;
+          }
           ctx.fillStyle = isDark ? 'rgba(11,18,32,0.9)' : 'rgba(255,255,255,0.92)';
           ctx.fillRect(bx, by, tw, 18);
           ctx.strokeStyle = isActive ? accentAmber : color;

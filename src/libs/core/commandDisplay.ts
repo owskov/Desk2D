@@ -1,7 +1,13 @@
 import { trFmt, trUi, type AppLanguage } from './i18n';
 
+/** First line of every LIST report in the command history. */
+export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
+/** Rows of the newest LIST report shown above the command line before the next action. */
+export const LIST_PEEK_ROWS = 14;
+
 // Keep the parser's command names and option keywords intact in both UI surfaces.
 const instructions = new Map([
+  ['Click objects or drag a box. Enter lists, Esc cancels.', 'Klik på objekter eller træk en ramme. Enter viser listen, Esc afbryder.'],
   ['Type reference angle in degrees and press Enter', 'Indtast referencevinklen i grader og tryk Enter'],
   ['Type reference angle in degrees + Enter · Esc cancels', 'Skriv referencevinklen i grader + Enter · Esc afbryder'],
   ['Specify start point:', 'Angiv startpunkt:'],
@@ -90,6 +96,15 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
     .replace(/^PLACEBLOCK: Enter uniform scale factor </, 'PLACEBLOCK: Angiv fælles skalafaktor <');
   const live = liveCommandText(prompt, lang, 'prompt');
   if (live) return live;
+  // These pick instructions include the command prefix in the translation key.
+  if (prompt.startsWith('ARRAY: ') || prompt.startsWith('ARRAYPATH: ')) return trUi(prompt, lang);
+  if (lang === 'da' && prompt.startsWith('ARRAY')) {
+    if (prompt === 'ARRAY Select objects (click to pick, Enter when done):') return 'ARRAY Vælg objekter med klik. Afslut med Enter.';
+    if (prompt === 'ARRAYEDIT: Click any object of an array made with Array:') return 'ARRAYEDIT: Klik på et objekt i mønstret.';
+    return prompt
+      .replace(/^ARRAY \((\d+) selected\) Click more objects or press Enter to continue:$/, 'ARRAY ($1 valgt) Vælg flere eller tryk Enter.')
+      .replace(/^ARRAY (\d+) object\(s\) selected — click more or press Enter:$/, 'ARRAY ($1 valgt) Vælg flere eller tryk Enter.');
+  }
   const start = prompt.indexOf(' ') + 1;
   if (prompt.startsWith('HATCH Pick internal point (')) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));
@@ -98,6 +113,10 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
   if (translated !== prompt.slice(start) || lang !== 'da') return prompt.slice(0, start) + translated;
   const instruction = instructions.get(prompt.slice(start));
   if (instruction) return prompt.slice(0, start) + instruction;
+  const picked = /^(\d+) object\(s\) selected — click more or press Enter:$/.exec(prompt.slice(start));
+  const more = /^\((\d+) selected\) Click more objects or press Enter to continue:$/.exec(prompt.slice(start));
+  if (more) return `${prompt.slice(0, start)}(${more[1]} valgt) Klik på flere objekter, eller tryk Enter for at fortsætte:`;
+  if (picked) return `${prompt.slice(0, start)}${picked[1]} ${picked[1] === '1' ? 'objekt' : 'objekter'} valgt — klik på flere, eller tryk Enter:`;
   if (prompt.startsWith('TEXT ')) return prompt
     .replace('Specify start point', 'Angiv startpunkt')
     .replace('Specify center point', 'Angiv centrum')
@@ -144,6 +163,20 @@ const messages = new Map([
     'PLACEBLOCK · OSNAP ramte et identisk symbol. Intet placeret. Zoom ind, eller slå OSNAP fra med F3.'],
   ['PLACEBLOCK: Click on the canvas or type x,y. R = rotate 90°, F = flip, A = angle, S = scale, Enter/Esc = done.',
     'PLACEBLOCK · Klik på lærredet, eller skriv x,y. R drejer 90°, F spejler, A vælger vinkel, S vælger skala og Enter/Esc afslutter.'],
+  ['DWGCOMPARE: Opened DWG Compare.', 'DWGCOMPARE: DWG-sammenligning åbnet.'],
+  ['DWGCOMPARE: Cleared comparison overlay.', 'DWGCOMPARE: Sammenligningen er fjernet fra tegningen.'],
+  ['DWGCOMPARE: Exported the list of changes as CSV.', 'DWGCOMPARE: Listen over ændringer er eksporteret som CSV.'],
+  ['DWGCOMPARE: Copy was not applied. Run Compare again to refresh the result.', 'DWGCOMPARE: Kopien blev ikke udført. Kør Sammenlign igen for at opdatere resultatet.'],
+  ['DWGCOMPARE: Move matching incomplete. Run Compare again with fewer objects.', 'DWGCOMPARE: Søgningen efter flyttede objekter blev ikke færdig. Kør Sammenlign igen med færre objekter.'],
+  ['LIST: No object here. Drag a box or type W for two corners.', 'LIST: Intet objekt her. Træk en ramme eller skriv W for at vælge to hjørner.'],
+  ['LIST: Select at least one object. Esc cancels.', 'LIST: Vælg mindst ét objekt. Esc afbryder.'],
+  ['ARRAY: Cancelled (select at least 1 object).', 'ARRAY: Annulleret (vælg mindst 1 objekt).'],
+  ['ARRAY: No object at click point. Click object or press Enter when done.', 'ARRAY: Intet objekt her. Klik på et objekt eller afslut med Enter.'],
+  ['ARRAY: Object is on a locked layer.', 'ARRAY: Objektet ligger på et låst lag.'],
+  ['ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.', 'ARRAYEDIT: Klik på et objekt i mønstret for at redigere det.'],
+  ['ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.', 'ARRAYEDIT: Ret rækker, kolonner, afstand eller antal, og klik på Opdatér mønster.'],
+  ['ARRAYEDIT: That object is not part of an array made with Array — click an array member.', 'ARRAYEDIT: Objektet er ikke en del af et mønster. Klik på et objekt i et mønster.'],
+  ['ARRAYEDIT: The array no longer exists.', 'ARRAYEDIT: Mønstret findes ikke længere.'],
   ['ROTATE: Type the reference angle in degrees and press Enter.', 'ROTATE: Indtast referencevinklen i grader og tryk Enter.'],
   ['Nothing to undo.', 'Intet at fortryde.'],
   ['Nothing to redo.', 'Intet at gentage.'],
@@ -180,11 +213,27 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
       line === 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).') {
     return trUi(line, lang);
   }
+  const undoArray = arrayUndoHistoryLine(line, lang);
+  if (undoArray) return undoArray;
   if (lang === 'da') return danishHistoryLine(line);
   const dim = /^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/.exec(line);
   if (dim) return trFmt(dim[2] ? '{cmd} created (associative).' : '{cmd} created.', { cmd: dim[1] }, lang);
   if (line === 'Nothing to undo.' || line === 'Nothing to redo.' || line === 'Zoomed to Extents.') return trUi(line, lang);
   return line;
+}
+
+// "UNDO: <label>" for the Array undo labels set in App.tsx. The command word stays; the label is translated.
+function arrayUndoHistoryLine(line: string, lang: AppLanguage): string | null {
+  if (!line.startsWith('UNDO: ')) return null;
+  const label = line.slice('UNDO: '.length);
+  let m: RegExpExecArray | null;
+  let text: string | null = null;
+  if ((m = /^Polar Array \((\d+) items\)$/.exec(label))) text = trFmt('Polar Array ({count} items)', { count: m[1] }, lang);
+  else if ((m = /^Edit Array \((\d+) items\)$/.exec(label))) text = trFmt('Edit Array ({count} items)', { count: m[1] }, lang);
+  else if ((m = /^Rectangular Array \((\d+)×(\d+)\)$/.exec(label))) text = trFmt('Rectangular Array ({rows}×{cols})', { rows: m[1], cols: m[2] }, lang);
+  else if (label === 'Path Array (1 copy)') text = trUi('Path Array (1 copy)', lang);
+  else if ((m = /^Path Array \((\d+) copies\)$/.exec(label))) text = trFmt('Path Array ({count} copies)', { count: m[1] }, lang);
+  return text === null ? null : 'UNDO: ' + text;
 }
 
 function danishMviewLine(line: string): string {
@@ -209,9 +258,136 @@ function danishMviewLine(line: string): string {
     .replace(/^MVIEW: New viewports will use scale (.+)\.$/, (_, value) => 'MVIEW: Målestok for nye visningsvinduer er ' + scale(value) + '.');
 }
 
+// DXF export simplification notes (writer.ts summarizeDxfExportSimplifications), shown after Batch export.
+const exportNotes = new Map([
+  ['leaders exported as polyline + solid arrowhead + text', 'ledere gemt som polylinje + udfyldt pilespids + tekst'],
+  ['tables exported as grid lines + text', 'tabeller gemt som gitterlinjer + tekst'],
+  ['MLINEs exported as parallel lines', 'MLINE gemt som parallelle linjer'],
+  ['MLINE wall openings kept as fixed geometry', 'åbninger i MLINE-vægge bevaret som fast geometri'],
+  ['WIPEOUTs exported as boundary polylines', 'WIPEOUT gemt som afgrænsende polylinjer'],
+  ['raster IMAGEs exported as boundary frames', 'rasterbilleder (IMAGE) gemt som rammer'],
+  ['gradients/regions exported as solid hatch + outline', 'gradienter/regioner gemt som udfyldt skravering + kontur'],
+  ['ARCTEXT exploded to per-glyph TEXT', 'ARCTEXT opdelt i TEXT pr. tegn'],
+  ['arc-length/jogged dimensions exported as primitives', 'buelængde- og knækmål gemt som enkeltelementer'],
+]);
+
+// LIST report rows (entityOps.ts formatEntityListReport). Only the fixed labels change;
+// layer names, block names and text values stay exactly as in the drawing.
+function danishListLine(line: string): string {
+  if (line === LIST_REPORT_HEADER) return '--- LIST-RAPPORT ---';
+  const head = /^ {2}(\S+) {2}id=(\S+) {2}Layer="(.*)" {2}Color=(\S+) {2}Linetype=(\S+)$/.exec(line);
+  if (head) return `  ${head[1]}  id=${head[2]}  Lag="${head[3]}"  Farve=${head[4]}  Linjetype=${head[5]}`;
+  if (!line.startsWith('    ')) return line;
+  const row = line.slice(4);
+  let m = /^From \(([^)]+)\) to \(([^)]+)\)$/.exec(row);
+  if (m) return `    Fra (${m[1]}) til (${m[2]})`;
+  m = /^Length=(\S+) {2}Angle=(\S+) {2}dX=(\S+) {2}dY=(\S+)$/.exec(row);
+  if (m) return `    Længde=${m[1]}  Vinkel=${m[2]}  dX=${m[3]}  dY=${m[4]}`;
+  m = /^Center \(([^)]+)\) {2}R=(\S+) {2}Ø=(\S+)$/.exec(row);
+  if (m) return `    Centrum (${m[1]})  R=${m[2]}  Ø=${m[3]}`;
+  m = /^Circumference=(\S+) {2}Area=(\S+)$/.exec(row);
+  if (m) return `    Omkreds=${m[1]}  Areal=${m[2]}`;
+  m = /^Center \(([^)]+)\) {2}R=(\S+) {2}ArcLen=(\S+) {2}Sweep=(\S+)$/.exec(row);
+  if (m) return `    Centrum (${m[1]})  R=${m[2]}  Buelængde=${m[3]}  Vinkel=${m[4]}`;
+  m = /^Vertices=(\d+) {2}Closed=(true|false) {2}Length=(\S+)(?: {2}Area=(\S+))?$/.exec(row);
+  if (m) return `    Punkter=${m[1]}  Lukket=${m[2] === 'true' ? 'ja' : 'nej'}  Længde=${m[3]}${m[4] ? `  Areal=${m[4]}` : ''}`;
+  m = /^At \(([^)]+)\) {2}Height=(\S+) {2}(".*")$/.exec(row);
+  if (m) return `    Ved (${m[1]})  Højde=${m[2]}  ${m[3]}`;
+  m = /^Block="(.*)" {2}At \(([^)]+)\) {2}Scale=\(([^)]+)\) {2}Rot=(\S+)$/.exec(row);
+  if (m) return `    Blok="${m[1]}"  Ved (${m[2]})  Skala=(${m[3]})  Rotation=${m[4]}`;
+  m = /^DimType=(\S+) {2}Measured=(\S+)( {2}Override=".*")?$/.exec(row);
+  if (m) return `    Måltype=${m[1]}  Målt=${m[2]}${m[3] ? m[3].replace('  Override=', '  Erstatningstekst=') : ''}`;
+  m = /^Area=(\S+)$/.exec(row);
+  if (m) return `    Areal=${m[1]}`;
+  return line;
+}
+
+const objects = (n: string) => `${n} ${n === '1' ? 'objekt' : 'objekter'}`;
+
+/** Danish save, download and export results. File names stay as written. */
+function danishSaveLine(line: string): string | undefined {
+  let m = /^Download started for (“.+”|".+")\.$/.exec(line);
+  if (m) return `Download af ${m[1]} er startet.`;
+  m = /^(Saved|Exported) (ASCII DXF|binary DWG) (".+") \((?:(AC1015), (\d+) bytes, )?(\d+) entities, (\d+) layers\)\.$/.exec(line);
+  if (m) {
+    const kind = m[2] === 'binary DWG' ? 'binær DWG' : m[2];
+    const size = m[4] ? `${m[4]}, ${m[5]} byte, ` : '';
+    return `${m[1] === 'Saved' ? 'Gemte' : 'Eksporterede'} ${kind} ${m[3]} (${size}${objects(m[6])}, ${m[7]} lag).`;
+  }
+  m = /^Saved project (".+")\.$/.exec(line);
+  if (m) return `Gemte projektet ${m[1]}.`;
+  m = /^SAVEAS: (Saved|Download started for) (".+") \((\d+) bytes\)\.$/.exec(line);
+  if (m) return m[1] === 'Saved' ? `SAVEAS: Gemte ${m[2]} (${m[3]} byte).` : `SAVEAS: Download af ${m[2]} er startet (${m[3]} byte).`;
+  m = /^SAVEALL: (Saved|Download started for) (.+)$/.exec(line);
+  if (m) return m[1] === 'Saved' ? `SAVEALL: Gemte ${m[2]}` : `SAVEALL: Download startet: ${m[2]}`;
+  m = /^Exported (".+")(?: \((\d+) bytes\))?\.$/.exec(line);
+  if (m) return `Eksporterede ${m[1]}${m[2] ? ` (${m[2]} byte)` : ''}.`;
+  return undefined;
+}
+
+export function drawingCounts(entities: number, layers: number): string {
+  return `${entities} ${entities === 1 ? 'entity' : 'entities'}, ${layers} ${layers === 1 ? 'layer' : 'layers'}`;
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Plain-language OVERKILL result with correct singular/plural in English and Danish. */
+export function overkillSummary(removed: number, merged: number, checked: number, lang: AppLanguage = 'en'): string {
+  const da = lang === 'da';
+  if (removed === 0 && merged === 0) {
+    return da
+      ? `Ingen dubletter eller overlap fundet (${count(checked, 'objekt', 'objekter')} kontrolleret).`
+      : `No duplicates or overlaps found (${count(checked, 'object', 'objects')} checked).`;
+  }
+  const parts: string[] = [];
+  if (removed > 0) parts.push(da ? `fjernede ${count(removed, 'dublet', 'dubletter')}` : `removed ${count(removed, 'duplicate', 'duplicates')}`);
+  if (merged > 0) parts.push(da ? `samlede ${count(merged, 'overlappende linje', 'overlappende linjer')}` : `merged ${count(merged, 'overlapping line', 'overlapping lines')}`);
+  const text = parts.join(da ? ' og ' : ' and ');
+  return text.charAt(0).toUpperCase() + text.slice(1) + '.';
+}
+
+/** Scope shown in the OVERKILL log line, e.g. "selection, 3 objects" or "whole drawing". */
+export function overkillScope(selected: number | null, lang: AppLanguage = 'en'): string {
+  if (selected === null) return lang === 'da' ? 'hele tegningen' : 'whole drawing';
+  return lang === 'da' ? `markering, ${count(selected, 'objekt', 'objekter')}` : `selection, ${count(selected, 'object', 'objects')}`;
+}
+
+/** Translate an English overkillSummary() sentence. Returns null for any other text. */
+function danishOverkillSummary(text: string): string | null {
+  const none = /^No duplicates or overlaps found \((\d+) objects? checked\)\.$/.exec(text);
+  if (none) return overkillSummary(0, 0, Number(none[1]), 'da');
+  const done = /^(?:Removed (\d+) duplicates?)?(?: and )?(?:[Mm]erged (\d+) overlapping lines?)?\.$/.exec(text);
+  if (done && (done[1] || done[2])) return overkillSummary(Number(done[1] ?? 0), Number(done[2] ?? 0), 0, 'da');
+  return null;
+}
+
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
+  const overkill = /^OVERKILL \((whole drawing|selection, (\d+) objects?)\): (.+)$/.exec(line);
+  if (overkill) {
+    const text = danishOverkillSummary(overkill[3]);
+    if (text) return `OVERKILL (${overkillScope(overkill[2] === undefined ? null : Number(overkill[2]), 'da')}): ${text}`;
+  }
+  const summary = danishOverkillSummary(line);
+  if (summary) return summary;
+  if (line.startsWith('DIST: Distance = ')) return line.replace(/^DIST: Distance = (.+) \| Angle = (.+) \| dX = (.+) \| dY = (.+)$/,
+    'DIST: Afstand = $1 | Vinkel = $2 | dX = $3 | dY = $4');
+  // Only the ON/OFF form here; other "Invalid input" lines (e.g. PDFCLIP) have their own rules below.
+  const onOff = /^Invalid input (".*") for (\w+) \(use ON or OFF\)\.$/.exec(line);
+  if (onOff) return `Ugyldigt input ${onOff[1]} til ${onOff[2]} (brug ON eller OFF).`;
+  if (line === LIST_REPORT_HEADER || line.startsWith('  ')) return danishListLine(line);
+  const all = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/.exec(line);
+  if (all) return `${all[1]}: Valgte alle ${all[2]} ulåste, synlige ${all[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at fortsætte.`;
+  const compared = /^DWGCOMPARE: (".*") \((newer|older)\) compared with (".*"): (?:(\d+) removed, (\d+) added, (\d+) moved, (\d+) unchanged\.|(Move matching incomplete\. Run Compare again with fewer objects\.))$/.exec(line);
+  if (compared) {
+    const outcome = compared[8]
+      ? 'Søgningen efter flyttede objekter blev ikke færdig. Kør Sammenlign igen med færre objekter.'
+      : `${compared[4]} fjernet, ${compared[5]} tilføjet, ${compared[6]} flyttet, ${compared[7]} uændret.`;
+    return `DWGCOMPARE: ${compared[1]} (${compared[2] === 'newer' ? 'nyere' : 'ældre'}) sammenlignet med ${compared[3]}: ${outcome}`;
+  }
+  const copied = /^DWGCOMPARE: Copied (\d+) object\(s\) from (".*") \(skipped (\d+) duplicate\(s\), (\d+) zero-length\)\. Ctrl\+Z undoes\.$/.exec(line);
+  if (copied) return `DWGCOMPARE: Kopierede ${objects(copied[1])} fra ${copied[2]} (sprang ${copied[3]} dubletter og ${copied[4]} med længden nul over). Ctrl+Z fortryder.`;
   const boundary = /^BOUNDARY: No enclosed region found at click point\.(?: Open gap near (\(-?\d+\.\d{2}, -?\d+\.\d{2}\))\.)?$/.exec(line);
   if (boundary) {
     const hint = boundary[1] ? ' Åbning nær ' + boundary[1] + '.' : '';
@@ -225,16 +401,26 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('MVIEW: ')) return danishMviewLine(line);
   if (line.startsWith('Download started for ')) return line.replace('Download started for ', 'Overførsel startet for ');
   if (line.startsWith('Decoding binary DWG ')) return line.replace('Decoding binary DWG ', 'Indlæser binær DWG ');
-  if (line.startsWith('Exported ')) return line
-    .replace(/^Exported ASCII DXF (".*") \((\d+) entities, (\d+) layers\)\.$/,
-      (_, f, n, l) => `DXF eksporteret: ${f} (${n} ${n === '1' ? 'objekt' : 'objekter'}, ${l} lag).`)
-    .replace(/^Exported Vector SVG (".*")\.$/, 'SVG eksporteret: $1.')
-    .replace(/^Exported viewport snapshot (".*")\.$/, 'Billede af visningen eksporteret: $1.')
-    .replace(/^Exported (".*")\.$/, 'Eksporteret: $1.');
-  if (line.startsWith('SAVEALL: ')) return line.replace(/^SAVEALL: Download started for /, 'Gem alle · Overførsel startet for ')
-    .replace(/^SAVEALL: Saved /, 'Gem alle · Gemt ');
-  if (line.startsWith('SAVEAS: ')) return line.replace(/^SAVEAS: Download started for /, 'Gem som · Overførsel startet for ')
-    .replace(/^SAVEAS: Saved /, 'Gem som · Gemt ');
+  if (line.startsWith('Exported ')) {
+    const da = line
+      .replace(/^Exported ASCII DXF (".*") \((\d+) entities, (\d+) layers\)\.$/,
+        (_, f, n, l) => `DXF eksporteret: ${f} (${n} ${n === '1' ? 'objekt' : 'objekter'}, ${l} lag).`)
+      .replace(/^Exported Vector SVG (".*")\.$/, 'SVG eksporteret: $1.')
+      .replace(/^Exported viewport snapshot (".*")\.$/, 'Billede af visningen eksporteret: $1.')
+      .replace(/^Exported (".*")\.$/, 'Eksporteret: $1.');
+    if (da !== line) return da;
+  }
+  if (line.startsWith('SAVEALL: ')) {
+    const da = line.replace(/^SAVEALL: Download started for /, 'Gem alle · Overførsel startet for ')
+      .replace(/^SAVEALL: Saved /, 'Gem alle · Gemt ');
+    if (da !== line) return da;
+  }
+  if (line.startsWith('SAVEAS: ')) {
+    const da = line.replace(/^SAVEAS: Download started for /, 'Gem som · Overførsel startet for ')
+      .replace(/^SAVEAS: Saved /, 'Gem som · Gemt ')
+      .replace(/ \((\d+) bytes\)\.$/, ' ($1 byte).');
+    if (da !== line) return da;
+  }
   if (/^(Save|SAVEAS) cancelled /.test(line)) return line.replace(/^(Save|SAVEAS) cancelled /, 'Gemning afbrudt ');
   if (line === 'SAVEALL cancelled.') return 'Gem alle afbrudt.';
   if (line === 'CLOSE cancelled (drawing was not saved).') return 'Fanen forbliver åben. Tegningen blev ikke gemt.';
@@ -282,9 +468,32 @@ export function danishHistoryLine(line: string): string {
     .replace(/^BCLOSE: Kept editing\.$/, 'BCLOSE · Redigering fortsat.');
   if (line.startsWith('BEDIT: Editing geometry')) return line.replace(/^BEDIT: Editing geometry of block (".*") in isolated canvas .+$/, 'BEDIT · Redigerer blokken $1. Gem blokken med BSAVE.');
   if (line.startsWith('BSAVE: Saved ')) return line.replace(/^BSAVE: Saved .+ to (".*")\. All inserts updated\.$/, 'BSAVE · Blokken $1 er gemt. Alle indsættelser er opdateret.');
+  const saved = danishSaveLine(line);
+  if (saved) return saved;
+  const exported = /^(BATCHEXPORT|EXPORTALLPDF): Exported (\d+) (drawing|sheet)\(s\) to (".+") \((\d+) bytes\)\.$/.exec(line);
+  if (exported) {
+    const unit = exported[3] === 'sheet' ? 'ark' : exported[2] === '1' ? 'tegning' : 'tegninger';
+    return `${exported[1]}: Eksporterede ${exported[2]} ${unit} til ${exported[4]} (${exported[5]} byte).`;
+  }
+  if (line === 'BATCHEXPORT: Select at least one open drawing to export.') return 'BATCHEXPORT: Vælg mindst én åben tegning at eksportere.';
+  const notice = /^Batch export notice: ([^:]+): (.+)\.$/.exec(line);
+  if (notice) {
+    const notes = notice[2].split('; ').map(n => exportNotes.get(n) ?? n).join('; ');
+    return `Batch-eksport, bemærk: ${notice[1]}: ${notes}.`;
+  }
+  if (line.startsWith('ARRAY')) return line
+    .replace(/^ARRAY: (\d+) object\(s\) selected\.$/, 'ARRAY: $1 valgt.')
+    .replace(/^ARRAY: Polar center set to \(([^)]+)\)\.$/, 'ARRAY: Centrum for polært mønster sat til ($1).')
+    .replace(/^ARRAY \(Polar\): Created (\d+) associative copies \((\d+) total items over ([-\d.]+)°\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
+      (_, copies, count, angle) => `ARRAY (Polar): Oprettet ${copies} ${copies === '1' ? 'tilknyttet kopi' : 'tilknyttede kopier'} (${count} elementer over ${angle}°). Redigér med ARRAYEDIT (AE).`)
+    .replace(/^ARRAY \(Rectangular\): Created (\d+) associative copies \((\d+×\d+)\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
+      'ARRAY (Rektangulær): Tilknyttede kopier oprettet: $1 ($2). Redigér med ARRAYEDIT (AE).')
+    .replace(/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Mønstret er opdateret ($1 elementer).')
+    .replace(/^ARRAYEDIT: This array was moved after it was made — the dialog uses its real center ([-\d.]+, [-\d.]+)\.$/,
+      'ARRAYEDIT: Mønstret er flyttet. Panelet bruger det aktuelle centrum ($1).');
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
-  if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entities, (\d+) layers\)(.*)\.$/,
+  if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/,
     (_, file, count, layers, details: string) => {
       // DWG details read "[AC1015, 2 blocks]"; DXF details start with the count: "[1 blocks, 3 skipped unsupported (…)]".
       const info = details.replace(/(, |\[)(\d+) blocks?\b/g, (_, lead, n) => `${lead}${n} ${n === '1' ? 'blok' : 'blokke'}`)
@@ -306,9 +515,38 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('NEW: ')) return line.replace(/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Åbnede en tom $1-tegning $2.');
   if (line.startsWith('DIM')) return line.replace(/^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/,
     (_, name, linked) => name + (linked ? ' oprettet (associativt).' : ' oprettet.'));
+  if (line.startsWith('PDFCLIP') || line.endsWith(' for PDFCLIP.')) return danishPdfClipLine(line);
   if (line.startsWith('Desk2D v')) return line.replace(/^(Desk2D v\S+) — Strictly 2D CAD Studio: .+$/, '$1 — 2D CAD med lag, blokke, målsætning og præcisionstegning.');
   if (line.startsWith('Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command')) {
     return 'Slip en tegning eller et billede her, skriv en CAD-kommando, tryk F1 for hjælp eller åbn Indstillinger (OPTIONS).';
   }
+  return line;
+}
+
+const pdfClipMessages = new Map([
+  ['PDFCLIP: Make a PDF underlay visible and unlock or thaw its layer, then try again.', 'PDFCLIP: Gør et PDF-underlag synligt, og lås eller tø dets lag op. Prøv derefter igen.'],
+  ['PDFCLIP: No PDF underlay in this drawing. Attach one with PDFATTACH.', 'PDFCLIP: Tegningen har intet PDF-underlag. Vedhæft et med PDFATTACH.'],
+  ['PDFCLIP: No selectable PDF underlay there. Click on or inside a PDF underlay.', 'PDFCLIP: Her er intet PDF-underlag, der kan vælges. Klik på eller inden i et PDF-underlag.'],
+  ['PDFCLIP: That PDF underlay is on a locked layer. Unlock the layer, then click it again.', 'PDFCLIP: Dette PDF-underlag ligger på et låst lag. Lås laget op, og klik derefter på det igen.'],
+  ['PDFCLIP: Click a PDF underlay in the drawing, or press Esc to cancel.', 'PDFCLIP: Klik på et PDF-underlag i tegningen, eller tryk Esc for at afbryde.'],
+  ['PDFCLIP: Missing target PDF underlay.', 'PDFCLIP: PDF-underlaget mangler.'],
+  ['PDFCLIP: Applied rectangular clipping boundary to PDF underlay.', 'PDFCLIP: Rektangulær afskæring anvendt på PDF-underlaget.'],
+  ['PDFCLIP: Target PDF underlay no longer exists.', 'PDFCLIP: PDF-underlaget findes ikke længere.'],
+]);
+
+// PDF names and the typed text stay as written; only the surrounding message is translated.
+function danishPdfClipLine(line: string): string {
+  const fixed = pdfClipMessages.get(line);
+  if (fixed) return fixed;
+  const rules: Array<[RegExp, string]> = [
+    [/^PDFCLIP: Pick 2 corners to clip (".*"), type OFF to remove clip, NEXT\/PREV, or PAGE <n> \(1\.\.(\d+)\)\.$/, 'PDFCLIP: Klik 2 hjørner for at afskære $1, skriv OFF for at fjerne afskæringen, NEXT/PREV eller PAGE <n> (1..$2).'],
+    [/^PDFCLIP: (".*") is already on page (\d+)\/(\d+)\.$/, 'PDFCLIP: $1 viser allerede side $2/$3.'],
+    [/^PDFCLIP: Switched (".*") to page (\d+)\/(\d+)\.$/, 'PDFCLIP: $1 viser nu side $2/$3.'],
+    [/^PDFCLIP: (".*") has no clipping boundary\.$/, 'PDFCLIP: $1 har ingen afskæring.'],
+    [/^PDFCLIP: Removed clipping boundary from (".*")\.$/, 'PDFCLIP: Afskæringen er fjernet fra $1.'],
+    [/^PDFCLIP: Page number out of range \(valid: 1–(\d+)\)\.$/, 'PDFCLIP: Sidenummeret findes ikke (gyldigt: 1–$1).'],
+    [/^Invalid input (".*") for PDFCLIP\.$/, 'Ugyldigt input $1 til PDFCLIP.'],
+  ];
+  for (const [pattern, danish] of rules) if (pattern.test(line)) return line.replace(pattern, danish);
   return line;
 }

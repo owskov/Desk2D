@@ -44,6 +44,23 @@ describe('Desk2D 13-language i18n engine & CAD glossary', () => {
     expect(trUi('Portrait', 'da')).toBe('Stående');
   });
 
+  it('localizes both polar center actions, preview fallback, and snap center label across all supported languages', async () => {
+    const active = 'Click the center on the canvas (Esc to cancel)';
+    const idle = 'Pick center on canvas';
+    const previewEmpty = 'Adjust values to preview copies on canvas';
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      for (const phrase of [active, idle, previewEmpty]) {
+        expect(UI_TRANSLATIONS[lang][phrase]?.trim()).toBeTruthy();
+        if (lang !== 'en') expect(trUi(phrase, lang)).not.toBe(phrase);
+      }
+      expect(trUi(active, lang)).toMatch(/Esc|Échap/);
+      expect(trUi('Center', lang, 'snap').trim().length).toBeGreaterThan(0);
+      if (lang !== 'en') expect(trUi('Center', lang, 'snap')).not.toBe('Center');
+    }
+    expect(trUi('Center', 'da', 'snap')).toBe('Centrum');
+  });
+
   it('registers all 13 supported languages cleanly', () => {
     expect(SUPPORTED_APP_LANGUAGES).toEqual(['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'pl', 'pt', 'sv', 'no', 'tr', 'zh']);
     expect(APP_LANGUAGES).toHaveLength(13);
@@ -244,5 +261,17 @@ describe('Desk2D 13-language i18n engine & CAD glossary', () => {
         }
       }
     }
+  });
+});
+
+describe('Wire List (WIREREPORT) Danish wording', () => {
+  it('translates the open list, its column headers and the selected-wire banner', () => {
+    const da = (s: string) => trUi(s, 'da');
+    expect(['Wire', 'From', 'Pin', 'To', 'Signal'].map(da)).toEqual(['Ledning', 'Fra', 'Klemme', 'Til', 'Signal']);
+    expect(da('wires')).toBe('ledninger');
+    expect(da('Polyline')).toBe('Polylinje');
+    expect(da('Hover to highlight a wire. Click a row to replace the selection.')).toMatch(/^Hold musen over en række/);
+    expect(da('Wire List')).toBe('Ledningsliste');
+    expect(da('Selected')).toBe('Valgt');
   });
 });

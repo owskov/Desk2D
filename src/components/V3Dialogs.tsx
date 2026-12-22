@@ -76,6 +76,7 @@ export interface V3DialogsProps {
   doc: CadDocument;
   otherDocs: CadDocument[];
   otherTabIds?: string[];
+  currentTabIndex?: number;
   previousCompare?: CompareSession;
   selectedIds: Set<string>;
   cursorWorld: Point2D;

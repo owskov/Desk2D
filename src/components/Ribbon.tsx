@@ -51,6 +51,18 @@ const RibbonToolContext = createContext<RibbonToolCtxValue>({
   onRunCommand: () => undefined,
 });
 
+// Keep the translated label intact for assistive technology even when the
+// compact toolbar omits a redundant symbol next to the word.
+function TopbarLabel({ children }: { children: string }) {
+  const prefix = children.match(/^[+☀☾⚙?⚑]\s+/u)?.[0];
+  return (
+    <span className="topbar-label">
+      {prefix && <span className="topbar-symbol">{prefix}</span>}
+      {children.slice(prefix?.length ?? 0)}
+    </span>
+  );
+}
+
 const RibbonTabButton: React.FC<{
   tab: RibbonTab;
   label: string;
@@ -69,7 +81,7 @@ const RibbonTabButton: React.FC<{
       className={`ribbon-tab-btn ${activeTab === tab ? 'active' : ''} ${highlighted ? 'cli-tab-match' : ''}`}
       onClick={() => onSelect(tab)}
     >
-      {label}
+      <TopbarLabel>{label}</TopbarLabel>
     </button>
   );
 });
@@ -149,9 +161,12 @@ function splitViewLabel(mode: string | undefined, lang: AppLanguage | undefined)
 }
 
 const ToolBtn: React.FC<{
+  /** A verified compound boundary for a translated Annotate label. */
+  annotateWord?: string;
   cmd: string;
   label: string;
-  icon?: string;
+  ariaLabel?: string;
+  icon?: string | false;
   large?: boolean;
   onClick?: () => void;
   title?: string;
@@ -161,12 +176,14 @@ const ToolBtn: React.FC<{
   suppressHintOnClick?: boolean;
   /** Plain-language explanation shown in the tooltip before the command hint. */
   desc?: string;
-}> = React.memo(({ cmd, label, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc }) => {
+  /** Shows the button as active while the panel it opens is open. */
+  open?: boolean;
+}> = React.memo(({ cmd, label, ariaLabel, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc, annotateWord, open }) => {
   const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
   const highlight = useRibbonButtonHighlight(effectiveHintCmd);
-  const active = activeCommand === cmd;
+  const active = open || activeCommand === cmd;
   const highlightClass =
     highlight === 'spotlight'
       ? 'cli-hint-spotlight'
@@ -174,6 +191,9 @@ const ToolBtn: React.FC<{
         ? 'cli-hint-match'
         : '';
   const localizedLabel = trUi(label, uiLang, cmd === 'POINT' ? 'cmdLabel' : undefined);
+  // Only mark the exact translation. A revised or custom label stays intact.
+  const parts = (uiLang === 'de' || uiLang === 'da') && annotateWord?.replace('-', '') === localizedLabel
+    ? annotateWord.split('-') : null;
   const localizedDesc = desc ? trUi(desc, uiLang) : undefined;
   const localizedTitle = title ? trUi(title, uiLang) : undefined;
   const computedTitle = describe
@@ -190,6 +210,7 @@ const ToolBtn: React.FC<{
   return (
     <button
       type="button"
+      aria-label={ariaLabel ?? (parts ? localizedLabel : undefined)}
       data-ribbon-cmd={effectiveHintCmd ?? undefined}
       data-cli-highlight={highlight ?? undefined}
       className={`cad-tool-btn ${large ? 'large' : 'compact'} ${active ? 'active' : ''}${highlightClass ? ` ${highlightClass}` : ''}`}
@@ -206,8 +227,10 @@ const ToolBtn: React.FC<{
       }}
       title={computedTitle}
     >
-      <CadIcon name={icon ?? cmd} size={large ? 20 : 15} />
-      <span>{localizedLabel}</span>
+      {icon !== false && <CadIcon name={icon ?? cmd} size={large ? 20 : 15} />}
+      {parts ? (
+        <span data-annotate-word={cmd}>{parts[0]}<span aria-hidden="true" />{parts[1]}</span>
+      ) : <span>{localizedLabel}</span>}
     </button>
   );
 });
@@ -220,14 +243,23 @@ const ToolBtn: React.FC<{
 function useNarrowRibbon(): boolean {
   const query = '(max-width: 1399px)';
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  const restoreFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const mq = window.matchMedia?.(query);
     if (!mq) return;
-    const on = () => setNarrow(mq.matches);
+    const on = () => {
+      // The focused Rooms button is replaced when the ribbon crosses the breakpoint.
+      restoreFocus.current = document.activeElement?.closest<HTMLElement>('.ribbon-rooms') ?? null;
+      setNarrow(mq.matches);
+    };
     on();
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);
   }, []);
+  React.useLayoutEffect(() => {
+    restoreFocus.current?.querySelector('button')?.focus();
+    restoreFocus.current = null;
+  }, [narrow]);
   return narrow;
 }
 
@@ -252,6 +284,9 @@ const RibbonSlideOut: React.FC<{
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.modal-backdrop:not(.modal-docked-host), [aria-modal="true"]')) return;
       e.preventDefault();
+      if (popRef.current?.closest('.ribbon-rooms') && popRef.current.contains(document.activeElement)) {
+        btnRef.current?.focus();
+      }
       setAnchor(null);
     };
     window.addEventListener('pointerdown', onDown, true);
@@ -317,6 +352,8 @@ interface RibbonProps {
   hiddenRibbonTabs?: readonly RibbonTabId[];
   onUpdateHiddenRibbonTabs?: (hiddenTabs: RibbonTabId[]) => void;
   quickMeasureActive: boolean;
+  /** The QuickCalc tool panel is open. */
+  quickCalcOpen?: boolean;
   onRunCommand: (cmd: string) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -370,18 +407,6 @@ interface RibbonProps {
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
-
-/** Splits a top-bar label such as "⚙ Settings" into its icon and its words, so narrow windows can show only the
- *  icon while the button keeps its full name for screen readers and its tooltip. */
-function glyphLabel(text: string): React.ReactNode {
-  const space = text.indexOf(' ');
-  if (space <= 0) return text;
-  return (
-    <>
-      <span className="qat-glyph">{text.slice(0, space)}</span> <span className="qat-label">{text.slice(space + 1)}</span>
-    </>
-  );
-}
 
 export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const { tr, localeRev } = useUiI18n();
@@ -461,16 +486,46 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const rowRef = useRef<HTMLDivElement>(null);
   const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
   const showArrows = activeTab === 'home' && (scrollEdges.left || scrollEdges.right);
+  const revealTools = activeTab === 'insert' || activeTab === 'poweredit';
+
+  React.useLayoutEffect(() => {
+    if (!revealTools) return;
+    const revealFocus = () => {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && rowRef.current?.contains(focused) && focused.matches(':focus-visible')) {
+        focused.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    };
+    window.addEventListener('resize', revealFocus);
+    return () => window.removeEventListener('resize', revealFocus);
+  }, [revealTools]);
 
   React.useLayoutEffect(() => {
     const strip = rowRef.current?.querySelector<HTMLElement>('.cad-ribbon-strip');
     if (!strip || activeTab !== 'home') return;
     strip.scrollLeft = 0;
+    let lastWidth = strip.clientWidth;
     const update = () => {
       // Count the space the arrows would give back, so they disappear once Home fits.
       const reserved = strip.parentElement!.querySelectorAll<HTMLElement>('.home-scroll');
       const available = strip.clientWidth + Array.from(reserved).reduce((sum, el) => sum + el.offsetWidth, 0);
       const overflow = strip.scrollWidth > available;
+      // A width change can hide the current keyboard target without a focus event.
+      // Leave manual scrolling alone when the width has not changed.
+      const focused = document.activeElement;
+      if (lastWidth !== strip.clientWidth) {
+        lastWidth = strip.clientWidth;
+        const group = focused?.closest<HTMLElement>('.ribbon-group');
+        if (overflow && group?.parentElement === strip && focused instanceof HTMLElement) {
+          const target = group.clientWidth <= lastWidth ? group : focused;
+          target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }
+      if (!overflow && reserved.length && (focused === reserved[0] || focused === reserved[1])) {
+        // The focused arrow is about to disappear. Stay at the same end of Home.
+        const tools = strip.querySelectorAll<HTMLButtonElement>('button:enabled');
+        tools[focused === reserved[0] ? 0 : tools.length - 1]?.focus({ preventScroll: true });
+      }
       const left = overflow && strip.scrollLeft > 0.5;
       const right = overflow && strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 0.5;
       // Keep boundary groups in the tab order, but don't leave half a button clickable.
@@ -483,12 +538,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       setScrollEdges(prev => prev.left === left && prev.right === right ? prev : { left, right });
     };
     const observer = new ResizeObserver(update);
+    window.addEventListener('resize', update);
     observer.observe(strip);
     for (const group of strip.children) observer.observe(group);
     strip.addEventListener('scroll', update);
     update();
     return () => {
       observer.disconnect();
+      window.removeEventListener('resize', update);
       strip.removeEventListener('scroll', update);
       for (const group of strip.children) group.removeAttribute('data-home-clipped');
       strip.scrollLeft = 0;
@@ -506,8 +563,20 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           if (event.detail > 0) event.currentTarget.blur();
           const strip = rowRef.current?.querySelector<HTMLElement>('.cad-ribbon-strip');
           if (!strip || !scrollEdges[side]) return;
-          const widest = Math.max(...Array.from(strip.children, el => el.clientWidth));
-          strip.scrollBy((left ? -1 : 1) * Math.max(80, strip.clientWidth - widest), 0);
+          const groups = Array.from(strip.children);
+          const end = strip.scrollWidth - strip.clientWidth;
+          const start = strip.getBoundingClientRect().left - strip.scrollLeft;
+          // Jump only if the two end views together expose every complete group.
+          const covered = uiLang !== 'en' && groups.every(group => {
+            const box = group.getBoundingClientRect();
+            return box.right - start <= strip.clientWidth + 0.5 || box.left - start >= end - 0.5;
+          });
+          if (covered) {
+            strip.scrollLeft = left ? 0 : end;
+          } else {
+            const widest = Math.max(...groups.map(el => el.clientWidth));
+            strip.scrollBy((left ? -1 : 1) * Math.max(80, strip.clientWidth - widest), 0);
+          }
         }}>
         <svg width="16" height="22" viewBox="0 0 16 22" fill="none" stroke="currentColor"
           strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -569,7 +638,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               tr("File Actions: Save As, Save All, Export All as PDF/ZIP, Close All…")
             }
           >
-            {tr("File ▾")}
+            <TopbarLabel>{tr("File ▾")}</TopbarLabel>
           </button>
           <span className="qat-sep" />
           <RibbonHintButton
@@ -579,7 +648,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onNewBlank()}
             title={da ? `Ny tom ${props.defaultDrawingFormat.toUpperCase()}-tegning (Ctrl+N i appen · Alt+N i browseren)` : `New Blank ${props.defaultDrawingFormat.toUpperCase()} Drawing (Ctrl+N in App · Alt+N in Web)`}
           >
-            {tr("+ New")}
+            <TopbarLabel>{tr("+ New")}</TopbarLabel>
           </RibbonHintButton>
           <button
             type="button"
@@ -591,7 +660,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             }}
             title={tr("Open .dwg, .dxf, or .f2d files (Ctrl+O — supports multi-select)")}
           >
-            <CadIcon name="OPEN" size={14} /> {tr("Open", "action")}
+            <CadIcon name="OPEN" size={14} /> <TopbarLabel>{tr("Open", "action")}</TopbarLabel>
           </button>
           <RibbonHintButton
             hintCmd="SAVE"
@@ -600,7 +669,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={props.onSaveProject}
             title={da ? `Gem .${props.activeSaveFormat}-tegning (Ctrl+S)` : `Save .${props.activeSaveFormat} drawing (Ctrl+S)`}
           >
-            <CadIcon name="SAVE" size={14} /> {tr("Save")}
+            <CadIcon name="SAVE" size={14} /> <TopbarLabel>{tr("Save")}</TopbarLabel>
           </RibbonHintButton>
           <RibbonHintButton
             hintCmd="DWGOUT"
@@ -609,7 +678,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={props.onExportDwg}
             title={da ? "Hent en DWG-kopi (DWGOUT)" : "Export binary .dwg drawing (DWGOUT)"}
           >
-            DWG
+            <TopbarLabel>DWG</TopbarLabel>
           </RibbonHintButton>
           <RibbonHintButton
             hintCmd="PLOT"
@@ -618,7 +687,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('plot')}
             title="Plot / Vector PDF (Ctrl+P)"
           >
-            <CadIcon name="PLOT" size={14} /> PDF
+            <CadIcon name="PLOT" size={14} /> <TopbarLabel>PDF</TopbarLabel>
           </RibbonHintButton>
           <span className="qat-sep" />
           <RibbonHintButton
@@ -725,7 +794,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             <option value="blank-in">{tr("Blank Imperial (in)")}</option>
           </select>
           <button type="button" className="qat-btn" onClick={props.onToggleTheme} title={tr("Toggle Dark/Light Canvas Theme")}>
-            {glyphLabel(props.theme === 'dark' ? '☀ ' + tr('Light') : '☾ ' + tr('Dark'))}
+            <TopbarLabel>{props.theme === 'dark' ? '☀ ' + tr('Light') : '☾ ' + tr('Dark')}</TopbarLabel>
           </button>
           {props.appUpdate && hasActionableAppUpdate(props.appUpdate) && (
             <button
@@ -759,7 +828,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('units')}
             title="Settings: Default DWG/DXF File Type, Units & Preferences (OPTIONS)"
           >
-            {glyphLabel(tr("⚙ Settings"))}
+            <TopbarLabel>{tr("⚙ Settings")}</TopbarLabel>
           </RibbonHintButton>
           <RibbonHintButton
             hintCmd="HELP"
@@ -768,7 +837,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('help')}
             title="Commands & Keyboard Shortcuts (F1)"
           >
-            {glyphLabel(tr("? Help"))}
+            <TopbarLabel>{tr("? Help")}</TopbarLabel>
           </RibbonHintButton>
           <RibbonHintButton
             hintCmd="FEEDBACK"
@@ -777,7 +846,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             onClick={() => props.onOpenDialog('feedback')}
             title="Report a Bug or Request a Feature with Diagnostics (FEEDBACK / BUG)"
           >
-            {glyphLabel(tr("⚑ Feedback"))}
+            <TopbarLabel>{tr("⚑ Feedback")}</TopbarLabel>
           </RibbonHintButton>
         </div>
         {aiEnabled && (
@@ -797,10 +866,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
       {/* Ribbon Content Strip */}
       <div className="ribbon-row" lang={uiLang} ref={rowRef} onFocusCapture={event => {
-        if (showArrows && event.target instanceof HTMLElement && event.target.matches(':focus-visible')) {
+        if ((showArrows || activeTab === 'annotate' || revealTools) && event.target instanceof HTMLElement && event.target.matches(':focus-visible')) {
           const group = event.target.closest('.ribbon-group');
           if (!group) return;
-          const target = group.clientWidth <= group.parentElement!.clientWidth ? group : event.target;
+          const target = !revealTools && group.clientWidth <= group.parentElement!.clientWidth ? group : event.target;
           target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
       }}>
@@ -956,7 +1025,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIST" label="Dist" />
                   <ToolBtn cmd="AREA" label="Area" />
-                  <ToolBtn cmd="CAL" label="Calc" icon="DIST" onClick={() => props.onOpenDialog('calc')} />
+                  <ToolBtn cmd="CAL" label="Calc" icon="DIST" open={props.quickCalcOpen} onClick={() => props.onOpenDialog('calc')} />
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="GROUP" label="Group" icon="BLOCK" />
@@ -1091,7 +1160,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                <ToolBtn cmd="TEXT" label="Single Text" large />
+                <ToolBtn cmd="TEXT" annotateWord="Enkelt-tekst" label="Single Text" large />
                 <ToolBtn cmd="MTEXT" label="MText" large onClick={() => props.onOpenDialog('mtext')} />
                 {feat('advanced_annotate_gdt') && (
                   <>
@@ -1100,11 +1169,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   </>
                 )}
                 <div className="ribbon-col">
-                  <ToolBtn cmd="LEADER" label="Leader" />
+                  <ToolBtn cmd="LEADER" annotateWord="Führungs-linie" label="Leader" />
                   {feat('advanced_annotate_gdt') && (
                     <>
                       <ToolBtn cmd="FIELD" label="Field" icon="TEXT" onClick={() => props.onOpenDialog('field')} />
-                      <ToolBtn cmd="DATALINK" label="Data Link" icon="ARRAY" />
+                      <ToolBtn cmd="DATALINK" annotateWord="Daten-verknüpfung" label="Data Link" icon="ARRAY" />
                       <ToolBtn cmd="ARCTEXT" label="ArcText" icon="ARC" />
                     </>
                   )}
@@ -1118,16 +1187,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-body">
                 <div className="ribbon-col">
                   <ToolBtn cmd="SMARTDIM" label="Smart Dimension" icon="DIMLINEAR" />
-                  <ToolBtn cmd="WORKINGDRAWING" label="Working Drawing" icon="PLOT" hintCmd={null}
+                  <ToolBtn cmd="WORKINGDRAWING" annotateWord="Werkstatt-zeichnung" label="Working Drawing" icon="PLOT" hintCmd={null}
                     desc="Preview one part on a scaled sheet with dimensions, title block and hole table"
                     onClick={() => props.onOpenDialog('workingDrawing')} />
                   <ToolBtn cmd="DIMLINEAR" label="Linear" />
                 </div>
-                <ToolBtn cmd="DIMALIGNED" label="Aligned" large />
+                <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" large />
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIMANGULAR" label="Angular" />
                   <ToolBtn cmd="DIMRADIUS" label="Radius" />
-                  <ToolBtn cmd="DIMDIAMETER" label="Diameter" />
+                  <ToolBtn cmd="DIMDIAMETER" annotateWord="Durch-messer" label="Diameter" />
                 </div>
                 <div className="ribbon-col">
                   {feat('advanced_annotate_gdt') && <ToolBtn cmd="QDIM" label="QuickDim" icon="DIMLINEAR" />}
@@ -1151,7 +1220,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group">
                 <div className="ribbon-group-body">
                   <div className="ribbon-col">
-                    <ToolBtn cmd="DIMBREAK" label="Dim Break" icon="BREAK" />
+                    <ToolBtn cmd="DIMBREAK" annotateWord="Bemaßungs-bruch" label="Dim Break" icon="BREAK" />
                     <ToolBtn cmd="DIMINSPECT" label="Inspect Dim" icon="DIST" />
                     <ToolBtn cmd="DIMAUTOSPACE" label="Auto Space" icon="MOVE" />
                   </div>
@@ -1171,7 +1240,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
                 {(feat('annotation_styles_qa') || feat('advanced_annotate_gdt')) && (
                   <div className="ribbon-col">
-                    {feat('annotation_styles_qa') && <ToolBtn cmd="DIMSTYLE" label="Dim Style" icon="DIMLINEAR" />}
+                    {feat('annotation_styles_qa') && <ToolBtn cmd="DIMSTYLE" annotateWord="Bemaßungs-stil" label="Dim Style" icon="DIMLINEAR" />}
                     {feat('advanced_annotate_gdt') && (
                       <>
                         <ToolBtn cmd="SECTIONSTYLE" label="Section Style" icon="HATCH" />
@@ -1183,7 +1252,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="FIND" label="Find/Repl" icon="TEXT" onClick={() => props.onOpenDialog('find')} />
                   {feat('annotation_styles_qa') && (
-                    <ToolBtn cmd="SPELL" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
+                    <ToolBtn cmd="SPELL" annotateWord="Recht-schreibung" label="Spell" icon="TEXT" onClick={() => props.onOpenDialog('spell')} />
                   )}
                   {feat('advanced_annotate_gdt') && (
                     <ToolBtn cmd="CANNOSCALE" label={`1:${doc.settings.annotativeScale ?? 1}`} icon="SCALE" />
@@ -1195,14 +1264,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               </div>
             </div>
             {feat('symbol_library') && (
-              <div className="ribbon-group" data-testid="ribbon-group-smart-tools">
+              <div className="ribbon-group ribbon-rooms" data-testid="ribbon-group-smart-tools">
                 <div className="ribbon-group-body">
                   {/* wide screens: the five tools; narrower than 1400 px: one button with the same tools in a slide-out */}
                   {!narrowRibbon && (
                     <div className="ribbon-smart-wide">
                       <div className="ribbon-col">
-                        <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
-                        <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                        <ToolBtn cmd="WALLOPENING" annotateWord="Wand-öffnung" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
+                        <ToolBtn cmd="ROOMTAG" annotateWord="Raum-stempel" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
                       </div>
                       <div className="ribbon-col">
                         <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
@@ -1483,7 +1552,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </RibbonHintButton>
                 <ToolBtn cmd="DIST" label="Distance" large />
                 <ToolBtn cmd="AREA" label="Area" large />
-                <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" large onClick={() => props.onOpenDialog('calc')} />
+                <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" large open={props.quickCalcOpen} onClick={() => props.onOpenDialog('calc')} />
                 <div className="ribbon-col">
                   <ToolBtn cmd="ID" label="ID Point" icon="POINT" />
                   <ToolBtn cmd="LIST" label="List Info" icon="TEXT" />
@@ -1717,7 +1786,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="PURGE" label={tr("Purge")} icon="ERASE" />
                   <ToolBtn cmd="OVERKILL" label={tr("Overkill")} icon="TRIM" />
-                  <ToolBtn cmd="UNITS" label={tr("Units & Scale")} onClick={() => props.onOpenDialog('units')} />
+                  <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
+                    <span style={{ color: 'var(--accent)', fontSize: 10, fontWeight: 500 }}>
+                      {doc.settings.units}
+                    </span>
+                    <ToolBtn
+                      cmd="UNITS"
+                      icon={false}
+                      label={tr("Units & Scale")}
+                      ariaLabel={`${tr("Units & Scale")} ${doc.settings.units}`}
+                      onClick={() => props.onOpenDialog('units', 'drawingUnits')}
+                    />
+                  </label>
                 </div>
               </div>
               <div className="ribbon-group-title">{tr("Cleanup & Setup")}</div>

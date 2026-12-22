@@ -85,6 +85,7 @@ import {
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
 import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
+import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { trFmt } from '@core/i18n';
 
 function ensureCanvasSize(
@@ -128,6 +129,7 @@ interface CadCanvasProps {
   /** Non-blocking floating panels rendered over the viewport (e.g. the DWG Compare result card). */
   overlayPanels?: React.ReactNode;
   cancelToken?: number;
+  gripCancelToken?: number;
   zoomSignal?: {
     id: number;
     kind: 'extents' | 'window';
@@ -208,6 +210,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   activeTraceName,
   overlayPanels,
   cancelToken,
+  gripCancelToken,
   zoomSignal,
   onActiveZoomChange,
   onSaveBedit,
@@ -306,6 +309,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const touchPanRef = useRef<{ lastMidX: number; lastMidY: number; lastDist: number } | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoveredGrip, setHoveredGrip] = useState<ActiveGripState | null>(null);
+  const lastGripCancel = useRef(gripCancelToken);
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
   const blockGripPress = useRef<{ grip: ActiveGripState; screen: Point2D; pane: TiledPaneRect } | null>(null);
   const [selectionBox, setSelectionBox] = useState<SelectionBoxState | null>(null);
@@ -442,6 +446,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         MIN_CAMERA_ZOOM,
         Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / Math.max(sz.width, 10), pane.h / Math.max(sz.height, 10)) * 0.85),
       );
+      // beta.33 fitDockedCamera reframes between overlapping docks (also covers the candidate's flyout case).
       nextCam = { x: c.x, y: c.y, zoom };
       if (panes.length === 1) nextCam = fitDockedCamera(nextCam, canvasRefExternal.current);
     }
@@ -480,16 +485,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   }, [drawingTabId, doc.id, doc.activeSpace, modalOpen, zoomSignal, activeCommand?.name, activeCommand?.mode]);
 
   useLayoutEffect(() => {
+    const cancelled = lastGripCancel.current !== gripCancelToken;
+    lastGripCancel.current = gripCancelToken;
     if (!activeGrip) return;
     const { entityId } = activeGrip;
     // A repeated command owns the next click even when the grip owner stays selected.
-    if (!activeCommand && selectedIds.has(entityId) && doc.entities.some((entity) => entity.id === entityId)) return;
+    if (!cancelled && !activeCommand && selectedIds.has(entityId) && doc.entities.some((entity) => entity.id === entityId)) return;
     blockGripPress.current = null;
     setActiveGrip(null);
     setHoveredGrip(null);
     setSnap(null);
     trackedPoints.current = [];
-  }, [activeCommand, activeGrip, doc.entities, selectedIds]);
+  }, [activeCommand, activeGrip, doc.entities, selectedIds, gripCancelToken]);
 
   // Track Ctrl key state for temporary live constraint inference suspension while drawing,
   // and handle capture-phase Delete/Escape on active constraint badges before App's global keydown runs!
@@ -1026,6 +1033,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   );
 
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
+  const selectedWire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
+  const wireNumbers = useMemo(() => selectedWireNumbers(doc, selectedIds), [doc, selectedIds]);
+  const showWire = !modalOpen && !activeCommand && !selectionBox && doc.activeSpace === 'model';
+  const wireOverlay = useMemo(() => showWire && selectedWire ? {
+    markers: selectedWire.terminals.map(pin => ({ ...pin, terminal: true, kind: 'match' as const })),
+  } : null, [showWire, selectedWire]);
   const drawOverlayRef = useRef<(camOverride?: CameraState | null) => void>(() => {});
   /** Pane under the mouse (index + zoom), updated on every pointer move */
   const hoverPaneRef = useRef<{ index: number; zoom: number } | null>(null);
@@ -1217,7 +1230,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       suppressCanvasDynHud: Boolean(onCommandInput && !doc.settings.suppressCursorBadges),
       quickMeasure: qmOverlay,
       compareOverlay: compareOverlay ?? null,
-      uxOverlay: uxOverlay ?? null,
+      uxOverlay: uxOverlay ?? wireOverlay,
       stretchOverlay,
       lassoOrFence,
       activePaneIdx,
@@ -1427,6 +1440,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     hoveredConstraintId,
     selectedConstraintHit,
     uxOverlay,
+    wireOverlay,
   ]);
 
   // Smooth fade repaint loop ONLY while a transient post-action flash is active (< 1.5 s)
@@ -2694,6 +2708,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Keep the controls stationary so a user aiming for a button never chases it.
   const nearPrompt = cursorScreen && (splitView ? size.height - cursorScreen.y : cursorScreen.y) < 90
     && Math.abs(cursorScreen.x - size.width / 2) < 300;
+  const promptName = activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-center' ? 'ARRAY'
+    : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-path' ? 'ARRAYPATH'
+    : activeCommand?.name;
+  const arrayPrompt = promptName === 'ARRAY' || promptName === 'ARRAYEDIT' || promptName === 'ARRAYPATH';
 
   // Keep the clickable Reference editor in the prompt, out of the path of direction picks.
   const dynamicEditor = !needsReferenceAngle && doc.activeSpace === 'model' &&
@@ -3009,6 +3027,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         data-testid="canvas-banner-stack"
         className={`canvas-banner-stack${splitView ? ' split-vports' : ''}`}
       >
+        {showWire && wireNumbers.length > 1 && (
+          <div className="canvas-command-banner" role="status" data-testid="selected-wires"
+            style={{ pointerEvents: 'none', fontSize: 13 }}>
+            <strong>{wireNumbers.length} {__tr("wires")}</strong>
+            <span>{wireNumbers.slice(0, 4).join(', ')}{wireNumbers.length > 4 ? '…' : ''}</span>
+          </div>
+        )}
+        {selectedWire && showWire && (
+          <div className="canvas-command-banner" role="status" data-testid="selected-wire"
+            style={{ pointerEvents: 'none', fontSize: 13 }}>
+            <strong>{selectedWire.number}</strong>
+            <span>{selectedWire.from} → {selectedWire.to}</span>
+            {selectedIds.size === 2 && <span>· {__tr("Polyline")} + {__tr("Text")}</span>}
+          </div>
+        )}
         {lineEnd && (
           <div className="canvas-command-banner drafting-prompt" data-testid="line-end-preview"
             style={nearPrompt ? { transform: 'translateY(' + (splitView ? -1 : 1) * Math.max(100, size.height / 2) + 'px)' } : undefined}>
@@ -3050,7 +3083,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
 
         {!activeCommand && selectionBox && doc.activeSpace === 'model' && (
-          <div className="canvas-command-banner" data-testid="canvas-selection-box-banner">
+          <div className="canvas-command-banner selection-prompt" data-testid="canvas-selection-box-banner">
             <span className="cmd-badge">{selectionBox.crossing ? 'CROSSING' : 'WINDOW'}</span>
             <span className="cmd-prompt">
               {__tr("Specify opposite corner — click to select · Esc to cancel")}
@@ -3067,7 +3100,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
 
         {activeCommand && doc.activeSpace === 'model' && (
-          <div className={`canvas-command-banner drafting-prompt${nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}>
+          <div className={`canvas-command-banner drafting-prompt${arrayPrompt ? ' array-prompt' : nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}>
             {!needsReferenceAngle && !isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
               <button
                 type="button"
@@ -3084,8 +3117,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 1× {oneShotOsnap ? __tr(oneShotOsnap.label, 'snap') : 'OSNAP'} ▾
               </button>
             )}
-            <span className="cmd-badge">{activeCommand.name}</span>
-            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
+            <span className="cmd-badge">{promptName}</span>
+            <span className="cmd-prompt">{stripLeadingCommandName(promptName ?? activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
             {referenceDirection && dynamicEditor}
             {doc.settings.inferConstraints &&
               ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC'].includes(activeCommand.name) && (

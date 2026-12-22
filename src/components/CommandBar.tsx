@@ -1,5 +1,5 @@
 import { useFieldHistory } from './useFieldHistory';
-import { commandOptionLabel, commandPrompt, commandHistoryLine } from '@core/commandDisplay';
+import { commandOptionLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
 import { localizeCommandMeta } from '@core/commands';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -28,6 +28,7 @@ import {
   useCommandLearningEnabled,
 } from './commandLearningStore';
 import { useUiI18n } from './UiLanguageContext';
+import { correctedScroll, readPosition, resolvePosition, type ReadingPosition } from './commandHistory';
 
 const CLI_PREVIEW_DEBOUNCE_MS = 160;
 const CLI_SHORT_PREFIX_DEBOUNCE_MS = 340;
@@ -42,6 +43,8 @@ interface CommandBarProps {
   actionsRef?: React.Ref<CommandBarActions>;
   onRotationDraft?: (text: string) => void;
   logs: string[];
+  logIds: number[];
+  logReset: number;
   activeCommand: ActiveCommandState | null;
   customAliases?: Record<string, string>;
   lispCommands?: Record<string, string>;
@@ -52,6 +55,9 @@ interface CommandBarProps {
   inputRef: React.RefObject<HTMLInputElement | null>;
   historyExpanded?: boolean;
   notice?: React.ReactNode;
+  /** Drawing open errors: a full-width card above the history, never squeezed into the tools area. */
+  drawingNotice?: React.ReactNode;
+  multipleNotices?: boolean;
   onToggleHistory?: () => void;
   onClearLogs?: () => void;
   onSubmit: (value: string, inputMeta?: CommandPointMeta) => void;
@@ -59,10 +65,121 @@ interface CommandBarProps {
   onCancel: () => void;
 }
 
+interface HistoryProps {
+  lines: string[];
+  ids: number[];
+  reset: number;
+  emptyText?: string;
+  // Include width changes in the same snapshot as the rows.
+  besideTools: boolean;
+  multipleNotices?: boolean;
+}
+
+// Each pane owns its scroll intent. Snapshot the old DOM before React changes
+// the rows, even if a wheel/scrollbar movement hasn't delivered its event yet.
+class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition> {
+  private pane = React.createRef<HTMLDivElement>();
+  private observer?: ResizeObserver;
+  private anchor: ReadingPosition = null;
+  private scroll = 0;
+  private width = 0;
+  private height = 0;
+
+  private remember(ids: number[]) {
+    const pane = this.pane.current;
+    if (!pane || pane.scrollTop === this.scroll) return;
+    // A reflow can clamp scrollTop before ResizeObserver runs.
+    if (pane.clientWidth !== this.width || pane.clientHeight !== this.height) return;
+    const origin = pane.getBoundingClientRect().top + pane.clientTop;
+    const tail = pane.lastElementChild as HTMLElement;
+    if (tail.style.height && pane.scrollTop <= pane.scrollHeight - pane.clientHeight - tail.offsetHeight) {
+      tail.style.removeProperty('height');
+    }
+    this.scroll = pane.scrollTop;
+    this.anchor = readPosition(ids, this.scroll, pane.scrollHeight - pane.clientHeight, i => {
+      const rect = pane.children[i].getBoundingClientRect();
+      return { top: rect.top - origin, bottom: rect.bottom - origin };
+    });
+  }
+
+  private restore(before: number[], anchor: ReadingPosition) {
+    const pane = this.pane.current!;
+    const target = resolvePosition(anchor, before, this.props.ids);
+    // Clear temporary scroll range before measuring the new natural bottom.
+    const tail = pane.lastElementChild as HTMLElement;
+    tail.style.removeProperty('height');
+    if (target.kind === 'bottom') {
+      pane.scrollTop = pane.scrollHeight;
+      this.anchor = null;
+    } else {
+      const origin = pane.getBoundingClientRect().top + pane.clientTop;
+      const row = pane.children[target.index].getBoundingClientRect();
+      const wanted = correctedScroll(pane.scrollTop, { top: row.top - origin, height: row.height }, target.top);
+      // Unwrapping can put a manual anchor just beyond the new scroll range.
+      // Keep only the missing distance, never reserve space in follow mode.
+      const extra = Math.ceil(wanted - (pane.scrollHeight - pane.clientHeight));
+      if (extra > 0 && target.kind === 'retained') tail.style.height = extra + 'px';
+      pane.scrollTop = wanted;
+      this.anchor = { id: this.props.ids[target.index], top: target.top };
+    }
+    this.scroll = pane.scrollTop;
+    this.width = pane.clientWidth;
+    this.height = pane.clientHeight;
+  }
+
+  componentDidMount() {
+    this.restore([], null);
+    this.observer = new ResizeObserver(() => {
+      const pane = this.pane.current;
+      if (pane && (pane.clientWidth !== this.width || pane.clientHeight !== this.height)) {
+        this.restore(this.props.ids, this.anchor);
+      }
+    });
+    this.observer.observe(this.pane.current!);
+  }
+
+  componentWillUnmount() {
+    this.observer?.disconnect();
+  }
+
+  getSnapshotBeforeUpdate(prev: HistoryProps) {
+    if (prev.reset !== this.props.reset) return null;
+    this.remember(prev.ids);
+    return this.anchor;
+  }
+
+  componentDidUpdate(prev: HistoryProps, _state: {}, anchor?: ReadingPosition) {
+    this.restore(prev.ids, anchor ?? null);
+  }
+
+  render() {
+    const { lines, ids, emptyText } = this.props;
+    const expanded = emptyText !== undefined;
+    return (
+      <div
+        ref={this.pane}
+        onScroll={() => this.remember(ids)}
+        className={expanded ? 'cli-history-drawer-body' : 'cli-history'}
+        data-testid={expanded ? undefined : 'cli-history'}
+      >
+        {expanded && !lines.length && <div className="cli-history-empty">{emptyText}</div>}
+        {lines.map((line, i) => (
+          <div key={ids[i]} className={expanded && line.startsWith('> ') ? 'cli-log-line cli-log-cmd' : 'cli-log-line'}>
+            {line}
+          </div>
+        ))}
+        <div />
+      </div>
+    );
+  }
+}
+
 export const CommandBar: React.FC<CommandBarProps> = ({
   actionsRef,
   onRotationDraft,
   logs: rawLogs,
+  logIds,
+  logReset,
   activeCommand,
   customAliases,
   lispCommands,
@@ -73,6 +190,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   inputRef,
   historyExpanded = false,
   notice,
+  drawingNotice,
+  multipleNotices,
   onToggleHistory,
   onClearLogs,
   onSubmit,
@@ -81,6 +200,35 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 }) => {
   const { tr, localeRev } = useUiI18n();
   const logs = useMemo(() => uiLang === 'en' ? rawLogs : rawLogs.map(line => commandHistoryLine(line, uiLang)), [rawLogs, uiLang, localeRev]);
+  const compact = useMemo(() => ({ lines: logs.slice(-40), ids: logIds.slice(-40) }), [logs, logIds]);
+  // The compact history shows three rows. Show the newest LIST report whole above the command
+  // line until the next pointer, key or wheel action or the next message. It never takes clicks,
+  // so grips under it stay usable. F2 keeps the full history.
+  const listAt = rawLogs.lastIndexOf(LIST_REPORT_HEADER);
+  const listId = listAt >= 0 ? logIds[listAt] : undefined;
+  const lastLogId = logIds[logIds.length - 1];
+  const [listPeek, setListPeek] = useState<{ id: number; tail: number } | null>(null);
+  const seenListId = useRef(listId);
+  useEffect(() => {
+    if (listId === undefined || listId === seenListId.current) return;
+    seenListId.current = listId;
+    setListPeek({ id: listId, tail: lastLogId });
+  }, [listId, lastLogId]);
+  const peekLines = listPeek && listPeek.id === listId && listPeek.tail === lastLogId && !historyExpanded
+    ? logs.slice(listAt) : null;
+  useEffect(() => {
+    if (!peekLines) return;
+    const close = () => setListPeek(null);
+    const opts = { capture: true, passive: true } as const;
+    window.addEventListener('pointerdown', close, opts);
+    window.addEventListener('keydown', close, opts);
+    window.addEventListener('wheel', close, opts);
+    return () => {
+      window.removeEventListener('pointerdown', close, opts);
+      window.removeEventListener('keydown', close, opts);
+      window.removeEventListener('wheel', close, opts);
+    };
+  }, [!!peekLines]);
   const [text, setText] = useState('');
   const rotationDraft = activeCommand?.name === 'ROTATE' && activeCommand.step === 1 &&
     !activeCommand.pointModifier && (activeCommand.mode === 'REF_NEW' ||
@@ -93,8 +241,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const [selectedAuto, setSelectedAuto] = useState(-1);
   const userPickedAuto = selectedAuto >= 0;
   const [copiedHistory, setCopiedHistory] = useState(false);
-  const logEndRef = useRef<HTMLDivElement>(null);
-  const expandedLogEndRef = useRef<HTMLDivElement>(null);
   const copyTimerRef = useRef<number | null>(null);
   const previewTimerRef = useRef<number | null>(null);
   const activePreviewTargetRef = useRef<string | null>(null);
@@ -138,16 +284,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     () => (learningEnabled && cliHint ? formatCommandAliasHint(cliHint.cmd, customAliases, lispCommands) : null),
     [learningEnabled, cliHint, customAliases, lispCommands],
   );
-
-  useEffect(() => {
-    logEndRef.current?.scrollIntoView({ behavior: 'auto' });
-  }, [logs]);
-
-  useEffect(() => {
-    if (historyExpanded) {
-      expandedLogEndRef.current?.scrollIntoView({ behavior: 'auto' });
-    }
-  }, [logs, historyExpanded]);
 
   useEffect(() => {
     const unsubCancel = subscribePreviewCancel(() => {
@@ -385,9 +521,37 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     }
   };
 
+  const popup = verifiedSuggestions.length > 0 && (
+      <div className="cli-autocomplete">
+        {verifiedSuggestions.map((entry, idx) => {
+          const s = entry.meta;
+          return (
+            <button
+              key={s.name}
+              type="button"
+              className={`cli-auto-item ${userPickedAuto && idx === selectedAuto ? 'active' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                submitValue(entry.submitToken);
+              }}
+            >
+              <span className="cli-auto-name">{s.name}</span>
+              {entry.validAliases.length > 0 && (
+                <span className="cli-auto-alias">({entry.validAliases.join(', ')})</span>
+              )}
+              {showPreviewFeatures && isCommandInPreview(s.name) && (
+                <span className="preview-badge">{tr("Preview")}</span>
+              )}
+              <span className="cli-auto-desc">{localizeCommandMeta(s, uiLang).description}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  const hasTools = !!notice || (historyExpanded && verifiedSuggestions.length > 0);
   return (
-    <div className="cad-cli">
-      {notice}
+    <div className="cad-cli" data-expanded={historyExpanded} data-tools={hasTools} data-multiple={multipleNotices}>
+      {drawingNotice}
       {/* Expanded Command History Text Window (F2 / TEXTSCR) */}
       {historyExpanded && (
         <div
@@ -433,61 +597,32 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               )}
             </div>
           </div>
-          <div className="cli-history-drawer-body">
-            {logs.length === 0 ? (
-              <div className="cli-history-empty">{tUi('cli.history.empty', uiLang)}</div>
-            ) : (
-              logs.map((line, i) => (
-                <div
-                  key={i}
-                  className={`cli-log-line${line.startsWith('> ') ? ' cli-log-cmd' : ''}`}
-                >
-                  {line}
-                </div>
-              ))
-            )}
-            <div ref={expandedLogEndRef} />
-          </div>
+          <HistoryPane besideTools={hasTools} lines={logs} ids={logIds} reset={logReset} emptyText={tUi('cli.history.empty', uiLang)} />
         </div>
       )}
 
-      {/* Autocomplete Popup */}
-      {verifiedSuggestions.length > 0 && (
-        <div className="cli-autocomplete">
-          {verifiedSuggestions.map((entry, idx) => {
-            const s = entry.meta;
-            return (
-              <button
-                key={s.name}
-                type="button"
-                className={`cli-auto-item ${userPickedAuto && idx === selectedAuto ? 'active' : ''}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  submitValue(entry.submitToken);
-                }}
-              >
-                <span className="cli-auto-name">{s.name}</span>
-                {entry.validAliases.length > 0 && (
-                  <span className="cli-auto-alias">({entry.validAliases.join(', ')})</span>
-                )}
-                {showPreviewFeatures && isCommandInPreview(s.name) && (
-                  <span className="preview-badge">{tr("Preview")}</span>
-                )}
-                <span className="cli-auto-desc">{localizeCommandMeta(s, uiLang).description}</span>
-              </button>
-            );
-          })}
+      {peekLines && !popup && (
+        <div className="cli-list-peek" data-testid="cli-list-peek" role="status" aria-live="polite">
+          {peekLines.slice(0, LIST_PEEK_ROWS).map((line, i) => (
+            <div key={i} className="cli-log-line">{line}</div>
+          ))}
+          {peekLines.length > LIST_PEEK_ROWS && (
+            <div className="cli-log-line cli-list-peek-more">
+              {uiLang === 'da'
+                ? `… ${peekLines.length - LIST_PEEK_ROWS} linjer mere. F2 viser hele rapporten.`
+                : `… ${peekLines.length - LIST_PEEK_ROWS} more lines. F2 shows the full report.`}
+            </div>
+          )}
         </div>
       )}
-
-      {/* Command Log History */}
-      <div className="cli-history" data-testid="cli-history">
-        {logs.slice(-40).map((line, i) => (
-          <div key={i} className="cli-log-line">
-            {line}
-          </div>
-        ))}
-        <div ref={logEndRef} />
+      {!historyExpanded && popup}
+      {/* Command Log History. The compact tools sit beside it, below a drawing error card when one is shown. */}
+      <div className="cli-history-row">
+        <div className="cli-tools">
+          {notice}
+          {historyExpanded && popup}
+        </div>
+        <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} {...compact} reset={logReset} />
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}

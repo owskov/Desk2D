@@ -733,9 +733,82 @@ export default {
         await submitCli(page, 'WIREREPORT');
         await page.getByTestId('wire-report-table').waitFor({ state: 'visible', timeout: 3000 });
         assert((await getActiveDoc(page)).entities.length === nBefore && !/Invalid input/i.test(await lastLogs(3)), 'WIREREPORT did not cleanly interrupt wire picking');
+        // The real drawing must stay legible while tracing a wire, before any selection.
+        const list = page.getByTestId('wire-report-table');
+        const firstWire = list.getByRole('button', { name: 'W001' });
+        const initFocus = await firstWire.evaluate((button) => ({
+          focused: button === document.activeElement,
+          outline: getComputedStyle(button).outlineStyle,
+        }));
+        assert(initFocus.focused && initFocus.outline !== 'none', `Initial focus on Wire List wrong: ${JSON.stringify(initFocus)}`);
+        const panel = await page.locator('.modal-card').boundingBox();
+        const canvas = await scene.boundingBox();
+        if (canvas && panel && canvas.width >= 760 && canvas.height >= 260) {
+          assert(Math.abs(canvas.y - panel.y) < 1 && Math.abs(canvas.height - panel.height) < 1,
+            'Wire List did not use the available drawing height');
+        }
+        assert(panel && canvas && canvas.x + canvas.width <= panel.x, 'Wire List covers the drawing');
+        assert(await list.evaluate((table) => {
+          const style = getComputedStyle(table.closest('.modal-backdrop'));
+          return style.backdropFilter === 'none' && style.backgroundColor === 'rgba(0, 0, 0, 0)';
+        }), 'Wire List obscures the drawing');
+        const secondWire = list.getByRole('button', { name: 'W002' });
+        const [, from, fromPin, to, toPin] = await list.locator('tbody tr').nth(1).locator('td').allTextContents();
+        const endpoints = `${from}:${fromPin} → ${to}:${toPin}`;
+        const beforeHover = await ghostPixels();
+        await secondWire.hover();
+        await waitRaf(page);
+        assert(await ghostPixels() > beforeHover + 20, 'No visible wire highlight before click');
+        await page.locator('.modal-header h3').hover();
+        await waitRaf(page);
+        assert(await ghostPixels() === beforeHover, 'Wire highlight remained after leaving row');
+        await secondWire.click();
+        await secondWire.click();
+        const selectedWire = page.locator('.modal-header [role="status"]');
+        const checkSelection = async () => {
+          assert(await secondWire.getAttribute('aria-pressed') === 'true' &&
+            (await selectedWire.innerText()).includes('W002'), 'Wire selection is not identified');
+          assert(await secondWire.locator('[aria-hidden="true"]').isVisible(), 'Missing selection mark');
+        };
+        await checkSelection();
+        const thirdWire = list.getByRole('button', { name: 'W003' });
+        await thirdWire.hover();
+        await waitRaf(page);
+        await checkSelection();
+        const rowColor = (button) => button.evaluate((el) => getComputedStyle(el.closest('tr')).backgroundColor);
+        assert(await rowColor(secondWire) !== await rowColor(thirdWire), 'Selection and preview look alike');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'));
         let nets = doc.wireNets || [];
+        const picked = (await summary()).selectionIds;
+        assert(picked.length === 2 && picked.includes(nets[1].entityId) && picked.includes(nets[1].labelEntityId),
+          'Closing the wire report lost the picked wire or its number');
+        const activeWire = page.getByTestId('selected-wire');
+        assert(await activeWire.isVisible() && (await activeWire.innerText()).includes('W002') &&
+          (await activeWire.innerText()).includes(endpoints), 'Selected wire endpoints missing after close');
+        await annotateTool(/^Wire List$/i);
+        await secondWire.waitFor({ state: 'visible' });
+        assert(!await activeWire.isVisible(), 'Stale canvas badge behind the open list');
+        await checkSelection();
+        const reopenFocus = await secondWire.evaluate((button) => ({
+          focused: button === document.activeElement,
+          outline: getComputedStyle(button).outlineStyle,
+        }));
+        assert(reopenFocus.focused && reopenFocus.outline !== 'none', `Reopened Wire List focus wrong: ${JSON.stringify(reopenFocus)}`);
+        await page.keyboard.press('Tab');
+        assert(await list.evaluate(table => table.contains(document.activeElement)),
+          'Tab after reopening Wire List did not reach a wire');
+        await secondWire.press('ArrowDown');
+        assert(await thirdWire.evaluate((button) => button === document.activeElement), 'ArrowDown did not inspect the next wire');
+        await checkSelection();
+        await page.keyboard.press('ArrowUp');
+        await page.keyboard.press('Enter');
+        await checkSelection();
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'));
+        assert((await activeWire.innerText()).includes(endpoints), 'Keyboard selection lost its endpoints');
+        await esc();
+        assert(!await activeWire.isVisible(), 'Escape left stale wire terminals on the drawing');
         assert(nets.length === 7, `Expected 7 wires, got ${nets.length}`);
         assert(JSON.stringify(nets.map((n) => n.wireNumber)) === JSON.stringify(['W001', 'W002', 'W003', 'W004', 'W005', 'W006', 'W007']), `Numbers: ${nets.map((n) => n.wireNumber)}`);
         const checkWiresOnPins = (d) => {

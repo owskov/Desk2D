@@ -1,7 +1,11 @@
 import { bboxFromRect, Point2D, Projection2DMode } from '@geom/index';
 import {
   CadDocument,
+  CadEntity,
   ImageEntity,
+  isEntityLocked,
+  isEntityVisible,
+  pickBestEntity,
   PdfUnderlayEntity,
   projectEntities2D,
   setPdfUnderlayClip,
@@ -10,6 +14,48 @@ import {
 import { traceImageUnderlayEntity } from '@export/index';
 import { insertStandardPartInDocument, MetricSize, StandardPartKind } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
+
+function isPickablePdf(entity: CadEntity, doc: CadDocument): entity is PdfUnderlayEntity {
+  return entity.type === 'pdfunderlay' && isEntityVisible(entity, doc) && !isEntityLocked(entity, doc);
+}
+
+function switchPdfClipPage(pdf: PdfUnderlayEntity, page: number): CommandActionResult {
+  if (page === pdf.pageNumber) {
+    return {
+      nextState: null,
+      logs: [`PDFCLIP: "${pdf.name}" is already on page ${page}/${pdf.pageCount}.`],
+    };
+  }
+  return {
+    nextState: null,
+    docPatch: (d) => setPdfUnderlayPage(d, pdf.id, page),
+    pushUndo: true,
+    logs: [`PDFCLIP: Switched "${pdf.name}" to page ${page}/${pdf.pageCount}.`],
+  };
+}
+
+const PDF_NEXT_PAGE = { label: 'Next Page', labelDa: 'Næste side', keyword: 'NEXT' };
+const PDF_PREV_PAGE = { label: 'Prev Page', labelDa: 'Forrige side', keyword: 'PREV' };
+
+function startPdfClipCorners(pdfEnt: PdfUnderlayEntity): CommandActionResult {
+  return {
+    nextState: {
+      name: 'PDFCLIP',
+      step: 0,
+      prompt: `PDFCLIP (${pdfEnt.name}, p.${pdfEnt.pageNumber}/${pdfEnt.pageCount}): Pick first clip corner, or [OFF/NEXT/PREV/PAGE <n>]:`,
+      promptDa: `PDFCLIP (${pdfEnt.name}, s.${pdfEnt.pageNumber}/${pdfEnt.pageCount}): Klik første hjørne af afskæringen, eller [OFF/NEXT/PREV/PAGE <n>]:`,
+      options: [
+        { label: 'Remove Clip', labelDa: 'Fjern afskæring', keyword: 'OFF' },
+        PDF_NEXT_PAGE,
+        PDF_PREV_PAGE,
+        { label: 'Page #', labelDa: 'Side nr.', keyword: 'PAGE' },
+      ],
+      points: [],
+      entityIds: [pdfEnt.id],
+    },
+    logs: [`PDFCLIP: Pick 2 corners to clip "${pdfEnt.name}", type OFF to remove clip, NEXT/PREV, or PAGE <n> (1..${pdfEnt.pageCount}).`],
+  };
+}
 
 /**
  * Desk2D v4.1 / v5.0 Competitor-Gap Commands (GAP-01 – GAP-15).
@@ -82,30 +128,43 @@ export function tryStartV5Command(
       };
 
     case 'PDFCLIP': {
-      const pdfEnt = doc.entities.find(
-        (e): e is PdfUnderlayEntity => e.type === 'pdfunderlay' && selectedIds.has(e.id),
-      );
-      if (!pdfEnt) {
+      let hasPdf = false;
+      let canPick = false;
+      let selected: PdfUnderlayEntity | undefined;
+      for (const entity of doc.entities) {
+        if (entity.type !== 'pdfunderlay') continue;
+        hasPdf = true;
+        if (!isPickablePdf(entity, doc)) continue;
+        canPick = true;
+        if (!selectedIds.size) break;
+        if (!selectedIds.has(entity.id)) continue;
+        if (selected) {
+          // Multiple editable PDFs need an explicit target, regardless of drawing order.
+          selected = undefined;
+          break;
+        }
+        selected = entity;
+        if (selectedIds.size === 1) break;
+      }
+      if (selected) return startPdfClipCorners(selected);
+      if (!canPick) {
         return {
           nextState: null,
-          logs: ['PDFCLIP: Select a PDF Underlay object first (attach one with PDFATTACH).'],
+          logs: [hasPdf
+            ? 'PDFCLIP: Make a PDF underlay visible and unlock or thaw its layer, then try again.'
+            : 'PDFCLIP: No PDF underlay in this drawing. Attach one with PDFATTACH.'],
         };
       }
       return {
         nextState: {
           name: 'PDFCLIP',
+          mode: 'PICKOBJ',
           step: 0,
-          prompt: `PDFCLIP (${pdfEnt.name}, p.${pdfEnt.pageNumber}/${pdfEnt.pageCount}): Pick first clip corner, or [OFF/NEXT/PREV/PAGE <n>]:`,
-          options: [
-            { label: 'Remove Clip', keyword: 'OFF' },
-            { label: 'Next Page', keyword: 'NEXT' },
-            { label: 'Prev Page', keyword: 'PREV' },
-            { label: 'Page #', keyword: 'PAGE' },
-          ],
+          prompt: 'PDFCLIP: Click the PDF underlay to clip or change pages:',
+          promptDa: 'PDFCLIP: Klik på PDF-underlaget for at beskære eller skifte side:',
+          options: [],
           points: [],
-          entityIds: [pdfEnt.id],
         },
-        logs: [`PDFCLIP: Pick 2 corners to clip "${pdfEnt.name}", type OFF to remove clip, NEXT/PREV, or PAGE <n> (1..${pdfEnt.pageCount}).`],
       };
     }
 
@@ -176,8 +235,20 @@ export function tryHandleV5CommandPoint(
   state: ActiveCommandState,
   worldPt: Point2D,
   doc: CadDocument,
+  pickTol: number,
 ): CommandActionResult | null {
   if (state.name === 'PDFCLIP') {
+    if (state.mode === 'PICKOBJ') {
+      const hit = pickBestEntity(doc, worldPt, pickTol, (e) => isPickablePdf(e, doc));
+      if (hit?.type === 'pdfunderlay') return startPdfClipCorners(hit);
+      const locked = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'pdfunderlay' && isEntityVisible(e, doc) && isEntityLocked(e, doc));
+      return {
+        nextState: state,
+        logs: [locked
+          ? 'PDFCLIP: That PDF underlay is on a locked layer. Unlock the layer, then click it again.'
+          : 'PDFCLIP: No selectable PDF underlay there. Click on or inside a PDF underlay.'],
+      };
+    }
     const id = state.entityIds?.[0];
     if (!id) return { nextState: null, logs: ['PDFCLIP: Missing target PDF underlay.'] };
     if (state.step === 0) {
@@ -188,6 +259,7 @@ export function tryHandleV5CommandPoint(
           points: [worldPt],
           basePoint: worldPt,
           prompt: 'PDFCLIP: Specify opposite rectangular clip corner:',
+          promptDa: 'PDFCLIP: Klik det modsatte hjørne af afskæringen:',
         },
       };
     }
@@ -236,10 +308,14 @@ export function tryHandleV5CommandInput(
   const upper = rawInput.trim().toUpperCase();
 
   if (state.name === 'PDFCLIP') {
+    if (state.mode === 'PICKOBJ') return { nextState: state, logs: ['PDFCLIP: Click a PDF underlay in the drawing, or press Esc to cancel.'] };
     const id = state.entityIds?.[0];
     const pdfEnt = doc.entities.find((e): e is PdfUnderlayEntity => e.id === id && e.type === 'pdfunderlay');
     if (!id || !pdfEnt) return { nextState: null, logs: ['PDFCLIP: Target PDF underlay no longer exists.'] };
     if (upper === 'OFF' || upper === 'REMOVE' || upper === 'CLEAR') {
+      if (!pdfEnt.clipPolygon?.length) {
+        return { nextState: null, logs: [`PDFCLIP: "${pdfEnt.name}" has no clipping boundary.`] };
+      }
       return {
         nextState: null,
         docPatch: (d) => setPdfUnderlayClip(d, id, undefined),
@@ -251,34 +327,22 @@ export function tryHandleV5CommandInput(
       const nextPg = upper === 'NEXT'
         ? Math.min(pdfEnt.pageCount, pdfEnt.pageNumber + 1)
         : Math.max(1, pdfEnt.pageNumber - 1);
-      return {
-        nextState: null,
-        docPatch: (d) => setPdfUnderlayPage(d, id, nextPg),
-        pushUndo: true,
-        logs: [`PDFCLIP: Switched "${pdfEnt.name}" to page ${nextPg}/${pdfEnt.pageCount}.`],
-      };
+      return switchPdfClipPage(pdfEnt, nextPg);
     }
     if (upper === 'PAGE' || upper === 'P') {
       return {
         nextState: {
           ...state,
           prompt: `PDFCLIP (${pdfEnt.name}): Enter page number (1–${pdfEnt.pageCount}):`,
-          options: [
-            { label: 'Next Page', keyword: 'NEXT' },
-            { label: 'Prev Page', keyword: 'PREV' },
-          ],
+          promptDa: `PDFCLIP (${pdfEnt.name}): Angiv sidenummer (1–${pdfEnt.pageCount}):`,
+          options: [PDF_NEXT_PAGE, PDF_PREV_PAGE],
         },
       };
     }
     const pagePrefixM = /^(?:PAGE|P)\s+(\d+)$/.exec(upper);
     const pageNum = pagePrefixM ? parseInt(pagePrefixM[1], 10) : /^\d+$/.test(upper) ? parseInt(upper, 10) : NaN;
     if (Number.isInteger(pageNum) && pageNum >= 1 && pageNum <= pdfEnt.pageCount) {
-      return {
-        nextState: null,
-        docPatch: (d) => setPdfUnderlayPage(d, id, pageNum),
-        pushUndo: true,
-        logs: [`PDFCLIP: Switched "${pdfEnt.name}" to page ${pageNum}/${pdfEnt.pageCount}.`],
-      };
+      return switchPdfClipPage(pdfEnt, pageNum);
     }
     if (pagePrefixM || /^\d+$/.test(upper)) {
       return {

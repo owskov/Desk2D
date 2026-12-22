@@ -1,4 +1,5 @@
 import { isMutantActive } from '@core/testHooks';
+import { LIST_REPORT_HEADER } from '@core/commandDisplay';
 import {
   angleBetweenPoints,
   angleOf,
@@ -123,6 +124,7 @@ import {
   UserParameter,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
+import { overkillScope, overkillSummary } from '@core/commandDisplay';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
@@ -1497,10 +1499,8 @@ export function startCommand(
       const scopeIds = hasSel ? new Set(selEntities.map((e) => e.id)) : undefined;
       const res = overkillDocument(doc, 1e-3, scopeIds);
       const changed = res.removedCount > 0 || res.mergedCount > 0;
-      const scopeText = hasSel ? `selection (${selEntities.length})` : 'whole drawing';
-      const summary = changed
-        ? `Removed ${res.removedCount} duplicate(s) and merged ${res.mergedCount} overlapping line(s).`
-        : `No duplicates or overlaps found (${hasSel ? selEntities.length : doc.entities.length} checked).`;
+      const scopeText = overkillScope(hasSel ? selEntities.length : null);
+      const summary = overkillSummary(res.removedCount, res.mergedCount, hasSel ? selEntities.length : doc.entities.length);
       return {
         nextState: null,
         executed: true,
@@ -1516,7 +1516,7 @@ export function startCommand(
           removedEntities: res.removedEntities,
           changedIds: res.mergedIds,
         },
-        logs: [`OVERKILL (${scopeText}): Removed ${res.removedCount} duplicate(s) and merged ${res.mergedCount} overlapping collinear line(s).`],
+        logs: [`OVERKILL (${scopeText}): ${summary}`],
       };
     }
     case 'GROUP': {
@@ -2028,9 +2028,15 @@ export function startCommand(
 
     case 'LIST': {
       if (selectedIds.size === 0) {
-        return { nextState: null, logs: ['LIST: Select one or more objects first.'] };
+        return {
+          nextState: {
+            name, step: -1, mode: 'SELECT', points: [], entityIds: [],
+            prompt: LIST_PICK_PROMPT,
+            options: [{ label: 'Done', labelDa: 'Færdig', keyword: 'DONE' }],
+          },
+        };
       }
-      const lines = ['--- LIST REPORT ---'];
+      const lines = [LIST_REPORT_HEADER];
       for (const e of doc.entities) {
         if (selectedIds.has(e.id)) lines.push(...formatEntityListReport(e, doc));
       }
@@ -2584,6 +2590,8 @@ export function startCommand(
   }
 }
 
+const LIST_PICK_PROMPT = 'LIST Click objects or drag a box. Enter lists, Esc cancels.';
+
 function smartSelectionPrompt(count: number) {
   return `${count} selected. Click more objects, choose Done or press Enter.`;
 }
@@ -2956,6 +2964,12 @@ export function handleCommandPoint(
       return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
         prompt: 'Click the opposite corner to select objects fully inside the box.' } };
     }
+    if (!hit && state.name === 'LIST') {
+      return {
+        nextState: { ...state, prompt: LIST_PICK_PROMPT },
+        logs: ['LIST: No object here. Drag a box or type W for two corners.'],
+      };
+    }
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
     if (isEntityLocked(hit, doc)) {
       return { nextState: state, logs: [`${state.name}: Object is on a locked layer.`] };
@@ -3040,7 +3054,7 @@ export function handleCommandPoint(
   if (v3Pt) return v3Pt;
   const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol, pointMeta);
   if (v4Pt) return v4Pt;
-  const v5Pt = tryHandleV5CommandPoint(state, worldPt, doc);
+  const v5Pt = tryHandleV5CommandPoint(state, worldPt, doc, pickTol);
   if (v5Pt) return v5Pt;
   const engravePt = tryHandleEngravePoint(state, worldPt, doc);
   if (engravePt) return engravePt;
@@ -5878,6 +5892,12 @@ function handleCommandInputInner(
           selection: chosen,
           openDialog: 'block',
           logs: [`BLOCK: Selected ${chosen.size} object(s) — enter block name and base point.`],
+        };
+      }
+      if (state.name === 'LIST' && chosen.size === 0) {
+        return {
+          nextState: { ...state, prompt: LIST_PICK_PROMPT },
+          logs: ['LIST: Select at least one object. Esc cancels.'],
         };
       }
       if (state.name === 'GROUP' && chosen.size < 2) {
