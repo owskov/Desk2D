@@ -123,34 +123,37 @@ function objectText(o: PaletteObjects, lang: AppLanguage) {
   return o.from === '?' ? n : n + ' (' + colorChange(o.from, o.to, lang) + ')';
 }
 
-/** The command history lists everything. The notice on screen (which grows with its text) lists up to ten per list,
- *  else eight and "3 more (see the command history)". */
-const SCREEN_ALL = 10;
-const SCREEN_SHOWN = 8;
-function names(items: readonly string[], lang: AppLanguage, all: boolean) {
-  if (all || items.length <= SCREEN_ALL) return joinAnd(items, lang);
-  return joinAnd([...items.slice(0, SCREEN_SHOWN), say('dwgPalette.more', lang, { n: items.length - SCREEN_SHOWN })], lang);
+/** How much of each list the notice on screen (which grows with its text) shows: everything up to `all` items, else
+ *  `shown` and "3 more (see the command history)". The command history (`Infinity`) lists everything. One file: up to
+ *  ten. Several files in one save: up to four per list and file, so the notice stays readable. */
+interface Room { all: number; shown: number }
+const FULL: Room = { all: Infinity, shown: Infinity };
+const ONE_FILE: Room = { all: 10, shown: 8 };
+const PER_FILE: Room = { all: 4, shown: 3 };
+function names(items: readonly string[], lang: AppLanguage, room: Room) {
+  if (items.length <= room.all) return joinAnd(items, lang);
+  return joinAnd([...items.slice(0, room.shown), say('dwgPalette.more', lang, { n: items.length - room.shown })], lang);
 }
-const layerNames = (layers: readonly PaletteLayer[], lang: AppLanguage, all: boolean) => names(layers.map(l => layerText(l, lang)), lang, all);
+const layerNames = (layers: readonly PaletteLayer[], lang: AppLanguage, room: Room) => names(layers.map(l => layerText(l, lang)), lang, room);
 
 /**
  * Why colors change and what changes, one sentence per kind, e.g. "DWG has only 256 fixed colors, so the nearest color
  * is used for layer "A" (#58a6ff → cyan (ACI 4)). Objects with their own color also get the nearest color: 2 objects
  * (#123457 → ACI 160). Empty layers also get the nearest color: "B" (#123457 → ACI 160)."
  */
-function describePalette(d: PaletteDetail, lang: AppLanguage, all: boolean) {
+function describePalette(d: PaletteDetail, lang: AppLanguage, room: Room) {
   const sentences: string[] = [];
   if (d.layers.length) {
     sentences.push(say('dwgPalette.used', lang, {
-      items: say(d.layers.length === 1 ? 'dwgPalette.layer.one' : 'dwgPalette.layer.many', lang, { list: layerNames(d.layers, lang, all) }),
+      items: say(d.layers.length === 1 ? 'dwgPalette.layer.one' : 'dwgPalette.layer.many', lang, { list: layerNames(d.layers, lang, room) }),
     }));
   }
   if (d.objects.length) {
     sentences.push(say(sentences.length ? 'dwgPalette.objectsAlso' : 'dwgPalette.objectsOnly', lang,
-      { list: names(d.objects.map(o => objectText(o, lang)), lang, all) }));
+      { list: names(d.objects.map(o => objectText(o, lang)), lang, room) }));
   }
   if (d.empty.length) {
-    sentences.push(say(sentences.length ? 'dwgPalette.emptyAlso' : 'dwgPalette.emptyOnly', lang, { list: layerNames(d.empty, lang, all) }));
+    sentences.push(say(sentences.length ? 'dwgPalette.emptyAlso' : 'dwgPalette.emptyOnly', lang, { list: layerNames(d.empty, lang, room) }));
   }
   return sentences.join(' ');
 }
@@ -164,9 +167,9 @@ const danishNotes: Record<string, string> = {
 
 export function saveDetail(note: string, lang: AppLanguage): string {
   const palette = paletteParts(note);
-  if (palette) return say('dwgPalette.log', lang, { text: describePalette(palette, lang, true) });
+  if (palette) return say('dwgPalette.log', lang, { text: describePalette(palette, lang, FULL) });
   const standard = standardParts(note);
-  if (standard) return say('dwgPalette.log', lang, { text: say('dwgPalette.standard', lang, { list: layerNames(standard, lang, true) }) });
+  if (standard) return say('dwgPalette.log', lang, { text: say('dwgPalette.standard', lang, { list: layerNames(standard, lang, FULL) }) });
   if (lang !== 'da') return note;
   if (Object.hasOwn(danishNotes, note)) return danishNotes[note];
   return note.replace(/^Objects omitted /, 'Udeladte objekter ')
@@ -201,9 +204,13 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
   }
   const palette = copies.filter(c => c.notices.some(isPalette));
   if (palette.length && !options.log) {
-    const detail = palette.length === 1 ? palette[0].notices.map(paletteParts).find(Boolean) : null;
-    lines.push((palette.length === 1 ? say('dwgPalette.file', lang, { file: palette[0].fileName }) : say('dwgPalette.files', lang))
-      + ' ' + (detail ? describePalette(detail, lang, false) : say('dwgPalette.mayChange', lang)));
+    // Every file is named with what changes in it, e.g. "DWG files use … Plate.dwg: DWG has only 256 fixed colors, so …".
+    const what = (c: Copy, room: Room) => {
+      const detail = c.notices.map(paletteParts).find(Boolean);
+      return detail ? describePalette(detail, lang, room) : say('dwgPalette.mayChange', lang);
+    };
+    if (palette.length === 1) lines.push(say('dwgPalette.file', lang, { file: palette[0].fileName }) + ' ' + what(palette[0], ONE_FILE));
+    else lines.push([say('dwgPalette.files', lang), ...palette.map(c => c.fileName + ': ' + what(c, PER_FILE))].join(' '));
   }
   const block = copies.some(c => c.pendingBlock);
   if (block) lines.push(da ? 'Ugemte blokændringer er ikke med. Gem blokken (BSAVE), og gem tegningen igen.'

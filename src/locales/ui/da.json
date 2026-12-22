@@ -1733,7 +1733,7 @@
   "dwgPalette.more": "{n} andre (se kommandologgen)",
   "dwgPalette.log": "DWG-farvepalet · {text}",
   "dwgPalette.file": "{file} bruger DWG's faste farvepalet.",
-  "dwgPalette.files": "DWG-filerne bruger en farvepalet.",
+  "dwgPalette.files": "DWG-filerne bruger DWG's faste farvepalet.",
   "dwgPalette.mayChange": "Lag og objekter kan skifte farve.",
   "dwgPalette.aci.1": "rød",
   "dwgPalette.aci.2": "gul",

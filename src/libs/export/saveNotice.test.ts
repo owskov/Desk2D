@@ -100,7 +100,15 @@ it('names the layers and objects whose colors change in the DWG palette', () => 
     .toBe('DWG palette · DWG has only 256 fixed colors, so the nearest color is used for layer "A" (#58a6ff → cyan (ACI 4)). Objects with their own color also get the nearest color: 3 objects.');
   expect(saveDetail(paletteNotice + ' (garbled)', 'en')).toBe(paletteNotice + ' (garbled)');
   expect(saveDetail(standardPaletteNotice + ' (garbled)', 'en')).toBe(standardPaletteNotice + ' (garbled)');
-  expect(copyWarning([single, { ...single, fileName: 'B.dwg' }], 'da')).toContain('DWG-filerne bruger en farvepalet. Lag og objekter kan skifte farve.');
+  // Several files in one save (Gem alle): every file is named with what changes in it, up to four per list.
+  const five = paletteNote('ABCDE'.split('').map(blue), objects.slice(0, 1));
+  const both = copyWarning([single, { ...single, fileName: 'B.dwg', notices: [five] }], 'da', { zip: true });
+  expect(both).toContain('ZIP · Plate.dwg, B.dwg. DWG-filerne bruger DWG\'s faste farvepalet. Plate.dwg: DWG har kun 256 faste farver, så den nærmeste farve bruges for laget "' + name + '" (#123457 → ');
+  expect(both).toContain(' B.dwg: DWG har kun 256 faste farver, så den nærmeste farve bruges for lagene "A" (#58a6ff → cyan (ACI 4)), "B" (#58a6ff → cyan (ACI 4)), '
+    + '"C" (#58a6ff → cyan (ACI 4)) og 2 andre (se kommandologgen). Objekter med egen farve får også den nærmeste farve: 1 objekt (#123457 → ACI 160).');
+  expect(copyWarning([single, { ...single, fileName: 'B.dwg', notices: [paletteNotice] }], 'en'))
+    .toContain('The DWG files use the fixed DWG color palette. Plate.dwg: DWG has only 256 fixed colors, so the nearest color is used for layer "' + name + '" (#123457 → ');
+  expect(copyWarning([single, { ...single, fileName: 'B.dwg', notices: [paletteNotice] }], 'en')).toContain(' B.dwg: Layer and object colors may change.');
 });
 
 it('only logs empty standard layers that keep their default color', () => {

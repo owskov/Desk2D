@@ -1733,7 +1733,7 @@
   "dwgPalette.more": "{n} more (see the command history)",
   "dwgPalette.log": "DWG palette · {text}",
   "dwgPalette.file": "{file} uses the fixed DWG color palette.",
-  "dwgPalette.files": "DWG files use a palette.",
+  "dwgPalette.files": "The DWG files use the fixed DWG color palette.",
   "dwgPalette.mayChange": "Layer and object colors may change.",
   "dwgPalette.aci.1": "red",
   "dwgPalette.aci.2": "yellow",
