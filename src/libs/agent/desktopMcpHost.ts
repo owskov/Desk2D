@@ -1,6 +1,7 @@
 import { progress as trackActivity } from '../core/progressMetrics';
 import { BBox } from '@geom/index';
 import { CadDocument } from '@core/index';
+import { noteFileWrite } from '@core/savedDrawing';
 import { summarizeDxfExportSimplifications } from '@dxf/index';
 import { summarizeDwgExportSimplifications } from '@dwg/index';
 import { currentProfile, guideAllows, guidanceTools, type DraftProfile } from './agentPreferences';
@@ -280,6 +281,7 @@ export function startDesktopMcpHost(deps: DesktopMcpHostDeps): DesktopMcpHostHan
       base64: bytesToBase64(bytes),
       overwrite: options?.overwrite === true,
     });
+    noteFileWrite(filePath, res.path);
     noteExport(res.path);
     return { resolvedPath: res.path, bytesWritten: res.bytesWritten };
   };

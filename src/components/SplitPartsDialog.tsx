@@ -68,6 +68,7 @@ import {
 } from './splitPartsView';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { noteFileWrite } from '@core/savedDrawing';
 
 export interface SplitPartsDialogProps {
   doc: CadDocument;
@@ -1636,6 +1637,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         const ws = await fh.createWritable();
         await ws.write(art.serialized.bytes);
         await ws.close();
+        noteFileWrite(targetName);
         writtenArtifacts.push(art);
         writtenEnabled.push(enabledSnapshot[i]);
         writtenPartNames.push(targetName);
@@ -1669,6 +1671,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         const ws = await fh.createWritable();
         await ws.write(sc.bytes);
         await ws.close();
+        noteFileWrite(targetName);
         written++;
       } catch (err) {
         failed.push(`${sc.fileName}: ${err instanceof Error ? err.message : String(err)}`);

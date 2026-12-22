@@ -260,6 +260,7 @@ import {
 } from '@core/memoryGuard';
 import { estimateExpandedLeaves, pruneDocumentSceneIndexCache } from '@core/spatialIndex';
 import { autosaveRevisionsOf, recordAutosavedRevisions, applyDrawingSave, canCloseSavedTabs, type DrawingSave } from '@core/tabSaveState';
+import { matchesSavedCopy, noteFileWrite, withSavedCopies, type SavedDrawingCopy } from '@core/savedDrawing';
 import {
   BatchExportFormat,
   BatchPdfConfig,
@@ -504,6 +505,8 @@ interface DocTabState {
   dirty: boolean;
   /** Incremented ONLY on document edits (never on camera pan/zoom) so autosave debounce stays true. */
   editRevision: number;
+  /** The drawing as it was when the tab was last clean; Undo/Redo clear `dirty` only when they return to it. */
+  savedCopy?: SavedDrawingCopy | null;
 }
 
 const MAX_UNDO_HISTORY = 80;
@@ -1011,9 +1014,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         }
       : tab.doc.settings;
   // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
-  return {
-    outcome: 'ok',
-    tab: {
+  const undone: DocTabState = {
       ...tab,
       doc: {
         ...previous,
@@ -1035,8 +1036,9 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       selectedIds: new Set(),
       dirty: true,
       editRevision: tab.editRevision + 1,
-    },
   };
+  // Back at the content of the tab's file: nothing is unsaved any more.
+  return { outcome: 'ok', tab: matchesSavedCopy(undone) ? { ...undone, dirty: false } : undone };
 }
 
 function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraState {
@@ -1058,9 +1060,14 @@ export const App: React.FC = () => {
   );
   const setup = welcome?.draft;
   const [startupReady, setStartupReady] = useState(() => !getTauriInvoke() && !('launchQueue' in window));
-  const [tabs, setTabs] = useState<DocTabState[]>(() => [
+  const [tabs, setTabsState] = useState<DocTabState[]>(() => withSavedCopies([
     { ...makeFreshTab(defaults.drawing === 'blank' ? createBlankDocument('Drawing1', defaults.units) : createFloorPlanSample()), example: defaults.drawing !== 'blank' },
-  ]);
+  ]));
+  // Every change of the tab list passes here, so each clean tab always carries its saved copy (see savedDrawing.ts).
+  const setTabs = useCallback<React.Dispatch<React.SetStateAction<DocTabState[]>>>(
+    (update) => setTabsState((prev) => withSavedCopies(typeof update === 'function' ? update(prev) : update)),
+    [],
+  );
   const initialTabId = useRef(tabs[0].tabId).current;
   const startupFile = useRef(false);
   const directFiles = useRef(new WeakSet<File | DesktopDxf>());
@@ -2962,7 +2969,7 @@ export const App: React.FC = () => {
               dimDefaultOffset: next.settings.dimDefaultOffset,
             }
           : tab.doc.settings;
-      return {
+      const redone: DocTabState = {
         ...tab,
         doc: {
           ...next,
@@ -2983,6 +2990,7 @@ export const App: React.FC = () => {
         dirty: true,
         editRevision: tab.editRevision + 1,
       };
+      return matchesSavedCopy(redone) ? { ...redone, dirty: false } : redone;
     });
     queueMicrotask(() => {
       if (redoOutcome === 'blocked_trace') {
