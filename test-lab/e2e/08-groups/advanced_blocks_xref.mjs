@@ -667,15 +667,22 @@ export default {
         fs.writeFileSync(wblockFile, bytes); // reopened in Desk2D at the end (field + block checked after a real round trip)
         assert(await notice.getAttribute('role') === 'status' && await notice.getAttribute('aria-live') === 'polite',
           'WBLOCK must announce the download without taking focus');
-        const [badFilePicker] = await Promise.all([
-          page.waitForEvent('filechooser'),
-          page.getByTestId('ribbon-open').click(),
-        ]);
-        await badFilePicker.setFiles({
-          name: 'invalid-project.f2d', mimeType: 'application/json', buffer: Buffer.from('not a project'),
-        });
-        const errorNotice = page.getByTestId('error-report-banner');
+        const openInvalidDrawing = async () => {
+          const [badFilePicker] = await Promise.all([
+            page.waitForEvent('filechooser'),
+            page.getByTestId('ribbon-open').click(),
+          ]);
+          await badFilePicker.setFiles({
+            name: 'invalid-project.f2d', mimeType: 'application/json', buffer: Buffer.from('not a project'),
+          });
+        };
+        await openInvalidDrawing();
+        const errorNotice = page.getByTestId('drawing-open-notice');
         await errorNotice.waitFor({ timeout: 3000 });
+        assert((await errorNotice.getByRole('alert').innerText()).includes('invalid-project.f2d'),
+          'The drawing error must identify the rejected file');
+        assert(await errorNotice.getByRole('button', { name: /Review error report/ }).isVisible(),
+          'The error report must remain available alongside the WBLOCK notice');
         const history = page.getByTestId('cli-history-expanded');
         const f2 = page.getByTestId('cli-history-toggle');
         const themeToggle = page.getByTitle('Toggle Dark/Light Canvas Theme');
@@ -686,7 +693,7 @@ export default {
               `Expected the file notice and ${expanded ? 'expanded' : 'compact'} history in ${theme}`);
             const overlap = await notice.evaluate((banner) => {
               const a = banner.getBoundingClientRect();
-              const error = document.querySelector('[data-testid="error-report-banner"]').getBoundingClientRect();
+              const error = document.querySelector('[data-testid="drawing-open-notice"]').getBoundingClientRect();
               const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
               return intersects(a, error) || ['.cli-input-row', '.cli-history', '.cli-history-drawer'].some((selector) => {
                 const cli = document.querySelector(selector)?.getBoundingClientRect();
@@ -702,8 +709,13 @@ export default {
         }
         await notice.getByRole('button', { name: 'OK' }).click();
         assert(!await notice.isVisible() && await errorNotice.isVisible(), 'OK must dismiss only the WBLOCK notice');
-        await errorNotice.getByTestId('error-report-dismiss').click();
+        await errorNotice.getByRole('button', { name: 'Dismiss', exact: true }).click();
         assert(!await errorNotice.isVisible(), 'The user must be able to dismiss the error offer separately');
+        await escAll(); // Clear the WBLOCK selection before checking idle Escape.
+        await openInvalidDrawing();
+        await errorNotice.waitFor({ timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await errorNotice.waitFor({ state: 'hidden', timeout: 3000 });
 
         // Verb-first: nothing selected → dialog → pick objects on canvas → Enter → click base point.
         await escAll();

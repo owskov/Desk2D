@@ -38,6 +38,9 @@ import {
   CadDocument,
   CadEntity,
   clipEntitiesToPolygon,
+  computeDimensionGeometry,
+  computeDimensionTicks,
+  DimensionEntity,
   DimStyle,
   documentBBox,
   explodeEntity,
@@ -59,6 +62,7 @@ import {
   transformEntityByMatrix,
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
+import { arcLengthPrimitives } from '@export/arcLengthDimension';
 
 export interface WriteDwgR2000Options {
   /**
@@ -429,10 +433,9 @@ function toUnicodeEscapes(s: string): string {
 }
 
 /** Encode a single-line TEXT/ATTRIB/ATTDEF value (same escaping rules as the AC1004 writer). */
-function encodeText(s: string): string {
+function encodeText(s: string, preserveArcSymbol = false): string {
   return toUnicodeEscapes(
-    s
-      .replace(/⌒/g, 'ARC ')
+    (preserveArcSymbol ? s : s.replace(/⌒/g, 'ARC '))
       .replace(/\\(?=[uUmM]\+[0-9A-Fa-f]{4})/g, '\\U+005C')
       .replace(/%(?=%)/g, '\\U+0025')
       .replace(/\^([IJM])/g, '\\U+005E$1'),
@@ -1249,8 +1252,9 @@ class R2000Builder {
     styleName?: string,
     widthFactor?: number,
     obliqueDeg?: number,
+    options?: { preserveArcSymbol: boolean },
   ): void {
-    const text = encodeText(raw ?? '');
+    const text = encodeText(raw ?? '', options?.preserveArcSymbol);
     if (!text.trim()) return;
     const st = this.styleDef(styleName);
     out.push({
@@ -1315,6 +1319,60 @@ class R2000Builder {
     const dv = e.dynamicValues;
     if (!dv) return true;
     return !(Math.abs(dv.stretchX ?? 0) > 1e-9 || Math.abs(dv.stretchY ?? 0) > 1e-9 || dv.visibilityState);
+  }
+
+  private lowerArcLength(out: Prim[], e: DimensionEntity, depth: number, inBlock: string | null, clip?: readonly Point2D[]): void {
+    if (depth > 8 || e.visible === false) return;
+    this.noteSimplified(e.type, depth);
+    const g = computeDimensionGeometry(e, this.doc);
+    const { arcs, lines, labels, height } = arcLengthPrimitives(e, g, this.doc);
+    const { id, layer, color, colorAci, lineweight, linetype, ltscale } = e;
+    const style = { id, layer, color, colorAci, lineweight, linetype, ltscale };
+    const parts: CadEntity[] = arcs.map(arc => ({ ...style, type: 'arc', ...arc }));
+    for (const tick of computeDimensionTicks(e, g, this.doc)) {
+      if (tick.kind === 'archtick') {
+        parts.push({ ...style, type: 'line', p1: tick.p1, p2: tick.p2 });
+        if (tick.ext) parts.push({ ...style, type: 'line', p1: tick.ext[0], p2: tick.ext[1] });
+      } else {
+        parts.push({ ...style, type: 'hatch', pattern: 'SOLID', angle: 0, scale: 1,
+          loops: [tick.kind === 'dot' ? tick.loop : tick.triangle] });
+      }
+    }
+    for (const [p1, p2] of lines) parts.push({ ...style, type: 'line', p1, p2 });
+    for (const { position, text } of labels) {
+      parts.push({ ...style, type: 'text', position, height, text, rotation: g.textAngle, align: 'center' });
+    }
+    for (const part of clip ? clipEntitiesToPolygon(parts, clip, this.doc) : parts) {
+      if (part.type === 'text') {
+        this.pushText(out, this.styOf(part), part.position, height, evaluateFieldText(part.text, this.doc, part),
+          part.rotation, part.align, part.styleName, part.widthFactor, part.obliqueDeg, { preserveArcSymbol: true });
+      } else if (part.type === 'hatch' && part.pattern === 'SOLID') {
+        // Generated arrowheads and dots belong to the dimension. Only source
+        // hatches should contribute a separate simplification notice.
+        this.pushFill(out, this.styOf(part), part.loops);
+      } else {
+        this.lowerSafe(out, part, depth, inBlock);
+      }
+    }
+  }
+
+  /** Generic clipping explodes partially visible dimensions. Split DIMARC first
+   * while its original break markers and formatted label are still available. */
+  private lowerClipped(out: Prim[], children: readonly CadEntity[], clip: readonly Point2D[], depth: number, inBlock: string | null): void {
+    let start = 0;
+    const flush = (end: number) => {
+      if (end === start) return;
+      const batch = start === 0 && end === children.length ? children : children.slice(start, end);
+      for (const part of clipEntitiesToPolygon(batch, clip, this.doc)) this.lowerSafe(out, part, depth, inBlock);
+    };
+    for (const [i, child] of children.entries()) {
+      if (child.type === 'dimension' && child.dimType === 'arcLength' && child.p3) {
+        flush(i);
+        this.lowerArcLength(out, child, depth, inBlock, clip);
+        start = i + 1;
+      }
+    }
+    flush(children.length);
   }
 
   private lower(out: Prim[], e: CadEntity, depth: number, inBlock: string | null): void {
@@ -1526,13 +1584,13 @@ class R2000Builder {
         }
         this.noteSimplified(e.type, depth);
         const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
-        let children: CadEntity[] = [];
+        const children: CadEntity[] = [];
         for (const child of e.entities) {
           const styled = boundXrefChild(e, child);
           if (styled) children.push(transformEntityByMatrix(styled, m));
         }
-        if (e.clipPolygon && e.clipPolygon.length >= 3) children = clipEntitiesToPolygon(children, e.clipPolygon, doc);
-        recurse(children);
+        if (e.clipPolygon && e.clipPolygon.length >= 3) this.lowerClipped(out, children, e.clipPolygon, depth + 1, inBlock);
+        else recurse(children);
         return;
       }
       case 'pdfunderlay':
@@ -1540,7 +1598,11 @@ class R2000Builder {
         recurse(getPdfUnderlayWorldEntities(e, true, doc).map((c) => c.entity));
         return;
       default:
-        // dimension, leader, mline, wipeout, donut, … -> core explode helper, then re-lower
+        if (e.type === 'dimension' && e.dimType === 'arcLength' && e.p3) {
+          this.lowerArcLength(out, e, depth, inBlock);
+          return;
+        }
+        // leader, mline, wipeout, donut, … -> core explode helper, then re-lower
         this.noteSimplified(e.type, depth);
         recurse(explodeEntity(e, doc));
     }
@@ -1583,9 +1645,9 @@ class R2000Builder {
     }
     // Lower: XCLIP boundaries, cyclic or missing blocks
     this.noteSimplified('insert', depth);
-    let children = resolveDynamicInsertEntities(e, doc, { applyLayerVisibility: false });
-    if (hasClip) children = clipEntitiesToPolygon(children, e.clipPolygon!, doc);
-    for (const ch of children) this.lowerSafe(out, ch, depth + 1, inBlock);
+    const children = resolveDynamicInsertEntities(e, doc, { applyLayerVisibility: false });
+    if (hasClip) this.lowerClipped(out, children, e.clipPolygon!, depth + 1, inBlock);
+    else for (const ch of children) this.lowerSafe(out, ch, depth + 1, inBlock);
   }
 
   /** ATTRIBs of an INSERT, positioned exactly where Desk2D draws the copy's attribute values. */

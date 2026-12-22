@@ -19,6 +19,8 @@ const labels: Record<AppLanguage, Labels> = {
   pt: ['Objetos ocultos', 'Camadas desligadas', 'Camadas congeladas', 'Mostrar todos os objetos sem alterar as camadas'],
   sv: ['Dolda objekt', 'Avstängda lager', 'Frysta lager', 'Visa alla objekt utan att ändra lager'],
   no: ['Skjulte objekter', 'Avslåtte lag', 'Fryste lag', 'Vis alle objekter uten å endre lag'],
+  tr: ['Gizli nesneler', 'Kapalı katmanlar', 'Dondurulmuş katmanlar', 'Katmanları değiştirmeden tüm nesneleri göster'],
+  zh: ['隐藏对象', '已关闭的图层', '已冻结的图层', '显示所有对象，不更改图层'],
 };
 
 export const VisibilityStatus = React.memo(({ entities, layers, activeSpace, lang, onRunCommand }: Props) => {

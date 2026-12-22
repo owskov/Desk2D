@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { INTRO_LANGUAGES } from './intro-languages.mjs';
 
 const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const orig = fs.readFileSync(path.join(SITE, '_headers'), 'utf8');
@@ -614,7 +615,7 @@ try {
         const distDir = path.join(work, 'dist');
         const sitemap = fs.readFileSync(path.join(distDir, 'sitemap.xml'), 'utf8');
         const expectedRoutes = [
-          '/tr/', '/zh/',
+          ...INTRO_LANGUAGES.map((l) => `/${l.path}/`),
           '/', '/videos/', '/trades/', '/features/', '/changelog/', '/feedback/', '/cookies/',
           '/da/', '/da/videos/', '/da/trades/', '/da/features/', '/da/changelog/', '/da/feedback/', '/da/cookies/',
         ];
@@ -623,7 +624,7 @@ try {
           console.log(`✖ sitemap.xml missing routes: ${missingSitemap.join(', ')}`);
           ok = false;
         } else {
-          console.log(`✔ verified sitemap.xml covers all ${expectedRoutes.length} EN/DA/TR/ZH routes`);
+          console.log(`✔ verified sitemap.xml covers all ${expectedRoutes.length} EN/DA and introduction routes`);
         }
 
         const routeIds = new Map();
@@ -634,52 +635,86 @@ try {
           routeHtml.set(route, html);
           routeIds.set(route, new Set(Array.from(html.matchAll(/\sid="([^"]+)"/g), (m) => m[1])));
         }
-        const tr = routeHtml.get('/tr/');
-        const alternate = "hreflang=\"tr\" href=\"" + storeOnCfg.siteUrl + '/tr/"';
-        if (!tr.includes('<html lang="tr">') || !tr.includes('rel="canonical" href="' + storeOnCfg.siteUrl + '/tr/"') ||
-            !tr.includes('data-cookie-banner') || !tr.includes('data-cookie-settings-open') ||
-            !tr.includes('href="' + storeOnCfg.demo.url + '" target="_blank" rel="noopener" data-track-event="cta_launch_app"') ||
-            !tr.includes('href="' + (storeOnCfg.downloads.primary.redirectPath || storeOnCfg.downloads.primary.url) + '" data-track-event="cta_download"') ||
-            !tr.includes('Windows için indir (.exe)') || !tr.includes('Microsoft Store') ||
-            !['Quick setup', 'Blank drawing', 'Start drawing', 'Command', 'RECTANG', '0,0', '@100,60',
-              'File', 'Save As…', 'Desk2D Project', 'Save Drawing1.f2d', '.f2d', 'Did the download finish?',
-              'Download verified', 'Not verified', 'Open', 'Home', 'Dist', 'dX = 100.00', 'dY = 60.00',
-              'Distance'].every(step => tr.includes('>' + step + '<')) ||
-            !['minute-draw', 'minute-measure', 'minute-pdf'].every(id => tr.includes('data-track-event="youtube_click" data-track-label="' + id + '"')) ||
-            !['/', '/da/'].every(route => tr.includes('href="' + route + '" lang=') && routeHtml.get(route).includes('href="/tr/" hreflang="tr"')) ||
-            [...routeHtml].some(([route, html]) => html.includes(alternate) !== ['/', '/da/', '/tr/', '/zh/'].includes(route))) {
-          console.log('✖ Turkish entry point, alternate links or consent controls are missing');
-          ok = false;
-        }
-        const zh = routeHtml.get('/zh/');
-        const zhAlternate = "hreflang=\"zh-Hans\" href=\"" + storeOnCfg.siteUrl + '/zh/"';
-        if (!zh.includes('<html lang="zh-Hans">') || !zh.includes('rel="canonical" href="' + storeOnCfg.siteUrl + '/zh/"') ||
-            !zh.includes('data-cookie-banner') || !zh.includes('data-cookie-settings-open') ||
-            !zh.includes('href="' + storeOnCfg.demo.url + '" target="_blank" rel="noopener" data-track-event="cta_launch_app"') ||
-            !zh.includes('href="' + (storeOnCfg.downloads.primary.redirectPath || storeOnCfg.downloads.primary.url) + '" data-track-event="cta_download"') ||
-            !zh.includes('下载 Windows 版（.exe）') || !zh.includes('Microsoft Store') ||
-            !zh.includes(' · ' + storeOnCfg.downloads.primary.size + ' · v' + storeOnCfg.release.version) ||
-            !['Quick setup', 'Blank drawing', 'Start drawing', 'Command', 'RECTANG', '0,0', '@100,60',
-              'File', 'Save As…', 'Desk2D Project', 'Save Drawing1.f2d', '.f2d', 'Did the download finish?',
-              'Download verified', 'Not verified', 'Open', 'Home', 'Dist', 'dX = 100.00', 'dY = 60.00',
-              'Distance'].every(step => zh.includes('>' + step + '<')) ||
-            !['minute-draw', 'minute-measure', 'minute-pdf'].every(id => zh.includes('data-track-event="youtube_click" data-track-label="' + id + '"')) ||
-            !['/', '/da/', '/tr/'].every(route => zh.includes('href="' + route + '" lang=') && /href="\/zh\/"[^>]*hreflang="zh-Hans"/.test(routeHtml.get(route))) ||
-            [...routeHtml].some(([route, html]) => html.includes(zhAlternate) !== ['/', '/da/', '/tr/', '/zh/'].includes(route))) {
-          console.log('✖ Simplified Chinese entry point, alternate links or consent controls are missing');
-          ok = false;
-        }
-        // Both introduction pages mark their own language (not linked) and link the source code from the footer.
+        // Introduction pages (/de/, /es/, /pt-br/, /tr/, /zh/, …): one check per registered language.
+        const introRoutes = INTRO_LANGUAGES.map((l) => `/${l.path}/`);
         const repo = storeOnCfg.links?.repository || 'https://github.com/owskov/Desk2D';
         const footerOf = (html) => (html.match(/<footer[\s\S]*?<\/footer>/) || [''])[0];
-        if (!tr.includes('<span class="topbar__lang mono" aria-current="page" lang="tr">TR</span>') ||
-            !zh.includes('<span class="topbar__lang topbar__lang--zh" aria-current="page" lang="zh-Hans">中文</span>') ||
-            !footerOf(tr).includes('href="' + repo + '" hreflang="en">Kaynak kodu (İngilizce)</a>') ||
-            !footerOf(zh).includes('href="' + repo + '" hreflang="en">源代码（英文）</a>') ||
-            !zh.includes('<h1>立即开始<wbr>按尺寸绘图。</h1>')) {
-          console.log('✖ TR/ZH current-language marker, footer source link or Chinese headline break is missing');
-          ok = false;
+        const fmtUi = (template, vars) => template.replace(/\{(\w+)\}/g, (all, k) => (k in vars ? vars[k] : all));
+        // The guide names the app's own labels. Pages without an app locale use the English UI.
+        const GUIDE_LABELS = [
+          ['Quick setup'], ['Start with'], ['Blank drawing'], ['Start drawing'], ['+ New'], ['Command'], ['File'], ['Save As…'],
+          ['Save {v0}', 'Save Drawing1.f2d', { v0: 'Drawing1.f2d' }], ['Did the download finish?'], ['Download verified'],
+          ['Not verified'], ['Open'], ['ribbonTab::Home', 'Home'], ['Dist'],
+        ];
+        // Shown in English in every app language (card title and the DIST read-out), plus typed input and values.
+        const LITERAL_LABELS = ['Desk2D Project', 'Distance', 'RECTANG', '0,0', '@100,60', '.f2d', 'dX = 100.00', 'dY = 60.00'];
+        let introOk = true;
+        for (const intro of INTRO_LANGUAGES) {
+          const route = `/${intro.path}/`;
+          const html = routeHtml.get(route);
+          const problems = [];
+          const need = (cond, what) => { if (!cond) problems.push(what); };
+          const ui = intro.appLocale ? JSON.parse(fs.readFileSync(path.resolve(SITE, '..', 'src', 'locales', 'ui', `${intro.appLocale}.json`), 'utf8')) : null;
+          need(html.includes(`<html lang="${intro.htmlLang}">`), 'html lang');
+          need(html.includes(`rel="canonical" href="${storeOnCfg.siteUrl}${route}"`), 'canonical');
+          need(html.includes('data-cookie-banner') && html.includes('data-cookie-settings-open'), 'consent controls');
+          need(html.includes(`href="${storeOnCfg.demo.url}" target="_blank" rel="noopener" data-track-event="cta_launch_app" data-track-label="${intro.track}-browser"`), 'browser app link');
+          need(html.includes(`href="${storeOnCfg.downloads.primary.redirectPath || storeOnCfg.downloads.primary.url}" data-track-event="cta_download" data-track-label="${intro.track}-windows"`), 'Windows download link');
+          need(html.includes(intro.hero.download) && html.includes('Microsoft Store'), 'download text and Microsoft Store note');
+          need(html.includes(` · ${storeOnCfg.downloads.primary.size} · v${storeOnCfg.release.version}`), 'installer size and version');
+          for (const [key, enText, vars] of GUIDE_LABELS) {
+            const label = ui ? ui[key] : (enText || key);
+            if (typeof label !== 'string') { problems.push(`app glossary has no "${key}" in ${intro.appLocale}`); continue; }
+            const shown = vars ? fmtUi(label, vars) : label;
+            need(html.includes(`>${shown}<`), `app label "${shown}" (${key})`);
+          }
+          for (const literal of LITERAL_LABELS) need(html.includes(`>${literal}<`), `literal "${literal}"`);
+          if (ui) {
+            need(html.includes('<strong lang="en">Desk2D Project</strong>') && html.includes('<strong lang="en">Distance</strong>'), 'English-only app labels marked lang="en"');
+            need(html.includes('<strong>EN ▾</strong>'), 'language switch hint');
+          }
+          need(['minute-draw', 'minute-measure', 'minute-pdf'].every((id) => html.includes(`data-track-event="youtube_click" data-track-label="${id}"`)), 'three lesson videos');
+          need(['/', '/da/'].every((r) => html.includes(`href="${r}" lang=`)), 'links to EN and DA');
+          need(INTRO_LANGUAGES.every((o) => (o === intro
+            ? html.includes(`<span class="${o.chipClass}" aria-current="page" lang="${o.htmlLang}">${o.code}</span>`)
+            : html.includes(`<a class="${o.chipClass}" href="/${o.path}/" lang="${o.htmlLang}" hreflang="${o.hreflang}"`))), 'language bar with the current language marked');
+          need(['/', '/da/'].every((r) => routeHtml.get(r).includes(`href="/${intro.path}/" hreflang="${intro.hreflang}"`)), 'EN/DA pages link to it');
+          const alternate = `hreflang="${intro.hreflang}" href="${storeOnCfg.siteUrl}${route}"`;
+          need(![...routeHtml].some(([r, h]) => h.includes(alternate) !== ['/', '/da/', ...introRoutes].includes(r)), 'hreflang alternates on exactly the home pages');
+          need(sitemap.includes(`<xhtml:link rel="alternate" hreflang="${intro.hreflang}" href="${storeOnCfg.siteUrl}${route}"/>`), 'sitemap alternate');
+          need(footerOf(html).includes(`href="${repo}" hreflang="en">${intro.footer.source}</a>`), 'footer source link');
+          // Footer: every language, with the current one marked and not linked.
+          const footerLangs = (footerOf(html).match(/<div class="tr-langs" id="languages"[\s\S]*?<\/div>/) || [''])[0];
+          const allLangs = [{ path: '', htmlLang: 'en', nativeName: 'English' }, { path: 'da', htmlLang: 'da', nativeName: 'Dansk' }, ...INTRO_LANGUAGES];
+          need(footerLangs.includes(`>${intro.footer.languages}</h2>`) && allLangs.every((o) => (o.path === intro.path
+            ? footerLangs.includes(`<span class="tr-langs__current" aria-current="page" lang="${o.htmlLang}">${o.nativeName}</span>`)
+            : footerLangs.includes(`<a href="/${o.path ? `${o.path}/` : ''}" lang="${o.htmlLang}"`) && footerLangs.includes(`>${o.nativeName}</a>`))), 'footer language list with the current language marked');
+          need(!/\{\w+\}/.test(html.replace(/<script[\s\S]*?<\/script>/g, '')), 'no unreplaced {placeholder}');
+          if (problems.length) {
+            console.log(`✖ ${route}: ${problems.join('; ')}`);
+            ok = false;
+            introOk = false;
+          }
         }
+        if (!routeHtml.get('/zh/').includes('<h1>立即开始<wbr>按尺寸绘图。</h1>')) {
+          console.log('✖ Chinese headline break is missing');
+          ok = false;
+          introOk = false;
+        }
+        // EN/DA: one globe link in the top bar to the footer list, which names the current language and all others.
+        for (const [route, self, other] of [['/', 'English', '/da/'], ['/da/', 'Dansk', '/']]) {
+          const html = routeHtml.get(route);
+          const list = (html.match(/<nav class="site-footer__col" id="languages"[\s\S]*?<\/nav>/) || [''])[0];
+          if (!html.includes('class="topbar__lang topbar__lang--more" href="#languages"') ||
+              !list.includes(`aria-current="page" lang="${route === '/' ? 'en' : 'da'}">${self}</span>`) ||
+              !list.includes(`href="${other}"`) ||
+              !INTRO_LANGUAGES.every((l) => list.includes(`href="/${l.path}/" hreflang="${l.hreflang}" lang="${l.htmlLang}"`))) {
+            console.log(`✖ ${route}: language link or footer language list is incomplete`);
+            ok = false;
+            introOk = false;
+          }
+        }
+        if (introOk) console.log(`✔ verified ${INTRO_LANGUAGES.length} introduction pages (${introRoutes.join(', ')}): app labels, links, consent, hreflang, sitemap`);
         const brokenFragments = [];
         for (const [route, html] of routeHtml.entries()) {
           for (const m of html.matchAll(/href="([^"]*#[^"]+)"/g)) {

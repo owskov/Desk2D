@@ -1,4 +1,5 @@
 import { type AppLanguage } from '@core/i18n';
+import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
 import {
@@ -681,6 +682,7 @@ function emitDimensionPrimitives(
   const g = computeDimensionGeometry(e, doc);
   const sc = e.dimScale ?? ds.scale ?? 1;
   const th = ds.textHeight * sc;
+  const dimArc = e.dimType === 'arcLength' && g.arc ? arcLengthPrimitives(e, g, doc) : undefined;
   if (g.jogPath && g.jogPath.length >= 2) {
     if (isClipped) {
       emitClippedPath(b, e, g.jogPath, false, activeClips, ownerHandle, inPaperSpace);
@@ -693,19 +695,23 @@ function emitDimensionPrimitives(
       for (const p of g.jogPath) { b.pair(10, p.x); b.pair(20, p.y); }
     }
   } else if (g.arc) {
-    if (isClipped) {
+    if (isClipped && !dimArc) {
       emitClippedPath(b, e, sampleArcWithClipIntersections({ ...g.arc, clockwise: false }, activeClips, 48), false, activeClips, ownerHandle, inPaperSpace);
     } else {
-      b.pair(0, 'ARC');
-      writeCommonProps(b, e, ownerHandle, inPaperSpace);
-      b.pair(100, 'AcDbCircle');
-      b.pair(10, g.arc.center.x);
-      b.pair(20, g.arc.center.y);
-      b.pair(30, 0);
-      b.pair(40, g.arc.radius);
-      b.pair(100, 'AcDbArc');
-      b.pair(50, ((g.arc.startAngle * RAD2DEG) % 360 + 360) % 360);
-      b.pair(51, ((g.arc.endAngle * RAD2DEG) % 360 + 360) % 360);
+      const arcs = dimArc?.arcs ?? [g.arc];
+      const parts = isClipped ? arcs.flatMap(arc => clipArcToPolygons(arc, activeClips)) : arcs;
+      for (const part of parts) {
+        b.pair(0, 'ARC');
+        writeCommonProps(b, e, ownerHandle, inPaperSpace);
+        b.pair(100, 'AcDbCircle');
+        b.pair(10, g.arc.center.x);
+        b.pair(20, g.arc.center.y);
+        b.pair(30, 0);
+        b.pair(40, g.arc.radius);
+        b.pair(100, 'AcDbArc');
+        b.pair(50, ((part.startAngle * RAD2DEG) % 360 + 360) % 360);
+        b.pair(51, ((part.endAngle * RAD2DEG) % 360 + 360) % 360);
+      }
     }
   } else {
     emitDxfLine(b, e, g.dimLineStart, g.dimLineEnd, activeClips, ownerHandle, inPaperSpace);
@@ -724,6 +730,13 @@ function emitDimensionPrimitives(
       }
       emitDxfSolidHatch(b, e, loops, ownerHandle, inPaperSpace);
     }
+  }
+  if (dimArc) {
+    for (const [a, z] of dimArc.lines) emitDxfLine(b, e, a, z, activeClips, ownerHandle, inPaperSpace);
+    for (const { position, text } of dimArc.labels) {
+      emitDxfText(b, e, position, th, text, g.textAngle, activeClips, ownerHandle, 'center', inPaperSpace);
+    }
+    return;
   }
   if (g.ext1Start && g.ext1End) emitDxfLine(b, e, g.ext1Start, g.ext1End, activeClips, ownerHandle, inPaperSpace);
   if (g.ext2Start && g.ext2End) emitDxfLine(b, e, g.ext2Start, g.ext2End, activeClips, ownerHandle, inPaperSpace);

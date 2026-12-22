@@ -14,6 +14,8 @@ export const SUPPORTED_APP_LANGUAGES = [
   'pt',
   'sv',
   'no',
+  'tr',
+  'zh',
 ] as const;
 
 export type AppLanguage = (typeof SUPPORTED_APP_LANGUAGES)[number];
@@ -37,6 +39,8 @@ export const APP_LANGUAGES: readonly AppLanguageInfo[] = [
   { code: 'pt', nativeName: 'Português', englishName: 'Portuguese', shortCode: 'PT' },
   { code: 'sv', nativeName: 'Svenska', englishName: 'Swedish', shortCode: 'SV' },
   { code: 'no', nativeName: 'Norsk', englishName: 'Norwegian', shortCode: 'NO' },
+  { code: 'tr', nativeName: 'Türkçe', englishName: 'Turkish', shortCode: 'TR' },
+  { code: 'zh', nativeName: '简体中文', englishName: 'Chinese (Simplified)', shortCode: 'ZH' },
 ];
 
 export const APP_LANGUAGE_STORAGE_KEY = 'desk2d_ui_language_v1';
@@ -90,6 +94,8 @@ export const UI_TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
   pt: {},
   sv: {},
   no: {},
+  tr: {},
+  zh: {},
 };
 
 const loadedUiLangs = new Set<AppLanguage>(['en', 'da']);
@@ -137,6 +143,8 @@ const UI_LOCALE_LOADERS: Partial<Record<AppLanguage, () => Promise<JsonModule>>>
   pt: () => import('../../locales/ui/pt.json'),
   sv: () => import('../../locales/ui/sv.json'),
   no: () => import('../../locales/ui/no.json'),
+  tr: () => import('../../locales/ui/tr.json'),
+  zh: () => import('../../locales/ui/zh.json'),
 };
 
 const HELP_LOCALE_LOADERS: Partial<Record<AppLanguage, () => Promise<HelpJsonModule>>> = {
@@ -150,6 +158,8 @@ const HELP_LOCALE_LOADERS: Partial<Record<AppLanguage, () => Promise<HelpJsonMod
   pt: () => import('../../locales/help/pt.json'),
   sv: () => import('../../locales/help/sv.json'),
   no: () => import('../../locales/help/no.json'),
+  tr: () => import('../../locales/help/tr.json'),
+  zh: () => import('../../locales/help/zh.json'),
 };
 
 export function isAppLanguageLoaded(lang: AppLanguage): boolean {
@@ -286,7 +296,28 @@ const LANGUAGE_ALIASES: Readonly<Record<string, AppLanguage>> = {
   bokmal: 'no',
   'bokmål': 'no',
   nynorsk: 'no',
+  tr: 'tr',
+  tur: 'tr',
+  turkish: 'tr',
+  turkce: 'tr',
+  'türkçe': 'tr',
+  tyrkisk: 'tr',
+  zh: 'zh',
+  zho: 'zh',
+  chi: 'zh',
+  chinese: 'zh',
+  kinesisk: 'zh',
+  'zh-cn': 'zh',
+  'zh-sg': 'zh',
+  'zh-my': 'zh',
+  'zh-hans': 'zh',
+  中文: 'zh',
+  简体中文: 'zh',
+  简体: 'zh',
 };
+
+// Traditional Chinese regions and scripts are not mapped to Simplified Chinese automatically.
+const TRADITIONAL_CHINESE = /^zh-(hant|tw|hk|mo)(-|$)/;
 
 export function isAppLanguage(value: unknown): value is AppLanguage {
   return typeof value === 'string' && (SUPPORTED_APP_LANGUAGES as readonly string[]).includes(value);
@@ -299,6 +330,7 @@ export function tryParseAppLanguage(raw: unknown): AppLanguage | null {
   if (!clean) return null;
   const direct = LANGUAGE_ALIASES[clean];
   if (direct) return direct;
+  if (clean.startsWith('zh-')) return TRADITIONAL_CHINESE.test(clean) ? null : 'zh';
   const primary = clean.split('-')[0];
   return LANGUAGE_ALIASES[primary] ?? null;
 }
@@ -333,6 +365,11 @@ export function detectBrowserAppLanguage(
     if (matched) return matched;
   }
   return DEFAULT_APP_LANGUAGE;
+}
+
+/** BCP-47 tag for `<html lang>` so browsers pick Simplified Chinese glyphs for `zh`. */
+export function appLanguageTag(lang: AppLanguage): string {
+  return lang === 'zh' ? 'zh-Hans' : lang;
 }
 
 export function getAppLanguageInfo(lang: AppLanguage): AppLanguageInfo {

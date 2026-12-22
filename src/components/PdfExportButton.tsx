@@ -49,6 +49,8 @@ const copy: Record<AppLanguage, Copy> = {
   pt: ['Objetos ocultos por desenho', 'Os objetos ocultos serão excluídos do PDF.', 'Voltar', 'Continuar sem objetos ocultos'],
   sv: ['Dolda objekt per ritning', 'Dolda objekt tas inte med i PDF-filen.', 'Tillbaka', 'Fortsätt utan dolda objekt'],
   no: ['Skjulte objekter per tegning', 'Skjulte objekter tas ikke med i PDF-filen.', 'Tilbake', 'Fortsett uten skjulte objekter'],
+  tr: ['Çizim başına gizli nesneler', 'Gizli nesneler PDF dosyasına alınmaz.', 'Geri', 'Gizli nesneler olmadan devam et'],
+  zh: ['各图纸中的隐藏对象', '隐藏对象不会包含在 PDF 中。', '返回', '不含隐藏对象继续'],
 };
 
 interface Props {

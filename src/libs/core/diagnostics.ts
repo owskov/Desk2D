@@ -9,6 +9,7 @@
  * - Reports are exported or submitted ONLY when the user explicitly clicks Download, Copy, or Send.
  */
 
+import type { AppLanguage } from './i18n';
 import { CadDocument } from './types';
 import { DefaultDrawingFormat } from './appPreferences';
 import { downloadBlob } from './fileDownload';
@@ -554,7 +555,7 @@ export function subscribeDiagnosticErrors(listener: DiagnosticErrorListener): ()
   };
 }
 
-export function recordDiagnosticError(source: DiagnosticErrorSource, message: string, detail?: string): void {
+export function recordDiagnosticError(source: DiagnosticErrorSource, message: string, detail?: string, options?: { handled: boolean }): void {
   const entry: DiagnosticErrorEntry = {
     ts: new Date().toISOString(),
     source,
@@ -565,6 +566,8 @@ export function recordDiagnosticError(source: DiagnosticErrorSource, message: st
   if (errorBuffer.length > MAX_ERROR_BUFFER) {
     errorBuffer = errorBuffer.slice(errorBuffer.length - MAX_ERROR_BUFFER);
   }
+  // A handled error already has recovery instructions and a link to Feedback.
+  if (options?.handled) return;
   for (const listener of Array.from(errorListeners)) {
     try {
       listener(entry);
@@ -634,14 +637,23 @@ export function createErrorReportPromptGate(cooldownMs = ERROR_REPORT_PROMPT_COO
 }
 
 /** Prefilled, editable description for a report started from the error prompt. */
-export function buildErrorReportDescription(entry: Pick<DiagnosticErrorEntry, 'source' | 'message'>): string {
+export function buildErrorReportDescription(
+  entry: Pick<DiagnosticErrorEntry, 'source' | 'message'>,
+  lang: AppLanguage = 'en',
+): string {
+  const detail = truncateInline(redactLocalPaths(entry.message), 200);
+  if (lang === 'da') {
+    const where = entry.source === 'import' ? 'ved åbning eller import'
+      : entry.source === 'export' ? 'ved gemning eller eksport' : 'i programmet';
+    return `Der opstod en fejl ${where}: ${detail.replace(/^Error opening /, 'Kunne ikke åbne ')}\n\nDet gjorde jeg: `;
+  }
   const where =
     entry.source === 'import'
       ? 'while opening/importing a file'
       : entry.source === 'export'
         ? 'while saving/exporting'
         : 'unexpectedly';
-  return `An error occurred ${where}: ${truncateInline(redactLocalPaths(entry.message), 200)}\n\nWhat I was doing: `;
+  return `An error occurred ${where}: ${detail}\n\nWhat I was doing: `;
 }
 
 export function recordDiagnosticCommand(command: string, outcome?: string): void {

@@ -101,6 +101,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   toolWorkingFileName = null,
 }) => {
   const { tr: __tr } = useUiI18n();
+  const toolName = context && __tr(context.toolLabel);
   const [kind, setKind] = useState<FeedbackKind>(initialMode);
   const [category, setCategory] = useState<FeedbackCategory>(() => updateReport ? 'other' : defaultCategoryForKind(initialMode));
   const [description, setDescription] = useState(initialDescription);
@@ -577,7 +578,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     setFallbackState(null);
 
     if (!description.trim()) {
-      setErrorMsg(kind === 'bug' ? 'Please write at least one short line describing what went wrong.' : 'Please write one short line describing the feature you want.');
+      setErrorMsg(tUi(kind === 'bug' ? 'feedback.error.bugEmpty' : 'feedback.error.featureEmpty', uiLang));
       return;
     }
 
@@ -637,7 +638,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   return (
     <>
       <div className="modal-header" ref={headerRef} inert={showDiscardConfirm || undefined}>
-        <h3 id="feedback-dialog-title">{context ? `Feedback on ${context.toolLabel}` : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
+        <h3 id="feedback-dialog-title">{context
+          ? formatUi(tUi('feedback.title.tool', uiLang), { tool: toolName || context.toolLabel })
+          : __tr('Send Bug Report or Feature Request (FEEDBACK)')}</h3>
         <button type="button" onClick={requestDismiss} aria-label={__tr("Close")}>✕</button>
       </div>
 
@@ -681,7 +684,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           </div>
           <div className="modal-footer">
             <button ref={successBackRef} type="button" className="btn-primary" data-testid="feedback-success-back" onClick={onClose}>
-              {context ? `Back to ${context.toolLabel}` : 'Back to Drawing'}
+              {context ? formatUi(tUi('feedback.back.tool', uiLang), { tool: toolName || context.toolLabel }) : tUi('feedback.back.drawing', uiLang)}
             </button>
           </div>
         </>
@@ -690,7 +693,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           <div className="modal-body feedback-body">
             {context && (
               <p className="feedback-context-note" data-testid="feedback-context">
-                {__tr("About:")} <strong>{context.toolLabel}</strong> {__tr("— the report title starts with this tool&apos;s name. Your work there stays open; Cancel discards this feedback and takes you back to it.")}
+                {__tr("About:")} <strong>{toolName}</strong>{' '}
+                {formatUi(tUi('feedback.context.note', uiLang), { report: context.toolLabel })}
               </p>
             )}
             {/* Mode Switcher */}
@@ -728,7 +732,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                     className={`feedback-chip ${category === c.id ? 'active' : ''}`}
                     onClick={() => setCategory(c.id)}
                   >
-                    {c.label}
+                    {__tr(c.label)}
                   </button>
                 ))}
               </div>
@@ -737,7 +741,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             {/* Minimal Description Box */}
             <label className="feedback-section">
               <span className="feedback-label">
-                {kind === 'bug' ? 'What happened? (1–2 sentences is plenty)' : 'What would you like Desk2D to do?'}
+                {kind === 'bug' ? __tr('What happened? (1–2 sentences is plenty)') : __tr('What would you like Desk2D to do?')}
               </span>
               <textarea
                 data-testid="feedback-description"
@@ -747,8 +751,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder={
                   kind === 'bug'
-                    ? 'Example: Opened a 2024 DWG floor plan and the hatch fills disappeared after ZOOM extents.'
-                    : 'Example: Add batch export of all layouts to separate DXF files in one click.'
+                    ? __tr('Example: Opened a 2024 DWG floor plan and the hatch fills disappeared after ZOOM extents.')
+                    : __tr('Example: Add batch export of all layouts to separate DXF files in one click.')
                 }
               />
             </label>
@@ -825,7 +829,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 <legend className="feedback-label">{drawingView.heading}</legend>
                 {context && toolWorkingFileName && (
                   <p className="feedback-drawing-intro" data-testid="feedback-tool-file-note">
-                    {formatUi(tUi('feedback.toolFile.note', uiLang), { tool: context.toolLabel, file: toolWorkingFileName })}
+                    {formatUi(tUi('feedback.toolFile.note', uiLang), { tool: toolName ?? context.toolLabel, file: toolWorkingFileName })}
                   </p>
                 )}
                 {drawingView.intro && (
@@ -1025,7 +1029,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                     className="btn-secondary"
                     onClick={() => void handleCopySummary(fallbackState.summaryMarkdown)}
                   >
-                    {copiedSummary ? 'Copied Summary ✓' : 'Copy Summary'}
+                    {tUi(copiedSummary ? 'feedback.copySummary.done' : 'feedback.copySummary', uiLang)}
                   </button>
                 </div>
                 <p className="prop-hint" style={{ marginTop: 6 }}>
@@ -1055,7 +1059,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 data-testid="feedback-submit"
                 disabled={submitting}
               >
-                {submitting ? 'Sending…' : kind === 'bug' ? 'Send Bug Report' : 'Send Feature Request'}
+                {submitting ? __tr('Sending…') : kind === 'bug' ? __tr('Send Bug Report') : __tr('Send Feature Request')}
               </button>
             </div>
           </div>

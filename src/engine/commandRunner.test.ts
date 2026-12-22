@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { collectStretchPointsInBoxes, createBlankDocument, findStretchAffectedIds, getEntityMetrics, makeBaseProps, pointInLoops, resolveCommandName } from '@core/index';
 import { syncAssociativeHatches } from '@parametric/index';
-import { computeCommandPreview, handleCommandInput, handleCommandPoint, isObjectPickStep, startCommand } from './commandRunner';
+import { computeCommandPreview, handleCommandInput, handleCommandPoint, isObjectPickStep, PLACEBLOCK_OPTIONS, startCommand } from './commandRunner';
 
 describe('Command Engine — Interactive AutoCAD Workflows', () => {
   it('previews the same rotation as a direction click, including Reference and Copy', () => {
@@ -938,4 +938,11 @@ describe('GROUP selection', () => {
       expect(doc.entities[0].groupId).toBeUndefined();
     }
   });
+});
+
+it('labels every block placement option in Danish', () => {
+  const danish = PLACEBLOCK_OPTIONS.map((o) => o.labelDa);
+  expect(danish).toEqual(['Drej +90° (R)', 'Vend (F)', 'Vinkel…', 'Skala…', 'Afslut (Enter)']);
+  for (const label of danish) expect(label).not.toMatch(/Rotate|Flip|Angle|Scale|Done/);
+  expect(PLACEBLOCK_OPTIONS.map((o) => o.keyword)).toEqual(['R90', 'F', 'A', 'S', 'DONE']);
 });

@@ -1471,8 +1471,19 @@ export function getVideosForHelpArticle(
   return getVisibleHelpVideos(showPreviewFeatures, lang).filter((v) => v.articleIds.includes(articleId));
 }
 
-function scoreTokens(tokens: string[], weightedFields: Array<{ text: string; weight: number }>): number {
+// Turkish dotted and dotless i fold together after lowercasing, so ızgara, Izgara and İzometrik find their entries.
+const foldTurkish = (text: string): string => text.replace(/\u0307/g, '').replace(/ı/g, 'i');
+
+function scoreTokens(
+  tokens: string[],
+  weightedFields: Array<{ text: string; weight: number }>,
+  fold?: (text: string) => string,
+): number {
   if (tokens.length === 0) return 1;
+  if (fold) {
+    tokens = tokens.map(fold);
+    weightedFields = weightedFields.map((field) => ({ ...field, text: fold(field.text) }));
+  }
   let total = 0;
   for (const tok of tokens) {
     let bestForToken = 0;
@@ -1526,6 +1537,7 @@ export function searchHelpContent(
     };
   }
 
+  const fold = lang === 'tr' ? foldTurkish : undefined;
   const scoredArticles: Array<{ item: HelpArticle; score: number }> = [];
   for (const art of helpArticles) {
     const score = scoreTokens(tokens, [
@@ -1536,7 +1548,7 @@ export function searchHelpContent(
       { text: art.summary.toLowerCase(), weight: 4 },
       { text: art.steps.join(' ').toLowerCase(), weight: 2 },
       { text: (art.tips ?? []).join(' ').toLowerCase(), weight: 2 },
-    ]);
+    ], fold);
     if (score > 0) scoredArticles.push({ item: art, score });
   }
   scoredArticles.sort((a, b) => b.score - a.score);
@@ -1550,7 +1562,7 @@ export function searchHelpContent(
       { text: vid.categoryLabel.toLowerCase(), weight: 5 },
       { text: vid.summary.toLowerCase(), weight: 4 },
       { text: vid.slug.toLowerCase(), weight: 6 },
-    ]);
+    ], fold);
     if (score > 0) scoredVideos.push({ item: vid, score });
   }
   scoredVideos.sort((a, b) => b.score - a.score);
@@ -1569,7 +1581,7 @@ export function searchHelpContent(
       { text: cmd.description.toLowerCase(), weight: 3 },
       { text: orig.description.toLowerCase(), weight: 2 },
       { text: (cmd.shortcut ?? '').toLowerCase(), weight: 6 },
-    ]);
+    ], fold);
     if (score > 0) scoredCommands.push({ item: cmd, score });
   }
   scoredCommands.sort((a, b) => b.score - a.score);
@@ -1581,7 +1593,7 @@ export function searchHelpContent(
       { text: sc.action.toLowerCase(), weight: 8 },
       { text: sc.keywords.join(' ').toLowerCase(), weight: 6 },
       { text: sc.context.toLowerCase(), weight: 4 },
-    ]);
+    ], fold);
     if (score > 0) scoredShortcuts.push({ item: sc, score });
   }
   scoredShortcuts.sort((a, b) => b.score - a.score);

@@ -21,9 +21,8 @@ export interface ContextFeedbackButtonProps {
 }
 
 /**
- * Tool names in the feedback dialog's language (English today). The dialog heading, the report title and the
- * diagnostics use these, so a Danish UI still gives "Feedback on Split Parts" inside the English dialog. When the
- * feedback dialog is translated, translate these together with it. Unknown ids fall back to the tool's own label.
+ * Stable report and diagnostic names. Translate these only when rendering the dialog.
+ * Unknown ids fall back to the tool's own label.
  */
 const FEEDBACK_DIALOG_TOOL_LABELS: Readonly<Record<string, string>> = {
   nesting: 'Nesting Studio',

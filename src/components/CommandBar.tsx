@@ -1,5 +1,5 @@
 import { useFieldHistory } from './useFieldHistory';
-import { commandPrompt, commandHistoryLine } from '@core/commandDisplay';
+import { commandOptionLabel, commandPrompt, commandHistoryLine } from '@core/commandDisplay';
 import { localizeCommandMeta } from '@core/commands';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -297,6 +297,11 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   // An explicitly focused editor owns edit keys even when its last character was removed.
   const editingLine = useRef(false);
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // An input method (Chinese Pinyin, Japanese, Korean) owns Enter, Space and arrows until its text is committed.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      e.stopPropagation();
+      return;
+    }
     if (text || e.key === 'Backspace') editingLine.current = true;
     if (editingLine.current && (e.key === 'Delete' || ((e.ctrlKey || e.metaKey) && ['a', 'x'].includes(e.key.toLowerCase())))) {
       e.stopPropagation();
@@ -504,7 +509,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         {activeCommand && activeCommand.options.length > 0 && (
           <div className="cli-options">
             {activeCommand.options.map((opt) => {
-              const label = uiLang === 'da' ? opt.labelDa ?? tr(opt.label) : tr(opt.label);
+              const label = uiLang === 'da' ? opt.labelDa ?? tr(opt.label, 'option') : commandOptionLabel(opt.label, activeCommand.name, uiLang);
               return <button
                 key={opt.keyword}
                 type="button"
@@ -590,7 +595,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
               </span>
             ) : (
               <span className="cli-cmd-hint-text">
-                <strong className="cli-cmd-hint-alias">{formattedCliHint.displayName}</strong>
+                <strong className="cli-cmd-hint-alias">
+                  {uiLang === 'da' && formattedCliHint.cmd === 'NEW' ? 'Ny'
+                    : uiLang === 'da' && formattedCliHint.cmd === 'SAVE' ? 'Gem' : formattedCliHint.displayName}
+                </strong>
               </span>
             )}
             {formattedCliHint.shortcut &&

@@ -58,17 +58,17 @@ export default {
     });
 
     const overlay = page.getByTestId('ctx-feedback-overlay');
-    // buttonName: the button's accessible name in the tool's own language. toolLabel: the tool name inside the
-    // (English) feedback dialog — it follows the dialog's language, not the tool's.
-    const openFeedbackFrom = async (toolLabel, buttonName = `Feedback on ${toolLabel}`) => {
+    // The trigger can include a longer studio title than the dialog heading.
+    const openFeedbackFrom = async (toolLabel, buttonName = `Feedback on ${toolLabel}`, expectedHeading = `Feedback on ${toolLabel}`) => {
       const btn = page.locator(`[data-testid="ctx-feedback-btn"][aria-label="${buttonName}"]`);
       assert((await btn.count()) === 1, `Missing Feedback button "${buttonName}"`);
       await btn.click();
       await overlay.waitFor({ timeout: 3000 });
       const heading = (await overlay.locator('#feedback-dialog-title').innerText()).trim();
-      assert(heading === `Feedback on ${toolLabel}`, `Dialog heading should name the tool, got "${heading}"`);
+      assert(heading === expectedHeading, `Dialog heading should be "${expectedHeading}", got "${heading}"`);
       const note = await overlay.getByTestId('feedback-context').innerText();
       assert(note.includes(toolLabel), `Context note should name ${toolLabel}: "${note}"`);
+      assert(!note.includes('&apos;'), `Context note contains a literal HTML entity: "${note}"`);
       const onTop = await page.evaluate(() => {
         const card = document.querySelector('[data-testid="ctx-feedback-overlay"] .modal-card');
         const r = card.getBoundingClientRect();
@@ -76,6 +76,17 @@ export default {
         return card.contains(hit) && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
       });
       assert(onTop, `${toolLabel}: feedback dialog must be on top of the tool and fit the window`);
+      for (const id of ['feedback-attach-file', 'feedback-paste-screenshot']) {
+        const fits = await overlay.getByTestId(id).evaluate((button) => {
+          const label = document.createRange();
+          label.selectNodeContents(button);
+          const text = label.getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          return text.height > 0 && text.top >= box.top + 2 && text.bottom <= box.bottom - 2 &&
+            text.left >= box.left && text.right <= box.right;
+        });
+        assert(fits, `${toolLabel}: ${id} must fit its label inside the button`);
+      }
       return btn;
     };
 
@@ -209,18 +220,18 @@ export default {
 
       await recordStep('Feedback from Split Parts in Danish UI', 'Status bar EN→DA > SPLITPARTS > ⚑ Feedback > Esc', 'Language consistency', async () => {
         await selectLanguage(page, 'da');
-        try {
-          await ctx.submitCli(page, 'SPLITPARTS');
-          await page.waitForSelector('[data-testid="split-parts-dialog"]', { timeout: 5000 });
-          await openFeedbackFrom('Split Parts', 'Feedback om Opdel emner');
-          await page.keyboard.press('Escape');
-          await overlay.waitFor({ state: 'detached', timeout: 3000 });
-          await page.keyboard.press('Escape');
-          await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 3000 });
-        } finally {
-          await selectLanguage(page, 'en');
-        }
-        return 'Danish button "Feedback om Opdel emner" opens English dialog "Feedback on Split Parts"';
+        await ctx.submitCli(page, 'SPLITPARTS');
+        await page.waitForSelector('[data-testid="split-parts-dialog"]', { timeout: 5000 });
+        const title = 'Feedback om Opdel emner';
+        await openFeedbackFrom('Opdel emner', title, title);
+        const note = await overlay.getByTestId('feedback-context').innerText();
+        assert(note.includes('rapportens titel begynder med »Split Parts«'), `Missing report name in Danish note: ${note}`);
+        await page.keyboard.press('Escape');
+        await overlay.waitFor({ state: 'detached', timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-testid="split-parts-dialog"]'), null, { timeout: 3000 });
+        await selectLanguage(page, 'en');
+        return 'Danish button and dialog say "Feedback om Opdel emner" and identify the report name "Split Parts"';
       });
 
       // ------------------------------------------------------------------ AI → Laser Studio (Batch File Studio)

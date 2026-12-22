@@ -68,6 +68,12 @@ import {
   SnapResult,
   transformEntityByMatrix,
   wrapDimLabel,
+  ARC_LENGTH_SYMBOL,
+  ARC_SYMBOL_ADVANCE_EM,
+  ARC_SYMBOL_ASCENT_EM,
+  ARC_SYMBOL_CURVE_EM,
+  ARC_SYMBOL_STROKE_EM,
+  splitArcSymbolRuns,
 } from '@core/index';
 import { getCachedParametricDof, type InferredConstraintPreview, type ParametricDofAnalysis } from '@parametric/index';
 import { evaluateFieldText } from '@scripting/index';
@@ -1872,6 +1878,118 @@ function getCachedDof(doc: CadDocument): ParametricDofAnalysis | null {
   return getCachedParametricDof(doc);
 }
 
+type LabelRowMetrics = { width: number; left: number; right: number; ascent: number; descent: number };
+
+// Ink extent of one dimension label row around its centred origin. Rows with ⌒
+// are laid out as font runs plus a vector glyph (see drawDimLabelRow).
+function measureDimLabelRow(ctx: CanvasRenderingContext2D, row: string, fontSize: number): LabelRowMetrics {
+  if (!row.includes(ARC_LENGTH_SYMBOL)) {
+    const m = ctx.measureText(row);
+    return {
+      width: m.width,
+      left: Math.max(m.width / 2, m.actualBoundingBoxLeft ?? 0),
+      right: Math.max(m.width / 2, m.actualBoundingBoxRight ?? 0),
+      ascent: m.actualBoundingBoxAscent ?? fontSize,
+      descent: m.actualBoundingBoxDescent ?? fontSize * 0.25,
+    };
+  }
+  const align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  const runs = splitArcSymbolRuns(row).map(run => {
+    if (run.kind === 'arcSymbol') return { run, advance: ARC_SYMBOL_ADVANCE_EM * fontSize, m: null };
+    const m = ctx.measureText(run.text);
+    return { run, advance: m.width, m };
+  });
+  ctx.textAlign = align;
+  const width = runs.reduce((sum, r) => sum + r.advance, 0);
+  let x = -width / 2;
+  let left = width / 2;
+  let right = width / 2;
+  let ascent = ARC_SYMBOL_ASCENT_EM * fontSize;
+  let descent = 0;
+  for (const { advance, m } of runs) {
+    if (m) {
+      left = Math.max(left, -(x - (m.actualBoundingBoxLeft ?? 0)));
+      right = Math.max(right, x + Math.max(advance, m.actualBoundingBoxRight ?? 0));
+      ascent = Math.max(ascent, m.actualBoundingBoxAscent ?? fontSize);
+      descent = Math.max(descent, m.actualBoundingBoxDescent ?? fontSize * 0.25);
+    }
+    x += advance;
+  }
+  return { width, left, right, ascent, descent };
+}
+
+// Draw one centred label row at (0, y). ⌒ is stroked instead of taken from a
+// font, so a platform without the glyph never shows an empty box.
+function drawDimLabelRow(ctx: CanvasRenderingContext2D, row: string, y: number, fontSize: number): void {
+  fillTextWithArcSymbol(ctx, row, 0, y, fontSize, 'center');
+}
+
+// fillText on an alphabetic baseline, but with ⌒ drawn as a stroke. Used for
+// dimension rows and for TEXT entities (a DIMARC label reopened from DXF/DWG).
+function fillTextWithArcSymbol(
+  ctx: CanvasRenderingContext2D,
+  row: string,
+  x0: number,
+  y: number,
+  fontSize: number,
+  align: 'left' | 'center' | 'right',
+): void {
+  if (!row.includes(ARC_LENGTH_SYMBOL)) {
+    ctx.fillText(row, x0, y);
+    return;
+  }
+  ctx.save();
+  ctx.textAlign = 'left';
+  const runs = splitArcSymbolRuns(row).map(run =>
+    ({ run, advance: run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM * fontSize : ctx.measureText(run.text).width }));
+  const total = runs.reduce((sum, r) => sum + r.advance, 0);
+  let x = x0 - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
+  const { start, control, end } = ARC_SYMBOL_CURVE_EM;
+  for (const { run, advance } of runs) {
+    if (run.kind === 'text') ctx.fillText(run.text, x, y);
+    else {
+      ctx.beginPath();
+      ctx.moveTo(x + start.x * fontSize, y - start.y * fontSize);
+      ctx.quadraticCurveTo(x + control.x * fontSize, y - control.y * fontSize, x + end.x * fontSize, y - end.y * fontSize);
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = Math.max(1, ARC_SYMBOL_STROKE_EM * fontSize);
+      ctx.lineCap = 'round';
+      ctx.setLineDash([]);
+      ctx.stroke();
+    }
+    x += advance;
+  }
+  ctx.restore();
+}
+
+// DIMARC uses a horizontal label even on a diagonal radius. Exclude its ink
+// from this stroke only, without painting over the grid or other entities.
+function clipArcLengthLabel(
+  ctx: CanvasRenderingContext2D, center: Point2D, extent: number, baseline: Point2D,
+  lines: string[], fontSize: number, lineStep: number,
+): void {
+  let left = 0;
+  let right = 0;
+  let ascent = 0;
+  let descent = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    const m = measureDimLabelRow(ctx, lines[i], fontSize);
+    const above = (lines.length - 1 - i) * lineStep;
+    left = Math.max(left, m.left);
+    right = Math.max(right, m.right);
+    ascent = Math.max(ascent, above + m.ascent);
+    descent = Math.max(descent, m.descent - above);
+  }
+  const gap = Math.max(2, fontSize * 0.12);
+  ctx.beginPath();
+  ctx.rect(center.x - extent, center.y - extent, 2 * extent, 2 * extent);
+  ctx.rect(baseline.x - left - gap, baseline.y - ascent - gap,
+    left + right + 2 * gap, ascent + descent + 2 * gap);
+  ctx.clip('evenodd');
+}
+
 function drawEntity(
   ctx: CanvasRenderingContext2D,
   entity: CadEntity,
@@ -2176,7 +2294,7 @@ function drawEntity(
       ctx.textAlign = entity.align;
       ctx.textBaseline = 'alphabetic';
       ctx.setLineDash([]);
-      ctx.fillText(textStr, 0, 0);
+      fillTextWithArcSymbol(ctx, textStr, 0, 0, fontSize, entity.align);
       ctx.restore();
       break;
     }
@@ -2447,6 +2565,21 @@ function drawEntity(
         }
       };
 
+      const fontSize = dc.isPaperSpace ? Math.max(2.5, th * zoom * 1.05) : Math.max(6, th * zoom * 1.05);
+      const tp = toScreen(computeDimensionTextPos(g, th));
+      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+      const wrappedLines = wrapDimLabel(g.label, wrapW, th);
+      const lineStepPx = fontSize * 1.2;
+      ctx.save();
+      ctx.font = `600 ${fontSize}px "Inter", "Segoe UI", Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      const labelArc = entity.dimType === 'arcLength' && g.arc;
+      if (labelArc) {
+        ctx.save();
+        const extent = (labelArc.radius + Math.abs(ds.extExtend * sc)) * zoom + ctx.lineWidth + 1;
+        clipArcLengthLabel(ctx, toScreen(labelArc.center), extent, tp, wrappedLines, fontSize, lineStepPx);
+      }
       if (hasBreaks) {
         // Draw only surviving stroke pieces. Background overpainting would also erase
         // the geometry crossing the dimension and make exports disagree with canvas.
@@ -2458,12 +2591,14 @@ function drawEntity(
           ctx.lineTo(b.x, b.y);
         }
         ctx.stroke();
+        if (labelArc) ctx.restore();
         drawResolvedTicks();
       } else if (g.arc) {
         const c = toScreen(g.arc.center);
         ctx.beginPath();
         ctx.arc(c.x, c.y, g.arc.radius * zoom, -g.arc.startAngle, -g.arc.endAngle, true);
         ctx.stroke();
+        if (labelArc) ctx.restore();
         drawResolvedTicks();
       } else if (!(entity.dimType === 'jogged' && entity.jogPoint)) {
         const a = toScreen(g.dimLineStart);
@@ -2475,19 +2610,10 @@ function drawEntity(
         drawResolvedTicks();
       }
 
-      const fontSize = dc.isPaperSpace ? Math.max(2.5, th * zoom * 1.05) : Math.max(6, th * zoom * 1.05);
-      const tp = toScreen(computeDimensionTextPos(g, th));
-      ctx.save();
       ctx.translate(tp.x, tp.y);
       ctx.rotate(-g.textAngle);
-      ctx.font = `600 ${fontSize}px "Inter", "Segoe UI", Arial, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'alphabetic';
-      const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
-      const wrappedLines = wrapDimLabel(g.label, wrapW, th);
-      const lineStepPx = fontSize * 1.2;
       for (let li = 0; li < wrappedLines.length; li++) {
-        ctx.fillText(wrappedLines[li], 0, (li - (wrappedLines.length - 1)) * lineStepPx);
+        drawDimLabelRow(ctx, wrappedLines[li], (li - (wrappedLines.length - 1)) * lineStepPx, fontSize);
       }
       ctx.restore();
       drawDimensionExtras(ctx, entity, toScreen, zoom, color, dc.theme, doc);

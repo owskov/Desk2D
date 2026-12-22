@@ -1097,6 +1097,30 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     expect(reg && reg.type === 'region' ? reg.loops.length : 0).toBe(2);
   });
 
+  it('SUBTRACT step 2 never loses the base: click again, drag box, Window and ALL keep it first', () => {
+    // Hole drawn before the base, so doc order differs from the pick order.
+    const doc: CadDocument = { ...gardenDoc(), entities: [circle('tree', 200, 150, 40), rect('terrace', 0, 0, 400, 300)] };
+    const baseStep = () => handleCommandPoint(startCommand('SUBTRACT', doc, new Set()).nextState!, { x: 0, y: 150 }, doc, 3).nextState!;
+    expect(baseStep().entityIds).toEqual(['terrace']);
+    // Clicking the base again does not toggle it off.
+    const again = handleCommandPoint(baseStep(), { x: 0, y: 150 }, doc, 3);
+    expect(again.nextState?.entityIds).toEqual(['terrace']);
+    // Mouse drag box over everything (base included).
+    const drag = handleCommandPoint(baseStep(), { x: -10, y: -10 }, doc, 3, { selectBoxTo: { x: 410, y: 310 }, selectBoxCrossing: false });
+    expect(drag.nextState?.entityIds).toEqual(['terrace', 'tree']);
+    // Typed Window.
+    let w = handleCommandInput(baseStep(), 'W', doc, null, 3).nextState!;
+    w = handleCommandInput(w, '-10,-10', doc, null, 3).nextState!;
+    w = handleCommandInput(w, '410,310', doc, null, 3).nextState!;
+    expect(w.entityIds).toEqual(['terrace', 'tree']);
+    // Typed ALL: the base picked in step 1 stays the shape to cut FROM.
+    const all = handleCommandInput(baseStep(), 'ALL', doc, null, 3);
+    expect(all.nextState?.entityIds).toEqual(['terrace', 'tree']);
+    const cut = apply(doc, handleCommandInput(all.nextState!, '', doc, null, 3));
+    const reg = cut.entities.find((e) => e.type === 'region');
+    expect(reg && reg.type === 'region' ? reg.loops.length : 0).toBe(2);
+  });
+
   it('SUBTRACT in the wrong order explains the order and changes nothing', () => {
     const doc = gardenDoc();
     const res = finishPickedBoolean('SUBTRACT', doc, ['tree', 'terrace']);
