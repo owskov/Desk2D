@@ -36,7 +36,7 @@
       ],
       "steps": [
         "Brug værktøjslinjen Hurtig adgang øverst til at oprette en ny tom tegning (+ Ny), åbne en DWG/DXF/F2D-fil, gemme, eksportere DWG/PDF eller fortryde/gentage.",
-        "Skift båndfane (Start, Indsæt, Annotation, Parametrisk, Visning, Værktøjer, Eksport) for at få adgang til alle 2D-tegneværktøjer, eller skriv enhver kommando eller alias direkte i Kommandolinjen nederst.",
+        "Skift båndfane (Start, Indsæt, Annotation, Parametrisk, Visning, Værktøjer, Udvidet, Eksport) for at få adgang til alle 2D-tegneværktøjer, eller skriv enhver kommando eller alias direkte i Kommandolinjen nederst.",
         "Åbn flere tegninger samtidig på tegningsfanelinjen over visningsvinduet.",
         "Inspicér eller redigér valgt geometri i panelet Egenskaber til venstre og styr lag i Lagstyring til højre.",
         "Har du lukket et sidepanel? Det efterlader en smal Egenskaber- eller Lag-fane langs skærmkanten — klik på den for at åbne panelet igen. I panelhovedet skifter nåleknappen mellem fastgjort og auto-skjul (glider ud når du peger på kantfanen), og pileknappen flytter panelet til den modsatte side.",
@@ -846,7 +846,7 @@
         "Åbn Eksport -> 2D Nesting (eller skriv NEST / NESTING i Kommandolinjen).",
         "Brug geometri fra den aktuelle tegning eller importér flere .dxf-, .dwg-, .svg- eller .f2d-emnefiler i én batch direkte i Nesting-studiet.",
         "Redigér antal, tilladte rotationer, låsning af åreretning, prioritet samt plademål og margener i den Excel-lignende emnetabel.",
-        "Kør baggrunds-nesting i sand form (indvendige bolthuller holdes låst til deres emne), og brug derefter Eksportér plade-DXF pr. plade eller klik Anvend på tegning."
+        "Kør baggrunds-nesting i sand form (indvendige bolthuller holdes låst til deres emne), og brug derefter Eksportér plade-DXF pr. plade eller klik Overfør til tegning."
       ]
     },
     "engrave-file-name": {
@@ -873,7 +873,7 @@
         "Brug Filnavnsregler (+ Trim venstre, + Trim højre, + Erstat) til at udtrække en del af hvert filnavn — fx 1_1234-rev3_dex2.dxf → 1234-rev3 ved at trimme venstre ved 1. \"_\" fra venstre og højre ved 1. \"_\" fra højre. Brug \"Tilføj til alle filer\" for at sætte fælles batchtekst (fx \"charge 41235\") før, efter eller under teksten, eller tilpas skabelonen med pladsholdere som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klik + Tilføj filer eller + Tilføj mappe (eller slip filer) for at tilføje en batch. Hver række viser filnavnet, teksten der graveres (redigérbar direkte), underlinje, højde, tilpasning og advarsler.",
         "Bladr med piletasterne eller Forrige/Næste og sammenlign Før / Efter. Klik hvor som helst i forhåndsvisningen (eller træk i Efter) for at placere graveringen for den fil; Rotér 90°, Auto-placér, eksakt X / Y og filspecifik højde (H) ligger under forhåndsvisningen.",
-        "For den åbne tegning klikker du Anvend på tegning (ét Fortryd-trin) eller Placér på tegningen for selv at klikke placeringen med live-forhåndsvisning og objektsnap (en rød boks placeres ikke; R roterer, Esc annullerer og bringer batchen tilbage). Den åbne tegning ændres kun direkte på stedet. For batchfilerne klikker du Gem: intet skrives før da, originaler overskrives aldrig uden spørgsmål, og en rapport (CSV/JSON) medfølger."
+        "For den åbne tegning klikker du Anvend på tegning (ét Fortryd-trin) eller Placér på lærredet for selv at klikke placeringen med live-forhåndsvisning og objektsnap (en rød boks placeres ikke; R roterer, Esc annullerer og bringer batchen tilbage). Den åbne tegning ændres kun direkte på stedet. For batchfilerne klikker du Gem: intet skrives før da, originaler overskrives aldrig uden spørgsmål, og en rapport (CSV/JSON) medfølger."
       ],
       "tips": [
         "Tekst der ikke kan være der ved minimumshøjden, eller som mangler en lukket kontur, markeres \"Tjek\" og gemmes ikke, før du flytter den eller ændrer indstillingerne.",
@@ -964,7 +964,7 @@
       ]
     },
     "cnc-cam-workflow": {
-      "title": "CNC- / laser-arbejdsgang: Rens → Dogbone-hjørner → Snitbredde → G-code (Preview)",
+      "title": "CNC- / laser-arbejdsgang: Reparér → Fræsehjørner → Snitkompensation → G-kode (Preview)",
       "summary": "Klargør lukkede emnekonturer til fræser, laser eller plasmaskærer i fire trin, simulér derefter værktøjsbanen og eksportér G-code. Hvert trin virker på markeringen eller på hele tegningen, hvis intet er markeret.",
       "keywords": [
         "cnc",
@@ -987,17 +987,17 @@
         "krydsfiner"
       ],
       "steps": [
-        "Åbn fanen Eksport -> gruppen CNC, laser og nesting. Knapperne følger arbejdsgangen: Geometri-doktor, Dogbone-hjørner, Snitbredde, CNC / CAM (G-code) og Skæreliste.",
-        "1. Geometri-doktor (GEOMDOCTOR) — brug den først, især på DXF-filer fra andre programmer: samler løse linjer til lukkede konturer, lukker små gab, fjerner dubletter, nullængde-linjer og gentagne hjørnepunkter. Rektangler og polygoner forbliver skarpe. Gennemgå de reparerede konturer og de røde stiplede objekter markeret til fjernelse, og vælg derefter Anvend eller Annuller. Ctrl+Z fortryder.",
-        "2. Dogbone-hjørner (DOGBONE) — kun til fræser, før snitbreddetrinnet: markér lukkede konturer og skriv din fræserdiameter (fx 6 = en 6 mm fræser). Auto-hjørner (standard) giver huller og lommer frigang i alle hjørner og yderkonturer kun i indvendige hjørner — udvendige hjørner skæres aldrig. Spring dette trin over ved laser eller plasma.",
-        "3. Snitbredde (KERFCOMP) — før G-code: skæreren fjerner et spor af materiale (snitbredden): laser ca. 0,15 mm, plasma ca. 1,2 mm, fræser hele fræserdiameteren. Værktøjsbaner skrives på laget CAM_KERF (yderkonturer +½ snitbredde, huller −½ snitbredde); dine konturer forbliver uændrede, og ny kørsel erstatter gamle baner. I studiet følger fræserens snitbredde automatisk det valgte værktøj.",
-        "4. CNC / CAM (GCODEOUT) — sidst: vælg hvad der skal skæres (valgte emner eller alle emner), værktøj, maskine, skæredybde, spåndybde pr. gennemløb, fremføring F, spindel S og holdetapper. Simulér værktøjsbane viser banen (rul for zoom, træk for panorering) og estimeret maskintid; Eksportér G-code (.nc) skriver kurver som G2/G3-buer og bruger automatisk snitbreddebanerne. Til laser eller plasma eksporteres DXF/SVG efter trin 3 i stedet.",
-        "Skæreliste (CUTLIST) — ved materialeplanlægning: vælg materiale og tykkelse, og klik hvor tabellen skal placeres. Huller inde i en plade tælles med for pladen, og åbne konturer får 1-kliks rettelse med Geometri-doktor. Navngiv emner og indstil antal og åreretning i panelet Egenskaber (Skæreliste-emne)."
+        "Åbn fanen Eksport -> gruppen CNC, laser og nesting. Knapperne følger arbejdsgangen: Reparér geometri, Fræsehjørner, Snitkompensation, CNC/CAM-studie (G-kode) og Skæreliste.",
+        "1. Reparér geometri (GEOMDOCTOR) — brug den først, især på DXF-filer fra andre programmer: samler løse linjer til lukkede konturer, lukker små gab, fjerner dubletter, nullængde-linjer og gentagne hjørnepunkter. Rektangler og polygoner forbliver skarpe. Gennemgå de reparerede konturer og de røde stiplede objekter markeret til fjernelse, og vælg derefter Anvend eller Annuller. Ctrl+Z fortryder.",
+        "2. Fræsehjørner (DOGBONE) — kun til fræser, før snitbreddetrinnet: markér lukkede konturer og skriv din fræserdiameter (fx 6 = en 6 mm fræser). Auto-hjørner (standard) giver huller og lommer frigang i alle hjørner og yderkonturer kun i indvendige hjørner — udvendige hjørner skæres aldrig. Spring dette trin over ved laser eller plasma.",
+        "3. Snitkompensation (KERFCOMP) — før G-code: skæreren fjerner et spor af materiale (snitbredden): laser ca. 0,15 mm, plasma ca. 1,2 mm, fræser hele fræserdiameteren. Værktøjsbaner skrives på laget CAM_KERF (yderkonturer +½ snitbredde, huller −½ snitbredde); dine konturer forbliver uændrede, og ny kørsel erstatter gamle baner. I studiet følger fræserens snitbredde automatisk det valgte værktøj.",
+        "4. CNC/CAM-studie (GCODEOUT) — sidst: vælg hvad der skal skæres (valgte emner eller alle emner), værktøj, maskine, skæredybde, spåndybde pr. gennemløb, fremføring F, spindel S og holdetapper. Simulér værktøjsbane viser banen (rul for zoom, træk for panorering) og estimeret maskintid; Eksportér G-code (.nc) skriver kurver som G2/G3-buer og bruger automatisk snitbreddebanerne. Til laser eller plasma eksporteres DXF/SVG efter trin 3 i stedet.",
+        "Skæreliste (CUTLIST) — ved materialeplanlægning: vælg materiale og tykkelse, og klik hvor tabellen skal placeres. Huller inde i en plade tælles med for pladen, og åbne konturer får 1-kliks rettelse med Reparér geometri. Navngiv emner og indstil antal og åreretning i panelet Egenskaber (Skæreliste-emne)."
       ],
       "tips": [
         "Prøvekør altid ny G-code i luften over pladen (hævet Z) før det første rigtige snit, og kontrollér nulpunkt, fremføring og spindelhastighed til dit materiale.",
         "G-code skrives i mm (G21) for metriske tegninger og i tommer (G20) for tommetegninger.",
-        "Rækkefølgen er vigtig: rens → dogbone-hjørner → snitbredde → G-code. Dogbone-hjørner tilføjet efter snitbreddetrinnet gør snitbreddebanerne forældede (studiet blokerer eksport, indtil snitbredde køres igen); G-code før snitbredde skærer emner en halv snitbredde for små."
+        "Rækkefølgen er vigtig: Reparér geometri → Fræsehjørner → Snitkompensation → G-code. Fræsehjørner tilføjet efter snitbreddetrinnet gør snitbreddebanerne forældede (studiet blokerer eksport, indtil snitbredde køres igen); G-code før snitbredde skærer emner en halv snitbredde for små."
       ]
     },
     "v5-studio-production-tools": {
@@ -1087,7 +1087,7 @@
         "Brug Gem som kundeprofil og Eksportér/Importér JSON til at standardisere opdelingsregler på tværs af kunder.",
         "Træk skillelinjen mellem kortet og emnelisten (eller fokusér den og brug ←/→) for at give kortet mere plads; dobbeltklik for at nulstille. Fravælg Nærbillede for at skjule nærbilledpanelet.",
         "Et emne mærket \"Kontur ikke lukket (mellemrum …)\" har linjer, der stopper op til 0,5 mm før lukning, så indvendige huller udskilles som separate emner. Klik Vis for at zoome til mellemrummet, og derefter Luk mellemrum (eller Luk alle mellemrum øverst) for at tegne en lige linje præcis hen over gabet: hullerne slutter sig til pladen, og linjen eksporteres med. Fortryd (eller Ctrl+Z) fjerner den igen. Intet lukkes, medmindre du klikker.",
-        "Til laserskæring kan du slippe de eksporterede emne-DXF-filer direkte i Laser-oprydning (LASERCLEAN) for at fjerne tegnehoveder, målsætninger, bukkelinjer og symboler — med liste, noter og før/efter-gennemgang for alle emner på én gang."
+        "Til laserskæring kan du slippe de eksporterede emne-DXF-filer direkte i Laserrens (LASERCLEAN) for at fjerne tegnehoveder, målsætninger, bukkelinjer og symboler — med liste, noter og før/efter-gennemgang for alle emner på én gang."
       ]
     },
     "power-edit-tools": {

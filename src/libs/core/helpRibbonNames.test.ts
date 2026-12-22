@@ -56,23 +56,51 @@ function ribbonGroupTitles(): GroupTitle[] {
   return titles.filter((t) => /[\s&,]/.test(t.en));
 }
 
-interface ButtonLabel { en: string; label: (lang: AppLanguage) => string }
+interface ButtonLabel { en: string; cmds: string[]; label: (lang: AppLanguage) => string }
 
 /** Ribbon button labels from Ribbon.tsx (`label="2D Nesting"` or `label={tr("Laser Clean")}`); ToolBtn translates both. */
 function ribbonButtonLabels(): ButtonLabel[] {
-  const names = new Set([...ribbonSource.matchAll(/\blabel=(?:\{tr\()?"([^"]+)"/g)].map((m) => m[1]));
-  return [...names].map((en) => ({ en, label: (l: AppLanguage) => trUi(en, l) }));
+  const byLabel = new Map<string, Set<string>>();
+  for (const tag of ribbonSource.match(/<ToolBtn\b[^>]*>/g) ?? []) {
+    const label = /\blabel=(?:\{tr\()?"([^"]+)"/.exec(tag)?.[1];
+    if (!label) continue;
+    const cmd = /\bcmd="([A-Z0-9]+)"/.exec(tag)?.[1];
+    const cmds = byLabel.get(label) ?? new Set<string>();
+    if (cmd) cmds.add(cmd);
+    byLabel.set(label, cmds);
+  }
+  return [...byLabel].map(([en, cmds]) => ({ en, cmds: [...cmds], label: (l: AppLanguage) => trUi(en, l) }));
 }
 
-/** An English line that opens a button by its Ribbon path: "Output -> Laser Clean", "Tools › Count". */
-function englishButtonMention(text: string, button: string): boolean {
-  return new RegExp(`(?:›|->|→)\\s*${escapeRe(button)}(?![\\w-])`).test(text);
+/**
+ * An English line that names a Ribbon button: by its path ("Output -> Laser Clean", "Tools › Count"), with its
+ * command ("Kerf Offset (KERFCOMP)"), or in a list of buttons ("The buttons follow the workflow: Geometry Doctor, …").
+ */
+function englishButtonMention(text: string, button: Pick<ButtonLabel, 'en' | 'cmds'>): boolean {
+  const name = escapeRe(button.en);
+  if (new RegExp(`(?:›|->|→)\\s*${name}(?![\\w-])`).test(text)) return true;
+  if (button.cmds.some((cmd) => new RegExp(`(?<![\\w-])${name} \\(${cmd}\\b`).test(text))) return true;
+  return /\bbuttons\b/.test(text) && new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(text);
 }
 
 /** An English line that navigates ("Output › Sheets & Publish", "the … group", "Package & Exchange: …"). */
 function englishGroupMention(text: string, group: string): boolean {
   if (!text.includes(group)) return false;
   return /›|->|→|\bgroups?\b/.test(text) || text.startsWith(`${group}:`);
+}
+
+/** The localized line names the button as shown, or spells out an abbreviated label ("Laser-Berein." → "Laser-Bereinigung"). */
+function mentionsLabel(local: string, label: string): boolean {
+  if (local.includes(label)) return true;
+  const parts = label.split('.').map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0 || !label.includes('.')) return false;
+  let at = 0;
+  for (const part of parts) {
+    const i = local.indexOf(part, at);
+    if (i < 0) return false;
+    at = i + part.length;
+  }
+  return true;
 }
 
 interface Pair { where: string; en: string; local: string }
@@ -124,7 +152,7 @@ describe('F1 Help names the Ribbon tabs, groups and buttons that exist in each l
     expect(englishTabMentions('Open the Output tab -> CNC, Laser & Nesting group.')).toEqual(['output']);
     expect(englishTabMentions('Power Edit tab › Power Select')).toEqual(['poweredit']);
     expect(englishTabMentions('click Output / Tools → Split Parts')).toEqual(['tools', 'output']);
-    expect(englishTabMentions('Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Output) to …')).toHaveLength(7);
+    expect(englishTabMentions('Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output) to …')).toHaveLength(8);
     expect(englishTabMentions('Under Rules & Output pick the engraving layer')).toEqual([]);
     expect(englishTabMentions('Power Edit Tools: When to Use Each One')).toEqual(['poweredit']);
     const groups = ribbonGroupTitles().map((g) => g.en);
@@ -132,8 +160,13 @@ describe('F1 Help names the Ribbon tabs, groups and buttons that exist in each l
     expect(englishGroupMention('Dimensions, Text & Leaders', 'Text & Leaders')).toBe(false);
     expect(englishGroupMention('Output › Sheets & Publish › Sheets (LAYOUT)', 'Sheets & Publish')).toBe(true);
     expect(englishGroupMention('Package & Exchange: ETRANSMIT makes a ZIP', 'Package & Exchange')).toBe(true);
-    expect(englishButtonMention('Open Output -> Laser Clean (or type LASERCLEAN)', 'Laser Clean')).toBe(true);
-    expect(englishButtonMention('Use Laser Clean on the parts', 'Laser Clean')).toBe(false);
+    const laser = { en: 'Laser Clean', cmds: ['LASERCLEAN'] };
+    expect(englishButtonMention('Open Output -> Laser Clean (or type LASERCLEAN)', laser)).toBe(true);
+    expect(englishButtonMention('3. Laser Clean (LASERCLEAN) — strip the title block', laser)).toBe(true);
+    expect(englishButtonMention('The buttons follow the workflow: Geometry Doctor, Laser Clean and Cut List.', laser)).toBe(true);
+    expect(englishButtonMention('Use Laser Clean on the parts', laser)).toBe(false);
+    expect(mentionsLabel('Öffnen Sie Ausgabe → Laser-Bereinigung', 'Laser-Berein.')).toBe(true);
+    expect(mentionsLabel('Öffnen Sie Ausgabe → Laser-Bereinigung', 'Laserrens')).toBe(false);
     expect(ribbonButtonLabels().map((b) => b.en)).toEqual(expect.arrayContaining(['2D Nesting', 'Laser Clean']));
     expect(getRibbonTabLabel('output', 'da')).not.toBe('Output');
   });
@@ -156,9 +189,12 @@ describe('F1 Help names the Ribbon tabs, groups and buttons that exist in each l
       const enPath = groups.reduce((text, g) => text.split(g.en).join('§'), en);
       for (const b of buttons) {
         // An article title names a topic ("Clean → Dog-bones → Kerf → G-code"), not a button to click.
-        if (/\.(?:core)?[tT]itle$/.test(where) || !englishButtonMention(enPath, b.en)) continue;
+        if (/\.(?:core)?[tT]itle$/.test(where)) continue;
+        // "Kerf Offset" names that button, not also the "Offset" button.
+        const own = buttons.reduce((text, o) => (o.en.length > b.en.length && o.en.includes(b.en) ? text.split(o.en).join('§') : text), enPath);
+        if (!englishButtonMention(own, b)) continue;
         const label = b.label(lang);
-        if (!local.includes(label)) problems.push(`${where}: button "${label}" (en "${b.en}") missing in: ${local}`);
+        if (!mentionsLabel(local, label)) problems.push(`${where}: button "${label}" (en "${b.en}") missing in: ${local}`);
       }
     }
     expect(problems).toEqual([]);
