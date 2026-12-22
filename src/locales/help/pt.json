@@ -1043,6 +1043,34 @@
         "LANGUAGE alterna o idioma principal da interface mantendo todos os comandos CAD internacionais ativos."
       ]
     },
+    "linked-iso-views": {
+      "title": "Vistas iso ligadas (ISOLINK, prévia)",
+      "summary": "Crie uma vista iso que fica ligada aos originais 2D: mova, estique, escale, concorde, apare ou apague os originais, ou adicione um furo, e a vista é atualizada no mesmo passo de Ctrl+Z.",
+      "keywords": [
+        "isolink",
+        "iso ligada",
+        "associativa",
+        "ligação ativa",
+        "vista iso",
+        "isométrica",
+        "isoproject",
+        "projeção",
+        "quebrar ligação"
+      ],
+      "steps": [
+        "Ative Configurações -> Mostrar recursos de prévia / experimentais, abra o separador Edição avançada e clique em Vista iso ligada (ou escreva ISOLINK).",
+        "Selecione primeiro os originais, ou clique primeiro no botão, clique nos originais na área de desenho e prima Enter.",
+        "Escolha uma projeção (Iso topo, Iso esquerda, Iso direita, Dimétrica, Gabinete, Cavaleira ou Cilindro). A vista segue o rato: clique para a colocar, ou prima Enter para a pôr ao lado dos originais.",
+        "Edite os originais como de costume: a vista é atualizada no mesmo passo de desfazer. As peças criadas por Aparar, Quebrar ou Concordância passam a ser originais automaticamente. Mova a vista inteira à vontade; continua ligada.",
+        "Selecione a vista (ou clique nela depois de iniciar Vista iso ligada) para mudar a projeção, adicionar originais (por exemplo, um furo novo), remover originais, selecionar os originais ou quebrar a ligação.",
+        "Se editar só uma parte de uma vista ligada, a edição é desfeita com uma mensagem e aparecem as mesmas opções. Quebrar ligação transforma a vista em geometria normal."
+      ],
+      "tips": [
+        "A origem da projeção é fixa, por isso um furo novo ou movido nunca faz saltar o resto da vista. Se mover todos os originais juntos, a vista fica onde está.",
+        "Os blocos podem ser originais: guardar uma alteração no Editor de blocos atualiza as vistas ligadas.",
+        "As exportações DXF, DWG e PDF contêm apenas geometria 2D normal; a ligação só é guardada em desenhos .f2d."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Dividir peças",
       "summary": "Divida automaticamente folhas de clientes com múltiplas peças em arquivos DXF/DWG/F2D/SVG separados, removendo ou movendo textos de material e quantidade para campos livres de propriedades personalizadas.",

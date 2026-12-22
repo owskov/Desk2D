@@ -4401,5 +4401,13 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: O noktada eğri yok — bir çizgi, çoklu çizgi, yay, daire veya spline eğrisine tıklayın.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Kaynak nesneleri ve geçerli bir yol eğrisi seçin.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Dizi artık mevcut değil.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Dizi güncellendi ({count} öğe)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Dizi güncellendi ({count} öğe).",
+  "Linked Iso View": "Bağlı izometrik görünüm",
+  "cmdLabel::Linked Iso View": "Bağlı izometrik görünüm",
+  "powerEditLabel::Linked Iso View": "Bağlı izometrik görünüm",
+  "Linked Views": "Bağlı görünümler",
+  "powerEditWhen::Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link.": "Orijinallerine bağlı kalan bir izometrik görünüm oluşturur: orijinalleri düzenleyin, görünüm onları izler. Projeksiyonu değiştirmek, orijinal eklemek veya çıkarmak ya da bağı koparmak için görünümü seçin.",
+  "featureGroup::Linked Iso Views": "Bağlı izometrik görünümler",
+  "featureGroupSummary::Iso views that stay linked to their originals and update in the same undo step. Switch projection, add or remove originals or break the link with one click.": "Orijinallerine bağlı kalan ve aynı geri alma adımında güncellenen izometrik görünümler. Tek tıkla projeksiyonu değiştirin, orijinal ekleyin veya çıkarın ya da bağı koparın.",
+  "cmdDesc::Linked iso view: like ISOPROJECT, but the view updates itself in the same undo step when the originals change.": "Bağlı izometrik görünüm: ISOPROJECT gibi, ancak orijinaller değiştiğinde görünüm aynı geri alma adımında kendini günceller."
 }

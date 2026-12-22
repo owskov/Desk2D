@@ -33,6 +33,7 @@ export * from './feedbackAttachments';
 export * from './i18n';
 export * from './richMtext';
 export * from './v5Ops';
+export * from './isoLink';
 export * from './commandHints';
 export * from './aliasOps';
 export * from './fillArea';

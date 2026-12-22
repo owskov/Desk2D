@@ -1046,6 +1046,34 @@
         "LANGUAGE bytter brukergrensesnittet mellom engelsk og dansk mens alle internasjonale CAD-kommandoer forblir aktive."
       ]
     },
+    "linked-iso-views": {
+      "title": "Koblede iso-visninger (ISOLINK, forhåndsvisning)",
+      "summary": "Lag en iso-visning som forblir koblet til 2D-originalene: flytt, strekk, skaler, avrund, trim eller slett originalene, eller legg til et hull, så oppdateres visningen i samme Ctrl+Z-trinn.",
+      "keywords": [
+        "isolink",
+        "koblet iso",
+        "assosiativ",
+        "levende kobling",
+        "iso-visning",
+        "isometrisk",
+        "isoproject",
+        "projeksjon",
+        "bryt kobling"
+      ],
+      "steps": [
+        "Slå på Innstillinger -> Vis forhåndsvisning / eksperimentelle funksjoner, åpne fanen Avansert redigering og klikk på Koblet iso-visning (eller skriv ISOLINK).",
+        "Merk originalene først, eller klikk først på knappen, klikk på originalene på tegneflaten og trykk Enter.",
+        "Velg en projeksjon (Iso topp, Iso venstre, Iso høyre, Dimetrisk, Kabinett, Kavaler eller Sylinder). Visningen følger musen: klikk for å plassere den, eller trykk Enter for å legge den ved siden av originalene.",
+        "Rediger originalene som vanlig: visningen oppdateres i samme angre-trinn. Biter fra Trim, Bryt eller Avrunding blir automatisk originaler. Flytt hele visningen fritt; den forblir koblet.",
+        "Merk visningen (eller klikk på den etter at du har startet Koblet iso-visning) for å bytte projeksjon, legge til originaler (for eksempel et nytt hull), fjerne originaler, merke originalene eller bryte koblingen.",
+        "Redigerer du bare en del av en koblet visning, angres det med en melding, og de samme valgene vises. Bryt kobling gjør visningen til vanlig geometri."
+      ],
+      "tips": [
+        "Projeksjonens origo ligger fast, så et nytt eller flyttet hull får aldri resten av visningen til å hoppe. Flytter du alle originalene samlet, blir visningen der den er.",
+        "Blokker kan være originaler: lagrer du en endring i blokkredigereren, oppdateres de koblede visningene.",
+        "DXF-, DWG- og PDF-eksport inneholder bare vanlig 2D-geometri; selve koblingen lagres bare i .f2d-tegninger."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Del opp deler",
       "summary": "Del automatisk opp kundetegninger med flere deler til separate DXF-/DWG-/F2D-/SVG-filer, samtidig som material- og antallstekst slettes eller flyttes til egendefinerte egenskapsfelt.",

@@ -225,6 +225,8 @@ import {
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
   COMMAND_CATALOG,
+  isoLinkMemberIds,
+  syncIsoLinks,
 } from '@core/index';
 import { prepareImportedScene } from './libs/core/entityOps';
 import { dwg2018Copy, serializeDrawingDwg } from './libs/export/drawingDwg';
@@ -1597,6 +1599,10 @@ export const App: React.FC = () => {
   const [rotationDraft, setRotationDraft] = useState('');
   /** Late-bound command runner for dialogs/host actions created before `runCommandByName`. */
   const runCommandByNameRef = useRef<((name: string) => void) | null>(null);
+  /** ISOLINK: start a command with an explicit selection (the 1-click actions after a blocked edit of a linked view). */
+  const runCommandWithSelectionRef = useRef<((name: string, selection: ReadonlySet<string>) => void) | null>(null);
+  /** ISOLINK: a direct edit of this linked iso view was undone in the last commit; offer its link actions. */
+  const pendingIsoLinkManageRef = useRef<{ tabId: string; memberIds: string[] } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
@@ -1933,7 +1939,7 @@ export const App: React.FC = () => {
         };
 
         if (!entitiesUnchanged) {
-          const repaired = repairDimensionVertexRefs(tab.doc, nextDoc);
+          const repaired = syncIsoLinks(tab.doc, repairDimensionVertexRefs(tab.doc, nextDoc)).doc;
           const synced = syncDocumentTableFormulas(syncAssociativeHatches(syncAssociativeDimensions(repaired)));
           nextDoc = {
             ...synced,
@@ -2530,6 +2536,12 @@ export const App: React.FC = () => {
       }
     }
     if (allWarnings.length > 0) appendLogs(allWarnings);
+    // ISOLINK: after an edit of a linked view was undone, show its 1-click actions (never over a running command).
+    const isoManage = pendingIsoLinkManageRef.current;
+    pendingIsoLinkManageRef.current = null;
+    if (isoManage && isoManage.memberIds.length > 0 && !activeCommandRef.current) {
+      runCommandWithSelectionRef.current?.('ISOLINK', new Set(isoManage.memberIds));
+    }
   }, [settledCommitIds, appendLogs]);
 
   const commitDocChange = useCallback(
@@ -2798,6 +2810,13 @@ export const App: React.FC = () => {
                   warningSet.add(`${rerouted.removedWithComponentCount} wire(s) removed with the deleted component (Undo restores them).`);
                 }
               }
+            }
+            // ISOLINK: regenerate linked iso views from their originals in this same undo step.
+            const isoSync = syncIsoLinks(tab.doc, nextDoc);
+            nextDoc = isoSync.doc;
+            for (const w of isoSync.warnings) warningSet.add(w);
+            if (isoSync.blockedLinkId) {
+              pendingIsoLinkManageRef.current = { tabId: targetTabId, memberIds: isoLinkMemberIds(nextDoc, isoSync.blockedLinkId) };
             }
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
             if (nextDoc.entities !== tab.doc.entities) {
@@ -5352,7 +5371,9 @@ export const App: React.FC = () => {
       doc.blocks,
       sess.fields,
     );
-    const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(updatedDoc));
+    const isoSynced = syncIsoLinks(sess.savedDoc, updatedDoc);
+    if (isoSynced.warnings.length > 0) appendLogs(isoSynced.warnings);
+    const syncedDoc = syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc));
     mutateTab((tab) => {
       const pushed = pushUndoToStack(tab.undoStack, sess.savedDoc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
       return {
@@ -6716,6 +6737,7 @@ export const App: React.FC = () => {
     ],
   );
   runCommandByNameRef.current = runCommandByName;
+  runCommandWithSelectionRef.current = (name, selection) => runCommandByName(name, false, selection);
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
   const handleCliSubmit = useCallback(

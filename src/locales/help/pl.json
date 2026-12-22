@@ -1011,6 +1011,34 @@
         "LANGUAGE przełącza interfejs użytkownika między dostępnymi językami, zachowując aktywność wszystkich międzynarodowych poleceń CAD."
       ]
     },
+    "linked-iso-views": {
+      "title": "Połączone widoki izo (ISOLINK, podgląd)",
+      "summary": "Utwórz widok izometryczny, który pozostaje połączony z oryginałami 2D: przesuń, rozciągnij, skaluj, zaokrąglij, przytnij lub usuń oryginały albo dodaj otwór, a widok zaktualizuje się w tym samym kroku Ctrl+Z.",
+      "keywords": [
+        "isolink",
+        "połączony izo",
+        "asocjacyjny",
+        "aktywne połączenie",
+        "widok izo",
+        "izometryczny",
+        "isoproject",
+        "rzutowanie",
+        "zerwij połączenie"
+      ],
+      "steps": [
+        "Włącz Ustawienia -> Pokaż funkcje podglądu / eksperymentalne, otwórz kartę Szybka edycja i kliknij Połączony widok izo (lub wpisz ISOLINK).",
+        "Najpierw zaznacz oryginały albo najpierw kliknij przycisk, kliknij oryginały na rysunku i naciśnij Enter.",
+        "Wybierz rzutowanie (Izo góra, Izo lewo, Izo prawo, Dimetryczne, Gabinetowe, Kawalerskie lub Walec). Widok podąża za myszą: kliknij, aby go umieścić, lub naciśnij Enter, aby położyć go obok oryginałów.",
+        "Edytuj oryginały jak zwykle: widok aktualizuje się w tym samym kroku cofania. Fragmenty z Przytnij, Przerwij lub Zaokrąglij automatycznie stają się oryginałami. Przesuwaj cały widok swobodnie; pozostaje połączony.",
+        "Zaznacz widok (lub kliknij go po uruchomieniu Połączony widok izo), aby zmienić rzutowanie, dodać oryginały (np. nowy otwór), usunąć oryginały, zaznaczyć oryginały lub zerwać połączenie.",
+        "Edycja tylko części połączonego widoku jest cofana z komunikatem i pojawiają się te same opcje. Zerwij połączenie zamienia widok w zwykłą geometrię."
+      ],
+      "tips": [
+        "Początek rzutowania jest stały, więc nowy lub przesunięty otwór nigdy nie powoduje przeskoku reszty widoku. Przesunięcie wszystkich oryginałów razem zostawia widok na miejscu.",
+        "Bloki mogą być oryginałami: zapisanie zmiany w edytorze bloków aktualizuje połączone widoki.",
+        "Eksport DXF, DWG i PDF zawiera tylko zwykłą geometrię 2D; samo połączenie jest zapisywane tylko w rysunkach .f2d."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Podziel części",
       "summary": "Automatycznie dziel arkusze od klientów zawierające wiele części na osobne pliki DXF/DWG/F2D/SVG, usuwając lub przenosząc teksty materiału i ilości do własnych pól właściwości.",

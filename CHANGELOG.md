@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Linked Iso View (ISOLINK, Preview, Power Edit tab): an iso view that stays linked to its originals. Moving, stretching, scaling, filleting, trimming, breaking, deleting or changing the layer of an original updates the view in the same undo step, also for blocks and new holes added to them. The view stays in place, keeps stable object ids for dimensions and can be moved freely. Editing part of the view is undone with an explanation and opens one-click actions: Switch projection, Add or remove originals, Select originals and Break link. Links are saved in .f2d files and never written to DXF, DWG or PDF.
+
 ## [1.0.0-beta.35] - 2026-12-22
 
 ### Changed

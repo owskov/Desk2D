@@ -4356,5 +4356,13 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurva vid den punkten — klicka på en linje, polylinje, båge, cirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Markera källobjekt och en giltig bankurva.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Matrisen finns inte längre.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen uppdaterades ({count} objekt)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen uppdaterades ({count} objekt).",
+  "Linked Iso View": "Länkad iso-vy",
+  "cmdLabel::Linked Iso View": "Länkad iso-vy",
+  "powerEditLabel::Linked Iso View": "Länkad iso-vy",
+  "Linked Views": "Länkade vyer",
+  "powerEditWhen::Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link.": "Skapa en iso-vy som förblir länkad till originalen: redigera originalen så följer vyn med. Markera vyn för att byta projektion, lägga till eller ta bort original eller bryta länken.",
+  "featureGroup::Linked Iso Views": "Länkade iso-vyer",
+  "featureGroupSummary::Iso views that stay linked to their originals and update in the same undo step. Switch projection, add or remove originals or break the link with one click.": "Iso-vyer som förblir länkade till originalen och uppdateras i samma ångra-steg. Byt projektion, lägg till eller ta bort original eller bryt länken med ett klick.",
+  "cmdDesc::Linked iso view: like ISOPROJECT, but the view updates itself in the same undo step when the originals change.": "Länkad iso-vy: som ISOPROJECT, men vyn uppdaterar sig själv i samma ångra-steg när originalen ändras."
 }

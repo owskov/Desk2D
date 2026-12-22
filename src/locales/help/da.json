@@ -1055,6 +1055,34 @@
         "LANGUAGE skifter brugerfladesproget mellem de understøttede sprog, mens alle internationale CAD-kommandoer forbliver aktive."
       ]
     },
+    "linked-iso-views": {
+      "title": "Linkede iso-visninger (ISOLINK, Preview)",
+      "summary": "Lav en iso-visning, der forbliver linket til 2D-originalerne: flyt, stræk, skalér, afrund, trim eller slet originalerne, eller tilføj et hul, så opdateres visningen i samme Ctrl+Z-trin.",
+      "keywords": [
+        "isolink",
+        "linket iso",
+        "associativ",
+        "live-link",
+        "iso-visning",
+        "isometrisk",
+        "isoproject",
+        "projektion",
+        "bryd link"
+      ],
+      "steps": [
+        "Slå Indstillinger -> Vis Preview / Eksperimentelle funktioner til, åbn fanen Udvidet, og klik på Linket iso-visning (eller skriv ISOLINK).",
+        "Markér originalerne først, eller klik først på knappen, klik på originalerne på tegnefladen, og tryk Enter.",
+        "Vælg en projektion (Iso top, Iso venstre, Iso højre, Dimetrisk, Kabinet, Kavaler eller Cylinder). Visningen følger musen: klik for at placere den, eller tryk Enter for at lægge den ved siden af originalerne.",
+        "Ret originalerne som normalt: visningen opdateres i samme fortryd-trin. Stykker fra Trim, Bryd eller Afrunding bliver automatisk originaler. Flyt hele visningen frit; den forbliver linket.",
+        "Markér visningen (eller klik på den efter start af Linket iso-visning) for at Skifte projektion, Tilføje originaler (fx et nyt hul), Fjerne originaler, Markere originaler eller Bryde link.",
+        "Retter du kun en del af en linket visning, fortrydes det med en besked, og de samme valg vises. Bryd link gør visningen til almindelig geometri."
+      ],
+      "tips": [
+        "Projektionens origo ligger fast, så et nyt eller flyttet hul får aldrig resten af visningen til at hoppe. Flytter du alle originaler samlet, bliver visningen, hvor den er.",
+        "Blokke kan være originaler: gemmer du en ændring i Blok-editoren, opdateres de linkede visninger.",
+        "DXF-, DWG- og PDF-eksport indeholder kun almindelig 2D-geometri; selve linket gemmes kun i .f2d-tegninger."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Opdel emner",
       "summary": "Opdel automatisk kundeark med flere emner til separate DXF/DWG/F2D/SVG-filer, mens materiale- og antalstekst slettes eller flyttes til frie brugerdefinerede egenskabsfelter.",

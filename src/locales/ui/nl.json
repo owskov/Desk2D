@@ -4356,5 +4356,13 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Geen curve op dat punt — klik op een lijn, polylijn, boog, cirkel of spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecteer bronobject(en) en een geldige padcurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: De reeks bestaat niet meer.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items).",
+  "Linked Iso View": "Gekoppelde iso-weergave",
+  "cmdLabel::Linked Iso View": "Gekoppelde iso-weergave",
+  "powerEditLabel::Linked Iso View": "Gekoppelde iso-weergave",
+  "Linked Views": "Gekoppelde weergaven",
+  "powerEditWhen::Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link.": "Maak een iso-weergave die gekoppeld blijft aan de originelen: bewerk de originelen en de weergave volgt. Selecteer de weergave om de projectie te wisselen, originelen toe te voegen of te verwijderen of de koppeling te verbreken.",
+  "featureGroup::Linked Iso Views": "Gekoppelde iso-weergaven",
+  "featureGroupSummary::Iso views that stay linked to their originals and update in the same undo step. Switch projection, add or remove originals or break the link with one click.": "Iso-weergaven die gekoppeld blijven aan hun originelen en in dezelfde ongedaan-maken-stap worden bijgewerkt. Wissel de projectie, voeg originelen toe of verwijder ze, of verbreek de koppeling met één klik.",
+  "cmdDesc::Linked iso view: like ISOPROJECT, but the view updates itself in the same undo step when the originals change.": "Gekoppelde iso-weergave: zoals ISOPROJECT, maar de weergave werkt zichzelf bij in dezelfde ongedaan-maken-stap wanneer de originelen veranderen."
 }

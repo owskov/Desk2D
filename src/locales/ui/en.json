@@ -4356,5 +4356,13 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Select source object(s) and a valid path curve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: The array no longer exists.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items).",
+  "Linked Iso View": "Linked Iso View",
+  "cmdLabel::Linked Iso View": "Linked Iso View",
+  "powerEditLabel::Linked Iso View": "Linked Iso View",
+  "Linked Views": "Linked Views",
+  "powerEditWhen::Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link.": "Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link.",
+  "featureGroup::Linked Iso Views": "Linked Iso Views",
+  "featureGroupSummary::Iso views that stay linked to their originals and update in the same undo step. Switch projection, add or remove originals or break the link with one click.": "Iso views that stay linked to their originals and update in the same undo step. Switch projection, add or remove originals or break the link with one click.",
+  "cmdDesc::Linked iso view: like ISOPROJECT, but the view updates itself in the same undo step when the originals change.": "Linked iso view: like ISOPROJECT, but the view updates itself in the same undo step when the originals change."
 }

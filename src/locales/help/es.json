@@ -1017,6 +1017,34 @@
         "LANGUAGE cambia el idioma de la interfaz manteniendo siempre activos todos los comandos internacionales de CAD."
       ]
     },
+    "linked-iso-views": {
+      "title": "Vistas iso vinculadas (ISOLINK, funciones preliminares)",
+      "summary": "Crea una vista iso que sigue vinculada a sus originales 2D: mueve, estira, escala, empalma, recorta o borra los originales, o añade un agujero, y la vista se actualiza en el mismo paso de Ctrl+Z.",
+      "keywords": [
+        "isolink",
+        "iso vinculada",
+        "asociativa",
+        "vínculo en vivo",
+        "vista iso",
+        "isométrica",
+        "isoproject",
+        "proyección",
+        "romper vínculo"
+      ],
+      "steps": [
+        "Activa Ajustes -> Mostrar funciones preliminares / experimentales, abre la pestaña Edición Pro y haz clic en Vista iso vinculada (o escribe ISOLINK).",
+        "Selecciona primero los originales, o haz clic primero en el botón, haz clic en los originales en el lienzo y pulsa Intro.",
+        "Elige una proyección (Iso superior, Iso izquierda, Iso derecha, Dimétrica, Gabinete, Caballera o Cilindro). La vista sigue al ratón: haz clic para colocarla, o pulsa Intro para ponerla junto a los originales.",
+        "Edita los originales como siempre: la vista se actualiza en el mismo paso de deshacer. Las piezas creadas con Recortar, Partir o Empalme pasan a ser originales automáticamente. Mueve la vista entera libremente; sigue vinculada.",
+        "Selecciona la vista (o haz clic en ella tras iniciar Vista iso vinculada) para cambiar la proyección, añadir originales (por ejemplo, un agujero nuevo), quitar originales, seleccionar los originales o romper el vínculo.",
+        "Si editas solo una parte de una vista vinculada, el cambio se deshace con un mensaje y aparecen las mismas opciones. Romper vínculo convierte la vista en geometría normal."
+      ],
+      "tips": [
+        "El origen de la proyección es fijo, así que un agujero nuevo o movido nunca hace saltar el resto de la vista. Si mueves todos los originales juntos, la vista se queda donde está.",
+        "Los bloques pueden ser originales: guardar un cambio en el Editor de bloques actualiza las vistas vinculadas.",
+        "Las exportaciones DXF, DWG y PDF solo contienen geometría 2D normal; el vínculo solo se guarda en dibujos .f2d."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Dividir piezas",
       "summary": "Divide automáticamente chapas de clientes con múltiples piezas en archivos DXF/DWG/F2D/SVG independientes mientras elimina o mueve el texto de material y cantidad a campos libres de propiedades personalizadas.",

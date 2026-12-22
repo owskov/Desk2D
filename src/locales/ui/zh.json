@@ -4402,5 +4402,13 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH：该点处没有曲线——请单击直线、多段线、圆弧、圆或样条曲线。",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH：请选择源对象和有效的路径曲线。",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT：该阵列已不存在。",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT：已更新阵列（{count} 项）。"
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT：已更新阵列（{count} 项）。",
+  "Linked Iso View": "关联轴测视图",
+  "cmdLabel::Linked Iso View": "关联轴测视图",
+  "powerEditLabel::Linked Iso View": "关联轴测视图",
+  "Linked Views": "关联视图",
+  "powerEditWhen::Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link.": "创建一个与原始对象保持关联的轴测视图：编辑原始对象，视图随之更新。选择该视图可切换投影、添加或移除原始对象，或断开关联。",
+  "featureGroup::Linked Iso Views": "关联轴测视图",
+  "featureGroupSummary::Iso views that stay linked to their originals and update in the same undo step. Switch projection, add or remove originals or break the link with one click.": "与原始对象保持关联并在同一撤销步骤中更新的轴测视图。一键切换投影、添加或移除原始对象，或断开关联。",
+  "cmdDesc::Linked iso view: like ISOPROJECT, but the view updates itself in the same undo step when the originals change.": "关联轴测视图：与 ISOPROJECT 相同，但原始对象更改时，视图会在同一撤销步骤中自动更新。"
 }

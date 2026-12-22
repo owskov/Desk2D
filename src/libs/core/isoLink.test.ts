@@ -1,0 +1,382 @@
+import { describe, expect, it } from 'vitest';
+import { pt } from '@geom/index';
+import { writeDxf } from '@dxf/index';
+import { writeDwgR2000WithReport } from '@dwg/index';
+import { deserializeProject, exportDocumentToPdf, serializeProject } from '@export/index';
+import { syncAssociativeDimensions } from '@parametric/index';
+import {
+  addIsoLinkSources,
+  breakEntityAtPoints,
+  breakIsoLink,
+  buildIsoLinkMembers,
+  commitIsoLink,
+  createBlankDocument,
+  filletTwoLines,
+  getIsoLink,
+  ISOLINK_MSG,
+  isIsoLinkMember,
+  isoLinkMemberIds,
+  isoMemberId,
+  makeBaseProps,
+  previewIsoLink,
+  projectEntityToPieces2D,
+  removeIsoLinkSources,
+  sanitizeIsoLinks,
+  scaleEntity,
+  setIsoLinkProjection,
+  stretchEntity,
+  syncIsoLinks,
+  translateEntity,
+  trimEntityAtPoint,
+  type CadDocument,
+  type CadEntity,
+  type IsoLinkDef,
+  type LineEntity,
+} from '@core/index';
+
+function add(doc: CadDocument, e: Partial<CadEntity> & { id: string; type: CadEntity['type'] }): CadEntity {
+  const ent = { ...makeBaseProps(doc), ...e } as CadEntity;
+  doc.entities.push(ent);
+  return ent;
+}
+
+/** Plate 100 × 50 with two holes. */
+function plate(): CadDocument {
+  const doc = createBlankDocument('IsoLink', 'mm');
+  add(doc, { id: 'b', type: 'line', p1: pt(0, 0), p2: pt(100, 0) });
+  add(doc, { id: 'r', type: 'line', p1: pt(100, 0), p2: pt(100, 50) });
+  add(doc, { id: 't', type: 'line', p1: pt(100, 50), p2: pt(0, 50) });
+  add(doc, { id: 'l', type: 'line', p1: pt(0, 50), p2: pt(0, 0) });
+  add(doc, { id: 'h1', type: 'circle', center: pt(25, 25), radius: 5 });
+  add(doc, { id: 'h2', type: 'circle', center: pt(75, 25), radius: 8 });
+  return doc;
+}
+
+const SOURCES = ['b', 'r', 't', 'l', 'h1', 'h2'];
+
+function linked(doc = plate(), ids = SOURCES, mode: IsoLinkDef['mode'] = 'iso-top', offset = pt(200, 0)) {
+  const prep = previewIsoLink(doc, ids, mode);
+  const made = commitIsoLink(doc, prep.link, offset);
+  expect(made.link).toBeDefined();
+  return { doc: made.doc, link: made.link! };
+}
+
+/** One committed edit, exactly like commitDocChange: the patch, then the sync. */
+function commit(prev: CadDocument, patch: (d: CadDocument) => CadDocument) {
+  return syncIsoLinks(prev, patch(prev));
+}
+
+const mapEntities = (doc: CadDocument, fn: (e: CadEntity) => CadEntity): CadDocument => ({ ...doc, entities: doc.entities.map(fn) });
+const byId = (doc: CadDocument, id: string) => doc.entities.find((e) => e.id === id)!;
+const members = (doc: CadDocument, linkId: string) => doc.entities.filter((e) => isIsoLinkMember(e, linkId));
+
+function expectedMembers(doc: CadDocument, link: IsoLinkDef) {
+  return buildIsoLinkMembers(link, new Map(doc.entities.map((e) => [e.id, e])), doc);
+}
+
+describe('ISOLINK — linked view creation', () => {
+  it('creates members with deterministic ids, a fixed origin and the placement offset', () => {
+    const { doc, link } = linked();
+    const m = members(doc, link.id);
+    expect(m).toHaveLength(6);
+    expect(m.map((e) => e.id)).toEqual(SOURCES.map((s) => isoMemberId(link.id, s, 0)));
+    expect(link.sourceOrigin).toEqual({ x: 50, y: 25 });
+    expect(link.placementOffset).toEqual({ x: 200, y: 0 });
+    // Holes become ellipses; the projection is the ISOPROJECT projection about the fixed origin, then offset.
+    const hole = byId(doc, isoMemberId(link.id, 'h1', 0));
+    expect(hole.type).toBe('ellipse');
+    const ref = projectEntityToPieces2D(byId(doc, 'h1'), { origin: link.sourceOrigin, mode: 'iso-top', cylinderRadius: 100 })[0];
+    expect((hole as { center: { x: number } }).center.x).toBeCloseTo((ref as { center: { x: number } }).center.x + 200, 9);
+  });
+
+  it('a second sync with nothing changed is a no-op (same document object)', () => {
+    const { doc } = linked();
+    expect(syncIsoLinks(doc, doc).doc).toBe(doc);
+    const touched = { ...doc, entities: [...doc.entities] };
+    expect(syncIsoLinks(doc, touched).doc).toBe(touched);
+  });
+});
+
+describe('ISOLINK — edits of the originals update the view in the same commit', () => {
+  it('MOVE one hole: only its member changes, ids stay, the rest of the view does not jump', () => {
+    const { doc, link } = linked();
+    const before = members(doc, link.id);
+    const res = commit(doc, (d) => mapEntities(d, (e) => (e.id === 'h1' ? translateEntity(e, 10, 5) : e)));
+    const after = members(res.doc, link.id);
+    expect(after.map((e) => e.id)).toEqual(before.map((e) => e.id));
+    for (let i = 0; i < before.length; i++) {
+      if (before[i].id === isoMemberId(link.id, 'h1', 0)) expect(after[i]).not.toEqual(before[i]);
+      else expect(after[i]).toBe(before[i]);
+    }
+    expect(getIsoLink(res.doc, link.id)!.sourceOrigin).toEqual(link.sourceOrigin);
+    expect(after).toEqual(expectedMembers(res.doc, getIsoLink(res.doc, link.id)!));
+    expect(res.warnings).toEqual([]);
+  });
+
+  it('STRETCH and SCALE of originals regenerate the projection', () => {
+    const { doc, link } = linked();
+    const stretched = commit(doc, (d) =>
+      mapEntities(d, (e) => (e.id === 'r' || e.id === 'b' || e.id === 't' ? stretchEntity(e, { minX: 90, minY: -1, maxX: 110, maxY: 51 }, pt(20, 0)) : e)),
+    );
+    const l2 = getIsoLink(stretched.doc, link.id)!;
+    expect(members(stretched.doc, link.id)).toEqual(expectedMembers(stretched.doc, l2));
+    expect((byId(stretched.doc, 'r') as LineEntity).p1.x).toBe(120);
+    const scaled = commit(stretched.doc, (d) => mapEntities(d, (e) => (e.id === 'h2' ? scaleEntity(e, pt(75, 25), 2) : e)));
+    expect(members(scaled.doc, link.id)).toEqual(expectedMembers(scaled.doc, getIsoLink(scaled.doc, link.id)!));
+  });
+
+  it('moving ALL originals together leaves the view where it is', () => {
+    const { doc, link } = linked();
+    const before = members(doc, link.id);
+    const res = commit(doc, (d) => mapEntities(d, (e) => (SOURCES.includes(e.id) ? translateEntity(e, 300, -40) : e)));
+    const l2 = getIsoLink(res.doc, link.id)!;
+    expect(l2.sourceOrigin).toEqual({ x: 350, y: -15 });
+    const after = members(res.doc, link.id);
+    for (let i = 0; i < before.length; i++) expect(after[i]).toEqual(before[i]);
+  });
+
+  it('a layer change of an original moves its member to that layer', () => {
+    const { doc, link } = linked();
+    doc.layers.push({ ...doc.layers[0], name: 'HOLES' });
+    const res = commit(doc, (d) => mapEntities(d, (e) => (e.id === 'h2' ? { ...e, layer: 'HOLES' } : e)));
+    expect(byId(res.doc, isoMemberId(link.id, 'h2', 0)).layer).toBe('HOLES');
+  });
+
+  it('deleting one original removes its member; deleting all originals removes the view and the link', () => {
+    const { doc, link } = linked();
+    const one = commit(doc, (d) => ({ ...d, entities: d.entities.filter((e) => e.id !== 'h1') }));
+    expect(members(one.doc, link.id)).toHaveLength(5);
+    expect(getIsoLink(one.doc, link.id)!.sourceIds).not.toContain('h1');
+    const all = commit(one.doc, (d) => ({ ...d, entities: d.entities.filter((e) => !SOURCES.includes(e.id)) }));
+    expect(all.doc.entities).toHaveLength(0);
+    expect(all.doc.isoLinks).toBeUndefined();
+    expect(all.warnings).toContain(ISOLINK_MSG.sourcesDeleted);
+  });
+
+  it('a dimension on the view keeps its reference while the original changes', () => {
+    const { doc, link } = linked();
+    const edgeId = isoMemberId(link.id, 'b', 0);
+    const edge = byId(doc, edgeId) as LineEntity;
+    add(doc, {
+      id: 'dim', type: 'dimension', dimType: 'aligned', p1: edge.p1, p2: edge.p2, textPos: pt(edge.p1.x, edge.p1.y - 10),
+      assocRef1: { entityId: edgeId, pointRole: 'p1' }, assocRef2: { entityId: edgeId, pointRole: 'p2' },
+    } as never);
+    const res = commit(doc, (d) => mapEntities(d, (e) => (e.id === 'b' ? { ...(e as LineEntity), p2: pt(120, 0) } : e)));
+    const synced = syncAssociativeDimensions(res.doc);
+    const dim = byId(synced, 'dim') as unknown as { assocRef1: { entityId: string }; p2: { x: number; y: number } };
+    expect(dim.assocRef1.entityId).toBe(edgeId);
+    const moved = byId(synced, edgeId) as LineEntity;
+    expect(dim.p2.x).toBeCloseTo(moved.p2.x, 6);
+    expect(dim.p2.y).toBeCloseTo(moved.p2.y, 6);
+  });
+});
+
+describe('ISOLINK — TRIM / BREAK / FILLET pieces and blocks', () => {
+  it('TRIM: the remaining piece of a trimmed original stays in the view', () => {
+    const doc = plate();
+    add(doc, { id: 'cut', type: 'line', p1: pt(-10, 30), p2: pt(110, 30) });
+    const { doc: d0, link } = linked(doc, SOURCES);
+    const target = byId(d0, 'r');
+    const res0 = trimEntityAtPoint(d0, target, pt(100, 45));
+    expect(res0).not.toBeNull();
+    const res = commit(d0, (d) => ({
+      ...d,
+      entities: [...d.entities.filter((e) => !res0!.removeIds.includes(e.id)), ...res0!.addEntities],
+    }));
+    const l2 = getIsoLink(res.doc, link.id)!;
+    for (const piece of res0!.addEntities) expect(l2.sourceIds).toContain(piece.id);
+    expect(members(res.doc, link.id)).toEqual(expectedMembers(res.doc, l2));
+    expect(l2.sourceIds).not.toContain('cut');
+  });
+
+  it('BREAK: both halves of a broken original are adopted', () => {
+    const { doc, link } = linked();
+    const pieces = breakEntityAtPoints(byId(doc, 'b'), pt(40, 0), pt(60, 0))!;
+    expect(pieces.length).toBe(2);
+    const res = commit(doc, (d) => ({ ...d, entities: [...d.entities.filter((e) => e.id !== 'b'), ...pieces] }));
+    const l2 = getIsoLink(res.doc, link.id)!;
+    expect(l2.sourceIds).toEqual(expect.arrayContaining(pieces.map((p) => p.id)));
+    expect(members(res.doc, link.id)).toHaveLength(7);
+  });
+
+  it('FILLET: the new rounding arc between two originals is adopted (ellipse arc in the view)', () => {
+    const { doc, link } = linked();
+    const f = filletTwoLines(byId(doc, 'b') as LineEntity, byId(doc, 'r') as LineEntity, 10, pt(90, 0), pt(100, 10))!;
+    expect(f.arc).not.toBeNull();
+    const arc = { ...makeBaseProps(doc), ...f.arc!, id: 'arc1' } as CadEntity;
+    const res = commit(doc, (d) => ({
+      ...d,
+      entities: [...d.entities.map((e) => (e.id === 'b' ? f.updated1 : e.id === 'r' ? f.updated2 : e)), arc],
+    }));
+    const l2 = getIsoLink(res.doc, link.id)!;
+    expect(l2.sourceIds).toContain('arc1');
+    const arcMember = byId(res.doc, isoMemberId(link.id, 'arc1', 0));
+    expect(arcMember.type).toBe('ellipse');
+  });
+
+  it('a new unrelated object is NOT adopted', () => {
+    const { doc, link } = linked();
+    const res = commit(doc, (d) => ({ ...d, entities: [...d.entities, { ...makeBaseProps(d), id: 'free', type: 'circle', center: pt(500, 500), radius: 3 } as CadEntity] }));
+    expect(getIsoLink(res.doc, link.id)!.sourceIds).not.toContain('free');
+  });
+
+  it('block originals: a new hole saved in the block updates the view', () => {
+    const doc = createBlankDocument('IsoLinkBlock', 'mm');
+    doc.blocks.PLATE = {
+      name: 'PLATE', basePoint: pt(0, 0),
+      entities: [{ ...makeBaseProps(doc), id: 'pb', type: 'polyline', closed: true, vertices: [pt(0, 0), pt(80, 0), pt(80, 40), pt(0, 40)] } as CadEntity],
+    } as never;
+    add(doc, { id: 'ins', type: 'insert', blockName: 'PLATE', position: pt(10, 10), rotation: 0, scaleX: 1, scaleY: 1 } as never);
+    const { doc: d0, link } = linked(doc, ['ins']);
+    expect(members(d0, link.id)).toHaveLength(1);
+    const res = commit(d0, (d) => ({
+      ...d,
+      blocks: {
+        ...d.blocks,
+        PLATE: { ...d.blocks.PLATE, entities: [...d.blocks.PLATE.entities, { ...makeBaseProps(d), id: 'hole', type: 'circle', center: pt(40, 20), radius: 6 } as CadEntity] },
+      },
+    }));
+    const m = members(res.doc, link.id);
+    expect(m.map((e) => e.id)).toEqual([isoMemberId(link.id, 'ins', 0), isoMemberId(link.id, 'ins', 1)]);
+    expect(m[1].type).toBe('ellipse');
+  });
+});
+
+describe('ISOLINK — editing the view itself', () => {
+  it('moving the WHOLE view keeps the link and only changes the placement offset', () => {
+    const { doc, link } = linked();
+    const ids = new Set(isoLinkMemberIds(doc, link.id));
+    const res = commit(doc, (d) => mapEntities(d, (e) => (ids.has(e.id) ? translateEntity(e, 0, 80) : e)));
+    expect(res.warnings).toEqual([]);
+    const l2 = getIsoLink(res.doc, link.id)!;
+    expect(l2.placementOffset.x).toBeCloseTo(200, 9);
+    expect(l2.placementOffset.y).toBeCloseTo(80, 9);
+    // …and later edits of the originals still update the moved view in its new place.
+    const next = commit(res.doc, (d) => mapEntities(d, (e) => (e.id === 'h1' ? translateEntity(e, 5, 0) : e)));
+    expect(members(next.doc, link.id)).toEqual(expectedMembers(next.doc, getIsoLink(next.doc, link.id)!));
+  });
+
+  it('moving the originals and the view together moves both by the same distance', () => {
+    const { doc, link } = linked();
+    const ids = new Set([...SOURCES, ...isoLinkMemberIds(doc, link.id)]);
+    const before = members(doc, link.id);
+    const res = commit(doc, (d) => mapEntities(d, (e) => (ids.has(e.id) ? translateEntity(e, 30, 30) : e)));
+    const after = members(res.doc, link.id);
+    expect(res.warnings).toEqual([]);
+    for (let i = 0; i < before.length; i++) expect(after[i]).toEqual(translateEntity(before[i], 30, 30));
+  });
+
+  it('a partial edit of the view is undone with a warning and offers the link actions', () => {
+    const { doc, link } = linked();
+    const id = isoMemberId(link.id, 'h1', 0);
+    const before = members(doc, link.id);
+    const moved = commit(doc, (d) => mapEntities(d, (e) => (e.id === id ? translateEntity(e, 4, 4) : e)));
+    expect(moved.warnings).toContain(ISOLINK_MSG.blocked);
+    expect(moved.blockedLinkId).toBe(link.id);
+    expect(members(moved.doc, link.id)).toEqual(before);
+    const recolored = commit(doc, (d) => mapEntities(d, (e) => (e.id === id ? { ...e, color: '#ff0000' } : e)));
+    expect(recolored.blockedLinkId).toBe(link.id);
+    expect(byId(recolored.doc, id).color).toBe(before.find((e) => e.id === id)!.color);
+    const erasedOne = commit(doc, (d) => ({ ...d, entities: d.entities.filter((e) => e.id !== id) }));
+    expect(members(erasedOne.doc, link.id)).toEqual(before);
+  });
+
+  it('deleting the whole view removes the link and keeps the originals', () => {
+    const { doc, link } = linked();
+    const res = commit(doc, (d) => ({ ...d, entities: d.entities.filter((e) => !isIsoLinkMember(e)) }));
+    expect(res.doc.isoLinks).toBeUndefined();
+    expect(res.doc.entities.map((e) => e.id)).toEqual(SOURCES);
+    expect(res.warnings).toContain(ISOLINK_MSG.viewDeleted);
+  });
+
+  it('a COPY of a view object is a free object (marker removed)', () => {
+    const { doc, link } = linked();
+    const src = byId(doc, isoMemberId(link.id, 'h2', 0));
+    const res = commit(doc, (d) => ({ ...d, entities: [...d.entities, { ...translateEntity(src, 0, 100), id: 'copy1' }] }));
+    expect(byId(res.doc, 'copy1').isoLinkId).toBeUndefined();
+    expect(members(res.doc, link.id)).toHaveLength(6);
+  });
+});
+
+describe('ISOLINK — link actions and the cycle guard', () => {
+  it('Switch projection keeps ids and the placement; Break link leaves plain geometry', () => {
+    const { doc, link } = linked();
+    const ids = isoLinkMemberIds(doc, link.id);
+    const left = setIsoLinkProjection(doc, link.id, 'iso-left');
+    expect(getIsoLink(left, link.id)!.mode).toBe('iso-left');
+    expect(isoLinkMemberIds(left, link.id)).toEqual(ids);
+    expect(syncIsoLinks(doc, left).doc.entities).toEqual(left.entities);
+    const broken = breakIsoLink(left, link.id);
+    expect(broken.isoLinks).toBeUndefined();
+    expect(broken.entities.some((e) => e.isoLinkId)).toBe(false);
+    expect(broken.entities.map((e) => e.id)).toEqual(left.entities.map((e) => e.id));
+  });
+
+  it('Add originals (a new hole) and Remove originals; the last original cannot be removed', () => {
+    const { doc, link } = linked();
+    add(doc, { id: 'h3', type: 'circle', center: pt(50, 40), radius: 3 });
+    const added = addIsoLinkSources(doc, link.id, ['h3']);
+    expect(added.changed).toBe(1);
+    expect(byId(added.doc, isoMemberId(link.id, 'h3', 0)).type).toBe('ellipse');
+    const removed = removeIsoLinkSources(added.doc, link.id, ['h1', 'h3']);
+    expect(removed.changed).toBe(2);
+    expect(members(removed.doc, link.id)).toHaveLength(5);
+    const none = removeIsoLinkSources(removed.doc, link.id, getIsoLink(removed.doc, link.id)!.sourceIds);
+    expect(none.changed).toBe(0);
+    expect(none.refused.join(' ')).toMatch(/at least one original/);
+  });
+
+  it('chains are allowed, loops are refused, and a hand-made loop never hangs the sync', () => {
+    const a = linked();
+    const prepB = previewIsoLink(a.doc, isoLinkMemberIds(a.doc, a.link.id), 'iso-right');
+    const b = commitIsoLink(a.doc, prepB.link, pt(0, 300));
+    expect(b.link).toBeDefined();
+    // Editing an original of A updates A, and B (made from A) follows in the same commit.
+    const res = commit(b.doc, (d) => mapEntities(d, (e) => (e.id === 'h1' ? translateEntity(e, 5, 5) : e)));
+    expect(members(res.doc, b.link!.id)).toEqual(expectedMembers(res.doc, getIsoLink(res.doc, b.link!.id)!));
+    // A cannot use B's objects as originals.
+    const loop = addIsoLinkSources(b.doc, a.link.id, isoLinkMemberIds(b.doc, b.link!.id));
+    expect(loop.changed).toBe(0);
+    expect(loop.refused.join(' ')).toMatch(/loop/);
+    // A file with a loop: reported, not regenerated, no crash.
+    const bad = { ...b.doc, isoLinks: b.doc.isoLinks!.map((l) => (l.id === a.link.id ? { ...l, sourceIds: [...l.sourceIds, ...isoLinkMemberIds(b.doc, b.link!.id)] } : l)) };
+    const out = syncIsoLinks(b.doc, bad);
+    expect(out.warnings).toContain(ISOLINK_MSG.cycle);
+  });
+});
+
+describe('ISOLINK — files: .f2d keeps the link, DXF / DWG / PDF contain plain 2D only', () => {
+  it('.f2d round-trip keeps link and members, and the reopened link still updates', () => {
+    const { doc, link } = linked();
+    const back = deserializeProject(serializeProject(doc));
+    expect(back.isoLinks).toEqual(doc.isoLinks);
+    expect(isoLinkMemberIds(back, link.id)).toEqual(isoLinkMemberIds(doc, link.id));
+    const res = commit(back, (d) => mapEntities(d, (e) => (e.id === 'h2' ? translateEntity(e, -10, 0) : e)));
+    expect(members(res.doc, link.id)).toEqual(expectedMembers(res.doc, getIsoLink(res.doc, link.id)!));
+  });
+
+  it('malformed links in a file are dropped, the drawing still opens', () => {
+    expect(sanitizeIsoLinks([{ id: 'x', mode: 'nope', sourceIds: [], sourceOrigin: pt(0, 0), placementOffset: pt(0, 0) }, 5, null])).toBeUndefined();
+    const { doc } = linked();
+    const json = JSON.parse(serializeProject(doc));
+    json.document.isoLinks.push({ id: 'bad', mode: 'iso-top', sourceIds: 'h1', sourceOrigin: { x: 'a' }, placementOffset: {} });
+    const back = deserializeProject(JSON.stringify(json));
+    expect(back.isoLinks).toHaveLength(1);
+  });
+
+  it('DXF, DWG and PDF exports do not leak the link', () => {
+    const { doc, link } = linked();
+    const dxf = writeDxf(doc);
+    expect(dxf).not.toContain(link.id);
+    expect(dxf).not.toMatch(/isoLink/i);
+    expect((dxf.match(/\nELLIPSE\r?\n/g) ?? []).length).toBe(2);
+    const dwg = writeDwgR2000WithReport(doc).bytes;
+    const dwgText = Array.from(dwg, (c) => String.fromCharCode(c)).join('');
+    expect(dwgText).not.toContain(link.id);
+    expect(dwgText).not.toMatch(/isoLink/i);
+    const pdf = exportDocumentToPdf(doc, doc.layouts[0]);
+    const pdfText = Array.from(pdf, (c) => String.fromCharCode(c)).join('');
+    expect(pdfText).not.toContain(link.id);
+    expect(pdfText.startsWith('%PDF')).toBe(true);
+  });
+});

@@ -1,0 +1,161 @@
+// Suite 08 — Linked Iso Views (ISOLINK, Preview). Mouse-first L3 workflow:
+// verb-first + noun-first creation with a following ghost, the view updating in the same undo step
+// when the originals change, a blocked edit of the view opening the 1-click actions, Break link and Undo.
+export default {
+  id: 'linked_iso_views',
+  title: 'Linked Iso Views: ghost placement, live update in one undo step, blocked view edit -> Switch / Break, Esc/Undo',
+  commands: ['ISOLINK'],
+  async run(ctx) {
+    const { assert, submitCli, recordStep, getActiveDoc, worldToPagePoint, clickRibbonTab, waitRaf } = ctx;
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
+      const { page, context, guards } = await ctx.openWorkflowPage({ viewport, enablePreview: true });
+      const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+      const doc = () => getActiveDoc(page);
+      const esc = async () => {
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+      };
+      const chip = async (label) => {
+        await page.locator('.cli-opt-chip', { hasText: label }).first().click();
+        await waitRaf(page);
+      };
+      const clickWorld = async (x, y, shift = false) => {
+        const p = await worldToPagePoint(page, x, y);
+        if (shift) await page.keyboard.down('Shift');
+        await page.mouse.click(p.x, p.y);
+        if (shift) await page.keyboard.up('Shift');
+        await waitRaf(page);
+      };
+      const moveWorld = async (x, y) => {
+        const p = await worldToPagePoint(page, x, y);
+        await page.mouse.move(p.x, p.y, { steps: 3 });
+        await waitRaf(page);
+      };
+      const tool = async () => {
+        const btn = page.locator('.cad-ribbon-strip [data-ribbon-cmd="ISOLINK"]').first();
+        await btn.scrollIntoViewIfNeeded();
+        await btn.click();
+        await waitRaf(page);
+      };
+      const members = (d) => d.entities.filter((e) => e.isoLinkId);
+      const ellipse = (d) => members(d).find((e) => e.type === 'ellipse');
+      const onEllipse = (el) => [el.center.x + el.rx * Math.cos(el.rotation), el.center.y + el.rx * Math.sin(el.rotation)];
+      const modalOpen = () => page.locator('[role="dialog"]:visible').count();
+      const tag = String(viewport.width);
+      try {
+        await ctx.startBlankViaRibbon(page);
+        for (const c of ['LINE', '0,0', '100,0', '']) await submitCli(page, c);
+        for (const c of ['LINE', '100,0', '100,50', '']) await submitCli(page, c);
+        for (const c of ['CIRCLE', '25,25', '5']) await submitCli(page, c);
+        for (const c of ['ZOOM', 'W', '-60,-160', '460,160']) await submitCli(page, c);
+        await esc();
+        await clickRibbonTab(page, 'Power Edit');
+
+        await recordStep('Linked Iso View', 'Ribbon > Power Edit > Linked Iso View', `Verb-First + ghost (${tag})`, async () => {
+          const before = await doc();
+          const depth = (await summary()).undoDepth;
+          await tool();
+          let s = await summary();
+          assert(s.activeCommand?.name === 'ISOLINK' && s.activeCommand.mode === 'SELECT', 'verb-first asks for objects on the canvas');
+          await clickWorld(50, 0);
+          await clickWorld(100, 25);
+          await clickWorld(30, 25);
+          await submitCli(page, '');
+          s = await summary();
+          assert(s.activeCommand?.mode === 'MODE', 'Enter goes to the projection chips');
+          await chip(/^Iso Top$/);
+          assert((await summary()).activeCommand?.mode === 'PLACE', 'the view follows the mouse (ghost)');
+          await moveWorld(300, 0);
+          assert((await summary()).undoDepth === depth, 'ghost created history');
+          assert((await doc()).entities.length === before.entities.length, 'ghost edited the drawing');
+          await esc();
+          assert((await doc()).entities.length === before.entities.length && !(await doc()).isoLinks?.length, 'Esc leaves no orphans');
+
+          await tool();
+          for (const [x, y] of [[50, 0], [100, 25], [30, 25]]) await clickWorld(x, y);
+          await submitCli(page, '');
+          await chip(/^Iso Top$/);
+          await moveWorld(300, 0);
+          await clickWorld(300, 0);
+          const after = await doc();
+          s = await summary();
+          assert(after.isoLinks?.length === 1, 'one link stored in the drawing');
+          assert(members(after).length === 3, `three projected objects, got ${members(after).length}`);
+          assert(s.undoDepth === depth + 1, 'placement is one undo step');
+          assert(!s.activeCommand, 'command finished after the click');
+          assert((await modalOpen()) === 0, 'no modal covers the result');
+          const el = ellipse(after);
+          assert(el && Math.hypot(el.center.x - 50, el.center.y - 25) > 150, 'view placed away from the originals');
+          return 'Ribbon, verb-first pick, chips, ghost without history, Esc clean, click places one undo step';
+        });
+
+        await recordStep('Linked Iso View', 'MOVE an original hole', `Same undo step (${tag})`, async () => {
+          const before = await doc();
+          const elBefore = ellipse(before);
+          const ids = members(before).map((e) => e.id).sort();
+          const depth = (await summary()).undoDepth;
+          await esc();
+          await clickWorld(30, 25);
+          for (const c of ['MOVE', '25,25', '@15,0']) await submitCli(page, c);
+          await esc();
+          const after = await doc();
+          const circle = after.entities.find((e) => e.type === 'circle');
+          assert(Math.abs(circle.center.x - 40) < 1e-6, 'hole moved');
+          const elAfter = ellipse(after);
+          assert(Math.abs(elAfter.center.x - elBefore.center.x) > 5, 'iso view followed the hole');
+          assert(JSON.stringify(members(after).map((e) => e.id).sort()) === JSON.stringify(ids), 'member ids stayed stable');
+          assert((await summary()).undoDepth === depth + 1, 'move + view update share one undo step');
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          const undone = await doc();
+          assert(Math.abs(undone.entities.find((e) => e.type === 'circle').center.x - 25) < 1e-6, 'Undo moved the hole back');
+          assert(Math.hypot(ellipse(undone).center.x - elBefore.center.x, ellipse(undone).center.y - elBefore.center.y) < 1e-6,
+            'one Undo reverts the hole and the view together');
+          return 'Hole moved, view followed with stable ids, one Ctrl+Z reverts both';
+        });
+
+        await recordStep('Linked Iso View', 'Erase part of the view', `Blocked -> 1-click actions (${tag})`, async () => {
+          const before = await doc();
+          const el = ellipse(before);
+          await esc();
+          await clickWorld(...onEllipse(el));
+          await submitCli(page, 'ERASE');
+          await waitRaf(page);
+          const after = await doc();
+          assert(members(after).length === members(before).length, 'view edit was undone, not half-applied');
+          const s = await summary();
+          assert(s.lastLogs.some((l) => /linked to its originals/.test(l)), 'clear explanation shown');
+          assert(s.activeCommand?.name === 'ISOLINK' && s.activeCommand.mode === 'MANAGE', 'actions offered right away (no dead end)');
+          await chip(/^Switch projection$/);
+          await chip(/^Iso Left$/);
+          const switched = await doc();
+          assert(switched.isoLinks[0].mode === 'iso-left', 'projection switched');
+          assert(members(switched).length === 3 && (await modalOpen()) === 0, 'view stays visible after switching');
+          return 'Partial erase reverted with guidance, actions chips opened, Switch projection in two clicks';
+        });
+
+        await recordStep('Linked Iso View', 'Select view > Linked Iso View', `Noun-First Break link + Undo (${tag})`, async () => {
+          await esc();
+          const before = await doc();
+          const el = ellipse(before);
+          await clickWorld(...onEllipse(el));
+          await tool();
+          assert((await summary()).activeCommand?.mode === 'MANAGE', 'noun-first: selected view opens its actions');
+          await chip(/^Break link$/);
+          const broken = await doc();
+          assert(!broken.isoLinks?.length && members(broken).length === 0, 'link broken, view is plain geometry');
+          assert(broken.entities.length === before.entities.length, 'no geometry lost when breaking');
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          assert((await doc()).isoLinks?.length === 1, 'Undo links the view again');
+          return 'Noun-first view selection -> Break link, one Undo restores the link';
+        });
+
+        assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
+      } finally {
+        await context.close();
+      }
+    }
+  },
+};

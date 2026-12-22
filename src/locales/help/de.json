@@ -1073,6 +1073,34 @@
         "LANGUAGE schaltet die Kern-Benutzeroberfläche zwischen den verfügbaren Sprachen um, während alle internationalen CAD-Befehle aktiv bleiben."
       ]
     },
+    "linked-iso-views": {
+      "title": "Verknüpfte Iso-Ansichten (ISOLINK, Vorschau)",
+      "summary": "Erstellen Sie eine Iso-Ansicht, die mit ihren 2D-Originalen verknüpft bleibt: Verschieben, strecken, skalieren, abrunden, stutzen oder löschen Sie die Originale oder fügen Sie eine Bohrung hinzu, und die Ansicht wird im selben Strg+Z-Schritt aktualisiert.",
+      "keywords": [
+        "isolink",
+        "verknüpfte iso",
+        "assoziativ",
+        "live-link",
+        "iso-ansicht",
+        "isometrisch",
+        "isoproject",
+        "projektion",
+        "verknüpfung lösen"
+      ],
+      "steps": [
+        "Aktivieren Sie Einstellungen -> Vorschau- / Experimentelle Funktionen anzeigen, öffnen Sie die Registerkarte Power-Edit und klicken Sie auf Verknüpfte Iso-Ansicht (oder geben Sie ISOLINK ein).",
+        "Wählen Sie zuerst die Originale, oder klicken Sie zuerst auf die Schaltfläche, klicken Sie die Originale auf der Zeichenfläche an und drücken Sie Enter.",
+        "Wählen Sie eine Projektion (Iso oben, Iso links, Iso rechts, Dimetrisch, Kabinett, Kavalier oder Zylinder). Die Ansicht folgt der Maus: Klicken Sie zum Platzieren, oder drücken Sie Enter, um sie neben die Originale zu legen.",
+        "Bearbeiten Sie die Originale wie gewohnt: Die Ansicht wird im selben Rückgängig-Schritt aktualisiert. Teile aus Stutzen, Bruch oder Abrunden werden automatisch zu Originalen. Verschieben Sie die ganze Ansicht frei; sie bleibt verknüpft.",
+        "Wählen Sie die Ansicht (oder klicken Sie sie nach dem Start von Verknüpfte Iso-Ansicht an), um die Projektion zu wechseln, Originale hinzuzufügen (z. B. eine neue Bohrung), Originale zu entfernen, Originale auszuwählen oder die Verknüpfung zu lösen.",
+        "Wird nur ein Teil einer verknüpften Ansicht bearbeitet, wird das mit einer Meldung rückgängig gemacht, und dieselben Auswahlmöglichkeiten erscheinen. Verknüpfung lösen macht die Ansicht zu normaler Geometrie."
+      ],
+      "tips": [
+        "Der Projektionsursprung ist fest, daher lässt eine neue oder verschobene Bohrung den Rest der Ansicht nie springen. Werden alle Originale gemeinsam verschoben, bleibt die Ansicht, wo sie ist.",
+        "Blöcke können Originale sein: Das Speichern einer Änderung im Blockeditor aktualisiert die verknüpften Ansichten.",
+        "DXF-, DWG- und PDF-Exporte enthalten nur reine 2D-Geometrie; die Verknüpfung selbst wird nur in .f2d-Zeichnungen gespeichert."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Teile trennen (Split Parts)",
       "summary": "Teilen Sie Kundentafeln mit mehreren Bauteilen automatisch in einzelne DXF-/DWG-/F2D-/SVG-Dateien auf und löschen oder übertragen Sie Material- und Stückzahltexte direkt in freie benutzerdefinierte Eigenschaftsfelder.",

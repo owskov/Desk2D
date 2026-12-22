@@ -1054,6 +1054,34 @@
         "LANGUAGE växlar gränssnittsspråk samtidigt som alla internationella CAD-kommandon förblir aktiva."
       ]
     },
+    "linked-iso-views": {
+      "title": "Länkade iso-vyer (ISOLINK, förhandsversion)",
+      "summary": "Skapa en iso-vy som förblir länkad till 2D-originalen: flytta, sträck, skala, avrunda, trimma eller radera originalen, eller lägg till ett hål, så uppdateras vyn i samma Ctrl+Z-steg.",
+      "keywords": [
+        "isolink",
+        "länkad iso",
+        "associativ",
+        "levande länk",
+        "iso-vy",
+        "isometrisk",
+        "isoproject",
+        "projektion",
+        "bryt länk"
+      ],
+      "steps": [
+        "Slå på Inställningar -> Visa förhands- / experimentella funktioner, öppna fliken Snabbredigering och klicka på Länkad iso-vy (eller skriv ISOLINK).",
+        "Markera originalen först, eller klicka först på knappen, klicka på originalen på ritytan och tryck Enter.",
+        "Välj en projektion (Iso topp, Iso vänster, Iso höger, Dimetrisk, Kabinett, Kavaljer eller Cylinder). Vyn följer musen: klicka för att placera den, eller tryck Enter för att lägga den bredvid originalen.",
+        "Redigera originalen som vanligt: vyn uppdateras i samma ångra-steg. Delar från Trimma, Bryt eller Avrundning blir automatiskt original. Flytta hela vyn fritt; den förblir länkad.",
+        "Markera vyn (eller klicka på den efter att du startat Länkad iso-vy) för att byta projektion, lägga till original (till exempel ett nytt hål), ta bort original, markera originalen eller bryta länken.",
+        "Redigerar du bara en del av en länkad vy ångras det med ett meddelande och samma val visas. Bryt länk gör vyn till vanlig geometri."
+      ],
+      "tips": [
+        "Projektionens origo ligger fast, så ett nytt eller flyttat hål får aldrig resten av vyn att hoppa. Flyttar du alla original tillsammans stannar vyn där den är.",
+        "Block kan vara original: sparar du en ändring i blockredigeraren uppdateras de länkade vyerna.",
+        "DXF-, DWG- och PDF-export innehåller bara vanlig 2D-geometri; själva länken sparas bara i .f2d-ritningar."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Dela upp detaljer",
       "summary": "Dela automatiskt kundark med flera detaljer i separata DXF-/DWG-/F2D-/SVG-filer samtidigt som material- och antalstext raderas eller flyttas till fria egna egenskapsfält.",

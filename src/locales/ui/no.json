@@ -4356,5 +4356,13 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurve i det punktet — klikk på en linje, polylinje, bue, sirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Velg kildeobjekt(er) og en gyldig banekurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Matrisen finnes ikke lenger.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer).",
+  "Linked Iso View": "Koblet iso-visning",
+  "cmdLabel::Linked Iso View": "Koblet iso-visning",
+  "powerEditLabel::Linked Iso View": "Koblet iso-visning",
+  "Linked Views": "Koblede visninger",
+  "powerEditWhen::Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link.": "Lag en iso-visning som forblir koblet til originalene: rediger originalene, så følger visningen etter. Merk visningen for å bytte projeksjon, legge til eller fjerne originaler eller bryte koblingen.",
+  "featureGroup::Linked Iso Views": "Koblede iso-visninger",
+  "featureGroupSummary::Iso views that stay linked to their originals and update in the same undo step. Switch projection, add or remove originals or break the link with one click.": "Iso-visninger som forblir koblet til originalene og oppdateres i samme angre-trinn. Bytt projeksjon, legg til eller fjern originaler eller bryt koblingen med ett klikk.",
+  "cmdDesc::Linked iso view: like ISOPROJECT, but the view updates itself in the same undo step when the originals change.": "Koblet iso-visning: som ISOPROJECT, men visningen oppdaterer seg selv i samme angre-trinn når originalene endres."
 }

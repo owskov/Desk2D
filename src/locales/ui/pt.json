@@ -4356,5 +4356,13 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Nenhuma curva nesse ponto — clique em uma linha, polilinha, arco, círculo ou spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecione os objetos de origem e uma curva de caminho válida.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: A matriz não existe mais.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens).",
+  "Linked Iso View": "Vista iso ligada",
+  "cmdLabel::Linked Iso View": "Vista iso ligada",
+  "powerEditLabel::Linked Iso View": "Vista iso ligada",
+  "Linked Views": "Vistas ligadas",
+  "powerEditWhen::Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link.": "Cria uma vista iso que fica ligada aos originais: edite os originais e a vista acompanha. Selecione a vista para mudar a projeção, adicionar ou remover originais ou quebrar a ligação.",
+  "featureGroup::Linked Iso Views": "Vistas iso ligadas",
+  "featureGroupSummary::Iso views that stay linked to their originals and update in the same undo step. Switch projection, add or remove originals or break the link with one click.": "Vistas iso que ficam ligadas aos originais e são atualizadas no mesmo passo de desfazer. Mude a projeção, adicione ou remova originais ou quebre a ligação com um clique.",
+  "cmdDesc::Linked iso view: like ISOPROJECT, but the view updates itself in the same undo step when the originals change.": "Vista iso ligada: como ISOPROJECT, mas a vista atualiza-se sozinha no mesmo passo de desfazer quando os originais mudam."
 }

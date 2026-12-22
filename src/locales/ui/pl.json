@@ -4356,5 +4356,13 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: W tym miejscu nie ma krzywej — kliknij linię, polilinię, łuk, okrąg lub splajn.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Zaznacz obiekty źródłowe i prawidłową krzywą ścieżki.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Szyk już nie istnieje.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Zaktualizowano szyk (elementy: {count})."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Zaktualizowano szyk (elementy: {count}).",
+  "Linked Iso View": "Połączony widok izo",
+  "cmdLabel::Linked Iso View": "Połączony widok izo",
+  "powerEditLabel::Linked Iso View": "Połączony widok izo",
+  "Linked Views": "Połączone widoki",
+  "powerEditWhen::Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link.": "Tworzy widok izometryczny, który pozostaje połączony z oryginałami: edytuj oryginały, a widok podąża za nimi. Zaznacz widok, aby zmienić rzutowanie, dodać lub usunąć oryginały albo zerwać połączenie.",
+  "featureGroup::Linked Iso Views": "Połączone widoki izo",
+  "featureGroupSummary::Iso views that stay linked to their originals and update in the same undo step. Switch projection, add or remove originals or break the link with one click.": "Widoki izometryczne, które pozostają połączone z oryginałami i aktualizują się w tym samym kroku cofania. Zmień rzutowanie, dodaj lub usuń oryginały albo zerwij połączenie jednym kliknięciem.",
+  "cmdDesc::Linked iso view: like ISOPROJECT, but the view updates itself in the same undo step when the originals change.": "Połączony widok izo: jak ISOPROJECT, ale widok sam się aktualizuje w tym samym kroku cofania, gdy zmieniają się oryginały."
 }

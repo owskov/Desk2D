@@ -1011,6 +1011,34 @@
         "LANGUAGE, tüm uluslararası CAD komutlarını etkin tutarak temel arayüzü İngilizce ile Danca arasında değiştirir."
       ]
     },
+    "linked-iso-views": {
+      "title": "Bağlı izometrik görünümler (ISOLINK, önizleme)",
+      "summary": "2B orijinallerine bağlı kalan bir izometrik görünüm oluşturun: orijinalleri taşıyın, uzatın, ölçekleyin, yuvarlatın, kırpın veya silin ya da bir delik ekleyin; görünüm aynı Ctrl+Z adımında güncellenir.",
+      "keywords": [
+        "isolink",
+        "bağlı iso",
+        "ilişkisel",
+        "canlı bağ",
+        "iso görünüm",
+        "izometrik",
+        "isoproject",
+        "projeksiyon",
+        "bağı kopar"
+      ],
+      "steps": [
+        "Ayarlar -> Önizleme / Deneysel özellikleri göster seçeneğini açın, Power Edit sekmesini açın ve Bağlı izometrik görünüm düğmesine tıklayın (veya ISOLINK yazın).",
+        "Önce orijinalleri seçin ya da önce düğmeye tıklayın, çizim alanında orijinallere tıklayın ve Enter tuşuna basın.",
+        "Bir projeksiyon seçin (Iso üst, Iso sol, Iso sağ, Dimetrik, Kabinet, Kavalyer veya Silindir). Görünüm fareyi izler: yerleştirmek için tıklayın ya da orijinallerin yanına koymak için Enter tuşuna basın.",
+        "Orijinalleri her zamanki gibi düzenleyin: görünüm aynı geri alma adımında güncellenir. Kırp, Böl veya Yuvarlat ile oluşan parçalar otomatik olarak orijinal olur. Görünümün tamamını serbestçe taşıyın; bağlı kalır.",
+        "Projeksiyonu değiştirmek, orijinal eklemek (ör. yeni bir delik), orijinal çıkarmak, orijinalleri seçmek veya bağı koparmak için görünümü seçin (ya da Bağlı izometrik görünümü başlattıktan sonra ona tıklayın).",
+        "Bağlı bir görünümün yalnızca bir kısmını düzenlerseniz değişiklik bir mesajla geri alınır ve aynı seçenekler görünür. Bağı kopar, görünümü sıradan geometriye dönüştürür."
+      ],
+      "tips": [
+        "Projeksiyon orijini sabittir; yeni veya taşınmış bir delik görünümün geri kalanını asla zıplatmaz. Tüm orijinalleri birlikte taşırsanız görünüm yerinde kalır.",
+        "Bloklar orijinal olabilir: Blok düzenleyicide bir değişikliği kaydetmek bağlı görünümleri günceller.",
+        "DXF, DWG ve PDF dışa aktarımları yalnızca sıradan 2B geometri içerir; bağın kendisi yalnızca .f2d çizimlerinde kaydedilir."
+      ]
+    },
     "split-parts-to-files": {
       "title": "Parçaları ayır",
       "summary": "Birden çok parça içeren müşteri paftalarını otomatik olarak ayrı DXF/DWG/F2D/SVG dosyalarına bölün; malzeme ve adet metnini silin veya serbest özel özellik alanlarına taşıyın.",
