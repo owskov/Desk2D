@@ -119,7 +119,7 @@ function spacing(holes: readonly HoleCenter[], center: Point2D): number | undefi
   return 360 / n;
 }
 
-function finish(holes: HoleCenter[], fit: NonNullable<ReturnType<typeof evaluateFit>>, middle?: HoleCenter): PitchCircleResult {
+function finish(holes: HoleCenter[], fit: NonNullable<ReturnType<typeof evaluateFit>>, middle?: HoleCenter): Extract<PitchCircleResult, { ok: true }> {
   return {
     ok: true,
     fit: {
@@ -134,11 +134,9 @@ function noPitch(reason: string): PitchCircleResult {
   return { ok: false, reason, reasonDa: danishBoltHolesText(reason) ?? reason };
 }
 
-/** Find the pitch circle through the hole centres, or say exactly why there is none. */
-export function findPitchCircle(centers: readonly HoleCenter[]): PitchCircleResult {
-  if (centers.length < 3) {
-    return noPitch(`A pitch circle needs at least 3 holes (${centers.length} selected).`);
-  }
+/** The pitch circle through these centres (leaving out one centre in the middle), or null when there is no single one. */
+function fitPattern(centers: readonly HoleCenter[]): Extract<PitchCircleResult, { ok: true }> | 'ambiguous' | null {
+  if (centers.length < 3) return null;
   const all = evaluateFit(centers);
   if (all && all.deviation <= all.tolerance && trustworthy(centers)) return finish([...centers], all);
   // One centre in the middle of the others (centre bore, flange outline) is not part of the pattern.
@@ -153,18 +151,45 @@ export function findPitchCircle(centers: readonly HoleCenter[]): PitchCircleResu
     }
   }
   if (middles.length === 1) return finish(middles[0].holes, middles[0].fit, middles[0].middle);
-  if (middles.length > 1) {
+  return middles.length > 1 ? 'ambiguous' : null;
+}
+
+/** Find the pitch circle through the hole centres, or say exactly why there is none. */
+export function findPitchCircle(centers: readonly HoleCenter[]): PitchCircleResult {
+  if (centers.length < 3) {
+    return noPitch(`A pitch circle needs at least 3 holes (${centers.length} selected).`);
+  }
+  const found = fitPattern(centers);
+  if (found === 'ambiguous') {
     return noPitch('The holes fit more than one pitch circle. Select only the holes of one pattern.');
   }
+  if (found) return found;
+  const all = evaluateFit(centers);
   if (!all) {
     return noPitch('The hole centers lie on a straight line, so there is no pitch circle.');
   }
   if (all.deviation <= all.tolerance) {
     return noPitch('Three holes of different sizes do not define a bolt circle. Select at least 4 holes, or 3 of the same size.');
   }
-  const off = all.worstHole.center;
-  return noPitch(`The holes are not on one circle: the hole at (${fmt(off.x)}, ${fmt(off.y)}) is ${fmt(all.deviation)} off ` +
-    `(tolerance ${fmt(all.tolerance)}). Click it to leave it out, or choose Center marks.`);
+  // Name the one hole whose removal leaves a valid pitch circle, so "click it to leave it out" really works
+  // (User Test r2: the largest least-squares residual can point at the center bore instead). Only a hint: no
+  // pitch circle is drawn until the user leaves the hole out. Without a single such hole, the largest residual.
+  let off = all.worstHole, deviation = all.deviation, tolerance = all.tolerance;
+  if (centers.length >= 4 && centers.length <= 64) {
+    const fixes: { hole: HoleCenter; fit: PitchCircleFit }[] = [];
+    for (const hole of centers) {
+      const rest = fitPattern(centers.filter((c) => c !== hole));
+      if (rest && rest !== 'ambiguous') fixes.push({ hole, fit: rest.fit });
+    }
+    if (fixes.length === 1) {
+      const { hole, fit } = fixes[0];
+      off = hole;
+      deviation = Math.abs(dist(hole.center, fit.center) - fit.radius);
+      tolerance = fit.tolerance;
+    }
+  }
+  return noPitch(`The holes are not on one circle: the hole at (${fmt(off.center.x)}, ${fmt(off.center.y)}) is ${fmt(deviation)} off ` +
+    `(tolerance ${fmt(tolerance)}). Click it to leave it out, or choose Center marks.`);
 }
 
 /** Circles in the given ids: plain circles plus the circles inside selected blocks, in world coordinates. */
@@ -319,6 +344,12 @@ export function startBoltHoles(doc: CadDocument, ids: ReadonlySet<string>, reque
   if (pitch.ok && pitch.fit.middle && mode !== 'marks') {
     notes.push('the center bore is left out of the pitch circle');
     notesDa.push('centerboringen er ikke med i delecirklen');
+  }
+  // Circles with the same center (a bore and the outline around it) count as one hole; say so (User Test r2).
+  const shared = circles.filter((c) => c.radius > 0).length - centers.length;
+  if (shared) {
+    notes.push(`${shared} ${shared === 1 ? 'circle has' : 'circles have'} the same center as another hole and ${shared === 1 ? 'is' : 'are'} counted with it`);
+    notesDa.push(`${shared} ${shared === 1 ? 'cirkel har' : 'cirkler har'} samme centrum som et andet hul og tælles med det`);
   }
   if (ignored) {
     notes.push(`${ignored} object${ignored === 1 ? '' : 's'} that ${ignored === 1 ? 'is' : 'are'} not a circle ignored`);

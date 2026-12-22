@@ -1193,7 +1193,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     onClick={() => props.onOpenDialog('workingDrawing')} />
                   <ToolBtn cmd="DIMLINEAR" label="Linear" />
                 </div>
-                <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" large />
+                {/* Preview adds DimSpace: it shares a column with a small Aligned button, so the full tab stays as wide as before Bolt Holes */}
+                {feat('advanced_annotate_gdt') ? (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" />
+                    <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />
+                  </div>
+                ) : (
+                  <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" large />
+                )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIMANGULAR" label="Angular" />
                   <ToolBtn cmd="DIMRADIUS" label="Radius" />
@@ -1214,11 +1222,6 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="CENTERLINE" label="CtrLine" icon="LINE" />
                   <ToolBtn cmd="BOLTHOLES" label="Bolt Holes" icon="CIRCLE" />
                 </div>
-                {feat('advanced_annotate_gdt') && (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />
-                  </div>
-                )}
               </div>
               <div className="ribbon-group-title">{tr("Dimensions & Centerlines")}</div>
             </div>

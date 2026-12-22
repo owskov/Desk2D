@@ -92,7 +92,7 @@ describe('BOLTHOLES command', () => {
     expect(state.prompt).toContain('the center bore is left out of the pitch circle');
     expect(state.options.find((o) => o.keyword === 'BOTH')?.pressed).toBe(true);
     expect(state.promptDa).toBe('BOLTHOLES Forhåndsvisning · 9 huller · Centermærker + delecirkel Ø150 gennem 8 huller (8 × 45°) · ' +
-      'centerboringen er ikke med i delecirklen · Klik på huller for at tage dem med eller ud. Enter anvender, Esc annullerer.');
+      'centerboringen er ikke med i delecirklen · 1 cirkel har samme centrum som et andet hul og tælles med det · Klik på huller for at tage dem med eller ud. Enter anvender, Esc annullerer.');
     // Live preview: 9 crosses (2 lines each) + the pitch circle, shown without a cursor.
     const preview = computeCommandPreview(state, null, doc);
     expect(preview.entities).toHaveLength(19);
@@ -309,5 +309,35 @@ describe('BOLTHOLES messages in Danish (User Test r1)', () => {
     const logs = allLogs();
     expect(logs).toContain('BOLTHOLES: Nothing added. These center marks are already in the drawing.');
     expect(logs).toContain('BOLTHOLES: Nothing added. This pitch circle is already in the drawing.');
+  });
+});
+
+describe('BOLTHOLES names the right hole and explains shared centers (User Test r2)', () => {
+  it('names the moved hole, not the center bore, when one hole is off the pattern', () => {
+    const doc = createBlankDocument();
+    doc.entities = [circle('bore', 0, 0, 15), circle('a', 45, 25, 5), circle('b', -45, 25, 5), circle('c', -45, -25, 5), circle('d', 60, -35, 5)];
+    const res = findPitchCircle(holeCenters(doc.entities as CircleEntity[]));
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.reason).toMatch(/^The holes are not on one circle: the hole at \(60, -35\) is /);
+    expect(res.reasonDa).toMatch(/^Hullerne ligger ikke på én cirkel: hullet ved \(60; -35\) afviger /);
+    // Leaving the named hole out gives the pitch circle through the other three, with the bore left out.
+    const fixed = findPitchCircle(holeCenters(doc.entities.filter((e) => e.id !== 'd') as CircleEntity[]));
+    expect(fixed.ok && fixed.fit.holes.length).toBe(3);
+    expect(fixed.ok && fixed.fit.radius * 2).toBeCloseTo(102.956, 3);
+  });
+
+  it('shows the box selection count in Danish', () => {
+    expect(commandHistoryLine('BOLTHOLES: 11 object(s) selected.', 'da')).toBe('BOLTHOLES: 11 objekter valgt.');
+    expect(commandHistoryLine('BOLTHOLES: 1 object(s) selected.', 'da')).toBe('BOLTHOLES: 1 objekt valgt.');
+    expect(commandHistoryLine('BOLTHOLES: 11 object(s) selected.', 'en')).toBe('BOLTHOLES: 11 object(s) selected.');
+  });
+
+  it('says that the outline around the center bore is counted with it', () => {
+    const doc = flange();
+    const state = startCommand('BOLTHOLES', doc, new Set(doc.entities.map((e) => e.id))).nextState!;
+    expect(state.prompt).toContain('· 9 holes ·');
+    expect(state.prompt).toContain('1 circle has the same center as another hole and is counted with it');
+    expect(state.promptDa).toContain('1 cirkel har samme centrum som et andet hul og tælles med det');
   });
 });
