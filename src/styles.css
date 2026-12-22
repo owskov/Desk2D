@@ -6462,6 +6462,15 @@ html, body, #root {
 .cad-cli > .cli-import-overlay:has(> [data-testid="file-notice"]) ~ .cli-history {
   margin-right: min(500px, 48%);
 }
+/* With a drawing error above it, the file notice follows the error in the command area so neither covers the other. */
+.cad-cli > .drawing-open-notice ~ .cli-import-overlay:has(> [data-testid="file-notice"]) {
+  position: static;
+  width: min(760px, 96%);
+  margin: 0 auto 4px;
+}
+.cad-cli > .drawing-open-notice ~ .cli-import-overlay:has(> [data-testid="file-notice"]) ~ .cli-history {
+  margin-right: 0;
+}
 
 .dxf-open-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
 .dxf-open-dialog::backdrop { background: rgba(0, 0, 0, .55); }
