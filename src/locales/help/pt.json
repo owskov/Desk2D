@@ -37,7 +37,7 @@
       ],
       "steps": [
         "Use a barra superior de Acesso rápido para criar um novo desenho em branco (+ Novo), abrir um arquivo DWG/DXF/F2D, salvar, exportar DWG/PDF ou desfazer/refazer.",
-        "Alterne entre as abas da Faixa de opções (Início, Inserir, Anotar, Paramétrico, Visualizar, Ferramentas, Saída) para acessar todas as ferramentas de desenho 2D, ou digite qualquer comando ou atalho diretamente na Linha de comando na parte inferior.",
+        "Alterne entre as abas da Faixa de opções (Início, Inserir, Anotar, Paramétrico, Vista, Ferramentas, Saída) para acessar todas as ferramentas de desenho 2D, ou digite qualquer comando ou atalho diretamente na Linha de comando na parte inferior.",
         "Abra vários desenhos simultaneamente na barra de Abas de desenho acima do viewport.",
         "Inspecione ou edite a geometria selecionada no painel Propriedades à esquerda e gerencie camadas no Gerenciador de propriedades de camada à direita.",
         "Fechou um painel lateral? Ele deixa uma aba estreita de Propriedades ou Camadas na borda da tela — clique nela para trazer o painel de volta. No cabeçalho do painel, o botão de alfinete alterna entre fixado (acoplado) e ocultar automaticamente (desliza para fora ao apontar para a aba na borda), e o botão de setas move o painel para o outro lado.",
@@ -121,7 +121,7 @@
         "Mantenha o botão do meio do mouse pressionado e arraste para mover a visualização em panorâmica (ou execute o comando PAN e arraste com o botão esquerdo do mouse).",
         "Clique duas vezes no botão do meio do mouse — ou digite ZE / clique no botão de % de zoom na Barra de status — para executar Zoom extensão e enquadrar todo o desenho.",
         "Digite ZW (Zoom janela) e clique em dois cantos para aproximar com precisão um detalhe específico.",
-        "Use VPORTS na aba Visualizar para dividir o Espaço do modelo em 2 ou 4 viewports independentes (por exemplo, a extensão completa ao lado de uma vista de detalhe)."
+        "Use VPORTS na aba Vista para dividir o Espaço do modelo em 2 ou 4 viewports independentes (por exemplo, a extensão completa ao lado de uma vista de detalhe)."
       ],
       "tips": [
         "Em layouts muito grandes em milímetros (com centenas de metros de largura), o Zoom extensão reduz automaticamente até 0,00001x de zoom para que toda a planta sempre caiba na tela.",
@@ -304,7 +304,7 @@
         "UNION combina formas e INTERSECT mantém apenas a sobreposição entre elas. Inicie o comando e clique nas formas (ou selecione antes), depois pressione Enter.",
         "SUBTRACT corta furos: clique primeiro na forma base, depois nos furos e pressione Enter. Se a ordem gerar um resultado vazio, Subtract retorna à primeira etapa para que você selecione novamente.",
         "O botão Concluir informa o que acontece com as formas escolhidas. Ative \"Manter originais\" para adicionar o resultado preservando essas formas nesta operação. Cada nova operação começa com \"Substituir originais\".",
-        "SUPERHATCH (Inserir › Preenchimentos e regiões › SuperHatch) preenche uma área com itens: blocos do desenho, símbolos da biblioteca ou sua própria geometria (Sua própria geometria › Selecionar objetos na tela — um bloco é criado automaticamente).",
+        "SUPERHATCH (Inserir › Fills & Regions › SuperHatch) preenche uma área com itens: blocos do desenho, símbolos da biblioteca ou sua própria geometria (Sua própria geometria › Selecionar objetos na tela — um bloco é criado automaticamente).",
         "Escolha Junta (espaço entre itens) ou espaçamento de centro a centro em unidades do desenho, Grade / Amarração / Amarração ⅓, rotação e o comportamento na borda: cortar itens (revestimentos), apenas itens inteiros ou todos os itens cujo centro esteja dentro (plantas). Use Ctrl+clique em vários itens para misturá-los.",
         "Clique dentro das áreas no desenho: furos e ilhas ficam vazios, a prévia mostra o resultado antes e a linha de comando lista a contagem (inteiros + cortados) e a área — use \"Copiar lista de materiais\" na caixa de diálogo para colar em uma planilha.",
         "GRADIENT usa a mesma detecção de área que HATCH: o contorno tracejado mostra o que será preenchido, os furos são preservados e o preenchimento acompanha seu contorno quando a forma é editada. Cores e ângulo ficam na aba Gradiente das configurações de Hachura e Gradiente.",
@@ -434,7 +434,7 @@
         "Inserir › Editor de blocos (BEDIT) › Editar geometria na tela abre o bloco. Você pode desenhar, apagar ou mover um rótulo de campo na tela. Salvar bloco (BSAVE) atualiza todas as cópias. Adicionar alças (DYNBLOCKEDITOR) adiciona alças de esticar, inverter ou rotacionar. Clique no bloco onde a alça deve ficar. A prévia mostra o que se move.",
         "Inserir › Adicionar campo (ATTDEF) coloca um campo compartilhado no bloco usando sua altura de texto. Editar valores (ATTEDIT) ou Propriedades altera o valor em uma cópia e adiciona automaticamente um valor ausente. Sincronizar campos (ATTSYNC) mostra uma prévia de quais cópias ganharão ou perderão campos antes de aplicar a atualização.",
         "WBlock salva um bloco (com seus campos e alças), objetos selecionados ou o desenho inteiro como arquivo .DWG (formato R2000, compatível com outros programas CAD); sem seleção, pergunta o que salvar, o ponto base e o nome do arquivo.",
-        "Inserir › Anexar Xref (XATTACH) permite clicar onde o arquivo será colocado ou pressionar Enter para 0,0. Recortar Xref (XCLIP) e Vincular Xref (XBIND) pedem para selecionar uma referência quando nada está selecionado. Em Vincular Xref, escolha Inserir para mesclar suas camadas às suas ou Vincular para manter suas camadas separadas. Nomear blocos (RENAMEANONBLOCKS) permite nomear blocos *U… vindos de outros programas CAD."
+        "Inserir › Anexar XREF (XATTACH) permite clicar onde o arquivo será colocado ou pressionar Enter para 0,0. Recortar Xref (XCLIP) e Vincular Xref (XBIND) pedem para selecionar uma referência quando nada está selecionado. Em Vincular Xref, escolha Inserir para mesclar suas camadas às suas ou Vincular para manter suas camadas separadas. Nomear blocos (RENAMEANONBLOCKS) permite nomear blocos *U… vindos de outros programas CAD."
       ]
     },
     "symbol-library-domain-tools": {
@@ -464,9 +464,9 @@
         "Aba Inserir -> Biblioteca de símbolos (TOOLPALETTES) abre uma paleta acoplada que permanece aberta: escolha uma categoria ou pesquise e clique em um símbolo. Ele acompanha o cursor com prévia em tempo real e OSNAP — clique para carimbar e continue clicando para inserir mais.",
         "Durante o posicionamento, pressione R para rotacionar 90° (Shift+R no sentido oposto) e F para inverter. Clique em outro símbolo na paleta para trocar sem interromper. Enter ou Esc finaliza; um segundo Esc fecha a paleta.",
         "Os símbolos são desenhados em tamanho real e convertidos automaticamente para as unidades do seu desenho (uma porta de 90 cm vira 900 em um desenho em mm). Cada bloco mostra o tamanho; use Tamanho % para outras medidas. Recentes e ★ Favoritos mantêm seus símbolos mais usados a um clique.",
-        "Anotar -> Ambientes e Fiação -> Abertura de parede (WALLOPENING): clique em uma porta ou janela posicionada sobre uma parede — a parede é detectada automaticamente, a porta é centralizada nela e uma abertura retangular é cortada. Em paredes MLINE, a abertura acompanha a porta ao usar MOVE e fecha quando a porta é apagada. Paredes desenhadas com LINE/PLINE recebem um corte único nas duas faces; quando várias linhas paralelas passam pela porta, clique em uma face da parede e depois na outra face (linhas paralelas de parede/câmara de ar entre as duas faces também são cortadas na abertura). Etiqueta de ambiente mede até as faces das paredes: qualquer linha desenhada de parede a parede (divisória, bancada) divide o ambiente.",
+        "Anotar -> Rooms & Wiring -> Abertura de parede (WALLOPENING): clique em uma porta ou janela posicionada sobre uma parede — a parede é detectada automaticamente, a porta é centralizada nela e uma abertura retangular é cortada. Em paredes MLINE, a abertura acompanha a porta ao usar MOVE e fecha quando a porta é apagada. Paredes desenhadas com LINE/PLINE recebem um corte único nas duas faces; quando várias linhas paralelas passam pela porta, clique em uma face da parede e depois na outra face (linhas paralelas de parede/câmara de ar entre as duas faces também são cortadas na abertura). Etiqueta de ambiente mede até as faces das paredes: qualquer linha desenhada de parede a parede (divisória, bancada) divide o ambiente.",
         "As exportações DXF e DWG mantêm as aberturas MLINE como geometria fixa de parede. Mantenha um projeto .f2d do Desk2D para preservar o vínculo entre a parede e sua porta ou janela.",
-        "Anotar -> Etiqueta de ambiente (ROOMTAG): digite o nome do ambiente e clique dentro dele, ou selecione primeiro um contorno fechado do ambiente e digite o nome. O nome e a área são dimensionados proporcionalmente ao ambiente e colocados na camada A-ROOM. Continue clicando para identificar mais ambientes. Na detecção automática, geometrias visíveis dentro do contorno, como um pilar desenhado, podem reduzir a área medida. Oculte camadas de mobiliário e paginação de piso para excluir sua geometria da detecção. Para medir a área total delimitada por um contorno fechado, selecione-o e escolha Usar área do contorno antes de digitar o nome.",
+        "Anotar -> Rótulo de sala (ROOMTAG): digite o nome do ambiente e clique dentro dele, ou selecione primeiro um contorno fechado do ambiente e digite o nome. O nome e a área são dimensionados proporcionalmente ao ambiente e colocados na camada A-ROOM. Continue clicando para identificar mais ambientes. Na detecção automática, geometrias visíveis dentro do contorno, como um pilar desenhado, podem reduzir a área medida. Oculte camadas de mobiliário e paginação de piso para excluir sua geometria da detecção. Para medir a área total delimitada por um contorno fechado, selecione-o e escolha Usar área do contorno antes de digitar o nome.",
         "Anotar -> Conectar fio (WIRECONNECT): as extremidades dos pinos acendem sob o cursor; clique no primeiro pino e depois no segundo. Uma prévia tracejada mostra o trajeto. Um pino pode se conectar a vários pinos diferentes. Se os dois pinos já compartilharem um fio, a ferramenta exibe seu número e permite escolher outro segundo pino. Os fios recebem números únicos (W001 …) exibidos no desenho, na camada E-WIRE. Símbolos elétricos recebem designação automática (F1, S1, H1 …).",
         "Anotar -> Lista de fios (WIREREPORT) exibe todos os fios em uma tabela com designações, permite baixar um CSV ou inserir a lista como tabela no desenho (clique onde colocá-la). Renumerar (AUTOWIRENUM) renumera W001… na ordem do desenho."
       ],
@@ -509,7 +509,7 @@
       ],
       "steps": [
         "Anotar → Cota inteligente (SMARTDIM) gera a prévia de uma peça plana no Espaço do modelo. Selecione o contorno e todos os furos primeiro ou use Selecionar peça. A partir do datum (Linha base) mede a partir das bordas esquerda e inferior; Em cadeia mede a partir do centro anterior. Aplicar ou Enter adiciona cotas editáveis, marcas de centro de furos e eixos de simetria horizontais ou verticais verificados na camada CENTER. Esc cancela e Ctrl+Z desfaz. Alinhe peças rotacionadas primeiro. Verifique referências, rasgos, raios, recortes e tolerâncias separadamente.",
-        "Anotar → Desenho de fabricação ajusta uma peça completa em uma folha. Comece no Espaço do modelo, selecionando opcionalmente o contorno e todos os furos. Confira a prévia e os avisos, escolha um perfil local de folha ou informe material e tolerância e clique em Criar folha. Use Plotar para PDF ou Salvar como para DXF. Desfazer remove a folha e as novas cotas juntas.",
+        "Anotar → Desenho de trabalho ajusta uma peça completa em uma folha. Comece no Espaço do modelo, selecionando opcionalmente o contorno e todos os furos. Confira a prévia e os avisos, escolha um perfil local de folha ou informe material e tolerância e clique em Criar folha. Use Plotar para PDF ou Salvar como para DXF. Desfazer remove a folha e as novas cotas juntas.",
         "Automático usa uma tabela de furos para posições muito próximas e extremidades curvas sem arestas retas de referência. Um canto inferior esquerdo virtual é o canto da caixa delimitadora. Confirme o datum de usinagem separadamente. Linhas P acompanham um contorno fechado escalonado. Rasgos mostram largura × comprimento total e ângulo em relação a X. Chanfros/recortes mostram catetos horizontal × vertical no canto original. Atualize as tabelas após edições.",
         "Desenho de fabricação → Assistente de desenho compara o modelo com uma aba aberta anterior. Selecione até dez abas de exemplo para sugerir configurações comuns de apresentação. Revise-as, escolha Usar estilo sugerido e salve um perfil nomeado para reutilização. Normas servem como lembretes para verificações locais. Confirme especificações e referências de datum com o projetista.",
         "Modelo da empresa e referências controlam a moldura, o idioma da folha, a nota e o estilo de cota. Uma origem XY escolhida força uma tabela com deslocamentos com sinal ao longo dos eixos do desenho. Linhas P seguem os vértices do contorno em ordem. Um par de linhas B fornece as extremidades de uma linha em uma camada de dobra. Verifique as informações de dobra separadamente. Sugestões de detalhe usam coordenadas do Espaço do modelo.",
@@ -521,7 +521,7 @@
         "Insira listas de materiais (BOM) com TABLE (suporta fórmulas dinâmicas como =SUM(C2:C4) e importação de CSV via DATALINK). TOLERANCE abre um construtor de quadros GD&T: escolha o símbolo característico, diâmetro, tolerância, condição de material e referências de datum nos menus. Adicione linhas de controle para montar um quadro empilhado; a prévia mostra cada célula antes do posicionamento.",
         "TABLE, FIELD, TOLERANCE e DATALINK posicionam na tela: após a caixa de diálogo, o objeto acompanha o cursor como prévia fantasma com OSNAP; clique para posicionar (ou digite x,y) e Esc cancela. Um quadro GD&T pode desenhar uma seta de linha de chamada — clique primeiro no furo ou na aresta e depois onde o quadro deve ficar.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT e STROKEFONT funcionam com ou sem seleção: sem nada selecionado, pedem para selecionar objetos na tela e pressionar Enter. QDIM exibe então as cotas encadeadas como prévia fantasma até você clicar onde a linha de cota deve ficar. ARCTEXT, DIMJOGGED e DIMBREAK exigem um objeto: clique nele (não precisa de Enter) ou selecione-o primeiro.",
-        "Anotar › Ferramentas de cota, linha de chamada e dados: Quebra de cota (DIMBREAK — clique em uma cota para criar uma folga manual ou escolha Automático para quebrar cruzamentos nas cotas selecionadas ou em todas as cotas visíveis). Espaçamento automático (DIMAUTOSPACE) mantém cotas menores dentro das maiores e move textos apertados ou linhas de chamada que se cruzam para fora, exibindo prévia antes de aplicar ao desenho inteiro. Cota de inspeção (DIMINSPECT) escolhe rótulo, taxa e formato; Alinhar linhas de chamada (MLEADERALIGN) alinha a uma linha clicada; Numerar itens (TCOUNT) e Planilha (WORKSHEET) utilizam a geometria do desenho. Gravar texto (STROKEFONT) mantém uma cópia editável em uma camada oculta."
+        "Anotar › Cotas, linhas de chamada e dados: Quebra de cota (DIMBREAK — clique em uma cota para criar uma folga manual ou escolha Automático para quebrar cruzamentos nas cotas selecionadas ou em todas as cotas visíveis). Espaçamento automático (DIMAUTOSPACE) mantém cotas menores dentro das maiores e move textos apertados ou linhas de chamada que se cruzam para fora, exibindo prévia antes de aplicar ao desenho inteiro. Cota de inspeção (DIMINSPECT) escolhe rótulo, taxa e formato; Alinhar linhas de chamada (MLEADERALIGN) alinha a uma linha clicada; Numerar itens (TCOUNT) e Planilha (WORKSHEET) utilizam a geometria do desenho. Gravar texto (STROKEFONT) mantém uma cópia editável em uma camada oculta."
       ]
     },
     "parametric-constraints": {
@@ -552,7 +552,7 @@
       ],
       "steps": [
         "Use a aba Paramétrico para aplicar restrições 2D em tempo real (Coincidente, Paralelo, Perpendicular, Horizontal, Vertical, Igual, Concêntrico, Tangente, Fixo) e gerenciar variáveis em PARAMETERS.",
-        "Ative Medição rápida (MEASUREGEOM) na aba Visualizar para inspecionar folgas e ângulos em tempo real simplesmente passando o cursor dentro de ambientes ou vãos.",
+        "Ative Medição rápida (MEASUREGEOM) na aba Vista para inspecionar folgas e ângulos em tempo real simplesmente passando o cursor dentro de ambientes ou vãos.",
         "Execute DIST (DI) para distância/ângulo ponto a ponto, AREA (AA) para perímetro e área, ID para coordenadas de pontos e CAL para a calculadora integrada QuickCalc.",
         "Use COUNT para contabilizar blocos e geometrias no desenho, ou DATAEXTRACTION (DX) para exportar uma tabela estruturada em CSV / lista de materiais (BOM)."
       ]
@@ -589,7 +589,7 @@
       ]
     },
     "sheets-publish-package": {
-      "title": "Folhas, Viewports, Publicar e Empacotar (Saída › Folhas e Publicação)",
+      "title": "Folhas, Viewports, Publicar e Empacotar (Saída › Folhas e publicação)",
       "summary": "Crie folhas de impressão com viewports em escala, oculte camadas por viewport, publique várias folhas em um único PDF e empacote ou troque o desenho.",
       "keywords": [
         "folha",
@@ -615,12 +615,12 @@
         "git"
       ],
       "steps": [
-        "Saída › Folhas e Publicação › Folhas (LAYOUT) lista suas folhas. O Desk2D inicia todo desenho com duas folhas automáticas; renomeie uma ou adicione um viewport e ela passa a ser sua.",
+        "Saída › Folhas e publicação › Folhas (LAYOUT) lista suas folhas. O Desk2D inicia todo desenho com duas folhas automáticas; renomeie uma ou adicione um viewport e ela passa a ser sua.",
         "MVIEW posiciona um viewport com o mouse: clique em dois cantos na folha. Os cantos se ajustam à borda da folha, margem, carimbo e outros viewports. Digite 50 para 1:50 ou FIT para escala automática; ARRANGE preenche a folha com viewports distribuídos por igual. Enter ou Esc encerra.",
         "VPLAYER oculta ou exibe uma camada em apenas um viewport: digite o nome da camada (por exemplo, FURNITURE). Digite novamente para exibi-la. Funciona também a partir do Espaço do modelo — o Desk2D alterna automaticamente para a folha.",
         "PAGESETUP define tamanho do papel, orientação, escala, carimbo, título da folha e número do desenho. PLOTSTYLE define a tabela de penas: cor na tela → cor no papel e espessura da pena.",
         "PUBLISH salva as folhas marcadas em um único PDF (com camadas PDF). SHEETSET faz o mesmo com vários desenhos, numera as folhas e pode inserir uma tabela de índice na tela.",
-        "Empacotar e Trocar: ETRANSMIT cria um ZIP com o desenho, DXF, tabelas de penas e lista de arquivos; TEMPLATE salva um .dwt (modelo DWG) e opcionalmente um .f2dt; SAVEGIT salva um formato em texto para controle de versão (nunca faz commit); DWGOUTMODERN salva DWG + DXF e mostra a versão de DWG gravada."
+        "Empacotamento e troca: ETRANSMIT cria um ZIP com o desenho, DXF, tabelas de penas e lista de arquivos; TEMPLATE salva um .dwt (modelo DWG) e opcionalmente um .f2dt; SAVEGIT salva um formato em texto para controle de versão (nunca faz commit); DWGOUTMODERN salva DWG + DXF e mostra a versão de DWG gravada."
       ],
       "tips": [
         "Toda exportação mostra exatamente o que gravou (arquivos, tamanhos, versão de DWG) — nada é baixado silenciosamente.",
@@ -686,7 +686,7 @@
         "Ferramentas › Contar: conta o desenho inteiro ou sua seleção, alerta sobre blocos empilhados uns sobre os outros (\"Selecionar cópias extras\" e depois Delete) e insere uma tabela de contagem onde você clicar.",
         "Ferramentas › Lista de peças (BOM): uma linha por bloco com Qtd. e uma coluna por atributo (por exemplo, número do item). Escolha linhas, tipos de bloco e colunas e clique em Baixar CSV (use \";\" para Excel em português/europeu) ou posicione a tabela na tela com prévia fantasma e snaps a objeto.",
         "Ferramentas › Verificação pré-exportação → Limpar e preparar mostra a prévia de reparos, linhas sobrepostas e Unir opcional na mesma camada (0,001 mm). Aplique de uma vez e desfaça com Ctrl+Z. Revise quaisquer problemas restantes antes da exportação DXF. A verificação lista erros de desenho, objetos de comprimento zero, valores de altura (Z), extremidades soltas, cotas sobrepostas e cópias empilhadas — cada um com \"Selecionar e aplicar zoom\" e uma correção. Auditar e corrigir pede confirmação antes de apagar qualquer coisa (Ctrl+Z desfaz).",
-        "Visualizar › Rastreamento de revisão: uma camada vermelha de comentários sobre o desenho; o desenho em si nunca é alterado. Ferramentas › Compartilhar para revisão salva uma página HTML offline para o cliente; o arquivo .json salvo por ele volta com Importar marcações como uma nova camada de revisão (inativa)."
+        "Vista › Revisar Trace: uma camada vermelha de comentários sobre o desenho; o desenho em si nunca é alterado. Ferramentas › Compartilhar para revisão salva uma página HTML offline para o cliente; o arquivo .json salvo por ele volta com Importar marcações como uma nova camada de revisão (inativa)."
       ]
     },
     "autosave-recovery": {
@@ -933,7 +933,7 @@
         "r12"
       ],
       "steps": [
-        "Abra Saída -> Limpeza para laser (ou digite LASERCLEAN / DXFCLEAN). Com objetos selecionados, apenas a seleção é limpa; sem nada selecionado, todo o desenho aberto é listado.",
+        "Abra Saída -> Limpeza laser (ou digite LASERCLEAN / DXFCLEAN). Com objetos selecionados, apenas a seleção é limpa; sem nada selecionado, todo o desenho aberto é listado.",
         "Clique em + Adicionar arquivos… ou + Adicionar pasta… (ou solte arquivos/pastas na janela) para limpar vários arquivos DXF/DWG de uma vez — nada é gravado ainda.",
         "Navegue pela lista com ↑/↓ (ou Anterior/Próximo) e compare Antes/Depois lado a lado ou com o controle deslizante; objetos removidos aparecem tracejados em cores por categoria e pontos vermelhos marcam contornos abertos.",
         "Digite uma observação na coluna Nota, desmarque Salvar nos arquivos que deseja pular e use Exceções para ativar ou desativar uma regra apenas para um arquivo específico.",
@@ -1079,8 +1079,8 @@
       ]
     },
     "power-edit-tools": {
-      "title": "Ferramentas Power Edit: quando usar cada uma",
-      "summary": "Aba Power Edit › Seleção avançada, Modificação avançada, Desenho avançado, Texto, Blocos e vínculos e Limpeza e escala — o que cada ferramenta faz e quando ajuda.",
+      "title": "Ferramentas de Edição avançada: quando usar cada uma",
+      "summary": "Aba Edição avançada › Seleção avançada, Modificação avançada, Desenho avançado, Texto, blocos e links e Limpeza e escala — o que cada ferramenta faz e quando ajuda.",
       "keywords": [
         "power edit",
         "laço",
@@ -1137,7 +1137,7 @@
         "lote"
       ],
       "steps": [
-        "Na aba Ferramentas, no grupo “Automação, Comparação e Dados”, clique em LISP, Executar script (para arquivos .scr) ou Macro JS. Você também pode digitar APPLOAD, SCRIPT ou JSRUN.",
+        "Na aba Ferramentas, no grupo “Automação, comparação e dados”, clique em LISP, Executar script (para arquivos .scr) ou Macro JS. Você também pode digitar APPLOAD, SCRIPT ou JSRUN.",
         "Escolha a aba da linguagem no topo do painel. Cada aba mantém seu próprio texto, portanto alternar nunca mistura código LISP com script.",
         "Use Carregar… para abrir um arquivo, Exemplo para um modelo funcional e Salvar… para baixar seu código.",
         "Selecione objetos primeiro se o código precisar atuar sobre eles: LISP (ssget) / (ssget \"I\") e JavaScript cad.getSelection() obtêm a seleção atual.",
@@ -1245,7 +1245,7 @@
         "cui"
       ],
       "steps": [
-        "Na aba Ferramentas, no grupo “Ferramentas avançadas e Atalhos”, clique em Atalhos (ou digite ALIASEDIT). Digite o atalho e escolha o comando na lista.",
+        "Na aba Ferramentas, no grupo “Ferramentas avançadas e aliases”, clique em Atalhos (ou digite ALIASEDIT). Digite o atalho e escolha o comando na lista.",
         "O Desk2D verifica se o comando existe. Um comando LISP precisa ser carregado primeiro.",
         "Para chamar um comando interno a partir de LISP, use seu nome de comando em (command ...). Os atalhos funcionam na linha de comando e como palavras de comando em arquivos .scr.",
         "Se o atalho já estiver em uso (por exemplo, L = LINE), será exibida uma confirmação antes de alterá-lo.",
