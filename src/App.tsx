@@ -4148,10 +4148,10 @@ export const App: React.FC = () => {
         refreshSaveBinding(target, tabsRef.current.find(t => t.tabId === target.tabId), origin, settled, direct, confirmedName);
       }
       if (saveRes.via === 'browser') saveLogs[0] = 'Download started for “' + savedName + '”.';
-      const warning = lossless ? '' : copyWarning([{
-        fileName: confirmedName, notices: notes, pendingBlock: !!snapshotBedit?.dirty,
-      }], uiLang, { snapshot: keepDirty, closing });
-      appendLogs([...saveLogs, ...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(warning ? [warning] : [])]);
+      const copy = [{ fileName: confirmedName, notices: notes, pendingBlock: !!snapshotBedit?.dirty }];
+      const warning = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing });
+      const logged = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing, log: true });
+      appendLogs([...saveLogs, ...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
       if (warning) setFileNotice(warning);
       else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang));
       else if (settled && direct && origin.destination?.key) {
@@ -4238,16 +4238,16 @@ export const App: React.FC = () => {
             return;
           }
           const fileName = result.path ? basenameFromPath(result.path) : name;
-          const warning = copyWarning([{
-            fileName, notices: simplifications, pendingBlock: !!snapshotTab.beditSession?.dirty,
-          }], uiLang);
+          const copy = [{ fileName, notices: simplifications, pendingBlock: !!snapshotTab.beditSession?.dirty }];
+          const warning = copyWarning(copy, uiLang);
+          const logged = copyWarning(copy, uiLang, { log: true });
           const status = result.via === 'browser'
             ? `Download started for “${fileName}”.`
             : trBi('Exported DWG copy · ', 'DWG-kopi gemt · ', uiLang) + fileName;
           const omitted = omittedCount > 0
             ? [trBi(`DWG omits ${omittedCount} hidden object(s).`, `DWG-kopien udelader ${omittedCount} skjulte objekter.`, uiLang)]
             : [];
-          appendLogs([status, ...omitted, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(warning ? [warning] : [])]);
+          appendLogs([status, ...omitted, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
           setFileNotice(warning || null);
         } catch (err) {
           const message = trBi('DWG export failed · ', 'DWG-eksport mislykkedes · ', uiLang) + (err as Error).message;
@@ -4601,7 +4601,8 @@ export const App: React.FC = () => {
         const confirmedBase = confirmedName === serialized.fileName ? baseName : confirmedName.replace(/\.[^.]+$/, '');
         const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, false, true));
         if (confirmed && res.via==='browser') progress(targetTab.example?'exercise':'result');
-        const warning = copyWarning([{ fileName: confirmedName, notices: serialized.notices, pendingBlock: !!targetTab.beditSession?.dirty }], uiLang);
+        const copy = [{ fileName: confirmedName, notices: serialized.notices, pendingBlock: !!targetTab.beditSession?.dirty }];
+        const warning = copyWarning(copy, uiLang);
         if (arrayNotice) setFileNotice(arrayNotice);
         else if (warning) setFileNotice(warning);
         if (associate && confirmed) {
@@ -4629,7 +4630,7 @@ export const App: React.FC = () => {
         appendLogs([
           `SAVEAS: ${status} "${confirmedName}" (${serialized.blob.size} bytes).`,
           ...[...serialized.notices, ...(serialized.info ?? [])].map(n => saveDetail(n, uiLang)),
-          ...(warning ? [warning] : []),
+          ...(warning ? [copyWarning(copy, uiLang, { log: true })] : []),
         ]);
       } catch (err) {
         tooLargeFailure(err);
@@ -4694,12 +4695,13 @@ export const App: React.FC = () => {
       notifyDesktopNudgeSaveOrExport();
       progress(confirmed?'export_ok':'download_start');
       if(confirmed && complete && artifacts.some(a=>snapshots[a.tabIndex].dirty&&!snapshots[a.tabIndex].example)) progress('result');
-      const warning = complete ? '' : copyWarning(artifacts.map(a => ({
+      const copies = artifacts.map(a => ({
         fileName: a.fileName, notices: a.notices, pendingBlock: !!snapshots[a.tabIndex].beditSession?.dirty,
-      })), uiLang, { zip, closing: options?.closing });
+      }));
+      const warning = complete ? '' : copyWarning(copies, uiLang, { zip, closing: options?.closing });
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
         ...artifacts.flatMap(a => [...a.notices, ...(a.info ?? [])].map(n => a.fileName + ' · ' + saveDetail(n, uiLang))),
-        ...(warning ? [warning] : [])]);
+        ...(warning ? [copyWarning(copies, uiLang, { zip, closing: options?.closing, log: true })] : [])]);
       if (arrayNotice) setFileNotice(arrayNotice);
       else if (warning) setFileNotice(warning);
       if (options?.preserveRecovery) return confirmed && complete;
