@@ -179,11 +179,12 @@ export default {
       });
 
       await recordStep('Leave the page', 'Browser close', 'beforeunload follows the mark', async () => {
-        const dialogs = [];
-        page.on('dialog', (d) => { dialogs.push(d.type()); void d.dismiss(); });
+        // The page guards dismiss every native dialog ("Stay on page") and log it.
+        const leaveWarnings = () => guards.telemetry.nativeDialogs.filter(d => d.type === 'beforeunload').length;
+        const before = leaveWarnings();
         await page.close({ runBeforeUnload: true });
         await page.waitForTimeout(500);
-        assert(dialogs.includes('beforeunload') && !page.isClosed(), 'Leaving with a real change must warn');
+        assert(leaveWarnings() === before + 1 && !page.isClosed(), 'Leaving with a real change must warn');
         // Back to the saved content in every open tab: nothing to warn about.
         await page.locator('.doc-tab').first().waitFor();
         const tabs = await page.locator('.doc-tab').evaluateAll(els => els.map(e => e.getAttribute('title')));
@@ -197,11 +198,11 @@ export default {
         await draw();
         await undo();
         await expectMark('MarkH.f2d', false, 'Undo back to the saved drawing must clear the mark');
-        dialogs.length = 0;
+        const quiet = leaveWarnings();
         assert(!guards.telemetry.pageErrors.length, 'Unexpected runtime errors');
         await page.close({ runBeforeUnload: true });
         await page.waitForTimeout(500);
-        assert(!dialogs.includes('beforeunload') && page.isClosed(), 'Leaving without a real change must not warn');
+        assert(leaveWarnings() === quiet && page.isClosed(), 'Leaving without a real change must not warn');
         return 'The page warned while a change existed and closed quietly after Undo back to the file';
       });
     } finally {
