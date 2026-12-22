@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createBlankDocument, createPdfUnderlayEntity, makeBaseProps } from '@core/index';
 import { pt } from '@geom/index';
 import { runCadScript } from '@scripting/scriptRunner';
-import { handleCommandInput, handleCommandPoint, isObjectPickStep, startCommand } from './commandRunner';
+import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
+import { handleCommandInput, handleCommandPoint, isObjectPickStep, startCommand, type ActiveCommandState } from './commandRunner';
 
 function drawing(pageCount = 2, pageNumber = 1) {
   const base = createBlankDocument();
@@ -151,5 +152,59 @@ describe('PDFCLIP page changes', () => {
     expect(result.redoStack).toEqual([]);
     expect(result.doc.layers).toEqual(original.layers);
     expect(result.doc.entities).toEqual(original.entities.map(e => e.id === b.id ? { ...e, pageNumber: target } : e));
+  });
+});
+
+describe('PDFCLIP in Danish', () => {
+  const english = /\b(Pick|Click|Specify|Enter|Applied|Switched|already|Removed|has no|Invalid|Make a|No PDF|No selectable|Missing|no longer|out of range|locked layer|Next Page|Prev Page|Page #)\b/;
+  const da = (line: string) => commandHistoryLine(line, 'da');
+
+  it('translates every prompt, option and message of the flow', () => {
+    const { doc, line, a, b } = drawing();
+    const shown: string[] = [];
+    const seen = <T extends { nextState?: ActiveCommandState | null; logs?: string[] }>(r: T): T => {
+      if (r.nextState) {
+        shown.push(commandPrompt(r.nextState, 'da'));
+        for (const o of r.nextState.options ?? []) shown.push(o.labelDa ?? '');
+      }
+      shown.push(...(r.logs ?? []).map(da));
+      return r;
+    };
+    const pick = seen(startCommand('PDFCLIP', doc, new Set([a.id, b.id]))).nextState!;
+    seen(handleCommandPoint(pick, pt(350, 150), doc, 1));
+    seen(handleCommandInput(pick, 'xyz', doc, null, 1));
+    const target = seen(handleCommandPoint(pick, pt(170, 20), doc, 1)).nextState!;
+    const first = seen(handleCommandPoint(target, pt(160, 10), doc, 1)).nextState!;
+    const clipped = seen(handleCommandPoint(first, pt(225, 45), doc, 1)).docPatch!(doc);
+    seen(handleCommandInput(target, 'abc', doc, null, 1));
+    seen(handleCommandInput(target, 'PAGE', doc, null, 1));
+    seen(handleCommandInput(target, 'PAGE 1', doc, null, 1));
+    seen(handleCommandInput(target, 'PAGE 2', doc, null, 1));
+    seen(handleCommandInput(target, 'PAGE 9', doc, null, 1));
+    seen(handleCommandInput(target, 'OFF', doc, null, 1));
+    seen(handleCommandInput(target, 'OFF', clipped, null, 1));
+    seen(startCommand('PDFCLIP', createBlankDocument(), new Set()));
+    const locked = drawing();
+    locked.doc.layers.push({ ...locked.doc.layers[0], name: 'Locked', locked: true });
+    locked.a.layer = 'Locked';
+    locked.b.layer = 'Locked';
+    seen(startCommand('PDFCLIP', locked.doc, new Set()));
+    expect(line).toBeDefined();
+    expect(shown.filter(Boolean).length).toBeGreaterThan(14);
+    for (const text of shown) expect(text).not.toMatch(english);
+    expect(shown).toContain('Næste side');
+    expect(shown.join('\n')).toContain('"B"');
+  });
+
+  it('explains a click on a locked PDF underlay and keeps picking', () => {
+    const { doc, a } = drawing();
+    doc.layers.push({ ...doc.layers[0], name: 'Locked', locked: true });
+    a.layer = 'Locked';
+    const pick = startCommand('PDFCLIP', doc, new Set()).nextState!;
+    const miss = handleCommandPoint(pick, pt(20, 20), doc, 1);
+    expect(miss.nextState).toBe(pick);
+    expect(miss.docPatch).toBeUndefined();
+    expect(miss.logs?.join()).toContain('locked layer');
+    expect(da(miss.logs![0])).toContain('låst lag');
   });
 });

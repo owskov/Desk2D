@@ -116,9 +116,38 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('NEW: ')) return line.replace(/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Åbnede en tom $1-tegning $2.');
   if (line.startsWith('DIM')) return line.replace(/^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/,
     (_, name, linked) => name + (linked ? ' oprettet (associativt).' : ' oprettet.'));
+  if (line.startsWith('PDFCLIP') || line.endsWith(' for PDFCLIP.')) return danishPdfClipLine(line);
   if (line.startsWith('Desk2D v')) return line.replace(/^(Desk2D v\S+) — Strictly 2D CAD Studio: .+$/, '$1 — 2D CAD med lag, blokke, målsætning og præcisionstegning.');
   if (line.startsWith('Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command')) {
     return 'Slip en tegning eller et billede her, skriv en CAD-kommando, tryk F1 for hjælp eller åbn Indstillinger (OPTIONS).';
   }
+  return line;
+}
+
+const pdfClipMessages = new Map([
+  ['PDFCLIP: Make a PDF underlay visible and unlock or thaw its layer, then try again.', 'PDFCLIP: Gør et PDF-underlag synligt, og lås eller tø dets lag op. Prøv derefter igen.'],
+  ['PDFCLIP: No PDF underlay in this drawing. Attach one with PDFATTACH.', 'PDFCLIP: Tegningen har intet PDF-underlag. Vedhæft et med PDFATTACH.'],
+  ['PDFCLIP: No selectable PDF underlay there. Click on or inside a PDF underlay.', 'PDFCLIP: Her er intet PDF-underlag, der kan vælges. Klik på eller inden i et PDF-underlag.'],
+  ['PDFCLIP: That PDF underlay is on a locked layer. Unlock the layer, then click it again.', 'PDFCLIP: Dette PDF-underlag ligger på et låst lag. Lås laget op, og klik derefter på det igen.'],
+  ['PDFCLIP: Click a PDF underlay in the drawing, or press Esc to cancel.', 'PDFCLIP: Klik på et PDF-underlag i tegningen, eller tryk Esc for at afbryde.'],
+  ['PDFCLIP: Missing target PDF underlay.', 'PDFCLIP: PDF-underlaget mangler.'],
+  ['PDFCLIP: Applied rectangular clipping boundary to PDF underlay.', 'PDFCLIP: Rektangulær afskæring anvendt på PDF-underlaget.'],
+  ['PDFCLIP: Target PDF underlay no longer exists.', 'PDFCLIP: PDF-underlaget findes ikke længere.'],
+]);
+
+// PDF names and the typed text stay as written; only the surrounding message is translated.
+function danishPdfClipLine(line: string): string {
+  const fixed = pdfClipMessages.get(line);
+  if (fixed) return fixed;
+  const rules: Array<[RegExp, string]> = [
+    [/^PDFCLIP: Pick 2 corners to clip (".*"), type OFF to remove clip, NEXT\/PREV, or PAGE <n> \(1\.\.(\d+)\)\.$/, 'PDFCLIP: Klik 2 hjørner for at afskære $1, skriv OFF for at fjerne afskæringen, NEXT/PREV eller PAGE <n> (1..$2).'],
+    [/^PDFCLIP: (".*") is already on page (\d+)\/(\d+)\.$/, 'PDFCLIP: $1 viser allerede side $2/$3.'],
+    [/^PDFCLIP: Switched (".*") to page (\d+)\/(\d+)\.$/, 'PDFCLIP: $1 viser nu side $2/$3.'],
+    [/^PDFCLIP: (".*") has no clipping boundary\.$/, 'PDFCLIP: $1 har ingen afskæring.'],
+    [/^PDFCLIP: Removed clipping boundary from (".*")\.$/, 'PDFCLIP: Afskæringen er fjernet fra $1.'],
+    [/^PDFCLIP: Page number out of range \(valid: 1–(\d+)\)\.$/, 'PDFCLIP: Sidenummeret findes ikke (gyldigt: 1–$1).'],
+    [/^Invalid input (".*") for PDFCLIP\.$/, 'Ugyldigt input $1 til PDFCLIP.'],
+  ];
+  for (const [pattern, danish] of rules) if (pattern.test(line)) return line.replace(pattern, danish);
   return line;
 }
