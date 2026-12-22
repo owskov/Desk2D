@@ -2124,6 +2124,109 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await context.close();
       }
     });
+
+    // 7.26 A horizontal wheel or touchpad swipe that nothing inside the app uses must never reach the browser's
+    // back gesture. On beta.33 a few leftward wheel steps over the status bar (layout tabs, toggles, coordinates)
+    // navigated the page back, so a drawing without unsaved changes simply vanished. Each case gets a fresh page whose
+    // history is the blank tab followed by the app, as for a user who opened /app/ from another page.
+    await runner.test('7.26 Horizontal wheel/swipe never navigates back (status bar, ribbon, dialog); canvas wheel zoom & inner horizontal scrolling unchanged', async () => {
+      const TESTER = [[400, 0], [400, 0], [-1200, 0], [0, 300]];
+      const LEFT5 = Array.from({ length: 5 }, () => [-300, 0]);
+      const failures = [];
+      const notes = [];
+      const wheelOver = async (page, selector, steps) => {
+        const box = await page.locator(selector).first().boundingBox();
+        assert(box && box.width > 0 && box.height > 0, `No visible target for ${selector}`);
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        for (const [dx, dy] of steps) {
+          await page.mouse.move(x, y);
+          await page.mouse.wheel(dx, dy);
+          await page.waitForTimeout(400);
+        }
+        await page.waitForTimeout(1600); // beta.33 left the app about 0.9-1.9 s after the first leftward step
+      };
+      const stayed = async (page, url) => ({
+        url: page.url(),
+        app: await page.evaluate(() => Boolean(document.querySelector('.cad-app'))).catch(() => false),
+        ok: page.url() === url,
+      });
+      const runCase = async (label, viewport, prepare, selector, steps, after) => {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, viewport);
+        try {
+          const url = page.url();
+          const hist = await page.evaluate(() => history.length);
+          assert(hist >= 2, `${label}: the page needs a previous history entry to test the back gesture (history.length ${hist})`);
+          await page.keyboard.press('Escape');
+          const ctx = prepare ? await prepare(page) : null;
+          await wheelOver(page, selector, steps);
+          const s = await stayed(page, url);
+          if (!s.ok || !s.app) {
+            failures.push(`${label}: navigated to ${s.url} (app present ${s.app})`);
+            return;
+          }
+          if (after) {
+            const msg = await after(page, ctx);
+            if (msg) notes.push(`${label}: ${msg}`);
+          }
+          assert(guards.telemetry.pageErrors.length === 0, `${label}: page errors ${JSON.stringify(guards.telemetry.pageErrors)}`);
+        } catch (e) {
+          failures.push(`${label}: ${e.message}`);
+        } finally {
+          await context.close();
+        }
+      };
+      const at1280 = { width: 1280, height: 800 };
+
+      // The tester's sequence and plain leftward steps over every part of the status bar.
+      await runCase('status tabs, tester sequence', at1280, null, '[data-testid="statusbar"] .space-tabs', TESTER);
+      await runCase('status tabs, 5 x left', at1280, null, '[data-testid="statusbar"] .space-tabs', LEFT5);
+      await runCase('status toggles, 5 x left', at1280, null, '[data-testid="statusbar"] .status-toggles', LEFT5);
+      await runCase('status coordinates, 5 x left', at1280, null, '[data-testid="statusbar"] .status-coords', LEFT5);
+
+      // Over an open dialog: no back navigation, and the dialog stays open.
+      await runCase('Help dialog, 5 x left', at1280, async (page) => {
+        await page.keyboard.press('F1');
+        await page.locator('.modal-card').waitFor({ timeout: 4000 });
+      }, '.modal-card', LEFT5, async (page) => {
+        assert(await page.locator('.modal-card').isVisible(), 'Help dialog closed by a horizontal wheel');
+        return 'dialog still open';
+      });
+
+      // The canvas keeps its own wheel handling: it swallows a mostly horizontal wheel without moving the view
+      // (computeWheelZoomFactor), and a vertical wheel still zooms.
+      const origin = (page) => page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(0, 0, 0));
+      const moved = (p, q) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) > 0.5;
+      await runCase('canvas, 5 x left', at1280, origin, '[data-testid="cad-viewport"]', LEFT5, async (page, before) => {
+        const afterLeft = await origin(page);
+        assert(!moved(before, afterLeft), `A horizontal wheel over the canvas moved the view: ${JSON.stringify({ before, afterLeft })}`);
+        await wheelOver(page, '[data-testid="cad-viewport"]', [[0, -300]]);
+        const zoomed = await origin(page);
+        assert(moved(afterLeft, zoomed), `A vertical wheel over the canvas no longer zooms: ${JSON.stringify({ afterLeft, zoomed })}`);
+        return 'horizontal wheel ignored, vertical wheel zooms';
+      });
+
+      // An inner horizontal scroller (the ribbon at a narrow window) still scrolls sideways with the wheel, and
+      // wheeling back past its start does not leave the app.
+      await runCase('narrow ribbon, right then 5 x left', { width: 900, height: 700 }, async (page) => {
+        const sizes = await page.evaluate(() => {
+          const el = document.querySelector('.cad-ribbon-strip');
+          return { scroll: el.scrollWidth, client: el.clientWidth };
+        });
+        assert(sizes.scroll > sizes.client + 40, `The ribbon does not overflow at 900 px, so the inner-scroll check has nothing to scroll: ${JSON.stringify(sizes)}`);
+        await wheelOver(page, '.cad-ribbon-strip', [[300, 0]]);
+        const right = await page.evaluate(() => document.querySelector('.cad-ribbon-strip').scrollLeft);
+        assert(right > 0, `A horizontal wheel no longer scrolls the overflowing ribbon (scrollLeft ${right})`);
+        return right;
+      }, '.cad-ribbon-strip', LEFT5, async (page, right) => {
+        const left = await page.evaluate(() => document.querySelector('.cad-ribbon-strip').scrollLeft);
+        assert(left === 0, `The ribbon did not scroll back to its start (scrollLeft ${right} -> ${left})`);
+        return `scrollLeft ${right} -> ${left}`;
+      });
+
+      assert(failures.length === 0, `Horizontal wheel check failed in ${failures.length} of 7 cases: ${failures.join(' | ')}`);
+      return `no back navigation in 7 cases; ${notes.join('; ')}`;
+    });
   } finally {
     await browser.close();
     await srv.close();

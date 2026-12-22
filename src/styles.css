@@ -145,6 +145,20 @@ html, body, #root {
   user-select: none;
 }
 
+/* A horizontal wheel or touchpad swipe that no inner scroller uses must not reach the browser's
+   back/forward gesture: the page would leave Desk2D (beforeunload only guards unsaved drawings).
+   Inner scrollers keep their own scrolling; only the overscroll of the page itself is stopped.
+   Chromium ignores the page's overscroll-behavior while <body> is a scroll container of its own
+   (overflow: hidden under an overflow: hidden <html>), so <body> clips the same way without being
+   one. Browsers without overflow: clip keep hidden. */
+html, body {
+  overscroll-behavior-x: none;
+}
+body {
+  overflow: hidden;
+  overflow: clip;
+}
+
 .cad-app {
   color-scheme: dark;
   display: flex;
