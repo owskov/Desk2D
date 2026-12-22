@@ -62,8 +62,21 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const [showLangMenu, setShowLangMenu] = useState(false);
   const langWrapRef = useRef<HTMLDivElement | null>(null);
   const osnapWrapRef = useRef<HTMLDivElement | null>(null);
+  const tabsRef = useRef<HTMLDivElement | null>(null);
   const tr = (text: string, ctx?: string) => trUi(text, uiLang, ctx);
   const s = doc.settings;
+
+  // Only when the layout tab strip scrolls (more layouts than fit): keep the active tab in view.
+  useEffect(() => {
+    const strip = tabsRef.current;
+    if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+    const active = strip.querySelector<HTMLElement>('.space-tab.active');
+    if (!active) return;
+    const box = strip.getBoundingClientRect();
+    const tab = active.getBoundingClientRect();
+    if (tab.left < box.left) strip.scrollLeft -= box.left - tab.left + 4;
+    else if (tab.right > box.right) strip.scrollLeft += tab.right - box.right + 4;
+  }, [doc.activeSpace, doc.layouts.length, uiLang]);
 
   useEffect(() => {
     if (!showLangMenu) return;
@@ -191,7 +204,16 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       </div>
 
       {/* Model / Paper Space Layout Tabs */}
-      <div className="space-tabs">
+      <div
+        className="space-tabs"
+        ref={tabsRef}
+        onWheel={(e) => {
+          // When more layouts exist than fit (compact widths), the strip scrolls sideways with the mouse wheel.
+          const el = e.currentTarget;
+          if (el.scrollWidth <= el.clientWidth || e.deltaX !== 0) return;
+          el.scrollLeft += e.deltaY;
+        }}
+      >
         <button
           type="button"
           data-testid="space-tab-model"
