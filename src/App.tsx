@@ -191,6 +191,7 @@ import {
   enforcePure2DDocument,
   AppLanguage,
   SUPPORTED_APP_LANGUAGES,
+  appLanguageTag,
   getAppLanguageInfo,
   getAppLocaleRevision,
   loadAppLanguage,
@@ -1537,7 +1538,7 @@ export const App: React.FC = () => {
   const localeRev = useSyncExternalStore(subscribeAppLocale, getAppLocaleRevision, getAppLocaleRevision);
   void localeRev;
   useEffect(() => {
-    if (typeof document !== 'undefined') document.documentElement.lang = uiLang;
+    if (typeof document !== 'undefined') document.documentElement.lang = appLanguageTag(uiLang);
     void loadAppLanguage(uiLang);
   }, [uiLang]);
   const saveDefaults = useCallback((prefs: StartupPreferences) => {

@@ -512,6 +512,9 @@ const localDimensions: Partial<Record<AppLanguage, RegExp>> = {
   pl: /^WYMIAR (?:POZIOMY|PIONOWY|LINIOWY)$/,
   pt: /^(?:COTA|COTAGEM) (?:HORIZONTAL|VERTICAL|LINEAR)$/,
   sv: /^(?:VÅGRÄTT|LODRÄTT|HORISONTELLT|VERTIKALT|LINJÄRT) MÅTT$/,
+  // Turkish keyboards type dotted İ; plain uppercasing of "dikey" gives I.
+  tr: /^(?:(?:YATAY|D[İI]KEY|DOĞRUSAL) )?ÖLÇÜ(?:LEND[İI]RME)?$/,
+  zh: /^(?:(?:水平|垂直|线性) ?(?:尺寸)?|尺寸)标注$/,
 };
 const germanGuideFillers = new Set('ZEIG ZEIGE MIR BITTE WIE KANN ICH EIN EINE EINEN DEN DIE DAS MACHE SETZE ERSTELLE ZEICHNE FÜR AUF SCHALTFLÄCHE'.split(' '));
 

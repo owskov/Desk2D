@@ -6,6 +6,7 @@ import enHelp from '../../locales/help/en.json';
 import {
   APP_LANGUAGES,
   SUPPORTED_APP_LANGUAGES,
+  appLanguageTag,
   UI_TRANSLATIONS,
   detectBrowserAppLanguage,
   formatUi,
@@ -30,7 +31,7 @@ function extractPlaceholders(s: string): string[] {
   return [...new Set(s.match(/\{[a-zA-Z0-9_]+\}/g) ?? [])].sort();
 }
 
-describe('Desk2D 11-language i18n engine & CAD glossary', () => {
+describe('Desk2D 13-language i18n engine & CAD glossary', () => {
   it('uses the Danish sheet placement button name in the empty sheet instructions', async () => {
     await loadAppLanguage('da');
     const button = trUi('Place viewport on sheet →', 'da');
@@ -43,9 +44,15 @@ describe('Desk2D 11-language i18n engine & CAD glossary', () => {
     expect(trUi('Portrait', 'da')).toBe('Stående');
   });
 
-  it('registers all 11 supported languages cleanly', () => {
-    expect(SUPPORTED_APP_LANGUAGES).toEqual(['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'pl', 'pt', 'sv', 'no']);
-    expect(APP_LANGUAGES).toHaveLength(11);
+  it('registers all 13 supported languages cleanly', () => {
+    expect(SUPPORTED_APP_LANGUAGES).toEqual(['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'pl', 'pt', 'sv', 'no', 'tr', 'zh']);
+    expect(APP_LANGUAGES).toHaveLength(13);
+    expect(glossary.languages.map((l) => l.code)).toEqual([...SUPPORTED_APP_LANGUAGES]);
+    expect(getAppLanguageInfo('tr').nativeName).toBe('Türkçe');
+    expect(getAppLanguageInfo('zh').nativeName).toBe('简体中文');
+    expect(appLanguageTag('zh')).toBe('zh-Hans');
+    expect(appLanguageTag('tr')).toBe('tr');
+    expect(appLanguageTag('da')).toBe('da');
     for (const code of SUPPORTED_APP_LANGUAGES) {
       const info = getAppLanguageInfo(code);
       expect(info.code).toBe(code);
@@ -54,8 +61,18 @@ describe('Desk2D 11-language i18n engine & CAD glossary', () => {
     }
   });
 
-  it('normalizes ISO codes, BCP-47 tags, native names, and English names across all 11 languages', () => {
+  it('normalizes ISO codes, BCP-47 tags, native names, and English names across all 13 languages', () => {
     expect(normalizeAppLanguage('de-AT')).toBe('de');
+    expect(normalizeAppLanguage('tr-TR')).toBe('tr');
+    expect(normalizeAppLanguage('Türkçe')).toBe('tr');
+    expect(normalizeAppLanguage('turkish')).toBe('tr');
+    expect(normalizeAppLanguage('zh-CN')).toBe('zh');
+    expect(normalizeAppLanguage('zh-Hans-CN')).toBe('zh');
+    expect(normalizeAppLanguage('zh_SG')).toBe('zh');
+    expect(normalizeAppLanguage('简体中文')).toBe('zh');
+    expect(normalizeAppLanguage('Chinese')).toBe('zh');
+    expect(tryParseAppLanguage('zh-TW')).toBeNull();
+    expect(tryParseAppLanguage('zh-Hant-HK')).toBeNull();
     expect(normalizeAppLanguage('Deutsch')).toBe('de');
     expect(normalizeAppLanguage('nb-NO')).toBe('no');
     expect(normalizeAppLanguage('nn')).toBe('no');
@@ -79,10 +96,14 @@ describe('Desk2D 11-language i18n engine & CAD glossary', () => {
     expect(detectBrowserAppLanguage(['nb-NO'])).toBe('no');
     expect(detectBrowserAppLanguage(['sv-SE'])).toBe('sv');
     expect(detectBrowserAppLanguage(['pt-BR'])).toBe('pt');
+    expect(detectBrowserAppLanguage(['tr-TR', 'en-US'])).toBe('tr');
+    expect(detectBrowserAppLanguage(['zh-CN', 'en-US'])).toBe('zh');
+    // Traditional Chinese is not silently replaced by Simplified Chinese.
+    expect(detectBrowserAppLanguage(['zh-TW', 'en-US'])).toBe('en');
     expect(detectBrowserAppLanguage(['xx-YY'])).toBe('en');
   });
 
-  it('persists and reads any of the 11 languages via storage', () => {
+  it('persists and reads any of the 13 languages via storage', () => {
     const map = new Map<string, string>();
     const storage = {
       getItem: (k: string) => map.get(k) ?? null,
@@ -94,7 +115,7 @@ describe('Desk2D 11-language i18n engine & CAD glossary', () => {
     }
   });
 
-  it('loads all 11 UI and Help locales lazily and keeps bilingual F1 Help search working', async () => {
+  it('loads all 13 UI and Help locales lazily and keeps bilingual F1 Help search working', async () => {
     for (const lang of SUPPORTED_APP_LANGUAGES) {
       await loadAppLanguage(lang);
       expect(tUi('tab.home', lang).length).toBeGreaterThan(0);
@@ -121,6 +142,23 @@ describe('Desk2D 11-language i18n engine & CAD glossary', () => {
         expect(trUi('Properties', lang)).toBe('Eigenschaften');
       }
       if (lang === 'da') expect(trUi('Drawings…', lang)).toBe('Tegninger…');
+      if (lang === 'tr') {
+        expect(trUi('Fillet', lang)).toBe('Köşe yuvarlatma');
+        expect(trUi('Layer', lang)).toBe('Katman');
+        expect(trUi('Hatch', lang)).toBe('Tarama');
+        expect(trUi('en-US', lang)).toBe('tr-TR');
+        expect(tUi('lang.switched', lang)).toContain('Türkçe');
+        expect(commandHistoryLine('*Cancel*', lang)).not.toBe('*Cancel*');
+      }
+      if (lang === 'zh') {
+        expect(trUi('Fillet', lang)).toBe('圆角');
+        expect(trUi('Layer', lang)).toBe('图层');
+        expect(trUi('Hatch', lang)).toBe('图案填充');
+        expect(trUi('Endpoint', lang, 'snap')).toBe('端点');
+        expect(trUi('en-US', lang)).toBe('zh-CN');
+        expect(tUi('lang.switched', lang)).toContain('简体中文');
+        expect(commandHistoryLine('*Cancel*', lang)).not.toBe('*Cancel*');
+      }
       expect(trUi('Apply', lang).length).toBeGreaterThan(0);
       expect(trFmt('{count} obj', { count: 4 }, lang)).toContain('4');
       expect(trBi('Cancel', 'Annuller', lang).length).toBeGreaterThan(0);
@@ -137,7 +175,7 @@ describe('Desk2D 11-language i18n engine & CAD glossary', () => {
     }
   });
 
-  it('enforces 100% UI key parity, placeholder parity, and locked CAD glossary across all 11 languages', async () => {
+  it('enforces 100% UI key parity, placeholder parity, and locked CAD glossary across all 13 languages', async () => {
     const enRecord = enUi as Record<string, string>;
     const enKeys = Object.keys(enRecord);
     expect(enKeys.length).toBeGreaterThan(1000);
@@ -172,7 +210,7 @@ describe('Desk2D 11-language i18n engine & CAD glossary', () => {
     }
   });
 
-  it('enforces 100% F1 Help parity and locked CAD glossary across all 10 non-English Help bundles', async () => {
+  it('enforces 100% F1 Help parity and locked CAD glossary across all 12 non-English Help bundles', async () => {
     const enHelpTyped = enHelp as {
       categoryLabels: Record<string, string>;
       quickTopics: Record<string, string>;
