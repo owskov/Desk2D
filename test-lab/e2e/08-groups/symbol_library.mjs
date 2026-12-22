@@ -939,19 +939,36 @@ export default {
         await page.locator('[data-testid="wire-report-fix-designators"]').click();
         await waitRaf(page);
         assert((await page.locator('[data-testid="wire-report-duplicates"]').count()) === 0, 'Fix designations did not clear the warning');
-        await page.keyboard.press('Escape');
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        // Closing a populated Wire List widens the drawing again (1040 -> 885 px at 1440x900). Read the
+        // drawing coordinates in the same task as the close, before any frame or ResizeObserver callback.
+        // They must already describe the new canvas: a stale width moved the next click ~77 px off H1 (#226).
+        const afterClose = await page.evaluate(async () => {
+          document.querySelector('.modal-card .modal-header button[aria-label="Close dialog"]').click();
+          for (let i = 0; i < 20 && document.querySelector('.modal-card'); i++) await Promise.resolve();
+          const box = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+          const pane = window.__DESK2D_TEST__.getPaneRects()[0];
+          return { closed: !document.querySelector('.modal-card'), canvas: [Math.floor(box.width), Math.floor(box.height)], pane: pane && [pane.w, pane.h] };
+        });
+        assert(afterClose.closed && afterClose.pane && afterClose.pane[0] === afterClose.canvas[0] && afterClose.pane[1] === afterClose.canvas[1],
+          `Drawing coordinates lag the canvas after closing the Wire List: ${JSON.stringify(afterClose)}`);
         doc = await getActiveDoc(page);
         const tags = inserts(doc).map((c) => c.attributes?.TAG);
         assert(new Set(tags).size === tags.length, `Designators still duplicated: ${tags}`);
 
-        // Delete a symbol: its wires (polyline + label) disappear and the list no longer shows it
+        // Delete a symbol: its wires (polyline + label) disappear and the list no longer shows it.
+        // Click the lamp body. Both wire ends are 18 units (~16 px) away, outside the 8 px pick distance.
+        // Check that exactly H1 is selected, so a missed click cannot pass as a deletion bug.
         const h1 = tag('H1');
         const touching = doc.wireNets.filter((n) => n.from.insertId === h1.id || n.to.insertId === h1.id);
+        assert(touching.length === 2, `H1 should have 2 wires before Delete, got ${touching.map((n) => n.wireNumber)}`);
         await clickWorld(h1.position.x, h1.position.y + 3);
+        const pickedH1 = (await summary()).selectionIds;
+        assert(pickedH1.length === 1 && pickedH1[0] === h1.id,
+          `Click on H1 selected ${JSON.stringify(pickedH1.map((id) => byId(doc, id)?.type ?? id))} instead of the symbol`);
         await page.keyboard.press('Delete');
         await waitRaf(page);
         doc = await getActiveDoc(page);
+        assert(!byId(doc, h1.id), 'Delete did not remove the selected symbol H1');
         assert(touching.every((n) => !byId(doc, n.entityId) && !byId(doc, n.labelEntityId)), 'Deleting a symbol left its wires on the drawing');
         await annotateTool(/^Wire List$/i);
         await page.waitForSelector('[data-testid="wire-report-table"]', { timeout: 3000 });

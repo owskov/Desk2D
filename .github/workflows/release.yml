@@ -88,6 +88,19 @@ jobs:
           node test-lab/scripts/run-suite.mjs --tier 1 --skip-build --release-candidate
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # Suite 08 keeps a screenshot and Playwright trace of each failed 8.G group, plus the suite reports.
+      - name: Upload Test Lab failure evidence (Suite 08 screenshots, traces & reports)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-lab-failure-evidence-windows-${{ github.run_attempt }}
+          path: |
+            test-lab/runs/*_suite08-failures/**
+            test-lab/runs/*_suite08-*.json
+            test-lab/runs/*_suite08-*.md
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Build Windows installers with experimental AI
         shell: pwsh
         env:
