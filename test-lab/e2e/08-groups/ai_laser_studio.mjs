@@ -1354,6 +1354,18 @@ export default {
           assert(added.length === 2 && Math.min(...xs) > 150.1, `Added plate must sit right of the drawing (x > 150.1): ${added.length} new, min x ${Math.min(...xs)}`);
           await page.locator('[data-testid="bfs-peek-back"]').click();
           await studio2.waitFor({ state: 'visible', timeout: 4000 });
+          // Ctrl+Z inside the studio undoes the Apply in the drawing (the banner promises it — UX test R4), the row can be
+          // applied again, and Ctrl+Y brings it back.
+          const nAfterApply = (await summary()).entityCount;
+          await page.locator('[data-testid="ailaser-heal-title"], #ailaser-heal-title').first().click();
+          await page.keyboard.press('Control+z');
+          await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, doc2.entities.length, { timeout: 5000 })
+            .catch(async () => { throw new Error(`Ctrl+Z in the studio did not undo the Apply: ${(await summary()).entityCount} entities, expected ${doc2.entities.length}`); });
+          await page.waitForFunction(() => /Undone in the drawing/.test(document.querySelector('[data-testid="bfs-banner"]')?.textContent || ''), null, { timeout: 4000 });
+          assert(await page.locator('[data-testid="ailaser-heal-apply"]').isEnabled(), 'After Undo the plan can be applied again');
+          await page.keyboard.press('Control+y');
+          await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, nAfterApply, { timeout: 5000 })
+            .catch(async () => { throw new Error(`Ctrl+Y in the studio did not redo the Apply: ${(await summary()).entityCount} entities, expected ${nAfterApply}`); });
           // 0 Laser-Heal findings, but the base clean-up still routes an open line to SCORE: the plan must not
           // call that file "already clean" (UX test R2).
           await page.locator('[data-testid="bfs-file-input"]').setInputFiles({

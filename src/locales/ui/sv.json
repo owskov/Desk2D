@@ -4309,5 +4309,7 @@
   "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "Grått betyder bara “inte ändrad”: banan behåller sin roll och skärs, ritsas eller graveras fortfarande. Stäng av “Visa ändringar” för att se rollerna i färg.",
   "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "Inga Laser-Heal-problem för den här snittbredden. {v0} andra reparationer (t.ex. öppna banor till SCORE) visas till höger — “Utför på ritningen” utför dem också.",
   "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} öppna banor förblir öppna och går till SCORE (skärs inte). Ditt glappvärde är under rekommenderade {v1} mm — höj det om de ska skäras.",
-  "Updating the result with your new value — it is applied as soon as it is ready.": "Resultatet uppdateras med ditt nya värde — det utförs så snart det är klart."
+  "Updating the result with your new value — it is applied as soon as it is ready.": "Resultatet uppdateras med ditt nya värde — det utförs så snart det är klart.",
+  "Undone in the drawing — you can apply the plan again.": "Ångrat i ritningen — du kan utföra planen igen.",
+  "Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.": "Ångrat — ritningen är som förut. Gå tillbaka till studion för att utföra igen eller välja en annan fil."
 }

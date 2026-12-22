@@ -11352,12 +11352,30 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           uiLang={uiLang}
           onApplyDoc={(updater, logMsg, applyOpts) => {
+            const hadIds = new Set(doc.entities.map((e) => e.id));
             commitDocChange(updater, true, {
-              onOutcome: (applied) => {
+              onOutcome: (applied, _rejected, finalDoc) => {
                 if (applied) {
                   setSelectedIds(new Set());
                   appendLogs([logMsg]);
-                  handleZoomExtents();
+                  // Zoom to the result itself — a small part placed beside a large drawing must not end up as a
+                  // speck in a zoom-extents view (UX test R4).
+                  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                  if (finalDoc && finalDoc.activeSpace === 'model') {
+                    for (const e of finalDoc.entities) {
+                      if (hadIds.has(e.id)) continue;
+                      const b = entityBBoxForReveal(e, finalDoc);
+                      if (!Number.isFinite(b.minX) || !Number.isFinite(b.maxX)) continue;
+                      minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+                      maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+                    }
+                  }
+                  if (Number.isFinite(minX) && maxX - minX + (maxY - minY) > 0) {
+                    const pad = Math.max(maxX - minX, maxY - minY) * 0.12;
+                    handleZoomWindow({ x: minX - pad, y: minY - pad }, { x: maxX + pad, y: maxY + pad });
+                  } else {
+                    handleZoomExtents();
+                  }
                   // The studio closes: confirm on the canvas what happened and what the colours mean (UX test R1).
                   if (applyOpts?.notice) {
                     setFileNotice(trBi(
@@ -11376,6 +11394,8 @@ export const App: React.FC = () => {
           }}
           onLog={(msg) => appendLogs([msg])}
           peeking={aiLaserParked}
+          onUndo={() => handleUndo()}
+          onRedo={() => handleRedo()}
           onPeekChange={(peeking) => {
             setAiLaserParked(peeking);
             setDialog(peeking ? null : 'aiToLaser');

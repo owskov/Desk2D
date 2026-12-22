@@ -4309,5 +4309,7 @@
   "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "El gris solo significa «sin cambios»: el trazado mantiene su función y se sigue cortando, marcando o grabando. Desactive «Mostrar cambios» para ver las funciones en color.",
   "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "Sin problemas de Laser-Heal para este ancho de corte. {v0} reparaciones más (p. ej., trazados abiertos a SCORE) aparecen a la derecha: «Aplicar plan al dibujo» también las aplica.",
   "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} trazados abiertos siguen abiertos y pasan a SCORE (no se cortan). Su valor de hueco es menor que los {v1} mm recomendados: auméntelo si deben cortarse.",
-  "Updating the result with your new value — it is applied as soon as it is ready.": "Actualizando el resultado con su nuevo valor: se aplicará en cuanto esté listo."
+  "Updating the result with your new value — it is applied as soon as it is ready.": "Actualizando el resultado con su nuevo valor: se aplicará en cuanto esté listo.",
+  "Undone in the drawing — you can apply the plan again.": "Deshecho en el dibujo: puede volver a aplicar el plan.",
+  "Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.": "Deshecho: el dibujo está como antes. Vuelva al estudio para aplicar de nuevo o elegir otro archivo."
 }

@@ -4309,5 +4309,7 @@
   "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "Szary oznacza tylko „bez zmian”: ścieżka zachowuje swoją rolę i nadal jest cięta, rysowana lub grawerowana. Wyłącz „Pokaż zmiany”, aby zobaczyć role w kolorze.",
   "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "Brak problemów Laser-Heal dla tej szerokości cięcia. {v0} innych napraw (np. otwarte ścieżki do SCORE) widać po prawej — „Zastosuj plan na rysunku” również je wykona.",
   "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} otwartych ścieżek pozostaje otwartych i trafia do SCORE (nie są cięte). Twoja wartość szczeliny jest mniejsza niż zalecane {v1} mm — zwiększ ją, jeśli mają być cięte.",
-  "Updating the result with your new value — it is applied as soon as it is ready.": "Aktualizowanie wyniku z nową wartością — zostanie zastosowany, gdy tylko będzie gotowy."
+  "Updating the result with your new value — it is applied as soon as it is ready.": "Aktualizowanie wyniku z nową wartością — zostanie zastosowany, gdy tylko będzie gotowy.",
+  "Undone in the drawing — you can apply the plan again.": "Cofnięto na rysunku — możesz ponownie zastosować plan.",
+  "Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.": "Cofnięto — rysunek jest jak wcześniej. Wróć do studia, aby zastosować ponownie lub wybrać inny plik."
 }

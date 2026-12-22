@@ -80,6 +80,9 @@ export interface AiToLaserDialogProps {
   onPeekChange?: (peeking: boolean) => void;
   /** App's park state (see `onPeekChange`); false again brings the studio back. */
   peeking?: boolean;
+  /** Drawing Undo / Redo, so Ctrl+Z / Ctrl+Y work inside the studio after an Apply. */
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 /** Before-view problem marks: theme-aware CSS tokens shared by the drawing and its legend. */
@@ -1701,6 +1704,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       onLog={onLog}
       onPeekChange={props.onPeekChange}
       peeking={props.peeking}
+      onUndo={props.onUndo}
+      onRedo={props.onRedo}
+      drawingToken={props.doc.entities}
     />
   );
 }

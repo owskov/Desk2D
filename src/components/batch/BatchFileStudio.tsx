@@ -245,6 +245,17 @@ export interface BatchFileStudioProps<R> {
   onPeekChange?: (peeking: boolean) => void;
   /** Parent's view of the peek: when it turns false (e.g. the tool was started again), the studio comes back. */
   peeking?: boolean;
+  /**
+   * Undo / Redo in the drawing while the studio is open (Ctrl+Z / Ctrl+Y outside text fields), so "Ctrl+Z undoes it"
+   * is true inside the studio too (UX test R4).
+   */
+  onUndo?: () => void;
+  onRedo?: () => void;
+  /**
+   * Identity of the drawing's content (e.g. `doc.entities`). Undo restores the exact pre-Apply value, so a row whose
+   * Apply was undone becomes applicable again; Redo restores the post-Apply value and marks it applied again.
+   */
+  drawingToken?: unknown;
   /** Optional callback fired whenever the active/selected row changes (e.g. for live rule previews). */
   onSelectionChange?: (item: BatchItem<R> | null) => void;
 }
@@ -420,6 +431,32 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const [applied, setApplied] = useState<ReadonlyMap<string, number>>(() => new Map());
   /** Apply clicked while the selected file was being re-processed: apply its fresh result when ready. */
   const [pendingApplyId, setPendingApplyId] = useState<string | null>(null);
+  /** Latest Undo / Redo callbacks (the key listener is long-lived; the parent's callbacks change with the drawing). */
+  const undoRedoRef = useRef<{ undo?: () => void; redo?: () => void }>({});
+  undoRedoRef.current = { undo: props.onUndo, redo: props.onRedo };
+  /** Drawing content right before / after each row's Apply (see `drawingToken`). */
+  const applyTokensRef = useRef(new Map<string, { before: unknown; after: unknown }>());
+  const appliedRevBackup = useRef(new Map<string, number>());
+  useEffect(() => {
+    const tok = props.drawingToken;
+    if (tok === undefined) return;
+    for (const [id, rec] of applyTokensRef.current) {
+      if (rec.after === undefined && tok !== rec.before) rec.after = tok;
+      if (tok === rec.before && applied.has(id)) {
+        // Undone in the drawing: this result may be applied again.
+        appliedRevBackup.current.set(id, applied.get(id) ?? 0);
+        setApplied((m) => {
+          const n = new Map(m);
+          n.delete(id);
+          return n;
+        });
+        setBanner({ kind: 'info', text: __tr("Undone in the drawing — you can apply the plan again.") });
+      } else if (rec.after !== undefined && tok === rec.after && !applied.has(id)) {
+        // Redone: it is in the drawing again.
+        setApplied((m) => new Map(m).set(id, appliedRevBackup.current.get(id) ?? revRef.current.get(id) ?? 0));
+      }
+    }
+  }, [props.drawingToken]); // eslint-disable-line react-hooks/exhaustive-deps -- react to drawing changes only
 
   const cardRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -1586,6 +1623,25 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         return;
       }
       if (confirmClose || overwritePrompt) return;
+      const ur = undoRedoRef.current;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (ur.undo || ur.redo)) {
+        const k = e.key.toLowerCase();
+        const inText =
+          t &&
+          ((t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'range'].includes((t as HTMLInputElement).type)) ||
+            t.tagName === 'TEXTAREA' ||
+            t.isContentEditable);
+        if (!inText && k === 'z' && !e.shiftKey && ur.undo) {
+          e.preventDefault();
+          ur.undo();
+          return;
+        }
+        if (!inText && ((k === 'y' && !e.shiftKey) || (k === 'z' && e.shiftKey)) && ur.redo) {
+          e.preventDefault();
+          ur.redo();
+          return;
+        }
+      }
       if (!zoomPanEnabled || !selected || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       const textLike =
         t &&
@@ -1759,7 +1815,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       return;
     }
     if (!canApplySelected) return;
+    const tokenBefore = props.drawingToken;
     if (applyAction.apply(selected, { itemCount: items.length }) === false) return;
+    if (tokenBefore !== undefined) applyTokensRef.current.set(selected.id, { before: tokenBefore, after: undefined });
     // One-shot: the row's result was computed from the drawing BEFORE Apply — applying it again (or
     // after re-processing that old snapshot) would add its joined contours a second time.
     setApplied((m) => new Map(m).set(selected.id, revRef.current.get(selected.id) ?? 0));
@@ -2002,8 +2060,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     <>
     {peek && (
       <div className="bfs-peek-bar" role="region" aria-label={operation.title} data-testid="bfs-peek-bar">
-        <span className="bfs-peek-text">
-          {__tr("Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.")}
+        <span className="bfs-peek-text" data-testid="bfs-peek-text">
+          {[...applyTokensRef.current.keys()].some((id) => !applied.has(id))
+            ? __tr("Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.")
+            : __tr("Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.")}
         </span>
         <button type="button" className="btn-primary" data-testid="bfs-peek-back" autoFocus onClick={() => setPeek(false)}>
           {trFmt("Back to {v0}", { v0: operation.title }, props.uiLang)}

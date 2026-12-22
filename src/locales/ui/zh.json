@@ -4351,5 +4351,7 @@
   "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "灰色仅表示“未更改”：路径保留其角色，仍会被切割、划线或雕刻。关闭“显示更改”即可以彩色查看角色。",
   "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "此切缝宽度下没有 Laser-Heal 问题。右侧列出了 {v0} 项其他修复（例如将开放路径移到 SCORE）——“将方案应用到图纸”也会执行它们。",
   "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} 条开放路径保持开放并移到 SCORE（不切割）。您的间隙值低于推荐的 {v1} mm——如需切割请调高。",
-  "Updating the result with your new value — it is applied as soon as it is ready.": "正在用新值更新结果——准备好后将立即应用。"
+  "Updating the result with your new value — it is applied as soon as it is ready.": "正在用新值更新结果——准备好后将立即应用。",
+  "Undone in the drawing — you can apply the plan again.": "已在图纸中撤销——可以再次应用方案。",
+  "Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.": "已撤销——图纸已恢复原样。返回工作室可再次应用或选择其他文件。"
 }

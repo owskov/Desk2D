@@ -4309,5 +4309,7 @@
   "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "Grau bedeutet nur „nicht geändert“: Der Pfad behält seine Rolle und wird weiterhin geschnitten, geritzt oder graviert. Schalten Sie „Änderungen anzeigen“ aus, um die Rollen farbig zu sehen.",
   "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "Keine Laser-Heal-Probleme für diesen Schnittspalt. {v0} weitere Reparaturen (z. B. offene Pfade zu SCORE) stehen rechts — „Plan auf Zeichnung anwenden“ führt sie ebenfalls aus.",
   "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} offene Pfade bleiben offen und gehen zu SCORE (nicht geschnitten). Ihr Lückenwert liegt unter den empfohlenen {v1} mm — erhöhen Sie ihn, wenn sie geschnitten werden sollen.",
-  "Updating the result with your new value — it is applied as soon as it is ready.": "Das Ergebnis wird mit Ihrem neuen Wert aktualisiert — es wird angewendet, sobald es fertig ist."
+  "Updating the result with your new value — it is applied as soon as it is ready.": "Das Ergebnis wird mit Ihrem neuen Wert aktualisiert — es wird angewendet, sobald es fertig ist.",
+  "Undone in the drawing — you can apply the plan again.": "In der Zeichnung rückgängig gemacht — Sie können den Plan erneut anwenden.",
+  "Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.": "Rückgängig gemacht — die Zeichnung ist wie vorher. Gehen Sie zurück ins Studio, um erneut anzuwenden oder eine andere Datei zu wählen."
 }
