@@ -243,8 +243,8 @@ async function auditThemeContrast(page, themeLabel) {
   }, themeLabel);
 }
 
-async function auditModalContrast(page, themeLabel, extraSelectors = []) {
-  return page.evaluate(({ label, extra }) => {
+async function auditModalContrast(page, themeLabel, extraSelectors = [], { modalHeader = true } = {}) {
+  return page.evaluate(({ label, extra, modalHeader }) => {
     const parseRgba = (str) => {
       const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str || '');
       if (!m) return null;
@@ -277,7 +277,7 @@ async function auditModalContrast(page, themeLabel, extraSelectors = []) {
     };
     const contrast = (c1, c2) => (Math.max(lum(c1), lum(c2)) + 0.05) / (Math.min(lum(c1), lum(c2)) + 0.05);
     const probes = [
-      { name: 'modal_header_title', sel: '.modal-card .modal-header h3', min: 4.5 },
+      ...(modalHeader ? [{ name: 'modal_header_title', sel: '.modal-card .modal-header h3', min: 4.5 }] : []),
       ...extra,
     ];
     const results = [];
@@ -311,7 +311,7 @@ async function auditModalContrast(page, themeLabel, extraSelectors = []) {
       }
     }
     return { results, failures, elementsChecked };
-  }, { label: themeLabel, extra: extraSelectors });
+  }, { label: themeLabel, extra: extraSelectors, modalHeader });
 }
 
 export async function runUiUxExperienceSuite({ recordHistory = false, releaseCandidate = false } = {}) {
@@ -2226,6 +2226,104 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
       assert(failures.length === 0, `Horizontal wheel check failed in ${failures.length} of 7 cases: ${failures.join(' | ')}`);
       return `no back navigation in 7 cases; ${notes.join('; ')}`;
+    });
+    await runner.test('7.27 Message to selected versions: WCAG AA contrast Dark/Light, 24 px targets, fits 1280x720 & 1920x1080 above the command line, accessible name, never takes focus, Esc returns focus', async () => {
+      const fixture = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'test-lab', 'fixtures', 'app-messages', 'test-message.json'), 'utf8'));
+      const notes = [];
+      for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+        const context = await browser.newContext({ viewport });
+        const page = await context.newPage();
+        const guards = await attachDesk2dPageGuards(page);
+        let version = '0.0.1';
+        try {
+          // The portable launcher is answered locally and serves the synthetic test message. Nothing leaves the machine.
+          await page.route('**/__file-associations', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ supported: false, updateCheckSupported: true, items: [] }) }));
+          await page.route('**/__check-update', (route) => route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ schemaVersion: 1, version, date: '2026-12-22', status: 'released', headlineEn: 'T', headlineDa: 'T', summaryEn: '', summaryDa: '', changelogUrl: 'https://desk2d.com/changelog/', changelogUrlDa: 'https://desk2d.com/da/changelog/', highlights: [], downloads: {}, messages: fixture.messages }),
+          }));
+          await page.goto(srv.baseUrl + '/', { waitUntil: 'load' });
+          await waitForDesk2dReady(page, { requireTestHooks: true });
+          version = /Desk2D v(\S+)$/.exec(await page.title())?.[1] ?? version;
+          const start = page.locator('.quick-setup').getByRole('button', { name: 'Start drawing' });
+          await start.click();
+          await page.reload({ waitUntil: 'load' });
+          await waitForDesk2dReady(page, { requireTestHooks: true });
+          await start.click();
+          const msg = page.getByTestId('app-message');
+          await msg.waitFor({ timeout: 10000 });
+          const label = `${viewport.width}x${viewport.height}`;
+
+          const layout = await page.evaluate(() => {
+            const el = document.querySelector('[data-testid="app-message"]');
+            const r = el.getBoundingClientRect();
+            const rect = (sel) => document.querySelector(sel)?.getBoundingClientRect() ?? null;
+            const overlaps = (a, b) => a && b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+            const buttons = Array.from(el.querySelectorAll('button')).map((b) => {
+              const br = b.getBoundingClientRect();
+              return { name: (b.textContent || '').trim(), w: br.width, h: br.height, clipped: b.scrollWidth > b.clientWidth + 1 || br.right > r.right + 0.5 };
+            });
+            const title = document.getElementById(el.getAttribute('aria-labelledby') || '');
+            return {
+              rect: { x: r.x, y: r.y, w: r.width, h: r.height },
+              inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+              overflowX: el.scrollWidth > el.clientWidth + 1,
+              overRibbon: !!overlaps(r, rect('.cad-ribbon-strip')),
+              overInput: !!overlaps(r, rect('[data-testid="cli-input"]')),
+              overStatus: !!overlaps(r, rect('.cad-statusbar') || rect('.status-coords')),
+              canvasH: rect('[data-testid="cad-viewport"]')?.height ?? 0,
+              buttons,
+              accessibleName: title?.textContent ?? null,
+              live: !!el.querySelector('[role="status"][aria-live="polite"]'),
+              focusInside: el.contains(document.activeElement),
+              docHScroll: document.documentElement.scrollWidth > innerWidth + 1,
+            };
+          });
+          const problems = [];
+          if (!layout.inside) problems.push(`not fully inside the window ${JSON.stringify(layout.rect)}`);
+          if (layout.overflowX || layout.docHScroll) problems.push('horizontal overflow');
+          if (layout.overRibbon || layout.overInput || layout.overStatus) problems.push(`covers ribbon/input/status (${layout.overRibbon}/${layout.overInput}/${layout.overStatus})`);
+          if (layout.canvasH < viewport.height * 0.4) problems.push(`drawing area only ${Math.round(layout.canvasH)} px high`);
+          for (const b of layout.buttons) if (b.w < 24 || b.h < 24 || b.clipped || !b.name) problems.push(`button "${b.name}" ${b.w}x${b.h}${b.clipped ? ' clipped' : ''}`);
+          if (layout.buttons.length !== 3) problems.push(`expected 3 buttons, got ${layout.buttons.length}`);
+          if (layout.accessibleName !== fixture.messages[0].titleEn) problems.push(`accessible name "${layout.accessibleName}"`);
+          if (!layout.live) problems.push('no polite live region');
+          if (layout.focusInside) problems.push('took focus');
+
+          const probes = [
+            { name: 'app_message_from', sel: '.app-message-notice__from', min: 4.5 },
+            { name: 'app_message_title', sel: '.app-message-notice__title', min: 4.5 },
+            { name: 'app_message_body', sel: '[data-testid="app-message"] .sw-update-banner__text > div', min: 4.5 },
+            { name: 'app_message_buttons', sel: '[data-testid="app-message"] button', min: 4.5 },
+          ];
+          const dark = await auditModalContrast(page, 'dark', probes, { modalHeader: false });
+          await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          const light = await auditModalContrast(page, 'light', probes, { modalHeader: false });
+          problems.push(...dark.failures, ...light.failures);
+          const worst = [...dark.results, ...light.results].reduce((m, r) => Math.min(m, r.ratio), Infinity);
+
+          // Keyboard: from the command line into the message, Esc closes it and focus is back in the command line.
+          await page.getByTestId('cli-input').click();
+          for (let i = 0; i < 12 && !(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="app-message"]'))); i++) {
+            await page.keyboard.press('Shift+Tab');
+          }
+          if (!(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="app-message"]')))) problems.push('not reachable with Shift+Tab');
+          await page.keyboard.press('Escape');
+          await msg.waitFor({ state: 'hidden', timeout: 2000 }).catch(() => problems.push('Esc did not close it'));
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'cli-input', null, { timeout: 2000 })
+            .catch(() => problems.push('focus did not return to the command line'));
+          if (guards.telemetry.pageErrors.length || guards.telemetry.consoleErrors.length) {
+            problems.push(`errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
+          }
+          assert(problems.length === 0, `${label}: ${problems.join('; ')}`);
+          notes.push(`${label}: ${Math.round(layout.rect.w)}x${Math.round(layout.rect.h)} px card, canvas ${Math.round(layout.canvasH)} px, min contrast ${worst.toFixed(2)}:1`);
+        } finally {
+          await context.close();
+        }
+      }
+      return notes.join('; ');
     });
   } finally {
     await browser.close();

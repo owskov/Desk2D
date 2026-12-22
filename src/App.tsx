@@ -5,6 +5,17 @@ import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/pres
 import { QuickSetup } from './components/QuickSetup';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { DrawingOpenNotice, drawingFailure, technicalDetail } from './components/DrawingOpenNotice';
+import { AppMessageNotice } from './components/AppMessageNotice';
+import {
+  APP_MESSAGES_DISMISSED_STORAGE_KEY,
+  dismissAppMessage,
+  parseAppMessages,
+  readDismissedAppMessages,
+  resolveAppMessageChannel,
+  selectAppMessage,
+  type AppMessage,
+} from '@core/appMessages';
+import { subscribeAppMessagesFeed } from '@core/appUpdater';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
@@ -5053,6 +5064,32 @@ export const App: React.FC = () => {
   const showingWelcome = welcome && !dialog && (welcome.manual || (startupReady && !activeCommand &&
     tabs.length === 1 && currentTab.tabId === initialTabId && !currentTab.dirty));
   const pauseUpdateNotice = fileNotice === updatedNotice && (!startupReady || showingWelcome || !!dialog);
+
+  // Messages from Desk2D to selected app versions. They arrive with the update check (see appMessages.ts).
+  const [appMessages, setAppMessages] = useState<AppMessage[]>([]);
+  const [dismissedAppMessages, setDismissedAppMessages] = useState(() => readDismissedAppMessages());
+  const [hiddenAppMessages, setHiddenAppMessages] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => subscribeAppMessagesFeed((feed) => setAppMessages(parseAppMessages(feed))), []);
+  useEffect(() => {
+    // "Don't show again" in another browser tab applies here too.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === APP_MESSAGES_DISMISSED_STORAGE_KEY) setDismissedAppMessages(readDismissedAppMessages());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  const appMessage = useMemo(
+    () => selectAppMessage(appMessages, {
+      currentVersion: appUpdate.currentVersion,
+      channel: resolveAppMessageChannel(appUpdate.runtime, appUpdate.bundleKind),
+      now: new Date(),
+      dismissed: dismissedAppMessages,
+      hidden: hiddenAppMessages,
+    }),
+    [appMessages, appUpdate.currentVersion, appUpdate.runtime, appUpdate.bundleKind, dismissedAppMessages, hiddenAppMessages],
+  );
+  // Wait until the drawing is shown, and never sit behind a dialog or the welcome screen.
+  const showAppMessage = !!appMessage && startupReady && !showingWelcome && !dialog;
   // A download that waits for the user's answer keeps its notice until the user answers it. The question goes
   // away with its notice or when all its drawings are closed, so it never keeps a closed drawing in memory.
   const verifyingDownload = verifyNotice !== null && fileNotice === verifyNotice;
@@ -10437,16 +10474,27 @@ export const App: React.FC = () => {
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
         multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
-        drawingNotice={drawingFailures.length > 0 && !dialog && (
-          <DrawingOpenNotice failures={drawingFailures} da={uiLang === 'da'} close={() => setDrawingFailures([])}
+        drawingNotice={((drawingFailures.length > 0 && !dialog) || showAppMessage) && (<>
+          {showAppMessage && appMessage && (
+            <AppMessageNotice
+              key={appMessage.id}
+              message={appMessage}
+              lang={uiLang}
+              onNotNow={() => setHiddenAppMessages((prev) => new Set(prev).add(appMessage.id))}
+              onDismiss={() => setDismissedAppMessages(dismissAppMessage(appMessage.id))}
+              onOpenLink={(url) => void openAllowedUpdateUrl(url)}
+              restoreFocus={() => cliInputRef.current?.focus()}
+            />
+          )}
+          {drawingFailures.length > 0 && !dialog && <DrawingOpenNotice failures={drawingFailures} da={uiLang === 'da'} close={() => setDrawingFailures([])}
             report={() => {
               const da = uiLang === 'da';
               const details = [...new Set(drawingFailures.map(f => technicalDetail(f, da)))].join(', ');
               setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `
                 : buildErrorReportDescription({ source: 'import', message: details }));
               openModal('feedback', 'bug');
-            }} />
-        )}
+            }} />}
+        </>)}
         notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
           <>
             {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}

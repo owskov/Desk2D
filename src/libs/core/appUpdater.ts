@@ -715,6 +715,12 @@ export interface InitAppUpdaterOptions {
 
 const FLUSH_BEFORE_INSTALL_TIMEOUT_MS = 5_000;
 const listeners = new Set<UpdateListener>();
+/**
+ * Raw `messages` list from the latest valid update manifest (see `appMessages.ts`). It arrives with the
+ * existing update check, so update mode Off also means no messages.
+ */
+let appMessagesFeed: unknown[] = [];
+const appMessagesFeedListeners = new Set<(feed: unknown[]) => void>();
 
 let initialized = false;
 let storageRef: PreferenceStorageLike | null | undefined = undefined;
@@ -991,7 +997,9 @@ async function fetchManifestFromUrl(
       }
       if (!res.ok) return null;
       const raw = await res.json();
-      return parseVersionManifest(raw);
+      const manifest = parseVersionManifest(raw);
+      if (manifest) setAppMessagesFeed((raw as { messages?: unknown }).messages);
+      return manifest;
     } catch {
       return null;
     } finally {
@@ -1262,6 +1270,21 @@ export function getAppUpdateState(): AppUpdateState {
   return {
     ...state,
     releaseNotes: state.releaseNotes ? { ...state.releaseNotes, highlights: [...state.releaseNotes.highlights] } : null,
+  };
+}
+
+function setAppMessagesFeed(raw: unknown): void {
+  // A manifest without messages clears earlier ones, so a withdrawn message disappears at the next check.
+  appMessagesFeed = Array.isArray(raw) ? raw.slice(0, 50) : [];
+  for (const listener of appMessagesFeedListeners) listener(appMessagesFeed);
+}
+
+/** Subscribe to the raw message list from the update manifest. Parse it with `parseAppMessages`. */
+export function subscribeAppMessagesFeed(listener: (feed: unknown[]) => void): () => void {
+  appMessagesFeedListeners.add(listener);
+  listener(appMessagesFeed);
+  return () => {
+    appMessagesFeedListeners.delete(listener);
   };
 }
 
@@ -2785,4 +2808,6 @@ export function _resetAppUpdaterForTest(): void {
   autoDownloadTriggeredVersion = null;
   state = createInitialState();
   listeners.clear();
+  appMessagesFeed = [];
+  appMessagesFeedListeners.clear();
 }

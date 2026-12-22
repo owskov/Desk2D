@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Desk2D can show a short message to users of selected versions, for example a request to update. It arrives with the existing update check, with no cookie or user ID, never blocks the drawing and can be closed for now or for good. No message is active ([how it works](docs/APP_MESSAGES.md)).
+
 ## [1.0.0-beta.35] - 2026-12-22
 
 ### Changed

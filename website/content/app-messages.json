@@ -1,0 +1,5 @@
+{
+  "$comment": "Messages shown inside Desk2D to users of selected versions. Read docs/APP_MESSAGES.md before adding one. A message reaches real users: the maintainer approves its exact text before it is published. The website build validates this file and puts the unexpired messages into /version.json. Keep the list empty when there is nothing to say.",
+  "schemaVersion": 1,
+  "messages": []
+}
