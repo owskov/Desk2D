@@ -1003,7 +1003,7 @@
         "在 TRIM 过程中，按住鼠标左键并拖过不需要的线段，即可进行 PowerTrim 徒手修剪（按住 Shift 则改为延伸）。",
         "IMPORTPOINTS 可将 CSV/TXT 测量坐标加载为 POINT、PLINE 或带标签的点。",
         "DATALINK 可将 .csv、.tsv 或 Excel .xlsx 工作表链接到 CAD 表格。放置前请选择文字高度。如果浏览器支持直接文件访问，可在同一会话中重新打开“数据链接”并选择“从链接文件读取更改”。",
-        "PDFATTACH 可插入实时多页 PDF 参考底图，支持 OSNAP 捕捉和 PDFCLIP 矩形剪裁。",
+        "PDFATTACH 可插入实时多页 PDF 参考底图，支持 OSNAP 捕捉。“剪裁 PDF”（PDFCLIP，“插入”选项卡）可将其剪裁为矩形：单击参考底图，然后指定 2 个角点。剪裁前可多次使用“下一页”和“上一页”换页，按 Enter 结束。“删除剪裁”可删除剪裁。如果参考底图位于锁定的图层上，“解锁图层”可将其解锁。",
         "PLOTSTYLE 可导入和导出标准 .ctb 和命名 .stb 文件。",
         "SHEETSET 可将多个 .f2d/.dxf 文件合并为一个自动编号的包，包含目录索引表并可导出合并的 PDF。",
         "ISOPROJECT 可将二维图形投影为等轴测、正二测、斜二测（Cabinet）、斜等测（Cavalier）或圆柱视图，并精确地将圆转换为椭圆。",

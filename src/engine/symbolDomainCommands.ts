@@ -7,6 +7,7 @@
  * give a live preview where it helps (pin highlight + rubber band for WIRECONNECT).
  */
 import { dist, Point2D, pt } from '@geom/index';
+import { isPdfClipInput } from '@core/pdfClipText';
 import {
   CadDocument,
   CadEntity,
@@ -73,6 +74,11 @@ export function resolveInterruptingCommand(
   customAliases?: Record<string, string>,
 ): string | null {
   if (!state) return null;
+  // PDFCLIP stays open after a page change: a typed command name ends it, its own keywords (any language) do not.
+  if (state.name === 'PDFCLIP') {
+    const up = rawInput.trim().toUpperCase();
+    return !up || isPdfClipInput(up) || /^[-+@\d.(]/.test(up) ? null : resolveCommandName(up, customAliases);
+  }
   const keywords = STATE_KEYWORDS[state.name];
   if (!keywords) return null;
   // Typed text in ROOMTAG is always a room name ("Area", "Copy" …): finish with Enter/Esc, then type a command

@@ -1046,7 +1046,7 @@
         "Under TRIM håller du ned vänster musknapp och drar över oönskade segment för frihandstrimning med PowerTrim (håll ned Shift för att förlänga i stället).",
         "IMPORTPOINTS läser in CSV-/TXT-inmätningskoordinater som POINT, PLINE eller märkta punkter.",
         "DATALINK kopplar .csv-, .tsv- eller Excel .xlsx-ark till en CAD-tabell. Välj texthöjd innan du placerar den. När webbläsaren stöder direkt filåtkomst öppnar du Data Link igen och väljer Läs ändringar från länkad fil under samma session.",
-        "PDFATTACH infogar ett flersidigt PDF-underlag med OSNAP-fångst och rektangulär beskärning via PDFCLIP.",
+        "PDFATTACH infogar ett flersidigt PDF-underlag med OSNAP-fångst. Klipp PDF (PDFCLIP, fliken Infoga) beskär det till en rektangel: klicka på underlaget och sedan på 2 hörn. Nästa sida och Föregående sida byter sida så många gånger du vill innan du beskär, och Enter avslutar. Ta bort klippning tar bort beskärningen. Ligger underlaget på ett låst lager låser Lås upp lagret upp det.",
         "PLOTSTYLE importerar och exporterar standardfiler i .ctb- och namngivna .stb-format.",
         "SHEETSET samlar flera .f2d-/.dxf-filer i ett autonumrerat paket med innehållsförteckning och sammanslagen PDF-export.",
         "ISOPROJECT projicerar 2D-geometri till isometriska, dimetriska, kabinett-, kavaljer- eller cylindriska vyer med exakt omvandling från cirkel till ellips.",

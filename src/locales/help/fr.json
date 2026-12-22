@@ -1102,7 +1102,7 @@
         "Pendant TRIM, maintenez le bouton gauche de la souris et glissez à travers les segments indésirables pour un ajustement à main levée PowerTrim (maintenez Shift pour prolonger à la place).",
         "IMPORTPOINTS charge des coordonnées topographiques CSV/TXT sous forme d'entités POINT, PLINE ou de points étiquetés.",
         "DATALINK lie des feuilles .csv, .tsv ou Excel .xlsx à un tableau CAD. Choisissez la hauteur de texte avant le placement. Lorsque le navigateur prend en charge l'accès direct aux fichiers, rouvrez Liaison de données et choisissez Lire les modifications du fichier lié au cours de la même session.",
-        "PDFATTACH insère un calque sous-jacent PDF multipage en direct avec accrochage OSNAP et délimitation rectangulaire PDFCLIP.",
+        "PDFATTACH insère un calque sous-jacent PDF multipage en direct avec accrochage OSNAP. Délimiter PDF (PDFCLIP, onglet Insérer) le délimite par un rectangle : cliquez sur le PDF sous-jacent, puis choisissez 2 coins. Page suivante et Page précédente changent de page autant de fois que nécessaire avant la délimitation, et Entrée termine. Supprimer la délimitation retire la délimitation. Si le PDF est sur un calque verrouillé, Déverrouiller le calque le déverrouille.",
         "PLOTSTYLE importe et exporte les fichiers standards de styles de tracé .ctb et nommés .stb.",
         "SHEETSET regroupe plusieurs fichiers .f2d/.dxf en un jeu de feuilles numéroté automatiquement avec sommaire (TOC) et export PDF fusionné.",
         "ISOPROJECT projette une géométrie 2D en vues isométrique, dimétrique, cavalière, cabinet ou cylindrique avec conversion exacte des cercles en ellipses.",

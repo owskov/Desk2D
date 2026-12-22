@@ -248,7 +248,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onRunCommand,
   canvasRefExternal,
 }) => {
-  const { tr: __tr } = useUiI18n();
+  const { tr: __tr, localeRev } = useUiI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneSnapshotRef = useRef<HTMLCanvasElement | null>(null);
@@ -1221,6 +1221,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       selectionBox: effectiveSelectionBox,
       snap,
       snapLabel: snap?.label ? __tr(snap.label, 'snap') : undefined,
+      uiLang,
       cursorScreen,
       cursorWorld,
       basePoint: activeGrip ? activeGrip.point : activeCommand?.basePoint ?? null,
@@ -1355,6 +1356,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       activePaneIdx,
       paneCameras,
       paperView,
+      uiLang,
     });
 
     // Capture crisp bitmap snapshot for instant 120 FPS pan/zoom preview on large drawings
@@ -1400,6 +1402,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     paperView,
     canvasRefExternal,
     isHeavySingleModel,
+    uiLang,
+    localeRev, // a lazily loaded language redraws the PDF underlay labels once its texts arrive
   ]);
 
   // PASS 2: Lightweight Overlay Render Effect (RAF-coalesced) — crosshair, hover, grips, snap, rubberband, box select

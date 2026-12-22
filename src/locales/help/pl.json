@@ -1003,7 +1003,7 @@
         "Podczas TRIM przytrzymaj lewy przycisk myszy i przeciągnij przez niechciane segmenty, aby użyć odręcznego przycinania PowerTrim (przytrzymaj Shift, aby zamiast tego wydłużać).",
         "IMPORTPOINTS wczytuje współrzędne pomiarowe CSV/TXT jako POINT, PLINE lub opisane punkty.",
         "DATALINK łączy arkusze .csv, .tsv lub Excel .xlsx z tabelą CAD. Przed wstawieniem wybierz wysokość tekstu. Gdy przeglądarka obsługuje bezpośredni dostęp do plików, otwórz ponownie Data Link i wybierz Odczytaj zmiany z połączonego pliku w trakcie tej samej sesji.",
-        "PDFATTACH wstawia aktywny wielostronicowy podkład PDF z przyciąganiem OSNAP oraz prostokątnym przycinaniem PDFCLIP.",
+        "PDFATTACH wstawia aktywny wielostronicowy podkład PDF z przyciąganiem OSNAP. Przytnij PDF (PDFCLIP, karta Wstaw) przycina go prostokątem: kliknij podkład, a potem wskaż 2 narożniki. Następna strona i Poprzednia strona zmieniają stronę dowolną liczbę razy przed przycięciem, a Enter kończy. Usuń przycięcie usuwa przycięcie. Jeśli podkład leży na zablokowanej warstwie, Odblokuj warstwę ją odblokowuje.",
         "PLOTSTYLE importuje i eksportuje standardowe pliki .ctb oraz nazwane .stb.",
         "SHEETSET łączy wiele plików .f2d/.dxf w jeden automatycznie numerowany pakiet ze spisem treści i scalonym eksportem PDF.",
         "ISOPROJECT rzutuje geometrię 2D do widoków Izometrycznego, Dimetrycznego, Gabinetowego, Kawalierskiego lub Walcowego z dokładną konwersją okręgów na elipsy.",

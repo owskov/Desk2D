@@ -7,6 +7,7 @@ import {
   suggestCommands,
 } from '@core/index';
 import { hasCollapsedConstrainedEntity } from '@parametric/index';
+import { isPdfClipInput } from '@core/pdfClipText';
 import {
   ActiveCommandState,
   applyDraftingToggle,
@@ -997,7 +998,8 @@ export function runCadScript(
     }
 
     // AutoCAD `.scr` convention: single `POINT x,y` places 1 point and accepts the next command directly (`POINT 1,1\nPOINT 2,2`)!
-    if (curState.name === 'POINT' && !tok.quoted && token.trim() !== '') {
+    // PDFCLIP stays open after a page change, so `PDFCLIP NEXT` followed by a command works the same way.
+    if ((curState.name === 'POINT' || (curState.name === 'PDFCLIP' && !isPdfClipInput(token))) && !tok.quoted && token.trim() !== '') {
       const lookUp = token.trim().toUpperCase().replace(/^'?[_.]*/, '');
       const maybeCmd = resolveCommandName(token, aliases) ?? (aliases?.[lookUp] || lispEnv.has(`C:${lookUp}`) ? lookUp : null);
       if (maybeCmd) {

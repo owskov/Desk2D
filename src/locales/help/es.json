@@ -1009,7 +1009,7 @@
         "Durante TRIM, mantén pulsado el botón izquierdo y arrastra sobre los segmentos sobrantes para recortar a mano alzada con PowerTrim (mantén Shift para alargar en su lugar).",
         "IMPORTPOINTS carga coordenadas topográficas CSV/TXT como POINT, PLINE o puntos etiquetados.",
         "DATALINK vincula hojas .csv, .tsv o Excel .xlsx a una tabla CAD. Elige la altura de texto antes de colocarla. Cuando el navegador admite acceso directo a archivos, vuelve a abrir Vínculo de datos y elige Leer cambios del archivo vinculado durante la misma sesión.",
-        "PDFATTACH inserta un calco subyacente PDF multipágina activo con referencias OSNAP y recorte rectangular PDFCLIP.",
+        "PDFATTACH inserta un calco subyacente PDF multipágina activo con referencias OSNAP. Recortar PDF (PDFCLIP, ficha Insertar) lo recorta a un rectángulo: haga clic en el calco y designe 2 esquinas. Página siguiente y Página anterior cambian de página tantas veces como necesite antes de recortar, e Intro termina. Quitar recorte elimina el recorte. Si el calco está en una capa bloqueada, Desbloquear capa la desbloquea.",
         "PLOTSTYLE importa y exporta archivos estándar .ctb y con nombre .stb.",
         "SHEETSET combina varios archivos .f2d/.dxf en un paquete numerado automáticamente con tabla índice y exportación a PDF combinado.",
         "ISOPROJECT proyecta geometría 2D en vistas Isométrica, Dimétrica, Gabinete, Caballera o Cilíndrica con conversión exacta de círculo a elipse.",
