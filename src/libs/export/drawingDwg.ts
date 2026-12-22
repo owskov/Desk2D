@@ -1,5 +1,5 @@
-import { paletteNote } from './saveNotice';
-import { aciToHex, hexToClosestAci, type CadDocument } from '@core/index';
+import { paletteNote, standardPaletteNote } from './saveNotice';
+import { aciToHex, createDefaultLayers, hexToClosestAci, type CadDocument, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
@@ -11,8 +11,15 @@ function changesColor({ color }: { color?: string }) {
   return !['#e6edf3', '#ffffff', '#000000'].includes(hex) && aciToHex(hexToClosestAci(hex)).toLowerCase() !== hex;
 }
 
-/** All ordinary DWG saves use the same encoder and loss checks, including batch saves. */
-export function serializeDrawingDwg(doc: CadDocument) {
+/** The default drawing template's layers and colors. Such a layer, still empty and in its default color, is not the user's own. */
+const STANDARD_LAYERS = new Map(createDefaultLayers().map(l => [l.name, l.color.toLowerCase()]));
+const isStandard = (l: Layer) => STANDARD_LAYERS.get(l.name) === l.color.trim().toLowerCase();
+
+/**
+ * All ordinary DWG saves use the same encoder and loss checks, including batch saves.
+ * `notices` are losses the user is told about. `info` lines only go in the command history and do not make the save lossy.
+ */
+export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; notices: string[]; info: string[] } {
   const hiddenCount = hiddenDwgObjects(doc);
   const safeDoc = hiddenCount > 0 ? prepareVisibleOnlyDwgDoc(doc) : doc;
   const report = writeDwgR2000WithReport(safeDoc);
@@ -29,23 +36,32 @@ export function serializeDrawingDwg(doc: CadDocument) {
   if (doc.constraints?.length || doc.parameters?.length) notices.push('Parametric data omitted');
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
   if (doc.traces?.length || doc.layerStates?.length || Object.keys(doc.groups ?? {}).length) notices.push('Drawing metadata omitted');
-  // Name the actual cause: the layers (with their colors before and after) and the number of objects whose color has
-  // no exact DWG palette match. Layers without objects are reported apart, because nothing visible changes there.
+  // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
+  // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
+  // color are only logged: the user never chose those colors and nothing in the drawing changes appearance.
   const lists = [doc.entities, ...doc.layouts.map(l => l.paperEntities), ...Object.values(doc.blocks).map(b => b.entities)];
   const used = new Set<string>();
-  let objects = 0;
+  const objectColors = new Map<string, number>();
   for (const list of lists) {
     for (const e of list ?? []) {
       used.add(e.layer);
-      if (changesColor(e)) objects++;
+      if (changesColor(e)) {
+        const from = e.color!.trim().toLowerCase();
+        objectColors.set(from, (objectColors.get(from) ?? 0) + 1);
+      }
     }
   }
+  const objects = [...objectColors].map(([from, count]) => ({ count, from, to: hexToClosestAci(from) }));
+  const change = (l: Layer) => {
+    const from = l.color.trim().toLowerCase();
+    return { name: l.name, from, to: hexToClosestAci(from) };
+  };
   const changed = doc.layers.filter(changesColor);
-  const layers = changed.filter(l => used.has(l.name))
-    .map(l => ({ name: l.name, from: l.color.trim().toLowerCase(), to: hexToClosestAci(l.color.trim().toLowerCase()) }));
-  const unused = changed.filter(l => !used.has(l.name)).map(l => l.name);
-  if (layers.length || objects || unused.length) notices.push(paletteNote(layers, objects, unused));
-  return { bytes: report.bytes, notices };
+  const layers = changed.filter(l => used.has(l.name)).map(change);
+  const empty = changed.filter(l => !used.has(l.name) && !isStandard(l)).map(change);
+  const standard = changed.filter(l => !used.has(l.name) && isStandard(l)).map(change);
+  if (layers.length || objects.length || empty.length) notices.push(paletteNote(layers, objects, empty));
+  return { bytes: report.bytes, notices, info: standard.length ? [standardPaletteNote(standard)] : [] };
 }
 
 /** Explicit copy only. Never hand off fallback R2000 bytes under a 2018 label. */

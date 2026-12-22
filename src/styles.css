@@ -6587,6 +6587,24 @@ html, body, #root {
   gap: 6px;
   overflow: auto;
 }
+/* dwg-farvebesked-b1: a long file notice keeps its bottom edge level with the three history lines
+   and grows upward over the drawing instead of scrolling in 54 px. With a drawing error card above
+   the history it keeps the compact height, so it never covers the card. */
+.cad-cli[data-expanded="false"][data-tools="true"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"]) {
+  top: auto;
+  bottom: 0;
+  height: auto;
+  min-height: 54px;
+  overflow: visible;
+  z-index: 35;
+}
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] {
+  height: auto;
+  min-height: 54px;
+}
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] .sw-update-banner__text {
+  max-height: min(40vh, 240px);
+}
 .cad-cli[data-expanded="false"] .cli-tools .sw-update-banner {
   flex: 1 1 auto;
   padding: 2px 6px;
