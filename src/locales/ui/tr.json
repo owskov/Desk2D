@@ -4276,5 +4276,11 @@
   "Rectangular Array ({rows}×{cols})": "Dikdörtgen dizi ({rows}×{cols})",
   "Path Array ({count} copies)": "Yol dizisi ({count} kopya)",
   "Path Array (1 copy)": "Yol dizisi (1 kopya)",
-  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Satır × sütun en az 2 öğe vermelidir (1×1 kopya oluşturmaz)."
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Satır × sütun en az 2 öğe vermelidir (1×1 kopya oluşturmaz).",
+  "wires": "kablo",
+  "Polyline": "Çoklu çizgi",
+  "Wire": "Kablo",
+  "Pin": "Uç",
+  "Signal": "Sinyal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Bir kabloyu vurgulamak için satırın üzerine gelin. Seçimi değiştirmek için bir satıra tıklayın."
 }

@@ -4235,5 +4235,11 @@
   "Rectangular Array ({rows}×{cols})": "Rechteckige Reihe ({rows}×{cols})",
   "Path Array ({count} copies)": "Pfadreihe ({count} Kopien)",
   "Path Array (1 copy)": "Pfadreihe (1 Kopie)",
-  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Zeilen × Spalten müssen mindestens 2 Elemente ergeben (1×1 erzeugt keine Kopien)."
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Zeilen × Spalten müssen mindestens 2 Elemente ergeben (1×1 erzeugt keine Kopien).",
+  "wires": "Leiter",
+  "Polyline": "Polylinie",
+  "Wire": "Leiter",
+  "Pin": "Klemme",
+  "Signal": "Signal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Zeigen Sie auf eine Zeile, um den Leiter hervorzuheben. Klicken Sie auf eine Zeile, um die Auswahl zu ersetzen."
 }

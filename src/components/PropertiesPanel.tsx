@@ -28,7 +28,7 @@ import {
 } from '@core/index';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
-import { isOpeningBlockInsert } from '@niche/index';
+import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
@@ -182,6 +182,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     setNewPropVal('');
     setPropNotice(null);
   };
+  const wire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
+  const wireNumbers = useMemo(() => selectedWireNumbers(doc, selectedIds), [doc, selectedIds]);
   const selected = useMemo(
     () => (selectedIds.size === 0 ? [] : doc.entities.filter((e) => selectedIds.has(e.id))),
     [doc.entities, selectedIds],
@@ -454,6 +456,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               )}
             </div>
 
+            {wire && (
+              <div className="prop-kv" data-testid="wire-properties">
+                <strong>{wire.number}</strong>
+                <span>{wire.from} → {wire.to}</span>
+              </div>
+            )}
+            {wireNumbers.length > 1 && (
+              <div className="prop-kv" data-testid="wire-properties-multi">
+                <strong>{wireNumbers.length} {tr("wires")}</strong>
+                <span>{wireNumbers.slice(0, 4).join(', ')}{wireNumbers.length > 4 ? '…' : ''}</span>
+              </div>
+            )}
             {/* GENERAL PROPERTIES */}
             {anyLocked && (
               <div className="prop-hint" style={{ color: 'var(--amber)', marginBottom: 6 }}>

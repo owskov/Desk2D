@@ -4235,5 +4235,11 @@
   "Rectangular Array ({rows}×{cols})": "Serie rettangolare ({rows}×{cols})",
   "Path Array ({count} copies)": "Serie lungo percorso ({count} copie)",
   "Path Array (1 copy)": "Serie lungo percorso (1 copia)",
-  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Righe × colonne deve dare almeno 2 elementi (1×1 non crea copie)."
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Righe × colonne deve dare almeno 2 elementi (1×1 non crea copie).",
+  "wires": "fili",
+  "Polyline": "Polilinea",
+  "Wire": "Filo",
+  "Pin": "Morsetto",
+  "Signal": "Segnale",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Passa il mouse su una riga per evidenziare il filo. Fai clic su una riga per sostituire la selezione."
 }

@@ -263,3 +263,15 @@ describe('Desk2D 13-language i18n engine & CAD glossary', () => {
     }
   });
 });
+
+describe('Wire List (WIREREPORT) Danish wording', () => {
+  it('translates the open list, its column headers and the selected-wire banner', () => {
+    const da = (s: string) => trUi(s, 'da');
+    expect(['Wire', 'From', 'Pin', 'To', 'Signal'].map(da)).toEqual(['Ledning', 'Fra', 'Klemme', 'Til', 'Signal']);
+    expect(da('wires')).toBe('ledninger');
+    expect(da('Polyline')).toBe('Polylinje');
+    expect(da('Hover to highlight a wire. Click a row to replace the selection.')).toMatch(/^Hold musen over en række/);
+    expect(da('Wire List')).toBe('Ledningsliste');
+    expect(da('Selected')).toBe('Valgt');
+  });
+});

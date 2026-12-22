@@ -128,6 +128,7 @@ export interface PaperViewTransform {
 }
 
 export interface UxInspectMarker {
+  terminal?: boolean;
   id?: string;
   /** Reserve space for the OSNAP tooltip at this pick point. */
   stackWithSnap?: boolean;
@@ -1867,6 +1868,19 @@ interface DrawCtx {
 
 /** Selection highlight colour (matches `drawEntity`). */
 const SELECTED_STROKE_COLOR = '#60a5fa';
+const wireLabelIds = new WeakMap<NonNullable<CadDocument['wireNets']>, Set<string>>();
+
+function isWireLabel(doc: CadDocument, id: string): boolean {
+  const nets = doc.wireNets;
+  if (!nets?.length) return false;
+  let labels = wireLabelIds.get(nets);
+  if (!labels) {
+    labels = new Set<string>();
+    for (const net of nets) if (net.labelEntityId) labels.add(net.labelEntityId);
+    wireLabelIds.set(nets, labels);
+  }
+  return labels.has(id);
+}
 /** Extra stroke width of a batched selection highlight (`drawEntity` widens selected strokes by ~1.1 px). */
 const SELECTED_WIDTH_BOOST = 1.1;
 /** From this many selected objects on, selection highlighting switches to the batched bulk style. */
@@ -2244,6 +2258,10 @@ function drawEntity(
 
     case 'text': {
       const p = toScreen(entity.position);
+      if (dc.selected && dc.theme === 'light' && !dc.ghost && isWireLabel(doc, entity.id)) {
+        ctx.fillStyle = ctx.strokeStyle = '#075985';
+        ctx.shadowBlur = 0;
+      }
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
@@ -3674,19 +3692,22 @@ function drawUxCanvasOverlay(
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
         ctx.stroke();
-        // Distinct cross inside circle for color-blind accessibility
-        ctx.beginPath();
-        ctx.moveTo(sp.x - r * 0.55, sp.y - r * 0.55);
-        ctx.lineTo(sp.x + r * 0.55, sp.y + r * 0.55);
-        ctx.moveTo(sp.x + r * 0.55, sp.y - r * 0.55);
-        ctx.lineTo(sp.x - r * 0.55, sp.y + r * 0.55);
-        ctx.stroke();
+        // Leave the grip visible inside a terminal ring.
+        if (!m.terminal) {
+          // Distinct cross inside circle for color-blind accessibility
+          ctx.beginPath();
+          ctx.moveTo(sp.x - r * 0.55, sp.y - r * 0.55);
+          ctx.lineTo(sp.x + r * 0.55, sp.y + r * 0.55);
+          ctx.moveTo(sp.x + r * 0.55, sp.y - r * 0.55);
+          ctx.lineTo(sp.x - r * 0.55, sp.y + r * 0.55);
+          ctx.stroke();
+        }
         if (m.label) {
           ctx.font = '700 11px Inter, system-ui, sans-serif';
           const tw = ctx.measureText(m.label).width + 10;
           const offset = r + 5;
-          let bx = sp.x + offset;
-          let by = sp.y - 9;
+          let bx = m.terminal ? sp.x - tw / 2 : sp.x + offset;
+          let by = m.terminal ? sp.y + r + 4 : sp.y - 9;
           if (m.stackWithSnap) {
             if (bx + tw > width - LABEL_MARGIN) bx = Math.max(LABEL_MARGIN, sp.x - offset - tw);
             const top = snapLabelTop(sp.y, height);

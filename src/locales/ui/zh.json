@@ -4277,5 +4277,11 @@
   "Rectangular Array ({rows}×{cols})": "矩形阵列（{rows}×{cols}）",
   "Path Array ({count} copies)": "路径阵列（{count} 份副本）",
   "Path Array (1 copy)": "路径阵列（1 份副本）",
-  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "行数 × 列数必须至少为 2 项（1×1 不会生成副本）。"
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "行数 × 列数必须至少为 2 项（1×1 不会生成副本）。",
+  "wires": "条导线",
+  "Polyline": "多段线",
+  "Wire": "导线",
+  "Pin": "端子",
+  "Signal": "信号",
+  "Hover to highlight a wire. Click a row to replace the selection.": "将鼠标悬停在某行上可高亮显示导线。单击某行可替换当前选择。"
 }

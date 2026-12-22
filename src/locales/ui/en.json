@@ -4235,5 +4235,11 @@
   "Rectangular Array ({rows}×{cols})": "Rectangular Array ({rows}×{cols})",
   "Path Array ({count} copies)": "Path Array ({count} copies)",
   "Path Array (1 copy)": "Path Array (1 copy)",
-  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rows × Columns must give at least 2 items (1×1 makes no copies)."
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rows × Columns must give at least 2 items (1×1 makes no copies).",
+  "wires": "wires",
+  "Polyline": "Polyline",
+  "Wire": "Wire",
+  "Pin": "Pin",
+  "Signal": "Signal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Hover to highlight a wire. Click a row to replace the selection."
 }

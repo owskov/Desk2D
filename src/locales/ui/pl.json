@@ -4235,5 +4235,11 @@
   "Rectangular Array ({rows}×{cols})": "Szyk prostokątny ({rows}×{cols})",
   "Path Array ({count} copies)": "Szyk wg ścieżki (kopie: {count})",
   "Path Array (1 copy)": "Szyk wg ścieżki (1 kopia)",
-  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Wiersze × kolumny muszą dać co najmniej 2 elementy (1×1 nie tworzy kopii)."
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Wiersze × kolumny muszą dać co najmniej 2 elementy (1×1 nie tworzy kopii).",
+  "wires": "przewody",
+  "Polyline": "Polilinia",
+  "Wire": "Przewód",
+  "Pin": "Zacisk",
+  "Signal": "Sygnał",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Najedź na wiersz, aby wyróżnić przewód. Kliknij wiersz, aby zastąpić zaznaczenie."
 }

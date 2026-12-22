@@ -4235,5 +4235,11 @@
   "Rectangular Array ({rows}×{cols})": "Rektangulær matrise ({rows}×{cols})",
   "Path Array ({count} copies)": "Banematrise ({count} kopier)",
   "Path Array (1 copy)": "Banematrise (1 kopi)",
-  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rader × kolonner må gi minst 2 elementer (1×1 lager ingen kopier)."
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rader × kolonner må gi minst 2 elementer (1×1 lager ingen kopier).",
+  "wires": "ledninger",
+  "Polyline": "Polylinje",
+  "Wire": "Ledning",
+  "Pin": "Klemme",
+  "Signal": "Signal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Hold musepekeren over en rad for å fremheve ledningen. Klikk på en rad for å erstatte utvalget."
 }

@@ -4235,5 +4235,11 @@
   "Rectangular Array ({rows}×{cols})": "Réseau rectangulaire ({rows}×{cols})",
   "Path Array ({count} copies)": "Réseau le long d'une trajectoire ({count} copies)",
   "Path Array (1 copy)": "Réseau le long d'une trajectoire (1 copie)",
-  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Lignes × colonnes doit donner au moins 2 éléments (1×1 ne crée aucune copie)."
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Lignes × colonnes doit donner au moins 2 éléments (1×1 ne crée aucune copie).",
+  "wires": "fils",
+  "Polyline": "Polyligne",
+  "Wire": "Fil",
+  "Pin": "Borne",
+  "Signal": "Signal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Survolez une ligne pour mettre le fil en évidence. Cliquez sur une ligne pour remplacer la sélection."
 }

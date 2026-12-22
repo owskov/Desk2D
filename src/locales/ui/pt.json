@@ -4235,5 +4235,11 @@
   "Rectangular Array ({rows}×{cols})": "Matriz retangular ({rows}×{cols})",
   "Path Array ({count} copies)": "Matriz de caminho ({count} cópias)",
   "Path Array (1 copy)": "Matriz de caminho (1 cópia)",
-  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Linhas × colunas deve dar pelo menos 2 itens (1×1 não cria cópias)."
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Linhas × colunas deve dar pelo menos 2 itens (1×1 não cria cópias).",
+  "wires": "fios",
+  "Polyline": "Polilinha",
+  "Wire": "Fio",
+  "Pin": "Borne",
+  "Signal": "Sinal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Passe o rato sobre uma linha para realçar o fio. Clique numa linha para substituir a seleção."
 }

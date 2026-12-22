@@ -4235,5 +4235,11 @@
   "Rectangular Array ({rows}×{cols})": "Rechthoekige reeks ({rows}×{cols})",
   "Path Array ({count} copies)": "Padreeks ({count} kopieën)",
   "Path Array (1 copy)": "Padreeks (1 kopie)",
-  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rijen × kolommen moet minstens 2 items opleveren (1×1 maakt geen kopieën)."
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rijen × kolommen moet minstens 2 items opleveren (1×1 maakt geen kopieën).",
+  "wires": "draden",
+  "Polyline": "Polylijn",
+  "Wire": "Draad",
+  "Pin": "Klem",
+  "Signal": "Signaal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Wijs een rij aan om de draad te markeren. Klik op een rij om de selectie te vervangen."
 }
