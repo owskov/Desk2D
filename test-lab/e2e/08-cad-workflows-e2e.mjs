@@ -6,6 +6,8 @@ import {
   launchEdgeBrowser,
   submitCli,
   waitForDesk2dReady,
+  waitForMeasuredCanvas,
+  worldToPagePoint,
 } from '../harness/browser.mjs';
 import { startStaticAppServer } from '../harness/staticServer.mjs';
 import { LabSuiteRunner, assert } from '../harness/runner.mjs';
@@ -82,14 +84,6 @@ async function startBlankViaRibbon(page) {
 async function getActiveDoc(page) {
   const raw = await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject());
   return JSON.parse(raw).document;
-}
-
-async function worldToPagePoint(page, wx, wy) {
-  const vpBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
-  assert(vpBox, 'cad-viewport bounding box missing');
-  const pt = await page.evaluate(([x, y]) => window.__DESK2D_TEST__.worldToScreen(x, y, 0), [wx, wy]);
-  assert(pt, `worldToScreen(${wx}, ${wy}) returned null`);
-  return { x: vpBox.x + pt.x, y: vpBox.y + pt.y };
 }
 
 async function clickRibbonTab(page, tabName) {
@@ -1182,6 +1176,7 @@ export async function runCadWorkflowsSuite({
         assert(frameMinX > 105, `Nested sheet collided with source part: frameMinX=${frameMinX}`);
 
         // Verify viewport camera actually framed the nested sheet cleanly inside the canvas!
+        await waitForMeasuredCanvas(page);
         const vpBox = await page.locator('[data-testid="cad-viewport"]').boundingBox();
         const sheetCenterScreen = await page.evaluate(
           ([x, y]) => window.__DESK2D_TEST__.worldToScreen(x, y, 0),
@@ -2362,6 +2357,7 @@ export async function runCadWorkflowsSuite({
       startBlankViaRibbon,
       getActiveDoc,
       worldToPagePoint,
+      waitForMeasuredCanvas,
       clickRibbonTab,
       clickRibbonTool,
       waitRaf,
