@@ -70,6 +70,59 @@ export default {
           return 'Reachable tool groups, stable drawing area and tab return';
         });
       }
+      await ctx.recordStep('Home', 'Keyboard focus', 'Keep the focused command visible when narrowing the window', async () => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await waitRaf(page);
+        const dist = strip.locator('[data-ribbon-cmd="DIST"]');
+        await dist.focus();
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Shift+Tab');
+        await page.setViewportSize({ width: 1024, height: 768 });
+        await waitRaf(page);
+        const visibleFocus = async (target) => target.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          const clip = el.closest('.cad-ribbon-strip')?.getBoundingClientRect();
+          const edge = Math.max(0, parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth));
+          return el === document.activeElement && el.matches(':focus-visible') && style.outlineStyle !== 'none' &&
+            !el.closest('[data-home-clipped]') && rect.left - edge >= (clip?.left ?? 0) &&
+            rect.right + edge <= (clip?.right ?? innerWidth) &&
+            el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        });
+        assert(await visibleFocus(dist), 'Distance lost visible focus on resize');
+        await right.focus();
+        assert(await visibleFocus(right), 'Right arrow focus clipped');
+        await left.focus();
+        assert(await visibleFocus(left), 'Left arrow focus clipped');
+        await page.keyboard.press('Enter');
+        await ends(false);
+        await page.keyboard.press('Tab');
+        assert(await visibleFocus(strip.locator('[data-ribbon-cmd="LINE"]')), 'First command not reachable from left arrow');
+        return 'Distance, both arrows and Line retain a visible keyboard outline';
+      });
+      await ctx.recordStep('Home', 'Keyboard', 'Scroll with the arrow keys and leave Welcome with Escape', async () => {
+        await page.setViewportSize({ width: 1024, height: 680 });
+        await strip.evaluate(el => { el.scrollLeft = 0; });
+        await waitRaf(page);
+        const at = () => strip.evaluate(el => el.scrollLeft);
+        await right.focus();
+        await page.keyboard.press('ArrowRight');
+        await waitRaf(page);
+        const moved = await at();
+        assert(moved > 0, 'ArrowRight on the right arrow must scroll Home');
+        await left.focus();
+        await page.keyboard.press('ArrowLeft');
+        await waitRaf(page);
+        assert(await at() < moved, 'ArrowLeft on the left arrow must scroll Home back');
+        const welcome = page.locator('.ribbon-welcome');
+        await welcome.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('#quick-setup', { timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('#quick-setup', { state: 'detached', timeout: 3000 });
+        assert(await welcome.evaluate(el => el === document.activeElement), 'Escape must return focus to Welcome');
+        return 'Arrow keys scroll Home both ways; Escape returns focus to Welcome';
+      });
       await ctx.recordStep('Home', '1024 px', 'Use one-shot OSNAP beside floating Properties', async () => {
         await page.setViewportSize({ width: 1024, height: 680 });
         await waitRaf(page);
