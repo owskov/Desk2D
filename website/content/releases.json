@@ -2,6 +2,54 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.33",
+      "storeNotesEn": "Desk2D now speaks Turkish and Simplified Chinese. DWG save notices explain which layers and objects change color, and DIMARC labels and Power Edit window picks are fixed.",
+      "storeNotesDa": "Desk2D findes nu også på tyrkisk og forenklet kinesisk. Beskeder ved gem som DWG forklarer, hvilke lag og objekter der skifter farve, og DIMARC-tekster og vinduesvalg i Power Edit er rettet.",
+      "date": "2026-12-22",
+      "status": "released",
+      "headlineEn": "Turkish and Chinese, clearer DWG save notices, DIMARC and Power Edit picks",
+      "headlineDa": "Tyrkisk og kinesisk, tydeligere beskeder ved gem som DWG, DIMARC og valg i Power Edit",
+      "summaryEn": "Desk2D now speaks Turkish and Simplified Chinese, including F1 Help. DWG save notices explain which layers and objects change color, rejected drawing files are explained, and DIMARC labels and Power Edit window picks are fixed.",
+      "summaryDa": "Desk2D findes nu også på tyrkisk og forenklet kinesisk, også i F1 Hjælp. Beskeder ved gem som DWG forklarer, hvilke lag og objekter der skifter farve, afviste tegningsfiler bliver forklaret, og DIMARC-tekster og vinduesvalg i Power Edit er rettet.",
+      "highlights": [
+        {
+          "tagEn": "Languages",
+          "tagDa": "Sprog",
+          "commands": ["LANGUAGE"],
+          "en": "Türkçe and 简体中文 are new app languages with the full interface and F1 Help. The command line waits for an active input method, such as Pinyin, to finish before Enter, Space and the arrow keys act.",
+          "da": "Türkçe og 简体中文 er nye sprog i appen med hele brugerfladen og F1 Hjælp. Kommandolinjen venter, til en aktiv indtastningsmetode som Pinyin er færdig, før Enter, mellemrum og piletasterne virker."
+        },
+        {
+          "tagEn": "Files",
+          "tagDa": "Filer",
+          "commands": ["SAVEAS", "DWGOUT", "BEDIT"],
+          "en": "The DWG palette notice explains that DWG has 256 fixed colors and names the layers and the number of objects whose colors change. Direct DWG export warns about a pending block edit.",
+          "da": "Beskeden om DWG-farvepaletten forklarer, at DWG har 256 faste farver, og nævner de lag og det antal objekter, hvis farve ændres. Direkte DWG-eksport advarer om en igangværende blokredigering."
+        },
+        {
+          "tagEn": "Files",
+          "tagDa": "Filer",
+          "commands": ["FEEDBACK"],
+          "en": "Rejected drawing files are explained, drawing errors are dismissed when idle, and the report dialog opens in the app language after a failed open.",
+          "da": "Afviste tegningsfiler bliver forklaret, fejlbeskeder om tegninger forsvinder, når du ikke arbejder, og fejlrapport-dialogen åbner på appens sprog, når en fil ikke kan åbnes."
+        },
+        {
+          "tagEn": "Editing",
+          "tagDa": "Redigering",
+          "commands": ["REVERSE", "SUBTRACT"],
+          "en": "A mouse drag from an empty spot in Power Edit picks selects by Window or Crossing. Typing ALL in SUBTRACT keeps the base you picked first.",
+          "da": "Et træk med musen fra et tomt sted i Power Edit vælger med vindue eller krydsvalg. Skriver du ALL i SUBTRACT, beholdes det grundobjekt, du valgte først."
+        },
+        {
+          "tagEn": "Annotation",
+          "tagDa": "Annotering",
+          "commands": ["DIMARC"],
+          "en": "DIMARC labels, the arc-length symbol and manual gaps stay clear and readable in the drawing, SVG, PDF, DXF and DWG, also after reopening.",
+          "da": "DIMARC-tekster, buelængdesymbolet og manuelle mellemrum forbliver tydelige i tegningen og i SVG, PDF, DXF og DWG, også efter genåbning."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.32",
       "storeNotesEn": "Saving a DWG with hidden objects now stops first and lets you choose what to include, and DXF copies warn before arrays are saved as separate objects. Sheet sets, BOUNDARY and MVIEW are also fixed.",
       "storeNotesDa": "Når du gemmer en DWG med skjulte objekter, stopper Desk2D nu først og lader dig vælge, hvad der skal med, og DXF-kopier advarer, før arrays gemmes som enkeltobjekter. Arksæt, BOUNDARY og MVIEW er også rettet.",

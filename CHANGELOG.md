@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.33] - 2026-12-22
+
+### Added
+
+- Turkish (Türkçe) and Simplified Chinese (简体中文) app languages with the full interface and F1 Help. Choose them in Settings or with LANGUAGE. The command line waits for an active input method, such as Pinyin, to finish before Enter, Space and the arrow keys act.
+
+### Fixed
+
+- The DWG palette notice explains that DWG has 256 fixed colors and names the layers and the number of objects whose colors change, in the notice, the command history and batch summaries.
+- Direct DWG export warns about a pending block edit, and a tab copy made during block editing explains that the pending edit is not included.
+- Rejected drawing files are explained, drawing errors are dismissed when idle, and the report dialog opens in the app language after a failed open.
+- A mouse drag from an empty spot in Power Edit picks (REVERSE, TCASE, BURST, SPLINEDIT and others) selects by Window or Crossing. Typing ALL in SUBTRACT keeps the base you picked first.
+- DIMARC labels, the arc-length symbol and manual gaps stay clear and readable in the drawing, SVG, PDF, DXF and DWG, also after reopening.
+- More Danish texts in block, DWG, DXF, export and feedback messages, and the top bar no longer clips at 1024 px.
+
 ## [1.0.0-beta.32] - 2026-12-21
 
 ### Fixed
