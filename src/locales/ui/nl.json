@@ -4308,5 +4308,6 @@
   "Unchanged (keeps its role)": "Ongewijzigd (behoudt zijn rol)",
   "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "Grijs betekent alleen “niet gewijzigd”: het pad behoudt zijn rol en wordt nog steeds gesneden, gekrast of gegraveerd. Zet “Wijzigingen tonen” uit om de rollen in kleur te zien.",
   "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "Geen Laser-Heal-problemen voor deze snedebreedte. {v0} andere reparaties (bijv. open paden naar SCORE) staan rechts — “Plan op tekening toepassen” voert ze ook uit.",
-  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} open paden blijven open en gaan naar SCORE (niet gesneden). Uw openingswaarde is lager dan de aanbevolen {v1} mm — verhoog die als ze gesneden moeten worden."
+  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} open paden blijven open en gaan naar SCORE (niet gesneden). Uw openingswaarde is lager dan de aanbevolen {v1} mm — verhoog die als ze gesneden moeten worden.",
+  "Updating the result with your new value — it is applied as soon as it is ready.": "Het resultaat wordt bijgewerkt met uw nieuwe waarde — het wordt toegepast zodra het klaar is."
 }

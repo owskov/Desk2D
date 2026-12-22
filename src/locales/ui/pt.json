@@ -4308,5 +4308,6 @@
   "Unchanged (keeps its role)": "Inalterado (mantém a função)",
   "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "Cinzento significa apenas «não alterado»: o traçado mantém a função e continua a ser cortado, vincado ou gravado. Desative «Mostrar alterações» para ver as funções a cores.",
   "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "Sem problemas Laser-Heal para esta largura de corte. {v0} outras reparações (p. ex. traçados abertos para SCORE) estão listadas à direita — «Aplicar plano ao desenho» também as aplica.",
-  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} traçados abertos continuam abertos e vão para SCORE (não são cortados). O seu valor de folga está abaixo dos {v1} mm recomendados — aumente-o se devem ser cortados."
+  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} traçados abertos continuam abertos e vão para SCORE (não são cortados). O seu valor de folga está abaixo dos {v1} mm recomendados — aumente-o se devem ser cortados.",
+  "Updating the result with your new value — it is applied as soon as it is ready.": "A atualizar o resultado com o seu novo valor — será aplicado assim que estiver pronto."
 }

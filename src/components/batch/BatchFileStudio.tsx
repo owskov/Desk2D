@@ -418,6 +418,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const [pickSeq, setPickSeq] = useState(0);
   /** Items whose result was applied to the drawing (id → item revision): Apply is one-shot per result. */
   const [applied, setApplied] = useState<ReadonlyMap<string, number>>(() => new Map());
+  /** Apply clicked while the selected file was being re-processed: apply its fresh result when ready. */
+  const [pendingApplyId, setPendingApplyId] = useState<string | null>(null);
 
   const cardRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -473,6 +475,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   // ---- processing queue (one item at a time, yields to the UI between items) ----
   const bumpRev = (id: string) => revRef.current.set(id, (revRef.current.get(id) ?? 0) + 1);
+  /** configKey each item's current result was computed with (Apply must never use a result for older settings). */
+  const resultConfigRef = useRef(new Map<string, string>());
 
   useEffect(() => {
     if (busyRef.current) return;
@@ -485,12 +489,14 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     const run = async () => {
       await new Promise((r) => setTimeout(r, 0));
       let outcome: BatchProcessResult<R>;
+      const cfg = opRef.current.configKey;
       try {
         outcome = await opRef.current.process(next);
       } catch (err) {
         outcome = { error: err instanceof Error ? err.message : String(err) };
       }
       busyRef.current = false;
+      if ((revRef.current.get(next.id) ?? 0) === rev) resultConfigRef.current.set(next.id, cfg);
       setItems((prev) =>
         prev.map((it) => {
           if (it.id !== next.id) return it;
@@ -1736,7 +1742,23 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
    * in the batch the studio stays open — Apply never throws batch work away.
    */
   const applySelected = () => {
-    if (!selected || !applyAction || !canApplySelected) return;
+    if (!selected || !applyAction) return;
+    // A value typed just before Apply is committed on blur, which re-processes the file. Applying the result
+    // on screen then would apply the OLD value (UX test R3) — wait for the fresh result and apply that.
+    // The settings ref alone is not enough: the config effect may already have run while this click still sees the
+    // row as "ready" with its old result — so compare with the settings the result was computed with.
+    const resultCfg = resultConfigRef.current.get(selected.id);
+    const stale =
+      firstConfig.current !== opRef.current.configKey ||
+      (resultCfg !== undefined && resultCfg !== opRef.current.configKey) ||
+      selected.status === 'queued' ||
+      selected.status === 'processing';
+    if (stale && applyAllowedForSelected && (applyAction.oneShot === false || !applied.has(selected.id))) {
+      setPendingApplyId(selected.id);
+      setBanner({ kind: 'info', text: __tr("Updating the result with your new value — it is applied as soon as it is ready.") });
+      return;
+    }
+    if (!canApplySelected) return;
     if (applyAction.apply(selected, { itemCount: items.length }) === false) return;
     // One-shot: the row's result was computed from the drawing BEFORE Apply — applying it again (or
     // after re-processing that old snapshot) would add its joined contours a second time.
@@ -1755,6 +1777,25 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     // Step aside only when the parent can release its modal lock (otherwise Undo on the canvas would be blocked).
     if (props.onPeekChange) setPeek(true);
   };
+  // Pending Apply (see applySelected): fire once the selected file's fresh result is in; drop it if the file
+  // changes, fails, or can no longer be applied.
+  useEffect(() => {
+    if (!pendingApplyId) return;
+    if (!selected || selected.id !== pendingApplyId || selected.status === 'error') {
+      setPendingApplyId(null);
+      return;
+    }
+    const resultCfg = resultConfigRef.current.get(selected.id);
+    if (
+      firstConfig.current !== operation.configKey ||
+      (resultCfg !== undefined && resultCfg !== operation.configKey) ||
+      selected.status === 'queued' ||
+      selected.status === 'processing'
+    )
+      return;
+    setPendingApplyId(null);
+    if (canApplySelected) applySelected();
+  });
   // Back from the peek: focus returns to the studio card.
   const peekWasOn = useRef(false);
   const onPeekChangeRef = useRef(props.onPeekChange);

@@ -4308,5 +4308,6 @@
   "Unchanged (keeps its role)": "Uændret (beholder sin rolle)",
   "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "Grå betyder kun “ikke ændret”: banen beholder sin rolle og bliver stadig skåret, ridset eller graveret. Slå “Vis ændringer” fra for at se rollerne i farver.",
   "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "Ingen Laser-Heal-problemer for denne snitbredde. {v0} andre reparationer (fx åbne baner til SCORE) står til højre — “Udfør på tegningen” udfører dem også.",
-  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} åbne baner forbliver åbne og går til SCORE (skæres ikke). Din gab-værdi er under de anbefalede {v1} mm — hæv den, hvis de skal skæres."
+  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} åbne baner forbliver åbne og går til SCORE (skæres ikke). Din gab-værdi er under de anbefalede {v1} mm — hæv den, hvis de skal skæres.",
+  "Updating the result with your new value — it is applied as soon as it is ready.": "Resultatet opdateres med din nye værdi — det udføres, så snart det er klar."
 }

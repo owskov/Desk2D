@@ -4349,5 +4349,6 @@
   "Unchanged (keeps its role)": "Değişmedi (rolünü korur)",
   "Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.": "Gri yalnızca “değişmedi” demektir: yol rolünü korur ve yine kesilir, çizilir veya kazınır. Rolleri renkli görmek için “Değişiklikleri göster”i kapatın.",
   "No Laser-Heal problems for this kerf. {v0} other repairs (e.g. open paths to SCORE) are listed on the right — “Apply plan to drawing” applies them too.": "Bu kesim genişliği için Laser-Heal sorunu yok. {v0} başka onarım (ör. açık yolların SCORE’a taşınması) sağda listelenir — “Planı çizime uygula” bunları da uygular.",
-  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} açık yol açık kalır ve SCORE’a gider (kesilmez). Boşluk değeriniz önerilen {v1} mm’nin altında — kesilmeleri gerekiyorsa artırın."
+  "{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.": "{v0} açık yol açık kalır ve SCORE’a gider (kesilmez). Boşluk değeriniz önerilen {v1} mm’nin altında — kesilmeleri gerekiyorsa artırın.",
+  "Updating the result with your new value — it is applied as soon as it is ready.": "Sonuç yeni değerinizle güncelleniyor — hazır olur olmaz uygulanacak."
 }

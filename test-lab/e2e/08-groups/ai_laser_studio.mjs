@@ -1203,12 +1203,23 @@ export default {
           assert((await healCount('dust')) === 3, 'Findings stay visible when a rule is off');
 
           // 1-click Apply plan → studio closes, result is visible, one Undo step.
+          // The gap value is typed and Apply clicked straight away (no Enter / Tab): the drawing must get the result
+          // for the TYPED value — the 0.3 mm-gap square stays open and goes to SCORE (UX test R3: old value applied).
+          const scoreAtRecommended = await page.evaluate(() => {
+            const m = /(\d+)\s*SCORE/.exec(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || '');
+            return m ? Number(m[1]) : -1;
+          });
           const undo0 = (await summary()).undoDepth;
+          const gapsInput = page.locator('[data-testid="ailaser-heal-value-gaps"]');
+          await gapsInput.click({ clickCount: 3 });
+          await page.keyboard.type('0.1');
           await page.locator('[data-testid="ailaser-heal-apply"]').click();
-          await studio.waitFor({ state: 'detached', timeout: 5000 });
+          await studio.waitFor({ state: 'detached', timeout: 8000 });
           await ctx.waitRaf(page);
           await ctx.waitRaf(page);
           const after = await ctx.getActiveDoc(page);
+          const scoreApplied = after.entities.filter((e) => e.layer === 'SCORE').length;
+          assert(scoreAtRecommended >= 1 && scoreApplied === scoreAtRecommended + 1, `Apply right after typing must use the typed gap value: SCORE ${scoreAtRecommended} at 0.5 mm → ${scoreApplied} applied (expected ${scoreAtRecommended + 1})`);
           const s1 = await summary();
           assert(after.entities.length > 0 && s1.undoDepth === undo0 + 1, `Apply plan should add the result as one undo step: ${JSON.stringify({ n: after.entities.length, undo0, undo1: s1.undoDepth })}`);
           const layers = new Set(after.entities.map((e) => e.layer));

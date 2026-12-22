@@ -1205,7 +1205,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         res && plan.on.gaps && plan.values.gaps < rec.gaps && res.stats.openRoutedToScore > 0
           ? trFmt("{v0} open paths stay open and go to SCORE (not cut). Your gap value is below the recommended {v1} mm — raise it if they should be cut.", { v0: res.stats.openRoutedToScore, v1: fmtMm(rec.gaps) }, uiLang)
           : null;
-      const applyDisabled = !api?.apply || !api.canApply;
+      // While the file is (re-)analysed Apply stays clickable: the studio applies the fresh result once it is in.
+      const applyDisabled = !api?.apply || (!api.canApply && !busy);
       const rangeText = (min: number, max: number) =>
         trFmt("Use a value from {v0} to {v1} mm — the previous value was kept.", { v0: fmtMm(min), v1: fmtMm(max) }, uiLang);
       return (
@@ -1361,9 +1362,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               disabled={applyDisabled}
               title={
                 applyDisabled
-                  ? busy
-                    ? tr("Wait until the analysis is finished.")
-                    : tr("Nothing to apply for this file right now.")
+                  ? tr("Nothing to apply for this file right now.")
                   : tr("Apply the plan to the drawing (one Undo step) and show the result")
               }
               onClick={() => api?.apply?.()}
