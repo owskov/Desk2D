@@ -4288,6 +4288,7 @@
   "log::TEXT created: {text}.": "TEXT 已创建：{text}。",
   "log::TEXT created: {text} {style}.": "TEXT 已创建：{text} {style}。",
   "log::Invalid input {input} for {cmd}.": "{cmd} 的输入无效：{input}。",
+  "log::{cmd}: Finished — starting {next}.": "{cmd}：已结束 — 正在启动 {next}。",
   "option:TEXT::Center": "居中",
   "option::Polyline": "多段线",
   "option::R=0 (Sharp)": "R=0（尖角）",
@@ -4314,5 +4315,6 @@
   "Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry": "现有坐标和栅格数值保持不变。请使用 SCALE 调整几何图形大小",
   "Invalid expression": "无效表达式",
   "Set typical grid": "设置典型栅格",
-  "Use in converter": "在换算器中使用"
+  "Use in converter": "在换算器中使用",
+  "log::FILLET: Already selected. Pick a different line or arc.": "FILLET: 已选择。请选择另一条直线或圆弧。"
 }

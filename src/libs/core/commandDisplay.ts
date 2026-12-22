@@ -35,11 +35,12 @@ const instructions = new Map([
   ['Specify dimension line location:', 'Angiv mållinjens placering:'],
 ]);
 
-// Turkish and Simplified Chinese show FILLET and TEXT instructions with their live values (#217).
+// Danish, Turkish and Simplified Chinese show FILLET, RESTORECORNER and TEXT instructions with their
+// live values (#217). Danish TEXT has no templates yet and keeps the fixed Danish phrases below.
 // Numbers outside [options] become {v0}, {v1}… in the locale key. Command names, option keywords
 // and user text are copied unchanged into the translated template.
-const LIVE_LANGUAGES: ReadonlySet<AppLanguage> = new Set<AppLanguage>(['tr', 'zh']);
-const LIVE_NUMBER = /-?\d+(?:\.\d+)?/g;
+const LIVE_LANGUAGES: ReadonlySet<AppLanguage> = new Set<AppLanguage>(['da', 'tr', 'zh']);
+const LIVE_NUMBER = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g;
 
 function lookupLive(key: string, lang: AppLanguage, ctx: 'prompt' | 'log'): string | null {
   const hit = trUi(key, lang, ctx);
@@ -57,7 +58,12 @@ export function liveCommandText(text: string, lang: AppLanguage, ctx: 'prompt' |
     const template = lookupLive('Invalid input {input} for {cmd}.', lang, ctx);
     return template && fillLive(template, { input: invalid[1], cmd: invalid[2] });
   }
-  if (!/^(?:FILLET|TEXT)\b/.test(text)) return null;
+  const finished = ctx === 'log' ? /^(FILLET): Finished — starting ([A-Z0-9_.-]+)\.$/.exec(text) : null;
+  if (finished) {
+    const template = lookupLive('{cmd}: Finished — starting {next}.', lang, ctx);
+    return template && fillLive(template, { cmd: finished[1], next: finished[2] });
+  }
+  if (!/^(?:FILLET|RESTORECORNER|TEXT)\b/.test(text)) return null;
   const exact = lookupLive(text, lang, ctx);
   if (exact) return exact;
   const created = ctx === 'log' ? /^TEXT created: (".*")( \[.*\])?\.$/s.exec(text) : null;
@@ -193,6 +199,8 @@ const messages = new Map([
   ['Zoomed to window.', 'Zoomet til vindue.'],
   ['Zoomed to Extents.', 'Zoomet til tegningens udstrækning.'],
   ['Zoomed to drawing extents.', 'Zoomet til tegningens udstrækning.'],
+  ['M2P: Mid Between 2 Points — pick or type two points.', 'M2P: Vælg eller indtast to punkter for at finde midtpunktet.'],
+  ['FROM: Pick base point, then enter relative offset @dx,dy.', 'FROM: Vælg basispunkt og angiv forskydningen @dx,dy.'],
   ['TRIM: Trimmed object.', 'TRIM: Objekt beskåret.'],
   ['TRIM: Object is on a locked layer.', 'TRIM: Objektet ligger på et låst lag.'],
   ['TRIM: No cutting intersections found on clicked entity.', 'TRIM: Det valgte objekt har ingen skæringspunkter at beskære ved.'],

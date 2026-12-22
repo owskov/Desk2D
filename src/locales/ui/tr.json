@@ -4288,6 +4288,7 @@
   "log::TEXT created: {text}.": "TEXT oluşturuldu: {text}.",
   "log::TEXT created: {text} {style}.": "TEXT oluşturuldu: {text} {style}.",
   "log::Invalid input {input} for {cmd}.": "{cmd} için geçersiz giriş: {input}.",
+  "log::{cmd}: Finished — starting {next}.": "{cmd}: Bitti — {next} başlatılıyor.",
   "option::Polyline": "Çoklu çizgi",
   "option::R=0 (Sharp)": "R=0 (keskin)",
   "Click the center on the canvas (Esc to cancel)": "Çizim alanında merkeze tıklayın (iptal için Esc)",
@@ -4313,5 +4314,6 @@
   "Existing coordinates and grid numbers keep their values. Use SCALE to resize geometry": "Mevcut koordinatlar ve ızgara sayıları değerlerini korur. Geometriyi yeniden boyutlandırmak için SCALE kullanın",
   "Invalid expression": "Geçersiz ifade",
   "Set typical grid": "Tipik ızgarayı ayarla",
-  "Use in converter": "Dönüştürücüde kullan"
+  "Use in converter": "Dönüştürücüde kullan",
+  "log::FILLET: Already selected. Pick a different line or arc.": "FILLET: Zaten seçili. Farklı bir çizgi veya yay seçin."
 }
