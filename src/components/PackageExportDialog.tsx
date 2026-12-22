@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { type AppLanguage, type CadDocument, trBi } from '@core/index';
+import { noteFileWrite } from '@core/savedDrawing';
 import { defaultPublishLayouts, drawingBaseName, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
 import {
   createETransmitPackageWithListing,
@@ -252,6 +253,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           try {
             await writable.write(blob);
             await writable.close();
+            noteFileWrite(name);
           } catch (writeError) {
             await writable.abort().catch(() => undefined);
             throw writeError;

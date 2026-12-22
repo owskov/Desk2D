@@ -11,6 +11,7 @@ import { serializeDrawingDwg } from './drawingDwg';
 import { withAllDwgObjectsVisible, type HiddenDwgExportMode } from './hiddenDwgSave';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import type { AppLanguage } from '@core/i18n';
+import { noteFileWrite } from '@core/savedDrawing';
 import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
 import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplifications } from './multiPagePdf';
 import { exportDocumentToPdf } from './pdfExporter';
@@ -495,6 +496,7 @@ export async function writeArtifactsToDirectory(
       await writable.write(new Blob([artifact.bytes as unknown as BlobPart], { type: artifact.mimeType }));
       if (fileHandle.getFile && (await fileHandle.getFile()).size) throw new Error(artifact.fileName + ' changed. Save stopped.');
       await writable.close();
+      noteFileWrite(artifact.fileName);
     } catch (err) {
       await writable.abort?.().catch(() => undefined);
       throw err;

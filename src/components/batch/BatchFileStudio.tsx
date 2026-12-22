@@ -29,6 +29,7 @@ import {
 } from '../../libs/batch/batchModel';
 import { useUiI18n } from '../UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { noteFileWrite } from '@core/savedDrawing';
 
 export interface BatchColumn<R> {
   id: string;
@@ -1323,6 +1324,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         try {
           // Chromium commits (and checks quota) in close(): a failure there must not leave a 0-byte file.
           await w.close();
+          noteFileWrite(t.name);
         } catch (err) {
           await (w as { abort?: () => Promise<void> }).abort?.().catch(() => undefined);
           await dropNew();

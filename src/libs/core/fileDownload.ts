@@ -1,5 +1,6 @@
 import { getTauriInvoke, type DataTransferItemLike } from './appPreferences';
 import { DXF_BUFFER_LIMIT } from './dxfPreflight';
+import { noteFileWrite } from './savedDrawing';
 
 /** Picker hints are distinct from the last successful, user-selected write. In memory only. */
 export interface SaveOrigin {
@@ -240,6 +241,17 @@ function triggerBrowserBlobDownload(blob: Blob, filename: string): boolean {
  *   desktop host lacks the `save_exported_file` command.
  */
 export async function downloadBlobFile(
+  blob: Blob,
+  filename: string,
+  opts?: { win?: unknown; origin?: SaveOrigin; direct?: boolean; renewActivation?: (name: string) => Promise<boolean> },
+): Promise<DownloadBlobResult> {
+  const result = await writeBlobFile(blob, filename, opts);
+  // Even a failed write may have reached the file: an open tab with this name can no longer trust its saved copy.
+  if (!result.cancelled) noteFileWrite(filename, result.path);
+  return result;
+}
+
+async function writeBlobFile(
   blob: Blob,
   filename: string,
   opts?: { win?: unknown; origin?: SaveOrigin; direct?: boolean; renewActivation?: (name: string) => Promise<boolean> },

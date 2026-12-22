@@ -703,6 +703,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <RibbonHintButton
             hintCmd="REDO"
             hintLabel="Redo"
+            data-testid="ribbon-redo"
             className="qat-btn"
             disabled={!props.canRedo}
             onClick={props.onRedo}

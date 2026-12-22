@@ -1,7 +1,7 @@
 // Suite 08 · 8.G[large_dxf_import] — opening very large DXF drawings without running out of memory.
 // Real mouse/keyboard workflows on a synthetic ~80 MB DXF (test-lab/fixtures/synthetic-large-dxf.mjs, no customer data):
 // progress banner with percentage, Cancel button and Esc both stop the import with nothing changed, a full
-// open lands every object, then zoom/pan, Ctrl+A, Delete + one Undo, Ctrl+S writes a DXF that opens again, and
+// open lands every object, then zoom/pan, Ctrl+A, Delete + one Undo (no unsaved mark), a new rectangle, Ctrl+S writes a DXF that opens again, and
 // closing the large drawings gives their memory back (repeated open/close must not run out of memory).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,7 +26,7 @@ export default {
   title: 'Large DXF import: progress banner, Cancel/Esc with nothing changed, full open, Ctrl+A/Delete/Undo, Ctrl+S re-open, close frees memory',
   commands: ['OPEN', 'SAVE', 'CLOSE'],
   async run(ctx) {
-    const { assert, recordStep, waitRaf } = ctx;
+    const { assert, recordStep, submitCli, waitRaf } = ctx;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-large-dxf-'));
     const dxfPath = path.join(tmp, 'Synthetic large survey.dxf');
     const { expected } = await writeSyntheticDxf(dxfPath, 80_000_000);
@@ -265,12 +265,18 @@ export default {
         await page.keyboard.press('Control+z');
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, expected, { timeout: 30000 });
         await waitRaf(page);
-        return `Ctrl+A ${selectMs} ms; Delete + one Undo restored ${expected} objects in ${Date.now() - t} ms`;
+        const undoMs = Date.now() - t;
+        // Undo brought back exactly the drawing that was opened, so it has no unsaved changes.
+        assert(!(await page.locator('.doc-tab.active').getAttribute('title')).includes('*'), 'Undo back to the opened drawing kept the unsaved mark');
+        return `Ctrl+A ${selectMs} ms; Delete + one Undo restored ${expected} objects in ${undoMs} ms`;
       });
 
       await recordStep('Large DXF import', 'Ctrl+S', 'Save writes a DXF that opens again', async () => {
         // A slow export can outlive Chromium's transient activation. Cancel the request for a
-        // new click and verify the prepared drawing stays dirty before trying the download path.
+        // new click and verify the edited drawing stays dirty before trying the download path.
+        for (const input of ['REC', '0,0', '30,12']) await submitCli(page, input);
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, expected + 1, { timeout: 30000 });
+        assert((await page.locator('.doc-tab.active').getAttribute('title')).includes('*'), 'A new rectangle did not mark the drawing as changed');
         await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', {
           configurable: true, value: async () => { throw new DOMException('Gesture expired', 'SecurityError'); },
         }));

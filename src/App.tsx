@@ -262,6 +262,7 @@ import {
 } from '@core/memoryGuard';
 import { estimateExpandedLeaves, pruneDocumentSceneIndexCache } from '@core/spatialIndex';
 import { autosaveRevisionsOf, recordAutosavedRevisions, applyDrawingSave, canCloseSavedTabs, type DrawingSave } from '@core/tabSaveState';
+import { changesSavedContentWithoutUndo, fileWriteSeq, matchesSavedCopy, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from '@core/savedDrawing';
 import {
   BatchExportFormat,
   BatchPdfConfig,
@@ -433,6 +434,33 @@ import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
 import { trBi } from '@core/i18n';
 
+/**
+ * A plain browser download waiting for the user to confirm that the file arrived. Kept as plain data: a stored
+ * callback would keep its whole render, and with it drawings closed meanwhile, in memory.
+ */
+interface PendingDownload {
+  notice: string;
+  saves: DrawingSave[];
+  /** The drawing each save wrote, by tab id: a confirmation still counts when later edits are undone. */
+  docs: Map<string, CadDocument>;
+  /** File-write counter right after the download. */
+  writeSeq: number;
+  progress?: Parameters<typeof progress>[0];
+}
+interface DownloadToVerify {
+  saves: DrawingSave[];
+  docs: Array<[string, CadDocument]>;
+  progress?: Parameters<typeof progress>[0];
+  /** Replaces the standard question, e.g. when some drawings of the download were copied with conversions. */
+  notice?: string;
+}
+
+/** The save keys without the drawing itself. */
+function lightDrawingSave(save: DrawingSave): DrawingSave {
+  const { tabId, dirty, editRevision, sourceFileName, beditSession } = save.snapshot;
+  return { ...save, snapshot: { tabId, dirty, editRevision, sourceFileName, beditSession: beditSession?.dirty ? { dirty: true } : null } };
+}
+
 /** A DXF import shows its progress banner (with Cancel) only once it has run this long. */
 const IMPORT_BANNER_DELAY_MS = 300;
 
@@ -509,6 +537,8 @@ interface DocTabState {
   dirty: boolean;
   /** Incremented ONLY on document edits (never on camera pan/zoom) so autosave debounce stays true. */
   editRevision: number;
+  /** The drawing as it was when the tab was last clean; Undo/Redo clear `dirty` only when they return to it. */
+  savedCopy?: SavedDrawingCopy | null;
 }
 
 const MAX_UNDO_HISTORY = 80;
@@ -1040,9 +1070,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         }
       : tab.doc.settings;
   // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
-  return {
-    outcome: 'ok',
-    tab: {
+  const undone: DocTabState = {
       ...tab,
       doc: {
         ...previous,
@@ -1064,8 +1092,9 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       selectedIds: new Set(),
       dirty: true,
       editRevision: tab.editRevision + 1,
-    },
   };
+  // Back at the content of the tab's file: nothing is unsaved any more.
+  return { outcome: 'ok', tab: matchesSavedCopy(undone) ? { ...undone, dirty: false } : undone };
 }
 
 function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraState {
@@ -1087,9 +1116,14 @@ export const App: React.FC = () => {
   );
   const setup = welcome?.draft;
   const [startupReady, setStartupReady] = useState(() => !getTauriInvoke() && !('launchQueue' in window));
-  const [tabs, setTabs] = useState<DocTabState[]>(() => [
+  const [tabs, setTabsState] = useState<DocTabState[]>(() => withSavedCopies([
     { ...makeFreshTab(defaults.drawing === 'blank' ? createBlankDocument('Drawing1', defaults.units) : createFloorPlanSample()), example: defaults.drawing !== 'blank' },
-  ]);
+  ]));
+  // Every change of the tab list passes here, so each clean tab always carries its saved copy (see savedDrawing.ts).
+  const setTabs = useCallback<React.Dispatch<React.SetStateAction<DocTabState[]>>>(
+    (update) => setTabsState((prev) => withSavedCopies(typeof update === 'function' ? update(prev) : update)),
+    [],
+  );
   const initialTabId = useRef(tabs[0].tabId).current;
   const startupFile = useRef(false);
   const directFiles = useRef(new WeakSet<File | DesktopDxf>());
@@ -2799,6 +2833,8 @@ export const App: React.FC = () => {
           const nextLabels = [...labels.slice(-(pushedMain.undoStack.length - 1)), opts?.undoLabel];
           undoLabelsByTabRef.current.set(targetTabId, nextLabels);
         }
+        // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
+        const edited = pushUndo || changesSavedContentWithoutUndo(tab.doc, nextDoc);
         const nextTab: DocTabState = {
           ...tab,
           doc: nextDoc,
@@ -2807,8 +2843,8 @@ export const App: React.FC = () => {
           undoGroupStarts: pushedMain ? pushedMain.undoGroupStarts : tab.undoGroupStarts,
           undoMarks: pushedMain ? pushedMain.undoMarks : tab.undoMarks,
           redoStack: pushUndo && tab.undoControl !== 'NONE' ? [] : tab.redoStack,
-          dirty: pushUndo ? true : tab.dirty,
-          editRevision: pushUndo ? tab.editRevision + 1 : tab.editRevision,
+          dirty: edited ? true : tab.dirty,
+          editRevision: edited ? tab.editRevision + 1 : tab.editRevision,
         };
         return prev.map((t, i) => (i === targetIdx ? nextTab : t));
       });
@@ -3006,7 +3042,7 @@ export const App: React.FC = () => {
               dimDefaultOffset: next.settings.dimDefaultOffset,
             }
           : tab.doc.settings;
-      return {
+      const redone: DocTabState = {
         ...tab,
         doc: {
           ...next,
@@ -3027,6 +3063,7 @@ export const App: React.FC = () => {
         dirty: true,
         editRevision: tab.editRevision + 1,
       };
+      return matchesSavedCopy(redone) ? { ...redone, dirty: false } : redone;
     });
     queueMicrotask(() => {
       if (redoOutcome === 'blocked_trace') {
@@ -3943,13 +3980,28 @@ export const App: React.FC = () => {
   }, []);
 
   // The download event is not a disk-write receipt. Only the user can verify a plain browser download.
-  const checkDownload = useCallback((name: string, closing: boolean, rename = false) => {
+  // A plain Save asks in a notice that stays until the user answers; `verify` is settled if the user confirms.
+  // The question's drawings live in a ref, never in state: React keeps the previous render's state until the next
+  // render, which would keep a closed drawing in memory. State holds only the notice text.
+  const pendingDownloadRef = useRef<PendingDownload | null>(null);
+  // "Save again" after a confirmation: goes away once Undo or Redo brings those tabs back to the downloaded file.
+  const outdatedDownloadRef = useRef<{ notice: string; tabIds: string[] } | null>(null);
+  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
+  const checkDownload = useCallback((name: string, closing: boolean, rename = false, verify?: DownloadToVerify) => {
     const da = uiLang === 'da';
     const message = da
       ? 'Kontrollér, at “' + name + '” er hentet og ligger i din mappe, før du lukker tegningen.'
       : 'Check that “' + name + '” finished downloading and is in your folder before closing.';
     if (!closing && !rename) {
-      setFileNotice(message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
+      const notice = verify?.notice ?? (verify
+        ? (da ? 'Er “' + name + '” hentet? Bekræft for at fjerne stjernen *.'
+          : 'Did “' + name + '” finish downloading? Confirm to clear the *.')
+        : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
+      pendingDownloadRef.current = verify ? {
+        notice, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
+      } : null;
+      setVerifyNotice(verify ? notice : null);
+      setFileNotice(notice);
       return Promise.resolve(false);
     }
     return new Promise<boolean>(resolve => setDownloadQuestion({
@@ -3978,6 +4030,35 @@ export const App: React.FC = () => {
     }
     return settled === receipts.length && settled > 0;
   }, [reconcileInstanceAutosaveForTabs]);
+
+  // The user confirmed a plain download. Tabs unchanged since are saved; a tab edited since keeps its mark, but the
+  // download becomes its saved copy, so Undo or Redo back to the downloaded drawing clears the mark.
+  const confirmDownload = useCallback((pending: PendingDownload) => {
+    const byId = new Map(pending.saves.map(r => [r.snapshot.tabId, r]));
+    let settled = false;
+    const changed: string[] = [];
+    const updated = tabsRef.current.map(t => {
+      const r = byId.get(t.tabId);
+      if (!r || !r.lossless) return t;
+      if (t.editRevision === r.snapshot.editRevision) {
+        const next = applyDrawingSave(t, r);
+        if (next !== t) settled = true;
+        return next;
+      }
+      const doc = pending.docs.get(t.tabId);
+      const next = doc && t.sourceFileName === r.snapshot.sourceFileName ? withConfirmedCopy(t, doc, r.fileName, pending.writeSeq) : t;
+      if (next.dirty) changed.push(t.tabId);
+      return next;
+    });
+    flushSync(() => setTabs(updated));
+    reconcileInstanceAutosaveForTabs(updated);
+    if (settled && pending.progress) progress(pending.progress);
+    if (changed.length) {
+      const notice = trBi("The drawing changed after this download. Save again.", "Tegningen er ændret efter denne download. Gem igen.", uiLang);
+      outdatedDownloadRef.current = { notice, tabIds: changed };
+      setFileNotice(notice);
+    }
+  }, [reconcileInstanceAutosaveForTabs, uiLang]);
 
   // Serializing an old revision may take longer than serializing a newer one. Do not let an old
   // save overtake a new one, or let a second close request replace a pending download question.
@@ -4181,7 +4262,11 @@ export const App: React.FC = () => {
         saveLogs = saveLogs.map((line) => line.replace(`"${savedName}"`, `"${confirmedName}"`));
       }
 
-      const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing));
+      const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, false, {
+        saves: [{ snapshot: target, fileName: confirmedName, confirmed: true, lossless }],
+        docs: [[target.tabId, targetDoc]],
+        progress: target.dirty ? (target.example ? 'exercise' : 'result') : undefined,
+      }));
       if (confirmed && saveRes.via==='browser' && target.dirty) progress(target.example?'exercise':'result');
       const settled = settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed, lossless }]);
       if (saveRes.via !== 'browser') {
@@ -4192,7 +4277,9 @@ export const App: React.FC = () => {
       const warning = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing });
       const logged = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing, log: true });
       appendLogs([...saveLogs, ...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
-      if (warning) setFileNotice(warning);
+      // fane-stjerne-fortryd: a lossy copy never clears the *; say so with the copy warning (User Test r2 B1).
+      if (warning) setFileNotice(warning + ' ' + trBi("The tab stays marked * until you save as .f2d.",
+        "Fanen forbliver markeret *, indtil du gemmer som .f2d.", uiLang));
       else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang));
       else if (settled && direct && origin.destination?.key) {
         setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName);
@@ -4700,6 +4787,10 @@ export const App: React.FC = () => {
       if (arrayNotice && !await confirmArrayCopy(arrayNotice)) return false;
       const complete = artifacts.every(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
       let confirmed = false;
+      let partialVerify = false;
+      const copies = artifacts.map(a => ({
+        fileName: a.fileName, notices: a.notices, pendingBlock: !!snapshots[a.tabIndex].beditSession?.dirty,
+      }));
       let destination: string;
       let zip = false;
       if (options?.folder && supportsSaveToDirectoryPicker()) {
@@ -4733,21 +4824,36 @@ export const App: React.FC = () => {
         if (!result.saved) throw new Error(result.error ?? 'Could not write file.');
         recordUsageFileExport(output.fileName);
         destination = result.path ? basenameFromPath(result.path) : output.fileName;
+        // Drawings copied in full can be confirmed after a plain download; converted ones stay marked.
+        const verifiable = artifacts.filter(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
+        const verify = (list: typeof artifacts, notice?: string): DownloadToVerify | undefined => options?.preserveRecovery ? undefined : {
+          saves: list.map(a => {
+            const snapshot = snapshots[a.tabIndex];
+            return { snapshot, fileName: snapshot.sourceFileName ?? a.fileName, confirmed: true, lossless: true };
+          }),
+          docs: list.map(a => [snapshots[a.tabIndex].tabId, sources[a.tabIndex].doc]),
+          notice,
+        };
         confirmed = result.via !== 'browser' ||
-          (complete && await checkDownload(destination, Boolean(options?.closing)));
+          (complete && await checkDownload(destination, Boolean(options?.closing), false, verify(artifacts)));
+        if (result.via === 'browser' && !complete && !options?.closing && !arrayNotice && verifiable.length && !options?.preserveRecovery) {
+          partialVerify = true;
+          // The question replaces the copy warning in the notice, so it carries the warning too (dwg-farvebesked-b1).
+          void checkDownload(destination, false, false, verify(verifiable, (uiLang === 'da'
+            ? 'Er “' + destination + '” hentet? Bekræft fjerner * undtagen på konverterede tegninger.'
+            : 'Did “' + destination + '” download? Confirming clears * except on converted drawings.')
+            + ' ' + copyWarning(copies, uiLang, { zip })));
+        }
       }
       notifyDesktopNudgeSaveOrExport();
       progress(confirmed?'export_ok':'download_start');
       if(confirmed && complete && artifacts.some(a=>snapshots[a.tabIndex].dirty&&!snapshots[a.tabIndex].example)) progress('result');
-      const copies = artifacts.map(a => ({
-        fileName: a.fileName, notices: a.notices, pendingBlock: !!snapshots[a.tabIndex].beditSession?.dirty,
-      }));
       const warning = complete ? '' : copyWarning(copies, uiLang, { zip, closing: options?.closing });
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
         ...artifacts.flatMap(a => [...a.notices, ...(a.info ?? [])].map(n => a.fileName + ' · ' + saveDetail(n, uiLang))),
         ...(warning ? [copyWarning(copies, uiLang, { zip, closing: options?.closing, log: true })] : [])]);
       if (arrayNotice) setFileNotice(arrayNotice);
-      else if (warning) setFileNotice(warning);
+      else if (warning && !partialVerify) setFileNotice(warning);
       if (options?.preserveRecovery) return confirmed && complete;
       // Archives and folder exports are copies. Never rebind tabs to deduplicated archive member names.
       const settled = settleDrawingSaves(artifacts.map(a => {
@@ -4947,11 +5053,30 @@ export const App: React.FC = () => {
   const showingWelcome = welcome && !dialog && (welcome.manual || (startupReady && !activeCommand &&
     tabs.length === 1 && currentTab.tabId === initialTabId && !currentTab.dirty));
   const pauseUpdateNotice = fileNotice === updatedNotice && (!startupReady || showingWelcome || !!dialog);
+  // A download that waits for the user's answer keeps its notice until the user answers it. The question goes
+  // away with its notice or when all its drawings are closed, so it never keeps a closed drawing in memory.
+  const verifyingDownload = verifyNotice !== null && fileNotice === verifyNotice;
+  const dropPendingDownload = useCallback(() => {
+    pendingDownloadRef.current = null;
+    setVerifyNotice(null);
+  }, []);
   useEffect(() => {
-    if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice) {
+    const pending = pendingDownloadRef.current;
+    if (pending && (fileNotice !== pending.notice || !pending.saves.some(r => tabs.some(t => t.tabId === r.snapshot.tabId)))) {
+      dropPendingDownload();
+    }
+    const outdated = outdatedDownloadRef.current;
+    if (outdated && fileNotice !== outdated.notice) outdatedDownloadRef.current = null;
+    else if (outdated && !tabs.some(t => t.dirty && outdated.tabIds.includes(t.tabId))) {
+      outdatedDownloadRef.current = null;
+      setFileNotice(null);
+    }
+  }, [fileNotice, tabs, dropPendingDownload]);
+  useEffect(() => {
+    if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload) {
       return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
     }
-  }, [fileNotice, pauseUpdateNotice, checkingSave]);
+  }, [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
   // A notice about a drawing (such as a save warning naming its file) belongs to the tab that was active when it
   // appeared. Switching to another tab clears it, so it never sits over a different drawing. A notice set in the
   // same update as the switch (a new or duplicated tab) belongs to the new tab. Update notices are not about a tab.
@@ -10394,8 +10519,17 @@ export const App: React.FC = () => {
                         {trBi("What’s new", "Se nyheder", uiLang)}
                       </button>
                     )}
-                    <button type="button" className="sw-update-banner__btn" onClick={() => setFileNotice(null)}>
-                      OK
+                    {verifyingDownload && (
+                      <button type="button" className="sw-update-banner__btn" data-testid="file-notice-download-verified"
+                        onClick={() => {
+                          const pending = pendingDownloadRef.current;
+                          dropPendingDownload();
+                          setFileNotice(null);
+                          if (pending) confirmDownload(pending);
+                        }}>{trBi("Download verified", "Filen er hentet", uiLang)}</button>
+                    )}
+                    <button type="button" className="sw-update-banner__btn" onClick={() => { setFileNotice(null); dropPendingDownload(); }}>
+                      {verifyingDownload ? trBi("Not verified", "Ikke bekræftet", uiLang) : 'OK'}
                     </button>
                   </div>
                 )}
