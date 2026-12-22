@@ -200,6 +200,105 @@ export default {
           'Status bar overflows with long layout tabs: ' + JSON.stringify(state));
         return 'Layout tabs scroll in their own strip; the app, the coordinates and every status control stay on screen';
       });
+      await ctx.recordStep('Status bar', '1000–1920 px', 'Show each focused layout tab in full and keep Model and the active tab in view', async () => {
+        const tabs = page.locator('[data-testid="statusbar"] .space-tab');
+        // Every visible tab on one line, inside the window; the focused tab whole, uncovered and with its ring.
+        const state = () => page.evaluate(() => {
+          const bar = document.querySelector('[data-testid="statusbar"]');
+          const strip = bar.querySelector('.space-tabs');
+          const s = strip.getBoundingClientRect();
+          const all = [...strip.querySelectorAll('.space-tab')];
+          const whole = el => {
+            const r = el.getBoundingClientRect();
+            const st = getComputedStyle(el);
+            const ring = el.matches(':focus-visible') ? Math.max(0, parseFloat(st.outlineOffset) + parseFloat(st.outlineWidth)) : 0;
+            const y = r.top + r.height / 2;
+            const at = x => { const hit = document.elementFromPoint(x, y); return hit === el || el.contains(hit); };
+            // A pinned tab (and its shadow) painted above this one must not cover the tab or its focus ring.
+            const z = t => getComputedStyle(t).position === 'static' ? -1 : (parseInt(getComputedStyle(t).zIndex, 10) || 0);
+            const covered = all.some(t => {
+              if (t === el || z(t) < 0 || z(t) <= z(el)) return false;
+              const o = t.getBoundingClientRect();
+              const shadows = [...getComputedStyle(t).boxShadow.matchAll(/(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px (-?[\d.]+)px/g)];
+              const out = side => Math.max(0, ...shadows.map(m => side * +m[1] + +m[4]));
+              return r.left - ring < o.right + out(1) && r.right + ring > o.left - out(-1);
+            });
+            return r.left - ring >= s.left - 0.5 && r.right + ring <= s.right + 0.5 && r.bottom <= innerHeight &&
+              at(r.left + 1) && at(r.right - 1) && !covered;
+          };
+          const focus = document.activeElement;
+          const app = document.querySelector('.cad-app').getBoundingClientRect();
+          return {
+            shifted: scrollX !== 0 || Math.abs(app.left) > 0.5 || document.documentElement.scrollLeft !== 0,
+            overflow: bar.scrollWidth > bar.clientWidth + 1 || bar.getBoundingClientRect().bottom > innerHeight + 0.5,
+            wrapped: [...bar.querySelectorAll('.space-tab, .st-btn')].filter(b => b.getBoundingClientRect().width > 0 &&
+              (b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 1)).map(b => b.textContent.trim()),
+            focused: all.includes(focus) ? focus.textContent.trim() : null,
+            focusWhole: all.includes(focus) ? whole(focus) && focus.matches(':focus-visible') && getComputedStyle(focus).outlineStyle !== 'none' : null,
+            model: whole(all[0]),
+            active: whole(strip.querySelector('.space-tab.active')),
+            scrollLeft: strip.scrollLeft,
+          };
+        });
+        const sizes = [[1000, 700], [1024, 680], [1024, 768], [1280, 800], [1366, 768], [1440, 900], [1600, 900], [1920, 1080]];
+        for (const [width, height] of sizes) {
+          await page.setViewportSize({ width, height });
+          await waitRaf(page);
+          const where = width + 'x' + height;
+          await tabs.first().focus();
+          await page.keyboard.press('Shift+Tab');
+          await page.keyboard.press('Tab');
+          const seen = [];
+          for (let i = 0; i < 7; i++) {
+            if (i) await page.keyboard.press('Tab');
+            await waitRaf(page);
+            const s = await state();
+            seen.push(s.focused);
+            assert(s.focusWhole && s.model && !s.shifted && !s.overflow && !s.wrapped.length,
+              `Tab ${i + 1} at ${where}: ` + JSON.stringify(s));
+          }
+          for (let i = 0; i < 6; i++) {
+            await page.keyboard.press('Shift+Tab');
+            await waitRaf(page);
+            const s = await state();
+            assert(s.focusWhole && s.model && !s.shifted, `Shift+Tab ${i + 1} at ${where}: ` + JSON.stringify(s));
+          }
+          assert(new Set(seen).size === 7, 'Tab must visit all 7 tabs at ' + where + ': ' + JSON.stringify(seen));
+          await tabs.last().focus();
+          for (let i = 0; i < 6; i++) {
+            await page.keyboard.press('ArrowLeft');
+            await waitRaf(page);
+            const s = await state();
+            assert(s.focused === seen[5 - i] && s.focusWhole && s.model, `ArrowLeft ${i + 1} at ${where}: ` + JSON.stringify(s));
+          }
+          await page.keyboard.press('ArrowRight');
+          await waitRaf(page);
+          assert((await state()).focused === seen[1], 'ArrowRight must move to the next tab at ' + where);
+        }
+        // Mouse: activate the last layout, then move keyboard focus away. The active tab stays whole.
+        await page.setViewportSize({ width: 1024, height: 680 });
+        await waitRaf(page);
+        await tabs.last().click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="statusbar"] .space-tab:last-child')?.classList.contains('active'), null, { timeout: 4000 });
+        await tabs.first().focus();
+        await page.keyboard.press('Tab');
+        await page.getByTestId('statusbar').locator('.st-btn').first().focus();
+        await waitRaf(page);
+        let s = await state();
+        assert(s.active && s.model && !s.shifted, 'Active layout tab hidden after focus left the strip: ' + JSON.stringify(s));
+        const strip = page.locator('[data-testid="statusbar"] .space-tabs');
+        const box = await strip.boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await strip.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+        const before = (await state()).scrollLeft;
+        await page.mouse.wheel(0, -240);
+        await waitRaf(page);
+        s = await state();
+        assert(s.scrollLeft < before && s.model && !s.shifted, 'Mouse wheel must scroll the tab strip: ' + JSON.stringify({ before, ...s }));
+        await tabs.first().click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="statusbar"] .space-tab')?.classList.contains('active'), null, { timeout: 4000 });
+        return 'Tab, Shift+Tab and the arrow keys show every layout tab whole from 1000 to 1920 px; Model and the active tab stay visible';
+      });
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
     } finally {
       await context.close();
