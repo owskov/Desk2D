@@ -178,6 +178,22 @@ export default {
         return 'Rename and an edit without undo history kept the mark and the close warning';
       });
 
+      await recordStep('Settings without undo history', 'UNITS dialog + status bar GRID', 'Units mark the drawing, a drafting aid does not', async () => {
+        await newSaved('MarkK.f2d');
+        // A drafting aid is a working preference, not drawing content.
+        await page.getByTestId('statusbar').getByRole('button', { name: /^(GRID|GITTER)$/ }).first().click();
+        await expectMark('MarkK.f2d', false, 'switching the grid is not a drawing change');
+        await submitCli(page, 'UNITS');
+        await page.locator('select[data-autofocus="true"]').selectOption('cm');
+        await page.getByRole('button', { name: 'Save Settings' }).click();
+        await expectMark('MarkK.f2d', true, 'changing the units changes the drawing');
+        await draw();
+        await undo();
+        await expectMark('MarkK.f2d', true, 'Undo of a later edit must not hide the units change');
+        await closeAsks('MarkK.f2d');
+        return 'Units marked the drawing and kept the close warning after Undo; the grid did not mark it';
+      });
+
       await recordStep('Leave the page', 'Browser close', 'beforeunload follows the mark', async () => {
         // What the browser asks the page when the user closes the window or tab: may it leave without a warning?
         const leaveWarns = () => page.evaluate(async () => {
