@@ -162,12 +162,14 @@ const ToolBtn: React.FC<{
   suppressHintOnClick?: boolean;
   /** Plain-language explanation shown in the tooltip before the command hint. */
   desc?: string;
-}> = React.memo(({ cmd, label, ariaLabel, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc }) => {
+  /** Shows the button as active while the panel it opens is open. */
+  open?: boolean;
+}> = React.memo(({ cmd, label, ariaLabel, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc, open }) => {
   const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
   const highlight = useRibbonButtonHighlight(effectiveHintCmd);
-  const active = activeCommand === cmd;
+  const active = open || activeCommand === cmd;
   const highlightClass =
     highlight === 'spotlight'
       ? 'cli-hint-spotlight'
@@ -319,6 +321,8 @@ interface RibbonProps {
   hiddenRibbonTabs?: readonly RibbonTabId[];
   onUpdateHiddenRibbonTabs?: (hiddenTabs: RibbonTabId[]) => void;
   quickMeasureActive: boolean;
+  /** The QuickCalc tool panel is open. */
+  quickCalcOpen?: boolean;
   onRunCommand: (cmd: string) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -946,7 +950,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIST" label="Dist" />
                   <ToolBtn cmd="AREA" label="Area" />
-                  <ToolBtn cmd="CAL" label="Calc" icon="DIST" onClick={() => props.onOpenDialog('calc')} />
+                  <ToolBtn cmd="CAL" label="Calc" icon="DIST" open={props.quickCalcOpen} onClick={() => props.onOpenDialog('calc')} />
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="GROUP" label="Group" icon="BLOCK" />
@@ -1471,7 +1475,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </RibbonHintButton>
                 <ToolBtn cmd="DIST" label="Distance" large />
                 <ToolBtn cmd="AREA" label="Area" large />
-                <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" large onClick={() => props.onOpenDialog('calc')} />
+                <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" large open={props.quickCalcOpen} onClick={() => props.onOpenDialog('calc')} />
                 <div className="ribbon-col">
                   <ToolBtn cmd="ID" label="ID Point" icon="POINT" />
                   <ToolBtn cmd="LIST" label="List Info" icon="TEXT" />

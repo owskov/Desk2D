@@ -9265,6 +9265,7 @@ export const App: React.FC = () => {
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         quickMeasureActive={quickMeasureActive}
+        quickCalcOpen={toolPanel?.id === 'calc'}
         onRunCommand={stableRibbonRunCommand}
         onUndo={() => handleUndo()}
         onRedo={() => handleRedo()}
