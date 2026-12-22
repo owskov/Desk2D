@@ -7738,9 +7738,8 @@ export const App: React.FC = () => {
           const failure = drawingFailure(file.name, err);
           setDrawingFailures(prev => [...prev, failure]);
           setFailedOpenFile(openedSource);
-          recordDiagnosticError('import', technicalDetail(failure, false), undefined, { handled: true });
-          const prefix = uiLang === 'da' ? 'Kunne ikke åbne' : 'Could not open';
-          appendLogs([`${prefix} "${file.name}" — ${technicalDetail(failure, uiLang === 'da')}`]);
+          recordDiagnosticError('import', technicalDetail(failure, 'en'), undefined, { handled: true });
+          appendLogs([trFmt('Could not open "{v0}" — {v1}', { v0: file.name, v1: technicalDetail(failure, uiLang) }, uiLang)]);
           return;
         }
         recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
@@ -10459,12 +10458,12 @@ export const App: React.FC = () => {
               openFile={() => fileInputRef.current?.click()} />
           )}
           {drawingFailures.length > 0 && (
-          <DrawingOpenNotice failures={drawingFailures} da={uiLang === 'da'} close={() => setDrawingFailures([])}
+          <DrawingOpenNotice failures={drawingFailures} lang={uiLang} close={() => setDrawingFailures([])}
             report={() => {
               const da = uiLang === 'da';
-              const details = [...new Set(drawingFailures.map(f => technicalDetail(f, da)))].join(', ');
+              const details = [...new Set(drawingFailures.map(f => technicalDetail(f, uiLang)))].join(', ');
               setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `
-                : buildErrorReportDescription({ source: 'import', message: details }));
+                : buildErrorReportDescription({ source: 'import', message: details }, uiLang));
               openModal('feedback', 'bug');
             }} />
           )}
