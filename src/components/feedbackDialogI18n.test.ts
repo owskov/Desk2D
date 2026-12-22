@@ -34,8 +34,7 @@ describe('FeedbackDialog follows the app language', () => {
   });
 
   it('routes the visible labels through the translator', () => {
-    // Danish keeps its own reviewed wording (categoryDa); every other language goes through the translator.
-    expect(src).toContain('__tr(c.label)');
+    expect(src).toContain('{__tr(c.label)}');
     for (const text of FORM_TEXT) {
       expect(src, text).toContain(`__tr('${text}')`);
     }
