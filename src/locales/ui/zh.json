@@ -4337,5 +4337,14 @@
   "skipped": "已跳过",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "此处没有可切割的内容：该文件或选择中没有线条、曲线或形状（文字不会被切割）。请在图纸中选择几何图形，或添加其他文件。",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "已应用 — 结果显示在图纸中（Ctrl+Z 可撤销）。你的其他文件仍在工作室中。",
-  "Back to {v0}": "返回 {v0}"
+  "Back to {v0}": "返回 {v0}",
+  "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "删除小于该值的孔和零散小点：激光会把它们烧掉而不是切出来。",
+  "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "此文件中未找到矢量路径——文件为空或无法读取。请在创建它的程序中打开并重新导出（SVG 或 DXF）。",
+  "Apply plan to drawing": "将方案应用到图纸",
+  "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.": "此切缝宽度下未发现问题——文件已经是干净的。“将方案应用到图纸”仍会把路径分配到 CUT / SCORE / ENGRAVE。",
+  "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.": "发现：8 条规则中的 {v1} 条共 {v0} 处 · 待修复：{v2}。“之后”视图显示结果；只有点击“将方案应用到图纸”后图纸才会改变。",
+  "Applies to: {v0}": "应用于：{v0}",
+  "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "这些位置在“之后”视图中未标记（更改仍会执行）。点击以标记它们。",
+  "not marked": "未标记",
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "请使用 {v0} 到 {v1} mm 之间的值——已保留之前的值。"
 }

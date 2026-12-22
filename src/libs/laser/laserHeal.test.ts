@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, createId, type CadDocument, type CadEntity, type CircleEntity, type PolylineEntity } from '@core/index';
-import { getAiLaserPreset, prepareAiForLaser, type AiLaserOptions } from './aiToLaser';
+import { applyAiLaserToDocument, getAiLaserPreset, prepareAiForLaser, type AiLaserOptions } from './aiToLaser';
 import {
   applyLaserHealPlan,
   createLaserHealPlan,
@@ -225,13 +225,35 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     expect(again.stats).toEqual(res.stats);
   });
 
-  it('micro-holes: tiny holes in the part go, a real hole and a small loose part stay', () => {
-    const doc = docWith([plate(), circle(20, 20, 0.15), rect(40, 20, 0.3, 0.3), circle(70, 30, 5), circle(150, 30, 0.2)]);
+  it('micro-holes: tiny holes and loose specks go, a real hole and a small real part stay', () => {
+    const doc = docWith([plate(), circle(20, 20, 0.15), rect(40, 20, 0.3, 0.3), circle(70, 30, 5), circle(150, 30, 0.2), circle(160, 30, 1)]);
     const res = prepareAiForLaser(doc, opts({ healMicroHoleMm: 0.45 }));
-    expect(res.stats.microHolesRemoved).toBe(2);
-    // plate + Ø10 hole + the loose Ø0.4 part outside the plate
+    expect(res.stats.microHolesRemoved).toBe(3);
+    // plate + Ø10 hole + the loose Ø2 part; the loose Ø0.4 speck cannot be cut either (UX test R1)
     expect(res.stats.cutCount).toBe(3);
-    expect(res.preview.changes.filter((c) => c.sub === 'micro-hole')).toHaveLength(2);
+    expect(res.preview.changes.filter((c) => c.sub === 'micro-hole')).toHaveLength(3);
+    // Same specks without their outline (only part of a drawing selected): treated the same.
+    const specks = prepareAiForLaser(docWith([circle(20, 20, 0.15), circle(30, 20, 0.15), circle(60, 20, 8)]), opts({ healMicroHoleMm: 0.45 }));
+    expect(specks.stats.microHolesRemoved).toBe(2);
+    expect(specks.stats.cutCount).toBe(1);
+  });
+
+  it('target width: the finished part has the typed width even when a sharp outer tip is blunted (UX test R1)', () => {
+    // 14° outer tip at x = 140.
+    const spike = poly([
+      [0, 0],
+      [100, 0],
+      [100, 25],
+      [140, 30],
+      [100, 35],
+      [100, 60],
+      [0, 60],
+    ]);
+    const res = prepareAiForLaser(docWith([spike]), opts({ targetWidthMm: 200, healCornerFlatMm: 0.15 }));
+    expect(res.stats.cornersBlunted).toBeGreaterThan(0);
+    const box = res.preview.cutBBox!;
+    expect(box.maxX - box.minX).toBeCloseTo(200, 2);
+    expect(res.notes.some((n) => /target width 200 mm/.test(n))).toBe(true);
   });
 
   it('corners and notches: a star tip is blunted, a notch on the edge is flattened', () => {
@@ -321,5 +343,21 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     const res = prepareAiForLaser(docWith([poly(dense, true)]), all);
     expect(laserHealFindings(res).smooth).toBe(1);
     expect(res.preview.changes.some((c) => c.kind === 'smoothed' && c.sub === 'simplified')).toBe(true);
+  });
+});
+
+describe('AI → Laser apply of an added file (UX test R1)', () => {
+  it('places an added file beside existing geometry instead of on top of it; an empty drawing keeps its position', () => {
+    const added = prepareAiForLaser(docWith([rect(0, 0, 80, 80)]), getAiLaserPreset('auto'));
+    const existing = docWith([rect(0, 0, 140, 90)]);
+    const out = applyAiLaserToDocument(existing, added, { append: true });
+    const newOnes = out.entities.filter((e) => e.layer === 'CUT');
+    expect(newOnes).toHaveLength(1);
+    const xs = (newOnes[0] as PolylineEntity).vertices.map((v) => v.x);
+    const ys = (newOnes[0] as PolylineEntity).vertices.map((v) => v.y);
+    expect(Math.min(...xs)).toBeGreaterThan(140); // right of the existing 140 mm wide drawing
+    expect(Math.min(...ys)).toBeCloseTo(0, 6); // bottoms aligned
+    const blank = applyAiLaserToDocument(docWith([]), added, { append: true });
+    expect(Math.min(...(blank.entities[0] as PolylineEntity).vertices.map((v) => v.x))).toBeCloseTo(0, 6);
   });
 });

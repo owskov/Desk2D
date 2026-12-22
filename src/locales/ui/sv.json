@@ -4295,5 +4295,14 @@
   "skipped": "hoppas över",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Inget att skära här: filen eller markeringen har inga linjer, kurvor eller former (text skärs inte). Markera geometri i ritningen, eller lägg till en annan fil.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Tillämpat — resultatet visas i ritningen (Ctrl+Z ångrar). Dina andra filer finns kvar i studion.",
-  "Back to {v0}": "Tillbaka till {v0}"
+  "Back to {v0}": "Tillbaka till {v0}",
+  "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "Tar bort hål och lösa prickar som är mindre än värdet: strålen skulle bränna bort dem i stället för att skära dem.",
+  "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "Inga vektorbanor hittades i filen — den är tom eller kunde inte läsas. Öppna den i programmet som skapade den och exportera den igen (SVG eller DXF).",
+  "Apply plan to drawing": "Utför på ritningen",
+  "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.": "Inga problem hittades för den här snittbredden — filen är redan ren. ”Utför på ritningen” fördelar ändå banorna på CUT / SCORE / ENGRAVE.",
+  "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.": "Fynd: {v0} i {v1} av 8 regler · åtgärdas: {v2}. Efter-vyn visar resultatet; ritningen ändras först när du trycker på ”Utför på ritningen”.",
+  "Applies to: {v0}": "Gäller: {v0}",
+  "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "De här ställena är inte markerade i Efter-vyn (själva ändringen görs ändå). Klicka för att markera dem.",
+  "not marked": "inte markerade",
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Använd ett värde från {v0} till {v1} mm — det tidigare värdet behölls."
 }

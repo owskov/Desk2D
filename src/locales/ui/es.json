@@ -4295,5 +4295,14 @@
   "skipped": "omitido",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "No hay nada que cortar: el archivo o la selección no tiene líneas, curvas ni formas (el texto no se corta). Selecciona geometría en el dibujo o añade otro archivo.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Aplicado: el resultado se muestra en el dibujo (Ctrl+Z lo deshace). Tus otros archivos siguen en el estudio.",
-  "Back to {v0}": "Volver a {v0}"
+  "Back to {v0}": "Volver a {v0}",
+  "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "Borra agujeros y motas sueltas más pequeños que el valor: el haz los quemaría en lugar de cortarlos.",
+  "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "No se encontraron trazados vectoriales en este archivo: está vacío o no se pudo leer. Ábralo en el programa que lo creó y expórtelo de nuevo (SVG o DXF).",
+  "Apply plan to drawing": "Aplicar plan al dibujo",
+  "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.": "No se encontraron problemas para este ancho de corte: el archivo ya está limpio. «Aplicar plan al dibujo» sigue repartiendo los trazados en CUT / SCORE / ENGRAVE.",
+  "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.": "Hallazgos: {v0} en {v1} de 8 reglas · a reparar: {v2}. La vista Después muestra el resultado; su dibujo solo cambia al pulsar «Aplicar plan al dibujo».",
+  "Applies to: {v0}": "Se aplica a: {v0}",
+  "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "Estos puntos no están marcados en la vista Después (el cambio se aplica igualmente). Haga clic para marcarlos.",
+  "not marked": "sin marcar",
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Use un valor de {v0} a {v1} mm: se ha mantenido el valor anterior."
 }

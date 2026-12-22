@@ -29,11 +29,13 @@ import {
 import {
   createBlankDocument,
   createId,
+  entityBBox,
   explodeEntity,
   getCachedEllipsePoints,
   getCachedSplinePoints,
   getLayer,
   hexToRgb,
+  translateEntity,
   type ArcEntity,
   type CadDocument,
   type CadEntity,
@@ -5799,6 +5801,25 @@ export function prepareAiForLaser(
   scopeIds?: ReadonlySet<string> | null,
   lang: import('@core/i18n').AppLanguage = 'en',
 ): AiLaserResult {
+  const first = prepareAiForLaserPass(doc, options, scopeIds, lang, null);
+  const target = options.targetWidthMm;
+  if (!target || target <= 0) return first;
+  const box = first.preview.cutBBox ?? first.preview.outputBBox;
+  const w = box ? box.maxX - box.minX : 0;
+  if (!(w > 1e-3) || Math.abs(w - target) <= 0.01) return first;
+  // The width is scaled before the mm-based repairs; when a repair then trims the outer extent (e.g. Laser-Heal
+  // blunts a sharp outer tip), aim the scale once more so the FINISHED part has the typed width (UX test R1).
+  return prepareAiForLaserPass(doc, options, scopeIds, lang, (target * target) / w);
+}
+
+function prepareAiForLaserPass(
+  doc: CadDocument,
+  options: AiLaserOptions,
+  scopeIds: ReadonlySet<string> | null | undefined,
+  lang: import('@core/i18n').AppLanguage,
+  /** Scale reference width for the second pass (null = `options.targetWidthMm`). */
+  scaleWidthMm: number | null,
+): AiLaserResult {
   const da = lang === 'da';
   const warnings: string[] = [];
   const notes: string[] = [];
@@ -6120,8 +6141,9 @@ export function prepareAiForLaser(
   }
   let scaleApplied = 1;
   const scaleRefBox = initialCutBBox ?? initialActiveBBox;
-  if (options.targetWidthMm && options.targetWidthMm > 0 && scaleRefBox && scaleRefBox.maxX - scaleRefBox.minX > 1e-3) {
-    scaleApplied = options.targetWidthMm / (scaleRefBox.maxX - scaleRefBox.minX);
+  const scaleTarget = scaleWidthMm ?? options.targetWidthMm;
+  if (scaleTarget && scaleTarget > 0 && scaleRefBox && scaleRefBox.maxX - scaleRefBox.minX > 1e-3) {
+    scaleApplied = scaleTarget / (scaleRefBox.maxX - scaleRefBox.minX);
     const scaleOrigin = { x: scaleRefBox.minX, y: scaleRefBox.minY };
     for (const item of rawItems) {
       if (!item.isTextOrAnno) {
@@ -6379,8 +6401,10 @@ export function prepareAiForLaser(
       scoreItems = scoreItems.filter((_, i) => !drop.score.has(i));
     }
   }
-  if (healMicroHoleMm > 0 && cutClosed.length >= 2) {
+  if (healMicroHoleMm > 0 && cutClosed.length >= 1) {
     // Holes = odd depth in the CUT hierarchy. A removed hole takes everything inside it along (it would fall out).
+    // A loose closed speck smaller than the limit (depth 0, e.g. when only part of a drawing is selected) cannot be
+    // cut either and goes too — the same geometry is treated the same with or without its outline (UX test R1).
     const present = new Set(cutClosed.map((c) => c.entity));
     const recs = beforeLoops;
     const removedIdx = new Set<number>();
@@ -6389,7 +6413,7 @@ export function prepareAiForLaser(
       const r = recs[i];
       if (!present.has(r.entity)) continue;
       const parentGone = r.parentIdx >= 0 && removedIdx.has(r.parentIdx);
-      const tinyHole = r.depth % 2 === 1 && Math.max(r.bbox.maxX - r.bbox.minX, r.bbox.maxY - r.bbox.minY) < healMicroHoleMm;
+      const tinyHole = Math.max(r.bbox.maxX - r.bbox.minX, r.bbox.maxY - r.bbox.minY) < healMicroHoleMm;
       if (parentGone || tinyHole) removedIdx.add(i);
     }
     if (removedIdx.size > 0) {
@@ -8166,8 +8190,9 @@ export function applyAiLaserToDocument(
     Math.abs(fromMm - 1) > 1e-9
       ? built.entities.map((e) => scaleEntity(e, fromMm, { x: 0, y: 0 }))
       : built.entities;
+  const placed = opts?.append ? placeBesideExisting(doc, scaledBuilt, 10 * fromMm) : scaledBuilt;
   const entities = opts?.append
-    ? [...doc.entities, ...scaledBuilt]
+    ? [...doc.entities, ...placed]
     : opts?.scopeIds && opts.scopeIds.size > 0
       ? [...doc.entities.filter((e) => !opts.scopeIds!.has(e.id)), ...scaledBuilt]
       : scaledBuilt;
@@ -8178,6 +8203,33 @@ export function applyAiLaserToDocument(
     currentLayer: built.currentLayer,
     entities,
   };
+}
+
+/**
+ * A prepared file added to a drawing that already has geometry goes to the right of it (bottoms aligned, a
+ * small gap) instead of on top of it at the origin (UX test R1). An empty drawing keeps the file's position.
+ */
+function placeBesideExisting(doc: CadDocument, added: CadEntity[], gap: number): CadEntity[] {
+  if (doc.entities.length === 0 || added.length === 0) return added;
+  const box = (list: readonly CadEntity[]) => {
+    let b: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
+    for (const e of list) {
+      const bb = entityBBox(e, doc);
+      if (!Number.isFinite(bb.minX) || !Number.isFinite(bb.maxX) || bb.maxX < bb.minX) continue;
+      b = b
+        ? { minX: Math.min(b.minX, bb.minX), minY: Math.min(b.minY, bb.minY), maxX: Math.max(b.maxX, bb.maxX), maxY: Math.max(b.maxY, bb.maxY) }
+        : { minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+    }
+    return b;
+  };
+  const have = box(doc.entities.filter((e) => e.visible !== false));
+  const add = box(added);
+  if (!have || !add) return added;
+  const overlaps = add.minX < have.maxX + gap && add.maxX > have.minX - gap && add.minY < have.maxY + gap && add.maxY > have.minY - gap;
+  if (!overlaps) return added;
+  const dx = have.maxX + Math.max(gap, (have.maxX - have.minX) * 0.05) - add.minX;
+  const dy = have.minY - add.minY;
+  return added.map((e) => translateEntity(e, dx, dy));
 }
 
 function dxfNum(n: number): string {

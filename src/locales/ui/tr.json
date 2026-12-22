@@ -4336,5 +4336,14 @@
   "skipped": "atlandı",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Burada kesilecek bir şey yok: dosyada veya seçimde çizgi, eğri ya da şekil yok (metin kesilmez). Çizimde geometri seçin veya başka bir dosya ekleyin.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Uygulandı — sonuç çizimde gösteriliyor (Ctrl+Z geri alır). Diğer dosyalarınız hâlâ stüdyoda.",
-  "Back to {v0}": "{v0} ekranına dön"
+  "Back to {v0}": "{v0} ekranına dön",
+  "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "Değerden küçük delikleri ve serbest noktaları siler: ışın bunları kesmek yerine yakıp yok eder.",
+  "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "Bu dosyada vektör yol bulunamadı — dosya boş veya okunamadı. Dosyayı oluşturan programda açıp yeniden dışa aktarın (SVG veya DXF).",
+  "Apply plan to drawing": "Planı çizime uygula",
+  "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.": "Bu kesim genişliği için sorun bulunamadı — dosya zaten temiz. “Planı çizime uygula” yolları yine de CUT / SCORE / ENGRAVE’e dağıtır.",
+  "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.": "Bulgular: 8 kuralın {v1} tanesinde {v0} · onarılacak: {v2}. Sonra görünümü sonucu gösterir; çiziminiz yalnızca “Planı çizime uygula”ya bastığınızda değişir.",
+  "Applies to: {v0}": "Uygulanacağı dosya: {v0}",
+  "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "Bu noktalar Sonra görünümünde işaretli değil (değişiklik yine de yapılır). İşaretlemek için tıklayın.",
+  "not marked": "işaretsiz",
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "{v0} ile {v1} mm arasında bir değer kullanın — önceki değer korundu."
 }

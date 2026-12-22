@@ -217,6 +217,11 @@ export interface BatchOperation<R> {
     oneShot?: boolean;
     /** Default false: when true, Apply is also available for uploaded file rows (e.g. importing cleaned .ai directly into the active drawing). */
     allowUploadedFiles?: boolean;
+    /**
+     * Default true. `false`: no footer button — the operation offers Apply itself (via `BatchItemApi.apply`,
+     * e.g. in its side panel), so the studio shows one commit button, not two with the same effect.
+     */
+    footerButton?: boolean;
   };
 }
 
@@ -2571,7 +2576,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             <button type="button" className="btn-secondary" data-testid="bfs-footer-add" onClick={() => fileInputRef.current?.click()}>
               {__tr("+ Add Files…")}
             </button>
-            {applyAllowedForSelected && applyAction && (
+            {applyAllowedForSelected && applyAction && applyAction.footerButton !== false && (
               <button
                 type="button"
                 className="btn-secondary"

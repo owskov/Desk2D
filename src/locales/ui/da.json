@@ -4295,5 +4295,14 @@
   "skipped": "springes over",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Intet at skære her: filen eller markeringen har ingen linjer, kurver eller former (tekst skæres ikke). Markér geometri i tegningen, eller tilføj en anden fil.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Anvendt — resultatet vises i tegningen (Ctrl+Z fortryder). Dine andre filer ligger stadig i studiet.",
-  "Back to {v0}": "Tilbage til {v0}"
+  "Back to {v0}": "Tilbage til {v0}",
+  "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "Sletter huller og løse prikker, der er mindre end værdien: strålen ville brænde dem væk i stedet for at skære dem.",
+  "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "Der blev ikke fundet vektorbaner i filen — den er tom eller kunne ikke læses. Åbn den i det program, der lavede den, og eksportér den igen (SVG eller DXF).",
+  "Apply plan to drawing": "Udfør på tegningen",
+  "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.": "Ingen problemer fundet for denne snitbredde — filen er allerede ren. “Udfør på tegningen” fordeler stadig banerne på CUT / SCORE / ENGRAVE.",
+  "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.": "Fund: {v0} i {v1} af 8 regler · rettes: {v2}. Efter-visningen viser resultatet; din tegning ændres først, når du trykker “Udfør på tegningen”.",
+  "Applies to: {v0}": "Gælder: {v0}",
+  "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "Disse steder er ikke markeret i Efter-visningen (selve ændringen udføres stadig). Klik for at markere dem.",
+  "not marked": "ikke markeret",
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Brug en værdi fra {v0} til {v1} mm — den tidligere værdi er bevaret."
 }

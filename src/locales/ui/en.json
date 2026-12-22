@@ -4295,5 +4295,14 @@
   "skipped": "skipped",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.",
-  "Back to {v0}": "Back to {v0}"
+  "Back to {v0}": "Back to {v0}",
+  "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.",
+  "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).",
+  "Apply plan to drawing": "Apply plan to drawing",
+  "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.": "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.",
+  "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.": "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.",
+  "Applies to: {v0}": "Applies to: {v0}",
+  "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "These spots are not marked in the After view (the change itself is still made). Click to mark them.",
+  "not marked": "not marked",
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Use a value from {v0} to {v1} mm — the previous value was kept."
 }

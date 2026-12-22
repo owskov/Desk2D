@@ -4295,5 +4295,14 @@
   "skipped": "pominięte",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Nie ma tu nic do cięcia: plik lub zaznaczenie nie zawiera linii, krzywych ani kształtów (tekst nie jest cięty). Zaznacz geometrię na rysunku lub dodaj inny plik.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Zastosowano — wynik jest widoczny na rysunku (Ctrl+Z cofa). Pozostałe pliki są nadal w studiu.",
-  "Back to {v0}": "Wróć do {v0}"
+  "Back to {v0}": "Wróć do {v0}",
+  "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "Usuwa otwory i luźne punkty mniejsze niż wartość: wiązka wypaliłaby je zamiast je wyciąć.",
+  "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "Nie znaleziono ścieżek wektorowych w tym pliku — jest pusty lub nie dał się odczytać. Otwórz go w programie, w którym powstał, i wyeksportuj ponownie (SVG lub DXF).",
+  "Apply plan to drawing": "Zastosuj plan na rysunku",
+  "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.": "Nie znaleziono problemów dla tej szerokości cięcia — plik jest już czysty. „Zastosuj plan na rysunku” nadal rozdziela ścieżki na CUT / SCORE / ENGRAVE.",
+  "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.": "Znaleziono: {v0} w {v1} z 8 reguł · do naprawy: {v2}. Widok Po pokazuje wynik; rysunek zmieni się dopiero po kliknięciu „Zastosuj plan na rysunku”.",
+  "Applies to: {v0}": "Dotyczy: {v0}",
+  "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "Te miejsca nie są zaznaczone w widoku Po (sama zmiana i tak zostanie wykonana). Kliknij, aby je zaznaczyć.",
+  "not marked": "niezaznaczone",
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Użyj wartości od {v0} do {v1} mm — zachowano poprzednią wartość."
 }

@@ -4295,5 +4295,14 @@
   "skipped": "saltato",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Niente da tagliare: il file o la selezione non contiene linee, curve o forme (il testo non viene tagliato). Seleziona della geometria nel disegno oppure aggiungi un altro file.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Applicato — il risultato è mostrato nel disegno (Ctrl+Z lo annulla). Gli altri file sono ancora nello studio.",
-  "Back to {v0}": "Torna a {v0}"
+  "Back to {v0}": "Torna a {v0}",
+  "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "Elimina fori e puntini isolati più piccoli del valore: il raggio li brucerebbe invece di tagliarli.",
+  "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "Nessun tracciato vettoriale trovato in questo file: è vuoto o non leggibile. Aprilo nel programma che l’ha creato ed esportalo di nuovo (SVG o DXF).",
+  "Apply plan to drawing": "Applica piano al disegno",
+  "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.": "Nessun problema per questa larghezza di taglio: il file è già pulito. «Applica piano al disegno» distribuisce comunque i tracciati su CUT / SCORE / ENGRAVE.",
+  "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.": "Rilevati: {v0} in {v1} regole su 8 · da riparare: {v2}. La vista Dopo mostra il risultato; il disegno cambia solo quando premi «Applica piano al disegno».",
+  "Applies to: {v0}": "Si applica a: {v0}",
+  "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "Questi punti non sono evidenziati nella vista Dopo (la modifica viene comunque applicata). Fai clic per evidenziarli.",
+  "not marked": "non evidenziati",
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Usa un valore da {v0} a {v1} mm: è stato mantenuto il valore precedente."
 }

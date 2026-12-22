@@ -4295,5 +4295,14 @@
   "skipped": "ignoré",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Rien à découper ici : le fichier ou la sélection ne contient ni lignes, ni courbes, ni formes (le texte n’est pas découpé). Sélectionnez de la géométrie dans le dessin ou ajoutez un autre fichier.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Appliqué — le résultat est affiché dans le dessin (Ctrl+Z l’annule). Vos autres fichiers sont toujours dans le studio.",
-  "Back to {v0}": "Retour à {v0}"
+  "Back to {v0}": "Retour à {v0}",
+  "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "Supprime les trous et points isolés plus petits que la valeur : le faisceau les brûlerait au lieu de les découper.",
+  "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "Aucun tracé vectoriel trouvé dans ce fichier — il est vide ou illisible. Ouvrez-le dans le programme qui l’a créé et exportez-le à nouveau (SVG ou DXF).",
+  "Apply plan to drawing": "Appliquer le plan au dessin",
+  "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.": "Aucun problème pour ce trait de coupe — le fichier est déjà propre. « Appliquer le plan au dessin » répartit quand même les tracés sur CUT / SCORE / ENGRAVE.",
+  "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.": "Constats : {v0} dans {v1} règles sur 8 · à réparer : {v2}. La vue Après montre le résultat ; votre dessin ne change que lorsque vous cliquez sur « Appliquer le plan au dessin ».",
+  "Applies to: {v0}": "S’applique à : {v0}",
+  "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "Ces emplacements ne sont pas marqués dans la vue Après (la modification est quand même appliquée). Cliquez pour les marquer.",
+  "not marked": "non marqués",
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Utilisez une valeur de {v0} à {v1} mm — la valeur précédente a été conservée."
 }

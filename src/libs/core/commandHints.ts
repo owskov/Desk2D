@@ -312,7 +312,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   PDFCLIP: [{ location: 'insert' }],
   SVGIMPORT: [{ location: 'insert' }],
   AIIMPORT: [{ location: 'insert' }],
-  AILASER: [{ location: 'tools' }],
+  AILASER: [{ location: 'tools' }, { location: 'output' }],
   IMAGECLIP: [{ location: 'insert' }],
   IMAGETRACE: [{ location: 'insert' }],
   IMPORTPOINTS: [{ location: 'insert' }],

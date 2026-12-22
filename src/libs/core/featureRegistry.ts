@@ -401,7 +401,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     flowDoc: 'test-lab/e2e/08-groups/ai_laser_studio.mjs',
     commands: ['AIIMPORT', 'AILASER'],
     primaryCommands: ['AIIMPORT', 'AILASER'],
-    ribbonTabs: ['insert', 'tools'],
+    ribbonTabs: ['insert', 'tools', 'output'],
   },
 ];
 

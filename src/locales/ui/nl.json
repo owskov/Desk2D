@@ -4295,5 +4295,14 @@
   "skipped": "overgeslagen",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Niets om te snijden: het bestand of de selectie bevat geen lijnen, curves of vormen (tekst wordt niet gesneden). Selecteer geometrie in de tekening of voeg een ander bestand toe.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Toegepast — het resultaat staat in de tekening (Ctrl+Z maakt het ongedaan). Je andere bestanden staan nog in de studio.",
-  "Back to {v0}": "Terug naar {v0}"
+  "Back to {v0}": "Terug naar {v0}",
+  "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "Verwijdert gaten en losse stipjes die kleiner zijn dan de waarde: de straal zou ze wegbranden in plaats van ze te snijden.",
+  "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "Er zijn geen vectorpaden in dit bestand gevonden — het is leeg of kon niet worden gelezen. Open het in het programma waarmee het is gemaakt en exporteer het opnieuw (SVG of DXF).",
+  "Apply plan to drawing": "Plan op tekening toepassen",
+  "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.": "Geen problemen gevonden voor deze snedebreedte — het bestand is al schoon. “Plan op tekening toepassen” verdeelt de paden toch over CUT / SCORE / ENGRAVE.",
+  "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.": "Gevonden: {v0} in {v1} van 8 regels · te repareren: {v2}. De Na-weergave toont het resultaat; uw tekening verandert pas als u op “Plan op tekening toepassen” drukt.",
+  "Applies to: {v0}": "Geldt voor: {v0}",
+  "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "Deze plekken zijn niet gemarkeerd in de Na-weergave (de wijziging wordt wel uitgevoerd). Klik om ze te markeren.",
+  "not marked": "niet gemarkeerd",
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Gebruik een waarde van {v0} tot {v1} mm — de vorige waarde is behouden."
 }

@@ -71,7 +71,8 @@ export interface AiToLaserDialogProps {
   doc: CadDocument;
   selectedIds: Set<string>;
   uiLang: AppLanguage;
-  onApplyDoc: (updater: (d: CadDocument) => CadDocument, logMsg: string) => void;
+  /** `opts.notice`: the studio closes after this Apply (one file), so the App confirms it on the canvas. */
+  onApplyDoc: (updater: (d: CadDocument) => CadDocument, logMsg: string, opts?: { notice?: boolean }) => void;
   onDownload: (blob: Blob, fileName: string) => void;
   onLog: (msg: string) => void;
   onClose: () => void;
@@ -507,15 +508,36 @@ function extractLayerOverrides(
   return out;
 }
 
+/** Decimal separator of the UI language, so fields, plan, summary and size all use one mark (UX test R1). */
+function decimalSeparatorFor(lang: AppLanguage): string {
+  try {
+    return (1.5).toLocaleString(lang === 'no' ? 'nb' : lang).charAt(1) === ',' ? ',' : '.';
+  } catch {
+    return '.';
+  }
+}
+/** Number → text with the UI decimal mark. */
+const fmtDec = (v: number, sep: string): string => (sep === ',' ? String(v).replace('.', ',') : String(v));
+/** Decimal numbers inside an engine summary line → UI decimal mark ("0.3 mm" → "0,3 mm"). */
+const localizeDecimals = (text: string, sep: string): string => (sep === ',' ? text.replace(/(\d)\.(\d)/g, '$1,$2') : text);
+/** Typed number with either mark ("0,3" or "0.3"); NaN when not a plain number. */
+const parseDec = (text: string): number => {
+  const t = text.trim().replace(',', '.');
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN;
+};
+
 export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement {
   const { tr } = useUiI18n();
   const { doc, selectedIds, uiLang, onApplyDoc, onDownload, onLog, onClose } = props;
   const da = uiLang === 'da';
+  const decSep = useMemo(() => decimalSeparatorFor(uiLang), [uiLang]);
 
   const [options, setOptions] = useState<AiLaserOptions>(() => getAiLaserPreset('auto'));
   // Laser-Heal plan (F-002): owns the clean-up rules; `options` keeps everything else.
   const [plan, setPlan] = useState<LaserHealPlan>(() => createLaserHealPlan());
   const planOptions = useMemo(() => applyLaserHealPlan(options, plan), [options, plan]);
+  // Shown under the plan when a typed value is out of range (it is not taken; the old value stays).
+  const [rangeNote, setRangeNote] = useState<string | null>(null);
   const [fit, setFitState] = useState<PreviewFit>('full');
   // Bumped on every Fit click so "Fit full" also resets zoom when it is already the active mode.
   const [fitNonce, setFitNonce] = useState(0);
@@ -672,7 +694,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           ? { error: res.error }
           : res.doc.entities.length === 0
             ? {
-                error: tr("No editable vector paths were found in this file. In Adobe Illustrator, re-save with \"Create PDF Compatible File\" enabled (or export SVG / DXF)."),
+                // The Illustrator tip only helps for .ai / .pdf; an empty or unreadable SVG/DXF gets its own text (UX test R1).
+                error: /\.(ai|pdf)$/i.test(file.name)
+                  ? tr("No editable vector paths were found in this file. In Adobe Illustrator, re-save with \"Create PDF Compatible File\" enabled (or export SVG / DXF).")
+                  : tr("No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF)."),
               }
             : { doc: res.doc, warnings: res.warnings };
       }
@@ -868,7 +893,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             </span>
             <span>
               <b>
-                {s.widthMm} × {s.heightMm} mm
+                {fmtDec(s.widthMm, decSep)} × {fmtDec(s.heightMm, decSep)} mm
               </b>
             </span>
           </div>
@@ -977,22 +1002,28 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                     : tr("No changes to show in the drawing — see the summary and warnings below.")}
                 </span>
               ) : (
-                AI_LASER_CHANGE_KINDS.filter((k) => counts[k] > 0).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    className="ailaser-chg-chip"
-                    aria-pressed={!hiddenFor(r).has(k)}
-                    data-testid={`ailaser-chg-chip-${k}`}
-                    title={
-                      tr("Number of spots (paths / contours) in the After view — the summary may count segments or arcs. Click to show / hide.")
-                    }
-                    onClick={() => toggleKind(k, r)}
-                  >
-                    <ChangeGlyph kind={k} /> <span className="ailaser-chg-chip-label">{da ? CHANGE_LABELS[k].da : CHANGE_LABELS[k].en}</span>{' '}
-                    <b>{counts[k]}</b>
-                  </button>
-                ))
+                AI_LASER_CHANGE_KINDS.filter((k) => counts[k] > 0).map((k) => {
+                  const shown = !hiddenFor(r).has(k);
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      className="ailaser-chg-chip"
+                      aria-pressed={shown}
+                      data-testid={`ailaser-chg-chip-${k}`}
+                      title={
+                        shown
+                          ? tr("Number of spots (paths / contours) in the After view — the summary may count segments or arcs. Click to show / hide.")
+                          : tr("These spots are not marked in the After view (the change itself is still made). Click to mark them.")
+                      }
+                      onClick={() => toggleKind(k, r)}
+                    >
+                      <ChangeGlyph kind={k} /> <span className="ailaser-chg-chip-label">{da ? CHANGE_LABELS[k].da : CHANGE_LABELS[k].en}</span>{' '}
+                      <b>{counts[k]}</b>
+                      {!shown && <span className="ailaser-chg-chip-state"> · {tr("not marked")}</span>}
+                    </button>
+                  );
+                })
               )}
               {totalChanges > 0 && (
                 <span className="bfs-dim ailaser-chg-hint">
@@ -1052,7 +1083,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               {r.notes.map((n, i) => {
                 const link = r.noteLinks[i];
                 const list = groups.byNote[i] ?? [];
-                return <li key={i}>{link && list.length > 0 ? noteButton(`n${i}`, link.kind, `✓ ${n}`, list) : `✓ ${n}`}</li>;
+                const nl = localizeDecimals(n, decSep);
+                return <li key={i}>{link && list.length > 0 ? noteButton(`n${i}`, link.kind, `✓ ${nl}`, list) : `✓ ${nl}`}</li>;
               })}
             </ul>
           )}
@@ -1066,10 +1098,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [da, fit, options.layerRoles, showChanges, hiddenKinds, smoothedTouched, focus],
+    [da, decSep, fit, options.layerRoles, showChanges, hiddenKinds, smoothedTouched, focus],
   );
 
-  const fmtMm = (v: number) => (da ? String(v).replace('.', ',') : String(v));
+  const fmtMm = (v: number) => fmtDec(v, decSep);
   /** Plan rows in the order of the F-002 brief. `label` ends where "Your value" continues the sentence. */
   const healText = (id: LaserHealRuleId): { label: string; title: string } => {
     switch (id) {
@@ -1086,7 +1118,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       case 'microHoles':
         return {
           label: tr("Remove micro-holes that cannot be cut, smaller than"),
-          title: tr("Deletes holes inside a part that are smaller than the value: the beam would burn them out instead of cutting them."),
+          title: tr("Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them."),
         };
       case 'duplicates':
         return {
@@ -1142,13 +1174,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         status = tr("Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.");
       } else if (total === 0) {
         statusKind = 'ok';
-        status = tr("No problems found for this kerf — the file is already clean. “Apply plan” still sorts the paths onto CUT / SCORE / ENGRAVE.");
+        status = tr("No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.");
       } else if (willFix === 0) {
         status = trFmt("Findings: {v0} — but every rule with findings is ticked off, so nothing will be repaired.", { v0: total }, uiLang);
       } else {
-        status = trFmt("Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The drawing changes only when you press “Apply plan”.", { v0: total, v1: rulesWithFindings, v2: willFix }, uiLang);
+        status = trFmt("Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.", { v0: total, v1: rulesWithFindings, v2: willFix }, uiLang);
       }
       const applyDisabled = !api?.apply || !api.canApply;
+      const rangeText = (min: number, max: number) =>
+        trFmt("Use a value from {v0} to {v1} mm — the previous value was kept.", { v0: fmtMm(min), v1: fmtMm(max) }, uiLang);
       return (
         <section className="ailaser-heal" aria-labelledby="ailaser-heal-title" data-testid="ailaser-heal">
           <div className="ailaser-heal-head">
@@ -1158,21 +1192,23 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             <label className="ailaser-heal-kerf" title={tr("Width of the laser cut (kerf). Typical 0.1–0.3 mm. The recommended values follow it.")}>
               {tr("Kerf (cut width)")}{' '}
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 className="laser-short ailaser-num"
-                min={LASER_HEAL_KERF_MIN_MM}
-                max={LASER_HEAL_KERF_MAX_MM}
-                step={0.01}
                 data-testid="ailaser-heal-kerf"
                 aria-label={tr("Kerf (laser cut width) in mm")}
-                defaultValue={plan.kerfMm}
-                key={`kerf-${plan.kerfMm}`}
+                defaultValue={fmtMm(plan.kerfMm)}
+                key={`kerf-${plan.kerfMm}-${decSep}`}
                 onKeyDown={blurOnEnter}
                 onBlur={(e) => {
-                  const v = Number(e.target.value);
-                  if (e.target.value.trim() !== '' && Number.isFinite(v) && v >= LASER_HEAL_KERF_MIN_MM && v <= LASER_HEAL_KERF_MAX_MM) {
+                  const v = parseDec(e.target.value);
+                  if (Number.isFinite(v) && v >= LASER_HEAL_KERF_MIN_MM && v <= LASER_HEAL_KERF_MAX_MM) {
+                    setRangeNote(null);
                     if (v !== plan.kerfMm) setPlan((p) => setLaserHealKerf(p, v));
-                  } else e.target.value = String(plan.kerfMm);
+                  } else {
+                    e.target.value = fmtMm(plan.kerfMm);
+                    setRangeNote(rangeText(LASER_HEAL_KERF_MIN_MM, LASER_HEAL_KERF_MAX_MM));
+                  }
                 }}
               />{' '}
               mm
@@ -1249,21 +1285,23 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                       {range ? (
                         <span className="ailaser-heal-value">
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="decimal"
                             className={`laser-short ailaser-num ${plan.edited[id] ? 'edited' : ''}`}
-                            min={range.min}
-                            max={range.max}
-                            step={range.step}
                             data-testid={`ailaser-heal-value-${id}`}
                             aria-label={`${tr("Your value")}: ${text.label} (mm)`}
-                            defaultValue={plan.values[id]}
-                            key={`v-${id}-${plan.values[id]}`}
+                            defaultValue={fmtMm(plan.values[id])}
+                            key={`v-${id}-${plan.values[id]}-${decSep}`}
                             onKeyDown={blurOnEnter}
                             onBlur={(e) => {
-                              const v = Number(e.target.value);
-                              if (e.target.value.trim() !== '' && Number.isFinite(v) && v >= range.min && v <= range.max) {
+                              const v = parseDec(e.target.value);
+                              if (Number.isFinite(v) && v >= range.min && v <= range.max) {
+                                setRangeNote(null);
                                 if (v !== plan.values[id]) setPlan((p) => setLaserHealValue(p, id, v));
-                              } else e.target.value = String(plan.values[id]);
+                              } else {
+                                e.target.value = fmtMm(plan.values[id]);
+                                setRangeNote(rangeText(range.min, range.max));
+                              }
                             }}
                           />{' '}
                           mm
@@ -1277,6 +1315,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               })}
             </tbody>
           </table>
+          {rangeNote && (
+            <div className="ailaser-heal-range" role="alert" data-testid="ailaser-heal-range">
+              {rangeNote}
+            </div>
+          )}
           <div className="ailaser-heal-foot">
             <span className={`ailaser-heal-status ${statusKind}`} role="status" aria-live="polite" data-testid="ailaser-heal-status">
               {status}
@@ -1295,14 +1338,19 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               }
               onClick={() => api?.apply?.()}
             >
-              {tr("Apply plan")}
+              {tr("Apply plan to drawing")}
             </button>
+            {item && api && api.itemCount > 1 && (
+              <span className="ailaser-heal-target bfs-dim" data-testid="ailaser-heal-target">
+                {trFmt("Applies to: {v0}", { v0: item.fileName }, uiLang)}
+              </span>
+            )}
           </div>
         </section>
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [plan, da, focus, uiLang],
+    [plan, da, focus, uiLang, decSep, rangeNote],
   );
 
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
@@ -1417,10 +1465,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       },
       reportMeta: () => ({ options }),
       applyToDrawing: {
-        label: tr("Apply to Drawing"),
+        label: tr("Apply plan to drawing"),
         allowUploadedFiles: true,
+        // The Laser-Heal plan's button is the one commit action (UX test R1: two buttons did the same).
+        footerButton: false,
         canApply: (item) => Boolean(item.result && item.result.res.allEntities.length > 0),
-        apply: (item) => {
+        apply: (item, ctx) => {
           if (!item.result) return;
           const r = item.result.res;
           const s = r.stats;
@@ -1437,6 +1487,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           onApplyDoc(
             (d) => applyAiLaserToDocument(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
             summary,
+            { notice: ctx.itemCount <= 1 && item.note.trim() === '' },
           );
         },
       },

@@ -8603,6 +8603,12 @@ html, body, #root {
 [data-theme="light"] .ailaser-heal-status.ok { color: #15803d; }
 [data-theme="light"] .ailaser-heal-status.err { color: #b91c1c; }
 .ailaser-heal-apply { font-weight: 600; padding: 4px 14px; }
+.ailaser-heal-target { flex-basis: 100%; text-align: right; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ailaser-heal-range { font-size: 11.5px; color: #f59e0b; }
+[data-theme="light"] .ailaser-heal-range { color: #b45309; }
+/* With a side panel (the Laser-Heal plan), the file list takes only the room its rows need, so the plan sits
+   right under the files instead of below an empty block (UX test R1, 1920×1080). */
+.bfs-list-pane:has(> .bfs-side-panel) > .bfs-table-wrap { flex: 0 1 auto; min-height: 64px; }
 /* Disabled actions in the batch studio must look disabled, not only explain it in a tooltip (user test R1). */
 .bfs-modal .btn-secondary:disabled,
 .bfs-modal .mini-btn:disabled {
@@ -8704,7 +8710,8 @@ html, body, #root {
 }
 /* Hidden category: dimmed, dashed border and only the LABEL struck through — the count stays readable ("1" ≠ "4"). */
 .ailaser-chg-chip[aria-pressed="false"] { opacity: 0.6; border-style: dashed; }
-.ailaser-chg-chip[aria-pressed="false"] .ailaser-chg-chip-label { text-decoration: line-through; }
+/* Not struck through: a hidden marker category is still applied (UX test R1). */
+.ailaser-chg-chip-state { font-style: italic; font-weight: 400; }
 .ailaser-chg-chip:focus-visible, .ailaser-note-btn:focus-visible, .ailaser-chg-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ailaser-chg-hint { font-size: 10.5px; }
 /* The summary lines are hidden in Full-Browser preview, so their hint is too. */

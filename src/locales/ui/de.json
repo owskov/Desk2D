@@ -4295,5 +4295,14 @@
   "skipped": "übersprungen",
   "Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.": "Hier gibt es nichts zu schneiden: Die Datei oder Auswahl enthält keine Linien, Kurven oder Formen (Text wird nicht geschnitten). Wählen Sie Geometrie in der Zeichnung aus oder fügen Sie eine andere Datei hinzu.",
   "Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.": "Angewendet — das Ergebnis wird in der Zeichnung angezeigt (Strg+Z macht es rückgängig). Ihre anderen Dateien sind noch im Studio.",
-  "Back to {v0}": "Zurück zu {v0}"
+  "Back to {v0}": "Zurück zu {v0}",
+  "Deletes holes and loose specks that are smaller than the value: the beam would burn them out instead of cutting them.": "Löscht Löcher und lose Punkte, die kleiner als der Wert sind: Der Strahl würde sie wegbrennen statt sie zu schneiden.",
+  "No vector paths were found in this file — it is empty or could not be read. Open it in the program that made it and export it again (SVG or DXF).": "In dieser Datei wurden keine Vektorpfade gefunden — sie ist leer oder konnte nicht gelesen werden. Öffnen Sie sie im Programm, mit dem sie erstellt wurde, und exportieren Sie sie erneut (SVG oder DXF).",
+  "Apply plan to drawing": "Plan auf Zeichnung anwenden",
+  "No problems found for this kerf — the file is already clean. “Apply plan to drawing” still sorts the paths onto CUT / SCORE / ENGRAVE.": "Für diesen Schnittspalt wurden keine Probleme gefunden — die Datei ist bereits sauber. „Plan auf Zeichnung anwenden“ verteilt die Pfade trotzdem auf CUT / SCORE / ENGRAVE.",
+  "Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The After view shows the result; your drawing changes only when you press “Apply plan to drawing”.": "Funde: {v0} in {v1} von 8 Regeln · zu reparieren: {v2}. Die Nachher-Ansicht zeigt das Ergebnis; Ihre Zeichnung ändert sich erst, wenn Sie „Plan auf Zeichnung anwenden“ drücken.",
+  "Applies to: {v0}": "Gilt für: {v0}",
+  "These spots are not marked in the After view (the change itself is still made). Click to mark them.": "Diese Stellen sind in der Nachher-Ansicht nicht markiert (die Änderung selbst wird trotzdem ausgeführt). Klicken, um sie zu markieren.",
+  "not marked": "nicht markiert",
+  "Use a value from {v0} to {v1} mm — the previous value was kept.": "Verwenden Sie einen Wert von {v0} bis {v1} mm — der vorherige Wert wurde beibehalten."
 }

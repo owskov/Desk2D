@@ -11351,13 +11351,21 @@ export const App: React.FC = () => {
           doc={doc}
           selectedIds={selectedIds}
           uiLang={uiLang}
-          onApplyDoc={(updater, logMsg) => {
+          onApplyDoc={(updater, logMsg, applyOpts) => {
             commitDocChange(updater, true, {
               onOutcome: (applied) => {
                 if (applied) {
                   setSelectedIds(new Set());
                   appendLogs([logMsg]);
                   handleZoomExtents();
+                  // The studio closes: confirm on the canvas what happened and what the colours mean (UX test R1).
+                  if (applyOpts?.notice) {
+                    setFileNotice(trBi(
+                      'AI → Laser: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.',
+                      'AI → Laser: anvendt på tegningen — rød = CUT, blå = SCORE, grøn = ENGRAVE. Ctrl+Z fortryder.',
+                      uiLang,
+                    ));
+                  }
                 }
               },
             });
