@@ -3935,7 +3935,10 @@ export const App: React.FC = () => {
 
   // The download event is not a disk-write receipt. Only the user can verify a plain browser download.
   // A plain Save asks in a notice that stays until the user answers; `verify` is settled if the user confirms.
-  const [downloadToVerify, setDownloadToVerify] = useState<PendingDownload | null>(null);
+  // The question's drawings live in a ref, never in state: React keeps the previous render's state until the next
+  // render, which would keep a closed drawing in memory. State holds only the notice text.
+  const pendingDownloadRef = useRef<PendingDownload | null>(null);
+  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const checkDownload = useCallback((name: string, closing: boolean, rename = false, verify?: DownloadToVerify) => {
     const da = uiLang === 'da';
     const message = da
@@ -3946,9 +3949,10 @@ export const App: React.FC = () => {
         ? (da ? 'Er “' + name + '” hentet til din mappe? Stjernen * forsvinder, når du bekræfter.'
           : 'Did “' + name + '” finish downloading to your folder? The * mark clears when you confirm.')
         : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
-      setDownloadToVerify(verify ? {
+      pendingDownloadRef.current = verify ? {
         notice, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
-      } : null);
+      } : null;
+      setVerifyNotice(verify ? notice : null);
       setFileNotice(notice);
       return Promise.resolve(false);
     }
@@ -4958,11 +4962,17 @@ export const App: React.FC = () => {
   const pauseUpdateNotice = fileNotice === updatedNotice && (!startupReady || showingWelcome || !!dialog);
   // A download that waits for the user's answer keeps its notice until the user answers it. The question goes
   // away with its notice or when all its drawings are closed, so it never keeps a closed drawing in memory.
-  const verifyingDownload = !!downloadToVerify && fileNotice === downloadToVerify.notice;
+  const verifyingDownload = verifyNotice !== null && fileNotice === verifyNotice;
+  const dropPendingDownload = useCallback(() => {
+    pendingDownloadRef.current = null;
+    setVerifyNotice(null);
+  }, []);
   useEffect(() => {
-    if (downloadToVerify && (fileNotice !== downloadToVerify.notice ||
-        !downloadToVerify.saves.some(r => tabs.some(t => t.tabId === r.snapshot.tabId)))) setDownloadToVerify(null);
-  }, [downloadToVerify, fileNotice, tabs]);
+    const pending = pendingDownloadRef.current;
+    if (pending && (fileNotice !== pending.notice || !pending.saves.some(r => tabs.some(t => t.tabId === r.snapshot.tabId)))) {
+      dropPendingDownload();
+    }
+  }, [fileNotice, tabs, dropPendingDownload]);
   useEffect(() => (fileNotice && !checkingSave && !pauseUpdateNotice && !verifyingDownload ? clearNoticeAfter(setFileNotice, 7000) : undefined),
     [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
 
@@ -10335,13 +10345,13 @@ export const App: React.FC = () => {
                     {verifyingDownload && (
                       <button type="button" className="sw-update-banner__btn" data-testid="file-notice-download-verified"
                         onClick={() => {
-                          const pending = downloadToVerify;
-                          setDownloadToVerify(null);
+                          const pending = pendingDownloadRef.current;
+                          dropPendingDownload();
                           setFileNotice(null);
                           if (pending) confirmDownload(pending);
                         }}>{trBi("Download verified", "Filen er hentet", uiLang)}</button>
                     )}
-                    <button type="button" className="sw-update-banner__btn" onClick={() => { setFileNotice(null); setDownloadToVerify(null); }}>
+                    <button type="button" className="sw-update-banner__btn" onClick={() => { setFileNotice(null); dropPendingDownload(); }}>
                       {verifyingDownload ? trBi("Not verified", "Ikke bekræftet", uiLang) : 'OK'}
                     </button>
                   </div>
