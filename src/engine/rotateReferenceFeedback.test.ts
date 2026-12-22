@@ -30,7 +30,11 @@ describe('ROTATE Reference feedback', () => {
       expect(commandHistoryLine(bad.logs![0], 'da')).toBe('Ugyldig indtastning til ROTATE: "abc".');
       const enter = handleCommandInput(state, '', doc, null, 0);
       expect(enter.nextState).toBe(state);
-      expect(enter.logs).toEqual([state.prompt]);
+      // R4: Enter logs a hint that is translated, not the English prompt.
+      expect(enter.logs).toEqual([state.mode === 'REF_BASE'
+        ? 'ROTATE: Pick the first reference point, or type the reference angle in degrees.'
+        : 'ROTATE: Pick the second reference point, or type the reference angle in degrees.']);
+      expect(commandHistoryLine(enter.logs![0], 'da')).not.toMatch(ENGLISH);
       expect(handleCommandInput(state, '30', doc, null, 0).nextState?.mode).toBe('REF_NEW');
     }
   });

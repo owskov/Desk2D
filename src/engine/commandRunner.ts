@@ -4061,7 +4061,7 @@ export function handleCommandPoint(
             points: [worldPt],
             basePoint: worldPt,
             prompt: 'ROTATE Specify rotation angle or [Copy/Reference]:',
-            promptDa: 'ROTATE Angiv drejevinkel eller [Copy/Reference]:',
+            promptDa: 'ROTATE Angiv drejevinkel eller [Kopi/Reference]:',
             options: [
               { label: 'Copy', keyword: 'C' },
               { label: 'Reference', keyword: 'R' },
@@ -4110,6 +4110,15 @@ export function handleCommandPoint(
         };
       }
       const center = state.points[0];
+      if (state.mode === 'REF_BASE') {
+        const length = dist(center, worldPt);
+        if (length <= 1e-9) return { nextState: state, logs: ['SCALE: Pick a point away from the base point.'] };
+        const shown = Number(length.toFixed(doc.settings.precision));
+        return { nextState: { ...state, mode: 'REF_NEW', numbers: [length], prompt: `SCALE (Ref=${shown}) Enter new length:` } };
+      }
+      if (state.mode === 'REF_NEW' && dist(center, worldPt) <= 1e-9) {
+        return { nextState: state, logs: ['SCALE: Pick a point away from the base point.'] };
+      }
       const factor =
         state.mode === 'REF_NEW' && (state.numbers?.[0] ?? 0) > 1e-6
           ? Math.max(0.001, dist(center, worldPt) / state.numbers![0])
@@ -4150,8 +4159,8 @@ export function handleCommandPoint(
           basePoint: null,
           prompt: 'MIRROR Erase source objects? [Yes/No] <No>:',
           options: [
-            { label: 'No (Keep)', keyword: 'N' },
-            { label: 'Yes (Erase)', keyword: 'Y' },
+            { label: 'No (Keep)', labelDa: 'Nej (behold)', keyword: 'N' },
+            { label: 'Yes (Erase)', labelDa: 'Ja (slet)', keyword: 'Y' },
           ],
         },
       };
@@ -5448,7 +5457,9 @@ function handleCommandInputInner(
     const parsed = parseCadInput(raw, state.basePoint, cursorWorld, doc.ucs);
     if (parsed.kind === 'number') return rotateTarget(state, parsed.value);
     // Same feedback as the target step: text that is neither degrees nor a choice is reported, Enter just repeats the step.
-    return { nextState: state, logs: [raw ? `Invalid input "${raw}" for ROTATE.` : state.prompt] };
+    return { nextState: state, logs: [raw ? `Invalid input "${raw}" for ROTATE.` : state.mode === 'REF_BASE'
+      ? 'ROTATE: Pick the first reference point, or type the reference angle in degrees.'
+      : 'ROTATE: Pick the second reference point, or type the reference angle in degrees.'] };
   }
   if (state.name === 'TRIM' && /^(b|boundary)$/i.test(rawInput.trim())) {
     return { nextState: { ...trimPickState(), mode: 'BOUNDARY', options: [],
@@ -7168,7 +7179,7 @@ function handleCommandInputInner(
 
   // ROTATE Copy / Reference / angle in degrees
   if (state.name === 'ROTATE' && state.step === 1) {
-    if (upper === 'C' || upper === 'COPY') {
+    if (upper === 'C' || upper === 'COPY' || upper === 'K' || upper === 'KOPI') {
       return {
         nextState: { ...state, pendingText: 'COPY', prompt: 'ROTATE (Copy) Specify rotation angle or [Reference]:', promptDa: 'ROTATE (Kopi) Angiv drejevinkel eller [Reference]:' },
         logs: ['ROTATE: Copy mode active (originals will be preserved).'],
@@ -7215,7 +7226,7 @@ function handleCommandInputInner(
 
   // SCALE Copy / Reference / factor (explicitly reject 0 or negative factors instead of falling through to direct-distance!)
   if (state.name === 'SCALE' && state.step === 1) {
-    if (upper === 'C' || upper === 'COPY') {
+    if (upper === 'C' || upper === 'COPY' || upper === 'K' || upper === 'KOPI') {
       return {
         nextState: { ...state, pendingText: 'COPY', prompt: 'SCALE (Copy) Specify scale factor or [Reference]:' },
         logs: ['SCALE: Copy mode active (originals will be preserved).'],
@@ -7262,7 +7273,9 @@ function handleCommandInputInner(
 
   // MIRROR confirm erase source
   if (state.name === 'MIRROR' && state.step === 2) {
-    return executeMirror(state, doc, upper === 'Y' || upper === 'YES');
+    if (['Y', 'YES', 'J', 'JA'].includes(upper)) return executeMirror(state, doc, true);
+    if (['', 'N', 'NO', 'NEJ'].includes(upper)) return executeMirror(state, doc, false);
+    return { nextState: state, logs: [`Invalid input "${rawInput.trim()}" for MIRROR.`] };
   }
 
   // ALIGN confirm scale

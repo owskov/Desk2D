@@ -15,12 +15,12 @@ const instructions = new Map([
   ['Specify base point:', 'Angiv basispunkt:'],
   ['Select objects (click to pick, Enter when done):', 'Vælg objekter med klik. Afslut med Enter.'],
   ['Specify second point of displacement:', 'Angiv flytningens andet punkt:'],
-  ['Specify scale factor or [Copy/Reference]:', 'Angiv skalafaktor eller [Copy/Reference]:'],
+  ['Specify scale factor or [Copy/Reference]:', 'Angiv skalafaktor eller [Kopi/Reference]:'],
   ['(Copy) Specify scale factor or [Reference]:', '(Kopi) Angiv skalafaktor eller [Reference]:'],
   ['(Reference) Enter reference length:', '(Reference) Angiv referencelængde:'],
   ['Specify first point of mirror line:', 'Angiv spejllinjens første punkt:'],
   ['Specify second point of mirror line:', 'Angiv spejllinjens andet punkt:'],
-  ['Erase source objects? [Yes/No] <No>:', 'Slet originalerne? [Yes/No] <No>:'],
+  ['Erase source objects? [Yes/No] <No>:', 'Slet originalerne? [Ja/Nej] <Nej>:'],
   ['Specify destination point (click multiple or Esc to finish):', 'Angiv målpunkt (klik flere gange, eller afslut med Esc):'],
   ['Specify next point or [Undo]:', 'Angiv næste punkt eller [Undo]:'],
   ['Specify next point or [Close/Undo]:', 'Angiv næste punkt eller [Close/Undo]:'],
@@ -199,6 +199,9 @@ const messages = new Map([
   ['ROTATE: Type the reference angle in degrees and press Enter.', 'ROTATE: Indtast referencevinklen i grader og tryk Enter.'],
   ['ROTATE: Copy mode active (originals will be preserved).', 'ROTATE: Kopi er slået til (originalerne bevares).'],
   ['SCALE: Copy mode active (originals will be preserved).', 'SCALE: Kopi er slået til (originalerne bevares).'],
+  ['SCALE: Pick a point away from the base point.', 'SCALE: Vælg et punkt væk fra basispunktet.'],
+  ['ROTATE: Pick the first reference point, or type the reference angle in degrees.', 'ROTATE: Vælg første referencepunkt, eller skriv referencevinklen i grader.'],
+  ['ROTATE: Pick the second reference point, or type the reference angle in degrees.', 'ROTATE: Vælg andet referencepunkt, eller skriv referencevinklen i grader.'],
   ['ROTATE: Pick a different second point to define a direction.', 'ROTATE: Vælg et andet punkt som andet referencepunkt, så det giver en retning.'],
   ['ROTATE: Pick a direction away from the base point.', 'ROTATE: Vælg en retning væk fra basispunktet.'],
   ['ROTATE: Pick the base point. Esc cancels.', 'ROTATE: Vælg basispunktet. Esc afbryder.'],
@@ -465,6 +468,10 @@ export function danishHistoryLine(line: string): string {
   if (miss) return `${miss[1]}: Intet objekt her. Klik på et objekt eller afslut med Enter.`;
   const none = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): Cancelled \(select at least (\d+) objects?\)\.$/.exec(line);
   if (none) return `${none[1]}: Annulleret (vælg mindst ${objects(none[2])}).`;
+  const chosen = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): (\d+) object\(s\) selected\.$/.exec(line);
+  if (chosen) return `${chosen[1]}: ${objects(chosen[2])} valgt.`;
+  const help = /^(MOVE|COPY|ROTATE|SCALE|MIRROR): Click objects, type x,y \/ ALL \/ L \/ P \/ W \/ C, then press Enter\.$/.exec(line);
+  if (help) return `${help[1]}: Klik på objekter, eller skriv x,y / ALL / L / P / W / C, og tryk Enter.`;
   const moved = /^MOVE: Displaced (\d+) object\(s\) by \((.+)\)\.$/.exec(line);
   if (moved) return `MOVE: Flyttede ${objects(moved[1])} med (${moved[2]}).`;
   const scaled = /^SCALE: (Scaled|Copied & scaled) (\d+) object\(s\) by (\d+(?:\.\d+)?)x\.$/.exec(line);

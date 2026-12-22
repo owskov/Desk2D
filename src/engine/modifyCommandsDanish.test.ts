@@ -76,3 +76,69 @@ describe('MOVE/COPY/ROTATE/SCALE/MIRROR started without a selection in Danish', 
     expect(commandHistoryLine('MOVE: Cancelled (select at least 2 objects).', 'da')).toBe('MOVE: Annulleret (vælg mindst 2 objekter).');
   });
 });
+
+// User Test integration-beta36-02 R4.
+describe('modify commands after User Test R4', () => {
+  const setup = () => {
+    const doc = createBlankDocument();
+    const line = { ...makeBaseProps(doc), type: 'line' as const, p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } };
+    doc.entities = [line];
+    return { doc, line };
+  };
+  const mirrorAnswer = (answer: string) => {
+    const { doc, line } = setup();
+    let s = startCommand('MIRROR', doc, new Set([line.id])).nextState!;
+    s = handleCommandPoint(s, { x: 0, y: 10 }, doc, 0).nextState!;
+    s = handleCommandPoint(s, { x: 100, y: 10 }, doc, 0).nextState!;
+    return { s, r: handleCommandInput(s, answer, doc, null, 0), doc };
+  };
+
+  it('MIRROR takes Danish and English answers, reports unknown text and shows Danish choices', () => {
+    for (const yes of ['Y', 'yes', 'J', 'ja']) expect(mirrorAnswer(yes).r.logs, yes).toEqual(['MIRROR: Mirrored 1 object(s) (source erased).']);
+    for (const no of ['', 'N', 'no', 'nej']) expect(mirrorAnswer(no).r.logs, no).toEqual(['MIRROR: Mirrored 1 object(s).']);
+    const { s, r } = mirrorAnswer('xyz');
+    expect(r.nextState).toBe(s);
+    expect(r.docPatch).toBeUndefined();
+    expect(r.logs).toEqual(['Invalid input "xyz" for MIRROR.']);
+    expect(commandPrompt(s, 'da')).toBe('MIRROR Slet originalerne? [Ja/Nej] <Nej>:');
+    expect(s.options?.map((o) => o.labelDa)).toEqual(['Nej (behold)', 'Ja (slet)']);
+  });
+
+  it('ROTATE and SCALE show and accept the Danish Copy keyword', () => {
+    for (const name of ['ROTATE', 'SCALE']) {
+      const { doc, line } = setup();
+      const s = handleCommandPoint(startCommand(name, doc, new Set([line.id])).nextState!, { x: 0, y: 0 }, doc, 0).nextState!;
+      expect(commandPrompt(s, 'da')).toBe(`${name} ${name === 'ROTATE' ? 'Angiv drejevinkel' : 'Angiv skalafaktor'} eller [Kopi/Reference]:`);
+      for (const k of ['K', 'kopi', 'C']) expect(handleCommandInput(s, k, doc, null, 0).nextState?.pendingText, k).toBe('COPY');
+    }
+  });
+
+  it('SCALE Reference: a click measures the reference length instead of finishing the command', () => {
+    const { doc, line } = setup();
+    let s = handleCommandPoint(startCommand('SCALE', doc, new Set([line.id])).nextState!, { x: 0, y: 0 }, doc, 0).nextState!;
+    s = handleCommandInput(s, 'R', doc, null, 0).nextState!;
+    const same = handleCommandPoint(s, { x: 0, y: 0 }, doc, 0);
+    expect(same.nextState).toBe(s);
+    expect(same.logs).toEqual(['SCALE: Pick a point away from the base point.']);
+    const ref = handleCommandPoint(s, { x: 100, y: 0 }, doc, 0);
+    expect(ref.docPatch).toBeUndefined();
+    expect(ref.nextState?.mode).toBe('REF_NEW');
+    expect(commandPrompt(ref.nextState!, 'da')).toBe('SCALE (Ref=100) Angiv ny længde:');
+    const done = handleCommandPoint(ref.nextState!, { x: 200, y: 0 }, doc, 0);
+    expect(done.logs).toEqual(['SCALE: Scaled 1 object(s) by 2.000x.']);
+    expect(handleCommandInput(ref.nextState!, '50', doc, null, 0).logs).toEqual(['SCALE: Scaled 1 object(s) by 0.5000x.']);
+  });
+
+  it('shows the selection count and the select-step help in Danish', () => {
+    for (const name of ['MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR']) {
+      expect(commandHistoryLine(`${name}: 1 object(s) selected.`, 'da')).toBe(`${name}: 1 objekt valgt.`);
+      expect(commandHistoryLine(`${name}: 3 object(s) selected.`, 'da')).toBe(`${name}: 3 objekter valgt.`);
+      expect(commandHistoryLine(`${name}: Click objects, type x,y / ALL / L / P / W / C, then press Enter.`, 'da'))
+        .toBe(`${name}: Klik på objekter, eller skriv x,y / ALL / L / P / W / C, og tryk Enter.`);
+    }
+    const { doc } = setup();
+    const start = startCommand('SCALE', doc, new Set()).nextState!;
+    const typed = handleCommandInput(start, 'abc', doc, null, 0);
+    expect(typed.logs?.map((l) => commandHistoryLine(l, 'da'))).toEqual(['SCALE: Klik på objekter, eller skriv x,y / ALL / L / P / W / C, og tryk Enter.']);
+  });
+});
