@@ -19,7 +19,6 @@ import {
   entityBBox,
   friendlyEntityTypeName,
   loadCustomSpellDictionary,
-  parseNumberExpr,
   purgeDocument,
   removeCustomSpellWord,
   setCurrentDimStyle,
@@ -38,6 +37,7 @@ import { createVerbFirstPickState, placementBlockedReason } from '../engine/anno
 import type { ActiveCommandState } from '../engine/commandRunner';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { evaluateQuickCalc, MM_PER_UNIT } from '@core/quickCalcExpr';
 
 export interface FindMatchItem {
   key: string;
@@ -616,11 +616,11 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
 
   const defaultTo: CadUnit = drawingUnit === 'in' || drawingUnit === 'ft' ? 'mm' : 'in';
   const { from, to } = units ?? { from: drawingUnit, to: defaultTo };
-  const result = parseNumberExpr(expr);
-  const rounded = result === null ? null : Number(result.toFixed(6));
-  const invalidExpr = Boolean(expr.trim()) && rounded === null;
-  const toMm: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
-  const converted = uVal === null ? null : (uVal * toMm[from]) / toMm[to];
+  const calc = evaluateQuickCalc(expr, drawingUnit);
+  const rounded = calc.ok ? Number(calc.value.toFixed(6)) : null;
+  const resultUnit = !calc.ok || calc.dim === 0 ? '' : calc.dim === 1 ? drawingUnit : `${drawingUnit}²`;
+  const invalidReason = calc.ok || calc.reason === 'empty' ? null : calc.reason;
+  const converted = uVal === null ? null : (uVal * MM_PER_UNIT[from]) / MM_PER_UNIT[to];
 
   return (
     <ToolDock
@@ -632,30 +632,34 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
     >
       <div className="tool-dock-form">
         <label>
-          {tr("Arithmetic Expression (e.g. 1250/4 + 32.5)")}
-          <input type="text" data-autofocus="true" placeholder="25.4 * 12" value={expr} onChange={(e) => setExpr(e.target.value)} />
+          {tr("Expression (e.g. 1250/4 + 32.5 or 3.75 in + 10 mm)")}
+          <input type="text" data-autofocus="true" placeholder="3.75 in + 10 mm" value={expr} onChange={(e) => setExpr(e.target.value)} />
         </label>
         <div className="prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4, flexWrap: 'wrap', gap: '4px 8px' }}>
           <span>{tr("Result")}</span>
-          <strong style={{ color: invalidExpr ? 'var(--red)' : 'var(--green)', fontSize: 14 }}>
-            {rounded ?? (invalidExpr ? tr("Invalid expression") : '—')}
+          <strong data-quickcalc-result="" style={{ color: invalidReason ? 'var(--red)' : 'var(--green)', fontSize: 14, whiteSpace: 'nowrap' }}>
+            {rounded !== null ? `${rounded}${resultUnit ? ` ${resultUnit}` : ''}` : invalidReason ? tr("Invalid expression") : '—'}
           </strong>
         </div>
-        {invalidExpr && (
+        {invalidReason && (
           <div className="prop-hint" role="status" style={{ marginTop: 0 }}>
-            {tr("Use numbers and operators (+ - * /) only. Convert units below.")}
+            {invalidReason === 'units'
+              ? tr("Give every length a unit, e.g. 3.75 in + 10 mm. Plain numbers have no unit.")
+              : tr("Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.")}
           </div>
         )}
         <div className="prop-kv" style={{ flexWrap: 'wrap', gap: '4px 8px', alignItems: 'center' }}>
           <span>{tr("Drawing units")}</span>
           <strong style={{ whiteSpace: 'nowrap' }}>{drawingUnit}</strong>
-          {rounded !== null && (
+          {rounded !== null && calc.ok && calc.dim < 2 && (
             <button
               type="button"
               className="btn-secondary"
               style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 11 }}
               onClick={() => {
-                if (!units) setUnits({ from, to });
+                // A length result is in drawing units, so convert from them.
+                if (calc.dim === 1) setUnits({ from: drawingUnit, to: to === drawingUnit ? defaultTo : to });
+                else if (!units) setUnits({ from, to });
                 setUVal(rounded);
               }}
             >
