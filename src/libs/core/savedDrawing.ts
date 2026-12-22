@@ -106,7 +106,10 @@ function refreshSavedCopy<T extends SavedCopyTab>(tab: T): T {
   if (tab.dirty || tab.beditSession) return tab;
   const copy = tab.savedCopy;
   if (copy && copy.fileName === tab.sourceFileName && !writtenSince(tab.sourceFileName, copy.writeSeq) &&
-      sameFieldObjects(copy.doc, tab.doc)) return tab;
+      sameFieldObjects(copy.doc, tab.doc)) {
+    // Same content: follow the current object, so an older one (and what is cached for it) can be released.
+    return copy.doc === tab.doc ? tab : { ...tab, savedCopy: { ...copy, doc: tab.doc } };
+  }
   return { ...tab, savedCopy: { doc: tab.doc, fileName: tab.sourceFileName, writeSeq } };
 }
 

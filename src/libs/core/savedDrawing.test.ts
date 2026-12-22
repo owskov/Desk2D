@@ -40,6 +40,19 @@ describe('unsaved mark after Undo and Redo', () => {
     expect(tab(tabs, 'a.f2d').dirty).toBe(false);
   });
 
+  it('the saved copy follows the current drawing once it is clean again, so the older object is not kept', () => {
+    let tabs = opened('m.f2d');
+    tabs = apply(tabs, 'm.f2d', edit);
+    tabs = apply(tabs, 'm.f2d', undo);
+    const t = tab(tabs, 'm.f2d');
+    expect(t.dirty).toBe(false);
+    expect(t.savedCopy?.doc).toBe(t.doc);
+    tabs = apply(tabs, 'm.f2d', redo);
+    expect(tab(tabs, 'm.f2d').dirty).toBe(true);
+    tabs = apply(tabs, 'm.f2d', undo);
+    expect(tab(tabs, 'm.f2d').dirty).toBe(false);
+  });
+
   it('edit, save, undo: unsaved, because the file holds the edit; redo returns to the file', () => {
     let tabs = opened('b.dxf');
     tabs = apply(tabs, 'b.dxf', edit);
