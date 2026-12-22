@@ -694,7 +694,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             {context && (
               <p className="feedback-context-note" data-testid="feedback-context">
                 {__tr("About:")} <strong>{toolName}</strong>{' '}
-                {__tr("— the report title starts with this tool&apos;s name. Your work there stays open; Cancel discards this feedback and takes you back to it.").replaceAll('&apos;', "'")}
+                {formatUi(tUi('feedback.context.note', uiLang), { report: context.toolLabel })}
               </p>
             )}
             {/* Mode Switcher */}
