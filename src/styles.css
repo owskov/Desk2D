@@ -6446,17 +6446,18 @@ html, body, #root {
 /* Keep standalone file notices beside the history when switching between paper and Model. */
 .cad-cli > .cli-import-overlay:has(> [data-testid="file-notice"]) {
   position: absolute;
-  inset: 0 0 auto auto;
+  /* Bottom edge level with the three history lines. A longer notice grows upward over the drawing instead of scrolling. */
+  inset: auto 0 calc(100% - 54px) auto;
   transform: none;
   width: min(500px, 48%);
 }
 .cad-cli > .cli-import-overlay > [data-testid="file-notice"] {
-  height: 54px;
+  min-height: 54px;
   padding: 4px 8px;
   font-size: 12px;
 }
 .cad-cli > .cli-import-overlay > [data-testid="file-notice"] .sw-update-banner__text {
-  max-height: 100%;
+  max-height: min(40vh, 240px);
   overflow: auto;
 }
 .cad-cli > .cli-import-overlay:has(> [data-testid="file-notice"]) ~ .cli-history {

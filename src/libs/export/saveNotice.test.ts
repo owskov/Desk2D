@@ -71,10 +71,11 @@ it('names the layers and objects whose colors change in the DWG palette', () => 
     + '"B "x"; 2 objects" (#58a6ff → cyan (ACI 4)), "C" (#58a6ff → cyan (ACI 4)), "D" (#58a6ff → cyan (ACI 4)), and "G" (#58a6ff → cyan (ACI 4)) and 1 object. '
     + 'Empty layers also get the nearest color: "E" (#58a6ff → cyan (ACI 4)) and "F" (#123457 → ACI 160).');
   expect(saveDetail(many, 'da')).not.toMatch(/andre|andet/);
-  // The copy of the notice in the command history follows the full detail line: it names the file, never repeats or abbreviates the list.
-  expect(copyWarning([{ ...single, notices: [many] }], 'da', { log: true })).toBe('Plate.dwg bruger en farvepalet. Gem også som .f2d for at bevare Desk2D-data.');
-  expect(copyWarning([{ ...single, notices: [many] }], 'en', { log: true })).toBe('Plate.dwg uses a palette. Also save as .f2d to retain Desk2D data.');
-  expect(copyWarning([single, { ...single, fileName: 'B.dwg' }], 'da', { log: true, zip: true })).toBe('ZIP · Plate.dwg, B.dwg. DWG-filerne bruger en farvepalet. Gem også som .f2d for at bevare Desk2D-data.');
+  // The copy of the notice in the command history follows the full detail line: it never repeats or abbreviates the list.
+  expect(copyWarning([{ ...single, notices: [many] }], 'da', { log: true })).toBe('Gem også som .f2d for at bevare Desk2D-data.');
+  expect(copyWarning([{ ...single, notices: [many] }], 'en', { log: true })).toBe('Also save as .f2d to retain Desk2D data.');
+  expect(copyWarning([single, { ...single, fileName: 'B.dwg' }], 'da', { log: true, zip: true })).toBe('ZIP · Plate.dwg, B.dwg. Gem også som .f2d for at bevare Desk2D-data.');
+  expect(copyWarning([{ ...single, notices: [many], pendingBlock: true }], 'en', { log: true })).toBe('Pending block edits are excluded. Save the block (BSAVE), then save the drawing again. Also save as .f2d to retain Desk2D data.');
   // Four layers fit on screen without abbreviation.
   expect(copyWarning([{ ...single, notices: [paletteNote([blue('A'), blue('B'), blue('C'), blue('D')], 0)] }], 'da'))
     .toContain('lagene "A" (#58a6ff → cyan (ACI 4)), "B" (#58a6ff → cyan (ACI 4)), "C" (#58a6ff → cyan (ACI 4)) og "D" (#58a6ff → cyan (ACI 4)).');

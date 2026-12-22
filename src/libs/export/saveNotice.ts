@@ -156,7 +156,7 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
   zip?: boolean;
   closing?: boolean;
   snapshot?: boolean;
-  /** The copy for the command history: the palette detail lines there already list every change, so only name the file. */
+  /** The copy for the command history: the palette detail lines there already list every change, so the palette sentence is left out. */
   log?: boolean;
 } = {}): string {
   const da = lang === 'da';
@@ -167,10 +167,10 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
     lines.push('ZIP · ' + list + '.');
   }
   const palette = copies.filter(c => c.notices.some(isPalette));
-  if (palette.length) {
+  if (palette.length && !options.log) {
     const detail = palette.length === 1 ? palette[0].notices.map(paletteParts).find(Boolean) : null;
     lines.push((palette.length === 1 ? say('dwgPalette.file', lang, { file: palette[0].fileName }) : say('dwgPalette.files', lang))
-      + (options.log ? '' : ' ' + (detail ? describePalette(detail, lang, false) : say('dwgPalette.mayChange', lang))));
+      + ' ' + (detail ? describePalette(detail, lang, false) : say('dwgPalette.mayChange', lang)));
   }
   const block = copies.some(c => c.pendingBlock);
   if (block) lines.push(da ? 'Ugemte blokændringer er ikke med. Gem blokken (BSAVE), og gem tegningen igen.'
