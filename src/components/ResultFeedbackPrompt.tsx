@@ -3,6 +3,8 @@ import {
   AppLanguage,
   buildResultFeedbackMeta,
   disableResultFeedback,
+  isResultFeedbackEmailValid,
+  RESULT_FEEDBACK_MAX_EMAIL,
   collectResultFeedbackTechnical,
   RESULT_FEEDBACK_MAX_COMMENT,
   RESULT_FEEDBACK_WORK_AREAS,
@@ -34,6 +36,10 @@ export const ResultFeedbackPrompt: React.FC<ResultFeedbackPromptProps> = ({ uiLa
   const focusInsideRef = useRef(false);
   const [rating, setRating] = useState<ResultFeedbackRating | null>(null);
   const [comment, setComment] = useState('');
+  // Only in memory: never stored locally and only sent with this one answer.
+  const [email, setEmail] = useState('');
+  const [emailInvalid, setEmailInvalid] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
   const [withTech, setWithTech] = useState(false);
   const [workArea, setWorkArea] = useState<ResultFeedbackWorkArea>('unknown');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error' | 'never'>('idle');
@@ -96,10 +102,16 @@ export const ResultFeedbackPrompt: React.FC<ResultFeedbackPromptProps> = ({ uiLa
 
   const send = async () => {
     if (!rating || status === 'sending' || status === 'sent') return;
+    const wantsReply = comment.trim() !== '' && email.trim() !== '';
+    if (wantsReply && !isResultFeedbackEmailValid(email)) {
+      setEmailInvalid(true);
+      emailRef.current?.focus();
+      return;
+    }
     focusInsideRef.current = focusIsInside();
     setStatus('sending');
     const res = await submitFeedbackMultipart({
-      meta: buildResultFeedbackMeta({ rating, comment, technical }),
+      meta: buildResultFeedbackMeta({ rating, comment, technical, contactEmail: wantsReply ? email : undefined }),
       diagnostics: null,
       credentials: 'omit',
       timeoutMs: 15000,
@@ -188,6 +200,43 @@ export const ResultFeedbackPrompt: React.FC<ResultFeedbackPromptProps> = ({ uiLa
                 disabled={status === 'sending'}
                 onChange={(e) => setComment(e.target.value)}
               />
+              {comment.trim() !== '' && (
+                <>
+                  <label className="result-feedback-toast__label" htmlFor={`${id}-e`}>{t('email')}</label>
+                  <input
+                    ref={emailRef}
+                    id={`${id}-e`}
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    className="result-feedback-toast__email"
+                    data-testid="result-feedback-email"
+                    placeholder="name@example.com"
+                    maxLength={RESULT_FEEDBACK_MAX_EMAIL}
+                    value={email}
+                    aria-invalid={emailInvalid || undefined}
+                    aria-describedby={emailInvalid ? `${id}-ee` : email.trim() ? undefined : `${id}-er`}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setEmailInvalid(false);
+                    }}
+                  />
+                  {emailInvalid && (
+                    <p className="result-feedback-toast__error" id={`${id}-ee`} data-testid="result-feedback-email-invalid">
+                      {t('emailInvalid')}
+                    </p>
+                  )}
+                </>
+              )}
+              {/* Voluntary email reminder: text + icon (not colour only), announced politely, never blocks Send. */}
+              <div aria-live="polite">
+                {comment.trim() !== '' && !email.trim() && (
+                  <p className="email-reminder" id={`${id}-er`} data-testid="result-feedback-email-reminder">
+                    <span className="email-reminder__icon" aria-hidden="true">!</span>
+                    {tUi('feedback.emailReminder', uiLang)}
+                  </p>
+                )}
+              </div>
               <label className="result-feedback-toast__check">
                 <input
                   type="checkbox"

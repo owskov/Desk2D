@@ -187,14 +187,24 @@ const WORK_AREA_TEXT: Record<ResultFeedbackWorkArea, string> = {
 };
 
 export const RESULT_FEEDBACK_MAX_COMMENT = 1000;
+export const RESULT_FEEDBACK_MAX_EMAIL = 160;
+
+/** Same rule as the server (website/functions/api/feedback.js), so a typo is caught before sending. */
+export function isResultFeedbackEmailValid(email: string): boolean {
+  const e = email.trim();
+  return e.length <= RESULT_FEEDBACK_MAX_EMAIL && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+}
 
 /** The complete report as sent. Contains only what the user saw in the prompt. */
 export function buildResultFeedbackMeta(input: {
   rating: ResultFeedbackRating;
   comment?: string;
   technical?: ResultFeedbackTechnical | null;
+  /** Voluntary, only so we can reply; sent with this one report only and never stored. */
+  contactEmail?: string;
   nowIso?: string;
 }): FeedbackReportMeta {
+  const email = (input.contactEmail ?? '').trim();
   const comment = (input.comment ?? '').replace(/\r\n/g, '\n').trim().slice(0, RESULT_FEEDBACK_MAX_COMMENT);
   const t = input.technical;
   const lines = [
@@ -215,5 +225,6 @@ export function buildResultFeedbackMeta(input: {
     includeDiagnostics: false,
     attachedFiles: [],
     createdAt: input.nowIso ?? new Date().toISOString(),
+    ...(email && isResultFeedbackEmailValid(email) ? { contactEmail: email } : {}),
   };
 }

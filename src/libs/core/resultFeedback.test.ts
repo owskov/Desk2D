@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildResultFeedbackMeta,
   disableResultFeedback,
+  isResultFeedbackEmailValid,
   markResultFeedbackAnswered,
   markResultFeedbackShown,
   notePdfExportOutcome,
@@ -18,6 +19,7 @@ import {
 import { onRequestPost } from '../../../website/functions/api/feedback.js';
 import componentSrc from '../../components/ResultFeedbackPrompt.tsx?raw';
 import appSrc from '../../App.tsx?raw';
+import dialogSrc from '../../components/FeedbackDialog.tsx?raw';
 
 function memoryStorage() {
   const map = new Map<string, string>();
@@ -145,6 +147,47 @@ describe('result feedback report', () => {
     expect([...form.keys()].sort()).toEqual(['category', 'description', 'kind', 'source', 'title', 'website']);
     expect(stored).toHaveLength(1);
     expect(stored[0]).toMatchObject({ kind: 'feature', category: 'export-pdf', source: 'in-app', diagnostics: null, files: [], contactEmail: null });
+  });
+});
+
+describe('voluntary email (addendum 1)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is sent only when valid, trimmed, and only with this report', async () => {
+    expect(isResultFeedbackEmailValid(' ole@example.com ')).toBe(true);
+    expect(isResultFeedbackEmailValid('ole@example')).toBe(false);
+    expect(isResultFeedbackEmailValid('a@b.c'.padStart(200, 'x'))).toBe(false);
+    expect(buildResultFeedbackMeta({ rating: 'down', comment: 'x', contactEmail: ' ole@example.com ' }).contactEmail).toBe('ole@example.com');
+    expect(buildResultFeedbackMeta({ rating: 'down', comment: 'x', contactEmail: 'not-an-email' }).contactEmail).toBeUndefined();
+    expect(buildResultFeedbackMeta({ rating: 'up' }).contactEmail).toBeUndefined();
+  });
+
+  it('Send works with and without email through the real server function', async () => {
+    const stored: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) =>
+      onRequestPost({
+        request: new Request('https://desk2d.com/api/feedback', { method: 'POST', headers: { Origin: 'https://desk2d.com' }, body: init.body as FormData }),
+        env: { FEEDBACK_BUCKET: { put: async (key: string, body: string) => { if (key.endsWith('report.json')) stored.push(JSON.parse(body)); } } },
+      })));
+    for (const contactEmail of [undefined, 'reply@example.com']) {
+      const res = await submitFeedbackMultipart({
+        meta: buildResultFeedbackMeta({ rating: 'down', comment: 'Lines were too thin', contactEmail }),
+        diagnostics: null,
+        credentials: 'omit',
+      });
+      expect(res.ok).toBe(true);
+    }
+    expect(stored.map((r) => r.contactEmail)).toEqual([null, 'reply@example.com']);
+  });
+
+  it('the reminder is text with an icon, linked to the field, in both places, and never blocks Send', () => {
+    expect(componentSrc).toContain("tUi('feedback.emailReminder', uiLang)");
+    expect(componentSrc).toContain('aria-live="polite"');
+    expect(componentSrc).toMatch(/aria-describedby=\{emailInvalid \? `\$\{id\}-ee` : email\.trim\(\) \? undefined : `\$\{id\}-er`\}/);
+    expect(dialogSrc).toContain("t('feedback.emailReminder')");
+    expect(dialogSrc).toContain("aria-describedby={contactEmail.trim() ? undefined : 'feedback-email-reminder'}");
+    // The email stays in component state only: nothing writes it to browser storage.
+    expect(componentSrc).not.toMatch(/localStorage|sessionStorage|indexedDB/);
   });
 });
 

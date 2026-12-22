@@ -105,7 +105,14 @@ export default {
           assert((await p.getByTestId('result-feedback-send').count()) === 0, 'Send appears only after a rating');
           await p.getByTestId('result-feedback-down').click();
           assert((await p.getByTestId('result-feedback-down').getAttribute('aria-pressed')) === 'true', '👎 should be pressed');
+          assert((await p.getByTestId('result-feedback-email-reminder').count()) === 0, 'No email reminder before a comment is written');
           await p.getByLabel('What got in the way? (optional)').fill('The title block was cut off on A4.');
+          // Addendum 1: a visible, non-blocking reminder that the email is optional and only used to reply.
+          const reminder = p.getByTestId('result-feedback-email-reminder');
+          await reminder.waitFor({ timeout: 2000 });
+          assert(/Add your email if you would like a reply\. We use it only to answer this feedback\./.test(await reminder.innerText()), 'Reminder text');
+          const described = await p.getByTestId('result-feedback-email').getAttribute('aria-describedby');
+          assert(described && described === (await reminder.getAttribute('id')), 'Email field must be described by the reminder');
           const tech = p.getByTestId('result-feedback-tech');
           assert(!(await tech.isChecked()), 'Technical details must be off by default');
           assert((await p.getByTestId('result-feedback-tech-preview').count()) === 0, 'No details preview before opting in');
@@ -133,13 +140,35 @@ export default {
           await prompt(page).waitFor({ state: 'detached', timeout: 6000 });
           const focusAfter = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') || document.activeElement?.tagName);
           assert(focusAfter === 'cli-input', `Focus should return to the command line after the thanks card closed, got ${focusAfter}`);
-          return 'Rating + comment + reviewed details sent once, without cookie, diagnostics or file names; thanks shown, then closed';
+          return 'Rating + comment + reviewed details sent once without email (reminder ignored), without cookie, diagnostics or file names; thanks shown, then closed';
         });
 
         await recordStep('Result feedback', 'More PDF exports after answering', 'Rare: no repeat', async () => {
           for (let i = 0; i < 3; i++) await exportPdfViaPlot(ctx, page);
           assert(await promptStaysAway(ctx, page), 'Question must not repeat right after an answer');
           return 'No repeat after 3 more exports';
+        });
+        await recordStep('Feedback dialog', 'Ribbon Feedback > description > Send, without and with email', 'Email reminder, Send never blocked', async () => {
+          const before = sent.length;
+          for (const email of ['', 'reply@example.com']) {
+            await page.getByTestId('ribbon-feedback').click();
+            await page.getByTestId('feedback-description').waitFor({ timeout: 3000 });
+            const reminder = page.getByTestId('feedback-email-reminder');
+            assert(/Add your email if you would like a reply/.test(await reminder.innerText()), 'Feedback dialog shows the email reminder while the field is empty');
+            await page.getByTestId('feedback-description').fill('Synthetic report: the plot preview flickers.');
+            if (email) {
+              await page.getByPlaceholder(/name@example\.com/).fill(email);
+              assert((await reminder.count()) === 0, 'Reminder disappears once an email is typed');
+            }
+            await page.getByRole('button', { name: /^Send (Bug Report|Feature Request)$/ }).click();
+            await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+            await page.keyboard.press('Escape');
+            await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          }
+          assert(sent.length === before + 2, `Expected two dialog reports, got ${sent.length - before}`);
+          assert(!/name="contactEmail"/.test(sent[before].body), 'Report without email must not carry contactEmail');
+          assert(/name="contactEmail"\r\n\r\nreply@example\.com/.test(sent[before + 1].body), 'Report with email must carry it');
+          return 'Feedback dialog: reminder visible while empty, hidden after typing; Send works without and with email';
         });
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors (profile A)');
       } finally {
@@ -189,6 +218,35 @@ export default {
           return 'A bare 👍 was sent without text and without technical details';
         });
 
+        await recordStep('Result feedback', '👍 > comment > email (typo, then fixed) > Send', 'Voluntary email only with this answer', async () => {
+          await page.evaluate(() => {
+            const k = 'desk2d_result_feedback_v1';
+            const s = JSON.parse(localStorage.getItem(k) || '{}');
+            localStorage.setItem(k, JSON.stringify({ ...s, exports: 2, nextAt: 0 }));
+          });
+          await exportPdfViaPlot(ctx, page);
+          assert(await promptAppears(page), 'Question should come back after the pause (email step)');
+          const p = prompt(page);
+          await p.getByTestId('result-feedback-up').click();
+          await p.getByTestId('result-feedback-comment').fill('Fast and the scale was right.');
+          await p.getByTestId('result-feedback-email-reminder').waitFor({ timeout: 2000 });
+          await p.getByTestId('result-feedback-email').fill('reply@example');
+          await p.getByTestId('result-feedback-send').click();
+          await p.getByTestId('result-feedback-email-invalid').waitFor({ timeout: 2000 });
+          assert(sent.length === 1, 'A mistyped email must not be sent');
+          assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'result-feedback-email'), 'Focus goes to the email field to fix it');
+          await p.getByTestId('result-feedback-email').fill('reply@example.com');
+          assert((await p.getByTestId('result-feedback-email-reminder').count()) === 0, 'Reminder hides once an email is typed');
+          await p.getByTestId('result-feedback-send').click();
+          await p.getByTestId('result-feedback-thanks').waitFor({ timeout: 4000 });
+          assert(sent.length === 2 && /name="contactEmail"\r\n\r\nreply@example\.com/.test(sent[1]), 'Email sent with this answer');
+          const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+          assert(!stored.includes('reply@example'), 'Email must not be stored locally');
+          await p.getByTestId('result-feedback-close').click();
+          await prompt(page).waitFor({ state: 'detached', timeout: 2000 });
+          return 'Typo caught before sending; the fixed email went only with this answer and was not stored';
+        });
+
         await recordStep('Result feedback', "Don't ask again", 'Remembered locally', async () => {
           await page.evaluate(() => {
             const k = 'desk2d_result_feedback_v1';
@@ -220,7 +278,7 @@ export default {
           await drawLine(ctx, again);
           for (let i = 0; i < 2; i++) await exportPdfViaPlot(ctx, again);
           assert(await promptStaysAway(ctx, again), 'Don’t ask again must survive a new app window');
-          assert(sent.length === 1, 'Don’t ask again must send nothing');
+          assert(sent.length === 2, 'Don’t ask again must send nothing');
           return 'After Don’t ask again, a new app window shows no question even with the pause over';
         });
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors (profile B)');

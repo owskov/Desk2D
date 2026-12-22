@@ -998,8 +998,16 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
                 placeholder={__tr("name@example.com (leave blank to stay anonymous)")}
+                aria-describedby={contactEmail.trim() ? undefined : 'feedback-email-reminder'}
               />
             </label>
+            {/* Voluntary reminder while the contact field is empty: text + icon (not colour only), never blocks Send. */}
+            {!contactEmail.trim() && (
+              <p className="email-reminder" id="feedback-email-reminder" data-testid="feedback-email-reminder">
+                <span className="email-reminder__icon" aria-hidden="true">!</span>
+                {t('feedback.emailReminder')}
+              </p>
+            )}
 
             <p className="feedback-privacy-note">{t('feedback.privacyNote')}</p>
 

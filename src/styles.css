@@ -6925,6 +6925,17 @@ body {
 .result-feedback-toast__more { display: flex; flex-direction: column; gap: 6px; }
 .result-feedback-toast__label { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text-main); }
 .result-feedback-toast__comment { width: 100%; box-sizing: border-box; resize: vertical; min-height: 44px; font: inherit; }
+.result-feedback-toast__email { width: 100%; box-sizing: border-box; font: inherit; }
+/* Voluntary email reminder (feedback dialog + result feedback): red marker plus icon and text, never colour only. */
+.email-reminder {
+  display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 5px 8px;
+  border-left: 3px solid var(--red); border-radius: 4px; background: var(--bg-panel-alt);
+  color: var(--text-main); font-size: 12.5px; line-height: 1.4;
+}
+.email-reminder__icon {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px;
+  border-radius: 50%; border: 1.5px solid var(--red); color: var(--red); font-size: 11px; font-weight: 700; line-height: 1;
+}
 .result-feedback-toast__check { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; }
 .result-feedback-toast__tech { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-bright); }
 .result-feedback-toast__tech dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12.5px; }
